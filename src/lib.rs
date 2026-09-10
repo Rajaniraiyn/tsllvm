@@ -1,0 +1,18 @@
+//! tsllvm — strict TypeScript subset → LLVM IR → native code.
+//!
+//! Pipeline: OXC parse → type tagging / inference → Inkwell LLVM IR →
+//! LLVM target machine (object file) or JIT.
+//!
+//! V0 numeric-only core: every runtime value is an `f64` (booleans are
+//! `0.0` / `1.0`). Declared `: number` annotations and literal shapes are
+//! tracked in [`types`] so later versions can split into `i32` / `f64` /
+//! tagged-union paths without changing the frontend.
+
+pub mod codegen;
+pub mod frontend;
+pub mod gc;
+pub mod optimizer;
+pub mod types;
+
+pub use codegen::Compiler;
+pub use frontend::{parse_program, ParseError};
