@@ -45,3 +45,44 @@ fn functions_and_control_flow() {
     assert!(lines.contains(&"big"));
     assert!(lines.contains(&"2"));
 }
+
+fn compile_ir(src: &str) -> tsllvm::codegen::CompileOutput {
+    Compiler::new(OptLevel::None, false)
+        .compile_source(src, "test.ts")
+        .unwrap()
+}
+
+/// Escape-analysis guarantee (Rust/Go lesson): the numeric core must not
+/// emit any heap allocation or GC hook — everything is a stack slot that
+/// `mem2reg` can promote.
+#[test]
+fn numeric_core_allocates_nothing_on_heap() {
+    let out = compile_ir(&fs::read_to_string("examples/basic.ts").unwrap());
+    for token in ["malloc", "free(", "gcroot", "statepoint", "gc.statepoint"] {
+        assert!(
+            !out.llvm_ir.contains(token),
+            "heap/GC op leaked into numeric IR: {token}",
+        );
+    }
+}
+
+/// Defined functions carry `nounwind` (no unwinding in the numeric core),
+/// unblocking LICM/inlining across call sites.
+#[test]
+fn functions_are_nounwind() {
+    let out = compile_ir("function add(a: number, b: number): number { return a + b; }\nconsole.log(add(1, 2));\n");
+    assert!(out.llvm_ir.contains("nounwind"), "{}", out.llvm_ir);
+}
+
+/// Zig-`comptime` lesson: nested constant exprs fold before LLVM.
+#[test]
+fn nested_const_exprs_fold() {
+    let out = compile_ir("console.log((2 + 3) * 4 + -1);\n");
+    assert!(
+        out.prune_notes.iter().any(|n| n.starts_with("folded const")),
+        "{:?}",
+        out.prune_notes,
+    );
+    assert!(out.llvm_ir.contains("1.900000e+01"),
+        "expected folded 19.0 constant in IR");
+}

@@ -11,6 +11,7 @@
 pub mod codegen;
 pub mod frontend;
 pub mod gc;
+pub mod globals;
 pub mod optimizer;
 pub mod types;
 

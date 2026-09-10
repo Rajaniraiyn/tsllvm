@@ -40,7 +40,15 @@ cargo run -q -- build examples/basic.ts -o /tmp/basic --emit-llvm -O3 --explain-
 
 - `src/frontend.rs` — OXC parsing, diagnostics
 - `src/types.rs` — optional-type lattice + inference hints (pure, tested)
-- `src/codegen.rs` — AST → LLVM IR, pruning, `console.*` globals
+- `src/codegen/mod.rs` — driver, `Gen` pipeline, functions, `main`
+- `src/codegen/stmt.rs` — statements + loops
+- `src/codegen/expr.rs` — expressions + call dispatch
+- `src/codegen/fold.rs` — pruning + const-eval (LLVM-free)
+- `src/globals/mod.rs` — `Global` trait + registry (add a global = new file + 1 line)
+- `src/globals/console.rs` — `console.*` + `print` → inline `printf`
 - `src/optimizer.rs` — TargetMachine, object emission, linking
 - `src/gc.rs` — optional-GC root API (no-op without `gc` feature)
-- `tests/e2e_basic.rs` — compile→link→run assertions
+- `tests/e2e_basic.rs` — compile→link→run + IR-guarantee assertions
+
+See `ARCHITECTURE.md` for the cross-language performance map
+(Rust/Zig/Go/Java/Swift/Kotlin concepts).
