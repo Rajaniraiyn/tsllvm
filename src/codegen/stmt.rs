@@ -6,7 +6,9 @@ impl<'ctx> Gen<'ctx> {
     pub(crate) fn compile_statement(&mut self, stmt: &Statement<'_>) -> Result<()> {
         match stmt {
             Statement::VariableDeclaration(decl) => self.compile_var_decl(decl),
-            Statement::FunctionDeclaration(_) | Statement::ExportDeclaration(_) => Ok(()),
+            Statement::FunctionDeclaration(_)
+            | Statement::ClassDeclaration(_)
+            | Statement::ExportDeclaration(_) => Ok(()), // defined in passes 1–2
             Statement::BlockStatement(block) => {
                 self.push_scope();
                 for s in block.body.iter() {
@@ -23,8 +25,13 @@ impl<'ctx> Gen<'ctx> {
                 Ok(())
             }
             Statement::ReturnStatement(rs) => {
+                // Functions return `double`; arrays are not returnable
+                // yet (needs fat-pointer ABI — planned).
                 let v = match &rs.argument {
-                    Some(e) => self.compile_expression(e)?,
+                    Some(e) => {
+                        let compiled = self.compile_expression(e)?;
+                        expect_num(compiled, "return")?
+                    }
                     None => self.const_f64(0.0),
                 };
                 self.builder
@@ -35,6 +42,7 @@ impl<'ctx> Gen<'ctx> {
             Statement::IfStatement(is) => self.compile_if(is),
             Statement::WhileStatement(ws) => self.compile_while(ws),
             Statement::ForStatement(fs) => self.compile_for(fs),
+            Statement::ForOfStatement(fs) => self.compile_for_of(fs),
             Statement::BreakStatement(_) | Statement::ContinueStatement(_) => {
                 anyhow::bail!("break/continue only inside for/while")
             }
@@ -44,7 +52,6 @@ impl<'ctx> Gen<'ctx> {
             | Statement::ThrowStatement(_)
             | Statement::DoWhileStatement(_)
             | Statement::ForInStatement(_)
-            | Statement::ForOfStatement(_)
             | Statement::LabeledStatement(_)
             | Statement::WithStatement(_) => {
                 anyhow::bail!("unsupported statement in V0: {}", stmt_name(stmt))
@@ -60,13 +67,37 @@ impl<'ctx> Gen<'ctx> {
             if name == "<destructuring-unsupported>" {
                 anyhow::bail!("destructuring not supported in V0");
             }
-            let declared = d
+            let annotated = d
                 .type_annotation
                 .as_ref()
                 .map_or(LangType::Unknown, |a| from_ts_annotation(&a.type_annotation));
-            let init_v = match &d.init {
+            let init_v: Val = match &d.init {
                 Some(e) => self.compile_expression(e)?,
-                None => self.const_f64(0.0),
+                None => match annotated {
+                    // `let a: number[];` has no addressable value — require
+                    // an initializer instead of inventing a null array.
+                    LangType::NumberArray => {
+                        anyhow::bail!("number[] `{name}` requires an initializer in V0")
+                    }
+                    _ => Val::Num(self.const_f64(0.0)),
+                },
+            };
+            let kind = match (&init_v, annotated) {
+                (Val::Arr(_), LangType::NumberArray)
+                | (Val::Arr(_), LangType::Unknown) => ValKind::Arr,
+                (Val::Arr(_), _) => {
+                    anyhow::bail!("cannot initialize `{name}` of non-array type with an array")
+                }
+                (Val::Obj { .. }, _) => ValKind::Obj,
+                (Val::Num(_), LangType::NumberArray) => {
+                    anyhow::bail!("cannot initialize number[] `{name}` with a number")
+                }
+                (Val::Num(_), _) => ValKind::Num,
+            };
+            // Inferred `number[]` for unannotated array literals.
+            let declared = match (annotated, kind) {
+                (LangType::Unknown, ValKind::Arr) => LangType::NumberArray,
+                _ => annotated,
             };
             let hint: Option<NumericHint> = match &d.init {
                 Some(Expression::NumericLiteral(n)) => Some(infer_numeric_literal(n.value)),
@@ -74,11 +105,32 @@ impl<'ctx> Gen<'ctx> {
             };
             self.type_notes.push(TypeNote::new(&name, declared, hint));
 
-            let alloca = self.alloca_entry(&name)?;
-            self.builder
-                .build_store(alloca, init_v)
-                .map_err(|e| anyhow!("store {name}: {e:?}"))?;
-            self.declare_var(name, alloca);
+            match init_v {
+                Val::Num(f) => {
+                    let alloca = self.alloca_entry(&name)?;
+                    self.builder
+                        .build_store(alloca, f)
+                        .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                    self.declare_var(name, Self::num_slot(alloca));
+                }
+                Val::Arr(p) => {
+                    let alloca = self.alloca_ptr_entry(&name)?;
+                    self.builder
+                        .build_store(alloca, p)
+                        .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                    self.declare_var(name, Self::ref_slot(alloca, ValKind::Arr, None));
+                }
+                Val::Obj { ptr: p, shape } => {
+                    let alloca = self.alloca_ptr_entry(&name)?;
+                    self.builder
+                        .build_store(alloca, p)
+                        .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                    self.declare_var(
+                        name,
+                        Self::ref_slot(alloca, ValKind::Obj, Some(shape)),
+                    );
+                }
+            }
         }
         Ok(())
     }
@@ -266,5 +318,202 @@ impl<'ctx> Gen<'ctx> {
             }
             other => self.compile_statement(other),
         }
+    }
+
+    /// `for (let x of arr)` / `for (x of set)` / `for ([k,v] of map)`.
+    /// Desugared to an indexed loop over the backing store (length is
+    /// reloaded every iteration, matching live-length spec behavior).
+    /// `for await` needs async runtimes — clear error, not silent.
+    pub(crate) fn compile_for_of(&mut self, fs: &ForOfStatement<'_>) -> Result<()> {
+        if fs.r#await {
+            anyhow::bail!("for await needs async support (planned after imports)");
+        }
+        // Evaluate the iterable once.
+        let src_kind: ValKind;
+        let items: PointerValue<'ctx>;
+        let vals: Option<PointerValue<'ctx>>;
+        match self.compile_expression(&fs.right)? {
+            Val::Num(_) => anyhow::bail!("for-of needs an iterable (number[]/Set/Map)"),
+            Val::Arr(p) => {
+                src_kind = ValKind::Num;
+                items = p;
+                vals = None;
+            }
+            Val::Obj { ptr, shape } => {
+                let class = self.shapes[shape as usize].class.clone();
+                match class.as_deref() {
+                    Some("Set") => {
+                        src_kind = ValKind::Num;
+                        items = crate::codegen::collections::set_items(self, ptr, shape)?;
+                        vals = None;
+                    }
+                    Some("Map") => {
+                        src_kind = ValKind::Arr;
+                        let (k, v) =
+                            crate::codegen::collections::map_arrays(self, ptr, shape)?;
+                        items = k;
+                        vals = Some(v);
+                    }
+                    _ => anyhow::bail!("for-of needs an iterable (number[]/Set/Map)"),
+                }
+            }
+        }
+
+        // Loop variable: fresh `let` or existing assignment target.
+        self.push_scope();
+        let (varname, varkind, varslot) = match &fs.left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                if decl.declarations.len() != 1 {
+                    anyhow::bail!("for-of takes exactly one binding");
+                }
+                let d = &decl.declarations[0];
+                let name = binding_name(&d.id);
+                if name == "<destructuring-unsupported>" {
+                    anyhow::bail!("destructuring in for-of needs binding patterns (planned)");
+                }
+                if d.init.is_some() {
+                    anyhow::bail!("for-of binding takes no initializer");
+                }
+                let slot = match src_kind {
+                    ValKind::Num => {
+                        let a = self.alloca_entry(&name)?;
+                        Self::num_slot(a)
+                    }
+                    ValKind::Arr => {
+                        let a = self.alloca_ptr_entry(&name)?;
+                        Self::ref_slot(a, ValKind::Arr, None)
+                    }
+                    ValKind::Obj => {
+                        anyhow::bail!("for-of yields numbers or [k,v] pairs only")
+                    }
+                };
+                self.declare_var(name.clone(), slot);
+                (name, src_kind, slot)
+            }
+            _ => match fs.left.as_assignment_target() {
+                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
+                    let name = id.name.as_str().to_string();
+                    let slot = *self
+                        .vars
+                        .get(&name)
+                        .ok_or_else(|| anyhow!("for-of over undefined variable `{name}`"))?;
+                    if slot.kind != src_kind {
+                        anyhow::bail!("for-of kind mismatch for `{name}`");
+                    }
+                    (name, slot.kind, slot)
+                }
+                _ => anyhow::bail!("for-of needs `let x` or a plain variable"),
+            },
+        };
+
+        let parent = self.current_fn()?;
+        let i64t = self.context.i64_type();
+        let idx_ptr = self.alloca_entry("forof.idx")?;
+        self.builder
+            .build_store(idx_ptr, i64t.const_zero())
+            .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+
+        let header = self.context.append_basic_block(parent, "forof.cond");
+        let body_bb = self.context.append_basic_block(parent, "forof.body");
+        let latch = self.context.append_basic_block(parent, "forof.latch");
+        let end = self.context.append_basic_block(parent, "forof.end");
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("for-of entry: {e:?}"))?;
+
+        self.builder.position_at_end(header);
+        let i = self
+            .builder
+            .build_load(i64t, idx_ptr, "forof.i")
+            .map_err(|e| anyhow!("for-of load: {e:?}"))?;
+        let i = match i {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("for-of counter is not i64: {other:?}"),
+        };
+        // Live length, reloaded per iteration (spec: visits appended items).
+        let cur_items = crate::codegen::array::len_value(self, items)?;
+        let more = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::ULT,
+                i,
+                cur_items,
+                "forof.more",
+            )
+            .map_err(|e| anyhow!("for-of cmp: {e:?}"))?;
+        self.builder
+            .build_conditional_branch(more, body_bb, end)
+            .map_err(|e| anyhow!("for-of branch: {e:?}"))?;
+
+        self.builder.position_at_end(body_bb);
+        match varkind {
+            ValKind::Num => {
+                let data = crate::codegen::array::data_ptr(self, items)?;
+                let el = crate::codegen::array::load_unchecked(self, data, i)?;
+                self.builder
+                    .build_store(varslot.ptr, el)
+                    .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+            }
+            ValKind::Arr => {
+                // Map pair: fresh 2-element array per iteration.
+                let kdata = crate::codegen::array::data_ptr(self, items)?;
+                let k = crate::codegen::array::load_unchecked(self, kdata, i)?;
+                let vals_arr = vals.expect("Map source carries vals");
+                let vdata = crate::codegen::array::data_ptr(self, vals_arr)?;
+                let v = crate::codegen::array::load_unchecked(self, vdata, i)?;
+                let (pair, pair_data) =
+                    crate::codegen::array::alloc_array(self, i64t.const_int(2, false))?;
+                crate::codegen::array::store_unchecked(
+                    self,
+                    pair_data,
+                    i64t.const_zero(),
+                    k,
+                )?;
+                crate::codegen::array::store_unchecked(
+                    self,
+                    pair_data,
+                    i64t.const_int(1, false),
+                    v,
+                )?;
+                self.builder
+                    .build_store(varslot.ptr, pair)
+                    .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+            }
+            ValKind::Obj => unreachable!("rejected above"),
+        }
+        if let Err(e) = self.compile_loop_body(&fs.body, latch, end) {
+            self.pop_scope();
+            return Err(e);
+        }
+        if self.needs_terminator() {
+            self.builder
+                .build_unconditional_branch(latch)
+                .map_err(|e| anyhow!("for-of latch: {e:?}"))?;
+        }
+
+        self.builder.position_at_end(latch);
+        let cur = self
+            .builder
+            .build_load(i64t, idx_ptr, "forof.cur")
+            .map_err(|e| anyhow!("for-of load: {e:?}"))?;
+        let cur = match cur {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("for-of counter is not i64: {other:?}"),
+        };
+        let inc = self
+            .builder
+            .build_int_add(cur, i64t.const_int(1, false), "forof.inc")
+            .map_err(|e| anyhow!("for-of inc: {e:?}"))?;
+        self.builder
+            .build_store(idx_ptr, inc)
+            .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("for-of back: {e:?}"))?;
+
+        self.builder.position_at_end(end);
+        self.pop_scope();
+        let _ = varname;
+        Ok(())
     }
 }

@@ -155,6 +155,18 @@ pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) 
             collect_calls_expr(&ce.alternate, out);
         }
         Expression::AssignmentExpression(ae) => collect_calls_expr(&ae.right, out),
+        Expression::ArrayExpression(arr) => {
+            for el in arr.elements.iter() {
+                if let Some(e) = el.as_expression() {
+                    collect_calls_expr(e, out);
+                }
+            }
+        }
+        Expression::ComputedMemberExpression(cm) => {
+            collect_calls_expr(&cm.object, out);
+            collect_calls_expr(&cm.expression, out);
+        }
+        Expression::StaticMemberExpression(sm) => collect_calls_expr(&sm.object, out),
         Expression::UpdateExpression(_) | Expression::Identifier(_) => {}
         Expression::ParenthesizedExpression(pe) => collect_calls_expr(&pe.expression, out),
         _ => {}

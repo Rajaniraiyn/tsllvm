@@ -141,6 +141,10 @@ impl Compiler {
             prune_notes: Vec::new(),
             scopes: Vec::new(),
             reachable: HashSet::new(),
+            shapes: Vec::new(),
+            classes: HashMap::new(),
+            this_ptr: None,
+            this_shape: None,
         };
         gen.declare_printf();
         gen.compile_program(&ret.program)?;
@@ -178,7 +182,7 @@ pub(crate) struct Gen<'ctx> {
     pub(crate) context: &'ctx Context,
     pub(crate) module: Module<'ctx>,
     pub(crate) builder: Builder<'ctx>,
-    pub(crate) vars: HashMap<String, PointerValue<'ctx>>,
+    pub(crate) vars: HashMap<String, VarSlot<'ctx>>,
     pub(crate) functions: HashMap<String, FunctionValue<'ctx>>,
     pub(crate) printf: Option<FunctionValue<'ctx>>,
     pub(crate) type_notes: Vec<TypeNote>,
@@ -186,6 +190,54 @@ pub(crate) struct Gen<'ctx> {
     pub(crate) scopes: Vec<Vec<String>>,
     /// Functions reachable from top-level code (pruning).
     pub(crate) reachable: HashSet<String>,
+    /// Sealed object/class shapes (fixed field offsets).
+    pub(crate) shapes: Vec<shape::Shape>,
+    /// Declared classes by name.
+    pub(crate) classes: HashMap<String, class::ClassInfo>,
+    /// Active `this` inside method bodies (ptr + class shape).
+    pub(crate) this_ptr: Option<PointerValue<'ctx>>,
+    pub(crate) this_shape: Option<u32>,
+}
+
+/// A lowered value: a numeric `double`, a heap `number[]` reference,
+/// or a heap object/class instance (pointer + sealed shape id).
+///
+/// This is the representation-selection core: proved numbers stay in
+/// native `double`s (Rust/Swift value semantics — never aliased, never
+/// collected), while dynamic-size data lives behind checked pointers.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Val<'ctx> {
+    Num(FloatValue<'ctx>),
+    Arr(PointerValue<'ctx>),
+    Obj { ptr: PointerValue<'ctx>, shape: u32 },
+}
+
+/// Storage kind of a variable slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ValKind {
+    Num,
+    Arr,
+    Obj,
+}
+
+/// A variable slot: stack address + what it holds.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct VarSlot<'ctx> {
+    pub(crate) ptr: PointerValue<'ctx>,
+    pub(crate) kind: ValKind,
+    /// Shape id for object slots (sealed layout travels with the binding).
+    pub(crate) shape: Option<u32>,
+}
+
+/// Require a numeric value (clear error at the boundary, never silent).
+/// Free function (not a method) so it composes with `&mut` lowering
+/// calls without borrow conflicts.
+pub(crate) fn expect_num<'ctx>(v: Val<'ctx>, ctx: &str) -> Result<FloatValue<'ctx>> {
+    match v {
+        Val::Num(f) => Ok(f),
+        Val::Arr(_) => anyhow::bail!("{ctx}: expected number, found number[]"),
+        Val::Obj { .. } => anyhow::bail!("{ctx}: expected number, found object"),
+    }
 }
 
 impl<'ctx> Gen<'ctx> {
@@ -228,11 +280,28 @@ impl<'ctx> Gen<'ctx> {
         }
     }
 
-    pub(crate) fn declare_var(&mut self, name: String, ptr: PointerValue<'ctx>) {
+    pub(crate) fn declare_var(&mut self, name: String, slot: VarSlot<'ctx>) {
         if let Some(scope) = self.scopes.last_mut() {
             scope.push(name.clone());
         }
-        self.vars.insert(name, ptr);
+        self.vars.insert(name, slot);
+    }
+
+    pub(crate) fn num_slot(ptr: PointerValue<'ctx>) -> VarSlot<'ctx> {
+        VarSlot { ptr, kind: ValKind::Num, shape: None }
+    }
+
+    pub(crate) fn ref_slot(ptr: PointerValue<'ctx>, kind: ValKind, shape: Option<u32>) -> VarSlot<'ctx> {
+        VarSlot { ptr, kind, shape }
+    }
+
+    /// JS truthiness as `double`: numbers as-is; arrays and objects are
+    /// truthy (`[]`/`{}` are truthy in JS — preserved with no heap read).
+    pub(crate) fn to_number(&self, v: Val<'ctx>) -> FloatValue<'ctx> {
+        match v {
+            Val::Num(f) => f,
+            Val::Arr(_) | Val::Obj { .. } => self.const_f64(1.0),
+        }
     }
 
     /// Allocate in the function's entry block (Rust/Go escape-analysis
@@ -261,6 +330,34 @@ impl<'ctx> Gen<'ctx> {
         Ok(ptr)
     }
 
+    /// Pointer-slot variant of [`Gen::alloca_entry`] (for `number[]`
+    /// variable slots, which hold struct pointers, not doubles).
+    pub(crate) fn alloca_ptr_entry(&self, name: &str) -> Result<PointerValue<'ctx>> {
+        let cur = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| anyhow!("alloca with no insert block"))?;
+        let func = cur
+            .get_parent()
+            .ok_or_else(|| anyhow!("alloca outside a function"))?;
+        let entry = func
+            .get_first_basic_block()
+            .ok_or_else(|| anyhow!("function has no entry block"))?;
+        match entry.get_first_instruction() {
+            Some(inst) => self.builder.position_before(&inst),
+            None => self.builder.position_at_end(entry),
+        }
+        let ptr = self
+            .builder
+            .build_alloca(
+                self.context.ptr_type(AddressSpace::default()),
+                name,
+            )
+            .map_err(|e| anyhow!("alloca {name}: {e:?}"))?;
+        self.builder.position_at_end(cur);
+        Ok(ptr)
+    }
+
     /// Mark a defined function `nounwind`: the numeric core cannot
     /// unwind (no exceptions, no trapping float ops), which unblocks
     /// LICM / inlining across call sites.
@@ -277,6 +374,8 @@ impl<'ctx> Gen<'ctx> {
         // keep only functions reachable from top-level statements.
         let mut declared_order: Vec<String> = Vec::new();
         let mut bodies: HashMap<String, &Function<'_>> = HashMap::new();
+        let mut class_order: Vec<String> = Vec::new();
+        let mut class_asts: HashMap<String, &Class<'_>> = HashMap::new();
         for stmt in program.body.iter() {
             match stmt {
                 Statement::FunctionDeclaration(f) => {
@@ -284,27 +383,50 @@ impl<'ctx> Gen<'ctx> {
                     declared_order.push(name.clone());
                     bodies.insert(name, f);
                 }
+                Statement::ClassDeclaration(c) => {
+                    let name = class::class_name(c)?;
+                    class_order.push(name.clone());
+                    class_asts.insert(name, c);
+                }
                 Statement::ExportDeclaration(e) => {
-                    if let Declaration::FunctionDeclaration(f) = &e.declaration {
-                        let name = function_name(f)?;
-                        declared_order.push(name.clone());
-                        bodies.insert(name, f);
+                    match &e.declaration {
+                        Declaration::FunctionDeclaration(f) => {
+                            let name = function_name(f)?;
+                            declared_order.push(name.clone());
+                            bodies.insert(name, f);
+                        }
+                        Declaration::ClassDeclaration(c) => {
+                            let name = class::class_name(c)?;
+                            class_order.push(name.clone());
+                            class_asts.insert(name, c);
+                        }
+                        _ => {}
                     }
                 }
                 _ => {}
             }
         }
+        // Classes register sealed shapes up front (needed by `new` anywhere).
+        let class_refs: Vec<&Class<'_>> =
+            class_order.iter().map(|n| class_asts[n.as_str()]).collect();
+        class::collect(self, &class_refs)?;
         // Calls from top-level statements are roots.
         let mut roots: HashSet<String> = HashSet::new();
         for stmt in program.body.iter() {
             if matches!(
                 stmt,
-                Statement::FunctionDeclaration(_) | Statement::ExportDeclaration(_)
+                Statement::FunctionDeclaration(_)
+                    | Statement::ClassDeclaration(_)
+                    | Statement::ExportDeclaration(_)
             ) || is_erasable(stmt)
             {
                 continue;
             }
             collect_calls_stmt(stmt, &mut roots);
+        }
+        // Method bodies + field initializers are roots too.
+        for c in class_refs.iter() {
+            class::collect_calls(c, &mut roots);
         }
         // Fixpoint over call graph between functions.
         let mut call_graph: HashMap<String, HashSet<String>> = HashMap::new();
@@ -347,11 +469,18 @@ impl<'ctx> Gen<'ctx> {
                     .push(format!("pruned unreachable function `{name}`"));
             }
         }
+        // Classes are always declared (explicit type declarations).
+        for name in class_order.iter() {
+            class::declare(self, name, class_asts[name.as_str()])?;
+        }
         // Pass 2: define them.
         for name in declared_order.iter() {
             if self.functions.contains_key(name) {
                 self.define_function(bodies[name])?;
             }
+        }
+        for name in class_order.iter() {
+            class::define(self, name, class_asts[name.as_str()])?;
         }
 
         // Pass 3: top-level statements → `main() -> i32`.
@@ -367,7 +496,9 @@ impl<'ctx> Gen<'ctx> {
         for stmt in program.body.iter() {
             if matches!(
                 stmt,
-                Statement::FunctionDeclaration(_) | Statement::ExportDeclaration(_)
+                Statement::FunctionDeclaration(_)
+                    | Statement::ClassDeclaration(_)
+                    | Statement::ExportDeclaration(_)
             ) || is_erasable(stmt)
             {
                 continue;
@@ -444,7 +575,7 @@ impl<'ctx> Gen<'ctx> {
             self.builder
                 .build_store(alloca, param)
                 .map_err(|e| anyhow!("store param {pname}: {e:?}"))?;
-            self.declare_var(pname, alloca);
+            self.declare_var(pname, Self::num_slot(alloca));
         }
 
         let body = f
@@ -474,8 +605,14 @@ impl<'ctx> Gen<'ctx> {
     }
 }
 
+pub(crate) mod array;
+pub(crate) mod class;
+pub(crate) mod collections;
 pub(crate) mod expr;
 pub(crate) mod fold;
+pub(crate) mod heap;
+pub(crate) mod object;
+pub(crate) mod shape;
 pub(crate) mod stmt;
 
 pub(crate) use fold::*;

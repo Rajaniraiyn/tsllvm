@@ -13,12 +13,12 @@
 //! small and never touch LLVM setup directly.
 
 use anyhow::Result;
-use inkwell::values::FloatValue;
 use oxc_ast::ast::CallExpression;
 
-use crate::codegen::Gen;
+use crate::codegen::{Gen, Val};
 
 mod console;
+mod math;
 
 /// A natively-implemented global object (e.g. `console`).
 pub(crate) trait Global: Sync {
@@ -28,17 +28,27 @@ pub(crate) trait Global: Sync {
     fn supports(&self, method: &str) -> bool;
     /// Human-readable method list for diagnostics.
     fn supported_list(&self) -> &'static str;
-    /// Lower `object.method(...)` to a numeric value.
+    /// Lower `object.method(...)` to a value.
     fn lower<'ctx>(
         &self,
         gen: &mut Gen<'ctx>,
         method: &str,
         call: &CallExpression<'_>,
-    ) -> Result<FloatValue<'ctx>>;
+    ) -> Result<Val<'ctx>>;
+    /// Lower `object.prop` constants (default: none).
+    fn member<'ctx>(&self, gen: &mut Gen<'ctx>, property: &str) -> Result<Option<Val<'ctx>>> {
+        let _ = (gen, property);
+        Ok(None)
+    }
 }
 
 /// All linked-in globals. Order matters only for diagnostics.
-static REGISTRY: &[&dyn Global] = &[&console::Console];
+static REGISTRY: &[&dyn Global] = &[&console::Console, &math::Math];
+
+/// Whether `name` is a known native global object.
+pub(crate) fn is_global(name: &str) -> bool {
+    REGISTRY.iter().any(|g| g.object() == name)
+}
 
 /// Try lowering `object.method(...)` via the registry.
 ///
@@ -50,7 +60,7 @@ pub(crate) fn lower_global<'ctx>(
     object: &str,
     method: &str,
     call: &CallExpression<'_>,
-) -> Result<Option<FloatValue<'ctx>>> {
+) -> Result<Option<Val<'ctx>>> {
     for g in REGISTRY {
         if g.object() == object {
             if g.supports(method) {
@@ -60,6 +70,22 @@ pub(crate) fn lower_global<'ctx>(
                 "unsupported `{object}.{method}` (supported: {})",
                 g.supported_list(),
             );
+        }
+    }
+    Ok(None)
+}
+
+/// Try lowering `object.prop` constants via the registry.
+///
+/// Returns `Ok(None)` when no global provides the member.
+pub(crate) fn lower_member<'ctx>(
+    gen: &mut Gen<'ctx>,
+    object: &str,
+    property: &str,
+) -> Result<Option<Val<'ctx>>> {
+    for g in REGISTRY {
+        if g.object() == object {
+            return g.member(gen, property);
         }
     }
     Ok(None)

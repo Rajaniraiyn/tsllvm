@@ -5,10 +5,9 @@
 //! `%g`; string literals via `%s` with no `f64` round-trip.
 
 use anyhow::Result;
-use inkwell::values::FloatValue;
 use oxc_ast::ast::{CallExpression, Expression};
 
-use crate::codegen::{argument_to_expression, Gen};
+use crate::codegen::{Val, argument_to_expression, Gen};
 
 use super::Global;
 
@@ -32,7 +31,7 @@ impl Global for Console {
         gen: &mut Gen<'ctx>,
         method: &str,
         call: &CallExpression<'_>,
-    ) -> Result<FloatValue<'ctx>> {
+    ) -> Result<Val<'ctx>> {
         let prefix = match method {
             "log" => "",
             "info" => "[info] ",
@@ -50,7 +49,7 @@ impl Global for Console {
             gen.builder
                 .build_call(printf, &[fmt.as_pointer_value().into()], "log")
                 .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
-            return Ok(gen.const_f64(0.0));
+            return Ok(Val::Num(gen.const_f64(0.0)));
         }
         for (i, a) in call.arguments.iter().enumerate() {
             let e = argument_to_expression(a)?;
@@ -78,19 +77,70 @@ impl Global for Console {
                     .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
                 continue;
             }
+            // Booleans print as true/false (spec), not 1/0.
+            if let Expression::BooleanLiteral(b) = e {
+                let word = if b.value { "true" } else { "false" };
+                let fmt = gen
+                    .builder
+                    .build_global_string_ptr(
+                        format!("{prefix}%s{suffix}").as_str(),
+                        "fmt.bool",
+                    )
+                    .map_err(|e| anyhow::anyhow!("fmt: {e:?}"))?;
+                let val = gen
+                    .builder
+                    .build_global_string_ptr(word, "bool.arg")
+                    .map_err(|e| anyhow::anyhow!("str: {e:?}"))?;
+                gen.builder
+                    .build_call(
+                        printf,
+                        &[fmt.as_pointer_value().into(), val.as_pointer_value().into()],
+                        "log.bool",
+                    )
+                    .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
+                continue;
+            }
             let v = gen.compile_expression(e)?;
-            let fmt = gen
-                .builder
-                .build_global_string_ptr(format!("{prefix}%g{suffix}").as_str(), "fmt.num")
-                .map_err(|e| anyhow::anyhow!("fmt: {e:?}"))?;
-            gen.builder
-                .build_call(
-                    printf,
-                    &[fmt.as_pointer_value().into(), v.into()],
-                    "log.num",
-                )
-                .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
+            match v {
+                Val::Arr(arr) => {
+                    crate::codegen::array::print_array(gen, prefix, arr, last)?;
+                }
+                Val::Obj { ptr, shape } => {
+                    let class = gen.shapes[shape as usize].class.clone();
+                    match class.as_deref() {
+                        Some("Set") => {
+                            crate::codegen::collections::print_coll(
+                                gen, prefix, ptr, shape, last, true,
+                            )?;
+                        }
+                        Some("Map") => {
+                            crate::codegen::collections::print_coll(
+                                gen, prefix, ptr, shape, last, false,
+                            )?;
+                        }
+                        _ => crate::codegen::object::print_obj(
+                            gen, prefix, ptr, shape, last,
+                        )?,
+                    }
+                }
+                Val::Num(f) => {
+                    let fmt = gen
+                        .builder
+                        .build_global_string_ptr(
+                            format!("{prefix}%g{suffix}").as_str(),
+                            "fmt.num",
+                        )
+                        .map_err(|e| anyhow::anyhow!("fmt: {e:?}"))?;
+                    gen.builder
+                        .build_call(
+                            printf,
+                            &[fmt.as_pointer_value().into(), f.into()],
+                            "log.num",
+                        )
+                        .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
+                }
+            }
         }
-        Ok(gen.const_f64(0.0))
+        Ok(Val::Num(gen.const_f64(0.0)))
     }
 }

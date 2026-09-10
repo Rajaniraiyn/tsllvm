@@ -26,6 +26,10 @@ pub enum LangType {
     /// No annotation and nothing inferred yet. V0 emits `f64` anyway;
     /// future versions emit tagged `JsValue`.
     Unknown,
+    /// `number[]` — heap array of doubles behind a struct pointer
+    /// `{ len: i64, data: ptr }`. Arena-allocated (no GC), every access
+    /// bounds-checked with a trap on violation.
+    NumberArray,
     /// Seen but not yet supported (string, object, ...). Kept so we can
     /// emit a clean diagnostic instead of silently miscompiling.
     Unsupported(&'static str),
@@ -44,8 +48,37 @@ impl LangType {
             Self::Boolean => "double 0.0/1.0 (bool fast path)",
             Self::Void => "void → 0.0 placeholder",
             Self::Unknown => "generic f64 (future: tagged JsValue)",
+            Self::NumberArray => "number[] (arena heap array, bounds-checked)",
             Self::Unsupported(_) => "unsupported (diagnostic)",
         }
+    }
+}
+
+/// Type-information provider backend.
+///
+/// OXC alone drives V0 (annotations + literal inference). A future
+/// `--types=tsgo` backend (via `tsgo_client` IPC to a `tsgo` binary)
+/// can plug in here for full-program inference without touching
+/// codegen: codegen only ever sees [`LangType`] + [`NumericHint`].
+pub trait TypeProvider {
+    /// Declared type of a binding, if the provider knows it.
+    fn declared_type(&self, binding: &str) -> Option<LangType>;
+    /// Backend name for diagnostics (`--explain-types`).
+    fn name(&self) -> &'static str;
+}
+
+/// OXC-only provider: explicit annotations; everything else `Unknown`
+/// (literal shapes refine via [`infer_numeric_literal`] at each site).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OxcProvider;
+
+impl TypeProvider for OxcProvider {
+    fn declared_type(&self, _binding: &str) -> Option<LangType> {
+        None
+    }
+
+    fn name(&self) -> &'static str {
+        "oxc"
     }
 }
 
@@ -56,9 +89,12 @@ pub fn from_ts_annotation(ty: &TSType<'_>) -> LangType {
         TSType::TSNumberKeyword(_) => LangType::Number,
         TSType::TSBooleanKeyword(_) => LangType::Boolean,
         TSType::TSVoidKeyword(_) => LangType::Void,
+        TSType::TSArrayType(arr) => match &arr.element_type {
+            TSType::TSNumberKeyword(_) => LangType::NumberArray,
+            _ => LangType::Unsupported("non-number array"),
+        },
         TSType::TSStringKeyword(_) => LangType::Unsupported("string"),
         TSType::TSObjectKeyword(_)
-        | TSType::TSArrayType(_)
         | TSType::TSTypeLiteral(_)
         | TSType::TSTypeReference(_) => LangType::Unsupported("object"),
         _ => LangType::Unknown,
@@ -107,6 +143,9 @@ impl TypeNote {
                 "inferred float literal → f64 fast path".to_string()
             }
             (LangType::Unknown, None) => "no annotation → generic f64".to_string(),
+            (LangType::NumberArray, _) => {
+                "number[] → arena heap array, bounds-checked".to_string()
+            }
             (LangType::Void, _) => "void return".to_string(),
             (LangType::Unsupported(what), _) => format!("unsupported type ({what})"),
         };
