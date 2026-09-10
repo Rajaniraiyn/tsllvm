@@ -118,6 +118,22 @@ impl Global for Console {
                                 gen, prefix, ptr, shape, last, false,
                             )?;
                         }
+                        Some(c) if c.starts_with("Generator$") => {
+                            let fmt = gen
+                                .builder
+                                .build_global_string_ptr(
+                                    format!("{prefix}Generator {{}}{}", if last { "\n" } else { " " }).as_str(),
+                                    "fmt.gen",
+                                )
+                                .map_err(|e| anyhow::anyhow!("fmt: {e:?}"))?;
+                            gen.builder
+                                .build_call(
+                                    printf,
+                                    &[fmt.as_pointer_value().into()],
+                                    "log.gen",
+                                )
+                                .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
+                        }
                         _ => crate::codegen::object::print_obj(
                             gen, prefix, ptr, shape, last,
                         )?,

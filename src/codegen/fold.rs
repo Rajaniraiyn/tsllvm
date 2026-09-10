@@ -114,16 +114,6 @@ pub(crate) fn fold_binary(l: &Expression<'_>, op: BinaryOperator, r: &Expression
     }
 }
 
-/// Shallow literal read (used for type-inference hints, not folding).
-pub(crate) fn as_number(e: &Expression<'_>) -> Option<f64> {
-    match e {
-        Expression::NumericLiteral(n) => Some(n.value),
-        Expression::BooleanLiteral(b) => Some(f64::from(u8::from(b.value))),
-        Expression::ParenthesizedExpression(p) => as_number(&p.expression),
-        _ => None,
-    }
-}
-
 /// Collect direct `f(...)` callee names (for reachability pruning).
 pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) {
     match e {
@@ -155,6 +145,11 @@ pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) 
             collect_calls_expr(&ce.alternate, out);
         }
         Expression::AssignmentExpression(ae) => collect_calls_expr(&ae.right, out),
+        Expression::YieldExpression(y) => {
+            if let Some(a) = &y.argument {
+                collect_calls_expr(a, out);
+            }
+        }
         Expression::ArrayExpression(arr) => {
             for el in arr.elements.iter() {
                 if let Some(e) = el.as_expression() {

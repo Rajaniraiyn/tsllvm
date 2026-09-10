@@ -25,6 +25,35 @@ impl<'ctx> Gen<'ctx> {
                 Ok(())
             }
             Statement::ReturnStatement(rs) => {
+                // Inside generators, `return v` finishes the sequence
+                // (`{ value: v, done: true }` semantics).
+                if let Some(st) = self.state_mode.clone() {
+                    let v = match &rs.argument {
+                        Some(e) => {
+                            let compiled = self.compile_expression(e)?;
+                            expect_num(compiled, "return")?
+                        }
+                        None => self.const_f64(0.0),
+                    };
+                    let i64t = self.context.i64_type();
+                    let value_p = crate::codegen::generator::state_field_ptr(
+                        self, st.struct_ty, st.state, 2, "gen.value.p",
+                    )?;
+                    self.builder
+                        .build_store(value_p, v)
+                        .map_err(|e| anyhow!("value store: {e:?}"))?;
+                    let done_p = crate::codegen::generator::state_field_ptr(
+                        self, st.struct_ty, st.state, 1, "gen.done.p",
+                    )?;
+                    self.builder
+                        .build_store(done_p, i64t.const_int(1, false))
+                        .map_err(|e| anyhow!("done store: {e:?}"))?;
+                    let zero = self.const_f64(0.0);
+                    self.builder
+                        .build_return(Some(&zero))
+                        .map_err(|e| anyhow!("return: {e:?}"))?;
+                    return Ok(());
+                }
                 // Functions return `double`; arrays are not returnable
                 // yet (needs fat-pointer ABI — planned).
                 let v = match &rs.argument {
@@ -46,8 +75,7 @@ impl<'ctx> Gen<'ctx> {
             Statement::BreakStatement(_) | Statement::ContinueStatement(_) => {
                 anyhow::bail!("break/continue only inside for/while")
             }
-            Statement::ClassDeclaration(_)
-            | Statement::SwitchStatement(_)
+            Statement::SwitchStatement(_)
             | Statement::TryStatement(_)
             | Statement::ThrowStatement(_)
             | Statement::DoWhileStatement(_)
@@ -104,6 +132,46 @@ impl<'ctx> Gen<'ctx> {
                 _ => None,
             };
             self.type_notes.push(TypeNote::new(&name, declared, hint));
+
+            // Generator-state mode: locals live in state-struct fields.
+            if let Some(st) = self.state_mode.clone() {
+                let idx = *st.layout.index.get(&name).ok_or_else(|| {
+                    anyhow!("`{name}` missing from generator state (compiler bug)")
+                })?;
+                let fty = st.layout.fields[idx as usize].1;
+                let fp = crate::codegen::generator::state_field_ptr(
+                    self, st.struct_ty, st.state, 3 + idx, "gen.local",
+                )?;
+                let init_kind = match &init_v {
+                    Val::Num(_) => ValKind::Num,
+                    Val::Arr(_) => ValKind::Arr,
+                    Val::Obj { .. } => ValKind::Obj,
+                };
+                if init_kind != fty {
+                    anyhow::bail!("kind mismatch for generator local `{name}`");
+                }
+                match init_v {
+                    Val::Num(f) => {
+                        self.builder
+                            .build_store(fp, f)
+                            .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                        self.declare_var(name, Self::num_slot(fp));
+                    }
+                    Val::Arr(p) => {
+                        self.builder
+                            .build_store(fp, p)
+                            .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                        self.declare_var(
+                            name,
+                            Self::ref_slot(fp, ValKind::Arr, None),
+                        );
+                    }
+                    Val::Obj { .. } => {
+                        anyhow::bail!("object locals unsupported in generators");
+                    }
+                }
+                continue;
+            }
 
             match init_v {
                 Val::Num(f) => {
@@ -354,7 +422,12 @@ impl<'ctx> Gen<'ctx> {
                         items = k;
                         vals = Some(v);
                     }
-                    _ => anyhow::bail!("for-of needs an iterable (number[]/Set/Map)"),
+                    Some(c) if c.starts_with("Generator$") => {
+                        // Generator iteration: per step, next() → done?
+                        // exit : value. Implemented inline (no desugar).
+                        return self.compile_for_of_generator(fs, ptr, c);
+                    }
+                    _ => anyhow::bail!("for-of needs an iterable (number[]/Set/Map/generator)"),
                 }
             }
         }
@@ -514,6 +587,127 @@ impl<'ctx> Gen<'ctx> {
         self.builder.position_at_end(end);
         self.pop_scope();
         let _ = varname;
+        Ok(())
+    }
+
+    /// `for (let x of gen())` — drives `next()` until `done`.
+    pub(crate) fn compile_for_of_generator(
+        &mut self,
+        fs: &ForOfStatement<'_>,
+        state: PointerValue<'ctx>,
+        class: &str,
+    ) -> Result<()> {
+        let gname = class
+            .strip_prefix("Generator$")
+            .ok_or_else(|| anyhow!("not a generator"))?
+            .to_string();
+        self.push_scope();
+        let varslot = match &fs.left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                if decl.declarations.len() != 1 {
+                    anyhow::bail!("for-of takes exactly one binding");
+                }
+                let d = &decl.declarations[0];
+                let name = binding_name(&d.id);
+                if d.init.is_some() {
+                    anyhow::bail!("for-of binding takes no initializer");
+                }
+                let a = self.alloca_entry(&name)?;
+                let slot = Self::num_slot(a);
+                self.declare_var(name, slot);
+                slot
+            }
+            _ => match fs.left.as_assignment_target() {
+                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
+                    let name = id.name.as_str().to_string();
+                    let slot = *self
+                        .vars
+                        .get(&name)
+                        .ok_or_else(|| anyhow!("for-of over undefined variable `{name}`"))?;
+                    if slot.kind != ValKind::Num {
+                        anyhow::bail!("generator yields numbers in V0");
+                    }
+                    slot
+                }
+                _ => anyhow::bail!("for-of needs `let x` or a plain variable"),
+            },
+        };
+
+        let parent = self.current_fn()?;
+        let header = self.context.append_basic_block(parent, "genfor.cond");
+        let body_bb = self.context.append_basic_block(parent, "genfor.body");
+        let latch = self.context.append_basic_block(parent, "genfor.latch");
+        let end = self.context.append_basic_block(parent, "genfor.end");
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("gen-for entry: {e:?}"))?;
+
+        // header: r = next(); done? exit : body.
+        self.builder.position_at_end(header);
+        let r = crate::codegen::generator::lower_next(self, &gname, state)?;
+        let (rptr, rshape) = match r {
+            Val::Obj { ptr, shape } => (ptr, shape),
+            _ => unreachable!("next() returns an object"),
+        };
+        let rshape_ty = self.shapes[rshape as usize].llvm_ty(self);
+        let done_p = self
+            .builder
+            .build_struct_gep(rshape_ty, rptr, 1, "genfor.done.p")
+            .map_err(|e| anyhow!("done gep: {e:?}"))?;
+        let done = self
+            .builder
+            .build_load(self.context.f64_type(), done_p, "genfor.done")
+            .map_err(|e| anyhow!("done load: {e:?}"))?;
+        let done = match done {
+            BasicValueEnum::FloatValue(v) => v,
+            other => anyhow::bail!("done is not f64: {other:?}"),
+        };
+        let zero = self.const_f64(0.0);
+        let finished = self
+            .builder
+            .build_float_compare(
+                inkwell::FloatPredicate::ONE,
+                done,
+                zero,
+                "genfor.finished",
+            )
+            .map_err(|e| anyhow!("done cmp: {e:?}"))?;
+        // done != 0 → sequence over → `end`; else run the body.
+        self.builder
+            .build_conditional_branch(finished, end, body_bb)
+            .map_err(|e| anyhow!("gen-for branch: {e:?}"))?;
+
+        self.builder.position_at_end(body_bb);
+        let value_p = self
+            .builder
+            .build_struct_gep(rshape_ty, rptr, 0, "genfor.value.p")
+            .map_err(|e| anyhow!("value gep: {e:?}"))?;
+        let value = self
+            .builder
+            .build_load(self.context.f64_type(), value_p, "genfor.value")
+            .map_err(|e| anyhow!("value load: {e:?}"))?;
+        let value = match value {
+            BasicValueEnum::FloatValue(v) => v,
+            other => anyhow::bail!("yielded value is not f64: {other:?}"),
+        };
+        self.builder
+            .build_store(varslot.ptr, value)
+            .map_err(|e| anyhow!("gen-for store: {e:?}"))?;
+        if let Err(e) = self.compile_loop_body(&fs.body, latch, end) {
+            self.pop_scope();
+            return Err(e);
+        }
+        if self.needs_terminator() {
+            self.builder
+                .build_unconditional_branch(latch)
+                .map_err(|e| anyhow!("gen-for latch: {e:?}"))?;
+        }
+        self.builder.position_at_end(latch);
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("gen-for back: {e:?}"))?;
+        self.builder.position_at_end(end);
+        self.pop_scope();
         Ok(())
     }
 }

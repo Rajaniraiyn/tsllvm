@@ -137,12 +137,8 @@ impl<'ctx> Gen<'ctx> {
             | Expression::TemplateLiteral(_) => {
                 anyhow::bail!("strings are values only as console.* args in V0")
             }
-            Expression::ObjectExpression(_)
-            | Expression::ThisExpression(_)
-            | Expression::NewExpression(_)
-            | Expression::ComputedMemberExpression(_)
-            | Expression::StaticMemberExpression(_) => {
-                unreachable!("handled above")
+            Expression::YieldExpression(_) => {
+                anyhow::bail!("yield outside a generator body (or nested — keep yields top-level)")
             }
             _ => anyhow::bail!("unsupported expression in V0: {}", expr_name(expr)),
         }
@@ -612,13 +608,24 @@ impl<'ctx> Gen<'ctx> {
                             method,
                             &ce.arguments,
                         ),
-                        Some(_) => class::lower_method_call(
-                            self,
-                            ptr,
-                            shape,
-                            method,
-                            &ce.arguments,
-                        ),
+                        Some(c) => match c.strip_prefix("Generator$") {
+                            Some(gname) if method == "next" => {
+                                if !ce.arguments.is_empty() {
+                                    anyhow::bail!("next() takes no arguments in V0 (no sent values)");
+                                }
+                                generator::lower_next(self, gname, ptr)
+                            }
+                            Some(_) => {
+                                anyhow::bail!("generators expose only next() in V0")
+                            }
+                            None => class::lower_method_call(
+                                self,
+                                ptr,
+                                shape,
+                                method,
+                                &ce.arguments,
+                            ),
+                        },
                         None => {
                             anyhow::bail!("object literals have no methods (use classes)")
                         }
@@ -642,6 +649,10 @@ impl<'ctx> Gen<'ctx> {
             Expression::Identifier(id) => id.name.as_str().to_string(),
             _ => anyhow::bail!("only f(...) and console.*(...) calls supported in V0"),
         };
+        // Generator invocation builds state; the body runs on next().
+        if self.generators.contains(&callee_name) {
+            return generator::lower_call(self, &callee_name, &ce.arguments);
+        }
         let fv = *self
             .functions
             .get(&callee_name)

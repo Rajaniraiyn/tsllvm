@@ -145,6 +145,10 @@ impl Compiler {
             classes: HashMap::new(),
             this_ptr: None,
             this_shape: None,
+            generators: HashSet::new(),
+            generator_layouts: HashMap::new(),
+            gen_shapes: HashMap::new(),
+            state_mode: None,
         };
         gen.declare_printf();
         gen.compile_program(&ret.program)?;
@@ -197,6 +201,33 @@ pub(crate) struct Gen<'ctx> {
     /// Active `this` inside method bodies (ptr + class shape).
     pub(crate) this_ptr: Option<PointerValue<'ctx>>,
     pub(crate) this_shape: Option<u32>,
+    /// Generator function names (calls build state; bodies don't run).
+    pub(crate) generators: HashSet<String>,
+    /// Owned generator layouts (no AST lifetimes needed at call sites).
+    pub(crate) generator_layouts: HashMap<String, GeneratorLayout>,
+    /// Generator value/next shapes by name.
+    pub(crate) gen_shapes: HashMap<String, u32>,
+    /// Active generator-state mode inside resume functions.
+    pub(crate) state_mode: Option<StateMode<'ctx>>,
+}
+
+/// Owned layout of one generator's state struct.
+#[derive(Debug, Clone)]
+pub(crate) struct GeneratorLayout {
+    /// (name, kind) for params then locals, in order.
+    pub(crate) fields: Vec<(String, ValKind)>,
+    /// Name → field index (0-based over `fields`).
+    pub(crate) index: HashMap<String, u32>,
+    /// Parameter names in order (arity + call-site stores).
+    pub(crate) params: Vec<String>,
+}
+
+/// Generator-state lowering mode: locals live in heap state fields.
+#[derive(Debug, Clone)]
+pub(crate) struct StateMode<'ctx> {
+    pub(crate) struct_ty: inkwell::types::StructType<'ctx>,
+    pub(crate) state: PointerValue<'ctx>,
+    pub(crate) layout: GeneratorLayout,
 }
 
 /// A lowered value: a numeric `double`, a heap `number[]` reference,
@@ -374,14 +405,25 @@ impl<'ctx> Gen<'ctx> {
         // keep only functions reachable from top-level statements.
         let mut declared_order: Vec<String> = Vec::new();
         let mut bodies: HashMap<String, &Function<'_>> = HashMap::new();
+        let mut gen_order: Vec<String> = Vec::new();
+        let mut gen_bodies: HashMap<String, &Function<'_>> = HashMap::new();
         let mut class_order: Vec<String> = Vec::new();
         let mut class_asts: HashMap<String, &Class<'_>> = HashMap::new();
         for stmt in program.body.iter() {
             match stmt {
                 Statement::FunctionDeclaration(f) => {
-                    let name = function_name(f)?;
-                    declared_order.push(name.clone());
-                    bodies.insert(name, f);
+                    if f.r#async {
+                        anyhow::bail!("async functions need async support (planned after imports)");
+                    }
+                    if f.generator {
+                        let name = function_name(f)?;
+                        gen_order.push(name.clone());
+                        gen_bodies.insert(name, f);
+                    } else {
+                        let name = function_name(f)?;
+                        declared_order.push(name.clone());
+                        bodies.insert(name, f);
+                    }
                 }
                 Statement::ClassDeclaration(c) => {
                     let name = class::class_name(c)?;
@@ -391,9 +433,18 @@ impl<'ctx> Gen<'ctx> {
                 Statement::ExportDeclaration(e) => {
                     match &e.declaration {
                         Declaration::FunctionDeclaration(f) => {
-                            let name = function_name(f)?;
-                            declared_order.push(name.clone());
-                            bodies.insert(name, f);
+                            if f.r#async {
+                                anyhow::bail!("async functions need async support (planned after imports)");
+                            }
+                            if f.generator {
+                                let name = function_name(f)?;
+                                gen_order.push(name.clone());
+                                gen_bodies.insert(name, f);
+                            } else {
+                                let name = function_name(f)?;
+                                declared_order.push(name.clone());
+                                bodies.insert(name, f);
+                            }
                         }
                         Declaration::ClassDeclaration(c) => {
                             let name = class::class_name(c)?;
@@ -427,6 +478,14 @@ impl<'ctx> Gen<'ctx> {
         // Method bodies + field initializers are roots too.
         for c in class_refs.iter() {
             class::collect_calls(c, &mut roots);
+        }
+        // Generator bodies are roots too (resume calls them indirectly).
+        for f in gen_bodies.values() {
+            if let Some(body) = &f.body {
+                for s in body.statements.iter() {
+                    collect_calls_stmt(s, &mut roots);
+                }
+            }
         }
         // Fixpoint over call graph between functions.
         let mut call_graph: HashMap<String, HashSet<String>> = HashMap::new();
@@ -469,6 +528,10 @@ impl<'ctx> Gen<'ctx> {
                     .push(format!("pruned unreachable function `{name}`"));
             }
         }
+        // Generator resume functions are always declared (lazy entry).
+        for name in gen_order.iter() {
+            generator::declare(self, name, gen_bodies[name])?;
+        }
         // Classes are always declared (explicit type declarations).
         for name in class_order.iter() {
             class::declare(self, name, class_asts[name.as_str()])?;
@@ -478,6 +541,9 @@ impl<'ctx> Gen<'ctx> {
             if self.functions.contains_key(name) {
                 self.define_function(bodies[name])?;
             }
+        }
+        for name in gen_order.iter() {
+            generator::define(self, name, gen_bodies[name])?;
         }
         for name in class_order.iter() {
             class::define(self, name, class_asts[name.as_str()])?;
@@ -527,6 +593,9 @@ impl<'ctx> Gen<'ctx> {
 
     pub(crate) fn declare_function(&mut self, f: &Function<'_>) -> Result<()> {
         let name = function_name(f)?;
+        if self.generators.contains(&name) {
+            anyhow::bail!("`{name}` defined as both function and generator");
+        }
         if self.functions.contains_key(&name) {
             return Ok(());
         }
@@ -610,6 +679,7 @@ pub(crate) mod class;
 pub(crate) mod collections;
 pub(crate) mod expr;
 pub(crate) mod fold;
+pub(crate) mod generator;
 pub(crate) mod heap;
 pub(crate) mod object;
 pub(crate) mod shape;
