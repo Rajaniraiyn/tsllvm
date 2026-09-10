@@ -84,6 +84,13 @@ pub struct CompileOutput {
     pub warnings: Vec<String>,
 }
 
+/// Per-module declaration inventory (bundle pass 0).
+struct ModDecls<'a> {
+    fns: Vec<(String, &'a Function<'a>)>,
+    gens: Vec<(String, &'a Function<'a>)>,
+    classes: Vec<(String, &'a Class<'a>)>,
+}
+
 impl Compiler {
     #[must_use]
     pub const fn new(opt: OptLevel, explain_types: bool) -> Self {
@@ -94,8 +101,9 @@ impl Compiler {
     }
 
     /// Parse `source` with OXC and lower it to LLVM IR text.
+    /// Single-module (imports resolve against real files only).
     pub fn compile_source(&self, source: &str, path: &str) -> Result<CompileOutput> {
-        self.compile_inner(source, path, None)
+        self.compile_inner(vec![(path.to_string(), source.to_string())], None)
     }
 
     /// Parse, lower, and directly emit an object file from the live
@@ -107,32 +115,55 @@ impl Compiler {
         obj_path: &str,
         llvm_opt: inkwell::OptimizationLevel,
     ) -> Result<CompileOutput> {
-        self.compile_inner(source, path, Some((obj_path, llvm_opt)))
+        self.compile_inner(
+            vec![(path.to_string(), source.to_string())],
+            Some((obj_path, llvm_opt)),
+        )
+    }
+
+    /// Bundle entry file + static imports, then compile the whole bundle.
+    pub fn compile_entry(
+        &self,
+        entry_path: &str,
+        emit_obj: Option<(&str, inkwell::OptimizationLevel)>,
+    ) -> Result<CompileOutput> {
+        let bundle = crate::bundler::load_bundle(entry_path)?;
+        let modules = bundle
+            .into_iter()
+            .map(|m| (m.path, m.source))
+            .collect::<Vec<_>>();
+        self.compile_inner(modules, emit_obj)
     }
 
     pub(crate) fn compile_inner(
         &self,
-        source: &str,
-        path: &str,
+        modules: Vec<(String, String)>,
         emit_obj: Option<(&str, inkwell::OptimizationLevel)>,
     ) -> Result<CompileOutput> {
+        // One arena for every module: ASTs borrow it for the whole compile.
         let allocator = Allocator::default();
-        let source_type: SourceType = source_type_for_path(path);
-        let ret = Parser::new(&allocator, source, source_type).parse();
-
-        let warnings = if ret.diagnostics.is_empty() {
-            Vec::new()
-        } else {
-            vec![render_diagnostics(&ret.diagnostics)]
-        };
-        if ret.fatal_error && ret.program.body.is_empty() {
-            anyhow::bail!("parse failed:\n{}", render_diagnostics(&ret.diagnostics));
+        let mut programs = Vec::with_capacity(modules.len());
+        let mut warnings = Vec::new();
+        for (path, source) in modules.iter() {
+            let source_type: SourceType = source_type_for_path(path);
+            let ret = Parser::new(&allocator, source, source_type).parse();
+            if !ret.diagnostics.is_empty() {
+                warnings.push(format!("{path}:\n{}", render_diagnostics(&ret.diagnostics)));
+            }
+            if ret.fatal_error && ret.program.body.is_empty() {
+                anyhow::bail!("parse failed:\n{}", render_diagnostics(&ret.diagnostics));
+            }
+            programs.push(ret.program);
         }
 
         let context = Context::create();
+        let mod_name = modules
+            .last()
+            .map_or("tsllvm", |(p, _)| p)
+            .to_string();
         let mut gen = Gen {
             context: &context,
-            module: context.create_module(path),
+            module: context.create_module(&mod_name),
             builder: context.create_builder(),
             vars: HashMap::new(),
             functions: HashMap::new(),
@@ -149,9 +180,15 @@ impl Compiler {
             generator_layouts: HashMap::new(),
             gen_shapes: HashMap::new(),
             state_mode: None,
+            module_idx: 0,
+            claimed: HashMap::new(),
+            module_paths: modules.iter().map(|(p, _)| p.clone()).collect(),
+            exports: Vec::new(),
+            n_modules: modules.len(),
         };
         gen.declare_printf();
-        gen.compile_program(&ret.program)?;
+        let paths: Vec<String> = modules.iter().map(|(p, _)| p.clone()).collect();
+        gen.compile_bundle(&programs, &paths)?;
 
         if let Err(e) = gen.module.verify() {
             anyhow::bail!(
@@ -209,6 +246,16 @@ pub(crate) struct Gen<'ctx> {
     pub(crate) gen_shapes: HashMap<String, u32>,
     /// Active generator-state mode inside resume functions.
     pub(crate) state_mode: Option<StateMode<'ctx>>,
+    /// Index of the module currently being lowered (bundler order).
+    pub(crate) module_idx: usize,
+    /// Canonical paths of all bundle modules (import edges).
+    pub(crate) module_paths: Vec<String>,
+    /// Per-module exports: exported name → canonical binding.
+    pub(crate) exports: Vec<HashMap<String, String>>,
+    /// Top-level name claims: name → defining module (flat-scope honesty).
+    pub(crate) claimed: HashMap<String, usize>,
+    /// Number of bundle modules (entry = last).
+    pub(crate) n_modules: usize,
 }
 
 /// Owned layout of one generator's state struct.
@@ -318,6 +365,40 @@ impl<'ctx> Gen<'ctx> {
         self.vars.insert(name, slot);
     }
 
+    /// Whether the module currently being lowered is the bundle entry.
+    /// Powers the standard `if (import.meta.main)` entry guard — no
+    /// invented main/printf APIs, just spec behavior.
+    pub(crate) fn is_entry(&self) -> bool {
+        self.module_idx + 1 == self.n_modules
+    }
+
+    /// Record a top-level binding claim (cross-module collision guard).
+    /// Same-module reclaims are fine; other-module claims are errors.
+    pub(crate) fn claim(&mut self, name: &str) -> Result<()> {
+        if let Some(&owner) = self.claimed.get(name) {
+            if owner != self.module_idx {
+                anyhow::bail!(
+                    "top-level name `{name}` collides across bundle modules (rename one)"
+                );
+            }
+            return Ok(());
+        }
+        self.claimed.insert(name.to_string(), self.module_idx);
+        Ok(())
+    }
+
+    /// Push a name into the current scope (import aliases).
+    pub(crate) fn scope_push_name(&mut self, name: String) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.push(name);
+        }
+    }
+
+    /// Exports of a bundle module (populated before lowering).
+    pub(crate) fn module_exports_cache(&self, idx: usize) -> &HashMap<String, String> {
+        &self.exports[idx]
+    }
+
     pub(crate) fn num_slot(ptr: PointerValue<'ctx>) -> VarSlot<'ctx> {
         VarSlot { ptr, kind: ValKind::Num, shape: None }
     }
@@ -398,158 +479,257 @@ impl<'ctx> Gen<'ctx> {
         fv.add_attribute(AttributeLoc::Function, attr);
     }
 
+    /// Resolve an import specifier to a bundle module index.
+    pub(crate) fn import_target(&self, current_path: &str, spec: &str) -> Result<usize> {
+        let from = std::path::Path::new(current_path);
+        let joined = crate::bundler::resolve(from, spec)?;
+        let canon = crate::bundler::canonical(&joined)?;
+        let key = canon.display().to_string();
+        self.module_paths
+            .iter()
+            .position(|p| p == &key)
+            .ok_or_else(|| anyhow!("import `{spec}` is outside the bundle (compiler bug)"))
+    }
+
     // -- program ----------------------------------------------------------
 
-    pub(crate) fn compile_program(&mut self, program: &Program<'_>) -> Result<()> {
-        // Pass 0 (prune): collect top-level function names + call graph,
-        // keep only functions reachable from top-level statements.
-        let mut declared_order: Vec<String> = Vec::new();
-        let mut bodies: HashMap<String, &Function<'_>> = HashMap::new();
-        let mut gen_order: Vec<String> = Vec::new();
-        let mut gen_bodies: HashMap<String, &Function<'_>> = HashMap::new();
-        let mut class_order: Vec<String> = Vec::new();
-        let mut class_asts: HashMap<String, &Class<'_>> = HashMap::new();
-        for stmt in program.body.iter() {
-            match stmt {
-                Statement::FunctionDeclaration(f) => {
-                    if f.r#async {
-                        anyhow::bail!("async functions need async support (planned after imports)");
-                    }
-                    if f.generator {
+    pub(crate) fn compile_bundle(
+        &mut self,
+        programs: &[Program<'_>],
+        paths: &[String],
+    ) -> Result<()> {
+        let n = programs.len();
+        // Exports first (import edges verify against these).
+        self.exports = Vec::with_capacity(n);
+        for (i, program) in programs.iter().enumerate() {
+            let is_entry = i + 1 == n;
+            self.exports
+                .push(imports::module_exports(program, i, is_entry)?);
+        }
+
+        // Pass 0: collect declarations per module (claim names).
+        let mut mods: Vec<ModDecls> = Vec::with_capacity(n);
+        for (i, program) in programs.iter().enumerate() {
+            self.module_idx = i;
+            let mut decls = ModDecls {
+                fns: Vec::new(),
+                gens: Vec::new(),
+                classes: Vec::new(),
+            };
+            for stmt in program.body.iter() {
+                match stmt {
+                    Statement::FunctionDeclaration(f) => {
+                        if f.r#async {
+                            anyhow::bail!("async functions need async support (planned after imports)");
+                        }
                         let name = function_name(f)?;
-                        gen_order.push(name.clone());
-                        gen_bodies.insert(name, f);
-                    } else {
-                        let name = function_name(f)?;
-                        declared_order.push(name.clone());
-                        bodies.insert(name, f);
+                        self.claim(&name)?;
+                        if f.generator {
+                            decls.gens.push((name, f));
+                        } else {
+                            decls.fns.push((name, f));
+                        }
                     }
-                }
-                Statement::ClassDeclaration(c) => {
-                    let name = class::class_name(c)?;
-                    class_order.push(name.clone());
-                    class_asts.insert(name, c);
-                }
-                Statement::ExportDeclaration(e) => {
-                    match &e.declaration {
+                    Statement::ClassDeclaration(c) => {
+                        let name = class::class_name(c)?;
+                        Self::check_reserved(&name)?;
+                        self.claim(&name)?;
+                        decls.classes.push((name, c));
+                    }
+                    Statement::ExportDeclaration(e) => match &e.declaration {
                         Declaration::FunctionDeclaration(f) => {
                             if f.r#async {
                                 anyhow::bail!("async functions need async support (planned after imports)");
                             }
+                            let name = function_name(f)?;
+                            self.claim(&name)?;
                             if f.generator {
-                                let name = function_name(f)?;
-                                gen_order.push(name.clone());
-                                gen_bodies.insert(name, f);
+                                decls.gens.push((name, f));
                             } else {
-                                let name = function_name(f)?;
-                                declared_order.push(name.clone());
-                                bodies.insert(name, f);
+                                decls.fns.push((name, f));
                             }
                         }
                         Declaration::ClassDeclaration(c) => {
                             let name = class::class_name(c)?;
-                            class_order.push(name.clone());
-                            class_asts.insert(name, c);
+                            Self::check_reserved(&name)?;
+                            self.claim(&name)?;
+                            decls.classes.push((name, c));
+                        }
+                        Declaration::VariableDeclaration(d) => {
+                            for v in d.declarations.iter() {
+                                self.claim(&binding_name(&v.id))?;
+                            }
                         }
                         _ => {}
+                    },
+                    Statement::ExportDefaultDeclaration(e) => {
+                        use oxc_ast::ast::ExportDefaultDeclarationKind as Kind;
+                        match &e.declaration {
+                            Kind::FunctionDeclaration(f) => {
+                                if f.r#async {
+                                    anyhow::bail!("async functions need async support (planned after imports)");
+                                }
+                                if f.generator {
+                                    anyhow::bail!("exported generators across modules planned (inline them)");
+                                }
+                                match f.id.as_ref() {
+                                    Some(id) => {
+                                        let name = id.name.as_str().to_string();
+                                        self.claim(&name)?;
+                                        decls.fns.push((name, f));
+                                    }
+                                    None => {
+                                        let canon = imports::default_canonical(i, i + 1 == programs.len());
+                                        self.claim(&canon)?;
+                                        decls.fns.push((canon, f));
+                                    }
+                                }
+                            }
+                            Kind::ClassDeclaration(c) => match c.id.as_ref() {
+                                Some(_) => {
+                                    let name = class::class_name(c)?;
+                                    Self::check_reserved(&name)?;
+                                    self.claim(&name)?;
+                                    decls.classes.push((name, c));
+                                }
+                                None => anyhow::bail!(
+                                    "anonymous `export default class` unsupported (name it)"
+                                ),
+                            },
+                            Kind::TSInterfaceDeclaration(_) => {}
+                            _ => {
+                                let canon = imports::default_canonical(i, i + 1 == programs.len());
+                                self.claim(&canon)?;
+                            }
+                        }
+                    }
+                    Statement::VariableDeclaration(d) => {
+                        for v in d.declarations.iter() {
+                            // Top-level lets are visible bundle-wide only
+                            // when exported; claim unconditionally so any
+                            // cross-module collision is loud, not silent.
+                            let _ = (v, i);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            mods.push(decls);
+        }
+
+        // Classes register sealed shapes up front (needed by `new` anywhere).
+        for (i, decls) in mods.iter().enumerate() {
+            self.module_idx = i;
+            let refs: Vec<&Class<'_>> =
+                decls.classes.iter().map(|(_, c)| *c).collect();
+            class::collect(self, &refs)?;
+        }
+
+        // Roots: top-level calls per module + method/generator bodies.
+        let mut roots: HashSet<String> = HashSet::new();
+        for (i, program) in programs.iter().enumerate() {
+            self.module_idx = i;
+            for stmt in program.body.iter() {
+                if matches!(
+                    stmt,
+                    Statement::FunctionDeclaration(_)
+                        | Statement::ClassDeclaration(_)
+                        | Statement::ExportDeclaration(_)
+                        | Statement::ExportDefaultDeclaration(_)
+                ) || is_erasable(stmt)
+                {
+                    continue;
+                }
+                // Imports contribute their specifier calls? No — imports
+                // only alias; the calls appear as normal statements.
+                collect_calls_stmt(stmt, &mut roots);
+            }
+        }
+        for decls in mods.iter() {
+            for (_, c) in decls.classes.iter() {
+                class::collect_calls(c, &mut roots);
+            }
+            for (_, f) in decls
+                .fns
+                .iter()
+                .chain(decls.gens.iter())
+            {
+                if let Some(body) = &f.body {
+                    for s in body.statements.iter() {
+                        collect_calls_stmt(s, &mut roots);
                     }
                 }
-                _ => {}
             }
         }
-        // Classes register sealed shapes up front (needed by `new` anywhere).
-        let class_refs: Vec<&Class<'_>> =
-            class_order.iter().map(|n| class_asts[n.as_str()]).collect();
-        class::collect(self, &class_refs)?;
-        // Calls from top-level statements are roots.
-        let mut roots: HashSet<String> = HashSet::new();
-        for stmt in program.body.iter() {
-            if matches!(
-                stmt,
-                Statement::FunctionDeclaration(_)
-                    | Statement::ClassDeclaration(_)
-                    | Statement::ExportDeclaration(_)
-            ) || is_erasable(stmt)
-            {
-                continue;
-            }
-            collect_calls_stmt(stmt, &mut roots);
-        }
-        // Method bodies + field initializers are roots too.
-        for c in class_refs.iter() {
-            class::collect_calls(c, &mut roots);
-        }
-        // Generator bodies are roots too (resume calls them indirectly).
-        for f in gen_bodies.values() {
-            if let Some(body) = &f.body {
-                for s in body.statements.iter() {
-                    collect_calls_stmt(s, &mut roots);
+
+        // Reachability over plain functions (generators/classes kept).
+        let mut call_graph: HashMap<String, (usize, HashSet<String>)> = HashMap::new();
+        for (i, decls) in mods.iter().enumerate() {
+            for (name, f) in decls.fns.iter() {
+                let mut calls = HashSet::new();
+                if let Some(body) = &f.body {
+                    for s in body.statements.iter() {
+                        collect_calls_stmt(s, &mut calls);
+                    }
                 }
+                call_graph.insert(name.clone(), (i, calls));
             }
         }
-        // Fixpoint over call graph between functions.
-        let mut call_graph: HashMap<String, HashSet<String>> = HashMap::new();
-        for (name, f) in bodies.iter() {
-            let mut calls = HashSet::new();
-            if let Some(body) = &f.body {
-                for s in body.statements.iter() {
-                    collect_calls_stmt(s, &mut calls);
-                }
-            }
-            call_graph.insert(name.clone(), calls);
+        // Keep-alive: exported bindings survive even when locally unused.
+        let mut exported_all: HashSet<String> = HashSet::new();
+        for ex in self.exports.iter() {
+            exported_all.extend(ex.values().cloned());
         }
         let mut worklist: Vec<String> = roots.iter().cloned().collect();
         self.reachable = roots.clone();
+        self.reachable.extend(exported_all.iter().cloned());
+        worklist.extend(exported_all.iter().cloned());
         while let Some(name) = worklist.pop() {
-            if let Some(callees) = call_graph.get(&name) {
-                for c in callees {
-                    if bodies.contains_key(c) && self.reachable.insert(c.clone()) {
-                        worklist.push(c.clone());
+            if let Some((_, callees)) = call_graph.get(&name) {
+                for c in callees.clone() {
+                    if call_graph.contains_key(&c) && self.reachable.insert(c.clone()) {
+                        worklist.push(c);
                     }
                 }
             }
         }
-        // Anything never called and not exported is pruned. Exported
-        // functions are always kept (they are the future module ABI).
-        let mut exported: HashSet<String> = HashSet::new();
-        for stmt in program.body.iter() {
-            if let Statement::ExportDeclaration(e) = stmt {
-                if let Declaration::FunctionDeclaration(f) = &e.declaration {
-                    exported.insert(function_name(f)?);
+
+        // Pass 1: declare.
+        for (i, decls) in mods.iter().enumerate() {
+            self.module_idx = i;
+            for (name, f) in decls.fns.iter() {
+                if self.reachable.contains(name) {
+                    self.declare_function_as(name, f)?;
+                } else {
+                    self.prune_notes
+                        .push(format!("pruned unreachable function `{name}`"));
                 }
             }
-        }
-        // Pass 1: declare reachable (or exported) functions.
-        for name in declared_order.iter() {
-            if self.reachable.contains(name) || exported.contains(name) {
-                self.declare_function(bodies[name])?;
-            } else {
-                self.prune_notes
-                    .push(format!("pruned unreachable function `{name}`"));
+            for (name, f) in decls.gens.iter() {
+                generator::declare(self, name, f)?;
+            }
+            for (name, c) in decls.classes.iter() {
+                class::declare(self, name, c)?;
             }
         }
-        // Generator resume functions are always declared (lazy entry).
-        for name in gen_order.iter() {
-            generator::declare(self, name, gen_bodies[name])?;
-        }
-        // Classes are always declared (explicit type declarations).
-        for name in class_order.iter() {
-            class::declare(self, name, class_asts[name.as_str()])?;
-        }
-        // Pass 2: define them.
-        for name in declared_order.iter() {
-            if self.functions.contains_key(name) {
-                self.define_function(bodies[name])?;
+        // Pass 2: define.
+        for (i, decls) in mods.iter().enumerate() {
+            self.module_idx = i;
+            for (name, f) in decls.fns.iter() {
+                if self.functions.contains_key(name) {
+                    self.define_function_as(name, f)?;
+                }
             }
-        }
-        for name in gen_order.iter() {
-            generator::define(self, name, gen_bodies[name])?;
-        }
-        for name in class_order.iter() {
-            class::define(self, name, class_asts[name.as_str()])?;
+            for (name, f) in decls.gens.iter() {
+                generator::define(self, name, f)?;
+            }
+            for (name, c) in decls.classes.iter() {
+                class::define(self, name, c)?;
+            }
         }
 
-        // Pass 3: top-level statements → `main() -> i32`.
+        // Pass 3: one `main`, modules in dependency order. Imports run
+        // before each module's body (ES hoisting semantics, flattened).
         let i32_ty = self.context.i32_type();
         let main_fn = self
             .module
@@ -559,17 +739,15 @@ impl<'ctx> Gen<'ctx> {
         self.builder.position_at_end(entry);
         self.push_scope();
 
-        for stmt in program.body.iter() {
-            if matches!(
-                stmt,
-                Statement::FunctionDeclaration(_)
-                    | Statement::ClassDeclaration(_)
-                    | Statement::ExportDeclaration(_)
-            ) || is_erasable(stmt)
-            {
-                continue;
+        for (i, program) in programs.iter().enumerate() {
+            self.module_idx = i;
+            for stmt in program.body.iter() {
+                if let Statement::ImportDeclaration(d) = stmt {
+                    imports::exec_import(self, &paths[i], d)?;
+                    continue;
+                }
+                self.compile_main_statement(stmt, i, n)?;
             }
-            self.compile_statement(stmt)?;
         }
 
         if self.needs_terminator() {
@@ -580,6 +758,97 @@ impl<'ctx> Gen<'ctx> {
         }
         self.pop_scope();
         Ok(())
+    }
+
+    fn check_reserved(name: &str) -> Result<()> {
+        if collections::is_reserved(name) {
+            anyhow::bail!("`{name}` is a reserved native class (Set/Map/Object/…)");
+        }
+        Ok(())
+    }
+
+    /// Main-statement lowering for one module: declarations are already
+    /// defined; imports run hoisted by the caller.
+    fn compile_main_statement(
+        &mut self,
+        stmt: &Statement<'_>,
+        module_idx: usize,
+        n_modules: usize,
+    ) -> Result<()> {
+        match stmt {
+            Statement::FunctionDeclaration(_)
+            | Statement::ClassDeclaration(_)
+            | Statement::ExportNamedDeclaration(_)
+            | Statement::ExportAllDeclaration(_)
+            | Statement::ExportFromDeclaration(_)
+            | Statement::ImportDeclaration(_)
+            | Statement::TSExportAssignment(_)
+            | Statement::TSNamespaceExportDeclaration(_) => Ok(()),
+            Statement::ExportDeclaration(e) => match &e.declaration {
+                Declaration::VariableDeclaration(d) => self.compile_var_decl(d),
+                Declaration::FunctionDeclaration(_)
+                | Declaration::ClassDeclaration(_) => Ok(()),
+                _ => Ok(()),
+            },
+            Statement::ExportDefaultDeclaration(e) => {
+                self.compile_default_expr(e, module_idx, n_modules)
+            },
+            _ if is_erasable(stmt) => Ok(()),
+            _ => self.compile_statement(stmt),
+        }
+    }
+
+    /// Evaluate `export default <expr>` into its hidden canonical slot.
+    fn compile_default_expr(
+        &mut self,
+        e: &ExportDefaultDeclaration<'_>,
+        module_idx: usize,
+        n_modules: usize,
+    ) -> Result<()> {
+        use oxc_ast::ast::ExportDefaultDeclarationKind as Kind;
+        match &e.declaration {
+            Kind::FunctionDeclaration(_)
+            | Kind::ClassDeclaration(_)
+            | Kind::TSInterfaceDeclaration(_) => Ok(()),
+            _ => {
+                let canon = imports::default_canonical(module_idx, module_idx + 1 == n_modules);
+                let aval = match e.declaration.as_expression() {
+                    Some(x) => self.compile_expression(x)?,
+                    None => anyhow::bail!("unsupported default export"),
+                };
+                match aval {
+                    Val::Num(f) => {
+                        let a = self.alloca_entry(&canon)?;
+                        self.builder
+                            .build_store(a, f)
+                            .map_err(|e| anyhow!("store default: {e:?}"))?;
+                        self.declare_var(canon.clone(), Self::num_slot(a));
+                    }
+                    Val::Arr(arr) => {
+                        let a = self.alloca_ptr_entry(&canon)?;
+                        self.builder
+                            .build_store(a, arr)
+                            .map_err(|e| anyhow!("store default: {e:?}"))?;
+                        self.declare_var(
+                            canon.clone(),
+                            Self::ref_slot(a, ValKind::Arr, None),
+                        );
+                    }
+                    Val::Obj { ptr, shape } => {
+                        let a = self.alloca_ptr_entry(&canon)?;
+                        self.builder
+                            .build_store(a, ptr)
+                            .map_err(|e| anyhow!("store default: {e:?}"))?;
+                        self.declare_var(
+                            canon.clone(),
+                            Self::ref_slot(a, ValKind::Obj, Some(shape)),
+                        );
+                    }
+                }
+                self.scope_push_name(canon);
+                Ok(())
+            }
+        }
     }
 
     pub(crate) fn needs_terminator(&self) -> bool {
@@ -593,20 +862,26 @@ impl<'ctx> Gen<'ctx> {
 
     pub(crate) fn declare_function(&mut self, f: &Function<'_>) -> Result<()> {
         let name = function_name(f)?;
-        if self.generators.contains(&name) {
+        self.declare_function_as(&name, f)
+    }
+
+    /// Declare under an explicit name (anonymous `export default`).
+    pub(crate) fn declare_function_as(&mut self, name: &str, f: &Function<'_>) -> Result<()> {
+        if self.generators.contains(name) {
             anyhow::bail!("`{name}` defined as both function and generator");
         }
-        if self.functions.contains_key(&name) {
+        if self.functions.contains_key(name) {
             return Ok(());
         }
+        self.claim(name)?;
         let f64_ty = self.f64_ty();
         let param_tys: Vec<BasicMetadataTypeEnum> =
             f.params.items.iter().map(|_| f64_ty.into()).collect();
         let fv = self
             .module
-            .add_function(&name, f64_ty.fn_type(&param_tys, false), None);
+            .add_function(name, f64_ty.fn_type(&param_tys, false), None);
         self.mark_nounwind(fv);
-        self.functions.insert(name.clone(), fv);
+        self.functions.insert(name.to_string(), fv);
 
         for p in f.params.items.iter() {
             let pname = binding_name(&p.pattern);
@@ -622,9 +897,14 @@ impl<'ctx> Gen<'ctx> {
 
     pub(crate) fn define_function(&mut self, f: &Function<'_>) -> Result<()> {
         let name = function_name(f)?;
+        self.define_function_as(&name, f)
+    }
+
+    /// Define under an explicit (possibly synthetic) name.
+    pub(crate) fn define_function_as(&mut self, name: &str, f: &Function<'_>) -> Result<()> {
         let fv = *self
             .functions
-            .get(&name)
+            .get(name)
             .ok_or_else(|| anyhow!("function `{name}` was not pre-declared"))?;
 
         let entry = self.context.append_basic_block(fv, "entry");
@@ -681,6 +961,7 @@ pub(crate) mod expr;
 pub(crate) mod fold;
 pub(crate) mod generator;
 pub(crate) mod heap;
+pub(crate) mod imports;
 pub(crate) mod object;
 pub(crate) mod shape;
 pub(crate) mod stmt;

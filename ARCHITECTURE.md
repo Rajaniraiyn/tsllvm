@@ -19,6 +19,8 @@ const-fold → Inkwell LLVM IR → TargetMachine object → `cc` link.
 | Perry | Inline hot ops, never opaque calls | Arithmetic, `console.*`, bump-alloc lower to inline IR | done |
 | Perry | NaN-boxed 64-bit dynamic value | Doubles inline; objects/strings/bools in NaN payloads | planned (post-`f64` core) |
 | scriptc | 3-tier honesty | Native fast path / dynamic fallback / clear "unsupported" error (never silent miscompile) | done (tier 1; tiers 2–3 planned) |
+| Deno/Bun | `import.meta.main` entry guard | Per-module constant folded at compile time; no invented main API | done |
+| ES2026 | static module syntax | AOT mini-bundler: named/default/side-effect imports, topo evaluation, collision + cycle errors; namespace/dynamic/deferred need loader | done (static subset) |
 
 ## Non-goals for V0
 

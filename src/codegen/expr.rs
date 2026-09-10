@@ -92,6 +92,17 @@ impl<'ctx> Gen<'ctx> {
             }
             Expression::StaticMemberExpression(sm) => {
                 let prop = sm.property.name.as_str();
+                // Standard entry guard: `if (import.meta.main) { … }`.
+                // True in the bundle entry, false in dependencies —
+                // constant-folded per module, so dead sides prune.
+                if matches!(&sm.object, Expression::ImportMeta(_)) {
+                    if prop == "main" {
+                        return Ok(Val::Num(self.const_f64(f64::from(u8::from(
+                            self.is_entry(),
+                        )))));
+                    }
+                    anyhow::bail!("import.meta only exposes .main in V0");
+                }
                 // `Math.PI`, … (console.* never reaches here: call
                 // callees are intercepted in `compile_call`).
                 if let Expression::Identifier(obj) = &sm.object {
@@ -136,6 +147,27 @@ impl<'ctx> Gen<'ctx> {
             Expression::StringLiteral(_)
             | Expression::TemplateLiteral(_) => {
                 anyhow::bail!("strings are values only as console.* args in V0")
+            }
+            Expression::ImportMeta(_) => {
+                anyhow::bail!("bare import.meta unsupported (use import.meta.main)")
+            }
+            // `import(x)` — the dynamic-import keyword form. Lowering entry
+            // is reserved here so the future async module loader plugs in
+            // without touching call sites; today it diagnoses precisely.
+            Expression::ImportExpression(ie) => {
+                let what = match &ie.source {
+                    Expression::StringLiteral(s) => {
+                        format!("import({:?})", s.value.as_str())
+                    }
+                    _ => "import(dynamic source)".to_string(),
+                };
+                if ie.phase.is_some() {
+                    anyhow::bail!("{what}: deferred imports need the async loader (planned)");
+                }
+                if ie.options.is_some() {
+                    anyhow::bail!("{what}: import options need the async loader (planned)");
+                }
+                anyhow::bail!("{what}: dynamic import() needs the async module loader (planned after async support — use static import)")
             }
             Expression::YieldExpression(_) => {
                 anyhow::bail!("yield outside a generator body (or nested — keep yields top-level)")

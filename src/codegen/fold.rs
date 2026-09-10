@@ -145,6 +145,12 @@ pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) 
             collect_calls_expr(&ce.alternate, out);
         }
         Expression::AssignmentExpression(ae) => collect_calls_expr(&ae.right, out),
+        Expression::ImportExpression(ie) => {
+            collect_calls_expr(&ie.source, out);
+            if let Some(o) = &ie.options {
+                collect_calls_expr(o, out);
+            }
+        }
         Expression::YieldExpression(y) => {
             if let Some(a) = &y.argument {
                 collect_calls_expr(a, out);

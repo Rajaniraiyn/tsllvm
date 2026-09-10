@@ -8,6 +8,7 @@
 //! tracked in [`types`] so later versions can split into `i32` / `f64` /
 //! tagged-union paths without changing the frontend.
 
+pub mod bundler;
 pub mod codegen;
 pub mod frontend;
 pub mod gc;

@@ -90,10 +90,16 @@ impl<'ctx> Gen<'ctx> {
     }
 
     pub(crate) fn compile_var_decl(&mut self, decl: &VariableDeclaration<'_>) -> Result<()> {
+        // Top-level bindings join the bundle-wide claim set so
+        // cross-module collisions are loud, not silent.
+        let top_level = self.scopes.len() == 1;
         for d in decl.declarations.iter() {
             let name = binding_name(&d.id);
             if name == "<destructuring-unsupported>" {
                 anyhow::bail!("destructuring not supported in V0");
+            }
+            if top_level {
+                self.claim(&name)?;
             }
             let annotated = d
                 .type_annotation

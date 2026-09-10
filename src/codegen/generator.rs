@@ -267,6 +267,13 @@ fn check_no_nested_yield(e: &Expression<'_>) -> Result<()> {
             check_no_nested_yield(&ce.alternate)
         }
         Expression::AssignmentExpression(ae) => check_no_nested_yield(&ae.right),
+        Expression::ImportExpression(ie) => {
+            check_no_nested_yield(&ie.source)?;
+            if let Some(o) = &ie.options {
+                check_no_nested_yield(o)?;
+            }
+            Ok(())
+        }
         Expression::ParenthesizedExpression(p) => check_no_nested_yield(&p.expression),
         _ => Ok(()),
     }
@@ -350,6 +357,7 @@ pub(crate) fn declare(gen: &mut Gen<'_>, gname: &str, f: &Function<'_>) -> Resul
     if gen.functions.contains_key(gname) {
         anyhow::bail!("`{gname}` defined as both function and generator");
     }
+    gen.claim(gname)?;
     let fname = format!("{gname}$resume");
     if gen.module.get_function(&fname).is_none() {
         let ptr = gen.context.ptr_type(AddressSpace::default());
@@ -453,7 +461,7 @@ pub(crate) fn define(gen: &mut Gen<'_>, gname: &str, f: &Function<'_>) -> Result
 
     // One block per statement boundary + terminal done block.
     let mut blocks = Vec::with_capacity(n + 1);
-    for k in 0..=n {
+    for _k in 0..=n {
         blocks.push(gen.context.append_basic_block(fv, "gen.step"));
     }
     // Dispatch on resume index.

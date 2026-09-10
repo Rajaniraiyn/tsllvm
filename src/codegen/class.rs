@@ -55,6 +55,10 @@ pub(crate) fn collect<'a>(
         if super::collections::is_reserved(&name) {
             anyhow::bail!("`{name}` is a reserved native class (Set/Map/Object/…)");
         }
+        gen.claim(&name)?;
+        if super::collections::is_reserved(&name) {
+            anyhow::bail!("`{name}` is a reserved native class (Set/Map/Object/…)");
+        }
         if c.heritage.is_some() {
             anyhow::bail!("class `{name}` uses extends (inheritance planned, not in V0)");
         }

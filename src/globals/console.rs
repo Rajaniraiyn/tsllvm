@@ -77,6 +77,46 @@ impl Global for Console {
                     .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
                 continue;
             }
+            // `import.meta.url` / `filename` / `dirname`: compile-time
+            // path constants — printable directly (no string values yet).
+            if let Expression::StaticMemberExpression(sm) = e {
+                if matches!(&sm.object, Expression::ImportMeta(_)) {
+                    let prop = sm.property.name.as_str();
+                    let path = gen.module_paths[gen.module_idx].clone();
+                    let text = match prop {
+                        "url" => format!("file://{path}"),
+                        "filename" => path,
+                        "dirname" => std::path::Path::new(&path)
+                            .parent()
+                            .map_or_else(
+                                || ".".to_string(),
+                                |p| p.display().to_string(),
+                            ),
+                        _ => {
+                            anyhow::bail!("import.meta only exposes .main/.url/.filename/.dirname in V0")
+                        }
+                    };
+                    let fmt = gen
+                        .builder
+                        .build_global_string_ptr(
+                            format!("{prefix}%s{suffix}").as_str(),
+                            "fmt.meta",
+                        )
+                        .map_err(|e| anyhow::anyhow!("fmt: {e:?}"))?;
+                    let val = gen
+                        .builder
+                        .build_global_string_ptr(text.as_str(), "meta.arg")
+                        .map_err(|e| anyhow::anyhow!("str: {e:?}"))?;
+                    gen.builder
+                        .build_call(
+                            printf,
+                            &[fmt.as_pointer_value().into(), val.as_pointer_value().into()],
+                            "log.meta",
+                        )
+                        .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
+                    continue;
+                }
+            }
             // Booleans print as true/false (spec), not 1/0.
             if let Expression::BooleanLiteral(b) = e {
                 let word = if b.value { "true" } else { "false" };

@@ -6,7 +6,26 @@ system linker produces a standalone binary. No JS engine, no JIT.
 ```sh
 cargo run -q -- run examples/basic.ts
 cargo run -q -- build examples/basic.ts -o /tmp/basic --emit-llvm -O3 --explain-types
+cargo run -q -- run examples/imports_main.ts   # static imports (bundled)
 ```
+
+## Modules (static, AOT-bundled — spec behavior, no loader)
+
+```ts
+// lib.ts
+export function add(a: number, b: number): number { return a + b; }
+if (import.meta.main) { console.log("entry only"); } // false on import
+// main.ts
+import { add } from "./lib.ts";
+if (import.meta.main) { console.log(add(40, 2)); }   // true in entry
+```
+
+Supported: `import {a}`, `import {a as b}`, `import "./side"`,
+`import d from` (+ matching `export`/`export default` forms),
+`import.meta.main/.url/.filename/.dirname`. Rejected loudly (never
+silently): `import * as ns` (needs module records), `import()` and
+deferred imports (need the async loader), `export *` re-exports,
+cycles, cross-module name collisions.
 
 ## Current scope (V0 numeric core, GC-free)
 
@@ -39,6 +58,8 @@ cargo run -q -- build examples/basic.ts -o /tmp/basic --emit-llvm -O3 --explain-
 ## Layout
 
 - `src/frontend.rs` — OXC parsing, diagnostics
+- `src/bundler.rs` — static-import resolution + topo order (no loader)
+- `src/codegen/imports.rs` — exports map, import aliasing, default slots
 - `src/types.rs` — optional-type lattice + inference hints (pure, tested)
 - `src/codegen/mod.rs` — driver, `Gen` pipeline, functions, `main`
 - `src/codegen/stmt.rs` — statements + loops

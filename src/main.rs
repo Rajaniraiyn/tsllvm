@@ -88,13 +88,8 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Check { file, explain_types } => {
-            let src = fs::read_to_string(&file)
-                .with_context(|| format!("read {}", file.display()))?;
             let compiler = Compiler::new(OptLevel::Default, explain_types);
-            let out = compiler.compile_source(
-                &src,
-                &file.to_string_lossy(),
-            )?;
+            let out = compiler.compile_entry(&file.to_string_lossy(), None)?;
             println!("{}", out.llvm_ir);
             for w in &out.warnings {
                 eprintln!("[parse warning]\n{w}");
@@ -136,17 +131,13 @@ fn build(
     opt: OptArg,
     explain_types: bool,
 ) -> Result<()> {
-    let src =
-        fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
     let dir = tempfile::tempdir().context("tempdir")?;
     let obj = dir.path().join("out.o");
     let obj_str = obj.to_string_lossy().into_owned();
     let compiler = Compiler::new(opt.to_opt_level(), explain_types);
-    let compiled = compiler.compile_object(
-        &src,
+    let compiled = compiler.compile_entry(
         &file.to_string_lossy(),
-        &obj_str,
-        opt.to_inkwell(),
+        Some((&obj_str, opt.to_inkwell())),
     )?;
 
     for w in &compiled.warnings {
