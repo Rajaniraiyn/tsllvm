@@ -25,7 +25,6 @@ pub(crate) fn is_erasable(s: &Statement<'_>) -> bool {
         s,
         Statement::TSTypeAliasDeclaration(_)
             | Statement::TSInterfaceDeclaration(_)
-            | Statement::TSEnumDeclaration(_)
             | Statement::TSExternalModuleDeclaration(_)
             | Statement::TSNamespaceDeclaration(_)
             | Statement::TSGlobalDeclaration(_)
@@ -284,6 +283,26 @@ pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) 
             collect_calls_expr(&ce.alternate, out);
         }
         Expression::AssignmentExpression(ae) => collect_calls_expr(&ae.right, out),
+        Expression::ChainExpression(ce) => match &ce.expression {
+            ChainElement::CallExpression(c) => {
+                if let Expression::Identifier(id) = &c.callee {
+                    out.insert(id.name.as_str().to_string());
+                }
+                for a in c.arguments.iter() {
+                    if let Some(ae) = a.as_expression() {
+                        collect_calls_expr(ae, out);
+                    }
+                }
+            }
+            ChainElement::StaticMemberExpression(sm) => {
+                collect_calls_expr(&sm.object, out);
+            }
+            ChainElement::ComputedMemberExpression(cm) => {
+                collect_calls_expr(&cm.object, out);
+                collect_calls_expr(&cm.expression, out);
+            }
+            _ => {}
+        },
         Expression::ImportExpression(ie) => {
             collect_calls_expr(&ie.source, out);
             if let Some(o) = &ie.options {
@@ -380,6 +399,10 @@ pub(crate) fn stmt_name(s: &Statement<'_>) -> &'static str {
         Statement::ForStatement(_) => "ForStatement",
         Statement::ClassDeclaration(_) => "ClassDeclaration",
         Statement::SwitchStatement(_) => "SwitchStatement",
+        Statement::DoWhileStatement(_) => "DoWhileStatement",
+        Statement::ForOfStatement(_) => "ForOfStatement",
+        Statement::ForInStatement(_) => "ForInStatement",
+        Statement::TSEnumDeclaration(_) => "TSEnumDeclaration",
         Statement::TryStatement(_) => "TryStatement",
         _ => "other",
     }

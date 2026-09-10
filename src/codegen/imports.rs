@@ -54,6 +54,10 @@ pub(crate) fn module_exports(
                         insert(name.clone(), name);
                     }
                 }
+                Declaration::TSEnumDeclaration(d) => {
+                    let name = d.id.name.as_str().to_string();
+                    insert(name.clone(), name);
+                }
                 _ => {}
             },
             Statement::ExportNamedDeclaration(e) => {
@@ -161,6 +165,22 @@ fn alias_binding(
     let Some(canon) = exports.get(remote).cloned() else {
         anyhow::bail!("module does not export `{remote}`")
     };
+    // Enum aliasing re-keys every member (`import {E}` → local `F`
+    // makes `F.A` work). Members are constants — no slots to copy.
+    if gen.enums.contains(&canon) {
+        let prefix = format!("{canon}.");
+        let members: Vec<(String, f64)> = gen
+            .enum_consts
+            .iter()
+            .filter(|(k, _)| k.starts_with(&prefix))
+            .map(|(k, v)| (k[prefix.len()..].to_string(), *v))
+            .collect();
+        gen.enums.insert(local.to_string());
+        for (m, v) in members {
+            gen.enum_consts.insert(format!("{local}.{m}"), v);
+        }
+        return Ok(());
+    }
     if gen.generators.contains(&canon) {
         anyhow::bail!("generator `{remote}` cannot cross modules in V0 (inline it)");
     }

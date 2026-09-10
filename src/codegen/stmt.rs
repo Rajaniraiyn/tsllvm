@@ -77,16 +77,16 @@ impl<'ctx> Gen<'ctx> {
             }
             Statement::IfStatement(is) => self.compile_if(is),
             Statement::WhileStatement(ws) => self.compile_while(ws),
+            Statement::DoWhileStatement(dw) => self.compile_do_while(dw),
+            Statement::SwitchStatement(sw) => self.compile_switch(sw),
             Statement::ForStatement(fs) => self.compile_for(fs),
             Statement::ForOfStatement(fs) => self.compile_for_of(fs),
+            Statement::ForInStatement(fi) => self.compile_for_in(fi),
             Statement::BreakStatement(_) | Statement::ContinueStatement(_) => {
                 anyhow::bail!("break/continue only inside for/while")
             }
-            Statement::SwitchStatement(_)
-            | Statement::TryStatement(_)
+            Statement::TryStatement(_)
             | Statement::ThrowStatement(_)
-            | Statement::DoWhileStatement(_)
-            | Statement::ForInStatement(_)
             | Statement::LabeledStatement(_)
             | Statement::WithStatement(_) => {
                 anyhow::bail!("unsupported statement in V0: {}", stmt_name(stmt))
@@ -293,7 +293,9 @@ impl<'ctx> Gen<'ctx> {
         let outer = self.scopes.len();
         self.push_scope();
         let body_d = self.scopes.len();
-        let r = self.compile_loop_body(&ws.body, cond_bb, end_bb, outer, body_d);
+        self.cont_stack.push((cond_bb, body_d));
+        let r = self.compile_loop_body(&ws.body, end_bb, outer);
+        self.cont_stack.pop();
         if r.is_ok() && self.needs_terminator() {
             // Normal iteration end disposes iteration-scope resources.
             self.dispose_to(body_d - 1)?;
@@ -347,7 +349,9 @@ impl<'ctx> Gen<'ctx> {
         self.builder.position_at_end(body_bb);
         self.push_scope();
         let body_d = self.scopes.len();
-        let r = self.compile_loop_body(&fs.body, latch_bb, end_bb, outer, body_d);
+        self.cont_stack.push((latch_bb, body_d));
+        let r = self.compile_loop_body(&fs.body, end_bb, outer);
+        self.cont_stack.pop();
         if r.is_ok() && self.needs_terminator() {
             self.dispose_to(body_d - 1)?;
         }
@@ -386,10 +390,8 @@ impl<'ctx> Gen<'ctx> {
     pub(crate) fn compile_loop_body(
         &mut self,
         stmt: &Statement<'_>,
-        cont_bb: inkwell::basic_block::BasicBlock<'ctx>,
         break_bb: inkwell::basic_block::BasicBlock<'ctx>,
         outer: usize,
-        body_d: usize,
     ) -> Result<()> {
         match stmt {
             Statement::BreakStatement(_) => {
@@ -400,15 +402,21 @@ impl<'ctx> Gen<'ctx> {
                 Ok(())
             }
             Statement::ContinueStatement(_) => {
-                self.dispose_to(body_d - 1)?;
+                // Innermost enclosing loop (switches are transparent).
+                let (cont, cbody_d) = self
+                    .cont_stack
+                    .last()
+                    .copied()
+                    .ok_or_else(|| anyhow!("continue outside a loop"))?;
+                self.dispose_to(cbody_d - 1)?;
                 self.builder
-                    .build_unconditional_branch(cont_bb)
+                    .build_unconditional_branch(cont)
                     .map_err(|e| anyhow!("continue: {e:?}"))?;
                 Ok(())
             }
             Statement::BlockStatement(block) => {
                 for s in block.body.iter() {
-                    self.compile_loop_body(s, cont_bb, break_bb, outer, body_d)?;
+                    self.compile_loop_body(s, break_bb, outer)?;
                     if !self.needs_terminator() {
                         break;
                     }
@@ -425,7 +433,7 @@ impl<'ctx> Gen<'ctx> {
                     .build_conditional_branch(cond, then_bb, else_bb)
                     .map_err(|e| anyhow!("if br: {e:?}"))?;
                 self.builder.position_at_end(then_bb);
-                self.compile_loop_body(&is.consequent, cont_bb, break_bb, outer, body_d)?;
+                self.compile_loop_body(&is.consequent, break_bb, outer)?;
                 if self.needs_terminator() {
                     self.builder
                         .build_unconditional_branch(merge_bb)
@@ -433,7 +441,7 @@ impl<'ctx> Gen<'ctx> {
                 }
                 self.builder.position_at_end(else_bb);
                 if let Some(alt) = &is.alternate {
-                    self.compile_loop_body(alt, cont_bb, break_bb, outer, body_d)?;
+                    self.compile_loop_body(alt, break_bb, outer)?;
                 }
                 if self.needs_terminator() {
                     self.builder
@@ -617,11 +625,14 @@ impl<'ctx> Gen<'ctx> {
         let body_d = self.scopes.len();
         self.push_scope();
         let inner_d = self.scopes.len();
-        if let Err(e) = self.compile_loop_body(&fs.body, latch, end, outer, inner_d) {
+        self.cont_stack.push((latch, inner_d));
+        if let Err(e) = self.compile_loop_body(&fs.body, end, outer) {
+            self.cont_stack.pop();
             self.pop_scope();
             self.pop_scope();
             return Err(e);
         }
+        self.cont_stack.pop();
         if self.needs_terminator() {
             self.dispose_to(inner_d - 1)?;
         }
@@ -768,11 +779,14 @@ impl<'ctx> Gen<'ctx> {
             .map_err(|e| anyhow!("gen-for store: {e:?}"))?;
         self.push_scope();
         let inner_d = self.scopes.len();
-        if let Err(e) = self.compile_loop_body(&fs.body, latch, end, outer, inner_d) {
+        self.cont_stack.push((latch, inner_d));
+        if let Err(e) = self.compile_loop_body(&fs.body, end, outer) {
+            self.cont_stack.pop();
             self.pop_scope();
             self.pop_scope();
             return Err(e);
         }
+        self.cont_stack.pop();
         if self.needs_terminator() {
             self.dispose_to(inner_d - 1)?;
         }
@@ -786,6 +800,276 @@ impl<'ctx> Gen<'ctx> {
         self.builder
             .build_unconditional_branch(header)
             .map_err(|e| anyhow!("gen-for back: {e:?}"))?;
+        self.builder.position_at_end(end);
+        if self.needs_terminator() {
+            self.dispose_to(outer)?;
+        }
+        self.pop_scope();
+        Ok(())
+    }
+
+    /// `do { } while (t)` — body runs first; `continue` re-tests.
+    pub(crate) fn compile_do_while(&mut self, dw: &DoWhileStatement<'_>) -> Result<()> {
+        let parent = self.current_fn()?;
+        let body_bb = self.context.append_basic_block(parent, "do.body");
+        let cond_bb = self.context.append_basic_block(parent, "do.cond");
+        let end_bb = self.context.append_basic_block(parent, "do.end");
+        self.builder
+            .build_unconditional_branch(body_bb)
+            .map_err(|e| anyhow!("do entry: {e:?}"))?;
+
+        self.builder.position_at_end(body_bb);
+        let outer = self.scopes.len();
+        self.push_scope();
+        let body_d = self.scopes.len();
+        self.cont_stack.push((cond_bb, body_d));
+        let r = self.compile_loop_body(&dw.body, end_bb, outer);
+        self.cont_stack.pop();
+        if r.is_ok() && self.needs_terminator() {
+            self.dispose_to(body_d - 1)?;
+        }
+        self.pop_scope();
+        r?;
+        if self.needs_terminator() {
+            self.builder
+                .build_unconditional_branch(cond_bb)
+                .map_err(|e| anyhow!("do backedge: {e:?}"))?;
+        }
+
+        self.builder.position_at_end(cond_bb);
+        let cond = self.truthy(&dw.test, "docond")?;
+        self.builder
+            .build_conditional_branch(cond, body_bb, end_bb)
+            .map_err(|e| anyhow!("do branch: {e:?}"))?;
+        self.builder.position_at_end(end_bb);
+        Ok(())
+    }
+
+    /// `switch (d) { case v: …; default: … }` with fallthrough.
+    /// Discriminant and case tests are numbers; tests evaluate in order
+    /// until the first match (spec), then bodies run with fallthrough.
+    /// `break` exits the switch; `continue` targets the outer loop.
+    pub(crate) fn compile_switch(&mut self, sw: &SwitchStatement<'_>) -> Result<()> {
+        let parent = self.current_fn()?;
+        let disc = expect_num(self.compile_expression(&sw.discriminant)?, "switch")?;
+        let end_bb = self.context.append_basic_block(parent, "switch.end");
+
+        // Selection chain: one check block per case + default handling.
+        let mut case_bbs = Vec::with_capacity(sw.cases.len());
+        for _ in sw.cases.iter() {
+            case_bbs.push(self.context.append_basic_block(parent, "switch.case"));
+        }
+        let mut default_bb = None;
+        let mut check_bb = self.context.append_basic_block(parent, "switch.check");
+        self.builder
+            .build_unconditional_branch(check_bb)
+            .map_err(|e| anyhow!("switch entry: {e:?}"))?;
+        for (i, case) in sw.cases.iter().enumerate() {
+            self.builder.position_at_end(check_bb);
+            match &case.test {
+                Some(t) => {
+                    let tv = expect_num(self.compile_expression(t)?, "case")?;
+                    let m = self
+                        .builder
+                        .build_float_compare(
+                            inkwell::FloatPredicate::OEQ,
+                            disc,
+                            tv,
+                            "switch.eq",
+                        )
+                        .map_err(|e| anyhow!("switch cmp: {e:?}"))?;
+                    let next =
+                        self.context.append_basic_block(parent, "switch.check");
+                    self.builder
+                        .build_conditional_branch(m, case_bbs[i], next)
+                        .map_err(|e| anyhow!("switch br: {e:?}"))?;
+                    check_bb = next;
+                }
+                None => {
+                    if default_bb.is_some() {
+                        anyhow::bail!("multiple default clauses in switch");
+                    }
+                    default_bb = Some(case_bbs[i]);
+                    // Default participates in fallthrough position but
+                    // selection continues past it.
+                }
+            }
+        }
+        self.builder.position_at_end(check_bb);
+        self.builder
+            .build_unconditional_branch(default_bb.unwrap_or(end_bb))
+            .map_err(|e| anyhow!("switch default: {e:?}"))?;
+
+        // Bodies run linearly with fallthrough; one shared scope.
+        let outer = self.scopes.len();
+        self.push_scope();
+        let n = sw.cases.len();
+        for (i, case) in sw.cases.iter().enumerate() {
+            self.builder.position_at_end(case_bbs[i]);
+            let r = self.compile_case_body(&case.consequent, end_bb, outer);
+            if r.is_err() {
+                self.pop_scope();
+                return r;
+            }
+            if self.needs_terminator() {
+                // Fallthrough (or trailing break out).
+                let next = if i + 1 < n { case_bbs[i + 1] } else { end_bb };
+                self.builder
+                    .build_unconditional_branch(next)
+                    .map_err(|e| anyhow!("switch fallthrough: {e:?}"))?;
+            }
+        }
+        if self.needs_terminator() {
+            self.dispose_to(outer)?;
+        }
+        self.pop_scope();
+
+        self.builder.position_at_end(end_bb);
+        Ok(())
+    }
+
+    /// Case-body statements: `break` exits the switch, `continue`
+    /// resolves lazily against the enclosing loop stack.
+    fn compile_case_body(
+        &mut self,
+        stmts: &[Statement<'_>],
+        end_bb: inkwell::basic_block::BasicBlock<'ctx>,
+        outer: usize,
+    ) -> Result<()> {
+        for s in stmts.iter() {
+            // `break` exits the switch; `continue` needs the outer loop.
+            // Thread outer depths: break abandons the switch scope.
+            self.compile_loop_body(s, end_bb, outer)?;
+            if !self.needs_terminator() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// `for (i in arr)` yields numeric indices; objects need string
+    /// keys (planned with string values).
+    pub(crate) fn compile_for_in(&mut self, fi: &ForInStatement<'_>) -> Result<()> {
+        let base = match self.compile_expression(&fi.right)? {
+            Val::Arr(p) => p,
+            Val::Obj { .. } => {
+                anyhow::bail!("for-in over objects needs string keys (planned)")
+            }
+            Val::Num(_) => anyhow::bail!("for-in needs an object or array"),
+        };
+        // Loop variable (fresh `let` or existing), always numeric here.
+        self.push_scope();
+        let varslot = match &fi.left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                if decl.declarations.len() != 1 {
+                    anyhow::bail!("for-in takes exactly one binding");
+                }
+                let d = &decl.declarations[0];
+                let name = binding_name(&d.id);
+                if d.init.is_some() {
+                    anyhow::bail!("for-in binding takes no initializer");
+                }
+                let a = self.alloca_entry(&name)?;
+                let slot = Self::num_slot(a);
+                self.declare_var(name, slot);
+                slot
+            }
+            _ => match fi.left.as_assignment_target() {
+                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
+                    let name = id.name.as_str().to_string();
+                    let slot = *self
+                        .vars
+                        .get(&name)
+                        .ok_or_else(|| anyhow!("for-in over undefined variable `{name}`"))?;
+                    if slot.kind != ValKind::Num {
+                        anyhow::bail!("for-in yields numbers in V0");
+                    }
+                    slot
+                }
+                _ => anyhow::bail!("for-in needs `let x` or a plain variable"),
+            },
+        };
+
+        let parent = self.current_fn()?;
+        let i64t = self.context.i64_type();
+        let outer = self.scopes.len();
+        let idx_ptr = self.alloca_entry("forin.idx")?;
+        self.builder
+            .build_store(idx_ptr, i64t.const_zero())
+            .map_err(|e| anyhow!("for-in store: {e:?}"))?;
+        let header = self.context.append_basic_block(parent, "forin.cond");
+        let body_bb = self.context.append_basic_block(parent, "forin.body");
+        let latch = self.context.append_basic_block(parent, "forin.latch");
+        let end = self.context.append_basic_block(parent, "forin.end");
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("for-in entry: {e:?}"))?;
+
+        self.builder.position_at_end(header);
+        let i = self
+            .builder
+            .build_load(i64t, idx_ptr, "forin.i")
+            .map_err(|e| anyhow!("for-in load: {e:?}"))?;
+        let i = match i {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("for-in counter is not i64: {other:?}"),
+        };
+        let len = crate::codegen::array::len_value(self, base)?;
+        let more = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::ULT, i, len, "forin.more")
+            .map_err(|e| anyhow!("for-in cmp: {e:?}"))?;
+        self.builder
+            .build_conditional_branch(more, body_bb, end)
+            .map_err(|e| anyhow!("for-in branch: {e:?}"))?;
+
+        self.builder.position_at_end(body_bb);
+        let idx_f = self
+            .builder
+            .build_unsigned_int_to_float(i, self.context.f64_type(), "forin.idx")
+            .map_err(|e| anyhow!("for-in cvt: {e:?}"))?;
+        self.builder
+            .build_store(varslot.ptr, idx_f)
+            .map_err(|e| anyhow!("for-in store: {e:?}"))?;
+        self.push_scope();
+        let inner_d = self.scopes.len();
+        self.cont_stack.push((latch, inner_d));
+        if let Err(e) = self.compile_loop_body(&fi.body, end, outer) {
+            self.cont_stack.pop();
+            self.pop_scope();
+            self.pop_scope();
+            return Err(e);
+        }
+        if self.needs_terminator() {
+            self.dispose_to(inner_d - 1)?;
+        }
+        self.pop_scope();
+        if self.needs_terminator() {
+            self.builder
+                .build_unconditional_branch(latch)
+                .map_err(|e| anyhow!("for-in latch: {e:?}"))?;
+        }
+
+        self.builder.position_at_end(latch);
+        let cur = self
+            .builder
+            .build_load(i64t, idx_ptr, "forin.cur")
+            .map_err(|e| anyhow!("for-in load: {e:?}"))?;
+        let cur = match cur {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("for-in counter is not i64: {other:?}"),
+        };
+        let inc = self
+            .builder
+            .build_int_add(cur, i64t.const_int(1, false), "forin.inc")
+            .map_err(|e| anyhow!("for-in inc: {e:?}"))?;
+        self.builder
+            .build_store(idx_ptr, inc)
+            .map_err(|e| anyhow!("for-in store: {e:?}"))?;
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("for-in back: {e:?}"))?;
+
         self.builder.position_at_end(end);
         if self.needs_terminator() {
             self.dispose_to(outer)?;

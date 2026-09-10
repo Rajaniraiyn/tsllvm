@@ -90,6 +90,9 @@ pub(crate) fn collect<'a>(
         for el in c.body.body.iter() {
             match el {
                 ClassElement::PropertyDefinition(p) => {
+                    if !p.decorators.is_empty() {
+                        anyhow::bail!("decorators unsupported in V0 (class `{name}`)");
+                    }
                     if p.r#static {
                         anyhow::bail!("static fields unsupported in V0 (class `{name}`)");
                     }
@@ -142,6 +145,9 @@ pub(crate) fn collect<'a>(
                     });
                 }
                 ClassElement::MethodDefinition(m) => {
+                    if !m.decorators.is_empty() {
+                        anyhow::bail!("decorators unsupported in V0 (class `{name}`)");
+                    }
                     if m.r#static {
                         anyhow::bail!("static methods unsupported in V0 (class `{name}`)");
                     }

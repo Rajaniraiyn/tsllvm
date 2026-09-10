@@ -147,7 +147,7 @@ pub(crate) fn store_unchecked<'ctx>(
     Ok(())
 }
 
-fn expect_arr<'ctx>(v: Val<'ctx>, ctx: &str) -> Result<PointerValue<'ctx>> {
+pub(crate) fn expect_arr<'ctx>(v: Val<'ctx>, ctx: &str) -> Result<PointerValue<'ctx>> {
     match v {
         Val::Arr(p) => Ok(p),
         Val::Num(_) => anyhow::bail!("{ctx}: expected number[], found number"),
@@ -483,6 +483,15 @@ pub(crate) fn lower_load<'ctx>(
 ) -> Result<FloatValue<'ctx>> {
     let base = expect_arr(gen.compile_expression(&cm.object)?, "index base")?;
     let idx_f = expect_num(gen.compile_expression(&cm.expression)?, "index")?;
+    lower_load_by(gen, base, idx_f)
+}
+
+/// Bounds-checked load from a known base (shared with `?.`).
+pub(crate) fn lower_load_by<'ctx>(
+    gen: &mut Gen<'ctx>,
+    base: PointerValue<'ctx>,
+    idx_f: FloatValue<'ctx>,
+) -> Result<FloatValue<'ctx>> {
     let idx_i = checked_index(gen, base, idx_f)?;
     let data = data_ptr(gen, base)?;
     let ep = unsafe {

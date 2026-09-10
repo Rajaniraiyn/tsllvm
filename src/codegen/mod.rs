@@ -188,6 +188,9 @@ impl Compiler {
             escaped: HashSet::new(),
             stack_ok: false,
             using_stack: Vec::new(),
+            cont_stack: Vec::new(),
+            enum_consts: HashMap::new(),
+            enums: HashSet::new(),
         };
         gen.declare_printf();
         let paths: Vec<String> = modules.iter().map(|(p, _)| p.clone()).collect();
@@ -267,6 +270,13 @@ pub(crate) struct Gen<'ctx> {
     pub(crate) stack_ok: bool,
     /// Live `using` bindings (explicit resource management).
     pub(crate) using_stack: Vec<UsingEntry>,
+    /// Enclosing-loop `continue` targets (innermost last) with the
+    /// body depth used for iteration-scope disposal.
+    pub(crate) cont_stack: Vec<(inkwell::basic_block::BasicBlock<'ctx>, usize)>,
+    /// Const enum values (`Enum.Member` → double).
+    pub(crate) enum_consts: HashMap<String, f64>,
+    /// Declared enum names (for cross-module aliasing).
+    pub(crate) enums: HashSet<String>,
 }
 
 /// One live `using` binding: variable name + scope depth at declaration.
@@ -609,6 +619,8 @@ impl<'ctx> Gen<'ctx> {
                 classes: Vec::new(),
             };
             for stmt in program.body.iter() {
+                // Const enums register before any use (incl. imports).
+                enums::collect_stmt(self, stmt)?;
                 match stmt {
                     Statement::FunctionDeclaration(f) => {
                         if f.r#async {
@@ -883,6 +895,7 @@ impl<'ctx> Gen<'ctx> {
         match stmt {
             Statement::FunctionDeclaration(_)
             | Statement::ClassDeclaration(_)
+            | Statement::TSEnumDeclaration(_)
             | Statement::ExportNamedDeclaration(_)
             | Statement::ExportAllDeclaration(_)
             | Statement::ExportFromDeclaration(_)
@@ -1074,6 +1087,7 @@ impl<'ctx> Gen<'ctx> {
 pub(crate) mod array;
 pub(crate) mod class;
 pub(crate) mod collections;
+pub(crate) mod enums;
 pub(crate) mod expr;
 pub(crate) mod fold;
 pub(crate) mod generator;

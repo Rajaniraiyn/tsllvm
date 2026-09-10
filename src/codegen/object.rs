@@ -125,6 +125,16 @@ pub(crate) fn lower_load<'ctx>(
     prop: &str,
 ) -> Result<Val<'ctx>> {
     let (base, shape_id) = resolve(gen, obj)?;
+    lower_load_by_ptr(gen, base, shape_id, prop)
+}
+
+/// Field load from a known base (shared with `?.`, which pre-checks null).
+pub(crate) fn lower_load_by_ptr<'ctx>(
+    gen: &mut Gen<'ctx>,
+    base: PointerValue<'ctx>,
+    shape_id: u32,
+    prop: &str,
+) -> Result<Val<'ctx>> {
     let shape = gen.shapes[shape_id as usize].clone();
     let idx = shape.index(prop).ok_or_else(|| {
         anyhow!("no field `{prop}` (sealed shape: {})", shape.fields.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", "))
