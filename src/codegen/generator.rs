@@ -446,6 +446,13 @@ pub(crate) fn define(gen: &mut Gen<'_>, gname: &str, f: &Function<'_>) -> Result
         layout: lay.clone(),
     });
 
+    // Generator state is heap: every local outlives its resume segment,
+    // so nothing inside may stack-promote (would dangle after return).
+    let saved_escaped = std::mem::take(&mut gen.escaped);
+    for (n, _) in lay.fields.iter() {
+        gen.escaped.insert(n.clone());
+    }
+
     // Params live in state fields — bind them as variables up front so
     // body code reads them through the normal slot path.
     for pname in lay.params.iter() {
@@ -538,6 +545,7 @@ pub(crate) fn define(gen: &mut Gen<'_>, gname: &str, f: &Function<'_>) -> Result
     gen.vars = saved_vars;
     gen.scopes = saved_scopes;
     gen.state_mode = saved_state;
+    gen.escaped = saved_escaped;
     if let Some(bb) = caller_block {
         gen.builder.position_at_end(bb);
     }

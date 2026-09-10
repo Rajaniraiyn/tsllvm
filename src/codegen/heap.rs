@@ -63,6 +63,26 @@ pub(crate) fn ts_alloc<'ctx>(
     Ok(ptr)
 }
 
+/// Trap on a null object reference (explicit nil-safety — a null
+/// field reads as a diagnostic trap, never a segfault).
+pub(crate) fn check_nonnull<'ctx>(
+    gen: &mut Gen<'ctx>,
+    ptr: PointerValue<'ctx>,
+    what: &str,
+) -> Result<()> {
+    let i64t = gen.context.i64_type();
+    let addr = gen
+        .builder
+        .build_ptr_to_int(ptr, i64t, "null.addr")
+        .map_err(|e| anyhow!("ptrtoint: {e:?}"))?;
+    let ok = gen
+        .builder
+        .build_int_compare(IntPredicate::NE, addr, i64t.const_zero(), "null.ok")
+        .map_err(|e| anyhow!("null check: {e:?}"))?;
+    trap_unless(gen, ok, what)?;
+    Ok(())
+}
+
 /// If `ok` is false, trap; otherwise continue in a fresh block.
 pub(crate) fn trap_unless<'ctx>(
     gen: &mut Gen<'ctx>,

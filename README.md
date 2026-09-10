@@ -27,12 +27,21 @@ silently): `import * as ns` (needs module records), `import()` and
 deferred imports (need the async loader), `export *` re-exports,
 cycles, cross-module name collisions.
 
-## Current scope (V0 numeric core, GC-free)
+## Current scope (V0: strict subset, GC-free)
 
 - `let/const/var` with optional `: number` / `: boolean` (+ inference notes)
 - `function`, `return`, arithmetic, comparisons, `&&/||/??`, ternary, `++/--`
-- `if/else`, `while`, `for`, blocks, `break`/`continue`
-- `console.log/warn/error/info/debug(...)` + bare `print(...)` → native `printf`
+- `if/else`, `while`, C-style `for`, `for-of` (arrays/Sets/Maps/generators),
+  blocks, `break`/`continue`
+- `number[]` (bounds-checked, integer-exact), spread, objects (sealed
+  shapes, nested), classes (fields/ctor/methods/`new`/`this`, cycles via
+  self-annotations), `Set`/`Map` (SameValueZero, order-preserving),
+  generators (top-level-yield state machines, `next()`/`for-of`)
+- `using x = new C()` (scope-depth disposal, LIFO, `dispose()` protocol)
+- `console.log/warn/error/info/debug(...)` + `print(...)`, `Math.*`
+  (intrinsics) + constants, `new Object()`
+- Static imports (bundled) + `import.meta.main/.url/.filename/.dirname`;
+  `import()` reserved as the future async-loader keyword form
 - Top-level statements run in `main() -> i32`
 
 ## Design (vs perry-ts / scriptc / ts-aot)

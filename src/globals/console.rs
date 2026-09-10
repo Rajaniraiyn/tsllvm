@@ -140,7 +140,7 @@ impl Global for Console {
                     .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
                 continue;
             }
-            let v = gen.compile_expression(e)?;
+            let v = gen.with_stack_hint(true, |g| g.compile_expression(e))?;
             match v {
                 Val::Arr(arr) => {
                     crate::codegen::array::print_array(gen, prefix, arr, last)?;

@@ -321,7 +321,8 @@ fn copy_into<'ctx>(
     Ok(())
 }
 
-/// Fast path: all-constant literal (no spreads).
+/// Fast path: all-constant literal (no spreads). Stack-promotes when
+/// `stack_ok` (autofree: entry-block allocas die with the frame).
 fn lower_literal_fast<'ctx>(
     gen: &mut Gen<'ctx>,
     vals: &[FloatValue<'ctx>],
@@ -330,27 +331,52 @@ fn lower_literal_fast<'ctx>(
     let i64t = gen.context.i64_type();
     let st = struct_ty(gen);
 
-    let struct_size = st.size_of().expect("array struct is sized");
-    let sptr = heap::ts_alloc(gen, struct_size, "arr")?;
+    let (sptr, data) = if gen.stack_ok {
+        let sptr = gen.alloca_struct_entry(st, "arr.stack")?;
+        let data = gen.alloca_data_entry(len, "arr.data.stack")?;
+        let len_p = gen
+            .builder
+            .build_struct_gep(st, sptr, 0, "arr.len.p")
+            .map_err(|e| anyhow!("len gep: {e:?}"))?;
+        gen.builder
+            .build_store(len_p, i64t.const_int(len, false))
+            .map_err(|e| anyhow!("len store: {e:?}"))?;
+        let data_p = gen
+            .builder
+            .build_struct_gep(st, sptr, 1, "arr.data.p")
+            .map_err(|e| anyhow!("data gep: {e:?}"))?;
+        gen.builder
+            .build_store(data_p, data)
+            .map_err(|e| anyhow!("data store: {e:?}"))?;
+        gen.prune_notes
+            .push(format!("stack-promoted number[] ({len} elems, autofree)"));
+        (sptr, data)
+    } else {
+        let struct_size = st.size_of().expect("array struct is sized");
+        let sptr = heap::ts_alloc(gen, struct_size, "arr")?;
 
-    let len_p = gen
-        .builder
-        .build_struct_gep(st, sptr, 0, "arr.len.p")
-        .map_err(|e| anyhow!("len gep: {e:?}"))?;
-    gen.builder
-        .build_store(len_p, i64t.const_int(len, false))
-        .map_err(|e| anyhow!("len store: {e:?}"))?;
+        let len_p = gen
+            .builder
+            .build_struct_gep(st, sptr, 0, "arr.len.p")
+            .map_err(|e| anyhow!("len gep: {e:?}"))?;
+        gen.builder
+            .build_store(len_p, i64t.const_int(len, false))
+            .map_err(|e| anyhow!("len store: {e:?}"))?;
 
-    // Data store (min 8 bytes so the pointer is never null).
-    let nbytes = len.saturating_mul(8).max(8);
-    let data = heap::ts_alloc(gen, i64t.const_int(nbytes, false), "arr.data")?;
-    let data_p = gen
-        .builder
-        .build_struct_gep(st, sptr, 1, "arr.data.p")
-        .map_err(|e| anyhow!("data gep: {e:?}"))?;
-    gen.builder
-        .build_store(data_p, data)
-        .map_err(|e| anyhow!("data store: {e:?}"))?;
+        // Data store (min 8 bytes so the pointer is never null).
+        let nbytes = len.saturating_mul(8).max(8);
+        let data = heap::ts_alloc(gen, i64t.const_int(nbytes, false), "arr.data")?;
+        let data_p = gen
+            .builder
+            .build_struct_gep(st, sptr, 1, "arr.data.p")
+            .map_err(|e| anyhow!("data gep: {e:?}"))?;
+        gen.builder
+            .build_store(data_p, data)
+            .map_err(|e| anyhow!("data store: {e:?}"))?;
+        gen.prune_notes
+            .push(format!("heap number[] allocated ({len} elems)"));
+        (sptr, data)
+    };
 
     let f64t = gen.context.f64_type();
     for (i, v) in vals.iter().enumerate() {
@@ -367,8 +393,6 @@ fn lower_literal_fast<'ctx>(
             .build_store(ep, *v)
             .map_err(|e| anyhow!("elem store: {e:?}"))?;
     }
-    gen.prune_notes
-        .push(format!("heap number[] allocated ({len} elems)"));
     Ok(sptr)
 }
 
@@ -490,10 +514,10 @@ pub(crate) fn lower_store<'ctx>(
     let base = expect_arr(gen.compile_expression(&cm.object)?, "index base")?;
     let idx_f = expect_num(gen.compile_expression(&cm.expression)?, "index")?;
     let new_v = match op {
-        AssignmentOperator::Assign => expect_num(gen.compile_expression(rhs)?, "rhs")?,
+        AssignmentOperator::Assign => expect_num(gen.with_stack_hint(false, |g| g.compile_expression(rhs))?, "rhs")?,
         _ => {
             let cur = lower_load(gen, cm)?;
-            let rhs_v = expect_num(gen.compile_expression(rhs)?, "rhs")?;
+            let rhs_v = expect_num(gen.with_stack_hint(false, |g| g.compile_expression(rhs))?, "rhs")?;
             match op {
                 AssignmentOperator::Addition => gen
                     .builder

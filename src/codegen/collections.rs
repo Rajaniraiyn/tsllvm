@@ -86,38 +86,94 @@ fn empty_array<'ctx>(gen: &mut Gen<'ctx>) -> Result<PointerValue<'ctx>> {
     Ok(sptr)
 }
 
-/// `new Set()` / `new Set(number[])`.
+/// `new Set()` / `new Set(number[])` (deduped per `add` semantics).
 pub(crate) fn lower_new_set<'ctx>(
     gen: &mut Gen<'ctx>,
     args: &[Argument<'_>],
 ) -> Result<Val<'ctx>> {
     let shape_id = ensure_set(gen);
-    let items = match args {
-        [] => empty_array(gen)?,
-        [a] => {
-            let e = super::argument_to_expression(a)?;
-            let src = match gen.compile_expression(e)? {
-                Val::Arr(p) => p,
-                _ => anyhow::bail!("new Set(x) needs a number[] (got non-array)"),
-            };
-            // Copy (the set owns its backing store).
-            let n = array::len_value(gen, src)?;
-            let (dst, dst_data) = array::alloc_array(gen, n)?;
-            let src_data = array::data_ptr(gen, src)?;
-            copy_all(gen, src_data, dst_data, n)?;
-            let _ = dst_data;
-            dst
-        }
-        _ => anyhow::bail!("new Set() takes 0 or 1 arguments"),
-    };
     let st = gen.shapes[shape_id as usize].llvm_ty(gen);
-    let size = st.size_of().expect("sized");
-    let base = heap::ts_alloc(gen, size, "set")?;
+    let base = heap::ts_alloc(gen, st.size_of().expect("sized"), "set")?;
+    let items = empty_array(gen)?;
     let fp = super::shape::field_ptr(gen, st, base, 0, "set.items")?;
     gen.builder
         .build_store(fp, items)
         .map_err(|e| anyhow!("set store: {e:?}"))?;
+    if let [a] = args {
+        let e = super::argument_to_expression(a)?;
+        let src = match gen.compile_expression(e)? {
+            Val::Arr(p) => p,
+            _ => anyhow::bail!("new Set(x) needs a number[] (got non-array)"),
+        };
+        // Insert element-wise so duplicates collapse (spec).
+        let n = array::len_value(gen, src)?;
+        let src_data = array::data_ptr(gen, src)?;
+        let i64t = gen.context.i64_type();
+        let parent = gen.current_fn()?;
+        let pre = gen.builder.get_insert_block().expect("in block");
+        let header = gen.context.append_basic_block(parent, "set.init.header");
+        let body = gen.context.append_basic_block(parent, "set.init.body");
+        let exit = gen.context.append_basic_block(parent, "set.init.exit");
+        gen.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("set init: {e:?}"))?;
+        gen.builder.position_at_end(header);
+        let phi = gen
+            .builder
+            .build_phi(i64t, "set.init.i")
+            .map_err(|e| anyhow!("set init phi: {e:?}"))?;
+        phi.add_incoming(&[(&i64t.const_zero(), pre)]);
+        let i = match phi.as_basic_value() {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("set init counter is not i64: {other:?}"),
+        };
+        let more = gen
+            .builder
+            .build_int_compare(IntPredicate::ULT, i, n, "set.init.more")
+            .map_err(|e| anyhow!("set init cmp: {e:?}"))?;
+        gen.builder
+            .build_conditional_branch(more, body, exit)
+            .map_err(|e| anyhow!("set init br: {e:?}"))?;
+        gen.builder.position_at_end(body);
+        let el = array::load_unchecked(gen, src_data, i)?;
+        set_add(gen, items, el)?;
+        let cont = gen.builder.get_insert_block().expect("in add-merge");
+        let next = gen
+            .builder
+            .build_int_add(i, i64t.const_int(1, false), "set.init.next")
+            .map_err(|e| anyhow!("set init inc: {e:?}"))?;
+        phi.add_incoming(&[(&next, cont)]);
+        gen.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("set init back: {e:?}"))?;
+        gen.builder.position_at_end(exit);
+    } else if args.len() > 1 {
+        anyhow::bail!("new Set() takes 0 or 1 arguments");
+    }
     Ok(Val::Obj { ptr: base, shape: shape_id })
+}
+
+/// Insert `v` if absent (shared by construction and `add`).
+fn set_add<'ctx>(
+    gen: &mut Gen<'ctx>,
+    items: PointerValue<'ctx>,
+    v: FloatValue<'ctx>,
+) -> Result<()> {
+    let len = array::len_value(gen, items)?;
+    let (found, _) = find_key(gen, items, len, v)?;
+    let parent = gen.current_fn()?;
+    let push = gen.context.append_basic_block(parent, "set.push");
+    let done = gen.context.append_basic_block(parent, "set.done");
+    gen.builder
+        .build_conditional_branch(found, done, push)
+        .map_err(|e| anyhow!("set br: {e:?}"))?;
+    gen.builder.position_at_end(push);
+    push_back(gen, items, v)?;
+    gen.builder
+        .build_unconditional_branch(done)
+        .map_err(|e| anyhow!("set done: {e:?}"))?;
+    gen.builder.position_at_end(done);
+    Ok(())
 }
 
 /// `new Map()` (pairs via `set()` — `[[k,v]]` literals can't nest in
@@ -465,19 +521,7 @@ pub(crate) fn lower_set_method<'ctx>(
     match method {
         "add" => {
             let v = num_arg(gen, args, 0, "Set.add")?;
-            let (found, _) = find_key(gen, items, len, v)?;
-            let parent = gen.current_fn()?;
-            let push = gen.context.append_basic_block(parent, "set.push");
-            let done = gen.context.append_basic_block(parent, "set.done");
-            gen.builder
-                .build_conditional_branch(found, done, push)
-                .map_err(|e| anyhow!("set br: {e:?}"))?;
-            gen.builder.position_at_end(push);
-            push_back(gen, items, v)?;
-            gen.builder
-                .build_unconditional_branch(done)
-                .map_err(|e| anyhow!("set done: {e:?}"))?;
-            gen.builder.position_at_end(done);
+            set_add(gen, items, v)?;
             // 1.0 added-or-present (chain with .has() for presence).
             Ok(Val::Num(one_f))
         }

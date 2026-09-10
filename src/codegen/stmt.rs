@@ -17,6 +17,11 @@ impl<'ctx> Gen<'ctx> {
                         break;
                     }
                 }
+                // Normal block exit disposes block-scope resources.
+                if self.needs_terminator() {
+                    let depth = self.scopes.len() - 1;
+                    self.dispose_to(depth)?;
+                }
                 self.pop_scope();
                 Ok(())
             }
@@ -63,6 +68,8 @@ impl<'ctx> Gen<'ctx> {
                     }
                     None => self.const_f64(0.0),
                 };
+                // `return` abandons every scope: dispose everything live.
+                self.dispose_to(0)?;
                 self.builder
                     .build_return(Some(&v))
                     .map_err(|e| anyhow!("return: {e:?}"))?;
@@ -90,13 +97,24 @@ impl<'ctx> Gen<'ctx> {
     }
 
     pub(crate) fn compile_var_decl(&mut self, decl: &VariableDeclaration<'_>) -> Result<()> {
+        use oxc_ast::ast::VariableDeclarationKind as Kind;
         // Top-level bindings join the bundle-wide claim set so
         // cross-module collisions are loud, not silent.
         let top_level = self.scopes.len() == 1;
+        let is_using = matches!(decl.kind, Kind::Using);
+        if matches!(decl.kind, Kind::AwaitUsing) {
+            anyhow::bail!("`await using` needs async support (planned after imports)");
+        }
         for d in decl.declarations.iter() {
             let name = binding_name(&d.id);
             if name == "<destructuring-unsupported>" {
                 anyhow::bail!("destructuring not supported in V0");
+            }
+            if is_using && d.init.is_none() {
+                anyhow::bail!("`using {name}` requires an initializer");
+            }
+            if is_using && self.state_mode.is_some() {
+                anyhow::bail!("`using` inside generators planned (dispose must survive yields)");
             }
             if top_level {
                 self.claim(&name)?;
@@ -105,8 +123,10 @@ impl<'ctx> Gen<'ctx> {
                 .type_annotation
                 .as_ref()
                 .map_or(LangType::Unknown, |a| from_ts_annotation(&a.type_annotation));
+            // Autofree: clean bindings allocate literals on the stack.
+            let stack = !self.escaped.contains(&name);
             let init_v: Val = match &d.init {
-                Some(e) => self.compile_expression(e)?,
+                Some(e) => self.with_stack_hint(stack, |g| g.compile_expression(e))?,
                 None => match annotated {
                     // `let a: number[];` has no addressable value — require
                     // an initializer instead of inventing a null array.
@@ -181,6 +201,9 @@ impl<'ctx> Gen<'ctx> {
 
             match init_v {
                 Val::Num(f) => {
+                    if is_using {
+                        anyhow::bail!("`using {name}` needs an object with dispose() (got number)");
+                    }
                     let alloca = self.alloca_entry(&name)?;
                     self.builder
                         .build_store(alloca, f)
@@ -188,6 +211,9 @@ impl<'ctx> Gen<'ctx> {
                     self.declare_var(name, Self::num_slot(alloca));
                 }
                 Val::Arr(p) => {
+                    if is_using {
+                        anyhow::bail!("`using {name}` needs an object with dispose() (got number[])");
+                    }
                     let alloca = self.alloca_ptr_entry(&name)?;
                     self.builder
                         .build_store(alloca, p)
@@ -200,9 +226,12 @@ impl<'ctx> Gen<'ctx> {
                         .build_store(alloca, p)
                         .map_err(|e| anyhow!("store {name}: {e:?}"))?;
                     self.declare_var(
-                        name,
+                        name.clone(),
                         Self::ref_slot(alloca, ValKind::Obj, Some(shape)),
                     );
+                    if is_using {
+                        self.register_using(&name, shape)?;
+                    }
                 }
             }
         }
@@ -261,8 +290,14 @@ impl<'ctx> Gen<'ctx> {
             .map_err(|e| anyhow!("while branch: {e:?}"))?;
 
         self.builder.position_at_end(body_bb);
+        let outer = self.scopes.len();
         self.push_scope();
-        let r = self.compile_loop_body(&ws.body, cond_bb, end_bb);
+        let body_d = self.scopes.len();
+        let r = self.compile_loop_body(&ws.body, cond_bb, end_bb, outer, body_d);
+        if r.is_ok() && self.needs_terminator() {
+            // Normal iteration end disposes iteration-scope resources.
+            self.dispose_to(body_d - 1)?;
+        }
         self.pop_scope();
         r?;
         if self.needs_terminator() {
@@ -277,6 +312,7 @@ impl<'ctx> Gen<'ctx> {
 
     pub(crate) fn compile_for(&mut self, fs: &ForStatement<'_>) -> Result<()> {
         let parent = self.current_fn()?;
+        let outer = self.scopes.len();
         self.push_scope();
 
         if let Some(init) = &fs.init {
@@ -309,7 +345,13 @@ impl<'ctx> Gen<'ctx> {
         }
 
         self.builder.position_at_end(body_bb);
-        let r = self.compile_loop_body(&fs.body, latch_bb, end_bb);
+        self.push_scope();
+        let body_d = self.scopes.len();
+        let r = self.compile_loop_body(&fs.body, latch_bb, end_bb, outer, body_d);
+        if r.is_ok() && self.needs_terminator() {
+            self.dispose_to(body_d - 1)?;
+        }
+        self.pop_scope();
         if r.is_err() {
             self.pop_scope();
             return r;
@@ -329,25 +371,36 @@ impl<'ctx> Gen<'ctx> {
             .map_err(|e| anyhow!("for latch: {e:?}"))?;
 
         self.builder.position_at_end(end_bb);
+        // Loop exit disposes init-scope resources too.
+        if self.needs_terminator() {
+            self.dispose_to(outer)?;
+        }
         self.pop_scope();
         Ok(())
     }
 
     /// Body compiler with `break` → `break_bb`, `continue` → `cont_bb`.
+    /// `outer` = scope depth the loop abandons on `break`;
+    /// `body_d` = body scope depth (`continue`/iteration-end keeps
+    /// anything at or below `body_d - 1`, i.e. init bindings survive).
     pub(crate) fn compile_loop_body(
         &mut self,
         stmt: &Statement<'_>,
         cont_bb: inkwell::basic_block::BasicBlock<'ctx>,
         break_bb: inkwell::basic_block::BasicBlock<'ctx>,
+        outer: usize,
+        body_d: usize,
     ) -> Result<()> {
         match stmt {
             Statement::BreakStatement(_) => {
+                self.dispose_to(outer)?;
                 self.builder
                     .build_unconditional_branch(break_bb)
                     .map_err(|e| anyhow!("break: {e:?}"))?;
                 Ok(())
             }
             Statement::ContinueStatement(_) => {
+                self.dispose_to(body_d - 1)?;
                 self.builder
                     .build_unconditional_branch(cont_bb)
                     .map_err(|e| anyhow!("continue: {e:?}"))?;
@@ -355,7 +408,7 @@ impl<'ctx> Gen<'ctx> {
             }
             Statement::BlockStatement(block) => {
                 for s in block.body.iter() {
-                    self.compile_loop_body(s, cont_bb, break_bb)?;
+                    self.compile_loop_body(s, cont_bb, break_bb, outer, body_d)?;
                     if !self.needs_terminator() {
                         break;
                     }
@@ -372,7 +425,7 @@ impl<'ctx> Gen<'ctx> {
                     .build_conditional_branch(cond, then_bb, else_bb)
                     .map_err(|e| anyhow!("if br: {e:?}"))?;
                 self.builder.position_at_end(then_bb);
-                self.compile_loop_body(&is.consequent, cont_bb, break_bb)?;
+                self.compile_loop_body(&is.consequent, cont_bb, break_bb, outer, body_d)?;
                 if self.needs_terminator() {
                     self.builder
                         .build_unconditional_branch(merge_bb)
@@ -380,7 +433,7 @@ impl<'ctx> Gen<'ctx> {
                 }
                 self.builder.position_at_end(else_bb);
                 if let Some(alt) = &is.alternate {
-                    self.compile_loop_body(alt, cont_bb, break_bb)?;
+                    self.compile_loop_body(alt, cont_bb, break_bb, outer, body_d)?;
                 }
                 if self.needs_terminator() {
                     self.builder
@@ -439,6 +492,7 @@ impl<'ctx> Gen<'ctx> {
         }
 
         // Loop variable: fresh `let` or existing assignment target.
+        let outer = self.scopes.len();
         self.push_scope();
         let (varname, varkind, varslot) = match &fs.left {
             ForStatementLeft::VariableDeclaration(decl) => {
@@ -560,10 +614,18 @@ impl<'ctx> Gen<'ctx> {
             }
             ValKind::Obj => unreachable!("rejected above"),
         }
-        if let Err(e) = self.compile_loop_body(&fs.body, latch, end) {
+        let body_d = self.scopes.len();
+        self.push_scope();
+        let inner_d = self.scopes.len();
+        if let Err(e) = self.compile_loop_body(&fs.body, latch, end, outer, inner_d) {
+            self.pop_scope();
             self.pop_scope();
             return Err(e);
         }
+        if self.needs_terminator() {
+            self.dispose_to(inner_d - 1)?;
+        }
+        self.pop_scope();
         if self.needs_terminator() {
             self.builder
                 .build_unconditional_branch(latch)
@@ -591,6 +653,10 @@ impl<'ctx> Gen<'ctx> {
             .map_err(|e| anyhow!("for-of back: {e:?}"))?;
 
         self.builder.position_at_end(end);
+        if self.needs_terminator() {
+            self.dispose_to(outer)?;
+        }
+        self.pop_scope();
         self.pop_scope();
         let _ = varname;
         Ok(())
@@ -607,6 +673,7 @@ impl<'ctx> Gen<'ctx> {
             .strip_prefix("Generator$")
             .ok_or_else(|| anyhow!("not a generator"))?
             .to_string();
+        let outer = self.scopes.len();
         self.push_scope();
         let varslot = match &fs.left {
             ForStatementLeft::VariableDeclaration(decl) => {
@@ -699,10 +766,17 @@ impl<'ctx> Gen<'ctx> {
         self.builder
             .build_store(varslot.ptr, value)
             .map_err(|e| anyhow!("gen-for store: {e:?}"))?;
-        if let Err(e) = self.compile_loop_body(&fs.body, latch, end) {
+        self.push_scope();
+        let inner_d = self.scopes.len();
+        if let Err(e) = self.compile_loop_body(&fs.body, latch, end, outer, inner_d) {
+            self.pop_scope();
             self.pop_scope();
             return Err(e);
         }
+        if self.needs_terminator() {
+            self.dispose_to(inner_d - 1)?;
+        }
+        self.pop_scope();
         if self.needs_terminator() {
             self.builder
                 .build_unconditional_branch(latch)
@@ -713,6 +787,9 @@ impl<'ctx> Gen<'ctx> {
             .build_unconditional_branch(header)
             .map_err(|e| anyhow!("gen-for back: {e:?}"))?;
         self.builder.position_at_end(end);
+        if self.needs_terminator() {
+            self.dispose_to(outer)?;
+        }
         self.pop_scope();
         Ok(())
     }

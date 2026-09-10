@@ -185,6 +185,9 @@ impl Compiler {
             module_paths: modules.iter().map(|(p, _)| p.clone()).collect(),
             exports: Vec::new(),
             n_modules: modules.len(),
+            escaped: HashSet::new(),
+            stack_ok: false,
+            using_stack: Vec::new(),
         };
         gen.declare_printf();
         let paths: Vec<String> = modules.iter().map(|(p, _)| p.clone()).collect();
@@ -256,6 +259,22 @@ pub(crate) struct Gen<'ctx> {
     pub(crate) claimed: HashMap<String, usize>,
     /// Number of bundle modules (entry = last).
     pub(crate) n_modules: usize,
+    /// Bindings whose values may reach the heap (union over the bundle).
+    /// Everything else is stack-promotable (autofree on scope exit).
+    pub(crate) escaped: HashSet<String>,
+    /// Literal-allocation hint: true when the destination is known
+    /// in-frame (clean binding, console arg). Threaded, never guessed.
+    pub(crate) stack_ok: bool,
+    /// Live `using` bindings (explicit resource management).
+    pub(crate) using_stack: Vec<UsingEntry>,
+}
+
+/// One live `using` binding: variable name + scope depth at declaration.
+/// Disposed LIFO when its scope exits (block end, return, break/continue).
+#[derive(Debug, Clone)]
+pub(crate) struct UsingEntry {
+    pub(crate) depth: usize,
+    pub(crate) var: String,
 }
 
 /// Owned layout of one generator's state struct.
@@ -365,6 +384,71 @@ impl<'ctx> Gen<'ctx> {
         self.vars.insert(name, slot);
     }
 
+    /// Run `f` with a temporary literal-allocation hint, restoring
+    /// afterwards (panic-safe across `?` — restore precedes propagation).
+    pub(crate) fn with_stack_hint<T>(
+        &mut self,
+        v: bool,
+        f: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let saved = std::mem::replace(&mut self.stack_ok, v);
+        let r = f(self);
+        self.stack_ok = saved;
+        r
+    }
+
+    /// Validate a `using` binding (object with `dispose()`) and push it.
+    pub(crate) fn register_using(&mut self, name: &str, shape: u32) -> Result<()> {
+        let class = self.shapes[shape as usize].class.clone().ok_or_else(|| {
+            anyhow!("`using {name}` needs a class instance with dispose() (object literals have no methods)")
+        })?;
+        let mv = format!("{class}$dispose");
+        if self.module.get_function(&mv).is_none() {
+            anyhow::bail!("`using {name}`: class `{class}` has no dispose() method");
+        }
+        let depth = self.scopes.len();
+        self.using_stack.push(UsingEntry {
+            depth,
+            var: name.to_string(),
+        });
+        self.prune_notes
+            .push(format!("using {name} (dispose at scope exit)"));
+        Ok(())
+    }
+
+    /// Dispose live `using` bindings deeper than `depth`, LIFO.
+    /// Each entry reloads its slot and direct-calls `dispose()`.
+    pub(crate) fn dispose_to(&mut self, depth: usize) -> Result<()> {
+        while self
+            .using_stack
+            .last()
+            .is_some_and(|e| e.depth > depth)
+        {
+            let entry = self.using_stack.pop().expect("checked");
+            let slot = *self.vars.get(&entry.var).ok_or_else(|| {
+                anyhow!("using binding `{}` vanished (compiler bug)", entry.var)
+            })?;
+            let (ptr, shape) = match self.load_var(&entry.var, slot)? {
+                Val::Obj { ptr, shape } => (ptr, shape),
+                _ => anyhow::bail!("using binding `{}` is not an object", entry.var),
+            };
+            let class = self.shapes[shape as usize].class.clone().ok_or_else(|| {
+                anyhow!("using `{}` needs a class instance with dispose()", entry.var)
+            })?;
+            let mv = format!("{class}$dispose");
+            let fv = self.module.get_function(&mv).ok_or_else(|| {
+                anyhow!(
+                    "using `{}`: class `{class}` has no dispose() method",
+                    entry.var
+                )
+            })?;
+            self.builder
+                .build_call(fv, &[ptr.into()], "dispose")
+                .map_err(|e| anyhow!("dispose call: {e:?}"))?;
+        }
+        Ok(())
+    }
+
     /// Whether the module currently being lowered is the bundle entry.
     /// Powers the standard `if (import.meta.main)` entry guard — no
     /// invented main/printf APIs, just spec behavior.
@@ -420,31 +504,45 @@ impl<'ctx> Gen<'ctx> {
     /// lesson: non-escaping locals live on the stack, and entry-block
     /// allocas let LLVM `mem2reg` promote them to SSA registers).
     pub(crate) fn alloca_entry(&self, name: &str) -> Result<PointerValue<'ctx>> {
-        let cur = self
-            .builder
-            .get_insert_block()
-            .ok_or_else(|| anyhow!("alloca with no insert block"))?;
-        let func = cur
-            .get_parent()
-            .ok_or_else(|| anyhow!("alloca outside a function"))?;
-        let entry = func
-            .get_first_basic_block()
-            .ok_or_else(|| anyhow!("function has no entry block"))?;
-        match entry.get_first_instruction() {
-            Some(inst) => self.builder.position_before(&inst),
-            None => self.builder.position_at_end(entry),
-        }
-        let ptr = self
-            .builder
-            .build_alloca(self.f64_ty(), name)
-            .map_err(|e| anyhow!("alloca {name}: {e:?}"))?;
-        self.builder.position_at_end(cur);
-        Ok(ptr)
+        self.with_entry(name, |b| b.build_alloca(self.f64_ty(), name))
     }
 
     /// Pointer-slot variant of [`Gen::alloca_entry`] (for `number[]`
     /// variable slots, which hold struct pointers, not doubles).
     pub(crate) fn alloca_ptr_entry(&self, name: &str) -> Result<PointerValue<'ctx>> {
+        self.with_entry(name, |b| {
+            b.build_alloca(self.context.ptr_type(AddressSpace::default()), name)
+        })
+    }
+
+    /// Struct-slot alloca in the entry block (stack-promoted objects).
+    pub(crate) fn alloca_struct_entry(
+        &self,
+        ty: inkwell::types::StructType<'ctx>,
+        name: &str,
+    ) -> Result<PointerValue<'ctx>> {
+        self.with_entry(name, |b| b.build_alloca(ty, name))
+    }
+
+    /// Fixed-size double-buffer alloca in the entry block
+    /// (stack-promoted array backing stores).
+    pub(crate) fn alloca_data_entry(
+        &self,
+        len: u64,
+        name: &str,
+    ) -> Result<PointerValue<'ctx>> {
+        let f64t = self.context.f64_type();
+        let n = self.context.i64_type().const_int(len, false);
+        self.with_entry(name, |b| b.build_array_alloca(f64t, n, name))
+    }
+
+    /// Run a builder action positioned in the entry block, restoring
+    /// the insert point afterwards.
+    fn with_entry<T>(
+        &self,
+        name: &str,
+        f: impl FnOnce(&Builder<'ctx>) -> Result<T, inkwell::builder::BuilderError>,
+    ) -> Result<T> {
         let cur = self
             .builder
             .get_insert_block()
@@ -459,15 +557,9 @@ impl<'ctx> Gen<'ctx> {
             Some(inst) => self.builder.position_before(&inst),
             None => self.builder.position_at_end(entry),
         }
-        let ptr = self
-            .builder
-            .build_alloca(
-                self.context.ptr_type(AddressSpace::default()),
-                name,
-            )
-            .map_err(|e| anyhow!("alloca {name}: {e:?}"))?;
+        let v = f(&self.builder).map_err(|e| anyhow!("alloca {name}: {e:?}"))?;
         self.builder.position_at_end(cur);
-        Ok(ptr)
+        Ok(v)
     }
 
     /// Mark a defined function `nounwind`: the numeric core cannot
@@ -625,6 +717,19 @@ impl<'ctx> Gen<'ctx> {
             class::collect(self, &refs)?;
         }
 
+        // Escape analysis (autofree input): union over top-level
+        // statements + class bodies. Function/method locals get their
+        // own scan at define time (save/restore).
+        for program in programs.iter() {
+            for stmt in program.body.iter() {
+                escape_scan_stmt(stmt, &mut self.escaped);
+            }
+        }
+        for decls in mods.iter() {
+            for (_, c) in decls.classes.iter() {
+                class::collect_escapes(c, &mut self.escaped);
+            }
+        }
         // Roots: top-level calls per module + method/generator bodies.
         let mut roots: HashSet<String> = HashSet::new();
         for (i, program) in programs.iter().enumerate() {
@@ -907,12 +1012,17 @@ impl<'ctx> Gen<'ctx> {
             .get(name)
             .ok_or_else(|| anyhow!("function `{name}` was not pre-declared"))?;
 
+        // Locals get their own escape scan (save/restore: function
+        // namespaces are separate from the bundle-global set).
+        let saved_escaped = std::mem::take(&mut self.escaped);
+
         let entry = self.context.append_basic_block(fv, "entry");
         let caller_block = self.builder.get_insert_block();
         self.builder.position_at_end(entry);
 
         let saved_vars = std::mem::take(&mut self.vars);
         let saved_scopes = std::mem::take(&mut self.scopes);
+        let saved_using = std::mem::take(&mut self.using_stack);
         self.push_scope();
 
         for (i, p) in f.params.items.iter().enumerate() {
@@ -932,12 +1042,17 @@ impl<'ctx> Gen<'ctx> {
             .as_ref()
             .ok_or_else(|| anyhow!("function {name} has no body"))?;
         for stmt in body.statements.iter() {
+            escape_scan_stmt(stmt, &mut self.escaped);
+        }
+        for stmt in body.statements.iter() {
             self.compile_statement(stmt)?;
             if !self.needs_terminator() {
                 break;
             }
         }
         if self.needs_terminator() {
+            // Implicit return also abandons scopes: dispose first.
+            self.dispose_to(0)?;
             let zero = self.const_f64(0.0);
             self.builder
                 .build_return(Some(&zero))
@@ -947,6 +1062,8 @@ impl<'ctx> Gen<'ctx> {
         self.pop_scope();
         self.vars = saved_vars;
         self.scopes = saved_scopes;
+        self.escaped = saved_escaped;
+        self.using_stack = saved_using;
         if let Some(bb) = caller_block {
             self.builder.position_at_end(bb);
         }

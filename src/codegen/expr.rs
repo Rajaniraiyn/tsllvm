@@ -422,12 +422,19 @@ impl<'ctx> Gen<'ctx> {
             .vars
             .get(&target_name)
             .ok_or_else(|| anyhow!("assignment to undefined variable `{target_name}`"))?;
+        if self.using_stack.iter().any(|e| e.var == target_name) {
+            anyhow::bail!("cannot reassign `using` binding `{target_name}` (const-like)");
+        }
+        // Rebinding a clean variable keeps the autofree hint.
+        let rebind_stack = !self.escaped.contains(&target_name);
         // Array rebinding (`a = [1, 2]`) stores the struct pointer.
         if slot.kind == ValKind::Arr {
             if ae.operator != AssignmentOperator::Assign {
                 anyhow::bail!("compound assignment on number[] unsupported in V0");
             }
-            let rhs = match self.compile_expression(&ae.right)? {
+            let rhs = match self.with_stack_hint(rebind_stack, |g| {
+                g.compile_expression(&ae.right)
+            })? {
                 Val::Arr(p) => p,
                 _ => {
                     anyhow::bail!("cannot assign non-array to number[] `{target_name}`")
@@ -443,7 +450,9 @@ impl<'ctx> Gen<'ctx> {
             if ae.operator != AssignmentOperator::Assign {
                 anyhow::bail!("compound assignment on objects unsupported in V0");
             }
-            let (ptr, shape) = match self.compile_expression(&ae.right)? {
+            let (ptr, shape) = match self.with_stack_hint(rebind_stack, |g| {
+                g.compile_expression(&ae.right)
+            })? {
                 Val::Obj { ptr, shape } => (ptr, shape),
                 _ => {
                     anyhow::bail!("cannot assign non-object to object `{target_name}`")

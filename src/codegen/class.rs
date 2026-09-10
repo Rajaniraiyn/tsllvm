@@ -80,6 +80,11 @@ pub(crate) fn collect<'a>(
             }
         }
 
+        // The shape id is known before fields are collected, so a
+        // field may reference its own class (`next: Node`) — the
+        // arena never collects, so cycles are memory-safe by
+        // construction (no tracing GC needed to hold them).
+        let own_id = gen.shapes.len() as u32;
         // Fields: property definitions first (declaration order)…
         let mut fields: Vec<shape::Field> = Vec::new();
         for el in c.body.body.iter() {
@@ -95,23 +100,45 @@ pub(crate) fn collect<'a>(
                     if fields.iter().any(|f| f.name == fname) {
                         anyhow::bail!("duplicate field `{fname}` in class `{name}`");
                     }
-                    let kind = match (&p.type_annotation, &p.value) {
-                        (Some(a), _) => match crate::types::from_ts_annotation(&a.type_annotation) {
-                            crate::types::LangType::Number
-                            | crate::types::LangType::Boolean
-                            | crate::types::LangType::Unknown => ValKind::Num,
-                            crate::types::LangType::NumberArray => ValKind::Arr,
-                            other => {
-                                anyhow::bail!("field `{fname}` has unsupported type ({other:?})")
+                    // Self-reference (`next: Node`) carries the own shape.
+                    let self_ref = match &p.type_annotation {
+                        Some(a) => match &a.type_annotation {
+                            oxc_ast::ast::TSType::TSTypeReference(r) => {
+                                match &r.type_name {
+                                    oxc_ast::ast::TSTypeName::IdentifierReference(id)
+                                        if id.name.as_str() == name =>
+                                    {
+                                        true
+                                    }
+                                    _ => false,
+                                }
                             }
+                            _ => false,
                         },
-                        (None, Some(v)) => shape::infer_kind(gen, v, &ctor_params)?,
-                        (None, None) => ValKind::Num,
+                        None => false,
+                    };
+                    let (kind, fshape) = if self_ref {
+                        (ValKind::Obj, Some(own_id))
+                    } else {
+                        let kind = match (&p.type_annotation, &p.value) {
+                            (Some(a), _) => match crate::types::from_ts_annotation(&a.type_annotation) {
+                                crate::types::LangType::Number
+                                | crate::types::LangType::Boolean
+                                | crate::types::LangType::Unknown => ValKind::Num,
+                                crate::types::LangType::NumberArray => ValKind::Arr,
+                                other => {
+                                    anyhow::bail!("field `{fname}` has unsupported type ({other:?})")
+                                }
+                            },
+                            (None, Some(v)) => shape::infer_kind(gen, v, &ctor_params)?,
+                            (None, None) => ValKind::Num,
+                        };
+                        (kind, None)
                     };
                     fields.push(shape::Field {
                         name: fname.clone(),
                         kind,
-                        shape: None,
+                        shape: fshape,
                     });
                 }
                 ClassElement::MethodDefinition(m) => {
@@ -158,7 +185,8 @@ pub(crate) fn collect<'a>(
             }
         }
 
-        let shape_id = gen.shapes.len() as u32;
+        debug_assert_eq!(own_id, gen.shapes.len() as u32);
+        let shape_id = own_id;
         gen.shapes.push(Shape {
             fields,
             class: Some(name.clone()),
@@ -298,6 +326,8 @@ fn define_with_this(
     let saved_scopes = std::mem::take(&mut gen.scopes);
     let saved_this = gen.this_ptr.take();
     let saved_shape = gen.this_shape.take();
+    let saved_escaped = std::mem::take(&mut gen.escaped);
+    let saved_using = std::mem::take(&mut gen.using_stack);
     gen.push_scope();
 
     let this = fv
@@ -333,7 +363,8 @@ fn define_with_this(
                 }
                 if let Some(init) = &p.value {
                     let fname = shape::prop_name(&p.key)?;
-                    let v = gen.compile_expression(init)?;
+                    // Field initializers land in heap state — no promotion.
+                    let v = gen.with_stack_hint(false, |g| g.compile_expression(init))?;
                     store_this_field(gen, shape_id, this_ptr, &fname, v)?;
                 }
             }
@@ -343,6 +374,9 @@ fn define_with_this(
     if let Some(f) = f {
         if let Some(body) = &f.body {
             for stmt in body.statements.iter() {
+                super::escape_scan_stmt(stmt, &mut gen.escaped);
+            }
+            for stmt in body.statements.iter() {
                 gen.compile_statement(stmt)?;
                 if !gen.needs_terminator() {
                     break;
@@ -351,6 +385,7 @@ fn define_with_this(
         }
     }
     if gen.needs_terminator() {
+        gen.dispose_to(0)?;
         let zero = gen.const_f64(0.0);
         gen.builder
             .build_return(Some(&zero))
@@ -362,6 +397,8 @@ fn define_with_this(
     gen.scopes = saved_scopes;
     gen.this_ptr = saved_this;
     gen.this_shape = saved_shape;
+    gen.escaped = saved_escaped;
+    gen.using_stack = saved_using;
     if let Some(bb) = caller_block {
         gen.builder.position_at_end(bb);
     }
@@ -381,6 +418,13 @@ fn store_this_field<'ctx>(
     })?;
     if shape.fields[idx].kind != val_kind_of(&v) {
         anyhow::bail!("field `{fname}` kind mismatch in initializer");
+    }
+    // Object fields are monomorphic: the stored shape must match
+    // (this is what makes `next: Node` cycles sound).
+    if let Val::Obj { shape: vs, .. } = &v {
+        if Some(*vs) != shape.fields[idx].shape {
+            anyhow::bail!("field `{fname}` shape mismatch (monomorphic fields)");
+        }
     }
     let struct_ty = shape.llvm_ty(gen);
     let fp = shape::field_ptr(gen, struct_ty, this_ptr, idx as u32, "ctor.field")?;
@@ -529,6 +573,28 @@ pub(crate) fn collect_calls(c: &Class<'_>, out: &mut HashSet<String>) {
             ClassElement::PropertyDefinition(p) => {
                 if let Some(v) = &p.value {
                     super::collect_calls_expr(v, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Collect heap-escaping bindings from method bodies + field
+/// initializers (autofree analysis input).
+pub(crate) fn collect_escapes(c: &Class<'_>, out: &mut std::collections::HashSet<String>) {
+    for el in c.body.body.iter() {
+        match el {
+            ClassElement::MethodDefinition(m) => {
+                if let Some(body) = &m.value.body {
+                    for s in body.statements.iter() {
+                        super::escape_scan_stmt(s, out);
+                    }
+                }
+            }
+            ClassElement::PropertyDefinition(p) => {
+                if let Some(v) = &p.value {
+                    super::escape_scan_expr(v, false, out);
                 }
             }
             _ => {}

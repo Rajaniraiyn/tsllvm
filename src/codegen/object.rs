@@ -68,8 +68,24 @@ pub(crate) fn lower_literal<'ctx>(
         class: None,
     };
     let struct_ty = shape.llvm_ty(gen);
-    let size = struct_ty.size_of().expect("object struct is sized");
-    let base = heap::ts_alloc(gen, size, "obj")?;
+    // Stack-promote when the destination is in-frame (autofree);
+    // otherwise arena-allocate (escapes via this binding).
+    let base = if gen.stack_ok {
+        let b = gen.alloca_struct_entry(struct_ty, "obj.stack")?;
+        gen.prune_notes.push(format!(
+            "stack-promoted object ({} fields, autofree)",
+            names.len()
+        ));
+        b
+    } else {
+        let size = struct_ty.size_of().expect("object struct is sized");
+        let b = heap::ts_alloc(gen, size, "obj")?;
+        gen.prune_notes.push(format!(
+            "heap object allocated ({} fields)",
+            names.len()
+        ));
+        b
+    };
 
     for (i, v) in vals.iter().enumerate() {
         let fp = shape::field_ptr(gen, struct_ty, base, i as u32, "obj.field")?;
@@ -87,8 +103,6 @@ pub(crate) fn lower_literal<'ctx>(
         }
     }
     gen.shapes.push(shape);
-    gen.prune_notes
-        .push(format!("sealed object shape ({} fields)", names.len()));
     Ok((base, shape_id))
 }
 
@@ -140,6 +154,9 @@ pub(crate) fn lower_load<'ctx>(
                 .map_err(|e| anyhow!("field load: {e:?}"))?;
             match v {
                 BasicValueEnum::PointerValue(p) => {
+                    // Explicit nil-safety: uninitialized (zero-filled)
+                    // reference fields trap instead of segfaulting.
+                    heap::check_nonnull(gen, p, "null field dereference")?;
                     if kind == ValKind::Arr {
                         Ok(Val::Arr(p))
                     } else {
@@ -173,14 +190,14 @@ pub(crate) fn lower_store<'ctx>(
     let kind = shape.fields[idx].kind;
     let new_v = match (kind, op) {
         (ValKind::Num, AssignmentOperator::Assign) => {
-            Val::Num(expect_num(gen.compile_expression(rhs)?, "rhs")?)
+            Val::Num(expect_num(gen.with_stack_hint(false, |g| g.compile_expression(rhs))?, "rhs")?)
         }
         (ValKind::Num, _) => {
             let cur = match lower_load(gen, obj, prop)? {
                 Val::Num(f) => f,
                 _ => unreachable!("kind checked"),
             };
-            let rhs_v = expect_num(gen.compile_expression(rhs)?, "rhs")?;
+            let rhs_v = expect_num(gen.with_stack_hint(false, |g| g.compile_expression(rhs))?, "rhs")?;
             Val::Num(match op {
                 AssignmentOperator::Addition => gen
                     .builder
@@ -205,11 +222,11 @@ pub(crate) fn lower_store<'ctx>(
                 _ => anyhow::bail!("unsupported field assignment operator: {op:?}"),
             })
         }
-        (ValKind::Arr, AssignmentOperator::Assign) => match gen.compile_expression(rhs)? {
+        (ValKind::Arr, AssignmentOperator::Assign) => match gen.with_stack_hint(false, |g| g.compile_expression(rhs))? {
             Val::Arr(p) => Val::Arr(p),
             _ => anyhow::bail!("cannot store number in array field `{prop}`"),
         },
-        (ValKind::Obj, AssignmentOperator::Assign) => match gen.compile_expression(rhs)? {
+        (ValKind::Obj, AssignmentOperator::Assign) => match gen.with_stack_hint(false, |g| g.compile_expression(rhs))? {
             Val::Obj {
                 ptr,
                 shape: rhs_shape,

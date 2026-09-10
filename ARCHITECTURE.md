@@ -21,6 +21,8 @@ const-fold → Inkwell LLVM IR → TargetMachine object → `cc` link.
 | scriptc | 3-tier honesty | Native fast path / dynamic fallback / clear "unsupported" error (never silent miscompile) | done (tier 1; tiers 2–3 planned) |
 | Deno/Bun | `import.meta.main` entry guard | Per-module constant folded at compile time; no invented main API | done |
 | ES2026 | static module syntax | AOT mini-bundler: named/default/side-effect imports, topo evaluation, collision + cycle errors; namespace/dynamic/deferred need loader | done (static subset) |
+| ES2026 | explicit resource management | `using` via scope-depth disposal (LIFO `dispose()` direct calls); `await using` needs async | done |
+| Zig | no hidden allocations, safety checks | Escape analysis → stack promotion (autofree, proven malloc-free IR); bounds/null/trap checks; `ts_alloc` seam | done |
 
 ## Non-goals for V0
 

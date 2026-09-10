@@ -99,6 +99,12 @@ fn main() -> Result<()> {
                 for n in &out.type_notes {
                     eprintln!("{} : {} → {}", n.binding, n.declared.llvm_mnemonic(), n.decision);
                 }
+                if !out.prune_notes.is_empty() {
+                    eprintln!("-- pruning / folding --");
+                    for n in &out.prune_notes {
+                        eprintln!("{n}");
+                    }
+                }
             }
             Ok(())
         }
@@ -147,6 +153,12 @@ fn build(
         eprintln!("-- type decisions --");
         for n in &compiled.type_notes {
             eprintln!("{} : {} → {}", n.binding, n.declared.llvm_mnemonic(), n.decision);
+        }
+        if !compiled.prune_notes.is_empty() {
+            eprintln!("-- pruning / folding --");
+            for n in &compiled.prune_notes {
+                eprintln!("{n}");
+            }
         }
     }
 

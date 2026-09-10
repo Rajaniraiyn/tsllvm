@@ -114,6 +114,145 @@ pub(crate) fn fold_binary(l: &Expression<'_>, op: BinaryOperator, r: &Expression
     }
 }
 
+/// Bindings whose values may reach the heap (object/class/state
+/// fields). Everything else is stack-promotable (autofree).
+/// Conservative by design: shadowing across scopes may over-mark
+/// (missed promotion, never unsoundness).
+pub(crate) fn escape_scan_stmt(stmt: &Statement<'_>, out: &mut HashSet<String>) {
+    match stmt {
+        Statement::VariableDeclaration(d) => {
+            for v in d.declarations.iter() {
+                if let Some(e) = &v.init {
+                    escape_scan_expr(e, false, out);
+                }
+            }
+        }
+        Statement::ExpressionStatement(es) => {
+            escape_scan_expr(&es.expression, false, out);
+        }
+        Statement::ReturnStatement(r) => {
+            if let Some(e) = &r.argument {
+                escape_scan_expr(e, false, out);
+            }
+        }
+        Statement::IfStatement(is) => {
+            escape_scan_expr(&is.test, false, out);
+            escape_scan_stmt(&is.consequent, out);
+            if let Some(a) = &is.alternate {
+                escape_scan_stmt(a, out);
+            }
+        }
+        Statement::BlockStatement(b) => {
+            for s in b.body.iter() {
+                escape_scan_stmt(s, out);
+            }
+        }
+        Statement::WhileStatement(w) => {
+            escape_scan_expr(&w.test, false, out);
+            escape_scan_stmt(&w.body, out);
+        }
+        Statement::ForStatement(f) => {
+            if let Some(init) = &f.init {
+                if let ForStatementInit::VariableDeclaration(d) = init {
+                    for v in d.declarations.iter() {
+                        if let Some(e) = &v.init {
+                            escape_scan_expr(e, false, out);
+                        }
+                    }
+                } else if let Some(e) = init.as_expression() {
+                    escape_scan_expr(e, false, out);
+                }
+            }
+            if let Some(t) = &f.test {
+                escape_scan_expr(t, false, out);
+            }
+            if let Some(u) = &f.update {
+                escape_scan_expr(u, false, out);
+            }
+            escape_scan_stmt(&f.body, out);
+        }
+        Statement::ForOfStatement(f) => {
+            escape_scan_expr(&f.right, false, out);
+            escape_scan_stmt(&f.body, out);
+        }
+        _ => {}
+    }
+}
+
+/// `sink` = this value flows into heap storage (object/class/state
+/// field). Identifiers in sink position mark their bindings escaped.
+pub(crate) fn escape_scan_expr(e: &Expression<'_>, sink: bool, out: &mut HashSet<String>) {
+    match e {
+        Expression::Identifier(id) => {
+            if sink {
+                out.insert(id.name.as_str().to_string());
+            }
+        }
+        Expression::ObjectExpression(o) => {
+            // Object fields always heap-store their values.
+            for p in o.properties.iter() {
+                if let ObjectPropertyKind::ObjectProperty(prop) = p {
+                    escape_scan_expr(&prop.value, true, out);
+                }
+            }
+        }
+        Expression::AssignmentExpression(ae) => {
+            // `o.x = v` / `a[i] = v`: stores sink the RHS.
+            let sinks = matches!(
+                &ae.left,
+                AssignmentTarget::StaticMemberExpression(_)
+                    | AssignmentTarget::ComputedMemberExpression(_)
+            );
+            escape_scan_expr(&ae.right, sinks, out);
+        }
+        Expression::BinaryExpression(be) => {
+            escape_scan_expr(&be.left, false, out);
+            escape_scan_expr(&be.right, false, out);
+        }
+        Expression::LogicalExpression(le) => {
+            escape_scan_expr(&le.left, false, out);
+            escape_scan_expr(&le.right, false, out);
+        }
+        Expression::UnaryExpression(ue) => escape_scan_expr(&ue.argument, false, out),
+        Expression::CallExpression(ce) => {
+            escape_scan_expr(&ce.callee, false, out);
+            for a in ce.arguments.iter() {
+                if let Some(ae) = a.as_expression() {
+                    // Calls take f64 or read refs (console) — transparent.
+                    escape_scan_expr(ae, false, out);
+                }
+            }
+        }
+        Expression::ArrayExpression(arr) => {
+            // f64 backing: elements can't hold refs — transparent.
+            for el in arr.elements.iter() {
+                if let Some(ae) = el.as_expression() {
+                    escape_scan_expr(ae, false, out);
+                } else if let ArrayExpressionElement::SpreadElement(s) = el {
+                    escape_scan_expr(&s.argument, false, out);
+                }
+            }
+        }
+        Expression::ConditionalExpression(ce) => {
+            escape_scan_expr(&ce.test, false, out);
+            escape_scan_expr(&ce.consequent, sink, out);
+            escape_scan_expr(&ce.alternate, sink, out);
+        }
+        Expression::ParenthesizedExpression(p) => {
+            escape_scan_expr(&p.expression, sink, out);
+        }
+        Expression::UpdateExpression(_) => {}
+        Expression::ComputedMemberExpression(cm) => {
+            escape_scan_expr(&cm.object, false, out);
+            escape_scan_expr(&cm.expression, false, out);
+        }
+        Expression::StaticMemberExpression(sm) => {
+            escape_scan_expr(&sm.object, false, out);
+        }
+        _ => {}
+    }
+}
+
 /// Collect direct `f(...)` callee names (for reachability pruning).
 pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) {
     match e {
