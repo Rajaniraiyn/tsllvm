@@ -1,0 +1,18 @@
+[package]
+name = "ts-hir"
+version = "0.1.0"
+edition = "2021"
+description = "Owned, resolved high-level IR for tsllvm"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
+correctness = "deny"

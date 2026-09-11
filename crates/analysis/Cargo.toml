@@ -1,0 +1,22 @@
+[package]
+name = "ts-analysis"
+version = "0.1.0"
+edition = "2021"
+description = "Immutable semantic analyses over tsllvm HIR"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+
+[dependencies]
+ts-hir = { path = "../hir" }
+
+[dev-dependencies]
+ts-resolver = { path = "../resolver" }
+
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
+correctness = "deny"

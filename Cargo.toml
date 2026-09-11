@@ -2,7 +2,7 @@
 name = "tsllvm"
 version = "0.1.0"
 edition = "2021"
-description = "Strict TypeScript subset → native machine code via OXC + LLVM (Inkwell). Optional types drive optimized codegen."
+description = "TypeScript and ECMAScript to optimized native code via OXC and LLVM"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/example/tsllvm"
 keywords = ["typescript", "compiler", "llvm", "oxc", "inkwell"]
@@ -29,6 +29,7 @@ inkwell = { version = "0.10.0", features = ["llvm22-1"] }
 oxc_allocator = "0.149.0"
 oxc_ast = "0.149.0"
 oxc_parser = "0.149.0"
+oxc_semantic = "0.149.0"
 oxc_span = "0.149.0"
 oxc_diagnostics = "0.149.0"
 oxc_syntax = "0.149.0"
@@ -57,4 +58,4 @@ lto = "thin"
 codegen-units = 16
 
 [workspace]
-members = [".", "runtime"]
+members = [".", "crates/analysis", "crates/hir", "crates/resolver", "runtime"]

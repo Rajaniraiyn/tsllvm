@@ -1,7 +1,15 @@
-# tsllvm — strict TypeScript subset → native code (OXC + LLVM)
+# tsllvm: TypeScript and ECMAScript to native code
 
-Pure-Rust AOT compiler: OXC parses TS, Inkwell lowers to LLVM IR,
-system linker produces a standalone binary. No JS engine, no JIT.
+The project targets ECMAScript 2026 and Node.js observable compatibility with
+native AOT output and LLVM optimization. Internals are unconstrained: runtime
+components and external libraries are used only when their compatibility or
+measured performance justifies their binary-size, CPU, and RAM cost.
+
+The current implementation is a legacy prototype with a restricted value
+model. It demonstrates direct native lowering and several useful fast paths,
+but it is not yet a conforming ECMAScript implementation. New development is
+moving through resolved HIR and semantic IR before LLVM. See
+[`ARCHITECTURE.md`](ARCHITECTURE.md) for the target design and migration plan.
 
 ```sh
 cargo run -q -- run examples/basic.ts

@@ -1,7 +1,7 @@
-//! tsllvm — strict TypeScript subset → LLVM IR → native code.
+//! TypeScript and ECMAScript to LLVM IR and native code.
 //!
-//! Pipeline: OXC parse → type tagging / inference → Inkwell LLVM IR →
-//! LLVM target machine (object file) or JIT.
+//! The current direct OXC-to-LLVM backend is a restricted prototype retained
+//! while the compiler moves toward resolved HIR and semantic IR.
 //!
 //! V0 numeric-only core: every runtime value is an `f64` (booleans are
 //! `0.0` / `1.0`). Declared `: number` annotations and literal shapes are

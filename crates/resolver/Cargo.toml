@@ -1,0 +1,26 @@
+[package]
+name = "ts-resolver"
+version = "0.1.0"
+edition = "2021"
+description = "OXC frontend and resolved HIR lowering for tsllvm"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+
+[dependencies]
+oxc_allocator = "0.149.0"
+oxc_ast = "0.149.0"
+oxc_diagnostics = "0.149.0"
+oxc_parser = "0.149.0"
+oxc_semantic = "0.149.0"
+oxc_span = "0.149.0"
+oxc_syntax = "0.149.0"
+ts-hir = { path = "../hir" }
+
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
+correctness = "deny"

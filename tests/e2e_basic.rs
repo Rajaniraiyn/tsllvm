@@ -52,6 +52,17 @@ fn compile_ir(src: &str) -> tsllvm::codegen::CompileOutput {
         .unwrap()
 }
 
+#[test]
+fn rejects_semantic_early_errors() {
+    let error = Compiler::new(OptLevel::None, false)
+        .compile_source("let value = 1; let value = 2;", "test.ts")
+        .expect_err("duplicate lexical declarations must fail");
+    assert!(
+        error.to_string().contains("semantic analysis failed"),
+        "{error:#}"
+    );
+}
+
 /// Escape-analysis guarantee (Rust/Go lesson): the numeric core must not
 /// emit any heap allocation or GC hook — everything is a stack slot that
 /// `mem2reg` can promote.

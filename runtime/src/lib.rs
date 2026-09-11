@@ -20,6 +20,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use core::arch::asm;
+#[cfg(not(test))]
 use core::panic::PanicInfo;
 
 pub mod convert;
@@ -30,6 +31,7 @@ pub mod ryu;
 // Panics: abort loudly (a runtime panic is always a compiler bug).
 // ---------------------------------------------------------------------------
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic_handler(_: &PanicInfo) -> ! {
     sys_exit(134);

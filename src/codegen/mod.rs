@@ -41,6 +41,7 @@ use crate::{
 };
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
+use oxc_semantic::SemanticBuilder;
 
 /// Optimization level for the LLVM target machine / JIT.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -165,6 +166,13 @@ impl Compiler {
             }
             if ret.fatal_error && ret.program.body.is_empty() {
                 anyhow::bail!("parse failed:\n{}", render_diagnostics(&ret.diagnostics));
+            }
+            let semantic = SemanticBuilder::new_compiler().build(&ret.program);
+            if !semantic.diagnostics.is_empty() {
+                anyhow::bail!(
+                    "semantic analysis failed in `{path}`:\n{}",
+                    render_diagnostics(&semantic.diagnostics)
+                );
             }
             programs.push(ret.program);
         }
