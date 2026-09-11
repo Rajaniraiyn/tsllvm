@@ -315,9 +315,7 @@ impl Program {
             }
             ExpressionKind::Call { callee, arguments } => {
                 self.require_expression(*callee, "call target")?;
-                for argument in arguments {
-                    self.require_expression(*argument, "call argument")?;
-                }
+                self.verify_call_arguments(arguments)?;
             }
             ExpressionKind::Function(function) => {
                 self.require_function(*function, "function expression")?;
@@ -349,6 +347,47 @@ impl Program {
                 }
                 for expression in expressions {
                     self.require_expression(*expression, "sequence item")?;
+                }
+            }
+            ExpressionKind::Array(elements) => self.verify_array_elements(elements)?,
+            ExpressionKind::Object(elements) => self.verify_object_elements(elements)?,
+        }
+        Ok(())
+    }
+
+    fn verify_call_arguments(&self, arguments: &[CallArgument]) -> Result<(), VerifyError> {
+        for argument in arguments {
+            let expression = match argument {
+                CallArgument::Value(expression) | CallArgument::Spread(expression) => *expression,
+            };
+            self.require_expression(expression, "call argument")?;
+        }
+        Ok(())
+    }
+
+    fn verify_array_elements(&self, elements: &[ArrayElement]) -> Result<(), VerifyError> {
+        for element in elements {
+            match element {
+                ArrayElement::Value(expression) | ArrayElement::Spread(expression) => {
+                    self.require_expression(*expression, "array element")?;
+                }
+                ArrayElement::Hole(span) => self.verify_span(*span)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn verify_object_elements(&self, elements: &[ObjectElement]) -> Result<(), VerifyError> {
+        for element in elements {
+            match element {
+                ObjectElement::Property { key, value, .. } => {
+                    if let ObjectKey::Computed(expression) = key {
+                        self.require_expression(*expression, "object property key")?;
+                    }
+                    self.require_expression(*value, "object property value")?;
+                }
+                ObjectElement::Spread(expression) => {
+                    self.require_expression(*expression, "object spread")?;
                 }
             }
         }
@@ -576,7 +615,7 @@ pub enum ExpressionKind {
     },
     Call {
         callee: ExpressionId,
-        arguments: Vec<ExpressionId>,
+        arguments: Vec<CallArgument>,
     },
     Function(FunctionId),
     Member {
@@ -595,6 +634,46 @@ pub enum ExpressionKind {
         alternate: ExpressionId,
     },
     Sequence(Vec<ExpressionId>),
+    Array(Vec<ArrayElement>),
+    Object(Vec<ObjectElement>),
+}
+
+#[derive(Debug)]
+pub enum CallArgument {
+    Value(ExpressionId),
+    Spread(ExpressionId),
+}
+
+#[derive(Debug)]
+pub enum ArrayElement {
+    Value(ExpressionId),
+    Spread(ExpressionId),
+    Hole(Span),
+}
+
+#[derive(Debug)]
+pub enum ObjectElement {
+    Property {
+        key: ObjectKey,
+        value: ExpressionId,
+        kind: PropertyKind,
+        method: bool,
+        shorthand: bool,
+    },
+    Spread(ExpressionId),
+}
+
+#[derive(Debug)]
+pub enum ObjectKey {
+    Static(String),
+    Computed(ExpressionId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PropertyKind {
+    Init,
+    Get,
+    Set,
 }
 
 #[derive(Debug)]

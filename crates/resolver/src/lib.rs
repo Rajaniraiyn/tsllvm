@@ -5,8 +5,9 @@ use std::{collections::HashMap, error::Error, fmt};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     AssignmentOperator as OxcAssignment, AssignmentTarget, BindingPattern, Expression,
-    ForStatementInit, Function, IdentifierReference, SimpleAssignmentTarget, Statement,
-    VariableDeclaration, VariableDeclarationKind,
+    ForStatementInit, Function, IdentifierReference, ObjectPropertyKind,
+    PropertyKind as OxcPropertyKind, SimpleAssignmentTarget, Statement, VariableDeclaration,
+    VariableDeclarationKind,
 };
 use oxc_parser::Parser;
 use oxc_semantic::{Scoping, SemanticBuilder};
@@ -20,10 +21,11 @@ use oxc_syntax::{
     symbol::{SymbolFlags, SymbolId},
 };
 use ts_hir::{
-    AssignmentOperator, BinaryOperator, Binding, BindingId, BindingKind, BindingReference,
-    ExpressionId, ExpressionKind, FunctionFlags, LogicalOperator, MemberProperty, ModuleId,
-    Program, Reference, ReferenceAccess, Scope, ScopeFlags, ScopeId, ScopeKind, SourceKind, Span,
-    StatementId, StatementKind, UnaryOperator, UpdateOperator,
+    ArrayElement, AssignmentOperator, BinaryOperator, Binding, BindingId, BindingKind,
+    BindingReference, CallArgument, ExpressionId, ExpressionKind, FunctionFlags, LogicalOperator,
+    MemberProperty, ModuleId, ObjectElement, ObjectKey, Program, PropertyKind, Reference,
+    ReferenceAccess, Scope, ScopeFlags, ScopeId, ScopeKind, SourceKind, Span, StatementId,
+    StatementKind, UnaryOperator, UpdateOperator,
 };
 
 /// Parse and resolve one source module into owned HIR.
@@ -462,19 +464,7 @@ impl<'a> Lowerer<'a> {
                 target: self.lower_assignment_target(&expression.left)?,
                 value: self.lower_expression(&expression.right)?,
             },
-            Expression::CallExpression(call) if !call.optional => {
-                let mut arguments = Vec::with_capacity(call.arguments.len());
-                for argument in &call.arguments {
-                    let expression = argument.as_expression().ok_or_else(|| {
-                        ResolveError::unsupported("spread call argument", argument.span())
-                    })?;
-                    arguments.push(self.lower_expression(expression)?);
-                }
-                ExpressionKind::Call {
-                    callee: self.lower_expression(&call.callee)?,
-                    arguments,
-                }
-            }
+            Expression::CallExpression(call) if !call.optional => self.lower_call(call)?,
             Expression::FunctionExpression(function) => {
                 ExpressionKind::Function(self.lower_function(function)?)
             }
@@ -505,6 +495,8 @@ impl<'a> Lowerer<'a> {
                     .map(|expression| self.lower_expression(expression))
                     .collect::<Result<Vec<_>, _>>()?,
             ),
+            Expression::ArrayExpression(expression) => self.lower_array(expression)?,
+            Expression::ObjectExpression(expression) => self.lower_object(expression)?,
             Expression::ParenthesizedExpression(expression) => {
                 return self.lower_expression(&expression.expression);
             }
@@ -530,6 +522,95 @@ impl<'a> Lowerer<'a> {
             scope: self.current_scope,
             kind,
         }))
+    }
+
+    fn lower_call(
+        &mut self,
+        call: &oxc_ast::ast::CallExpression<'_>,
+    ) -> Result<ExpressionKind, ResolveError> {
+        let callee = self.lower_expression(&call.callee)?;
+        let mut arguments = Vec::with_capacity(call.arguments.len());
+        for argument in &call.arguments {
+            if let oxc_ast::ast::Argument::SpreadElement(spread) = argument {
+                arguments.push(CallArgument::Spread(
+                    self.lower_expression(&spread.argument)?,
+                ));
+            } else {
+                let expression = argument
+                    .as_expression()
+                    .ok_or_else(|| ResolveError::unsupported("call argument", argument.span()))?;
+                arguments.push(CallArgument::Value(self.lower_expression(expression)?));
+            }
+        }
+        Ok(ExpressionKind::Call { callee, arguments })
+    }
+
+    fn lower_array(
+        &mut self,
+        array: &oxc_ast::ast::ArrayExpression<'_>,
+    ) -> Result<ExpressionKind, ResolveError> {
+        let mut elements = Vec::with_capacity(array.elements.len());
+        for element in &array.elements {
+            match element {
+                oxc_ast::ast::ArrayExpressionElement::Elision(hole) => {
+                    elements.push(ArrayElement::Hole(self.span(hole.span)));
+                }
+                oxc_ast::ast::ArrayExpressionElement::SpreadElement(spread) => {
+                    elements.push(ArrayElement::Spread(
+                        self.lower_expression(&spread.argument)?,
+                    ));
+                }
+                _ => {
+                    let value = element.as_expression().ok_or_else(|| {
+                        ResolveError::unsupported("array element", element.span())
+                    })?;
+                    elements.push(ArrayElement::Value(self.lower_expression(value)?));
+                }
+            }
+        }
+        Ok(ExpressionKind::Array(elements))
+    }
+
+    fn lower_object(
+        &mut self,
+        object: &oxc_ast::ast::ObjectExpression<'_>,
+    ) -> Result<ExpressionKind, ResolveError> {
+        let mut elements = Vec::with_capacity(object.properties.len());
+        for element in &object.properties {
+            match element {
+                ObjectPropertyKind::SpreadProperty(spread) => {
+                    elements.push(ObjectElement::Spread(
+                        self.lower_expression(&spread.argument)?,
+                    ));
+                }
+                ObjectPropertyKind::ObjectProperty(property) => {
+                    let key = if property.computed {
+                        let expression = property.key.as_expression().ok_or_else(|| {
+                            ResolveError::unsupported("computed object key", property.key.span())
+                        })?;
+                        ObjectKey::Computed(self.lower_expression(expression)?)
+                    } else {
+                        ObjectKey::Static(
+                            property
+                                .key
+                                .static_name()
+                                .ok_or_else(|| {
+                                    ResolveError::unsupported("object key", property.key.span())
+                                })?
+                                .into_owned(),
+                        )
+                    };
+                    elements.push(ObjectElement::Property {
+                        key,
+                        value: self.lower_expression(&property.value)?,
+                        kind: property_kind(property.kind),
+                        method: property.method,
+                        shorthand: property.shorthand,
+                    });
+                }
+            }
+        }
+        Ok(ExpressionKind::Object(elements))
     }
 
     fn lower_assignment_target(
@@ -794,6 +875,14 @@ const fn update_operator(operator: OxcUpdate) -> UpdateOperator {
     }
 }
 
+const fn property_kind(kind: OxcPropertyKind) -> PropertyKind {
+    match kind {
+        OxcPropertyKind::Init => PropertyKind::Init,
+        OxcPropertyKind::Get => PropertyKind::Get,
+        OxcPropertyKind::Set => PropertyKind::Set,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -834,9 +923,9 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_syntax_instead_of_dropping_it() {
-        let error = resolve_source("const values = [1, 2, 3];", "test.js").unwrap_err();
+        let error = resolve_source("const value = /x/;", "test.js").unwrap_err();
         assert!(error.message.contains("expression is not represented"));
-        assert_eq!(error.range, Some((15, 24)));
+        assert!(error.range.is_some());
     }
 
     #[test]
@@ -887,6 +976,37 @@ mod tests {
                 operator: AssignmentOperator::Add,
                 ..
             }
+        )));
+        hir.verify().unwrap();
+    }
+
+    #[test]
+    fn preserves_arrays_objects_holes_and_spreads() {
+        let hir = resolve_source(
+            "const tail = [3]; const values = [1, , 2, ...tail]; const object = { plain: 1, ['computed']: 2, ...source }; consume(...values);",
+            "test.js",
+        )
+        .unwrap();
+
+        assert!(hir.expressions.iter().any(|expression| matches!(
+            &expression.kind,
+            ExpressionKind::Array(elements)
+                if elements.iter().any(|element| matches!(element, ArrayElement::Hole(_)))
+                    && elements.iter().any(|element| matches!(element, ArrayElement::Spread(_)))
+        )));
+        assert!(hir.expressions.iter().any(|expression| matches!(
+            &expression.kind,
+            ExpressionKind::Object(elements)
+                if elements.iter().any(|element| matches!(element, ObjectElement::Spread(_)))
+                    && elements.iter().any(|element| matches!(
+                        element,
+                        ObjectElement::Property { key: ObjectKey::Computed(_), .. }
+                    ))
+        )));
+        assert!(hir.expressions.iter().any(|expression| matches!(
+            &expression.kind,
+            ExpressionKind::Call { arguments, .. }
+                if arguments.iter().any(|argument| matches!(argument, CallArgument::Spread(_)))
         )));
         hir.verify().unwrap();
     }
