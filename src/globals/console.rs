@@ -174,6 +174,7 @@ fn print_arg<'ctx>(
                     match gen.compile_expression(&ue.argument)? {
                         Val::Num(_) => "number",
                         Val::Arr(_) | Val::Obj { .. } => "object",
+                        Val::Str(_) => "string",
                     }
                 }
             };
@@ -324,6 +325,14 @@ fn print_val<'ctx>(
     suffix: &str,
 ) -> Result<()> {
     match v {
+        Val::Str(base) => {
+            return crate::codegen::strvals::print_str_value(
+                gen,
+                prefix,
+                base,
+                suffix == "\n",
+            );
+        }
                 Val::Arr(arr) => {
                     crate::codegen::array::print_array(gen, prefix, arr, suffix == "\n")?;
                 }

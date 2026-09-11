@@ -30,7 +30,8 @@ pub(crate) fn lower_literal<'ctx>(
                 let (sptr, sid) = match gen.compile_expression(&s.argument)? {
                     Val::Obj { ptr, shape } => (ptr, shape),
                     Val::Num(_) => anyhow::bail!("cannot spread a number"),
-                    Val::Arr(_) => anyhow::bail!("cannot spread an array (use [...a])"),
+                    Val::Arr(_) => anyhow::bail!("cannot spread an array into an object (use [...a])"),
+                    Val::Str(_) => anyhow::bail!("cannot spread a string into an object (indices planned)"),
                 };
                 let sshape = gen.shapes[sid as usize].clone();
                 let sty = sshape.llvm_ty(gen);
@@ -66,6 +67,7 @@ pub(crate) fn lower_literal<'ctx>(
                     Val::Num(_) => ValKind::Num,
                     Val::Arr(_) => ValKind::Arr,
                     Val::Obj { .. } => ValKind::Obj,
+                    Val::Str(_) => ValKind::Str,
                 },
                 shape: match v {
                     Val::Obj { shape, .. } => Some(*shape),
@@ -103,7 +105,7 @@ pub(crate) fn lower_literal<'ctx>(
                     .build_store(fp, *f)
                     .map_err(|e| anyhow!("field store: {e:?}"))?;
             }
-            Val::Arr(p) | Val::Obj { ptr: p, .. } => {
+            Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) => {
                 gen.builder
                     .build_store(fp, *p)
                     .map_err(|e| anyhow!("field store: {e:?}"))?;
@@ -126,6 +128,7 @@ fn upsert<'ctx>(
             Val::Num(_) => ValKind::Num,
             Val::Arr(_) => ValKind::Arr,
             Val::Obj { .. } => ValKind::Obj,
+            Val::Str(_) => ValKind::Str,
         }
     }
     match names.iter().position(|n| n == &name) {
@@ -162,7 +165,7 @@ fn load_field_value<'ctx>(
                 other => anyhow::bail!("field `{name}` is not f64: {other:?}"),
             }
         }
-        ValKind::Arr | ValKind::Obj => {
+        ValKind::Arr | ValKind::Obj | ValKind::Str => {
             let v = gen
                 .builder
                 .build_load(
@@ -175,6 +178,8 @@ fn load_field_value<'ctx>(
                 BasicValueEnum::PointerValue(p) => {
                     if kind == ValKind::Arr {
                         Ok(Val::Arr(p))
+                    } else if kind == ValKind::Str {
+                        Ok(Val::Str(p))
                     } else {
                         Ok(Val::Obj {
                             ptr: p,
@@ -197,6 +202,7 @@ fn resolve<'ctx>(
         Val::Obj { ptr, shape } => Ok((ptr, shape)),
         Val::Num(_) => anyhow::bail!("cannot read fields of a number"),
         Val::Arr(_) => anyhow::bail!("arrays expose only .length (use a[i] for elements)"),
+        Val::Str(_) => anyhow::bail!("strings expose only .length (methods need lowering)"),
     }
 }
 
@@ -235,7 +241,7 @@ pub(crate) fn lower_load_by_ptr<'ctx>(
                 other => anyhow::bail!("field `{prop}` is not f64: {other:?}"),
             }
         }
-        ValKind::Arr | ValKind::Obj => {
+        ValKind::Arr | ValKind::Obj | ValKind::Str => {
             let v = gen
                 .builder
                 .build_load(
@@ -251,6 +257,8 @@ pub(crate) fn lower_load_by_ptr<'ctx>(
                     heap::check_nonnull(gen, p, "null field dereference")?;
                     if kind == ValKind::Arr {
                         Ok(Val::Arr(p))
+                    } else if kind == ValKind::Str {
+                        Ok(Val::Str(p))
                     } else {
                         // Nested shape travels in the parent shape.
                         let nested = shape.fields[idx].shape.ok_or_else(|| {
@@ -344,7 +352,7 @@ pub(crate) fn lower_store<'ctx>(
                 .build_store(fp, f)
                 .map_err(|e| anyhow!("field store: {e:?}"))?;
         }
-        Val::Arr(p) | Val::Obj { ptr: p, .. } => {
+        Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) => {
             gen.builder
                 .build_store(fp, p)
                 .map_err(|e| anyhow!("field store: {e:?}"))?;
@@ -437,6 +445,22 @@ pub(crate) fn print_obj<'ctx>(
                     other => anyhow::bail!("field `{}` is not ptr: {other:?}", field.name),
                 }
             }
+            ValKind::Str => {
+                let v = gen
+                    .builder
+                    .build_load(
+                        gen.context.ptr_type(inkwell::AddressSpace::default()),
+                        fp,
+                        "obj.str",
+                    )
+                    .map_err(|e| anyhow!("field load: {e:?}"))?;
+                match v {
+                    BasicValueEnum::PointerValue(p) => {
+                        crate::codegen::strvals::print_str_value(gen, "", p, false)?;
+                    }
+                    other => anyhow::bail!("field `{}` is not ptr: {other:?}", field.name),
+                }
+            }
         }
         let tail = if i + 1 == shape.fields.len() {
             if last { "}\n" } else { "} " }
@@ -481,6 +505,7 @@ pub(crate) fn lower_assign<'ctx>(
             Val::Obj { ptr, shape } => (ptr, shape),
             Val::Num(_) => anyhow::bail!("Object.assign target must be an object"),
             Val::Arr(_) => anyhow::bail!("Object.assign target must be an object"),
+            Val::Str(_) => anyhow::bail!("Object.assign target must be an object"),
         }
     };
     let tshape = gen.shapes[target.1 as usize].clone();
@@ -509,7 +534,7 @@ pub(crate) fn lower_assign<'ctx>(
             let dp = shape::field_ptr(gen, tstruct, target.0, tidx as u32, "assign.dst")?;
             let slot_ty: inkwell::types::BasicTypeEnum<'ctx> = match f.kind {
                 ValKind::Num => gen.context.f64_type().into(),
-                ValKind::Arr | ValKind::Obj => gen
+                ValKind::Arr | ValKind::Obj | ValKind::Str => gen
                     .context
                     .ptr_type(inkwell::AddressSpace::default())
                     .into(),

@@ -37,6 +37,8 @@ anyhow = "1"
 owo-colors = "4"
 tempfile = "3"
 
+[build-dependencies]
+
 [dev-dependencies]
 
 [lints.rust]
@@ -53,3 +55,6 @@ correctness = "deny"
 [profile.release]
 lto = "thin"
 codegen-units = 16
+
+[workspace]
+members = [".", "runtime"]

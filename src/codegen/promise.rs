@@ -1004,6 +1004,7 @@ pub(crate) fn lower_await<'ctx>(
             Ok(value)
         }
         Val::Arr(_) => anyhow::bail!("await needs a value or a promise"),
+        Val::Str(_) => anyhow::bail!("await needs a value or a promise"),
     }
 }
 
@@ -1136,7 +1137,9 @@ pub(crate) fn lower_static<'ctx>(
                     }
                 }
                 Val::Num(f) => new_resolved(gen, f),
-                Val::Arr(_) => anyhow::bail!("Promise.resolve needs a number or promise"),
+                Val::Arr(_) | Val::Str(_) => {
+                    anyhow::bail!("Promise.resolve needs a number or promise")
+                }
             }
         }
         "reject" => {

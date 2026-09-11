@@ -13,7 +13,7 @@ impl<'ctx> Gen<'ctx> {
         name: &str,
     ) -> Result<inkwell::values::IntValue<'ctx>> {
         let compiled = self.compile_expression(expr)?;
-        let v = self.to_number(compiled);
+        let v = self.to_number(compiled)?;
         let zero = self.const_f64(0.0);
         self.builder
             .build_float_compare(FloatPredicate::ONE, v, zero, name)
@@ -42,7 +42,7 @@ impl<'ctx> Gen<'ctx> {
             }
             Expression::NullLiteral(_) => Ok(Val::Num(self.const_f64(0.0))),
             Expression::Identifier(id) => self.compile_identifier(id.name.as_str()),
-            Expression::BinaryExpression(be) => self.compile_binary(be).map(Val::Num),
+            Expression::BinaryExpression(be) => self.compile_binary(be),
             Expression::LogicalExpression(le) => self.compile_logical(le).map(Val::Num),
             Expression::UnaryExpression(ue) => self.compile_unary(ue).map(Val::Num),
             Expression::SequenceExpression(se) => {
@@ -114,7 +114,17 @@ impl<'ctx> Gen<'ctx> {
                 _ => anyhow::bail!("`new` supports class names only in V0"),
             },
             Expression::ComputedMemberExpression(cm) => {
-                array::lower_load(self, cm).map(Val::Num)
+                // Strings index to 1-char strings; arrays to numbers.
+                match self.compile_expression(&cm.object)? {
+                    Val::Str(base) => {
+                        let idx = expect_num(
+                            self.compile_expression(&cm.expression)?,
+                            "index",
+                        )?;
+                        strvals::lower_index(self, base, idx).map(Val::Str)
+                    }
+                    _ => array::lower_load(self, cm).map(Val::Num),
+                }
             }
             // `a?.b` / `a?.[i]` — null-tolerant access, uniform
             // `undefined` (0.0) on the null path, like everywhere else.
@@ -163,7 +173,7 @@ impl<'ctx> Gen<'ctx> {
                         return Ok(Val::Num(self.const_f64(v)));
                     }
                 }
-                // Value-based dispatch: arrays expose `.length`,
+                // Value-based dispatch: arrays/strings expose `.length`,
                 // Sets/Maps expose `.size`, objects/classes expose
                 // sealed fields.
                 match self.compile_expression(&sm.object)? {
@@ -172,6 +182,21 @@ impl<'ctx> Gen<'ctx> {
                     }
                     Val::Arr(_) => {
                         anyhow::bail!("arrays expose only .length (use a[i] for elements)")
+                    }
+                    Val::Str(base) => {
+                        if prop == "length" {
+                            let (len, _) = strvals::load_parts(self, base)?;
+                            let f = self
+                                .builder
+                                .build_unsigned_int_to_float(
+                                    len,
+                                    self.f64_ty(),
+                                    "str.len.f",
+                                )
+                                .map_err(|e| anyhow!("len cvt: {e:?}"))?;
+                            return Ok(Val::Num(f));
+                        }
+                        anyhow::bail!("strings expose only .length in expressions (methods need lowering)")
                     }
                     Val::Obj { ptr, shape } => {
                         let class = self.shapes[shape as usize].class.clone();
@@ -190,9 +215,22 @@ impl<'ctx> Gen<'ctx> {
                     }
                 }
             }
-            Expression::StringLiteral(_)
-            | Expression::TemplateLiteral(_) => {
-                anyhow::bail!("strings are values only as console.* args in V0")
+            Expression::StringLiteral(s) => {
+                strvals::lower_literal(self, s.value.as_str())
+            }
+            Expression::TemplateLiteral(t) => {
+                if t.expressions.is_empty() {
+                    // No interpolations: single static piece.
+                    let text = t
+                        .quasis
+                        .first()
+                        .and_then(|q| q.value.cooked.as_ref())
+                        .map_or("", |s| s.as_str())
+                        .to_string();
+                    strvals::lower_literal(self, &text)
+                } else {
+                    self.lower_template_value(t)
+                }
             }
             Expression::ImportMeta(_) => {
                 anyhow::bail!("bare import.meta unsupported (use import.meta.main)")
@@ -239,7 +277,7 @@ impl<'ctx> Gen<'ctx> {
         self.load_var(name, slot)
     }
 
-    pub(crate) fn compile_binary(&mut self, be: &BinaryExpression<'_>) -> Result<FloatValue<'ctx>> {
+    pub(crate) fn compile_binary(&mut self, be: &BinaryExpression<'_>) -> Result<Val<'ctx>> {
         // `in`: string key against a sealed shape folds to a constant.
         if be.operator == BinaryOperator::In {
             let key = match &be.left {
@@ -249,13 +287,13 @@ impl<'ctx> Gen<'ctx> {
             return match self.compile_expression(&be.right)? {
                 Val::Obj { shape, .. } => {
                     let has = self.shapes[shape as usize].index(&key).is_some();
-                    Ok(self.const_f64(f64::from(u8::from(has))))
+                    Ok(Val::Num(self.const_f64(f64::from(u8::from(has)))))
                 }
                 Val::Arr(_) => {
                     // Numeric index strings probe the length.
                     if let Ok(i) = key.parse::<i64>() {
                         if i < 0 {
-                            return Ok(self.const_f64(0.0));
+                            return Ok(Val::Num(self.const_f64(0.0)));
                         }
                         let base =
                             array::expect_arr(self.compile_expression(&be.right)?, "in")?;
@@ -272,33 +310,43 @@ impl<'ctx> Gen<'ctx> {
                         return self
                             .builder
                             .build_unsigned_int_to_float(ok, self.f64_ty(), "in.f")
+                            .map(Val::Num)
                             .map_err(|e| anyhow!("in: {e:?}"));
                     }
-                    Ok(self.const_f64(0.0))
+                    Ok(Val::Num(self.const_f64(0.0)))
                 }
+                Val::Str(_) => anyhow::bail!("cannot use `in` on a string"),
                 Val::Num(_) => anyhow::bail!("cannot use `in` on a number"),
             };
         }
         if be.operator == BinaryOperator::Instanceof {
             anyhow::bail!("instanceof needs prototype chains (planned with dynamic shapes)");
         }
+        // Compile both sides once (side effects preserved).
+        let lv = self.compile_expression(&be.left)?;
+        let rv = self.compile_expression(&be.right)?;
+        // Any string side selects string semantics (spec: `+` concatenates
+        // with ToString; comparisons coerce per operator).
+        if matches!(lv, Val::Str(_)) || matches!(rv, Val::Str(_)) {
+            return self.compile_string_binary(be.operator, lv, rv);
+        }
         // `**` needs the pow intrinsic declared first (mutable borrow),
         // before touching the builder.
         if be.operator == BinaryOperator::Exponential {
-            let l = expect_num(self.compile_expression(&be.left)?, "base")?;
-            let r = expect_num(self.compile_expression(&be.right)?, "exponent")?;
+            let l = expect_num(lv, "base")?;
+            let r = expect_num(rv, "exponent")?;
             let pow = self.get_or_declare_pow()?;
             let call = self
                 .builder
                 .build_call(pow, &[l.into(), r.into()], "pow")
                 .map_err(|e| anyhow!("pow call: {e:?}"))?;
             return match call.try_as_basic_value().basic() {
-                Some(BasicValueEnum::FloatValue(f)) => Ok(f),
+                Some(BasicValueEnum::FloatValue(f)) => Ok(Val::Num(f)),
                 other => anyhow::bail!("pow did not return f64: {other:?}"),
             };
         }
-        let l = expect_num(self.compile_expression(&be.left)?, "left")?;
-        let r = expect_num(self.compile_expression(&be.right)?, "right")?;
+        let l = expect_num(lv, "left")?;
+        let r = expect_num(rv, "right")?;
         let v: FloatValue<'ctx> = match be.operator {
             BinaryOperator::Addition => self
                 .builder
@@ -349,13 +397,123 @@ impl<'ctx> Gen<'ctx> {
             }
             _ => anyhow::bail!("unsupported binary operator in V0: {:?}", be.operator),
         };
-        Ok(v)
+        Ok(Val::Num(v))
+    }
+
+    /// Binary operators with a string side (spec coercion rules).
+    fn compile_string_binary(
+        &mut self,
+        op: BinaryOperator,
+        lv: Val<'ctx>,
+        rv: Val<'ctx>,
+    ) -> Result<Val<'ctx>> {
+        // `+` concatenates (ToString both sides).
+        if op == BinaryOperator::Addition {
+            let a = strvals::to_str_ptr(self, lv)?;
+            let b = strvals::to_str_ptr(self, rv)?;
+            return strvals::concat(self, a, b).map(Val::Str);
+        }
+        // `===`/`!==`: no coercion — kinds must match exactly.
+        if op == BinaryOperator::StrictEquality || op == BinaryOperator::Equality {
+            let eq = match (&lv, &rv) {
+                (Val::Str(a), Val::Str(b)) => {
+                    let c = strvals::str_eq(self, *a, *b)?;
+                    self.builder
+                        .build_unsigned_int_to_float(c, self.f64_ty(), "streq.f")
+                        .map_err(|e| anyhow!("streq: {e:?}"))?
+                }
+                _ => self.const_f64(0.0),
+            };
+            return Ok(Val::Num(eq));
+        }
+        if op == BinaryOperator::StrictInequality || op == BinaryOperator::Inequality {
+            let eq = match (&lv, &rv) {
+                (Val::Str(a), Val::Str(b)) => {
+                    let c = strvals::str_eq(self, *a, *b)?;
+                    self.builder
+                        .build_unsigned_int_to_float(c, self.f64_ty(), "strne.f")
+                        .map_err(|e| anyhow!("strne: {e:?}"))?
+                }
+                _ => self.const_f64(0.0),
+            };
+            let one = self.const_f64(1.0);
+            return self
+                .builder
+                .build_float_sub(one, eq, "strne")
+                .map(|f| Val::Num(f))
+                .map_err(|e| anyhow!("strne: {e:?}"));
+        }
+        // Relational: Str–Str compares lexicographically; mixed sides
+        // go through ToNumber(string) (spec abstract relational).
+        if matches!(
+            op,
+            BinaryOperator::LessThan
+                | BinaryOperator::LessEqualThan
+                | BinaryOperator::GreaterThan
+                | BinaryOperator::GreaterEqualThan
+        ) {
+            if let (Val::Str(a), Val::Str(b)) = (lv, rv) {
+                let c = strvals::str_cmp_order(self, a, b, op)?;
+                return Ok(Val::Num(c));
+            }
+            let l = strvals::to_number_value(self, lv)?;
+            let r = strvals::to_number_value(self, rv)?;
+            let pred = match op {
+                BinaryOperator::LessThan => FloatPredicate::OLT,
+                BinaryOperator::LessEqualThan => FloatPredicate::OLE,
+                BinaryOperator::GreaterThan => FloatPredicate::OGT,
+                _ => FloatPredicate::OGE,
+            };
+            let cmp = self
+                .builder
+                .build_float_compare(pred, l, r, "strcmp.num")
+                .map_err(|e| anyhow!("cmp: {e:?}"))?;
+            return self
+                .builder
+                .build_unsigned_int_to_float(cmp, self.f64_ty(), "bool2fp")
+                .map(|f| Val::Num(f))
+                .map_err(|e| anyhow!("bool2fp: {e:?}"));
+        }
+        // Arithmetic: ToNumber both sides, then the float op.
+        let l = strvals::to_number_value(self, lv)?;
+        let r = strvals::to_number_value(self, rv)?;
+        let v = match op {
+            BinaryOperator::Subtraction => self
+                .builder
+                .build_float_sub(l, r, "sub")
+                .map_err(|e| anyhow!("sub: {e:?}"))?,
+            BinaryOperator::Multiplication => self
+                .builder
+                .build_float_mul(l, r, "mul")
+                .map_err(|e| anyhow!("mul: {e:?}"))?,
+            BinaryOperator::Division => self
+                .builder
+                .build_float_div(l, r, "div")
+                .map_err(|e| anyhow!("div: {e:?}"))?,
+            BinaryOperator::Remainder => self
+                .builder
+                .build_float_rem(l, r, "rem")
+                .map_err(|e| anyhow!("rem: {e:?}"))?,
+            BinaryOperator::Exponential => {
+                let pow = self.get_or_declare_pow()?;
+                let call = self
+                    .builder
+                    .build_call(pow, &[l.into(), r.into()], "pow")
+                    .map_err(|e| anyhow!("pow call: {e:?}"))?;
+                match call.try_as_basic_value().basic() {
+                    Some(BasicValueEnum::FloatValue(f)) => f,
+                    other => anyhow::bail!("pow did not return f64: {other:?}"),
+                }
+            }
+            _ => anyhow::bail!("unsupported string binary operator: {op:?}"),
+        };
+        Ok(Val::Num(v))
     }
 
     pub(crate) fn compile_logical(&mut self, le: &LogicalExpression<'_>) -> Result<FloatValue<'ctx>> {
         let parent = self.current_fn()?;
         let compiled_lhs = self.compile_expression(&le.left)?;
-        let lhs = self.to_number(compiled_lhs);
+        let lhs = self.to_number(compiled_lhs)?;
         let zero = self.const_f64(0.0);
         let one = self.const_f64(1.0);
         let lhs_bool = self
@@ -375,7 +533,7 @@ impl<'ctx> Gen<'ctx> {
                     .map_err(|e| anyhow!("and br: {e:?}"))?;
                 self.builder.position_at_end(rhs_bb);
                 let compiled_rhs = self.compile_expression(&le.right)?;
-                let rhs = self.to_number(compiled_rhs);
+                let rhs = self.to_number(compiled_rhs)?;
                 let rhs_bool = self
                     .builder
                     .build_float_compare(FloatPredicate::ONE, rhs, zero, "rhs.truthy")
@@ -405,7 +563,7 @@ impl<'ctx> Gen<'ctx> {
                     .map_err(|e| anyhow!("or br: {e:?}"))?;
                 self.builder.position_at_end(rhs_bb);
                 let compiled_rhs = self.compile_expression(&le.right)?;
-                let rhs = self.to_number(compiled_rhs);
+                let rhs = self.to_number(compiled_rhs)?;
                 let rhs_bool = self
                     .builder
                     .build_float_compare(FloatPredicate::ONE, rhs, zero, "rhs.truthy")
@@ -436,7 +594,7 @@ impl<'ctx> Gen<'ctx> {
                     .map_err(|e| anyhow!("?? br: {e:?}"))?;
                 self.builder.position_at_end(rhs_bb);
                 let compiled_rhs = self.compile_expression(&le.right)?;
-                let rhs = self.to_number(compiled_rhs);
+                let rhs = self.to_number(compiled_rhs)?;
                 self.builder
                     .build_unconditional_branch(merge_bb)
                     .map_err(|e| anyhow!("?? merge: {e:?}"))?;
@@ -513,6 +671,9 @@ impl<'ctx> Gen<'ctx> {
                     Val::Arr(p) => p,
                     Val::Obj { .. } => {
                         anyhow::bail!("cannot assign to .size (read-only accessor)")
+                    }
+                    Val::Str(_) => {
+                        anyhow::bail!("cannot assign to .length (read-only)")
                     }
                     Val::Num(_) => anyhow::bail!("cannot assign to fields of a number"),
                 };
@@ -706,7 +867,7 @@ impl<'ctx> Gen<'ctx> {
                     other => anyhow::bail!("variable {name} is not f64: {other:?}"),
                 }
             }
-            ValKind::Arr | ValKind::Obj => {
+            ValKind::Arr | ValKind::Obj | ValKind::Str => {
                 let v = self
                     .builder
                     .build_load(
@@ -719,6 +880,8 @@ impl<'ctx> Gen<'ctx> {
                     BasicValueEnum::PointerValue(p) => {
                         if slot.kind == ValKind::Arr {
                             Ok(Val::Arr(p))
+                        } else if slot.kind == ValKind::Str {
+                            Ok(Val::Str(p))
                         } else {
                             Ok(Val::Obj {
                                 ptr: p,
@@ -850,6 +1013,9 @@ impl<'ctx> Gen<'ctx> {
                 }
                 Val::Arr(base) => {
                     array::lower_array_method(self, base, method, &ce.arguments)
+                }
+                Val::Str(base) => {
+                    strvals::lower_str_method(self, base, method, &ce.arguments)
                 }
                 Val::Num(_) => anyhow::bail!("cannot call methods on a number"),
             };
@@ -989,6 +1155,52 @@ impl<'ctx> Gen<'ctx> {
         }
     }
 
+    /// Template literal as a value: fold static pieces + ToString parts.
+    pub(crate) fn lower_template_value(
+        &mut self,
+        t: &TemplateLiteral<'_>,
+    ) -> Result<Val<'ctx>> {
+        // Start with the leading quasi (possibly empty).
+        let mut acc = {
+            let text = t
+                .quasis
+                .first()
+                .and_then(|q| q.value.cooked.as_ref())
+                .map_or("", |s| s.as_str());
+            match strvals::lower_literal(self, text)? {
+                Val::Str(p) => p,
+                _ => unreachable!("literals are strings"),
+            }
+        };
+        for (e, q) in t.expressions.iter().zip(t.quasis.iter().skip(1)) {
+            let part = match e {
+                Expression::StringLiteral(s) => {
+                    match strvals::lower_literal(self, s.value.as_str())? {
+                    Val::Str(p) => p,
+                    _ => unreachable!("literals are strings"),
+                }
+                }
+                _ => {
+                    let v = self.compile_expression(e)?;
+                    let p = strvals::to_string(self, v)?;
+                    p
+                }
+            };
+            acc = strvals::concat(self, acc, part)?;
+            let cooked = q.value.cooked.as_ref().ok_or_else(|| {
+                anyhow!("invalid escape in template literal")
+            })?;
+            if !cooked.as_str().is_empty() {
+                let tail = match strvals::lower_literal(self, cooked.as_str())? {
+                    Val::Str(p) => p,
+                    _ => unreachable!("literals are strings"),
+                };
+                acc = strvals::concat(self, acc, tail)?;
+            }
+        }
+        Ok(Val::Str(acc))
+    }
+
     pub(crate) fn get_or_declare_pow(&mut self) -> Result<FunctionValue<'ctx>> {
         if let Some(f) = self.module.get_function("llvm.pow.f64") {
             return Ok(f);
@@ -1023,6 +1235,18 @@ impl<'ctx> Gen<'ctx> {
                 return array::lower_length(self, obj).map(Val::Num).map_err(|_| {
                     anyhow!("?. on arrays supports only .length in V0")
                 });
+            }
+            Val::Str(base) => {
+                // `s?.length` works; any other member is `undefined`.
+                if prop == "length" {
+                    let (len, _) = strvals::load_parts(self, base)?;
+                    let f = self
+                        .builder
+                        .build_unsigned_int_to_float(len, self.f64_ty(), "str.len.f")
+                        .map_err(|e| anyhow!("len cvt: {e:?}"))?;
+                    return Ok(Val::Num(f));
+                }
+                return Ok(Val::Num(self.const_f64(0.0)));
             }
             Val::Obj { ptr, shape } => (ptr, shape),
         };
@@ -1074,7 +1298,7 @@ impl<'ctx> Gen<'ctx> {
                     other => anyhow::bail!("opt phi not f64: {other:?}"),
                 }
             }
-            Val::Arr(p) | Val::Obj { ptr: p, .. } => {
+            Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) => {
                 let ptr_ty = self.context.ptr_type(AddressSpace::default());
                 let phi = self
                     .builder
@@ -1085,6 +1309,7 @@ impl<'ctx> Gen<'ctx> {
                     BasicValueEnum::PointerValue(q) => match v {
                         Val::Arr(_) => Ok(Val::Arr(q)),
                         Val::Obj { shape, .. } => Ok(Val::Obj { ptr: q, shape }),
+                        Val::Str(_) => Ok(Val::Str(q)),
                         Val::Num(_) => unreachable!(),
                     },
                     other => anyhow::bail!("opt phi not ptr: {other:?}"),
@@ -1102,6 +1327,13 @@ impl<'ctx> Gen<'ctx> {
         let base = match self.compile_expression(obj)? {
             Val::Num(_) => anyhow::bail!("cannot index a number"),
             Val::Arr(p) => p,
+            Val::Str(sptr) => {
+                // `s?.[i]` shares the normal string index path (strings
+                // from constructors are never null; uninit fields trap
+                // on read like strict accesses).
+                let idx_f = expect_num(self.compile_expression(idx)?, "index")?;
+                return strvals::lower_index(self, sptr, idx_f).map(Val::Str);
+            }
             Val::Obj { .. } => anyhow::bail!("?. indexing is for arrays (objects use ?.field)"),
         };
         let parent = self.current_fn()?;
@@ -1165,14 +1397,23 @@ impl<'ctx> Gen<'ctx> {
             return self.compile_direct_call(&name, c);
         }
         // `o.m?.()` / `o?.m()`: null receiver skips the call.
+        // Strings route to their method table (constructor strings are
+        // never null; null uninit fields trap loudly like strict reads).
         if let Expression::StaticMemberExpression(sm) = &c.callee {
+            // Compile the receiver once (side effects happen exactly once).
+            let recv = self.compile_expression(&sm.object)?;
+            if let Val::Str(sptr) = recv {
+                let method = sm.property.name.as_str();
+                return strvals::lower_str_method(self, sptr, method, &c.arguments);
+            }
             let method = sm.property.name.as_str().to_string();
-            let base = match self.compile_expression(&sm.object)? {
+            let base = match recv {
                 Val::Num(_) => anyhow::bail!("cannot call methods on a number"),
                 Val::Arr(_) => {
                     anyhow::bail!("number[] has no methods in V0 (use a[i], a.length)")
                 }
                 Val::Obj { ptr, shape } => (ptr, shape),
+                Val::Str(_) => unreachable!("handled above"),
             };
             let parent = self.current_fn()?;
             let some_bb = self.context.append_basic_block(parent, "opt.some");

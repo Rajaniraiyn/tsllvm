@@ -30,7 +30,9 @@ pub enum LangType {
     /// `{ len: i64, data: ptr }`. Arena-allocated (no GC), every access
     /// bounds-checked with a trap on violation.
     NumberArray,
-    /// Seen but not yet supported (string, object, ...). Kept so we can
+    /// `string` — heap `{ len, data }`, arena-allocated.
+    Str,
+    /// Seen but not yet supported (object, ...). Kept so we can
     /// emit a clean diagnostic instead of silently miscompiling.
     Unsupported(&'static str),
 }
@@ -48,6 +50,7 @@ impl LangType {
             Self::Boolean => "double 0.0/1.0 (bool fast path)",
             Self::Void => "void → 0.0 placeholder",
             Self::Unknown => "generic f64 (future: tagged JsValue)",
+            Self::Str => "string (arena heap { len, data })",
             Self::NumberArray => "number[] (arena heap array, bounds-checked)",
             Self::Unsupported(_) => "unsupported (diagnostic)",
         }
@@ -93,7 +96,7 @@ pub fn from_ts_annotation(ty: &TSType<'_>) -> LangType {
             TSType::TSNumberKeyword(_) => LangType::NumberArray,
             _ => LangType::Unsupported("non-number array"),
         },
-        TSType::TSStringKeyword(_) => LangType::Unsupported("string"),
+        TSType::TSStringKeyword(_) => LangType::Str,
         TSType::TSObjectKeyword(_)
         | TSType::TSTypeLiteral(_)
         | TSType::TSTypeReference(_) => LangType::Unsupported("object"),
@@ -143,6 +146,7 @@ impl TypeNote {
                 "inferred float literal → f64 fast path".to_string()
             }
             (LangType::Unknown, None) => "no annotation → generic f64".to_string(),
+            (LangType::Str, _) => "declared :string → heap string".to_string(),
             (LangType::NumberArray, _) => {
                 "number[] → arena heap array, bounds-checked".to_string()
             }

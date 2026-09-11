@@ -1,4 +1,5 @@
 use super::*;
+use inkwell::values::IntValue;
 
 impl<'ctx> Gen<'ctx> {
     // -- statements -------------------------------------------------------
@@ -156,6 +157,10 @@ impl<'ctx> Gen<'ctx> {
                 },
             };
             let kind = match (&init_v, annotated) {
+                (Val::Str(_), LangType::Str) | (Val::Str(_), LangType::Unknown) => ValKind::Str,
+                (Val::Str(_), _) => {
+                    anyhow::bail!("cannot initialize `{name}` of non-string type with a string")
+                }
                 (Val::Arr(_), LangType::NumberArray)
                 | (Val::Arr(_), LangType::Unknown) => ValKind::Arr,
                 (Val::Arr(_), _) => {
@@ -167,9 +172,10 @@ impl<'ctx> Gen<'ctx> {
                 }
                 (Val::Num(_), _) => ValKind::Num,
             };
-            // Inferred `number[]` for unannotated array literals.
+            // Inferred `number[]` / `string` for unannotated literals.
             let declared = match (annotated, kind) {
                 (LangType::Unknown, ValKind::Arr) => LangType::NumberArray,
+                (LangType::Unknown, ValKind::Str) => LangType::Str,
                 _ => annotated,
             };
             let hint: Option<NumericHint> = match &d.init {
@@ -191,6 +197,7 @@ impl<'ctx> Gen<'ctx> {
                     Val::Num(_) => ValKind::Num,
                     Val::Arr(_) => ValKind::Arr,
                     Val::Obj { .. } => ValKind::Obj,
+                    Val::Str(_) => ValKind::Str,
                 };
                 if init_kind != fty {
                     anyhow::bail!("kind mismatch for generator local `{name}`");
@@ -209,6 +216,15 @@ impl<'ctx> Gen<'ctx> {
                         self.declare_var(
                             name,
                             Self::ref_slot(fp, ValKind::Arr, None),
+                        );
+                    }
+                    Val::Str(p) => {
+                        self.builder
+                            .build_store(fp, p)
+                            .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                        self.declare_var(
+                            name,
+                            Self::ref_slot(fp, ValKind::Str, None),
                         );
                     }
                     Val::Obj { .. } => {
@@ -238,6 +254,16 @@ impl<'ctx> Gen<'ctx> {
                         .build_store(alloca, p)
                         .map_err(|e| anyhow!("store {name}: {e:?}"))?;
                     self.declare_var(name, Self::ref_slot(alloca, ValKind::Arr, None));
+                }
+                Val::Str(p) => {
+                    if is_using {
+                        anyhow::bail!("`using {name}` needs an object with dispose() (got string)");
+                    }
+                    let alloca = self.alloca_ptr_entry(&name)?;
+                    self.builder
+                        .build_store(alloca, p)
+                        .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                    self.declare_var(name, Self::ref_slot(alloca, ValKind::Str, None));
                 }
                 Val::Obj { ptr: p, shape } => {
                     let alloca = self.alloca_ptr_entry(&name)?;
@@ -516,6 +542,10 @@ impl<'ctx> Gen<'ctx> {
                     _ => anyhow::bail!("for-of needs an iterable (number[]/Set/Map/generator)"),
                 }
             }
+            Val::Str(base) => {
+                // Strings iterate UTF-8 code points (spec); dedicated path.
+                return self.compile_for_of_str(fs, base);
+            }
         }
 
         // Loop variable: fresh `let` or existing assignment target.
@@ -542,6 +572,10 @@ impl<'ctx> Gen<'ctx> {
                     ValKind::Arr => {
                         let a = self.alloca_ptr_entry(&name)?;
                         Self::ref_slot(a, ValKind::Arr, None)
+                    }
+                    ValKind::Str => {
+                        let a = self.alloca_ptr_entry(&name)?;
+                        Self::ref_slot(a, ValKind::Str, None)
                     }
                     ValKind::Obj => {
                         anyhow::bail!("for-of yields numbers or [k,v] pairs only")
@@ -640,6 +674,7 @@ impl<'ctx> Gen<'ctx> {
                     .map_err(|e| anyhow!("for-of store: {e:?}"))?;
             }
             ValKind::Obj => unreachable!("rejected above"),
+            ValKind::Str => unreachable!("strings take the dedicated path"),
         }
         let body_d = self.scopes.len();
         self.push_scope();
@@ -971,6 +1006,16 @@ impl<'ctx> Gen<'ctx> {
     pub(crate) fn compile_for_in(&mut self, fi: &ForInStatement<'_>) -> Result<()> {
         let base = match self.compile_expression(&fi.right)? {
             Val::Arr(p) => p,
+            // Strings iterate indices like arrays (numeric, consistent).
+            Val::Str(sptr) => {
+                // Length check needs the array path — wrap: iterate the
+                // string's byte length via a synthetic index walk below.
+                // Simplest sound route: length as bound, indices as values.
+                let (slen, _) = crate::codegen::strvals::load_parts(self, sptr)?;
+                // NOTE: reuse the array loop by synthesizing nothing —
+                // implement the walk directly on `slen`.
+                return self.compile_for_in_str(&fi.left, &fi.body, slen);
+            }
             Val::Obj { .. } => {
                 anyhow::bail!("for-in over objects needs string keys (planned)")
             }
@@ -1096,4 +1141,436 @@ impl<'ctx> Gen<'ctx> {
         self.pop_scope();
         Ok(())
     }
+
+    /// `for (let k in "abc")` — byte indices as numbers (strings are
+    /// immutable, so the bound is captured once, unlike arrays).
+    pub(crate) fn compile_for_in_str(
+        &mut self,
+        left: &ForStatementLeft<'_>,
+        body: &Statement<'_>,
+        slen: inkwell::values::IntValue<'ctx>,
+    ) -> Result<()> {
+        let i64t = self.context.i64_type();
+        self.push_scope();
+        let varslot = match left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                if decl.declarations.len() != 1 {
+                    anyhow::bail!("for-in takes exactly one binding");
+                }
+                let d = &decl.declarations[0];
+                let name = binding_name(&d.id);
+                if d.init.is_some() {
+                    anyhow::bail!("for-in binding takes no initializer");
+                }
+                let a = self.alloca_entry(&name)?;
+                let slot = Self::num_slot(a);
+                self.declare_var(name, slot);
+                slot
+            }
+            _ => match left.as_assignment_target() {
+                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
+                    let name = id.name.as_str().to_string();
+                    let slot = *self
+                        .vars
+                        .get(&name)
+                        .ok_or_else(|| anyhow!("for-in over undefined variable `{name}`"))?;
+                    if slot.kind != ValKind::Num {
+                        anyhow::bail!("for-in yields numbers in V0");
+                    }
+                    slot
+                }
+                _ => anyhow::bail!("for-in needs `let x` or a plain variable"),
+            },
+        };
+        let parent = self.current_fn()?;
+        let outer = self.scopes.len();
+        let idx_ptr = self.alloca_entry("forin.idx")?;
+        self.builder
+            .build_store(idx_ptr, i64t.const_zero())
+            .map_err(|e| anyhow!("for-in store: {e:?}"))?;
+        let header = self.context.append_basic_block(parent, "forin.cond");
+        let body_bb = self.context.append_basic_block(parent, "forin.body");
+        let latch = self.context.append_basic_block(parent, "forin.latch");
+        let end = self.context.append_basic_block(parent, "forin.end");
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("for-in entry: {e:?}"))?;
+        self.builder.position_at_end(header);
+        let i = self
+            .builder
+            .build_load(i64t, idx_ptr, "forin.i")
+            .map_err(|e| anyhow!("for-in load: {e:?}"))?;
+        let i = match i {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("for-in counter is not i64: {other:?}"),
+        };
+        let more = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::ULT, i, slen, "forin.more")
+            .map_err(|e| anyhow!("for-in cmp: {e:?}"))?;
+        self.builder
+            .build_conditional_branch(more, body_bb, end)
+            .map_err(|e| anyhow!("for-in branch: {e:?}"))?;
+        self.builder.position_at_end(body_bb);
+        let idx_f = self
+            .builder
+            .build_unsigned_int_to_float(i, self.context.f64_type(), "forin.idx")
+            .map_err(|e| anyhow!("for-in cvt: {e:?}"))?;
+        self.builder
+            .build_store(varslot.ptr, idx_f)
+            .map_err(|e| anyhow!("for-in store: {e:?}"))?;
+        self.push_scope();
+        let inner_d = self.scopes.len();
+        self.cont_stack.push((latch, inner_d));
+        if let Err(e) = self.compile_loop_body(body, end, outer) {
+            self.cont_stack.pop();
+            self.pop_scope();
+            self.pop_scope();
+            return Err(e);
+        }
+        self.cont_stack.pop();
+        if self.needs_terminator() {
+            self.dispose_to(inner_d - 1)?;
+        }
+        self.pop_scope();
+        if self.needs_terminator() {
+            self.builder
+                .build_unconditional_branch(latch)
+                .map_err(|e| anyhow!("for-in latch: {e:?}"))?;
+        }
+        self.builder.position_at_end(latch);
+        let cur = self
+            .builder
+            .build_load(i64t, idx_ptr, "forin.cur")
+            .map_err(|e| anyhow!("for-in load: {e:?}"))?;
+        let cur = match cur {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("for-in counter is not i64: {other:?}"),
+        };
+        let inc = self
+            .builder
+            .build_int_add(cur, i64t.const_int(1, false), "forin.inc")
+            .map_err(|e| anyhow!("for-in inc: {e:?}"))?;
+        self.builder
+            .build_store(idx_ptr, inc)
+            .map_err(|e| anyhow!("for-in store: {e:?}"))?;
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("for-in back: {e:?}"))?;
+        self.builder.position_at_end(end);
+        if self.needs_terminator() {
+            self.dispose_to(outer)?;
+        }
+        self.pop_scope();
+        Ok(())
+    }
+
+    /// `for (let ch of str)` — iterates UTF-8 code points (spec), each
+    /// yielded as a 1-char string. Byte offset advances by lead length.
+    pub(crate) fn compile_for_of_str(
+        &mut self,
+        fs: &ForOfStatement<'_>,
+        base: PointerValue<'ctx>,
+    ) -> Result<()> {
+        let i64t = self.context.i64_type();
+        let (slen, sdata) = crate::codegen::strvals::load_parts(self, base)?;
+        // Loop variable (fresh `let` or existing Str binding).
+        self.push_scope();
+        let varslot = match &fs.left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                if decl.declarations.len() != 1 {
+                    anyhow::bail!("for-of takes exactly one binding");
+                }
+                let d = &decl.declarations[0];
+                let name = binding_name(&d.id);
+                if d.init.is_some() {
+                    anyhow::bail!("for-of binding takes no initializer");
+                }
+                let a = self.alloca_ptr_entry(&name)?;
+                let slot = Self::ref_slot(a, ValKind::Str, None);
+                self.declare_var(name, slot);
+                slot
+            }
+            _ => match fs.left.as_assignment_target() {
+                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
+                    let name = id.name.as_str().to_string();
+                    let slot = *self
+                        .vars
+                        .get(&name)
+                        .ok_or_else(|| anyhow!("for-of over undefined variable `{name}`"))?;
+                    if slot.kind != ValKind::Str {
+                        anyhow::bail!("for-of over strings needs a string binding");
+                    }
+                    slot
+                }
+                _ => anyhow::bail!("for-of needs `let x` or a plain variable"),
+            },
+        };
+        let outer = self.scopes.len();
+        let parent = self.current_fn()?;
+        let idx_ptr = self.alloca_i64_entry("forstr.idx")?;
+        self.builder
+            .build_store(idx_ptr, i64t.const_zero())
+            .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+        let header = self.context.append_basic_block(parent, "forstr.cond");
+        let body_bb = self.context.append_basic_block(parent, "forstr.body");
+        let latch = self.context.append_basic_block(parent, "forstr.latch");
+        let end = self.context.append_basic_block(parent, "forstr.end");
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("for-of entry: {e:?}"))?;
+
+        self.builder.position_at_end(header);
+        let i = self
+            .builder
+            .build_load(i64t, idx_ptr, "forstr.i")
+            .map_err(|e| anyhow!("for-of load: {e:?}"))?;
+        let i = match i {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("for-of counter is not i64: {other:?}"),
+        };
+        let more = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::ULT, i, slen, "forstr.more")
+            .map_err(|e| anyhow!("for-of cmp: {e:?}"))?;
+        self.builder
+            .build_conditional_branch(more, body_bb, end)
+            .map_err(|e| anyhow!("for-of branch: {e:?}"))?;
+
+        self.builder.position_at_end(body_bb);
+        // Lead byte → char length (1/2/3/4).
+        let lead_p = unsafe {
+            self.builder.build_in_bounds_gep(
+                self.context.i8_type(),
+                sdata,
+                &[i],
+                "forstr.lead.p",
+            )
+        }
+        .map_err(|e| anyhow!("for-of gep: {e:?}"))?;
+        let lead = self
+            .builder
+            .build_load(self.context.i8_type(), lead_p, "forstr.lead")
+            .map_err(|e| anyhow!("for-of load: {e:?}"))?;
+        let lead = match lead {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("byte is not i8: {other:?}"),
+        };
+        let leadw = self
+            .builder
+            .build_int_z_extend(lead, i64t, "forstr.lead.w")
+            .map_err(|e| anyhow!("for-of zext: {e:?}"))?;
+        let is1 = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::ULT,
+                leadw,
+                i64t.const_int(0x80, false),
+                "forstr.is1",
+            )
+            .map_err(|e| anyhow!("for-of cmp: {e:?}"))?;
+        let is2 = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::ULT,
+                leadw,
+                i64t.const_int(0xE0, false),
+                "forstr.is2",
+            )
+            .map_err(|e| anyhow!("for-of cmp: {e:?}"))?;
+        let is3 = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::ULT,
+                leadw,
+                i64t.const_int(0xF0, false),
+                "forstr.is3",
+            )
+            .map_err(|e| anyhow!("for-of cmp: {e:?}"))?;
+        // Nested selects, innermost first.
+        let pick34 = self
+            .builder
+            .build_select(
+                is3,
+                i64t.const_int(3, false),
+                i64t.const_int(4, false),
+                "forstr.pick34",
+            )
+            .map_err(|e| anyhow!("for-of select: {e:?}"))?;
+        let pick34 = match pick34 {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("pick is not i64: {other:?}"),
+        };
+        let pick234 = self
+            .builder
+            .build_select(
+                is2,
+                i64t.const_int(2, false),
+                pick34,
+                "forstr.pick234",
+            )
+            .map_err(|e| anyhow!("for-of select: {e:?}"))?;
+        let pick234 = match pick234 {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("pick is not i64: {other:?}"),
+        };
+        let charlen = self
+            .builder
+            .build_select(
+                is1,
+                i64t.const_int(1, false),
+                pick234,
+                "forstr.charlen",
+            )
+            .map_err(|e| anyhow!("for-of select: {e:?}"))?;
+        let charlen = match charlen {
+            BasicValueEnum::IntValue(v) => v,
+            other => anyhow::bail!("charlen is not i64: {other:?}"),
+        };
+        // Copy the char bytes into a fresh 5-byte buffer + NUL.
+        let chbuf = crate::codegen::heap::ts_alloc(self, i64t.const_int(5, false), "forstr.ch")?;
+        let src = unsafe {
+            self.builder.build_in_bounds_gep(
+                self.context.i8_type(),
+                sdata,
+                &[i],
+                "forstr.src",
+            )
+        }
+        .map_err(|e| anyhow!("for-of gep: {e:?}"))?;
+        // Byte-by-byte conditional copy (charlen ≤ 4, unrolled by select).
+        let c0 = load_byte_at(self, sdata, i)?;
+        store_byte_at(self, chbuf, i64t.const_zero(), c0)?;
+        for k in 1..4u64 {
+            let kk = i64t.const_int(k, false);
+            let want = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::UGT,
+                    charlen,
+                    kk,
+                    "forstr.want",
+                )
+                .map_err(|e| anyhow!("for-of cmp: {e:?}"))?;
+            let do_bb = self.context.append_basic_block(parent, "forstr.cp");
+            let skip_bb = self.context.append_basic_block(parent, "forstr.skip");
+            let cont_bb = self.context.append_basic_block(parent, "forstr.cont");
+            self.builder
+                .build_conditional_branch(want, do_bb, skip_bb)
+                .map_err(|e| anyhow!("for-of br: {e:?}"))?;
+            self.builder.position_at_end(do_bb);
+            let si = self
+                .builder
+                .build_int_add(i, kk, "forstr.si")
+                .map_err(|e| anyhow!("for-of add: {e:?}"))?;
+            let cb = load_byte_at(self, sdata, si)?;
+            store_byte_at(self, chbuf, kk, cb)?;
+            self.builder
+                .build_unconditional_branch(cont_bb)
+                .map_err(|e| anyhow!("for-of cont: {e:?}"))?;
+            self.builder.position_at_end(skip_bb);
+            self.builder
+                .build_unconditional_branch(cont_bb)
+                .map_err(|e| anyhow!("for-of cont: {e:?}"))?;
+            self.builder.position_at_end(cont_bb);
+        }
+        // NUL-terminate at charlen.
+        let nul_at = unsafe {
+            self.builder.build_in_bounds_gep(
+                self.context.i8_type(),
+                chbuf,
+                &[charlen],
+                "forstr.nul",
+            )
+        }
+        .map_err(|e| anyhow!("for-of gep: {e:?}"))?;
+        self.builder
+            .build_store(nul_at, self.context.i8_type().const_zero())
+            .map_err(|e| anyhow!("nul store: {e:?}"))?;
+        let chobj = crate::codegen::strvals::wrap_parts(self, chbuf, charlen)?;
+        self.builder
+            .build_store(varslot.ptr, chobj)
+            .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+        self.push_scope();
+        let inner_d = self.scopes.len();
+        if let Err(e) = self.compile_loop_body(&fs.body, end, outer) {
+            self.pop_scope();
+            self.pop_scope();
+            return Err(e);
+        }
+        self.cont_stack.pop();
+        if self.needs_terminator() {
+            self.dispose_to(inner_d - 1)?;
+        }
+        self.pop_scope();
+        if self.needs_terminator() {
+            self.builder
+                .build_unconditional_branch(latch)
+                .map_err(|e| anyhow!("for-of latch: {e:?}"))?;
+        }
+
+        self.builder.position_at_end(latch);
+        let adv = self
+            .builder
+            .build_int_add(i, charlen, "forstr.adv")
+            .map_err(|e| anyhow!("for-of add: {e:?}"))?;
+        self.builder
+            .build_store(idx_ptr, adv)
+            .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+        self.builder
+            .build_unconditional_branch(header)
+            .map_err(|e| anyhow!("for-of back: {e:?}"))?;
+
+        self.builder.position_at_end(end);
+        if self.needs_terminator() {
+            self.dispose_to(outer)?;
+        }
+        self.pop_scope();
+        Ok(())
+    }
+}
+
+fn load_byte_at<'ctx>(
+    gen: &mut Gen<'ctx>,
+    data: PointerValue<'ctx>,
+    at: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>> {
+    let p = unsafe {
+        gen.builder.build_in_bounds_gep(
+            gen.context.i8_type(),
+            data,
+            &[at],
+            "str.byte.p",
+        )
+    }
+    .map_err(|e| anyhow!("byte gep: {e:?}"))?;
+    let b = gen
+        .builder
+        .build_load(gen.context.i8_type(), p, "str.byte")
+        .map_err(|e| anyhow!("byte load: {e:?}"))?;
+    match b {
+        BasicValueEnum::IntValue(v) => Ok(v),
+        other => anyhow::bail!("byte is not i8: {other:?}"),
+    }
+}
+
+fn store_byte_at<'ctx>(
+    gen: &mut Gen<'ctx>,
+    data: PointerValue<'ctx>,
+    at: IntValue<'ctx>,
+    v: IntValue<'ctx>,
+) -> Result<()> {
+    let p = unsafe {
+        gen.builder.build_in_bounds_gep(
+            gen.context.i8_type(),
+            data,
+            &[at],
+            "str.bstore.p",
+        )
+    }
+    .map_err(|e| anyhow!("byte gep: {e:?}"))?;
+    gen.builder
+        .build_store(p, v)
+        .map_err(|e| anyhow!("byte store: {e:?}"))?;
+    Ok(())
 }

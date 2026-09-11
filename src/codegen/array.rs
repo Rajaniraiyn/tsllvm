@@ -152,6 +152,7 @@ pub(crate) fn expect_arr<'ctx>(v: Val<'ctx>, ctx: &str) -> Result<PointerValue<'
         Val::Arr(p) => Ok(p),
         Val::Num(_) => anyhow::bail!("{ctx}: expected number[], found number"),
         Val::Obj { .. } => anyhow::bail!("{ctx}: expected number[], found object"),
+        Val::Str(_) => anyhow::bail!("{ctx}: expected number[], found string"),
     }
 }
 
@@ -185,6 +186,9 @@ pub(crate) fn lower_literal<'ctx>(
                         }
                         Val::Obj { .. } => {
                             anyhow::bail!("cannot spread an object (spread number[]/Set)")
+                        }
+                        Val::Str(_) => {
+                            anyhow::bail!("cannot spread a string (spread number[]/Set)")
                         }
                     };
                     parts.push(Part::Spread(base));
@@ -769,7 +773,8 @@ pub(crate) fn print_array<'ctx>(
 
 /// Truncate a double toward zero to `i64` (matches `ToIntegerOrInfinity`
 /// for sane magnitudes; huge magnitudes are UB — documented).
-fn to_index<'ctx>(
+/// Shared with string slicing (same index semantics).
+pub(crate) fn to_index_pub<'ctx>(
     gen: &mut Gen<'ctx>,
     x: FloatValue<'ctx>,
 ) -> Result<IntValue<'ctx>> {
@@ -810,7 +815,8 @@ fn to_index<'ctx>(
 }
 
 /// Clamp `v` into `[0, len]` (signed).
-fn clamp_len<'ctx>(
+/// Shared with string slicing (same index semantics).
+pub(crate) fn clamp_len_pub<'ctx>(
     gen: &mut Gen<'ctx>,
     v: IntValue<'ctx>,
     len: IntValue<'ctx>,
@@ -854,7 +860,7 @@ fn find_in<'ctx>(
     let i64t = gen.context.i64_type();
     let len = len_value(gen, base)?;
     let data = data_ptr(gen, base)?;
-    let start = clamp_len(gen, from, len)?;
+    let start = clamp_len_pub(gen, from, len)?;
     let parent = gen.current_fn()?;
     let pre = gen.builder.get_insert_block().expect("in block");
     let header = gen.context.append_basic_block(parent, "scan.header");
@@ -1027,7 +1033,7 @@ pub(crate) fn set_length<'ctx>(
     n: FloatValue<'ctx>,
 ) -> Result<FloatValue<'ctx>> {
     let i64t = gen.context.i64_type();
-    let new_len = to_index(gen, n)?;
+    let new_len = to_index_pub(gen, n)?;
     // Negative lengths are RangeErrors in JS — trap loudly.
     let neg = gen
         .builder
@@ -1206,17 +1212,17 @@ pub(crate) fn lower_array_method<'ctx>(
                 i64t.const_zero()
             } else {
                 let x = num_arg(gen, args, 0, "slice")?;
-                let t = to_index(gen, x)?;
-                let a = adjust_index(gen, t, len)?;
-                clamp_len(gen, a, len)?
+                let t = to_index_pub(gen, x)?;
+                let a = adjust_index_pub(gen, t, len)?;
+                clamp_len_pub(gen, a, len)?
             };
             let e = if args.len() < 2 {
                 len
             } else {
                 let x = num_arg(gen, args, 1, "slice")?;
-                let t = to_index(gen, x)?;
-                let a = adjust_index(gen, t, len)?;
-                clamp_len(gen, a, len)?
+                let t = to_index_pub(gen, x)?;
+                let a = adjust_index_pub(gen, t, len)?;
+                clamp_len_pub(gen, a, len)?
             };
             // count = max(e - s, 0).
             let diff = gen
@@ -1311,6 +1317,9 @@ pub(crate) fn lower_array_method<'ctx>(
                     Val::Obj { .. } => {
                         anyhow::bail!("concat() takes numbers and number[] in V0")
                     }
+                    Val::Str(_) => {
+                        anyhow::bail!("concat() takes numbers and number[] in V0 (strings need StrArray)")
+                    }
                 }
             }
             let (dst, dst_data) = alloc_array(gen, total)?;
@@ -1342,7 +1351,7 @@ pub(crate) fn lower_array_method<'ctx>(
             let key = num_arg(gen, args, 0, "indexOf")?;
             let from = if args.len() > 1 {
                 let farg = num_arg(gen, args, 1, "indexOf")?;
-                to_index(gen, farg)?
+                to_index_pub(gen, farg)?
             } else {
                 i64t.const_zero()
             };
@@ -1355,7 +1364,7 @@ pub(crate) fn lower_array_method<'ctx>(
             let key = num_arg(gen, args, 0, "includes")?;
             let from = if args.len() > 1 {
                 let farg = num_arg(gen, args, 1, "includes")?;
-                to_index(gen, farg)?
+                to_index_pub(gen, farg)?
             } else {
                 i64t.const_zero()
             };
@@ -1553,7 +1562,8 @@ pub(crate) fn lower_array_method<'ctx>(
 }
 
 /// Negative index wraps from the end (`-1` = last).
-fn adjust_index<'ctx>(
+/// Shared with string slicing (same index semantics).
+pub(crate) fn adjust_index_pub<'ctx>(
     gen: &mut Gen<'ctx>,
     i: IntValue<'ctx>,
     len: IntValue<'ctx>,
@@ -1676,7 +1686,7 @@ pub(crate) fn array_ctor<'ctx>(
             // non-integers — trap loudly instead).
             if !matches!(e, Expression::ArrayExpression(_)) {
                 let n = num_arg(gen, args, 0, "Array")?;
-                let len = to_index(gen, n)?;
+                let len = to_index_pub(gen, n)?;
                 // Integer-exactness: trap on fractions.
                 let back = gen
                     .builder

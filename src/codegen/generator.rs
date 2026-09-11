@@ -295,7 +295,7 @@ fn state_ty<'ctx>(
     for (_, k) in layout.fields.iter() {
         slots.push(match k {
             ValKind::Num => f64t,
-            ValKind::Arr | ValKind::Obj => ptr,
+            ValKind::Arr | ValKind::Obj | ValKind::Str => ptr,
         });
     }
     gen.context.struct_type(&slots, false)

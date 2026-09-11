@@ -141,6 +141,18 @@ impl Compiler {
         modules: Vec<(String, String)>,
         emit_obj: Option<(&str, inkwell::OptimizationLevel)>,
     ) -> Result<CompileOutput> {
+        // IR-only callers (check) skip the runtime link for clean dumps;
+        // object emission always links it (bump allocator + queues).
+        let link_runtime = emit_obj.is_some();
+        self.compile_inner_with(modules, emit_obj, link_runtime)
+    }
+
+    pub(crate) fn compile_inner_with(
+        &self,
+        modules: Vec<(String, String)>,
+        emit_obj: Option<(&str, inkwell::OptimizationLevel)>,
+        link_runtime: bool,
+    ) -> Result<CompileOutput> {
         // One arena for every module: ASTs borrow it for the whole compile.
         let allocator = Allocator::default();
         let mut programs = Vec::with_capacity(modules.len());
@@ -197,6 +209,13 @@ impl Compiler {
             promise_shape: None,
         };
         gen.declare_printf();
+        if link_runtime {
+            link_runtime_bitcode(&mut gen)?;
+        } else {
+            // IR-only dumps still declare the bump allocator so the IR
+            // stays valid without linking the whole runtime.
+            declare_bump_extern(&gen);
+        }
         let paths: Vec<String> = modules.iter().map(|(p, _)| p.clone()).collect();
         gen.compile_bundle(&programs, &paths)?;
 
@@ -223,6 +242,42 @@ impl Compiler {
             warnings,
         })
     }
+}
+
+// ---------------------------------------------------------------------------
+// Native runtime linkage: `runtime/` (no_std Rust) ships as LLVM bitcode
+// from the same rustc/LLVM, linked into every program module. Small
+// functions inline at call sites; the linker drops the rest.
+// ---------------------------------------------------------------------------
+
+/// Link `OUT_DIR/runtime.bc` into the program module.
+fn link_runtime_bitcode(gen: &mut Gen<'_>) -> Result<()> {
+    let path = format!("{}/runtime.bc", env!("OUT_DIR"));
+    let rt = inkwell::module::Module::parse_bitcode_from_path(
+        std::path::Path::new(&path),
+        gen.context,
+    )
+    .map_err(|e| anyhow!("load runtime.bc: {e}"))?;
+    gen.module
+        .link_in_module(rt)
+        .map_err(|e| anyhow!("link runtime.bc: {e}"))?;
+    gen.prune_notes
+        .push("linked native runtime (bitcode, cross-optimizable)".to_string());
+    Ok(())
+}
+
+/// Declare `ts_bump_alloc` extern for IR-only dumps (no link).
+fn declare_bump_extern(gen: &Gen<'_>) {
+    if gen.module.get_function("ts_bump_alloc").is_some() {
+        return;
+    }
+    let i64t = gen.context.i64_type();
+    let ptr = gen.context.ptr_type(AddressSpace::default());
+    gen.module.add_function(
+        "ts_bump_alloc",
+        ptr.fn_type(&[i64t.into()], false),
+        None,
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -328,6 +383,8 @@ pub(crate) enum Val<'ctx> {
     Num(FloatValue<'ctx>),
     Arr(PointerValue<'ctx>),
     Obj { ptr: PointerValue<'ctx>, shape: u32 },
+    /// Heap string `{ len: i64, data: ptr i8 }` (arena, like arrays).
+    Str(PointerValue<'ctx>),
 }
 
 /// Storage kind of a variable slot.
@@ -336,6 +393,7 @@ pub(crate) enum ValKind {
     Num,
     Arr,
     Obj,
+    Str,
 }
 
 /// A variable slot: stack address + what it holds.
@@ -355,6 +413,7 @@ pub(crate) fn expect_num<'ctx>(v: Val<'ctx>, ctx: &str) -> Result<FloatValue<'ct
         Val::Num(f) => Ok(f),
         Val::Arr(_) => anyhow::bail!("{ctx}: expected number, found number[]"),
         Val::Obj { .. } => anyhow::bail!("{ctx}: expected number, found object"),
+        Val::Str(_) => anyhow::bail!("{ctx}: expected number, found string (Number() converts)"),
     }
 }
 
@@ -512,12 +571,39 @@ impl<'ctx> Gen<'ctx> {
         VarSlot { ptr, kind, shape }
     }
 
-    /// JS truthiness as `double`: numbers as-is; arrays and objects are
-    /// truthy (`[]`/`{}` are truthy in JS — preserved with no heap read).
-    pub(crate) fn to_number(&self, v: Val<'ctx>) -> FloatValue<'ctx> {
+    /// JS truthiness as `double`: numbers as-is, `""` is falsy (length
+    /// check, branchless), objects/arrays always truthy.
+    pub(crate) fn to_number(&self, v: Val<'ctx>) -> Result<FloatValue<'ctx>> {
         match v {
-            Val::Num(f) => f,
-            Val::Arr(_) | Val::Obj { .. } => self.const_f64(1.0),
+            Val::Num(f) => Ok(f),
+            Val::Arr(_) | Val::Obj { .. } => Ok(self.const_f64(1.0)),
+            Val::Str(p) => {
+                let sty = crate::codegen::strvals::struct_ty(self);
+                let len_p = self
+                    .builder
+                    .build_struct_gep(sty, p, 0, "str.len.p")
+                    .map_err(|e| anyhow!("len gep: {e:?}"))?;
+                let len = self
+                    .builder
+                    .build_load(self.context.i64_type(), len_p, "str.len")
+                    .map_err(|e| anyhow!("len load: {e:?}"))?;
+                let len = match len {
+                    BasicValueEnum::IntValue(x) => x,
+                    other => anyhow::bail!("string len is not i64: {other:?}"),
+                };
+                let nonempty = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::NE,
+                        len,
+                        self.context.i64_type().const_zero(),
+                        "str.nonempty",
+                    )
+                    .map_err(|e| anyhow!("len cmp: {e:?}"))?;
+                self.builder
+                    .build_unsigned_int_to_float(nonempty, self.f64_ty(), "str.truthy")
+                    .map_err(|e| anyhow!("truthy cvt: {e:?}"))
+            }
         }
     }
 
@@ -1022,6 +1108,16 @@ impl<'ctx> Gen<'ctx> {
                             Self::ref_slot(a, ValKind::Obj, Some(shape)),
                         );
                     }
+                    Val::Str(p) => {
+                        let a = self.alloca_ptr_entry(&canon)?;
+                        self.builder
+                            .build_store(a, p)
+                            .map_err(|e| anyhow!("store default: {e:?}"))?;
+                        self.declare_var(
+                            canon.clone(),
+                            Self::ref_slot(a, ValKind::Str, None),
+                        );
+                    }
                 }
                 self.scope_push_name(canon);
                 Ok(())
@@ -1177,5 +1273,6 @@ pub(crate) mod object;
 pub(crate) mod promise;
 pub(crate) mod shape;
 pub(crate) mod stmt;
+pub(crate) mod strvals;
 
 pub(crate) use fold::*;

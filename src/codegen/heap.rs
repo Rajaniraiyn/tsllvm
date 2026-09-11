@@ -1,8 +1,10 @@
 //! Explicit heap seam (Zig-style: no hidden allocator).
 //!
-//! Every heap byte flows through [`ts_alloc`]. V0 uses arena semantics:
-//! allocate, never free, bounds-check every access, trap on violation.
-//! That is memory-safe (no UAF, no OOB) without any collector.
+//! Every heap byte flows through [`ts_alloc`], which lowers to the
+//! native runtime's inlined bump allocator (`ts_bump_alloc`, linked as
+//! LLVM bitcode from `runtime/`). Arena semantics: allocate, never
+//! free, bounds-check every access, trap on violation. Memory-safe
+//! (no UAF, no OOB) without any collector.
 //!
 //! The future `gc` collector intercepts this one helper (shadow-stack
 //! roots + mark-sweep) without touching call sites.
@@ -13,15 +15,19 @@ use inkwell::{AddressSpace, IntPredicate};
 
 use super::Gen;
 
-/// Declared `ptr malloc(i64)` (libc). Emitted only when first used.
-pub(crate) fn malloc_fn<'ctx>(gen: &mut Gen<'ctx>) -> FunctionValue<'ctx> {
-    if let Some(f) = gen.module.get_function("malloc") {
+/// `ptr ts_bump_alloc(i64)` from the linked runtime (inlinable).
+/// Falls back to an extern declaration for IR-only dumps.
+pub(crate) fn bump_fn<'ctx>(gen: &mut Gen<'ctx>) -> FunctionValue<'ctx> {
+    if let Some(f) = gen.module.get_function("ts_bump_alloc") {
         return f;
     }
     let ptr = gen.context.ptr_type(AddressSpace::default());
     let i64t = gen.context.i64_type();
-    gen.module
-        .add_function("malloc", ptr.fn_type(&[i64t.into()], false), None)
+    gen.module.add_function(
+        "ts_bump_alloc",
+        ptr.fn_type(&[i64t.into()], false),
+        None,
+    )
 }
 
 /// Declared `void llvm.trap()` (emits `ud2`/abort on violation).
@@ -33,34 +39,25 @@ pub(crate) fn trap_fn<'ctx>(gen: &mut Gen<'ctx>) -> FunctionValue<'ctx> {
     gen.module.add_function("llvm.trap", void.fn_type(&[], false), None)
 }
 
-/// Allocate `size` bytes on the heap; traps on OOM. Returns opaque ptr.
+/// Allocate `size` bytes on the heap via the inlined bump allocator.
+/// Never returns null (the runtime traps on exhaustion instead).
 pub(crate) fn ts_alloc<'ctx>(
     gen: &mut Gen<'ctx>,
     size: IntValue<'ctx>,
     name: &str,
 ) -> Result<PointerValue<'ctx>> {
-    let malloc = malloc_fn(gen);
+    let bump = bump_fn(gen);
     let call = gen
         .builder
-        .build_call(malloc, &[size.into()], name)
-        .map_err(|e| anyhow!("malloc: {e:?}"))?;
-    let ptr = match call.try_as_basic_value().basic() {
-        Some(inkwell::values::BasicValueEnum::PointerValue(p)) => p,
-        other => anyhow::bail!("malloc did not return ptr: {other:?}"),
-    };
-    // Null check → trap (explicit OOM, never silent null).
-    let i64t = gen.context.i64_type();
-    let addr = gen
-        .builder
-        .build_ptr_to_int(ptr, i64t, "alloc.addr")
-        .map_err(|e| anyhow!("ptrtoint: {e:?}"))?;
-    let ok = gen
-        .builder
-        .build_int_compare(IntPredicate::NE, addr, i64t.const_zero(), "alloc.ok")
-        .map_err(|e| anyhow!("oom check: {e:?}"))?;
-    trap_unless(gen, ok, "oom")?;
-    gen.prune_notes.push(format!("heap alloc via ts_alloc ({name})"));
-    Ok(ptr)
+        .build_call(bump, &[size.into()], name)
+        .map_err(|e| anyhow!("ts_bump_alloc: {e:?}"))?;
+    match call.try_as_basic_value().basic() {
+        Some(inkwell::values::BasicValueEnum::PointerValue(p)) => {
+            gen.prune_notes.push(format!("heap alloc via ts_alloc ({name})"));
+            Ok(p)
+        }
+        other => anyhow::bail!("ts_bump_alloc did not return ptr: {other:?}"),
+    }
 }
 
 /// Trap on a null object reference (explicit nil-safety — a null

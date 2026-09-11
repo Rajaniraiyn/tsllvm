@@ -471,7 +471,7 @@ fn store_this_field<'ctx>(
                 .build_store(fp, f)
                 .map_err(|e| anyhow!("field store: {e:?}"))?;
         }
-        Val::Arr(p) | Val::Obj { ptr: p, .. } => {
+        Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) => {
             gen.builder
                 .build_store(fp, p)
                 .map_err(|e| anyhow!("field store: {e:?}"))?;
@@ -485,6 +485,7 @@ fn val_kind_of(v: &Val<'_>) -> ValKind {
         Val::Num(_) => ValKind::Num,
         Val::Arr(_) => ValKind::Arr,
         Val::Obj { .. } => ValKind::Obj,
+        Val::Str(_) => ValKind::Str,
     }
 }
 
@@ -516,7 +517,7 @@ pub(crate) fn lower_new<'ctx>(
                     .build_store(fp, gen.context.f64_type().const_float(0.0))
                     .map_err(|e| anyhow!("zero-fill: {e:?}"))?;
             }
-            ValKind::Arr | ValKind::Obj => {
+            ValKind::Arr | ValKind::Obj | ValKind::Str => {
                 gen.builder
                     .build_store(
                         fp,
