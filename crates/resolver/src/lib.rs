@@ -22,10 +22,10 @@ use oxc_syntax::{
 };
 use ts_hir::{
     ArrayElement, AssignmentOperator, BinaryOperator, Binding, BindingId, BindingKind,
-    BindingReference, CallArgument, ExpressionId, ExpressionKind, FunctionFlags, LogicalOperator,
-    MemberProperty, ModuleId, ObjectElement, ObjectKey, Program, PropertyKind, Reference,
-    ReferenceAccess, Scope, ScopeFlags, ScopeId, ScopeKind, SourceKind, Span, StatementId,
-    StatementKind, UnaryOperator, UpdateOperator,
+    BindingReference, CallArgument, ExpressionId, ExpressionKind, FunctionFlags, Label, LabelId,
+    LogicalOperator, MemberProperty, ModuleId, ObjectElement, ObjectKey, Program, PropertyKind,
+    Reference, ReferenceAccess, Scope, ScopeFlags, ScopeId, ScopeKind, SourceKind, Span,
+    StatementId, StatementKind, UnaryOperator, UpdateOperator,
 };
 
 /// Parse and resolve one source module into owned HIR.
@@ -114,6 +114,7 @@ struct Lowerer<'a> {
     symbols: HashMap<SymbolId, BindingId>,
     scoping: &'a Scoping,
     current_scope: ScopeId,
+    labels: Vec<(String, LabelId)>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -180,6 +181,7 @@ impl<'a> Lowerer<'a> {
             symbols,
             scoping,
             current_scope: root,
+            labels: Vec::new(),
         })
     }
 
@@ -243,28 +245,8 @@ impl<'a> Lowerer<'a> {
                 body: self.one_statement(&statement.body)?,
             }],
             Statement::ForStatement(statement) => {
-                node_scope = self.scope(statement.scope_id())?;
-                let kind = self.in_scope(node_scope, |lowerer| {
-                    Ok(StatementKind::For {
-                        init: statement
-                            .init
-                            .as_ref()
-                            .map(|init| lowerer.lower_for_initializer(init))
-                            .transpose()?
-                            .unwrap_or_default(),
-                        test: statement
-                            .test
-                            .as_ref()
-                            .map(|test| lowerer.lower_expression(test))
-                            .transpose()?,
-                        update: statement
-                            .update
-                            .as_ref()
-                            .map(|update| lowerer.lower_expression(update))
-                            .transpose()?,
-                        body: lowerer.one_statement(&statement.body)?,
-                    })
-                })?;
+                let (scope, kind) = self.lower_for_statement(statement)?;
+                node_scope = scope;
                 vec![kind]
             }
             Statement::ThrowStatement(statement) => {
@@ -272,12 +254,23 @@ impl<'a> Lowerer<'a> {
                     self.lower_expression(&statement.argument)?,
                 )]
             }
-            Statement::BreakStatement(statement) if statement.label.is_none() => {
-                vec![StatementKind::Break]
+            Statement::LabeledStatement(statement) => {
+                vec![self.lower_labeled_statement(statement)?]
             }
-            Statement::ContinueStatement(statement) if statement.label.is_none() => {
-                vec![StatementKind::Continue]
-            }
+            Statement::BreakStatement(statement) => vec![StatementKind::Break(
+                statement
+                    .label
+                    .as_ref()
+                    .map(|label| self.resolve_label(label.name.as_str()))
+                    .transpose()?,
+            )],
+            Statement::ContinueStatement(statement) => vec![StatementKind::Continue(
+                statement
+                    .label
+                    .as_ref()
+                    .map(|label| self.resolve_label(label.name.as_str()))
+                    .transpose()?,
+            )],
             Statement::TSTypeAliasDeclaration(_) | Statement::TSInterfaceDeclaration(_) => {
                 Vec::new()
             }
@@ -311,6 +304,31 @@ impl<'a> Lowerer<'a> {
                 kind: StatementKind::Block(lowered),
             })),
         }
+    }
+
+    fn lower_labeled_statement(
+        &mut self,
+        statement: &oxc_ast::ast::LabeledStatement<'_>,
+    ) -> Result<StatementKind, ResolveError> {
+        let label = self.program.add_label(Label {
+            name: statement.label.name.to_string(),
+            span: self.span(statement.label.span),
+            scope: self.current_scope,
+            target: None,
+        });
+        let body = self.with_label(statement.label.name.as_str(), label, |lowerer| {
+            lowerer.one_statement(&statement.body)
+        })?;
+        self.program.labels[label.index()].target = Some(body);
+        Ok(StatementKind::Labeled { label, body })
+    }
+
+    fn resolve_label(&self, name: &str) -> Result<LabelId, ResolveError> {
+        self.labels
+            .iter()
+            .rev()
+            .find_map(|(candidate, label)| (candidate == name).then_some(*label))
+            .ok_or_else(|| ResolveError::new(format!("unresolved label `{name}`"), None))
     }
 
     fn lower_variable_declaration(
@@ -366,6 +384,35 @@ impl<'a> Lowerer<'a> {
             scope: self.current_scope,
             kind: StatementKind::Expression(expression),
         })])
+    }
+
+    fn lower_for_statement(
+        &mut self,
+        statement: &oxc_ast::ast::ForStatement<'_>,
+    ) -> Result<(ScopeId, StatementKind), ResolveError> {
+        let scope = self.scope(statement.scope_id())?;
+        let kind = self.in_scope(scope, |lowerer| {
+            Ok(StatementKind::For {
+                init: statement
+                    .init
+                    .as_ref()
+                    .map(|init| lowerer.lower_for_initializer(init))
+                    .transpose()?
+                    .unwrap_or_default(),
+                test: statement
+                    .test
+                    .as_ref()
+                    .map(|test| lowerer.lower_expression(test))
+                    .transpose()?,
+                update: statement
+                    .update
+                    .as_ref()
+                    .map(|update| lowerer.lower_expression(update))
+                    .transpose()?,
+                body: lowerer.one_statement(&statement.body)?,
+            })
+        })?;
+        Ok((scope, kind))
     }
 
     fn lower_function(
@@ -821,6 +868,18 @@ impl<'a> Lowerer<'a> {
         self.current_scope = previous;
         result
     }
+
+    fn with_label<T>(
+        &mut self,
+        name: &str,
+        label: LabelId,
+        lower: impl FnOnce(&mut Self) -> Result<T, ResolveError>,
+    ) -> Result<T, ResolveError> {
+        self.labels.push((name.to_owned(), label));
+        let result = lower(self);
+        self.labels.pop();
+        result
+    }
 }
 
 fn scope_kind(flags: OxcScopeFlags) -> ScopeKind {
@@ -1078,6 +1137,29 @@ mod tests {
             .functions
             .iter()
             .all(|function| function.binding.is_none()));
+        hir.verify().unwrap();
+    }
+
+    #[test]
+    fn resolves_labeled_breaks_and_continues() {
+        let hir = resolve_source(
+            "outer: for (let i = 0; i < 2; i++) { inner: while (true) { continue outer; break inner; } break outer; }",
+            "test.js",
+        )
+        .unwrap();
+
+        assert_eq!(hir.labels.len(), 2);
+        assert!(hir
+            .statements
+            .iter()
+            .any(|statement| matches!(statement.kind, StatementKind::Continue(Some(_)))));
+        assert_eq!(
+            hir.statements
+                .iter()
+                .filter(|statement| matches!(statement.kind, StatementKind::Break(Some(_))))
+                .count(),
+            2
+        );
         hir.verify().unwrap();
     }
 }

@@ -29,6 +29,7 @@ define_id!(ModuleId);
 define_id!(ScopeId);
 define_id!(BindingId);
 define_id!(FunctionId);
+define_id!(LabelId);
 define_id!(StatementId);
 define_id!(ExpressionId);
 
@@ -54,6 +55,7 @@ pub struct Program {
     pub scopes: Vec<Scope>,
     pub bindings: Vec<Binding>,
     pub functions: Vec<Function>,
+    pub labels: Vec<Label>,
     pub statements: Vec<Statement>,
     pub expressions: Vec<Expression>,
 }
@@ -108,6 +110,13 @@ impl Program {
     pub fn add_function(&mut self, function: Function) -> FunctionId {
         let id = FunctionId::from_index(self.functions.len());
         self.functions.push(function);
+        id
+    }
+
+    #[must_use]
+    pub fn add_label(&mut self, label: Label) -> LabelId {
+        let id = LabelId::from_index(self.labels.len());
+        self.labels.push(label);
         id
     }
 
@@ -193,6 +202,15 @@ impl Program {
             }
         }
 
+        for label in &self.labels {
+            self.verify_span(label.span)?;
+            self.require_scope(label.scope, "label scope")?;
+            let target = label
+                .target
+                .ok_or_else(|| VerifyError::new("label has no target"))?;
+            self.require_statement(target, "label target")?;
+        }
+
         for statement in &self.statements {
             self.verify_span(statement.span)?;
             self.require_scope(statement.scope, "statement scope")?;
@@ -208,7 +226,19 @@ impl Program {
 
     fn verify_statement(&self, statement: &Statement) -> Result<(), VerifyError> {
         match &statement.kind {
-            StatementKind::Empty | StatementKind::Break | StatementKind::Continue => {}
+            StatementKind::Empty | StatementKind::Break(None) | StatementKind::Continue(None) => {}
+            StatementKind::Break(Some(label)) => {
+                self.require_label(*label, "break label")?;
+            }
+            StatementKind::Continue(Some(label)) => {
+                self.require_label(*label, "continue label")?;
+                let target = self.labels[label.index()].target.expect("verified above");
+                if !self.is_iteration_statement(target) {
+                    return Err(VerifyError::new(
+                        "continue label does not target an iteration statement",
+                    ));
+                }
+            }
             StatementKind::Expression(expression) | StatementKind::Throw(expression) => {
                 self.require_expression(*expression, "statement expression")?;
             }
@@ -262,6 +292,13 @@ impl Program {
             }
             StatementKind::Function(function) => {
                 self.require_function(*function, "function declaration")?;
+            }
+            StatementKind::Labeled { label, body } => {
+                self.require_label(*label, "labeled statement")?;
+                self.require_statement(*body, "labeled body")?;
+                if self.labels[label.index()].target != Some(*body) {
+                    return Err(VerifyError::new("label target differs from its body"));
+                }
             }
         }
         Ok(())
@@ -406,6 +443,10 @@ impl Program {
         require_index(id.index(), self.functions.len(), context)
     }
 
+    fn require_label(&self, id: LabelId, context: &'static str) -> Result<(), VerifyError> {
+        require_index(id.index(), self.labels.len(), context)
+    }
+
     fn require_statement(&self, id: StatementId, context: &'static str) -> Result<(), VerifyError> {
         require_index(id.index(), self.statements.len(), context)
     }
@@ -451,6 +492,14 @@ impl Program {
             Ok(())
         } else {
             Err(VerifyError::new("target is not a write reference"))
+        }
+    }
+
+    fn is_iteration_statement(&self, statement: StatementId) -> bool {
+        match &self.statements[statement.index()].kind {
+            StatementKind::While { .. } | StatementKind::For { .. } => true,
+            StatementKind::Labeled { body, .. } => self.is_iteration_statement(*body),
+            _ => false,
         }
     }
 }
@@ -534,6 +583,14 @@ pub struct Function {
     pub flags: FunctionFlags,
 }
 
+#[derive(Debug)]
+pub struct Label {
+    pub name: String,
+    pub span: Span,
+    pub scope: ScopeId,
+    pub target: Option<StatementId>,
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FunctionFlags {
     pub async_: bool,
@@ -574,9 +631,13 @@ pub enum StatementKind {
         body: StatementId,
     },
     Function(FunctionId),
+    Labeled {
+        label: LabelId,
+        body: StatementId,
+    },
     Throw(ExpressionId),
-    Break,
-    Continue,
+    Break(Option<LabelId>),
+    Continue(Option<LabelId>),
 }
 
 #[derive(Debug)]
