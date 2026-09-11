@@ -262,22 +262,39 @@ pub(crate) fn declare(gen: &mut Gen<'_>, cname: &str, c: &Class<'_>) -> Result<(
     let inv = inventory(c)?;
     let ptr = gen.context.ptr_type(AddressSpace::default());
     let f64t = gen.context.f64_type();
-    let declare_one = |fname: String, nparams: usize| {
+    let declare_one = |fname: String, nparams: usize, is_async: bool| {
         if gen.module.get_function(&fname).is_some() {
             return;
         }
         let mut tys: Vec<BasicMetadataTypeEnum> = vec![ptr.into()];
         tys.extend((0..nparams).map(|_| BasicMetadataTypeEnum::from(f64t)));
-        let fv = gen.module.add_function(&fname, f64t.fn_type(&tys, false), None);
+        // Async methods return promise objects, like async functions.
+        let ret: inkwell::types::BasicTypeEnum<'_> = if is_async {
+            ptr.into()
+        } else {
+            f64t.into()
+        };
+        let fv = gen.module.add_function(
+            &fname,
+            match ret {
+                inkwell::types::BasicTypeEnum::FloatType(ft) => ft.fn_type(&tys, false),
+                inkwell::types::BasicTypeEnum::PointerType(pt) => pt.fn_type(&tys, false),
+                _ => unreachable!("f64-or-ptr return"),
+            },
+            None,
+        );
         gen.mark_nounwind(fv);
     };
 
+    if inv.ctor.map_or(false, |f| f.r#async) {
+        anyhow::bail!("async constructors unsupported (constructors run eagerly)");
+    }
     if gen.classes.get(cname).expect("collected").has_ctor {
         let n = inv.ctor.map_or(0, |f| f.params.items.len());
-        declare_one(mangled(cname, "ctor"), n);
+        declare_one(mangled(cname, "ctor"), n, false);
     }
     for (mname, f) in inv.methods.iter() {
-        declare_one(mangled(cname, mname), f.params.items.len());
+        declare_one(mangled(cname, mname), f.params.items.len(), f.r#async);
     }
     Ok(())
 }
@@ -334,6 +351,7 @@ fn define_with_this(
     let saved_shape = gen.this_shape.take();
     let saved_escaped = std::mem::take(&mut gen.escaped);
     let saved_using = std::mem::take(&mut gen.using_stack);
+    let saved_async = gen.async_cx.replace(f.map_or(false, |x| x.r#async));
     gen.push_scope();
 
     let this = fv
@@ -392,10 +410,22 @@ fn define_with_this(
     }
     if gen.needs_terminator() {
         gen.dispose_to(0)?;
-        let zero = gen.const_f64(0.0);
-        gen.builder
-            .build_return(Some(&zero))
-            .map_err(|e| anyhow!("implicit return in {fname}: {e:?}"))?;
+        if f.map_or(false, |x| x.r#async) {
+            let zero = gen.const_f64(0.0);
+            match super::promise::new_resolved(gen, zero)? {
+                super::Val::Obj { ptr, .. } => {
+                    gen.builder
+                        .build_return(Some(&ptr))
+                        .map_err(|e| anyhow!("implicit return in {fname}: {e:?}"))?;
+                }
+                _ => unreachable!("new_resolved returns objects"),
+            }
+        } else {
+            let zero = gen.const_f64(0.0);
+            gen.builder
+                .build_return(Some(&zero))
+                .map_err(|e| anyhow!("implicit return in {fname}: {e:?}"))?;
+        }
     }
 
     gen.pop_scope();
@@ -405,6 +435,7 @@ fn define_with_this(
     gen.this_shape = saved_shape;
     gen.escaped = saved_escaped;
     gen.using_stack = saved_using;
+    gen.async_cx = saved_async;
     if let Some(bb) = caller_block {
         gen.builder.position_at_end(bb);
     }

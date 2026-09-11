@@ -62,6 +62,12 @@ impl<'ctx> Gen<'ctx> {
             Expression::AssignmentExpression(ae) => self.compile_assignment(ae),
             Expression::UpdateExpression(ue) => self.compile_update(ue).map(Val::Num),
             Expression::CallExpression(ce) => self.compile_call(ce),
+            // `await e` — value extraction + microtask checkpoint.
+            // Phase 1 never truly suspends (no pending IO exists yet),
+            // so this is valid inside loops and branches too.
+            Expression::AwaitExpression(ae) => {
+                promise::lower_await(self, &ae.argument).map(Val::Num)
+            }
             Expression::ConditionalExpression(ce) => {
                 self.compile_conditional(ce).map(Val::Num)
             }
@@ -96,6 +102,11 @@ impl<'ctx> Gen<'ctx> {
                     }
                     // `new Array(n | ...items)` (call form handled in compile_call).
                     "Array" => array::array_ctor(self, &ne.arguments),
+                    // `new Promise(executor)` needs closures for the
+                    // executor — loud today, planned with closures.
+                    "Promise" => {
+                        anyhow::bail!("new Promise(executor) needs closures (use async functions + Promise.resolve)")
+                    }
                     "Set" => collections::lower_new_set(self, &ne.arguments),
                     "Map" => collections::lower_new_map(self, &ne.arguments),
                     cname => class::lower_new(self, cname, &ne.arguments),
@@ -794,12 +805,15 @@ impl<'ctx> Gen<'ctx> {
     pub(crate) fn compile_call(&mut self, ce: &CallExpression<'_>) -> Result<Val<'ctx>> {
         // Native globals first (pluggable registry in `crate::globals`),
         // then statically-dispatched class methods.
-        // `Object.assign(...)` intercepts before value dispatch because
-        // `Object` is a keyword, not a binding. Same for `Array.isArray`.
+        // Keyword receivers intercept before value dispatch (`Object`,
+        // `Array`, `Promise` are keywords, not bindings).
         if let Expression::StaticMemberExpression(sm) = &ce.callee {
             if let Expression::Identifier(obj) = &sm.object {
                 if obj.name.as_str() == "Object" && sm.property.name.as_str() == "assign" {
                     return object::lower_assign(self, &ce.arguments);
+                }
+                if obj.name.as_str() == "Promise" {
+                    return promise::lower_static(self, sm.property.name.as_str(), &ce.arguments);
                 }
                 if obj.name.as_str() == "Array" && sm.property.name.as_str() == "isArray" {
                     if ce.arguments.len() != 1 {
@@ -880,6 +894,16 @@ impl<'ctx> Gen<'ctx> {
             if id.name.as_str() == "eval" {
                 anyhow::bail!("eval() needs runtime code compilation (not in AOT)");
             }
+            // Timers + microtasks (bare-function globals).
+            if id.name.as_str() == "setTimeout" {
+                return crate::globals::timers::lower_set_timeout(self, &ce.arguments);
+            }
+            if id.name.as_str() == "clearTimeout" {
+                return crate::globals::timers::lower_clear_timeout(self, &ce.arguments);
+            }
+            if id.name.as_str() == "queueMicrotask" {
+                return crate::globals::timers::lower_queue_microtask(self, &ce.arguments);
+            }
         }
         let callee_name = match &ce.callee {
             Expression::Identifier(id) => id.name.as_str().to_string(),
@@ -901,6 +925,7 @@ impl<'ctx> Gen<'ctx> {
         match class.as_deref() {
             Some("Set") => collections::lower_set_method(self, ptr, shape, method, args),
             Some("Map") => collections::lower_map_method(self, ptr, shape, method, args),
+            Some("Promise") => promise::lower_method(self, ptr, shape, method, args),
             Some(c) => match c.strip_prefix("Generator$") {
                 Some(gname) if method == "next" => {
                     if !args.is_empty() {
@@ -950,6 +975,14 @@ impl<'ctx> Gen<'ctx> {
             .builder
             .build_call(fv, &args, "call")
             .map_err(|e| anyhow!("call {callee_name}: {e:?}"))?;
+        // Async functions return promise objects, never doubles.
+        if self.async_fns.contains(callee_name) {
+            let shape = promise::ensure_shape(self);
+            return match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::PointerValue(p)) => Ok(Val::Obj { ptr: p, shape }),
+                other => anyhow::bail!("async function `{callee_name}` did not return ptr: {other:?}"),
+            };
+        }
         match call.try_as_basic_value().basic() {
             Some(BasicValueEnum::FloatValue(f)) => Ok(Val::Num(f)),
             other => anyhow::bail!("function {callee_name} did not return f64: {other:?}"),

@@ -340,6 +340,14 @@ fn print_val<'ctx>(
                                 gen, prefix, ptr, shape, suffix == "\n", false,
                             )?;
                         }
+                        Some("Promise") => {
+                            crate::codegen::promise::print_promise(
+                                gen,
+                                prefix,
+                                ptr,
+                                suffix == "\n",
+                            )?;
+                        }
                         Some(c) if c.starts_with("Generator$") => {
                             let fmt = gen
                                 .builder

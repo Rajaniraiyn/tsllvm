@@ -21,6 +21,7 @@ mod console;
 mod math;
 mod number;
 mod process;
+pub(crate) mod timers;
 
 /// A natively-implemented global object (e.g. `console`).
 pub(crate) trait Global: Sync {

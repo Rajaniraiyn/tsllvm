@@ -31,7 +31,10 @@ pub(crate) const MAP: &str = "Map";
 
 /// Reserved synthetic-class names (user classes may not take them).
 pub(crate) fn is_reserved(name: &str) -> bool {
-    matches!(name, "Set" | "Map" | "Object" | "Function" | "Math" | "console")
+    matches!(
+        name,
+        "Set" | "Map" | "Promise" | "Object" | "Function" | "Math" | "console"
+    )
 }
 
 /// Lazily register the `Set` shape; returns its id.

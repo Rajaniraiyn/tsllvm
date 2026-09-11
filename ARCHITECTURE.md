@@ -23,6 +23,8 @@ const-fold → Inkwell LLVM IR → TargetMachine object → `cc` link.
 | ES2026 | static module syntax | AOT mini-bundler: named/default/side-effect imports, topo evaluation, collision + cycle errors; namespace/dynamic/deferred need loader | done (static subset) |
 | ES2026 | explicit resource management | `using` via scope-depth disposal (LIFO `dispose()` direct calls); `await using` needs async | done |
 | Zig | no hidden allocations, safety checks | Escape analysis → stack promotion (autofree, proven malloc-free IR); bounds/null/trap checks; `ts_alloc` seam | done |
+| Rust | poll-based futures without a runtime | Phase-1 async: eager bodies, resolved-promise values, microtask queue + drain, ordering-correct `.then`; true suspension with pending IO later | done (phase 1) |
+| Go/Node | single-threaded reactor | Cooperative timers (deadline-ordered `nanosleep` drain); unhandled rejections trap loudly | done |
 
 ## Non-goals for V0
 

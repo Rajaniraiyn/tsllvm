@@ -41,6 +41,9 @@ cycles, cross-module name collisions.
   generators (top-level-yield state machines, `next()`/`for-of`),
   const numeric enums (inlined)
 - `using x = new C()` (scope-depth disposal, LIFO, `dispose()` protocol)
+- `async function` / `await` (incl. top-level await), `Promise.resolve`/
+  `reject`/`then`/`catch`/`finally`, `queueMicrotask`, `setTimeout`/
+  `clearTimeout` (cooperative single-threaded reactor, spec ordering)
 - `switch` (fallthrough, `break`/`continue`-through), `do-while`,
   `for-in` (array indices), `?.` chains, `void`, comma sequences,
   `as`/`satisfies`/`!` erasure, `||=`/`&&=`/`??=`, `in`, `isNaN/isFinite`,

@@ -87,6 +87,7 @@ pub struct CompileOutput {
 /// Per-module declaration inventory (bundle pass 0).
 struct ModDecls<'a> {
     fns: Vec<(String, &'a Function<'a>)>,
+    asyncs: Vec<(String, &'a Function<'a>)>,
     gens: Vec<(String, &'a Function<'a>)>,
     classes: Vec<(String, &'a Class<'a>)>,
 }
@@ -191,6 +192,9 @@ impl Compiler {
             cont_stack: Vec::new(),
             enum_consts: HashMap::new(),
             enums: HashSet::new(),
+            async_fns: HashSet::new(),
+            async_cx: None,
+            promise_shape: None,
         };
         gen.declare_printf();
         let paths: Vec<String> = modules.iter().map(|(p, _)| p.clone()).collect();
@@ -277,6 +281,13 @@ pub(crate) struct Gen<'ctx> {
     pub(crate) enum_consts: HashMap<String, f64>,
     /// Declared enum names (for cross-module aliasing).
     pub(crate) enums: HashSet<String>,
+    /// Async function names (calls build promises; bodies run eagerly).
+    pub(crate) async_fns: HashSet<String>,
+    /// Async context: None = module top level (TLA allowed),
+    /// Some(true) = inside async fn, Some(false) = inside sync fn.
+    pub(crate) async_cx: Option<bool>,
+    /// Registered Promise value shape (lazy).
+    pub(crate) promise_shape: Option<u32>,
 }
 
 /// One live `using` binding: variable name + scope depth at declaration.
@@ -622,6 +633,7 @@ impl<'ctx> Gen<'ctx> {
             self.module_idx = i;
             let mut decls = ModDecls {
                 fns: Vec::new(),
+                asyncs: Vec::new(),
                 gens: Vec::new(),
                 classes: Vec::new(),
             };
@@ -630,13 +642,15 @@ impl<'ctx> Gen<'ctx> {
                 enums::collect_stmt(self, stmt)?;
                 match stmt {
                     Statement::FunctionDeclaration(f) => {
-                        if f.r#async {
-                            anyhow::bail!("async functions need async support (planned after imports)");
+                        if f.r#async && f.generator {
+                            anyhow::bail!("async generators need both machineries (planned)");
                         }
                         let name = function_name(f)?;
                         self.claim(&name)?;
                         if f.generator {
                             decls.gens.push((name, f));
+                        } else if f.r#async {
+                            decls.asyncs.push((name, f));
                         } else {
                             decls.fns.push((name, f));
                         }
@@ -649,13 +663,15 @@ impl<'ctx> Gen<'ctx> {
                     }
                     Statement::ExportDeclaration(e) => match &e.declaration {
                         Declaration::FunctionDeclaration(f) => {
-                            if f.r#async {
-                                anyhow::bail!("async functions need async support (planned after imports)");
+                            if f.r#async && f.generator {
+                                anyhow::bail!("async generators need both machineries (planned)");
                             }
                             let name = function_name(f)?;
                             self.claim(&name)?;
                             if f.generator {
                                 decls.gens.push((name, f));
+                            } else if f.r#async {
+                                decls.asyncs.push((name, f));
                             } else {
                                 decls.fns.push((name, f));
                             }
@@ -677,22 +693,34 @@ impl<'ctx> Gen<'ctx> {
                         use oxc_ast::ast::ExportDefaultDeclarationKind as Kind;
                         match &e.declaration {
                             Kind::FunctionDeclaration(f) => {
-                                if f.r#async {
-                                    anyhow::bail!("async functions need async support (planned after imports)");
+                                if f.r#async && f.generator {
+                                    anyhow::bail!("async generators need both machineries (planned)");
                                 }
                                 if f.generator {
                                     anyhow::bail!("exported generators across modules planned (inline them)");
                                 }
+                                // Async default fns are declarable; cross-module
+                                // `await import` still needs the async loader,
+                                // but same-bundle direct calls work.
+                                let is_async = f.r#async;
                                 match f.id.as_ref() {
                                     Some(id) => {
                                         let name = id.name.as_str().to_string();
                                         self.claim(&name)?;
-                                        decls.fns.push((name, f));
+                                        if is_async {
+                                            decls.asyncs.push((name, f));
+                                        } else {
+                                            decls.fns.push((name, f));
+                                        }
                                     }
                                     None => {
                                         let canon = imports::default_canonical(i, i + 1 == programs.len());
                                         self.claim(&canon)?;
-                                        decls.fns.push((canon, f));
+                                        if is_async {
+                                            decls.asyncs.push((canon, f));
+                                        } else {
+                                            decls.fns.push((canon, f));
+                                        }
                                     }
                                 }
                             }
@@ -777,6 +805,7 @@ impl<'ctx> Gen<'ctx> {
                 .fns
                 .iter()
                 .chain(decls.gens.iter())
+                .chain(decls.asyncs.iter())
             {
                 if let Some(body) = &f.body {
                     for s in body.statements.iter() {
@@ -786,10 +815,10 @@ impl<'ctx> Gen<'ctx> {
             }
         }
 
-        // Reachability over plain functions (generators/classes kept).
+        // Reachability over plain + async functions (generators/classes kept).
         let mut call_graph: HashMap<String, (usize, HashSet<String>)> = HashMap::new();
         for (i, decls) in mods.iter().enumerate() {
-            for (name, f) in decls.fns.iter() {
+            for (name, f) in decls.fns.iter().chain(decls.asyncs.iter()) {
                 let mut calls = HashSet::new();
                 if let Some(body) = &f.body {
                     for s in body.statements.iter() {
@@ -829,6 +858,14 @@ impl<'ctx> Gen<'ctx> {
                         .push(format!("pruned unreachable function `{name}`"));
                 }
             }
+            for (name, f) in decls.asyncs.iter() {
+                if self.reachable.contains(name) {
+                    promise::declare_async(self, name, f)?;
+                } else {
+                    self.prune_notes
+                        .push(format!("pruned unreachable async function `{name}`"));
+                }
+            }
             for (name, f) in decls.gens.iter() {
                 generator::declare(self, name, f)?;
             }
@@ -840,8 +877,18 @@ impl<'ctx> Gen<'ctx> {
         for (i, decls) in mods.iter().enumerate() {
             self.module_idx = i;
             for (name, f) in decls.fns.iter() {
+                // Async functions live in the same map but define
+                // through the async path below (promise returns).
+                if self.async_fns.contains(name) {
+                    continue;
+                }
                 if self.functions.contains_key(name) {
-                    self.define_function_as(name, f)?;
+                    self.define_function_as(name, f, false)?;
+                }
+            }
+            for (name, f) in decls.asyncs.iter() {
+                if self.functions.contains_key(name) {
+                    self.define_function_as(name, f, true)?;
                 }
             }
             for (name, f) in decls.gens.iter() {
@@ -875,6 +922,12 @@ impl<'ctx> Gen<'ctx> {
         }
 
         if self.needs_terminator() {
+            // End of the bundle: drain microtasks + timers, then accuse
+            // unhandled rejections — the event-loop epilogue, compiled in.
+            crate::codegen::promise::drain_microtasks(self)?;
+            crate::globals::timers::drain_timers(self)?;
+            crate::codegen::promise::drain_microtasks(self)?;
+            crate::codegen::promise::check_unhandled(self)?;
             let zero = i32_ty.const_int(0, false);
             self.builder
                 .build_return(Some(&zero))
@@ -1022,11 +1075,17 @@ impl<'ctx> Gen<'ctx> {
 
     pub(crate) fn define_function(&mut self, f: &Function<'_>) -> Result<()> {
         let name = function_name(f)?;
-        self.define_function_as(&name, f)
+        self.define_function_as(&name, f, false)
     }
 
     /// Define under an explicit (possibly synthetic) name.
-    pub(crate) fn define_function_as(&mut self, name: &str, f: &Function<'_>) -> Result<()> {
+    /// Async bodies run with `async_cx` set and return promises.
+    pub(crate) fn define_function_as(
+        &mut self,
+        name: &str,
+        f: &Function<'_>,
+        is_async: bool,
+    ) -> Result<()> {
         let fv = *self
             .functions
             .get(name)
@@ -1043,6 +1102,7 @@ impl<'ctx> Gen<'ctx> {
         let saved_vars = std::mem::take(&mut self.vars);
         let saved_scopes = std::mem::take(&mut self.scopes);
         let saved_using = std::mem::take(&mut self.using_stack);
+        let saved_async = self.async_cx.replace(is_async);
         self.push_scope();
 
         for (i, p) in f.params.items.iter().enumerate() {
@@ -1073,10 +1133,22 @@ impl<'ctx> Gen<'ctx> {
         if self.needs_terminator() {
             // Implicit return also abandons scopes: dispose first.
             self.dispose_to(0)?;
-            let zero = self.const_f64(0.0);
-            self.builder
-                .build_return(Some(&zero))
-                .map_err(|e| anyhow!("implicit return in {name}: {e:?}"))?;
+            if is_async {
+                let zero = self.const_f64(0.0);
+                match crate::codegen::promise::new_resolved(self, zero)? {
+                    Val::Obj { ptr, .. } => {
+                        self.builder
+                            .build_return(Some(&ptr))
+                            .map_err(|e| anyhow!("implicit return in {name}: {e:?}"))?;
+                    }
+                    _ => unreachable!("new_resolved returns objects"),
+                }
+            } else {
+                let zero = self.const_f64(0.0);
+                self.builder
+                    .build_return(Some(&zero))
+                    .map_err(|e| anyhow!("implicit return in {name}: {e:?}"))?;
+            }
         }
 
         self.pop_scope();
@@ -1084,6 +1156,7 @@ impl<'ctx> Gen<'ctx> {
         self.scopes = saved_scopes;
         self.escaped = saved_escaped;
         self.using_stack = saved_using;
+        self.async_cx = saved_async;
         if let Some(bb) = caller_block {
             self.builder.position_at_end(bb);
         }
@@ -1101,6 +1174,7 @@ pub(crate) mod generator;
 pub(crate) mod heap;
 pub(crate) mod imports;
 pub(crate) mod object;
+pub(crate) mod promise;
 pub(crate) mod shape;
 pub(crate) mod stmt;
 

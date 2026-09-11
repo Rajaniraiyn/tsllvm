@@ -267,6 +267,7 @@ fn check_no_nested_yield(e: &Expression<'_>) -> Result<()> {
             check_no_nested_yield(&ce.alternate)
         }
         Expression::AssignmentExpression(ae) => check_no_nested_yield(&ae.right),
+        Expression::AwaitExpression(ae) => check_no_nested_yield(&ae.argument),
         Expression::ImportExpression(ie) => {
             check_no_nested_yield(&ie.source)?;
             if let Some(o) = &ie.options {

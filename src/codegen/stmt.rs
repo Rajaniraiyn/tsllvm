@@ -30,6 +30,25 @@ impl<'ctx> Gen<'ctx> {
                 Ok(())
             }
             Statement::ReturnStatement(rs) => {
+                // Async functions return resolved promises, never f64.
+                if self.async_cx == Some(true) {
+                    let v = match &rs.argument {
+                        Some(e) => {
+                            let compiled = self.compile_expression(e)?;
+                            expect_num(compiled, "return")?
+                        }
+                        None => self.const_f64(0.0),
+                    };
+                    match crate::codegen::promise::new_resolved(self, v)? {
+                        Val::Obj { ptr, .. } => {
+                            self.builder
+                                .build_return(Some(&ptr))
+                                .map_err(|e| anyhow!("return: {e:?}"))?;
+                        }
+                        _ => unreachable!("new_resolved returns objects"),
+                    }
+                    return Ok(());
+                }
                 // Inside generators, `return v` finishes the sequence
                 // (`{ value: v, done: true }` semantics).
                 if let Some(st) = self.state_mode.clone() {

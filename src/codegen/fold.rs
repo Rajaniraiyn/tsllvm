@@ -204,6 +204,8 @@ pub(crate) fn escape_scan_expr(e: &Expression<'_>, sink: bool, out: &mut HashSet
             );
             escape_scan_expr(&ae.right, sinks, out);
         }
+        // `await` is transparent to escape (value flows through).
+        Expression::AwaitExpression(ae) => escape_scan_expr(&ae.argument, sink, out),
         Expression::BinaryExpression(be) => {
             escape_scan_expr(&be.left, false, out);
             escape_scan_expr(&be.right, false, out);
@@ -261,6 +263,11 @@ pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) 
             }
             for a in ce.arguments.iter() {
                 if let Some(ae) = a.as_expression() {
+                    // Bare identifiers passed as arguments may be callbacks
+                    // (`.then(cb)`, `setTimeout(cb)`) — keep them alive.
+                    if let Expression::Identifier(id) = ae {
+                        out.insert(id.name.as_str().to_string());
+                    }
                     collect_calls_expr(ae, out);
                 }
             }
@@ -292,6 +299,7 @@ pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) 
             collect_calls_expr(&ce.alternate, out);
         }
         Expression::AssignmentExpression(ae) => collect_calls_expr(&ae.right, out),
+        Expression::AwaitExpression(ae) => collect_calls_expr(&ae.argument, out),
         Expression::ChainExpression(ce) => match &ce.expression {
             ChainElement::CallExpression(c) => {
                 if let Expression::Identifier(id) = &c.callee {
