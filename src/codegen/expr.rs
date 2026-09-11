@@ -94,6 +94,8 @@ impl<'ctx> Gen<'ctx> {
                     "Function" => {
                         anyhow::bail!("new Function(...) needs code evaluation (no eval in AOT)")
                     }
+                    // `new Array(n | ...items)` (call form handled in compile_call).
+                    "Array" => array::array_ctor(self, &ne.arguments),
                     "Set" => collections::lower_new_set(self, &ne.arguments),
                     "Map" => collections::lower_new_map(self, &ne.arguments),
                     cname => class::lower_new(self, cname, &ne.arguments),
@@ -488,7 +490,27 @@ impl<'ctx> Gen<'ctx> {
             return array::lower_store(self, cm, ae.operator, &ae.right).map(Val::Num);
         }
         // `o.x = v` / `this.x = v` — sealed field store.
+        // `a.length = n` truncates / zero-extends instead.
         if let AssignmentTarget::StaticMemberExpression(sm) = &ae.left {
+            if sm.property.name.as_str() == "length" {
+                if ae.operator != AssignmentOperator::Assign {
+                    anyhow::bail!("compound assignment on length unsupported");
+                }
+                // Only arrays have `.length` here (Sets/Maps expose `.size`
+                // as a load — writes to it are a compile error).
+                let base = match self.compile_expression(&sm.object)? {
+                    Val::Arr(p) => p,
+                    Val::Obj { .. } => {
+                        anyhow::bail!("cannot assign to .size (read-only accessor)")
+                    }
+                    Val::Num(_) => anyhow::bail!("cannot assign to fields of a number"),
+                };
+                let rhs = expect_num(
+                    self.compile_expression(&ae.right)?,
+                    "length",
+                )?;
+                return array::set_length(self, base, rhs).map(Val::Num);
+            }
             return object::lower_store(
                 self,
                 &sm.object,
@@ -772,6 +794,29 @@ impl<'ctx> Gen<'ctx> {
     pub(crate) fn compile_call(&mut self, ce: &CallExpression<'_>) -> Result<Val<'ctx>> {
         // Native globals first (pluggable registry in `crate::globals`),
         // then statically-dispatched class methods.
+        // `Object.assign(...)` intercepts before value dispatch because
+        // `Object` is a keyword, not a binding. Same for `Array.isArray`.
+        if let Expression::StaticMemberExpression(sm) = &ce.callee {
+            if let Expression::Identifier(obj) = &sm.object {
+                if obj.name.as_str() == "Object" && sm.property.name.as_str() == "assign" {
+                    return object::lower_assign(self, &ce.arguments);
+                }
+                if obj.name.as_str() == "Array" && sm.property.name.as_str() == "isArray" {
+                    if ce.arguments.len() != 1 {
+                        anyhow::bail!("Array.isArray takes 1 argument");
+                    }
+                    let e = argument_to_expression(&ce.arguments[0])?;
+                    let is_arr = matches!(self.compile_expression(e)?, Val::Arr(_));
+                    return Ok(Val::Num(self.const_f64(f64::from(u8::from(is_arr)))));
+                }
+            }
+        }
+        // `Array(...)` call form (constructor without `new`).
+        if let Expression::Identifier(id) = &ce.callee {
+            if id.name.as_str() == "Array" {
+                return array::array_ctor(self, &ce.arguments);
+            }
+        }
         if let Expression::StaticMemberExpression(sm) = &ce.callee {
             let method = sm.property.name.as_str();
             if let Expression::Identifier(obj) = &sm.object {
@@ -789,8 +834,8 @@ impl<'ctx> Gen<'ctx> {
                 Val::Obj { ptr, shape } => {
                     self.dispatch_method(ptr, shape, method, &ce.arguments)
                 }
-                Val::Arr(_) => {
-                    anyhow::bail!("number[] has no methods in V0 (use a[i], a.length)")
+                Val::Arr(base) => {
+                    array::lower_array_method(self, base, method, &ce.arguments)
                 }
                 Val::Num(_) => anyhow::bail!("cannot call methods on a number"),
             };
@@ -928,6 +973,17 @@ impl<'ctx> Gen<'ctx> {
         obj: &Expression<'_>,
         prop: &str,
     ) -> Result<Val<'ctx>> {
+        // Missing fields are also `undefined` under `?.` (plain JS
+        // never throws on absent keys — only on null bases).
+        if let Expression::Identifier(id) = obj {
+            if let Some(slot) = self.vars.get(id.name.as_str()).copied() {
+                if let Val::Obj { shape, .. } = self.load_var(id.name.as_str(), slot)? {
+                    if self.shapes[shape as usize].index(prop).is_none() {
+                        return Ok(Val::Num(self.const_f64(0.0)));
+                    }
+                }
+            }
+        }
         let base = match self.compile_expression(obj)? {
             Val::Num(_) => anyhow::bail!("cannot read fields of a number"),
             Val::Arr(_) => {

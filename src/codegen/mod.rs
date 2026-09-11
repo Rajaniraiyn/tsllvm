@@ -534,6 +534,13 @@ impl<'ctx> Gen<'ctx> {
         self.with_entry(name, |b| b.build_alloca(ty, name))
     }
 
+    /// Fixed-size integer-buffer alloca in the entry block
+    /// (loop counters kept beside values for mem2reg).
+    pub(crate) fn alloca_i64_entry(&self, name: &str) -> Result<PointerValue<'ctx>> {
+        let i64t = self.context.i64_type();
+        self.with_entry(name, |b| b.build_alloca(i64t, name))
+    }
+
     /// Fixed-size double-buffer alloca in the entry block
     /// (stack-promoted array backing stores).
     pub(crate) fn alloca_data_entry(

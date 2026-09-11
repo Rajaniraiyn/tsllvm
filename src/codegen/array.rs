@@ -14,7 +14,7 @@ use anyhow::{anyhow, Result};
 use inkwell::types::StructType;
 use inkwell::values::{FloatValue, IntValue, PointerValue};
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
-use oxc_ast::ast::{ArrayExpression, AssignmentOperator, ComputedMemberExpression};
+use oxc_ast::ast::{ArrayExpression, AssignmentOperator, ComputedMemberExpression, Expression};
 
 use super::heap;
 use super::{Gen, Val, expect_num};
@@ -213,7 +213,7 @@ pub(crate) fn lower_literal<'ctx>(
     let (sptr, data) = alloc_array(gen, total)?;
 
     // Fill with a running offset (entry-block slot, mem2reg-eligible).
-    let off_ptr = gen.alloca_entry("spread.off")?;
+    let off_ptr = gen.alloca_i64_entry("spread.off")?;
     gen.builder
         .build_store(off_ptr, i64t.const_zero())
         .map_err(|e| anyhow!("offset store: {e:?}"))?;
@@ -253,7 +253,7 @@ pub(crate) fn lower_literal<'ctx>(
 }
 
 /// Copy all of `src` into `dst` at running `off_ptr` (advances it).
-fn copy_into<'ctx>(
+pub(crate) fn copy_into<'ctx>(
     gen: &mut Gen<'ctx>,
     src: PointerValue<'ctx>,
     data: PointerValue<'ctx>,
@@ -311,9 +311,18 @@ fn copy_into<'ctx>(
         .build_unconditional_branch(header)
         .map_err(|e| anyhow!("spread back: {e:?}"))?;
     gen.builder.position_at_end(exit);
+    // Recompute from memory (body values don't dominate the exit).
+    let off0 = gen
+        .builder
+        .build_load(i64t, off_ptr, "spread.off0")
+        .map_err(|e| anyhow!("offset load: {e:?}"))?;
+    let off0 = match off0 {
+        inkwell::values::BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("offset is not i64: {other:?}"),
+    };
     let grown = gen
         .builder
-        .build_int_add(off, n, "spread.grown")
+        .build_int_add(off0, n, "spread.grown")
         .map_err(|e| anyhow!("spread add: {e:?}"))?;
     gen.builder
         .build_store(off_ptr, grown)
@@ -756,4 +765,984 @@ pub(crate) fn print_array<'ctx>(
         .map_err(|e| anyhow!("arr done: {e:?}"))?;
     gen.builder.position_at_end(done);
     Ok(())
+}
+
+/// Truncate a double toward zero to `i64` (matches `ToIntegerOrInfinity`
+/// for sane magnitudes; huge magnitudes are UB — documented).
+fn to_index<'ctx>(
+    gen: &mut Gen<'ctx>,
+    x: FloatValue<'ctx>,
+) -> Result<IntValue<'ctx>> {
+    let i64t = gen.context.i64_type();
+    let zero = gen.context.f64_type().const_float(0.0);
+    let neg = gen
+        .builder
+        .build_float_compare(FloatPredicate::OLT, x, zero, "idx.neg")
+        .map_err(|e| anyhow!("to_index: {e:?}"))?;
+    let ax = gen
+        .builder
+        .build_float_neg(x, "idx.abs.neg")
+        .map_err(|e| anyhow!("to_index: {e:?}"))?;
+    let ax = gen
+        .builder
+        .build_select(neg, ax, x, "idx.abs")
+        .map_err(|e| anyhow!("to_index: {e:?}"))?;
+    let ax = match ax {
+        inkwell::values::BasicValueEnum::FloatValue(v) => v,
+        other => anyhow::bail!("abs is not f64: {other:?}"),
+    };
+    let ai = gen
+        .builder
+        .build_float_to_signed_int(ax, i64t, "idx.abs.i")
+        .map_err(|e| anyhow!("to_index: {e:?}"))?;
+    let back = gen
+        .builder
+        .build_int_neg(ai, "idx.neg.i")
+        .map_err(|e| anyhow!("to_index: {e:?}"))?;
+    let i = gen
+        .builder
+        .build_select(neg, back, ai, "idx.i")
+        .map_err(|e| anyhow!("to_index: {e:?}"))?;
+    match i {
+        inkwell::values::BasicValueEnum::IntValue(v) => Ok(v),
+        other => anyhow::bail!("index is not i64: {other:?}"),
+    }
+}
+
+/// Clamp `v` into `[0, len]` (signed).
+fn clamp_len<'ctx>(
+    gen: &mut Gen<'ctx>,
+    v: IntValue<'ctx>,
+    len: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>> {
+    let i64t = gen.context.i64_type();
+    let lo = gen
+        .builder
+        .build_int_compare(IntPredicate::SLT, v, i64t.const_zero(), "clamp.lo")
+        .map_err(|e| anyhow!("clamp: {e:?}"))?;
+    let v = gen
+        .builder
+        .build_select(lo, i64t.const_zero(), v, "clamp.min")
+        .map_err(|e| anyhow!("clamp: {e:?}"))?;
+    let v = match v {
+        inkwell::values::BasicValueEnum::IntValue(x) => x,
+        other => anyhow::bail!("clamp is not i64: {other:?}"),
+    };
+    let hi = gen
+        .builder
+        .build_int_compare(IntPredicate::SGT, v, len, "clamp.hi")
+        .map_err(|e| anyhow!("clamp: {e:?}"))?;
+    let v = gen
+        .builder
+        .build_select(hi, len, v, "clamp.max")
+        .map_err(|e| anyhow!("clamp: {e:?}"))?;
+    match v {
+        inkwell::values::BasicValueEnum::IntValue(x) => Ok(x),
+        other => anyhow::bail!("clamp is not i64: {other:?}"),
+    }
+}
+
+/// Linear scan with `==` (indexOf) or SameValueZero (includes).
+/// Returns `(found, idx)` (`-1` when absent).
+fn find_in<'ctx>(
+    gen: &mut Gen<'ctx>,
+    base: PointerValue<'ctx>,
+    key: FloatValue<'ctx>,
+    from: IntValue<'ctx>,
+    same_nan: bool,
+) -> Result<(IntValue<'ctx>, IntValue<'ctx>)> {
+    let i64t = gen.context.i64_type();
+    let len = len_value(gen, base)?;
+    let data = data_ptr(gen, base)?;
+    let start = clamp_len(gen, from, len)?;
+    let parent = gen.current_fn()?;
+    let pre = gen.builder.get_insert_block().expect("in block");
+    let header = gen.context.append_basic_block(parent, "scan.header");
+    let body = gen.context.append_basic_block(parent, "scan.body");
+    let hit = gen.context.append_basic_block(parent, "scan.hit");
+    let next = gen.context.append_basic_block(parent, "scan.next");
+    let miss = gen.context.append_basic_block(parent, "scan.miss");
+    let done = gen.context.append_basic_block(parent, "scan.done");
+    gen.builder
+        .build_unconditional_branch(header)
+        .map_err(|e| anyhow!("scan loop: {e:?}"))?;
+    gen.builder.position_at_end(header);
+    let phi = gen
+        .builder
+        .build_phi(i64t, "scan.i")
+        .map_err(|e| anyhow!("scan phi: {e:?}"))?;
+    phi.add_incoming(&[(&start, pre)]);
+    let i = match phi.as_basic_value() {
+        inkwell::values::BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("scan counter is not i64: {other:?}"),
+    };
+    let more = gen
+        .builder
+        .build_int_compare(IntPredicate::ULT, i, len, "scan.more")
+        .map_err(|e| anyhow!("scan cmp: {e:?}"))?;
+    gen.builder
+        .build_conditional_branch(more, body, miss)
+        .map_err(|e| anyhow!("scan br: {e:?}"))?;
+    gen.builder.position_at_end(body);
+    let el = load_unchecked(gen, data, i)?;
+    let eq = gen
+        .builder
+        .build_float_compare(FloatPredicate::OEQ, el, key, "scan.eq")
+        .map_err(|e| anyhow!("scan cmp: {e:?}"))?;
+    let matched = if same_nan {
+        let nan_el = gen
+            .builder
+            .build_float_compare(FloatPredicate::UNO, el, el, "scan.nan.a")
+            .map_err(|e| anyhow!("scan cmp: {e:?}"))?;
+        let nan_key = gen
+            .builder
+            .build_float_compare(FloatPredicate::UNO, key, key, "scan.nan.b")
+            .map_err(|e| anyhow!("scan cmp: {e:?}"))?;
+        let both = gen
+            .builder
+            .build_and(nan_el, nan_key, "scan.both")
+            .map_err(|e| anyhow!("scan and: {e:?}"))?;
+        gen.builder
+            .build_or(eq, both, "scan.match")
+            .map_err(|e| anyhow!("scan or: {e:?}"))?
+    } else {
+        eq
+    };
+    gen.builder
+        .build_conditional_branch(matched, hit, next)
+        .map_err(|e| anyhow!("scan br: {e:?}"))?;
+    gen.builder.position_at_end(hit);
+    gen.builder
+        .build_unconditional_branch(done)
+        .map_err(|e| anyhow!("scan done: {e:?}"))?;
+    gen.builder.position_at_end(next);
+    let inc = gen
+        .builder
+        .build_int_add(i, i64t.const_int(1, false), "scan.inc")
+        .map_err(|e| anyhow!("scan inc: {e:?}"))?;
+    phi.add_incoming(&[(&inc, next)]);
+    gen.builder
+        .build_unconditional_branch(header)
+        .map_err(|e| anyhow!("scan back: {e:?}"))?;
+    gen.builder.position_at_end(miss);
+    gen.builder
+        .build_unconditional_branch(done)
+        .map_err(|e| anyhow!("scan done: {e:?}"))?;
+    gen.builder.position_at_end(done);
+    let idx = gen
+        .builder
+        .build_phi(i64t, "scan.idx")
+        .map_err(|e| anyhow!("scan phi: {e:?}"))?;
+    idx.add_incoming(&[(&i, hit), (&i64t.const_int(!0, true), miss)]);
+    let found = gen
+        .builder
+        .build_phi(gen.context.bool_type(), "scan.found")
+        .map_err(|e| anyhow!("scan phi: {e:?}"))?;
+    found.add_incoming(&[
+        (
+            &gen.context.bool_type().const_int(1, false),
+            hit,
+        ),
+        (
+            &gen.context.bool_type().const_int(0, false),
+            miss,
+        ),
+    ]);
+    let idx = match idx.as_basic_value() {
+        inkwell::values::BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("scan idx is not i64: {other:?}"),
+    };
+    let found = match found.as_basic_value() {
+        inkwell::values::BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("scan flag is not i1: {other:?}"),
+    };
+    Ok((found, idx))
+}
+
+fn num_arg<'ctx>(
+    gen: &mut Gen<'ctx>,
+    args: &[oxc_ast::ast::Argument<'_>],
+    i: usize,
+    what: &str,
+) -> Result<FloatValue<'ctx>> {
+    let a = args
+        .get(i)
+        .ok_or_else(|| anyhow!("{what} expects more arguments"))?;
+    let e = super::argument_to_expression(a)?;
+    super::expect_num(gen.compile_expression(e)?, what)
+}
+
+/// Copy `n` doubles `src` → `dst` (shared grow primitive).
+pub(crate) fn copy_all<'ctx>(
+    gen: &mut Gen<'ctx>,
+    src: PointerValue<'ctx>,
+    dst: PointerValue<'ctx>,
+    n: IntValue<'ctx>,
+) -> Result<()> {
+    let i64t = gen.context.i64_type();
+    let parent = gen.current_fn()?;
+    let pre = gen.builder.get_insert_block().expect("in block");
+    let header = gen.context.append_basic_block(parent, "cc.all.h");
+    let body = gen.context.append_basic_block(parent, "cc.all.b");
+    let exit = gen.context.append_basic_block(parent, "cc.all.e");
+    gen.builder
+        .build_unconditional_branch(header)
+        .map_err(|e| anyhow!("copy loop: {e:?}"))?;
+    gen.builder.position_at_end(header);
+    let phi = gen
+        .builder
+        .build_phi(i64t, "cc.all.i")
+        .map_err(|e| anyhow!("copy phi: {e:?}"))?;
+    phi.add_incoming(&[(&i64t.const_zero(), pre)]);
+    let j = match phi.as_basic_value() {
+        inkwell::values::BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("copy counter is not i64: {other:?}"),
+    };
+    let more = gen
+        .builder
+        .build_int_compare(IntPredicate::ULT, j, n, "cc.all.more")
+        .map_err(|e| anyhow!("copy cmp: {e:?}"))?;
+    gen.builder
+        .build_conditional_branch(more, body, exit)
+        .map_err(|e| anyhow!("copy br: {e:?}"))?;
+    gen.builder.position_at_end(body);
+    let el = load_unchecked(gen, src, j)?;
+    store_unchecked(gen, dst, j, el)?;
+    let next = gen
+        .builder
+        .build_int_add(j, i64t.const_int(1, false), "cc.all.next")
+        .map_err(|e| anyhow!("copy inc: {e:?}"))?;
+    phi.add_incoming(&[(&next, body)]);
+    gen.builder
+        .build_unconditional_branch(header)
+        .map_err(|e| anyhow!("copy back: {e:?}"))?;
+    gen.builder.position_at_end(exit);
+    Ok(())
+}
+
+/// `a.length = n`: truncate, or extend zero-filled.
+pub(crate) fn set_length<'ctx>(
+    gen: &mut Gen<'ctx>,
+    base: PointerValue<'ctx>,
+    n: FloatValue<'ctx>,
+) -> Result<FloatValue<'ctx>> {
+    let i64t = gen.context.i64_type();
+    let new_len = to_index(gen, n)?;
+    // Negative lengths are RangeErrors in JS — trap loudly.
+    let neg = gen
+        .builder
+        .build_int_compare(IntPredicate::SLT, new_len, i64t.const_zero(), "len.neg")
+        .map_err(|e| anyhow!("length: {e:?}"))?;
+    let ok = gen
+        .builder
+        .build_not(neg, "len.ok")
+        .map_err(|e| anyhow!("length: {e:?}"))?;
+    super::heap::trap_unless(gen, ok, "negative array length")?;
+    let old_len = len_value(gen, base)?;
+    let shrink = gen
+        .builder
+        .build_int_compare(IntPredicate::ULE, new_len, old_len, "len.shrink")
+        .map_err(|e| anyhow!("length: {e:?}"))?;
+    let parent = gen.current_fn()?;
+    let trunc_bb = gen.context.append_basic_block(parent, "len.trunc");
+    let grow_bb = gen.context.append_basic_block(parent, "len.grow");
+    let done_bb = gen.context.append_basic_block(parent, "len.done");
+    gen.builder
+        .build_conditional_branch(shrink, trunc_bb, grow_bb)
+        .map_err(|e| anyhow!("length br: {e:?}"))?;
+    gen.builder.position_at_end(trunc_bb);
+    set_len(gen, base, new_len)?;
+    gen.builder
+        .build_unconditional_branch(done_bb)
+        .map_err(|e| anyhow!("length done: {e:?}"))?;
+    gen.builder.position_at_end(grow_bb);
+    // Grow: realloc + zero-fill the extension.
+    let eight = i64t.const_int(8, false);
+    let bytes = gen
+        .builder
+        .build_int_mul(new_len, eight, "len.bytes")
+        .map_err(|e| anyhow!("length: {e:?}"))?;
+    let total = gen
+        .builder
+        .build_int_add(bytes, eight, "len.total")
+        .map_err(|e| anyhow!("length: {e:?}"))?;
+    let new_data = super::heap::ts_alloc(gen, total, "len.data")?;
+    let old_data = data_ptr(gen, base)?;
+    copy_all(gen, old_data, new_data, old_len)?;
+    let zero = gen.context.f64_type().const_float(0.0);
+    // Fill [old_len, new_len) with +0.
+    let fill_parent = gen.current_fn()?;
+    let fill_pre = gen.builder.get_insert_block().expect("in block");
+    let fh = gen.context.append_basic_block(fill_parent, "len.fill.h");
+    let fb = gen.context.append_basic_block(fill_parent, "len.fill.b");
+    let fe = gen.context.append_basic_block(fill_parent, "len.fill.e");
+    gen.builder
+        .build_unconditional_branch(fh)
+        .map_err(|e| anyhow!("fill loop: {e:?}"))?;
+    gen.builder.position_at_end(fh);
+    let fphi = gen
+        .builder
+        .build_phi(i64t, "len.fill.i")
+        .map_err(|e| anyhow!("fill phi: {e:?}"))?;
+    fphi.add_incoming(&[(&old_len, fill_pre)]);
+    let fi = match fphi.as_basic_value() {
+        inkwell::values::BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("fill counter is not i64: {other:?}"),
+    };
+    let fmore = gen
+        .builder
+        .build_int_compare(IntPredicate::ULT, fi, new_len, "len.fill.more")
+        .map_err(|e| anyhow!("fill cmp: {e:?}"))?;
+    gen.builder
+        .build_conditional_branch(fmore, fb, fe)
+        .map_err(|e| anyhow!("fill br: {e:?}"))?;
+    gen.builder.position_at_end(fb);
+    store_unchecked(gen, new_data, fi, zero)?;
+    let fnext = gen
+        .builder
+        .build_int_add(fi, i64t.const_int(1, false), "len.fill.next")
+        .map_err(|e| anyhow!("fill inc: {e:?}"))?;
+    fphi.add_incoming(&[(&fnext, fb)]);
+    gen.builder
+        .build_unconditional_branch(fh)
+        .map_err(|e| anyhow!("fill back: {e:?}"))?;
+    gen.builder.position_at_end(fe);
+    let st = struct_ty(gen);
+    let data_p = gen
+        .builder
+        .build_struct_gep(st, base, 1, "len.data.p")
+        .map_err(|e| anyhow!("data gep: {e:?}"))?;
+    gen.builder
+        .build_store(data_p, new_data)
+        .map_err(|e| anyhow!("data store: {e:?}"))?;
+    set_len(gen, base, new_len)?;
+    gen.builder
+        .build_unconditional_branch(done_bb)
+        .map_err(|e| anyhow!("length done: {e:?}"))?;
+    gen.builder.position_at_end(done_bb);
+    gen.builder
+        .build_unsigned_int_to_float(new_len, gen.context.f64_type(), "len.f")
+        .map_err(|e| anyhow!("length: {e:?}"))
+}
+
+/// Array methods: push/pop/slice/concat/indexOf/includes/reverse/sort.
+/// `sort`/`reverse` mutate in place and return 0.0 (the array reference
+/// can't cross the f64 ABI — documented divergence).
+pub(crate) fn lower_array_method<'ctx>(
+    gen: &mut Gen<'ctx>,
+    base: PointerValue<'ctx>,
+    method: &str,
+    args: &[oxc_ast::ast::Argument<'_>],
+) -> Result<Val<'ctx>> {
+    let f64t = gen.context.f64_type();
+    let i64t = gen.context.i64_type();
+    let zero_f = f64t.const_float(0.0);
+    match method {
+        "push" => {
+            for (k, a) in args.iter().enumerate() {
+                let e = super::argument_to_expression(a)?;
+                let v = super::expect_num(
+                    gen.compile_expression(e)?,
+                    &format!("push arg {k}"),
+                )?;
+                super::collections::push_back(gen, base, v)?;
+            }
+            let n = len_value(gen, base)?;
+            Ok(Val::Num(gen.builder.build_unsigned_int_to_float(
+                n, f64t, "push.n",
+            ).map_err(|e| anyhow!("push: {e:?}"))?))
+        }
+        "pop" => {
+            if !args.is_empty() {
+                anyhow::bail!("pop() takes no arguments");
+            }
+            let len = len_value(gen, base)?;
+            let empty = gen
+                .builder
+                .build_int_compare(IntPredicate::EQ, len, i64t.const_zero(), "pop.empty")
+                .map_err(|e| anyhow!("pop: {e:?}"))?;
+            let parent = gen.current_fn()?;
+            let some_bb = gen.context.append_basic_block(parent, "pop.some");
+            let none_bb = gen.context.append_basic_block(parent, "pop.none");
+            let merge_bb = gen.context.append_basic_block(parent, "pop.merge");
+            gen.builder
+                .build_conditional_branch(empty, none_bb, some_bb)
+                .map_err(|e| anyhow!("pop br: {e:?}"))?;
+            gen.builder.position_at_end(none_bb);
+            gen.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| anyhow!("pop merge: {e:?}"))?;
+            let none_end = gen.builder.get_insert_block().expect("none end");
+            gen.builder.position_at_end(some_bb);
+            let one = i64t.const_int(1, false);
+            let last = gen
+                .builder
+                .build_int_sub(len, one, "pop.last")
+                .map_err(|e| anyhow!("pop: {e:?}"))?;
+            let data = data_ptr(gen, base)?;
+            let v = load_unchecked(gen, data, last)?;
+            set_len(gen, base, last)?;
+            gen.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| anyhow!("pop merge: {e:?}"))?;
+            let some_end = gen.builder.get_insert_block().expect("some end");
+            gen.builder.position_at_end(merge_bb);
+            let phi = gen
+                .builder
+                .build_phi(f64t, "pop.phi")
+                .map_err(|e| anyhow!("pop phi: {e:?}"))?;
+            phi.add_incoming(&[(&zero_f, none_end), (&v, some_end)]);
+            match phi.as_basic_value() {
+                inkwell::values::BasicValueEnum::FloatValue(f) => Ok(Val::Num(f)),
+                other => anyhow::bail!("pop phi not f64: {other:?}"),
+            }
+        }
+        "slice" => {
+            if args.len() > 2 {
+                anyhow::bail!("slice() takes 0–2 arguments");
+            }
+            let len = len_value(gen, base)?;
+            let s = if args.is_empty() {
+                i64t.const_zero()
+            } else {
+                let x = num_arg(gen, args, 0, "slice")?;
+                let t = to_index(gen, x)?;
+                let a = adjust_index(gen, t, len)?;
+                clamp_len(gen, a, len)?
+            };
+            let e = if args.len() < 2 {
+                len
+            } else {
+                let x = num_arg(gen, args, 1, "slice")?;
+                let t = to_index(gen, x)?;
+                let a = adjust_index(gen, t, len)?;
+                clamp_len(gen, a, len)?
+            };
+            // count = max(e - s, 0).
+            let diff = gen
+                .builder
+                .build_int_sub(e, s, "slice.diff")
+                .map_err(|e| anyhow!("slice: {e:?}"))?;
+            let neg = gen
+                .builder
+                .build_int_compare(IntPredicate::SLT, diff, i64t.const_zero(), "slice.neg")
+                .map_err(|e| anyhow!("slice: {e:?}"))?;
+            let count = gen
+                .builder
+                .build_select(neg, i64t.const_zero(), diff, "slice.count")
+                .map_err(|e| anyhow!("slice: {e:?}"))?;
+            let count = match count {
+                inkwell::values::BasicValueEnum::IntValue(v) => v,
+                other => anyhow::bail!("slice count is not i64: {other:?}"),
+            };
+            let (dst, dst_data) = alloc_array(gen, count)?;
+            let src_data = data_ptr(gen, base)?;
+            // Copy src[s + j] → dst[j].
+            let parent = gen.current_fn()?;
+            let pre = gen.builder.get_insert_block().expect("in block");
+            let header = gen.context.append_basic_block(parent, "slice.header");
+            let body = gen.context.append_basic_block(parent, "slice.body");
+            let exit = gen.context.append_basic_block(parent, "slice.exit");
+            gen.builder
+                .build_unconditional_branch(header)
+                .map_err(|e| anyhow!("slice loop: {e:?}"))?;
+            gen.builder.position_at_end(header);
+            let phi = gen
+                .builder
+                .build_phi(i64t, "slice.i")
+                .map_err(|e| anyhow!("slice phi: {e:?}"))?;
+            phi.add_incoming(&[(&i64t.const_zero(), pre)]);
+            let j = match phi.as_basic_value() {
+                inkwell::values::BasicValueEnum::IntValue(v) => v,
+                other => anyhow::bail!("slice counter is not i64: {other:?}"),
+            };
+            let more = gen
+                .builder
+                .build_int_compare(IntPredicate::ULT, j, count, "slice.more")
+                .map_err(|e| anyhow!("slice cmp: {e:?}"))?;
+            gen.builder
+                .build_conditional_branch(more, body, exit)
+                .map_err(|e| anyhow!("slice br: {e:?}"))?;
+            gen.builder.position_at_end(body);
+            let at = gen
+                .builder
+                .build_int_add(s, j, "slice.at")
+                .map_err(|e| anyhow!("slice: {e:?}"))?;
+            let el = load_unchecked(gen, src_data, at)?;
+            store_unchecked(gen, dst_data, j, el)?;
+            let next = gen
+                .builder
+                .build_int_add(j, i64t.const_int(1, false), "slice.next")
+                .map_err(|e| anyhow!("slice inc: {e:?}"))?;
+            phi.add_incoming(&[(&next, body)]);
+            gen.builder
+                .build_unconditional_branch(header)
+                .map_err(|e| anyhow!("slice back: {e:?}"))?;
+            gen.builder.position_at_end(exit);
+            Ok(Val::Arr(dst))
+        }
+        "concat" => {
+            // Total = self + Σ (array lens, 1 per number).
+            let mut total = len_value(gen, base)?;
+            enum Part<'a> {
+                Arr(PointerValue<'a>),
+                Num(FloatValue<'a>),
+            }
+            let mut parts: Vec<Part<'ctx>> = Vec::new();
+            for (k, a) in args.iter().enumerate() {
+                let e = super::argument_to_expression(a)?;
+                match gen.compile_expression(e)? {
+                    Val::Arr(p) => {
+                        let l = len_value(gen, p)?;
+                        total = gen
+                            .builder
+                            .build_int_add(total, l, "concat.total")
+                            .map_err(|e| anyhow!("concat: {e:?}"))?;
+                        parts.push(Part::Arr(p));
+                    }
+                    Val::Num(f) => {
+                        total = gen
+                            .builder
+                            .build_int_add(total, i64t.const_int(1, false), "concat.total")
+                            .map_err(|e| anyhow!("concat: {e:?}"))?;
+                        let _ = k;
+                        parts.push(Part::Num(f));
+                    }
+                    Val::Obj { .. } => {
+                        anyhow::bail!("concat() takes numbers and number[] in V0")
+                    }
+                }
+            }
+            let (dst, dst_data) = alloc_array(gen, total)?;
+            let off_ptr = gen.alloca_i64_entry("concat.off")?;
+            gen.builder
+                .build_store(off_ptr, i64t.const_zero())
+                .map_err(|e| anyhow!("concat store: {e:?}"))?;
+            // Self first.
+            let self_len = len_value(gen, base)?;
+            let self_data = data_ptr(gen, base)?;
+            copy_range_into(gen, self_data, i64t.const_zero(), self_len, dst_data, off_ptr)?;
+            for part in parts.iter() {
+                match part {
+                    Part::Arr(p) => {
+                        let l = len_value(gen, *p)?;
+                        let d = data_ptr(gen, *p)?;
+                        copy_range_into(gen, d, i64t.const_zero(), l, dst_data, off_ptr)?;
+                    }
+                    Part::Num(f) => {
+                        let off = load_off(gen, off_ptr)?;
+                        store_unchecked(gen, dst_data, off, *f)?;
+                        bump_off(gen, off_ptr)?;
+                    }
+                }
+            }
+            Ok(Val::Arr(dst))
+        }
+        "indexOf" => {
+            let key = num_arg(gen, args, 0, "indexOf")?;
+            let from = if args.len() > 1 {
+                let farg = num_arg(gen, args, 1, "indexOf")?;
+                to_index(gen, farg)?
+            } else {
+                i64t.const_zero()
+            };
+            let (_, idx) = find_in(gen, base, key, from, false)?;
+            Ok(Val::Num(gen.builder.build_signed_int_to_float(
+                idx, f64t, "indexof.f",
+            ).map_err(|e| anyhow!("indexOf: {e:?}"))?))
+        }
+        "includes" => {
+            let key = num_arg(gen, args, 0, "includes")?;
+            let from = if args.len() > 1 {
+                let farg = num_arg(gen, args, 1, "includes")?;
+                to_index(gen, farg)?
+            } else {
+                i64t.const_zero()
+            };
+            let (found, _) = find_in(gen, base, key, from, true)?;
+            Ok(Val::Num(gen.builder.build_unsigned_int_to_float(
+                found, f64t, "includes.f",
+            ).map_err(|e| anyhow!("includes: {e:?}"))?))
+        }
+        "reverse" => {
+            // In-place two-pointer reversal; returns 0.0 (reference
+            // can't cross the f64 ABI — documented divergence).
+            let len = len_value(gen, base)?;
+            let data = data_ptr(gen, base)?;
+            let parent = gen.current_fn()?;
+            let pre = gen.builder.get_insert_block().expect("in block");
+            let header = gen.context.append_basic_block(parent, "rev.header");
+            let body = gen.context.append_basic_block(parent, "rev.body");
+            let exit = gen.context.append_basic_block(parent, "rev.exit");
+            let half = gen
+                .builder
+                .build_int_unsigned_div(len, i64t.const_int(2, false), "rev.half")
+                .map_err(|e| anyhow!("reverse: {e:?}"))?;
+            gen.builder
+                .build_unconditional_branch(header)
+                .map_err(|e| anyhow!("reverse loop: {e:?}"))?;
+            gen.builder.position_at_end(header);
+            let phi = gen
+                .builder
+                .build_phi(i64t, "rev.i")
+                .map_err(|e| anyhow!("reverse phi: {e:?}"))?;
+            phi.add_incoming(&[(&i64t.const_zero(), pre)]);
+            let j = match phi.as_basic_value() {
+                inkwell::values::BasicValueEnum::IntValue(v) => v,
+                other => anyhow::bail!("reverse counter is not i64: {other:?}"),
+            };
+            let more = gen
+                .builder
+                .build_int_compare(IntPredicate::ULT, j, half, "rev.more")
+                .map_err(|e| anyhow!("reverse cmp: {e:?}"))?;
+            gen.builder
+                .build_conditional_branch(more, body, exit)
+                .map_err(|e| anyhow!("reverse br: {e:?}"))?;
+            gen.builder.position_at_end(body);
+            let one = i64t.const_int(1, false);
+            let k = gen
+                .builder
+                .build_int_sub(gen.builder.build_int_sub(len, j, "rev.k0").map_err(|e| anyhow!("reverse: {e:?}"))?, one, "rev.k")
+                .map_err(|e| anyhow!("reverse: {e:?}"))?;
+            let a = load_unchecked(gen, data, j)?;
+            let b = load_unchecked(gen, data, k)?;
+            store_unchecked(gen, data, j, b)?;
+            store_unchecked(gen, data, k, a)?;
+            let next = gen
+                .builder
+                .build_int_add(j, one, "rev.next")
+                .map_err(|e| anyhow!("reverse inc: {e:?}"))?;
+            phi.add_incoming(&[(&next, body)]);
+            gen.builder
+                .build_unconditional_branch(header)
+                .map_err(|e| anyhow!("reverse back: {e:?}"))?;
+            gen.builder.position_at_end(exit);
+            Ok(Val::Num(zero_f))
+        }
+        "sort" => {
+            // In-place insertion sort (numeric ascending); returns 0.0
+            // (reference can't cross the f64 ABI — documented).
+            if !args.is_empty() {
+                anyhow::bail!("sort() takes no comparator in V0 (numeric ascending only)");
+            }
+            let len = len_value(gen, base)?;
+            let data = data_ptr(gen, base)?;
+            let parent = gen.current_fn()?;
+            let pre = gen.builder.get_insert_block().expect("in block");
+            let outer_h = gen.context.append_basic_block(parent, "sort.outer.h");
+            let outer_b = gen.context.append_basic_block(parent, "sort.outer.b");
+            let outer_e = gen.context.append_basic_block(parent, "sort.outer.e");
+            gen.builder
+                .build_unconditional_branch(outer_h)
+                .map_err(|e| anyhow!("sort loop: {e:?}"))?;
+            gen.builder.position_at_end(outer_h);
+            let ophi = gen
+                .builder
+                .build_phi(i64t, "sort.i")
+                .map_err(|e| anyhow!("sort phi: {e:?}"))?;
+            ophi.add_incoming(&[(&i64t.const_int(1, false), pre)]);
+            let oi = match ophi.as_basic_value() {
+                inkwell::values::BasicValueEnum::IntValue(v) => v,
+                other => anyhow::bail!("sort counter is not i64: {other:?}"),
+            };
+            let omore = gen
+                .builder
+                .build_int_compare(IntPredicate::ULT, oi, len, "sort.more")
+                .map_err(|e| anyhow!("sort cmp: {e:?}"))?;
+            gen.builder
+                .build_conditional_branch(omore, outer_b, outer_e)
+                .map_err(|e| anyhow!("sort br: {e:?}"))?;
+            gen.builder.position_at_end(outer_b);
+            let key = load_unchecked(gen, data, oi)?;
+            // Shift while a[j] > key (signed j via i64 underflow guard).
+            let inner_h = gen.context.append_basic_block(parent, "sort.inner.h");
+            let inner_b = gen.context.append_basic_block(parent, "sort.inner.b");
+            let noshift = gen.context.append_basic_block(parent, "sort.noshift");
+            let jm1 = gen
+                .builder
+                .build_int_sub(oi, i64t.const_int(1, false), "sort.j.init")
+                .map_err(|e| anyhow!("sort: {e:?}"))?;
+            // j lives in an alloca (mutated across inner iterations).
+            let j_ptr = gen.alloca_entry("sort.j")?;
+            gen.builder
+                .build_store(j_ptr, jm1)
+                .map_err(|e| anyhow!("sort store: {e:?}"))?;
+            gen.builder
+                .build_unconditional_branch(inner_h)
+                .map_err(|e| anyhow!("sort inner: {e:?}"))?;
+            gen.builder.position_at_end(inner_h);
+            let jv = gen
+                .builder
+                .build_load(i64t, j_ptr, "sort.j")
+                .map_err(|e| anyhow!("sort load: {e:?}"))?;
+            let jv = match jv {
+                inkwell::values::BasicValueEnum::IntValue(v) => v,
+                other => anyhow::bail!("sort j is not i64: {other:?}"),
+            };
+            let ge0 = gen
+                .builder
+                .build_int_compare(
+                    IntPredicate::SGE,
+                    jv,
+                    i64t.const_zero(),
+                    "sort.ge0",
+                )
+                .map_err(|e| anyhow!("sort cmp: {e:?}"))?;
+            // Peek a[j] only when j >= 0 (guard evaluates lazily via blocks).
+            let peek = gen.context.append_basic_block(parent, "sort.peek");
+            gen.builder
+                .build_conditional_branch(ge0, peek, noshift)
+                .map_err(|e| anyhow!("sort br: {e:?}"))?;
+            gen.builder.position_at_end(peek);
+            let aj = load_unchecked(gen, data, jv)?;
+            let gt = gen
+                .builder
+                .build_float_compare(FloatPredicate::OGT, aj, key, "sort.gt")
+                .map_err(|e| anyhow!("sort cmp: {e:?}"))?;
+            gen.builder
+                .build_conditional_branch(gt, inner_b, noshift)
+                .map_err(|e| anyhow!("sort br: {e:?}"))?;
+            gen.builder.position_at_end(inner_b);
+            let jp1 = gen
+                .builder
+                .build_int_add(jv, i64t.const_int(1, false), "sort.jp1")
+                .map_err(|e| anyhow!("sort: {e:?}"))?;
+            store_unchecked(gen, data, jp1, aj)?;
+            let jdec = gen
+                .builder
+                .build_int_sub(jv, i64t.const_int(1, false), "sort.jdec")
+                .map_err(|e| anyhow!("sort: {e:?}"))?;
+            gen.builder
+                .build_store(j_ptr, jdec)
+                .map_err(|e| anyhow!("sort store: {e:?}"))?;
+            gen.builder
+                .build_unconditional_branch(inner_h)
+                .map_err(|e| anyhow!("sort back: {e:?}"))?;
+            gen.builder.position_at_end(noshift);
+            // Write key at j+1 (j reloaded: may have shifted).
+            let jv2 = gen
+                .builder
+                .build_load(i64t, j_ptr, "sort.j2")
+                .map_err(|e| anyhow!("sort load: {e:?}"))?;
+            let jv2 = match jv2 {
+                inkwell::values::BasicValueEnum::IntValue(v) => v,
+                other => anyhow::bail!("sort j is not i64: {other:?}"),
+            };
+            let at = gen
+                .builder
+                .build_int_add(jv2, i64t.const_int(1, false), "sort.at")
+                .map_err(|e| anyhow!("sort: {e:?}"))?;
+            store_unchecked(gen, data, at, key)?;
+            let onext = gen
+                .builder
+                .build_int_add(oi, i64t.const_int(1, false), "sort.next")
+                .map_err(|e| anyhow!("sort inc: {e:?}"))?;
+            ophi.add_incoming(&[(&onext, noshift)]);
+            gen.builder
+                .build_unconditional_branch(outer_h)
+                .map_err(|e| anyhow!("sort back: {e:?}"))?;
+            gen.builder.position_at_end(outer_e);
+            // `noshift` needs a terminator on all paths — it falls to the
+            // key-write above, which always terminates via outer backedge.
+            Ok(Val::Num(zero_f))
+        }
+        _ => anyhow::bail!(
+            "unknown array method `{method}` (push/pop/slice/concat/indexOf/includes/reverse/sort, .length)"
+        ),
+    }
+}
+
+/// Negative index wraps from the end (`-1` = last).
+fn adjust_index<'ctx>(
+    gen: &mut Gen<'ctx>,
+    i: IntValue<'ctx>,
+    len: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>> {
+    let i64t = gen.context.i64_type();
+    let neg = gen
+        .builder
+        .build_int_compare(IntPredicate::SLT, i, i64t.const_zero(), "adj.neg")
+        .map_err(|e| anyhow!("adjust: {e:?}"))?;
+    let wrapped = gen
+        .builder
+        .build_int_add(i, len, "adj.wrap")
+        .map_err(|e| anyhow!("adjust: {e:?}"))?;
+    let v = gen
+        .builder
+        .build_select(neg, wrapped, i, "adj.i")
+        .map_err(|e| anyhow!("adjust: {e:?}"))?;
+    match v {
+        inkwell::values::BasicValueEnum::IntValue(x) => Ok(x),
+        other => anyhow::bail!("adjust is not i64: {other:?}"),
+    }
+}
+
+/// Copy `src_data[0..n]` into `dst_data` at running `off_ptr`.
+fn copy_range_into<'ctx>(
+    gen: &mut Gen<'ctx>,
+    src_data: PointerValue<'ctx>,
+    src_off: IntValue<'ctx>,
+    n: IntValue<'ctx>,
+    dst_data: PointerValue<'ctx>,
+    off_ptr: PointerValue<'ctx>,
+) -> Result<()> {
+    let i64t = gen.context.i64_type();
+    let parent = gen.current_fn()?;
+    let pre = gen.builder.get_insert_block().expect("in block");
+    let header = gen.context.append_basic_block(parent, "cc.header");
+    let body = gen.context.append_basic_block(parent, "cc.body");
+    let exit = gen.context.append_basic_block(parent, "cc.exit");
+    gen.builder
+        .build_unconditional_branch(header)
+        .map_err(|e| anyhow!("copy loop: {e:?}"))?;
+    gen.builder.position_at_end(header);
+    let phi = gen
+        .builder
+        .build_phi(i64t, "cc.i")
+        .map_err(|e| anyhow!("copy phi: {e:?}"))?;
+    phi.add_incoming(&[(&i64t.const_zero(), pre)]);
+    let j = match phi.as_basic_value() {
+        inkwell::values::BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("copy counter is not i64: {other:?}"),
+    };
+    let more = gen
+        .builder
+        .build_int_compare(IntPredicate::ULT, j, n, "cc.more")
+        .map_err(|e| anyhow!("copy cmp: {e:?}"))?;
+    gen.builder
+        .build_conditional_branch(more, body, exit)
+        .map_err(|e| anyhow!("copy br: {e:?}"))?;
+    gen.builder.position_at_end(body);
+    let at = gen
+        .builder
+        .build_int_add(src_off, j, "cc.at")
+        .map_err(|e| anyhow!("copy: {e:?}"))?;
+    let el = load_unchecked(gen, src_data, at)?;
+    let off = load_off(gen, off_ptr)?;
+    store_unchecked(gen, dst_data, off, el)?;
+    bump_off(gen, off_ptr)?;
+    let next = gen
+        .builder
+        .build_int_add(j, i64t.const_int(1, false), "cc.next")
+        .map_err(|e| anyhow!("copy inc: {e:?}"))?;
+    phi.add_incoming(&[(&next, body)]);
+    gen.builder
+        .build_unconditional_branch(header)
+        .map_err(|e| anyhow!("copy back: {e:?}"))?;
+    gen.builder.position_at_end(exit);
+    Ok(())
+}
+
+/// Running-offset helpers for concat fills.
+fn load_off<'ctx>(
+    gen: &mut Gen<'ctx>,
+    off_ptr: PointerValue<'ctx>,
+) -> Result<IntValue<'ctx>> {
+    let v = gen
+        .builder
+        .build_load(gen.context.i64_type(), off_ptr, "cc.off")
+        .map_err(|e| anyhow!("offset load: {e:?}"))?;
+    match v {
+        inkwell::values::BasicValueEnum::IntValue(x) => Ok(x),
+        other => anyhow::bail!("offset is not i64: {other:?}"),
+    }
+}
+
+fn bump_off<'ctx>(
+    gen: &mut Gen<'ctx>,
+    off_ptr: PointerValue<'ctx>,
+) -> Result<IntValue<'ctx>> {
+    let cur = load_off(gen, off_ptr)?;
+    let next = gen
+        .builder
+        .build_int_add(cur, gen.context.i64_type().const_int(1, false), "cc.next")
+        .map_err(|e| anyhow!("offset inc: {e:?}"))?;
+    gen.builder
+        .build_store(off_ptr, next)
+        .map_err(|e| anyhow!("offset store: {e:?}"))?;
+    Ok(cur)
+}
+
+/// `Array(n)` / `new Array(n | ...items)` + `Array.isArray` entry points
+/// live in `expr.rs` (global/keyword dispatch); construction lives here.
+pub(crate) fn array_ctor<'ctx>(
+    gen: &mut Gen<'ctx>,
+    args: &[oxc_ast::ast::Argument<'_>],
+) -> Result<Val<'ctx>> {
+    let i64t = gen.context.i64_type();
+    if args.len() == 1 {
+        if let Some(e) = args[0].as_expression() {
+            // Single number → zero-filled length (spec: RangeError on
+            // non-integers — trap loudly instead).
+            if !matches!(e, Expression::ArrayExpression(_)) {
+                let n = num_arg(gen, args, 0, "Array")?;
+                let len = to_index(gen, n)?;
+                // Integer-exactness: trap on fractions.
+                let back = gen
+                    .builder
+                    .build_unsigned_int_to_float(len, gen.context.f64_type(), "ctor.back")
+                    .map_err(|e| anyhow!("Array: {e:?}"))?;
+                let exact = gen
+                    .builder
+                    .build_float_compare(FloatPredicate::OEQ, back, n, "ctor.exact")
+                    .map_err(|e| anyhow!("Array: {e:?}"))?;
+                super::heap::trap_unless(gen, exact, "Array length must be an integer")?;
+                let (dst, dst_data) = alloc_array(gen, len)?;
+                // Zero-fill.
+                let zero = gen.context.f64_type().const_float(0.0);
+                let parent = gen.current_fn()?;
+                let pre = gen.builder.get_insert_block().expect("in block");
+                let header = gen.context.append_basic_block(parent, "ctor.h");
+                let body = gen.context.append_basic_block(parent, "ctor.b");
+                let exit = gen.context.append_basic_block(parent, "ctor.e");
+                gen.builder
+                    .build_unconditional_branch(header)
+                    .map_err(|e| anyhow!("ctor loop: {e:?}"))?;
+                gen.builder.position_at_end(header);
+                let phi = gen
+                    .builder
+                    .build_phi(i64t, "ctor.i")
+                    .map_err(|e| anyhow!("ctor phi: {e:?}"))?;
+                phi.add_incoming(&[(&i64t.const_zero(), pre)]);
+                let j = match phi.as_basic_value() {
+                    inkwell::values::BasicValueEnum::IntValue(v) => v,
+                    other => anyhow::bail!("ctor counter is not i64: {other:?}"),
+                };
+                let more = gen
+                    .builder
+                    .build_int_compare(IntPredicate::ULT, j, len, "ctor.more")
+                    .map_err(|e| anyhow!("ctor cmp: {e:?}"))?;
+                gen.builder
+                    .build_conditional_branch(more, body, exit)
+                    .map_err(|e| anyhow!("ctor br: {e:?}"))?;
+                gen.builder.position_at_end(body);
+                store_unchecked(gen, dst_data, j, zero)?;
+                let next = gen
+                    .builder
+                    .build_int_add(j, i64t.const_int(1, false), "ctor.next")
+                    .map_err(|e| anyhow!("ctor inc: {e:?}"))?;
+                phi.add_incoming(&[(&next, body)]);
+                gen.builder
+                    .build_unconditional_branch(header)
+                    .map_err(|e| anyhow!("ctor back: {e:?}"))?;
+                gen.builder.position_at_end(exit);
+                return Ok(Val::Arr(dst));
+            }
+        }
+    }
+    // Element list (numbers only — backing is f64).
+    let mut vals = Vec::with_capacity(args.len());
+    for (k, a) in args.iter().enumerate() {
+        let e = super::argument_to_expression(a)?;
+        vals.push(super::expect_num(
+            gen.compile_expression(e)?,
+            &format!("Array arg {k}"),
+        )?);
+    }
+    let len = vals.len() as u64;
+    let (dst, dst_data) = alloc_array(gen, i64t.const_int(len, false))?;
+    for (k, v) in vals.iter().enumerate() {
+        store_unchecked(gen, dst_data, i64t.const_int(k as u64, false), *v)?;
+    }
+    Ok(Val::Arr(dst))
 }

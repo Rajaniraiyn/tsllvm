@@ -372,9 +372,9 @@ fn find_key<'ctx>(
     Ok((found, idx))
 }
 
-/// Grow backing array by one slot and store `v` at the old end.
-/// Returns the new length.
-fn push_back<'ctx>(
+/// Grow backing array by one slot and store `v` at the old end,
+/// returning the new length. (O(n) realloc — amortized doubling planned.)
+pub(crate) fn push_back<'ctx>(
     gen: &mut Gen<'ctx>,
     arr: PointerValue<'ctx>,
     v: FloatValue<'ctx>,

@@ -13,7 +13,7 @@ use oxc_ast::ast::{AssignmentOperator, Expression, ObjectExpression, ObjectPrope
 
 use super::heap;
 use super::shape::{self, Shape};
-use super::{expect_num, Gen, Val, ValKind};
+use super::{argument_to_expression, expect_num, Gen, Val, ValKind};
 
 /// Lower `{...}` to `(struct ptr, shape id)`.
 pub(crate) fn lower_literal<'ctx>(
@@ -24,25 +24,33 @@ pub(crate) fn lower_literal<'ctx>(
     let mut names: Vec<String> = Vec::new();
     let mut vals: Vec<Val<'ctx>> = Vec::new();
     for prop in obj.properties.iter() {
-        let p = match prop {
-            ObjectPropertyKind::ObjectProperty(p) => p,
-            ObjectPropertyKind::SpreadProperty(_) => {
-                anyhow::bail!("object spread unsupported in V0 (list fields explicitly)")
+        match prop {
+            ObjectPropertyKind::SpreadProperty(s) => {
+                // `{...src}`: copy every field (later keys still win).
+                let (sptr, sid) = match gen.compile_expression(&s.argument)? {
+                    Val::Obj { ptr, shape } => (ptr, shape),
+                    Val::Num(_) => anyhow::bail!("cannot spread a number"),
+                    Val::Arr(_) => anyhow::bail!("cannot spread an array (use [...a])"),
+                };
+                let sshape = gen.shapes[sid as usize].clone();
+                let sty = sshape.llvm_ty(gen);
+                for (i, f) in sshape.fields.iter().enumerate() {
+                    let fp = shape::field_ptr(gen, sty, sptr, i as u32, "spread.load")?;
+                    let v = load_field_value(gen, &f.name, fp, f.kind, f.shape)?;
+                    upsert(&mut names, &mut vals, f.name.clone(), v)?;
+                }
+                continue;
             }
-        };
-        if p.computed {
-            anyhow::bail!("computed keys unsupported in V0 (use literal names)");
-        }
-        if p.method || p.kind != oxc_ast::ast::PropertyKind::Init {
-            anyhow::bail!("object methods/getters unsupported in V0 (use classes)");
-        }
-        let name = shape::prop_name(&p.key)?;
-        let v = gen.compile_expression(&p.value)?;
-        match names.iter().position(|n| n == &name) {
-            Some(i) => vals[i] = v,
-            None => {
-                names.push(name);
-                vals.push(v);
+            ObjectPropertyKind::ObjectProperty(p) => {
+                if p.computed {
+                    anyhow::bail!("computed keys unsupported in V0 (use literal names)");
+                }
+                if p.method || p.kind != oxc_ast::ast::PropertyKind::Init {
+                    anyhow::bail!("object methods/getters unsupported in V0 (use classes)");
+                }
+                let name = shape::prop_name(&p.key)?;
+                let v = gen.compile_expression(&p.value)?;
+                upsert(&mut names, &mut vals, name, v)?;
             }
         }
     }
@@ -106,7 +114,81 @@ pub(crate) fn lower_literal<'ctx>(
     Ok((base, shape_id))
 }
 
-/// Resolve `(shape, field idx)` for an object-typed expression.
+/// Insert or overwrite a literal field (monomorphic: kind changes bail).
+fn upsert<'ctx>(
+    names: &mut Vec<String>,
+    vals: &mut Vec<Val<'ctx>>,
+    name: String,
+    v: Val<'ctx>,
+) -> Result<()> {
+    fn kind_of(v: &Val<'_>) -> ValKind {
+        match v {
+            Val::Num(_) => ValKind::Num,
+            Val::Arr(_) => ValKind::Arr,
+            Val::Obj { .. } => ValKind::Obj,
+        }
+    }
+    match names.iter().position(|n| n == &name) {
+        Some(i) => {
+            if kind_of(&vals[i]) != kind_of(&v) {
+                anyhow::bail!("spread kind conflict on `{name}` (monomorphic fields)");
+            }
+            vals[i] = v;
+        }
+        None => {
+            names.push(name);
+            vals.push(v);
+        }
+    }
+    Ok(())
+}
+
+/// Load one field value by kind (shared by literal spread + loads).
+fn load_field_value<'ctx>(
+    gen: &mut Gen<'ctx>,
+    name: &str,
+    fp: PointerValue<'ctx>,
+    kind: ValKind,
+    shape: Option<u32>,
+) -> Result<Val<'ctx>> {
+    match kind {
+        ValKind::Num => {
+            let v = gen
+                .builder
+                .build_load(gen.context.f64_type(), fp, "spread.val")
+                .map_err(|e| anyhow!("field load: {e:?}"))?;
+            match v {
+                BasicValueEnum::FloatValue(f) => Ok(Val::Num(f)),
+                other => anyhow::bail!("field `{name}` is not f64: {other:?}"),
+            }
+        }
+        ValKind::Arr | ValKind::Obj => {
+            let v = gen
+                .builder
+                .build_load(
+                    gen.context.ptr_type(inkwell::AddressSpace::default()),
+                    fp,
+                    "spread.ref",
+                )
+                .map_err(|e| anyhow!("field load: {e:?}"))?;
+            match v {
+                BasicValueEnum::PointerValue(p) => {
+                    if kind == ValKind::Arr {
+                        Ok(Val::Arr(p))
+                    } else {
+                        Ok(Val::Obj {
+                            ptr: p,
+                            shape: shape.ok_or_else(|| {
+                                anyhow!("field `{name}` lost its shape (compiler bug)")
+                            })?,
+                        })
+                    }
+                }
+                other => anyhow::bail!("field `{name}` is not ptr: {other:?}"),
+            }
+        }
+    }
+}
 fn resolve<'ctx>(
     gen: &mut Gen<'ctx>,
     obj: &Expression<'_>,
@@ -380,4 +462,66 @@ pub(crate) fn print_obj<'ctx>(
             .map_err(|e| anyhow!("printf: {e:?}"))?;
     }
     Ok(())
+}
+
+/// `Object.assign(target, ...sources)`: copy every source field into
+/// the target. Sources must fit the target's sealed shape (same field,
+/// same kind) — otherwise the merge would silently change layouts.
+/// Returns 0.0 (the target reference can't cross the f64 ABI).
+pub(crate) fn lower_assign<'ctx>(
+    gen: &mut Gen<'ctx>,
+    args: &[oxc_ast::ast::Argument<'_>],
+) -> Result<Val<'ctx>> {
+    if args.is_empty() {
+        anyhow::bail!("Object.assign needs a target");
+    }
+    let target = {
+        let e = argument_to_expression(&args[0])?;
+        match gen.compile_expression(e)? {
+            Val::Obj { ptr, shape } => (ptr, shape),
+            Val::Num(_) => anyhow::bail!("Object.assign target must be an object"),
+            Val::Arr(_) => anyhow::bail!("Object.assign target must be an object"),
+        }
+    };
+    let tshape = gen.shapes[target.1 as usize].clone();
+    let tstruct = tshape.llvm_ty(gen);
+    for (k, a) in args.iter().enumerate().skip(1) {
+        let e = argument_to_expression(a)?;
+        let (sptr, sid) = match gen.compile_expression(e)? {
+            Val::Obj { ptr, shape } => (ptr, shape),
+            _ => anyhow::bail!("Object.assign source {k} must be an object"),
+        };
+        let sshape = gen.shapes[sid as usize].clone();
+        let sstruct = sshape.llvm_ty(gen);
+        for (i, f) in sshape.fields.iter().enumerate() {
+            let tidx = tshape.index(&f.name).ok_or_else(|| {
+                anyhow!("Object.assign: `{}` not in target shape (sealed)", f.name)
+            })?;
+            if tshape.fields[tidx].kind != f.kind {
+                anyhow::bail!("Object.assign: kind conflict on `{}`", f.name);
+            }
+            if f.kind == ValKind::Obj
+                && tshape.fields[tidx].shape != f.shape
+            {
+                anyhow::bail!("Object.assign: shape conflict on `{}`", f.name);
+            }
+            let sp = shape::field_ptr(gen, sstruct, sptr, i as u32, "assign.src")?;
+            let dp = shape::field_ptr(gen, tstruct, target.0, tidx as u32, "assign.dst")?;
+            let slot_ty: inkwell::types::BasicTypeEnum<'ctx> = match f.kind {
+                ValKind::Num => gen.context.f64_type().into(),
+                ValKind::Arr | ValKind::Obj => gen
+                    .context
+                    .ptr_type(inkwell::AddressSpace::default())
+                    .into(),
+            };
+            let v = gen
+                .builder
+                .build_load(slot_ty, sp, "assign.val")
+                .map_err(|e| anyhow!("assign load: {e:?}"))?;
+            gen.builder
+                .build_store(dp, v)
+                .map_err(|e| anyhow!("assign store: {e:?}"))?;
+        }
+    }
+    Ok(Val::Num(gen.const_f64(0.0)))
 }

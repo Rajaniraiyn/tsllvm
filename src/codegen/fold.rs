@@ -276,7 +276,16 @@ pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) 
             collect_calls_expr(&le.left, out);
             collect_calls_expr(&le.right, out);
         }
-        Expression::UnaryExpression(ue) => collect_calls_expr(&ue.argument, out),
+        Expression::UnaryExpression(ue) => {
+            // `typeof f` classifies declarations — keep the referent alive.
+            if ue.operator == oxc_syntax::operator::UnaryOperator::Typeof {
+                if let Expression::Identifier(id) = &ue.argument {
+                    out.insert(id.name.as_str().to_string());
+                    return;
+                }
+            }
+            collect_calls_expr(&ue.argument, out);
+        }
         Expression::ConditionalExpression(ce) => {
             collect_calls_expr(&ce.test, out);
             collect_calls_expr(&ce.consequent, out);

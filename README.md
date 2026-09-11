@@ -33,13 +33,21 @@ cycles, cross-module name collisions.
 - `function`, `return`, arithmetic, comparisons, `&&/||/??`, ternary, `++/--`
 - `if/else`, `while`, C-style `for`, `for-of` (arrays/Sets/Maps/generators),
   blocks, `break`/`continue`
-- `number[]` (bounds-checked, integer-exact), spread, objects (sealed
-  shapes, nested), classes (fields/ctor/methods/`new`/`this`, cycles via
+- `number[]` (bounds-checked, integer-exact), spread, `push/pop/slice/concat/indexOf/includes/reverse/sort`,
+  `a.length=` truncate/extend, `new Array()`/`Array()`/`Array.isArray`,
+  objects (sealed shapes, nested, spread, `in`, `Object.assign`),
+  classes (fields/ctor/methods/`new`/`this`, cycles via
   self-annotations), `Set`/`Map` (SameValueZero, order-preserving),
-  generators (top-level-yield state machines, `next()`/`for-of`)
+  generators (top-level-yield state machines, `next()`/`for-of`),
+  const numeric enums (inlined)
 - `using x = new C()` (scope-depth disposal, LIFO, `dispose()` protocol)
-- `console.log/warn/error/info/debug(...)` + `print(...)`, `Math.*`
-  (intrinsics) + constants, `new Object()`
+- `switch` (fallthrough, `break`/`continue`-through), `do-while`,
+  `for-in` (array indices), `?.` chains, `void`, comma sequences,
+  `as`/`satisfies`/`!` erasure, `||=`/`&&=`/`??=`, `in`, `isNaN/isFinite`,
+  `typeof`/templates in console
+- `console.log/warn/error/info/debug/assert(...)` + `print(...)`,
+  `Math.*` (intrinsics) + constants, `Number.*` predicates + constants,
+  `process.exit()`, `new Object()`
 - Static imports (bundled) + `import.meta.main/.url/.filename/.dirname`;
   `import()` reserved as the future async-loader keyword form
 - Top-level statements run in `main() -> i32`

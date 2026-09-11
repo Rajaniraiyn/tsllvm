@@ -19,6 +19,8 @@ use crate::codegen::{Gen, Val};
 
 mod console;
 mod math;
+mod number;
+mod process;
 
 /// A natively-implemented global object (e.g. `console`).
 pub(crate) trait Global: Sync {
@@ -43,7 +45,7 @@ pub(crate) trait Global: Sync {
 }
 
 /// All linked-in globals. Order matters only for diagnostics.
-static REGISTRY: &[&dyn Global] = &[&console::Console, &math::Math];
+static REGISTRY: &[&dyn Global] = &[&console::Console, &math::Math, &number::Number, &process::Process];
 
 /// Whether `name` is a known native global object.
 pub(crate) fn is_global(name: &str) -> bool {
