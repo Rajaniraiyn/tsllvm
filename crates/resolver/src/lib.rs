@@ -22,10 +22,10 @@ use oxc_syntax::{
 };
 use ts_hir::{
     ArrayElement, AssignmentOperator, BinaryOperator, Binding, BindingId, BindingKind,
-    BindingReference, CallArgument, ExpressionId, ExpressionKind, FunctionFlags, Label, LabelId,
-    LogicalOperator, MemberProperty, ModuleId, ObjectElement, ObjectKey, Program, PropertyKind,
-    Reference, ReferenceAccess, Scope, ScopeFlags, ScopeId, ScopeKind, SourceKind, Span,
-    StatementId, StatementKind, UnaryOperator, UpdateOperator,
+    BindingReference, CallArgument, CatchClause as HirCatchClause, ExpressionId, ExpressionKind,
+    FunctionFlags, Label, LabelId, LogicalOperator, MemberProperty, ModuleId, ObjectElement,
+    ObjectKey, Program, PropertyKind, Reference, ReferenceAccess, Scope, ScopeFlags, ScopeId,
+    ScopeKind, SourceKind, Span, StatementId, StatementKind, UnaryOperator, UpdateOperator,
 };
 
 /// Parse and resolve one source module into owned HIR.
@@ -208,15 +208,7 @@ impl<'a> Lowerer<'a> {
                 )]
             }
             Statement::BlockStatement(block) => {
-                node_scope = self.scope(block.scope_id())?;
-                let children = self.in_scope(node_scope, |lowerer| {
-                    let mut children = Vec::new();
-                    for statement in &block.body {
-                        children.extend(lowerer.lower_statement(statement)?);
-                    }
-                    Ok(children)
-                })?;
-                vec![StatementKind::Block(children)]
+                return Ok(vec![self.lower_block(block)?]);
             }
             Statement::VariableDeclaration(declaration) => {
                 return self.lower_variable_declaration(declaration);
@@ -257,6 +249,7 @@ impl<'a> Lowerer<'a> {
             Statement::LabeledStatement(statement) => {
                 vec![self.lower_labeled_statement(statement)?]
             }
+            Statement::TryStatement(statement) => vec![self.lower_try_statement(statement)?],
             Statement::BreakStatement(statement) => vec![StatementKind::Break(
                 statement
                     .label
@@ -323,6 +316,47 @@ impl<'a> Lowerer<'a> {
         Ok(StatementKind::Labeled { label, body })
     }
 
+    fn lower_try_statement(
+        &mut self,
+        statement: &oxc_ast::ast::TryStatement<'_>,
+    ) -> Result<StatementKind, ResolveError> {
+        let body = self.lower_block(&statement.block)?;
+        let catch = statement
+            .handler
+            .as_ref()
+            .map(|catch| self.lower_catch_clause(catch))
+            .transpose()?;
+        let finally = statement
+            .finalizer
+            .as_ref()
+            .map(|finally| self.lower_block(finally))
+            .transpose()?;
+        Ok(StatementKind::Try {
+            body,
+            catch,
+            finally,
+        })
+    }
+
+    fn lower_catch_clause(
+        &mut self,
+        catch: &oxc_ast::ast::CatchClause<'_>,
+    ) -> Result<HirCatchClause, ResolveError> {
+        let scope = self.scope(catch.scope_id())?;
+        let binding = catch
+            .param
+            .as_ref()
+            .map(|parameter| self.simple_binding(&parameter.pattern, BindingKind::Catch))
+            .transpose()?;
+        let body = self.lower_block(&catch.body)?;
+        Ok(HirCatchClause {
+            span: self.span(catch.span),
+            scope,
+            binding,
+            body,
+        })
+    }
+
     fn resolve_label(&self, name: &str) -> Result<LabelId, ResolveError> {
         self.labels
             .iter()
@@ -384,6 +418,25 @@ impl<'a> Lowerer<'a> {
             scope: self.current_scope,
             kind: StatementKind::Expression(expression),
         })])
+    }
+
+    fn lower_block(
+        &mut self,
+        block: &oxc_ast::ast::BlockStatement<'_>,
+    ) -> Result<StatementId, ResolveError> {
+        let scope = self.scope(block.scope_id())?;
+        let children = self.in_scope(scope, |lowerer| {
+            let mut children = Vec::new();
+            for statement in &block.body {
+                children.extend(lowerer.lower_statement(statement)?);
+            }
+            Ok(children)
+        })?;
+        Ok(self.program.add_statement(ts_hir::Statement {
+            span: self.span(block.span),
+            scope,
+            kind: StatementKind::Block(children),
+        }))
     }
 
     fn lower_for_statement(
@@ -1157,6 +1210,44 @@ mod tests {
             hir.statements
                 .iter()
                 .filter(|statement| matches!(statement.kind, StatementKind::Break(Some(_))))
+                .count(),
+            2
+        );
+        hir.verify().unwrap();
+    }
+
+    #[test]
+    fn preserves_try_catch_finally_and_catch_scope() {
+        let hir = resolve_source(
+            "function run() { try { throw 'failure'; } catch (error) { return error; } finally { cleanup(); } } try {} finally { cleanup(); }",
+            "test.js",
+        )
+        .unwrap();
+
+        let catches = hir
+            .statements
+            .iter()
+            .filter_map(|statement| match &statement.kind {
+                StatementKind::Try {
+                    catch: Some(catch), ..
+                } => Some(catch),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(catches.len(), 1);
+        let binding = catches[0].binding.unwrap();
+        assert_eq!(hir.bindings[binding.index()].kind, BindingKind::Catch);
+        assert!(hir.bindings[binding.index()].scope.index() >= catches[0].scope.index());
+        assert_eq!(
+            hir.statements
+                .iter()
+                .filter(|statement| matches!(
+                    statement.kind,
+                    StatementKind::Try {
+                        finally: Some(_),
+                        ..
+                    }
+                ))
                 .count(),
             2
         );

@@ -300,6 +300,44 @@ impl Program {
                     return Err(VerifyError::new("label target differs from its body"));
                 }
             }
+            StatementKind::Try {
+                body,
+                catch,
+                finally,
+            } => self.verify_try(*body, catch.as_ref(), *finally)?,
+        }
+        Ok(())
+    }
+
+    fn verify_try(
+        &self,
+        body: StatementId,
+        catch: Option<&CatchClause>,
+        finally: Option<StatementId>,
+    ) -> Result<(), VerifyError> {
+        self.require_statement(body, "try body")?;
+        if let Some(catch) = catch {
+            self.verify_span(catch.span)?;
+            self.require_scope(catch.scope, "catch scope")?;
+            if self.scopes[catch.scope.index()].kind != ScopeKind::Catch {
+                return Err(VerifyError::new("catch owns a non-catch scope"));
+            }
+            if let Some(binding) = catch.binding {
+                self.require_binding(binding, "catch binding")?;
+                let binding = &self.bindings[binding.index()];
+                if binding.kind != BindingKind::Catch
+                    || !self.is_scope_ancestor(catch.scope, binding.scope)
+                {
+                    return Err(VerifyError::new("catch binding has inconsistent ownership"));
+                }
+            }
+            self.require_statement(catch.body, "catch body")?;
+        }
+        if let Some(finally) = finally {
+            self.require_statement(finally, "finally body")?;
+        }
+        if catch.is_none() && finally.is_none() {
+            return Err(VerifyError::new("try has neither catch nor finally"));
         }
         Ok(())
     }
@@ -635,9 +673,22 @@ pub enum StatementKind {
         label: LabelId,
         body: StatementId,
     },
+    Try {
+        body: StatementId,
+        catch: Option<CatchClause>,
+        finally: Option<StatementId>,
+    },
     Throw(ExpressionId),
     Break(Option<LabelId>),
     Continue(Option<LabelId>),
+}
+
+#[derive(Debug)]
+pub struct CatchClause {
+    pub span: Span,
+    pub scope: ScopeId,
+    pub binding: Option<BindingId>,
+    pub body: StatementId,
 }
 
 #[derive(Debug)]
