@@ -2,7 +2,10 @@
 
 use std::{collections::BTreeMap, error::Error, fmt};
 
-use ts_hir::{BindingId, BindingReference, ExpressionKind, FunctionId, Program, ReferenceAccess};
+use ts_hir::{
+    BindingId, BindingReference, ExpressionId, ExpressionKind, FunctionId, Program,
+    ReferenceAccess, ScopeId,
+};
 
 /// Closure-capture facts indexed by function and binding IDs.
 #[derive(Debug)]
@@ -71,25 +74,7 @@ pub fn analyze_captures(program: &Program) -> Result<CaptureFacts, AnalysisError
         .verify()
         .map_err(|error| AnalysisError::new(format!("invalid HIR: {error}")))?;
 
-    let mut declared_function = vec![None; program.scopes.len()];
-    for index in 0..program.functions.len() {
-        let function = FunctionId::from_index(index);
-        let scope = program.functions[index].scope;
-        if declared_function[scope.index()].replace(function).is_some() {
-            return Err(AnalysisError::new(
-                "multiple functions claim the same function scope",
-            ));
-        }
-    }
-
-    let mut owning_function = vec![None; program.scopes.len()];
-    for (index, scope) in program.scopes.iter().enumerate() {
-        owning_function[index] = declared_function[index].or_else(|| {
-            scope
-                .parent
-                .and_then(|parent| owning_function[parent.index()])
-        });
-    }
+    let owning_function = function_owners(program)?;
 
     let mut captures = vec![BTreeMap::<BindingId, CaptureAccess>::new(); program.functions.len()];
     let mut captured_bindings = vec![false; program.bindings.len()];
@@ -131,6 +116,187 @@ pub fn analyze_captures(program: &Program) -> Result<CaptureFacts, AnalysisError
         functions,
         captured_bindings,
     })
+}
+
+/// Conservative call-target facts indexed by call expression ID.
+#[derive(Debug)]
+pub struct CallFacts {
+    sites: Vec<Option<CallSite>>,
+    callees: Vec<Vec<FunctionId>>,
+    has_dynamic_calls: Vec<bool>,
+}
+
+impl CallFacts {
+    #[must_use]
+    pub fn site(&self, expression: ExpressionId) -> Option<CallSite> {
+        self.sites[expression.index()]
+    }
+
+    #[must_use]
+    pub fn callees(&self, function: FunctionId) -> &[FunctionId] {
+        &self.callees[function.index()]
+    }
+
+    #[must_use]
+    pub fn has_dynamic_calls(&self, function: FunctionId) -> bool {
+        self.has_dynamic_calls[function.index()]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CallSite {
+    pub caller: Option<FunctionId>,
+    pub target: CallTarget,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CallTarget {
+    Known(FunctionId),
+    Dynamic,
+}
+
+/// Resolve calls that are provably bound to one function declaration.
+///
+/// Function bindings with writes are dynamic. A direct `eval` or `with` scope
+/// on the lexical lookup path also prevents a known-target result. Function
+/// expressions invoked directly remain known without a binding lookup.
+///
+/// # Errors
+///
+/// Returns an error when HIR verification fails or function scopes conflict.
+pub fn analyze_calls(program: &Program) -> Result<CallFacts, AnalysisError> {
+    program
+        .verify()
+        .map_err(|error| AnalysisError::new(format!("invalid HIR: {error}")))?;
+    let owning_function = function_owners(program)?;
+
+    let mut binding_functions = vec![None; program.bindings.len()];
+    for index in 0..program.functions.len() {
+        let function = FunctionId::from_index(index);
+        if let Some(binding) = program.functions[index].binding {
+            binding_functions[binding.index()] = Some(function);
+        }
+    }
+
+    let mut written = vec![false; program.bindings.len()];
+    for expression in &program.expressions {
+        let ExpressionKind::Binding(reference) = &expression.kind else {
+            continue;
+        };
+        let BindingReference::Local(binding) = reference.target else {
+            continue;
+        };
+        if matches!(
+            reference.access,
+            ReferenceAccess::Write | ReferenceAccess::ReadWrite
+        ) {
+            written[binding.index()] = true;
+        }
+    }
+
+    let mut sites = vec![None; program.expressions.len()];
+    let mut callees = vec![Vec::new(); program.functions.len()];
+    let mut has_dynamic_calls = vec![false; program.functions.len()];
+    for (index, expression) in program.expressions.iter().enumerate() {
+        let ExpressionKind::Call { callee, .. } = expression.kind else {
+            continue;
+        };
+        let caller = owning_function[expression.scope.index()];
+        let target = known_callee(
+            program,
+            expression.scope,
+            callee,
+            &binding_functions,
+            &written,
+        )
+        .map_or(CallTarget::Dynamic, CallTarget::Known);
+        sites[index] = Some(CallSite { caller, target });
+
+        if let Some(caller) = caller {
+            match target {
+                CallTarget::Known(target_function) => {
+                    if !callees[caller.index()].contains(&target_function) {
+                        callees[caller.index()].push(target_function);
+                    }
+                }
+                CallTarget::Dynamic => has_dynamic_calls[caller.index()] = true,
+            }
+        }
+    }
+    for targets in &mut callees {
+        targets.sort_unstable();
+    }
+
+    Ok(CallFacts {
+        sites,
+        callees,
+        has_dynamic_calls,
+    })
+}
+
+fn known_callee(
+    program: &Program,
+    call_scope: ScopeId,
+    callee: ExpressionId,
+    binding_functions: &[Option<FunctionId>],
+    written: &[bool],
+) -> Option<FunctionId> {
+    match &program.expressions[callee.index()].kind {
+        ExpressionKind::Function(function) => Some(*function),
+        ExpressionKind::Binding(reference) => {
+            let BindingReference::Local(binding) = reference.target else {
+                return None;
+            };
+            let function = binding_functions[binding.index()]?;
+            if written[binding.index()]
+                || dynamic_lookup_path(program, call_scope, program.bindings[binding.index()].scope)
+            {
+                None
+            } else {
+                Some(function)
+            }
+        }
+        _ => None,
+    }
+}
+
+fn dynamic_lookup_path(program: &Program, mut scope: ScopeId, binding_scope: ScopeId) -> bool {
+    loop {
+        let flags = program.scopes[scope.index()].flags;
+        if flags.direct_eval || flags.with {
+            return true;
+        }
+        if scope == binding_scope {
+            return false;
+        }
+        let Some(parent) = program.scopes[scope.index()].parent else {
+            return true;
+        };
+        scope = parent;
+    }
+}
+
+fn function_owners(program: &Program) -> Result<Vec<Option<FunctionId>>, AnalysisError> {
+    let mut declared_function = vec![None; program.scopes.len()];
+    for index in 0..program.functions.len() {
+        let function = FunctionId::from_index(index);
+        let scope = program.functions[index].scope;
+        if declared_function[scope.index()].replace(function).is_some() {
+            return Err(AnalysisError::new(
+                "multiple functions claim the same function scope",
+            ));
+        }
+    }
+
+    let mut owning_function = vec![None; program.scopes.len()];
+    for (index, scope) in program.scopes.iter().enumerate() {
+        owning_function[index] = declared_function[index].or_else(|| {
+            scope
+                .parent
+                .and_then(|parent| owning_function[parent.index()])
+        });
+    }
+    Ok(owning_function)
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -219,5 +385,58 @@ mod tests {
 
         assert!(add.bindings.is_empty());
         assert!(!facts.is_captured(binding_named(&hir, "sum")));
+    }
+
+    #[test]
+    fn resolves_unmodified_function_bindings() {
+        let hir = ts_resolver::resolve_source(
+            "function add(left, right) { return left + right; } function run() { return add(1, 2); } run();",
+            "test.js",
+        )
+        .unwrap();
+        let facts = analyze_calls(&hir).unwrap();
+        let add = function_named(&hir, "add");
+        let run = function_named(&hir, "run");
+
+        assert_eq!(facts.callees(run), &[add]);
+        assert!(!facts.has_dynamic_calls(run));
+        assert!(facts
+            .sites
+            .iter()
+            .flatten()
+            .any(|site| { site.caller == Some(run) && site.target == CallTarget::Known(add) }));
+    }
+
+    #[test]
+    fn treats_reassigned_function_bindings_as_dynamic() {
+        let hir = ts_resolver::resolve_source(
+            "function target() {} function replacement() {} function run() { target = replacement; target(); } run();",
+            "test.js",
+        )
+        .unwrap();
+        let facts = analyze_calls(&hir).unwrap();
+        let run = function_named(&hir, "run");
+
+        assert!(facts.callees(run).is_empty());
+        assert!(facts.has_dynamic_calls(run));
+        assert!(facts
+            .sites
+            .iter()
+            .flatten()
+            .any(|site| { site.caller == Some(run) && site.target == CallTarget::Dynamic }));
+    }
+
+    #[test]
+    fn direct_eval_blocks_static_binding_assumptions() {
+        let hir = ts_resolver::resolve_source(
+            "function target() {} function run() { eval('target = other'); target(); } run();",
+            "test.js",
+        )
+        .unwrap();
+        let facts = analyze_calls(&hir).unwrap();
+        let run = function_named(&hir, "run");
+
+        assert!(facts.callees(run).is_empty());
+        assert!(facts.has_dynamic_calls(run));
     }
 }
