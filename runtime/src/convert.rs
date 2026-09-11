@@ -104,20 +104,38 @@ unsafe fn ts_f64_to_js_inner(v: f64, out: *mut u8) -> u64 {
             exp10 = -exp10;
         }
     }
-    // Compact mantissa digits (strip '.').
+    // Compact mantissa digits (strip '.'); `dot` = digits before the
+    // point. Rust ryu prints integers as "1.0" (C ryu gave "1E0"), so
+    // k must derive from `dot`, and the fractional trailing zero trimmed
+    // (value-preserving: D/10 with k fixed) to reach JS "1".
     let mut m = [0u8; 32];
     let mut nd = 0usize;
+    let mut dot = 0usize;
+    let mut seen_dot = false;
     let mut j = 0;
     while j < epos {
         let c = unsafe { *bptr.add(j) };
-        if c != b'.' {
+        if c == b'.' {
+            seen_dot = true;
+        } else {
+            if !seen_dot {
+                dot += 1;
+            }
             unsafe { *m.as_mut_ptr().add(nd) = c };
             nd += 1;
         }
         j += 1;
     }
-    // Point position k: value = 0.d1…dn × 10^exp10.
-    let k = exp10 + nd as i32;
+    // Strip value-preserving trailing zeros (keep ≥1 digit).
+    while nd > 1 {
+        let last = unsafe { *m.as_ptr().add(nd - 1) };
+        if last != b'0' {
+            break;
+        }
+        nd -= 1;
+    }
+    // Point position k: digits D with value = D[0..k].D[k..] × 10^exp10.
+    let k = exp10 + dot as i32;
     if k > -6 && k <= 21 {
         if k <= 0 {
             emit_slice(out, &mut n, b"0.");

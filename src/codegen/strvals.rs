@@ -344,6 +344,7 @@ pub(crate) fn to_string<'ctx>(
             join_array(gen, v, ",", 1)
         }
         Val::Obj { .. } => str_of_global(gen, "[object Object]"),
+        Val::Func(_) => str_of_global(gen, "function"),
     }
 }
 
@@ -717,7 +718,7 @@ pub(crate) fn to_number_value<'ctx>(
     match v {
         Val::Num(f) => Ok(f),
         Val::Str(p) => str_to_num(gen, p),
-        Val::Arr(_) | Val::Obj { .. } => {
+        Val::Arr(_) | Val::Obj { .. } | Val::Func(_) => {
             let p = to_string(gen, v)?;
             str_to_num(gen, p)
         }

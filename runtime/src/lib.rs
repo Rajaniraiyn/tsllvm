@@ -1,14 +1,15 @@
 //! tsllvm native runtime — `no_std`, zero dependencies, x86_64 Linux.
 //!
 //! SAFETY CONTRACT (audited, kept small on purpose):
-//! - No `std`, no `libc` crate: raw syscalls via `core::arch::asm!` only.
+//! - No `std`, no `libc` crate: raw syscalls via `core::arch::asm!` only
+//!   on Linux/x86_64, portable `extern "C"` libc fallback elsewhere.
 //! - `unsafe` only for: inline asm syscalls, raw pointer bump arithmetic.
 //! - No panicking constructs in hot paths (no slicing/indexing/`unwrap`;
 //!   explicit `ud2` traps instead) so bitcode stays lean.
 //! - All heap memory is arena-bump (never freed) — matches the compiler's
 //!   `ts_alloc` model exactly; the GC seam stays at this boundary.
-//! - C symbols (`ts_f64_to_js`, …) live in `runtime/tsrt.c`, NOT here:
-//!   bitcode-linking this crate must never duplicate them.
+//! - JS conversions (`ts_f64_to_js`, …) live in `convert` over vendored
+//!   pure-Rust `ryu` (`ryu/`): bitcode-linking inlines them per call site.
 //!
 //! INTEGRATION: tsllvm's `build.rs` emits this crate as LLVM bitcode
 //! (`runtime.bc`), linked into every program module — LLVM inlines the

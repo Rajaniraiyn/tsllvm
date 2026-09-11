@@ -175,6 +175,7 @@ fn print_arg<'ctx>(
                         Val::Num(_) => "number",
                         Val::Arr(_) | Val::Obj { .. } => "object",
                         Val::Str(_) => "string",
+                        Val::Func(_) => "function",
                     }
                 }
             };
@@ -377,6 +378,22 @@ fn print_val<'ctx>(
                             gen, prefix, ptr, shape, suffix == "\n",
                         )?,
                     }
+                }
+                Val::Func(_) => {
+                    let fmt = gen
+                        .builder
+                        .build_global_string_ptr(
+                            format!("{prefix}[Function]{suffix}").as_str(),
+                            "fmt.func",
+                        )
+                        .map_err(|e| anyhow::anyhow!("fmt: {e:?}"))?;
+                    gen.builder
+                        .build_call(
+                            printf,
+                            &[fmt.as_pointer_value().into()],
+                            "log.func",
+                        )
+                        .map_err(|e| anyhow::anyhow!("printf: {e:?}"))?;
                 }
                 Val::Num(f) => {
                     let fmt = gen

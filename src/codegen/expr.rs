@@ -213,6 +213,9 @@ impl<'ctx> Gen<'ctx> {
                     Val::Num(_) => {
                         anyhow::bail!("cannot read fields of a number")
                     }
+                    Val::Func(_) => {
+                        anyhow::bail!("cannot read fields of a function")
+                    }
                 }
             }
             Expression::StringLiteral(s) => {
@@ -270,11 +273,16 @@ impl<'ctx> Gen<'ctx> {
         if name == "Infinity" {
             return Ok(Val::Num(self.const_f64(f64::INFINITY)));
         }
-        let slot = *self
-            .vars
-            .get(name)
-            .ok_or_else(|| anyhow!("undefined variable `{name}`"))?;
-        self.load_var(name, slot)
+        // Locals shadow globals (closures capture nothing — a local `f`
+        // holding a func id is a distinct binding from `function f`).
+        if let Some(slot) = self.vars.get(name).copied() {
+            return self.load_var(name, slot);
+        }
+        // Bare function reference decays to its id (`let g = foo`).
+        if let Some(id) = self.func_ids.get(name).copied() {
+            return Ok(Val::Func(self.const_f64(f64::from(id))));
+        }
+        anyhow::bail!("undefined variable `{name}`")
     }
 
     pub(crate) fn compile_binary(&mut self, be: &BinaryExpression<'_>) -> Result<Val<'ctx>> {
@@ -316,6 +324,7 @@ impl<'ctx> Gen<'ctx> {
                     Ok(Val::Num(self.const_f64(0.0)))
                 }
                 Val::Str(_) => anyhow::bail!("cannot use `in` on a string"),
+                Val::Func(_) => anyhow::bail!("function value not supported here"),
                 Val::Num(_) => anyhow::bail!("cannot use `in` on a number"),
             };
         }
@@ -325,9 +334,57 @@ impl<'ctx> Gen<'ctx> {
         // Compile both sides once (side effects preserved).
         let lv = self.compile_expression(&be.left)?;
         let rv = self.compile_expression(&be.right)?;
-        // Any string side selects string semantics (spec: `+` concatenates
-        // with ToString; comparisons coerce per operator).
-        if matches!(lv, Val::Str(_)) || matches!(rv, Val::Str(_)) {
+        // Function values: only identity comparison is meaningful.
+        if matches!(lv, Val::Func(_)) || matches!(rv, Val::Func(_)) {
+            match be.operator {
+                BinaryOperator::Equality
+                | BinaryOperator::StrictEquality
+                | BinaryOperator::Inequality
+                | BinaryOperator::StrictInequality => {
+                    return self.func_identity_cmp(be.operator, lv, rv);
+                }
+                _ => anyhow::bail!("cannot apply operator to a function (only ==/=== compare identity)"),
+            }
+        }
+        // Loose `==` / `!=`: full abstract equality (coercing).
+        if matches!(
+            be.operator,
+            BinaryOperator::Equality | BinaryOperator::Inequality
+        ) {
+            return self.loose_eq(be.operator, lv, rv);
+        }
+        // Strict `===` / `!==` with references: pointer identity, no coercion.
+        if matches!(
+            be.operator,
+            BinaryOperator::StrictEquality | BinaryOperator::StrictInequality
+        ) {
+            if matches!(lv, Val::Arr(_) | Val::Obj { .. })
+                || matches!(rv, Val::Arr(_) | Val::Obj { .. })
+                || matches!(lv, Val::Str(_))
+                || matches!(rv, Val::Str(_))
+            {
+                return self.strict_eq(be.operator, lv, rv);
+            }
+        }
+        // Bitwise / shifts: ToInt32/ToUint32 both sides, then integer ALU.
+        // Native i32 ops, result back as f64 (spec: signed except `>>>`).
+        if matches!(
+            be.operator,
+            BinaryOperator::BitwiseAnd
+                | BinaryOperator::BitwiseOR
+                | BinaryOperator::BitwiseXOR
+                | BinaryOperator::ShiftLeft
+                | BinaryOperator::ShiftRight
+                | BinaryOperator::ShiftRightZeroFill
+        ) {
+            return self.compile_bitwise(be.operator, lv, rv);
+        }
+        // Any string/array/object side selects coercion semantics
+        // (`+` concatenates via ToString; relational/arithmetic via
+        // ToNumber — spec abstract operations).
+        if matches!(lv, Val::Str(_) | Val::Arr(_) | Val::Obj { .. })
+            || matches!(rv, Val::Str(_) | Val::Arr(_) | Val::Obj { .. })
+        {
             return self.compile_string_binary(be.operator, lv, rv);
         }
         // `**` needs the pow intrinsic declared first (mutable borrow),
@@ -400,6 +457,252 @@ impl<'ctx> Gen<'ctx> {
         Ok(Val::Num(v))
     }
 
+    /// Pointer identity (`arr === arr`, `obj === obj`): raw address compare.
+    fn ptr_eq(
+        &mut self,
+        a: PointerValue<'ctx>,
+        b: PointerValue<'ctx>,
+    ) -> Result<inkwell::values::IntValue<'ctx>> {
+        let i64t = self.context.i64_type();
+        let ai = self
+            .builder
+            .build_ptr_to_int(a, i64t, "ptreq.a")
+            .map_err(|e| anyhow!("ptreq: {e:?}"))?;
+        let bi = self
+            .builder
+            .build_ptr_to_int(b, i64t, "ptreq.b")
+            .map_err(|e| anyhow!("ptreq: {e:?}"))?;
+        self.builder
+            .build_int_compare(inkwell::IntPredicate::EQ, ai, bi, "ptreq")
+            .map_err(|e| anyhow!("ptreq: {e:?}"))
+    }
+
+    /// Strict `===` / `!==`: no coercion. Same-kind compares by value /
+    /// identity; mixed kinds are `false` / `true`.
+    fn strict_eq(
+        &mut self,
+        op: BinaryOperator,
+        lv: Val<'ctx>,
+        rv: Val<'ctx>,
+    ) -> Result<Val<'ctx>> {
+        let is_eq = op == BinaryOperator::StrictEquality;
+        let bit = match (lv, rv) {
+            (Val::Num(a), Val::Num(b)) => self
+                .builder
+                .build_float_compare(FloatPredicate::OEQ, a, b, "seq")
+                .map_err(|e| anyhow!("seq: {e:?}"))?,
+            (Val::Str(a), Val::Str(b)) => strvals::str_eq(self, a, b)?,
+            (Val::Arr(a), Val::Arr(b)) => self.ptr_eq(a, b)?,
+            (Val::Obj { ptr: a, .. }, Val::Obj { ptr: b, .. }) => self.ptr_eq(a, b)?,
+            (Val::Func(a), Val::Func(b)) => self
+                .builder
+                .build_float_compare(FloatPredicate::OEQ, a, b, "fseq")
+                .map_err(|e| anyhow!("fseq: {e:?}"))?,
+            _ => {
+                let c = self.context.bool_type().const_int(u64::from(!is_eq), false);
+                let f = self
+                    .builder
+                    .build_unsigned_int_to_float(c, self.f64_ty(), "sne.const")
+                    .map_err(|e| anyhow!("sne: {e:?}"))?;
+                return Ok(Val::Num(f));
+            }
+        };
+        let out = if is_eq {
+            bit
+        } else {
+            self.builder
+                .build_not(bit, "sne.not")
+                .map_err(|e| anyhow!("sne: {e:?}"))?
+        };
+        self.builder
+            .build_unsigned_int_to_float(out, self.f64_ty(), "seq.f")
+            .map(Val::Num)
+            .map_err(|e| anyhow!("seq: {e:?}"))
+    }
+
+    /// Function identity (`f === g`): id compare; vs non-functions false.
+    fn func_identity_cmp(
+        &mut self,
+        op: BinaryOperator,
+        lv: Val<'ctx>,
+        rv: Val<'ctx>,
+    ) -> Result<Val<'ctx>> {
+        match (lv, rv) {
+            (Val::Func(a), Val::Func(b)) => {
+                let is_eq = matches!(
+                    op,
+                    BinaryOperator::Equality | BinaryOperator::StrictEquality
+                );
+                let c = self
+                    .builder
+                    .build_float_compare(
+                        if is_eq {
+                            FloatPredicate::OEQ
+                        } else {
+                            FloatPredicate::ONE
+                        },
+                        a,
+                        b,
+                        "func.cmp",
+                    )
+                    .map_err(|e| anyhow!("func cmp: {e:?}"))?;
+                self.builder
+                    .build_unsigned_int_to_float(c, self.f64_ty(), "func.f")
+                    .map(Val::Num)
+                    .map_err(|e| anyhow!("func cvt: {e:?}"))
+            }
+            _ => {
+                // Function vs non-function: `==`/`===` false, `!=`/`!==` true.
+                let v = matches!(
+                    op,
+                    BinaryOperator::Inequality | BinaryOperator::StrictInequality
+                );
+                Ok(Val::Num(self.const_f64(f64::from(u8::from(v)))))
+            }
+        }
+    }
+
+    /// Loose `==` / `!=` (abstract equality):
+    /// - same-kind → value/identity compare
+    /// - `Str` vs `Num` → ToNumber(string)
+    /// - `Arr`/`Obj` vs primitive → ToNumber(ToString(obj))
+    /// - `Arr`/`Obj` vs `Arr`/`Obj` → reference identity (no coercion)
+    fn loose_eq(
+        &mut self,
+        op: BinaryOperator,
+        lv: Val<'ctx>,
+        rv: Val<'ctx>,
+    ) -> Result<Val<'ctx>> {
+        let is_eq = op == BinaryOperator::Equality;
+        let bit = match (lv, rv) {
+            (Val::Num(a), Val::Num(b)) => self
+                .builder
+                .build_float_compare(FloatPredicate::OEQ, a, b, "eq")
+                .map_err(|e| anyhow!("eq: {e:?}"))?,
+            (Val::Str(a), Val::Str(b)) => strvals::str_eq(self, a, b)?,
+            (Val::Arr(a), Val::Arr(b)) => self.ptr_eq(a, b)?,
+            (Val::Obj { ptr: a, .. }, Val::Obj { ptr: b, .. }) => self.ptr_eq(a, b)?,
+            (Val::Func(a), Val::Func(b)) => self
+                .builder
+                .build_float_compare(FloatPredicate::OEQ, a, b, "feq")
+                .map_err(|e| anyhow!("feq: {e:?}"))?,
+            // Cross-reference kinds are never equal (no ToNumber across refs).
+            (Val::Arr(_), Val::Obj { .. })
+            | (Val::Obj { .. }, Val::Arr(_))
+            | (Val::Func(_), _)
+            | (_, Val::Func(_)) => {
+                self.context.bool_type().const_int(0, false)
+            }
+            // Mixed primitive/object: ToNumber both sides, then OEQ.
+            _ => {
+                let l = strvals::to_number_value(self, lv)?;
+                let r = strvals::to_number_value(self, rv)?;
+                self.builder
+                    .build_float_compare(FloatPredicate::OEQ, l, r, "eq.num")
+                    .map_err(|e| anyhow!("eq: {e:?}"))?
+            }
+        };
+        let out = if is_eq {
+            bit
+        } else {
+            self.builder
+                .build_not(bit, "ne.not")
+                .map_err(|e| anyhow!("ne: {e:?}"))?
+        };
+        self.builder
+            .build_unsigned_int_to_float(out, self.f64_ty(), "eq.f")
+            .map(Val::Num)
+            .map_err(|e| anyhow!("eq cvt: {e:?}"))
+    }
+
+    /// Bitwise / shift operators via ToInt32/ToUint32 (float-only, no UB).
+    fn compile_bitwise(
+        &mut self,
+        op: BinaryOperator,
+        lv: Val<'ctx>,
+        rv: Val<'ctx>,
+    ) -> Result<Val<'ctx>> {
+        let l = strvals::to_number_value(self, lv)?;
+        let r = strvals::to_number_value(self, rv)?;
+        self.compile_bitwise_operands(op, l, r)
+    }
+
+    /// Integer ALU on already-coerced operands (shared by `&` and `&=`).
+    fn compile_bitwise_operands(
+        &mut self,
+        op: BinaryOperator,
+        l: FloatValue<'ctx>,
+        r: FloatValue<'ctx>,
+    ) -> Result<Val<'ctx>> {
+        let i32t = self.context.i32_type();
+        let v: inkwell::values::IntValue<'ctx> = match op {
+            BinaryOperator::BitwiseAnd => {
+                let a = Self::to_int32(self, l)?;
+                let b = Self::to_int32(self, r)?;
+                self.builder
+                    .build_and(a, b, "band")
+                    .map_err(|e| anyhow!("&: {e:?}"))?
+            }
+            BinaryOperator::BitwiseOR => {
+                let a = Self::to_int32(self, l)?;
+                let b = Self::to_int32(self, r)?;
+                self.builder
+                    .build_or(a, b, "bor")
+                    .map_err(|e| anyhow!("|: {e:?}"))?
+            }
+            BinaryOperator::BitwiseXOR => {
+                let a = Self::to_int32(self, l)?;
+                let b = Self::to_int32(self, r)?;
+                self.builder
+                    .build_xor(a, b, "bxor")
+                    .map_err(|e| anyhow!("^: {e:?}"))?
+            }
+            BinaryOperator::ShiftLeft | BinaryOperator::ShiftRight => {
+                let a = Self::to_int32(self, l)?;
+                let b = Self::to_uint32(self, r)?;
+                // Shift count mod 32 (spec: ToUint32 then & 31).
+                let mask = i32t.const_int(31, false);
+                let n = self
+                    .builder
+                    .build_and(b, mask, "sh.n")
+                    .map_err(|e| anyhow!("shift: {e:?}"))?;
+                if op == BinaryOperator::ShiftLeft {
+                    self.builder
+                        .build_left_shift(a, n, "shl")
+                        .map_err(|e| anyhow!("<<: {e:?}"))?
+                } else {
+                    self.builder
+                        .build_right_shift(a, n, true, "shr")
+                        .map_err(|e| anyhow!(">>: {e:?}"))?
+                }
+            }
+            BinaryOperator::ShiftRightZeroFill => {
+                let a = Self::to_uint32(self, l)?;
+                let b = Self::to_uint32(self, r)?;
+                let mask = i32t.const_int(31, false);
+                let n = self
+                    .builder
+                    .build_and(b, mask, "shz.n")
+                    .map_err(|e| anyhow!("shift: {e:?}"))?;
+                let s = self
+                    .builder
+                    .build_right_shift(a, n, false, "shrz")
+                    .map_err(|e| anyhow!(">>>: {e:?}"))?;
+                // `>>>` is the only bitwise op with unsigned result.
+                return self
+                    .builder
+                    .build_unsigned_int_to_float(s, self.f64_ty(), "shrz.f")
+                    .map(Val::Num)
+                    .map_err(|e| anyhow!(">>> cvt: {e:?}"));
+            }
+            _ => unreachable!("bitwise guard"),
+        };
+        self.builder
+            .build_signed_int_to_float(v, self.f64_ty(), "bit.f")
+            .map(Val::Num)
+            .map_err(|e| anyhow!("bit cvt: {e:?}"))
+    }
+
     /// Binary operators with a string side (spec coercion rules).
     fn compile_string_binary(
         &mut self,
@@ -413,38 +716,27 @@ impl<'ctx> Gen<'ctx> {
             let b = strvals::to_str_ptr(self, rv)?;
             return strvals::concat(self, a, b).map(Val::Str);
         }
-        // `===`/`!==`: no coercion — kinds must match exactly.
-        if op == BinaryOperator::StrictEquality || op == BinaryOperator::Equality {
-            let eq = match (&lv, &rv) {
-                (Val::Str(a), Val::Str(b)) => {
-                    let c = strvals::str_eq(self, *a, *b)?;
-                    self.builder
-                        .build_unsigned_int_to_float(c, self.f64_ty(), "streq.f")
-                        .map_err(|e| anyhow!("streq: {e:?}"))?
-                }
-                _ => self.const_f64(0.0),
-            };
-            return Ok(Val::Num(eq));
+        // `===`/`!==`/`==`/`!=` inside string coercion: delegate to the
+        // canonical helpers (this path is a fallback; equality usually
+        // returns before routing).
+        if matches!(
+            op,
+            BinaryOperator::StrictEquality
+                | BinaryOperator::StrictInequality
+                | BinaryOperator::Equality
+                | BinaryOperator::Inequality
+        ) {
+            let is_loose = matches!(
+                op,
+                BinaryOperator::Equality | BinaryOperator::Inequality
+            );
+            if is_loose {
+                return self.loose_eq(op, lv, rv);
+            }
+            return self.strict_eq(op, lv, rv);
         }
-        if op == BinaryOperator::StrictInequality || op == BinaryOperator::Inequality {
-            let eq = match (&lv, &rv) {
-                (Val::Str(a), Val::Str(b)) => {
-                    let c = strvals::str_eq(self, *a, *b)?;
-                    self.builder
-                        .build_unsigned_int_to_float(c, self.f64_ty(), "strne.f")
-                        .map_err(|e| anyhow!("strne: {e:?}"))?
-                }
-                _ => self.const_f64(0.0),
-            };
-            let one = self.const_f64(1.0);
-            return self
-                .builder
-                .build_float_sub(one, eq, "strne")
-                .map(|f| Val::Num(f))
-                .map_err(|e| anyhow!("strne: {e:?}"));
-        }
-        // Relational: Str–Str compares lexicographically; mixed sides
-        // go through ToNumber(string) (spec abstract relational).
+        // Relational: ToPrimitive both sides first (objects/arrays
+        // stringify), then both-strings → lexicographic, else ToNumber.
         if matches!(
             op,
             BinaryOperator::LessThan
@@ -452,12 +744,27 @@ impl<'ctx> Gen<'ctx> {
                 | BinaryOperator::GreaterThan
                 | BinaryOperator::GreaterEqualThan
         ) {
-            if let (Val::Str(a), Val::Str(b)) = (lv, rv) {
+            // ToPrimitive: Str stays, Num stays, Arr/Obj → Str.
+            let lp = match lv {
+                Val::Str(_) | Val::Num(_) => lv,
+                v => {
+                    let p = strvals::to_string(self, v)?;
+                    Val::Str(p)
+                }
+            };
+            let rp = match rv {
+                Val::Str(_) | Val::Num(_) => rv,
+                v => {
+                    let p = strvals::to_string(self, v)?;
+                    Val::Str(p)
+                }
+            };
+            if let (Val::Str(a), Val::Str(b)) = (lp, rp) {
                 let c = strvals::str_cmp_order(self, a, b, op)?;
                 return Ok(Val::Num(c));
             }
-            let l = strvals::to_number_value(self, lv)?;
-            let r = strvals::to_number_value(self, rv)?;
+            let l = strvals::to_number_value(self, lp)?;
+            let r = strvals::to_number_value(self, rp)?;
             let pred = match op {
                 BinaryOperator::LessThan => FloatPredicate::OLT,
                 BinaryOperator::LessEqualThan => FloatPredicate::OLE,
@@ -614,25 +921,59 @@ impl<'ctx> Gen<'ctx> {
     }
 
     pub(crate) fn compile_unary(&mut self, ue: &UnaryExpression<'_>) -> Result<FloatValue<'ctx>> {
-        // `void e` evaluates and yields undefined; `typeof` needs string
-        // values (console-only in V0); `delete` needs dynamic shapes.
+        // `void e` evaluates and yields undefined; `delete` needs dynamic shapes.
         match ue.operator {
             UnaryOperator::Void => {
                 self.compile_expression(&ue.argument)?;
                 return Ok(self.const_f64(0.0));
             }
             UnaryOperator::Typeof => {
-                anyhow::bail!("typeof values need strings (use typeof x inside console.* in V0)")
+                // Native `typeof` as a number tag (no string alloc):
+                // number=0, string=1, object/array=2, function=3, undefined=4.
+                // Console `typeof x` keeps its string form; value contexts
+                // use this tag (comparable with `===`).
+                // `typeof undeclared` is "undefined" (tag 4), never a throw.
+                if let Expression::Identifier(id) = &ue.argument {
+                    let n = id.name.as_str();
+                    if !self.vars.contains_key(n)
+                        && !self.functions.contains_key(n)
+                        && !self.func_ids.contains_key(n)
+                        && !["undefined", "NaN", "Infinity"].contains(&n)
+                    {
+                        return Ok(self.const_f64(4.0));
+                    }
+                }
+                let v = self.compile_expression(&ue.argument)?;
+                let tag = match v {
+                    Val::Num(_) => 0.0,
+                    Val::Str(_) => 1.0,
+                    Val::Arr(_) | Val::Obj { .. } => 2.0,
+                    Val::Func(_) => 3.0,
+                };
+                return Ok(self.const_f64(tag));
             }
             UnaryOperator::Delete => {
                 anyhow::bail!("delete needs dynamic shapes (sealed shapes can't shrink)")
             }
             _ => {}
         }
-        let v = expect_num(
-            self.compile_expression(&ue.argument)?,
-            "unary operand",
-        )?;
+        // `~x` works on any value via ToInt32 (strings parse, objects NaN→0).
+        if ue.operator == UnaryOperator::BitwiseNot {
+            let v = self.compile_expression(&ue.argument)?;
+            let n = strvals::to_number_value(self, v)?;
+            let i = Self::to_int32(self, n)?;
+            let not = self
+                .builder
+                .build_not(i, "bnot")
+                .map_err(|e| anyhow!("~: {e:?}"))?;
+            return self
+                .builder
+                .build_signed_int_to_float(not, self.f64_ty(), "bnot.f")
+                .map_err(|e| anyhow!("~ cvt: {e:?}"));
+        }
+        // `-x` / `+x` / `!x` coerce via ToNumber (spec: `-"1"` → -1).
+        let arg = self.compile_expression(&ue.argument)?;
+        let v = strvals::to_number_value(self, arg)?;
         match ue.operator {
             UnaryOperator::UnaryNegation => self
                 .builder
@@ -651,6 +992,82 @@ impl<'ctx> Gen<'ctx> {
             }
             _ => anyhow::bail!("unsupported unary operator in V0: {:?}", ue.operator),
         }
+    }
+
+    /// ECMA ToInt32 via float ops only (no UB on NaN/Inf/large):
+    /// non-finite → 0, else `mod 2^32` → reinterpret as signed.
+    pub(crate) fn to_int32(
+        gen: &mut Gen<'ctx>,
+        v: FloatValue<'ctx>,
+    ) -> Result<inkwell::values::IntValue<'ctx>> {
+        let f64t = gen.context.f64_type();
+        let i32t = gen.context.i32_type();
+        // non-finite check: `v - v != 0` iff NaN or ±Inf.
+        let diff = gen
+            .builder
+            .build_float_sub(v, v, "i32.diff")
+            .map_err(|e| anyhow!("i32: {e:?}"))?;
+        let bad = gen
+            .builder
+            .build_float_compare(
+                FloatPredicate::UNE,
+                diff,
+                f64t.const_float(0.0),
+                "i32.bad",
+            )
+            .map_err(|e| anyhow!("i32: {e:?}"))?;
+        // `frem(v, 2^32)` fits in i64; NaN/Inf paths select 0 below.
+        let two32 = f64t.const_float(4294967296.0);
+        let m = gen
+            .builder
+            .build_float_rem(v, two32, "i32.mod")
+            .map_err(|e| anyhow!("i32: {e:?}"))?;
+        // Positive mod in [0, 2^32).
+        let neg = gen
+            .builder
+            .build_float_compare(
+                FloatPredicate::OLT,
+                m,
+                f64t.const_float(0.0),
+                "i32.neg",
+            )
+            .map_err(|e| anyhow!("i32: {e:?}"))?;
+        let adj = gen
+            .builder
+            .build_float_add(m, two32, "i32.adj")
+            .map_err(|e| anyhow!("i32: {e:?}"))?;
+        // Select without branching: pick adj when m<0 (and finite).
+        let mpos_any = gen
+            .builder
+            .build_select(neg, adj, m, "i32.pos")
+            .map_err(|e| anyhow!("i32: {e:?}"))?;
+        let mpos = match mpos_any {
+            BasicValueEnum::FloatValue(f) => f,
+            other => anyhow::bail!("i32 pos not f64: {other:?}"),
+        };
+        let zero_f = f64t.const_float(0.0);
+        let picked_any = gen
+            .builder
+            .build_select(bad, zero_f, mpos, "i32.finite")
+            .map_err(|e| anyhow!("i32: {e:?}"))?;
+        let picked = match picked_any {
+            BasicValueEnum::FloatValue(f) => f,
+            other => anyhow::bail!("i32 picked not f64: {other:?}"),
+        };
+        // Bit pattern is the u32 value; i32 reinterprets (two's complement).
+        gen.builder
+            .build_float_to_unsigned_int(picked, i32t, "i32.u")
+            .map_err(|e| anyhow!("i32 cvt: {e:?}"))
+    }
+
+    /// ECMA ToUint32 (same as ToInt32 but unsigned reinterpretation).
+    pub(crate) fn to_uint32(
+        gen: &mut Gen<'ctx>,
+        v: FloatValue<'ctx>,
+    ) -> Result<inkwell::values::IntValue<'ctx>> {
+        // Identical bit derivation; only the *use* (sitofp vs uitofp,
+        // ashr vs lshr) differs at call sites.
+        Self::to_int32(gen, v)
     }
 
     pub(crate) fn compile_assignment(&mut self, ae: &AssignmentExpression<'_>) -> Result<Val<'ctx>> {
@@ -676,6 +1093,7 @@ impl<'ctx> Gen<'ctx> {
                         anyhow::bail!("cannot assign to .length (read-only)")
                     }
                     Val::Num(_) => anyhow::bail!("cannot assign to fields of a number"),
+                    Val::Func(_) => anyhow::bail!("cannot assign to fields of a function"),
                 };
                 let rhs = expect_num(
                     self.compile_expression(&ae.right)?,
@@ -750,6 +1168,55 @@ impl<'ctx> Gen<'ctx> {
                 .map_err(|e| anyhow!("store {target_name}: {e:?}"))?;
             return Ok(Val::Obj { ptr, shape });
         }
+        // Function rebinding (`f = foo`): ids only, never numbers.
+        if slot.kind == ValKind::Func {
+            if ae.operator != AssignmentOperator::Assign {
+                anyhow::bail!("compound assignment on functions unsupported");
+            }
+            let rhs = match self.compile_expression(&ae.right)? {
+                Val::Func(f) => f,
+                _ => anyhow::bail!(
+                    "cannot assign non-function to function `{target_name}`"
+                ),
+            };
+            self.builder
+                .build_store(slot.ptr, rhs)
+                .map_err(|e| anyhow!("store {target_name}: {e:?}"))?;
+            return Ok(Val::Func(rhs));
+        }
+        // String rebinding: `=` needs a string, `+=` concatenates ToString.
+        if slot.kind == ValKind::Str {
+            match ae.operator {
+                AssignmentOperator::Assign => {
+                    let rhs = match self.compile_expression(&ae.right)? {
+                        Val::Str(p) => p,
+                        _ => anyhow::bail!(
+                            "cannot assign non-string to string `{target_name}`"
+                        ),
+                    };
+                    self.builder
+                        .build_store(slot.ptr, rhs)
+                        .map_err(|e| anyhow!("store {target_name}: {e:?}"))?;
+                    return Ok(Val::Str(rhs));
+                }
+                AssignmentOperator::Addition => {
+                    let cur = match self.load_var(&target_name, slot)? {
+                        Val::Str(p) => p,
+                        _ => unreachable!("slot is Str"),
+                    };
+                    let rhs_v = self.compile_expression(&ae.right)?;
+                    let rhs_p = strvals::to_str_ptr(self, rhs_v)?;
+                    let out = strvals::concat(self, cur, rhs_p)?;
+                    self.builder
+                        .build_store(slot.ptr, out)
+                        .map_err(|e| anyhow!("store {target_name}: {e:?}"))?;
+                    return Ok(Val::Str(out));
+                }
+                _ => anyhow::bail!(
+                    "only `=` and `+=` supported on strings (`{target_name}`)"
+                ),
+            }
+        }
         // Logical assignment (`||=`, `&&=`, `??=`) keeps the LHS when it
         // decides, evaluating the RHS only on the taken branch (spec).
         if matches!(
@@ -759,6 +1226,39 @@ impl<'ctx> Gen<'ctx> {
                 | AssignmentOperator::LogicalNullish
         ) {
             return self.compile_logical_assign(&target_name, slot, ae);
+        }
+        // Bitwise / shift compound assignment via the integer ALU.
+        if matches!(
+            ae.operator,
+            AssignmentOperator::BitwiseAnd
+                | AssignmentOperator::BitwiseOR
+                | AssignmentOperator::BitwiseXOR
+                | AssignmentOperator::ShiftLeft
+                | AssignmentOperator::ShiftRight
+                | AssignmentOperator::ShiftRightZeroFill
+        ) {
+            let cur_v = self.load_var(&target_name, slot)?;
+            let rhs_v = self.compile_expression(&ae.right)?;
+            let bop = match ae.operator {
+                AssignmentOperator::BitwiseAnd => BinaryOperator::BitwiseAnd,
+                AssignmentOperator::BitwiseOR => BinaryOperator::BitwiseOR,
+                AssignmentOperator::BitwiseXOR => BinaryOperator::BitwiseXOR,
+                AssignmentOperator::ShiftLeft => BinaryOperator::ShiftLeft,
+                AssignmentOperator::ShiftRight => BinaryOperator::ShiftRight,
+                _ => BinaryOperator::ShiftRightZeroFill,
+            };
+            // Reuse the binary path (ToNumber + int ALU) without
+            // re-compiling either side.
+            let l = strvals::to_number_value(self, cur_v)?;
+            let r = strvals::to_number_value(self, rhs_v)?;
+            let out = match self.compile_bitwise_operands(bop, l, r)? {
+                Val::Num(f) => f,
+                _ => unreachable!("bitwise yields numbers"),
+            };
+            self.builder
+                .build_store(slot.ptr, out)
+                .map_err(|e| anyhow!("store {target_name}: {e:?}"))?;
+            return Ok(Val::Num(out));
         }
         let rhs = expect_num(self.compile_expression(&ae.right)?, "rhs")?;
         let new_v = match ae.operator {
@@ -792,6 +1292,18 @@ impl<'ctx> Gen<'ctx> {
                 self.builder
                     .build_float_rem(cur, rhs, "remassign")
                     .map_err(|e| anyhow!("%=: {e:?}"))?
+            }
+            AssignmentOperator::Exponential => {
+                let cur = expect_num(self.load_var(&target_name, slot)?, "lhs")?;
+                let pow = self.get_or_declare_pow()?;
+                let call = self
+                    .builder
+                    .build_call(pow, &[cur.into(), rhs.into()], "powassign")
+                    .map_err(|e| anyhow!("**: {e:?}"))?;
+                match call.try_as_basic_value().basic() {
+                    Some(BasicValueEnum::FloatValue(f)) => f,
+                    other => anyhow::bail!("pow did not return f64: {other:?}"),
+                }
             }
             _ => anyhow::bail!("unsupported assignment operator in V0: {:?}", ae.operator),
         };
@@ -864,6 +1376,16 @@ impl<'ctx> Gen<'ctx> {
                     .map_err(|e| anyhow!("load {name}: {e:?}"))?;
                 match v {
                     BasicValueEnum::FloatValue(f) => Ok(Val::Num(f)),
+                    other => anyhow::bail!("variable {name} is not f64: {other:?}"),
+                }
+            }
+            ValKind::Func => {
+                let v = self
+                    .builder
+                    .build_load(self.f64_ty(), slot.ptr, name)
+                    .map_err(|e| anyhow!("load {name}: {e:?}"))?;
+                match v {
+                    BasicValueEnum::FloatValue(f) => Ok(Val::Func(f)),
                     other => anyhow::bail!("variable {name} is not f64: {other:?}"),
                 }
             }
@@ -1018,6 +1540,7 @@ impl<'ctx> Gen<'ctx> {
                     strvals::lower_str_method(self, base, method, &ce.arguments)
                 }
                 Val::Num(_) => anyhow::bail!("cannot call methods on a number"),
+                Val::Func(_) => anyhow::bail!("cannot call methods on a function"),
             };
         }
         // print(...) bare alias for console.log.
@@ -1075,6 +1598,14 @@ impl<'ctx> Gen<'ctx> {
             Expression::Identifier(id) => id.name.as_str().to_string(),
             _ => anyhow::bail!("only f(...) and console.*(...) calls supported in V0"),
         };
+        // A Func-typed local shadows the global: indirect dispatch.
+        // (Closures capture nothing — the id always names a top-level fn.)
+        if matches!(
+            self.vars.get(&callee_name),
+            Some(s) if s.kind == ValKind::Func
+        ) {
+            return self.compile_indirect_call(&callee_name, ce);
+        }
         self.compile_direct_call(&callee_name, ce)
     }
 
@@ -1123,7 +1654,13 @@ impl<'ctx> Gen<'ctx> {
         let fv = *self
             .functions
             .get(callee_name)
-            .ok_or_else(|| anyhow!("call to undefined function `{callee_name}`"))?;
+            .ok_or_else(|| {
+                if self.vars.contains_key(callee_name) {
+                    anyhow!("`{callee_name}` is a value, not a function (only function bindings are callable)")
+                } else {
+                    anyhow!("call to undefined function `{callee_name}`")
+                }
+            })?;
         if ce.arguments.len() != fv.count_params() as usize {
             anyhow::bail!(
                 "arity mismatch calling `{callee_name}`: expected {}, got {}",
@@ -1134,7 +1671,7 @@ impl<'ctx> Gen<'ctx> {
         let mut args: Vec<BasicMetadataValueEnum> = Vec::new();
         for a in ce.arguments.iter() {
             let e = argument_to_expression(a)?;
-            let v = expect_num(self.compile_expression(e)?, "argument")?;
+            let v = expect_num_or_func(self.compile_expression(e)?, "argument")?;
             args.push(v.into());
         }
         let call = self
@@ -1149,9 +1686,157 @@ impl<'ctx> Gen<'ctx> {
                 other => anyhow::bail!("async function `{callee_name}` did not return ptr: {other:?}"),
             };
         }
+        // Factories return function ids (same f64 slot, Func kind).
+        if self.func_returns_func.contains(callee_name) {
+            return match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::FloatValue(f)) => Ok(Val::Func(f)),
+                other => anyhow::bail!("function {callee_name} did not return f64: {other:?}"),
+            };
+        }
         match call.try_as_basic_value().basic() {
             Some(BasicValueEnum::FloatValue(f)) => Ok(Val::Num(f)),
             other => anyhow::bail!("function {callee_name} did not return f64: {other:?}"),
+        }
+    }
+
+    /// Indirect `f(args)` where `f` is a Func-typed local: switch jump-table
+    /// over every known function with matching arity. Native (LLVM lowers
+    /// the switch to a jump table), inlinable per-target, traps on unknown id.
+    pub(crate) fn compile_indirect_call(
+        &mut self,
+        var_name: &str,
+        ce: &CallExpression<'_>,
+    ) -> Result<Val<'ctx>> {
+        let slot = *self
+            .vars
+            .get(var_name)
+            .ok_or_else(|| anyhow!("call of undefined variable `{var_name}`"))?;
+        let id_val = match self.load_var(var_name, slot)? {
+            Val::Func(f) => f,
+            _ => anyhow::bail!("`{var_name}` is not a function"),
+        };
+        let nargs = ce.arguments.len();
+        // Materialize call-site args once (shared by every case).
+        let mut args: Vec<BasicMetadataValueEnum> = Vec::new();
+        for a in ce.arguments.iter() {
+            let e = argument_to_expression(a)?;
+            let v = expect_num_or_func(self.compile_expression(e)?, "argument")?;
+            args.push(v.into());
+        }
+        // Candidate targets: plain (non-generator, non-async) functions
+        // with this arity. Closures capture nothing, so every target is
+        // a top-level function known at compile time.
+        let mut targets: Vec<(String, u32)> = self
+            .func_names
+            .iter()
+            .filter_map(|n| {
+                let ar = *self.func_arity.get(n)?;
+                if ar as usize != nargs
+                    || self.generators.contains(n)
+                    || self.async_fns.contains(n)
+                {
+                    return None;
+                }
+                Some((n.clone(), *self.func_ids.get(n)?))
+            })
+            .collect();
+        targets.sort_by_key(|(_, id)| *id);
+        if targets.is_empty() {
+            anyhow::bail!(
+                "no function takes {nargs} argument(s) (calling `{var_name}`)"
+            );
+        }
+        // Result kind: Func only when every target returns a function;
+        // otherwise Num. Mixed groups (a factory sharing arity with leaves)
+        // type as Num — the common leaf-call case stays correct, and using
+        // a factory id as a number (or vice versa) fails loudly at the use
+        // site (`k(...)` on a Num binding), never silently.
+        let n_func_ret = targets
+            .iter()
+            .filter(|(n, _)| self.func_returns_func.contains(n))
+            .count();
+        let returns_func = n_func_ret == targets.len();
+        let parent = self.current_fn()?;
+        let i32t = self.context.i32_type();
+        let id32 = self
+            .builder
+            .build_float_to_unsigned_int(id_val, i32t, "find.id")
+            .map_err(|e| anyhow!("func id: {e:?}"))?;
+        let merge_bb = self.context.append_basic_block(parent, "find.merge");
+        let trap_bb = self.context.append_basic_block(parent, "find.trap");
+        let mut cases: Vec<(inkwell::values::IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            Vec::with_capacity(targets.len());
+        let mut case_blocks = Vec::with_capacity(targets.len());
+        for _ in &targets {
+            case_blocks.push(self.context.append_basic_block(parent, "find.case"));
+        }
+        for (v, b) in targets.iter().map(|(_, id)| i32t.const_int(*id as u64, false)).zip(case_blocks.iter()) {
+            cases.push((v, *b));
+        }
+        // Switch needs `&[(IntValue, BasicBlock)]`.
+        let case_refs: Vec<(inkwell::values::IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            cases;
+        self.builder
+            .build_switch(id32, trap_bb, &case_refs)
+            .map_err(|e| anyhow!("func switch: {e:?}"))?;
+        // Trap on unknown id (loud, never silent fallthrough).
+        self.builder.position_at_end(trap_bb);
+        let trap = self.module.get_function("llvm.trap").ok_or_else(|| {
+            anyhow!("llvm.trap missing (compiler bug)")
+        })?;
+        self.builder
+            .build_call(trap, &[], "find.bad")
+            .map_err(|e| anyhow!("trap: {e:?}"))?;
+        self.builder
+            .build_unreachable()
+            .map_err(|e| anyhow!("unreachable: {e:?}"))?;
+        // Each case: direct call, branch to merge with the result.
+        let mut incoming: Vec<(
+            FloatValue<'ctx>,
+            inkwell::basic_block::BasicBlock<'ctx>,
+        )> = Vec::with_capacity(targets.len());
+        for ((name, _), bb) in targets.iter().zip(case_blocks.iter()) {
+            self.builder.position_at_end(*bb);
+            let fv = *self
+                .functions
+                .get(name)
+                .ok_or_else(|| anyhow!("function `{name}` vanished (compiler bug)"))?;
+            let call = self
+                .builder
+                .build_call(fv, &args, "find.call")
+                .map_err(|e| anyhow!("call {name}: {e:?}"))?;
+            let v = match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::FloatValue(f)) => f,
+                other => anyhow::bail!("function {name} did not return f64: {other:?}"),
+            };
+            let end = self.builder.get_insert_block().expect("case end");
+            incoming.push((v, end));
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| anyhow!("case merge: {e:?}"))?;
+        }
+        self.builder.position_at_end(merge_bb);
+        let phi = self
+            .builder
+            .build_phi(self.f64_ty(), "find.phi")
+            .map_err(|e| anyhow!("phi: {e:?}"))?;
+        let refs: Vec<(
+            &dyn inkwell::values::BasicValue<'ctx>,
+            inkwell::basic_block::BasicBlock<'ctx>,
+        )> = incoming
+            .iter()
+            .map(|(v, b)| (v as &dyn inkwell::values::BasicValue<'ctx>, *b))
+            .collect();
+        phi.add_incoming(&refs);
+        match phi.as_basic_value() {
+            BasicValueEnum::FloatValue(f) => {
+                if returns_func {
+                    Ok(Val::Func(f))
+                } else {
+                    Ok(Val::Num(f))
+                }
+            }
+            other => anyhow::bail!("func phi not f64: {other:?}"),
         }
     }
 
@@ -1231,6 +1916,7 @@ impl<'ctx> Gen<'ctx> {
         }
         let base = match self.compile_expression(obj)? {
             Val::Num(_) => anyhow::bail!("cannot read fields of a number"),
+            Val::Func(_) => anyhow::bail!("cannot read fields of a function"),
             Val::Arr(_) => {
                 return array::lower_length(self, obj).map(Val::Num).map_err(|_| {
                     anyhow!("?. on arrays supports only .length in V0")
@@ -1287,7 +1973,7 @@ impl<'ctx> Gen<'ctx> {
         // Uniform undefined: numbers merge directly; references merge
         // as null pointers (still null → still safe downstream).
         match v {
-            Val::Num(f) => {
+            Val::Num(f) | Val::Func(f) => {
                 let phi = self
                     .builder
                     .build_phi(self.f64_ty(), "opt.phi")
@@ -1310,7 +1996,7 @@ impl<'ctx> Gen<'ctx> {
                         Val::Arr(_) => Ok(Val::Arr(q)),
                         Val::Obj { shape, .. } => Ok(Val::Obj { ptr: q, shape }),
                         Val::Str(_) => Ok(Val::Str(q)),
-                        Val::Num(_) => unreachable!(),
+                        Val::Num(_) | Val::Func(_) => unreachable!(),
                     },
                     other => anyhow::bail!("opt phi not ptr: {other:?}"),
                 }
@@ -1326,6 +2012,7 @@ impl<'ctx> Gen<'ctx> {
     ) -> Result<Val<'ctx>> {
         let base = match self.compile_expression(obj)? {
             Val::Num(_) => anyhow::bail!("cannot index a number"),
+            Val::Func(_) => anyhow::bail!("cannot index a function"),
             Val::Arr(p) => p,
             Val::Str(sptr) => {
                 // `s?.[i]` shares the normal string index path (strings
@@ -1409,6 +2096,7 @@ impl<'ctx> Gen<'ctx> {
             let method = sm.property.name.as_str().to_string();
             let base = match recv {
                 Val::Num(_) => anyhow::bail!("cannot call methods on a number"),
+                Val::Func(_) => anyhow::bail!("cannot call methods on a function"),
                 Val::Arr(_) => {
                     anyhow::bail!("number[] has no methods in V0 (use a[i], a.length)")
                 }

@@ -32,6 +32,7 @@ pub(crate) fn lower_literal<'ctx>(
                     Val::Num(_) => anyhow::bail!("cannot spread a number"),
                     Val::Arr(_) => anyhow::bail!("cannot spread an array into an object (use [...a])"),
                     Val::Str(_) => anyhow::bail!("cannot spread a string into an object (indices planned)"),
+                    Val::Func(_) => anyhow::bail!("function value not supported here"),
                 };
                 let sshape = gen.shapes[sid as usize].clone();
                 let sty = sshape.llvm_ty(gen);
@@ -68,6 +69,7 @@ pub(crate) fn lower_literal<'ctx>(
                     Val::Arr(_) => ValKind::Arr,
                     Val::Obj { .. } => ValKind::Obj,
                     Val::Str(_) => ValKind::Str,
+                    Val::Func(_) => ValKind::Func,
                 },
                 shape: match v {
                     Val::Obj { shape, .. } => Some(*shape),
@@ -100,7 +102,7 @@ pub(crate) fn lower_literal<'ctx>(
     for (i, v) in vals.iter().enumerate() {
         let fp = shape::field_ptr(gen, struct_ty, base, i as u32, "obj.field")?;
         match v {
-            Val::Num(f) => {
+            Val::Num(f) | Val::Func(f) => {
                 gen.builder
                     .build_store(fp, *f)
                     .map_err(|e| anyhow!("field store: {e:?}"))?;
@@ -129,6 +131,7 @@ fn upsert<'ctx>(
             Val::Arr(_) => ValKind::Arr,
             Val::Obj { .. } => ValKind::Obj,
             Val::Str(_) => ValKind::Str,
+            Val::Func(_) => ValKind::Func,
         }
     }
     match names.iter().position(|n| n == &name) {
@@ -165,7 +168,7 @@ fn load_field_value<'ctx>(
                 other => anyhow::bail!("field `{name}` is not f64: {other:?}"),
             }
         }
-        ValKind::Arr | ValKind::Obj | ValKind::Str => {
+        ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func | ValKind::Func => {
             let v = gen
                 .builder
                 .build_load(
@@ -203,6 +206,7 @@ fn resolve<'ctx>(
         Val::Num(_) => anyhow::bail!("cannot read fields of a number"),
         Val::Arr(_) => anyhow::bail!("arrays expose only .length (use a[i] for elements)"),
         Val::Str(_) => anyhow::bail!("strings expose only .length (methods need lowering)"),
+        Val::Func(_) => anyhow::bail!("function value not supported here"),
     }
 }
 
@@ -241,7 +245,7 @@ pub(crate) fn lower_load_by_ptr<'ctx>(
                 other => anyhow::bail!("field `{prop}` is not f64: {other:?}"),
             }
         }
-        ValKind::Arr | ValKind::Obj | ValKind::Str => {
+        ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func | ValKind::Func => {
             let v = gen
                 .builder
                 .build_load(
@@ -347,7 +351,7 @@ pub(crate) fn lower_store<'ctx>(
     let struct_ty = shape.llvm_ty(gen);
     let fp = shape::field_ptr(gen, struct_ty, base, idx as u32, "obj.store")?;
     match new_v {
-        Val::Num(f) => {
+        Val::Num(f) | Val::Func(f) => {
             gen.builder
                 .build_store(fp, f)
                 .map_err(|e| anyhow!("field store: {e:?}"))?;
@@ -393,7 +397,7 @@ pub(crate) fn print_obj<'ctx>(
             )
             .map_err(|e| anyhow!("printf: {e:?}"))?;
         match field.kind {
-            ValKind::Num => {
+            ValKind::Num | ValKind::Func => {
                 let v = gen
                     .builder
                     .build_load(gen.context.f64_type(), fp, "obj.val")
@@ -506,6 +510,7 @@ pub(crate) fn lower_assign<'ctx>(
             Val::Num(_) => anyhow::bail!("Object.assign target must be an object"),
             Val::Arr(_) => anyhow::bail!("Object.assign target must be an object"),
             Val::Str(_) => anyhow::bail!("Object.assign target must be an object"),
+            Val::Func(_) => anyhow::bail!("function value not supported here"),
         }
     };
     let tshape = gen.shapes[target.1 as usize].clone();
@@ -534,7 +539,7 @@ pub(crate) fn lower_assign<'ctx>(
             let dp = shape::field_ptr(gen, tstruct, target.0, tidx as u32, "assign.dst")?;
             let slot_ty: inkwell::types::BasicTypeEnum<'ctx> = match f.kind {
                 ValKind::Num => gen.context.f64_type().into(),
-                ValKind::Arr | ValKind::Obj | ValKind::Str => gen
+                ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func | ValKind::Func => gen
                     .context
                     .ptr_type(inkwell::AddressSpace::default())
                     .into(),

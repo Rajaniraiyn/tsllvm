@@ -1005,6 +1005,7 @@ pub(crate) fn lower_await<'ctx>(
         }
         Val::Arr(_) => anyhow::bail!("await needs a value or a promise"),
         Val::Str(_) => anyhow::bail!("await needs a value or a promise"),
+        Val::Func(_) => anyhow::bail!("function value not supported here"),
     }
 }
 
@@ -1137,7 +1138,7 @@ pub(crate) fn lower_static<'ctx>(
                     }
                 }
                 Val::Num(f) => new_resolved(gen, f),
-                Val::Arr(_) | Val::Str(_) => {
+                Val::Arr(_) | Val::Str(_) | Val::Func(_) => {
                     anyhow::bail!("Promise.resolve needs a number or promise")
                 }
             }

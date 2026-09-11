@@ -153,6 +153,7 @@ pub(crate) fn expect_arr<'ctx>(v: Val<'ctx>, ctx: &str) -> Result<PointerValue<'
         Val::Num(_) => anyhow::bail!("{ctx}: expected number[], found number"),
         Val::Obj { .. } => anyhow::bail!("{ctx}: expected number[], found object"),
         Val::Str(_) => anyhow::bail!("{ctx}: expected number[], found string"),
+        Val::Func(_) => anyhow::bail!("function value not supported here"),
     }
 }
 
@@ -189,6 +190,9 @@ pub(crate) fn lower_literal<'ctx>(
                         }
                         Val::Str(_) => {
                             anyhow::bail!("cannot spread a string (spread number[]/Set)")
+                        }
+                        Val::Func(_) => {
+                            anyhow::bail!("cannot spread a function")
                         }
                     };
                     parts.push(Part::Spread(base));
@@ -1306,6 +1310,7 @@ pub(crate) fn lower_array_method<'ctx>(
                             .map_err(|e| anyhow!("concat: {e:?}"))?;
                         parts.push(Part::Arr(p));
                     }
+                    Val::Func(_) => anyhow::bail!("cannot concat a function"),
                     Val::Num(f) => {
                         total = gen
                             .builder

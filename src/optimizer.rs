@@ -80,11 +80,11 @@ pub fn emit_object_from_ir(ir: &str, obj_path: &str, opt: OptimizationLevel) -> 
 }
 
 /// Link `obj_path` into an executable at `exe_path` using `cc`.
-/// The native runtime is already inlined as LLVM bitcode (no static lib,
-/// no `-lm`), so this is just `cc obj -o exe` (libc is pulled implicitly).
+/// The native runtime is already inlined as LLVM bitcode (no static lib);
+/// `-lm` stays for `llvm.pow.f64` lowering on some targets.
 pub fn link_executable(obj_path: &str, exe_path: &str) -> Result<()> {
     let status = std::process::Command::new("cc")
-        .args([obj_path, "-o", exe_path])
+        .args([obj_path, "-o", exe_path, "-lm"])
         .status()
         .map_err(|e| anyhow!("spawn cc: {e}"))?;
     if !status.success() {

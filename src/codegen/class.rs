@@ -466,7 +466,7 @@ fn store_this_field<'ctx>(
     let struct_ty = shape.llvm_ty(gen);
     let fp = shape::field_ptr(gen, struct_ty, this_ptr, idx as u32, "ctor.field")?;
     match v {
-        Val::Num(f) => {
+        Val::Num(f) | Val::Func(f) => {
             gen.builder
                 .build_store(fp, f)
                 .map_err(|e| anyhow!("field store: {e:?}"))?;
@@ -486,6 +486,7 @@ fn val_kind_of(v: &Val<'_>) -> ValKind {
         Val::Arr(_) => ValKind::Arr,
         Val::Obj { .. } => ValKind::Obj,
         Val::Str(_) => ValKind::Str,
+        Val::Func(_) => ValKind::Func,
     }
 }
 
@@ -512,7 +513,7 @@ pub(crate) fn lower_new<'ctx>(
     for (i, field) in shape.fields.iter().enumerate() {
         let fp = shape::field_ptr(gen, struct_ty, base, i as u32, "new.zero")?;
         match field.kind {
-            ValKind::Num => {
+            ValKind::Num | ValKind::Func => {
                 gen.builder
                     .build_store(fp, gen.context.f64_type().const_float(0.0))
                     .map_err(|e| anyhow!("zero-fill: {e:?}"))?;

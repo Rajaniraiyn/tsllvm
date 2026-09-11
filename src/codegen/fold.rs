@@ -343,7 +343,13 @@ pub(crate) fn collect_calls_expr(e: &Expression<'_>, out: &mut HashSet<String>) 
             collect_calls_expr(&cm.expression, out);
         }
         Expression::StaticMemberExpression(sm) => collect_calls_expr(&sm.object, out),
-        Expression::UpdateExpression(_) | Expression::Identifier(_) => {}
+        // Bare references keep functions alive as values (`let g = foo`,
+        // `return foo`, `f = bar`): filtered to declared functions by the
+        // caller, so plain variables cost nothing.
+        Expression::Identifier(id) => {
+            out.insert(id.name.as_str().to_string());
+        }
+        Expression::UpdateExpression(_) => {}
         Expression::ParenthesizedExpression(pe) => collect_calls_expr(&pe.expression, out),
         _ => {}
     }

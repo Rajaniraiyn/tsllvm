@@ -79,12 +79,39 @@ impl<'ctx> Gen<'ctx> {
                         .map_err(|e| anyhow!("return: {e:?}"))?;
                     return Ok(());
                 }
-                // Functions return `double`; arrays are not returnable
+                // Functions return `double` (numbers and function ids share
+                // the f64 slot); arrays/objects/strings are not returnable
                 // yet (needs fat-pointer ABI — planned).
+                // Tail position: `return f(args)` emits a `tail` call so
+                // LLVM reuses the frame (self-recursion becomes a loop).
+                if let Some(e) = &rs.argument {
+                    if let Expression::CallExpression(ce) = e {
+                        if let Expression::Identifier(id) = &ce.callee {
+                            let name = id.name.as_str().to_string();
+                            // Shadow check: a Func-typed local wins over the
+                            // global function of the same name.
+                            let is_local_func = matches!(
+                                self.vars.get(&name),
+                                Some(s) if s.kind == ValKind::Func
+                            );
+                            let is_global = self.functions.contains_key(&name)
+                                && !self.generators.contains(&name)
+                                && !self.async_fns.contains(&name);
+                            if is_local_func || is_global {
+                                return self.return_tail_call(&name, ce, is_local_func);
+                            }
+                        }
+                    }
+                }
                 let v = match &rs.argument {
                     Some(e) => {
                         let compiled = self.compile_expression(e)?;
-                        expect_num(compiled, "return")?
+                        match compiled {
+                            Val::Num(f) | Val::Func(f) => f,
+                            _ => anyhow::bail!(
+                                "return supports numbers and functions only (strings/arrays/objects need the fat-pointer ABI)"
+                            ),
+                        }
                     }
                     None => self.const_f64(0.0),
                 };
@@ -115,6 +142,170 @@ impl<'ctx> Gen<'ctx> {
             _ => anyhow::bail!("unsupported statement in V0: {}", stmt_name(stmt)),
         }
     }
+
+    /// `return f(args)` in tail position: dispose scopes, emit a `tail`
+    /// call, and return its value. Self-recursion with the same arity
+    /// becomes a loop under LLVM optimization (no stack growth).
+    /// Indirect (`return g(args)` with `g` a func-typed local) fans out
+    /// per-target `tail` calls behind the same switch jump-table.
+    pub(crate) fn return_tail_call(
+        &mut self,
+        name: &str,
+        ce: &CallExpression<'_>,
+        is_local: bool,
+    ) -> Result<()> {
+        use oxc_ast::ast::Expression;
+        // Async/generator tails stay plain (promise/state machinery).
+        if self.async_cx == Some(true) || self.state_mode.is_some() {
+            let v = if is_local {
+                match self.compile_indirect_call(name, ce)? {
+                    Val::Num(f) | Val::Func(f) => f,
+                    _ => unreachable!("indirect yields f64"),
+                }
+            } else {
+                match self.compile_direct_call(name, ce)? {
+                    Val::Num(f) | Val::Func(f) => f,
+                    _ => unreachable!("direct yields f64"),
+                }
+            };
+            self.dispose_to(0)?;
+            self.builder
+                .build_return(Some(&v))
+                .map_err(|e| anyhow!("return: {e:?}"))?;
+            return Ok(());
+        }
+        // Materialize args first (caller-side effects), then dispose
+        // (callee frame reuses ours — nothing live may survive).
+        let mut args: Vec<BasicMetadataValueEnum> = Vec::new();
+        for a in ce.arguments.iter() {
+            let e = crate::codegen::argument_to_expression(a)?;
+            let v = expect_num_or_func(self.compile_expression(e)?, "argument")?;
+            args.push(v.into());
+        }
+        self.dispose_to(0)?;
+        if !is_local {
+            let fv = *self
+                .functions
+                .get(name)
+                .ok_or_else(|| anyhow!("function `{name}` vanished (compiler bug)"))?;
+            if ce.arguments.len() != fv.count_params() as usize {
+                anyhow::bail!(
+                    "arity mismatch tail-calling `{name}`: expected {}, got {}",
+                    fv.count_params(),
+                    ce.arguments.len()
+                );
+            }
+            let call = self
+                .builder
+                .build_call(fv, &args, "tail.call")
+                .map_err(|e| anyhow!("tail call {name}: {e:?}"))?;
+            call.set_tail_call(true);
+            let ret_val = match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::FloatValue(f)) => f,
+                other => {
+                    anyhow::bail!("function {name} did not return f64: {other:?}")
+                }
+            };
+            self.builder
+                .build_return(Some(&ret_val))
+                .map_err(|e| anyhow!("tail ret: {e:?}"))?;
+            self.prune_notes
+                .push(format!("tail call `return {name}(…)` (frame reused)"));
+            return Ok(());
+        }
+        // Indirect tail: load the id, switch per target, each case
+        // `tail call`s and returns directly (no merge — true tail).
+        let slot = *self
+            .vars
+            .get(name)
+            .ok_or_else(|| anyhow!("`{name}` vanished (compiler bug)"))?;
+        let id_val = match self.load_var(name, slot)? {
+            Val::Func(f) => f,
+            _ => anyhow::bail!("`{name}` is not a function"),
+        };
+        let nargs = ce.arguments.len();
+        let mut targets: Vec<(String, u32)> = self
+            .func_names
+            .iter()
+            .filter_map(|n| {
+                let ar = *self.func_arity.get(n)?;
+                if ar as usize != nargs
+                    || self.generators.contains(n)
+                    || self.async_fns.contains(n)
+                {
+                    return None;
+                }
+                Some((n.clone(), *self.func_ids.get(n)?))
+            })
+            .collect();
+        targets.sort_by_key(|(_, id)| *id);
+        if targets.is_empty() {
+            anyhow::bail!("no function takes {nargs} argument(s) (tail-calling `{name}`)");
+        }
+        let parent = self.current_fn()?;
+        let i32t = self.context.i64_type();
+        let _ = i32t;
+        let i32tt = self.context.i32_type();
+        let id32 = self
+            .builder
+            .build_float_to_unsigned_int(id_val, i32tt, "tail.id")
+            .map_err(|e| anyhow!("func id: {e:?}"))?;
+        let trap_bb = self.context.append_basic_block(parent, "tail.trap");
+        let mut case_blocks = Vec::with_capacity(targets.len());
+        for _ in &targets {
+            case_blocks.push(self.context.append_basic_block(parent, "tail.case"));
+        }
+        let cases: Vec<(inkwell::values::IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            targets
+                .iter()
+                .map(|(_, id)| i32tt.const_int(*id as u64, false))
+                .zip(case_blocks.iter().copied())
+                .collect();
+        self.builder
+            .build_switch(id32, trap_bb, &cases)
+            .map_err(|e| anyhow!("tail switch: {e:?}"))?;
+        self.builder.position_at_end(trap_bb);
+        let trap = self
+            .module
+            .get_function("llvm.trap")
+            .ok_or_else(|| anyhow!("llvm.trap missing (compiler bug)"))?;
+        self.builder
+            .build_call(trap, &[], "tail.bad")
+            .map_err(|e| anyhow!("trap: {e:?}"))?;
+        self.builder
+            .build_unreachable()
+            .map_err(|e| anyhow!("unreachable: {e:?}"))?;
+        for ((tname, _), bb) in targets.iter().zip(case_blocks.iter()) {
+            self.builder.position_at_end(*bb);
+            let fv = *self
+                .functions
+                .get(tname)
+                .ok_or_else(|| anyhow!("function `{tname}` vanished (compiler bug)"))?;
+            let call = self
+                .builder
+                .build_call(fv, &args, "tail.icall")
+                .map_err(|e| anyhow!("tail call {tname}: {e:?}"))?;
+            call.set_tail_call(true);
+            match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::FloatValue(f)) => {
+                    self.builder
+                        .build_return(Some(&f))
+                        .map_err(|e| anyhow!("tail ret: {e:?}"))?;
+                }
+                other => {
+                    anyhow::bail!("function {tname} did not return f64: {other:?}")
+                }
+            }
+        }
+        // All paths return; park the builder on a fresh unreachable block
+        // so later `needs_terminator` checks see a terminated function.
+        // (Unreachable — never emitted because every case returns.)
+        let _ = Expression::NullLiteral;
+        self.prune_notes
+            .push(format!("tail call `return {name}(…)` (indirect, frame reused)"));
+        Ok(())
+    }
+
 
     pub(crate) fn compile_var_decl(&mut self, decl: &VariableDeclaration<'_>) -> Result<()> {
         use oxc_ast::ast::VariableDeclarationKind as Kind;
@@ -157,6 +348,7 @@ impl<'ctx> Gen<'ctx> {
                 },
             };
             let kind = match (&init_v, annotated) {
+                (Val::Func(_), _) => ValKind::Func,
                 (Val::Str(_), LangType::Str) | (Val::Str(_), LangType::Unknown) => ValKind::Str,
                 (Val::Str(_), _) => {
                     anyhow::bail!("cannot initialize `{name}` of non-string type with a string")
@@ -198,16 +390,22 @@ impl<'ctx> Gen<'ctx> {
                     Val::Arr(_) => ValKind::Arr,
                     Val::Obj { .. } => ValKind::Obj,
                     Val::Str(_) => ValKind::Str,
+                    Val::Func(_) => ValKind::Func,
                 };
                 if init_kind != fty {
                     anyhow::bail!("kind mismatch for generator local `{name}`");
                 }
                 match init_v {
-                    Val::Num(f) => {
+                    Val::Num(f) | Val::Func(f) => {
                         self.builder
                             .build_store(fp, f)
                             .map_err(|e| anyhow!("store {name}: {e:?}"))?;
-                        self.declare_var(name, Self::num_slot(fp));
+                        let kind = match init_v {
+                            Val::Func(_) => ValKind::Func,
+                            _ => ValKind::Num,
+                        };
+                        // f64 slots share allocas; kind travels in the map.
+                        self.declare_var(name, Self::ref_slot(fp, kind, None));
                     }
                     Val::Arr(p) => {
                         self.builder
@@ -244,6 +442,16 @@ impl<'ctx> Gen<'ctx> {
                         .build_store(alloca, f)
                         .map_err(|e| anyhow!("store {name}: {e:?}"))?;
                     self.declare_var(name, Self::num_slot(alloca));
+                }
+                Val::Func(f) => {
+                    if is_using {
+                        anyhow::bail!("`using {name}` needs an object with dispose() (got function)");
+                    }
+                    let alloca = self.alloca_entry(&name)?;
+                    self.builder
+                        .build_store(alloca, f)
+                        .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                    self.declare_var(name, Self::ref_slot(alloca, ValKind::Func, None));
                 }
                 Val::Arr(p) => {
                     if is_using {
@@ -513,7 +721,7 @@ impl<'ctx> Gen<'ctx> {
         let items: PointerValue<'ctx>;
         let vals: Option<PointerValue<'ctx>>;
         match self.compile_expression(&fs.right)? {
-            Val::Num(_) => anyhow::bail!("for-of needs an iterable (number[]/Set/Map)"),
+            Val::Num(_) | Val::Func(_) => anyhow::bail!("for-of needs an iterable (number[]/Set/Map)"),
             Val::Arr(p) => {
                 src_kind = ValKind::Num;
                 items = p;
@@ -577,7 +785,7 @@ impl<'ctx> Gen<'ctx> {
                         let a = self.alloca_ptr_entry(&name)?;
                         Self::ref_slot(a, ValKind::Str, None)
                     }
-                    ValKind::Obj => {
+                    ValKind::Obj | ValKind::Func => {
                         anyhow::bail!("for-of yields numbers or [k,v] pairs only")
                     }
                 };
@@ -673,7 +881,7 @@ impl<'ctx> Gen<'ctx> {
                     .build_store(varslot.ptr, pair)
                     .map_err(|e| anyhow!("for-of store: {e:?}"))?;
             }
-            ValKind::Obj => unreachable!("rejected above"),
+            ValKind::Obj | ValKind::Func => unreachable!("rejected above"),
             ValKind::Str => unreachable!("strings take the dedicated path"),
         }
         let body_d = self.scopes.len();
@@ -1005,6 +1213,7 @@ impl<'ctx> Gen<'ctx> {
     /// keys (planned with string values).
     pub(crate) fn compile_for_in(&mut self, fi: &ForInStatement<'_>) -> Result<()> {
         let base = match self.compile_expression(&fi.right)? {
+            Val::Func(_) => anyhow::bail!("for-in needs an object or array"),
             Val::Arr(p) => p,
             // Strings iterate indices like arrays (numeric, consistent).
             Val::Str(sptr) => {

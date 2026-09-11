@@ -207,6 +207,11 @@ impl Compiler {
             async_fns: HashSet::new(),
             async_cx: None,
             promise_shape: None,
+            func_ids: HashMap::new(),
+            func_arity: HashMap::new(),
+            func_names: Vec::new(),
+            func_returns_func: HashSet::new(),
+            func_called_params: HashMap::new(),
         };
         gen.declare_printf();
         if link_runtime {
@@ -343,6 +348,19 @@ pub(crate) struct Gen<'ctx> {
     pub(crate) async_cx: Option<bool>,
     /// Registered Promise value shape (lazy).
     pub(crate) promise_shape: Option<u32>,
+    /// First-class function ids: name → dense id (f64 payload at runtime).
+    /// Assigned at declare time; `let f = foo` / `return foo` emit the id
+    /// as a double, `f(...)` dispatches via a switch jump-table.
+    /// Captures unsupported — only top-level functions have ids.
+    pub(crate) func_ids: HashMap<String, u32>,
+    pub(crate) func_arity: HashMap<String, u32>,
+    pub(crate) func_names: Vec<String>,
+    /// Functions whose body returns a function value (factories).
+    /// Populated by pre-scan; indirect calls use it for result kinds.
+    pub(crate) func_returns_func: HashSet<String>,
+    /// Per-function params called as functions (`apply(f,x)` → {apply:{f}}).
+    /// Those slots are Func-typed at define time (no captures).
+    pub(crate) func_called_params: HashMap<String, Vec<String>>,
 }
 
 /// One live `using` binding: variable name + scope depth at declaration.
@@ -385,6 +403,10 @@ pub(crate) enum Val<'ctx> {
     Obj { ptr: PointerValue<'ctx>, shape: u32 },
     /// Heap string `{ len: i64, data: ptr i8 }` (arena, like arrays).
     Str(PointerValue<'ctx>),
+    /// First-class function reference: f64 holding the function id
+    /// (see `Gen::func_ids`). Same stack slot as `Num`, distinct kind
+    /// so `f(...)` dispatches instead of trapping as "not a number".
+    Func(FloatValue<'ctx>),
 }
 
 /// Storage kind of a variable slot.
@@ -394,6 +416,7 @@ pub(crate) enum ValKind {
     Arr,
     Obj,
     Str,
+    Func,
 }
 
 /// A variable slot: stack address + what it holds.
@@ -411,6 +434,18 @@ pub(crate) struct VarSlot<'ctx> {
 pub(crate) fn expect_num<'ctx>(v: Val<'ctx>, ctx: &str) -> Result<FloatValue<'ctx>> {
     match v {
         Val::Num(f) => Ok(f),
+        Val::Arr(_) => anyhow::bail!("{ctx}: expected number, found number[]"),
+        Val::Obj { .. } => anyhow::bail!("{ctx}: expected number, found object"),
+        Val::Str(_) => anyhow::bail!("{ctx}: expected number, found string (Number() converts)"),
+        Val::Func(_) => anyhow::bail!("{ctx}: expected number, found function"),
+    }
+}
+
+/// Require an f64 payload from a numeric-or-function value (call args,
+/// arithmetic on ids is rejected upstream; HOF plumbing uses this).
+pub(crate) fn expect_num_or_func<'ctx>(v: Val<'ctx>, ctx: &str) -> Result<FloatValue<'ctx>> {
+    match v {
+        Val::Num(f) | Val::Func(f) => Ok(f),
         Val::Arr(_) => anyhow::bail!("{ctx}: expected number, found number[]"),
         Val::Obj { .. } => anyhow::bail!("{ctx}: expected number, found object"),
         Val::Str(_) => anyhow::bail!("{ctx}: expected number, found string (Number() converts)"),
@@ -575,7 +610,7 @@ impl<'ctx> Gen<'ctx> {
     /// check, branchless), objects/arrays always truthy.
     pub(crate) fn to_number(&self, v: Val<'ctx>) -> Result<FloatValue<'ctx>> {
         match v {
-            Val::Num(f) => Ok(f),
+            Val::Num(f) | Val::Func(f) => Ok(f),
             Val::Arr(_) | Val::Obj { .. } => Ok(self.const_f64(1.0)),
             Val::Str(p) => {
                 let sty = crate::codegen::strvals::struct_ty(self);
@@ -933,6 +968,90 @@ impl<'ctx> Gen<'ctx> {
             }
         }
 
+        // Higher-order pre-scan (native first-class functions, no captures):
+        // - func params called as `p(...)` become Func-typed slots.
+        // - bodies with `return <func-name|func-param|factory()>` mark
+        //   the function as returning a function (f64 id ABI shared).
+        // Fixpoint so `a() { return b(); }` chains resolve.
+        {
+            use std::collections::{HashMap, HashSet};
+            // All plain function names (factories and targets).
+            let mut all_names: HashSet<String> = HashSet::new();
+            // (name -> (params, body stmts)) for plain fns only.
+            let mut bodies: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+            // We need AST access: rebuild from mods (name, f) pairs.
+            // Param lists and return-scan use the borrowed `f`.
+            let mut param_map: HashMap<String, Vec<String>> = HashMap::new();
+            for decls in mods.iter() {
+                for (name, f) in decls.fns.iter() {
+                    all_names.insert(name.clone());
+                    let ps: Vec<String> = f
+                        .params
+                        .items
+                        .iter()
+                        .map(|p| binding_name(&p.pattern))
+                        .collect();
+                    param_map.insert(name.clone(), ps);
+                }
+            }
+            // Called-param sets: name -> {params called as fns}.
+            let mut called_params: HashMap<String, HashSet<String>> = HashMap::new();
+            for decls in mods.iter() {
+                for (name, f) in decls.fns.iter() {
+                    let params = param_map.get(name).cloned().unwrap_or_default();
+                    let pset: HashSet<String> = params.iter().cloned().collect();
+                    let mut out = HashSet::new();
+                    if let Some(body) = &f.body {
+                        for s in body.statements.iter() {
+                            collect_called_params_stmt(s, &pset, &mut out);
+                        }
+                    }
+                    called_params.insert(name.clone(), out);
+                }
+            }
+            // Fixpoint returns-func.
+            let mut ret_func: HashSet<String> = HashSet::new();
+            loop {
+                let mut changed = false;
+                for decls in mods.iter() {
+                    for (name, f) in decls.fns.iter() {
+                        if ret_func.contains(name) {
+                            continue;
+                        }
+                        let params = param_map.get(name).cloned().unwrap_or_default();
+                        let cparams = called_params
+                            .get(name)
+                            .cloned()
+                            .unwrap_or_default();
+                        if let Some(body) = &f.body {
+                            let mut found = false;
+                            for s in body.statements.iter() {
+                                if stmt_returns_func_value(
+                                    s, &all_names, &ret_func, &params, &cparams,
+                                ) {
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if found {
+                                ret_func.insert(name.clone());
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            self.func_returns_func = ret_func;
+            self.func_called_params = called_params
+                .into_iter()
+                .map(|(k, v)| (k, v.into_iter().collect::<Vec<_>>()))
+                .collect();
+            let _ = &mut bodies;
+        }
+
         // Pass 1: declare.
         for (i, decls) in mods.iter().enumerate() {
             self.module_idx = i;
@@ -1088,6 +1207,13 @@ impl<'ctx> Gen<'ctx> {
                             .map_err(|e| anyhow!("store default: {e:?}"))?;
                         self.declare_var(canon.clone(), Self::num_slot(a));
                     }
+                    Val::Func(f) => {
+                        let a = self.alloca_entry(&canon)?;
+                        self.builder
+                            .build_store(a, f)
+                            .map_err(|e| anyhow!("store default: {e:?}"))?;
+                        self.declare_var(canon.clone(), Self::ref_slot(a, ValKind::Func, None));
+                    }
                     Val::Arr(arr) => {
                         let a = self.alloca_ptr_entry(&canon)?;
                         self.builder
@@ -1156,6 +1282,14 @@ impl<'ctx> Gen<'ctx> {
             .add_function(name, f64_ty.fn_type(&param_tys, false), None);
         self.mark_nounwind(fv);
         self.functions.insert(name.to_string(), fv);
+        // First-class id (dense, stable): `let f = foo` emits this id.
+        if !self.func_ids.contains_key(name) {
+            let id = self.func_names.len() as u32;
+            self.func_names.push(name.to_string());
+            self.func_ids.insert(name.to_string(), id);
+            self.func_arity
+                .insert(name.to_string(), f.params.items.len() as u32);
+        }
 
         for p in f.params.items.iter() {
             let pname = binding_name(&p.pattern);
@@ -1210,7 +1344,20 @@ impl<'ctx> Gen<'ctx> {
             self.builder
                 .build_store(alloca, param)
                 .map_err(|e| anyhow!("store param {pname}: {e:?}"))?;
-            self.declare_var(pname, Self::num_slot(alloca));
+            // HOF params called as `p(...)` are Func-typed (same f64
+            // slot, distinct kind so call sites dispatch).
+            let is_func_param = self
+                .func_called_params
+                .get(name)
+                .is_some_and(|v| v.iter().any(|q| q == &pname));
+            if is_func_param {
+                self.declare_var(
+                    pname,
+                    Self::ref_slot(alloca, ValKind::Func, None),
+                );
+            } else {
+                self.declare_var(pname, Self::num_slot(alloca));
+            }
         }
 
         let body = f
@@ -1257,6 +1404,218 @@ impl<'ctx> Gen<'ctx> {
             self.builder.position_at_end(bb);
         }
         Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Higher-order pre-scan walkers (no LLVM here — pure AST predicates).
+// A param called as `p(...)` anywhere in the body is Func-typed.
+// A `return` of a func name / func param / factory call marks the
+// function as returning a function (fixpoint in `compile_bundle`).
+// ---------------------------------------------------------------------------
+
+/// Collect params called as functions within one statement.
+fn collect_called_params_stmt<'a>(
+    stmt: &Statement<'a>,
+    params: &std::collections::HashSet<String>,
+    out: &mut std::collections::HashSet<String>,
+) {
+    match stmt {
+        Statement::BlockStatement(b) => {
+            for s in b.body.iter() {
+                collect_called_params_stmt(s, params, out);
+            }
+        }
+        Statement::ExpressionStatement(e) => {
+            collect_called_params_expr(&e.expression, params, out);
+        }
+        Statement::VariableDeclaration(d) => {
+            for v in d.declarations.iter() {
+                if let Some(e) = &v.init {
+                    collect_called_params_expr(e, params, out);
+                }
+            }
+        }
+        Statement::IfStatement(i) => {
+            collect_called_params_expr(&i.test, params, out);
+            collect_called_params_stmt(&i.consequent, params, out);
+            if let Some(a) = &i.alternate {
+                collect_called_params_stmt(a, params, out);
+            }
+        }
+        Statement::WhileStatement(w) => {
+            collect_called_params_expr(&w.test, params, out);
+            collect_called_params_stmt(&w.body, params, out);
+        }
+        Statement::DoWhileStatement(d) => {
+            collect_called_params_stmt(&d.body, params, out);
+            collect_called_params_expr(&d.test, params, out);
+        }
+        Statement::ForStatement(f) => {
+            if let Some(init) = &f.init {
+                if let Some(e) = init.as_expression() {
+                    collect_called_params_expr(e, params, out);
+                }
+            }
+            if let Some(t) = &f.test {
+                collect_called_params_expr(t, params, out);
+            }
+            if let Some(u) = &f.update {
+                collect_called_params_expr(u, params, out);
+            }
+            collect_called_params_stmt(&f.body, params, out);
+        }
+        Statement::ForOfStatement(f) => {
+            collect_called_params_expr(&f.right, params, out);
+            collect_called_params_stmt(&f.body, params, out);
+        }
+        Statement::ForInStatement(f) => {
+            collect_called_params_expr(&f.right, params, out);
+            collect_called_params_stmt(&f.body, params, out);
+        }
+        Statement::ReturnStatement(r) => {
+            if let Some(e) = &r.argument {
+                collect_called_params_expr(e, params, out);
+            }
+        }
+        Statement::SwitchStatement(s) => {
+            collect_called_params_expr(&s.discriminant, params, out);
+            for c in s.cases.iter() {
+                if let Some(t) = &c.test {
+                    collect_called_params_expr(t, params, out);
+                }
+                for st in c.consequent.iter() {
+                    collect_called_params_stmt(st, params, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Collect params called as functions within one expression.
+fn collect_called_params_expr<'a>(
+    expr: &Expression<'a>,
+    params: &std::collections::HashSet<String>,
+    out: &mut std::collections::HashSet<String>,
+) {
+    match expr {
+        Expression::Identifier(id) => {
+            let _ = (id, params, out);
+        }
+        Expression::CallExpression(c) => {
+            if let Expression::Identifier(id) = &c.callee {
+                if params.contains(id.name.as_str()) {
+                    out.insert(id.name.as_str().to_string());
+                }
+            }
+            // Recurse into callee (member chains) + args.
+            collect_called_params_expr(&c.callee, params, out);
+            for a in c.arguments.iter() {
+                if let Some(e) = a.as_expression() {
+                    collect_called_params_expr(e, params, out);
+                }
+            }
+        }
+        Expression::BinaryExpression(b) => {
+            collect_called_params_expr(&b.left, params, out);
+            collect_called_params_expr(&b.right, params, out);
+        }
+        Expression::LogicalExpression(l) => {
+            collect_called_params_expr(&l.left, params, out);
+            collect_called_params_expr(&l.right, params, out);
+        }
+        Expression::UnaryExpression(u) => {
+            collect_called_params_expr(&u.argument, params, out);
+        }
+        Expression::UpdateExpression(u) => {
+            if let SimpleAssignmentTarget::AssignmentTargetIdentifier(id) = &u.argument {
+                let _ = id;
+            }
+        }
+        Expression::AssignmentExpression(a) => {
+            collect_called_params_expr(&a.right, params, out);
+        }
+        Expression::ConditionalExpression(c) => {
+            collect_called_params_expr(&c.test, params, out);
+            collect_called_params_expr(&c.consequent, params, out);
+            collect_called_params_expr(&c.alternate, params, out);
+        }
+        Expression::ArrayExpression(a) => {
+            for el in a.elements.iter() {
+                if let Some(e) = el.as_expression() {
+                    collect_called_params_expr(e, params, out);
+                }
+            }
+        }
+        Expression::AwaitExpression(a) => {
+            collect_called_params_expr(&a.argument, params, out);
+        }
+        Expression::ParenthesizedExpression(p) => {
+            collect_called_params_expr(&p.expression, params, out);
+        }
+        Expression::TSAsExpression(e) => {
+            collect_called_params_expr(&e.expression, params, out);
+        }
+        Expression::SequenceExpression(s) => {
+            for e in s.expressions.iter() {
+                collect_called_params_expr(e, params, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Does this statement contain a `return` of a function value?
+fn stmt_returns_func_value<'a>(
+    stmt: &Statement<'a>,
+    fn_names: &std::collections::HashSet<String>,
+    ret_func: &std::collections::HashSet<String>,
+    params: &[String],
+    called_params: &std::collections::HashSet<String>,
+) -> bool {
+    match stmt {
+        Statement::ReturnStatement(r) => match &r.argument {
+            Some(Expression::Identifier(id)) => {
+                let n = id.name.as_str();
+                fn_names.contains(n) || called_params.contains(n)
+            }
+            Some(Expression::CallExpression(c)) => match &c.callee {
+                Expression::Identifier(id) => ret_func.contains(id.name.as_str()),
+                _ => false,
+            },
+            _ => false,
+        },
+        Statement::BlockStatement(b) => b.body.iter().any(|s| {
+            stmt_returns_func_value(s, fn_names, ret_func, params, called_params)
+        }),
+        Statement::IfStatement(i) => {
+            stmt_returns_func_value(&i.consequent, fn_names, ret_func, params, called_params)
+                || i.alternate.as_ref().is_some_and(|a| {
+                    stmt_returns_func_value(a, fn_names, ret_func, params, called_params)
+                })
+        }
+        Statement::WhileStatement(w) => {
+            stmt_returns_func_value(&w.body, fn_names, ret_func, params, called_params)
+        }
+        Statement::DoWhileStatement(d) => {
+            stmt_returns_func_value(&d.body, fn_names, ret_func, params, called_params)
+        }
+        Statement::ForStatement(f) => {
+            stmt_returns_func_value(&f.body, fn_names, ret_func, params, called_params)
+        }
+        Statement::ForOfStatement(f) => {
+            stmt_returns_func_value(&f.body, fn_names, ret_func, params, called_params)
+        }
+        Statement::ForInStatement(f) => {
+            stmt_returns_func_value(&f.body, fn_names, ret_func, params, called_params)
+        }
+        Statement::SwitchStatement(s) => s.cases.iter().any(|c| {
+            c.consequent.iter().any(|st| {
+                stmt_returns_func_value(st, fn_names, ret_func, params, called_params)
+            })
+        }),
+        _ => false,
     }
 }
 
