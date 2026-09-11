@@ -4,10 +4,10 @@ use std::{collections::HashMap, error::Error, fmt};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    AssignmentOperator as OxcAssignment, AssignmentTarget, BindingPattern, Expression,
-    ForStatementInit, Function, IdentifierReference, ObjectPropertyKind,
-    PropertyKind as OxcPropertyKind, SimpleAssignmentTarget, Statement, VariableDeclaration,
-    VariableDeclarationKind,
+    ArrowFunctionBody, ArrowFunctionExpression, AssignmentOperator as OxcAssignment,
+    AssignmentTarget, BindingPattern, Expression, ForStatementInit, FormalParameters, Function,
+    FunctionBody, IdentifierReference, ObjectPropertyKind, PropertyKind as OxcPropertyKind,
+    SimpleAssignmentTarget, Statement, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_parser::Parser;
 use oxc_semantic::{Scoping, SemanticBuilder};
@@ -376,44 +376,14 @@ impl<'a> Lowerer<'a> {
             .body
             .as_ref()
             .ok_or_else(|| ResolveError::unsupported("ambient function", function.span))?;
-        if function.params.rest.is_some() {
-            return Err(ResolveError::unsupported(
-                "rest parameter",
-                function.params.span,
-            ));
-        }
         let scope = self.scope(function.scope_id())?;
         let binding = function
             .id
             .as_ref()
             .map(|identifier| self.binding(identifier.symbol_id(), BindingKind::Function))
             .transpose()?;
-        let parameters = function
-            .params
-            .items
-            .iter()
-            .map(|parameter| {
-                if parameter.initializer.is_some() {
-                    return Err(ResolveError::unsupported(
-                        "default parameter",
-                        parameter.span,
-                    ));
-                }
-                self.simple_binding(&parameter.pattern, BindingKind::Parameter)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let statements = self.in_scope(scope, |lowerer| {
-            let mut statements = Vec::new();
-            for statement in &body.statements {
-                statements.extend(lowerer.lower_statement(statement)?);
-            }
-            Ok(statements)
-        })?;
-        let body_id = self.program.add_statement(ts_hir::Statement {
-            span: self.span(body.span),
-            scope,
-            kind: StatementKind::Block(statements),
-        });
+        let parameters = self.lower_parameters(&function.params)?;
+        let body_id = self.lower_function_body(body, scope)?;
         Ok(self.program.add_function(ts_hir::Function {
             name: function
                 .id
@@ -429,6 +399,86 @@ impl<'a> Lowerer<'a> {
                 generator: function.generator,
                 arrow: false,
             },
+        }))
+    }
+
+    fn lower_arrow(
+        &mut self,
+        arrow: &ArrowFunctionExpression<'_>,
+    ) -> Result<ts_hir::FunctionId, ResolveError> {
+        let scope = self.scope(arrow.scope_id())?;
+        let parameters = self.lower_parameters(&arrow.params)?;
+        let body = if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
+            self.lower_function_body(body, scope)?
+        } else {
+            let expression = arrow.body.as_expression().ok_or_else(|| {
+                ResolveError::unsupported("arrow function body", arrow.body.span())
+            })?;
+            let value = self.in_scope(scope, |lowerer| lowerer.lower_expression(expression))?;
+            let return_statement = self.program.add_statement(ts_hir::Statement {
+                span: self.span(expression.span()),
+                scope,
+                kind: StatementKind::Return(Some(value)),
+            });
+            self.program.add_statement(ts_hir::Statement {
+                span: self.span(arrow.body.span()),
+                scope,
+                kind: StatementKind::Block(vec![return_statement]),
+            })
+        };
+        Ok(self.program.add_function(ts_hir::Function {
+            name: None,
+            span: self.span(arrow.span),
+            scope,
+            binding: None,
+            parameters,
+            body,
+            flags: FunctionFlags {
+                async_: arrow.r#async,
+                generator: false,
+                arrow: true,
+            },
+        }))
+    }
+
+    fn lower_parameters(
+        &mut self,
+        parameters: &FormalParameters<'_>,
+    ) -> Result<Vec<BindingId>, ResolveError> {
+        if parameters.rest.is_some() {
+            return Err(ResolveError::unsupported("rest parameter", parameters.span));
+        }
+        parameters
+            .items
+            .iter()
+            .map(|parameter| {
+                if parameter.initializer.is_some() {
+                    return Err(ResolveError::unsupported(
+                        "default parameter",
+                        parameter.span,
+                    ));
+                }
+                self.simple_binding(&parameter.pattern, BindingKind::Parameter)
+            })
+            .collect()
+    }
+
+    fn lower_function_body(
+        &mut self,
+        body: &FunctionBody<'_>,
+        scope: ScopeId,
+    ) -> Result<StatementId, ResolveError> {
+        let statements = self.in_scope(scope, |lowerer| {
+            let mut statements = Vec::new();
+            for statement in &body.statements {
+                statements.extend(lowerer.lower_statement(statement)?);
+            }
+            Ok(statements)
+        })?;
+        Ok(self.program.add_statement(ts_hir::Statement {
+            span: self.span(body.span),
+            scope,
+            kind: StatementKind::Block(statements),
         }))
     }
 
@@ -467,6 +517,9 @@ impl<'a> Lowerer<'a> {
             Expression::CallExpression(call) if !call.optional => self.lower_call(call)?,
             Expression::FunctionExpression(function) => {
                 ExpressionKind::Function(self.lower_function(function)?)
+            }
+            Expression::ArrowFunctionExpression(arrow) => {
+                ExpressionKind::Function(self.lower_arrow(arrow)?)
             }
             Expression::ComputedMemberExpression(member) => ExpressionKind::Member {
                 object: self.lower_expression(&member.object)?,
@@ -1008,6 +1061,23 @@ mod tests {
             ExpressionKind::Call { arguments, .. }
                 if arguments.iter().any(|argument| matches!(argument, CallArgument::Spread(_)))
         )));
+        hir.verify().unwrap();
+    }
+
+    #[test]
+    fn lowers_concise_and_block_arrow_functions() {
+        let hir = resolve_source(
+            "const offset = 2; const concise = (value: number) => value + offset; const block = (value: number) => { return value; };",
+            "test.ts",
+        )
+        .unwrap();
+
+        assert_eq!(hir.functions.len(), 2);
+        assert!(hir.functions.iter().all(|function| function.flags.arrow));
+        assert!(hir
+            .functions
+            .iter()
+            .all(|function| function.binding.is_none()));
         hir.verify().unwrap();
     }
 }

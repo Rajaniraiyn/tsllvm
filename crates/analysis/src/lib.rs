@@ -439,4 +439,23 @@ mod tests {
         assert!(facts.callees(run).is_empty());
         assert!(facts.has_dynamic_calls(run));
     }
+
+    #[test]
+    fn resolves_immediately_invoked_arrow() {
+        let hir = ts_resolver::resolve_source(
+            "function run() { return ((value) => value)(1); } run();",
+            "test.js",
+        )
+        .unwrap();
+        let facts = analyze_calls(&hir).unwrap();
+        let run = function_named(&hir, "run");
+        let arrow = hir
+            .functions
+            .iter()
+            .position(|function| function.flags.arrow)
+            .map(FunctionId::from_index)
+            .unwrap();
+
+        assert_eq!(facts.callees(run), &[arrow]);
+    }
 }
