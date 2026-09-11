@@ -25,6 +25,7 @@ use oxc_ast::ast::{
 use super::heap;
 use super::shape::{self, Shape};
 use super::{binding_name, expect_num, Gen, Val, ValKind};
+use crate::codegen::argument_to_expression;
 
 /// Lowered class: shape + entry-point names (mangled `Class$method`).
 /// Names (not values) are stored so no lifetime transmutes are needed;
@@ -253,7 +254,7 @@ fn inventory<'a>(c: &'a Class<'a>) -> Result<Methods<'a>> {
     Ok(Methods { ctor, methods })
 }
 
-fn mangled(class: &str, method: &str) -> String {
+pub(crate) fn mangled(class: &str, method: &str) -> String {
     format!("{class}${method}")
 }
 
@@ -352,6 +353,11 @@ fn define_with_this(
     let saved_escaped = std::mem::take(&mut gen.escaped);
     let saved_using = std::mem::take(&mut gen.using_stack);
     let saved_async = gen.async_cx.replace(f.map_or(false, |x| x.r#async));
+    // Fresh method frame: outer try/return state never applies (throws
+    // propagate via the flag; `this` is rebound below).
+    let saved_try = std::mem::take(&mut gen.try_frames);
+    let saved_ret_slot = gen.ret_slot.take();
+    let saved_ret_through = gen.ret_through_bb.take();
     gen.push_scope();
 
     let this = fv
@@ -436,6 +442,9 @@ fn define_with_this(
     gen.escaped = saved_escaped;
     gen.using_stack = saved_using;
     gen.async_cx = saved_async;
+    gen.try_frames = saved_try;
+    gen.ret_slot = saved_ret_slot;
+    gen.ret_through_bb = saved_ret_through;
     if let Some(bb) = caller_block {
         gen.builder.position_at_end(bb);
     }
@@ -491,11 +500,93 @@ fn val_kind_of(v: &Val<'_>) -> ValKind {
 }
 
 /// Lower `new C(args)` — alloc + zero-fill + ctor.
+/// Ensure the synthesized builtin `Error`-family shape exists, returning
+/// its shape id. Shared with `lower_new_error` so `catch` payload shapes
+/// resolve even before any `new Error()` is lowered.
+pub(crate) fn ensure_error_shape(gen: &mut Gen<'_>, cname: &str) -> u32 {
+    if let Some(info) = gen.classes.get(cname) {
+        return info.shape;
+    }
+    let shape_id = gen.shapes.len() as u32;
+    gen.shapes.push(shape::Shape {
+        fields: vec![
+            shape::Field {
+                name: "message".to_string(),
+                kind: ValKind::Str,
+                shape: None,
+            },
+            shape::Field {
+                name: "name".to_string(),
+                kind: ValKind::Str,
+                shape: None,
+            },
+        ],
+        class: Some(cname.to_string()),
+    });
+    gen.classes.insert(
+        cname.to_string(),
+        ClassInfo {
+            name: cname.to_string(),
+            shape: shape_id,
+            abstract_: false,
+            has_ctor: false,
+        },
+    );
+    gen.prune_notes
+        .push(format!("synthesized builtin class `{cname}`"));
+    shape_id
+}
+
+/// Builtin `Error` family: `{name: "TypeError", message: "..."}`.
+/// `new Error()` / `new Error(x)` (ToString(x)); extra args ignored.
+/// Registered in the class table on first use (shape shared after).
+pub(crate) fn lower_new_error<'ctx>(
+    gen: &mut Gen<'ctx>,
+    cname: &str,
+    args: &[oxc_ast::ast::Argument<'_>],
+) -> Result<Val<'ctx>> {
+    if args.len() > 1 {
+        anyhow::bail!("new {cname}() takes 0–1 arguments");
+    }
+    let shape_id = match gen.classes.get(cname) {
+        Some(info) => info.shape,
+        None => ensure_error_shape(gen, cname),
+    };
+    let struct_ty = gen.shapes[shape_id as usize].llvm_ty(gen);
+    let size = struct_ty.size_of().expect("error sized");
+    let base = heap::ts_alloc(gen, size, "new.error")?;
+    // message = ToString(arg0 ?? "").
+    let msg = match args.first() {
+        Some(a) => {
+            let e = argument_to_expression(a)?;
+            let v = gen.compile_expression(e)?;
+            crate::codegen::strvals::to_str_ptr(gen, v)?
+        }
+        None => crate::codegen::strvals::lower_literal_raw(gen, "")?,
+    };
+    let msg_p = shape::field_ptr(gen, struct_ty, base, 0, "err.msg.p")?;
+    gen.builder
+        .build_store(msg_p, msg)
+        .map_err(|e| anyhow!("error store: {e:?}"))?;
+    let name_p = shape::field_ptr(gen, struct_ty, base, 1, "err.name.p")?;
+    let name_s = crate::codegen::strvals::lower_literal_raw(gen, cname)?;
+    gen.builder
+        .build_store(name_p, name_s)
+        .map_err(|e| anyhow!("error store: {e:?}"))?;
+    Ok(Val::Obj { ptr: base, shape: shape_id })
+}
+
 pub(crate) fn lower_new<'ctx>(
     gen: &mut Gen<'ctx>,
     cname: &str,
     args: &[oxc_ast::ast::Argument<'_>],
 ) -> Result<Val<'ctx>> {
+    // Builtin `Error` (and friends): synthesized `{name, message}` shape,
+    // registered once in the class table so field access, `catch` payload
+    // shapes, and `toString` all work uniformly with user classes.
+    if matches!(cname, "Error" | "TypeError" | "RangeError" | "SyntaxError") {
+        return lower_new_error(gen, cname, args);
+    }
     let info = gen
         .classes
         .get(cname)
@@ -550,6 +641,9 @@ pub(crate) fn lower_new<'ctx>(
         gen.builder
             .build_call(ctor, &call_args, "ctor")
             .map_err(|e| anyhow!("ctor call: {e:?}"))?;
+        if gen.method_may_throw.contains(&ctor_name) {
+            gen.emit_throw_check()?;
+        }
     } else if !args.is_empty() {
         anyhow::bail!("class `{cname}` takes no constructor arguments");
     }
@@ -591,6 +685,11 @@ pub(crate) fn lower_method_call<'ctx>(
         .builder
         .build_call(mv, &call_args, "mcall")
         .map_err(|e| anyhow!("method call: {e:?}"))?;
+    // Throwing methods route onward (methods never hold try frames —
+    // `try` inside methods is planned separately).
+    if gen.method_may_throw.contains(&mv_name) {
+        gen.emit_throw_check()?;
+    }
     match call.try_as_basic_value().basic() {
         Some(BasicValueEnum::FloatValue(f)) => Ok(Val::Num(f)),
         other => anyhow::bail!("method did not return f64: {other:?}"),

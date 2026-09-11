@@ -2133,6 +2133,17 @@ impl<'ctx> Gen<'ctx> {
                 other => anyhow::bail!("async function `{callee_name}` did not return ptr: {other:?}"),
             };
         }
+        // May-throw callees route to handlers/propagation. Pre-scanned
+        // declarations missing from the set are clean; synthetics not
+        // yet registered (ordering gaps) check conservatively.
+        let may = if self.func_param_kinds.contains_key(&qual) {
+            self.fn_may_throw.contains(&qual)
+        } else {
+            true
+        };
+        if may {
+            self.emit_throw_check()?;
+        }
         self.call_result(&qual, callee_name, call)
     }
 
@@ -2467,9 +2478,7 @@ impl<'ctx> Gen<'ctx> {
             .map_err(|e| anyhow!("func switch: {e:?}"))?;
         // Trap on unknown id (loud, never silent fallthrough).
         self.builder.position_at_end(trap_bb);
-        let trap = self.module.get_function("llvm.trap").ok_or_else(|| {
-            anyhow!("llvm.trap missing (compiler bug)")
-        })?;
+        let trap = crate::codegen::heap::trap_fn(self);
         self.builder
             .build_call(trap, &[], "find.bad")
             .map_err(|e| anyhow!("trap: {e:?}"))?;
@@ -2505,6 +2514,19 @@ impl<'ctx> Gen<'ctx> {
             anyhow::bail!("indirect call `{what}(…)` mixes f64/ptr returns (compiler bug)");
         }
         self.builder.position_at_end(merge_bb);
+        // Throwing candidates route onward (unwind or propagate); the
+        // flag persists, so one post-merge check covers all cases.
+        // Pre-scanned declarations missing from the set are clean;
+        // unregistered synthetics check conservatively.
+        // NOTE: the phi lives in merge_bb (predecessors are the case
+        // blocks) and the check splits merge->cont after it.
+        let may = targets.iter().any(|t| {
+            if self.func_param_kinds.contains_key(t) {
+                self.fn_may_throw.contains(t)
+            } else {
+                true
+            }
+        });
         if ret0 == ValKind::Num {
             let phi = self
                 .builder
@@ -2518,10 +2540,14 @@ impl<'ctx> Gen<'ctx> {
                 .map(|(v, b)| (v as &dyn inkwell::values::BasicValue<'ctx>, *b))
                 .collect();
             phi.add_incoming(&refs);
-            match phi.as_basic_value() {
-                BasicValueEnum::FloatValue(f) => Ok(Val::Num(f)),
+            let val = match phi.as_basic_value() {
+                BasicValueEnum::FloatValue(f) => f,
                 other => anyhow::bail!("func phi not f64: {other:?}"),
+            };
+            if may {
+                self.emit_throw_check()?;
             }
+            Ok(Val::Num(val))
         } else {
             let ptr_ty = self.context.ptr_type(AddressSpace::default());
             let phi = self
@@ -2536,18 +2562,22 @@ impl<'ctx> Gen<'ctx> {
                 .map(|(v, b)| (v as &dyn inkwell::values::BasicValue<'ctx>, *b))
                 .collect();
             phi.add_incoming(&refs);
-            match phi.as_basic_value() {
-                BasicValueEnum::PointerValue(p) => match ret0 {
-                    ValKind::Str => Ok(Val::Str(p)),
-                    ValKind::Arr => Ok(Val::Arr(p)),
-                    ValKind::Func => Ok(Val::Func(p)),
-                    ValKind::Obj => Ok(Val::Obj {
-                        ptr: p,
-                        shape: ret_shape.expect("obj shape"),
-                    }),
-                    ValKind::Num => unreachable!(),
-                },
+            let p = match phi.as_basic_value() {
+                BasicValueEnum::PointerValue(p) => p,
                 other => anyhow::bail!("func phi not ptr: {other:?}"),
+            };
+            if may {
+                self.emit_throw_check()?;
+            }
+            match ret0 {
+                ValKind::Str => Ok(Val::Str(p)),
+                ValKind::Arr => Ok(Val::Arr(p)),
+                ValKind::Func => Ok(Val::Func(p)),
+                ValKind::Obj => Ok(Val::Obj {
+                    ptr: p,
+                    shape: ret_shape.expect("obj shape"),
+                }),
+                ValKind::Num => unreachable!(),
             }
         }
     }

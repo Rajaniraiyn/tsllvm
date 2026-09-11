@@ -125,6 +125,39 @@ impl<'ctx> Gen<'ctx> {
                         }
                     }
                 }
+                // Tail calls never cross try/finally boundaries (handlers
+                // must run in this frame — plain call + check instead).
+                let in_try = !self.try_frames.is_empty();
+                if !in_try {
+                    if let Some(e) = &rs.argument {
+                        if let Expression::CallExpression(ce) = e {
+                            if let Expression::Identifier(id) = &ce.callee {
+                                let name = id.name.as_str().to_string();
+                                // A Func-typed binding (local, param, capture)
+                                // wins over any global of the same name.
+                                let is_local_func = self
+                                    .boxes
+                                    .contains_key(&name)
+                                    || matches!(
+                                        self.vars.get(&name),
+                                        Some(s) if s.kind == ValKind::Func
+                                    );
+                                if is_local_func {
+                                    return self.return_tail_call(&name, ce, true);
+                                }
+                                if let Some(_q) = self.resolve_fn(&name) {
+                                    // Only plain calls tail-convert (generators
+                                    // build state, async wraps promises).
+                                    if !self.generators.contains(&name)
+                                        && !self.async_fns.contains(&name)
+                                    {
+                                        return self.return_tail_call(&name, ce, false);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 let qual = self.current_qual.clone().ok_or_else(|| {
                     anyhow!("return outside a function (compiler bug)")
                 })?;
@@ -135,6 +168,9 @@ impl<'ctx> Gen<'ctx> {
                     .unwrap_or(ValKind::Num);
                 let ret: BasicValueEnum<'ctx> = match &rs.argument {
                     Some(e) => {
+                        // Tail calls never cross finally boundaries (the
+                        // frame must run handlers — plain call instead).
+                        // Checked below via try_frames.
                         let compiled = self.compile_expression(e)?;
                         self.check_return_kind(&qual, expected, compiled)?
                     }
@@ -145,6 +181,17 @@ impl<'ctx> Gen<'ctx> {
                 };
                 // `return` abandons every scope: dispose everything live.
                 self.dispose_to(0)?;
+                // Finally interception: stash the value and run handlers.
+                if let Some(frb) = self.try_frames.iter().rev().find_map(|f| f.fin_ret_bb) {
+                    let slot = self.ret_slot.expect("ret slot with finally");
+                    self.builder
+                        .build_store(slot, ret)
+                        .map_err(|e| anyhow!("ret stash: {e:?}"))?;
+                    self.builder
+                        .build_unconditional_branch(frb)
+                        .map_err(|e| anyhow!("ret finally: {e:?}"))?;
+                    return Ok(());
+                }
                 self.builder
                     .build_return(Some(&ret))
                     .map_err(|e| anyhow!("return: {e:?}"))?;
@@ -157,18 +204,420 @@ impl<'ctx> Gen<'ctx> {
             Statement::ForStatement(fs) => self.compile_for(fs),
             Statement::ForOfStatement(fs) => self.compile_for_of(fs),
             Statement::ForInStatement(fi) => self.compile_for_in(fi),
+            Statement::ThrowStatement(ts) => self.compile_throw(ts),
+            Statement::TryStatement(ts) => self.compile_try(ts),
             Statement::BreakStatement(_) | Statement::ContinueStatement(_) => {
                 anyhow::bail!("break/continue only inside for/while")
             }
-            Statement::TryStatement(_)
-            | Statement::ThrowStatement(_)
-            | Statement::LabeledStatement(_)
+            Statement::LabeledStatement(_)
             | Statement::WithStatement(_) => {
                 anyhow::bail!("unsupported statement in V0: {}", stmt_name(stmt))
             }
             _ if is_erasable(stmt) => Ok(()),
             _ => anyhow::bail!("unsupported statement in V0: {}", stmt_name(stmt)),
         }
+    }
+    /// `throw expr` — store the payload, raise the flag, and unwind the
+    /// current frame (plain functions/methods return dummies, main traps,
+    /// async converts to rejection). Generators cannot throw (planned).
+    pub(crate) fn compile_throw(&mut self, ts: &ThrowStatement<'_>) -> Result<()> {
+        if self.state_mode.is_some() {
+            anyhow::bail!("throw inside generators needs resumable unwinding (planned)");
+        }
+        // Payloads escape to globals — never stack-promote them.
+        let v = self.with_stack_hint(false, |g| {
+            g.compile_expression(&ts.argument)
+        })?;
+        if self.async_cx == Some(true) {
+            // Async throw = rejection (promise ABI carries numbers).
+            let f = match v {
+                Val::Num(f) => f,
+                _ => anyhow::bail!(
+                    "async throw of {} needs Number() conversion (promise values are f64)",
+                    kind_name(kind_of_val(&v)),
+                ),
+            };
+            match crate::codegen::promise::new_rejected(self, f)? {
+                Val::Obj { ptr, .. } => {
+                    self.builder
+                        .build_return(Some(&ptr))
+                        .map_err(|e| anyhow!("throw ret: {e:?}"))?;
+                }
+                _ => unreachable!("new_rejected returns objects"),
+            }
+            return Ok(());
+        }
+        self.store_throw(v)?;
+        // Unwind this frame: try frames route inward, otherwise propagate.
+        if self.try_frames.is_empty() {
+            self.dispose_to(0)?;
+            let fname = self
+                .builder
+                .get_insert_block()
+                .and_then(|b| b.get_parent())
+                .map(|f| f.get_name().to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if fname == "main" {
+                self.uncaught_trap()?;
+            } else {
+                let dummy = self.dummy_for_context()?;
+                self.builder
+                    .build_return(Some(&dummy))
+                    .map_err(|e| anyhow!("throw ret: {e:?}"))?;
+            }
+        } else {
+            let unwind = self.try_frames.last().copied().expect("frame").unwind_bb;
+            self.dispose_to(self.try_frames.last().copied().expect("frame").depth)?;
+            self.builder
+                .build_unconditional_branch(unwind)
+                .map_err(|e| anyhow!("throw br: {e:?}"))?;
+        }
+        Ok(())
+    }
+
+    /// `try { B } catch(e) { C } finally { F }` — explicit landing pads
+    /// (no LLVM EH): may-throw calls in `B` branch to `unwind` on flag-set;
+    /// unwind disposes, runs `F`, then enters `C` (flag cleared, payload
+    /// bound) or propagates. `F` also runs on normal completion, after
+    /// `C`, and on `return` interception. `break`/`continue` across a
+    /// `finally` boundary bail loudly (planned).
+    pub(crate) fn compile_try(&mut self, ts: &TryStatement<'_>) -> Result<()> {
+        // Async `try/catch` around awaits is the core npm pattern (sync
+        // throws + rejection conversions both unwind to handlers). Only
+        // `finally` is excluded: return-interception would need
+        // promise-wrapped slots (planned).
+        if self.async_cx == Some(true) && ts.finalizer.is_some() {
+            anyhow::bail!(
+                "try/finally inside async needs promise-aware return interception (planned — use .catch() chains or drop the finally)"
+            );
+        }
+        if self.state_mode.is_some() {
+            anyhow::bail!("try inside generators needs resumable unwinding (planned)");
+        }
+        let parent = self.current_fn()?;
+        let has_catch = ts.handler.is_some();
+        let has_finally = ts.finalizer.is_some();
+        if !has_catch && !has_finally {
+            anyhow::bail!("try without catch/finally handles nothing");
+        }
+        // Catch signature from payloads that can reach it (direct throws
+        // in the body + may-throw callees' signatures, joined).
+        let catch_info = if let Some(h) = &ts.handler {
+            let name = match &h.param {
+                Some(p) => {
+                    let bn = binding_name(&p.pattern);
+                    if bn == "<destructuring-unsupported>" {
+                        anyhow::bail!("destructuring catch params need binding patterns (planned)");
+                    }
+                    Some(bn)
+                }
+                None => None,
+            };
+            Some(self.catch_signature(&ts.block.body, name)?)
+        } else {
+            None
+        };
+        // Blocks: body → unwind → finally/catch → end. Created upfront so
+        // calls in the body can target them.
+        let body_bb = self.context.append_basic_block(parent, "try.body");
+        let unwind_bb = self.context.append_basic_block(parent, "try.unwind");
+        let fin_norm_bb = has_finally.then(|| {
+            self.context.append_basic_block(parent, "try.fin.norm")
+        });
+        let catch_bb = has_catch.then(|| {
+            self.context.append_basic_block(parent, "try.catch")
+        });
+        let fin_catch_bb = (has_catch && has_finally).then(|| {
+            self.context.append_basic_block(parent, "try.fin.catch")
+        });
+        let fin_unwind_bb = has_finally.then(|| {
+            self.context.append_basic_block(parent, "try.fin.unwind")
+        });
+        let end_bb = self.context.append_basic_block(parent, "try.end");
+        let depth = self.scopes.len();
+        // Return interception needs a finally-entry + shared slot.
+        let fin_ret_bb = has_finally.then(|| {
+            self.context.append_basic_block(parent, "try.fin.ret")
+        });
+        if has_finally && self.ret_slot.is_none() {
+            // Shared per-function slot (single-shot per return): f64 for
+            // numeric contexts (main/methods/Num), ptr otherwise.
+            let rk = self
+                .current_qual
+                .clone()
+                .and_then(|q| self.func_ret_kind.get(&q).copied())
+                .unwrap_or(ValKind::Num);
+            let slot = match rk {
+                ValKind::Num => self.alloca_entry("try.ret.num")?,
+                ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func => {
+                    self.alloca_ptr_entry("try.ret.ptr")?
+                }
+            };
+            self.ret_slot = Some(slot);
+            if self.ret_through_bb.is_none() {
+                let rb = self.context.append_basic_block(parent, "try.ret.through");
+                self.ret_through_bb = Some(rb);
+            }
+        }
+        // Push the frame BEFORE lowering the body (calls route here).
+        let frame = TryFrame {
+            unwind_bb,
+            fin_ret_bb,
+            has_finally,
+            depth,
+        };
+        self.try_frames.push(frame);
+        // Body.
+        self.builder
+            .build_unconditional_branch(body_bb)
+            .map_err(|e| anyhow!("try entry: {e:?}"))?;
+        self.builder.position_at_end(body_bb);
+        self.push_scope();
+        for s in ts.block.body.iter() {
+            self.compile_statement(s)?;
+            if !self.needs_terminator() {
+                break;
+            }
+        }
+        if self.needs_terminator() {
+            if let Some(fbb) = fin_norm_bb {
+                self.builder
+                    .build_unconditional_branch(fbb)
+                    .map_err(|e| anyhow!("try norm: {e:?}"))?;
+            } else {
+                self.builder
+                    .build_unconditional_branch(end_bb)
+                    .map_err(|e| anyhow!("try end: {e:?}"))?;
+            }
+        }
+        self.pop_scope();
+        // Pop before emitting handlers: throws inside catch/finally
+        // bodies belong to the OUTER context (rethrow replaces; a
+        // finally throw skips this try's own catch per spec).
+        self.try_frames.pop();
+        // Normal-path finally.
+        if let (Some(fbb), Some(f)) = (fin_norm_bb, &ts.finalizer) {
+            self.builder.position_at_end(fbb);
+            self.push_scope();
+            for s in f.body.iter() {
+                self.compile_statement(s)?;
+                if !self.needs_terminator() {
+                    break;
+                }
+            }
+            self.pop_scope();
+            if self.needs_terminator() {
+                self.builder
+                    .build_unconditional_branch(end_bb)
+                    .map_err(|e| anyhow!("try fin norm: {e:?}"))?;
+            }
+        }
+        // Unwind: dispose to the try depth, run finally, then catch,
+        // outer-unwind, or propagate (in that priority).
+        // NOTE: the frame is already popped (see above) — `try_frames`
+        // here means strictly-outer frames.
+        let unwind_next = |gen: &mut Self| -> Result<()> {
+            if catch_bb.is_some() {
+                gen.builder
+                    .build_unconditional_branch(catch_bb.expect("catch"))
+                    .map_err(|e| anyhow!("try unwind: {e:?}"))?;
+            } else if let Some(outer) = gen.try_frames.last().copied() {
+                gen.builder
+                    .build_unconditional_branch(outer.unwind_bb)
+                    .map_err(|e| anyhow!("try unwind outer: {e:?}"))?;
+            } else {
+                gen.emit_propagate()?;
+            }
+            Ok(())
+        };
+        self.builder.position_at_end(unwind_bb);
+        self.dispose_to(depth)?;
+        if let (Some(fbb), Some(f)) = (fin_unwind_bb, &ts.finalizer) {
+            self.builder
+                .build_unconditional_branch(fbb)
+                .map_err(|e| anyhow!("try unwind: {e:?}"))?;
+            self.builder.position_at_end(fbb);
+            self.push_scope();
+            for s in f.body.iter() {
+                self.compile_statement(s)?;
+                if !self.needs_terminator() {
+                    break;
+                }
+            }
+            self.pop_scope();
+            // A throw inside finally replaces the in-flight exception
+            // naturally (flag store overwrites); falling off the end
+            // continues unwinding below.
+            if self.needs_terminator() {
+                unwind_next(self)?;
+            }
+        } else {
+            unwind_next(self)?;
+        }
+        // Catch: clear the flag, bind the payload, run the handler, then
+        // finally (shared with the normal path shape, separate block).
+        if let (Some(cbb), Some((cname, ckind, cshape))) =
+            (catch_bb, catch_info.clone())
+        {
+            self.builder.position_at_end(cbb);
+            self.clear_throw()?;
+            self.push_scope();
+            if let Some(n) = cname {
+                let slot = match ckind {
+                    ValKind::Num => self.alloca_entry(&n)?,
+                    _ => self.alloca_ptr_entry(&n)?,
+                };
+                let (_, num, ptr) = self.exn_payload_parts()?;
+                let val = match ckind {
+                    ValKind::Num => Val::Num(num),
+                    ValKind::Str => Val::Str(ptr),
+                    ValKind::Arr => Val::Arr(ptr),
+                    ValKind::Func => Val::Func(ptr),
+                    ValKind::Obj => Val::Obj {
+                        ptr,
+                        shape: cshape.expect("catch obj shape"),
+                    },
+                };
+                // Store through a kind-agnostic path (payload verified at
+                // the `try` — shapes/kinds joined there).
+                match &val {
+                    Val::Num(f) => {
+                        self.builder
+                            .build_store(slot, *f)
+                            .map_err(|e| anyhow!("catch store: {e:?}"))?;
+                    }
+                    Val::Arr(p)
+                    | Val::Str(p)
+                    | Val::Func(p)
+                    | Val::Obj { ptr: p, .. } => {
+                        self.builder
+                            .build_store(slot, *p)
+                            .map_err(|e| anyhow!("catch store: {e:?}"))?;
+                    }
+                }
+                let vslot = match ckind {
+                    ValKind::Num => Self::num_slot(slot),
+                    _ => Self::ref_slot(slot, ckind, cshape),
+                };
+                self.declare_var(n, vslot);
+            }
+            let handler = ts.handler.as_ref().expect("handler");
+            for s in handler.body.body.iter() {
+                self.compile_statement(s)?;
+                if !self.needs_terminator() {
+                    break;
+                }
+            }
+            self.pop_scope();
+            if self.needs_terminator() {
+                if let Some(fbb) = fin_catch_bb {
+                    self.builder
+                        .build_unconditional_branch(fbb)
+                        .map_err(|e| anyhow!("try catch fin: {e:?}"))?;
+                } else {
+                    self.builder
+                        .build_unconditional_branch(end_bb)
+                        .map_err(|e| anyhow!("try catch end: {e:?}"))?;
+                }
+            }
+        }
+        // Finally after catch.
+        if let (Some(fbb), Some(f)) = (fin_catch_bb, &ts.finalizer) {
+            self.builder.position_at_end(fbb);
+            self.push_scope();
+            for s in f.body.iter() {
+                self.compile_statement(s)?;
+                if !self.needs_terminator() {
+                    break;
+                }
+            }
+            self.pop_scope();
+            if self.needs_terminator() {
+                self.builder
+                    .build_unconditional_branch(end_bb)
+                    .map_err(|e| anyhow!("try fin catch: {e:?}"))?;
+            }
+        }
+        // Return interception chain (filled here — fin_ret blocks were
+        // created upfront and branched to during body lowering).
+        if let Some(frb) = fin_ret_bb {
+            self.builder.position_at_end(frb);
+            if let Some(f) = &ts.finalizer {
+                self.push_scope();
+                for s in f.body.iter() {
+                    self.compile_statement(s)?;
+                    if !self.needs_terminator() {
+                        break;
+                    }
+                }
+                self.pop_scope();
+            }
+            if self.needs_terminator() {
+                // Outward: outer finally-entry or the shared re-return
+                // (current frame popped above — last() is the outer).
+                match self.try_frames.last().and_then(|f| f.fin_ret_bb) {
+                    Some(outer) => {
+                        self.builder
+                            .build_unconditional_branch(outer)
+                            .map_err(|e| anyhow!("try fin ret chain: {e:?}"))?;
+                    }
+                    None => {
+                        let rb = self.ret_through_bb.expect("ret through");
+                        self.builder
+                            .build_unconditional_branch(rb)
+                            .map_err(|e| anyhow!("try fin ret out: {e:?}"))?;
+                    }
+                }
+            }
+        }
+        // Shared re-return block (once per function): load the slot and
+        // return with the declared kind.
+        if has_finally {
+            let rb = self.ret_through_bb.expect("ret through");
+            // Fill exactly once (first finally-try in this function wins;
+            // the slot is shared and single-shot per return).
+            if rb.get_terminator().is_none() {
+                self.builder.position_at_end(rb);
+                let slot = self.ret_slot.expect("ret slot");
+                // Kind from the slot type? Reload by function ret kind.
+                let rq = self.current_qual.clone();
+                let rk = rq
+                    .as_ref()
+                    .and_then(|q| self.func_ret_kind.get(q).copied())
+                    .unwrap_or(ValKind::Num);
+                let v = match rk {
+                    ValKind::Num => {
+                        let loaded = self
+                            .builder
+                            .build_load(self.f64_ty(), slot, "try.ret.v")
+                            .map_err(|e| anyhow!("ret load: {e:?}"))?;
+                        match loaded {
+                            BasicValueEnum::FloatValue(f) => f.as_basic_value_enum(),
+                            other => anyhow::bail!("ret slot is not f64: {other:?}"),
+                        }
+                    }
+                    _ => {
+                        let loaded = self
+                            .builder
+                            .build_load(
+                                self.context.ptr_type(AddressSpace::default()),
+                                slot,
+                                "try.ret.v",
+                            )
+                            .map_err(|e| anyhow!("ret load: {e:?}"))?;
+                        match loaded {
+                            BasicValueEnum::PointerValue(p) => p.as_basic_value_enum(),
+                            other => anyhow::bail!("ret slot is not ptr: {other:?}"),
+                        }
+                    }
+                };
+                self.builder
+                    .build_return(Some(&v))
+                    .map_err(|e| anyhow!("try ret: {e:?}"))?;
+            }
+        }
+        self.builder.position_at_end(end_bb);
+        Ok(())
     }
 
     /// Check a `return` value against the declared kind (shape-verified
@@ -216,6 +665,612 @@ impl<'ctx> Gen<'ctx> {
                 kind_name(kind_of_val(&v)),
                 kind_name(k),
             ),
+        }
+    }
+
+    /// Propagate the in-flight exception from a no-catch unwind path:
+    /// async converts to rejection, main traps, functions/methods return
+    /// context dummies. The flag stays set for the next landing.
+    pub(crate) fn emit_propagate(&mut self) -> Result<()> {
+        if self.async_cx == Some(true) {
+            self.async_throw_propagate()?;
+            return Ok(());
+        }
+        let fname = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .map(|f| f.get_name().to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if fname == "main" {
+            self.uncaught_trap()?;
+            return Ok(());
+        }
+        self.dispose_to(0)?;
+        let dummy = self.dummy_for_context()?;
+        self.builder
+            .build_return(Some(&dummy))
+            .map_err(|e| anyhow!("exn ret: {e:?}"))?;
+        Ok(())
+    }
+
+    /// Catch signature: join every payload that can reach the handler
+    /// (direct throws in the body + may-throw callees). Uniform kinds
+    /// bind (objects need identical layouts); mixed/dynamic bail loudly.
+    /// Returns `(binding name?, kind, shape?)`.
+    pub(crate) fn catch_signature(
+        &mut self,
+        body: &[Statement<'_>],
+        name: Option<String>,
+    ) -> Result<(Option<String>, ValKind, Option<u32>)> {
+        // Direct throw payloads in the body (single pass with locals).
+        let mut kinds: HashSet<ThrowPayload> = HashSet::new();
+        // Locals: current vars/boxes kinds + literal inits in the body.
+        // (Conservative single pass — calls resolve through maps.)
+        let mut locals: HashMap<String, ValKind> = HashMap::new();
+        let mut lobj: HashMap<String, ObjKey> = HashMap::new();
+        for (n, b) in self.boxes.iter() {
+            locals.insert(n.clone(), b.kind);
+        }
+        for (n, s) in self.vars.iter() {
+            locals.entry(n.clone()).or_insert(s.kind);
+        }
+        // Visible = scope chain + top-level functions.
+        let mut visible: Vec<(String, String)> = Vec::new();
+        for scope in self.fn_scopes.iter() {
+            for (s, q) in scope.iter() {
+                if !visible.iter().any(|(x, _)| x == s) {
+                    visible.push((s.clone(), q.clone()));
+                }
+            }
+        }
+        let all_quals: HashSet<String> = self.func_param_kinds.keys().cloned().collect();
+        let ret_opt: HashMap<String, Option<ValKind>> = self
+            .func_ret_kind
+            .iter()
+            .map(|(k, v)| (k.clone(), Some(*v)))
+            .collect();
+        let mut has_throw = false;
+        collect_throws(
+            body,
+            &locals,
+            &lobj,
+            &visible,
+            &all_quals,
+            &self.func_flavor,
+            &ret_opt,
+            &self.func_param_kinds,
+            &mut kinds,
+            &mut has_throw,
+        );
+        // May-throw callees contribute their signatures (Dynamic poisons).
+        let mut called_dynamic = false;
+        {
+            // Walk the body for calls (reuse the pre-scan walker with a
+            // scratch may-set: any call to a may-throw qual counts).
+            struct C<'m> {
+                may_throw: &'m HashSet<String>,
+                method_throw: &'m HashSet<String>,
+                msig: &'m HashMap<String, ThrowSig>,
+                sig: &'m HashMap<String, ThrowSig>,
+                /// Receiver value kinds by binding name (snapshot).
+                recv_kind: HashMap<String, ValKind>,
+                /// Receiver class names by binding name (snapshot).
+                recv_class: HashMap<String, String>,
+                /// Tracked closure sets by binding (snapshot).
+                fn_sets: HashMap<String, HashSet<String>>,
+                hit_dynamic: bool,
+                payloads: HashSet<ThrowPayload>,
+            }
+
+            // (Single-level walk: direct calls in this body only. Nested
+            // function bodies are separate compilation units.)
+            fn walk_stmt(s: &Statement<'_>, c: &mut C<'_>) {
+                match s {
+                    Statement::ExpressionStatement(e) => walk_expr(&e.expression, c),
+                    Statement::VariableDeclaration(d) => {
+                        for v in d.declarations.iter() {
+                            if let Some(init) = &v.init {
+                                walk_expr(init, c);
+                            }
+                        }
+                    }
+                    Statement::ReturnStatement(r) => {
+                        if let Some(e) = &r.argument {
+                            walk_expr(e, c);
+                        }
+                    }
+                    Statement::IfStatement(i) => {
+                        walk_expr(&i.test, c);
+                        walk_stmt(&i.consequent, c);
+                        if let Some(a) = &i.alternate {
+                            walk_stmt(a, c);
+                        }
+                    }
+                    Statement::BlockStatement(b) => {
+                        for x in b.body.iter() {
+                            walk_stmt(x, c);
+                        }
+                    }
+                    Statement::ThrowStatement(t) => {
+                        // Direct throws already collected above.
+                        let _ = t;
+                    }
+                    _ => {}
+                }
+            }
+            /// HOF callback analysis: arrows/funexprs scanned for throws
+            /// (literal payloads precise, calls resolved, else Dynamic);
+            /// named/bound callbacks resolve statically or go Dynamic.
+            fn walk_hof_callback(cb: &Expression<'_>, c: &mut C<'_>) {
+                // Literal throw payloads inside the callback body.
+                fn scan_stmts(
+                    stmts: &[Statement<'_>],
+                    c: &mut C<'_>,
+                    depth: usize,
+                ) {
+                    if depth > 8 {
+                        c.hit_dynamic = true;
+                        return;
+                    }
+                    for s in stmts.iter() {
+                        match s {
+                            Statement::ThrowStatement(t) => match &t.argument {
+                                Expression::NumericLiteral(_)
+                                | Expression::BooleanLiteral(_)
+                                | Expression::NullLiteral(_) => {
+                                    c.payloads.insert(ThrowPayload::Num);
+                                }
+                                Expression::StringLiteral(_) => {
+                                    c.payloads.insert(ThrowPayload::Str);
+                                }
+                                Expression::ArrayExpression(_) => {
+                                    c.payloads.insert(ThrowPayload::Arr);
+                                }
+                                Expression::NewExpression(n) => match &n.callee
+                                {
+                                    Expression::Identifier(id) => {
+                                        c.payloads.insert(
+                                            ThrowPayload::ObjClass(
+                                                id.name.as_str().to_string(),
+                                            ),
+                                        );
+                                    }
+                                    _ => c.hit_dynamic = true,
+                                },
+                                _ => c.hit_dynamic = true,
+                            },
+                            Statement::ExpressionStatement(e) => {
+                                scan_expr(&e.expression, c, depth);
+                            }
+                            Statement::VariableDeclaration(d) => {
+                                for v in d.declarations.iter() {
+                                    if let Some(init) = &v.init {
+                                        scan_expr(init, c, depth);
+                                    }
+                                }
+                            }
+                            Statement::ReturnStatement(r) => {
+                                if let Some(e) = &r.argument {
+                                    scan_expr(e, c, depth);
+                                }
+                            }
+                            Statement::IfStatement(i) => {
+                                scan_expr(&i.test, c, depth);
+                                scan_stmts(
+                                    std::slice::from_ref(&i.consequent),
+                                    c,
+                                    depth + 1,
+                                );
+                                if let Some(a) = &i.alternate {
+                                    scan_stmts(
+                                        std::slice::from_ref(a),
+                                        c,
+                                        depth + 1,
+                                    );
+                                }
+                            }
+                            Statement::BlockStatement(b) => {
+                                scan_stmts(&b.body, c, depth + 1)
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                fn scan_expr(e: &Expression<'_>, c: &mut C<'_>, depth: usize) {
+                    if let Expression::CallExpression(ce) = e {
+                        if let Expression::Identifier(id) = &ce.callee {
+                            let n = id.name.as_str();
+                            let mut hit = false;
+                            for q in c.may_throw.iter() {
+                                if q == n || q.ends_with(&format!("${n}")) {
+                                    hit = true;
+                                    match c.sig.get(q) {
+                                        Some(ThrowSig::Known(ps)) => {
+                                            for p in ps.iter() {
+                                                c.payloads.insert(p.clone());
+                                            }
+                                        }
+                                        _ => c.hit_dynamic = true,
+                                    }
+                                    break;
+                                }
+                            }
+                            if !hit {
+                                // Unresolved (param/foreign): dynamic only
+                                // when it could actually throw — check the
+                                // tracked sets first (factory bindings).
+                                c.hit_dynamic = true;
+                            }
+                        }
+                        for a in ce.arguments.iter() {
+                            if let Some(ae) = a.as_expression() {
+                                scan_expr(ae, c, depth);
+                            }
+                        }
+                    }
+                }
+                match cb {
+                    Expression::ArrowFunctionExpression(a) => match &a.body {
+                        ArrowFunctionBody::FunctionBody(bb) => {
+                            scan_stmts(&bb.statements, c, 0)
+                        }
+                        _ => {
+                            if let Some(x) = a.body.as_expression() {
+                                scan_expr(x, c, 0);
+                            }
+                        }
+                    },
+                    Expression::FunctionExpression(f) => {
+                        if let Some(body) = &f.body {
+                            scan_stmts(&body.statements, c, 0);
+                        }
+                    }
+                    Expression::Identifier(id) => {
+                        let n = id.name.as_str();
+                        // Tracked singleton bindings resolve exactly.
+                        if let Some(set) = c.fn_sets.get(n) {
+                            if set.len() == 1 {
+                                let q = set.iter().next().expect("singleton");
+                                match c.sig.get(q) {
+                                    Some(ThrowSig::Known(ps)) => {
+                                        for p in ps.iter() {
+                                            c.payloads.insert(p.clone());
+                                        }
+                                        return;
+                                    }
+                                    _ if c.may_throw.contains(q) => {
+                                        c.hit_dynamic = true;
+                                        return;
+                                    }
+                                    // Clean leaf — contributes nothing.
+                                    _ => return,
+                                }
+                            }
+                            if !c.may_throw.is_empty() {
+                                c.hit_dynamic = true;
+                            }
+                            return;
+                        }
+                        let mut hit = false;
+                        for q in c.may_throw.iter() {
+                            if q == n || q.ends_with(&format!("${n}")) {
+                                hit = true;
+                                match c.sig.get(q) {
+                                    Some(ThrowSig::Known(ps)) => {
+                                        for p in ps.iter() {
+                                            c.payloads.insert(p.clone());
+                                        }
+                                    }
+                                    _ => c.hit_dynamic = true,
+                                }
+                                break;
+                            }
+                        }
+                        if !hit && !c.may_throw.is_empty() {
+                            c.hit_dynamic = true;
+                        }
+                    }
+                    _ => c.hit_dynamic = true,
+                }
+            }
+            fn walk_expr(e: &Expression<'_>, c: &mut C<'_>) {
+                // Structured walk: calls resolved precisely, pure receivers
+                // skipped, user methods checked against method sigs.
+                match e {
+                    Expression::CallExpression(ce) => {
+                        match &ce.callee {
+                            Expression::Identifier(id) => {
+                                let n = id.name.as_str();
+                                // Resolve through functions map (quals).
+                                let mut hit: Option<&String> = None;
+                                for q in c.may_throw.iter() {
+                                    if q == n || q.ends_with(&format!("${n}")) {
+                                        hit = Some(q);
+                                        break;
+                                    }
+                                }
+                                if let Some(q) = hit {
+                                    match c.sig.get(q) {
+                                        Some(ThrowSig::Known(ps)) => {
+                                            for p in ps.iter() {
+                                                c.payloads.insert(p.clone());
+                                            }
+                                        }
+                                        _ => c.hit_dynamic = true,
+                                    }
+                                } else if !c.may_throw.is_empty() {
+                                    // Unresolved callee (param/foreign) with
+                                    // throwers around — may throw anything.
+                                    c.hit_dynamic = true;
+                                }
+                                // Recurse into args (may contain calls).
+                                for a in ce.arguments.iter() {
+                                    if let Some(ae) = a.as_expression() {
+                                        walk_expr(ae, c);
+                                    }
+                                }
+                            }
+                            Expression::StaticMemberExpression(sm) => {
+                                let method = sm.property.name.as_str();
+                                // Receiver kind (bindings snapshot):
+                                // None = pure global or unknown.
+                                enum Recv {
+                                    Pure,
+                                    Kind(ValKind),
+                                    Unknown,
+                                }
+                                let recv = match &sm.object {
+                                    Expression::Identifier(id) => {
+                                        let n = id.name.as_str();
+                                        if n == "console" || n == "Math" {
+                                            Recv::Pure
+                                        } else {
+                                            match c.recv_kind.get(n).copied() {
+                                                Some(k) => Recv::Kind(k),
+                                                None => Recv::Unknown,
+                                            }
+                                        }
+                                    }
+                                    Expression::ArrayExpression(_) => {
+                                        Recv::Kind(ValKind::Arr)
+                                    }
+                                    Expression::StringLiteral(_)
+                                    | Expression::TemplateLiteral(_) => {
+                                        Recv::Kind(ValKind::Str)
+                                    }
+                                    _ => Recv::Unknown,
+                                };
+                                // HOFs analyze their callback argument.
+                                const HOF: &[&str] = &[
+                                    "map", "filter", "forEach", "find",
+                                    "findIndex", "some", "every",
+                                ];
+                                // Walk args first in every path below.
+                                let walk_args = |c: &mut C<'_>| {
+                                    for a in ce.arguments.iter() {
+                                        if let Some(ae) = a.as_expression() {
+                                            // HOF callbacks analyzed
+                                            // separately — skip position 0
+                                            // here to avoid double counting
+                                            // (harmless either way).
+                                            walk_expr(ae, c);
+                                        }
+                                    }
+                                };
+                                match recv {
+                                    // Pure global (console/Math): args only.
+                                    Recv::Pure => {
+                                        walk_args(c);
+                                    }
+                                    // Numbers/functions have no methods in
+                                    // V0 (lowering bails) — args only.
+                                    Recv::Kind(ValKind::Num)
+                                    | Recv::Kind(ValKind::Func) => {
+                                        walk_args(c);
+                                    }
+                                    Recv::Kind(ValKind::Arr)
+                                    | Recv::Kind(ValKind::Str) => {
+                                        if HOF.contains(&method) {
+                                            // Callback analysis (arg 0).
+                                            if let Some(cb) =
+                                                ce.arguments.first().and_then(|a| {
+                                                    a.as_expression()
+                                                })
+                                            {
+                                                walk_hof_callback(cb, c);
+                                            }
+                                            // Remaining args walked normally.
+                                            for a in ce.arguments.iter().skip(1) {
+                                                if let Some(ae) = a.as_expression() {
+                                                    walk_expr(ae, c);
+                                                }
+                                            }
+                                        } else {
+                                            // Pure builtin method: args only.
+                                            walk_args(c);
+                                        }
+                                    }
+                                    Recv::Kind(ValKind::Obj) | Recv::Unknown => {
+                                        let m = method.to_string();
+                                        let suffix = format!("${m}");
+                                        let mut found = false;
+                                        // Prefer the receiver's class when
+                                        // known (exact, no suffix collisions).
+                                        if let Expression::Identifier(id) = &sm.object {
+                                            if let Some(cls) =
+                                                c.recv_class.get(id.name.as_str())
+                                            {
+                                                let q = format!("{cls}${m}");
+                                                if let Some(sig) = c.msig.get(&q) {
+                                                    found = true;
+                                                    match sig {
+                                                        ThrowSig::Known(ps) => {
+                                                            for p in ps.iter() {
+                                                                c.payloads.insert(p.clone());
+                                                            }
+                                                        }
+                                                        ThrowSig::Dynamic => {
+                                                            c.hit_dynamic = true;
+                                                        }
+                                                    }
+                                                } else if c.method_throw.contains(&q) {
+                                                    found = true;
+                                                    c.hit_dynamic = true;
+                                                } else {
+                                                    // Known-clean method.
+                                                    found = true;
+                                                }
+                                            }
+                                        }
+                                        if !found {
+                                            for (q, sig) in c.msig.iter() {
+                                                if q.ends_with(&suffix) {
+                                                    found = true;
+                                                    match sig {
+                                                        ThrowSig::Known(ps) => {
+                                                            for p in ps.iter() {
+                                                                c.payloads.insert(p.clone());
+                                                            }
+                                                        }
+                                                        ThrowSig::Dynamic => {
+                                                            c.hit_dynamic = true;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if !found && !c.method_throw.is_empty() {
+                                            c.hit_dynamic = true;
+                                        }
+                                        walk_args(c);
+                                    }
+                                }
+                            }
+                            _ => {
+                                // Indirect calls: dynamic when throwers exist.
+                                if !c.may_throw.is_empty() {
+                                    c.hit_dynamic = true;
+                                }
+                            }
+                        }
+                    }
+                    Expression::BinaryExpression(b) => {
+                        walk_expr(&b.left, c);
+                        walk_expr(&b.right, c);
+                    }
+                    Expression::TemplateLiteral(t) => {
+                        for x in t.expressions.iter() {
+                            walk_expr(x, c);
+                        }
+                    }
+                    Expression::ArrowFunctionExpression(a) => {
+                        // HOF callbacks: scan the body for throws (may
+                        // throw only through its own calls/throws).
+                        match &a.body {
+                            ArrowFunctionBody::FunctionBody(bb) => {
+                                for s in bb.statements.iter() {
+                                    // Shallow: throws + may-throw calls.
+                                    walk_stmt(s, c);
+                                }
+                            }
+                            _ => {
+                                if let Some(x) = a.body.as_expression() {
+                                    walk_expr(x, c);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            // Receiver snapshots (no Gen borrows during the walk).
+            let mut recv_kind: HashMap<String, ValKind> = HashMap::new();
+            let mut recv_class: HashMap<String, String> = HashMap::new();
+            for (n, b) in self.boxes.iter() {
+                recv_kind.insert(n.clone(), b.kind);
+                if b.kind == ValKind::Obj {
+                    if let Some(s) = b.shape {
+                        if let Some(cls) = self.shapes.get(s as usize).and_then(|sh| sh.class.clone()) {
+                            recv_class.insert(n.clone(), cls);
+                        }
+                    }
+                }
+            }
+            for (n, s) in self.vars.iter() {
+                recv_kind.entry(n.clone()).or_insert(s.kind);
+                if s.kind == ValKind::Obj {
+                    if let Some(sh) = s.shape {
+                        if let Some(cls) = self.shapes.get(sh as usize).and_then(|x| x.class.clone()) {
+                            recv_class.entry(n.clone()).or_insert(cls);
+                        }
+                    }
+                }
+            }
+            let mut c = C {
+                may_throw: &self.fn_may_throw,
+                method_throw: &self.method_may_throw,
+                msig: &self.method_throw_sig,
+                sig: &self.fn_throw_sig,
+                recv_kind,
+                recv_class,
+                fn_sets: self.var_fn_set.clone(),
+                hit_dynamic: false,
+                payloads: HashSet::new(),
+            };
+            let _ = &c.method_throw;
+            for s in body.iter() {
+                walk_stmt(s, &mut c);
+            }
+            kinds.extend(c.payloads);
+            called_dynamic = c.hit_dynamic;
+        }
+        if called_dynamic {
+            anyhow::bail!(
+                "catch over dynamic throw payloads (indirect/method calls that may throw anything) needs the fat-pointer ABI — narrow the callee or throw one kind"
+            );
+        }
+        if kinds.is_empty() {
+            // No statically visible payload (e.g. only foreign calls that
+            // provably... none — this means nothing throws: bind unreached?
+            // A try whose body cannot throw binds nothing on entry (the
+            // handler is dead). Default to Num (never observed).
+            return Ok((name, ValKind::Num, None));
+        }
+        // Uniform join: kinds must agree; objects need identical layouts.
+        let mut it = kinds.into_iter();
+        let first = it.next().expect("non-empty");
+        for k in it {
+            if k != first {
+                anyhow::bail!(
+                    "catch over mixed throw payloads needs the fat-pointer ABI — throw one kind here"
+                );
+            }
+        }
+        match first {
+            ThrowPayload::Num => Ok((name, ValKind::Num, None)),
+            ThrowPayload::Str => Ok((name, ValKind::Str, None)),
+            ThrowPayload::Arr => Ok((name, ValKind::Arr, None)),
+            ThrowPayload::Func => Ok((name, ValKind::Func, None)),
+            ThrowPayload::ObjLiteral(key) => {
+                let shape = self.intern_shape(&key);
+                Ok((name, ValKind::Obj, Some(shape)))
+            }
+            ThrowPayload::ObjClass(class) => {
+                // Builtin Error family synthesizes on demand (its shape
+                // may not be lowered yet when the `catch` is entered).
+                let shape = if matches!(
+                    class.as_str(),
+                    "Error" | "TypeError" | "RangeError" | "SyntaxError"
+                ) {
+                    crate::codegen::class::ensure_error_shape(self, &class)
+                } else {
+                    self.classes.get(&class).map(|c| c.shape).ok_or_else(|| {
+                        anyhow!("catch payload class `{class}` is not declared")
+                    })?
+                };
+                Ok((name, ValKind::Obj, Some(shape)))
+            }
         }
     }
 
@@ -376,10 +1431,7 @@ impl<'ctx> Gen<'ctx> {
             .build_switch(id64, trap_bb, &cases)
             .map_err(|e| anyhow!("tail switch: {e:?}"))?;
         self.builder.position_at_end(trap_bb);
-        let trap = self
-            .module
-            .get_function("llvm.trap")
-            .ok_or_else(|| anyhow!("llvm.trap missing (compiler bug)"))?;
+        let trap = crate::codegen::heap::trap_fn(self);
         self.builder
             .build_call(trap, &[], "tail.bad")
             .map_err(|e| anyhow!("trap: {e:?}"))?;
@@ -747,7 +1799,7 @@ impl<'ctx> Gen<'ctx> {
         let outer = self.scopes.len();
         self.push_scope();
         let body_d = self.scopes.len();
-        self.cont_stack.push((cond_bb, body_d));
+        self.cont_stack.push((cond_bb, body_d, self.try_frames.len()));
         let r = self.compile_loop_body(&ws.body, end_bb, outer);
         self.cont_stack.pop();
         if r.is_ok() && self.needs_terminator() {
@@ -816,7 +1868,7 @@ impl<'ctx> Gen<'ctx> {
         }
         self.push_scope();
         let body_d = self.scopes.len();
-        self.cont_stack.push((latch_bb, body_d));
+        self.cont_stack.push((latch_bb, body_d, self.try_frames.len()));
         let r = self.compile_loop_body(&fs.body, end_bb, outer);
         self.cont_stack.pop();
         if r.is_ok() && self.needs_terminator() {
@@ -875,6 +1927,19 @@ impl<'ctx> Gen<'ctx> {
         break_bb: inkwell::basic_block::BasicBlock<'ctx>,
         outer: usize,
     ) -> Result<()> {
+        // `break` across a `finally` boundary would skip handlers: bail
+        // only when the break actually exits a try holding a finally
+        // (loop-local breaks inside the `try` body are innocent).
+        if matches!(stmt, Statement::BreakStatement(_))
+            && self
+                .try_frames
+                .iter()
+                .any(|f| f.has_finally && outer < f.depth)
+        {
+            anyhow::bail!(
+                "break across finally needs handler-aware jumps (planned — restructure with a flag)"
+            );
+        }
         match stmt {
             Statement::BreakStatement(_) => {
                 self.dispose_to(outer)?;
@@ -885,11 +1950,19 @@ impl<'ctx> Gen<'ctx> {
             }
             Statement::ContinueStatement(_) => {
                 // Innermost enclosing loop (switches are transparent).
-                let (cont, cbody_d) = self
+                let (cont, cbody_d, fin_base) = self
                     .cont_stack
                     .last()
                     .copied()
                     .ok_or_else(|| anyhow!("continue outside a loop"))?;
+                // `continue` across a `finally` boundary would skip handlers.
+                if self.try_frames.len() > fin_base
+                    && self.try_frames[fin_base..].iter().any(|f| f.has_finally)
+                {
+                    anyhow::bail!(
+                        "continue across finally needs handler-aware jumps (planned — restructure with a flag)"
+                    );
+                }
                 self.dispose_to(cbody_d - 1)?;
                 self.builder
                     .build_unconditional_branch(cont)
@@ -1165,7 +2238,7 @@ impl<'ctx> Gen<'ctx> {
         let body_d = self.scopes.len();
         self.push_scope();
         let inner_d = self.scopes.len();
-        self.cont_stack.push((latch, inner_d));
+        self.cont_stack.push((latch, inner_d, self.try_frames.len()));
         if let Err(e) = self.compile_loop_body(&fs.body, end, outer) {
             self.cont_stack.pop();
             self.pop_scope();
@@ -1388,7 +2461,7 @@ impl<'ctx> Gen<'ctx> {
         self.store_loop_var(&gen_name, varslot, Val::Num(value), gen_fresh)?;
         self.push_scope();
         let inner_d = self.scopes.len();
-        self.cont_stack.push((latch, inner_d));
+        self.cont_stack.push((latch, inner_d, self.try_frames.len()));
         if let Err(e) = self.compile_loop_body(&fs.body, end, outer) {
             self.cont_stack.pop();
             self.pop_scope();
@@ -1431,7 +2504,7 @@ impl<'ctx> Gen<'ctx> {
         let outer = self.scopes.len();
         self.push_scope();
         let body_d = self.scopes.len();
-        self.cont_stack.push((cond_bb, body_d));
+        self.cont_stack.push((cond_bb, body_d, self.try_frames.len()));
         let r = self.compile_loop_body(&dw.body, end_bb, outer);
         self.cont_stack.pop();
         if r.is_ok() && self.needs_terminator() {
@@ -1697,7 +2770,7 @@ impl<'ctx> Gen<'ctx> {
         }
         self.push_scope();
         let inner_d = self.scopes.len();
-        self.cont_stack.push((latch, inner_d));
+        self.cont_stack.push((latch, inner_d, self.try_frames.len()));
         if let Err(e) = self.compile_loop_body(&fi.body, end, outer) {
             self.cont_stack.pop();
             self.pop_scope();
@@ -1791,7 +2864,7 @@ impl<'ctx> Gen<'ctx> {
         self.store_loop_var(&in_name, varslot, Val::Num(idx_f), in_fresh)?;
         self.push_scope();
         let inner_d = self.scopes.len();
-        self.cont_stack.push((latch, inner_d));
+        self.cont_stack.push((latch, inner_d, self.try_frames.len()));
         if let Err(e) = self.compile_loop_body(body, end, outer) {
             self.cont_stack.pop();
             self.pop_scope();

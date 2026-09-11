@@ -174,6 +174,26 @@ pub(crate) fn escape_scan_stmt(stmt: &Statement<'_>, out: &mut HashSet<String>) 
             escape_scan_expr(&f.right, false, out);
             escape_scan_stmt(&f.body, out);
         }
+        // Exceptions: thrown values escape (they outlive the frame via
+        // the payload globals); try/catch/finally bodies scan normally.
+        Statement::ThrowStatement(t) => {
+            escape_scan_expr(&t.argument, true, out);
+        }
+        Statement::TryStatement(t) => {
+            for s in t.block.body.iter() {
+                escape_scan_stmt(s, out);
+            }
+            if let Some(h) = &t.handler {
+                for s in h.body.body.iter() {
+                    escape_scan_stmt(s, out);
+                }
+            }
+            if let Some(f) = &t.finalizer {
+                for s in f.body.iter() {
+                    escape_scan_stmt(s, out);
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -404,6 +424,22 @@ pub(crate) fn collect_calls_stmt(s: &Statement<'_>, out: &mut HashSet<String>) {
         Statement::BlockStatement(b) => {
             for s in b.body.iter() {
                 collect_calls_stmt(s, out);
+            }
+        }
+        Statement::ThrowStatement(t) => collect_calls_expr(&t.argument, out),
+        Statement::TryStatement(t) => {
+            for s in t.block.body.iter() {
+                collect_calls_stmt(s, out);
+            }
+            if let Some(h) = &t.handler {
+                for s in h.body.body.iter() {
+                    collect_calls_stmt(s, out);
+                }
+            }
+            if let Some(f) = &t.finalizer {
+                for s in f.body.iter() {
+                    collect_calls_stmt(s, out);
+                }
             }
         }
         _ => {}

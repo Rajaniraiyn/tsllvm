@@ -1692,6 +1692,17 @@ fn lower_hof<'ctx>(
         Val::Num(f) => f,
         _ => anyhow::bail!("{method}() callback must return a number"),
     };
+    // Throwing callbacks unwind the loop immediately (the flag persists;
+    // the end check below propagates out of the enclosing function).
+    {
+        let set = gen.throw_flag_set()?;
+        let parent = gen.current_fn()?;
+        let cont_bb = gen.context.append_basic_block(parent, "hof.cont");
+        gen.builder
+            .build_conditional_branch(set, end, cont_bb)
+            .map_err(|e| anyhow!("hof br: {e:?}"))?;
+        gen.builder.position_at_end(cont_bb);
+    }
     match method {
         "map" => {
             let od = out_data.expect("map out");
@@ -1799,6 +1810,8 @@ fn lower_hof<'ctx>(
         .build_unconditional_branch(header)
         .map_err(|e| anyhow!("hof back: {e:?}"))?;
     gen.builder.position_at_end(end);
+    // A throw in any iteration unwinds now (probe the persisted flag).
+    gen.emit_throw_check()?;
     match method {
         "map" | "filter" => Ok(Val::Arr(out_base.expect("hof out"))),
         "forEach" => Ok(Val::Num(f64t.const_float(0.0))),

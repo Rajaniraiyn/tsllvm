@@ -210,8 +210,7 @@ fn unhandled_global<'ctx>(gen: &mut Gen<'ctx>) -> PointerValue<'ctx> {
     g.as_pointer_value()
 }
 
-fn bump_unhandled(gen: &mut Gen<'_>, delta: i64) -> Result<()> {
-    let g = unhandled_global(gen);
+pub(crate) fn bump_unhandled(gen: &mut Gen<'_>, delta: i64) -> Result<()> {    let g = unhandled_global(gen);
     let i64t = gen.context.i64_type();
     let cur = load_i64(gen, g, "unhandled")?;
     let next = if delta >= 0 {
@@ -681,6 +680,17 @@ pub(crate) fn call_user_fn<'ctx>(
         .build_phi(f64t, "call.phi")
         .map_err(|e| anyhow!("call phi: {e:?}"))?;
     phi.add_incoming(&[(&r0, zero_end), (&r1, one_end)]);
+    // Callbacks run outside any try — a throw is uncaught (loud trap).
+    let set = gen.throw_flag_set()?;
+    let parent = gen.current_fn()?;
+    let cont_bb = gen.context.append_basic_block(parent, "call.cont");
+    let trap_bb = gen.context.append_basic_block(parent, "call.trap");
+    gen.builder
+        .build_conditional_branch(set, trap_bb, cont_bb)
+        .map_err(|e| anyhow!("call br: {e:?}"))?;
+    gen.builder.position_at_end(trap_bb);
+    gen.uncaught_trap()?;
+    gen.builder.position_at_end(cont_bb);
     match phi.as_basic_value() {
         BasicValueEnum::FloatValue(f) => Ok(f),
         other => anyhow::bail!("call result is not f64: {other:?}"),
@@ -862,9 +872,7 @@ fn callback_closure<'ctx>(
         .build_switch(id64, trap, &cases)
         .map_err(|e| anyhow!("cb switch: {e:?}"))?;
     gen.builder.position_at_end(trap);
-    let trap_fn = gen.module.get_function("llvm.trap").ok_or_else(|| {
-        anyhow!("llvm.trap missing (compiler bug)")
-    })?;
+    let trap_fn = crate::codegen::heap::trap_fn(gen);
     gen.builder
         .build_call(trap_fn, &[], "cb.bad")
         .map_err(|e| anyhow!("trap: {e:?}"))?;
@@ -1275,12 +1283,62 @@ pub(crate) fn lower_await<'ctx>(
             drain_microtasks(gen)?;
             let (state, value) = read_promise(gen, ptr)?;
             let one = gen.context.f64_type().const_float(1.0);
+            let two = gen.context.f64_type().const_float(2.0);
             let resolved = gen
                 .builder
                 .build_float_compare(FloatPredicate::OEQ, state, one, "await.ok")
                 .map_err(|e| anyhow!("await cmp: {e:?}"))?;
-            heap::trap_unless(gen, resolved, "awaited a never-resolving promise (no async IO in V0)")?;
-            Ok(value)
+            let rejected = gen
+                .builder
+                .build_float_compare(FloatPredicate::OEQ, state, two, "await.rej")
+                .map_err(|e| anyhow!("await cmp: {e:?}"))?;
+            let parent = gen.current_fn()?;
+            let ok_bb = gen.context.append_basic_block(parent, "await.ok");
+            let rej_bb = gen.context.append_basic_block(parent, "await.rej");
+            let throw_bb = gen.context.append_basic_block(parent, "await.throw");
+            let pend_bb = gen.context.append_basic_block(parent, "await.pend");
+            let merge_bb = gen.context.append_basic_block(parent, "await.merge");
+            // Resolved → value; rejected → throw-conversion (catchable via
+            // try/catch, else async rejection / uncaught trap); pending →
+            // loud trap (no async IO in V0).
+            gen.builder
+                .build_conditional_branch(resolved, ok_bb, rej_bb)
+                .map_err(|e| anyhow!("await br: {e:?}"))?;
+            gen.builder.position_at_end(rej_bb);
+            gen.builder
+                .build_conditional_branch(rejected, throw_bb, pend_bb)
+                .map_err(|e| anyhow!("await br: {e:?}"))?;
+            gen.builder.position_at_end(ok_bb);
+            gen.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| anyhow!("await merge: {e:?}"))?;
+            // Rejected: raise the settlement value as an exception. With
+            // try frames this unwinds to the handler; otherwise it
+            // propagates (async converts to rejection of the awaiting fn).
+            // Either way the rejection is now handled (mirrors .catch()).
+            gen.builder.position_at_end(throw_bb);
+            bump_unhandled(gen, -1)?;
+            gen.store_throw(Val::Num(value))?;
+            gen.emit_throw_check()?;
+            // Dead continuation (the flag is always set here) — required
+            // so every block terminates for verification.
+            gen.builder
+                .build_unreachable()
+                .map_err(|e| anyhow!("unreachable: {e:?}"))?;
+            gen.builder.position_at_end(pend_bb);
+            // Pending here means never-resolving (no async IO in V0):
+            // loud trap (no merge edge — the phi below has one predecessor).
+            heap::trap_now(gen)?;
+            gen.builder.position_at_end(merge_bb);
+            let phi = gen
+                .builder
+                .build_phi(gen.context.f64_type(), "await.phi")
+                .map_err(|e| anyhow!("await phi: {e:?}"))?;
+            phi.add_incoming(&[(&value, ok_bb)]);
+            match phi.as_basic_value() {
+                BasicValueEnum::FloatValue(f) => Ok(f),
+                other => anyhow::bail!("await phi not f64: {other:?}"),
+            }
         }
         Val::Arr(_) => anyhow::bail!("await needs a value or a promise"),
         Val::Str(_) => anyhow::bail!("await needs a value or a promise"),
@@ -1537,9 +1595,11 @@ pub(crate) fn lower_new<'ctx>(
         let id = *gen.func_ids.get(&jq).expect("resolver id");
         Val::Func(gen.make_closure(id, env)?)
     };
-    // Run the executor synchronously (its own throws propagate — a
-    // throwing executor rejects per spec only with try/catch, planned).
+    // Run the executor synchronously. A throwing executor propagates as
+    // an exception (the promise stays pending); per spec it would reject,
+    // which needs try/catch around construction (planned).
     gen.indirect_call_value(exec_closure, vec![rclo, jclo], "Promise executor")?;
+    gen.emit_throw_check()?;
     Ok(Val::Obj { ptr: child, shape })
 }
 

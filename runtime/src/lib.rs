@@ -241,6 +241,24 @@ pub static mut __ts_mt_env: [i64; 4096] = [0; 4096];
 #[no_mangle]
 pub static mut __ts_unhandled: i64 = 0;
 
+// ---------------------------------------------------------------------------
+// Exceptions: explicit propagation (no LLVM landing pads — zero cost when
+// nothing throws). `throw` stores the payload + sets the flag; generated
+// code checks the flag after calls in may-throw regions (try bodies route
+// to handlers, plain frames return a dummy upward). Kinds mirror ValKind
+// discriminants (1=num, 2=str, 3=arr, 4=obj, 5=func); ptr payloads travel
+// as address integers (exact for 48-bit addresses).
+// ---------------------------------------------------------------------------
+
+#[no_mangle]
+pub static mut __ts_exn_flag: i64 = 0;
+#[no_mangle]
+pub static mut __ts_exn_kind: i64 = 0;
+#[no_mangle]
+pub static mut __ts_exn_num: f64 = 0.0;
+#[no_mangle]
+pub static mut __ts_exn_ptr: i64 = 0;
+
 #[no_mangle]
 pub static mut __ts_tm_deadline: [f64; 64] = [0.0; 64];
 #[no_mangle]
