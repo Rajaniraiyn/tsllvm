@@ -102,12 +102,12 @@ pub(crate) fn lower_literal<'ctx>(
     for (i, v) in vals.iter().enumerate() {
         let fp = shape::field_ptr(gen, struct_ty, base, i as u32, "obj.field")?;
         match v {
-            Val::Num(f) | Val::Func(f) => {
+            Val::Num(f) => {
                 gen.builder
                     .build_store(fp, *f)
                     .map_err(|e| anyhow!("field store: {e:?}"))?;
             }
-            Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) => {
+            Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) | Val::Func(p) => {
                 gen.builder
                     .build_store(fp, *p)
                     .map_err(|e| anyhow!("field store: {e:?}"))?;
@@ -168,7 +168,7 @@ fn load_field_value<'ctx>(
                 other => anyhow::bail!("field `{name}` is not f64: {other:?}"),
             }
         }
-        ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func | ValKind::Func => {
+        ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func => {
             let v = gen
                 .builder
                 .build_load(
@@ -245,7 +245,7 @@ pub(crate) fn lower_load_by_ptr<'ctx>(
                 other => anyhow::bail!("field `{prop}` is not f64: {other:?}"),
             }
         }
-        ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func | ValKind::Func => {
+        ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func => {
             let v = gen
                 .builder
                 .build_load(
@@ -351,12 +351,12 @@ pub(crate) fn lower_store<'ctx>(
     let struct_ty = shape.llvm_ty(gen);
     let fp = shape::field_ptr(gen, struct_ty, base, idx as u32, "obj.store")?;
     match new_v {
-        Val::Num(f) | Val::Func(f) => {
+        Val::Num(f) => {
             gen.builder
                 .build_store(fp, f)
                 .map_err(|e| anyhow!("field store: {e:?}"))?;
         }
-        Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) => {
+        Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) | Val::Func(p) => {
             gen.builder
                 .build_store(fp, p)
                 .map_err(|e| anyhow!("field store: {e:?}"))?;
@@ -397,7 +397,17 @@ pub(crate) fn print_obj<'ctx>(
             )
             .map_err(|e| anyhow!("printf: {e:?}"))?;
         match field.kind {
-            ValKind::Num | ValKind::Func => {
+            ValKind::Func => {
+                // Closures print by tag (no payload read needed).
+                let fmt = gen
+                    .builder
+                    .build_global_string_ptr("[Function]", "fmt.obj.func")
+                    .map_err(|e| anyhow!("fmt: {e:?}"))?;
+                gen.builder
+                    .build_call(printf, &[fmt.as_pointer_value().into()], "obj.func")
+                    .map_err(|e| anyhow!("printf: {e:?}"))?;
+            }
+            ValKind::Num => {
                 let v = gen
                     .builder
                     .build_load(gen.context.f64_type(), fp, "obj.val")
@@ -539,7 +549,7 @@ pub(crate) fn lower_assign<'ctx>(
             let dp = shape::field_ptr(gen, tstruct, target.0, tidx as u32, "assign.dst")?;
             let slot_ty: inkwell::types::BasicTypeEnum<'ctx> = match f.kind {
                 ValKind::Num => gen.context.f64_type().into(),
-                ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func | ValKind::Func => gen
+                ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func => gen
                     .context
                     .ptr_type(inkwell::AddressSpace::default())
                     .into(),

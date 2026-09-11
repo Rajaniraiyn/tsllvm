@@ -1,5 +1,5 @@
 use super::*;
-use inkwell::values::IntValue;
+use inkwell::values::{BasicValue, IntValue};
 
 impl<'ctx> Gen<'ctx> {
     // -- statements -------------------------------------------------------
@@ -79,46 +79,74 @@ impl<'ctx> Gen<'ctx> {
                         .map_err(|e| anyhow!("return: {e:?}"))?;
                     return Ok(());
                 }
-                // Functions return `double` (numbers and function ids share
-                // the f64 slot); arrays/objects/strings are not returnable
-                // yet (needs fat-pointer ABI — planned).
-                // Tail position: `return f(args)` emits a `tail` call so
-                // LLVM reuses the frame (self-recursion becomes a loop).
+                // Plain functions return the inferred kind (checked below);
+                // `return f(args)` in tail position emits a `tail` call.
+                // Outside functions (methods, generators, main) keeps the
+                // legacy numeric return (separate machineries, unchanged).
+                if self.current_qual.is_none() {
+                    let v = match &rs.argument {
+                        Some(e) => {
+                            let compiled = self.compile_expression(e)?;
+                            expect_num(compiled, "return")?
+                        }
+                        None => self.const_f64(0.0),
+                    };
+                    self.dispose_to(0)?;
+                    self.builder
+                        .build_return(Some(&v))
+                        .map_err(|e| anyhow!("return: {e:?}"))?;
+                    return Ok(());
+                }
                 if let Some(e) = &rs.argument {
                     if let Expression::CallExpression(ce) = e {
                         if let Expression::Identifier(id) = &ce.callee {
                             let name = id.name.as_str().to_string();
-                            // Shadow check: a Func-typed local wins over the
-                            // global function of the same name.
-                            let is_local_func = matches!(
-                                self.vars.get(&name),
-                                Some(s) if s.kind == ValKind::Func
-                            );
-                            let is_global = self.functions.contains_key(&name)
-                                && !self.generators.contains(&name)
-                                && !self.async_fns.contains(&name);
-                            if is_local_func || is_global {
-                                return self.return_tail_call(&name, ce, is_local_func);
+                            // A Func-typed binding (local, param, capture)
+                            // wins over any global of the same name.
+                            let is_local_func = self
+                                .boxes
+                                .contains_key(&name)
+                                || matches!(
+                                    self.vars.get(&name),
+                                    Some(s) if s.kind == ValKind::Func
+                                );
+                            if is_local_func {
+                                return self.return_tail_call(&name, ce, true);
+                            }
+                            if let Some(_q) = self.resolve_fn(&name) {
+                                // Only plain calls tail-convert (generators
+                                // build state, async wraps promises).
+                                if !self.generators.contains(&name)
+                                    && !self.async_fns.contains(&name)
+                                {
+                                    return self.return_tail_call(&name, ce, false);
+                                }
                             }
                         }
                     }
                 }
-                let v = match &rs.argument {
+                let qual = self.current_qual.clone().ok_or_else(|| {
+                    anyhow!("return outside a function (compiler bug)")
+                })?;
+                let expected = self
+                    .func_ret_kind
+                    .get(&qual)
+                    .copied()
+                    .unwrap_or(ValKind::Num);
+                let ret: BasicValueEnum<'ctx> = match &rs.argument {
                     Some(e) => {
                         let compiled = self.compile_expression(e)?;
-                        match compiled {
-                            Val::Num(f) | Val::Func(f) => f,
-                            _ => anyhow::bail!(
-                                "return supports numbers and functions only (strings/arrays/objects need the fat-pointer ABI)"
-                            ),
-                        }
+                        self.check_return_kind(&qual, expected, compiled)?
                     }
-                    None => self.const_f64(0.0),
+                    None => match expected {
+                        ValKind::Num => self.const_f64(0.0).as_basic_value_enum(),
+                        _ => self.null_ptr().as_basic_value_enum(),
+                    },
                 };
                 // `return` abandons every scope: dispose everything live.
                 self.dispose_to(0)?;
                 self.builder
-                    .build_return(Some(&v))
+                    .build_return(Some(&ret))
                     .map_err(|e| anyhow!("return: {e:?}"))?;
                 Ok(())
             }
@@ -143,10 +171,58 @@ impl<'ctx> Gen<'ctx> {
         }
     }
 
+    /// Check a `return` value against the declared kind (shape-verified
+    /// for objects) and lower it to the return payload.
+    pub(crate) fn check_return_kind(
+        &mut self,
+        qual: &str,
+        expected: ValKind,
+        v: Val<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>> {
+        match (v, expected) {
+            (Val::Num(f), ValKind::Num) => Ok(f.as_basic_value_enum()),
+            (Val::Str(p), ValKind::Str) => Ok(p.as_basic_value_enum()),
+            (Val::Arr(p), ValKind::Arr) => Ok(p.as_basic_value_enum()),
+            (Val::Func(p), ValKind::Func) => Ok(p.as_basic_value_enum()),
+            (Val::Obj { ptr, shape }, ValKind::Obj) => {
+                match self.func_ret_obj.get(qual).cloned() {
+                    Some(RetObj::Literal(key)) => {
+                        let actual = self.shape_to_key(shape);
+                        if actual != key {
+                            anyhow::bail!(
+                                "return layout mismatch in `{qual}` (got {{{}}}, declared {{{}}})",
+                                key_summary(&actual),
+                                key_summary(&key),
+                            );
+                        }
+                    }
+                    Some(RetObj::Class(want)) => {
+                        let actual = self.shapes[shape as usize].class.clone();
+                        if actual.as_deref() != Some(want.as_str()) {
+                            anyhow::bail!(
+                                "return class mismatch in `{qual}` (got {}, declared `{want}`)",
+                                actual.as_deref().unwrap_or("object literal"),
+                            );
+                        }
+                    }
+                    None => anyhow::bail!(
+                        "return of object in `{qual}` has no tracked layout (compiler bug)"
+                    ),
+                }
+                Ok(ptr.as_basic_value_enum())
+            }
+            (v, k) => anyhow::bail!(
+                "return kind mismatch in `{qual}` (got {}, declared {})",
+                kind_name(kind_of_val(&v)),
+                kind_name(k),
+            ),
+        }
+    }
+
     /// `return f(args)` in tail position: dispose scopes, emit a `tail`
-    /// call, and return its value. Self-recursion with the same arity
+    /// call, and return its value. Self-recursion with matching arity
     /// becomes a loop under LLVM optimization (no stack growth).
-    /// Indirect (`return g(args)` with `g` a func-typed local) fans out
+    /// Indirect (`return g(args)` with `g` a closure binding) fans out
     /// per-target `tail` calls behind the same switch jump-table.
     pub(crate) fn return_tail_call(
         &mut self,
@@ -154,115 +230,150 @@ impl<'ctx> Gen<'ctx> {
         ce: &CallExpression<'_>,
         is_local: bool,
     ) -> Result<()> {
-        use oxc_ast::ast::Expression;
+        // The tail value must match the caller's declared return kind.
+        let caller = self.current_qual.clone().ok_or_else(|| {
+            anyhow!("return outside a function (compiler bug)")
+        })?;
+        let caller_ret = self
+            .func_ret_kind
+            .get(&caller)
+            .copied()
+            .unwrap_or(ValKind::Num);
         // Async/generator tails stay plain (promise/state machinery).
         if self.async_cx == Some(true) || self.state_mode.is_some() {
             let v = if is_local {
-                match self.compile_indirect_call(name, ce)? {
-                    Val::Num(f) | Val::Func(f) => f,
-                    _ => unreachable!("indirect yields f64"),
-                }
+                self.compile_indirect_call(name, ce)?
             } else {
-                match self.compile_direct_call(name, ce)? {
-                    Val::Num(f) | Val::Func(f) => f,
-                    _ => unreachable!("direct yields f64"),
-                }
+                self.compile_direct_call(name, ce)?
             };
+            let ret = self.check_return_kind(&caller, caller_ret, v)?;
             self.dispose_to(0)?;
             self.builder
-                .build_return(Some(&v))
+                .build_return(Some(&ret))
                 .map_err(|e| anyhow!("return: {e:?}"))?;
             return Ok(());
         }
-        // Materialize args first (caller-side effects), then dispose
-        // (callee frame reuses ours — nothing live may survive).
-        let mut args: Vec<BasicMetadataValueEnum> = Vec::new();
+        // Materialize call-site values first (caller-side effects), then
+        // dispose (callee frame reuses ours — nothing live may survive).
+        let mut vals: Vec<Val<'ctx>> = Vec::new();
         for a in ce.arguments.iter() {
             let e = crate::codegen::argument_to_expression(a)?;
-            let v = expect_num_or_func(self.compile_expression(e)?, "argument")?;
-            args.push(v.into());
+            vals.push(self.compile_expression(e)?);
         }
+        let arg_kinds: Vec<ValKind> =
+            vals.iter().map(crate::codegen::kind_of_val).collect();
         self.dispose_to(0)?;
         if !is_local {
-            let fv = *self
-                .functions
-                .get(name)
-                .ok_or_else(|| anyhow!("function `{name}` vanished (compiler bug)"))?;
-            if ce.arguments.len() != fv.count_params() as usize {
+            let qual = self.resolve_fn(name).ok_or_else(|| {
+                anyhow!("call to undefined function `{name}`")
+            })?;
+            if self.generators.contains(&qual) || self.async_fns.contains(&qual) {
+                anyhow::bail!("async/generator calls are not tail-convertible (use plain `return f(…)` value form)");
+            }
+            // Kind + arity checks mirror the direct path.
+            let arity = self.func_arity.get(&qual).copied().unwrap_or(0) as usize;
+            if vals.len() != arity {
                 anyhow::bail!(
-                    "arity mismatch tail-calling `{name}`: expected {}, got {}",
-                    fv.count_params(),
-                    ce.arguments.len()
+                    "arity mismatch tail-calling `{name}`: expected {arity}, got {}",
+                    vals.len()
                 );
             }
+            let kinds = self
+                .func_param_kinds
+                .get(&qual)
+                .cloned()
+                .unwrap_or_else(|| vec![ValKind::Num; arity]);
+            // Tail result must match the caller's return kind.
+            let callee_ret = self.func_ret_kind.get(&qual).copied().unwrap_or(ValKind::Num);
+            if callee_ret != caller_ret {
+                anyhow::bail!(
+                    "tail call `{name}(…)` returns {} but `{caller}` declares {} (convert or wrap it)",
+                    crate::codegen::kind_name(callee_ret),
+                    crate::codegen::kind_name(caller_ret),
+                );
+            }
+            if callee_ret == ValKind::Obj {
+                let want = self.func_ret_obj.get(&caller).cloned();
+                let got = self.func_ret_obj.get(&qual).cloned();
+                if want != got {
+                    anyhow::bail!(
+                        "tail call `{name}(…)` returns a different object layout than `{caller}` declares"
+                    );
+                }
+            }
+            let fv = *self
+                .functions
+                .get(&qual)
+                .ok_or_else(|| anyhow!("function `{qual}` vanished (compiler bug)"))?;
+            let mut args = self.coerce_args_for(&qual, vals, &kinds)?;
+            args.push(self.direct_call_env(&qual)?.into());
             let call = self
                 .builder
                 .build_call(fv, &args, "tail.call")
                 .map_err(|e| anyhow!("tail call {name}: {e:?}"))?;
             call.set_tail_call(true);
-            let ret_val = match call.try_as_basic_value().basic() {
-                Some(BasicValueEnum::FloatValue(f)) => f,
-                other => {
-                    anyhow::bail!("function {name} did not return f64: {other:?}")
-                }
-            };
+            let ret = self.call_result(&qual, name, call)?;
+            let ret = self.check_return_kind(&caller, caller_ret, ret)?;
             self.builder
-                .build_return(Some(&ret_val))
+                .build_return(Some(&ret))
                 .map_err(|e| anyhow!("tail ret: {e:?}"))?;
             self.prune_notes
                 .push(format!("tail call `return {name}(…)` (frame reused)"));
             return Ok(());
         }
-        // Indirect tail: load the id, switch per target, each case
+        // Indirect tail: open the closure, switch per target, each case
         // `tail call`s and returns directly (no merge — true tail).
-        let slot = *self
-            .vars
-            .get(name)
-            .ok_or_else(|| anyhow!("`{name}` vanished (compiler bug)"))?;
-        let id_val = match self.load_var(name, slot)? {
-            Val::Func(f) => f,
-            _ => anyhow::bail!("`{name}` is not a function"),
+        let closure = if let Some(b) = self.boxes.get(name).copied() {
+            match self.load_boxed(name, b)? {
+                Val::Func(p) => p,
+                _ => anyhow::bail!("`{name}` is not a function"),
+            }
+        } else {
+            let slot = *self
+                .vars
+                .get(name)
+                .ok_or_else(|| anyhow!("`{name}` vanished (compiler bug)"))?;
+            match self.load_var(name, slot)? {
+                Val::Func(p) => p,
+                _ => anyhow::bail!("`{name}` is not a function"),
+            }
         };
-        let nargs = ce.arguments.len();
-        let mut targets: Vec<(String, u32)> = self
-            .func_names
-            .iter()
-            .filter_map(|n| {
-                let ar = *self.func_arity.get(n)?;
-                if ar as usize != nargs
-                    || self.generators.contains(n)
-                    || self.async_fns.contains(n)
-                {
-                    return None;
-                }
-                Some((n.clone(), *self.func_ids.get(n)?))
-            })
-            .collect();
-        targets.sort_by_key(|(_, id)| *id);
-        if targets.is_empty() {
-            anyhow::bail!("no function takes {nargs} argument(s) (tail-calling `{name}`)");
+        let (id64, env) = self.open_closure(closure)?;
+        let (targets, ret0, _shape) = self.indirect_plan(name, &vals, &arg_kinds)?;
+        // Tail results must match the caller's declared kind.
+        if ret0 != caller_ret {
+            anyhow::bail!(
+                "indirect tail call `{name}(…)` returns {} but `{caller}` declares {}",
+                crate::codegen::kind_name(ret0),
+                crate::codegen::kind_name(caller_ret),
+            );
         }
+        let kinds = self
+            .func_param_kinds
+            .get(&targets[0])
+            .cloned()
+            .unwrap_or_default();
+        let target0 = targets[0].clone();
+        let mut args = self.coerce_args_for(&target0, vals, &kinds)?;
+        args.push(env.into());
         let parent = self.current_fn()?;
-        let i32t = self.context.i64_type();
-        let _ = i32t;
-        let i32tt = self.context.i32_type();
-        let id32 = self
-            .builder
-            .build_float_to_unsigned_int(id_val, i32tt, "tail.id")
-            .map_err(|e| anyhow!("func id: {e:?}"))?;
+        let i64t = self.context.i64_type();
         let trap_bb = self.context.append_basic_block(parent, "tail.trap");
         let mut case_blocks = Vec::with_capacity(targets.len());
         for _ in &targets {
             case_blocks.push(self.context.append_basic_block(parent, "tail.case"));
         }
+        let ids: Vec<u64> = targets
+            .iter()
+            .map(|t| *self.func_ids.get(t).expect("target id") as u64)
+            .collect();
         let cases: Vec<(inkwell::values::IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
-            targets
-                .iter()
-                .map(|(_, id)| i32tt.const_int(*id as u64, false))
+            ids.into_iter()
+                .map(|id| i64t.const_int(id, false))
                 .zip(case_blocks.iter().copied())
                 .collect();
         self.builder
-            .build_switch(id32, trap_bb, &cases)
+            .build_switch(id64, trap_bb, &cases)
             .map_err(|e| anyhow!("tail switch: {e:?}"))?;
         self.builder.position_at_end(trap_bb);
         let trap = self
@@ -275,7 +386,7 @@ impl<'ctx> Gen<'ctx> {
         self.builder
             .build_unreachable()
             .map_err(|e| anyhow!("unreachable: {e:?}"))?;
-        for ((tname, _), bb) in targets.iter().zip(case_blocks.iter()) {
+        for (tname, bb) in targets.iter().zip(case_blocks.iter()) {
             self.builder.position_at_end(*bb);
             let fv = *self
                 .functions
@@ -286,21 +397,12 @@ impl<'ctx> Gen<'ctx> {
                 .build_call(fv, &args, "tail.icall")
                 .map_err(|e| anyhow!("tail call {tname}: {e:?}"))?;
             call.set_tail_call(true);
-            match call.try_as_basic_value().basic() {
-                Some(BasicValueEnum::FloatValue(f)) => {
-                    self.builder
-                        .build_return(Some(&f))
-                        .map_err(|e| anyhow!("tail ret: {e:?}"))?;
-                }
-                other => {
-                    anyhow::bail!("function {tname} did not return f64: {other:?}")
-                }
-            }
+            let v = self.call_result(tname, tname, call)?;
+            let ret = self.check_return_kind(&caller, caller_ret, v)?;
+            self.builder
+                .build_return(Some(&ret))
+                .map_err(|e| anyhow!("tail ret: {e:?}"))?;
         }
-        // All paths return; park the builder on a fresh unreachable block
-        // so later `needs_terminator` checks see a terminated function.
-        // (Unreachable — never emitted because every case returns.)
-        let _ = Expression::NullLiteral;
         self.prune_notes
             .push(format!("tail call `return {name}(…)` (indirect, frame reused)"));
         Ok(())
@@ -334,8 +436,33 @@ impl<'ctx> Gen<'ctx> {
                 .type_annotation
                 .as_ref()
                 .map_or(LangType::Unknown, |a| from_ts_annotation(&a.type_annotation));
-            // Autofree: clean bindings allocate literals on the stack.
-            let stack = !self.escaped.contains(&name);
+            // Box-bound locals always heap-allocate (cells outlive frames
+            // through closures); autofree only applies to pure stack locals.
+            let is_boxed = self.boxed_names.contains(&name);
+            let stack = !self.escaped.contains(&name) && !is_boxed;
+            // Self-recursive closures (`let f = () => f()`) pre-create the
+            // Func slot so the body resolves the outer name; the closure
+            // value itself is stored after lowering (calls happen later).
+            let pre_slot = if !is_boxed
+                && matches!(
+                    &d.init,
+                    Some(
+                        Expression::ArrowFunctionExpression(_)
+                            | Expression::FunctionExpression(_)
+                    )
+                ) {
+                let slot = self.alloca_ptr_entry(&name)?;
+                self.builder
+                    .build_store(slot, self.null_ptr())
+                    .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                self.declare_var(
+                    name.clone(),
+                    Self::ref_slot(slot, ValKind::Func, None),
+                );
+                Some(slot)
+            } else {
+                None
+            };
             let init_v: Val = match &d.init {
                 Some(e) => self.with_stack_hint(stack, |g| g.compile_expression(e))?,
                 None => match annotated {
@@ -376,6 +503,67 @@ impl<'ctx> Gen<'ctx> {
             };
             self.type_notes.push(TypeNote::new(&name, declared, hint));
 
+            // Box-bound locals (captured below): cells outlive frames, so
+            // values never stack-promote. In functions the cell was hoisted
+            // at entry (envs snapshot it); at main level or inside loop
+            // bodies the cell allocates on first touch (per-iteration
+            // freshness comes from refreshes, not hoisting).
+            if is_boxed {
+                let in_function = self.current_qual.is_some();
+                let binding = match self.boxes.get(&name).copied() {
+                    Some(b) => {
+                        if self.loop_depth > 0 {
+                            // Fresh per-iteration cell (shares the slot).
+                            self.refresh_box(&name, false)?;
+                            *self.boxes.get(&name).ok_or_else(|| {
+                                anyhow!("captured `{name}` has no box (compiler bug)")
+                            })?
+                        } else {
+                            b
+                        }
+                    }
+                    None => {
+                        if in_function && self.loop_depth == 0 {
+                            anyhow::bail!(
+                                "captured `{name}` has no box (compiler bug)"
+                            )
+                        }
+                        // Main level (no entry phase): allocate on demand.
+                        let (kind2, shape2) = match &init_v {
+                            Val::Num(_) => (ValKind::Num, None),
+                            Val::Str(_) => (ValKind::Str, None),
+                            Val::Arr(_) => (ValKind::Arr, None),
+                            Val::Func(_) => (ValKind::Func, None),
+                            Val::Obj { shape, .. } => (ValKind::Obj, Some(*shape)),
+                        };
+                        if kind2 != kind {
+                            anyhow::bail!(
+                                "kind change rebinding captured `{name}` (monomorphic captures)"
+                            );
+                        }
+                        let slot = self.alloc_box(&name)?;
+                        self.boxes.insert(
+                            name.clone(),
+                            BoxBinding { slot, kind: kind2, shape: shape2 },
+                        );
+                        BoxBinding { slot, kind: kind2, shape: shape2 }
+                    }
+                };
+                if kind != binding.kind {
+                    anyhow::bail!(
+                        "kind change rebinding captured `{name}` (monomorphic captures)"
+                    );
+                }
+                self.store_boxed(&name, binding, init_v)?;
+                self.vars.remove(&name);
+                if matches!(init_v, Val::Func(_)) {
+                    if let Some(init) = &d.init {
+                        self.track_fn_set(&name, init);
+                    }
+                }
+                continue;
+            }
+
             // Generator-state mode: locals live in state-struct fields.
             if let Some(st) = self.state_mode.clone() {
                 let idx = *st.layout.index.get(&name).ok_or_else(|| {
@@ -396,16 +584,20 @@ impl<'ctx> Gen<'ctx> {
                     anyhow::bail!("kind mismatch for generator local `{name}`");
                 }
                 match init_v {
-                    Val::Num(f) | Val::Func(f) => {
+                    Val::Num(f) => {
                         self.builder
                             .build_store(fp, f)
                             .map_err(|e| anyhow!("store {name}: {e:?}"))?;
-                        let kind = match init_v {
-                            Val::Func(_) => ValKind::Func,
-                            _ => ValKind::Num,
-                        };
-                        // f64 slots share allocas; kind travels in the map.
-                        self.declare_var(name, Self::ref_slot(fp, kind, None));
+                        self.declare_var(name, Self::num_slot(fp));
+                    }
+                    Val::Func(p) => {
+                        self.builder
+                            .build_store(fp, p)
+                            .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                        self.declare_var(
+                            name,
+                            Self::ref_slot(fp, ValKind::Func, None),
+                        );
                     }
                     Val::Arr(p) => {
                         self.builder
@@ -441,17 +633,26 @@ impl<'ctx> Gen<'ctx> {
                     self.builder
                         .build_store(alloca, f)
                         .map_err(|e| anyhow!("store {name}: {e:?}"))?;
+                    // Shadowing: a fresh local hides any ancestor box.
+                    self.boxes.remove(&name);
                     self.declare_var(name, Self::num_slot(alloca));
                 }
                 Val::Func(f) => {
                     if is_using {
                         anyhow::bail!("`using {name}` needs an object with dispose() (got function)");
                     }
-                    let alloca = self.alloca_entry(&name)?;
+                    // Self-recursive inits reuse the pre-created slot.
+                    let alloca = match pre_slot {
+                        Some(s) => s,
+                        None => self.alloca_ptr_entry(&name)?,
+                    };
                     self.builder
                         .build_store(alloca, f)
                         .map_err(|e| anyhow!("store {name}: {e:?}"))?;
-                    self.declare_var(name, Self::ref_slot(alloca, ValKind::Func, None));
+                    self.declare_var(name.clone(), Self::ref_slot(alloca, ValKind::Func, None));
+                    if let Some(init) = &d.init {
+                        self.track_fn_set(&name, init);
+                    }
                 }
                 Val::Arr(p) => {
                     if is_using {
@@ -570,9 +771,18 @@ impl<'ctx> Gen<'ctx> {
         let outer = self.scopes.len();
         self.push_scope();
 
+        // Boxed init bindings (`for (let i = …)` captured below) refresh
+        // per iteration with value carry-over (spec CreatePerIteration).
+        let mut iter_boxes: Vec<String> = Vec::new();
         if let Some(init) = &fs.init {
             if let ForStatementInit::VariableDeclaration(decl) = init {
                 self.compile_var_decl(decl)?;
+                for d in decl.declarations.iter() {
+                    let bn = binding_name(&d.id);
+                    if self.boxed_names.contains(&bn) {
+                        iter_boxes.push(bn);
+                    }
+                }
             } else if let Some(e) = init.as_expression() {
                 self.compile_expression(e)?;
             }
@@ -600,6 +810,10 @@ impl<'ctx> Gen<'ctx> {
         }
 
         self.builder.position_at_end(body_bb);
+        // Per-iteration cells for captured init bindings (copy carry-over).
+        for bn in iter_boxes.iter() {
+            self.refresh_box(bn, true)?;
+        }
         self.push_scope();
         let body_d = self.scopes.len();
         self.cont_stack.push((latch_bb, body_d));
@@ -641,6 +855,21 @@ impl<'ctx> Gen<'ctx> {
     /// `body_d` = body scope depth (`continue`/iteration-end keeps
     /// anything at or below `body_d - 1`, i.e. init bindings survive).
     pub(crate) fn compile_loop_body(
+        &mut self,
+        stmt: &Statement<'_>,
+        break_bb: inkwell::basic_block::BasicBlock<'ctx>,
+        outer: usize,
+    ) -> Result<()> {
+        // Loop-body depth for per-iteration boxes (`let`s declared while
+        // >0 get fresh cells per execution). Also counts switch bodies —
+        // harmless (only zero vs non-zero matters).
+        self.loop_depth += 1;
+        let r = self.compile_loop_body_inner(stmt, break_bb, outer);
+        self.loop_depth -= 1;
+        r
+    }
+
+    fn compile_loop_body_inner(
         &mut self,
         stmt: &Statement<'_>,
         break_bb: inkwell::basic_block::BasicBlock<'ctx>,
@@ -772,37 +1001,60 @@ impl<'ctx> Gen<'ctx> {
                 if d.init.is_some() {
                     anyhow::bail!("for-of binding takes no initializer");
                 }
-                let slot = match src_kind {
-                    ValKind::Num => {
-                        let a = self.alloca_entry(&name)?;
-                        Self::num_slot(a)
-                    }
-                    ValKind::Arr => {
-                        let a = self.alloca_ptr_entry(&name)?;
-                        Self::ref_slot(a, ValKind::Arr, None)
-                    }
-                    ValKind::Str => {
-                        let a = self.alloca_ptr_entry(&name)?;
-                        Self::ref_slot(a, ValKind::Str, None)
-                    }
-                    ValKind::Obj | ValKind::Func => {
-                        anyhow::bail!("for-of yields numbers or [k,v] pairs only")
-                    }
-                };
-                self.declare_var(name.clone(), slot);
-                (name, src_kind, slot)
+                // Boxed bindings (captured below): a box slot outside the
+                // loop plus an initial cell (envs never observe null);
+                // per-iteration refresh happens in the body.
+                if self.boxed_names.contains(&name) {
+                    let slot = self.alloc_box(&name)?;
+                    self.boxes.insert(
+                        name.clone(),
+                        BoxBinding { slot, kind: src_kind, shape: None },
+                    );
+                    self.escaped.insert(name.clone());
+                    self.scope_push_name(name.clone());
+                    (name, src_kind, Self::ref_slot(slot, src_kind, None))
+                } else {
+                    let slot = match src_kind {
+                        ValKind::Num => {
+                            let a = self.alloca_entry(&name)?;
+                            Self::num_slot(a)
+                        }
+                        ValKind::Arr => {
+                            let a = self.alloca_ptr_entry(&name)?;
+                            Self::ref_slot(a, ValKind::Arr, None)
+                        }
+                        ValKind::Str => {
+                            let a = self.alloca_ptr_entry(&name)?;
+                            Self::ref_slot(a, ValKind::Str, None)
+                        }
+                        ValKind::Obj | ValKind::Func => {
+                            anyhow::bail!("for-of yields numbers or [k,v] pairs only")
+                        }
+                    };
+                    self.declare_var(name.clone(), slot);
+                    (name, src_kind, slot)
+                }
             }
             _ => match fs.left.as_assignment_target() {
                 Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
                     let name = id.name.as_str().to_string();
-                    let slot = *self
-                        .vars
-                        .get(&name)
-                        .ok_or_else(|| anyhow!("for-of over undefined variable `{name}`"))?;
-                    if slot.kind != src_kind {
-                        anyhow::bail!("for-of kind mismatch for `{name}`");
+                    // Captured boxes store through the cell (shared, no
+                    // refresh — plain targets are not new bindings).
+                    if let Some(b) = self.boxes.get(&name).copied() {
+                        if b.kind != src_kind {
+                            anyhow::bail!("for-of kind mismatch for `{name}`");
+                        }
+                        (name, src_kind, Self::ref_slot(b.slot, src_kind, b.shape))
+                    } else {
+                        let slot = *self
+                            .vars
+                            .get(&name)
+                            .ok_or_else(|| anyhow!("for-of over undefined variable `{name}`"))?;
+                        if slot.kind != src_kind {
+                            anyhow::bail!("for-of kind mismatch for `{name}`");
+                        }
+                        (name, slot.kind, slot)
                     }
-                    (name, slot.kind, slot)
                 }
                 _ => anyhow::bail!("for-of needs `let x` or a plain variable"),
             },
@@ -848,13 +1100,31 @@ impl<'ctx> Gen<'ctx> {
             .map_err(|e| anyhow!("for-of branch: {e:?}"))?;
 
         self.builder.position_at_end(body_bb);
+        // Boxed bindings (fresh `let` cells or shared plain-var cells):
+        // refresh per iteration for `let`, then store through the cell.
+        // Only `let` declarations get fresh cells — plain assignment
+        // targets share the existing cell (spec: no new binding).
+        let is_fresh_let = matches!(
+            &fs.left,
+            ForStatementLeft::VariableDeclaration(_)
+        );
+        let body_boxed = self.boxes.contains_key(&varname);
+        let body_let_boxed = body_boxed && is_fresh_let;
         match varkind {
             ValKind::Num => {
                 let data = crate::codegen::array::data_ptr(self, items)?;
                 let el = crate::codegen::array::load_unchecked(self, data, i)?;
-                self.builder
-                    .build_store(varslot.ptr, el)
-                    .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+                if body_boxed {
+                    if body_let_boxed {
+                        self.refresh_box(&varname, false)?;
+                    }
+                    let b = *self.boxes.get(&varname).expect("loop box");
+                    self.store_boxed(&varname, b, Val::Num(el))?;
+                } else {
+                    self.builder
+                        .build_store(varslot.ptr, el)
+                        .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+                }
             }
             ValKind::Arr => {
                 // Map pair: fresh 2-element array per iteration.
@@ -877,9 +1147,17 @@ impl<'ctx> Gen<'ctx> {
                     i64t.const_int(1, false),
                     v,
                 )?;
-                self.builder
-                    .build_store(varslot.ptr, pair)
-                    .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+                if body_boxed {
+                    if body_let_boxed {
+                        self.refresh_box(&varname, false)?;
+                    }
+                    let b = *self.boxes.get(&varname).expect("loop box");
+                    self.store_boxed(&varname, b, Val::Arr(pair))?;
+                } else {
+                    self.builder
+                        .build_store(varslot.ptr, pair)
+                        .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+                }
             }
             ValKind::Obj | ValKind::Func => unreachable!("rejected above"),
             ValKind::Str => unreachable!("strings take the dedicated path"),
@@ -935,6 +1213,105 @@ impl<'ctx> Gen<'ctx> {
         Ok(())
     }
 
+    /// Bind a loop variable shared by the string/generator loop paths:
+    /// `let` gets a fresh slot (boxed with initial cell when captured) or
+    /// a plain alloca; plain targets resolve boxes-first. Returns
+    /// `(name, slot, fresh_boxed_let)` — fresh lets refresh per iteration.
+    fn bind_loop_var(
+        &mut self,
+        left: &ForStatementLeft<'_>,
+        kind: ValKind,
+        what: &str,
+    ) -> Result<(String, VarSlot<'ctx>, bool)> {
+        match left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                if decl.declarations.len() != 1 {
+                    anyhow::bail!("{what} takes exactly one binding");
+                }
+                let d = &decl.declarations[0];
+                let name = binding_name(&d.id);
+                if name == "<destructuring-unsupported>" {
+                    anyhow::bail!("destructuring in {what} needs binding patterns (planned)");
+                }
+                if d.init.is_some() {
+                    anyhow::bail!("{what} binding takes no initializer");
+                }
+                if self.boxed_names.contains(&name) {
+                    let slot = self.alloc_box(&name)?;
+                    self.boxes.insert(
+                        name.clone(),
+                        BoxBinding { slot, kind, shape: None },
+                    );
+                    self.escaped.insert(name.clone());
+                    self.scope_push_name(name.clone());
+                    Ok((name, Self::ref_slot(slot, kind, None), true))
+                } else {
+                    let a = match kind {
+                        ValKind::Num => self.alloca_entry(&name)?,
+                        _ => self.alloca_ptr_entry(&name)?,
+                    };
+                    let slot = match kind {
+                        ValKind::Num => Self::num_slot(a),
+                        _ => Self::ref_slot(a, kind, None),
+                    };
+                    self.declare_var(name.clone(), slot);
+                    Ok((name, slot, false))
+                }
+            }
+            _ => match left.as_assignment_target() {
+                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
+                    let name = id.name.as_str().to_string();
+                    if let Some(b) = self.boxes.get(&name).copied() {
+                        if b.kind != kind {
+                            anyhow::bail!("{what} kind mismatch for `{name}`");
+                        }
+                        Ok((name, Self::ref_slot(b.slot, kind, b.shape), false))
+                    } else {
+                        let slot = *self.vars.get(&name).ok_or_else(|| {
+                            anyhow!("{what} over undefined variable `{name}`")
+                        })?;
+                        if slot.kind != kind {
+                            anyhow::bail!("{what} kind mismatch for `{name}`");
+                        }
+                        Ok((name, slot, false))
+                    }
+                }
+                _ => anyhow::bail!("{what} needs `let x` or a plain variable"),
+            },
+        }
+    }
+
+    /// Store a loop iteration value: fresh `let` cells refresh first,
+    /// shared cells (plain targets) store in place, plain slots store.
+    fn store_loop_var(
+        &mut self,
+        name: &str,
+        slot: VarSlot<'ctx>,
+        v: Val<'ctx>,
+        fresh: bool,
+    ) -> Result<()> {
+        if self.boxes.contains_key(name) {
+            if fresh {
+                self.refresh_box(name, false)?;
+            }
+            let b = *self.boxes.get(name).expect("loop box");
+            self.store_boxed(name, b, v)?;
+            return Ok(());
+        }
+        let payload = match (v, slot.kind) {
+            (Val::Num(f), ValKind::Num) => f.as_basic_value_enum(),
+            (Val::Arr(p), ValKind::Arr)
+            | (Val::Str(p), ValKind::Str)
+            | (Val::Func(p), ValKind::Func) => p.as_basic_value_enum(),
+            (Val::Obj { ptr, .. }, ValKind::Obj) => ptr.as_basic_value_enum(),
+            _ => anyhow::bail!("loop value kind mismatch for `{name}`"),
+        };
+        self.builder
+            .build_store(slot.ptr, payload)
+            .map_err(|e| anyhow!("loop store: {e:?}"))?;
+        Ok(())
+    }
+
     /// `for (let x of gen())` — drives `next()` until `done`.
     pub(crate) fn compile_for_of_generator(
         &mut self,
@@ -948,36 +1325,8 @@ impl<'ctx> Gen<'ctx> {
             .to_string();
         let outer = self.scopes.len();
         self.push_scope();
-        let varslot = match &fs.left {
-            ForStatementLeft::VariableDeclaration(decl) => {
-                if decl.declarations.len() != 1 {
-                    anyhow::bail!("for-of takes exactly one binding");
-                }
-                let d = &decl.declarations[0];
-                let name = binding_name(&d.id);
-                if d.init.is_some() {
-                    anyhow::bail!("for-of binding takes no initializer");
-                }
-                let a = self.alloca_entry(&name)?;
-                let slot = Self::num_slot(a);
-                self.declare_var(name, slot);
-                slot
-            }
-            _ => match fs.left.as_assignment_target() {
-                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
-                    let name = id.name.as_str().to_string();
-                    let slot = *self
-                        .vars
-                        .get(&name)
-                        .ok_or_else(|| anyhow!("for-of over undefined variable `{name}`"))?;
-                    if slot.kind != ValKind::Num {
-                        anyhow::bail!("generator yields numbers in V0");
-                    }
-                    slot
-                }
-                _ => anyhow::bail!("for-of needs `let x` or a plain variable"),
-            },
-        };
+        let (gen_name, varslot, gen_fresh) =
+            self.bind_loop_var(&fs.left, ValKind::Num, "for-of")?;
 
         let parent = self.current_fn()?;
         let header = self.context.append_basic_block(parent, "genfor.cond");
@@ -1036,9 +1385,7 @@ impl<'ctx> Gen<'ctx> {
             BasicValueEnum::FloatValue(v) => v,
             other => anyhow::bail!("yielded value is not f64: {other:?}"),
         };
-        self.builder
-            .build_store(varslot.ptr, value)
-            .map_err(|e| anyhow!("gen-for store: {e:?}"))?;
+        self.store_loop_var(&gen_name, varslot, Val::Num(value), gen_fresh)?;
         self.push_scope();
         let inner_d = self.scopes.len();
         self.cont_stack.push((latch, inner_d));
@@ -1231,6 +1578,12 @@ impl<'ctx> Gen<'ctx> {
             Val::Num(_) => anyhow::bail!("for-in needs an object or array"),
         };
         // Loop variable (fresh `let` or existing), always numeric here.
+        // Boxed `let` bindings get slots + initial cells; per-iteration
+        // refresh happens in the body (like for-of).
+        let is_fresh_let_in = matches!(
+            &fi.left,
+            ForStatementLeft::VariableDeclaration(_)
+        );
         self.push_scope();
         let varslot = match &fi.left {
             ForStatementLeft::VariableDeclaration(decl) => {
@@ -1242,22 +1595,40 @@ impl<'ctx> Gen<'ctx> {
                 if d.init.is_some() {
                     anyhow::bail!("for-in binding takes no initializer");
                 }
-                let a = self.alloca_entry(&name)?;
-                let slot = Self::num_slot(a);
-                self.declare_var(name, slot);
-                slot
+                if self.boxed_names.contains(&name) {
+                    let slot = self.alloc_box(&name)?;
+                    self.boxes.insert(
+                        name.clone(),
+                        BoxBinding { slot, kind: ValKind::Num, shape: None },
+                    );
+                    self.escaped.insert(name.clone());
+                    self.scope_push_name(name.clone());
+                    Self::ref_slot(slot, ValKind::Num, None)
+                } else {
+                    let a = self.alloca_entry(&name)?;
+                    let slot = Self::num_slot(a);
+                    self.declare_var(name, slot);
+                    slot
+                }
             }
             _ => match fi.left.as_assignment_target() {
                 Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
                     let name = id.name.as_str().to_string();
-                    let slot = *self
-                        .vars
-                        .get(&name)
-                        .ok_or_else(|| anyhow!("for-in over undefined variable `{name}`"))?;
-                    if slot.kind != ValKind::Num {
-                        anyhow::bail!("for-in yields numbers in V0");
+                    if let Some(b) = self.boxes.get(&name).copied() {
+                        if b.kind != ValKind::Num {
+                            anyhow::bail!("for-in yields numbers in V0");
+                        }
+                        Self::ref_slot(b.slot, ValKind::Num, None)
+                    } else {
+                        let slot = *self
+                            .vars
+                            .get(&name)
+                            .ok_or_else(|| anyhow!("for-in over undefined variable `{name}`"))?;
+                        if slot.kind != ValKind::Num {
+                            anyhow::bail!("for-in yields numbers in V0");
+                        }
+                        slot
                     }
-                    slot
                 }
                 _ => anyhow::bail!("for-in needs `let x` or a plain variable"),
             },
@@ -1301,9 +1672,29 @@ impl<'ctx> Gen<'ctx> {
             .builder
             .build_unsigned_int_to_float(i, self.context.f64_type(), "forin.idx")
             .map_err(|e| anyhow!("for-in cvt: {e:?}"))?;
-        self.builder
-            .build_store(varslot.ptr, idx_f)
-            .map_err(|e| anyhow!("for-in store: {e:?}"))?;
+        // Boxed: fresh cell for `let`, shared cell for plain targets.
+        let in_name = match &fi.left {
+            ForStatementLeft::VariableDeclaration(decl) => {
+                binding_name(&decl.declarations[0].id)
+            }
+            _ => match fi.left.as_assignment_target() {
+                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
+                    id.name.as_str().to_string()
+                }
+                _ => String::new(),
+            },
+        };
+        if self.boxes.contains_key(&in_name) {
+            if is_fresh_let_in {
+                self.refresh_box(&in_name, false)?;
+            }
+            let b = *self.boxes.get(&in_name).expect("loop box");
+            self.store_boxed(&in_name, b, Val::Num(idx_f))?;
+        } else {
+            self.builder
+                .build_store(varslot.ptr, idx_f)
+                .map_err(|e| anyhow!("for-in store: {e:?}"))?;
+        }
         self.push_scope();
         let inner_d = self.scopes.len();
         self.cont_stack.push((latch, inner_d));
@@ -1361,36 +1752,8 @@ impl<'ctx> Gen<'ctx> {
     ) -> Result<()> {
         let i64t = self.context.i64_type();
         self.push_scope();
-        let varslot = match left {
-            ForStatementLeft::VariableDeclaration(decl) => {
-                if decl.declarations.len() != 1 {
-                    anyhow::bail!("for-in takes exactly one binding");
-                }
-                let d = &decl.declarations[0];
-                let name = binding_name(&d.id);
-                if d.init.is_some() {
-                    anyhow::bail!("for-in binding takes no initializer");
-                }
-                let a = self.alloca_entry(&name)?;
-                let slot = Self::num_slot(a);
-                self.declare_var(name, slot);
-                slot
-            }
-            _ => match left.as_assignment_target() {
-                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
-                    let name = id.name.as_str().to_string();
-                    let slot = *self
-                        .vars
-                        .get(&name)
-                        .ok_or_else(|| anyhow!("for-in over undefined variable `{name}`"))?;
-                    if slot.kind != ValKind::Num {
-                        anyhow::bail!("for-in yields numbers in V0");
-                    }
-                    slot
-                }
-                _ => anyhow::bail!("for-in needs `let x` or a plain variable"),
-            },
-        };
+        let (in_name, varslot, in_fresh) =
+            self.bind_loop_var(left, ValKind::Num, "for-in")?;
         let parent = self.current_fn()?;
         let outer = self.scopes.len();
         let idx_ptr = self.alloca_entry("forin.idx")?;
@@ -1425,9 +1788,7 @@ impl<'ctx> Gen<'ctx> {
             .builder
             .build_unsigned_int_to_float(i, self.context.f64_type(), "forin.idx")
             .map_err(|e| anyhow!("for-in cvt: {e:?}"))?;
-        self.builder
-            .build_store(varslot.ptr, idx_f)
-            .map_err(|e| anyhow!("for-in store: {e:?}"))?;
+        self.store_loop_var(&in_name, varslot, Val::Num(idx_f), in_fresh)?;
         self.push_scope();
         let inner_d = self.scopes.len();
         self.cont_stack.push((latch, inner_d));
@@ -1485,36 +1846,8 @@ impl<'ctx> Gen<'ctx> {
         let (slen, sdata) = crate::codegen::strvals::load_parts(self, base)?;
         // Loop variable (fresh `let` or existing Str binding).
         self.push_scope();
-        let varslot = match &fs.left {
-            ForStatementLeft::VariableDeclaration(decl) => {
-                if decl.declarations.len() != 1 {
-                    anyhow::bail!("for-of takes exactly one binding");
-                }
-                let d = &decl.declarations[0];
-                let name = binding_name(&d.id);
-                if d.init.is_some() {
-                    anyhow::bail!("for-of binding takes no initializer");
-                }
-                let a = self.alloca_ptr_entry(&name)?;
-                let slot = Self::ref_slot(a, ValKind::Str, None);
-                self.declare_var(name, slot);
-                slot
-            }
-            _ => match fs.left.as_assignment_target() {
-                Some(AssignmentTarget::AssignmentTargetIdentifier(id)) => {
-                    let name = id.name.as_str().to_string();
-                    let slot = *self
-                        .vars
-                        .get(&name)
-                        .ok_or_else(|| anyhow!("for-of over undefined variable `{name}`"))?;
-                    if slot.kind != ValKind::Str {
-                        anyhow::bail!("for-of over strings needs a string binding");
-                    }
-                    slot
-                }
-                _ => anyhow::bail!("for-of needs `let x` or a plain variable"),
-            },
-        };
+        let (str_name, varslot, str_fresh) =
+            self.bind_loop_var(&fs.left, ValKind::Str, "for-of")?;
         let outer = self.scopes.len();
         let parent = self.current_fn()?;
         let idx_ptr = self.alloca_i64_entry("forstr.idx")?;
@@ -1697,9 +2030,7 @@ impl<'ctx> Gen<'ctx> {
             .build_store(nul_at, self.context.i8_type().const_zero())
             .map_err(|e| anyhow!("nul store: {e:?}"))?;
         let chobj = crate::codegen::strvals::wrap_parts(self, chbuf, charlen)?;
-        self.builder
-            .build_store(varslot.ptr, chobj)
-            .map_err(|e| anyhow!("for-of store: {e:?}"))?;
+        self.store_loop_var(&str_name, varslot, Val::Str(chobj), str_fresh)?;
         self.push_scope();
         let inner_d = self.scopes.len();
         if let Err(e) = self.compile_loop_body(&fs.body, end, outer) {

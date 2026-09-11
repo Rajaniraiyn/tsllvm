@@ -11,15 +11,15 @@
 //! 48-bit addresses fit the 53-bit mantissa). States: 0 pending,
 //! 1 resolved, 2 rejected.
 //!
-//! Microtasks: five parallel globals (`kind/fn/arg/aux/arity` × 4096)
+//! Microtasks: seven parallel globals (`kind/fn/arg/aux/arity/env` × 4096)
 //! plus head/tail indices. Kinds: DIRECT (call fn(arg)), THEN (resolve
 //! child with callback result), FINALLY_OK / FINALLY_REJ. Drained at
-//! `await` points and end of `main`. Callbacks must name top-level fns
-//! taking 0–1 numbers (closures planned).
+//! `await` points and end of `main`. Callbacks are named functions,
+//! arrows, or closure bindings taking 0–1 numbers (env flows alongside).
 
 use anyhow::{anyhow, Result};
 use inkwell::types::StructType;
-use inkwell::values::{BasicValueEnum, FloatValue, IntValue, PointerValue};
+use inkwell::values::{BasicValue, BasicValueEnum, FloatValue, FunctionValue, IntValue, PointerValue};
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 use oxc_ast::ast::Argument;
 
@@ -297,6 +297,7 @@ fn queue_scalar<'ctx>(gen: &mut Gen<'ctx>, name: &str) -> PointerValue<'ctx> {
 }
 
 /// Enqueue a microtask. `fn_addr` 0 with kind THEN = passthrough.
+/// `env` carries the closure environment (0 = null) for captures.
 pub(crate) fn enqueue<'ctx>(
     gen: &mut Gen<'ctx>,
     kind: u64,
@@ -304,6 +305,7 @@ pub(crate) fn enqueue<'ctx>(
     arg: FloatValue<'ctx>,
     aux: IntValue<'ctx>,
     arity: u64,
+    env: IntValue<'ctx>,
 ) -> Result<()> {
     let i64t = gen.context.i64_type();
     let f64t = gen.context.f64_type();
@@ -351,6 +353,10 @@ pub(crate) fn enqueue<'ctx>(
             queue_slot(gen, arities, false, tail, "mt.arity.p")?,
             i64t.const_int(arity, false),
         )
+        .map_err(|e| anyhow!("queue store: {e:?}"))?;
+    let envs = queue_global(gen, "__ts_mt_env", false);
+    gen.builder
+        .build_store(queue_slot(gen, envs, false, tail, "mt.env.p")?, env)
         .map_err(|e| anyhow!("queue store: {e:?}"))?;
     let next = gen
         .builder
@@ -448,11 +454,21 @@ fn build_drain_body<'ctx>(
     let args = queue_global(gen, "__ts_mt_arg", true);
     let auxs = queue_global(gen, "__ts_mt_aux", false);
     let arities = queue_global(gen, "__ts_mt_arity", false);
+    let envs = queue_global(gen, "__ts_mt_env", false);
     let kind = load_i64(gen, queue_slot(gen, kinds, false, claimed, "drain.kind.p")?, "drain.kind")?;
     let fn_addr = load_i64(gen, queue_slot(gen, fns, false, claimed, "drain.fn.p")?, "drain.fn")?;
     let arg = load_f64(gen, queue_slot(gen, args, true, claimed, "drain.arg.p")?, "drain.arg")?;
     let aux = load_i64(gen, queue_slot(gen, auxs, false, claimed, "drain.aux.p")?, "drain.aux")?;
     let arity = load_i64(gen, queue_slot(gen, arities, false, claimed, "drain.arity.p")?, "drain.arity")?;
+    let env_bits = load_i64(gen, queue_slot(gen, envs, false, claimed, "drain.env.p")?, "drain.env")?;
+    let env = gen
+        .builder
+        .build_int_to_ptr(
+            env_bits,
+            gen.context.ptr_type(AddressSpace::default()),
+            "drain.env.p",
+        )
+        .map_err(|e| anyhow!("inttoptr: {e:?}"))?;
 
     // Dispatch on kind: DIRECT / THEN / FINALLY_*.
     let is_then = gen
@@ -487,7 +503,7 @@ fn build_drain_body<'ctx>(
 
     // DIRECT: call fn(arg) (arity 0 → no args), ignore the result.
     gen.builder.position_at_end(direct_impl_bb);
-    call_user_fn(gen, fn_addr, arity, arg, "drain.direct.call")?;
+    call_user_fn(gen, fn_addr, arity, arg, env, "drain.direct.call")?;
     gen.builder
         .build_unconditional_branch(back_bb)
         .map_err(|e| anyhow!("drain back: {e:?}"))?;
@@ -520,7 +536,7 @@ fn build_drain_body<'ctx>(
         .build_conditional_branch(has_cb, fin_call_bb, fin_settle_bb)
         .map_err(|e| anyhow!("drain br: {e:?}"))?;
     gen.builder.position_at_end(fin_call_bb);
-    call_user_fn(gen, fn_addr, arity, arg, "drain.fin.call")?;
+    call_user_fn(gen, fn_addr, arity, arg, env, "drain.fin.call")?;
     gen.builder
         .build_unconditional_branch(fin_settle_bb)
         .map_err(|e| anyhow!("drain settle: {e:?}"))?;
@@ -559,7 +575,7 @@ fn build_drain_body<'ctx>(
         .build_conditional_branch(has_fn, call_bb, pass_bb)
         .map_err(|e| anyhow!("drain br: {e:?}"))?;
     gen.builder.position_at_end(call_bb);
-    let r1 = call_user_fn(gen, fn_addr, arity, arg, "drain.then.call")?;
+    let r1 = call_user_fn(gen, fn_addr, arity, arg, env, "drain.then.call")?;
     let call_end = gen.builder.get_insert_block().expect("call end");
     gen.builder
         .build_unconditional_branch(resolve_bb)
@@ -597,12 +613,14 @@ fn build_drain_body<'ctx>(
     Ok(())
 }
 
-/// Call a user function by address with 0–1 numeric args.
+/// Call a user function by address with 0–1 numeric args plus the hidden
+/// closure env (null for capture-free callbacks).
 pub(crate) fn call_user_fn<'ctx>(
     gen: &mut Gen<'ctx>,
     fn_addr: IntValue<'ctx>,
     arity: IntValue<'ctx>,
     arg: FloatValue<'ctx>,
+    env: PointerValue<'ctx>,
     what: &str,
 ) -> Result<FloatValue<'ctx>> {
     let i64t = gen.context.i64_type();
@@ -619,14 +637,17 @@ pub(crate) fn call_user_fn<'ctx>(
         .build_conditional_branch(is_zero, zero_bb, one_bb)
         .map_err(|e| anyhow!("arity br: {e:?}"))?;
     gen.builder.position_at_end(zero_bb);
-    let f0t = f64t.fn_type(&[], false);
+    let ptr_t: inkwell::types::BasicMetadataTypeEnum<'ctx> =
+        gen.context.ptr_type(AddressSpace::default()).into();
+    let num_t: inkwell::types::BasicMetadataTypeEnum<'ctx> = f64t.into();
+    let f0t = f64t.fn_type(&[ptr_t], false);
     let f0 = gen
         .builder
         .build_int_to_ptr(fn_addr, gen.context.ptr_type(AddressSpace::default()), "call.f0")
         .map_err(|e| anyhow!("inttoptr: {e:?}"))?;
     let r0 = gen
         .builder
-        .build_indirect_call(f0t, f0, &[], what)
+        .build_indirect_call(f0t, f0, &[env.into()], what)
         .map_err(|e| anyhow!("indirect call: {e:?}"))?;
     let r0 = match r0.try_as_basic_value().basic() {
         Some(BasicValueEnum::FloatValue(f)) => f,
@@ -637,14 +658,14 @@ pub(crate) fn call_user_fn<'ctx>(
         .map_err(|e| anyhow!("call merge: {e:?}"))?;
     let zero_end = gen.builder.get_insert_block().expect("zero end");
     gen.builder.position_at_end(one_bb);
-    let f1t = f64t.fn_type(&[f64t.into()], false);
+    let f1t = f64t.fn_type(&[num_t, ptr_t], false);
     let f1 = gen
         .builder
         .build_int_to_ptr(fn_addr, gen.context.ptr_type(AddressSpace::default()), "call.f1")
         .map_err(|e| anyhow!("inttoptr: {e:?}"))?;
     let r1 = gen
         .builder
-        .build_indirect_call(f1t, f1, &[arg.into()], what)
+        .build_indirect_call(f1t, f1, &[arg.into(), env.into()], what)
         .map_err(|e| anyhow!("indirect call: {e:?}"))?;
     let r1 = match r1.try_as_basic_value().basic() {
         Some(BasicValueEnum::FloatValue(f)) => f,
@@ -693,20 +714,230 @@ fn resolve_with<'ctx>(
     Ok(())
 }
 
-/// Look up a named top-level function address + arity for callbacks.
-/// Only `(x: number) => number`-shaped (0–1 params) targets qualify.
+/// Numeric-callback candidates: plain 0–1 arg all-`f64` functions
+/// returning `f64` (queue payloads and promise values are doubles).
+fn callback_candidates(gen: &Gen<'_>) -> Vec<(String, u64, u64)> {
+    let mut out = Vec::new();
+    for q in gen.func_names.iter() {
+        if gen.async_fns.contains(q) || gen.generators.contains(q) {
+            continue;
+        }
+        let ar = match gen.func_arity.get(q) {
+            Some(a) => u64::from(*a),
+            None => continue,
+        };
+        if ar > 1 {
+            continue;
+        }
+        let kinds = match gen.func_param_kinds.get(q) {
+            Some(k) => k,
+            None => continue,
+        };
+        if kinds.iter().any(|k| *k != super::ValKind::Num) {
+            continue;
+        }
+        if gen.func_ret_kind.get(q).copied().unwrap_or(super::ValKind::Num)
+            != super::ValKind::Num
+        {
+            continue;
+        }
+        let id = match gen.func_ids.get(q) {
+            Some(id) => u64::from(*id),
+            None => continue,
+        };
+        out.push((q.clone(), id, ar));
+    }
+    out.sort_by_key(|(_, id, _)| *id);
+    out
+}
+
+/// Resolve a callback to `(address, env, user-arity)`: named functions
+/// (scope-aware, nested included) get their address + rebuilt env;
+/// closure bindings contribute their stored env.
 pub(crate) fn callback_addr<'ctx>(
     gen: &mut Gen<'ctx>,
     name: &str,
     what: &str,
-) -> Result<(IntValue<'ctx>, u64)> {
-    let fv = *gen
-        .functions
-        .get(name)
-        .ok_or_else(|| anyhow!("{what} needs a named function (got `{name}`; closures planned)"))?;
-    let arity = fv.count_params();
+) -> Result<(IntValue<'ctx>, IntValue<'ctx>, u64)> {
+    // Closure binding first (boxes, then locals) — mirrors lookup.
+    // Singleton tracked sets resolve exactly (factory results).
+    if let Some(set) = gen.var_fn_set.get(name).cloned() {
+        if set.len() == 1 {
+            let q = set.into_iter().next().expect("singleton");
+            let fv = *gen.functions.get(&q).ok_or_else(|| {
+                anyhow!("{what} callback `{q}` was not pre-declared (compiler bug)")
+            })?;
+            // Env from the live closure value (same cells by construction).
+            let base = if let Some(b) = gen.boxes.get(name).copied() {
+                match gen.load_boxed(name, b)? {
+                    super::Val::Func(p) => p,
+                    _ => anyhow::bail!("{what} callback `{name}` is not a function"),
+                }
+            } else if let Some(slot) = gen.vars.get(name).copied() {
+                match gen.load_var(name, slot)? {
+                    super::Val::Func(p) => p,
+                    _ => anyhow::bail!("{what} callback `{name}` is not a function"),
+                }
+            } else {
+                anyhow::bail!("{what} callback `{name}` is not defined");
+            };
+            let (_, env) = gen.open_closure(base)?;
+            return callback_exact(gen, &q, env, what);
+        }
+    }
+    if let Some(b) = gen.boxes.get(name).copied() {
+        if let super::Val::Func(p) = gen.load_boxed(name, b)? {
+            return callback_closure(gen, p, what);
+        }
+        anyhow::bail!("{what} callback `{name}` is not a function");
+    }
+    if let Some(slot) = gen.vars.get(name).copied() {
+        if slot.kind == super::ValKind::Func {
+            if let super::Val::Func(p) = gen.load_var(name, slot)? {
+                return callback_closure(gen, p, what);
+            }
+            anyhow::bail!("{what} callback `{name}` is not a function");
+        }
+    }
+    let qual = gen.resolve_fn(name).ok_or_else(|| {
+        anyhow!("{what} needs a function (got `{name}` — named functions, arrows, and bindings all qualify)")
+    })?;
+    let fv = *gen.functions.get(&qual).ok_or_else(|| {
+        anyhow!("{what} callback `{qual}` was not pre-declared (compiler bug)")
+    })?;
+    // Rebuilt env (null for capture-free) keeps nested callbacks working.
+    let env = gen.closure_env_for(&qual)?;
+    finish_callback(gen, &qual, fv, env, what)
+}
+
+/// Exact callback for a statically-known qual: address + live env +
+/// arity (no switch — the target is certain).
+fn callback_exact<'ctx>(
+    gen: &mut Gen<'ctx>,
+    qual: &str,
+    env: PointerValue<'ctx>,
+    what: &str,
+) -> Result<(IntValue<'ctx>, IntValue<'ctx>, u64)> {
+    let fv = *gen.functions.get(qual).ok_or_else(|| {
+        anyhow!("{what} callback `{qual}` was not pre-declared (compiler bug)")
+    })?;
+    finish_callback(gen, qual, fv, env, what)
+}
+
+/// Address + env for an already-lowered closure value: switch on the id
+/// over numeric-callback candidates (jump-table, trap on unknown).
+fn callback_closure<'ctx>(
+    gen: &mut Gen<'ctx>,
+    base: PointerValue<'ctx>,
+    what: &str,
+) -> Result<(IntValue<'ctx>, IntValue<'ctx>, u64)> {
+    let (id64, env) = gen.open_closure(base)?;
+    let cands = callback_candidates(gen);
+    if cands.is_empty() {
+        anyhow::bail!("{what}: no 0–1 numeric callbacks available");
+    }
+    let mut arities: Vec<u64> = cands.iter().map(|(_, _, ar)| *ar).collect();
+    arities.sort();
+    arities.dedup();
+    if arities.len() != 1 {
+        anyhow::bail!(
+            "{what}: closure callback has ambiguous arity (keep 0-arg and 1-arg callbacks separate)"
+        );
+    }
+    let parent = gen.current_fn()?;
+    let i64t = gen.context.i64_type();
+    let merge = gen.context.append_basic_block(parent, "cb.merge");
+    let trap = gen.context.append_basic_block(parent, "cb.trap");
+    let mut blocks = Vec::with_capacity(cands.len());
+    for _ in &cands {
+        blocks.push(gen.context.append_basic_block(parent, "cb.case"));
+    }
+    let cases: Vec<(inkwell::values::IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+        cands
+            .iter()
+            .map(|(_, id, _)| i64t.const_int(*id, false))
+            .zip(blocks.iter().copied())
+            .collect();
+    gen.builder
+        .build_switch(id64, trap, &cases)
+        .map_err(|e| anyhow!("cb switch: {e:?}"))?;
+    gen.builder.position_at_end(trap);
+    let trap_fn = gen.module.get_function("llvm.trap").ok_or_else(|| {
+        anyhow!("llvm.trap missing (compiler bug)")
+    })?;
+    gen.builder
+        .build_call(trap_fn, &[], "cb.bad")
+        .map_err(|e| anyhow!("trap: {e:?}"))?;
+    gen.builder
+        .build_unreachable()
+        .map_err(|e| anyhow!("unreachable: {e:?}"))?;
+    let mut incoming = Vec::with_capacity(cands.len());
+    for ((q, _, _), bb) in cands.iter().zip(blocks.iter()) {
+        gen.builder.position_at_end(*bb);
+        let fv = *gen.functions.get(q).expect("candidate fn");
+        let addr = gen
+            .builder
+            .build_ptr_to_int(
+                fv.as_global_value().as_pointer_value(),
+                i64t,
+                "cb.addr",
+            )
+            .map_err(|e| anyhow!("fn addr: {e:?}"))?;
+        let end = gen.builder.get_insert_block().expect("case end");
+        incoming.push((addr, end));
+        gen.builder
+            .build_unconditional_branch(merge)
+            .map_err(|e| anyhow!("cb merge: {e:?}"))?;
+    }
+    gen.builder.position_at_end(merge);
+    let phi = gen
+        .builder
+        .build_phi(i64t, "cb.phi")
+        .map_err(|e| anyhow!("phi: {e:?}"))?;
+    let refs: Vec<(
+        &dyn inkwell::values::BasicValue<'ctx>,
+        inkwell::basic_block::BasicBlock<'ctx>,
+    )> = incoming
+        .iter()
+        .map(|(v, b)| (v as &dyn inkwell::values::BasicValue<'ctx>, *b))
+        .collect();
+    phi.add_incoming(&refs);
+    let addr = match phi.as_basic_value() {
+        BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("callback phi not i64: {other:?}"),
+    };
+    let env_bits = gen
+        .builder
+        .build_ptr_to_int(env, i64t, "cb.env")
+        .map_err(|e| anyhow!("env bits: {e:?}"))?;
+    Ok((addr, env_bits, arities[0]))
+}
+
+/// Finish a statically-known callback: address + env bits + shape checks
+/// (0–1 numeric params, numeric return — queue payloads are `f64`).
+fn finish_callback<'ctx>(
+    gen: &mut Gen<'ctx>,
+    qual: &str,
+    fv: FunctionValue<'ctx>,
+    env: PointerValue<'ctx>,
+    what: &str,
+) -> Result<(IntValue<'ctx>, IntValue<'ctx>, u64)> {
+    let arity = gen.func_arity.get(qual).copied().unwrap_or(0) as u64;
     if arity > 1 {
-        anyhow::bail!("{what} callback `{name}` must take 0–1 numbers");
+        anyhow::bail!("{what} callback `{qual}` must take 0–1 arguments");
+    }
+    let kinds = gen
+        .func_param_kinds
+        .get(qual)
+        .cloned()
+        .unwrap_or_default();
+    if kinds.iter().any(|k| *k != super::ValKind::Num) {
+        anyhow::bail!("{what} callback `{qual}` must take numbers (queue payloads are f64)");
+    }
+    if gen.func_ret_kind.get(qual).copied().unwrap_or(super::ValKind::Num)
+        != super::ValKind::Num
+    {
+        anyhow::bail!("{what} callback `{qual}` must return a number");
     }
     let addr = gen
         .builder
@@ -716,20 +947,61 @@ pub(crate) fn callback_addr<'ctx>(
             "cb.addr",
         )
         .map_err(|e| anyhow!("fn addr: {e:?}"))?;
-    Ok((addr, u64::from(arity)))
+    let env_bits = gen
+        .builder
+        .build_ptr_to_int(env, gen.context.i64_type(), "cb.env")
+        .map_err(|e| anyhow!("env bits: {e:?}"))?;
+    Ok((addr, env_bits, arity))
 }
 
-/// Identifier argument must name a callback-compatible function.
+/// Callback argument: identifiers (named or closure bindings), arrows,
+/// and function expressions (lowered inline, capturing).
 pub(crate) fn callback_arg<'ctx>(
     gen: &mut Gen<'ctx>,
     e: &oxc_ast::ast::Expression<'_>,
     what: &str,
-) -> Result<(IntValue<'ctx>, u64)> {
+) -> Result<(IntValue<'ctx>, IntValue<'ctx>, u64)> {
+    use oxc_ast::ast::Expression as E;
     match e {
-        oxc_ast::ast::Expression::Identifier(id) => {
-            callback_addr(gen, id.name.as_str(), what)
+        E::Identifier(id) => {
+            let name = id.name.as_str();
+            if let Some(b) = gen.boxes.get(name).copied() {
+                if let super::Val::Func(p) = gen.load_boxed(name, b)? {
+                    return callback_closure(gen, p, what);
+                }
+                anyhow::bail!("{what} callback `{name}` is not a function");
+            }
+            if let Some(slot) = gen.vars.get(name).copied() {
+                if slot.kind == super::ValKind::Func {
+                    if let super::Val::Func(p) = gen.load_var(name, slot)? {
+                        return callback_closure(gen, p, what);
+                    }
+                    anyhow::bail!("{what} callback `{name}` is not a function");
+                }
+            }
+            callback_addr(gen, name, what)
         }
-        _ => anyhow::bail!("{what} needs a named function (closures planned)"),
+        E::ArrowFunctionExpression(a) => {
+            let (v, qual) = gen.lower_arrow_forced(a, None)?;
+            match v {
+                super::Val::Func(p) => {
+                    let (_, env) = gen.open_closure(p)?;
+                    callback_exact(gen, &qual, env, what)
+                }
+                _ => unreachable!("arrows yield closures"),
+            }
+        }
+        E::FunctionExpression(f) => {
+            let (v, qual) = gen.lower_funexpr_forced(f, None)?;
+            match v {
+                super::Val::Func(p) => {
+                    let (_, env) = gen.open_closure(p)?;
+                    callback_exact(gen, &qual, env, what)
+                }
+                _ => unreachable!("funexprs yield closures"),
+            }
+        }
+        _ => anyhow::bail!("{what} needs a function (named, arrow, or binding)"),
     }
 }
 
@@ -751,8 +1023,7 @@ fn read_promise<'ctx>(
 /// Allocate a pending child promise; returns `(child ptr, child bits)`.
 fn new_child<'ctx>(
     gen: &mut Gen<'ctx>,
-) -> Result<(PointerValue<'ctx>, IntValue<'ctx>)> {
-    ensure_shape(gen);
+) -> Result<(PointerValue<'ctx>, IntValue<'ctx>)> {    ensure_shape(gen);
     let sty = struct_ty(gen);
     let child = heap::ts_alloc(gen, sty.size_of().expect("sized"), "promise.child")?;
     let zero = gen.context.f64_type().const_float(0.0);
@@ -818,14 +1089,18 @@ pub(crate) fn lower_then<'ctx>(
 
     // Resolved: enqueue THEN with on_f (or passthrough when absent).
     gen.builder.position_at_end(res_bb);
-    let (fn_addr, arity) = match on_f {
+    let (fn_addr, fn_env, arity) = match on_f {
         Some(e) => {
-            let (a, ar) = callback_arg(gen, e, "then")?;
-            (a, ar)
+            let (a, ae, ar) = callback_arg(gen, e, "then")?;
+            (a, ae, ar)
         }
-        None => (gen.context.i64_type().const_zero(), 0),
+        None => (
+            gen.context.i64_type().const_zero(),
+            gen.context.i64_type().const_zero(),
+            0,
+        ),
     };
-    enqueue(gen, Q_THEN, fn_addr, value, child_bits, arity)?;
+    enqueue(gen, Q_THEN, fn_addr, value, child_bits, arity, fn_env)?;
     gen.builder
         .build_unconditional_branch(done_bb)
         .map_err(|e| anyhow!("then done: {e:?}"))?;
@@ -834,9 +1109,9 @@ pub(crate) fn lower_then<'ctx>(
     // to the child now (loud at drain end unless caught downstream).
     gen.builder.position_at_end(rej_bb);
     if let Some(e) = on_r {
-        let (fn_addr, arity) = callback_arg(gen, e, "then")?;
+        let (fn_addr, fn_env, arity) = callback_arg(gen, e, "then")?;
         bump_unhandled(gen, -1)?;
-        enqueue(gen, Q_THEN, fn_addr, value, child_bits, arity)?;
+        enqueue(gen, Q_THEN, fn_addr, value, child_bits, arity, fn_env)?;
     } else {
         resolve_with(gen, child_bits, 2.0, value)?;
         bump_unhandled(gen, 1)?;
@@ -880,12 +1155,16 @@ pub(crate) fn lower_finally<'ctx>(
         .map_err(|e| anyhow!("finally cmp: {e:?}"))?;
     let (_, child_bits) = new_child(gen)?;
     let child = child_ptr_of(gen, child_bits)?;
-    let (fn_addr, arity) = match cb {
+    let (fn_addr, fn_env, arity) = match cb {
         Some(e) => {
-            let (a, ar) = callback_arg(gen, e, "finally")?;
-            (a, ar)
+            let (a, ae, ar) = callback_arg(gen, e, "finally")?;
+            (a, ae, ar)
         }
-        None => (gen.context.i64_type().const_zero(), 0),
+        None => (
+            gen.context.i64_type().const_zero(),
+            gen.context.i64_type().const_zero(),
+            0,
+        ),
     };
     let parent = gen.current_fn()?;
     let ok_bb = gen.context.append_basic_block(parent, "fin.ok");
@@ -895,14 +1174,14 @@ pub(crate) fn lower_finally<'ctx>(
         .build_conditional_branch(is_resolved, ok_bb, rej_bb)
         .map_err(|e| anyhow!("finally br: {e:?}"))?;
     gen.builder.position_at_end(ok_bb);
-    enqueue(gen, Q_FINALLY_OK, fn_addr, value, child_bits, arity)?;
+    enqueue(gen, Q_FINALLY_OK, fn_addr, value, child_bits, arity, fn_env)?;
     gen.builder
         .build_unconditional_branch(done_bb)
         .map_err(|e| anyhow!("finally done: {e:?}"))?;
     gen.builder.position_at_end(rej_bb);
     // Rejection passes through: transfer handling, reject the child.
     bump_unhandled(gen, -1)?;
-    enqueue(gen, Q_FINALLY_REJ, fn_addr, value, child_bits, arity)?;
+    enqueue(gen, Q_FINALLY_REJ, fn_addr, value, child_bits, arity, fn_env)?;
     bump_unhandled(gen, 1)?;
     gen.builder
         .build_unconditional_branch(done_bb)
@@ -952,10 +1231,10 @@ pub(crate) fn lower_catch<'ctx>(
         .build_conditional_branch(is_rejected, hit_bb, miss_bb)
         .map_err(|e| anyhow!("catch br: {e:?}"))?;
     gen.builder.position_at_end(hit_bb);
-    let (fn_addr, arity) = callback_arg(gen, e, "catch")?;
+    let (fn_addr, fn_env, arity) = callback_arg(gen, e, "catch")?;
     // Mark the parent handled (no unhandled-rejection trap).
     bump_unhandled(gen, -1)?;
-    enqueue(gen, Q_THEN, fn_addr, value, child_bits, arity)?;
+    enqueue(gen, Q_THEN, fn_addr, value, child_bits, arity, fn_env)?;
     gen.builder
         .build_unconditional_branch(done_bb)
         .map_err(|e| anyhow!("catch done: {e:?}"))?;
@@ -963,7 +1242,7 @@ pub(crate) fn lower_catch<'ctx>(
     // Resolved parent: child resolves with the same value — still via
     // the queue so chained `.then` order stays FIFO.
     let zero_addr = gen.context.i64_type().const_zero();
-    enqueue(gen, Q_THEN, zero_addr, value, child_bits, 0)?;
+    enqueue(gen, Q_THEN, zero_addr, value, child_bits, 0, zero_addr)?;
     gen.builder
         .build_unconditional_branch(done_bb)
         .map_err(|e| anyhow!("catch done: {e:?}"))?;
@@ -1079,14 +1358,34 @@ pub(crate) fn declare_async<'a>(
     gen.claim(name)?;
     let f64t = gen.context.f64_type();
     let ptr = gen.context.ptr_type(AddressSpace::default());
-    let param_tys: Vec<inkwell::types::BasicMetadataTypeEnum> =
-        f.params.items.iter().map(|_| f64t.into()).collect();
+    // Monomorphized params (shared inference) + hidden trailing `env`
+    // so async bodies can host capturing arrows/nested calls uniformly.
+    let kinds = gen
+        .func_param_kinds
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| vec![crate::codegen::ValKind::Num; f.params.items.len()]);
+    let mut param_tys: Vec<inkwell::types::BasicMetadataTypeEnum> = kinds
+        .iter()
+        .map(|k| match k {
+            crate::codegen::ValKind::Num => f64t.into(),
+            _ => ptr.into(),
+        })
+        .collect();
+    param_tys.push(ptr.into());
     let fv = gen
         .module
         .add_function(name, ptr.fn_type(&param_tys, false), None);
     gen.mark_nounwind(fv);
     gen.functions.insert(name.to_string(), fv);
     gen.async_fns.insert(name.to_string());
+    if !gen.func_ids.contains_key(name) {
+        let id = gen.func_names.len() as u32;
+        gen.func_names.push(name.to_string());
+        gen.func_ids.insert(name.to_string(), id);
+        gen.func_arity
+            .insert(name.to_string(), f.params.items.len() as u32);
+    }
     for p in f.params.items.iter() {
         let pname = super::binding_name(&p.pattern);
         let declared = p.type_annotation.as_ref().map_or(
@@ -1152,5 +1451,242 @@ pub(crate) fn lower_static<'ctx>(
             new_rejected(gen, r)
         }
         _ => anyhow::bail!("unknown Promise.{method} (resolve/reject)"),
+    }
+}
+
+/// `new Promise(executor)` — the executor runs synchronously with
+/// resolve/reject closures bound to a fresh pending promise (first
+/// settlement wins, like the spec's resolving functions).
+/// The executor is an arrow, function expression, or named function
+/// taking `(resolve, reject)`; inline ones always qualify (their params
+/// are forced to function type — the executor protocol).
+pub(crate) fn lower_new<'ctx>(
+    gen: &mut Gen<'ctx>,
+    args: &[Argument<'_>],
+) -> Result<Val<'ctx>> {
+    if args.len() != 1 {
+        anyhow::bail!("new Promise(executor) takes exactly 1 argument");
+    }
+    let e = super::argument_to_expression(&args[0])?;
+    // Pending promise first (executor may settle it synchronously).
+    let shape = ensure_shape(gen);
+    let zero = gen.context.f64_type().const_float(0.0);
+    let child = alloc_promise(gen, 0.0, zero)?;
+    // Child box shared with both resolvers (single home for the cell).
+    let child_bits = gen
+        .builder
+        .build_ptr_to_int(child, gen.context.i64_type(), "newp.bits")
+        .map_err(|e| anyhow!("ptrtoint: {e:?}"))?;
+    // Resolve/reject synthetics: `(value: number) => number` closures
+    // over the child box (registered for indirect dispatch).
+    let rq = format!("promise$resolve${}", gen.closure_seq);
+    gen.closure_seq += 1;
+    let jq = format!("promise$reject${}", gen.closure_seq);
+    gen.closure_seq += 1;
+    for (q, state, bump) in [(&rq, 1.0f64, false), (&jq, 2.0f64, true)] {
+        gen.func_param_names.insert(q.clone(), vec!["value".to_string()]);
+        gen.func_param_kinds
+            .insert(q.clone(), vec![ValKind::Num]);
+        gen.func_ret_kind.insert(q.clone(), ValKind::Num);
+        gen.func_flavor.insert(q.clone(), 0);
+        gen.capture_order.insert(q.clone(), Vec::new());
+        gen.boxed_here.insert(q.clone(), Vec::new());
+        gen.fn_tree_children.insert(q.clone(), Vec::new());
+        let f64t = gen.context.f64_type();
+        let ptr = gen.context.ptr_type(AddressSpace::default());
+        let fv = gen.module.add_function(
+            q,
+            f64t.fn_type(&[f64t.into(), ptr.into()], false),
+            None,
+        );
+        gen.mark_nounwind(fv);
+        gen.functions.insert(q.clone(), fv);
+        let id = gen.func_names.len() as u32;
+        gen.func_names.push(q.clone());
+        gen.func_ids.insert(q.clone(), id);
+        gen.func_arity.insert(q.clone(), 1);
+        define_resolver(gen, q, fv, state, bump)?;
+    }
+    // Executor closure: forced `(Func, Func)` params (the protocol).
+    let exec_closure = lower_executor(gen, e)?;
+    // Env carrying the child box for both resolvers.
+    let env = {
+        let i64t = gen.context.i64_type();
+        let ptr_ty = gen.context.ptr_type(AddressSpace::default());
+        let base = heap::ts_alloc(gen, i64t.const_int(8, false), "newp.env")?;
+        let slot = unsafe {
+            gen.builder.build_in_bounds_gep(
+                ptr_ty,
+                base,
+                &[i64t.const_zero()],
+                "newp.env.slot",
+            )
+        }
+        .map_err(|e| anyhow!("env gep: {e:?}"))?;
+        gen.builder
+            .build_store(slot, child)
+            .map_err(|e| anyhow!("env store: {e:?}"))?;
+        base
+    };
+    // Resolve/reject closure values handed to the executor.
+    let rclo = {
+        let id = *gen.func_ids.get(&rq).expect("resolver id");
+        Val::Func(gen.make_closure(id, env)?)
+    };
+    let jclo = {
+        let id = *gen.func_ids.get(&jq).expect("resolver id");
+        Val::Func(gen.make_closure(id, env)?)
+    };
+    // Run the executor synchronously (its own throws propagate — a
+    // throwing executor rejects per spec only with try/catch, planned).
+    gen.indirect_call_value(exec_closure, vec![rclo, jclo], "Promise executor")?;
+    Ok(Val::Obj { ptr: child, shape })
+}
+
+/// Define one promise resolver: settles the child (first wins) and, for
+/// rejections, bumps the unhandled counter (catch decrements). The child
+/// arrives through the closure env (slot 0) — never baked in (frames are
+/// distinct; cross-function values fail verification).
+fn define_resolver<'ctx>(
+    gen: &mut Gen<'ctx>,
+    qual: &str,
+    fv: FunctionValue<'ctx>,
+    state: f64,
+    bump_unhandled_on_settle: bool,
+) -> Result<()> {
+    let _ = qual;
+    let entry = gen.context.append_basic_block(fv, "entry");
+    let caller = gen.builder.get_insert_block();
+    gen.builder.position_at_end(entry);
+    let value = fv
+        .get_nth_param(0)
+        .ok_or_else(|| anyhow!("resolver missing value param"))?;
+    let value = match value {
+        BasicValueEnum::FloatValue(f) => f,
+        other => anyhow::bail!("resolver value is not f64: {other:?}"),
+    };
+    let env = fv
+        .get_nth_param(1)
+        .ok_or_else(|| anyhow!("resolver missing env param"))?;
+    let env = match env {
+        BasicValueEnum::PointerValue(p) => p,
+        other => anyhow::bail!("resolver env is not ptr: {other:?}"),
+    };
+    let i64t = gen.context.i64_type();
+    let ptr_ty = gen.context.ptr_type(AddressSpace::default());
+    let cell_p = unsafe {
+        gen.builder.build_in_bounds_gep(
+            ptr_ty,
+            env,
+            &[i64t.const_zero()],
+            "resolver.env",
+        )
+    }
+    .map_err(|e| anyhow!("env gep: {e:?}"))?;
+    let child = gen
+        .builder
+        .build_load(ptr_ty, cell_p, "resolver.child")
+        .map_err(|e| anyhow!("env load: {e:?}"))?;
+    let child = match child {
+        BasicValueEnum::PointerValue(p) => p,
+        other => anyhow::bail!("resolver child is not ptr: {other:?}"),
+    };
+    let child_bits = gen
+        .builder
+        .build_ptr_to_int(child, i64t, "resolver.bits")
+        .map_err(|e| anyhow!("ptrtoint: {e:?}"))?;
+    let sty = struct_ty(gen);
+    // First settlement wins: skip when state != pending(0).
+    let state_p = field(gen, sty, child, F_STATE, "resolver.state.p")?;
+    let cur = load_f64(gen, state_p, "resolver.state")?;
+    let settled = gen
+        .builder
+        .build_float_compare(
+            FloatPredicate::ONE,
+            cur,
+            gen.context.f64_type().const_float(0.0),
+            "resolver.settled",
+        )
+        .map_err(|e| anyhow!("settled cmp: {e:?}"))?;
+    let parent = gen.current_fn()?;
+    let do_bb = gen.context.append_basic_block(parent, "resolver.do");
+    let end_bb = gen.context.append_basic_block(parent, "resolver.end");
+    // Settled (nonzero) → skip (first wins); pending → do.
+    gen.builder
+        .build_conditional_branch(settled, end_bb, do_bb)
+        .map_err(|e| anyhow!("resolver br: {e:?}"))?;
+    gen.builder.position_at_end(do_bb);
+    resolve_with(gen, child_bits, state, value)?;
+    if bump_unhandled_on_settle {
+        bump_unhandled(gen, 1)?;
+    }
+    gen.builder
+        .build_unconditional_branch(end_bb)
+        .map_err(|e| anyhow!("resolver merge: {e:?}"))?;
+    gen.builder.position_at_end(end_bb);
+    let zero = gen.context.f64_type().const_float(0.0);
+    gen.builder
+        .build_return(Some(&zero))
+        .map_err(|e| anyhow!("resolver ret: {e:?}"))?;
+    if let Some(bb) = caller {
+        gen.builder.position_at_end(bb);
+    }
+    Ok(())
+}
+
+/// Lower the executor to a closure value. Inline arrows/function
+/// expressions get protocol-forced `(Func, Func)` params; named functions
+/// must already match (annotate `(resolve: (v: number) => number, …)` or
+/// use an inline executor).
+fn lower_executor<'ctx>(
+    gen: &mut Gen<'ctx>,
+    e: &oxc_ast::ast::Expression<'_>,
+) -> Result<PointerValue<'ctx>> {
+    use oxc_ast::ast::Expression as E;
+    match e {
+        E::ArrowFunctionExpression(a) => {
+            if a.params.items.len() != 2 {
+                anyhow::bail!("Promise executor takes (resolve, reject)");
+            }
+            let (v, _) =
+                gen.lower_arrow_forced(a, Some(vec![ValKind::Func, ValKind::Func]))?;
+            match v {
+                Val::Func(p) => Ok(p),
+                _ => unreachable!("arrows yield closures"),
+            }
+        }
+        E::FunctionExpression(f) => {
+            if f.params.items.len() != 2 {
+                anyhow::bail!("Promise executor takes (resolve, reject)");
+            }
+            let (v, _) =
+                gen.lower_funexpr_forced(f, Some(vec![ValKind::Func, ValKind::Func]))?;
+            match v {
+                Val::Func(p) => Ok(p),
+                _ => unreachable!("funexprs yield closures"),
+            }
+        }
+        E::Identifier(id) => {
+            let name = id.name.as_str();
+            let qual = gen.resolve_fn(name).ok_or_else(|| {
+                anyhow!("Promise executor `{name}` is not defined")
+            })?;
+            // Named executors must match the protocol statically.
+            let kinds = gen.func_param_kinds.get(&qual).cloned().unwrap_or_default();
+            if kinds != vec![ValKind::Func, ValKind::Func] {
+                anyhow::bail!(
+                    "Promise executor `{name}` must take (resolve, reject) functions (annotate params or use an inline executor)"
+                );
+            }
+            if gen.func_arity.get(&qual).copied().unwrap_or(0) != 2 {
+                anyhow::bail!("Promise executor `{name}` must take (resolve, reject)");
+            }
+            let v = gen.compile_expression(e)?;
+            match v {
+                Val::Func(p) => Ok(p),
+                _ => anyhow::bail!("Promise executor `{name}` is not a function"),
+            }
+        }
+        _ => anyhow::bail!("Promise executor must be a function (arrow, expression, or name)"),
     }
 }

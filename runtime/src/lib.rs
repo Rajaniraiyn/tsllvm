@@ -237,6 +237,8 @@ pub static mut __ts_mt_head: i64 = 0;
 #[no_mangle]
 pub static mut __ts_mt_tail: i64 = 0;
 #[no_mangle]
+pub static mut __ts_mt_env: [i64; 4096] = [0; 4096];
+#[no_mangle]
 pub static mut __ts_unhandled: i64 = 0;
 
 #[no_mangle]
@@ -249,6 +251,8 @@ pub static mut __ts_tm_arg: [f64; 64] = [0.0; 64];
 pub static mut __ts_tm_arity: [i64; 64] = [0; 64];
 #[no_mangle]
 pub static mut __ts_tm_live: [i64; 64] = [0; 64];
+#[no_mangle]
+pub static mut __ts_tm_env: [i64; 64] = [0; 64];
 
 // ---------------------------------------------------------------------------
 // Small native helpers exposed to generated code.

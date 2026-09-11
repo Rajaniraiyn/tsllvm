@@ -234,6 +234,7 @@ pub(crate) fn drain_timers(gen: &mut Gen<'_>) -> Result<()> {
     let fns = slot_array(gen, "__ts_tm_fn", false);
     let args = slot_array(gen, "__ts_tm_arg", true);
     let arities = slot_array(gen, "__ts_tm_arity", false);
+    let envs = slot_array(gen, "__ts_tm_env", false);
     let lives = slot_array(gen, "__ts_tm_live", false);
     let parent = gen.current_fn()?;
     let scan_bb = gen.context.append_basic_block(parent, "timers.scan");
@@ -391,7 +392,17 @@ pub(crate) fn drain_timers(gen: &mut Gen<'_>) -> Result<()> {
     };
     let ar_p = slot_at(gen, arities, false, best_idx, "timers.ar.p")?;
     let tarity = load_i64(gen, ar_p, "timers.arity")?;
-    call_user_fn(gen, fn_addr, tarity, targ, "timers.run")?;
+    let env_p = slot_at(gen, envs, false, best_idx, "timers.env.p")?;
+    let env_bits = load_i64(gen, env_p, "timers.env")?;
+    let tenv = gen
+        .builder
+        .build_int_to_ptr(
+            env_bits,
+            gen.context.ptr_type(AddressSpace::default()),
+            "timers.env.p",
+        )
+        .map_err(|e| anyhow!("inttoptr: {e:?}"))?;
+    call_user_fn(gen, fn_addr, tarity, targ, tenv, "timers.run")?;
     let live_p = slot_at(gen, lives, false, best_idx, "timers.live.p")?;
     gen.builder
         .build_store(live_p, i64t.const_zero())
@@ -415,7 +426,7 @@ pub(crate) fn lower_set_timeout<'ctx>(
         anyhow::bail!("setTimeout(cb, ms?) takes 1–2 arguments");
     }
     let cb_e = argument_to_expression(&args[0])?;
-    let (fn_addr, arity) =
+    let (fn_addr, fn_env, arity) =
         callback_arg(gen, cb_e, "setTimeout")?;
     let ms = if args.len() == 2 {
         let e = argument_to_expression(&args[1])?;
@@ -428,6 +439,7 @@ pub(crate) fn lower_set_timeout<'ctx>(
     let fns = slot_array(gen, "__ts_tm_fn", false);
     let targs = slot_array(gen, "__ts_tm_arg", true);
     let arities = slot_array(gen, "__ts_tm_arity", false);
+    let envs = slot_array(gen, "__ts_tm_env", false);
     let lives = slot_array(gen, "__ts_tm_live", false);
     // Claim the first dead slot (linear scan, 64 slots).
     let parent = gen.current_fn()?;
@@ -509,6 +521,10 @@ pub(crate) fn lower_set_timeout<'ctx>(
     gen.builder
         .build_store(ar_p, i64t.const_int(arity, false))
         .map_err(|e| anyhow!("timer store: {e:?}"))?;
+    let env_p = slot_at(gen, envs, false, ci, "tm.env.p")?;
+    gen.builder
+        .build_store(env_p, fn_env)
+        .map_err(|e| anyhow!("timer store: {e:?}"))?;
     gen.builder
         .build_store(live_p, i64t.const_int(1, false))
         .map_err(|e| anyhow!("timer store: {e:?}"))?;
@@ -580,10 +596,10 @@ pub(crate) fn lower_queue_microtask<'ctx>(
         anyhow::bail!("queueMicrotask(cb) takes 1 argument");
     }
     let e = argument_to_expression(&args[0])?;
-    let (fn_addr, arity) =
+    let (fn_addr, fn_env, arity) =
         callback_arg(gen, e, "queueMicrotask")?;
     let zero = gen.context.f64_type().const_float(0.0);
     let zero_i = gen.context.i64_type().const_zero();
-    enqueue(gen, 0, fn_addr, zero, zero_i, arity)?;
+    enqueue(gen, 0, fn_addr, zero, zero_i, arity, fn_env)?;
     Ok(Val::Num(zero))
 }

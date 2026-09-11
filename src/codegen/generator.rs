@@ -294,8 +294,8 @@ fn state_ty<'ctx>(
     let mut slots: Vec<inkwell::types::BasicTypeEnum<'ctx>> = vec![i64t, i64t, f64t];
     for (_, k) in layout.fields.iter() {
         slots.push(match k {
-            ValKind::Num | ValKind::Func => f64t,
-            ValKind::Arr | ValKind::Obj | ValKind::Str => ptr,
+            ValKind::Num => f64t,
+            ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func => ptr,
         });
     }
     gen.context.struct_type(&slots, false)

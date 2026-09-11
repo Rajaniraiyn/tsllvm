@@ -69,17 +69,24 @@ impl<'ctx> Gen<'ctx> {
                 promise::lower_await(self, &ae.argument).map(Val::Num)
             }
             Expression::ConditionalExpression(ce) => {
-                self.compile_conditional(ce).map(Val::Num)
+                self.compile_conditional(ce)
             }
             Expression::ArrayExpression(ae) => array::lower_literal(self, ae).map(Val::Arr),
             Expression::ObjectExpression(oe) => {
                 let (ptr, shape) = object::lower_literal(self, oe)?;
                 Ok(Val::Obj { ptr, shape })
             }
-            Expression::ThisExpression(_) => match (self.this_ptr, self.this_shape) {
-                (Some(ptr), Some(shape)) => Ok(Val::Obj { ptr, shape }),
-                _ => anyhow::bail!("`this` outside a class method"),
-            },
+            Expression::ThisExpression(_) => {
+                // Captured `this` (arrows/closures inside methods) first,
+                // then the direct method receiver.
+                if let Some(binding) = self.boxes.get("this").copied() {
+                    return self.load_boxed("this", binding);
+                }
+                match (self.this_ptr, self.this_shape) {
+                    (Some(ptr), Some(shape)) => Ok(Val::Obj { ptr, shape }),
+                    _ => anyhow::bail!("`this` outside a class method"),
+                }
+            }
             Expression::NewExpression(ne) => match &ne.callee {
                 Expression::Identifier(id) => match id.name.as_str() {
                     // `new Object()` ≡ `{}` (sealed empty shape).
@@ -102,11 +109,9 @@ impl<'ctx> Gen<'ctx> {
                     }
                     // `new Array(n | ...items)` (call form handled in compile_call).
                     "Array" => array::array_ctor(self, &ne.arguments),
-                    // `new Promise(executor)` needs closures for the
-                    // executor — loud today, planned with closures.
-                    "Promise" => {
-                        anyhow::bail!("new Promise(executor) needs closures (use async functions + Promise.resolve)")
-                    }
+                    // `new Promise(executor)` — executor runs synchronously
+                    // with resolve/reject closures (first settlement wins).
+                    "Promise" => promise::lower_new(self, &ne.arguments),
                     "Set" => collections::lower_new_set(self, &ne.arguments),
                     "Map" => collections::lower_new_map(self, &ne.arguments),
                     cname => class::lower_new(self, cname, &ne.arguments),
@@ -259,8 +264,145 @@ impl<'ctx> Gen<'ctx> {
             Expression::YieldExpression(_) => {
                 anyhow::bail!("yield outside a generator body (or nested — keep yields top-level)")
             }
+            Expression::ArrowFunctionExpression(a) => self.lower_arrow(a),
+            Expression::FunctionExpression(f) => self.lower_funexpr(f),
             _ => anyhow::bail!("unsupported expression in V0: {}", expr_name(expr)),
         }
+    }
+
+    /// Arrow function value: infer captures, declare, define, close over.
+    /// `this` inherits the enclosing method via an implicit box (arrows
+    /// have no own `this`); async arrows lower through the shared async
+    /// path (promise return, no blocking).
+    pub(crate) fn lower_arrow(
+        &mut self,
+        a: &ArrowFunctionExpression<'_>,
+    ) -> Result<Val<'ctx>> {
+        Ok(self.lower_arrow_forced(a, None)?.0)
+    }
+
+    /// Arrow lowering with protocol-forced param kinds (Promise executors:
+    /// `(resolve, reject)` are always functions, never inferred).
+    pub(crate) fn lower_arrow_forced(
+        &mut self,
+        a: &ArrowFunctionExpression<'_>,
+        forced: Option<Vec<ValKind>>,
+    ) -> Result<(Val<'ctx>, String)> {
+        if a.type_parameters.is_some() {
+            anyhow::bail!("generic arrows need monomorphization (planned — annotate concretely)");
+        }
+        let seq = self.closure_seq;
+        self.closure_seq += 1;
+        let parent = self
+            .current_qual
+            .clone()
+            .unwrap_or_else(|| "main".to_string());
+        let qual = format!("{parent}$closure${seq}");
+        let (stmts, concise): (&[Statement<'_>], Option<&Expression<'_>>) = match &a.body {
+            ArrowFunctionBody::FunctionBody(bb) => (&bb.statements, None),
+            _ => match a.body.as_expression() {
+                Some(e) => (&[], Some(e)),
+                None => anyhow::bail!("arrow body is neither block nor expression (compiler bug)"),
+            },
+        };
+        let ret_ann = a
+            .return_type
+            .as_ref()
+            .map(|t| &t.type_annotation as &TSType<'_>);
+        let (params, ret) = self.infer_closure_sig(
+            &qual,
+            &a.params,
+            stmts,
+            concise,
+            ret_ann,
+            a.r#async,
+            forced,
+        )?;
+        let fv = self.declare_synthetic(&qual, &params.iter().map(|(_, k)| *k).collect::<Vec<_>>(), ret, a.r#async)?;
+        // Arrows take params positionally (names already in `params`).
+        self.define_impl(&qual, fv, &params, stmts, concise, a.r#async)?;
+        Ok((self.closure_value(&qual)?, qual))
+    }
+
+    /// `function` expressions (named or anonymous): same as arrows, plus
+    /// an optional self-name visible inside the body (`function foo(){}`).
+    /// Plain (non-arrow) semantics otherwise — including an inherited
+    /// `this` box when used (documented deviation kept from V0 methods).
+    pub(crate) fn lower_funexpr(
+        &mut self,
+        f: &Function<'_>,
+    ) -> Result<Val<'ctx>> {
+        Ok(self.lower_funexpr_forced(f, None)?.0)
+    }
+
+    /// Function-expression lowering with forced param kinds (see above).
+    pub(crate) fn lower_funexpr_forced(
+        &mut self,
+        f: &Function<'_>,
+        forced: Option<Vec<ValKind>>,
+    ) -> Result<(Val<'ctx>, String)> {
+        if f.r#async && f.generator {
+            anyhow::bail!("async generators need combined machinery (planned)");
+        }
+        if f.generator {
+            anyhow::bail!("generator expressions need combined machinery (planned)");
+        }
+        if f.type_parameters.is_some() {
+            anyhow::bail!("generic function expressions need monomorphization (planned)");
+        }
+        let seq = self.closure_seq;
+        self.closure_seq += 1;
+        let parent = self
+            .current_qual
+            .clone()
+            .unwrap_or_else(|| "main".to_string());
+        let qual = format!("{parent}$closure${seq}");
+        let body = f
+            .body
+            .as_ref()
+            .ok_or_else(|| anyhow!("function expression has no body"))?;
+        // `f.params` is boxed; infer takes the inner reference.
+        let ret_ann = f
+            .return_type
+            .as_ref()
+            .map(|t| &t.type_annotation as &TSType<'_>);
+        let (params, ret) = self.infer_closure_sig(
+            &qual,
+            &f.params,
+            &body.statements,
+            None,
+            ret_ann,
+            f.r#async,
+            forced,
+        )?;
+        let kinds: Vec<ValKind> = params.iter().map(|(_, k)| *k).collect();
+        let fv = self.declare_synthetic(&qual, &kinds, ret, f.r#async)?;
+        // Named expressions see their own name (self-recursion).
+        let pushed = match &f.id {
+            Some(id) => {
+                let mut scope = HashMap::new();
+                scope.insert(id.name.as_str().to_string(), qual.clone());
+                self.fn_scopes.push(scope);
+                true
+            }
+            None => false,
+        };
+        let r = self.define_impl(&qual, fv, &params, &body.statements, None, f.r#async);
+        if pushed {
+            self.fn_scopes.pop();
+        }
+        r?;
+        Ok((self.closure_value(&qual)?, qual))
+    }
+
+    /// Materialize the closure value for a freshly defined synthetic.
+    fn closure_value(&mut self, qual: &str) -> Result<Val<'ctx>> {
+        let id = *self.func_ids.get(qual).ok_or_else(|| {
+            anyhow!("closure `{qual}` has no id (compiler bug)")
+        })?;
+        let env = self.closure_env_for(qual)?;
+        let base = self.make_closure(id, env)?;
+        Ok(Val::Func(base))
     }
 
     pub(crate) fn compile_identifier(&mut self, name: &str) -> Result<Val<'ctx>> {
@@ -273,16 +415,62 @@ impl<'ctx> Gen<'ctx> {
         if name == "Infinity" {
             return Ok(Val::Num(self.const_f64(f64::INFINITY)));
         }
-        // Locals shadow globals (closures capture nothing — a local `f`
-        // holding a func id is a distinct binding from `function f`).
+        // Captured boxes first (shared cells, by-reference closures),
+        // then stack locals (shadowing included).
+        if let Some(binding) = self.boxes.get(name).copied() {
+            return self.load_boxed(name, binding);
+        }
         if let Some(slot) = self.vars.get(name).copied() {
             return self.load_var(name, slot);
         }
-        // Bare function reference decays to its id (`let g = foo`).
-        if let Some(id) = self.func_ids.get(name).copied() {
-            return Ok(Val::Func(self.const_f64(f64::from(id))));
+        // Bare function reference decays to a closure value. Nested
+        // functions capture the current boxes; top-level ones (no
+        // captures) get a null env — same 16-byte arena value either way.
+        if let Some(qual) = self.resolve_fn(name) {
+            let id = *self.func_ids.get(&qual).ok_or_else(|| {
+                anyhow!("function `{name}` was not pre-declared (compiler bug)")
+            })?;
+            let env = self.closure_env_for(&qual)?;
+            let base = self.make_closure(id, env)?;
+            return Ok(Val::Func(base));
         }
         anyhow::bail!("undefined variable `{name}`")
+    }
+
+    /// Build the env array for a reference to `qual` from the current
+    /// boxes (capture order fixed by pre-scan; null when capture-free).
+    pub(crate) fn closure_env_for(
+        &mut self,
+        qual: &str,
+    ) -> Result<PointerValue<'ctx>> {
+        let order = self.capture_order.get(qual).cloned().unwrap_or_default();
+        if order.is_empty() {
+            return Ok(self.null_ptr());
+        }
+        let i64t = self.context.i64_type();
+        let n = order.len() as u64;
+        let total = i64t.const_int(n * 8, false);
+        let base = heap::ts_alloc(self, total, "env")?;
+        let ptr_ty = self.context.ptr_type(AddressSpace::default());
+        for (i, cap) in order.iter().enumerate() {
+            let binding = *self.boxes.get(cap).ok_or_else(|| {
+                anyhow!("capture `{cap}` of `{qual}` is out of scope here")
+            })?;
+            let cell = self.box_cell(&binding)?;
+            let slot = unsafe {
+                self.builder.build_in_bounds_gep(
+                    ptr_ty,
+                    base,
+                    &[i64t.const_int(i as u64, false)],
+                    "env.slot",
+                )
+            }
+            .map_err(|e| anyhow!("env gep: {e:?}"))?;
+            self.builder
+                .build_store(slot, cell)
+                .map_err(|e| anyhow!("env store: {e:?}"))?;
+        }
+        Ok(base)
     }
 
     pub(crate) fn compile_binary(&mut self, be: &BinaryExpression<'_>) -> Result<Val<'ctx>> {
@@ -494,10 +682,7 @@ impl<'ctx> Gen<'ctx> {
             (Val::Str(a), Val::Str(b)) => strvals::str_eq(self, a, b)?,
             (Val::Arr(a), Val::Arr(b)) => self.ptr_eq(a, b)?,
             (Val::Obj { ptr: a, .. }, Val::Obj { ptr: b, .. }) => self.ptr_eq(a, b)?,
-            (Val::Func(a), Val::Func(b)) => self
-                .builder
-                .build_float_compare(FloatPredicate::OEQ, a, b, "fseq")
-                .map_err(|e| anyhow!("fseq: {e:?}"))?,
+            (Val::Func(a), Val::Func(b)) => self.ptr_eq(a, b)?,
             _ => {
                 let c = self.context.bool_type().const_int(u64::from(!is_eq), false);
                 let f = self
@@ -520,7 +705,8 @@ impl<'ctx> Gen<'ctx> {
             .map_err(|e| anyhow!("seq: {e:?}"))
     }
 
-    /// Function identity (`f === g`): id compare; vs non-functions false.
+    /// Function identity (`f === g`): closure address compare; function
+    /// vs non-function is always unequal (JS: distinct kinds).
     fn func_identity_cmp(
         &mut self,
         op: BinaryOperator,
@@ -533,21 +719,16 @@ impl<'ctx> Gen<'ctx> {
                     op,
                     BinaryOperator::Equality | BinaryOperator::StrictEquality
                 );
-                let c = self
-                    .builder
-                    .build_float_compare(
-                        if is_eq {
-                            FloatPredicate::OEQ
-                        } else {
-                            FloatPredicate::ONE
-                        },
-                        a,
-                        b,
-                        "func.cmp",
-                    )
-                    .map_err(|e| anyhow!("func cmp: {e:?}"))?;
+                let c = self.ptr_eq(a, b)?;
+                let out = if is_eq {
+                    c
+                } else {
+                    self.builder
+                        .build_not(c, "func.ne")
+                        .map_err(|e| anyhow!("func cmp: {e:?}"))?
+                };
                 self.builder
-                    .build_unsigned_int_to_float(c, self.f64_ty(), "func.f")
+                    .build_unsigned_int_to_float(out, self.f64_ty(), "func.f")
                     .map(Val::Num)
                     .map_err(|e| anyhow!("func cvt: {e:?}"))
             }
@@ -582,10 +763,7 @@ impl<'ctx> Gen<'ctx> {
             (Val::Str(a), Val::Str(b)) => strvals::str_eq(self, a, b)?,
             (Val::Arr(a), Val::Arr(b)) => self.ptr_eq(a, b)?,
             (Val::Obj { ptr: a, .. }, Val::Obj { ptr: b, .. }) => self.ptr_eq(a, b)?,
-            (Val::Func(a), Val::Func(b)) => self
-                .builder
-                .build_float_compare(FloatPredicate::OEQ, a, b, "feq")
-                .map_err(|e| anyhow!("feq: {e:?}"))?,
+            (Val::Func(a), Val::Func(b)) => self.ptr_eq(a, b)?,
             // Cross-reference kinds are never equal (no ToNumber across refs).
             (Val::Arr(_), Val::Obj { .. })
             | (Val::Obj { .. }, Val::Arr(_))
@@ -1120,6 +1298,16 @@ impl<'ctx> Gen<'ctx> {
             AssignmentTarget::AssignmentTargetIdentifier(id) => id.name.as_str().to_string(),
             _ => unreachable!("checked above"),
         };
+        // Captured boxes first: every assignment routes through the cell
+        // (by-reference closures observe it). Logical assignment on
+        // captures stays branchy via an explicit load/compute/store.
+        // Boxes precede vars (a box is the single home for its name).
+        if let Some(binding) = self.boxes.get(&target_name).copied() {
+            if self.using_stack.iter().any(|e| e.var == target_name) {
+                anyhow::bail!("cannot reassign `using` binding `{target_name}` (const-like)");
+            }
+            return self.compile_boxed_assign(&target_name, binding, ae);
+        }
         let slot = *self
             .vars
             .get(&target_name)
@@ -1182,6 +1370,7 @@ impl<'ctx> Gen<'ctx> {
             self.builder
                 .build_store(slot.ptr, rhs)
                 .map_err(|e| anyhow!("store {target_name}: {e:?}"))?;
+            self.track_fn_set(&target_name, &ae.right);
             return Ok(Val::Func(rhs));
         }
         // String rebinding: `=` needs a string, `+=` concatenates ToString.
@@ -1367,6 +1556,164 @@ impl<'ctx> Gen<'ctx> {
         }
     }
 
+    /// Assignment through a capture box: plain stores plus the numeric /
+    /// string / bitwise compounds (branchy logical assignment included).
+    /// Heap-forced values (cells outlive frames — no autofree).
+    pub(crate) fn compile_boxed_assign(
+        &mut self,
+        target_name: &str,
+        binding: BoxBinding<'ctx>,
+        ae: &AssignmentExpression<'_>,
+    ) -> Result<Val<'ctx>> {
+        // Logical assignment keeps the cell when it decides (branchy RHS).
+        if matches!(
+            ae.operator,
+            AssignmentOperator::LogicalOr
+                | AssignmentOperator::LogicalAnd
+                | AssignmentOperator::LogicalNullish
+        ) {
+            if binding.kind != ValKind::Num {
+                anyhow::bail!("logical assignment on captured `{target_name}` needs a number cell");
+            }
+            let parent = self.current_fn()?;
+            let cur = match self.load_boxed(target_name, binding)? {
+                Val::Num(f) => f,
+                _ => unreachable!("kind checked"),
+            };
+            let zero = self.const_f64(0.0);
+            let t = self
+                .builder
+                .build_float_compare(FloatPredicate::ONE, cur, zero, "blogassign.t")
+                .map_err(|e| anyhow!("logical assign: {e:?}"))?;
+            let lhs_end = self.builder.get_insert_block().expect("in block");
+            let rhs_bb = self.context.append_basic_block(parent, "blogassign.rhs");
+            let merge_bb = self.context.append_basic_block(parent, "blogassign.merge");
+            let keep_on_truthy =
+                !matches!(ae.operator, AssignmentOperator::LogicalAnd);
+            if keep_on_truthy {
+                self.builder
+                    .build_conditional_branch(t, merge_bb, rhs_bb)
+                    .map_err(|e| anyhow!("logical assign: {e:?}"))?;
+            } else {
+                self.builder
+                    .build_conditional_branch(t, rhs_bb, merge_bb)
+                    .map_err(|e| anyhow!("logical assign: {e:?}"))?;
+            }
+            self.builder.position_at_end(rhs_bb);
+            let rhs = expect_num(self.compile_expression(&ae.right)?, "rhs")?;
+            self.store_boxed(target_name, binding, Val::Num(rhs))?;
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| anyhow!("logical assign: {e:?}"))?;
+            let rhs_end = self.builder.get_insert_block().expect("rhs end");
+            self.builder.position_at_end(merge_bb);
+            let phi = self
+                .builder
+                .build_phi(self.f64_ty(), "blogassign.phi")
+                .map_err(|e| anyhow!("logical assign phi: {e:?}"))?;
+            phi.add_incoming(&[(&cur, lhs_end), (&rhs, rhs_end)]);
+            return match phi.as_basic_value() {
+                BasicValueEnum::FloatValue(f) => Ok(Val::Num(f)),
+                other => anyhow::bail!("logical assign phi not f64: {other:?}"),
+            };
+        }
+        // Plain store: kind-checked against the cell.
+        if ae.operator == AssignmentOperator::Assign {
+            let rhs = self.with_stack_hint(false, |g| {
+                g.compile_expression(&ae.right)
+            })?;
+            self.store_boxed(target_name, binding, rhs)?;
+            if binding.kind == ValKind::Func {
+                self.track_fn_set(target_name, &ae.right);
+            }
+            return Ok(rhs);
+        }
+        // String `+=` concatenates through the cell.
+        if binding.kind == ValKind::Str && ae.operator == AssignmentOperator::Addition {
+            let cur = match self.load_boxed(target_name, binding)? {
+                Val::Str(p) => p,
+                _ => unreachable!("kind checked"),
+            };
+            let rhs_v = self.compile_expression(&ae.right)?;
+            let rhs_p = strvals::to_str_ptr(self, rhs_v)?;
+            let out = strvals::concat(self, cur, rhs_p)?;
+            self.store_boxed(target_name, binding, Val::Str(out))?;
+            return Ok(Val::Str(out));
+        }
+        // Numeric compounds (arithmetic + bitwise/shift/exp).
+        let cur_v = self.load_boxed(target_name, binding)?;
+        let cur = strvals::to_number_value(self, cur_v)?;
+        let rhs_v = self.compile_expression(&ae.right)?;
+        let rhs = strvals::to_number_value(self, rhs_v)?;
+        let out = match ae.operator {
+            AssignmentOperator::Addition => self
+                .builder
+                .build_float_add(cur, rhs, "baddassign")
+                .map_err(|e| anyhow!("+=: {e:?}"))?,
+            AssignmentOperator::Subtraction => self
+                .builder
+                .build_float_sub(cur, rhs, "bsubassign")
+                .map_err(|e| anyhow!("-=: {e:?}"))?,
+            AssignmentOperator::Multiplication => self
+                .builder
+                .build_float_mul(cur, rhs, "bmulassign")
+                .map_err(|e| anyhow!("*=: {e:?}"))?,
+            AssignmentOperator::Division => self
+                .builder
+                .build_float_div(cur, rhs, "bdivassign")
+                .map_err(|e| anyhow!("/=: {e:?}"))?,
+            AssignmentOperator::Remainder => self
+                .builder
+                .build_float_rem(cur, rhs, "bremassign")
+                .map_err(|e| anyhow!("%=: {e:?}"))?,
+            AssignmentOperator::Exponential => {
+                let pow = self.get_or_declare_pow()?;
+                let call = self
+                    .builder
+                    .build_call(pow, &[cur.into(), rhs.into()], "bpowassign")
+                    .map_err(|e| anyhow!("**: {e:?}"))?;
+                match call.try_as_basic_value().basic() {
+                    Some(BasicValueEnum::FloatValue(f)) => f,
+                    other => anyhow::bail!("pow did not return f64: {other:?}"),
+                }
+            }
+            op @ (AssignmentOperator::BitwiseAnd
+            | AssignmentOperator::BitwiseOR
+            | AssignmentOperator::BitwiseXOR
+            | AssignmentOperator::ShiftLeft
+            | AssignmentOperator::ShiftRight
+            | AssignmentOperator::ShiftRightZeroFill) => {
+                let bop = match op {
+                    AssignmentOperator::BitwiseAnd => BinaryOperator::BitwiseAnd,
+                    AssignmentOperator::BitwiseOR => BinaryOperator::BitwiseOR,
+                    AssignmentOperator::BitwiseXOR => BinaryOperator::BitwiseXOR,
+                    AssignmentOperator::ShiftLeft => BinaryOperator::ShiftLeft,
+                    AssignmentOperator::ShiftRight => BinaryOperator::ShiftRight,
+                    _ => BinaryOperator::ShiftRightZeroFill,
+                };
+                match self.compile_bitwise_operands(bop, cur, rhs)? {
+                    Val::Num(f) => f,
+                    _ => unreachable!("bitwise yields numbers"),
+                }
+            }
+            _ => anyhow::bail!(
+                "unsupported assignment on captured `{target_name}`: {:?}",
+                ae.operator
+            ),
+        };
+        // Numeric results store back only into numeric cells (string cells
+        // take `=`/`+=`; reference cells take `=`).
+        if binding.kind != ValKind::Num {
+            anyhow::bail!(
+                "cannot apply numeric `{0:?}` to captured {1} `{target_name}`",
+                ae.operator,
+                kind_name(binding.kind),
+            );
+        }
+        self.store_boxed(target_name, binding, Val::Num(out))?;
+        Ok(Val::Num(out))
+    }
+
     pub(crate) fn load_var(&mut self, name: &str, slot: VarSlot<'ctx>) -> Result<Val<'ctx>> {
         match slot.kind {
             ValKind::Num => {
@@ -1382,11 +1729,15 @@ impl<'ctx> Gen<'ctx> {
             ValKind::Func => {
                 let v = self
                     .builder
-                    .build_load(self.f64_ty(), slot.ptr, name)
+                    .build_load(
+                        self.context.ptr_type(AddressSpace::default()),
+                        slot.ptr,
+                        name,
+                    )
                     .map_err(|e| anyhow!("load {name}: {e:?}"))?;
                 match v {
-                    BasicValueEnum::FloatValue(f) => Ok(Val::Func(f)),
-                    other => anyhow::bail!("variable {name} is not f64: {other:?}"),
+                    BasicValueEnum::PointerValue(p) => Ok(Val::Func(p)),
+                    other => anyhow::bail!("variable {name} is not ptr: {other:?}"),
                 }
             }
             ValKind::Arr | ValKind::Obj | ValKind::Str => {
@@ -1426,29 +1777,61 @@ impl<'ctx> Gen<'ctx> {
             }
             _ => anyhow::bail!("only identifier ++/-- supported in V0"),
         };
-        let slot = *self
-            .vars
-            .get(&target_name)
-            .ok_or_else(|| anyhow!("update of undefined variable `{target_name}`"))?;
-        let cur = expect_num(self.load_var(&target_name, slot)?, "lhs")?;
-        let one = self.const_f64(1.0);
-        let next = match ue.operator {
-            UpdateOperator::Increment => self
-                .builder
-                .build_float_add(cur, one, "inc")
-                .map_err(|e| anyhow!("++: {e:?}"))?,
-            UpdateOperator::Decrement => self
-                .builder
-                .build_float_sub(cur, one, "dec")
-                .map_err(|e| anyhow!("--: {e:?}"))?,
-        };
-        self.builder
-            .build_store(slot.ptr, next)
-            .map_err(|e| anyhow!("store {target_name}: {e:?}"))?;
-        if ue.prefix { Ok(next) } else { Ok(cur) }
+        // Captured cells increment through the box (shared mutation).
+        // Boxes precede vars (single home per name).
+        if let Some(binding) = self.boxes.get(&target_name).copied() {
+            if binding.kind != ValKind::Num {
+                anyhow::bail!("++/-- on captured `{target_name}` needs a number cell");
+            }
+            let cur = match self.load_boxed(&target_name, binding)? {
+                Val::Num(f) => f,
+                _ => unreachable!("kind checked"),
+            };
+            let one = self.const_f64(1.0);
+            let next = match ue.operator {
+                UpdateOperator::Increment => self
+                    .builder
+                    .build_float_add(cur, one, "binc")
+                    .map_err(|e| anyhow!("++: {e:?}"))?,
+                UpdateOperator::Decrement => self
+                    .builder
+                    .build_float_sub(cur, one, "bdec")
+                    .map_err(|e| anyhow!("--: {e:?}"))?,
+            };
+            self.store_boxed(&target_name, binding, Val::Num(next))?;
+            if ue.prefix {
+                Ok(next)
+            } else {
+                Ok(cur)
+            }
+        } else {
+            let slot = *self
+                .vars
+                .get(&target_name)
+                .ok_or_else(|| anyhow!("update of undefined variable `{target_name}`"))?;
+            let cur = expect_num(self.load_var(&target_name, slot)?, "lhs")?;
+            let one = self.const_f64(1.0);
+            let next = match ue.operator {
+                UpdateOperator::Increment => self
+                    .builder
+                    .build_float_add(cur, one, "inc")
+                    .map_err(|e| anyhow!("++: {e:?}"))?,
+                UpdateOperator::Decrement => self
+                    .builder
+                    .build_float_sub(cur, one, "dec")
+                    .map_err(|e| anyhow!("--: {e:?}"))?,
+            };
+            self.builder
+                .build_store(slot.ptr, next)
+                .map_err(|e| anyhow!("store {target_name}: {e:?}"))?;
+            if ue.prefix { Ok(next) } else { Ok(cur) }
+        }
     }
 
-    pub(crate) fn compile_conditional(&mut self, ce: &ConditionalExpression<'_>) -> Result<FloatValue<'ctx>> {
+    /// Ternary with kind preservation: both branches lower as values;
+    /// same kinds merge (f64 or ptr phi), objects additionally need
+    /// identical layouts, mixed kinds bail (union values need fat pointers).
+    pub(crate) fn compile_conditional(&mut self, ce: &ConditionalExpression<'_>) -> Result<Val<'ctx>> {
         let parent = self.current_fn()?;
         let cond = self.truthy(&ce.test, "tern.cond")?;
         let then_bb = self.context.append_basic_block(parent, "tern.then");
@@ -1458,32 +1841,73 @@ impl<'ctx> Gen<'ctx> {
             .build_conditional_branch(cond, then_bb, else_bb)
             .map_err(|e| anyhow!("ternary br: {e:?}"))?;
         self.builder.position_at_end(then_bb);
-        let then_v = expect_num(
-            self.compile_expression(&ce.consequent)?,
-            "ternary branch",
-        )?;
+        let then_v = self.compile_expression(&ce.consequent)?;
         self.builder
             .build_unconditional_branch(merge_bb)
             .map_err(|e| anyhow!("tern then: {e:?}"))?;
         let then_end = self.builder.get_insert_block().expect("then end");
         self.builder.position_at_end(else_bb);
-        let else_v = expect_num(
-            self.compile_expression(&ce.alternate)?,
-            "ternary branch",
-        )?;
+        let else_v = self.compile_expression(&ce.alternate)?;
         self.builder
             .build_unconditional_branch(merge_bb)
             .map_err(|e| anyhow!("tern else: {e:?}"))?;
         let else_end = self.builder.get_insert_block().expect("else end");
         self.builder.position_at_end(merge_bb);
-        let phi = self
-            .builder
-            .build_phi(self.f64_ty(), "tern.phi")
-            .map_err(|e| anyhow!("tern phi: {e:?}"))?;
-        phi.add_incoming(&[(&then_v, then_end), (&else_v, else_end)]);
-        match phi.as_basic_value() {
-            BasicValueEnum::FloatValue(f) => Ok(f),
-            other => anyhow::bail!("ternary phi not f64: {other:?}"),
+        match (then_v, else_v) {
+            (Val::Num(a), Val::Num(b)) => {
+                let phi = self
+                    .builder
+                    .build_phi(self.f64_ty(), "tern.phi")
+                    .map_err(|e| anyhow!("tern phi: {e:?}"))?;
+                phi.add_incoming(&[(&a, then_end), (&b, else_end)]);
+                match phi.as_basic_value() {
+                    BasicValueEnum::FloatValue(f) => Ok(Val::Num(f)),
+                    other => anyhow::bail!("ternary phi not f64: {other:?}"),
+                }
+            }
+            (Val::Str(a), Val::Str(b))
+            | (Val::Arr(a), Val::Arr(b))
+            | (Val::Func(a), Val::Func(b)) => {
+                let ptr_ty = self.context.ptr_type(AddressSpace::default());
+                let phi = self
+                    .builder
+                    .build_phi(ptr_ty, "tern.pphi")
+                    .map_err(|e| anyhow!("tern phi: {e:?}"))?;
+                phi.add_incoming(&[(&a, then_end), (&b, else_end)]);
+                match phi.as_basic_value() {
+                    BasicValueEnum::PointerValue(p) => match then_v {
+                        Val::Str(_) => Ok(Val::Str(p)),
+                        Val::Arr(_) => Ok(Val::Arr(p)),
+                        _ => Ok(Val::Func(p)),
+                    },
+                    other => anyhow::bail!("ternary phi not ptr: {other:?}"),
+                }
+            }
+            (
+                Val::Obj { ptr: a, shape: sa },
+                Val::Obj { ptr: b, shape: sb },
+            ) => {
+                if self.shape_to_key(sa) != self.shape_to_key(sb) {
+                    anyhow::bail!(
+                        "ternary branches return different object layouts (keep one shape)"
+                    );
+                }
+                let ptr_ty = self.context.ptr_type(AddressSpace::default());
+                let phi = self
+                    .builder
+                    .build_phi(ptr_ty, "tern.ophi")
+                    .map_err(|e| anyhow!("tern phi: {e:?}"))?;
+                phi.add_incoming(&[(&a, then_end), (&b, else_end)]);
+                match phi.as_basic_value() {
+                    BasicValueEnum::PointerValue(p) => Ok(Val::Obj { ptr: p, shape: sa }),
+                    other => anyhow::bail!("ternary phi not ptr: {other:?}"),
+                }
+            }
+            (a, b) => anyhow::bail!(
+                "ternary branches mix {} and {} (keep one kind)",
+                kind_name(kind_of_val(&a)),
+                kind_name(kind_of_val(&b)),
+            ),
         }
     }
 
@@ -1598,12 +2022,17 @@ impl<'ctx> Gen<'ctx> {
             Expression::Identifier(id) => id.name.as_str().to_string(),
             _ => anyhow::bail!("only f(...) and console.*(...) calls supported in V0"),
         };
-        // A Func-typed local shadows the global: indirect dispatch.
-        // (Closures capture nothing — the id always names a top-level fn.)
-        if matches!(
-            self.vars.get(&callee_name),
-            Some(s) if s.kind == ValKind::Func
-        ) {
+        // A Func-typed binding (capture box, local, or param) shadows any
+        // global: indirect closure dispatch (id + env jump-table).
+        if self.boxes.contains_key(&callee_name)
+            || matches!(
+                self.vars.get(&callee_name),
+                Some(s) if s.kind == ValKind::Func
+            )
+        {
+            // Confirm it actually holds a function (boxes map may hold a
+            // non-Func capture of the same name in weird shadowing — the
+            // indirect path re-checks and bails loudly).
             return self.compile_indirect_call(&callee_name, ce);
         }
         self.compile_direct_call(&callee_name, ce)
@@ -1642,6 +2071,10 @@ impl<'ctx> Gen<'ctx> {
     }
 
     /// Direct `name(args)` calls (plain, generator, and user functions).
+    /// `callee_name` is source-level; nested names resolve through the
+    /// scope stack to qualified functions. Args are kind-checked against
+    /// the monomorphized signature; the hidden `env` is rebuilt from the
+    /// current boxes (null for capture-free functions).
     pub(crate) fn compile_direct_call(
         &mut self,
         callee_name: &str,
@@ -1651,133 +2084,386 @@ impl<'ctx> Gen<'ctx> {
         if self.generators.contains(callee_name) {
             return generator::lower_call(self, callee_name, &ce.arguments);
         }
+        let qual = self.resolve_fn(callee_name).ok_or_else(|| {
+            if self.vars.contains_key(callee_name) || self.boxes.contains_key(callee_name) {
+                anyhow!("`{callee_name}` is a value, not a function (only function bindings are callable)")
+            } else {
+                anyhow!("call to undefined function `{callee_name}`")
+            }
+        })?;
         let fv = *self
             .functions
-            .get(callee_name)
-            .ok_or_else(|| {
-                if self.vars.contains_key(callee_name) {
-                    anyhow!("`{callee_name}` is a value, not a function (only function bindings are callable)")
-                } else {
-                    anyhow!("call to undefined function `{callee_name}`")
-                }
-            })?;
-        if ce.arguments.len() != fv.count_params() as usize {
+            .get(&qual)
+            .ok_or_else(|| anyhow!("function `{qual}` was not pre-declared (compiler bug)"))?;
+        let arity = self.func_arity.get(&qual).copied().unwrap_or_else(|| {
+            // Legacy fallback (async declared before ids existed never
+            // happens — ids assign at declare; this is unreachable).
+            fv.count_params() - 1
+        }) as usize;
+        if ce.arguments.len() != arity {
             anyhow::bail!(
                 "arity mismatch calling `{callee_name}`: expected {}, got {}",
-                fv.count_params(),
+                arity,
                 ce.arguments.len()
             );
         }
+        let kinds = self
+            .func_param_kinds
+            .get(&qual)
+            .cloned()
+            .unwrap_or_else(|| vec![ValKind::Num; arity]);
         let mut args: Vec<BasicMetadataValueEnum> = Vec::new();
-        for a in ce.arguments.iter() {
+        for (i, a) in ce.arguments.iter().enumerate() {
             let e = argument_to_expression(a)?;
-            let v = expect_num_or_func(self.compile_expression(e)?, "argument")?;
-            args.push(v.into());
+            let v = self.compile_expression(e)?;
+            args.push(self.coerce_call_arg(&qual, i, v, &kinds)?);
         }
+        // Hidden env: rebuilt from live boxes (null when capture-free).
+        let env = self.direct_call_env(&qual)?;
+        args.push(env.into());
         let call = self
             .builder
             .build_call(fv, &args, "call")
             .map_err(|e| anyhow!("call {callee_name}: {e:?}"))?;
-        // Async functions return promise objects, never doubles.
-        if self.async_fns.contains(callee_name) {
+        // Async functions return promise objects, never value kinds.
+        if self.async_fns.contains(&qual) {
             let shape = promise::ensure_shape(self);
             return match call.try_as_basic_value().basic() {
                 Some(BasicValueEnum::PointerValue(p)) => Ok(Val::Obj { ptr: p, shape }),
                 other => anyhow::bail!("async function `{callee_name}` did not return ptr: {other:?}"),
             };
         }
-        // Factories return function ids (same f64 slot, Func kind).
-        if self.func_returns_func.contains(callee_name) {
-            return match call.try_as_basic_value().basic() {
-                Some(BasicValueEnum::FloatValue(f)) => Ok(Val::Func(f)),
-                other => anyhow::bail!("function {callee_name} did not return f64: {other:?}"),
-            };
-        }
-        match call.try_as_basic_value().basic() {
-            Some(BasicValueEnum::FloatValue(f)) => Ok(Val::Num(f)),
-            other => anyhow::bail!("function {callee_name} did not return f64: {other:?}"),
+        self.call_result(&qual, callee_name, call)
+    }
+
+    /// Coerce one call-site value to a callee param slot (kind-checked;
+    /// object shapes verified structurally — sealed, never silent).
+    pub(crate) fn coerce_call_arg(
+        &mut self,
+        qual: &str,
+        idx: usize,
+        v: Val<'ctx>,
+        kinds: &[ValKind],
+    ) -> Result<BasicMetadataValueEnum<'ctx>> {
+        let kind = kinds.get(idx).copied().unwrap_or(ValKind::Num);
+        match (v, kind) {
+            (Val::Num(f), ValKind::Num) => Ok(f.into()),
+            (Val::Str(p), ValKind::Str) => Ok(p.into()),
+            (Val::Arr(p), ValKind::Arr) => Ok(p.into()),
+            (Val::Func(p), ValKind::Func) => Ok(p.into()),
+            (Val::Obj { ptr, shape }, ValKind::Obj) => {
+                match self.func_param_obj.get(&(qual.to_string(), idx)).cloned() {
+                    Some(RetObj::Literal(key)) => {
+                        let actual = self.shape_to_key(shape);
+                        if actual != key {
+                            anyhow::bail!(
+                                "object layout mismatch calling `{qual}` (arg {idx} has {{{}}}, param needs {{{}}})",
+                                key_summary(&actual),
+                                key_summary(&key),
+                            );
+                        }
+                        Ok(ptr.into())
+                    }
+                    Some(RetObj::Class(want)) => {
+                        let actual = self.shapes[shape as usize].class.clone();
+                        if actual.as_deref() != Some(want.as_str()) {
+                            anyhow::bail!(
+                                "class mismatch calling `{qual}` (arg {idx} is {}, param needs class `{want}`)",
+                                actual.as_deref().unwrap_or("object literal"),
+                            );
+                        }
+                        Ok(ptr.into())
+                    }
+                    None => {
+                        // Unannotated Obj param (should not happen — params
+                        // only become Obj via annotations carrying layouts).
+                        anyhow::bail!(
+                            "object argument to unshaped param {idx} of `{qual}` (annotate `: {{...}}`)"
+                        )
+                    }
+                }
+            }
+            (v, ValKind::Num) => {
+                // Numeric coercion at the boundary (spec ToNumber)?
+                // No — implicit coercion hides bugs; use Number(x).
+                let what = match v {
+                    Val::Str(_) => "string",
+                    Val::Arr(_) => "number[]",
+                    Val::Obj { .. } => "object",
+                    Val::Func(_) => "function",
+                    Val::Num(_) => unreachable!(),
+                };
+                anyhow::bail!(
+                    "cannot pass {what} to number param {idx} of `{qual}` (convert explicitly)"
+                )
+            }
+            (_, k) => {
+                anyhow::bail!(
+                    "kind mismatch passing to param {idx} of `{qual}` (needs {})",
+                    kind_name(k),
+                )
+            }
         }
     }
 
-    /// Indirect `f(args)` where `f` is a Func-typed local: switch jump-table
-    /// over every known function with matching arity. Native (LLVM lowers
-    /// the switch to a jump table), inlinable per-target, traps on unknown id.
+    /// Hidden env argument for a direct call: null when capture-free,
+    /// else rebuilt from the live boxes (same cells the closure would
+    /// snapshot — direct calls skip the closure value entirely).
+    pub(crate) fn direct_call_env(&mut self, qual: &str) -> Result<PointerValue<'ctx>> {
+        self.closure_env_for(qual)
+    }
+
+    /// Interpret a direct call's return value per the inferred kind.
+    pub(crate) fn call_result(
+        &mut self,
+        qual: &str,
+        display: &str,
+        call: inkwell::values::CallSiteValue<'ctx>,
+    ) -> Result<Val<'ctx>> {
+        let ret = self.func_ret_kind.get(qual).copied().unwrap_or(ValKind::Num);
+        match ret {
+            ValKind::Num => match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::FloatValue(f)) => Ok(Val::Num(f)),
+                other => anyhow::bail!("function {display} did not return f64: {other:?}"),
+            },
+            ValKind::Str => match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::PointerValue(p)) => Ok(Val::Str(p)),
+                other => anyhow::bail!("function {display} did not return ptr: {other:?}"),
+            },
+            ValKind::Arr => match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::PointerValue(p)) => Ok(Val::Arr(p)),
+                other => anyhow::bail!("function {display} did not return ptr: {other:?}"),
+            },
+            ValKind::Func => match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::PointerValue(p)) => Ok(Val::Func(p)),
+                other => anyhow::bail!("function {display} did not return ptr: {other:?}"),
+            },
+            ValKind::Obj => match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::PointerValue(p)) => {
+                    let shape = self.resolve_ret_shape(qual, display)?;
+                    Ok(Val::Obj { ptr: p, shape })
+                }
+                other => anyhow::bail!("function {display} did not return ptr: {other:?}"),
+            },
+        }
+    }
+
+    /// Resolve an Obj return shape: literal layouts intern (shared with
+    /// literal lowering, so indices agree regardless of order), classes
+    /// resolve through the class table.
+    pub(crate) fn resolve_ret_shape(&mut self, qual: &str, display: &str) -> Result<u32> {
+        match self.func_ret_obj.get(qual).cloned() {
+            Some(RetObj::Literal(key)) => Ok(self.intern_shape(&key)),
+            Some(RetObj::Class(name)) => self
+                .classes
+                .get(&name)
+                .map(|c| c.shape)
+                .ok_or_else(|| {
+                    anyhow!("function {display} returns class `{name}` which is not declared")
+                }),
+            None => anyhow::bail!(
+                "function {display} returns an object with no tracked layout (compiler bug)"
+            ),
+        }
+    }
+
+    /// Shared indirect-call planning: signature-compatible plain targets
+    /// for `(nargs, arg_kinds)` with shape-checked object params, plus the
+    /// uniform return kind (and resolved Obj shape, if any). Used by both
+    /// value calls (merge phi) and tail calls (per-case return).
+    pub(crate) fn indirect_plan(
+        &mut self,
+        var_name: &str,
+        vals: &[Val<'ctx>],
+        arg_kinds: &[ValKind],
+    ) -> Result<(Vec<String>, ValKind, Option<u32>)> {
+        let nargs = vals.len();
+        let mut targets: Vec<String> = Vec::new();
+        for q in self.func_names.clone().iter() {
+            if self.async_fns.contains(q) || self.generators.contains(q) {
+                continue;
+            }
+            let ar = match self.func_arity.get(q) {
+                Some(a) => *a as usize,
+                None => continue,
+            };
+            if ar != nargs {
+                continue;
+            }
+            let kinds = match self.func_param_kinds.get(q) {
+                Some(k) => k.clone(),
+                None => continue,
+            };
+            if kinds != arg_kinds {
+                continue;
+            }
+            let mut ok = true;
+            for (i, v) in vals.iter().enumerate() {
+                if kinds[i] != ValKind::Obj {
+                    continue;
+                }
+                let shape = match v {
+                    Val::Obj { shape, .. } => *shape,
+                    _ => unreachable!("kinds matched"),
+                };
+                match self.func_param_obj.get(&(q.clone(), i)).cloned() {
+                    Some(RetObj::Literal(key)) => {
+                        if self.shape_to_key(shape) != key {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    Some(RetObj::Class(want)) => {
+                        if self.shapes[shape as usize].class.as_deref() != Some(want.as_str()) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    None => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                targets.push(q.clone());
+            }
+        }
+        if targets.is_empty() {
+            anyhow::bail!(
+                "no function takes ({}) calling `{var_name}`",
+                arg_kinds.iter().map(|k| kind_name(*k)).collect::<Vec<_>>().join(", "),
+            );
+        }
+        targets.sort();
+        // Tracked value sets (factories) restrict precisely: `let h =
+        // pick(0)` dispatches over pick's set, not every same-arity
+        // function. Missing entries fall back to all targets.
+        if let Some(set) = self.var_fn_set.get(var_name).cloned() {
+            targets.retain(|t| set.contains(t));
+            if targets.is_empty() {
+                anyhow::bail!(
+                    "tracked value set of `{var_name}` matches no overload (stale binding?)"
+                );
+            }
+        }
+        let ret0 = self.func_ret_kind.get(&targets[0]).copied().unwrap_or(ValKind::Num);
+        for t in targets.iter().skip(1) {
+            if self.func_ret_kind.get(t).copied().unwrap_or(ValKind::Num) != ret0 {
+                anyhow::bail!(
+                    "indirect call `{var_name}(…)` mixes return kinds (keep overloads uniform)"
+                );
+            }
+        }
+        let ret_shape = if ret0 == ValKind::Obj {
+            let mut shapes = targets
+                .iter()
+                .map(|t| self.resolve_ret_shape(t, t))
+                .collect::<Result<Vec<_>>>()?;
+            let first = shapes.remove(0);
+            if shapes.iter().any(|s| *s != first) {
+                anyhow::bail!(
+                    "indirect call `{var_name}(…)` mixes object layouts (keep overloads uniform)"
+                );
+            }
+            Some(first)
+        } else {
+            None
+        };
+        Ok((targets, ret0, ret_shape))
+    }
+
+    /// Coerce already-compiled call-site values to one target's signature.
+    pub(crate) fn coerce_args_for(
+        &mut self,
+        target: &str,
+        vals: Vec<Val<'ctx>>,
+        kinds: &[ValKind],
+    ) -> Result<Vec<BasicMetadataValueEnum<'ctx>>> {
+        let mut args = Vec::with_capacity(vals.len() + 1);
+        for (i, v) in vals.into_iter().enumerate() {
+            args.push(self.coerce_call_arg(target, i, v, kinds)?);
+        }
+        Ok(args)
+    }
+
+    /// Indirect `f(args)` where `f` is a Func-typed binding (local, param,
+    /// or capture): open the closure, switch on the id over
+    /// signature-compatible targets, pass the closure env. Native (LLVM
+    /// lowers the switch to a jump table), inlinable per-target, traps on
+    /// unknown ids.
     pub(crate) fn compile_indirect_call(
         &mut self,
         var_name: &str,
         ce: &CallExpression<'_>,
     ) -> Result<Val<'ctx>> {
-        let slot = *self
-            .vars
-            .get(var_name)
-            .ok_or_else(|| anyhow!("call of undefined variable `{var_name}`"))?;
-        let id_val = match self.load_var(var_name, slot)? {
-            Val::Func(f) => f,
-            _ => anyhow::bail!("`{var_name}` is not a function"),
+        // Boxes (captures) first, then locals — mirrors identifier lookup.
+        let closure = if let Some(b) = self.boxes.get(var_name).copied() {
+            match self.load_boxed(var_name, b)? {
+                Val::Func(p) => p,
+                _ => anyhow::bail!("`{var_name}` is not a function"),
+            }
+        } else {
+            let slot = *self
+                .vars
+                .get(var_name)
+                .ok_or_else(|| anyhow!("call of undefined variable `{var_name}`"))?;
+            match self.load_var(var_name, slot)? {
+                Val::Func(p) => p,
+                _ => anyhow::bail!("`{var_name}` is not a function"),
+            }
         };
-        let nargs = ce.arguments.len();
-        // Materialize call-site args once (shared by every case).
-        let mut args: Vec<BasicMetadataValueEnum> = Vec::new();
+        // Materialize call-site values once (shared by every case).
+        let mut vals: Vec<Val<'ctx>> = Vec::new();
         for a in ce.arguments.iter() {
             let e = argument_to_expression(a)?;
-            let v = expect_num_or_func(self.compile_expression(e)?, "argument")?;
-            args.push(v.into());
+            vals.push(self.compile_expression(e)?);
         }
-        // Candidate targets: plain (non-generator, non-async) functions
-        // with this arity. Closures capture nothing, so every target is
-        // a top-level function known at compile time.
-        let mut targets: Vec<(String, u32)> = self
-            .func_names
-            .iter()
-            .filter_map(|n| {
-                let ar = *self.func_arity.get(n)?;
-                if ar as usize != nargs
-                    || self.generators.contains(n)
-                    || self.async_fns.contains(n)
-                {
-                    return None;
-                }
-                Some((n.clone(), *self.func_ids.get(n)?))
-            })
-            .collect();
-        targets.sort_by_key(|(_, id)| *id);
-        if targets.is_empty() {
-            anyhow::bail!(
-                "no function takes {nargs} argument(s) (calling `{var_name}`)"
-            );
-        }
-        // Result kind: Func only when every target returns a function;
-        // otherwise Num. Mixed groups (a factory sharing arity with leaves)
-        // type as Num — the common leaf-call case stays correct, and using
-        // a factory id as a number (or vice versa) fails loudly at the use
-        // site (`k(...)` on a Num binding), never silently.
-        let n_func_ret = targets
-            .iter()
-            .filter(|(n, _)| self.func_returns_func.contains(n))
-            .count();
-        let returns_func = n_func_ret == targets.len();
+        self.indirect_call_value(closure, vals, var_name)
+    }
+
+    /// Indirect call through an already-lowered closure value with
+    /// pre-compiled argument values (shared by `f(…)` and higher-order
+    /// array methods — switch jump-table, trap on unknown ids).
+    pub(crate) fn indirect_call_value(
+        &mut self,
+        closure: PointerValue<'ctx>,
+        vals: Vec<Val<'ctx>>,
+        what: &str,
+    ) -> Result<Val<'ctx>> {
+        let (id64, env) = self.open_closure(closure)?;
+        let arg_kinds: Vec<ValKind> = vals.iter().map(kind_of_val).collect();
+        let (targets, ret0, ret_shape) = self.indirect_plan(what, &vals, &arg_kinds)?;
+        // Coerce args once (all targets share the signature by filtering).
+        let kinds = self
+            .func_param_kinds
+            .get(&targets[0])
+            .cloned()
+            .unwrap_or_default();
+        let target0 = targets[0].clone();
+        let mut args = self.coerce_args_for(&target0, vals, &kinds)?;
+        args.push(env.into());
+        // Switch on the id (i64) over sorted targets.
         let parent = self.current_fn()?;
-        let i32t = self.context.i32_type();
-        let id32 = self
-            .builder
-            .build_float_to_unsigned_int(id_val, i32t, "find.id")
-            .map_err(|e| anyhow!("func id: {e:?}"))?;
+        let i64t = self.context.i64_type();
         let merge_bb = self.context.append_basic_block(parent, "find.merge");
         let trap_bb = self.context.append_basic_block(parent, "find.trap");
-        let mut cases: Vec<(inkwell::values::IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
-            Vec::with_capacity(targets.len());
         let mut case_blocks = Vec::with_capacity(targets.len());
         for _ in &targets {
             case_blocks.push(self.context.append_basic_block(parent, "find.case"));
         }
-        for (v, b) in targets.iter().map(|(_, id)| i32t.const_int(*id as u64, false)).zip(case_blocks.iter()) {
-            cases.push((v, *b));
-        }
-        // Switch needs `&[(IntValue, BasicBlock)]`.
-        let case_refs: Vec<(inkwell::values::IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
-            cases;
+        // Resolve ids (borrow discipline: snapshot first).
+        let ids: Vec<u64> = targets
+            .iter()
+            .map(|t| *self.func_ids.get(t).expect("target id") as u64)
+            .collect();
+        let cases: Vec<(inkwell::values::IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            ids.into_iter()
+                .map(|id| i64t.const_int(id, false))
+                .zip(case_blocks.iter().copied())
+                .collect();
         self.builder
-            .build_switch(id32, trap_bb, &case_refs)
+            .build_switch(id64, trap_bb, &cases)
             .map_err(|e| anyhow!("func switch: {e:?}"))?;
         // Trap on unknown id (loud, never silent fallthrough).
         self.builder.position_at_end(trap_bb);
@@ -1791,52 +2477,78 @@ impl<'ctx> Gen<'ctx> {
             .build_unreachable()
             .map_err(|e| anyhow!("unreachable: {e:?}"))?;
         // Each case: direct call, branch to merge with the result.
-        let mut incoming: Vec<(
-            FloatValue<'ctx>,
-            inkwell::basic_block::BasicBlock<'ctx>,
-        )> = Vec::with_capacity(targets.len());
-        for ((name, _), bb) in targets.iter().zip(case_blocks.iter()) {
+        let mut incoming_num: Vec<(FloatValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            Vec::new();
+        let mut incoming_ptr: Vec<(PointerValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            Vec::new();
+        for (tname, bb) in targets.iter().zip(case_blocks.iter()) {
             self.builder.position_at_end(*bb);
             let fv = *self
                 .functions
-                .get(name)
-                .ok_or_else(|| anyhow!("function `{name}` vanished (compiler bug)"))?;
+                .get(tname)
+                .ok_or_else(|| anyhow!("function `{tname}` vanished (compiler bug)"))?;
             let call = self
                 .builder
                 .build_call(fv, &args, "find.call")
-                .map_err(|e| anyhow!("call {name}: {e:?}"))?;
-            let v = match call.try_as_basic_value().basic() {
-                Some(BasicValueEnum::FloatValue(f)) => f,
-                other => anyhow::bail!("function {name} did not return f64: {other:?}"),
-            };
+                .map_err(|e| anyhow!("call {tname}: {e:?}"))?;
             let end = self.builder.get_insert_block().expect("case end");
-            incoming.push((v, end));
+            match call.try_as_basic_value().basic() {
+                Some(BasicValueEnum::FloatValue(f)) => incoming_num.push((f, end)),
+                Some(BasicValueEnum::PointerValue(p)) => incoming_ptr.push((p, end)),
+                other => anyhow::bail!("function {tname} returned no value: {other:?}"),
+            }
             self.builder
                 .build_unconditional_branch(merge_bb)
                 .map_err(|e| anyhow!("case merge: {e:?}"))?;
         }
+        if !incoming_num.is_empty() && !incoming_ptr.is_empty() {
+            anyhow::bail!("indirect call `{what}(…)` mixes f64/ptr returns (compiler bug)");
+        }
         self.builder.position_at_end(merge_bb);
-        let phi = self
-            .builder
-            .build_phi(self.f64_ty(), "find.phi")
-            .map_err(|e| anyhow!("phi: {e:?}"))?;
-        let refs: Vec<(
-            &dyn inkwell::values::BasicValue<'ctx>,
-            inkwell::basic_block::BasicBlock<'ctx>,
-        )> = incoming
-            .iter()
-            .map(|(v, b)| (v as &dyn inkwell::values::BasicValue<'ctx>, *b))
-            .collect();
-        phi.add_incoming(&refs);
-        match phi.as_basic_value() {
-            BasicValueEnum::FloatValue(f) => {
-                if returns_func {
-                    Ok(Val::Func(f))
-                } else {
-                    Ok(Val::Num(f))
-                }
+        if ret0 == ValKind::Num {
+            let phi = self
+                .builder
+                .build_phi(self.f64_ty(), "find.phi")
+                .map_err(|e| anyhow!("phi: {e:?}"))?;
+            let refs: Vec<(
+                &dyn inkwell::values::BasicValue<'ctx>,
+                inkwell::basic_block::BasicBlock<'ctx>,
+            )> = incoming_num
+                .iter()
+                .map(|(v, b)| (v as &dyn inkwell::values::BasicValue<'ctx>, *b))
+                .collect();
+            phi.add_incoming(&refs);
+            match phi.as_basic_value() {
+                BasicValueEnum::FloatValue(f) => Ok(Val::Num(f)),
+                other => anyhow::bail!("func phi not f64: {other:?}"),
             }
-            other => anyhow::bail!("func phi not f64: {other:?}"),
+        } else {
+            let ptr_ty = self.context.ptr_type(AddressSpace::default());
+            let phi = self
+                .builder
+                .build_phi(ptr_ty, "find.pphi")
+                .map_err(|e| anyhow!("phi: {e:?}"))?;
+            let refs: Vec<(
+                &dyn inkwell::values::BasicValue<'ctx>,
+                inkwell::basic_block::BasicBlock<'ctx>,
+            )> = incoming_ptr
+                .iter()
+                .map(|(v, b)| (v as &dyn inkwell::values::BasicValue<'ctx>, *b))
+                .collect();
+            phi.add_incoming(&refs);
+            match phi.as_basic_value() {
+                BasicValueEnum::PointerValue(p) => match ret0 {
+                    ValKind::Str => Ok(Val::Str(p)),
+                    ValKind::Arr => Ok(Val::Arr(p)),
+                    ValKind::Func => Ok(Val::Func(p)),
+                    ValKind::Obj => Ok(Val::Obj {
+                        ptr: p,
+                        shape: ret_shape.expect("obj shape"),
+                    }),
+                    ValKind::Num => unreachable!(),
+                },
+                other => anyhow::bail!("func phi not ptr: {other:?}"),
+            }
         }
     }
 
@@ -1973,7 +2685,7 @@ impl<'ctx> Gen<'ctx> {
         // Uniform undefined: numbers merge directly; references merge
         // as null pointers (still null → still safe downstream).
         match v {
-            Val::Num(f) | Val::Func(f) => {
+            Val::Num(f) => {
                 let phi = self
                     .builder
                     .build_phi(self.f64_ty(), "opt.phi")
@@ -1984,7 +2696,7 @@ impl<'ctx> Gen<'ctx> {
                     other => anyhow::bail!("opt phi not f64: {other:?}"),
                 }
             }
-            Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) => {
+            Val::Arr(p) | Val::Obj { ptr: p, .. } | Val::Str(p) | Val::Func(p) => {
                 let ptr_ty = self.context.ptr_type(AddressSpace::default());
                 let phi = self
                     .builder
@@ -1996,7 +2708,8 @@ impl<'ctx> Gen<'ctx> {
                         Val::Arr(_) => Ok(Val::Arr(q)),
                         Val::Obj { shape, .. } => Ok(Val::Obj { ptr: q, shape }),
                         Val::Str(_) => Ok(Val::Str(q)),
-                        Val::Num(_) | Val::Func(_) => unreachable!(),
+                        Val::Func(_) => Ok(Val::Func(q)),
+                        Val::Num(_) => unreachable!(),
                     },
                     other => anyhow::bail!("opt phi not ptr: {other:?}"),
                 }

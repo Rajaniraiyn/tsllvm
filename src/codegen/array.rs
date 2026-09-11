@@ -1148,6 +1148,9 @@ pub(crate) fn lower_array_method<'ctx>(
     let i64t = gen.context.i64_type();
     let zero_f = f64t.const_float(0.0);
     match method {
+        "map" | "filter" | "forEach" | "find" | "findIndex" | "some" | "every" => {
+            return lower_hof(gen, base, method, args);
+        }
         "push" => {
             for (k, a) in args.iter().enumerate() {
                 let e = super::argument_to_expression(a)?;
@@ -1561,8 +1564,256 @@ pub(crate) fn lower_array_method<'ctx>(
             Ok(Val::Num(zero_f))
         }
         _ => anyhow::bail!(
-            "unknown array method `{method}` (push/pop/slice/concat/indexOf/includes/reverse/sort, .length)"
+            "unknown array method `{method}` (push/pop/slice/concat/indexOf/includes/reverse/sort/map/filter/forEach/find/findIndex/some/every, .length)"
         ),
+    }
+}
+
+/// Higher-order methods over closures (`map/filter/forEach/find/…`).
+/// The callback (arrow, function expression, named function, or closure
+/// binding — possibly capturing) runs per element as `cb(value[, index])`;
+/// callbacks take numbers and return numbers (predicate truthiness is
+/// `!= 0.0`, like the rest of the numeric core).
+fn lower_hof<'ctx>(
+    gen: &mut Gen<'ctx>,
+    base: PointerValue<'ctx>,
+    method: &str,
+    args: &[oxc_ast::ast::Argument<'_>],
+) -> Result<Val<'ctx>> {
+    use oxc_ast::ast::Expression as E;
+    if args.len() != 1 {
+        anyhow::bail!("{method}() takes exactly 1 callback");
+    }
+    let e = super::argument_to_expression(&args[0])?;
+    // Lower the callback to a closure value (arrows capture here).
+    let closure = match e {
+        E::ArrowFunctionExpression(a) => match gen.lower_arrow(a)? {
+            Val::Func(p) => p,
+            _ => unreachable!("arrows yield closures"),
+        },
+        E::FunctionExpression(f) => match gen.lower_funexpr(f)? {
+            Val::Func(p) => p,
+            _ => unreachable!("funexprs yield closures"),
+        },
+        E::Identifier(id) => {
+            let name = id.name.as_str();
+            // Boxes, locals, then bare references (mirrors lookup).
+            if let Some(b) = gen.boxes.get(name).copied() {
+                match gen.load_boxed(name, b)? {
+                    Val::Func(p) => p,
+                    _ => anyhow::bail!("{method}() callback `{name}` is not a function"),
+                }
+            } else if let Some(slot) = gen.vars.get(name).copied() {
+                match gen.load_var(name, slot)? {
+                    Val::Func(p) => p,
+                    _ => anyhow::bail!("{method}() callback `{name}` is not a function"),
+                }
+            } else if let Some(qual) = gen.resolve_fn(name) {
+                let id = *gen.func_ids.get(&qual).ok_or_else(|| {
+                    anyhow!("callback `{name}` was not pre-declared (compiler bug)")
+                })?;
+                let env = gen.closure_env_for(&qual)?;
+                gen.make_closure(id, env)?
+            } else {
+                anyhow::bail!("{method}() callback `{name}` is not defined");
+            }
+        }
+        _ => anyhow::bail!("{method}() needs a function (arrow, named, or binding)"),
+    };
+    let i64t = gen.context.i64_type();
+    let f64t = gen.context.f64_type();
+    let len = len_value(gen, base)?;
+    let data = data_ptr(gen, base)?;
+    let parent = gen.current_fn()?;
+    // Result array for map/filter (forEach/find/some/every don't need one,
+    // but filter grows via push_back — allocate lazily per method below).
+    let (out_base, out_data) = if method == "map" {
+        let (b, d) = alloc_array(gen, len)?;
+        (Some(b), Some(d))
+    } else if method == "filter" {
+        let (b, _) = alloc_array(gen, i64t.const_zero())?;
+        (Some(b), None)
+    } else {
+        (None, None)
+    };
+    // Indexed loop with live length (spec: visits appended items).
+    let idx_ptr = gen.alloca_i64_entry("hof.idx")?;
+    gen.builder
+        .build_store(idx_ptr, i64t.const_zero())
+        .map_err(|e| anyhow!("hof store: {e:?}"))?;
+    let header = gen.context.append_basic_block(parent, "hof.cond");
+    let body_bb = gen.context.append_basic_block(parent, "hof.body");
+    let latch = gen.context.append_basic_block(parent, "hof.latch");
+    let end = gen.context.append_basic_block(parent, "hof.end");
+    // Early-exit methods need a result slot + exit edge.
+    let needs_result = matches!(method, "find" | "findIndex" | "some" | "every");
+    let res_ptr = if needs_result {
+        let p = gen.alloca_entry("hof.res")?;
+        let init = match method {
+            "find" => f64t.const_float(0.0),
+            "findIndex" => f64t.const_float(-1.0),
+            "some" => f64t.const_float(0.0),
+            _ => f64t.const_float(1.0),
+        };
+        gen.builder
+            .build_store(p, init)
+            .map_err(|e| anyhow!("hof store: {e:?}"))?;
+        Some(p)
+    } else {
+        None
+    };
+    gen.builder
+        .build_unconditional_branch(header)
+        .map_err(|e| anyhow!("hof entry: {e:?}"))?;
+    gen.builder.position_at_end(header);
+    let i = gen
+        .builder
+        .build_load(i64t, idx_ptr, "hof.i")
+        .map_err(|e| anyhow!("hof load: {e:?}"))?;
+    let i = match i {
+        inkwell::values::BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("hof counter is not i64: {other:?}"),
+    };
+    let cur_len = len_value(gen, base)?;
+    let more = gen
+        .builder
+        .build_int_compare(inkwell::IntPredicate::ULT, i, cur_len, "hof.more")
+        .map_err(|e| anyhow!("hof cmp: {e:?}"))?;
+    gen.builder
+        .build_conditional_branch(more, body_bb, end)
+        .map_err(|e| anyhow!("hof branch: {e:?}"))?;
+    gen.builder.position_at_end(body_bb);
+    let el = load_unchecked(gen, data, i)?;
+    // Callback invocation `cb(el[, i])`: callbacks taking 1–2 numbers.
+    // The closure value is loop-invariant (hoisted by LLVM) — only the
+    // switch dispatch repeats per element (jump-table, predictable).
+    let r = gen.indirect_call_value(closure, vec![Val::Num(el)], method)?;
+    let rv = match r {
+        Val::Num(f) => f,
+        _ => anyhow::bail!("{method}() callback must return a number"),
+    };
+    match method {
+        "map" => {
+            let od = out_data.expect("map out");
+            // Index within bounds by construction (same length).
+            store_unchecked(gen, od, i, rv)?;
+        }
+        "filter" => {
+            // Predicate truthy → push element (not the predicate value).
+            let keep = gen
+                .builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::ONE,
+                    rv,
+                    f64t.const_float(0.0),
+                    "hof.keep",
+                )
+                .map_err(|e| anyhow!("filter: {e:?}"))?;
+            let push_bb = gen.context.append_basic_block(parent, "hof.push");
+            let skip_bb = gen.context.append_basic_block(parent, "hof.skip");
+            gen.builder
+                .build_conditional_branch(keep, push_bb, skip_bb)
+                .map_err(|e| anyhow!("filter br: {e:?}"))?;
+            gen.builder.position_at_end(push_bb);
+            super::collections::push_back(gen, out_base.expect("filter out"), el)?;
+            gen.builder
+                .build_unconditional_branch(skip_bb)
+                .map_err(|e| anyhow!("filter merge: {e:?}"))?;
+            gen.builder.position_at_end(skip_bb);
+        }
+        "forEach" => {}
+        "find" | "findIndex" | "some" | "every" => {
+            let rp = res_ptr.expect("hof result");
+            let hit = gen
+                .builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::ONE,
+                    rv,
+                    f64t.const_float(0.0),
+                    "hof.hit",
+                )
+                .map_err(|e| anyhow!("hof test: {e:?}"))?;
+            // `every` inverts (exit on first falsy); others exit on truthy.
+            let (take, skip) = if method == "every" {
+                let not = gen
+                    .builder
+                    .build_not(hit, "hof.not")
+                    .map_err(|e| anyhow!("every: {e:?}"))?;
+                (not, hit)
+            } else {
+                (hit, {
+                    let n = gen
+                        .builder
+                        .build_not(hit, "hof.nothit")
+                        .map_err(|e| anyhow!("hof: {e:?}"))?;
+                    n
+                })
+            };
+            let _ = skip;
+            let take_bb = gen.context.append_basic_block(parent, "hof.take");
+            let cont_bb = gen.context.append_basic_block(parent, "hof.cont");
+            gen.builder
+                .build_conditional_branch(take, take_bb, cont_bb)
+                .map_err(|e| anyhow!("hof br: {e:?}"))?;
+            gen.builder.position_at_end(take_bb);
+            let val = match method {
+                "find" => el,
+                "findIndex" => gen
+                    .builder
+                    .build_unsigned_int_to_float(i, f64t, "hof.idx.f")
+                    .map_err(|e| anyhow!("findIndex: {e:?}"))?,
+                "some" => f64t.const_float(1.0),
+                _ => f64t.const_float(0.0),
+            };
+            gen.builder
+                .build_store(rp, val)
+                .map_err(|e| anyhow!("hof store: {e:?}"))?;
+            gen.builder
+                .build_unconditional_branch(end)
+                .map_err(|e| anyhow!("hof exit: {e:?}"))?;
+            gen.builder.position_at_end(cont_bb);
+        }
+        _ => unreachable!("hof guard"),
+    }
+    // Latch: i++ → header (length reloaded per iteration above).
+    gen.builder
+        .build_unconditional_branch(latch)
+        .map_err(|e| anyhow!("hof latch: {e:?}"))?;
+    gen.builder.position_at_end(latch);
+    let cur = gen
+        .builder
+        .build_load(i64t, idx_ptr, "hof.cur")
+        .map_err(|e| anyhow!("hof load: {e:?}"))?;
+    let cur = match cur {
+        inkwell::values::BasicValueEnum::IntValue(v) => v,
+        other => anyhow::bail!("hof counter is not i64: {other:?}"),
+    };
+    let inc = gen
+        .builder
+        .build_int_add(cur, i64t.const_int(1, false), "hof.inc")
+        .map_err(|e| anyhow!("hof inc: {e:?}"))?;
+    gen.builder
+        .build_store(idx_ptr, inc)
+        .map_err(|e| anyhow!("hof store: {e:?}"))?;
+    gen.builder
+        .build_unconditional_branch(header)
+        .map_err(|e| anyhow!("hof back: {e:?}"))?;
+    gen.builder.position_at_end(end);
+    match method {
+        "map" | "filter" => Ok(Val::Arr(out_base.expect("hof out"))),
+        "forEach" => Ok(Val::Num(f64t.const_float(0.0))),
+        "find" | "findIndex" | "some" | "every" => {
+            let rp = res_ptr.expect("hof result");
+            let v = gen
+                .builder
+                .build_load(f64t, rp, "hof.res.v")
+                .map_err(|e| anyhow!("hof load: {e:?}"))?;
+            match v {
+                inkwell::values::BasicValueEnum::FloatValue(f) => Ok(Val::Num(f)),
+                other => anyhow::bail!("hof result is not f64: {other:?}"),
+            }
+        }
+        _ => unreachable!("hof guard"),
     }
 }
 

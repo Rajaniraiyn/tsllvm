@@ -47,8 +47,8 @@ impl Shape {
             .fields
             .iter()
             .map(|f| match f.kind {
-                ValKind::Num | ValKind::Func => f64t,
-                ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func | ValKind::Func => ptr,
+                ValKind::Num => f64t,
+                ValKind::Arr | ValKind::Obj | ValKind::Str | ValKind::Func => ptr,
             })
             .collect();
         gen.context.struct_type(&slots, false)
