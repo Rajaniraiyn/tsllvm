@@ -3,11 +3,11 @@ name = "tsllvm"
 version = "0.1.0"
 edition = "2021"
 description = "TypeScript and ECMAScript to optimized native code via OXC and LLVM"
-license = "MIT OR Apache-2.0"
-repository = "https://github.com/example/tsllvm"
+license = "MIT"
+repository = "https://github.com/Rajaniraiyn/tsllvm"
 keywords = ["typescript", "compiler", "llvm", "oxc", "inkwell"]
 categories = ["development-tools"]
-rust-version = "1.85"
+rust-version = "1.96"
 
 [[bin]]
 name = "tsllvm"
