@@ -1,4 +1,16 @@
 #ifndef ARRAY_METHOD
+#ifndef SYMBOL_METHOD
+#define SYMBOL_METHOD(owner, name, arity, handler, effects)
+#define TSLLVM_UNDEF_SYMBOL_METHOD
+#endif
+#ifndef GETTER
+#define GETTER(owner, name, handler, effects)
+#define TSLLVM_UNDEF_GETTER
+#endif
+#ifndef SYMBOL_GETTER
+#define SYMBOL_GETTER(owner, name, handler, effects)
+#define TSLLVM_UNDEF_SYMBOL_GETTER
+#endif
 // Native entry, materialization and compiler specialization share this order.
 // CONSOLE(name, formatter, inspected_args, effects, specialization)
 CONSOLE(log, LOG, All, WriteStream, PrimitiveLine)
@@ -19,6 +31,7 @@ CONSTRUCTOR(Boolean, 1, boolean_call, primitive_construct, PureOrAllocate)
 CONSTRUCTOR(Number, 1, number_call, primitive_construct, CoerceOrAllocate)
 CONSTRUCTOR(String, 1, string_call, string_construct, CoerceOrAllocate)
 CONSTRUCTOR(Symbol, 0, symbol_call, NULL, CoerceOrAllocate)
+CONSTRUCTOR(RegExp, 2, rx_constructor, rx_constructor, CompiledMatcher)
 
 // METHOD(owner, name, arity, handler, effects)
 METHOD(Object, assign, 2, object_assign, ReadWriteOrCall)
@@ -73,6 +86,11 @@ METHOD(StringPrototype, padEnd, 1, string_pad_end, ReadOrCall)
 METHOD(StringPrototype, padStart, 1, string_pad_start, ReadOrCall)
 METHOD(StringPrototype, repeat, 1, string_repeat, ReadOrCall)
 METHOD(StringPrototype, slice, 2, string_range_slice, ReadOrCall)
+METHOD(StringPrototype, match, 1, string_match, ReadOrCall)
+METHOD(StringPrototype, matchAll, 1, string_match_all, ReadOrCall)
+METHOD(StringPrototype, replace, 2, string_replace, ReadOrCall)
+METHOD(StringPrototype, replaceAll, 2, string_replace_all, ReadOrCall)
+METHOD(StringPrototype, search, 1, string_regex_search, ReadOrCall)
 METHOD(StringPrototype, split, 2, string_split, ReadOrCall)
 METHOD(StringPrototype, startsWith, 1, string_starts_with, ReadOrCall)
 METHOD(StringPrototype, substr, 2, string_substr, ReadOrCall)
@@ -88,6 +106,27 @@ METHOD(Symbol, for, 1, symbol_for, ReadWriteOrCall)
 METHOD(Symbol, keyFor, 1, symbol_key_for, ReadOrThrow)
 METHOD(SymbolPrototype, toString, 0, symbol_to_string, ReadOrThrow)
 METHOD(SymbolPrototype, valueOf, 0, symbol_value, ReadOrThrow)
+METHOD(RegExpPrototype, exec, 1, rx_exec, ReadWriteOrCall)
+METHOD(RegExpPrototype, test, 1, rx_test, ReadWriteOrCall)
+METHOD(RegExpPrototype, toString, 0, rx_to_string, ReadOrCall)
+GETTER(RegExpPrototype, source, rx_get_source, ReadOrThrow)
+GETTER(RegExpPrototype, flags, rx_get_flags, ReadOrCall)
+GETTER(RegExpPrototype, hasIndices, rx_hasIndices, ReadOrThrow)
+GETTER(RegExpPrototype, global, rx_global, ReadOrThrow)
+GETTER(RegExpPrototype, ignoreCase, rx_ignoreCase, ReadOrThrow)
+GETTER(RegExpPrototype, multiline, rx_multiline, ReadOrThrow)
+GETTER(RegExpPrototype, dotAll, rx_dotAll, ReadOrThrow)
+GETTER(RegExpPrototype, unicode, rx_unicode, ReadOrThrow)
+GETTER(RegExpPrototype, unicodeSets, rx_unicodeSets, ReadOrThrow)
+GETTER(RegExpPrototype, sticky, rx_sticky, ReadOrThrow)
+SYMBOL_GETTER(RegExp, species, rx_species, Pure)
+SYMBOL_METHOD(RegExpPrototype, match, 1, rx_match, ReadWriteOrCall)
+SYMBOL_METHOD(RegExpPrototype, matchAll, 1, rx_match_all, ReadWriteOrCall)
+SYMBOL_METHOD(RegExpPrototype, replace, 2, rx_replace, ReadWriteOrCall)
+SYMBOL_METHOD(RegExpPrototype, search, 1, rx_search, ReadWriteOrCall)
+SYMBOL_METHOD(RegExpPrototype, split, 2, rx_split, ReadWriteOrCall)
+SYMBOL_METHOD(IteratorPrototype, iterator, 0, iterator_identity, Pure)
+METHOD(RegExpStringIteratorPrototype, next, 0, rx_iterator_next, ReadWriteOrCall)
 WELL_KNOWN(asyncIterator)
 WELL_KNOWN(hasInstance)
 WELL_KNOWN(isConcatSpreadable)
@@ -103,6 +142,18 @@ WELL_KNOWN(toStringTag)
 WELL_KNOWN(unscopables)
 WELL_KNOWN(dispose)
 WELL_KNOWN(asyncDispose)
+#ifdef TSLLVM_UNDEF_SYMBOL_GETTER
+#undef TSLLVM_UNDEF_SYMBOL_GETTER
+#undef SYMBOL_GETTER
+#endif
+#ifdef TSLLVM_UNDEF_GETTER
+#undef TSLLVM_UNDEF_GETTER
+#undef GETTER
+#endif
+#ifdef TSLLVM_UNDEF_SYMBOL_METHOD
+#undef TSLLVM_UNDEF_SYMBOL_METHOD
+#undef SYMBOL_METHOD
+#endif
 #else
 // ARRAY_METHOD(owner, name, arity, native entry, effects)
 ARRAY_METHOD(Prototype, push, 1, array_push, ReadOrWriteOrCall)

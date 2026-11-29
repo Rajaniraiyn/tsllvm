@@ -88,13 +88,23 @@ pub(crate) fn console_method(name: &str) -> Option<Intrinsic> {
         .find_map(|&(key, intrinsic)| (name == key).then_some(intrinsic))
 }
 
-pub(crate) fn global_constructor(name: &str) -> Option<usize> {
+#[derive(Clone, Copy)]
+pub(crate) struct Constructor {
+    pub id: usize,
+    pub needs_compiled_matcher: bool,
+}
+
+pub(crate) fn global_constructor(name: &str) -> Option<Constructor> {
     REGISTRY
         .lines()
-        .filter_map(|line| line.strip_prefix("CONSTRUCTOR(")?.split_once(','))
+        .filter_map(|line| line.strip_prefix("CONSTRUCTOR(")?.strip_suffix(')'))
         .enumerate()
-        .find_map(|(index, (binding, _))| {
-            (binding == name).then(|| console_module().exports.len() + index)
+        .find_map(|(index, entry)| {
+            let (binding, _) = entry.split_once(',')?;
+            (binding == name).then(|| Constructor {
+                id: console_module().exports.len() + index,
+                needs_compiled_matcher: entry.ends_with(", CompiledMatcher"),
+            })
         })
 }
 

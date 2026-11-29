@@ -168,7 +168,6 @@ pub(super) fn analyze<'a, 's>(
         scoping,
         source: program.source_text,
         regexp_constants: c.regexp_constants,
-        module_goal: program.source_type.is_module(),
         commonjs_goal: program.source_type.is_commonjs(),
         fns: c.fns,
         bindings: HashMap::new(),

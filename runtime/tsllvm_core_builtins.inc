@@ -223,6 +223,7 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_symbol_builtins.inc"
 
 #include "tsllvm_intrinsic_array_results.inc"
+#include "tsllvm_regexp_protocol.inc"
 
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 #define CONSOLE(name, formatter, args, effects, specialization)
@@ -248,6 +249,13 @@ static tsv builtin_constructor(tscode call, tscode construct, const char *name,
   return fn;
 }
 
+static void builtin_getter(tsv owner, tsstr *key, tscode code,
+                           const char *name) {
+  tsaccessor *accessor = heap_alloc(sizeof *accessor);
+  *accessor = (tsaccessor){native(code, name, 0), TSV_UNDEFINED};
+  define(as_object(owner), key, (uintptr_t)accessor, ACCESSOR | CONFIGURABLE);
+}
+
 static void init_core_intrinsics(void) {
   builtin_ObjectPrototype = object_prototype;
   builtin_FunctionPrototype = function_prototype;
@@ -255,6 +263,13 @@ static void init_core_intrinsics(void) {
   builtin_NumberPrototype = box_primitive_prototype(from_d(0));
   builtin_StringPrototype = box_primitive_prototype(from_str(empty_string()));
   builtin_SymbolPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  builtin_RegExpPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  builtin_IteratorPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  builtin_RegExpStringIteratorPrototype =
+      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
+  define(as_object(builtin_RegExpStringIteratorPrototype),
+         well_known_toStringTag(), from_str(ascii("RegExp String Iterator")),
+         CONFIGURABLE);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   builtin_##name = builtin_constructor(handler, construct_handler, #name,      \
@@ -266,8 +281,20 @@ static void init_core_intrinsics(void) {
   define(as_object(builtin_##owner), ascii(#name),                             \
          get_property(builtin_##owner, ascii(#target)),                        \
          WRITABLE | CONFIGURABLE);
+#define SYMBOL_METHOD(owner, name, arity, handler, effects)                    \
+  define(as_object(builtin_##owner), well_known_##name(),                      \
+         native(handler, "[Symbol." #name "]", arity),                         \
+         WRITABLE | CONFIGURABLE);
+#define GETTER(owner, name, handler, effects)                                  \
+  builtin_getter(builtin_##owner, ascii(#name), handler, "get " #name);
+#define SYMBOL_GETTER(owner, name, handler, effects)                           \
+  builtin_getter(builtin_##owner, well_known_##name(), handler,                \
+                 "get [Symbol." #name "]");
 #define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
+#undef SYMBOL_GETTER
+#undef GETTER
+#undef SYMBOL_METHOD
 #undef WELL_KNOWN
 #undef ALIAS
 #undef CONSOLE

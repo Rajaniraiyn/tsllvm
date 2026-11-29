@@ -235,7 +235,7 @@ fn script_and_module_emit_distinct_top_level_receivers() {
 }
 
 #[test]
-fn regexp_reports_unavailable_protocol_and_dynamic_patterns() {
+fn regexp_reports_unbounded_constructor_patterns() {
     for (source, construct) in [
         (
             "function pattern(x) { return new RegExp(x); }",
@@ -245,8 +245,6 @@ fn regexp_reports_unavailable_protocol_and_dynamic_patterns() {
             "function flag(x) { return RegExp('a', x); }",
             "dynamic RegExp constructor flags",
         ),
-        ("'abc'.match(/a/);", "String.prototype.match"),
-        ("(/a/)[Symbol.search]('abc');", "Symbol.search for RegExp"),
     ] {
         let error = compile(source).unwrap_err();
         assert!(error[0].contains(construct), "{error:?}");

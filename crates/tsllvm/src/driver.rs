@@ -345,6 +345,10 @@ fn runtime_bitcode(
         &scratch.dir.join("tsllvm_regexp_case.inc"),
         include_str!("../../../runtime/tsllvm_regexp_case.inc"),
     )?;
+    write(
+        &scratch.dir.join("tsllvm_regexp_protocol.inc"),
+        include_str!("../../../runtime/tsllvm_regexp_protocol.inc"),
+    )?;
     write(&source, include_str!("../../../runtime/tsllvm_rt.c"))?;
     write(
         &scratch.dir.join("tsllvm_rt.h"),

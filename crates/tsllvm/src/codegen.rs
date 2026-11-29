@@ -103,7 +103,6 @@ struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
     regexp_constants: HashMap<SymbolId, &'a Expression<'a>>,
-    module_goal: bool,
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
@@ -1328,9 +1327,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             | Expression::ComputedMemberExpression(_)
             | Expression::PrivateFieldExpression(_) => {
                 let member = e.as_member_expression().unwrap();
-                if let Some(value) = self.regexp_prototype(member) {
-                    return Ok(value);
-                }
                 if let Some(value) = self.linked_member(member)? {
                     return Ok(value);
                 }
@@ -1617,9 +1613,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(result);
         }
         let callee = unwrap(&c.callee);
-        if self.regexp_callee(callee) {
-            return self.regexp_construct(&c.arguments, c.span);
-        }
         if matches!(callee, Expression::Super(_)) {
             return self.super_call(c);
         }

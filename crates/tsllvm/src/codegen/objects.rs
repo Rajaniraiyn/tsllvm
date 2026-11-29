@@ -111,7 +111,6 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         member: &MemberExpression<'_>,
     ) -> Result<PropertyReference> {
-        self.check_regexp_member(member)?;
         match member {
             MemberExpression::StaticMemberExpression(m) if !m.optional => {
                 let name = m.property.name.as_js_str().as_bytes();
@@ -329,8 +328,8 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn construct(&mut self, new: &NewExpression<'_>) -> Result<String> {
-        if self.regexp_callee(&new.callee) {
-            return self.regexp_construct(&new.arguments, new.span);
+        if let Some(value) = self.construct_registered(new)? {
+            return Ok(value);
         }
         let callee = self.expr(&new.callee)?;
         let mut args = Vec::new();

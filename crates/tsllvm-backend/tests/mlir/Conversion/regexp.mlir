@@ -2,7 +2,7 @@
 // RUN: %tsllvm emit-mlir %e2e/regexp.js | FileCheck %s --check-prefix=FRONTEND
 
 // FRONTEND: dyn.regexp.new @tsjs.regexp.0
-// FRONTEND: dyn.regexp.prototype
+// FRONTEND: dyn.realm.get "RegExp"
 // FRONTEND-LABEL: func.func private @tsjs.regexp.0
 // FRONTEND-DAG: dyn.regexp.character
 // FRONTEND-DAG: dyn.regexp.step "push"
@@ -29,9 +29,25 @@ func.func private @match_a(%state: !llvm.ptr) -> i32 {
   return %result : i32
 }
 
-// CHECK-LABEL: llvm.func @read_prototype
-func.func @read_prototype() -> !dyn.value {
-  // CHECK: llvm.call @tsllvm_rt_regexp_prototype()
-  %prototype = dyn.regexp.prototype
-  return %prototype : !dyn.value
-}
+// RUN: %tsllvm emit-mlir %e2e/regexp-protocols.js | FileCheck %s --check-prefix=PROTOCOL
+// PROTOCOL: dyn.string "match"
+// PROTOCOL: dyn.object.get
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "split"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "search"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "replace"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "replaceAll"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "matchAll"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.realm.get "Symbol"
+// PROTOCOL: dyn.string "next"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.intrinsic.pristine [[REGEXP:[0-9]+]]
+// PROTOCOL: dyn.realm.get "RegExp"
+// PROTOCOL: dyn.intrinsic.call [[REGEXP]]
+// PROTOCOL: dyn.intrinsic.pristine [[REGEXP]]
+// PROTOCOL: dyn.construct

@@ -65,55 +65,33 @@ impl FnGen<'_, '_, '_> {
         Ok(value)
     }
 
-    pub(super) fn regexp_callee(&self, callee: &Expression<'_>) -> bool {
-        matches!(unwrap(callee), Expression::Identifier(id)
-            if id.name.as_str() == "RegExp" && self.symbol(id).is_none())
-    }
-
-    pub(super) fn regexp_prototype(&mut self, member: &MemberExpression<'_>) -> Option<String> {
-        if !member.optional()
-            && self.regexp_callee(member.object())
-            && member
-                .static_property_name()
-                .is_some_and(|key| key == "prototype")
-        {
-            return Some(self.op("dyn.regexp.prototype".into()));
-        }
-        None
-    }
-
-    pub(super) fn check_regexp_member(&self, member: &MemberExpression<'_>) -> Result<()> {
-        let Some(name) = member.static_property_name().and_then(|key| key.as_str()) else {
-            return Ok(());
-        };
-        if !matches!(
-            name,
-            "match" | "matchAll" | "replace" | "replaceAll" | "search" | "split"
-        ) {
-            return Ok(());
-        }
-        let object = member.object();
-        if matches!(unwrap(object), Expression::Identifier(id)
-            if id.name == "Symbol" && self.symbol(id).is_none())
-        {
-            return unsupported(member.span(), &format!("Symbol.{name} for RegExp"));
-        }
-        let is_string_prototype = matches!(unwrap(object),
-            Expression::StaticMemberExpression(member)
-                if member.property.name == "prototype"
-                && matches!(unwrap(&member.object), Expression::Identifier(id)
-                    if id.name == "String" && self.symbol(id).is_none()));
-        if is_string_prototype || matches!(self.regexp_string(object, 0), Some(Some(_))) {
-            return unsupported(member.span(), &format!("String.prototype.{name}"));
-        }
-        Ok(())
-    }
-
     pub(super) fn regexp_construct(
         &mut self,
+        intrinsic: usize,
         arguments: &[Argument<'_>],
+        values: &[String],
         span: Span,
+        construct: bool,
     ) -> Result<String> {
+        // A compiled RegExp can supply its existing matcher to a clone.
+        if let Some(argument) = arguments.first()
+            && self.compiled_regexp_value(argument.to_expression(), 0)
+            && self.regexp_argument(arguments.get(1)).as_deref() == Some(&[None])
+        {
+            if !construct {
+                return Ok(self.native_intrinsic_call(intrinsic, values));
+            }
+            let callee = self.op(format!("dyn.intrinsic.value {intrinsic}"));
+            let result = self.op(format!(
+                "dyn.construct {callee}({}) \"RegExp\"",
+                values.join(", ")
+            ));
+            self.flow.new_object(self.value_flow(&result));
+            self.check_call(&result, None, &callee, values, span);
+            self.flow
+                .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
+            return Ok(result);
+        }
         let Some(patterns) = self.regexp_argument(arguments.first()) else {
             return unsupported(span, "dynamic RegExp constructor pattern");
         };
@@ -127,15 +105,6 @@ impl FnGen<'_, '_, '_> {
             );
         }
 
-        // Keep evaluation and TDZ checks for statically bounded arguments.
-        // Additional arguments can also change state or throw.
-        let mut values = Vec::new();
-        for arg in arguments {
-            match arg {
-                Argument::SpreadElement(_) => return unsupported(span, "RegExp spread arguments"),
-                other => values.push(self.expr(other.to_expression())?),
-            }
-        }
         if patterns.len() == 1 && flags.len() == 1 {
             return self.regexp_static(&patterns[0], &flags[0], span);
         }
@@ -178,6 +147,20 @@ impl FnGen<'_, '_, '_> {
                 .connect(self.value_flow(&value), self.value_flow(&result));
         }
         Ok(result)
+    }
+
+    fn compiled_regexp_value(&self, expression: &Expression<'_>, depth: usize) -> bool {
+        if depth == 64 {
+            return false;
+        }
+        match unwrap(expression) {
+            Expression::RegExpLiteral(_) => true,
+            Expression::Identifier(id) => self
+                .symbol(id)
+                .and_then(|symbol| self.m.regexp_constants.get(&symbol))
+                .is_some_and(|expression| self.compiled_regexp_value(expression, depth + 1)),
+            _ => false,
+        }
     }
 
     fn regexp_argument_matches(&mut self, value: &Option<Vec<u16>>, arg: &str) -> String {

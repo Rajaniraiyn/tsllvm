@@ -138,7 +138,7 @@ static tsv string_search(tsv self, tsv receiver, const tsv *args, uint64_t n,
     return TSV_EXCEPTION;
   tsv search = tsllvm_rt_arg(args, n, 0);
   if (mode != INDEX && mode != LAST_INDEX && is_object(search)) {
-    tsv matcher = get_property(search, well_known_match());
+    tsv matcher = is_regexp_value(search);
     if (matcher == TSV_EXCEPTION)
       return matcher;
     if (truthy(matcher)) {

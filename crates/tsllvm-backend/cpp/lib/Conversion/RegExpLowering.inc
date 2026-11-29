@@ -56,6 +56,4 @@ static void addRegExpLowering(RewritePatternSet &patterns,
                               Runtime &rt) {
   patterns.add<RegExpNewLowering, RegExpStepLowering, RegExpCharacterLowering>(
       converter, ctx, rt);
-  patterns.add<ObjectLowering<dyn::RegExpPrototypeOp>>(
-      converter, ctx, rt, "tsllvm_rt_regexp_prototype");
 }

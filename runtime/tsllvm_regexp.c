@@ -253,12 +253,12 @@ uint64_t tsllvm_rt_regexp_reference(rx_state *state, uint64_t capture,
   return 1;
 }
 
-static tsv regexp_prototype;
+static tsv builtin_RegExpPrototype;
 static bool inherits_regexp_prototype(tsv value) {
   for (tsv ancestor = as_object(value)->properties.prototype;
        is_object(ancestor);
        ancestor = as_object(ancestor)->properties.prototype) {
-    if (ancestor == regexp_prototype)
+    if (ancestor == builtin_RegExpPrototype)
       return true;
   }
   return false;
@@ -340,26 +340,40 @@ static tsv rx_get_source(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)new_target;
   if (is_regexp(receiver))
     return from_str(as_regexp(receiver)->source);
-  if (receiver == regexp_prototype)
+  if (receiver == builtin_RegExpPrototype)
     return from_str(ascii("(?:)"));
   type_error("RegExp.prototype.source getter called on non-RegExp object");
   return TSV_EXCEPTION;
 }
 
-static tsv rx_get_flag(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                       tsv new_target) {
-  (void)args;
-  (void)n;
-  (void)new_target;
-  size_t index = (size_t)tsllvm_rt_capture_value(self, 0);
+static tsv rx_get_flag(tsv receiver, size_t index) {
   if (is_regexp(receiver))
     return from_bool(as_regexp(receiver)->flags & regexp_flags[index].bit);
-  if (receiver == regexp_prototype)
+  if (receiver == builtin_RegExpPrototype)
     return TSV_UNDEFINED;
-  tsstr *message =
-      str_concat(ascii("RegExp.prototype."), ascii(regexp_flags[index].name));
-  return PROPERTY_ERROR(message, ascii(" getter called on non-RegExp object"));
+  return PROPERTY_ERROR(ascii("RegExp.prototype."),
+                        ascii(regexp_flags[index].name),
+                        ascii(" getter called on non-RegExp object"));
 }
+
+#define RX_FLAG_GETTER(name, index)                                            \
+  static tsv rx_##name(tsv self, tsv receiver, const tsv *args, uint64_t n,    \
+                       tsv new_target) {                                       \
+    (void)self;                                                                \
+    (void)args;                                                                \
+    (void)n;                                                                   \
+    (void)new_target;                                                          \
+    return rx_get_flag(receiver, index);                                       \
+  }
+RX_FLAG_GETTER(hasIndices, 0)
+RX_FLAG_GETTER(global, 1)
+RX_FLAG_GETTER(ignoreCase, 2)
+RX_FLAG_GETTER(multiline, 3)
+RX_FLAG_GETTER(dotAll, 4)
+RX_FLAG_GETTER(unicode, 5)
+RX_FLAG_GETTER(unicodeSets, 6)
+RX_FLAG_GETTER(sticky, 7)
+#undef RX_FLAG_GETTER
 
 static tsv rx_get_flags(tsv self, tsv receiver, const tsv *args, uint64_t n,
                         tsv new_target) {
@@ -471,11 +485,12 @@ static tsv rx_result(const tsregexp *regexp, const rx_state *state,
 static tsv rx_builtin_exec(tsv receiver, const tsstr *input, bool materialize) {
   tsregexp *regexp = as_regexp(receiver);
   tsv index = get_property(receiver, rx_last_index());
-  if (is_object(index))
-    index = object_to_primitive(index, false);
   if (index == TSV_EXCEPTION)
     return index;
-  double numeric = to_number(index);
+  tsv number = tsllvm_rt_unary_plus(index);
+  if (number == TSV_EXCEPTION)
+    return number;
+  double numeric = to_d(number);
   uint64_t start = 0;
   bool stateful = regexp->flags & (RX_GLOBAL | RX_STICKY);
   if (stateful && numeric >= 1)
@@ -538,13 +553,13 @@ static tsv rx_exec(tsv self, tsv receiver, const tsv *args, uint64_t n,
   return input ? rx_builtin_exec(receiver, input, true) : TSV_EXCEPTION;
 }
 
-static tsv rx_regexp_exec(tsv receiver, tsstr *input) {
+static tsv rx_regexp_exec(tsv receiver, tsstr *input, bool materialize) {
   tsv method = get_property(receiver, rx_exec_key());
   if (method == TSV_EXCEPTION)
     return method;
   if (is_regexp(receiver) &&
       (!is_function(method) || as_function(method)->code == rx_exec))
-    return rx_builtin_exec(receiver, input, false);
+    return rx_builtin_exec(receiver, input, materialize);
   if (!is_function(method)) {
     return PROPERTY_ERROR(
         ascii("Method RegExp.prototype.exec called on incompatible receiver "),
@@ -570,57 +585,19 @@ static tsv rx_test(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tsstr *input = to_string(tsllvm_rt_arg(args, n, 0));
   if (!input)
     return TSV_EXCEPTION;
-  tsv result = rx_regexp_exec(receiver, input);
+  tsv result = rx_regexp_exec(receiver, input, false);
   return result == TSV_EXCEPTION ? result : from_bool(result != TSV_NULL);
-}
-
-static void rx_accessor(tsstr *key, tsv getter) {
-  tsaccessor *accessor = heap_alloc(sizeof *accessor);
-  *accessor = (tsaccessor){getter, TSV_UNDEFINED};
-  define(as_object(regexp_prototype), key, (uintptr_t)accessor,
-         ACCESSOR | CONFIGURABLE);
-}
-
-static void init_regexp(void) {
-  if (regexp_prototype)
-    return;
-  init_intrinsics();
-  regexp_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
-  static tsnative_method methods[] = {
-      {"exec", 1, rx_exec, 0},
-      {"test", 1, rx_test, 0},
-      {"toString", 0, rx_to_string, 0},
-  };
-  for (size_t i = 0; i < sizeof methods / sizeof *methods; i++)
-    define(as_object(regexp_prototype), ascii(methods[i].name),
-           materialize_native(&methods[i]), WRITABLE | CONFIGURABLE);
-  rx_accessor(rx_source_key(), native(rx_get_source, "get source", 0));
-  rx_accessor(rx_flags_key(), native(rx_get_flags, "get flags", 0));
-  for (size_t i = 0; i < sizeof regexp_flags / sizeof *regexp_flags; i++) {
-    tsstr *key = ascii(regexp_flags[i].name);
-    tsstr *name = str_concat(get_prefix(), key);
-    tsstr *text = ascii("function () { [native code] }");
-    tsv getter =
-        tsllvm_rt_closure(rx_get_flag, from_str(name), from_str(text), 0, 0, 1);
-    tsllvm_rt_capture_set_value(getter, 0, i);
-    rx_accessor(key, getter);
-  }
-}
-
-tsv tsllvm_rt_regexp_prototype(void) {
-  init_regexp();
-  return regexp_prototype;
 }
 
 tsv tsllvm_rt_regexp_new(rx_matcher matcher, const uint8_t *source,
                          uint64_t length, uint64_t flags, uint64_t registers,
                          uint64_t captures, uint64_t states,
                          const char *names) {
-  init_regexp();
+  init_intrinsics();
   tsregexp *regexp = heap_alloc(sizeof *regexp);
   *regexp = (tsregexp){
       .object = {.header = {0, 0, TSV_HEAP_REGEXP},
-                 .properties = {.prototype = regexp_prototype}},
+                 .properties = {.prototype = builtin_RegExpPrototype}},
       .matcher = matcher,
       .source = rx_escape_source(str_from_wtf8(source, length)),
       .names = names,
