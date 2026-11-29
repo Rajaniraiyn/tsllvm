@@ -11,6 +11,8 @@ use oxc_syntax::operator::{
 };
 use oxc_syntax::symbol::SymbolId;
 
+mod annex_b;
+mod arguments;
 mod classes;
 mod closures;
 mod commonjs;
@@ -20,6 +22,9 @@ mod intrinsics;
 mod modules;
 mod namespaces;
 mod objects;
+mod pattern_diagnostics;
+mod patterns;
+mod switch;
 mod type_hints;
 
 use crate::hints::Hints;
@@ -27,6 +32,7 @@ use crate::modules::Linked;
 use closures::{Closures, FnInfo, FunctionNode};
 use exceptions::{Completion, ErrorFlow, Fact, Finally, Flow};
 pub(crate) use modules::GraphEmitter;
+use pattern_diagnostics::PatternOrigin;
 
 #[derive(Debug, Clone)]
 pub struct CompileError {
@@ -85,7 +91,8 @@ pub(crate) fn emit_module_with_hints<'a>(
     scoping: &Scoping,
     hints: Hints,
 ) -> Result<String> {
-    let mut module = closures::analyze(program, scoping, None)?;
+    let legacy = annex_b::prepare(program, scoping);
+    let mut module = closures::analyze(program, scoping, None, legacy.as_ref())?;
     module.hints = hints;
     module.emit(program)
 }
@@ -93,6 +100,8 @@ pub(crate) fn emit_module_with_hints<'a>(
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
+    module_goal: bool,
+    commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
     globals: Vec<String>,
@@ -182,26 +191,34 @@ impl Module<'_, '_> {
     fn emit_fn(&self, idx: usize, program: &Program<'_>, flow: &mut ErrorFlow) -> Result<String> {
         let info = &self.fns[idx];
         let mut g = FnGen::new(self, idx, flow);
+        let formals = info.node.params();
         let mut params = Vec::new();
-        if let Some(formals) = info.node.params() {
-            if formals.rest.is_some() {
-                return unsupported(formals.span, "rest parameters");
-            }
+        if let Some(formals) = formals {
             for p in &formals.items {
                 if p.accessibility.is_some() || p.readonly || p.r#override {
                     return unsupported(p.span, "TypeScript constructor parameter properties");
                 }
-                if p.initializer.is_some() {
-                    return unsupported(p.span, "default parameter values");
+            }
+            if let Some(rest) = &formals.rest {
+                // An unused identifier neither observes nor binds any of the
+                // elements. The caller still evaluates every supplied argument.
+                let BindingPattern::BindingIdentifier(id) = &rest.rest.argument else {
+                    return unsupported(rest.span, "destructuring rest parameters");
+                };
+                if !self.scoping.symbol_is_unused(id.symbol_id.get().unwrap()) {
+                    return unsupported(rest.span, "observable rest parameters (array support)");
                 }
-                match &p.pattern {
-                    BindingPattern::BindingIdentifier(id) => {
-                        params.push((id.symbol_id.get().expect("semantic ran"), id.span));
-                    }
-                    _ => return unsupported(p.span, "destructuring parameters"),
+            }
+            if patterns::simple_parameters(formals) {
+                for p in &formals.items {
+                    let BindingPattern::BindingIdentifier(id) = &p.pattern else {
+                        unreachable!()
+                    };
+                    params.push((id.symbol_id.get().expect("semantic ran"), id.span));
                 }
             }
         }
+        let arg_count = formals.map_or(0, |p| p.items.len());
         let commonjs = self.is_commonjs();
         let takes_self = info.uses_self() || (commonjs && idx != 0);
         let takes_new_target = info.class.new_target && !info.lexical_function();
@@ -232,7 +249,10 @@ impl Module<'_, '_> {
         if field_initializer {
             signature.push("%field_key: !dyn.value".into());
         }
-        signature.extend((0..params.len()).map(|i| format!("%arg{i}: !dyn.value")));
+        signature.extend((0..arg_count).map(|i| format!("%arg{i}: !dyn.value")));
+        if info.owns_arguments() {
+            signature.extend(["%args: !dyn.args".into(), "%argc: i64".into()]);
+        }
         let is_main = idx == 0 && self.linked.is_none();
         let result = if is_main { "" } else { " -> !dyn.value" };
         let header = format!(
@@ -259,8 +279,12 @@ impl Module<'_, '_> {
             let i = info.captures.len() + usize::from(info.captures_this());
             g.line(format!("%wrapper = dyn.capture %self, {i} : !dyn.value"));
         }
-        if idx == 0 && !commonjs && self.linked.is_some() && info.uses_this {
+        if idx == 0 && !commonjs && (self.linked.is_some() || self.module_goal) && info.uses_this {
             g.line("%receiver = dyn.undefined".into());
+        }
+        if info.captures_arguments() {
+            let i = info.captures.len() + usize::from(info.captures_this()) + usize::from(commonjs);
+            g.arguments = Some(g.op(format!("dyn.capture %self, {i} : !dyn.ref")));
         }
         if let Some(sym) = info.self_name {
             g.locals.insert(sym, "%self".into());
@@ -298,6 +322,17 @@ impl Module<'_, '_> {
                     .connect(Flow::Argument(g.function_id(idx), i), g.binding_flow(sym));
             } else if !lexical && !self.closures.declarations.contains_key(&sym) {
                 g.flow.seed(g.binding_flow(sym), Fact::Primitive);
+            }
+        }
+
+        if info.owns_arguments() {
+            g.initialize_arguments(&params);
+        }
+        if let Some(formals) = formals.filter(|p| !patterns::simple_parameters(p)) {
+            g.initialize_parameters(formals)?;
+            for &sym in &info.separate_parameters {
+                let value = g.load_binding(sym);
+                g.open_cell(sym, &value);
             }
         }
 
@@ -349,11 +384,16 @@ impl Module<'_, '_> {
                 output.push_str("    %field_key = dyn.arg %args, %argc, 0\n");
                 args.push("%field_key".into());
             }
-            for i in 0..params.len() {
+            for i in 0..arg_count {
                 let _ = writeln!(output, "    %a{i} = dyn.arg %args, %argc, {i}");
                 args.push(format!("%a{i}"));
             }
-            let types = vec!["!dyn.value"; args.len()].join(", ");
+            let mut types = vec!["!dyn.value"; args.len()];
+            if info.owns_arguments() {
+                args.extend(["%args".into(), "%argc".into()]);
+                types.extend(["!dyn.args", "i64"]);
+            }
+            let types = types.join(", ");
             let _ = writeln!(
                 output,
                 "    %r = func.call @{}({}) : ({types}) -> !dyn.value",
@@ -370,6 +410,7 @@ struct LoopTarget {
     labels: Vec<String>,
     brk: String,
     cont: Option<String>,
+    unlabeled_break: bool,
     finally_depth: usize,
 }
 
@@ -391,6 +432,7 @@ struct FnGen<'m, 'a, 's> {
     constant_strings: HashMap<String, Vec<u8>>,
     locals: HashMap<SymbolId, String>,
     strict_class: usize,
+    arguments: Option<String>,
 }
 
 impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
@@ -413,6 +455,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             constant_strings: HashMap::new(),
             locals: HashMap::new(),
             strict_class: 0,
+            arguments: None,
         }
     }
 
@@ -605,8 +648,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if matches!(self.m.bindings[&sym], Binding::ClassName { .. }) {
             return true;
         }
-        if self.m.scoping.symbol_flags(sym).is_catch_variable() {
-            return false;
+        if self.m.closures.control_flow_tdz.contains(&sym) {
+            return true;
         }
         match self.m.bindings[&sym] {
             Binding::Local {
@@ -656,7 +699,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 "undefined" => self.undefined(),
                 "NaN" => self.number(f64::NAN),
                 "Infinity" => self.number(f64::INFINITY),
-                "arguments" => return unsupported(id.span, "the `arguments` object"),
+                "arguments" => return self.read_arguments(id.span),
                 name if objects::error_kind(name).is_some() => self.error_constructor(name),
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
@@ -688,6 +731,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(());
         }
         let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
+            if id.name == "arguments" {
+                return self.write_arguments(id.span, value);
+            }
             let name = id.name.as_str();
             if !self.strict() || is_host_global(name) {
                 return unsupported(id.span, "assignment to an undeclared variable");
@@ -727,7 +773,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn reset_lexical(&mut self, id: &BindingIdentifier<'_>) {
-        let sym = id.symbol_id.get().expect("semantic ran");
+        self.reset_binding(id.symbol_id.get().expect("semantic ran"));
+    }
+
+    fn reset_binding(&mut self, sym: SymbolId) {
         let h = self.hole();
         if self.m.closures.cells.contains(&sym) {
             self.open_cell(sym, &h);
@@ -747,7 +796,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             let Some(function) = modules::hoistable(s) else {
                 continue;
             };
-            if let Some(sym) = function.id.as_ref().and_then(|id| id.symbol_id.get())
+            if let Some(sym) = self.m.closures.declaration_symbol(function)
                 && let Some(&target) = self.m.closures.declarations.get(&sym)
                 && self.m.closures.materialized.contains(&target)
                 && self.m.fns[target].node.span() == function.span
@@ -789,6 +838,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             captures.push("%wrapper".into());
             types.push("!dyn.value");
         }
+        if f.captures_arguments() {
+            captures.push(self.arguments.clone().expect("parent arguments cell"));
+            types.push("!dyn.ref");
+        }
         if f.lexical_function() {
             for (used, value) in [
                 (f.class.home, "%home"),
@@ -808,7 +861,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
         let span = f.method_source.unwrap_or_else(|| f.node.span());
         let source = &self.m.source.as_bytes()[span.start as usize..span.end as usize];
-        let arity = f.node.params().map_or(0, |p| p.items.len());
+        let arity = f.node.params().map_or(0, |p| {
+            p.items
+                .iter()
+                .take_while(|p| p.initializer.is_none())
+                .count()
+        });
         let ordinary = matches!(f.node, FunctionNode::Ordinary(_)) && f.method_source.is_none();
         let value = self.op(format!(
             "dyn.closure @{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({}) -> !dyn.value",
@@ -840,28 +898,28 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     // ---------------------------------------------------------------------
 
     fn stmts(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
-        self.enter_lexicals(stmts);
-        self.emit_stmts(stmts)
+        self.function_body(stmts)
     }
 
     fn enter_lexicals(&mut self, stmts: &[Statement<'_>]) {
         for s in stmts {
-            if let Statement::ClassDeclaration(class) = s
-                && let Some(id) = &class.id
-            {
-                self.reset_lexical(id);
-            }
-            if let Statement::VariableDeclaration(d) = s
-                && matches!(
-                    d.kind,
-                    VariableDeclarationKind::Let | VariableDeclarationKind::Const
-                )
-            {
-                for decl in &d.declarations {
-                    if let BindingPattern::BindingIdentifier(id) = &decl.id {
-                        self.reset_lexical(id);
+            match s {
+                Statement::ClassDeclaration(class) if let Some(id) = &class.id => {
+                    self.reset_lexical(id);
+                }
+                Statement::VariableDeclaration(d) if d.kind.is_lexical() => {
+                    for decl in &d.declarations {
+                        self.reset_pattern(&decl.id);
                     }
                 }
+                Statement::FunctionDeclaration(f)
+                    if let Some(sym) = self.m.closures.declaration_symbol(f)
+                        && let Some(&target) = self.m.closures.declarations.get(&sym)
+                        && self.m.fns[target].block_declaration =>
+                {
+                    self.reset_binding(sym);
+                }
+                _ => {}
             }
         }
     }
@@ -886,7 +944,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             && !is_loop
             && !matches!(
                 s,
-                Statement::BlockStatement(_) | Statement::LabeledStatement(_)
+                Statement::BlockStatement(_)
+                    | Statement::LabeledStatement(_)
+                    | Statement::SwitchStatement(_)
             )
         {
             // Any labeled statement is a `break` target (ECMA-262 14.13).
@@ -895,6 +955,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 labels,
                 brk: exit.clone(),
                 cont: None,
+                unlabeled_break: false,
                 finally_depth: self.finalizers.len(),
             });
             self.stmt(s)?;
@@ -905,7 +966,13 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         match s {
             Statement::ClassDeclaration(class) => self.class_decl(class),
             Statement::EmptyStatement(_) | Statement::DebuggerStatement(_) => Ok(()),
-            Statement::FunctionDeclaration(_) => Ok(()), // hoisted, emitted separately
+            Statement::FunctionDeclaration(f) => {
+                if let Some(&(lexical, Some(alias))) = self.m.closures.legacy.get(&f.span.start) {
+                    let value = self.load_binding(lexical);
+                    self.store_binding(alias, &value);
+                }
+                Ok(())
+            }
             Statement::ImportDeclaration(_)
             | Statement::ExportDeclaration(_)
             | Statement::ExportNamedDeclaration(_)
@@ -930,6 +997,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     labels,
                     brk: exit.clone(),
                     cont: None,
+                    unlabeled_break: false,
                     finally_depth: self.finalizers.len(),
                 });
                 self.stmts(&b.body)?;
@@ -996,7 +1064,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             Statement::BreakStatement(b) => {
                 let target = match &b.label {
-                    None => self.targets.iter().rev().find(|t| t.cont.is_some()),
+                    None => self.targets.iter().rev().find(|t| t.unlabeled_break),
                     Some(l) => self
                         .targets
                         .iter()
@@ -1049,6 +1117,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(())
             }
             Statement::TryStatement(t) => self.try_stmt(t),
+            Statement::SwitchStatement(s) => self.switch_stmt(s, labels),
             other => unsupported(other.span(), statement_name(other)),
         }
     }
@@ -1063,8 +1132,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     VariableDeclarationKind::Let | VariableDeclarationKind::Const
                 ) {
                     for decl in &d.declarations {
-                        if let BindingPattern::BindingIdentifier(id) = &decl.id {
-                            self.reset_lexical(id);
+                        self.reset_pattern(&decl.id);
+                        for id in decl.id.get_binding_identifiers() {
                             let sym = id.symbol_id.get().expect("semantic ran");
                             if d.kind == VariableDeclarationKind::Let
                                 && self.m.closures.cells.contains(&sym)
@@ -1146,6 +1215,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             labels,
             brk: exit.into(),
             cont: Some(cont.into()),
+            unlabeled_break: true,
             finally_depth: self.finalizers.len(),
         });
         self.stmt(body)?;
@@ -1161,17 +1231,28 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return unsupported(d.span, "`using` declarations");
         }
         for decl in &d.declarations {
-            let BindingPattern::BindingIdentifier(id) = &decl.id else {
-                return unsupported(decl.span, "destructuring declarations");
-            };
             match &decl.init {
                 Some(init) => {
-                    let v = self.named_expr(init, id.name.as_str())?;
-                    self.store_binding(id.symbol_id.get().expect("semantic ran"), &v);
+                    let v = if let BindingPattern::BindingIdentifier(id) = &decl.id {
+                        self.named_expr(init, id.name.as_str())?
+                    } else {
+                        self.expr(init)?
+                    };
+                    self.bind_pattern(
+                        &decl.id,
+                        &v,
+                        "destructuring declarations",
+                        PatternOrigin::Expression(init),
+                    )?;
                 }
                 None if d.kind == VariableDeclarationKind::Let => {
                     let u = self.undefined();
-                    self.store_binding(id.symbol_id.get().expect("semantic ran"), &u);
+                    self.bind_pattern(
+                        &decl.id,
+                        &u,
+                        "destructuring declarations",
+                        PatternOrigin::Nested,
+                    )?;
                 }
                 None => {}
             }
@@ -1394,9 +1475,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Some(sym) if self.direct_declaration(sym).is_some() => {
                     return Ok(self.string(b"function"));
                 }
-                None if id.name.as_str() == "arguments" => {
-                    return unsupported(id.span, "the `arguments` object");
-                }
+                None if id.name == "arguments"
+                    && (self.arguments.is_some() || self.m.commonjs_goal) => {}
                 None if objects::error_kind(id.name.as_str()).is_some() => {
                     return Ok(self.string(b"function"));
                 }
@@ -1429,7 +1509,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return self.assign_property(member, a.operator, &a.right);
         }
         let AssignmentTarget::AssignmentTargetIdentifier(id) = &a.left else {
-            return unsupported(a.span, "assignment to properties or patterns");
+            let value = self.expr(&a.right)?;
+            self.assign_target(&a.left, &value, PatternOrigin::Expression(&a.right))?;
+            return Ok(value);
         };
         let kind = match a.operator {
             AssignmentOperator::Assign => {
@@ -1583,6 +1665,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .declarations
             .get(&sym)
             .copied()
+            .filter(|target| {
+                !self.m.fns[*target].block_declaration && !self.m.fns[*target].owns_arguments()
+            })
+            .filter(|_| !self.m.closures.var_initializers.contains(&sym))
             .filter(|_| !self.m.scoping.symbol_is_mutated(sym))
     }
 }

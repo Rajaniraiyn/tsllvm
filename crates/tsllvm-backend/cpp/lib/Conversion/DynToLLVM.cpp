@@ -397,6 +397,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
   }
 };
 
+#include "BindingLowering.inc"
 #include "ClassLowering.inc"
 #include "ClosureLowering.inc"
 #include "ObjectLowering.inc"
@@ -455,6 +456,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     addObjectLowering(patterns, converter, ctx, rt);
     addClassLowering(patterns, converter, ctx, rt);
     patterns.add<ConsoleStatusLowering>(converter, ctx, rt);
+    patterns.add<CopyDataPropertiesLowering, ArgumentsNewLowering,
+                 ArgumentsMapLowering>(converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

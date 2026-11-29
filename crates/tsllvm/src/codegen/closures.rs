@@ -45,9 +45,13 @@ pub(super) struct FnInfo<'a> {
     pub(super) name: &'a str,
     pub(super) parent: usize,
     pub(super) declaration: bool,
+    pub(super) block_declaration: bool,
     pub(super) self_name: Option<SymbolId>,
     pub(super) captures: Vec<SymbolId>,
     pub(super) uses_this: bool,
+    pub(super) uses_arguments: bool,
+    pub(super) arguments_var: Option<SymbolId>,
+    pub(super) separate_parameters: Vec<SymbolId>,
     pub(super) method_source: Option<Span>,
     pub(super) class: ClassContext,
 }
@@ -55,12 +59,25 @@ pub(super) struct FnInfo<'a> {
 #[derive(Default)]
 pub(super) struct Closures {
     pub(super) declarations: HashMap<SymbolId, usize>,
+    pub(super) legacy: HashMap<u32, (SymbolId, Option<SymbolId>)>,
     pub(super) expressions: HashMap<u32, usize>,
     pub(super) materialized: HashSet<usize>,
     pub(super) cells: HashSet<SymbolId>,
+    pub(super) control_flow_tdz: HashSet<SymbolId>,
+    parameter_tdz: HashSet<SymbolId>,
+    pub(super) var_initializers: HashSet<SymbolId>,
     pub(super) decl_ends: HashMap<SymbolId, u32>,
     pub(super) self_names: HashMap<SymbolId, usize>,
     pub(super) classes: Classes,
+}
+
+impl Closures {
+    pub(super) fn declaration_symbol(&self, f: &Function<'_>) -> Option<SymbolId> {
+        self.legacy
+            .get(&f.span.start)
+            .map(|&(sym, _)| sym)
+            .or_else(|| f.id.as_ref()?.symbol_id.get())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -91,7 +108,9 @@ pub(super) fn analyze<'a, 's>(
     program: &'a Program<'a>,
     scoping: &'s Scoping,
     linked: Option<&'s Linked<'s>>,
+    legacy: Option<&'s annex_b::AnnexB>,
 ) -> Result<Module<'a, 's>> {
+    let scoping = legacy.map_or(scoping, |legacy| &legacy.scoping);
     let root = program.scope_id.get().expect("semantic ran");
     let mut c = Collector {
         scoping,
@@ -102,13 +121,20 @@ pub(super) fn analyze<'a, 's>(
             name: "",
             parent: 0,
             declaration: false,
+            block_declaration: false,
             self_name: None,
             captures: vec![],
             uses_this: false,
+            uses_arguments: false,
+            arguments_var: None,
+            separate_parameters: Vec::new(),
             method_source: None,
             class: ClassContext::default(),
         }],
-        closures: Closures::default(),
+        closures: Closures {
+            legacy: legacy.map_or_else(HashMap::new, |legacy| legacy.declarations.clone()),
+            ..Closures::default()
+        },
         owner: 0,
         uses: vec![],
         direct_decls: HashSet::new(),
@@ -124,6 +150,11 @@ pub(super) fn analyze<'a, 's>(
     c.mark_direct(&program.body);
     c.visit_program(program);
     c.error?;
+    for &(_, alias) in c.closures.legacy.values() {
+        if let Some(alias) = alias {
+            c.var_inits.insert(alias, (u32::MAX, false));
+        }
+    }
     let owners: HashMap<_, _> = c
         .fns
         .iter()
@@ -134,6 +165,8 @@ pub(super) fn analyze<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
+        module_goal: program.source_type.is_module(),
+        commonjs_goal: program.source_type.is_commonjs(),
         fns: c.fns,
         bindings: HashMap::new(),
         globals: vec![],
@@ -160,12 +193,6 @@ pub(super) fn analyze<'a, 's>(
     for sym in scoping.symbol_ids() {
         let flags = scoping.symbol_flags(sym);
         let declaration = m.closures.declarations.get(&sym).copied();
-        if declaration.is_some() && flags.is_variable() {
-            return unsupported(
-                scoping.symbol_span(sym),
-                "a variable with the same name as a function declaration",
-            );
-        }
         if let Some(&owner) = m.closures.self_names.get(&sym) {
             m.bindings.insert(sym, Binding::SelfName { owner });
             continue;
@@ -191,17 +218,15 @@ pub(super) fn analyze<'a, 's>(
         let Some(&owner) = owners.get(&owner_scope) else {
             return unsupported(scoping.symbol_span(sym), "bindings in unsupported syntax");
         };
-        let lexical = declaration.is_none()
-            && (flags.is_block_scoped()
-                || flags.is_const_variable()
-                || flags.is_catch_variable()
-                || flags.is_class());
+        let lexical = declaration.is_some_and(|target| m.fns[target].block_declaration)
+            || m.closures.parameter_tdz.contains(&sym)
+            || (declaration.is_none()
+                && (flags.is_block_scoped()
+                    || flags.is_const_variable()
+                    || flags.is_catch_variable()
+                    || flags.is_class()));
         let konst = flags.is_const_variable();
-        let decl_end = if flags.is_catch_variable() {
-            scoping.symbol_span(sym).end
-        } else {
-            m.closures.decl_ends.get(&sym).copied().unwrap_or(u32::MAX)
-        };
+        let decl_end = m.closures.decl_ends.get(&sym).copied().unwrap_or(u32::MAX);
         let b = if owner == 0
             && scoping.symbol_scope_id(sym) == root
             && linked.is_none_or(|m| !m.graph.is_commonjs(m.id))
@@ -226,6 +251,37 @@ pub(super) fn analyze<'a, 's>(
         m.bindings.insert(sym, b);
     }
 
+    for (index, f) in m.fns.iter().enumerate() {
+        if let Some(params) = f.node.params() {
+            for param in &params.items {
+                for id in param.pattern.get_binding_identifiers() {
+                    if let Some(&target) = m.closures.declarations.get(&id.symbol_id.get().unwrap())
+                    {
+                        m.closures.materialized.insert(target);
+                    }
+                }
+            }
+        }
+        if f.owns_arguments() {
+            if f.declaration {
+                m.closures.materialized.insert(index);
+            }
+            let params = f.node.params().unwrap();
+            if !scoping.scope_flags(f.scope).is_strict_mode() && patterns::simple_parameters(params)
+            {
+                for p in &params.items {
+                    for id in p.pattern.get_binding_identifiers() {
+                        m.closures.cells.insert(id.symbol_id.get().unwrap());
+                    }
+                }
+            }
+        }
+    }
+
+    m.closures
+        .var_initializers
+        .extend(c.var_inits.keys().copied());
+
     // A direct call to a capturing declaration passes its function object as
     // the hidden environment argument. Such a call can itself make its caller
     // capture a declaration, so propagate until no new captures are found.
@@ -233,7 +289,11 @@ pub(super) fn analyze<'a, 's>(
         let mut changed = false;
         for &(user, sym, usage) in &c.uses {
             if let Some(&target) = m.closures.declarations.get(&sym) {
-                if !scoping.symbol_is_mutated(sym) {
+                if !m.fns[target].block_declaration
+                    && !m.fns[target].owns_arguments()
+                    && !m.closures.var_initializers.contains(&sym)
+                    && !scoping.symbol_is_mutated(sym)
+                {
                     match usage {
                         Use::Typeof => continue,
                         Use::Call
@@ -279,6 +339,7 @@ pub(super) fn analyze<'a, 's>(
                             .is_some_and(|&(end, direct)| !direct || start < end),
                     };
                     if scoping.symbol_is_mutated(sym)
+                        || m.closures.control_flow_tdz.contains(&sym)
                         || uninitialized
                         || (creator.declaration && m.closures.declarations.contains_key(&sym))
                     {
@@ -353,10 +414,15 @@ impl Collector<'_, '_> {
     }
 
     fn record(&mut self, id: &IdentifierReference<'_>, usage: Use) {
-        if let Some(reference) = id.reference_id.get().map(|r| self.scoping.get_reference(r))
-            && reference.is_value()
-            && let Some(sym) = reference.symbol_id()
-        {
+        let Some(reference) = id
+            .reference_id
+            .get()
+            .map(|r| self.scoping.get_reference(r))
+            .filter(|reference| reference.is_value())
+        else {
+            return;
+        };
+        if let Some(sym) = reference.symbol_id() {
             let binding = self
                 .class_stack
                 .iter()
@@ -366,6 +432,40 @@ impl Collector<'_, '_> {
                 self.closures.classes.names.insert(id.span.start, binding);
             }
             self.uses.push((self.owner, binding.unwrap_or(sym), usage));
+            if id.name == "arguments"
+                && self
+                    .scoping
+                    .symbol_flags(sym)
+                    .is_function_scoped_declaration()
+                && !self.scoping.symbol_flags(sym).is_function()
+                && let Some(f) = self.fns.iter_mut().find(|f| {
+                    f.scope == self.scoping.symbol_scope_id(sym)
+                        && matches!(f.node, FunctionNode::Ordinary(_))
+                })
+                && !f.node.params().unwrap().items.iter().any(|p| {
+                    p.pattern
+                        .any_binding_identifiers(&mut |id| id.symbol_id.get() == Some(sym))
+                })
+            {
+                f.uses_arguments = true;
+                f.arguments_var = Some(sym);
+                self.var_inits.entry(sym).or_insert((u32::MAX, false));
+            }
+        } else if id.name == "arguments" {
+            let mut owner = self.owner;
+            while matches!(self.fns[owner].node, FunctionNode::Arrow(_)) {
+                owner = self.fns[owner].parent;
+            }
+            if owner != 0 {
+                let mut user = self.owner;
+                loop {
+                    self.fns[user].uses_arguments = true;
+                    if user == owner {
+                        break;
+                    }
+                    user = self.fns[user].parent;
+                }
+            }
         }
     }
 }
@@ -384,17 +484,28 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             return;
         }
         let declaration = f.r#type == FunctionType::FunctionDeclaration && f.id.is_some();
-        if declaration && !self.direct_decls.contains(&f.span.start) {
+        let block_declaration = declaration && !self.direct_decls.contains(&f.span.start);
+        if block_declaration
+            && !self.closures.legacy.contains_key(&f.span.start)
+            && !self
+                .scoping
+                .scope_flags(self.fns[self.owner].scope)
+                .is_strict_mode()
+        {
             self.error = unsupported(f.span, "function declarations inside blocks");
             return;
         }
         let scope = f.scope_id.get().expect("semantic ran");
         let index = self.fns.len();
-        let id = f.id.as_ref().and_then(|id| id.symbol_id.get());
+        let id = self.closures.declaration_symbol(f);
         let name = f.id.as_ref().map_or("", |id| id.name.as_str());
         let symbol = if declaration {
             let sym = id.expect("named declaration");
             let symbol = format!("tsjs_{}_{}", sanitize(name), sym.index());
+            if block_declaration {
+                self.closures.materialized.insert(index);
+                self.closures.control_flow_tdz.insert(sym);
+            }
             if let Some(previous) = self.closures.declarations.insert(sym, index) {
                 self.fns[previous].symbol = format!("{symbol}_shadowed{index}");
             }
@@ -414,9 +525,13 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             name,
             parent: self.owner,
             declaration,
+            block_declaration,
             self_name,
             captures: vec![],
             uses_this: false,
+            uses_arguments: false,
+            arguments_var: None,
+            separate_parameters: Vec::new(),
             method_source: self.method_sources.get(&f.span.start).copied(),
             class: self
                 .class_methods
@@ -445,9 +560,13 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             name: "",
             parent: self.owner,
             declaration: false,
+            block_declaration: false,
             self_name: None,
             captures: vec![],
             uses_this: false,
+            uses_arguments: false,
+            arguments_var: None,
+            separate_parameters: Vec::new(),
             method_source: None,
             class: ClassContext::default(),
         });
@@ -498,38 +617,97 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         }
         if d.kind == VariableDeclarationKind::Var {
             for item in &d.declarations {
-                if let BindingPattern::BindingIdentifier(id) = &item.id
-                    && let Some(sym) = id.symbol_id.get()
-                    && item.init.is_some()
-                {
-                    self.var_inits
-                        .entry(sym)
-                        .and_modify(|init| init.1 = false)
-                        .or_insert((item.span.end, self.direct_vars.contains(&item.span.start)));
+                if item.init.is_some() {
+                    for id in item.id.get_binding_identifiers() {
+                        self.var_inits
+                            .entry(id.symbol_id.get().unwrap())
+                            .and_modify(|init| init.1 = false)
+                            .or_insert((
+                                item.span.end,
+                                self.direct_vars.contains(&item.span.start),
+                            ));
+                    }
                 }
             }
         }
         walk::walk_variable_declaration(self, d);
     }
 
+    fn visit_switch_statement(&mut self, node: &SwitchStatement<'a>) {
+        for case in &node.cases {
+            for stmt in &case.consequent {
+                match stmt {
+                    Statement::VariableDeclaration(decl) if decl.kind.is_lexical() => {
+                        for item in &decl.declarations {
+                            for id in item.id.get_binding_identifiers() {
+                                self.closures
+                                    .control_flow_tdz
+                                    .insert(id.symbol_id.get().unwrap());
+                            }
+                        }
+                    }
+                    Statement::ClassDeclaration(class) if let Some(id) = &class.id => {
+                        self.closures
+                            .control_flow_tdz
+                            .insert(id.symbol_id.get().unwrap());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        walk::walk_switch_statement(self, node);
+    }
+
     fn visit_for_in_statement(&mut self, node: &ForInStatement<'a>) {
         walk::walk_for_in_statement(self, node);
         if let ForStatementLeft::VariableDeclaration(declaration) = &node.left
             && declaration.kind != VariableDeclarationKind::Var
-            && let BindingPattern::BindingIdentifier(id) = &declaration.declarations[0].id
-            && let Some(sym) = id.symbol_id.get()
         {
-            self.closures.decl_ends.insert(sym, node.right.span().end);
+            for id in declaration.declarations[0].id.get_binding_identifiers() {
+                self.closures
+                    .decl_ends
+                    .insert(id.symbol_id.get().unwrap(), node.right.span().end);
+            }
         }
     }
 
     fn visit_variable_declarator(&mut self, d: &VariableDeclarator<'a>) {
-        if let BindingPattern::BindingIdentifier(id) = &d.id
-            && let Some(sym) = id.symbol_id.get()
-        {
-            self.closures.decl_ends.insert(sym, d.span.end);
+        for id in d.id.get_binding_identifiers() {
+            let sym = id.symbol_id.get().unwrap();
+            self.closures.decl_ends.entry(sym).or_insert(d.span.end);
         }
         walk::walk_variable_declarator(self, d);
+    }
+
+    fn visit_formal_parameters(&mut self, params: &FormalParameters<'a>) {
+        if !patterns::simple_parameters(params) {
+            for param in &params.items {
+                for id in param.pattern.get_binding_identifiers() {
+                    let sym = id.symbol_id.get().unwrap();
+                    self.closures.parameter_tdz.insert(sym);
+                    self.closures.decl_ends.insert(sym, params.span.end);
+                    // Parameter and body references can share an oxc symbol.
+                    // Open a distinct body cell after parameter initialization.
+                    if !self.scoping.symbol_redeclarations(sym).is_empty()
+                        && patterns::has_parameter_expressions(params)
+                    {
+                        self.fns[self.owner].separate_parameters.push(sym);
+                        self.closures.cells.insert(sym);
+                        self.var_inits.entry(sym).or_insert((u32::MAX, false));
+                    }
+                }
+            }
+        }
+        walk::walk_formal_parameters(self, params);
+    }
+
+    fn visit_catch_parameter(&mut self, param: &CatchParameter<'a>) {
+        for id in param.pattern.get_binding_identifiers() {
+            self.closures
+                .decl_ends
+                .insert(id.symbol_id.get().unwrap(), param.span.end);
+        }
+        walk::walk_catch_parameter(self, param);
     }
 
     fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {

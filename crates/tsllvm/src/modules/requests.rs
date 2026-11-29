@@ -54,21 +54,16 @@ pub(super) fn collect(
             Statement::ExportDeclaration(decl) => match &decl.declaration {
                 Declaration::VariableDeclaration(d) => {
                     for item in &d.declarations {
-                        let BindingPattern::BindingIdentifier(local) = &item.id else {
-                            return Err(graph.error(
+                        for local in item.id.get_binding_identifiers() {
+                            local_export(
+                                &mut record,
                                 id,
-                                item.span,
-                                "not supported yet: exported destructuring declaration",
-                            ));
-                        };
-                        local_export(
-                            &mut record,
-                            id,
-                            scope,
-                            local,
-                            local.name.to_string(),
-                            local.span,
-                        );
+                                scope,
+                                local,
+                                local.name.to_string(),
+                                local.span,
+                            );
+                        }
                     }
                 }
                 Declaration::FunctionDeclaration(f) if f.body.is_some() => {

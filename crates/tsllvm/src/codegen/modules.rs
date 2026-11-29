@@ -21,7 +21,8 @@ impl GraphEmitter {
         hints: Hints,
         linked: &Linked<'_>,
     ) -> Result<String> {
-        let mut module = closures::analyze(program, scoping, Some(linked))?;
+        let legacy = annex_b::prepare(program, scoping);
+        let mut module = closures::analyze(program, scoping, Some(linked), legacy.as_ref())?;
         module.hints = hints;
         self.flow.module = linked.id;
         module.function_base = self.flow.add_functions(module.arities().chain([0, 0]));
@@ -236,7 +237,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     pub(super) fn module_this(&mut self, span: Span) -> Result<String> {
         if self.m.is_commonjs() {
             Ok("%receiver".into())
-        } else if self.m.linked.is_some() {
+        } else if self.m.module_goal {
             Ok(self.undefined())
         } else {
             unsupported(span, "top-level `this`")

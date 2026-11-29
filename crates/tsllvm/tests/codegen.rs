@@ -43,19 +43,19 @@ fn tdz_check_only_when_needed() {
 
 #[test]
 fn unsupported_is_reported_with_location() {
-    let e = compile("let o = {...other};").unwrap_err();
+    let e = compile("let [o] = other;").unwrap_err();
     assert!(
-        e[0].starts_with("t.js:1:10: not supported yet: object spread"),
+        e[0].starts_with("t.js:1:5: not supported yet: array destructuring declarations"),
         "{e:?}"
     );
     for (source, construct) in [
         ("const f = () => this;", "`this`"),
-        (
-            "const f = function () { return arguments; };",
-            "`arguments`",
-        ),
         ("const f = (...xs) => xs;", "rest parameters"),
         ("const f = async () => 1;", "async arrow functions"),
+        (
+            "function f() { console.log('%o', arguments); } f();",
+            "hidden arguments properties",
+        ),
         ("console.trace('message');", "console.trace"),
         ("console.time();", "console.time"),
         ("console.timeLog();", "console.timeLog"),
@@ -127,8 +127,8 @@ fn builtin_error_console_diagnostic_follows_value_flow() {
 }
 
 #[test]
-fn destructuring_catch_reports_unsupported_construct() {
-    let err = compile("try { throw 1; } catch ({x}) {}").unwrap_err();
+fn array_destructuring_catch_reports_unsupported_construct() {
+    let err = compile("try { throw 1; } catch ([x]) {}").unwrap_err();
     assert!(err[0].contains("destructuring catch bindings"), "{err:?}");
 }
 

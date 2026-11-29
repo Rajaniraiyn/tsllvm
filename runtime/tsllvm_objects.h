@@ -3,7 +3,13 @@
 #define DICTIONARY_SHAPE UINT32_MAX
 #define SHAPE_LIMIT 16
 
-enum { ENUMERABLE = 1, WRITABLE = 2, CONFIGURABLE = 4, ACCESSOR = 8 };
+enum {
+  ENUMERABLE = 1,
+  WRITABLE = 2,
+  CONFIGURABLE = 4,
+  ACCESSOR = 8,
+  MAPPED = 16
+};
 enum { DATA_PROPERTY = ENUMERABLE | WRITABLE | CONFIGURABLE };
 typedef enum {
   FIELD_I32,
@@ -53,6 +59,7 @@ STATIC_STR(key_proto, "__proto__")
 STATIC_STR(key_valueof, "valueOf")
 STATIC_STR(key_tostring, "toString")
 STATIC_STR(empty_string, "")
+STATIC_STR(arguments_string, "[object Arguments]")
 
 static tsv object_new(tsv prototype, tsheapkind kind) {
   tsobject *obj = heap_alloc(sizeof *obj);
@@ -251,13 +258,14 @@ static void use_dictionary(tsobject *obj) {
 static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
   tsproperties *p = &obj->properties;
   uint32_t i = own_index(obj, key);
-  tsfield field = flags & ACCESSOR ? FIELD_TAGGED : field_for(value);
+  tsfield field = flags & (ACCESSOR | MAPPED) ? FIELD_TAGGED : field_for(value);
   if (i == UINT32_MAX) {
     if (p->count == SHAPE_LIMIT)
       use_dictionary(obj);
     reserve_slots(p);
     i = p->count++;
-  } else if (!(flags & ACCESSOR) && !(fields_of(obj)[i].flags & ACCESSOR)) {
+  } else if (!(flags & (ACCESSOR | MAPPED)) &&
+             !(fields_of(obj)[i].flags & (ACCESSOR | MAPPED))) {
     field = widen(fields_of(obj)[i].field, field);
   }
   if (p->dictionary) {
@@ -271,12 +279,15 @@ static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
       obj->header.shape_id =
           transition(shape, i, (tsproperty){key, flags, field})->id;
   }
-  p->slots[i] = flags & ACCESSOR ? value : encode_field(field, value);
+  p->slots[i] =
+      flags & (ACCESSOR | MAPPED) ? value : encode_field(field, value);
 }
 
 static tsv get_own(tsobject *obj, uint32_t i, tsv receiver) {
   const tsproperty *field = &fields_of(obj)[i];
   uint64_t bits = obj->properties.slots[i];
+  if (field->flags & MAPPED)
+    return *(tsv *)(uintptr_t)bits;
   if (!(field->flags & ACCESSOR))
     return decode_field(field->field, bits);
   tsv getter = ((tsaccessor *)(uintptr_t)bits)->get;
@@ -352,6 +363,8 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
     return from_str(error_string());
   if (is_function(receiver))
     return from_str(function_string());
+  if (is_object(receiver) && as_object(receiver)->properties.arguments)
+    return from_str(arguments_string());
   return from_str(object_string());
 }
 
@@ -828,7 +841,10 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
       return data;
     }
     if (own_flags & WRITABLE) {
-      define(obj, property, data, own_flags);
+      if (own_flags & MAPPED)
+        *(tsv *)(uintptr_t)obj->properties.slots[existing] = data;
+      else
+        define(obj, property, data, own_flags);
       return data;
     }
     flags = own_flags;
@@ -984,6 +1000,8 @@ static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
     qsort(keys, *count, sizeof *keys, key_order);
   return keys;
 }
+
+#include "tsllvm_binding.c"
 
 typedef struct {
   tsv receiver;
