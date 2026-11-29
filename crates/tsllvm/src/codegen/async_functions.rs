@@ -35,6 +35,26 @@ pub(super) fn needs_dispatcher(program: &Program<'_>, scoping: &Scoping) -> bool
         scoping: &'s Scoping,
     }
 
+    impl UsesAsync<'_> {
+        fn unbound(&self, id: &IdentifierReference<'_>) -> bool {
+            id.reference_id
+                .get()
+                .is_some_and(|id| self.scoping.get_reference(id).symbol_id().is_none())
+        }
+
+        fn realm(&self, value: &Expression<'_>) -> bool {
+            matches!(unwrap(value), Expression::Identifier(id)
+                if matches!(id.name.as_str(), "global" | "globalThis") && self.unbound(id))
+        }
+
+        fn observe_property(&mut self, object: &Expression<'_>, name: &str) -> bool {
+            self.found |= async_global(name);
+            // A direct lookup of another known key cannot expose the global
+            // object. Passing the realm or an unknown key remains conservative.
+            self.realm(object) && !matches!(name, "global" | "globalThis")
+        }
+    }
+
     impl<'a> Visit<'a> for UsesAsync<'_> {
         fn visit_function(&mut self, node: &Function<'a>, flags: oxc_syntax::scope::ScopeFlags) {
             self.found |= node.r#async;
@@ -50,14 +70,28 @@ pub(super) fn needs_dispatcher(program: &Program<'_>, scoping: &Scoping) -> bool
             self.found = true;
         }
 
+        fn visit_static_member_expression(&mut self, node: &StaticMemberExpression<'a>) {
+            if !self.observe_property(&node.object, node.property.name.as_str()) {
+                walk::walk_static_member_expression(self, node);
+            }
+        }
+
+        fn visit_computed_member_expression(&mut self, node: &ComputedMemberExpression<'a>) {
+            if let Expression::StringLiteral(key) = unwrap(&node.expression)
+                && key
+                    .value
+                    .as_str()
+                    .is_some_and(|name| self.observe_property(&node.object, name))
+            {
+                return;
+            }
+            walk::walk_computed_member_expression(self, node);
+        }
+
         fn visit_identifier_reference(&mut self, node: &IdentifierReference<'a>) {
-            let unbound = node
-                .reference_id
-                .get()
-                .is_some_and(|id| self.scoping.get_reference(id).symbol_id().is_none());
             let name = node.name.as_str();
-            self.found |=
-                unbound && (async_global(name) || matches!(name, "global" | "globalThis"));
+            self.found |= self.unbound(node)
+                && (async_global(name) || matches!(name, "global" | "globalThis"));
         }
     }
 

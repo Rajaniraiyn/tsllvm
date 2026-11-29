@@ -47,6 +47,7 @@ impl FnGen<'_, '_, '_> {
             return None;
         };
         if !producer.generator
+            || producer.r#async
             || !patterns::simple_parameters(&producer.params)
             || producer.params.items.len() != 1
         {

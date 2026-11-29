@@ -3,6 +3,7 @@
 // RUN: %tsllvm build %e2e/async-generators.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=GEN
 // RUN: %tsllvm build %e2e/async-import/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=IMPORT
 // RUN: %tsllvm build %e2e/generators.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=SYNC
+// RUN: %tsllvm build %e2e/core_constructor_watchpoints.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=SYNC
 // SPLIT-DAG: dyn.async.frame
 // SPLIT-DAG: dyn.async.run
 // SPLIT-DAG: dyn.await.prepare
