@@ -358,7 +358,7 @@ tsv tsllvm_rt_iterator_collect(tsiterator_record *record) {
     if (value == TSV_EXCEPTION)
       return value;
     if (!record->done && tsllvm_rt_array_append(result, value) == TSV_EXCEPTION)
-      return tsllvm_rt_iterator_close_throw(record, tsllvm_rt_take_exception());
+      return iterator_close_throw(record, tsllvm_rt_take_exception());
   }
   return result;
 }
