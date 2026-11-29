@@ -88,7 +88,6 @@ pub(super) struct ErrorFlow {
     pub(super) bigint_edges: HashMap<Flow, Vec<(Flow, Fact)>>,
     bigint_members: HashMap<Flow, Vec<(Vec<u8>, Flow)>>,
     gated_numeric_members: Vec<(Flow, Fact, usize, Span, &'static str)>,
-    array_iterators: Vec<(Flow, Flow, Vec<u8>, usize, Span)>,
     object_formats: Vec<(Flow, usize, Span)>,
     hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
@@ -115,7 +114,6 @@ impl ErrorFlow {
             bigint_edges: HashMap::new(),
             bigint_members: HashMap::new(),
             gated_numeric_members: Vec::new(),
-            array_iterators: Vec::new(),
             object_formats: Vec::new(),
             hidden_formats: Vec::new(),
             next_object: 0,
@@ -437,26 +435,6 @@ impl ErrorFlow {
                 .is_some_and(|facts| facts.contains(&fact))
             {
                 return flow_error(module, span, feature);
-            }
-        }
-        for (receiver, value, name, module, span) in self.array_iterators {
-            let is_array = self
-                .facts
-                .get(&receiver)
-                .is_some_and(|facts| facts.contains(&Fact::Array));
-            let has_replacement = self
-                .facts
-                .get(&value)
-                .is_some_and(|facts| !facts.is_empty());
-            if is_array && !has_replacement {
-                return flow_error(
-                    module,
-                    span,
-                    &format!(
-                        "Array.prototype.{} (array iterator protocol)",
-                        String::from_utf8_lossy(&name)
-                    ),
-                );
             }
         }
         for (receiver, module, span) in self.stack_reads {

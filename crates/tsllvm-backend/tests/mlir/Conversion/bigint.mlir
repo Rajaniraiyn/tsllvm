@@ -38,3 +38,9 @@ func.func @operands(%object: !dyn.value) -> !dyn.value {
 // MISS-LABEL: llvm.func @tsjs_main
 // MISS: llvm.call @tsllvm_rt_realm_get
 // MISS: llvm.call @tsllvm_rt_invoke
+
+// RUN: %tsllvm emit-mlir %e2e/bigint-iteration.js | FileCheck %s --check-prefix=ITERATION
+// ITERATION-DAG: dyn.bigint
+// ITERATION-DAG: dyn.unary tonumeric
+// ITERATION-DAG: dyn.iterator.open
+// ITERATION-DAG: dyn.invoke_spread {{.*}} "BigInt.asUintN"
