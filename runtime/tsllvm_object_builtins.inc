@@ -207,7 +207,7 @@ typedef struct {
   tsv value, get, set;
 } requested_descriptor;
 
-enum { HAS_VALUE = 1 << 4, HAS_GET = 1 << 5, HAS_SET = 1 << 6 };
+enum { HAS_VALUE = 1 << 8, HAS_GET = 1 << 9, HAS_SET = 1 << 10 };
 
 static bool read_descriptor(tsv value, requested_descriptor *desc) {
   if (!is_object(value)) {
