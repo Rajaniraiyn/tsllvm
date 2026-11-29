@@ -30,6 +30,8 @@ jobs:
       cxx: ${{ steps.filter.outputs.cxx }}
       workflows: ${{ steps.filter.outputs.workflows }}
       rust: ${{ steps.filter.outputs.rust }}
+      test262: ${{ steps.filter.outputs.test262 }}
+      python: ${{ steps.filter.outputs.python }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: filter
@@ -48,11 +50,19 @@ jobs:
               - lib/**
               - tools/**
               - test/**
-            rust:
+            rust: &rust
               - *shared
               - Cargo.toml
               - Cargo.lock
               - crates/**
+            test262:
+              - *rust
+              - tools/test262/**
+              - conformance/**
+            python:
+              - *shared
+              - tools/**/*.py
+              - test/**/*.py
             workflows:
               - .github/**
 
@@ -132,10 +142,61 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test --workspace --locked
 
+  python:
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: ruff
+      - name: Lint
+        run: ruff check tools test && ruff format --check tools test
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        working-directory: tools/test262
+        run: python3 -m unittest -v
+
+  test262:
+    needs: changes
+    if: needs.changes.outputs.test262 == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: test262
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Cache test262
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/test262
+          key: test262-${{ hashFiles('tools/test262/REVISION') }}
+      - run: tools/test262/fetch.sh
+      - run: cargo build --profile ci --locked -p tsllvm
+      - name: Parse conformance
+        run: python3 tools/test262/run.py --mode parse
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test262-parse
+          path: out/
+          retention-days: 14
+
   # Single required status check. Skipped jobs count as success.
   ci-ok:
     if: always()
-    needs: [changes, workflows, cxx, rust]
+    needs: [changes, workflows, cxx, rust, python, test262]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:
