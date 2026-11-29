@@ -409,6 +409,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "ObjectLowering.inc"
 
 #include "ArrayLowering.inc"
+#include "RegExpLowering.inc"
 
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
   explicit DynToLLVMPass(bool useJscEncoding = false)
@@ -477,6 +478,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::IntrinsicValueOp>,
                  IntrinsicLowering<dyn::IntrinsicCallOp>,
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
+    addRegExpLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

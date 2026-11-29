@@ -4,7 +4,7 @@ use oxc_syntax::scope::ScopeFlags;
 
 use super::*;
 
-use crate::modules::builtins::{Intrinsic, console_method, global_constructor};
+use crate::modules::builtins::{Constructor, Intrinsic, console_method, global_constructor};
 
 pub(super) fn realm_binding(name: &str) -> bool {
     matches!(
@@ -35,23 +35,27 @@ fn console_member<'a, 'b>(
 }
 
 fn constructor_callee<'a>(
-    call: &'a CallExpression<'_>,
+    callee: &'a Expression<'_>,
     scoping: &Scoping,
-) -> Option<(&'a str, usize)> {
-    let Expression::Identifier(id) = unwrap(&call.callee) else {
+) -> Option<(&'a str, Constructor)> {
+    let Expression::Identifier(id) = unwrap(callee) else {
         return None;
     };
-    if call.optional
-        || id
-            .reference_id
-            .get()
-            .and_then(|reference| scoping.get_reference(reference).symbol_id())
-            .is_some()
+    if id
+        .reference_id
+        .get()
+        .and_then(|reference| scoping.get_reference(reference).symbol_id())
+        .is_some()
     {
         return None;
     }
     let name = id.name.as_str();
     global_constructor(name).map(|intrinsic| (name, intrinsic))
+}
+
+enum RegisteredCall<'a> {
+    Console(&'a str, Intrinsic),
+    Constructor(&'a str, Constructor),
 }
 
 /// Unobserved console identities cannot be reached through a property store.
@@ -83,12 +87,22 @@ pub(crate) fn observes_realm(
                     if (self.is_console_require)(require.span)));
             if direct_console_require
                 || console_member(call, self.scoping).is_some()
-                || constructor_callee(call, self.scoping).is_some()
+                || (!call.optional && constructor_callee(&call.callee, self.scoping).is_some())
             {
                 self.visit_arguments(&call.arguments);
             } else {
                 self.observes |= (self.is_console_require)(call.span);
                 walk::walk_call_expression(self, call);
+            }
+        }
+
+        fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
+            if constructor_callee(&new.callee, self.scoping)
+                .is_some_and(|(_, constructor)| constructor.needs_compiled_matcher)
+            {
+                self.visit_arguments(&new.arguments);
+            } else {
+                walk::walk_new_expression(self, new);
             }
         }
 
@@ -171,30 +185,66 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn call_registered(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
-        let (binding, member, id, console) =
-            if let Some(member) = console_member(call, self.m.scoping) {
-                let name = member.property.name.as_str();
-                let Some(intrinsic) = console_method(name) else {
-                    return unsupported(call.span, &format!("console.{name}"));
-                };
-                ("console", Some(name), intrinsic.id, Some(intrinsic))
-            } else if let Some((name, id)) = constructor_callee(call, self.m.scoping) {
-                (name, None, id, None)
-            } else {
-                return Ok(None);
+        let target = if let Some(member) = console_member(call, self.m.scoping) {
+            let name = member.property.name.as_str();
+            let Some(intrinsic) = console_method(name) else {
+                return unsupported(call.span, &format!("console.{name}"));
             };
+            RegisteredCall::Console(name, intrinsic)
+        } else if let Some((name, constructor)) = constructor_callee(&call.callee, self.m.scoping) {
+            RegisteredCall::Constructor(name, constructor)
+        } else {
+            return Ok(None);
+        };
+        self.dispatch_registered(target, &call.callee, &call.arguments, call.span, false)
+            .map(Some)
+    }
 
-        let fast_call = |g: &mut Self, args: &[String]| {
-            if let Some(method) = console {
-                g.call_console_intrinsic(method, args, &call.arguments)
-            } else {
-                g.native_intrinsic_call(id, args)
+    pub(super) fn construct_registered(
+        &mut self,
+        new: &NewExpression<'_>,
+    ) -> Result<Option<String>> {
+        let Some((name, constructor)) = constructor_callee(&new.callee, self.m.scoping) else {
+            return Ok(None);
+        };
+        if !constructor.needs_compiled_matcher {
+            return Ok(None);
+        }
+        self.dispatch_registered(
+            RegisteredCall::Constructor(name, constructor),
+            &new.callee,
+            &new.arguments,
+            new.span,
+            true,
+        )
+        .map(Some)
+    }
+
+    fn dispatch_registered(
+        &mut self,
+        target: RegisteredCall<'_>,
+        callee_expr: &Expression<'_>,
+        arguments: &[Argument<'_>],
+        span: Span,
+        construct: bool,
+    ) -> Result<String> {
+        let (binding, member, id) = match target {
+            RegisteredCall::Console(name, console) => ("console", Some(name), console.id),
+            RegisteredCall::Constructor(name, constructor) => (name, None, constructor.id),
+        };
+        let fast_call = |g: &mut Self, args: &[String]| match target {
+            RegisteredCall::Console(_, method) => {
+                Ok(g.call_console_intrinsic(method, args, arguments))
             }
+            RegisteredCall::Constructor(_, constructor) if constructor.needs_compiled_matcher => {
+                g.regexp_construct(id, arguments, args, span, construct)
+            }
+            RegisteredCall::Constructor(_, _) => Ok(g.native_intrinsic_call(id, args)),
         };
 
         if !self.observes_realm {
-            let args = self.call_arguments(&call.arguments)?;
-            return Ok(Some(fast_call(self, &args)));
+            let args = self.call_arguments(arguments)?;
+            return fast_call(self, &args);
         }
 
         // Resolve and snapshot the reference before evaluating any argument.
@@ -204,46 +254,63 @@ impl FnGen<'_, '_, '_> {
         let resolved = self.block();
         let unused = self.undefined();
         self.term(format!(
-            "cf.cond_br {pristine}, {resolved}({unused}, {unused} : !dyn.value, !dyn.value), {miss}"
+            "cf.cond_br {pristine}, {resolved}({unused}, {unused}, {pristine} : !dyn.value, !dyn.value, i1), {miss}"
         ));
         self.start(&miss);
         let binding_value = self.realm_get(binding, false);
         let (callee, receiver) = if let Some(name) = member {
             let key = self.string(name.as_bytes());
             (
-                self.object_get(&binding_value, &key, call.callee.span()),
+                self.object_get(&binding_value, &key, callee_expr.span()),
                 binding_value,
             )
         } else {
             (binding_value, unused)
         };
+        // A write invalidates the binding watchpoint permanently. If lookup
+        // recovered the original constructor, this site still owns its matcher.
+        let native_callee = match target {
+            RegisteredCall::Constructor(_, constructor) if constructor.needs_compiled_matcher => {
+                let original = self.op(format!("dyn.intrinsic.value {id}"));
+                let same = self.binary("seq", &callee, &original);
+                self.truthy(&same)
+            }
+            _ => pristine,
+        };
         self.term(format!(
-            "cf.br {resolved}({callee}, {receiver} : !dyn.value, !dyn.value)"
+            "cf.br {resolved}({callee}, {receiver}, {native_callee} : !dyn.value, !dyn.value, i1)"
         ));
         let snapshot = self.val();
         let this = self.val();
+        let use_native = self.val();
         self.start(&format!(
-            "{resolved}({snapshot}: !dyn.value, {this}: !dyn.value)"
+            "{resolved}({snapshot}: !dyn.value, {this}: !dyn.value, {use_native}: i1)"
         ));
         self.flow
             .connect(self.value_flow(&callee), self.value_flow(&snapshot));
 
-        let args = self.call_arguments(&call.arguments)?;
+        let args = self.call_arguments(arguments)?;
         let fast = self.block();
         let generic = self.block();
         let done = self.block();
-        self.term(format!("cf.cond_br {pristine}, {fast}, {generic}"));
+        self.term(format!("cf.cond_br {use_native}, {fast}, {generic}"));
         self.start(&fast);
-        let native = fast_call(self, &args);
+        let native = fast_call(self, &args)?;
         self.term(format!("cf.br {done}({native} : !dyn.value)"));
 
         self.start(&generic);
-        let label = self.callee_label(&call.callee);
-        let result = self.op(format!(
-            "dyn.invoke {snapshot}, {this}({}) {label}",
-            args.join(", ")
-        ));
-        self.check_call(&result, None, &snapshot, &args, call.span);
+        let label = self.callee_label(callee_expr);
+        let operands = args.join(", ");
+        let result = if construct {
+            let result = self.op(format!("dyn.construct {snapshot}({operands}) {label}"));
+            self.flow.new_object(self.value_flow(&result));
+            self.flow
+                .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
+            result
+        } else {
+            self.op(format!("dyn.invoke {snapshot}, {this}({operands}) {label}"))
+        };
+        self.check_call(&result, None, &snapshot, &args, span);
         self.term(format!("cf.br {done}({result} : !dyn.value)"));
 
         let value = self.start_with_arg(&done);
@@ -251,7 +318,7 @@ impl FnGen<'_, '_, '_> {
             self.flow
                 .connect(self.value_flow(&source), self.value_flow(&value));
         }
-        Ok(Some(value))
+        Ok(value)
     }
 
     pub(super) fn call_console_intrinsic(
@@ -282,7 +349,7 @@ impl FnGen<'_, '_, '_> {
         status
     }
 
-    fn native_intrinsic_call(&mut self, id: usize, args: &[String]) -> String {
+    pub(super) fn native_intrinsic_call(&mut self, id: usize, args: &[String]) -> String {
         self.checked_object_op(format!("dyn.intrinsic.call {id} ({})", args.join(", ")))
     }
 

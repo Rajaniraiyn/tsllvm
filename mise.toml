@@ -93,3 +93,7 @@ run = "node scripts/corpus-fetch.ts"
 description = "Compare the real-world corpus against Node.js and check the passing baseline"
 depends = ["build"]
 run = "node scripts/corpus.ts"
+
+[tasks."regexp:unicode"]
+description = "Regenerate RegExp tables from checksummed Unicode 17.0.0 inputs"
+run = "node scripts/regexp-unicode.ts"

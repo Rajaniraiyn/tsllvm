@@ -96,6 +96,7 @@ struct Collector<'a, 's> {
     direct_decls: HashSet<u32>,
     direct_vars: HashSet<u32>,
     var_inits: HashMap<SymbolId, (u32, bool)>,
+    regexp_constants: HashMap<SymbolId, &'a Expression<'a>>,
     erased_scopes: HashSet<ScopeId>,
     error: Result<()>,
     method_sources: HashMap<u32, Span>,
@@ -140,6 +141,7 @@ pub(super) fn analyze<'a, 's>(
         direct_decls: HashSet::new(),
         direct_vars: HashSet::new(),
         var_inits: HashMap::new(),
+        regexp_constants: HashMap::new(),
         erased_scopes: HashSet::new(),
         error: Ok(()),
         method_sources: HashMap::new(),
@@ -165,6 +167,7 @@ pub(super) fn analyze<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
+        regexp_constants: c.regexp_constants,
         commonjs_goal: program.source_type.is_commonjs(),
         fns: c.fns,
         bindings: HashMap::new(),
@@ -613,6 +616,16 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         if d.declare {
             self.error = unsupported(d.span, "ambient (`declare`) variables");
             return;
+        }
+        if d.kind == VariableDeclarationKind::Const {
+            for item in &d.declarations {
+                if let BindingPattern::BindingIdentifier(id) = &item.id
+                    && let Some(init) = &item.init
+                {
+                    self.regexp_constants
+                        .insert(id.symbol_id.get().unwrap(), self.alloc(init));
+                }
+            }
         }
         if d.kind == VariableDeclarationKind::Var {
             for item in &d.declarations {

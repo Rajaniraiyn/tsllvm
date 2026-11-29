@@ -218,6 +218,62 @@ static tsv string_iterator_next(tsstr *string, uint32_t *index) {
   return from_str(part);
 }
 
+static tsv array_from_close(tsv iterator) {
+  tsv exception = tsllvm_rt_take_exception();
+  tsv close = get_property(iterator, ascii("return"));
+  if (is_function(close))
+    as_function(close)->code(close, iterator, NULL, 0, TSV_UNDEFINED);
+  tsllvm_rt_raise(exception);
+  return TSV_EXCEPTION;
+}
+
+static tsv array_from_iterator(tsv receiver, tsv source, tsv method, tsv mapper,
+                               tsv this_arg) {
+  // Array.from allocates its result before calling the iterator method.
+  tsv result = array_form_result(receiver, 0, true);
+  if (result == TSV_EXCEPTION)
+    return result;
+  tsv iterator =
+      as_function(method)->code(method, source, NULL, 0, TSV_UNDEFINED);
+  if (iterator == TSV_EXCEPTION)
+    return iterator;
+  if (!is_object(iterator))
+    return PROPERTY_ERROR(
+        ascii("Result of the Symbol.iterator method is not an object"));
+  tsv next = get_property(iterator, ascii("next"));
+  if (next == TSV_EXCEPTION)
+    return next;
+  if (!is_function(next))
+    return PROPERTY_ERROR(diagnostic_value(next), ascii(" is not a function"));
+  for (uint64_t index = 0; index < MAX_SAFE_LENGTH; index++) {
+    tsv entry = as_function(next)->code(next, iterator, NULL, 0, TSV_UNDEFINED);
+    if (entry == TSV_EXCEPTION)
+      return entry;
+    if (!is_object(entry))
+      return PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(entry),
+                            ascii(" is not an object"));
+    tsv done = get_property(entry, ascii("done"));
+    if (done == TSV_EXCEPTION)
+      return done;
+    if (truthy(done))
+      return put_length(result, index) ? result : TSV_EXCEPTION;
+    tsv value = get_property(entry, ascii("value"));
+    if (value == TSV_EXCEPTION)
+      return value;
+    if (mapper != TSV_UNDEFINED) {
+      tsv inputs[] = {value, from_d(index)};
+      value =
+          as_function(mapper)->code(mapper, this_arg, inputs, 2, TSV_UNDEFINED);
+      if (value == TSV_EXCEPTION)
+        return array_from_close(iterator);
+    }
+    if (!create_element(result, index, value))
+      return array_from_close(iterator);
+  }
+  type_error("Array.from iterator exceeded the maximum safe integer");
+  return array_from_close(iterator);
+}
+
 static tsv array_from(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
   (void)self;
@@ -232,8 +288,23 @@ static tsv array_from(tsv self, tsv receiver, const tsv *args, uint64_t n,
     type_error("Cannot convert undefined or null to object");
     return TSV_EXCEPTION;
   }
-  bool string = is_str(source);
-  bool iterable = string || has_array_iterator(source);
+  uint64_t iterator_slot;
+  tsv base = is_object(source) ? source : primitive_prototype(source);
+  tsobject *holder = lookup(base, well_known_iterator(), &iterator_slot);
+  if (holder) {
+    tsv method = get_own(holder, iterator_slot, source);
+    if (method == TSV_EXCEPTION)
+      return method;
+    if (!nullish(method)) {
+      if (!is_function(method)) {
+        type_error("Found non-callable @@iterator");
+        return TSV_EXCEPTION;
+      }
+      return array_from_iterator(receiver, source, method, mapper, this_arg);
+    }
+  }
+  bool string = !holder && is_str(source);
+  bool iterable = !holder && (string || has_array_iterator(source));
   uint64_t length = 0;
   if (!iterable && !array_length_of(source, &length, "Array.from"))
     return TSV_EXCEPTION;

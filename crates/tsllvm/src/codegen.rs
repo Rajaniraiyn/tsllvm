@@ -25,6 +25,7 @@ mod namespaces;
 mod objects;
 mod pattern_diagnostics;
 mod patterns;
+mod regexp;
 mod switch;
 mod type_hints;
 
@@ -101,6 +102,7 @@ pub(crate) fn emit_module_with_hints<'a>(
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
+    regexp_constants: HashMap<SymbolId, &'a Expression<'a>>,
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
@@ -184,6 +186,7 @@ impl Module<'_, '_> {
         for idx in 0..self.fns.len() {
             out.push_str(&self.emit_fn(idx, program, &mut flow, observes_realm)?);
         }
+        flow.regexps.emit(&mut out);
         flow.validate().map_err(|(_, error)| error)?;
         Ok(out)
     }
@@ -1305,6 +1308,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn expr(&mut self, e: &Expression<'_>) -> Result<String> {
         match e {
+            Expression::RegExpLiteral(literal) => self.regexp_literal(literal),
             Expression::NumericLiteral(n) => Ok(self.number(n.value)),
             Expression::StringLiteral(s) => Ok(self.string(s.value.as_bytes())),
             Expression::BooleanLiteral(b) => Ok(self.bounded(format!("dyn.bool {}", b.value), 5)),

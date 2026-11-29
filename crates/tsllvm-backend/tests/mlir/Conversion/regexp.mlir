@@ -1,0 +1,53 @@
+// RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
+// RUN: %tsllvm emit-mlir %e2e/regexp.js | FileCheck %s --check-prefix=FRONTEND
+
+// FRONTEND: dyn.regexp.new @tsjs.regexp.0
+// FRONTEND: dyn.realm.get "RegExp"
+// FRONTEND-LABEL: func.func private @tsjs.regexp.0
+// FRONTEND-DAG: dyn.regexp.character
+// FRONTEND-DAG: dyn.regexp.step "push"
+// FRONTEND: cf.switch
+// FRONTEND: dyn.regexp.step "clear"
+// FRONTEND-NOT: regexp.compile
+
+// CHECK-LABEL: llvm.func @make_regexp
+func.func @make_regexp() -> !dyn.value {
+  // CHECK: llvm.mlir.addressof @match_a
+  // CHECK: llvm.call @tsllvm_rt_regexp_new
+  %regexp = dyn.regexp.new @match_a, "a", 0, 2, 0, 0, ""
+  return %regexp : !dyn.value
+}
+
+// CHECK-LABEL: llvm.func @match_a
+func.func private @match_a(%state: !llvm.ptr) -> i32 {
+  %zero = arith.constant 0 : i64
+  // CHECK: llvm.call @tsllvm_rt_regexp_get
+  %position = dyn.regexp.step "get" %state, %zero, %zero
+  // CHECK: llvm.call @tsllvm_rt_regexp_character
+  %matched = dyn.regexp.character %state, "a\00\00\00a\00\00\00", 0
+  %result = arith.trunci %matched : i64 to i32
+  return %result : i32
+}
+
+// RUN: %tsllvm emit-mlir %e2e/regexp-protocols.js | FileCheck %s --check-prefix=PROTOCOL
+// PROTOCOL: dyn.string "match"
+// PROTOCOL: dyn.object.get
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "split"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "search"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "replace"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "replaceAll"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.string "matchAll"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.realm.get "Symbol"
+// PROTOCOL: dyn.string "next"
+// PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.intrinsic.pristine [[REGEXP:[1-9][0-9]*]]
+// PROTOCOL: dyn.realm.get "RegExp"
+// PROTOCOL: dyn.intrinsic.call [[REGEXP]]
+// PROTOCOL: dyn.intrinsic.pristine [[REGEXP]]
+// PROTOCOL: dyn.construct

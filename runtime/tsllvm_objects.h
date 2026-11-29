@@ -66,6 +66,8 @@ static tsstr *well_known_toPrimitive(void);
 static tsstr *well_known_toStringTag(void);
 static tsstr *well_known_hasInstance(void);
 static tsstr *well_known_match(void);
+static tsstr *well_known_iterator(void);
+static tsv is_regexp_value(tsv value);
 static void init_function(tsv function);
 
 STATIC_STR(key_name, "name")
@@ -433,6 +435,7 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
       is_object(receiver) && as_object(receiver)->properties.arguments;
   const char *fallback = is_array(receiver)                    ? "Array"
                          : arguments                           ? "Arguments"
+                         : is_regexp(receiver)                 ? "RegExp"
                          : is_error(receiver)                  ? "Error"
                          : is_function(receiver)               ? "Function"
                          : is_str(raw)                         ? "String"

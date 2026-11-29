@@ -63,21 +63,13 @@ static tsv string_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
   }
   tsv separator = tsllvm_rt_arg(args, n, 0);
   tsv limit = tsllvm_rt_arg(args, n, 1);
-  if (!nullish(separator)) {
-    uint64_t cache = 0;
-    tsv method =
-        tsllvm_rt_object_get(separator, from_key(well_known_split()), &cache);
-    if (method == TSV_EXCEPTION)
-      return method;
-    if (!nullish(method)) {
-      if (!is_function(method)) {
-        type_error("Symbol(Symbol.split) is not a function");
-        return TSV_EXCEPTION;
-      }
-      tsv arguments[] = {receiver, limit};
-      return as_function(method)->code(method, separator, arguments, 2,
-                                       TSV_UNDEFINED);
-    }
+  tsv method = string_symbol_method(separator, well_known_split(), false);
+  if (method == TSV_EXCEPTION)
+    return method;
+  if (method != TSV_UNDEFINED) {
+    tsv arguments[] = {receiver, limit};
+    return as_function(method)->code(method, separator, arguments, 2,
+                                     TSV_UNDEFINED);
   }
 
   tsstr *text = to_string(receiver);

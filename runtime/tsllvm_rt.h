@@ -31,7 +31,9 @@ typedef enum {
   TSV_HEAP_ERROR,
   TSV_HEAP_OBJECT,
   TSV_HEAP_ARRAY,
-  TSV_HEAP_SYMBOL
+  TSV_HEAP_SYMBOL,
+  TSV_HEAP_REGEXP,
+  TSV_HEAP_REGEXP_ITERATOR
 } tsheapkind;
 
 typedef struct {
