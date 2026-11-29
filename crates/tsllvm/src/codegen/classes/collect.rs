@@ -27,9 +27,13 @@ impl<'a> Collector<'a, '_> {
             symbol: format!("tsjs_class_init.{index}"),
             name: "",
             declaration: false,
+            block_declaration: false,
             self_name: None,
             captures: vec![],
             uses_this: false,
+            uses_arguments: false,
+            arguments_var: None,
+            separate_parameters: Vec::new(),
             method_source: None,
             class: ClassContext::default(),
         });

@@ -53,25 +53,18 @@ impl FnGen<'_, '_, '_> {
         self.flow.new_object(self.value_flow(&object));
         for prop in &literal.properties {
             let ObjectPropertyKind::ObjectProperty(prop) = prop else {
-                return unsupported(prop.span(), "object spread");
+                let ObjectPropertyKind::SpreadProperty(spread) = prop else {
+                    unreachable!()
+                };
+                let source = self.expr(&spread.argument)?;
+                object = self.copy_data_properties(Some(&object), &source, &[]);
+                continue;
             };
-            let static_name = prop.key.literal_name();
-            if matches!(prop.key, PropertyKey::StaticBigIntLiteral(_)) {
-                return unsupported(prop.key.span(), "BigInt property keys");
-            }
             let proto = prop.kind == PropertyKind::Init
                 && !prop.shorthand
                 && !prop.method
                 && prop.key.is_specific_literal_name("__proto__");
-            let key = if let Some(name) = &static_name {
-                self.string(name.as_js_str().as_bytes())
-            } else {
-                let raw = self.expr(prop.key.as_expression().ok_or_else(|| CompileError {
-                    span: prop.key.span(),
-                    message: "not supported yet: this property key".into(),
-                })?)?;
-                self.checked_object_op(format!("dyn.property.key {raw}"))
-            };
+            let key = self.static_or_computed_key(&prop.key)?;
             let mode = match prop.kind {
                 PropertyKind::Init => u8::from(proto),
                 PropertyKind::Get => 2,
@@ -267,6 +260,7 @@ impl FnGen<'_, '_, '_> {
                 return unsupported(id.span, "deleting a global property");
             }
             self.symbol(id).is_none()
+                && !(id.name == "arguments" && self.arguments.is_some())
                 && !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity")
         } else {
             self.expr(operand)?;
@@ -283,6 +277,9 @@ impl FnGen<'_, '_, '_> {
             .first()
             .and_then(|value| self.constant_strings.get(value))
         else {
+            for (value, arg) in values.iter().zip(args).skip(1) {
+                self.flow.hidden_format(self.value_flow(value), arg.span());
+            }
             return;
         };
         let mut position = 1;
@@ -296,6 +293,10 @@ impl FnGen<'_, '_, '_> {
             };
             if position == values.len() {
                 break;
+            }
+            if specifier == b'o' {
+                self.flow
+                    .hidden_format(self.value_flow(&values[position]), args[position].span());
             }
             if matches!(specifier, b'd' | b'i' | b'f' | b'j') {
                 self.flow
@@ -343,17 +344,14 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn for_in(&mut self, node: &ForInStatement<'_>, labels: Vec<String>) -> Result<()> {
         let declaration = if let ForStatementLeft::VariableDeclaration(d) = &node.left {
             let decl = &d.declarations[0];
-            let BindingPattern::BindingIdentifier(id) = &decl.id else {
-                return unsupported(decl.span, "destructured for-in bindings");
-            };
             if decl.init.is_some() {
                 return unsupported(decl.span, "for-in declarations with an initializer");
             }
             let lexical = d.kind != VariableDeclarationKind::Var;
             if lexical {
-                self.reset_lexical(id);
+                self.reset_pattern(&decl.id);
             }
-            Some((id, lexical))
+            Some((&decl.id, lexical))
         } else {
             None
         };
@@ -371,20 +369,22 @@ impl FnGen<'_, '_, '_> {
         let done = self.op(format!("dyn.is_nullish {key}"));
         self.term(format!("cf.cond_br {done}, {exit}, {body}"));
         self.start(&body);
-        if let Some((id, lexical)) = declaration {
-            let sym = id.symbol_id.get().expect("semantic ran");
-            if lexical && self.m.closures.cells.contains(&sym) {
-                self.open_cell(sym, &key);
-            } else {
-                self.store_binding(sym, &key);
+        if let Some((pattern, lexical)) = declaration {
+            if lexical {
+                self.reset_pattern(pattern);
             }
-        } else if let ForStatementLeft::AssignmentTargetIdentifier(id) = &node.left {
-            self.write_ident(id, &key)?;
-        } else if let Some(member) = node.left.as_member_expression() {
-            let reference = self.member_reference(member)?;
-            self.set_reference(&reference, &key);
+            self.bind_pattern(
+                pattern,
+                &key,
+                "destructuring for-in bindings",
+                PatternOrigin::Iteration,
+            )?;
         } else {
-            return unsupported(node.left.span(), "this for-in assignment target");
+            self.assign_target(
+                node.left.to_assignment_target(),
+                &key,
+                PatternOrigin::Iteration,
+            )?;
         }
         self.loop_body(labels, &exit, &next, &node.body)?;
         self.jump(&next);

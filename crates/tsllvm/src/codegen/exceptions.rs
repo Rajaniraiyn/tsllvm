@@ -32,6 +32,8 @@ pub(super) enum Flow {
     DynamicProperty,
     Contents(usize),
     Argument(usize, usize),
+    AllArguments(usize),
+    Arguments(usize),
     Result(usize),
     Exception(usize, Option<String>),
     Saved(usize, String, usize),
@@ -42,6 +44,7 @@ pub(super) enum Fact {
     Error,
     ErrorConstructor,
     Object(usize),
+    ArgumentsObject,
     NestedError,
     Function(usize),
     Intrinsic(Intrinsic),
@@ -68,8 +71,11 @@ pub(super) struct ErrorFlow {
     prints: Vec<(Flow, usize, Span)>,
     coercions: HashMap<Flow, Vec<Flow>>,
     property_writes: HashMap<Flow, Vec<Flow>>,
+    property_copies: HashMap<Flow, Vec<Flow>>,
+    argument_maps: HashMap<Flow, Vec<Flow>>,
     stack_reads: Vec<(Flow, usize, Span)>,
     object_formats: Vec<(Flow, usize, Span)>,
+    hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
     detached: Vec<(Flow, usize, Span)>,
     requires_receiver: HashSet<usize>,
@@ -91,8 +97,11 @@ impl ErrorFlow {
             prints: Vec::new(),
             coercions: HashMap::new(),
             property_writes: HashMap::new(),
+            property_copies: HashMap::new(),
+            argument_maps: HashMap::new(),
             stack_reads: Vec::new(),
             object_formats: Vec::new(),
+            hidden_formats: Vec::new(),
             next_object: 0,
             detached: Vec::new(),
             requires_receiver: HashSet::new(),
@@ -127,6 +136,10 @@ impl ErrorFlow {
         self.object_formats.push((value, self.module, span));
     }
 
+    pub(super) fn hidden_format(&mut self, value: Flow, span: Span) {
+        self.hidden_formats.push((value, self.module, span));
+    }
+
     pub(super) fn new_object(&mut self, value: Flow) {
         let id = self.next_object;
         self.next_object += 1;
@@ -148,6 +161,14 @@ impl ErrorFlow {
                 .or_default()
                 .push(value);
         }
+    }
+
+    pub(super) fn copy_properties(&mut self, source: Flow, target: Flow) {
+        self.property_copies.entry(source).or_default().push(target);
+    }
+
+    pub(super) fn map_argument(&mut self, object: Flow, binding: Flow) {
+        self.argument_maps.entry(object).or_default().push(binding);
     }
 
     pub(super) fn read_property(
@@ -189,6 +210,9 @@ impl ErrorFlow {
     }
 
     fn wire_call(&mut self, target: usize, call: &CallFlow) {
+        for arg in &call.args {
+            self.connect(arg.clone(), Flow::AllArguments(target));
+        }
         for index in 0..self.arities[target] {
             let param = Flow::Argument(target, index);
             if let Some(arg) = call.args.get(index) {
@@ -223,6 +247,29 @@ impl ErrorFlow {
             {
                 for write in writes {
                     self.connect(write, Flow::Contents(id));
+                }
+            }
+            if let Fact::Object(id) = fact
+                && let Some(targets) = self.property_copies.get(&value)
+            {
+                for target in targets.clone() {
+                    self.property_writes
+                        .entry(target.clone())
+                        .or_default()
+                        .push(Flow::Contents(id));
+                    let target_facts = self.facts.get(&target).cloned().unwrap_or_default();
+                    for target_fact in target_facts {
+                        if let Fact::Object(target_id) = target_fact {
+                            self.connect(Flow::Contents(id), Flow::Contents(target_id));
+                        }
+                    }
+                }
+            }
+            if let Fact::Object(id) = fact
+                && let Some(params) = self.argument_maps.get(&value).cloned()
+            {
+                for param in params {
+                    self.connect(Flow::Contents(id), param);
                 }
             }
             if let Flow::Contents(id) = value
@@ -321,6 +368,19 @@ impl ErrorFlow {
                     module,
                     span,
                     "numeric or JSON console format substitution for an object",
+                );
+            }
+        }
+        for (value, module, span) in self.hidden_formats {
+            if self
+                .facts
+                .get(&value)
+                .is_some_and(|facts| facts.contains(&Fact::ArgumentsObject))
+            {
+                return flow_error(
+                    module,
+                    span,
+                    "console formatting of hidden arguments properties",
                 );
             }
         }
@@ -559,15 +619,13 @@ impl FnGen<'_, '_, '_> {
             self.handlers.pop();
             let value = self.take_exception(&catch);
             if let Some(param) = &handler.param {
-                let BindingPattern::BindingIdentifier(id) = &param.pattern else {
-                    return unsupported(param.span, "destructuring catch bindings");
-                };
-                let sym = id.symbol_id.get().expect("semantic ran");
-                if self.m.closures.cells.contains(&sym) {
-                    self.open_cell(sym, &value);
-                } else {
-                    self.store_binding(sym, &value);
-                }
+                self.reset_pattern(&param.pattern);
+                self.bind_pattern(
+                    &param.pattern,
+                    &value,
+                    "destructuring catch bindings",
+                    PatternOrigin::Catch,
+                )?;
             }
             self.stmts(&handler.body.body)?;
             if !self.terminated {

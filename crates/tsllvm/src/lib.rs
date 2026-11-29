@@ -35,10 +35,11 @@ fn source_type(path: &Path, module: bool) -> SourceType {
     match ext {
         Some("ts" | "mts" | "cts" | "tsx") => {
             let st = SourceType::from_path(path).unwrap_or_default();
-            st.with_module(module || st.is_module())
+            if module { st.with_module(true) } else { st }
         }
         Some("mjs") => SourceType::mjs(),
         _ if module => SourceType::mjs(),
+        Some("cjs") => SourceType::cjs(),
         _ => SourceType::script(),
     }
 }

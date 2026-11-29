@@ -48,6 +48,8 @@ impl FnInfo<'_> {
         self.self_name.is_some()
             || !self.captures.is_empty()
             || self.captures_this()
+            || self.captures_arguments()
+            || self.owns_arguments()
             || self.class.home
             || self.class.super_call
             || (self.lexical_function() && self.class.new_target)
@@ -70,8 +72,10 @@ impl Module<'_, '_> {
 impl FnGen<'_, '_, '_> {
     pub(super) fn emit_class_context(&mut self) {
         let f = &self.m.fns[self.idx];
-        let mut capture =
-            f.captures.len() + usize::from(f.captures_this()) + usize::from(self.m.is_commonjs());
+        let mut capture = f.captures.len()
+            + usize::from(f.captures_this())
+            + usize::from(self.m.is_commonjs())
+            + usize::from(f.captures_arguments());
         if f.lexical_function() {
             for (used, variable) in [
                 (f.class.home, "%home"),

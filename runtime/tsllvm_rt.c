@@ -72,6 +72,7 @@ typedef struct {
   uint32_t count;
   uint32_t capacity;
   bool module_namespace;
+  bool arguments;
 } tsproperties;
 
 typedef struct {

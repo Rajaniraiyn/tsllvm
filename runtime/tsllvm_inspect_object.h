@@ -147,6 +147,8 @@ static unsigned inspect_object(console_line *line, tsv value,
     put_cstr(line, "[Module: null prototype]");
   else if (null_proto)
     put_cstr(line, "[Object: null prototype]");
+  else if (obj->properties.arguments)
+    put_cstr(line, "[Arguments]");
   else if (label && label->len)
     put_str(line, label);
   if (pending_exception != TSV_HOLE)
@@ -156,7 +158,7 @@ static unsigned inspect_object(console_line *line, tsv value,
       return depth - 1;
     if (line->len == start)
       put_cstr(line, "[Object]");
-    else if (!null_proto) {
+    else if (!null_proto && !obj->properties.arguments) {
       put_unit(line, ']');
       put_unit(line, '[');
       memmove(line->units + start + 1, line->units + start,
