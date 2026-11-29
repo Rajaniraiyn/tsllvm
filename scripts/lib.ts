@@ -21,14 +21,21 @@ export async function run(
     stdout: "pipe",
     stderr: "pipe",
     env: opts.env,
-    timeout: opts.timeoutMs,
   });
+  let timedOut = false;
+  const timer = opts.timeoutMs
+    ? setTimeout(() => {
+        timedOut = true;
+        proc.kill("SIGKILL");
+      }, opts.timeoutMs)
+    : undefined;
   const [stdout, stderr, code] = await Promise.all([
     new Response(proc.stdout).bytes(),
     new Response(proc.stderr).bytes(),
     proc.exited,
   ]);
-  return { code: proc.signalCode ? null : code, stdout, stderr, timedOut: proc.killed && !!opts.timeoutMs };
+  clearTimeout(timer);
+  return { code: proc.signalCode ? null : code, stdout, stderr, timedOut };
 }
 
 /** Map over `items` with at most `limit` promises in flight, keeping order. */
