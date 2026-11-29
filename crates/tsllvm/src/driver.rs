@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+pub use tsllvm_backend::ValueEncoding;
 
 /// A scratch directory removed on drop unless kept for debugging.
 pub struct Scratch {
@@ -41,6 +42,7 @@ impl Drop for Scratch {
 
 pub struct BuildOptions<'p> {
     pub opt_level: u8,
+    pub value_encoding: ValueEncoding,
     /// Keep program.mlir, program.ll and program.o here.
     pub keep_temps: Option<&'p Path>,
 }
@@ -49,6 +51,7 @@ impl Default for BuildOptions<'_> {
     fn default() -> Self {
         Self {
             opt_level: 2,
+            value_encoding: ValueEncoding::default(),
             keep_temps: None,
         }
     }
@@ -64,7 +67,13 @@ pub fn build(input: &Path, output: &Path, opts: &BuildOptions<'_>) -> Result<(),
     if opts.keep_temps.is_some() {
         std::fs::write(scratch.dir.join("program.mlir"), &mlir).map_err(|e| e.to_string())?;
     }
-    tsllvm_backend::compile_to_object(&mlir, opts.opt_level, &obj, ll.as_deref())?;
+    tsllvm_backend::compile_to_object_with_encoding(
+        &mlir,
+        opts.opt_level,
+        opts.value_encoding,
+        &obj,
+        ll.as_deref(),
+    )?;
 
     let cc = std::env::var_os("TSLLVM_CC").unwrap_or_else(|| "cc".into());
     let out = Command::new(&cc)

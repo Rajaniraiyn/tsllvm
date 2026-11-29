@@ -26,25 +26,43 @@ _Static_assert(sizeof(void *) == 8, "tsllvm requires a 64-bit target");
 // Encoding
 //===----------------------------------------------------------------------===//
 
-RT_INLINE bool is_num(tsv v) { return v < TSV_TAG_SPECIAL; }
-RT_INLINE bool is_str(tsv v) { return (v & TSV_TAG_MASK) == TSV_TAG_STRING; }
+RT_INLINE bool is_num(tsv v) {
+#if TSV_USE_JSC
+  return v >= TSV_DOUBLE_OFFSET;
+#else
+  return v < TSV_NANBOX_SPECIAL;
+#endif
+}
+
+RT_INLINE bool is_str(tsv v) {
+#if TSV_USE_JSC
+  return v >= TSV_JSC_HEAP_START && v <= TSV_POINTER_MASK;
+#else
+  return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_STRING;
+#endif
+}
 
 RT_INLINE double to_d(tsv v) {
+  v -= TSV_DOUBLE_OFFSET;
   double d;
   memcpy(&d, &v, sizeof d);
   return d;
 }
 
 RT_INLINE tsv from_d(double d) {
-  if (d != d)
-    return TSV_CANONICAL_NAN;
   tsv v;
-  memcpy(&v, &d, sizeof v);
-  return v;
+  if (d != d)
+    v = TSV_CANONICAL_NAN;
+  else
+    memcpy(&v, &d, sizeof v);
+  return tsv_encode_double_bits(v, TSV_DOUBLE_OFFSET);
 }
 
 RT_INLINE tsstr *as_str(tsv v) {
-  return (tsstr *)(uintptr_t)(v & TSV_PAYLOAD_MASK);
+#if !TSV_USE_JSC
+  v &= TSV_POINTER_MASK;
+#endif
+  return (tsstr *)(uintptr_t)v;
 }
 RT_INLINE tsv from_bool(bool b) { return b ? TSV_TRUE : TSV_FALSE; }
 
@@ -80,15 +98,23 @@ static tsstr *str_alloc(uint32_t len) {
   tsstr *s = malloc(sizeof(tsstr) + (size_t)len * sizeof(uint16_t));
   if (!s)
     fatal("out of memory");
-  if ((uintptr_t)s & ~TSV_PAYLOAD_MASK)
+  if ((uintptr_t)s & ~TSV_POINTER_MASK)
     fatal("heap pointer outside the 48-bit value payload");
+#if TSV_USE_JSC
+  if ((uintptr_t)s < TSV_JSC_HEAP_START)
+    fatal("heap pointer in the immediate value range");
+#endif
   s->len = len;
   s->hash = 0;
   return s;
 }
 
 RT_INLINE tsv from_str(tsstr *s) {
-  return TSV_TAG_STRING | (uint64_t)(uintptr_t)s;
+  tsv v = (uintptr_t)s;
+#if !TSV_USE_JSC
+  v |= TSV_NANBOX_STRING;
+#endif
+  return v;
 }
 
 static tsstr *str_from_ascii(const char *p, size_t n) {

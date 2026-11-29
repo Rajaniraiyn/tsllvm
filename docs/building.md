@@ -6,7 +6,7 @@ There's one build system (Cargo) and one external dependency (LLVM/MLIR 23).
 |---|---|---|
 | Front end, driver (`crates/tsllvm`) | Rust | Cargo |
 | MLIR dialect, lowering, LLVM codegen (`crates/tsllvm-backend/cpp`) | C++ | `crates/tsllvm-backend/build.rs` (mlir-tblgen + `cc`), links `libMLIR.so`/`libLLVM.so` |
-| Runtime (`runtime/`) | C | the same build script compiles it to LLVM bitcode with clang and embeds it in the binary |
+| Runtime (`runtime/`) | C | the same build script compiles it to LLVM bitcode with clang and embeds a bitcode variant for each value encoding in the compiler |
 | Dev scripts (`scripts/`: test262, difftest, FileCheck runner) | TypeScript | nothing. Node 26 runs them directly via type stripping, so there's no compile step and editing a runner is instant |
 
 Compiling a JS program runs entirely in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the runtime bitcode → internalize → `-O2` → object. The only external tool is the system C compiler driver (`cc`, or `TSLLVM_CC`), used as the linker.
@@ -32,6 +32,8 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run test` | unit tests, the MLIR FileCheck suite, codegen tests |
 | `mise run test262` | test262 parse-phase conformance (front end only; doesn't need LLVM) |
 | `mise run difftest` | compile `tests/e2e` and compare against Node at -O2 and -O0 |
+| `mise run difftest:encodings` | run the differential suite for NaN-box and JSC at both optimization levels |
+| `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format-23, clippy |
 
 `cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
@@ -59,6 +61,17 @@ Pick per component by how much of LLVM, MLIR and the platform it needs to reach.
 | Zig | only where it's the best tool for a concrete job | Zig bundles its own LLVM, so Zig code can't share bitcode or LTO with LLVM 23 modules, and it can't link against the libstdc++-built MLIR. It could still own a separately linked component, for example a cross-target libc/link layer, if we bring cross-compilation back. |
 
 Crossing a boundary means a small C ABI, like `tsllvm_compile` in `crates/tsllvm-backend/cpp/Backend.cpp`. When a feature needs more of the LLVM/MLIR API, write that part in C++ instead of wrapping APIs through FFI.
+
+## Value encodings and benchmarks
+
+`tsllvm build input.js -o app -C value-encoding=jsc` selects a JSC-style layout
+with raw string pointers and an offset for IEEE-754 doubles. The default,
+`-C value-encoding=nanbox`, uses raw doubles and tags strings and immediates in
+NaN space. Both variants are defined in `runtime/tsllvm_value.h`.
+
+`mise run bench -- --runs 21` sets the number of fresh-process samples per mode.
+The report includes startup, compile wall time, executable size and checksums.
+The benchmark workflow runs on a weekly schedule and on manual dispatch.
 
 ## The oracle
 

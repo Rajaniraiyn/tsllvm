@@ -64,4 +64,17 @@ run = ["node scripts/difftest.ts", "node scripts/difftest.ts --opt 0"]
 
 [tasks.ci]
 description = "Everything CI runs"
-depends = ["lint", "test", "test262", "difftest"]
+depends = ["lint", "test", "test262", "difftest:encodings"]
+
+[tasks."difftest:encodings"]
+description = "Compare both value encodings against Node.js at -O2 and -O0"
+depends = ["difftest"]
+run = [
+  "node scripts/difftest.ts --value-encoding jsc",
+  "node scripts/difftest.ts --value-encoding jsc --opt 0",
+]
+
+[tasks.bench]
+description = "Benchmark both value encodings against Node.js and Node.js --jitless"
+depends = ["build"]
+run = "node scripts/bench.ts"

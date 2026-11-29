@@ -56,6 +56,7 @@ fn main() {
 
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let cpp = manifest.join("cpp");
+    let runtime = manifest.join("../../runtime");
     let inc = cpp.join("include");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let gen_inc = out.join("include");
@@ -122,6 +123,7 @@ fn main() {
         .cpp(true)
         .warnings(false)
         .include(&inc)
+        .include(&runtime)
         .include(&gen_inc)
         .include(&includedir)
         .files([
@@ -154,23 +156,25 @@ fn main() {
     }
 
     // --- Runtime bitcode -------------------------------------------------
-    let runtime = manifest.join("../../runtime");
     let clang = env::var("TSLLVM_CLANG")
         .map(PathBuf::from)
         .unwrap_or(bindir.join("clang"));
-    run(Command::new(&clang)
-        .args([
-            "-O2",
-            "-fPIC",
-            "-emit-llvm",
-            "-c",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-        ])
-        .arg(runtime.join("tsllvm_rt.c"))
-        .arg("-o")
-        .arg(out.join("tsllvm_rt.bc")));
+    for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
+        run(Command::new(&clang)
+            .args([
+                "-O2",
+                "-fPIC",
+                "-emit-llvm",
+                "-c",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+            ])
+            .arg(format!("-DTSV_USE_JSC={use_jsc}"))
+            .arg(runtime.join("tsllvm_rt.c"))
+            .arg("-o")
+            .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
+    }
 
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");

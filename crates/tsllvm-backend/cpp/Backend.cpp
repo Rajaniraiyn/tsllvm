@@ -63,8 +63,9 @@ extern "C" void tsllvm_free(char *p) { std::free(p); }
 /// malloc'd message (free with tsllvm_free).
 extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
-                              int optLevel, const char *outObject,
-                              const char *dumpLLVM, char **error) {
+                              int optLevel, int useJscEncoding,
+                              const char *outObject, const char *dumpLLVM,
+                              char **error) {
   std::string diags;
   llvm::raw_string_ostream diagStream(diags);
 
@@ -91,7 +92,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   pm.addPass(mlir::createMem2Reg());
   pm.addPass(mlir::createCanonicalizerPass());
   pm.addPass(mlir::createCSEPass());
-  pm.addPass(tsllvm::createDynToLLVM());
+  pm.addPass(tsllvm::createDynToLLVM(useJscEncoding != 0));
   if (mlir::failed(pm.run(*module)))
     return fail(error, "lowering failed:\n" + diags);
 

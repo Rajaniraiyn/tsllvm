@@ -4,7 +4,7 @@
 // exit status must match, and when Node dies of an uncaught error tsllvm must
 // report the same error class. A timeout on either side is a failure.
 //
-// usage: node scripts/difftest.ts [--opt N] [--tsllvm PATH] [--node PATH] [FILE...]
+// usage: node scripts/difftest.ts [--opt N] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
 
 import { globSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,11 +16,14 @@ const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     opt: { type: "string", default: "2" },
+    "value-encoding": { type: "string" },
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     node: { type: "string", default: "node" },
     timeout: { type: "string", default: "30" },
   },
 });
+const encoding = opts["value-encoding"];
+const codegen = encoding === undefined ? [] : ["-C", `value-encoding=${encoding}`];
 const timeoutMs = Number(opts.timeout) * 1000;
 
 const files = positionals.length
@@ -45,7 +48,7 @@ const work = mkdtempSync(join(tmpdir(), "tsllvm-difftest-"));
 const t0 = performance.now();
 const results = await pool(files, CPUS, async (file, i) => {
   const exe = join(work, `${i}.out`);
-  const built = await run([opts.tsllvm!, "build", file, "-o", exe, `-O${opts.opt}`], { timeoutMs: 180_000 });
+  const built = await run([opts.tsllvm!, "build", file, "-o", exe, `-O${opts.opt}`, ...codegen], { timeoutMs: 180_000 });
   if (built.code !== 0) return `compile failed:\n${built.stderr}`;
   const [want, got] = await Promise.all([
     run([opts.node!, file], { timeoutMs, env: nodeEnv }),
@@ -64,7 +67,7 @@ const results = await pool(files, CPUS, async (file, i) => {
 const failed = results.flatMap((m, i) => (m ? [[relative(ROOT, files[i]!), m] as const] : []));
 for (const [name, msg] of failed) console.log(`FAIL ${name}\n${msg}\n`);
 console.log(
-  `difftest [-O${opts.opt}]: ${files.length - failed.length}/${files.length} passed in ${((performance.now() - t0) / 1000).toFixed(1)}s`,
+  `difftest [-O${opts.opt}, ${encoding ?? "default"}]: ${files.length - failed.length}/${files.length} passed in ${((performance.now() - t0) / 1000).toFixed(1)}s`,
 );
 if (failed.length) {
   console.log(`executables kept in ${work}`);
