@@ -926,7 +926,11 @@ tsv tsllvm_rt_array_constructor(void) {
     define(as_object(array_prototype), key_constructor(), array_constructor,
            WRITABLE | CONFIGURABLE);
     install_array_intrinsics();
-    install_array_iterators();
+    define(as_object(array_prototype), well_known_iterator(),
+           (uintptr_t)&array_intrinsics[ARRAY_INTR_values].method,
+           WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
+    watch_property(as_object(array_prototype), well_known_iterator(),
+                   &array_iterable);
   }
   return array_constructor;
 }

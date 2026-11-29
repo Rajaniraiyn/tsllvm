@@ -5,10 +5,23 @@ struct IteratorOpenLowering : RtPattern<dyn::IteratorOpenOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     StringRef message = op.getMessage();
+    Value storage;
+    if (op.getPersistent()) {
+      storage = LLVM::ZeroOp::create(rw, loc, rt.ptr());
+    } else {
+      auto function = op->getParentOfType<FunctionOpInterface>();
+      if (!function)
+        return rw.notifyMatchFailure(op, "expected a function body");
+      OpBuilder::InsertionGuard guard(rw);
+      rw.setInsertionPointToStart(&function.getFunctionBody().front());
+      Value size = rt.constI64(rw, loc, TSLLVM_ITERATOR_RECORD_WORDS);
+      storage = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.i64(), size,
+                                       /*alignment=*/8);
+    }
     rw.replaceOp(op,
                  rt.call(rw, loc, "tsllvm_rt_iterator_open", rt.ptr(),
                          {adaptor.getSource(), rt.bytesPtr(rw, loc, message),
-                          rt.constI64(rw, loc, message.size())}));
+                          rt.constI64(rw, loc, message.size()), storage}));
     return success();
   }
 };

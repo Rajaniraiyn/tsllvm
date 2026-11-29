@@ -3,6 +3,8 @@
 /// that loses its dominating definition crosses one of those entries.
 static LogicalResult splitGenerator(dyn::GeneratorStartOp start) {
   auto factory = start->getParentOfType<func::FuncOp>();
+  if (!factory)
+    return start.emitOpError("expected an enclosing generator function");
   Location loc = start.getLoc();
   OpBuilder builder(factory);
   auto *context = factory.getContext();
@@ -84,7 +86,7 @@ static LogicalResult splitGenerator(dyn::GeneratorStartOp start) {
   for (const auto &[value, uses] : spills) {
     Type type = value.getType();
     auto integer = dyn_cast<IntegerType>(type);
-    if (type != refType && type != valueType &&
+    if (type != refType && type != valueType && !type.isF64() &&
         (!integer || integer.getWidth() > 64))
       return start.emitOpError("unsupported value live across suspension: ")
              << type;
@@ -144,7 +146,11 @@ static LogicalResult splitSuspensions(ModuleOp module) {
   for (auto start : generators)
     if (failed(splitGenerator(start)))
       return failure();
-  return success();
+  WalkResult orphaned = module.walk([](dyn::SuspendOp suspend) {
+    suspend.emitOpError("expected an owning generator activation");
+    return WalkResult::interrupt();
+  });
+  return failure(orphaned.wasInterrupted());
 }
 
 struct SplitSuspensionsPass

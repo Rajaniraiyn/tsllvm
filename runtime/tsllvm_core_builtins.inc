@@ -303,7 +303,6 @@ static void init_core_intrinsics(void) {
 #undef METHOD
   define_number_constants(builtin_Number);
   define_symbol_properties(builtin_Symbol, builtin_SymbolPrototype);
-  init_iterator_intrinsics();
   install_string_iterator(builtin_StringPrototype);
   define(as_object(function_prototype), well_known_hasInstance(),
          native(function_has_instance, "[Symbol.hasInstance]", 1), 0);

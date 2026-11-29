@@ -1,9 +1,9 @@
 // Synchronous iterator records are private to the activation. The JS
 // iterator and its cached next method remain distinct from this reference.
 def Dyn_IteratorOpenOp : Dyn_Op<"iterator.open"> {
-  let arguments = (ins Dyn_ValueType:$source, StrAttr:$message);
+  let arguments = (ins Dyn_ValueType:$source, StrAttr:$message, BoolAttr:$persistent);
   let results = (outs Dyn_RefType:$record);
-  let assemblyFormat = "$source `,` $message attr-dict";
+  let assemblyFormat = "$source `,` $message `,` $persistent attr-dict";
 }
 
 def Dyn_IteratorStepOp : Dyn_Op<"iterator.step"> {

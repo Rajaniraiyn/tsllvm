@@ -33,6 +33,8 @@ struct FrameSaveLowering : RtPattern<dyn::FrameSaveOp> {
     Value bits = adaptor.getValue();
     if (isa<LLVM::LLVMPointerType>(bits.getType()))
       bits = LLVM::PtrToIntOp::create(rw, loc, rt.i64(), bits);
+    else if (bits.getType().isF64())
+      bits = LLVM::BitcastOp::create(rw, loc, rt.i64(), bits);
     else if (bits.getType() != rt.i64())
       bits = LLVM::ZExtOp::create(rw, loc, rt.i64(), bits);
     rt.call(rw, loc, "tsllvm_rt_frame_store", rt.voidTy(),
@@ -54,6 +56,8 @@ struct FrameRestoreLowering : RtPattern<dyn::FrameRestoreOp> {
                 {adaptor.getFrame(), rt.constI64(rw, loc, op.getSlot())});
     if (isa<LLVM::LLVMPointerType>(type))
       bits = LLVM::IntToPtrOp::create(rw, loc, type, bits);
+    else if (type.isF64())
+      bits = LLVM::BitcastOp::create(rw, loc, type, bits);
     else if (type != rt.i64())
       bits = LLVM::TruncOp::create(rw, loc, type, bits);
     rw.replaceOp(op, bits);

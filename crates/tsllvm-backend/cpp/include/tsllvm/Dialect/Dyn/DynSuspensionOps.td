@@ -37,14 +37,16 @@ def Dyn_FrameRefOp : Dyn_Op<"frame.ref"> {
   let assemblyFormat = "$owner attr-dict";
 }
 
+def Dyn_FrameSlotType : AnyTypeOf<[Dyn_ValueType, Dyn_RefType, AnyInteger, F64]>;
+
 def Dyn_FrameSaveOp : Dyn_Op<"frame.save"> {
-  let arguments = (ins Dyn_RefType:$frame, AnyType:$value, I64Attr:$slot);
+  let arguments = (ins Dyn_RefType:$frame, Dyn_FrameSlotType:$value, I64Attr:$slot);
   let assemblyFormat = "$frame `,` $value `,` $slot attr-dict `:` type($value)";
 }
 
 def Dyn_FrameRestoreOp : Dyn_Op<"frame.restore"> {
   let arguments = (ins Dyn_RefType:$frame, I64Attr:$slot);
-  let results = (outs AnyType:$result);
+  let results = (outs Dyn_FrameSlotType:$result);
   let assemblyFormat = "$frame `,` $slot attr-dict `:` type($result)";
 }
 

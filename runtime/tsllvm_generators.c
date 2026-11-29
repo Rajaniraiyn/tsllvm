@@ -26,9 +26,10 @@ static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
     const char *method = kind == RESUME_NEXT    ? "next"
                          : kind == RESUME_THROW ? "throw"
                                                 : "return";
-    return PROPERTY_ERROR(ascii("Method [Generator]."), ascii(method),
+    return PROPERTY_ERROR(ascii("Method [Generator].prototype."), ascii(method),
                           ascii(" called on incompatible receiver "),
-                          diagnostic_value(receiver));
+                          is_array(receiver) ? ascii("[object Array]")
+                                             : diagnostic_value(receiver));
   }
   tsgenerator *generator = (tsgenerator *)as_object(receiver);
   tsresume_frame *frame = &generator->frame;
@@ -72,7 +73,7 @@ GENERATOR_METHOD(throw, RESUME_THROW)
 static void init_generator_intrinsics(void) {
   if (generator_prototype)
     return;
-  init_intrinsics();
+  init_iterator_intrinsics();
   generator_function_prototype =
       object_new(function_prototype, TSV_HEAP_OBJECT);
   generator_prototype = object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);

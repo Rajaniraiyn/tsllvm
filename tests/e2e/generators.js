@@ -81,3 +81,48 @@ function* live(start) {
 }
 const counting = live(10);
 console.log(counting.next().value, counting.next(2).value, counting.next(3).value, counting.next(4).value);
+
+const forwarded = { get done() { console.log("read delegated done"); return false; }, value: 12 };
+const custom = {
+  [Symbol.iterator]() {
+    return {
+      next(value) {
+        console.log("delegated next", arguments.length, value);
+        return forwarded;
+      },
+      throw(value) {
+        console.log("delegated throw", value);
+        return { done: true, value: 13 };
+      },
+      return(value) {
+        console.log("delegated return", value);
+        return { done: true, value: 14 };
+      },
+    };
+  },
+};
+function* forward() {
+  return (yield* custom) + 1;
+}
+const throwing = forward();
+console.log("identity", throwing.next(5) === forwarded);
+console.log(throwing.throw(9).value);
+const returning = forward();
+returning.next();
+console.log(returning.return(7).value);
+try {
+  outer().next.call({});
+} catch (error) {
+  console.log(error.name, error.message);
+}
+
+function* delegateArray() {
+  yield* [1, 2];
+}
+const noThrow = delegateArray();
+console.log(noThrow.next().value);
+try {
+  noThrow.throw("x");
+} catch (error) {
+  console.log(error.name, error.message, noThrow.next().done);
+}

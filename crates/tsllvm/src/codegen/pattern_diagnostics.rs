@@ -11,20 +11,23 @@ pub(super) enum PatternOrigin<'e, 'a> {
 
 impl PatternOrigin<'_, '_> {
     pub(super) fn iterator_message(self) -> String {
-        let label = match self {
-            Self::Expression(expr)
-                if matches!(
-                    unwrap(expr),
-                    Expression::Identifier(_) | Expression::StaticMemberExpression(_)
-                ) =>
-            {
-                expression_label(expr)
-            }
-            Self::Iteration => ".for".into(),
-            _ => String::new(),
-        };
-        // The runtime supplies the value-dependent wording for anonymous inputs.
-        mlir_str(format!(":{label}").as_bytes())
+        match self {
+            Self::Expression(expr) => match unwrap(expr) {
+                Expression::Identifier(_)
+                | Expression::NumericLiteral(_)
+                | Expression::BooleanLiteral(_) => iterator_expression_message(expr),
+                Expression::CallExpression(call) => mlir_str(
+                    format!(
+                        "{} is not a function or its return value is not iterable",
+                        expression_label(&call.callee)
+                    )
+                    .as_bytes(),
+                ),
+                _ => mlir_str(b":"),
+            },
+            Self::Iteration => mlir_str(b".for is not iterable"),
+            _ => mlir_str(b":"),
+        }
     }
 
     fn label(self, primitive: &str) -> String {
@@ -39,10 +42,22 @@ impl PatternOrigin<'_, '_> {
     }
 }
 
-fn expression_label(expr: &Expression<'_>) -> String {
+pub(super) fn iterator_expression_message(expr: &Expression<'_>) -> String {
+    let message = match unwrap(expr) {
+        Expression::CallExpression(call) => format!(
+            "{} is not a function or its return value is not iterable",
+            expression_label(&call.callee)
+        ),
+        expression => format!("{} is not iterable", expression_label(expression)),
+    };
+    mlir_str(message.as_bytes())
+}
+
+pub(super) fn expression_label(expr: &Expression<'_>) -> String {
     match unwrap(expr) {
         Expression::Identifier(id) => id.name.as_str().into(),
         Expression::NullLiteral(_) => "null".into(),
+        Expression::BooleanLiteral(boolean) => boolean.value.to_string(),
         Expression::ThisExpression(_) => "this".into(),
         Expression::StaticMemberExpression(member) => {
             format!(

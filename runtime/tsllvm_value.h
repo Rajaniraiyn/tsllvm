@@ -2,6 +2,9 @@
 #ifndef TSLLVM_VALUE_H
 #define TSLLVM_VALUE_H
 
+// Native storage for a synchronous IteratorRecord.
+#define TSLLVM_ITERATOR_RECORD_WORDS 5
+
 #include <stdint.h>
 
 #define TSV_CANONICAL_NAN 0x7FF8000000000000ULL

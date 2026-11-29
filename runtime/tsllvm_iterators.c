@@ -28,6 +28,7 @@ static tsv builtin_IteratorPrototype, array_iterator_prototype,
     string_iterator_prototype;
 static tswatchpoint array_iterable, array_iterator_next, iterator_identity_cell;
 static tsstr *well_known_iterator(void);
+static void init_iterator_intrinsics(void);
 
 STATIC_STR(key_next, "next")
 STATIC_STR(key_done, "done")
@@ -67,6 +68,7 @@ static tsv iterator_identity(tsv self __attribute__((unused)),
 }
 
 static tsv array_iterator_create(tsv receiver, tsiteration kind) {
+  init_iterator_intrinsics();
   tsv source = is_object(receiver) ? receiver : box_primitive(receiver);
   return source == TSV_EXCEPTION ? source : native_iterator(source, 0, kind);
 }
@@ -99,9 +101,10 @@ static tsv array_next(tsv self __attribute__((unused)), tsv receiver,
   if (!is_plain_object(receiver) ||
       as_object(receiver)->header.kind != TSV_HEAP_NATIVE_ITERATOR ||
       ((tsnative_iterator *)as_object(receiver))->kind == ITER_STRING) {
-    type_error(
-        "Method Array Iterator.prototype.next called on incompatible receiver");
-    return TSV_EXCEPTION;
+    return PROPERTY_ERROR(ascii("Method Array Iterator.prototype.next called "
+                                "on incompatible receiver "),
+                          is_array(receiver) ? ascii("[object Array]")
+                                             : diagnostic_value(receiver));
   }
   tsnative_iterator *iterator = (tsnative_iterator *)as_object(receiver);
   tsv source = iterator->source;
@@ -138,6 +141,7 @@ static tsv string_iterator(tsv self __attribute__((unused)), tsv receiver,
     type_error("String.prototype[Symbol.iterator] called on null or undefined");
     return TSV_EXCEPTION;
   }
+  init_iterator_intrinsics();
   tsstr *source = to_string(receiver);
   return source ? native_iterator(from_str(source), 0, ITER_STRING)
                 : TSV_EXCEPTION;
@@ -150,9 +154,10 @@ static tsv string_next(tsv self __attribute__((unused)), tsv receiver,
   if (!is_plain_object(receiver) ||
       as_object(receiver)->header.kind != TSV_HEAP_NATIVE_ITERATOR ||
       ((tsnative_iterator *)as_object(receiver))->kind != ITER_STRING) {
-    type_error("Method String Iterator.prototype.next called on incompatible "
-               "receiver");
-    return TSV_EXCEPTION;
+    return PROPERTY_ERROR(ascii("Method String Iterator.prototype.next called "
+                                "on incompatible receiver "),
+                          is_array(receiver) ? ascii("[object Array]")
+                                             : diagnostic_value(receiver));
   }
   tsnative_iterator *iterator = (tsnative_iterator *)as_object(receiver);
   if (iterator->source == TSV_UNDEFINED)
@@ -193,11 +198,26 @@ static bool iterator_from_method(tsiterator_record *record, tsv source,
   return true;
 }
 
+static void iterator_bad_value(tsv value) {
+  tsstr *kind =
+      value == TSV_NULL        ? ascii("object null")
+      : value == TSV_UNDEFINED ? ascii("undefined")
+      : is_object(value)       ? ascii("object")
+      : is_num(value)    ? str_concat(ascii("number "), diagnostic_value(value))
+      : is_symbol(value) ? ascii("symbol")
+      : is_str(value) ? ascii("string")
+                      : str_concat(ascii("boolean "), diagnostic_value(value));
+  PROPERTY_ERROR(
+      kind,
+      ascii(" is not iterable (cannot read property Symbol(Symbol.iterator))"));
+}
+
 static bool iterator_open(tsiterator_record *record, tsv source,
                           const char *message, int64_t length) {
-  init_intrinsics();
-  if (!(length == 6 && memcmp(message, "@yield", 6) == 0) && is_array(source) &&
-      array_iterable.valid && array_iterator_next.valid &&
+  init_iterator_intrinsics();
+  bool delegate = length == 6 && memcmp(message, "@yield", 6) == 0;
+  if (!delegate && is_array(source) && array_iterable.valid &&
+      array_iterator_next.valid &&
       as_object(source)->properties.prototype == array_prototype &&
       own_slot(as_object(source), well_known_iterator()) == MISSING_SLOT) {
     tsarray *array = (tsarray *)as_object(source);
@@ -210,33 +230,16 @@ static bool iterator_open(tsiterator_record *record, tsv source,
   if (method == TSV_EXCEPTION)
     return false;
   if (!is_function(method)) {
-    if (length == 5 && memcmp(message, "@call", 5) == 0) {
+    if (length >= 6 && memcmp(message, "@call ", 6) == 0) {
       if (nullish(source))
-        PROPERTY_ERROR(diagnostic_value(source),
+        PROPERTY_ERROR(str_from_wtf8((const uint8_t *)message + 6, length - 6),
                        ascii(" is not iterable (cannot read property "),
                        diagnostic_value(source), ascii(")"));
       else
         type_error("Spread syntax requires ...iterable[Symbol.iterator] to be "
                    "a function");
-    } else if (length == 6 && memcmp(message, "@yield", 6) == 0) {
-      PROPERTY_ERROR(ascii("yield* (intermediate value) is not iterable"));
-    } else if (length && message[0] == ':') {
-      tsstr *label =
-          length > 1 ? str_from_wtf8((const uint8_t *)message + 1, length - 1)
-                     : NULL;
-      if (nullish(source) || !label) {
-        const char *kind = source == TSV_NULL        ? "object null"
-                           : source == TSV_UNDEFINED ? "undefined"
-                           : is_object(source)       ? "object"
-                           : is_num(source)          ? "number"
-                           : is_symbol(source)       ? "symbol"
-                           : is_str(source)          ? "string"
-                                                     : "boolean";
-        PROPERTY_ERROR(ascii(kind), ascii(" is not iterable (cannot read "
-                                          "property Symbol(Symbol.iterator))"));
-      } else {
-        PROPERTY_ERROR(label, ascii(" is not iterable"));
-      }
+    } else if (delegate || (length == 1 && message[0] == ':')) {
+      iterator_bad_value(source);
     } else {
       tsllvm_rt_throw_error("TypeError", 9, message, length);
     }
@@ -323,14 +326,20 @@ static tsv iterator_close_throw(tsiterator_record *record, tsv exception) {
   return TSV_EXCEPTION;
 }
 
+_Static_assert(sizeof(tsiterator_record) ==
+                   TSLLVM_ITERATOR_RECORD_WORDS * sizeof(uint64_t),
+               "iterator record size does not match the compiler ABI");
+
 tsiterator_record *tsllvm_rt_iterator_open(tsv source, const char *message,
-                                           int64_t length) {
+                                           int64_t length,
+                                           tsiterator_record *storage) {
   tsiterator_record record;
   if (!iterator_open(&record, source, message, length))
     return NULL;
-  tsiterator_record *result = heap_alloc(sizeof *result);
-  *result = record;
-  return result;
+  if (!storage)
+    storage = heap_alloc(sizeof *storage);
+  *storage = record;
+  return storage;
 }
 
 tsv tsllvm_rt_iterator_step(tsiterator_record *record, uint64_t read_value) {
@@ -364,8 +373,13 @@ tsv tsllvm_rt_iterator_collect(tsiterator_record *record) {
 }
 
 static void init_iterator_intrinsics(void) {
-  array_iterator_prototype = object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
-  string_iterator_prototype = object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
+  if (array_iterator_prototype)
+    return;
+  init_intrinsics();
+  array_iterator_prototype =
+      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
+  string_iterator_prototype =
+      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
   define(as_object(array_iterator_prototype), key_next(),
          native(array_next, "next", 0), WRITABLE | CONFIGURABLE);
   define(as_object(string_iterator_prototype), key_next(),
@@ -378,19 +392,10 @@ static void init_iterator_intrinsics(void) {
                  &array_iterator_next);
 }
 
-static void install_array_iterators(void) {
-  uint64_t slot = own_slot(as_object(array_prototype), ascii("values"));
-  define(as_object(array_prototype), well_known_iterator(),
-         get_own(as_object(array_prototype), slot, array_prototype),
-         WRITABLE | CONFIGURABLE);
-  watch_property(as_object(array_prototype), well_known_iterator(),
-                 &array_iterable);
-}
-
 static void install_string_iterator(tsv prototype) {
-  define(as_object(prototype), well_known_iterator(),
-         native(string_iterator, "[Symbol.iterator]", 0),
-         WRITABLE | CONFIGURABLE);
+  static tsnative_method method = {"[Symbol.iterator]", 0, string_iterator, 0};
+  define(as_object(prototype), well_known_iterator(), (uintptr_t)&method,
+         WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
 }
 
 tsv tsllvm_rt_array_spread(tsv target, tsv source, const char *message,
@@ -432,8 +437,13 @@ static tsv array_from(tsv self __attribute__((unused)), tsv receiver,
     return TSV_EXCEPTION;
   }
   uint64_t length = 0;
-  if (!iterable && !array_length_of(source, &length, "Array.from"))
-    return TSV_EXCEPTION;
+  if (!iterable) {
+    if (!is_object(source))
+      source = box_primitive(source);
+    if (source == TSV_EXCEPTION ||
+        !array_length_of(source, &length, "Array.from"))
+      return TSV_EXCEPTION;
+  }
   tsv result = array_form_result(receiver, length, iterable);
   if (result == TSV_EXCEPTION)
     return result;

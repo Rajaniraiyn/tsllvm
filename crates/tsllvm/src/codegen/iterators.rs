@@ -12,7 +12,13 @@ impl FnGen<'_, '_, '_> {
         for argument in arguments {
             if let Argument::SpreadElement(spread) = argument {
                 let source = self.expr(&spread.argument)?;
-                let label = mlir_str(b"@call");
+                let label = mlir_str(
+                    format!(
+                        "@call {}",
+                        pattern_diagnostics::expression_label(&spread.argument)
+                    )
+                    .as_bytes(),
+                );
                 self.checked_object_op(format!("dyn.array.spread {list}, {source}, {label}"));
             } else {
                 let value = self.expr(argument.to_expression())?;
@@ -49,7 +55,10 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn iterator_open(&mut self, source: &str, message: &str) -> String {
-        let record = self.op(format!("dyn.iterator.open {source}, {message}"));
+        let persistent = self.m.fns[self.idx].is_generator();
+        let record = self.op(format!(
+            "dyn.iterator.open {source}, {message}, {persistent}"
+        ));
         let status = self.op("dyn.console.status".into());
         self.check_builtin_exception(&status);
         record
@@ -70,12 +79,6 @@ impl FnGen<'_, '_, '_> {
         self.flow.new_object(self.value_flow(&array));
         self.flow.seed(self.value_flow(&array), Fact::Array);
         array
-    }
-
-    pub(super) fn iterator_message(&self, span: Span) -> String {
-        let mut text = self.m.source.as_bytes()[span.start as usize..span.end as usize].to_vec();
-        text.extend_from_slice(b" is not iterable");
-        mlir_str(&text)
     }
 
     pub(super) fn for_of(&mut self, node: &ForOfStatement<'_>, labels: Vec<String>) -> Result<()> {
@@ -103,7 +106,7 @@ impl FnGen<'_, '_, '_> {
             Some(source) => source,
             None => self.expr(&node.right)?,
         };
-        let message = self.iterator_message(unwrap(&node.right).span());
+        let message = pattern_diagnostics::iterator_expression_message(&node.right);
         let record = self.iterator_open(&source, &message);
         let next = self.block();
         let body = self.block();

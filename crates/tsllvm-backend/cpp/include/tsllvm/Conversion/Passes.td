@@ -25,7 +25,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
     Option<"forceIntrinsicMiss", "force-intrinsic-miss", "bool", "false",
            "Take the generic path at guarded native call sites">
   ];
-  let dependentDialects = ["::mlir::LLVM::LLVMDialect"];
+  let dependentDialects = ["::mlir::LLVM::LLVMDialect", "::mlir::arith::ArithDialect",
+                           "::mlir::cf::ControlFlowDialect", "::mlir::func::FuncDialect"];
 }
 
 #endif // TSLLVM_CONVERSION_PASSES_TD
