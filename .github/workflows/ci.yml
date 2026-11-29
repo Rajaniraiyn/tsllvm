@@ -113,6 +113,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: mise run difftest:encodings
 
+  test262-exec:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' || github.event_name != 'pull_request'
+    uses: ./.github/workflows/test262-exec.yml
+    with:
+      shard: 1/64
+      base-sha: ${{ github.event.pull_request.base.sha }}
+
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows == 'true' || github.event_name != 'pull_request'
@@ -128,7 +136,7 @@ jobs:
   # Single required status check. Skipped jobs count as success.
   ci-ok:
     if: always()
-    needs: [changes, frontend, compiler, workflows]
+    needs: [changes, frontend, compiler, test262-exec, workflows]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

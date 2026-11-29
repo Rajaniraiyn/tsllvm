@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Outcome } from "./lib.ts";
+import { compileResult, programFor, runtimeResult } from "./test262-exec-case.ts";
+import { summarize } from "./test262-exec-report.ts";
+import { parseMeta } from "./test262-meta.ts";
+import { variants } from "./test262-suite.ts";
+
+function outcome(code: number | null, { stdout = "", stderr = "", timedOut = false } = {}): Outcome {
+  return { code, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr), timedOut, truncated: false };
+}
+
+test("assembles harness files in evaluation order and preserves raw source", () => {
+  const source = '// prelude\n/*---\nflags: [onlyStrict, async]\nincludes:\n  - a.js\n  - dir/b.js\n---*/\nx();';
+  const meta = parseMeta(source);
+  assert.deepEqual(variants(meta).map(([mode]) => mode), ["strict"]);
+  const program = programFor(source, meta, true, String);
+  assert.match(program, /^"use strict";\n;\nassert\.js\n;\nsta\.js\n;\nObject\.defineProperty\(globalThis, "print"/);
+  assert.ok(program.endsWith(["doneprintHandle.js", "a.js", "dir/b.js", source].join("\n;\n")));
+  const raw = "#!hashbang\r\n/*---\r\nflags: [module, raw]\r\n---*/\r\n";
+  assert.deepEqual(variants(parseMeta(raw)), [["module", { module: true, strict: false }]]);
+  assert.equal(programFor(raw, parseMeta(raw), false, () => assert.fail("raw loaded a harness")), raw);
+  assert.deepEqual(variants(parseMeta("/*---\nflags: [noStrict]\n---*/")).map(([mode]) => mode), ["sloppy"]);
+  assert.deepEqual(variants(parseMeta("")).map(([mode]) => mode), ["sloppy", "strict"]);
+});
+
+test("negative results require a matching type and phase", () => {
+  const negative = (phase: string) => parseMeta(`/*---\nnegative:\n  phase: ${phase}\n  type: SyntaxError\n---*/`);
+  const generic = outcome(1, { stderr: "test.mjs:2:3: SyntaxError: invalid syntax\n" });
+  const uncaught = outcome(1, { stderr: "Uncaught SyntaxError: invalid syntax\n" });
+  const resolution = outcome(1, { stderr: "ResolutionError: SyntaxError: missing export\n" });
+  assert.equal(compileResult(generic, negative("resolution"))?.category, "fail");
+  assert.equal(compileResult(resolution, negative("runtime"))?.category, "fail");
+  assert.equal(compileResult(resolution, negative("resolution"))?.category, "pass");
+  assert.equal(compileResult(outcome(0), negative("resolution"))?.category, "fail");
+  assert.equal(compileResult(outcome(0), negative("runtime")), undefined);
+  assert.equal(runtimeResult(uncaught, negative("runtime")).category, "pass");
+  assert.equal(runtimeResult(generic, negative("runtime")).category, "fail");
+  assert.equal(runtimeResult(outcome(0, { stderr: uncaught.stderr.toString() }), negative("runtime")).category, "fail");
+});
+
+test("async completion requires a successful exit and the harness marker", () => {
+  const meta = parseMeta("/*---\nflags: [async]\n---*/");
+  const success = "Test262:AsyncTestComplete\n";
+  assert.equal(runtimeResult(outcome(0), meta).category, "timeout");
+  assert.equal(runtimeResult(outcome(0, { stdout: success }), meta).category, "pass");
+  assert.equal(runtimeResult(outcome(0, { stdout: success + "Test262:AsyncTestFailure:Error: oops\n" }), meta).category, "fail");
+  assert.equal(runtimeResult(outcome(1, { stdout: success }), meta).category, "fail");
+  assert.equal(runtimeResult(outcome(null), meta).category, "crash");
+  assert.equal(compileResult(outcome(null, { timedOut: true }), meta)?.category, "timeout");
+});
+
+test("reports count unsupported diagnostics by variant and directory", () => {
+  const meta = parseMeta("");
+  const stderr = "source.js:2:5: not supported yet: object literals\n";
+  const result = compileResult(outcome(1, { stderr }), meta)!;
+  assert.deepEqual(result, { category: "compile-unsupported", detail: "object literals" });
+  assert.equal(compileResult(outcome(null, { stderr }), meta)?.category, "crash");
+  const report = summarize([
+    { id: "language/foo.js:sloppy", ...result },
+    { id: "language/foo.js:strict", ...result },
+    { id: "built-ins/bar.js:sloppy", category: "pass" },
+  ], [], "rev", "Shard 1/1");
+  assert.equal(report.byDirectory.language!["compile-unsupported"], 2);
+  assert.equal(report.totals.pass, 1);
+  assert.deepEqual(report.unsupportedConstructs, [{ construct: "object literals", count: 2 }]);
+});

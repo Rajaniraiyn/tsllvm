@@ -1,0 +1,162 @@
+// Execute the pinned Test262 suite with the native compiler. The baseline stores
+// passing variants. Partial runs always include in-scope baseline variants.
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { CPUS, pool, ROOT, run } from "./lib.ts";
+import { compileResult, programFor, runtimeResult } from "./test262-exec-case.ts";
+import { type CaseResult, markdown, summarize } from "./test262-exec-report.ts";
+import { type Meta, parseMeta } from "./test262-meta.ts";
+import { fetchTest262, inShard, variants } from "./test262-suite.ts";
+
+const { values: opts, positionals: prefixes } = parseArgs({
+  allowPositionals: true,
+  options: {
+    tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
+    shard: { type: "string", default: "1/1" },
+    "update-baseline": { type: "boolean" },
+  },
+});
+const [index, count] = opts.shard!.split("/").map(Number) as [number, number];
+if (!/^\d+\/\d+$/.test(opts.shard!) || !Number.isSafeInteger(count) || index < 1 || index > count)
+  throw new Error("--shard must be I/N with 1 <= I <= N");
+if (opts["update-baseline"] && (count !== 1 || prefixes.length))
+  throw new Error("--update-baseline needs a full, unsharded run");
+
+const t0 = performance.now();
+const compiler = resolve(opts.tsllvm!);
+const baselinePath = join(ROOT, "conformance/test262-exec.txt");
+const baseline = new Set(readFileSync(baselinePath, "utf8").split(/\r?\n/).filter((line) => line && !line.startsWith("#")));
+const outDir = join(ROOT, "out");
+const test262 = await fetchTest262();
+const revision = readFileSync(join(test262, ".revision"), "utf8").trim();
+const testDir = join(test262, "test");
+const allFiles = globSync("**/*", { cwd: testDir, withFileTypes: true }).filter((entry) => entry.isFile());
+const anchor = createHash("sha256").update(JSON.stringify([
+  "test262-exec-v1", revision, compiler, process.platform, process.arch,
+  process.env.TSLLVM_CC, process.env.PATH, process.env.LD_LIBRARY_PATH,
+]));
+for await (const chunk of createReadStream(compiler)) anchor.update(chunk);
+
+interface Case {
+  id: string;
+  path: string;
+  input: string;
+  meta: Meta;
+  module: boolean;
+  strict: boolean;
+}
+const inScope = (rel: string) => prefixes.length === 0 || prefixes.some((prefix) => rel.startsWith(prefix));
+const cases: Case[] = [];
+const files = allFiles.map((entry) => relative(testDir, join(entry.parentPath, entry.name))).sort();
+for (const rel of files) {
+  if (!rel.endsWith(".js") || basename(rel).includes("_FIXTURE") || !inScope(rel)) continue;
+  const meta = parseMeta(readFileSync(join(testDir, rel), "utf8"));
+  if (meta.negativePhase === "parse" || meta.negativePhase === "early") continue;
+  if (meta.negativePhase && meta.negativePhase !== "runtime" && meta.negativePhase !== "resolution")
+    throw new Error(`unknown negative phase in ${rel}: ${meta.negativePhase}`);
+  if (meta.negativePhase && !meta.negativeType) throw new Error(`missing negative type in ${rel}`);
+  for (const [mode, { strict, module }] of variants(meta)) {
+    const id = `${rel}:${mode}`;
+    if (!baseline.has(id) && !inShard(id, index, count)) continue;
+    const input = join(mode, module ? rel.replace(/\.js$/, ".mjs") : rel);
+    cases.push({ id, path: rel, input, meta, module, strict });
+  }
+}
+if (!cases.length) throw new Error("no execution variants matched");
+
+const cache = join(ROOT, ".cache/test262-exec");
+mkdirSync(cache, { recursive: true });
+mkdirSync(outDir, { recursive: true });
+const work = mkdtempSync(join(cache, "run-"));
+const harnessCache = new Map<string, string>();
+const runOptions = { maxOutputBytes: 256 * 1024, killGroup: true };
+let cacheHits = 0;
+let results: CaseResult[];
+try {
+  // Preserve relative module fixture paths, including JSON and binary assets.
+  for (const fixture of files.filter((file) => basename(file).includes("_FIXTURE"))) {
+    const path = join(testDir, fixture);
+    anchor.update(fixture).update("\0").update(readFileSync(path)).update("\0");
+    for (const mode of ["sloppy", "strict", "module"]) {
+      const staged = join(work, mode, fixture);
+      mkdirSync(dirname(staged), { recursive: true });
+      symlinkSync(path, staged);
+    }
+  }
+  const context = anchor.digest("hex");
+  for (const c of cases) mkdirSync(dirname(join(work, c.input)), { recursive: true });
+  results = await pool(cases, CPUS, execute);
+  async function execute(c: Case): Promise<CaseResult> {
+    const { id, meta } = c;
+    const source = await readFile(join(testDir, c.path), "utf8");
+    const program = programFor(source, meta, c.strict, (name) => {
+      if (!harnessCache.has(name)) harnessCache.set(name, readFileSync(join(test262, "harness", name), "utf8"));
+      return harnessCache.get(name)!;
+    });
+    const key = createHash("sha256").update(context).update(c.input).update("\0").update(program).digest("hex");
+    const entry = join(cache, key.slice(0, 2), key.slice(2));
+    const executable = `${entry}.exe`;
+    const rejected = `${entry}.unsupported`;
+    if (existsSync(rejected)) {
+      cacheHits++;
+      return { id, category: "compile-unsupported", detail: await readFile(rejected, "utf8") };
+    }
+    if (existsSync(executable)) {
+      cacheHits++;
+    } else {
+      const input = join(work, c.input);
+      const moduleAlias = c.module ? input.replace(/\.mjs$/, ".js") : undefined;
+      const built = `${input}.exe`;
+      try {
+        await writeFile(input, program);
+        if (moduleAlias) symlinkSync(basename(input), moduleAlias);
+        const outcome = await run([compiler, "build", input, "-o", built], { ...runOptions, timeoutMs: 30_000 });
+        if (outcome.code === 2) throw new Error(`cannot run tsllvm build: ${outcome.stderr}`);
+        const result = compileResult(outcome, meta);
+        if (!result || result.category === "compile-unsupported") {
+          mkdirSync(dirname(entry), { recursive: true });
+          if (result) {
+            await writeFile(built, result.detail!);
+            await rename(built, rejected);
+          } else {
+            await rename(built, executable);
+          }
+        }
+        if (result) return { id, ...result };
+      } finally {
+        await Promise.all([
+          rm(input, { force: true }),
+          rm(built, { force: true }),
+          moduleAlias && rm(moduleAlias, { force: true }),
+        ]);
+      }
+    }
+    return { id, ...runtimeResult(await run([executable], { ...runOptions, cwd: work, timeoutMs: 5_000 }), meta) };
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+
+const passed = new Set(results.filter((result) => result.category === "pass").map(({ id }) => id));
+const regressions = [...baseline].filter((id) => inScope(id) && !passed.has(id)).sort();
+const scope = [`Shard ${opts.shard}`, ...prefixes].join(" · ");
+const report = summarize(results, regressions, revision, scope);
+const reportPath = join(outDir, `test262-exec-${index}of${count}`);
+await writeFile(`${reportPath}.json`, JSON.stringify(report, null, 2) + "\n");
+const summary = markdown(report);
+await writeFile(`${reportPath}.md`, summary);
+console.log(summary);
+console.log(`${cacheHits} cached builds in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+
+if (opts["update-baseline"] && !regressions.length) {
+  const tmp = `${baselinePath}.${process.pid}.tmp`;
+  await writeFile(tmp, "# Passing Test262 execution variants\n" + [...passed].sort().map((id) => id + "\n").join(""));
+  await rename(tmp, baselinePath);
+}
+if (regressions.length) {
+  for (const id of regressions) console.error(`REGRESSION: ${id}`);
+  process.exitCode = 1;
+}

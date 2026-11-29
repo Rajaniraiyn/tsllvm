@@ -1,0 +1,72 @@
+name: Test262 execution
+
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      shard:
+        description: Deterministic execution shard, written as I/N
+        type: string
+      base-sha:
+        description: Base commit for checking the ratchet in a pull request
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+
+jobs:
+  execute:
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.shard && 8 || 60 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-llvm
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: rust node
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: compiler
+          save-if: ${{ github.ref == 'refs/heads/main' && !inputs.shard }}
+      - name: Check the Test262 execution baseline only grows
+        if: inputs.base-sha
+        env:
+          BASE_SHA: ${{ inputs.base-sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          baseline=conformance/test262-exec.txt
+          if git cat-file -e "$BASE_SHA:$baseline"; then
+            git show "$BASE_SHA:$baseline" > "$RUNNER_TEMP/test262-exec-base.txt"
+            removed=$(LC_ALL=C comm -23 \
+              <(sed '/^#/d; /^$/d' "$RUNNER_TEMP/test262-exec-base.txt" | LC_ALL=C sort -u) \
+              <(sed '/^#/d; /^$/d' "$baseline" | LC_ALL=C sort -u))
+            if [[ -n "$removed" ]]; then
+              printf 'Removed passing Test262 variants:\n%s\n' "$removed"
+              exit 1
+            fi
+          fi
+      - name: Cache test262
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/test262
+          key: test262-${{ hashFiles('conformance/test262.revision') }}
+      - name: Run Test262 execution conformance
+        timeout-minutes: ${{ inputs.shard && 3 || 50 }}
+        env:
+          SHARD: ${{ inputs.shard || '1/1' }}
+        run: mise run test262:exec -- --shard "$SHARD"
+      - name: Upload Test262 execution report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.shard && 'test262-exec-shard' || 'test262-exec-full' }}
+          path: |
+            out/test262-exec-*.json
+            out/test262-exec-*.md

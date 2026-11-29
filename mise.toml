@@ -57,6 +57,11 @@ description = "test262 parse-phase conformance (front end only, no LLVM)"
 depends = ["build:frontend"]
 run = "node scripts/test262.ts"
 
+[tasks."test262:exec"]
+description = "Run native Test262 execution conformance and check the expected-pass baseline"
+depends = ["build"]
+run = "node scripts/test262-exec.ts"
+
 [tasks.difftest]
 description = "Compile tests/e2e natively and compare against Node.js at -O2 and -O0"
 depends = ["build"]
@@ -64,7 +69,7 @@ run = ["node scripts/difftest.ts", "node scripts/difftest.ts --opt 0"]
 
 [tasks.ci]
 description = "Everything CI runs"
-depends = ["lint", "test", "test262", "difftest:encodings"]
+depends = ["lint", "test", "test262", "test262:exec", "difftest:encodings"]
 
 [tasks."difftest:encodings"]
 description = "Compare both value encodings against Node.js at -O2 and -O0"
