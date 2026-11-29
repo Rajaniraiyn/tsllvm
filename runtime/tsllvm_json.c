@@ -33,9 +33,18 @@ static tsv json_property(json_writer *writer, tsv holder, tsstr *key) {
     value = as_function(writer->replacer)
                 ->code(writer->replacer, holder, args, 2, TSV_UNDEFINED);
   }
+  tsv raw = unbox(value);
+  if (is_object(value)) {
+    if (is_num(raw))
+      value = tsllvm_rt_unary_plus(value);
+    else if (is_str(raw))
+      value = tsllvm_rt_unary_tostring(value);
+    else if (raw == TSV_TRUE || raw == TSV_FALSE || is_bigint(raw))
+      value = raw;
+  }
   if (is_bigint(value))
     return big_error("TypeError", "Do not know how to serialize a BigInt");
-  return is_function(value) ? TSV_UNDEFINED : value;
+  return is_function(value) || is_symbol(value) ? TSV_UNDEFINED : value;
 }
 
 static void json_indent(json_writer *writer, unsigned depth) {
@@ -174,15 +183,4 @@ static tsv json_stringify(tsv self __attribute__((unused)),
   free(writer.keys);
   dispose_line(&line);
   return result;
-}
-
-tsv tsllvm_rt_json_object(void) {
-  static tsv object;
-  static tsnative_method stringify = {"stringify", 3, json_stringify, 0};
-  if (!object) {
-    object = tsllvm_rt_object_new();
-    define(as_object(object), ascii(stringify.name), (uintptr_t)&stringify,
-           WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
-  }
-  return object;
 }

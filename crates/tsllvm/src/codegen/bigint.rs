@@ -10,13 +10,6 @@ impl FnGen<'_, '_, '_> {
         value
     }
 
-    pub(super) fn bigint_constructor(&mut self) -> String {
-        let value = self.op("dyn.bigint.constructor".into());
-        self.flow
-            .seed(self.value_flow(&value), Fact::BigIntConstructor);
-        value
-    }
-
     pub(super) fn numeric_update(&mut self, operator: UpdateOperator, value: &str) -> String {
         let kind = match operator {
             UpdateOperator::Increment => "inc",
@@ -26,11 +19,19 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn propagate_bigint(&mut self, operand: &str, result: &str) {
+        self.propagate_bigint_as(operand, result, Fact::BigInt);
+    }
+
+    pub(super) fn propagate_boxed_bigint(&mut self, operand: &str, result: &str) {
+        self.propagate_bigint_as(operand, result, Fact::BoxedBigInt);
+    }
+
+    fn propagate_bigint_as(&mut self, operand: &str, result: &str, fact: Fact) {
         let result = self.value_flow(result);
         self.flow
             .bigint_edges
             .entry(self.value_flow(operand))
             .or_default()
-            .push(result);
+            .push((result, fact));
     }
 }

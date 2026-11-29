@@ -2,12 +2,13 @@
 
 static tsv bigint_conversion_error(unsigned error, tsv value) {
   bool number = error == RANGE_ERROR;
-  tsstr *text = to_string(value);
+  tsstr *text = diagnostic_value(value);
   const char *prefix = number ? "The number " : "Cannot convert ";
   const char *suffix =
       number ? " cannot be converted to a BigInt because it is not an integer"
              : " to a BigInt";
-  tsstr *message = str_concat(str_concat(ascii(prefix), text), ascii(suffix));
+  tsstr *start = str_concat(ascii(prefix), text);
+  tsstr *message = start ? str_concat(start, ascii(suffix)) : NULL;
   if (!message)
     return TSV_EXCEPTION;
   tsllvm_rt_error_constructor(error);
@@ -16,7 +17,7 @@ static tsv bigint_conversion_error(unsigned error, tsv value) {
 }
 
 static tsv bigint_convert(tsv value, bool allow_number) {
-  value = to_primitive(value);
+  value = number_primitive(value);
   if (value == TSV_EXCEPTION || is_bigint(value))
     return value;
   if (value == TSV_TRUE || value == TSV_FALSE)
@@ -100,6 +101,7 @@ BIGINT_N_METHOD(bigint_as_uint_n, false)
 static tsv bigint_to_string(tsv self __attribute__((unused)), tsv receiver,
                             const tsv *args, uint64_t n,
                             tsv new_target __attribute__((unused))) {
+  receiver = unbox(receiver);
   if (!is_bigint(receiver))
     return big_error(
         "TypeError",
@@ -122,49 +124,10 @@ static tsv bigint_value_of(tsv self __attribute__((unused)), tsv receiver,
                            const tsv *args __attribute__((unused)),
                            uint64_t n __attribute__((unused)),
                            tsv new_target __attribute__((unused))) {
+  receiver = unbox(receiver);
   if (!is_bigint(receiver))
     return big_error(
         "TypeError",
         "BigInt.prototype.valueOf requires that 'this' be a BigInt");
   return receiver;
-}
-
-static tsv bigint_native_constructor, bigint_native_prototype;
-
-static void bigint_define_methods(tsv object, tsnative_method *methods,
-                                  size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    tsnative_method *method = &methods[i];
-    define(as_object(object), ascii(method->name), (uintptr_t)method,
-           WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
-  }
-}
-
-tsv tsllvm_rt_bigint_constructor(void) {
-  if (!bigint_native_constructor) {
-    static tsnative_method methods[] = {
-        {"asIntN", 2, bigint_as_int_n, 0},
-        {"asUintN", 2, bigint_as_uint_n, 0},
-    };
-    static tsnative_method prototype_methods[] = {
-        {"toString", 0, bigint_to_string, 0},
-        {"valueOf", 0, bigint_value_of, 0},
-    };
-    tsv fn = native(bigint_call, "BigInt", 1);
-    init_function(fn);
-    tsv proto = object_new(object_prototype, TSV_HEAP_OBJECT);
-    define(as_object(fn), key_prototype(), proto, 0);
-    define(as_object(proto), key_constructor(), fn, WRITABLE | CONFIGURABLE);
-    bigint_define_methods(fn, methods, sizeof methods / sizeof *methods);
-    bigint_define_methods(proto, prototype_methods,
-                          sizeof prototype_methods / sizeof *prototype_methods);
-    bigint_native_prototype = proto;
-    bigint_native_constructor = fn;
-  }
-  return bigint_native_constructor;
-}
-
-static tsv bigint_prototype(void) {
-  tsllvm_rt_bigint_constructor();
-  return bigint_native_prototype;
 }

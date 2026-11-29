@@ -19,13 +19,15 @@ func.func @operands(%object: !dyn.value) -> !dyn.value {
   return %r : !dyn.value
 }
 
-// CHECK-LABEL: llvm.func @globals
-func.func @globals() -> !dyn.value {
-  // CHECK: %[[CTOR:.*]] = llvm.call @tsllvm_rt_bigint_constructor
-  %constructor = dyn.bigint.constructor
-  // CHECK: llvm.call @tsllvm_rt_json_object
-  %json = dyn.json.object
-  // CHECK: llvm.call @tsllvm_rt_invoke(%[[CTOR]],
-  %result = dyn.invoke %constructor, %json() "BigInt"
-  return %result : !dyn.value
-}
+// RUN: %tsllvm build %e2e/bigint-realm.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=REALM
+// RUN: %tsllvm build %e2e/bigint-realm.js --emit=mlir-llvm -o - --pipeline="builtin.module(tsllvm-lower-to-llvm{force-intrinsic-miss=true})" | FileCheck %s --check-prefix=MISS --implicit-check-not=tsllvm_rt_intrinsic_pristine
+
+// REALM-LABEL: llvm.func @tsjs_main
+// REALM: llvm.call @tsllvm_rt_realm_get
+// REALM: llvm.call @tsllvm_rt_intrinsic_pristine
+// REALM: llvm.cond_br
+// REALM: llvm.call @tsllvm_rt_intrinsic_call
+// REALM: llvm.call @tsllvm_rt_invoke
+// MISS-LABEL: llvm.func @tsjs_main
+// MISS: llvm.call @tsllvm_rt_realm_get
+// MISS: llvm.call @tsllvm_rt_invoke

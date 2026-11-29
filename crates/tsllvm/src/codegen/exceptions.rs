@@ -48,7 +48,9 @@ pub(super) enum Fact {
     BigIntPrototype,
     BigIntFactory,
     BigInt,
+    BoxedBigInt,
     Json,
+    RealmGlobal,
     Array,
     Object(usize),
     ArgumentsObject,
@@ -83,7 +85,7 @@ pub(super) struct ErrorFlow {
     argument_maps: HashMap<Flow, Vec<Flow>>,
     stack_reads: Vec<(Flow, usize, Span)>,
     array_prototypes: HashMap<Flow, Vec<Flow>>,
-    pub(super) bigint_edges: HashMap<Flow, Vec<Flow>>,
+    pub(super) bigint_edges: HashMap<Flow, Vec<(Flow, Fact)>>,
     bigint_members: HashMap<Flow, Vec<(Vec<u8>, Flow)>>,
     gated_numeric_members: Vec<(Flow, Fact, usize, Span, &'static str)>,
     array_iterators: Vec<(Flow, Flow, Vec<u8>, usize, Span)>,
@@ -209,6 +211,11 @@ impl ErrorFlow {
                     Fact::BigIntPrototype,
                     "BigInt.prototype.toLocaleString (Intl)",
                 ),
+                (
+                    b"toLocaleString",
+                    Fact::BoxedBigInt,
+                    "BigInt.prototype.toLocaleString (Intl)",
+                ),
                 (b"parse", Fact::Json, "JSON.parse"),
             ] {
                 if name == property {
@@ -223,7 +230,13 @@ impl ErrorFlow {
             }
             if matches!(
                 name,
-                b"prototype" | b"constructor" | b"asIntN" | b"asUintN" | b"valueOf"
+                b"prototype"
+                    | b"constructor"
+                    | b"asIntN"
+                    | b"asUintN"
+                    | b"valueOf"
+                    | b"BigInt"
+                    | b"JSON"
             ) {
                 self.bigint_members
                     .entry(receiver.clone())
@@ -347,18 +360,22 @@ impl ErrorFlow {
             if fact == Fact::BigInt
                 && let Some(outputs) = self.bigint_edges.get(&value)
             {
-                self.pending
-                    .extend(outputs.iter().map(|out| (out.clone(), fact)));
+                self.pending.extend(outputs.iter().cloned());
             }
             if let Some(members) = self.bigint_members.get(&value).cloned() {
                 for (name, result) in members {
                     let output = match (fact, name.as_slice()) {
                         (Fact::BigIntConstructor, b"prototype") => Fact::BigIntPrototype,
-                        (Fact::BigInt | Fact::BigIntPrototype, b"constructor") => {
-                            Fact::BigIntConstructor
-                        }
+                        (Fact::RealmGlobal, b"BigInt") => Fact::BigIntConstructor,
+                        (Fact::RealmGlobal, b"JSON") => Fact::Json,
+                        (
+                            Fact::BigInt | Fact::BoxedBigInt | Fact::BigIntPrototype,
+                            b"constructor",
+                        ) => Fact::BigIntConstructor,
                         (Fact::BigIntConstructor, b"asIntN" | b"asUintN")
-                        | (Fact::BigInt | Fact::BigIntPrototype, b"valueOf") => Fact::BigIntFactory,
+                        | (Fact::BigInt | Fact::BoxedBigInt | Fact::BigIntPrototype, b"valueOf") => {
+                            Fact::BigIntFactory
+                        }
                         _ => continue,
                     };
                     self.seed(result, output);

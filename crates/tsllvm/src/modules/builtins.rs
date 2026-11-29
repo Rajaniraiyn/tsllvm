@@ -108,6 +108,13 @@ pub(crate) fn global_constructor(name: &str) -> Option<Constructor> {
         })
 }
 
+pub(crate) fn global_namespace(name: &str) -> bool {
+    REGISTRY
+        .lines()
+        .filter_map(|line| line.strip_prefix("NAMESPACE(")?.strip_suffix(')'))
+        .any(|binding| binding == name)
+}
+
 pub(super) fn lookup(name: &str) -> Option<&'static Builtin> {
     (name == "node:console").then(console_module)
 }

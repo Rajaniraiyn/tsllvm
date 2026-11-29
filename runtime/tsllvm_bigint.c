@@ -788,6 +788,40 @@ static bigview big_double_view(double number, uint32_t digits[32]) {
   return (bigview){digits, (uint32_t)(exponent + 31) / 32, number < 0};
 }
 
+// Round the integer once, using the discarded bits to break ties to even.
+static double bigint_to_double(tsv value) {
+  if (is_small_bigint(value))
+    return (double)bigint_small(value);
+
+  uint32_t scratch[2];
+  bigview big = bigint_view(value, scratch);
+  uint64_t bits = big_bits(big);
+  if (bits > 1024)
+    return big.negative ? -INFINITY : INFINITY;
+
+  unsigned drop = bits > 53 ? bits - 53 : 0;
+  unsigned word = drop / 32, shift = drop % 32;
+  unsigned __int128 top = 0;
+  for (unsigned i = big.count; i > word; i--)
+    top = (top << 32) | big.digits[i - 1];
+  uint64_t mantissa = top >> shift;
+  if (drop) {
+    unsigned guard = drop - 1;
+    unsigned lower_word = guard / 32, lower_bit = guard % 32;
+    uint32_t lower = big.digits[lower_word];
+    uint32_t half = UINT32_C(1) << lower_bit;
+    if (lower & half) {
+      bool sticky = (lower & (half - 1)) != 0;
+      for (unsigned i = 0; i < lower_word && !sticky; i++)
+        sticky = big.digits[i] != 0;
+      if (sticky || (mantissa & 1))
+        mantissa++;
+    }
+  }
+  double number = ldexp((double)mantissa, drop);
+  return big.negative ? -number : number;
+}
+
 enum { BIG_UNORDERED = 2, BIG_COMPARE_EXCEPTION = 3 };
 
 static int bigint_compare(tsv a, tsv b) {

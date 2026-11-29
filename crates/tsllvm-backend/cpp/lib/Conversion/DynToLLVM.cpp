@@ -478,8 +478,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
              ClosureLowering, CaptureLowering, CallLowering<dyn::CallOp>,
              CallLowering<dyn::InvokeOp>, CallLowering<dyn::ConstructOp>,
              ArgLowering>(converter, ctx, rt);
-    patterns.add<BigIntLowering, BigIntConstructorLowering, JsonObjectLowering>(
-        converter, ctx, rt);
+    patterns.add<BigIntLowering>(converter, ctx, rt);
     addObjectLowering(patterns, converter, ctx, rt);
     addIteratorLowering(patterns, converter, ctx, rt);
     addSuspensionLowering(patterns, converter, ctx, rt);

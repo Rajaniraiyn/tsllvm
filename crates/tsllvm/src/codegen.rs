@@ -763,12 +763,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     ctor
                 }
                 "Array" => self.array_constructor(),
-                "BigInt" => self.bigint_constructor(),
-                "JSON" => {
-                    let value = self.op("dyn.json.object".into());
-                    self.flow.seed(self.value_flow(&value), Fact::Json);
-                    value
-                }
                 "arguments" => return self.read_arguments(id.span),
                 name if intrinsics::realm_binding(name) => self.realm_get(name, false),
                 name if objects::error_kind(name).is_some() => self.error_constructor(name),
@@ -1560,7 +1554,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 None if id.name.as_str() == "Array" && !self.observes_realm => {
                     return Ok(self.string(b"function"));
                 }
-                None if id.name == "JSON" => return Ok(self.string(b"object")),
                 None if objects::error_kind(id.name.as_str()).is_some() => {
                     return Ok(self.string(b"function"));
                 }

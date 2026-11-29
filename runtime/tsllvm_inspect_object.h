@@ -247,6 +247,7 @@ static void put_wrapper_label(console_line *line, tsv wrapped,
   put_cstr(line, is_str(wrapped)      ? "String"
                  : is_num(wrapped)    ? "Number"
                  : is_symbol(wrapped) ? "Symbol"
+                 : is_bigint(wrapped) ? "BigInt"
                                       : "Boolean");
   if (null_proto)
     put_cstr(line, " (null prototype)");

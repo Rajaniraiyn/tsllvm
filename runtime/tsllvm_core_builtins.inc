@@ -2,6 +2,7 @@
 
 static tsv builtin_BooleanPrototype, builtin_NumberPrototype;
 static tsv builtin_StringPrototype, builtin_SymbolPrototype;
+static tsv builtin_BigIntPrototype;
 
 static tsv primitive_prototype(tsv value) {
   init_intrinsics();
@@ -11,6 +12,8 @@ static tsv primitive_prototype(tsv value) {
     return builtin_SymbolPrototype;
   if (is_num(value))
     return builtin_NumberPrototype;
+  if (is_bigint(value))
+    return builtin_BigIntPrototype;
   if (value == TSV_TRUE || value == TSV_FALSE)
     return builtin_BooleanPrototype;
   return TSV_UNDEFINED;
@@ -81,7 +84,10 @@ static tsv number_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
                        NATIVE_NEW_TARGET) {
   (void)self;
   (void)receiver;
-  return n ? tsllvm_rt_unary_plus(args[0]) : from_d(0);
+  if (!n)
+    return from_d(0);
+  tsv value = tsllvm_rt_unary_tonumeric(args[0]);
+  return is_bigint(value) ? from_d(bigint_to_double(value)) : value;
 }
 
 static tsv string_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -161,6 +167,7 @@ static tsv number_value(tsv self, tsv receiver, const tsv *args, uint64_t n,
   return is_num(value) ? value : builtin_receiver_error(self, "Number");
 }
 
+#include "tsllvm_bigint_builtins.c"
 #include "tsllvm_number_builtins.inc"
 
 static tsv number_string(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -222,7 +229,11 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
 
+static tsv json_stringify(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                          NATIVE_NEW_TARGET);
+
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
+#define NAMESPACE(name) static tsv builtin_##name;
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   static tsv builtin_##name;
@@ -230,6 +241,7 @@ static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
+#undef NAMESPACE
 #undef WELL_KNOWN
 #undef ALIAS
 #undef CONSOLE
@@ -271,6 +283,11 @@ static void init_core_intrinsics(void) {
   define(as_object(builtin_RegExpStringIteratorPrototype),
          well_known_toStringTag(), from_str(ascii("RegExp String Iterator")),
          CONFIGURABLE);
+  builtin_BigIntPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+#define NAMESPACE(name)                                                        \
+  builtin_##name = object_new(object_prototype, TSV_HEAP_OBJECT);              \
+  define(as_object(builtin_##name), well_known_toStringTag(),                  \
+         from_str(ascii(#name)), CONFIGURABLE);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   builtin_##name = builtin_constructor(handler, construct_handler, #name,      \
@@ -296,6 +313,7 @@ static void init_core_intrinsics(void) {
 #undef SYMBOL_GETTER
 #undef GETTER
 #undef SYMBOL_METHOD
+#undef NAMESPACE
 #undef WELL_KNOWN
 #undef ALIAS
 #undef CONSOLE
@@ -304,6 +322,8 @@ static void init_core_intrinsics(void) {
   define_number_constants(builtin_Number);
   define_symbol_properties(builtin_Symbol, builtin_SymbolPrototype);
   install_string_iterator(builtin_StringPrototype);
+  define(as_object(builtin_BigIntPrototype), well_known_toStringTag(),
+         from_str(ascii("BigInt")), CONFIGURABLE);
   define(as_object(function_prototype), well_known_hasInstance(),
          native(function_has_instance, "[Symbol.hasInstance]", 1), 0);
   watch_property(as_object(builtin_IteratorPrototype), well_known_iterator(),

@@ -20,23 +20,3 @@ struct BigIntLowering : RtPattern<dyn::BigIntOp> {
     return success();
   }
 };
-
-struct BigIntConstructorLowering : RtPattern<dyn::BigIntConstructorOp> {
-  using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::BigIntConstructorOp op, OpAdaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_bigint_constructor",
-                             rt.i64(), {}));
-    return success();
-  }
-};
-
-struct JsonObjectLowering : RtPattern<dyn::JsonObjectOp> {
-  using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::JsonObjectOp op, OpAdaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(
-        op, rt.call(rw, op.getLoc(), "tsllvm_rt_json_object", rt.i64(), {}));
-    return success();
-  }
-};

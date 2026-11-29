@@ -1121,9 +1121,10 @@ tsv tsllvm_rt_unary_plus(tsv a) {
   return numeric_primitive(a) ? from_d(to_number(a)) : TSV_EXCEPTION;
 }
 tsv tsllvm_rt_unary_tonumeric(tsv a) {
-  a = to_primitive(a);
-  return a == TSV_EXCEPTION || is_bigint(a) || is_num(a) ? a
-                                                         : from_d(to_number(a));
+  a = number_primitive(a);
+  if (!numeric_primitive(a))
+    return TSV_EXCEPTION;
+  return is_bigint(a) || is_num(a) ? a : from_d(to_number(a));
 }
 
 // The frontend performs ToNumeric once so postfix update can return it.

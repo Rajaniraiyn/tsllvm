@@ -4,13 +4,14 @@ use oxc_syntax::scope::ScopeFlags;
 
 use super::*;
 
-use crate::modules::builtins::{Constructor, Intrinsic, console_method, global_constructor};
+use crate::modules::builtins::{Constructor, Intrinsic, console_method, global_constructor, global_namespace};
 
 pub(super) fn realm_binding(name: &str) -> bool {
     matches!(
         name,
         "globalThis" | "global" | "console" | "parseInt" | "parseFloat" | "Array"
     ) || global_constructor(name).is_some()
+        || global_namespace(name)
 }
 
 fn console_member<'a, 'b>(
@@ -176,15 +177,25 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn realm_get(&mut self, name: &str, allow_missing: bool) -> String {
-        self.checked_object_op(format!(
+        let value = self.checked_object_op(format!(
             "dyn.realm.get {}, {}",
             mlir_str(name.as_bytes()),
             u8::from(allow_missing)
-        ))
+        ));
+        let fact = match name {
+            "BigInt" => Fact::BigIntConstructor,
+            "JSON" => Fact::Json,
+            "globalThis" | "global" => Fact::RealmGlobal,
+            _ => return value,
+        };
+        self.flow.seed(self.value_flow(&value), fact);
+        value
     }
 
     pub(super) fn realm_global(&mut self) -> String {
-        self.op("dyn.realm.global".into())
+        let value = self.op("dyn.realm.global".into());
+        self.flow.seed(self.value_flow(&value), Fact::RealmGlobal);
+        value
     }
 
     pub(super) fn call_registered(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
@@ -242,7 +253,15 @@ impl FnGen<'_, '_, '_> {
             RegisteredCall::Constructor(_, constructor) if constructor.needs_compiled_matcher => {
                 g.regexp_construct(id, arguments, args, span, construct)
             }
-            RegisteredCall::Constructor(_, _) => Ok(g.native_intrinsic_call(id, args)),
+            RegisteredCall::Constructor(name, _) => {
+                let value = g.native_intrinsic_call(id, args);
+                if name == "BigInt" {
+                    g.flow.seed(g.value_flow(&value), Fact::BigInt);
+                } else if name == "Object" && let Some(arg) = args.first() {
+                    g.propagate_boxed_bigint(arg, &value);
+                }
+                Ok(value)
+            }
         };
 
         if !self.observes_realm {
