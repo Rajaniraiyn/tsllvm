@@ -17,6 +17,7 @@
 // FOLD: llvm.call_intrinsic "llvm.ceil"
 // FOLD: llvm.call_intrinsic "llvm.trunc"
 // FOLD: llvm.call_intrinsic "llvm.sqrt"
+// FOLD: llvm.call @tsllvm_rt_math_sin
 
 // GUARD-LABEL: func.func @tsjs_watched_
 // GUARD: dyn.intrinsic.pristine [[SIN:[0-9]+]]
@@ -26,7 +27,7 @@
 // GUARD: dyn.invoke {{.*}} "Math.sin"
 
 // RANDOM-LABEL: llvm.func @tsjs_main
-// RANDOM: llvm.call @tsllvm_rt_intrinsic_call
+// RANDOM: llvm.call @tsllvm_rt_math_random
 
 // NUMBER-LABEL: func.func @tsjs_main
 // NUMBER: dyn.realm.get "parseInt", 0

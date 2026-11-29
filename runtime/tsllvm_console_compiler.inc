@@ -108,17 +108,17 @@ char *tsllvm_console_format(enum ts_console_method method,
 }
 
 ts_constant tsllvm_math_const_eval(uint64_t id, const ts_constant *args,
-                                    size_t count) {
-  tscode evaluate = NULL;
+                                   size_t count) {
+  tsv (*evaluate)(const tsv *, uint64_t) = NULL;
   switch (id) {
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
-#define MATH_METHOD(name, arity, policy, entry, llvm)                            \
+#define MATH_METHOD(name, arity, policy, entry, llvm)                          \
   case INTR_Math_##name:                                                       \
-    evaluate = math_##name##_call;                                            \
+    evaluate = tsllvm_rt_math_##name;                                          \
     break;
 #include "tsllvm_intrinsics.def"
 #undef MATH_METHOD
@@ -134,8 +134,17 @@ ts_constant tsllvm_math_const_eval(uint64_t id, const ts_constant *args,
   tsv *values = count ? xrealloc(NULL, count * sizeof *values) : NULL;
   for (size_t i = 0; i < count; i++)
     values[i] = box_constant(args[i]);
-  tsv value = evaluate(TSV_UNDEFINED, TSV_UNDEFINED, values, count,
-                        TSV_UNDEFINED);
+  tsv value;
+  if (id == INTR_Math_pow) {
+    double base = to_d(math_convert_arg(values, count, 0));
+    double exponent = to_d(math_convert_arg(values, count, 1));
+    double result;
+    // The generated executable can use a different libm or CPU dispatch.
+    value =
+        js_pow_exact(base, exponent, &result) ? from_d(result) : TSV_EXCEPTION;
+  } else {
+    value = evaluate(values, count);
+  }
   free(values);
   ts_constant result = unbox_constant(value);
   pending_exception = TSV_HOLE;

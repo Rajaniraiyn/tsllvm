@@ -206,17 +206,20 @@ static tsv math_variadic(math_variadic_fn evaluate, const tsv *args,
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
+#ifdef TSLLVM_CONSOLE_COMPILER
+#define MATH_ENTRY static
+#else
+#define MATH_ENTRY
+#endif
 #define MATH_METHOD(name, arity, policy, entry, llvm)                          \
-  static tsv math_##name##_call(tsv self, tsv receiver, const tsv *args,       \
-                                uint64_t count, NATIVE_NEW_TARGET) {           \
-    (void)self;                                                                \
-    (void)receiver;                                                            \
+  MATH_ENTRY tsv tsllvm_rt_math_##name(const tsv *args, uint64_t count) {      \
     (void)args;                                                                \
     (void)count;                                                               \
     MATH_##policy(entry)                                                       \
   }
 #include "tsllvm_intrinsics.def"
 #undef MATH_METHOD
+#undef MATH_ENTRY
 #undef WELL_KNOWN
 #undef ALIAS
 #undef METHOD

@@ -1,6 +1,8 @@
 const math = Math;
 const original = Math.sin;
 console.log(math === globalThis.Math, original === math.sin);
+console.log(math);
+console.log("%o", math);
 console.log(Object.getPrototypeOf(math) === Object.prototype);
 console.log(Object.prototype.toString.call(math), math[Symbol.toStringTag]);
 console.log(Math.E, Math.LN10, Math.LN2, Math.LOG10E, Math.LOG2E, Math.PI, Math.SQRT1_2, Math.SQRT2);
@@ -46,7 +48,7 @@ function testThrow(fn, value) {
     console.log(error.name);
   }
 }
-testThrow(Math.sin, Symbol("x"));
+testThrow(original, Symbol("x"));
 testThrow(x => Math.sqrt(x), Symbol("x"));
 
 const receiver = { valueOf() { return 2; } };

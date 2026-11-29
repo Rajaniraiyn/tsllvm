@@ -25,17 +25,20 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
       result = rt.call(rw, loc, "tsllvm_rt_realm_console", rt.i64(), {});
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicCallOp>) {
       ValueRange args = adaptor.getArgs();
-      if (StringRef intrinsic = mathLLVMIntrinsic(op.getId());
-          !intrinsic.empty() && args.size() == 1) {
-        lowerMathUnary(op, args.front(), intrinsic, rt, rw);
+      MathTarget math = mathTarget(op.getId());
+      if (!math.intrinsic.empty() && args.size() == 1) {
+        lowerMathUnary(op, args.front(), math.intrinsic, rt, rw);
         return success();
       }
       Value data = rt.stackArgs(rw, op, args);
       if (!data)
         return rw.notifyMatchFailure(op, "expected a function body");
-      result = rt.call(rw, loc, "tsllvm_rt_intrinsic_call", rt.i64(),
-                       {rt.constI64(rw, loc, op.getId()), data,
-                        rt.constI64(rw, loc, args.size())});
+      Value count = rt.constI64(rw, loc, args.size());
+      if (!math.runtime.empty())
+        result = rt.call(rw, loc, math.runtime, rt.i64(), {data, count});
+      else
+        result = rt.call(rw, loc, "tsllvm_rt_intrinsic_call", rt.i64(),
+                         {rt.constI64(rw, loc, op.getId()), data, count});
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicValueOp>) {
       result = rt.call(rw, loc, "tsllvm_rt_intrinsic_value", rt.i64(),
                        {rt.constI64(rw, loc, op.getId())});

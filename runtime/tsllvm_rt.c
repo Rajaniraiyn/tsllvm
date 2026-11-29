@@ -906,20 +906,25 @@ static int32_t to_int32(double d) {
   return (int32_t)(uint32_t)t;
 }
 
-static double js_pow(double b, double e) {
-  if (e != e)
-    return NAN;
-  if (e == 0)
-    return 1;
-  if ((b == 1 || b == -1) && isinf(e))
-    return NAN;
-  // Node's default V8 configuration uses platform pow, with these
-  // cases shared by its interpreter and optimizing compiler.
-  if (e == 2)
-    return b * b;
-  if (e == 0.5)
-    return isinf(b) ? INFINITY : sqrt(b + 0.0);
-  return pow(b, e);
+// These cases are shared with Node's optimizing compiler. The remaining
+// finite powers in Node's default V8 configuration use platform pow.
+static bool js_pow_exact(double base, double exponent, double *result) {
+  if (isnan(exponent) || ((base == 1 || base == -1) && isinf(exponent)))
+    *result = NAN;
+  else if (exponent == 0)
+    *result = 1;
+  else if (exponent == 2)
+    *result = base * base;
+  else if (exponent == 0.5)
+    *result = isinf(base) ? INFINITY : sqrt(base + 0.0);
+  else
+    return false;
+  return true;
+}
+
+static double js_pow(double base, double exponent) {
+  double result;
+  return js_pow_exact(base, exponent, &result) ? result : pow(base, exponent);
 }
 
 #include "tsllvm_binary.h"

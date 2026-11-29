@@ -151,4 +151,5 @@ implementation](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/base/ie
 The [V8 license](../runtime/LICENSE.v8) and the Sun Microsystems notice in
 the source apply to the port. For general powers, Node's default V8
 configuration uses the platform's `pow` with ECMAScript edge cases handled
-separately. Its last bit can depend on the platform.
+separately. Math folds the platform-independent cases and evaluates general
+powers in the executable.

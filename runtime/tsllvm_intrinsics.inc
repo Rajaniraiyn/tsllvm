@@ -50,17 +50,12 @@ tsv tsllvm_rt_intrinsic_call(uint64_t id, const tsv *args, uint64_t count) {
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   case INTR_##name:                                                            \
     return handler(TSV_UNDEFINED, TSV_UNDEFINED, args, count, TSV_UNDEFINED);
-#define MATH_METHOD(name, arity, policy, entry, llvm)                          \
-  case INTR_Math_##name:                                                       \
-    return math_##name##_call(TSV_UNDEFINED, TSV_UNDEFINED, args, count,       \
-                              TSV_UNDEFINED);
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
 #undef WELL_KNOWN
 #undef ALIAS
-#undef MATH_METHOD
 #undef METHOD
 #undef CONSTRUCTOR
 #undef CONSOLE
@@ -154,6 +149,26 @@ static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
   (void)receiver;
   return dispatch_console(capture_slot(self, 0)->value, args, count);
 }
+
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#define MATH_METHOD(name, arity, policy, entry, llvm)                          \
+  static tsv math_##name##_call(tsv self, tsv receiver, const tsv *args,       \
+                                uint64_t count, NATIVE_NEW_TARGET) {           \
+    (void)self;                                                                \
+    (void)receiver;                                                            \
+    return tsllvm_rt_math_##name(args, count);                                 \
+  }
+#include "tsllvm_intrinsics.def"
+#undef MATH_METHOD
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
 
 static void install_math(tsv global) {
   tsv math = object_new(object_prototype, TSV_HEAP_OBJECT);
