@@ -7,7 +7,7 @@
 // LIVE: %[[IMPORT:.*]] = dyn.global_ref @mod2.binding0
 // LIVE-NEXT: %[[VALUE:.*]] = dyn.load %[[IMPORT]]
 // LIVE-NEXT: dyn.check_init %[[VALUE]], "value"
-// LIVE: dyn.call
+// LIVE: dyn.invoke
 // LIVE: %[[NAMESPACE:.*]] = dyn.global_ref @mod2.binding0
 // LIVE-NEXT: %[[CURRENT:.*]] = dyn.load %[[NAMESPACE]]
 // LIVE-NEXT: dyn.check_init %[[CURRENT]], "value"

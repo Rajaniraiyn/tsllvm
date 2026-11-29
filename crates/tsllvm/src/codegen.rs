@@ -1413,8 +1413,13 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
 
         let (value, receiver) = if let Some(member) = callee.as_member_expression() {
-            let (receiver, key) = self.member_reference(member)?;
-            (self.object_get(&receiver, &key, member.span()), receiver)
+            if let Some(value) = self.linked_member(member)? {
+                self.flow.detached_call(self.value_flow(&value), c.span);
+                (value, self.undefined())
+            } else {
+                let (receiver, key) = self.member_reference(member)?;
+                (self.object_get(&receiver, &key, member.span()), receiver)
+            }
         } else {
             let value = self.expr(callee)?;
             self.flow.detached_call(self.value_flow(&value), c.span);

@@ -300,9 +300,9 @@ impl FnGen<'_, '_, '_> {
             args.join(", ")
         ));
         self.flow.new_object(self.value_flow(&result));
-        self.check_call(&result, None, &callee, &args);
+        self.check_call(&result, None, &callee, &args, new.span);
         self.flow
-            .seed_builtin_exception(self.idx, self.handlers.last().cloned());
+            .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
         Ok(result)
     }
 }
