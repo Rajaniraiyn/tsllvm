@@ -116,8 +116,18 @@ static tsv object_prevent_extensions(tsv self, tsv receiver, const tsv *args,
   (void)self;
   (void)receiver;
   tsv value = tsllvm_rt_arg(args, n, 0);
-  if (is_object(value))
-    object_storage(value)->properties.nonextensible = true;
+  if (is_object(value)) {
+    tsobject *obj = object_storage(value);
+    if (is_typed_array(obj)) {
+      tsview *view = (tsview *)obj;
+      tsbuffer *buffer = view_buffer(view);
+      if (buffer->variable && (!buffer->shared || view->length == UINT64_MAX)) {
+        type_error("Cannot prevent extensions");
+        return TSV_EXCEPTION;
+      }
+    }
+    obj->properties.nonextensible = true;
+  }
   return value;
 }
 
@@ -138,7 +148,14 @@ static tsv set_integrity(tsv value, bool frozen) {
   if (!is_object(value))
     return value;
   tsobject *obj = object_storage(value);
-  obj->properties.nonextensible = true;
+  if (object_prevent_extensions(TSV_UNDEFINED, TSV_UNDEFINED, &value, 1,
+                                TSV_UNDEFINED) == TSV_EXCEPTION)
+    return TSV_EXCEPTION;
+  if (is_typed_array(obj) && typed_array_length((tsview *)obj)) {
+    type_error(frozen ? "Cannot freeze array buffer views with elements"
+                      : "Cannot seal array buffer views with elements");
+    return TSV_EXCEPTION;
+  }
   if (is_array(value)) {
     tsarray *array = (tsarray *)obj;
     array_use_sparse(array);
@@ -172,6 +189,8 @@ static tsv test_integrity(tsv value, bool frozen) {
   tsobject *obj = object_storage(value);
   if (!obj->properties.nonextensible ||
       (obj->properties.module_namespace && frozen && obj->properties.count))
+    return TSV_FALSE;
+  if (frozen && is_typed_array(obj) && typed_array_length((tsview *)obj))
     return TSV_FALSE;
   if (is_array(value)) {
     const tsarray *array = (tsarray *)obj;
@@ -290,6 +309,20 @@ static bool apply_descriptor(tsv value, tsstr *key, requested_descriptor desc) {
       return false;
     }
     array_use_sparse(array);
+  }
+  double numeric;
+  if (is_typed_array(obj) && binary_numeric_key(key, &numeric)) {
+    if (!binary_valid_index((tsview *)obj, numeric)) {
+      type_error("Invalid typed array index");
+      return false;
+    }
+    if ((desc.present & (HAS_GET | HAS_SET)) ||
+        (desc.present & DATA_PROPERTY & ~desc.flags)) {
+      PROPERTY_ERROR(ascii("Cannot redefine property: "), key);
+      return false;
+    }
+    return !(desc.present & HAS_VALUE) ||
+           typed_array_write((tsview *)obj, numeric, desc.value);
   }
   uint32_t slot = own_index(obj, key);
   if (obj->properties.module_namespace && slot != UINT32_MAX) {

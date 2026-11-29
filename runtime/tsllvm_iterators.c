@@ -111,7 +111,9 @@ static tsv array_next(tsv self __attribute__((unused)), tsv receiver,
   if (source == TSV_UNDEFINED)
     return iterator_result(TSV_UNDEFINED, true);
   uint64_t length;
-  if (!array_length_of(source, &length, "Array Iterator"))
+  bool typed = is_plain_object(source) && is_typed_array(as_object(source));
+  if (typed ? !typed_array_iterator_length(source, &length)
+            : !array_length_of(source, &length, "Array Iterator"))
     return TSV_EXCEPTION;
   uint64_t index = iterator->index;
   if (index >= length) {
@@ -121,7 +123,8 @@ static tsv array_next(tsv self __attribute__((unused)), tsv receiver,
   iterator->index++;
   if (iterator->kind == ITER_ARRAY_KEY)
     return iterator_result(from_d((double)index), false);
-  tsv value = indexed_get(source, index, false);
+  tsv value = typed ? typed_array_read((tsview *)as_object(source), index)
+                    : indexed_get(source, index, false);
   if (value == TSV_EXCEPTION)
     return value;
   if (iterator->kind == ITER_ARRAY_ENTRY) {

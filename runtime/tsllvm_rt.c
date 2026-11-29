@@ -92,7 +92,10 @@ RT_INLINE bool is_plain_object(tsv v) {
          is_heap_kind(v, TSV_HEAP_REGEXP) ||
          is_heap_kind(v, TSV_HEAP_REGEXP_ITERATOR) ||
          is_heap_kind(v, TSV_HEAP_NATIVE_ITERATOR) ||
-         is_heap_kind(v, TSV_HEAP_GENERATOR);
+         is_heap_kind(v, TSV_HEAP_GENERATOR) ||
+         is_heap_kind(v, TSV_HEAP_BUFFER) ||
+         is_heap_kind(v, TSV_HEAP_DATA_VIEW) ||
+         is_heap_kind(v, TSV_HEAP_TYPED_ARRAY);
 #else
   return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_OBJECT;
 #endif
@@ -909,11 +912,13 @@ static double js_pow(double b, double e) {
   return pow(b, e);
 }
 
+#include "tsllvm_binary.h"
 #include "tsllvm_objects.h"
 // Class operations use the preceding shared object primitives.
 #include "tsllvm_classes.c"
 
 #include "tsllvm_array_methods.h"
+#include "tsllvm_binary.c"
 #include "tsllvm_regexp.c"
 
 #include "tsllvm_generators.c"
