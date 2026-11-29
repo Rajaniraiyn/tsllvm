@@ -255,7 +255,7 @@ impl Module<'_, '_> {
             signature.push("%field_key: !dyn.value".into());
         }
         signature.extend((0..arg_count).map(|i| format!("%arg{i}: !dyn.value")));
-        if info.takes_argument_vector() {
+        if info.takes_argument_vector(self.scoping) {
             signature.extend(["%args: !dyn.args".into(), "%argc: i64".into()]);
         }
         let is_main = idx == 0 && self.linked.is_none();
@@ -411,7 +411,7 @@ impl Module<'_, '_> {
                 args.push(format!("%a{i}"));
             }
             let mut types = vec!["!dyn.value"; args.len()];
-            if info.takes_argument_vector() {
+            if info.takes_argument_vector(self.scoping) {
                 args.extend(["%args".into(), "%argc".into()]);
                 types.extend(["!dyn.args", "i64"]);
             }
@@ -1704,7 +1704,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .copied()
             .filter(|target| {
                 !self.m.fns[*target].block_declaration
-                    && !self.m.fns[*target].takes_argument_vector()
+                    && !self.m.fns[*target].takes_argument_vector(self.m.scoping)
                     && !self.m.fns[*target].is_generator()
             })
             .filter(|_| !self.m.closures.var_initializers.contains(&sym))

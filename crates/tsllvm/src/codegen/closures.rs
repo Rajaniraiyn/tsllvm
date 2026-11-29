@@ -264,7 +264,7 @@ pub(super) fn analyze<'a, 's>(
                 }
             }
         }
-        if (f.takes_argument_vector() || f.is_generator()) && f.declaration {
+        if (f.takes_argument_vector(scoping) || f.is_generator()) && f.declaration {
             m.closures.materialized.insert(index);
         }
         if f.owns_arguments() {
@@ -292,7 +292,7 @@ pub(super) fn analyze<'a, 's>(
         for &(user, sym, usage) in &c.uses {
             if let Some(&target) = m.closures.declarations.get(&sym) {
                 if !m.fns[target].block_declaration
-                    && !m.fns[target].takes_argument_vector()
+                    && !m.fns[target].takes_argument_vector(scoping)
                     && !m.fns[target].is_generator()
                     && !m.closures.var_initializers.contains(&sym)
                     && !scoping.symbol_is_mutated(sym)

@@ -935,6 +935,13 @@ tsv tsllvm_rt_array_constructor(void) {
   return array_constructor;
 }
 
+static void install_arguments_iterator(tsobject *arguments) {
+  tsllvm_rt_array_constructor();
+  define(arguments, well_known_iterator(),
+         (uintptr_t)&array_intrinsics[ARRAY_INTR_values].method,
+         WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
+}
+
 tsv tsllvm_rt_array_new(void) {
   tsllvm_rt_array_constructor();
   return fresh_array(0);

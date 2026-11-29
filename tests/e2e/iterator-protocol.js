@@ -83,3 +83,10 @@ for (const item of growing) {
 const functions = [];
 for (const item of [4, 5]) functions.push(() => item);
 console.log("captures", functions[0](), functions[1]());
+
+function iterateArguments(first) {
+  first = 9;
+  console.log(arguments[Symbol.iterator] === Array.prototype.values);
+  return [...arguments];
+}
+console.log(iterateArguments(1, 2));

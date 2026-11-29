@@ -7,6 +7,19 @@ pub(super) fn simple_parameters(params: &FormalParameters<'_>) -> bool {
         })
 }
 
+pub(super) fn observed_rest<'p, 'a>(
+    params: &'p FormalParameters<'a>,
+    scoping: &Scoping,
+) -> Option<&'p BindingPattern<'a>> {
+    let pattern = &params.rest.as_ref()?.rest.argument;
+    if let BindingPattern::BindingIdentifier(id) = pattern
+        && scoping.symbol_is_unused(id.symbol_id.get().expect("semantic ran"))
+    {
+        return None;
+    }
+    Some(pattern)
+}
+
 pub(super) fn has_parameter_expressions(params: &FormalParameters<'_>) -> bool {
     params
         .items
@@ -50,8 +63,9 @@ impl FnGen<'_, '_, '_> {
         for param in &params.items {
             self.reset_pattern(&param.pattern);
         }
-        if let Some(rest) = &params.rest {
-            self.reset_pattern(&rest.rest.argument);
+        let rest = observed_rest(params, self.m.scoping);
+        if let Some(rest) = rest {
+            self.reset_pattern(rest);
         }
         for (i, param) in params.items.iter().enumerate() {
             let arg = format!("%arg{i}");
@@ -76,7 +90,7 @@ impl FnGen<'_, '_, '_> {
                 },
             )?;
         }
-        if let Some(rest) = &params.rest {
+        if let Some(rest) = rest {
             let start = params.items.len();
             let array = self.checked_object_op(format!("dyn.rest %args, %argc, {start}"));
             self.flow.new_object(self.value_flow(&array));
@@ -85,7 +99,7 @@ impl FnGen<'_, '_, '_> {
                 self.value_flow(&array),
                 Flow::AllArguments(self.function_id(self.idx)),
             );
-            self.bind_pattern(&rest.rest.argument, &array, PatternOrigin::Nested)?;
+            self.bind_pattern(rest, &array, PatternOrigin::Nested)?;
         }
         Ok(())
     }

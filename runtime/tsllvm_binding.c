@@ -1,5 +1,7 @@
 // Included by tsllvm_objects.h to share the internal property primitives.
 
+static void install_arguments_iterator(tsobject *arguments);
+
 static bool is_excluded_key(tsstr *key, const tsv *excluded, uint64_t count) {
   for (uint64_t i = 0; i < count; i++)
     if (str_eq(key, as_str(excluded[i])))
@@ -81,6 +83,7 @@ tsv tsllvm_rt_arguments_new(tsv function, const tsv *args, uint64_t count,
     }
     define(obj, key_callee(), (uintptr_t)&poison, ACCESSOR);
   }
+  install_arguments_iterator(obj);
   return value;
 }
 
