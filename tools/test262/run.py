@@ -64,7 +64,11 @@ def run_batch(binary: str, items: list[dict]) -> list[dict]:
         proc = subprocess.run(
             [binary, "parse", "--batch"], input=payload, capture_output=True, text=True, check=False
         )
-        for line in proc.stdout.splitlines():
+        # Split on \n only: str.splitlines() also splits on U+2028, U+0085, etc.,
+        # which serde_json leaves unescaped inside error messages.
+        for line in proc.stdout.split("\n"):
+            if not line:
+                continue
             try:
                 results.append(json.loads(line))
             except json.JSONDecodeError:
