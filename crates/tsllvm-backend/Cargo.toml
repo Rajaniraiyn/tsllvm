@@ -1,0 +1,18 @@
+[package]
+name = "tsllvm-backend"
+version = "0.0.0"
+description = "tsllvm's MLIR dialects, lowering and LLVM code generation (C++, built by build.rs)"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+links = "tsllvm_backend"
+
+[[bin]]
+name = "tsllvm-opt"
+path = "src/bin/tsllvm-opt.rs"
+
+[build-dependencies]
+cc = { version = "1.12", features = ["parallel"] }

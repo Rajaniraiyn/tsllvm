@@ -1,51 +1,39 @@
-# Project-local toolchain. `mise install` provisions everything except LLVM/MLIR,
-# which comes from apt.llvm.org (CI) or a distro package (see docs/building.md).
+# Project-local toolchain. LLVM/MLIR 23 (llvm-config, mlir-tblgen, clang,
+# FileCheck, libMLIR.so) comes from the system: apt.llvm.org in CI, see
+# docs/building.md.
 [tools]
-cmake = "4.5.1"
-ninja = "1.13.2"
-ccache = "4.14.3"
-python = "3.15.2"
-uv = "0.13.10"
-node = "26.13.1"
 rust = { version = "1.100.1", components = "clippy,rustfmt" }
-"pipx:lit" = "23.1.6"
+node = "26.13.1"
 actionlint = "1.7.12"
-ruff = "0.17.6"
-zig = "0.17.1"
-
-[env]
-LLVM_VERSION = "23"
-
-[tasks.configure]
-description = "Configure the C++/MLIR build"
-run = "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMLIR_DIR=${MLIR_DIR:-/usr/lib/llvm-$LLVM_VERSION/lib/cmake/mlir} -DCMAKE_C_COMPILER=clang-$LLVM_VERSION -DCMAKE_CXX_COMPILER=clang++-$LLVM_VERSION -DLLVM_USE_LINKER=lld -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
 
 [tasks.build]
-description = "Build compiler tools"
-depends = ["configure"]
-run = "cmake --build build"
+description = "Build the compiler (release-like `ci` profile)"
+run = "cargo build --profile ci -p tsllvm"
 
 [tasks.test]
-description = "Run lit tests"
-depends = ["build"]
-run = "lit -sv build/test"
-
-[tasks.fmt]
-description = "Check C++ formatting"
-run = "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-$LLVM_VERSION --dry-run -Werror"
-
-[tasks.rust]
-description = "Format check, lint and test the Rust workspace"
-run = [
-  "cargo fmt --all --check",
-  "cargo clippy --workspace --all-targets --locked -- -D warnings",
-  "cargo test --workspace --locked",
-]
+description = "Unit tests, FileCheck suite and codegen tests"
+run = "cargo test --workspace --locked"
 
 [tasks.test262]
-description = "Run the test262 parse-phase conformance suite"
+description = "test262 parse-phase conformance (front end only, no LLVM needed)"
+run = "cargo xtask test262"
+
+[tasks.difftest]
+description = "Compile tests/e2e with tsllvm and compare against Node.js"
+depends = ["build"]
+run = ["cargo xtask difftest", "cargo xtask difftest --opt 0"]
+
+[tasks.fmt]
+description = "Format Rust and C/C++"
 run = [
-  "tools/test262/fetch.sh",
-  "cargo build --profile ci --locked -p tsllvm",
-  "python3 tools/test262/run.py --mode parse",
+  "cargo fmt --all",
+  "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 -i",
+]
+
+[tasks.lint]
+description = "Check formatting and lints"
+run = [
+  "cargo fmt --all --check",
+  "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 --dry-run -Werror",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
 ]

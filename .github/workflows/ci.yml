@@ -15,64 +15,106 @@ permissions:
   contents: read
 
 env:
-  LLVM_VERSION: "23"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-  # Each job installs only the tools it needs (install_args); never auto-install the rest.
-  MISE_TASK_RUN_AUTO_INSTALL: "false"
-  MISE_EXEC_AUTO_INSTALL: "false"
-  MISE_NOT_FOUND_AUTO_INSTALL: "false"
 
 jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
-      cxx: ${{ steps.filter.outputs.cxx }}
-      e2e: ${{ steps.filter.outputs.e2e }}
+      code: ${{ steps.filter.outputs.code }}
       workflows: ${{ steps.filter.outputs.workflows }}
-      rust: ${{ steps.filter.outputs.rust }}
-      test262: ${{ steps.filter.outputs.test262 }}
-      python: ${{ steps.filter.outputs.python }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
-            shared: &shared
-              - mise.toml
-              - .github/actions/**
-              - .github/workflows/ci.yml
-            cxx: &cxx
-              - *shared
-              - CMakeLists.txt
-              - .clang-format
-              - include/**
-              - lib/**
-              - tools/**
-              - test/**
-            rust: &rust
-              - *shared
+            code:
               - Cargo.toml
               - Cargo.lock
+              - .cargo/**
+              - mise.toml
+              - .clang-format
               - crates/**
-            e2e:
-              - *cxx
-              - *rust
               - runtime/**
-              - tests/e2e/**
-              - tools/difftest/**
-            test262:
-              - *rust
-              - tools/test262/**
+              - tests/**
               - conformance/**
-            python:
-              - *shared
-              - ruff.toml
-              - tools/**/*.py
-              - test/**/*.py
+              - .github/**
             workflows:
               - .github/**
+
+  # Pure-Rust front end: lints, unit tests, test262 parse conformance. No LLVM.
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: frontend
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy -p tsllvm -p xtask --no-default-features --all-targets --locked -- -D warnings
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: cargo test -p tsllvm -p xtask --no-default-features --locked
+      - name: Cache test262
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/test262
+          key: test262-${{ hashFiles('conformance/test262.revision') }}
+      - name: test262 parse conformance
+        if: ${{ !cancelled() }}
+        run: cargo xtask test262
+      - name: Upload test262 results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test262-parse
+          path: out/
+          retention-days: 14
+
+  # Full compiler: C++ backend, FileCheck suite, native e2e against Node.js.
+  compiler:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-llvm
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: rust node
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: compiler
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: C/C++ format
+        run: git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 --dry-run -Werror
+      - name: Clippy (with backend)
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests (FileCheck suite, codegen)
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked
+      - name: Build compiler
+        run: cargo build --profile ci --locked -p tsllvm
+      - name: Differential tests vs Node.js
+        run: |
+          cargo xtask difftest
+          cargo xtask difftest --opt 0
 
   workflows:
     needs: changes
@@ -86,154 +128,10 @@ jobs:
           install_args: actionlint
       - run: actionlint
 
-  # C++/MLIR build + lit, then the end-to-end compiler against Node.js.
-  compiler:
-    needs: changes
-    if: needs.changes.outputs.e2e == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-      CCACHE_MAXSIZE: 500M
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-llvm
-        with:
-          version: ${{ env.LLVM_VERSION }}
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          install_args: cmake ninja ccache python uv pipx:lit rust node zig
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: compiler
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check formatting
-        run: mise run fmt
-      - name: Restore ccache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .cache/ccache
-          key: ccache-${{ runner.os }}-llvm${{ env.LLVM_VERSION }}-${{ github.sha }}
-          restore-keys: ccache-${{ runner.os }}-llvm${{ env.LLVM_VERSION }}-
-      - name: Build
-        run: mise run build
-      - name: Test
-        run: lit -sv build/test
-      - name: Build driver
-        run: cargo build --profile ci --locked -p tsllvm
-      - name: Differential tests vs Node.js (host)
-        run: |
-          export PATH="$PWD/build/bin:$PATH"
-          python3 tools/difftest/run.py
-          python3 tools/difftest/run.py --opt 0
-      - name: Install qemu-user
-        run: sudo apt-get install -y -qq --no-install-recommends qemu-user
-      - name: Differential tests vs Node.js (cross, via Zig)
-        run: |
-          export PATH="$PWD/build/bin:$PATH"
-          python3 tools/difftest/run.py --target x86_64-linux-musl
-          python3 tools/difftest/run.py --target aarch64-linux-musl --runner qemu-aarch64
-          python3 tools/difftest/run.py --target riscv64-linux-musl --runner qemu-riscv64
-      - name: Cross-link smoke test (macOS, Windows)
-        run: |
-          export PATH="$PWD/build/bin:$PATH"
-          for t in aarch64-macos x86_64-macos x86_64-windows-gnu; do
-            target/ci/tsllvm build tests/e2e/functions.js --target "$t" -o "out-$t"
-            file "out-$t"
-          done
-      - name: ccache stats
-        if: always()
-        run: ccache -s
-      - name: Save ccache
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .cache/ccache
-          key: ccache-${{ runner.os }}-llvm${{ env.LLVM_VERSION }}-${{ github.sha }}
-
-  rust:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          install_args: rust
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Independent steps so one failure doesn't hide the others.
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Clippy
-        if: ${{ !cancelled() }}
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Test
-        if: ${{ !cancelled() }}
-        run: cargo test --workspace --locked
-
-  python:
-    needs: changes
-    if: needs.changes.outputs.python == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          install_args: ruff
-      - name: Lint
-        run: ruff check tools test && ruff format --check tools test
-      - name: Unit tests
-        if: ${{ !cancelled() }}
-        working-directory: tools/test262
-        run: python3 -m unittest -v
-
-  test262:
-    needs: changes
-    if: needs.changes.outputs.test262 == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          install_args: rust
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: test262
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Cache test262
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: third_party/test262
-          key: test262-${{ hashFiles('tools/test262/REVISION') }}
-      - run: tools/test262/fetch.sh
-      - run: cargo build --profile ci --locked -p tsllvm
-      - name: Parse conformance
-        run: python3 tools/test262/run.py --mode parse
-      - name: Upload results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test262-parse
-          path: out/
-          retention-days: 14
-
   # Single required status check. Skipped jobs count as success.
   ci-ok:
     if: always()
-    needs: [changes, workflows, compiler, rust, python, test262]
+    needs: [changes, frontend, compiler, workflows]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

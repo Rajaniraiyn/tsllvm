@@ -1,0 +1,170 @@
+//! Builds the C++ half of tsllvm against an installed LLVM/MLIR 23:
+//! TableGen the dialect and passes, compile the C++ with the `cc` crate,
+//! link `libMLIR.so` + `libLLVM.so`, and compile the runtime to bitcode that
+//! the backend links into every program.
+//!
+//! Inputs: `LLVM_CONFIG` (default: `llvm-config-23`, then `llvm-config`).
+
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const MIN_LLVM: u32 = 23;
+
+fn llvm_config() -> String {
+    if let Ok(p) = env::var("LLVM_CONFIG") {
+        return p;
+    }
+    for c in ["llvm-config-23", "llvm-config"] {
+        if Command::new(c)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
+            return c.to_string();
+        }
+    }
+    panic!("llvm-config not found: install LLVM/MLIR {MIN_LLVM} or set LLVM_CONFIG");
+}
+
+fn query(cfg: &str, args: &[&str]) -> String {
+    let out = Command::new(cfg)
+        .args(args)
+        .output()
+        .expect("run llvm-config");
+    assert!(out.status.success(), "llvm-config {args:?} failed");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn run(cmd: &mut Command) {
+    let status = cmd.status().unwrap_or_else(|e| panic!("{cmd:?}: {e}"));
+    assert!(status.success(), "{cmd:?} failed");
+}
+
+fn main() {
+    let cfg = llvm_config();
+    let version = query(&cfg, &["--version"]);
+    let major: u32 = version.split('.').next().unwrap().parse().unwrap();
+    assert!(
+        major >= MIN_LLVM,
+        "tsllvm needs LLVM >= {MIN_LLVM}, found {version}"
+    );
+    let bindir = PathBuf::from(query(&cfg, &["--bindir"]));
+    let includedir = query(&cfg, &["--includedir"]);
+    let libdir = query(&cfg, &["--libdir"]);
+    let cxxflags = query(&cfg, &["--cxxflags"]);
+
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let cpp = manifest.join("cpp");
+    let inc = cpp.join("include");
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let gen_inc = out.join("include");
+
+    // --- TableGen -------------------------------------------------------
+    let tblgen = env::var("MLIR_TBLGEN")
+        .map(PathBuf::from)
+        .unwrap_or(bindir.join("mlir-tblgen"));
+    let tg = |td: &Path, args: &[&str], dest: &Path| {
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        run(Command::new(&tblgen)
+            .args(args)
+            .arg("-I")
+            .arg(&inc)
+            .arg("-I")
+            .arg(&includedir)
+            .arg(td)
+            .arg("-o")
+            .arg(dest));
+    };
+    let dyn_td = inc.join("tsllvm/Dialect/Dyn/DynOps.td");
+    let dyn_out = gen_inc.join("tsllvm/Dialect/Dyn");
+    for (args, file) in [
+        (&["-gen-op-decls"][..], "DynOps.h.inc"),
+        (&["-gen-op-defs"], "DynOps.cpp.inc"),
+        (
+            &["-gen-dialect-decls", "-dialect=dyn"],
+            "DynOpsDialect.h.inc",
+        ),
+        (
+            &["-gen-dialect-defs", "-dialect=dyn"],
+            "DynOpsDialect.cpp.inc",
+        ),
+        (
+            &["-gen-typedef-decls", "-typedefs-dialect=dyn"],
+            "DynOpsTypes.h.inc",
+        ),
+        (
+            &["-gen-typedef-defs", "-typedefs-dialect=dyn"],
+            "DynOpsTypes.cpp.inc",
+        ),
+    ] {
+        tg(&dyn_td, args, &dyn_out.join(file));
+    }
+    tg(
+        &inc.join("tsllvm/Conversion/Passes.td"),
+        &["-gen-pass-decls", "-name", "Conversion"],
+        &gen_inc.join("tsllvm/Conversion/Passes.h.inc"),
+    );
+
+    // --- C++ --------------------------------------------------------------
+    let mut build = cc::Build::new();
+    build
+        .cpp(true)
+        .warnings(false)
+        .include(&inc)
+        .include(&gen_inc)
+        .include(&includedir)
+        .files([
+            cpp.join("lib/Dialect/Dyn/DynDialect.cpp"),
+            cpp.join("lib/Dialect/Dyn/DynOps.cpp"),
+            cpp.join("lib/Conversion/DynToLLVM.cpp"),
+            cpp.join("OptMain.cpp"),
+            cpp.join("Backend.cpp"),
+        ]);
+    for flag in cxxflags.split_whitespace() {
+        // Keep language, ABI and macro flags; cc chooses optimization and
+        // debug info from the Cargo profile.
+        if flag.starts_with("-I")
+            || flag.starts_with("-O")
+            || flag == "-g"
+            || flag.starts_with("-W")
+        {
+            continue;
+        }
+        build.flag(flag);
+    }
+    build.compile("tsllvm_backend");
+
+    println!("cargo:rustc-link-search=native={libdir}");
+    println!("cargo:rustc-link-lib=dylib=MLIR");
+    for lib in query(&cfg, &["--link-shared", "--libs"]).split_whitespace() {
+        if let Some(name) = lib.strip_prefix("-l") {
+            println!("cargo:rustc-link-lib=dylib={name}");
+        }
+    }
+
+    // --- Runtime bitcode -------------------------------------------------
+    let runtime = manifest.join("../../runtime");
+    let clang = env::var("TSLLVM_CLANG")
+        .map(PathBuf::from)
+        .unwrap_or(bindir.join("clang"));
+    run(Command::new(&clang)
+        .args([
+            "-O2",
+            "-fPIC",
+            "-emit-llvm",
+            "-c",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+        ])
+        .arg(runtime.join("tsllvm_rt.c"))
+        .arg("-o")
+        .arg(out.join("tsllvm_rt.bc")));
+
+    println!("cargo:rerun-if-changed=cpp");
+    println!("cargo:rerun-if-changed=../../runtime");
+    for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG"] {
+        println!("cargo:rerun-if-env-changed={v}");
+    }
+}

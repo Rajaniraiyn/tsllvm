@@ -1,6 +1,7 @@
 //! tsllvm front end: parsing, early errors, and lowering to the `dyn` dialect.
 
 pub mod codegen;
+#[cfg(feature = "backend")]
 pub mod driver;
 
 use oxc_allocator::Allocator;

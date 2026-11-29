@@ -4,4 +4,10 @@ A spec-faithful JavaScript/TypeScript to native compiler built on MLIR and LLVM.
 
 This is v2, a restart. Everything before the `v2` commit is an abandoned earlier prototype and is kept only as history.
 
-The design lives in [`research/00-synthesis.md`](research/00-synthesis.md).
+```sh
+cargo build --profile ci -p tsllvm        # needs LLVM/MLIR 23, see docs/building.md
+target/ci/tsllvm build hello.js -o hello && ./hello
+```
+
+- Design: [`research/00-synthesis.md`](research/00-synthesis.md). Source-verified research is in [`research/verified/`](research/verified/).
+- Building, testing, CI: [`docs/building.md`](docs/building.md)
