@@ -97,18 +97,39 @@ impl Resolution {
             return Ok(Target::Builtin(name.into()));
         }
         let import = matches!(mode, Mode::Import);
-        if import
-            && (name.starts_with("./")
-                || name.starts_with("../")
-                || name.starts_with('/')
-                || matches!(name, "." | "..")
-                || Url::parse(name).is_ok())
-        {
+        let relative = name.starts_with("./")
+            || name.starts_with("../")
+            || name.starts_with('/')
+            || matches!(name, "." | "..");
+        if import && (relative || Url::parse(name).is_ok()) {
             let url = parent
                 .url
                 .join(name)
                 .map_err(|e| format!("ERR_INVALID_MODULE_SPECIFIER: {e}"))?;
             return Self::file_url(url);
+        }
+        if import && !name.starts_with('#') {
+            let mut parts = name.split('/');
+            let package = parts.next().unwrap_or_default();
+            let scope = if package.starts_with('@') {
+                parts.next()
+            } else {
+                Some(package)
+            };
+            if package.starts_with('.')
+                || package.contains(['%', '\\'])
+                || scope.is_none_or(|scope| scope.is_empty() || scope.contains(['%', '\\']))
+            {
+                return Err(format!(
+                    "ERR_INVALID_MODULE_SPECIFIER: invalid package name {name:?}"
+                ));
+            }
+        }
+        if !import && relative && name.contains(['?', '#']) {
+            // CommonJS paths are filesystem names. The package resolver
+            // normally interprets these characters as URL suffixes.
+            let path = parent.path.parent().unwrap().join(name);
+            return Self::require_file(&path).ok_or_else(|| format!("MODULE_NOT_FOUND: {name:?}"));
         }
         let resolver = if import { &self.import } else { &self.require };
         match resolver.resolve(parent.path.parent().expect("absolute input path"), name) {
@@ -126,8 +147,59 @@ impl Resolution {
                 Ok(Target::File(file))
             }
             Err(ResolveError::Builtin { resolved, .. }) => Ok(Target::Builtin(resolved)),
-            Err(error) => Err(error.to_string()),
+            Err(error) => {
+                let code = match &error {
+                    ResolveError::NotFound(_) if import => "ERR_MODULE_NOT_FOUND",
+                    ResolveError::NotFound(_) => "MODULE_NOT_FOUND",
+                    ResolveError::PackagePathNotExported { .. } => "ERR_PACKAGE_PATH_NOT_EXPORTED",
+                    ResolveError::PackageImportNotDefined(..) => "ERR_PACKAGE_IMPORT_NOT_DEFINED",
+                    ResolveError::InvalidModuleSpecifier(..) | ResolveError::Specifier(_) => {
+                        "ERR_INVALID_MODULE_SPECIFIER"
+                    }
+                    ResolveError::InvalidPackageTarget(..) => "ERR_INVALID_PACKAGE_TARGET",
+                    ResolveError::Json(_) | ResolveError::InvalidPackageConfig(_) => {
+                        "ERR_INVALID_PACKAGE_CONFIG"
+                    }
+                    _ => return Err(error.to_string()),
+                };
+                Err(format!("{code}: {error}"))
+            }
         }
+    }
+
+    fn require_file(path: &Path) -> Option<Target> {
+        fn extensions(path: &Path) -> Option<Target> {
+            [".js", ".json", ".node"].iter().find_map(|extension| {
+                let mut filename = path.as_os_str().to_os_string();
+                filename.push(extension);
+                let candidate = PathBuf::from(filename);
+                candidate
+                    .is_file()
+                    .then(|| File::from_path(&candidate).ok().map(Target::File))
+                    .flatten()
+            })
+        }
+        fn load_file(path: &Path) -> Option<Target> {
+            if path.is_file() {
+                return File::from_path(path).ok().map(Target::File);
+            }
+            extensions(path)
+        }
+        load_file(path).or_else(|| {
+            if !path.is_dir() {
+                return None;
+            }
+            if let Ok(text) = fs::read_to_string(path.join("package.json"))
+                && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+                && let Some(main) = value.get("main").and_then(serde_json::Value::as_str)
+            {
+                let main = path.join(main);
+                if let Some(target) = load_file(&main).or_else(|| extensions(&main.join("index"))) {
+                    return Some(target);
+                }
+            }
+            extensions(&path.join("index"))
+        })
     }
 
     fn file_url(url: Url) -> Result<Target, String> {

@@ -1,7 +1,7 @@
 console.log('start', typeof __filename, __dirname);
 require('./cycle-a');
 require('./cycle-a');
-console.log(require('./dir'));
+console.log(require('./' + `dir`));
 console.log(require('./esm.mjs').answer);
 console.log(require('./interop.mjs'));
 console.log(require('./condition.cjs'));
@@ -18,3 +18,4 @@ try {
 }
 const namespace = require('./esm.mjs');
 console.log(namespace === require('./esm.mjs'), namespace.answer, namespace.__esModule);
+console.log(require('./punctuation#name.cjs'));

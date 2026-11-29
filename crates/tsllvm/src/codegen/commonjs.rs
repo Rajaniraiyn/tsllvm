@@ -59,7 +59,23 @@ impl Module<'_, '_> {
             out,
             "    %result = func.call @mod{id}.eval(%wrapper, %initial) : (!dyn.value, !dyn.value) -> !dyn.value"
         );
-        out.push_str("    %failed = dyn.is_exception %result\n    cf.cond_br %failed, ^error, ^success\n  ^error:\n    %empty = dyn.undefined\n    dyn.store %empty, %slot\n    return %result : !dyn.value\n  ^success:\n    %module = dyn.load %slot\n    cf.br ^exports(%module : !dyn.value)\n  ^exports(%record: !dyn.value):\n    %property = dyn.string \"exports\"\n    %value = dyn.object.get %record, %property\n    return %value : !dyn.value\n}\n");
+        out.push_str(
+            r#"    %failed = dyn.is_exception %result
+    cf.cond_br %failed, ^error, ^success
+  ^error:
+    %empty = dyn.undefined
+    dyn.store %empty, %slot
+    return %result : !dyn.value
+  ^success:
+    %module = dyn.load %slot
+    cf.br ^exports(%module : !dyn.value)
+  ^exports(%record: !dyn.value):
+    %property = dyn.string "exports"
+    %value = dyn.object.get %record, %property
+    return %value : !dyn.value
+}
+"#,
+        );
 
         let names = linked.graph.cjs_names(id);
         let _ = writeln!(out, "dyn.global @{default}\ndyn.global @mod{id}.imported");
@@ -88,7 +104,13 @@ impl Module<'_, '_> {
             let name_attr = mlir_str(name.as_bytes());
             let _ = writeln!(
                 out,
-                "    %key{index} = dyn.string {name_attr}\n    %value{index} = dyn.object.own_export %result, %key{index}\n    %slot{index} = dyn.global_ref @{global}\n    %bad{index} = dyn.is_exception %value{index}\n    cf.cond_br %bad{index}, ^named_error, ^save{index}\n  ^save{index}:\n    dyn.store %value{index}, %slot{index}"
+                r#"    %key{index} = dyn.string {name_attr}
+    %value{index} = dyn.object.own_export %result, %key{index}
+    %slot{index} = dyn.global_ref @{global}
+    %bad{index} = dyn.is_exception %value{index}
+    cf.cond_br %bad{index}, ^named_error, ^save{index}
+  ^save{index}:
+    dyn.store %value{index}, %slot{index}"#
             );
             flow.connect(
                 Flow::Property(name.as_bytes().into()),

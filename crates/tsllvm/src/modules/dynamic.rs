@@ -42,6 +42,30 @@ pub(super) fn candidates(expr: &Expression<'_>, importer: &Path) -> Result<Vec<S
     Ok(result)
 }
 
+pub(super) fn constant_specifier(expr: &Expression<'_>) -> Option<String> {
+    // Unlike dynamic import, require has one synchronous target. Only
+    // side-effect-free string construction can be removed from its call site.
+    match expr.without_parentheses() {
+        Expression::StringLiteral(s) => Some(s.value.as_str()?.into()),
+        Expression::BinaryExpression(b) if b.operator == BinaryOperator::Addition => {
+            let mut value = constant_specifier(&b.left)?;
+            value.push_str(&constant_specifier(&b.right)?);
+            Some(value)
+        }
+        Expression::TemplateLiteral(t) => {
+            let mut value = String::new();
+            for (i, quasi) in t.quasis.iter().enumerate() {
+                value.push_str(quasi.value.cooked?.as_str()?);
+                if let Some(expr) = t.expressions.get(i) {
+                    value.push_str(&constant_specifier(expr)?);
+                }
+            }
+            Some(value)
+        }
+        _ => None,
+    }
+}
+
 fn patterns(expr: &Expression<'_>) -> Option<Vec<Vec<Part>>> {
     match expr.without_parentheses() {
         Expression::StringLiteral(s) => Some(vec![vec![Part::Text(s.value.as_str()?.into())]]),

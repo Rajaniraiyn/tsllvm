@@ -333,23 +333,18 @@ impl<'a> Visit<'a> for Calls<'_, '_> {
                 ));
                 return;
             };
-            let Argument::StringLiteral(specifier) = argument else {
+            let Some(name) = argument
+                .as_expression()
+                .and_then(dynamic::constant_specifier)
+            else {
                 self.error = Err(self.graph.error(
                     self.id,
                     call.span,
-                    "not supported yet: require() with a non-literal specifier",
+                    "not supported yet: require() without a static string specifier",
                 ));
                 return;
             };
-            let Some(name) = specifier.value.as_str() else {
-                self.error = Err(self.graph.error(
-                    self.id,
-                    specifier.span,
-                    "not supported yet: module specifier with a lone surrogate",
-                ));
-                return;
-            };
-            match self.graph.request(self.id, name, call.span, Mode::Require) {
+            match self.graph.request(self.id, &name, call.span, Mode::Require) {
                 Ok(target) => {
                     self.requires
                         .insert((call.span.start, call.span.end), target);

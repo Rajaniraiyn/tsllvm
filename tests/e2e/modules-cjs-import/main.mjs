@@ -8,3 +8,6 @@ bump();
 console.log(value, values.value, read());
 detach();
 console.log(value, values.value, read());
+
+import * as reexport from './reexport.cjs';
+console.log(reexport.default === values, reexport.value, reexport.same);

@@ -185,12 +185,6 @@ impl Graph {
             } else {
                 kind.with_commonjs(true)
             }
-        } else if file
-            .path
-            .components()
-            .any(|part| part.as_os_str() == "node_modules")
-        {
-            kind.with_commonjs(true)
         } else {
             let arena = Allocator::default();
             let commonjs = parse_as(&arena, text, kind.with_commonjs(true));

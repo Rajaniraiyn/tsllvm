@@ -63,3 +63,8 @@
 //
 // RUN: ( ! %tsllvm build %e2e/modules-diagnostics/builtin.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=UNKNOWN
 // UNKNOWN: not supported yet: built-in export "impossibleExport" in node:console
+//
+// RUN: %tsllvm build %e2e/modules-cjs-import/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=SNAPSHOT
+// SNAPSHOT-LABEL: func.func @mod{{[0-9]+}}.import()
+// SNAPSHOT: func.call @mod{{[0-9]+}}.load()
+// SNAPSHOT: dyn.object.own_export

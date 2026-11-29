@@ -148,7 +148,10 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
         };
         let _ = writeln!(
             out,
-            "    %dependency{index} = func.call @mod{dependency}.{thunk}() : () -> !dyn.value\n    %depError{index} = dyn.is_exception %dependency{index}\n    cf.cond_br %depError{index}, ^error, ^next{index}\n  ^next{index}:"
+            r#"    %dependency{index} = func.call @mod{dependency}.{thunk}() : () -> !dyn.value
+    %depError{index} = dyn.is_exception %dependency{index}
+    cf.cond_br %depError{index}, ^error, ^next{index}
+  ^next{index}:"#
         );
     }
     let _ = writeln!(
@@ -163,7 +166,17 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
         // the evaluation error. Modules that were never entered remain linked.
         let _ = writeln!(
             out,
-            "    %peerStart{peer} = dyn.global_ref @mod{peer}.started\n    %peerStatus{peer} = dyn.load %peerStart{peer}\n    %peerSeen{peer} = dyn.truthy %peerStatus{peer}\n    cf.cond_br %peerSeen{peer}, ^fail{peer}, ^after{peer}\n  ^fail{peer}:\n    %peerFailed{peer} = dyn.global_ref @mod{peer}.failed\n    %peerError{peer} = dyn.global_ref @mod{peer}.error\n    dyn.store %yes, %peerFailed{peer}\n    dyn.store %error, %peerError{peer}\n    cf.br ^after{peer}\n  ^after{peer}:"
+            r#"    %peerStart{peer} = dyn.global_ref @mod{peer}.started
+    %peerStatus{peer} = dyn.load %peerStart{peer}
+    %peerSeen{peer} = dyn.truthy %peerStatus{peer}
+    cf.cond_br %peerSeen{peer}, ^fail{peer}, ^after{peer}
+  ^fail{peer}:
+    %peerFailed{peer} = dyn.global_ref @mod{peer}.failed
+    %peerError{peer} = dyn.global_ref @mod{peer}.error
+    dyn.store %yes, %peerFailed{peer}
+    dyn.store %error, %peerError{peer}
+    cf.br ^after{peer}
+  ^after{peer}:"#
         );
     }
     out.push_str("    dyn.raise %error\n");
