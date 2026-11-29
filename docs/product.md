@@ -18,40 +18,68 @@ tsllvm run script.js                                  # (now) build to a temp ex
 
 | Flag | Meaning |
 |---|---|
-| `--kind exe\|staticlib\|cdylib\|obj` | final artifact. `staticlib`/`cdylib` export functions marked for C (see FFI) |
-| `--emit=ast,dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe` | stop after any stage, or keep several (`--emit=llvm-ir,exe`) |
-| `--keep-temps DIR` | (now) keep `program.mlir`, `program.ll` and `program.o` |
+| `--kind exe\|obj` | **(now)** default artifact when `--emit` is omitted. The default kind is `exe`. |
+| `--kind staticlib\|cdylib` | requires C exports (see FFI) |
+| `--emit=dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe` | **(now)** write any combination of stages. AST emission is planned. |
+| `--keep-temps DIR` | **(now)** save completed intermediates as `program.mlir`, `program.llvm.mlir`, `program.ll` and `program.o` |
+| `-v` | **(now)** show build stages, runtime compilation and the link command on stderr |
+
+With one emission, `-o` gives the exact filename. With multiple emissions it
+gives a base path. When `-o` is omitted the base is the input stem in the current
+directory. The suffixes are `.mlir`, `.llvm.mlir`, `.ll`, `.bc`, `.s`, `.o` and
+`.exe`, respectively. `-o -` writes a single non-executable artifact to stdout.
+For example, `tsllvm build hello.js --emit=llvm-ir,exe -o app` writes `app.ll` and
+`app.exe`. LLVM IR and bitcode include the linked, optimized runtime. Request
+`--emit=mlir-llvm` for the result of MLIR lowering alone.
 
 ### Per-stage control
 
 | Flag | Stage |
 |---|---|
-| `-O0…-O3`, `-Os`, `-Oz` | (now: `-O0…-O3`) pipeline level for the whole build |
-| `--pipeline='builtin.module(…)'` | replace the MLIR pass pipeline (canonicalize, mem2reg, specialization, ownership, lowering) |
-| `-Xmlir <flag>` | MLIR options, e.g. `--mlir-print-ir-after-all`, `--mlir-timing` |
-| `-Xllvm <flag>` | LLVM `cl::opt`s, e.g. `-inline-threshold=500` |
-| `-C target-cpu=…`, `-C target-feature=+avx2,…`, `--target <triple>` | code generation |
-| `-C value-encoding=nanbox\|jsc` | (now) boxed value layout. Defaults to `nanbox` |
-| `-C relocation-model=pic\|static`, `-C code-model=…` | object format |
-| `--print=passes\|ir-stats\|layout` | introspection |
-| `--time-passes`, `--remarks=inline,…` | profiling the compiler and optimizer remarks |
+| `-O0…-O3`, `-Os`, `-Oz` | **(now)** LLVM IR and native code optimization. Default `-O2`. |
+| `--pipeline='builtin.module(…)'` | **(now)** replace the MLIR pass pipeline. It must lower to LLVM dialect. The default is `builtin.module(mem2reg,canonicalize,cse,tsllvm-lower-to-llvm)`. |
+| `-Xmlir <flag>` | **(now)** MLIR options such as `--mlir-print-ir-after-all`, `--mlir-timing` |
+| `-Xllvm <flag>` | **(now)** LLVM options such as `-inline-threshold=500`. Repeat `-Xllvm` or `-Xmlir` for each downstream argument. |
+| `-C target-cpu=…`, `-C target-feature=+avx2,…`, `--target <triple>` | **(now)** code generation |
+| `-C value-encoding=nanbox\|jsc` | **(now)** boxed value layout. Defaults to `nanbox`. |
+| `-C relocation-model=pic\|static`, `-C code-model=…` | **(now)** target-specific code generation |
+| `--print=passes` | **(now)** list the MLIR and LLVM optimization pipelines reached by the build on stderr |
+| `--time-passes` | **(now)** report MLIR and LLVM pass timings |
+| `--print=ir-stats\|layout`, `--remarks=inline,…` | further introspection and optimizer remarks |
 
 ### Linking
 
 | Flag | Meaning |
 |---|---|
-| `--linker <path>`, `-Xlinker <arg>`, `--link-arg <arg>` | choose and drive the linker (default: `cc`; `lld` when available) |
-| `-L <dir>`, `-l <lib>`, `-l static=<lib>`, `-l dylib=<lib>` | native libraries |
-| `--static` / `--dynamic`, `--pie` / `--no-pie` | how the executable is linked |
+| `--linker <path>`, `--link-arg <arg>`, `-Xlinker <arg>` | **(now)** select a C compiler driver (default `cc`, overridable via `TSLLVM_CC`), pass it an argument, or forward an argument to its native linker |
+| `-L <dir>`, `-l <lib>`, `-l static=<lib>`, `-l dylib=<lib>` | **(now)** native library search and linking. The qualified forms select `libNAME.a` or `libNAME.so` using GNU-compatible linker flags. |
+| `--static`, `--pie` / `--no-pie` | **(now)** executable link mode. `--static --pie` selects `-static-pie`. Explicit dynamic mode is planned. |
+| `--gc-sections`, `--strip` | **(now)** split functions/data into sections, prune unused sections at link time, or strip symbols from the executable |
 | `--lto=off\|thin\|full` | whole-program optimization across JS modules, the runtime and native bitcode inputs |
-| `--gc-sections`, `--icf`, `--strip=debuginfo\|symbols` | pruning and size |
+| `--icf`, `--strip=debuginfo\|symbols` | further linker folding and configurable stripping |
 | `--runtime=…` | link profile for the runtime (e.g. without console formatting, or without the cycle collector) |
+
+Native builds use the embedded runtime bitcode. Foreign builds can emit objects
+for registered LLVM targets that support object emission and the runtime's
+64-bit ABI. The driver compiles the bundled C runtime for the requested triple
+with Clang 23 (`TSLLVM_CLANG` or `clang-23` on PATH), using target libc headers
+from the toolchain or `--sysroot`. On-demand compilation lets the caller select
+the target and libc without shipping a fixed set of runtime builds. For a
+foreign executable, use `--linker` or `TSLLVM_CC` to select a suitably configured
+compiler driver, and supply its sysroot and any additional link flags. For
+example, with an AArch64 sysroot and cross compiler installed:
+
+```sh
+tsllvm build hello.js --kind=obj --target=aarch64-linux-gnu --sysroot=/path/to/sysroot
+tsllvm build hello.js --target=aarch64-linux-gnu --sysroot=/path/to/sysroot \
+  --linker=aarch64-linux-gnu-gcc -o hello
+```
 
 Dead-code elimination is layered:
 1. Module-graph tree shaking in the front end.
 2. Internalization: only `main`, or the exported C symbols, stay visible **(now)**.
 3. LLVM GlobalDCE.
-4. Linker `--gc-sections`.
+4. Linker `--gc-sections` **(now)**.
 
 The runtime is linked as bitcode, so the parts a program doesn't use vanish **(now)**.
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // A minimal lit: run every `// RUN:` line of crates/tsllvm-backend/tests/mlir/**/*.mlir
-// through bash with pipefail, substituting %s, tsllvm-opt and FileCheck.
+// through bash with pipefail, substituting input paths and tool names.
 //
-// usage: node scripts/filecheck.ts [--opt PATH] [--filecheck PATH]
+// usage: node scripts/filecheck.ts [--opt PATH] [--compiler PATH] [--filecheck PATH]
 
 import { globSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -11,6 +11,7 @@ import { CPUS, ROOT, pool, run, which } from "./lib.ts";
 
 const { values: opts } = parseArgs({
   options: {
+    compiler: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     opt: { type: "string", default: join(ROOT, "target/ci/tsllvm-opt") },
     filecheck: { type: "string", default: which("FileCheck-23", "FileCheck") ?? "FileCheck" },
   },
@@ -19,6 +20,13 @@ const { values: opts } = parseArgs({
 const dir = join(ROOT, "crates/tsllvm-backend/tests/mlir");
 const files = globSync("**/*.mlir", { cwd: dir }).map((f) => join(dir, f)).sort();
 if (!files.length) throw new Error("no .mlir tests found");
+const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+const substitutions: Record<string, string> = {
+  "%e2e": join(ROOT, "tests/e2e"),
+  "%tsllvm": opts.compiler!,
+  "tsllvm-opt": opts.opt!,
+  FileCheck: opts.filecheck!,
+};
 const runs = (
   await Promise.all(
     files.map(async (file) =>
@@ -27,7 +35,9 @@ const runs = (
         .flatMap((l) => /^\s*\/\/ RUN:(.*)$/.exec(l)?.[1] ?? [])
         .map((cmd) => ({
           file,
-          cmd: cmd.replaceAll("%s", file).replaceAll("tsllvm-opt", opts.opt!).replaceAll("FileCheck", opts.filecheck!),
+          cmd: cmd.replace(/%s|%e2e|%tsllvm|tsllvm-opt|FileCheck/g, (token) =>
+            quote(token === "%s" ? file : substitutions[token]!),
+          ),
         })),
     ),
   )

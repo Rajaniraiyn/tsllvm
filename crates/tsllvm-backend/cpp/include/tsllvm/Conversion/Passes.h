@@ -10,6 +10,10 @@ namespace tsllvm {
 #define GEN_PASS_DECL
 #include "tsllvm/Conversion/Passes.h.inc"
 
+// Driver-supplied encoding for a conversion pass constructed by the pipeline
+// parser. The conversion consumes the attribute before LLVM translation.
+inline constexpr char ValueEncodingAttr[] = "dyn.use_jsc_encoding";
+
 std::unique_ptr<mlir::Pass> createDynToLLVM(bool useJscEncoding);
 
 #define GEN_PASS_REGISTRATION

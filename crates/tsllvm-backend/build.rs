@@ -176,6 +176,14 @@ fn main() {
             .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
     }
 
+    let target = Command::new(&clang)
+        .arg("-print-target-triple")
+        .output()
+        .expect("query clang target triple");
+    assert!(target.status.success(), "clang -print-target-triple failed");
+    let target = String::from_utf8(target.stdout).unwrap();
+    println!("cargo:rustc-env=TSLLVM_RUNTIME_TARGET={}", target.trim());
+
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");
     for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG"] {

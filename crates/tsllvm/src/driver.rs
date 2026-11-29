@@ -1,93 +1,372 @@
-//! Build pipeline: source -> dyn MLIR -> (in-process) LLVM -> object -> link.
-//!
-//! Code generation happens in this process through `tsllvm-backend`; the
-//! only external tool is the system C compiler driver used as the linker.
+//! Build stages and the native linker driver.
 
+use std::ffi::{OsStr, OsString};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 pub use tsllvm_backend::ValueEncoding;
+use tsllvm_backend::{CompileOptions, Outputs, RUNTIME_TARGET};
 
-/// A scratch directory removed on drop unless kept for debugging.
+/// A private directory removed when the build or run finishes.
 pub struct Scratch {
     pub dir: PathBuf,
-    keep: bool,
 }
 
 impl Scratch {
-    pub fn new(keep: Option<&Path>) -> Result<Self, String> {
-        let (dir, keep) = match keep {
-            Some(d) => (d.to_path_buf(), true),
-            None => {
-                let nanos = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_nanos())
-                    .unwrap_or(0);
-                let dir =
-                    std::env::temp_dir().join(format!("tsllvm-{}-{nanos}", std::process::id()));
-                (dir, false)
+    pub fn new() -> Result<Self, String> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir();
+        let mut create = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            create.mode(0o700);
+        }
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = root.join(format!("tsllvm-{}-{id}", std::process::id()));
+            match create.create(&dir) {
+                Ok(()) => return Ok(Self { dir }),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(format!("{}: {e}", dir.display())),
             }
-        };
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        Ok(Self { dir, keep })
+        }
     }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        if !self.keep {
-            let _ = std::fs::remove_dir_all(&self.dir);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Emit {
+    Dyn,
+    MlirLlvm,
+    LlvmIr,
+    LlvmBc,
+    Asm,
+    Obj,
+    Exe,
+}
+
+impl Emit {
+    pub fn parse(name: &str) -> Result<Self, String> {
+        match name {
+            "dyn" => Ok(Self::Dyn),
+            "mlir-llvm" => Ok(Self::MlirLlvm),
+            "llvm-ir" => Ok(Self::LlvmIr),
+            "llvm-bc" => Ok(Self::LlvmBc),
+            "asm" => Ok(Self::Asm),
+            "obj" => Ok(Self::Obj),
+            "exe" => Ok(Self::Exe),
+            _ => Err(format!("unknown emission kind: {name}")),
+        }
+    }
+
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Dyn => ".mlir",
+            Self::MlirLlvm => ".llvm.mlir",
+            Self::LlvmIr => ".ll",
+            Self::LlvmBc => ".bc",
+            Self::Asm => ".s",
+            Self::Obj => ".o",
+            Self::Exe => ".exe",
+        }
+    }
+
+    fn filename(self, base: &OsStr) -> PathBuf {
+        let mut name = OsString::from(base);
+        name.push(self.suffix());
+        name.into()
+    }
+}
+
+#[derive(Default)]
+pub enum Kind {
+    #[default]
+    Exe,
+    Obj,
+}
+
+impl Kind {
+    fn artifact(&self) -> Emit {
+        match self {
+            Self::Exe => Emit::Exe,
+            Self::Obj => Emit::Obj,
         }
     }
 }
 
-pub struct BuildOptions<'p> {
-    pub opt_level: u8,
-    pub value_encoding: ValueEncoding,
-    /// Keep program.mlir, program.ll and program.o here.
-    pub keep_temps: Option<&'p Path>,
+#[derive(Default)]
+pub struct BuildOptions {
+    pub kind: Kind,
+    pub emit: Vec<Emit>,
+    pub keep_temps: Option<PathBuf>,
+    pub target: Option<String>,
+    pub sysroot: Option<PathBuf>,
+    pub codegen: CompileOptions,
+    pub link: LinkOptions,
 }
 
-impl Default for BuildOptions<'_> {
-    fn default() -> Self {
-        Self {
-            opt_level: 2,
-            value_encoding: ValueEncoding::default(),
-            keep_temps: None,
+#[derive(Default)]
+pub struct LinkOptions {
+    pub linker: Option<PathBuf>,
+    /// Arguments added after the generated object, in command-line order.
+    pub inputs: Vec<String>,
+    pub static_link: bool,
+    pub pie: Option<bool>,
+    pub strip: bool,
+}
+
+fn write(path: &Path, data: &str) -> Result<(), String> {
+    std::fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn copy(from: &Path, to: &Path) -> Result<(), String> {
+    if to == Path::new("-") {
+        let mut src = std::fs::File::open(from).map_err(|e| format!("{}: {e}", from.display()))?;
+        io::copy(&mut src, &mut io::stdout().lock()).map_err(|e| format!("stdout: {e}"))?;
+    } else {
+        std::fs::copy(from, to).map_err(|e| format!("{}: {e}", to.display()))?;
+    }
+    Ok(())
+}
+
+/// Compile the requested artifacts. An explicit emit list controls which
+/// files are published. Object code for an executable is an intermediate.
+pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result<(), String> {
+    let default = [opts.kind.artifact()];
+    let emit = if opts.emit.is_empty() {
+        &default[..]
+    } else {
+        &opts.emit
+    };
+    let last = *emit.iter().max().expect("at least one artifact");
+    let base = output
+        .map(Path::as_os_str)
+        .or_else(|| input.file_stem())
+        .ok_or("the input has no filename")?;
+    let destinations: Vec<_> = emit
+        .iter()
+        .map(|&kind| {
+            let dest = match output {
+                Some(path) if emit.len() == 1 => path.to_path_buf(),
+                _ => kind.filename(base),
+            };
+            (kind, dest)
+        })
+        .collect();
+    if output == Some(Path::new("-")) && (emit.len() != 1 || last == Emit::Exe) {
+        return Err("-o - requires a single non-executable artifact".into());
+    }
+
+    let snapshots: Vec<_> = opts
+        .keep_temps
+        .iter()
+        .flat_map(|dir| {
+            [Emit::Dyn, Emit::MlirLlvm, Emit::LlvmIr, Emit::Obj]
+                .into_iter()
+                .filter(move |&kind| last >= kind)
+                .map(|kind| (kind, dir.join(kind.filename(OsStr::new("program")))))
+        })
+        .collect();
+
+    let source_path =
+        std::fs::canonicalize(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    for (_, dest) in destinations.iter().chain(&snapshots) {
+        if std::fs::canonicalize(dest).is_ok_and(|path| path == source_path) {
+            return Err(format!(
+                "output would overwrite the input: {}",
+                dest.display()
+            ));
         }
     }
-}
+    for (kind, dest) in &destinations {
+        if snapshots.iter().any(|(snapshot_kind, snapshot)| {
+            kind != snapshot_kind
+                && (dest == snapshot
+                    || std::fs::canonicalize(dest)
+                        .is_ok_and(|d| std::fs::canonicalize(snapshot).is_ok_and(|s| s == d)))
+        }) {
+            return Err(format!(
+                "output conflicts with --keep-temps: {}",
+                dest.display()
+            ));
+        }
+    }
 
-/// Compile `input` to a native executable at `output`.
-pub fn build(input: &Path, output: &Path, opts: &BuildOptions<'_>) -> Result<(), String> {
     let source = std::fs::read_to_string(input).map_err(|e| format!("{}: {e}", input.display()))?;
-    let mlir = crate::compile_to_mlir(input, &source).map_err(|errs| errs.join("\n"))?;
-    let scratch = Scratch::new(opts.keep_temps)?;
-    let obj = scratch.dir.join("program.o");
-    let ll = opts.keep_temps.map(|_| scratch.dir.join("program.ll"));
-    if opts.keep_temps.is_some() {
-        std::fs::write(scratch.dir.join("program.mlir"), &mlir).map_err(|e| e.to_string())?;
+    let scratch = Scratch::new()?;
+    let artifact = |kind: Emit| scratch.dir.join(kind.filename(OsStr::new("program")));
+    let needed = |kind| emit.contains(&kind) || snapshots.iter().any(|(k, _)| *k == kind);
+    if opts.codegen.verbose {
+        eprintln!("tsllvm: compile {} to dyn MLIR", input.display());
     }
-    tsllvm_backend::compile_to_object_with_encoding(
-        &mlir,
-        opts.opt_level,
-        opts.value_encoding,
-        &obj,
-        ll.as_deref(),
-    )?;
+    let mlir = crate::compile_to_mlir(input, &source).map_err(|errs| errs.join("\n"))?;
+    if needed(Emit::Dyn) {
+        write(&artifact(Emit::Dyn), &mlir)?;
+    }
 
-    let cc = std::env::var_os("TSLLVM_CC").unwrap_or_else(|| "cc".into());
-    let out = Command::new(&cc)
-        .arg(&obj)
-        .arg("-o")
-        .arg(output)
-        .arg("-lm")
+    let result = (|| {
+        if last >= Emit::MlirLlvm {
+            let lowered_mlir = needed(Emit::MlirLlvm).then(|| artifact(Emit::MlirLlvm));
+            let llvm_ir = needed(Emit::LlvmIr).then(|| artifact(Emit::LlvmIr));
+            let bitcode = needed(Emit::LlvmBc).then(|| artifact(Emit::LlvmBc));
+            let assembly = needed(Emit::Asm).then(|| artifact(Emit::Asm));
+            // An MLIR-only build still requests a lowered artifact.
+            let object = (last >= Emit::Obj).then(|| artifact(Emit::Obj));
+            let runtime = if last >= Emit::LlvmIr {
+                runtime_bitcode(opts, &scratch)?
+            } else {
+                std::borrow::Cow::Borrowed(&[][..])
+            };
+            tsllvm_backend::compile(
+                &mlir,
+                &runtime,
+                &opts.codegen,
+                Outputs {
+                    lowered_mlir: lowered_mlir.as_deref(),
+                    llvm_ir: llvm_ir.as_deref(),
+                    bitcode: bitcode.as_deref(),
+                    assembly: assembly.as_deref(),
+                    object: object.as_deref(),
+                },
+            )?;
+        }
+        if last == Emit::Exe {
+            link(opts, &artifact(Emit::Obj), &artifact(Emit::Exe))?;
+        }
+        Ok::<(), String>(())
+    })();
+
+    // Keep completed intermediate stages even when a later stage fails.
+    let saved = (|| {
+        if let Some(dir) = &opts.keep_temps {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        for (kind, dest) in &snapshots {
+            let src = artifact(*kind);
+            if src.is_file() {
+                // A keep directory named "-" is a regular directory.
+                copy(&src, dest)?;
+            }
+        }
+        Ok::<(), String>(())
+    })();
+    result?;
+    saved?;
+    for (kind, dest) in destinations {
+        copy(&artifact(kind), &dest)?;
+    }
+    Ok(())
+}
+
+fn run_tool(stage: &str, cmd: &mut Command, verbose: bool) -> Result<(), String> {
+    if verbose {
+        eprintln!("tsllvm: {stage}: {cmd:?}");
+    }
+    let out = cmd
         .output()
-        .map_err(|e| format!("{}: {e}", Path::new(&cc).display()))?;
+        .map_err(|e| format!("{stage}: {:?}: {e}", cmd.get_program()))?;
     if !out.status.success() {
         return Err(format!(
-            "link failed:\n{}",
+            "{stage} failed ({}):\n{}{}",
+            out.status,
+            String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         ));
     }
+    if !out.stderr.is_empty() {
+        eprint!("{}", String::from_utf8_lossy(&out.stderr));
+    }
     Ok(())
+}
+
+fn runtime_bitcode(
+    opts: &BuildOptions,
+    scratch: &Scratch,
+) -> Result<std::borrow::Cow<'static, [u8]>, String> {
+    let target = opts.target.as_deref().unwrap_or(RUNTIME_TARGET);
+    if target == RUNTIME_TARGET && opts.sysroot.is_none() {
+        return Ok(std::borrow::Cow::Borrowed(
+            opts.codegen.value_encoding.runtime(),
+        ));
+    }
+    let source = scratch.dir.join("tsllvm_rt.c");
+    let bc = scratch.dir.join("tsllvm_rt.bc");
+    write(&source, include_str!("../../../runtime/tsllvm_rt.c"))?;
+    write(
+        &scratch.dir.join("tsllvm_rt.h"),
+        include_str!("../../../runtime/tsllvm_rt.h"),
+    )?;
+
+    write(
+        &scratch.dir.join("tsllvm_value.h"),
+        include_str!("../../../runtime/tsllvm_value.h"),
+    )?;
+    let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
+    let mut cmd = Command::new(clang);
+    cmd.arg(format!("--target={target}"));
+    if let Some(root) = &opts.sysroot {
+        cmd.arg("--sysroot").arg(root);
+    }
+    cmd.args(["-O2", "-emit-llvm", "-c"])
+        .arg(match opts.codegen.value_encoding {
+            ValueEncoding::Nanbox => "-DTSV_USE_JSC=0",
+            ValueEncoding::Jsc => "-DTSV_USE_JSC=1",
+        })
+        .arg(source)
+        .arg("-o")
+        .arg(&bc);
+    run_tool("compile runtime bitcode", &mut cmd, opts.codegen.verbose)?;
+    std::fs::read(&bc)
+        .map(std::borrow::Cow::Owned)
+        .map_err(|e| format!("{}: {e}", bc.display()))
+}
+
+fn link(opts: &BuildOptions, obj: &Path, output: &Path) -> Result<(), String> {
+    let link = &opts.link;
+    let linker = link
+        .linker
+        .as_ref()
+        .map(|path| path.as_os_str().to_owned())
+        .or_else(|| std::env::var_os("TSLLVM_CC"));
+    if linker.is_none() && opts.target.as_deref().is_some_and(|t| t != RUNTIME_TARGET) {
+        return Err("linking an explicit foreign target requires --linker or TSLLVM_CC".into());
+    }
+    let mut cmd = Command::new(linker.unwrap_or_else(|| "cc".into()));
+    if let Some(root) = &opts.sysroot {
+        cmd.arg("--sysroot").arg(root);
+    }
+    match (link.static_link, link.pie) {
+        (true, Some(true)) => {
+            cmd.arg("-static-pie");
+        }
+        (true, _) => {
+            cmd.arg("-static");
+        }
+        (false, Some(true)) => {
+            cmd.arg("-pie");
+        }
+        (false, Some(false)) => {
+            cmd.arg("-no-pie");
+        }
+        (false, None) => {}
+    }
+    if opts.codegen.sections {
+        cmd.arg("-Wl,--gc-sections");
+    }
+    if link.strip {
+        cmd.arg("-s");
+    }
+    cmd.arg(obj)
+        .args(&link.inputs)
+        .arg("-lm")
+        .arg("-o")
+        .arg(output);
+    run_tool("link", &mut cmd, opts.codegen.verbose)
 }

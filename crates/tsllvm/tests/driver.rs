@@ -1,0 +1,289 @@
+#![cfg(all(feature = "backend", target_os = "linux"))]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use tsllvm::driver::Scratch;
+use tsllvm_backend::RUNTIME_TARGET;
+
+struct Test {
+    scratch: Scratch,
+    input: PathBuf,
+}
+
+impl Test {
+    fn new() -> Self {
+        let scratch = Scratch::new().unwrap();
+        let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/driver.js");
+        Self { scratch, input }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.scratch.dir.join(name)
+    }
+
+    fn build(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_tsllvm"))
+            .current_dir(&self.scratch.dir)
+            .arg("build")
+            .arg(&self.input)
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    fn oracle(&self) -> Vec<u8> {
+        checked(Command::new("node").arg(&self.input).output().unwrap()).stdout
+    }
+
+    fn run(&self, name: &str) -> Vec<u8> {
+        checked(Command::new(self.path(name)).output().unwrap()).stdout
+    }
+
+    fn tool(&self, name: &str, args: &[&str]) -> Output {
+        checked(
+            Command::new(name)
+                .current_dir(&self.scratch.dir)
+                .args(args)
+                .output()
+                .unwrap(),
+        )
+    }
+}
+
+#[track_caller]
+fn checked(output: Output) -> Output {
+    assert!(
+        output.status.success(),
+        "{}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
+#[test]
+fn multiple_artifacts_share_one_build_and_execute_like_node() {
+    let test = Test::new();
+    let result = checked(test.build(&[
+        "--emit=dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe",
+        "-o",
+        "artifact",
+        "--keep-temps",
+        "snapshots",
+        "-Os",
+        "-v",
+    ]));
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains("emit assembly"));
+    assert!(stderr.contains("emit object"));
+    assert!(stderr.contains("link:"));
+
+    let text = |name| fs::read_to_string(test.path(name)).unwrap();
+    assert!(text("artifact.mlir").contains("dyn."));
+    assert!(text("artifact.llvm.mlir").contains("llvm.func @tsjs_main"));
+    assert!(text("artifact.ll").contains("@main("));
+    assert!(text("artifact.s").contains("main:"));
+    assert!(
+        fs::read(test.path("artifact.bc"))
+            .unwrap()
+            .starts_with(b"BC\xc0\xde")
+    );
+    assert!(
+        fs::read(test.path("artifact.o"))
+            .unwrap()
+            .starts_with(b"\x7fELF")
+    );
+    for (saved, emitted) in [
+        ("program.mlir", "artifact.mlir"),
+        ("program.llvm.mlir", "artifact.llvm.mlir"),
+        ("program.ll", "artifact.ll"),
+        ("program.o", "artifact.o"),
+    ] {
+        assert_eq!(
+            fs::read(test.path(&format!("snapshots/{saved}"))).unwrap(),
+            fs::read(test.path(emitted)).unwrap()
+        );
+    }
+    assert_eq!(test.run("artifact.exe"), test.oracle());
+}
+
+#[test]
+fn stage_only_builds_and_derived_names() {
+    let test = Test::new();
+    checked(test.build(&["--kind=obj", "--linker=does-not-exist", "-Oz"]));
+    assert!(test.path("driver.o").is_file());
+    assert!(!test.path("driver.exe").exists());
+
+    let result = checked(test.build(&["--emit=dyn", "-o", "-", "--target=invalid"]));
+    assert!(String::from_utf8(result.stdout).unwrap().contains("dyn."));
+    assert!(!test.path("driver.mlir").exists());
+
+    let result = test.build(&["--kind=staticlib"]);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("C exports")
+    );
+}
+
+#[test]
+fn pass_pipeline_and_passthrough_options() {
+    let test = Test::new();
+    let result = checked(test.build(&[
+        "--emit=llvm-ir",
+        "--pipeline=builtin.module(canonicalize,tsllvm-lower-to-llvm)",
+        "-Xmlir",
+        "--mlir-print-ir-after-all",
+        "-Xllvm",
+        "-print-after-all",
+        "-Xllvm=-inline-threshold=500",
+        "--print=passes",
+        "--time-passes",
+        "-O0",
+    ]));
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains("MLIR pipeline:"));
+    assert!(stderr.contains("LLVM pipeline:"));
+    assert!(stderr.contains("IR Dump After Canonicalizer"));
+    assert!(stderr.contains("IR Dump After AlwaysInlinerPass"));
+    assert!(stderr.contains("Pass execution timing report"));
+    assert!(test.path("driver.ll").is_file());
+
+    let result = test.build(&["--emit=mlir-llvm", "-Xllvm", "--tsllvm-unknown-option"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("invalid MLIR/LLVM options")
+    );
+    let result = test.build(&[
+        "--emit=mlir-llvm",
+        "--pipeline=builtin.module(canonicalize)",
+    ]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("did not lower all operations")
+    );
+}
+
+#[test]
+fn target_controls_and_foreign_object_use_the_runtime_for_that_triple() {
+    if !RUNTIME_TARGET.starts_with("x86_64") {
+        return;
+    }
+    let test = Test::new();
+    // Use a different triple with an ABI compatible with the installed headers.
+    let target = if RUNTIME_TARGET == "x86_64-unknown-linux-gnu" {
+        "x86_64-pc-linux-gnu"
+    } else {
+        "x86_64-unknown-linux-gnu"
+    };
+    let result = checked(test.build(&[
+        "--emit=llvm-ir,obj",
+        "--target",
+        target,
+        "-Ctarget-cpu=x86-64",
+        "-C",
+        "target-feature=+sse2",
+        "-C",
+        "relocation-model=static",
+        "-C",
+        "code-model=small",
+        "-v",
+    ]));
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains("compile runtime bitcode"));
+    let ir = fs::read_to_string(test.path("driver.ll")).unwrap();
+    assert!(ir.contains(&format!("target triple = \"{target}\"")));
+    assert!(test.path("driver.o").is_file());
+}
+
+#[test]
+fn native_link_inputs_static_pie_and_section_gc() {
+    let test = Test::new();
+    fs::write(
+        test.path("native.c"),
+        r#"
+#include <stdio.h>
+void native_anchor(void) {}
+const char native_unused[16384] = { 1 };
+__attribute__((constructor)) static void init(void) {
+  puts("C constructor");
+}
+"#,
+    )
+    .unwrap();
+    let expected = [b"C constructor\n".as_slice(), &test.oracle()].concat();
+    test.tool(
+        "cc",
+        &[
+            "-fPIC",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-c",
+            "native.c",
+        ],
+    );
+    test.tool("ar", &["rcs", "libnative.a", "native.o"]);
+    test.tool("cc", &["-shared", "native.o", "-o", "libnative.so"]);
+
+    checked(test.build(&[
+        "--linker=cc",
+        "--link-arg=native.o",
+        "--no-pie",
+        "-o",
+        "full",
+    ]));
+    checked(test.build(&[
+        "--linker=cc",
+        "--link-arg=native.o",
+        "--no-pie",
+        "--gc-sections",
+        "-o",
+        "gc",
+    ]));
+    assert_eq!(test.run("full"), expected);
+    assert_eq!(test.run("gc"), expected);
+    assert!(
+        fs::metadata(test.path("gc")).unwrap().len() + 8192
+            < fs::metadata(test.path("full")).unwrap().len()
+    );
+
+    checked(test.build(&[
+        "--linker=cc",
+        "-L.",
+        "-Xlinker",
+        "-u",
+        "-Xlinker",
+        "native_anchor",
+        "-lstatic=native",
+        "--static",
+        "--pie",
+        "--strip",
+        "-o",
+        "static",
+    ]));
+    let headers = test.tool("readelf", &["-h", "-l", "-S", "static"]).stdout;
+    let headers = String::from_utf8(headers).unwrap();
+    assert!(headers.contains("DYN"));
+    assert!(!headers.contains("INTERP"));
+    assert!(!headers.contains(".symtab"));
+    assert_eq!(test.run("static"), expected);
+
+    checked(test.build(&[
+        "--linker=cc",
+        "-L.",
+        "--link-arg=-Wl,--no-as-needed,-rpath,$ORIGIN",
+        "-ldylib=native",
+        "-o",
+        "shared",
+    ]));
+    let dynamic = test.tool("readelf", &["-d", "shared"]).stdout;
+    assert!(String::from_utf8(dynamic).unwrap().contains("libnative.so"));
+    assert_eq!(test.run("shared"), expected);
+}
