@@ -30,7 +30,7 @@ impl FnGen<'_, '_, '_> {
         let asynchronous = self.m.fns[self.idx].is_async();
         if node.delegate {
             if asynchronous {
-                return unsupported(node.span, "yield* in async generators");
+                return Ok(self.async_yield_delegate(&value, node.span));
             }
             return self.yield_delegate(&value, node.span);
         }
@@ -63,7 +63,7 @@ impl FnGen<'_, '_, '_> {
         Ok(input)
     }
 
-    fn suspend(&mut self, value: &str, delegate: bool) -> (String, String) {
+    pub(super) fn suspend(&mut self, value: &str, delegate: bool) -> (String, String) {
         let resume = self.block();
         self.term(format!(
             "dyn.suspend {value}, {}, {resume}",

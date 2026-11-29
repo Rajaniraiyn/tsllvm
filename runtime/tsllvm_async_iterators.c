@@ -2,6 +2,7 @@
 typedef struct {
   tsiterator_record iterator;
   bool synchronous, close_needed;
+  unsigned delegate_action;
 } tsasync_iterator;
 
 tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source) {
@@ -135,4 +136,49 @@ tsv tsllvm_rt_async_iterator_close(tsasync_iterator *record) {
 
 tsv tsllvm_rt_async_iterator_close_needed(tsasync_iterator *record) {
   return from_bool(record->close_needed);
+}
+
+// A missing method on a native async iterator is handled in the compiled
+// completion CFG. The sync adapter always has both wrapper methods.
+enum { DELEGATE_CALL, DELEGATE_RETURN, DELEGATE_CLOSE };
+
+tsv tsllvm_rt_async_delegate(tsasync_iterator *record, uint64_t kind,
+                             tsv value) {
+  tsv receiver = record->iterator.iterator;
+  tsv method =
+      kind == RESUME_NEXT
+          ? record->iterator.next
+          : get_property(receiver,
+                         kind == RESUME_RETURN ? key_return() : ascii("throw"));
+  record->delegate_action = DELEGATE_CALL;
+  if (!record->synchronous) {
+    if (method == TSV_EXCEPTION)
+      return method;
+    if (kind != RESUME_NEXT && nullish(method)) {
+      record->delegate_action =
+          kind == RESUME_RETURN ? DELEGATE_RETURN : DELEGATE_CLOSE;
+      return TSV_UNDEFINED;
+    }
+    return iterator_call(method, receiver, &value, 1);
+  }
+
+  init_promise();
+  tspromise *promise = new_promise(promise_prototype);
+  if (method == TSV_EXCEPTION)
+    return iterator_reject(promise, NULL);
+  if (kind != RESUME_NEXT && nullish(method)) {
+    if (kind == RESUME_RETURN) {
+      resolve_promise(promise, iterator_result(value, true));
+      return boxed_object(promise);
+    }
+    if (iterator_close(&record->iterator) != TSV_EXCEPTION)
+      type_error("The iterator does not provide a 'throw' method.");
+    return iterator_reject(promise, NULL);
+  }
+  tsv result = iterator_call(method, receiver, &value, 1);
+  return async_from_sync(record, result, promise, kind != RESUME_RETURN);
+}
+
+uint64_t tsllvm_rt_async_delegate_action(tsasync_iterator *record) {
+  return record->delegate_action;
 }

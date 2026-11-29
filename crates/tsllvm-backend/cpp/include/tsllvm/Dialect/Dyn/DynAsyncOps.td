@@ -133,3 +133,15 @@ def Dyn_ImportMissingOp : Dyn_Op<"async.import_missing"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$specifier `,` $importer attr-dict";
 }
+
+def Dyn_AsyncDelegateOp : Dyn_Op<"async_iterator.delegate"> {
+  let arguments = (ins Dyn_RefType:$record, I64:$kind, Dyn_ValueType:$input);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$record `,` $kind `,` $input attr-dict";
+}
+
+def Dyn_AsyncDelegateActionOp : Dyn_Op<"async_iterator.delegate_action"> {
+  let arguments = (ins Dyn_RefType:$record);
+  let results = (outs I64:$action);
+  let assemblyFormat = "$record attr-dict";
+}

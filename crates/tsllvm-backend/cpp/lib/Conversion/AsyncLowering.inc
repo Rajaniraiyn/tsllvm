@@ -153,4 +153,8 @@ static void addAsyncLowering(RewritePatternSet &patterns,
       converter, ctx, rt, "tsllvm_rt_async_rejected");
   patterns.add<ObjectLowering<dyn::ImportMissingOp>>(
       converter, ctx, rt, "tsllvm_rt_import_missing");
+  patterns.add<ObjectLowering<dyn::AsyncDelegateOp>>(
+      converter, ctx, rt, "tsllvm_rt_async_delegate");
+  patterns.add<ObjectLowering<dyn::AsyncDelegateActionOp>>(
+      converter, ctx, rt, "tsllvm_rt_async_delegate_action");
 }

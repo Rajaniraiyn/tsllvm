@@ -49,3 +49,14 @@ async function loops() {
   }
 }
 loops();
+
+async function* outer() {
+  yield* [Promise.resolve(21), 22];
+  return 23;
+}
+(async () => {
+  const values = outer();
+  const item = await values.next();
+  const returned = await values.return(Promise.resolve(24));
+  console.log("delegated", item.value, item.done, returned.value, returned.done);
+})();

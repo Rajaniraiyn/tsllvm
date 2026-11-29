@@ -137,3 +137,103 @@ impl FnGen<'_, '_, '_> {
         self.start(&done);
     }
 }
+
+impl FnGen<'_, '_, '_> {
+    pub(super) fn async_yield_delegate(&mut self, value: &str, span: Span) -> String {
+        let record = self.async_iterator_open(value);
+        let step = self.block();
+        let normal = self.op("arith.constant 0 : i64".into());
+        let undefined = self.undefined();
+        self.term(format!(
+            "cf.br {step}({normal}, {undefined} : i64, !dyn.value)"
+        ));
+        let (kind, input) = self.resume_block(&step);
+        let result = self.checked_object_op(format!(
+            "dyn.async_iterator.delegate {record}, {kind}, {input}"
+        ));
+        let action = self.op(format!("dyn.async_iterator.delegate_action {record}"));
+        let missing_return = self.resume_kind(&action, 1);
+        let return_block = self.block();
+        let dispatch = self.block();
+        self.term(format!(
+            "cf.cond_br {missing_return}, {return_block}, {dispatch}"
+        ));
+        self.start(&return_block);
+        let value = self.await_value(&input);
+        self.complete(Completion::Return, Some(&value));
+
+        self.start(&dispatch);
+        let missing_throw = self.resume_kind(&action, 2);
+        let close = self.block();
+        let await_result = self.block();
+        self.term(format!(
+            "cf.cond_br {missing_throw}, {close}, {await_result}"
+        ));
+        self.start(&close);
+        self.close_async_iterator(&record, false);
+        self.throw_error(
+            "TypeError",
+            "The iterator does not provide a 'throw' method.",
+        );
+
+        self.start(&await_result);
+        let result = self.await_value(&result);
+        let result = self.checked_object_op(format!("dyn.async_iterator.result {result}"));
+        let key = self.string(b"done");
+        let done = self.object_get(&result, &key, span);
+        let done = self.truthy(&done);
+        let key = self.string(b"value");
+        let value = self.object_get(&result, &key, span);
+        let finished = self.block();
+        let forward = self.block();
+        self.term(format!("cf.cond_br {done}, {finished}, {forward}"));
+        self.start(&forward);
+        let (resumption, sent) = self.suspend(&value, false);
+        let returning = self.resume_kind(&resumption, 1);
+        let send_return = self.block();
+        let send_other = self.block();
+        self.term(format!(
+            "cf.cond_br {returning}, {send_return}, {send_other}"
+        ));
+        self.start(&send_return);
+        // An awaited rejection is delivered to the delegated throw method.
+        let prepared = self.op(format!("dyn.await.prepare {sent}"));
+        let failed = self.op(format!("dyn.is_exception {prepared}"));
+        let setup_throw = self.block();
+        let await_return = self.block();
+        self.term(format!(
+            "cf.cond_br {failed}, {setup_throw}, {await_return}"
+        ));
+        self.start(&setup_throw);
+        let exception = self.op("dyn.take_exception".into());
+        let thrown = self.op("arith.constant 2 : i64".into());
+        self.term(format!(
+            "cf.br {step}({thrown}, {exception} : i64, !dyn.value)"
+        ));
+        self.start(&await_return);
+        let ready = self.block();
+        self.term(format!("dyn.await {prepared}, {ready}"));
+        let (delivery, payload) = self.resume_block(&ready);
+        let rejected = self.resume_kind(&delivery, 2);
+        let preserved = self.op(format!(
+            "arith.select {rejected}, {delivery}, {resumption} : i64"
+        ));
+        self.term(format!(
+            "cf.br {step}({preserved}, {payload} : i64, !dyn.value)"
+        ));
+        self.start(&send_other);
+        self.term(format!(
+            "cf.br {step}({resumption}, {sent} : i64, !dyn.value)"
+        ));
+
+        self.start(&finished);
+        let returning = self.resume_kind(&kind, 1);
+        let returned = self.block();
+        let done = self.block();
+        self.term(format!("cf.cond_br {returning}, {returned}, {done}"));
+        self.start(&returned);
+        self.complete(Completion::Return, Some(&value));
+        self.start(&done);
+        value
+    }
+}

@@ -99,7 +99,7 @@ static LogicalResult splitActivation(Operation *start, Block *body,
   });
 
   SmallVector<Attribute> layout;
-  for (const auto &[value, uses] : spills) {
+  for (auto &[value, uses] : spills) {
     Type type = value.getType();
     auto integer = dyn_cast<IntegerType>(type);
     if (type != refType && type != valueType && !type.isF64() &&
