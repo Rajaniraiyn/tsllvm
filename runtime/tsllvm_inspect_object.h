@@ -261,6 +261,125 @@ static void put_wrapper_label(console_line *line, tsv wrapped,
   put_unit(line, ']');
 }
 
+typedef struct {
+  tsiterator_record record;
+  double limit, remaining;
+  size_t shown;
+  bool active;
+} tsinspect_collection;
+
+typedef enum {
+  INSPECT_COLLECTION_DONE,
+  INSPECT_COLLECTION_ITEM,
+  INSPECT_COLLECTION_REMAINING,
+} tsinspect_collection_entry;
+
+static bool open_inspect_collection(tsinspect_collection *format, tsv value,
+                                    bool map, bool null_proto) {
+  if (null_proto) {
+    // Node uses a fresh built-in iterator when the collection has no prototype.
+    value = collection_make_iterator(
+        as_collection(value), map ? COLLECTION_ENTRIES : COLLECTION_VALUES,
+        NULL);
+  }
+  tsv length = get_property(value, collection_size_key());
+  tsv limit = tsllvm_rt_unary_plus(length);
+  if (limit == TSV_EXCEPTION)
+    return false;
+  double size = to_d(limit);
+  format->limit = isnan(size) ? size : fmin(100, size);
+  tsv numeric_length = tsllvm_rt_unary_plus(length);
+  if (numeric_length == TSV_EXCEPTION)
+    return false;
+  format->remaining = to_d(numeric_length) - format->limit;
+  if (!iterator_open(&format->record, value, "value is not iterable",
+                     sizeof("value is not iterable") - 1))
+    return false;
+  format->active = true;
+  return true;
+}
+
+static bool inspect_map_entry(tsv item, tsv *key, tsv *value) {
+  if (nullish(item)) {
+    PROPERTY_ERROR(ascii("Cannot destructure property '0' of '.for' as it is "),
+                   diagnostic_value(item), ascii("."));
+    return false;
+  }
+  tsv pair = to_object(item);
+  if (pair == TSV_EXCEPTION)
+    return false;
+  *key = indexed_get(pair, 0, false);
+  if (*key == TSV_EXCEPTION)
+    return false;
+  *value = indexed_get(pair, 1, false);
+  return *value != TSV_EXCEPTION;
+}
+
+static tsinspect_collection_entry
+inspect_collection_step(tsinspect_collection *format, bool map, tsv *key,
+                        tsv *payload) {
+  tsiterator_record *record = &format->record;
+  if (format->active) {
+    if (map && record->collection &&
+        record->collection_mode == COLLECTION_ENTRIES &&
+        as_collection(record->collection)->kind == COLLECTION_MAP) {
+      tscollection_entry *entry = advance_collection_iterator(record);
+      if (entry) {
+        const tsordered_table *table =
+            &as_collection(record->collection)->data.table;
+        *key = collection_entry_key(table, entry);
+        *payload = entry->value;
+      }
+    } else {
+      tsv item = iterator_step(record, true);
+      if (item == TSV_EXCEPTION)
+        return INSPECT_COLLECTION_DONE;
+      if (!record->done) {
+        *key = item;
+        if (map && !inspect_map_entry(item, key, payload)) {
+          iterator_close_throw(record, tsllvm_rt_take_exception());
+          return INSPECT_COLLECTION_DONE;
+        }
+      }
+    }
+    if (!record->done &&
+        (isnan(format->limit) || (double)format->shown < format->limit)) {
+      format->shown++;
+      return INSPECT_COLLECTION_ITEM;
+    }
+    format->active = false;
+    if (iterator_close(record) == TSV_EXCEPTION)
+      return INSPECT_COLLECTION_DONE;
+  }
+  if (format->remaining > 0) {
+    *key = from_d(format->remaining);
+    format->remaining = 0;
+    return INSPECT_COLLECTION_REMAINING;
+  }
+  return INSPECT_COLLECTION_DONE;
+}
+
+static unsigned inspect_object(console_line *line, tsv value,
+                               tsinspect_options *options,
+                               tsinspect_frame *parent, unsigned depth);
+
+static void inspect_child(console_line *line, tsv child,
+                          tsinspect_options *options, tsinspect_frame *frame,
+                          unsigned depth, unsigned *max_depth) {
+  if (is_plain_object(child) ||
+      (is_function(child) && as_function(child)->class)) {
+    unsigned child_depth =
+        inspect_object(line, child, options, frame, depth + 1);
+    if (child_depth > *max_depth)
+      *max_depth = child_depth;
+  } else if (is_str(child)) {
+    put_inspect_string_at_indent(line, as_str(child), (depth + 1) * 2,
+                                 options->break_length);
+  } else {
+    put_inspect(line, child);
+  }
+}
+
 static unsigned inspect_object(console_line *line, tsv value,
                                tsinspect_options *options,
                                tsinspect_frame *parent, unsigned depth) {
@@ -287,9 +406,48 @@ static unsigned inspect_object(console_line *line, tsv value,
                  value != builtin_BooleanPrototype;
   tsstr *label =
       class || null_proto || wrapped ? NULL : constructor_label(value);
+  tscollection *collection = as_collection(value);
+  tsordered_table *table = NULL;
+  bool map = collection && collection->kind == COLLECTION_MAP;
+  bool set = collection && collection->kind == COLLECTION_SET;
+  bool weak = collection && (collection->kind == COLLECTION_WEAK_MAP ||
+                             collection->kind == COLLECTION_WEAK_SET);
+  uint64_t iterator_slot;
+  if ((map || set) &&
+      (null_proto || lookup(value, well_known_iterator(), &iterator_slot)))
+    table = &collection->data.table;
+  const char *brand = table || weak ? collection_names[collection->kind] : NULL;
   unsigned indent = depth * 2;
   size_t start = line->len;
-  if (class) {
+  if (brand) {
+    if (null_proto)
+      put_unit(line, '[');
+    if (label)
+      put_str(line, label);
+    else
+      put_cstr(line, brand);
+    if (table && (depth <= options->depth_limit || !table->count)) {
+      put_unit(line, '(');
+      put_number_raw(line, (double)table->count);
+      put_unit(line, ')');
+    }
+    if (null_proto)
+      put_cstr(line, ": null prototype]");
+    tsstr *tag_key = well_known_toStringTag();
+    uint64_t tag_slot = own_slot(obj, tag_key);
+    tsv tag = get_property(value, tag_key);
+    if (tag == TSV_EXCEPTION)
+      tsllvm_rt_take_exception();
+    if (is_str(tag) && as_str(tag)->len &&
+        (tag_slot == MISSING_SLOT ||
+         (!options->show_hidden &&
+          !(slot_flags(obj, tag_slot) & ENUMERABLE))) &&
+        (!label || !str_eq(label, as_str(tag)))) {
+      put_cstr(line, " [");
+      put_str(line, as_str(tag));
+      put_unit(line, ']');
+    }
+  } else if (class) {
     put_class_label(line, value);
   } else if (array) {
     uint32_t length = ((tsarray *)obj)->length;
@@ -337,7 +495,8 @@ static unsigned inspect_object(console_line *line, tsv value,
   }
   if (pending_exception != TSV_HOLE)
     return depth;
-  if (depth > options->depth_limit) {
+  if (depth > options->depth_limit &&
+      (!table || table->count || obj->properties.count)) {
     if (class || regexp)
       return depth - 1;
     if (wrapped)
@@ -366,73 +525,109 @@ static unsigned inspect_object(console_line *line, tsv value,
     free(entries);
     return depth;
   }
+  tsinspect_collection collection_format = {0};
+  if (table && (table->count || count) &&
+      !open_inspect_collection(&collection_format, value, map, null_proto)) {
+    free(entries);
+    return depth;
+  }
   if (line->len != start)
     put_unit(line, ' ');
   put_unit(line, array ? '[' : '{');
   size_t opening = line->len - start;
   size_t content = line->len;
+  size_t capacity = count;
   size_t *ends = count ? xrealloc(NULL, count * sizeof *ends) : NULL;
   bool child_multiline = false, numeric = true;
-  size_t flat = opening + indent + 10 + 2 * (size_t)count;
+  size_t flat = opening + indent + 10;
   unsigned max_depth = depth;
-  for (uint32_t i = 0; i < count; i++) {
-    if (i)
+  size_t written = 0;
+  for (uint32_t property = 0;;) {
+    tsv key = TSV_UNDEFINED, payload = TSV_UNDEFINED;
+    tsinspect_collection_entry item =
+        inspect_collection_step(&collection_format, map, &key, &payload);
+    if (pending_exception != TSV_HOLE)
+      break;
+    if (item == INSPECT_COLLECTION_DONE && !weak && property == count)
+      break;
+    if (written)
       put_unit(line, ',');
     put_indent(line, indent + 2);
     size_t begin = line->len;
-    tsinspect_entry *entry = &entries[i];
-    uint64_t slot = entry->property.slot;
-    uint8_t flags = entry->omitted ? 0 : slot_flags(obj, slot);
-    if (entry->omitted) {
-      put_cstr(line, entry->remaining ? "... " : "<");
-      put_number_raw(line, entry->omitted);
-      put_cstr(line, entry->remaining ? " more item" : " empty item");
-      if (entry->omitted != 1)
-        put_unit(line, 's');
-      if (!entry->remaining)
-        put_unit(line, '>');
-      numeric &= entry->remaining;
-    } else {
-      if (!array || entry->property.index == UINT32_MAX) {
-        put_identifier(line, entry->property.key, flags & ENUMERABLE);
-        put_cstr(line, ": ");
-        numeric = false;
+    if (weak) {
+      put_cstr(line, "<items unknown>");
+      weak = false;
+    } else if (item == INSPECT_COLLECTION_ITEM) {
+      inspect_child(line, key, options, &frame, depth, &max_depth);
+      if (map && pending_exception == TSV_HOLE) {
+        put_cstr(line, " => ");
+        inspect_child(line, payload, options, &frame, depth, &max_depth);
       }
-      if ((flags & ACCESSOR) && !obj->properties.module_namespace) {
-        tsaccessor *pair = (tsaccessor *)(uintptr_t)obj->properties.slots[slot];
-        put_cstr(line, pair->get == TSV_UNDEFINED   ? "[Setter]"
-                       : pair->set == TSV_UNDEFINED ? "[Getter]"
-                                                    : "[Getter/Setter]");
-        numeric = false;
+    } else if (item == INSPECT_COLLECTION_REMAINING) {
+      put_cstr(line, "... ");
+      put_number_raw(line, to_d(key));
+      put_cstr(line, to_d(key) == 1 ? " more item" : " more items");
+    } else {
+      tsinspect_entry *entry = &entries[property++];
+      uint64_t slot =
+          table ? own_slot(obj, entry->property.key) : entry->property.slot;
+      if (slot == MISSING_SLOT) {
+        type_error("Cannot read properties of undefined (reading 'value')");
+        break;
+      }
+      uint8_t flags = entry->omitted ? 0 : slot_flags(obj, slot);
+      if (entry->omitted) {
+        put_cstr(line, entry->remaining ? "... " : "<");
+        put_number_raw(line, entry->omitted);
+        put_cstr(line, entry->remaining ? " more item" : " empty item");
+        if (entry->omitted != 1)
+          put_unit(line, 's');
+        if (!entry->remaining)
+          put_unit(line, '>');
+        numeric &= entry->remaining;
       } else {
-        tsv child = get_own(obj, slot, value);
-        numeric &= is_num(child);
-        if (child == TSV_EXCEPTION && obj->properties.module_namespace) {
-          tsllvm_rt_take_exception();
-          put_cstr(line, "<uninitialized>");
-        } else if (is_plain_object(child) ||
-                   (is_function(child) && as_function(child)->class)) {
-          unsigned child_depth =
-              inspect_object(line, child, options, &frame, depth + 1);
-          if (child_depth > max_depth)
-            max_depth = child_depth;
-        } else if (is_str(child)) {
-          put_inspect_string_at_indent(line, as_str(child), indent + 2,
-                                       options->break_length);
+        if (!array || entry->property.index == UINT32_MAX) {
+          put_identifier(line, entry->property.key, flags & ENUMERABLE);
+          put_cstr(line, ": ");
+          numeric = false;
+        }
+        if ((flags & ACCESSOR) && !obj->properties.module_namespace) {
+          tsaccessor *pair =
+              (tsaccessor *)(uintptr_t)obj->properties.slots[slot];
+          put_cstr(line, pair->get == TSV_UNDEFINED   ? "[Setter]"
+                         : pair->set == TSV_UNDEFINED ? "[Getter]"
+                                                      : "[Getter/Setter]");
+          numeric = false;
         } else {
-          put_inspect(line, child);
+          tsv child = get_own(obj, slot, value);
+          numeric &= is_num(child);
+          if (child == TSV_EXCEPTION && obj->properties.module_namespace) {
+            tsllvm_rt_take_exception();
+            put_cstr(line, "<uninitialized>");
+          } else {
+            inspect_child(line, child, options, &frame, depth, &max_depth);
+          }
         }
       }
     }
-    if (pending_exception != TSV_HOLE) {
-      free(ends);
-      free(entries);
-      return depth;
-    }
+    if (pending_exception != TSV_HOLE)
+      break;
     for (size_t j = begin; j < line->len; j++)
       child_multiline |= line->units[j] == '\n';
-    ends[i] = line->len;
-    flat += line->len - begin;
+    if (written == capacity) {
+      capacity = capacity ? capacity * 2 : 8;
+      ends = xrealloc(ends, capacity * sizeof *ends);
+    }
+    ends[written++] = line->len;
+    flat += line->len - begin + 2;
+  }
+  if (pending_exception != TSV_HOLE) {
+    if (collection_format.active)
+      iterator_close_throw(&collection_format.record,
+                           tsllvm_rt_take_exception());
+    free(ends);
+    free(entries);
+    return depth;
   }
   size_t prefix = 0;
   if (frame.id) {
@@ -446,19 +641,19 @@ static unsigned inspect_object(console_line *line, tsv value,
       line->units[start + i] = (uint8_t)id[i];
     line->len += prefix;
     content += prefix;
-    for (uint32_t i = 0; i < count; i++)
+    for (size_t i = 0; i < written; i++)
       ends[i] += prefix;
   }
-  if (count) {
+  if (written) {
     if (array && !child_multiline &&
-        group_inspect_array(line, ends, count, content, indent, options,
+        group_inspect_array(line, ends, written, content, indent, options,
                             numeric)) {
       put_indent(line, indent);
     } else if (!child_multiline && max_depth - depth < options->compact &&
                flat + prefix <= options->break_length) {
       size_t out = content;
       size_t begin = content + indent + 3;
-      for (uint32_t i = 0; i < count; i++) {
+      for (size_t i = 0; i < written; i++) {
         if (i)
           line->units[out++] = ',';
         line->units[out++] = ' ';

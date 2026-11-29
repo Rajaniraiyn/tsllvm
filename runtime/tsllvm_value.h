@@ -3,7 +3,7 @@
 #define TSLLVM_VALUE_H
 
 // Native storage for a synchronous IteratorRecord.
-#define TSLLVM_ITERATOR_RECORD_WORDS 5
+#define TSLLVM_ITERATOR_RECORD_WORDS 9
 
 #include <stdint.h>
 

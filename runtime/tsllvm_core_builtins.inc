@@ -249,6 +249,7 @@ static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 #undef METHOD
 
 #include "tsllvm_regexp_protocol.inc"
+#include "tsllvm_collections.c"
 
 #include "tsllvm_intrinsic_array_results.inc"
 
@@ -278,6 +279,7 @@ static void init_core_intrinsics(void) {
   builtin_SymbolPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_RegExpPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_IteratorPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  init_collection_prototypes();
   builtin_RegExpStringIteratorPrototype =
       object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
   define(as_object(builtin_RegExpStringIteratorPrototype),
@@ -319,6 +321,7 @@ static void init_core_intrinsics(void) {
 #undef CONSOLE
 #undef CONSTRUCTOR
 #undef METHOD
+  install_collection_symbols();
   define_number_constants(builtin_Number);
   define_symbol_properties(builtin_Symbol, builtin_SymbolPrototype);
   install_string_iterator(builtin_StringPrototype);

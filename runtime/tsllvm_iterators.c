@@ -13,13 +13,30 @@ typedef struct {
   tsiteration kind;
 } tsnative_iterator;
 
+typedef struct tscollection_cursor tscollection_cursor;
+typedef struct tscollection_entry tscollection_entry;
+
+struct tscollection_cursor {
+  tscollection_entry *anchor;
+  tscollection_cursor *next;
+  tscollection_cursor **link;
+};
+
 typedef struct {
   tsv iterator;
   tsv next;
   tsv array; // Private array iterator, materialized only if close observes it.
   uint64_t index;
+  tsv collection;
+  tscollection_cursor cursor;
   bool done;
+  uint8_t collection_mode;
 } tsiterator_record;
+
+static bool open_collection_iterator(tsiterator_record *record, tsv source,
+                                     tsv method);
+static tsv step_collection_iterator(tsiterator_record *record, bool read_value);
+static tsv materialize_collection_iterator_for_close(tsiterator_record *record);
 
 tsv tsllvm_rt_array_new(void);
 tsv tsllvm_rt_array_append(tsv array, tsv value);
@@ -173,14 +190,14 @@ static tsv string_next(tsv self __attribute__((unused)), tsv receiver,
   return iterator_result(value, false);
 }
 
-static bool iterator_from_method(tsiterator_record *record, tsv source,
-                                 tsv method) {
+static bool iterator_from_named_method(tsiterator_record *record, tsv source,
+                                       tsv method, const char *bad_result) {
   tsv iterator =
       as_function(method)->code(method, source, NULL, 0, TSV_UNDEFINED);
   if (iterator == TSV_EXCEPTION)
     return false;
   if (!is_object(iterator)) {
-    type_error("Result of the Symbol.iterator method is not an object");
+    type_error(bad_result);
     return false;
   }
   tsv next = get_property(iterator, key_next());
@@ -188,6 +205,13 @@ static bool iterator_from_method(tsiterator_record *record, tsv source,
     return false;
   *record = (tsiterator_record){.iterator = iterator, .next = next};
   return true;
+}
+
+static bool iterator_from_method(tsiterator_record *record, tsv source,
+                                 tsv method) {
+  return iterator_from_named_method(
+      record, source, method,
+      "Result of the Symbol.iterator method is not an object");
 }
 
 static void iterator_bad_value(tsv value) {
@@ -238,12 +262,15 @@ static bool iterator_open(tsiterator_record *record, tsv source,
     }
     return false;
   }
-  return iterator_from_method(record, source, method);
+  return (!delegate && open_collection_iterator(record, source, method)) ||
+         iterator_from_method(record, source, method);
 }
 
 static tsv iterator_step(tsiterator_record *record, bool read_value) {
   if (record->done)
     return TSV_UNDEFINED;
+  if (record->collection)
+    return step_collection_iterator(record, read_value);
   if (record->array) {
     tsarray *array = (tsarray *)as_object(record->array);
     if (record->index >= array->length) {
@@ -286,7 +313,11 @@ static tsv iterator_close(tsiterator_record *record) {
   if (record->done)
     return TSV_UNDEFINED;
   record->done = true;
-  if (record->array) {
+  if (record->collection) {
+    record->iterator = materialize_collection_iterator_for_close(record);
+    if (record->iterator == TSV_UNDEFINED)
+      return TSV_UNDEFINED;
+  } else if (record->array) {
     uint64_t slot;
     if (!lookup(array_iterator_prototype, key_return(), &slot))
       return TSV_UNDEFINED;
@@ -403,7 +434,7 @@ tsv tsllvm_rt_array_spread(tsv target, tsv source, const char *message,
     if (record.done)
       return target;
     if (tsllvm_rt_array_append(target, value) == TSV_EXCEPTION)
-      return TSV_EXCEPTION;
+      return iterator_close_throw(&record, tsllvm_rt_take_exception());
   }
 }
 
@@ -441,7 +472,8 @@ static tsv array_from(tsv self __attribute__((unused)), tsv receiver,
   if (result == TSV_EXCEPTION)
     return result;
   tsiterator_record record;
-  if (iterable && !iterator_from_method(&record, source, method))
+  if (iterable && !open_collection_iterator(&record, source, method) &&
+      !iterator_from_method(&record, source, method))
     return TSV_EXCEPTION;
   uint64_t index = 0;
   for (; iterable || index < length; index++) {
