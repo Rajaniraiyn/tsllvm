@@ -56,6 +56,10 @@ fn unsupported_is_reported_with_location() {
         ),
         ("const f = (...xs) => xs;", "rest parameters"),
         ("const f = async () => 1;", "async arrow functions"),
+        ("console.trace('message');", "console.trace"),
+        ("console.time();", "console.time"),
+        ("console.timeLog();", "console.timeLog"),
+        ("console.timeEnd();", "console.timeEnd"),
     ] {
         let errors = compile(source).unwrap_err();
         assert!(errors[0].contains(construct), "{errors:?}");

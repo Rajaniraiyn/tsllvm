@@ -227,10 +227,12 @@ pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result
             } else {
                 std::borrow::Cow::Borrowed(&[][..])
             };
+            let mut codegen = opts.codegen.clone();
+            codegen.flush_native_stdio |= !opts.link.inputs.is_empty();
             tsllvm_backend::compile(
                 &mlir,
                 &runtime,
-                &opts.codegen,
+                &codegen,
                 Outputs {
                     lowered_mlir: lowered_mlir.as_deref(),
                     llvm_ir: llvm_ir.as_deref(),
@@ -310,6 +312,14 @@ fn runtime_bitcode(
     write(
         &scratch.dir.join("tsllvm_value.h"),
         include_str!("../../../runtime/tsllvm_value.h"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_console.h"),
+        include_str!("../../../runtime/tsllvm_console.h"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_console.inc"),
+        include_str!("../../../runtime/tsllvm_console.inc"),
     )?;
     let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
     let mut cmd = Command::new(clang);

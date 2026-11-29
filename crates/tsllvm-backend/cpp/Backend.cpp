@@ -26,6 +26,7 @@
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Metadata.h"
@@ -45,6 +46,7 @@
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
+#include "llvm/Transforms/IPO/GlobalDCE.h"
 #include "llvm/Transforms/IPO/Internalize.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 
@@ -271,6 +273,8 @@ void optimize(llvm::Module &mod, llvm::TargetMachine &tm,
   llvm::ModulePassManager mpm = level == llvm::OptimizationLevel::O0
                                     ? pb.buildO0DefaultPipeline(level)
                                     : pb.buildPerModuleDefaultPipeline(level);
+  if (level == llvm::OptimizationLevel::O0)
+    mpm.addPass(llvm::GlobalDCEPass());
   if (opts.flags & TsllvmPrintPasses) {
     llvm::errs() << "LLVM pipeline: ";
     mpm.printPipeline(llvm::errs(), [&](llvm::StringRef name) {
@@ -422,6 +426,16 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   }
   if (llvm::Linker::linkModules(*mod, std::move(program)))
     return fail(error, "linking the runtime failed");
+  if (opts.flags & TsllvmFlushNativeStdio) {
+    // Constructors in explicitly linked native inputs can buffer stdio
+    // output before main. Publish it before the first direct console write.
+    auto *main = mod->getFunction("main");
+    auto *flush = mod->getFunction("tsllvm_rt_flush_native_stdio");
+    if (!main || main->isDeclaration() || !flush)
+      return fail(error, "missing runtime entry points for native stdio");
+    llvm::IRBuilder<> entry(&main->getEntryBlock().front());
+    entry.CreateCall(flush);
+  }
   llvm::internalizeModule(
       *mod, [](const llvm::GlobalValue &gv) { return gv.getName() == "main"; });
 

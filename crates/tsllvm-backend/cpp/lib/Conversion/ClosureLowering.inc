@@ -59,29 +59,9 @@ struct CallLowering : RtPattern<dyn::CallOp> {
     Location loc = op.getLoc();
     ValueRange args = adaptor.getArgs();
     Value count = rt.constI64(rw, loc, args.size());
-    Value data;
-    if (args.empty()) {
-      data = LLVM::ZeroOp::create(rw, loc, rt.ptr());
-    } else {
-      // A fixed-size argument buffer per site and activation. Inserting
-      // alloca at the call site would keep growing the stack in loops at -O0.
-      auto parent = op->getParentOfType<FunctionOpInterface>();
-      if (!parent)
-        return rw.notifyMatchFailure(op, "expected a function body");
-      {
-        OpBuilder::InsertionGuard guard(rw);
-        rw.setInsertionPointToStart(&parent.getFunctionBody().front());
-        Value size = rt.constI64(rw, loc, args.size());
-        data = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.i64(), size,
-                                      /*alignment=*/8);
-      }
-      for (auto [i, arg] : llvm::enumerate(args)) {
-        Value index = rt.constI64(rw, loc, i);
-        Value slot = LLVM::GEPOp::create(rw, loc, rt.ptr(), rt.i64(), data,
-                                         ValueRange{index});
-        LLVM::StoreOp::create(rw, loc, arg, slot);
-      }
-    }
+    Value data = rt.stackArgs(rw, op, args);
+    if (!data)
+      return rw.notifyMatchFailure(op, "expected a function body");
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_call", rt.i64(),
                              {adaptor.getCallee(), data, count}));
     return success();

@@ -29,6 +29,7 @@ enum TsllvmCompileFlags {
   TsllvmTimePasses = 4,
   TsllvmSections = 8,
   TsllvmJscEncoding = 16,
+  TsllvmFlushNativeStdio = 32,
 };
 
 #ifdef __cplusplus

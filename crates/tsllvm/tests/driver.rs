@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use tsllvm::driver::Scratch;
 use tsllvm_backend::RUNTIME_TARGET;
 
@@ -329,4 +329,58 @@ __attribute__((constructor)) static void init(void) {
     let dynamic = test.tool("readelf", &["-d", "shared"]).stdout;
     assert!(String::from_utf8(dynamic).unwrap().contains("libnative.so"));
     assert_eq!(test.run("shared"), expected);
+}
+
+#[test]
+fn console_writes_in_order_and_defers_count_reset_warnings() {
+    let mut test = Test::new();
+    test.input = test.path("console-order.js");
+    fs::write(
+        &test.input,
+        r#"
+console.log("before");
+console.count(7);
+console.countReset(7);
+console.error("error");
+console.group();
+console.count(7);
+console.warn("warning");
+console.countReset("absent");
+console.groupEnd();
+console.countReset("7");
+console.count(7);
+console.log("after");
+console.group();
+"#,
+    )
+    .unwrap();
+    checked(test.build(&["-o", "console-order"]));
+
+    let capture = |mut command: Command, name| {
+        let path = test.path(name);
+        let stream = fs::File::create(&path).unwrap();
+        let mut child = command
+            .env_remove("NODE_OPTIONS")
+            .env_remove("NODE_NO_WARNINGS")
+            .env_remove("FORCE_COLOR")
+            .env("NO_COLOR", "1")
+            .stdout(Stdio::from(stream.try_clone().unwrap()))
+            .stderr(Stdio::from(stream))
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        assert!(child.wait().unwrap().success());
+        // The PID is the only process-specific part of these warnings.
+        fs::read_to_string(path)
+            .unwrap()
+            .replace(&format!("(node:{pid})"), "(node:PID)")
+    };
+    let mut node = Command::new("node");
+    node.arg(&test.input);
+    let want = capture(node, "node-out");
+    assert!(want.contains("after\n  (node:PID) Warning: Count for '7' does not exist"));
+    assert_eq!(
+        capture(Command::new(test.path("console-order")), "tsllvm-out"),
+        want,
+    );
 }

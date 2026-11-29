@@ -32,11 +32,8 @@ func.func @tsjs_main() {
   %c = dyn.truthy %v
   cf.cond_br %c, ^yes, ^no
 ^yes:
-  // CHECK: llvm.call @tsllvm_rt_print_begin()
-  // CHECK: llvm.call @tsllvm_rt_print_arg
-  // CHECK: llvm.call @tsllvm_rt_print_arg
-  // CHECK: llvm.call @tsllvm_rt_print_end()
-  dyn.print(%s, %nan)
+  // CHECK: llvm.call @tsllvm_rt_console(
+  dyn.print(%s, %nan, %v)
   cf.br ^no
 ^no:
   return

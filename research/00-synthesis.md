@@ -21,6 +21,9 @@ Three reports in `research/verified/` checked the earlier claims against code, g
 | Field landscape (§1) | Bun AOT merged in PR #45631 (not yet stable). scriptc now loads Node/V8 in-process for packages it can't compile. Porffor reports 96% on test262, partly by compiling literal eval strings ahead of time. None of the seven projects handles runtime `eval` without an interpreter, an embedded engine or a throw. | 10 |
 | Deopt (D4) | Deoptless and weval both *keep* interpreter fallbacks. We take only the exit shape: Deoptless-style exits into **precompiled generic resume entries** with exit counters, plus ZJIT-style recompilation after N exits. | 12 |
 
+Built-ins and the Node standard library use native implementations with compiler
+intrinsics and a host layer. See [the product architecture](../docs/product.md#native-built-ins).
+
 ## 1. Where the field is (Nov 2026)
 
 No existing system is both spec-faithful and interpreter-free:
@@ -84,7 +87,7 @@ Per package: MLIR bytecode + generic native code + summary (exports, call target
 ### 3.3 Runtime (written in the same pipeline where possible)
 
 - Object model: shapes with per-field representation, elements kinds, data-cell ICs, dictionary-mode fallback (compiled).
-- Builtins and Node stdlib: implemented in TS compiled by tsllvm itself (so they specialize and inline), over a thin native layer (libuv-equivalent event loop, Buffer stores, fs/net/crypto bindings).
+- Builtins and Node stdlib: native runtime bitcode and compiler intrinsics over a host layer (libuv-equivalent event loop, Buffer stores, fs/net/crypto bindings).
 - Strings: UTF-16 semantics required; use rope + Latin-1/UTF-16 dual representation internally.
 
 ### 3.4 Assumption invalidation
@@ -114,7 +117,7 @@ Watchpoint cells per assumption ("`Array.prototype[Symbol.iterator]` unmodified"
 
 ## 6. Risks
 
-- **Stdlib surface** (Node + ECMA-262 builtins) dominates effort; mitigate by writing builtins in TS compiled by tsllvm and generating stubs from specs.
+- **Stdlib surface** (Node + ECMA-262 builtins) dominates effort; share native semantics between compile-time evaluation and runtime execution, and generate stubs from specs.
 - **Code size** from versioning: clone budgets, PGO-selected versions, BBV cap of ~2 versions/block.
 - **Compile time** of whole-program analysis: summaries only, parallel partitions, cache.
 - **RC overhead** on mutation-heavy code: borrow inference, deferred decrements in loops, benchmark vs LXR.

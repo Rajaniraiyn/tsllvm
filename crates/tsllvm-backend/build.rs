@@ -146,6 +146,11 @@ fn main() {
         build.flag(flag);
     }
     build.compile("tsllvm_backend");
+    cc::Build::new()
+        .define("TSLLVM_CONSOLE_COMPILER", None)
+        .file(runtime.join("tsllvm_rt.c"))
+        .compile("tsllvm_console_compiler");
+    println!("cargo:rustc-link-lib=m");
 
     println!("cargo:rustc-link-search=native={libdir}");
     println!("cargo:rustc-link-lib=dylib=MLIR");

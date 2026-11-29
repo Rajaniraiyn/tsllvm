@@ -67,6 +67,7 @@ def Dyn_BinaryOp : Dyn_Op<"binary"> {
                        Dyn_ValueType:$rhs, OptionalAttr<Dyn_HintAttr>:$hint);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$kind $lhs `,` $rhs attr-dict";
+  let hasFolder = 1;
 }
 
 def Dyn_TypeHintOp : Dyn_Op<"type_hint", [Pure]> {
@@ -82,6 +83,7 @@ def Dyn_UnaryOp : Dyn_Op<"unary"> {
   let arguments = (ins Dyn_UnaryKindAttr:$kind, Dyn_ValueType:$operand);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$kind $operand attr-dict";
+  let hasFolder = 1;
 }
 
 def Dyn_TruthyOp : Dyn_Op<"truthy", [Pure]> {
@@ -154,8 +156,9 @@ def Dyn_CheckInitOp : Dyn_Op<"check_init"> {
 //===----------------------------------------------------------------------===//
 
 def Dyn_PrintOp : Dyn_Op<"print", [MemoryEffects<[Dyn_IOWrite]>]> {
-  let summary = "console.log with Node.js util.format semantics";
-  let arguments = (ins Variadic<Dyn_ValueType>:$args);
+  let summary = "Native console operation with Node.js util.format semantics";
+  let arguments = (ins Variadic<Dyn_ValueType>:$args,
+                       OptionalAttr<Dyn_ConsoleMethodAttr>:$method);
   // Parenthesized so that a zero-argument print can't swallow the next line.
   let assemblyFormat = "`(` $args `)` attr-dict";
 }

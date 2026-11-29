@@ -7,13 +7,16 @@
 // milestone.
 
 #include "tsllvm_rt.h"
+#include "tsllvm_console.h"
 
+#include <errno.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define RT_INLINE static inline __attribute__((always_inline))
 #define RT_NORETURN __attribute__((noreturn))
@@ -134,10 +137,37 @@ static void *xrealloc(void *p, size_t n) {
   return p;
 }
 
+#ifdef TSLLVM_CONSOLE_COMPILER
+// Each host call releases its temporary boxed values before returning to MLIR.
+typedef struct const_allocation {
+  struct const_allocation *next;
+  max_align_t alignment;
+} const_allocation;
+
+static _Thread_local const_allocation *const_allocations;
+
+static void release_constants(void) {
+  while (const_allocations) {
+    const_allocation *allocation = const_allocations;
+    const_allocations = allocation->next;
+    free(allocation);
+  }
+}
+#endif
+
 static void *heap_alloc(size_t size) {
+#ifdef TSLLVM_CONSOLE_COMPILER
+  const_allocation *allocation = malloc(sizeof *allocation + size);
+  if (!allocation)
+    fatal("out of memory");
+  allocation->next = const_allocations;
+  const_allocations = allocation;
+  void *p = allocation + 1;
+#else
   void *p = malloc(size);
   if (!p)
     fatal("out of memory");
+#endif
   if ((uintptr_t)p & ~TSV_POINTER_MASK)
     fatal("heap pointer outside the 48-bit value payload");
 #if TSV_USE_JSC
@@ -356,6 +386,10 @@ tsv tsllvm_rt_string_lit(tsv *cache, const char *bytes, int64_t len) {
   return v;
 }
 
+#ifdef TSLLVM_CONSOLE_COMPILER
+#define STATIC_STR(fn, text)                                                   \
+  static tsstr *fn(void) { return str_from_ascii(text, sizeof(text) - 1); }
+#else
 #define STATIC_STR(fn, text)                                                   \
   static tsstr *fn(void) {                                                     \
     static tsstr *s;                                                           \
@@ -363,6 +397,7 @@ tsv tsllvm_rt_string_lit(tsv *cache, const char *bytes, int64_t len) {
       s = str_from_ascii(text, sizeof(text) - 1);                              \
     return s;                                                                  \
   }
+#endif
 STATIC_STR(s_undefined, "undefined")
 STATIC_STR(s_null, "null")
 STATIC_STR(s_true, "true")
@@ -372,6 +407,9 @@ STATIC_STR(s_string, "string")
 STATIC_STR(s_boolean, "boolean")
 STATIC_STR(s_object, "object")
 STATIC_STR(s_function, "function")
+#ifndef TSLLVM_CONSOLE_COMPILER
+STATIC_STR(s_default_label, "default")
+#endif
 
 //===----------------------------------------------------------------------===//
 // Number -> string
@@ -884,414 +922,36 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
   return from_str(s_undefined());
 }
 
-//===----------------------------------------------------------------------===//
-// console.log
-//
-// Each call formats one line into a UTF-16 buffer (so surrogate pairs split
-// across format segments rejoin), encodes it once, and writes it immediately,
-// like Node.js.
-//===----------------------------------------------------------------------===//
-
-static tsv *log_args;
-static uint32_t log_len, log_cap;
-static uint16_t *line;
-static size_t line_len, line_cap;
-
-static void put_units(const uint16_t *u, size_t n) {
-  if (line_len + n > line_cap) {
-    line_cap = (line_len + n) * 2 + 64;
-    line = xrealloc(line, line_cap * sizeof(uint16_t));
-  }
-  memcpy(line + line_len, u, n * sizeof(uint16_t));
-  line_len += n;
-}
-
-static void put_unit(uint16_t c) { put_units(&c, 1); }
-
-static void put_ascii(const char *s, size_t n) {
-  for (size_t i = 0; i < n; i++)
-    put_unit((uint8_t)s[i]);
-}
-
-static void put_cstr(const char *s) { put_ascii(s, strlen(s)); }
-static void put_str(tsstr *s) { put_units(s->units, s->len); }
-
-static void put_number_raw(double d) {
-  char buf[40];
-  put_ascii(buf, (size_t)num_format(d, buf));
-}
-
-/// util.inspect's formatNumber: like ToString but keeps the sign of -0.
-static void put_number(double d) {
-  if (d == 0 && signbit(d))
-    put_cstr("-0");
-  else
-    put_number_raw(d);
-}
-
-static bool is_lone_surrogate(const uint16_t *u, uint32_t n, uint32_t i) {
-  uint16_t c = u[i];
-  if (c >= 0xD800 && c <= 0xDBFF)
-    return !(i + 1 < n && u[i + 1] >= 0xDC00 && u[i + 1] <= 0xDFFF);
-  if (c >= 0xDC00 && c <= 0xDFFF)
-    return !(i > 0 && u[i - 1] >= 0xD800 && u[i - 1] <= 0xDBFF);
-  return false;
-}
-
-static bool contains_ascii(tsstr *s, const char *needle) {
-  size_t m = strlen(needle);
-  for (uint32_t i = 0; i + m <= s->len; i++) {
-    size_t j = 0;
-    while (j < m && s->units[i + j] == (uint8_t)needle[j])
-      j++;
-    if (j == m)
-      return true;
-  }
-  return false;
-}
-
-/// util.inspect for a string (Node's strEscape).
-static void put_inspect_string(tsstr *s) {
-  uint16_t quote = '\'';
-  if (contains_ascii(s, "'")) {
-    if (!contains_ascii(s, "\""))
-      quote = '"';
-    else if (!contains_ascii(s, "`") && !contains_ascii(s, "${"))
-      quote = '`';
-  }
-  put_unit(quote);
-  for (uint32_t i = 0; i < s->len; i++) {
-    uint16_t c = s->units[i];
-    char esc[12];
-    if (c == quote || c == '\\') {
-      put_unit('\\');
-      put_unit(c);
-    } else if (c < 0x20 || (c >= 0x7F && c <= 0x9F)) {
-      switch (c) {
-      case '\b':
-        put_cstr("\\b");
-        break;
-      case '\t':
-        put_cstr("\\t");
-        break;
-      case '\n':
-        put_cstr("\\n");
-        break;
-      case '\f':
-        put_cstr("\\f");
-        break;
-      case '\r':
-        put_cstr("\\r");
-        break;
-      default:
-        snprintf(esc, sizeof esc, "\\x%02X", c);
-        put_cstr(esc);
-      }
-    } else if (is_lone_surrogate(s->units, s->len, i)) {
-      snprintf(esc, sizeof esc, "\\u%04x", c);
-      put_cstr(esc);
-    } else {
-      put_unit(c);
-    }
-  }
-  put_unit(quote);
-}
-
-static void put_function_label(tsfunction *fn) {
-  tsstr *name = as_str(fn->name);
-  if (name->len) {
-    put_cstr("[Function: ");
-    put_str(name);
-    put_unit(']');
-  } else {
-    put_cstr("[Function (anonymous)]");
-  }
-}
-
-static void put_inspect_function(tsfunction *fn, bool show_hidden) {
-  if (show_hidden && fn->ordinary)
-    put_cstr("<ref *1> ");
-  put_function_label(fn);
-  if (!show_hidden)
-    return;
-
-  // Node exposes an ordinary function's constructor cycle in %o.
-  put_cstr(fn->ordinary ? " {\n  [length]: " : " { [length]: ");
-  put_number((double)fn->arity);
-  put_cstr(fn->ordinary ? ",\n  [name]: " : ", [name]: ");
-  put_inspect_string(as_str(fn->name));
-  if (fn->ordinary)
-    put_cstr(",\n  [prototype]: { [constructor]: [Circular *1] }\n}");
-  else
-    put_cstr(" }");
-}
-
-static void put_inspect(tsv v) {
-  if (is_function(v))
-    put_inspect_function(as_function(v), false);
-  else if (is_num(v))
-    put_number(to_d(v));
-  else if (is_str(v))
-    put_inspect_string(as_str(v));
-  else
-    put_str(to_string(v));
-}
-
-/// JSON.stringify for primitives (QuoteJSONString for strings).
-static void put_json(tsv v) {
-  if (is_function(v)) {
-    put_str(s_undefined());
-    return;
-  }
-  if (is_num(v)) {
-    double d = to_d(v);
-    if (!isfinite(d))
-      put_cstr("null");
-    else
-      put_number_raw(d);
-    return;
-  }
-  if (!is_str(v)) {
-    put_str(to_string(v));
-    return;
-  }
-  tsstr *s = as_str(v);
-  put_unit('"');
-  for (uint32_t i = 0; i < s->len; i++) {
-    uint16_t c = s->units[i];
-    char esc[8];
-    switch (c) {
-    case '"':
-      put_cstr("\\\"");
-      break;
-    case '\\':
-      put_cstr("\\\\");
-      break;
-    case '\b':
-      put_cstr("\\b");
-      break;
-    case '\f':
-      put_cstr("\\f");
-      break;
-    case '\n':
-      put_cstr("\\n");
-      break;
-    case '\r':
-      put_cstr("\\r");
-      break;
-    case '\t':
-      put_cstr("\\t");
-      break;
-    default:
-      if (c < 0x20 || is_lone_surrogate(s->units, s->len, i)) {
-        snprintf(esc, sizeof esc, "\\u%04x", c);
-        put_cstr(esc);
-      } else {
-        put_unit(c);
-      }
-    }
-  }
-  put_unit('"');
-}
-
-/// parseInt(string) without radix: 0x/0X selects 16, otherwise 10.
-static double parse_int(tsstr *s) {
-  const uint16_t *u = s->units;
-  uint32_t i = 0, n = s->len;
-  while (i < n && is_js_ws(u[i]))
-    i++;
-  bool neg = false;
-  if (i < n && (u[i] == '+' || u[i] == '-'))
-    neg = u[i++] == '-';
-  int radix = 10;
-  if (i + 1 < n && u[i] == '0' && (u[i + 1] | 0x20) == 'x') {
-    radix = 16;
-    i += 2;
-  }
-  uint32_t start = i;
-  while (i < n && digit_value(u[i]) < radix)
-    i++;
-  if (i == start)
-    return NAN;
-  double d;
-  if (radix == 10) {
-    d = convert_decimal(u + start, u + i);
-  } else {
-    bool ok;
-    d = parse_pow2_radix(u + start, i - start, radix, &ok);
-  }
-  return neg ? -d : d;
-}
-
-/// parseFloat(string): the longest StrDecimalLiteral prefix.
-static double parse_float(tsstr *s) {
-  const uint16_t *b = s->units, *e = s->units + s->len;
-  while (b < e && is_js_ws(*b))
-    b++;
-  bool inf;
-  const uint16_t *q = scan_decimal(b, e, &inf);
-  if (q == b)
-    return NAN;
-  if (inf)
-    return *b == '-' ? -INFINITY : INFINITY;
-  return convert_decimal(b, q);
-}
-
-static void put_plain(tsv v) {
-  if (is_str(v))
-    put_str(as_str(v));
-  else
-    put_inspect(v);
-}
-
-static void emit_line(FILE *stream) {
-  // UTF-16 -> UTF-8; lone surrogates become U+FFFD like Node's encoder.
-  static char *bytes;
-  static size_t cap;
-  if (line_len * 3 + 1 > cap) {
-    cap = line_len * 3 + 64;
-    bytes = xrealloc(bytes, cap);
-  }
-  size_t k = 0;
-  for (size_t i = 0; i < line_len; i++) {
-    uint32_t c = line[i];
-    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < line_len &&
-        line[i + 1] >= 0xDC00 && line[i + 1] <= 0xDFFF) {
-      c = 0x10000 + ((c - 0xD800) << 10) + (line[i + 1] - 0xDC00);
-      i++;
-    } else if (c >= 0xD800 && c <= 0xDFFF) {
-      c = 0xFFFD;
-    }
-    if (c < 0x80) {
-      bytes[k++] = (char)c;
-    } else if (c < 0x800) {
-      bytes[k++] = (char)(0xC0 | (c >> 6));
-      bytes[k++] = (char)(0x80 | (c & 0x3F));
-    } else if (c < 0x10000) {
-      bytes[k++] = (char)(0xE0 | (c >> 12));
-      bytes[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
-      bytes[k++] = (char)(0x80 | (c & 0x3F));
-    } else {
-      bytes[k++] = (char)(0xF0 | (c >> 18));
-      bytes[k++] = (char)(0x80 | ((c >> 12) & 0x3F));
-      bytes[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
-      bytes[k++] = (char)(0x80 | (c & 0x3F));
-    }
-  }
-  fwrite(bytes, 1, k, stream);
-  fflush(stream);
-}
-
-void tsllvm_rt_print_begin(void) { log_len = 0; }
-
-void tsllvm_rt_print_arg(tsv v) {
-  if (log_len == log_cap) {
-    log_cap = log_cap ? log_cap * 2 : 16;
-    log_args = xrealloc(log_args, log_cap * sizeof(tsv));
-  }
-  log_args[log_len++] = v;
-}
-
-/// Node.js util.formatWithOptions for primitive arguments.
-void tsllvm_rt_print_end(void) {
-  line_len = 0;
-  uint32_t a = 0;
-  if (log_len > 1 && is_str(log_args[0])) {
-    tsstr *f = as_str(log_args[0]);
-    a = 1;
-    uint32_t last = 0;
-    for (uint32_t i = 0; i + 1 < f->len; i++) {
-      if (f->units[i] != '%')
-        continue;
-      uint16_t c = f->units[++i];
-      if (a < log_len) {
-        tsv arg;
-        switch (c) {
-        case 's':
-        case 'd':
-        case 'i':
-        case 'f':
-        case 'j':
-        case 'o':
-        case 'O':
-        case 'c':
-          put_units(f->units + last, i - 1 - last);
-          arg = log_args[a++];
-          if (c == 's') {
-            if (is_num(arg))
-              put_number(to_d(arg));
-            else
-              put_str(to_string(arg));
-          } else if (c == 'd') {
-            put_number(to_number(arg));
-          } else if (c == 'i') {
-            put_number(parse_int(to_string(arg)));
-          } else if (c == 'f') {
-            put_number(parse_float(to_string(arg)));
-          } else if (c == 'j') {
-            put_json(arg);
-          } else if (c == 'o' || c == 'O') {
-            if (is_function(arg))
-              put_inspect_function(as_function(arg), c == 'o');
-            else
-              put_inspect(arg);
-          }
-          last = i + 1;
-          break;
-        case '%':
-          put_units(f->units + last, i - last);
-          last = i + 1;
-          break;
-        default:
-          break;
-        }
-      } else if (c == '%') {
-        put_units(f->units + last, i - last);
-        last = i + 1;
-      }
-    }
-    put_units(f->units + last, f->len - last);
-    for (; a < log_len; a++) {
-      put_unit(' ');
-      put_plain(log_args[a]);
-    }
-  } else {
-    for (; a < log_len; a++) {
-      if (a)
-        put_unit(' ');
-      put_plain(log_args[a]);
-    }
-  }
-  put_unit('\n');
-  emit_line(stdout);
-}
+#include "tsllvm_console.inc"
 
 //===----------------------------------------------------------------------===//
 // Uncaught exceptions
 //===----------------------------------------------------------------------===//
 
+#ifndef TSLLVM_CONSOLE_COMPILER
 RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
   tsv value = tsllvm_rt_take_exception();
-  fflush(stdout);
-  line_len = 0;
-  put_cstr("Uncaught ");
+  CONSOLE_LINE(line);
+  put_cstr(&line, "Uncaught ");
   if (is_function(value))
-    put_inspect(value);
+    put_inspect(&line, value);
   else
-    put_str(to_string(value));
-  put_unit('\n');
-  emit_line(stderr);
-  exit(1);
+    put_str(&line, to_string(value));
+  emit_line(&line, STDERR_FILENO, 0);
+  dispose_line(&line);
+  _Exit(1);
 }
 
 //===----------------------------------------------------------------------===//
 // Entry point
 //===----------------------------------------------------------------------===//
 
+void tsllvm_rt_flush_native_stdio(void) { fflush(NULL); }
+
 extern void tsjs_main(void);
 
 int main(void) {
   tsjs_main();
-  fflush(stdout);
   return 0;
 }
+#endif

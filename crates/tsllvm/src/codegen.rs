@@ -1223,19 +1223,41 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             Ok(())
         };
 
-        // console.log / info / debug -> stdout
         let callee = unwrap(&c.callee);
         if let Expression::StaticMemberExpression(m) = callee {
             if let Expression::Identifier(obj) = unwrap(&m.object)
                 && obj.name.as_str() == "console"
                 && self.symbol(obj).is_none()
-                && matches!(m.property.name.as_str(), "log" | "info" | "debug")
             {
+                let method = match m.property.name.as_str() {
+                    "log" | "info" | "debug" => "log",
+                    "error" | "warn" => "error",
+                    "group" | "groupCollapsed" => "group",
+                    method @ ("assert" | "groupEnd" | "count" | "countReset") => method,
+                    method => return unsupported(c.span, &format!("console.{method}")),
+                };
                 eval_args(self, &mut args)?;
-                for (value, arg) in args.iter().zip(&c.arguments) {
-                    self.flow.print(self.value_flow(value), arg.span());
+                let inspected = match method {
+                    "assert" => 1..args.len(),
+                    "count" | "countReset" => 0..args.len().min(1),
+                    "groupEnd" => 0..0,
+                    _ => 0..args.len(),
+                };
+                for i in inspected {
+                    self.flow
+                        .print(self.value_flow(&args[i]), c.arguments[i].span());
                 }
-                self.line(format!("dyn.print({})", args.join(", ")));
+                match method {
+                    "count" | "countReset" => args.truncate(1),
+                    "groupEnd" => args.clear(),
+                    _ => {}
+                }
+                let method_attr = if method == "log" {
+                    String::new()
+                } else {
+                    format!(" {{method = #dyn.console_method<{method}>}}")
+                };
+                self.line(format!("dyn.print({}){method_attr}", args.join(", ")));
                 return Ok(self.undefined());
             }
             return unsupported(c.span, "method calls");
