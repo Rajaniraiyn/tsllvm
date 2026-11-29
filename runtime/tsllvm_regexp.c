@@ -23,6 +23,8 @@ typedef struct {
   const tsstr *input;
   uint64_t *regs;
   uint64_t *choices;
+  uint8_t *visited;
+  size_t states;
   size_t width, depth, capacity;
 } rx_state;
 
@@ -33,14 +35,9 @@ typedef struct {
   rx_matcher matcher;
   tsstr *source;
   const char *names;
-  size_t registers, captures;
+  size_t registers, captures, states;
   uint8_t flags;
 } tsregexp;
-
-static bool is_regexp(tsv value) {
-  return is_plain_object(value) &&
-         as_object(value)->header.kind == TSV_HEAP_REGEXP;
-}
 
 static tsregexp *as_regexp(tsv value) { return (tsregexp *)as_object(value); }
 
@@ -100,6 +97,25 @@ uint64_t tsllvm_rt_regexp_pop(rx_state *state, uint64_t a, uint64_t b) {
   return *choice;
 }
 
+uint64_t tsllvm_rt_regexp_visit(rx_state *state, uint64_t id, uint64_t unused) {
+  (void)unused;
+  size_t positions = (size_t)state->input->len + 1;
+  if (!state->visited) {
+    if (state->states > (SIZE_MAX - 7) / positions)
+      fatal("RegExp state table is too large");
+    size_t bytes = (state->states * positions + 7) / 8;
+    state->visited = calloc(bytes, 1);
+    if (!state->visited)
+      fatal("out of memory");
+  }
+  size_t bit = id * positions + state->regs[0];
+  uint8_t mask = 1u << (bit % 8);
+  if (state->visited[bit / 8] & mask)
+    return 0;
+  state->visited[bit / 8] |= mask;
+  return 1;
+}
+
 static bool rx_high(uint32_t unit) { return unit >= 0xd800 && unit <= 0xdbff; }
 static bool rx_low(uint32_t unit) { return unit >= 0xdc00 && unit <= 0xdfff; }
 
@@ -146,6 +162,12 @@ static uint32_t rx_canonicalize(uint32_t cp, unsigned mode) {
       hi = middle;
   }
   return cp;
+}
+
+uint64_t tsllvm_rt_regexp_read(rx_state *state, uint64_t mode,
+                               uint64_t unused) {
+  (void)unused;
+  return rx_canonicalize(rx_read(state->input, &state->regs[0], mode), mode);
 }
 
 static uint32_t rx_read_u32(const uint8_t *data) {
@@ -325,8 +347,8 @@ static tsv rx_get_flags(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)new_target;
   if (!is_object(receiver))
     return PROPERTY_ERROR(
-        ascii("RegExp.prototype.flags getter called on non-object ("),
-        diagnostic_value(receiver), ascii(")"));
+        ascii("RegExp.prototype.flags getter called on non-object "),
+        diagnostic_value(receiver));
   uint8_t bits = 0;
   for (size_t i = 0; i < sizeof regexp_flags / sizeof *regexp_flags; i++) {
     tsv value = get_property(receiver, ascii(regexp_flags[i].name));
@@ -351,9 +373,9 @@ static tsv rx_to_string(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)n;
   (void)new_target;
   if (!is_object(receiver))
-    return PROPERTY_ERROR(
-        ascii("RegExp.prototype.toString called on incompatible receiver "),
-        diagnostic_value(receiver));
+    return PROPERTY_ERROR(ascii("Method RegExp.prototype.toString called on "
+                                "incompatible receiver "),
+                          diagnostic_value(receiver));
   tsv value = get_property(receiver, rx_source_key());
   tsstr *source = value == TSV_EXCEPTION ? NULL : to_string(value);
   if (!source)
@@ -424,7 +446,7 @@ static tsv rx_result(const tsregexp *regexp, const rx_state *state,
   return result;
 }
 
-static tsv rx_builtin_exec(tsv receiver, const tsstr *input) {
+static tsv rx_builtin_exec(tsv receiver, const tsstr *input, bool materialize) {
   tsregexp *regexp = as_regexp(receiver);
   tsv index = get_property(receiver, rx_last_index());
   if (is_object(index))
@@ -442,8 +464,12 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input) {
       rx_low(input->units[start]) && rx_high(input->units[start - 1]))
     start--;
 
-  rx_state state = {.input = input, .width = regexp->registers};
-  state.regs = xrealloc(NULL, state.width * sizeof *state.regs);
+  uint64_t inline_registers[16];
+  rx_state state = {
+      .input = input, .width = regexp->registers, .states = regexp->states};
+  state.regs = state.width <= 16
+                   ? inline_registers
+                   : xrealloc(NULL, state.width * sizeof *state.regs);
   tsv result = TSV_NULL;
   for (; start <= input->len;) {
     memset(state.regs, 0xff, state.width * sizeof *state.regs);
@@ -455,7 +481,7 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input) {
                                            1) == TSV_EXCEPTION)
         result = TSV_EXCEPTION;
       else
-        result = rx_result(regexp, &state, start);
+        result = materialize ? rx_result(regexp, &state, start) : TSV_TRUE;
       break;
     }
     if ((regexp->flags & RX_STICKY) || start == input->len)
@@ -466,8 +492,10 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input) {
       tsllvm_rt_object_set(receiver, from_str(rx_last_index()), from_d(0), 1) ==
           TSV_EXCEPTION)
     result = TSV_EXCEPTION;
-  free(state.regs);
+  if (state.regs != inline_registers)
+    free(state.regs);
   free(state.choices);
+  free(state.visited);
   return result;
 }
 
@@ -480,16 +508,17 @@ static tsv rx_exec(tsv self, tsv receiver, const tsv *args, uint64_t n,
         ascii("Method RegExp.prototype.exec called on incompatible receiver "),
         diagnostic_value(receiver));
   tsstr *input = to_string(tsllvm_rt_arg(args, n, 0));
-  return input ? rx_builtin_exec(receiver, input) : TSV_EXCEPTION;
+  return input ? rx_builtin_exec(receiver, input, true) : TSV_EXCEPTION;
 }
 
 static tsv rx_regexp_exec(tsv receiver, tsstr *input) {
   tsv method = get_property(receiver, rx_exec_key());
   if (method == TSV_EXCEPTION)
     return method;
+  if (is_regexp(receiver) &&
+      (!is_function(method) || as_function(method)->code == rx_exec))
+    return rx_builtin_exec(receiver, input, false);
   if (!is_function(method)) {
-    if (is_regexp(receiver))
-      return rx_builtin_exec(receiver, input);
     return PROPERTY_ERROR(
         ascii("Method RegExp.prototype.exec called on incompatible receiver "),
         diagnostic_value(receiver));
@@ -553,7 +582,8 @@ static void init_regexp(void) {
 
 tsv tsllvm_rt_regexp_new(rx_matcher matcher, const uint8_t *source,
                          uint64_t length, uint64_t flags, uint64_t registers,
-                         uint64_t captures, const char *names) {
+                         uint64_t captures, uint64_t states,
+                         const char *names) {
   init_regexp();
   tsregexp *regexp = heap_alloc(sizeof *regexp);
   *regexp = (tsregexp){
@@ -564,6 +594,7 @@ tsv tsllvm_rt_regexp_new(rx_matcher matcher, const uint8_t *source,
       .names = names,
       .registers = registers,
       .captures = captures,
+      .states = states,
       .flags = (uint8_t)flags,
   };
   define(&regexp->object, rx_last_index(), from_d(0), WRITABLE);

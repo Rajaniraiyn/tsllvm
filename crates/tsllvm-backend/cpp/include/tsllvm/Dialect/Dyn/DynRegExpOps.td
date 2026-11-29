@@ -4,9 +4,9 @@ def Dyn_RegExpNewOp : Dyn_Op<"regexp.new"> {
   let summary = "Allocate a RegExp with an ahead-of-time compiled matcher";
   let arguments = (ins FlatSymbolRefAttr:$entry, StrAttr:$source,
                        I64Attr:$flags, I64Attr:$registers, I64Attr:$captures,
-                       StrAttr:$names);
+                       I64Attr:$states, StrAttr:$names);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$entry `,` $source `,` $flags `,` $registers `,` $captures `,` $names attr-dict";
+  let assemblyFormat = "$entry `,` $source `,` $flags `,` $registers `,` $captures `,` $states `,` $names attr-dict";
 }
 
 def Dyn_RegExpStepOp : Dyn_Op<"regexp.step"> {

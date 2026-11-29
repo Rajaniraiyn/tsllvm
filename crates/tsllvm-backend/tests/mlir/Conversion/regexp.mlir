@@ -13,7 +13,7 @@
 func.func @make_regexp() -> !dyn.value {
   // CHECK: llvm.mlir.addressof @match_a
   // CHECK: llvm.call @tsllvm_rt_regexp_new
-  %regexp = dyn.regexp.new @match_a, "a", 0, 2, 0, ""
+  %regexp = dyn.regexp.new @match_a, "a", 0, 2, 0, 0, ""
   return %regexp : !dyn.value
 }
 

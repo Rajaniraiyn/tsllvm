@@ -102,6 +102,8 @@ pub(crate) fn emit_module_with_hints<'a>(
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
+    regexp_constants: HashMap<SymbolId, &'a Expression<'a>>,
+    module_goal: bool,
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,

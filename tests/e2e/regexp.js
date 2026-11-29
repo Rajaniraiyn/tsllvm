@@ -43,3 +43,40 @@ mutable.exec = function (input) { return input === "a" ? null : []; };
 console.log(mutable.test("a"), mutable.test("b"), original.call(mutable, "a")[0]);
 mutable.detail = 3;
 console.log(mutable);
+
+// Prioritized walks over the regular subset retain leftmost/greedy semantics.
+console.log(/a*a*bc/.exec("xxaaaabc")[0], /a*?a*a/.exec("aa")[0]);
+console.log(/(?:ab|a)*b/.exec("aab")[0]);
+console.log(/a*a*a*a*a*a*b/.test("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!"));
+console.log(/a+|bc/.exec("bcaaa")[0]);
+
+const emoji = /\p{RGI_Emoji}/v;
+console.log(emoji.exec("!👩‍💻👍🏿")[0], emoji.exec("😊")[0]);
+console.log(/[\q{ab|abc|abcd}]cd/v.exec("abcd")[0]);
+console.log(/(?<=[\q{ab|b}])c/v.exec("abc")[0]);
+
+const source = "[a-z]";
+const suffix = "+";
+const constructorFlags = "i";
+console.log(RegExp(source + suffix, constructorFlags).exec("123XY")[0]);
+console.log(new RegExp(`^${source}${suffix}$`, "u").test("xy"));
+console.log(RegExp(undefined, undefined).source, new RegExp("\uD800", "u").test("\uD800"));
+
+try {
+  new RegExp("x", "gg");
+} catch (error) {
+  console.log(error.name, error.message);
+}
+try {
+  RegExp("(", "u");
+} catch (error) {
+  console.log(error.name, error.message);
+}
+
+const asObject = ({}).toString;
+console.log(asObject.call(/x/));
+try {
+  (/x/).toString.call(3);
+} catch (error) {
+  console.log(error.message);
+}

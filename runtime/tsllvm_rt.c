@@ -119,6 +119,10 @@ RT_INLINE tsobject *as_object(tsv v) {
   return (tsobject *)(uintptr_t)(v & TSV_POINTER_MASK);
 }
 
+RT_INLINE bool is_regexp(tsv v) {
+  return is_plain_object(v) && as_object(v)->header.kind == TSV_HEAP_REGEXP;
+}
+
 RT_INLINE double to_d(tsv v) {
   v -= TSV_DOUBLE_OFFSET;
   double d;

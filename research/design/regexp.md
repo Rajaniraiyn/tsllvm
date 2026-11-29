@@ -55,3 +55,15 @@ shared String intrinsic registration. Test262 variants that first hit
 RegExp literals, basic constant construction, and the supported matching
 methods can now proceed. Constructor identity, dynamic construction, legacy
 RegExp statics, symbol protocols and String matching remain gated.
+
+## Regular subsets and string classes
+
+When a pattern has no captures or lookarounds and every quantified atom is
+known to consume input, the compiler can use a prioritized walk of its NFA.
+It memoizes branching states by input offset over the entire search. The first
+visit to a state has the highest priority, and a failed visit rules out that
+state for every later start. This subset supports optional, star and plus
+quantifiers. Other repetitions use the general state registers.
+Unicode properties of strings and `\\q` sets compile to a trie in the matching
+direction. A terminal branch tries longer members first and can backtrack to
+the shorter terminal before trying a single-character or empty member.

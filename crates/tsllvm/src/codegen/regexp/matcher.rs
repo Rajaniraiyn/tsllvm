@@ -2,6 +2,7 @@
 //! current registers. Failure restores those registers before resuming its CFG.
 use super::*;
 use oxc_regular_expression::ast::*;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
 pub(super) struct Mode {
@@ -64,9 +65,64 @@ fn visit_term_groups<'a>(term: &Term<'a>, visit: &mut impl FnMut(&CapturingGroup
     }
 }
 
+// A state in this subset is fully determined by the CFG block and the
+// input offset. Repetitions consume one character per iteration, so no
+// capture, progress or general counter register is needed.
+fn regular(body: &Disjunction<'_>) -> bool {
+    fn consuming(term: &Term<'_>) -> bool {
+        match term {
+            Term::Character(_) | Term::Dot(_) | Term::CharacterClassEscape(_) => true,
+            Term::UnicodePropertyEscape(property) => !property.strings,
+            Term::CharacterClass(class) => !class.strings,
+            Term::IgnoreGroup(group) => group
+                .body
+                .body
+                .iter()
+                .all(|alt| alt.body.iter().any(consuming)),
+            Term::Quantifier(q) => q.min > 0 && consuming(&q.body),
+            _ => false,
+        }
+    }
+
+    fn term_is_regular(term: &Term<'_>) -> bool {
+        match term {
+            Term::BoundaryAssertion(_) => true,
+            Term::IgnoreGroup(group) => regular(&group.body),
+            Term::Quantifier(q) => {
+                matches!((q.min, q.max), (0 | 1, None) | (0, Some(1)))
+                    && consuming(&q.body)
+                    && term_is_regular(&q.body)
+            }
+            term => consuming(term),
+        }
+    }
+
+    body.body
+        .iter()
+        .all(|alternative| alternative.body.iter().all(term_is_regular))
+}
+
+#[derive(Default)]
+struct Trie {
+    terminal: bool,
+    children: BTreeMap<u32, Trie>,
+}
+
+impl Trie {
+    fn insert(&mut self, points: impl Iterator<Item = u32>) {
+        let mut node = self;
+        for point in points {
+            node = node.children.entry(point).or_default();
+        }
+        node.terminal = true;
+    }
+}
+
 pub(super) struct Matcher<'a> {
     captures: Captures<'a>,
     registers: usize,
+    regular: bool,
+    visited_states: usize,
     blocks: Vec<String>,
     resumptions: Vec<usize>,
 }
@@ -77,9 +133,11 @@ impl<'a> Matcher<'a> {
         flags: RegExpFlags,
         name: &str,
         captures: Captures<'a>,
-    ) -> Result<(String, usize)> {
+    ) -> Result<(String, usize, usize)> {
         let mut matcher = Self {
             registers: 2 + 2 * captures.names.len(),
+            regular: regular(&pattern.body),
+            visited_states: 0,
             captures,
             blocks: Vec::new(),
             resumptions: Vec::new(),
@@ -111,7 +169,7 @@ impl<'a> Matcher<'a> {
             out.push_str("\n    ]\n  ^miss:\n    return %no : i32\n");
         }
         out.push_str("}\n");
-        Ok((out, matcher.registers))
+        Ok((out, matcher.registers, matcher.visited_states))
     }
 
     fn block(&mut self, body: String) -> usize {
@@ -146,14 +204,37 @@ impl<'a> Matcher<'a> {
                 entry = self.term(&terms[index], entry, mode)?;
             }
             if let Some(other) = alternative {
-                self.resume_at(other);
-                let mut block = Block::new(self.blocks.len());
-                block.effect("push", other as u64, 0);
-                entry = self.block(block.jump(entry));
+                entry = self.choice(entry, other);
             }
             alternative = Some(entry);
         }
         Ok(alternative.unwrap_or(next))
+    }
+
+    fn choice(&mut self, preferred: usize, other: usize) -> usize {
+        self.resume_at(other);
+        let mut block = Block::new(self.blocks.len());
+        block.effect("push", other as u64, 0);
+        let choice = self.block(block.jump(preferred));
+        if self.regular {
+            let state = self.visited_states;
+            self.visited_states += 1;
+            let mut visit = Block::new(self.blocks.len());
+            let first = visit.step("visit", state as u64, 0);
+            self.block(visit.test(&first, choice))
+        } else {
+            choice
+        }
+    }
+
+    fn regular_quantifier(&mut self, q: &Quantifier<'a>, next: usize, mode: Mode) -> Result<usize> {
+        let loop_entry = self.block(String::new());
+        let after = if q.max.is_none() { loop_entry } else { next };
+        let atom = self.term(&q.body, after, mode)?;
+        let (preferred, other) = if q.greedy { (atom, next) } else { (next, atom) };
+        let choice = self.choice(preferred, other);
+        self.blocks[loop_entry] = Block::new(loop_entry).jump(choice);
+        Ok(if q.min == 1 { atom } else { choice })
     }
 
     fn term(&mut self, term: &Term<'a>, next: usize, mode: Mode) -> Result<usize> {
@@ -191,6 +272,7 @@ impl<'a> Matcher<'a> {
                 }
                 self.disjunction(&group.body, next, nested)?
             }
+            Term::Quantifier(q) if self.regular => self.regular_quantifier(q, next, mode)?,
             Term::Quantifier(q) => self.quantifier(q, next, mode)?,
             Term::LookAroundAssertion(look) => self.lookaround(look, next, mode)?,
             Term::IndexedReference(reference) => {
@@ -244,28 +326,46 @@ impl<'a> Matcher<'a> {
                 entry = Some(self.block(block.test(&matched, next)));
             }
         }
-        for word in set.strings.iter().rev() {
-            let mut word_entry = next;
-            for offset in 0..word.len() {
-                let index = if mode.backward {
-                    offset
+        if !set.strings.is_empty() {
+            let mut trie = Trie::default();
+            for word in &set.strings {
+                if mode.backward {
+                    trie.insert(word.iter().rev().copied());
                 } else {
-                    word.len() - offset - 1
-                };
-                let mut block = Block::new(self.blocks.len());
-                let cp = word[index];
-                let matched = block.character(&[(cp, cp)], mode);
-                word_entry = self.block(block.test(&matched, word_entry));
+                    trie.insert(word.iter().copied());
+                }
             }
-            if let Some(other) = entry {
-                self.resume_at(other);
-                let mut block = Block::new(self.blocks.len());
-                block.effect("push", other as u64, 0);
-                word_entry = self.block(block.jump(word_entry));
-            }
-            entry = Some(word_entry);
+            let words = self.trie(trie, next, mode);
+            entry = Some(match entry {
+                Some(fallback) => self.choice(words, fallback),
+                None => words,
+            });
         }
         entry.unwrap_or_else(|| self.block("    cf.br ^fail\n".into()))
+    }
+
+    fn trie(&mut self, trie: Trie, next: usize, mode: Mode) -> usize {
+        if trie.children.is_empty() {
+            return next;
+        }
+        let children: Vec<_> = trie
+            .children
+            .into_iter()
+            .map(|(point, child)| (point, self.trie(child, next, mode)))
+            .collect();
+        let mut block = Block::new(self.blocks.len());
+        let cp = block.step("read", mode.bits(), 0);
+        let _ = write!(block.text, "    cf.switch {cp} : i64, [default: ^fail");
+        for (point, target) in children {
+            let _ = write!(block.text, ", {point}: ^r{target}");
+        }
+        block.text.push_str("]\n");
+        let entry = self.block(block.text);
+        if trie.terminal {
+            self.choice(entry, next)
+        } else {
+            entry
+        }
     }
 
     fn lookaround(

@@ -11,6 +11,7 @@ struct RegExpNewLowering : RtPattern<dyn::RegExpNewOp> {
                               rt.constI64(rw, loc, op.getFlags()),
                               rt.constI64(rw, loc, op.getRegisters()),
                               rt.constI64(rw, loc, op.getCaptures()),
+                              rt.constI64(rw, loc, op.getStates()),
                               rt.bytesPtr(rw, loc, op.getNames())}));
     return success();
   }
@@ -21,8 +22,8 @@ struct RegExpStepLowering : RtPattern<dyn::RegExpStepOp> {
   LogicalResult matchAndRewrite(dyn::RegExpStepOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     static constexpr llvm::StringLiteral actions[] = {
-        "get",      "set",   "push",   "pop",       "depth",
-        "truncate", "clear", "assert", "reference",
+        "get",   "set",    "push",      "pop",   "depth", "truncate",
+        "clear", "assert", "reference", "visit", "read",
     };
     if (!llvm::is_contained(actions, op.getAction()))
       return op.emitOpError("unknown RegExp matcher action");
