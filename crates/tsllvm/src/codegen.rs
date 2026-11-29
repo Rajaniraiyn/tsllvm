@@ -1065,11 +1065,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 && matches!(m.property.name.as_str(), "log" | "info" | "debug")
             {
                 eval_args(self, &mut args)?;
-                self.line(
-                    format!("dyn.print {}", args.join(", "))
-                        .trim_end()
-                        .to_string(),
-                );
+                self.line(format!("dyn.print({})", args.join(", ")));
                 return Ok(self.undefined());
             }
             return unsupported(c.span, "method calls");

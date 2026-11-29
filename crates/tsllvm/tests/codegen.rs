@@ -24,7 +24,7 @@ fn emits_main_and_functions() {
     assert!(m.contains("func.func @tsjs_main()"), "{m}");
     assert!(m.contains("func.call @tsjs_f_"), "{m}");
     assert!(m.contains("dyn.binary \"add\""), "{m}");
-    assert!(m.contains("dyn.print"), "{m}");
+    assert!(m.contains("dyn.print("), "{m}");
 }
 
 #[test]
