@@ -109,6 +109,8 @@ Watchpoint cells per assumption ("`Array.prototype[Symbol.iterator]` unmodified"
 | M4 | async/await, generators, Promise jobs, event loop; fs/net/Buffer streams; Node-API | real programs |
 | M5 | Mid-function side exits (Deoptless-style); JIT tier via ReOptimizeLayer; PGO loop | peak performance |
 | M6 | Build-time init snapshots; concurrent mark; worker_threads + SharedArrayBuffer | startup + scale |
+| M7 | Product driver (docs/product.md): `--kind exe/staticlib/cdylib`, `--emit` stages, `-Xmlir/-Xllvm/-Xlinker`, `--target`/`-C` flags, linking (`-l`, static/dynamic, LTO, gc-sections) | tsllvm is a real toolchain |
+| M8 | `node:ffi` compiled to direct C-ABI calls (static, dynamic and dlopen modes, callbacks as trampolines), plus C exports with generated headers | zero-overhead native interop with the same source running on Node |
 
 ## 6. Risks
 
