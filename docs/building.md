@@ -46,6 +46,20 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 
 Only `main` writes the build caches, and every third-party action is pinned to a commit SHA. Changes that touch only docs or research skip everything except `ci-ok`.
 
+## Which language for what
+
+Pick per component by how much of LLVM, MLIR and the platform it needs to reach. It's not a matter of preference.
+
+| Component | Language | Why |
+|---|---|---|
+| MLIR dialects, passes, interfaces, lowering, LLVM codegen, ORC JIT, GC strategy / stack maps, translation hooks | **C++** | MLIR/LLVM's native API surface. ODS/TableGen, interfaces and pass infrastructure have no complete binding in any other language. |
+| Runtime (values, strings, heap, RC/GC, console/host) | **C** (C++ where templates pay off) | It's compiled by clang-23 to bitcode and optimized *together* with the program, so the fast paths inline into generated code. This works only with a compiler on the same LLVM version. |
+| Front end, module graph, driver, caches | **Rust** | oxc (parser, semantic, and possibly tsrs later) lives there. |
+| Dev scripts | **TypeScript on Node** | No build step, and Node is also the oracle. |
+| Zig | only where it's the best tool for a concrete job | Zig bundles its own LLVM, so Zig code can't share bitcode or LTO with LLVM 23 modules, and it can't link against the libstdc++-built MLIR. It could still own a separately linked component, for example a cross-target libc/link layer, if we bring cross-compilation back. |
+
+Crossing a boundary means a small C ABI, like `tsllvm_compile` in `crates/tsllvm-backend/cpp/Backend.cpp`. When a feature needs more of the LLVM/MLIR API, write that part in C++ instead of wrapping APIs through FFI.
+
 ## The oracle
 
 The difftests compare against **Node.js**, because Node is the behavior tsllvm promises to match. The same Node also runs the dev scripts, so the project needs just one JS runtime. Bun was evaluated and rejected as the oracle: on our own fixtures it departs from ECMA-262. It rejects sloppy-mode duplicate parameters and reports `const` reassignment as an early error, and its `util.format` differs from Node's.
