@@ -65,3 +65,9 @@ try {
 } catch (error) {
   console.log(error.name, error.message);
 }
+
+const kept = new DataView(floats.with(1, 0).buffer);
+const sortedSingle = new DataView(floats.subarray(0, 1).toSorted(() => 0).buffer);
+const sortedBoth = new DataView(floats.toSorted(() => 0).buffer);
+console.log(kept.getUint32(4, true).toString(16), sortedSingle.getUint32(4, true).toString(16));
+console.log(sortedBoth.getUint32(4, true).toString(16), sortedBoth.getUint32(12, true).toString(16));

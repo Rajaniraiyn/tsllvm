@@ -239,11 +239,16 @@ BINARY_NATIVE(ta_with) {
   if (result == TSV_EXCEPTION)
     return result;
   tsview *out = (tsview *)as_object(result);
+  uint64_t available = typed_array_length(view);
+  unsigned size = binary_element_size(view->type);
   for (uint64_t i = 0; i < length; i++) {
-    if ((double)i == index)
+    if ((double)i == index) {
       typed_array_store(out, i, value);
-    else if (!typed_array_write(out, (double)i, typed_array_get(view, i)))
+    } else if (i < available) {
+      memcpy(typed_array_address(out, i), typed_array_address(view, i), size);
+    } else if (!typed_array_write(out, (double)i, TSV_UNDEFINED)) {
       return TSV_EXCEPTION;
+    }
   }
   return result;
 }
@@ -511,6 +516,16 @@ static bool typed_merge_sort(uint64_t *source, uint64_t *target, uint64_t start,
   return true;
 }
 
+static uint64_t typed_sort_writeback(tselement_type type, uint64_t bits) {
+  // Comparator sorting publishes Number values through the element format.
+  // Float16 canonicalizes the payload and Float32 quiets signaling NaNs.
+  if (type == BIN_FLOAT16 && (bits & 0x7fff) > 0x7c00)
+    return (bits & 0x8000) | 0x7e00;
+  if (type == BIN_FLOAT32 && (bits & 0x7fffffff) > 0x7f800000)
+    return bits | 0x00400000;
+  return bits;
+}
+
 static tsv typed_array_sort(tsv receiver, tsv compare, bool copy) {
   if (compare != TSV_UNDEFINED && !is_function(compare))
     return PROPERTY_ERROR(
@@ -535,6 +550,7 @@ static tsv typed_array_sort(tsv receiver, tsv compare, bool copy) {
         binary_load(typed_array_address(view, i), size, NATIVE_LITTLE_ENDIAN);
     source[i] = target[i] = bits;
   }
+  bool roundtrip = compare != TSV_UNDEFINED && length > 1;
   bool ok = typed_merge_sort(source, target, 0, length, view->type, compare);
   if (ok) {
     uint64_t available = typed_array_length(out);
@@ -542,8 +558,8 @@ static tsv typed_array_sort(tsv receiver, tsv compare, bool copy) {
       length = available;
     for (uint64_t i = 0; i < length; i++) {
       uint64_t bits = target[i];
-      if (compare != TSV_UNDEFINED)
-        bits = binary_encode(out->type, binary_decode(out->type, bits));
+      if (roundtrip)
+        bits = typed_sort_writeback(out->type, bits);
       binary_store(typed_array_address(out, i), size, NATIVE_LITTLE_ENDIAN,
                    bits);
     }
