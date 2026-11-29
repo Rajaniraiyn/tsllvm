@@ -121,8 +121,10 @@ Map and Set use native, open-addressed hash indexes with a separate insertion
 order list. Integer and string tables keep keys in specialized representations
 until mixed keys require boxed storage. Iterators share the compiler's ordinary
 iterator protocol and keep a live position across deletes, clears and appends.
-Constructors and Set operations use the current adder or set-like methods and
-propagate iterator completions. See [ECMA-262 keyed collections](https://tc39.es/ecma262/multipage/keyed-collections.html)
+The standard iteration path keeps its position in the native iterator record
+while the iterator's next method is pristine. A custom return hook can observe
+a materialized iterator at the same position. Constructors and Set operations
+use the current adder or set-like methods and propagate iterator completions. See [ECMA-262 keyed collections](https://tc39.es/ecma262/multipage/keyed-collections.html)
 and [V8's OrderedHashTable](https://chromium.googlesource.com/v8/v8/+/ae8f83fe08f877d769ce8da8271ee49c6bc92e68/src/objects/ordered-hash-table.h)
 for the insertion-order and SameValueZero precedent.
 

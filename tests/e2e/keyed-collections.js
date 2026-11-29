@@ -87,3 +87,43 @@ try {
 } catch (e) {
   console.log(e.name, e.message);
 }
+
+const hookMap = new Map([[1, "first"], [2, "second"]]);
+const iteratorPrototype = Object.getPrototypeOf(hookMap.entries());
+const originalNext = iteratorPrototype.next;
+let escaped;
+iteratorPrototype.return = function () {
+  escaped = this;
+  return {};
+};
+for (const entry of hookMap) {
+  console.log(entry);
+  break;
+}
+console.log(escaped.next());
+delete iteratorPrototype.return;
+
+const seen = [];
+for (const entry of hookMap) {
+  iteratorPrototype.next = function () { return { done: true }; };
+  seen.push(entry[0]);
+}
+console.log(seen, [...hookMap]);
+iteratorPrototype.next = originalNext;
+
+const display = new Map([[1, 2]]);
+const displayEvents = [];
+Object.defineProperty(display, "size", {
+  get() { displayEvents.push("size"); return 1; },
+});
+Object.defineProperty(display, Symbol.iterator, {
+  value: function () {
+    displayEvents.push("iterator");
+    return {
+      next() { displayEvents.push("next"); return { value: [3, 4], done: false }; },
+      return() { displayEvents.push("return"); return {}; },
+    };
+  },
+});
+console.log(display);
+console.log(displayEvents.join("|"));

@@ -15,20 +15,11 @@ typedef struct {
   tskeylayout layout;
 } tscollection_key;
 
-typedef struct tscollection_cursor tscollection_cursor;
-typedef struct tscollection_entry tscollection_entry;
-
 struct tscollection_entry {
   tscollection_entry *previous, *next;
   tscollection_cursor *cursors;
   uint64_t key, hash;
   tsv value;
-};
-
-struct tscollection_cursor {
-  tscollection_entry *anchor;
-  tscollection_cursor *next;
-  tscollection_cursor **link;
 };
 
 typedef struct {

@@ -42,6 +42,12 @@ typedef struct {
   tscollection_iteration mode;
 } tscollection_iterator;
 
+STATIC_STR(collection_add_key, "add")
+STATIC_STR(collection_set_key, "set")
+STATIC_STR(collection_has_key, "has")
+STATIC_STR(collection_keys_key, "keys")
+STATIC_STR(collection_size_key, "size")
+
 static const char *const collection_names[] = {
     "Map", "Set", "WeakMap", "WeakSet", "WeakRef", "FinalizationRegistry"};
 static tsv builtin_MapPrototype, builtin_SetPrototype, builtin_WeakMapPrototype,
@@ -175,7 +181,8 @@ static tsv collection_constructor(tscollection_kind kind, tsv self,
     return result;
 
   bool map = collection_is_map(kind);
-  tsv adder = get_property(result, ascii(map ? "set" : "add"));
+  tsv adder =
+      get_property(result, map ? collection_set_key() : collection_add_key());
   if (adder == TSV_EXCEPTION)
     return adder;
   if (!is_function(adder))
@@ -228,19 +235,39 @@ COLLECTION_CONSTRUCTOR(finalization_registry_constructor,
                        COLLECTION_FINALIZATION_REGISTRY)
 #undef COLLECTION_CONSTRUCTOR
 
+static tsv collection_iterator_prototype(tscollection_kind kind) {
+  return kind == COLLECTION_MAP ? builtin_MapIteratorPrototype
+                                : builtin_SetIteratorPrototype;
+}
+
 static tsv collection_make_iterator(tscollection *source,
-                                    tscollection_iteration mode) {
+                                    tscollection_iteration mode,
+                                    tscollection_entry *anchor) {
   tscollection_iterator *iterator = heap_alloc(sizeof *iterator);
-  tsv prototype = source->kind == COLLECTION_MAP ? builtin_MapIteratorPrototype
-                                                 : builtin_SetIteratorPrototype;
   *iterator = (tscollection_iterator){
       .object = {.header = {0, 0, TSV_HEAP_COLLECTION_ITERATOR},
-                 .properties = {.prototype = prototype}},
+                 .properties = {.prototype = collection_iterator_prototype(
+                                    source->kind)}},
       .source = source,
       .brand = source->kind,
       .mode = mode};
-  collection_cursor_attach(&iterator->cursor, &source->data.table.order);
+  collection_cursor_attach(&iterator->cursor,
+                           anchor ? anchor : &source->data.table.order);
   return collection_object_value(&iterator->object);
+}
+
+static tsv collection_iteration_value(tscollection *source,
+                                      const tscollection_entry *entry,
+                                      tscollection_iteration mode) {
+  tsv key = collection_entry_key(&source->data.table, entry);
+  tsv value = source->kind == COLLECTION_MAP ? entry->value : key;
+  if (mode == COLLECTION_ENTRIES) {
+    tsv pair = tsllvm_rt_array_new();
+    tsllvm_rt_array_append(pair, key);
+    tsllvm_rt_array_append(pair, value);
+    return pair;
+  }
+  return mode == COLLECTION_KEYS ? key : value;
 }
 
 static tsv collection_iterator_next(tsv receiver, tscollection_kind kind) {
@@ -254,22 +281,14 @@ static tsv collection_iterator_next(tsv receiver, tscollection_kind kind) {
                                      "next", receiver);
   if (!iterator->source)
     return iterator_result(TSV_UNDEFINED, true);
-  tsordered_table *table = &iterator->source->data.table;
   tscollection_entry *entry = collection_cursor_step(&iterator->cursor);
   if (!entry) {
     iterator->source = NULL;
     return iterator_result(TSV_UNDEFINED, true);
   }
-  tsv key = collection_entry_key(table, entry);
-  tsv value = kind == COLLECTION_MAP ? entry->value : key;
-  if (iterator->mode == COLLECTION_ENTRIES) {
-    tsv pair = tsllvm_rt_array_new();
-    tsllvm_rt_array_append(pair, key);
-    tsllvm_rt_array_append(pair, value);
-    return iterator_result(pair, false);
-  }
-  return iterator_result(iterator->mode == COLLECTION_KEYS ? key : value,
-                         false);
+  return iterator_result(
+      collection_iteration_value(iterator->source, entry, iterator->mode),
+      false);
 }
 
 #define COLLECTION_NEXT(name, kind)                                            \
@@ -362,11 +381,11 @@ static tsv collection_method(tsv receiver, tscollection_kind kind,
   case OP_SIZE:
     return from_d((double)table->count);
   case OP_KEYS:
-    return collection_make_iterator(object, COLLECTION_KEYS);
+    return collection_make_iterator(object, COLLECTION_KEYS, NULL);
   case OP_VALUES:
-    return collection_make_iterator(object, COLLECTION_VALUES);
+    return collection_make_iterator(object, COLLECTION_VALUES, NULL);
   case OP_ENTRIES:
-    return collection_make_iterator(object, COLLECTION_ENTRIES);
+    return collection_make_iterator(object, COLLECTION_ENTRIES, NULL);
   case OP_FOR_EACH:
     return collection_for_each(object, receiver, key, value);
   case OP_GET_OR_INSERT:
@@ -438,6 +457,73 @@ COLLECTION_METHOD(weak_set_add, COLLECTION_WEAK_SET, "add", OP_ADD)
 COLLECTION_METHOD(weak_set_delete, COLLECTION_WEAK_SET, "delete", OP_DELETE)
 #undef COLLECTION_METHOD
 
+static tswatchpoint map_iterator_next_cell, set_iterator_next_cell;
+
+static bool open_collection_iterator(tsiterator_record *record, tsv source,
+                                     tsv method) {
+  tscollection *object = as_collection(source);
+  if (!object)
+    return false;
+  tscode code = as_function(method)->code;
+  tscollection_iteration mode;
+  if (object->kind == COLLECTION_MAP && map_iterator_next_cell.valid) {
+    if (code == map_entries)
+      mode = COLLECTION_ENTRIES;
+    else if (code == map_keys)
+      mode = COLLECTION_KEYS;
+    else if (code == map_values)
+      mode = COLLECTION_VALUES;
+    else
+      return false;
+  } else if (object->kind == COLLECTION_SET && set_iterator_next_cell.valid) {
+    if (code == set_values)
+      mode = COLLECTION_VALUES;
+    else if (code == set_entries)
+      mode = COLLECTION_ENTRIES;
+    else
+      return false;
+  } else {
+    return false;
+  }
+
+  // The caller may copy the unopened record into its final storage.
+  // Attach its intrusive cursor only once the first step runs.
+  *record = (tsiterator_record){.collection = source, .collection_mode = mode};
+  return true;
+}
+
+static tscollection_entry *
+advance_collection_iterator(tsiterator_record *record) {
+  tscollection *source = as_collection(record->collection);
+  tscollection_cursor *cursor = &record->cursor;
+  if (!cursor->anchor)
+    collection_cursor_attach(cursor, &source->data.table.order);
+  tscollection_entry *entry = collection_cursor_step(cursor);
+  record->done = !entry;
+  return entry;
+}
+
+static tsv step_collection_iterator(tsiterator_record *record,
+                                    bool read_value) {
+  tscollection_entry *entry = advance_collection_iterator(record);
+  return entry && read_value
+             ? collection_iteration_value(as_collection(record->collection),
+                                          entry, record->collection_mode)
+             : TSV_UNDEFINED;
+}
+
+static tsv
+materialize_collection_iterator_for_close(tsiterator_record *record) {
+  tscollection *source = as_collection(record->collection);
+  tscollection_entry *anchor = record->cursor.anchor;
+  if (anchor)
+    collection_cursor_detach(&record->cursor);
+  uint64_t slot;
+  if (!lookup(collection_iterator_prototype(source->kind), key_return(), &slot))
+    return TSV_UNDEFINED;
+  return collection_make_iterator(source, record->collection_mode, anchor);
+}
+
 typedef struct {
   tsv receiver, has, keys;
   double size;
@@ -450,7 +536,7 @@ static bool get_set_record(tsset_record *record, tsv other,
                    ascii(" argument must be an object"));
     return false;
   }
-  tsv size = number_primitive(get_property(other, ascii("size")));
+  tsv size = number_primitive(get_property(other, collection_size_key()));
   if (!numeric_primitive(size))
     return false;
   double number = to_number(size);
@@ -472,14 +558,14 @@ static bool get_set_record(tsset_record *record, tsv other,
                           1 + length + sizeof suffix - 1);
     return false;
   }
-  tsv has = get_property(other, ascii("has"));
+  tsv has = get_property(other, collection_has_key());
   if (has == TSV_EXCEPTION)
     return false;
   if (!is_function(has)) {
     type_error("string \"has\" is not a function");
     return false;
   }
-  tsv keys = get_property(other, ascii("keys"));
+  tsv keys = get_property(other, collection_keys_key());
   if (keys == TSV_EXCEPTION)
     return false;
   if (!is_function(keys)) {
@@ -529,14 +615,15 @@ static tsv set_with_has(tsset_operation op, tsordered_table *source,
 
 static bool set_keys_open(tsiterator_record *record,
                           const tsset_record *other) {
-  return iterator_from_named_method(
-      record, other->receiver, other->keys,
-      "Result of the keys method is not an object");
+  return open_collection_iterator(record, other->receiver, other->keys) ||
+         iterator_from_named_method(
+             record, other->receiver, other->keys,
+             "Result of the keys method is not an object");
 }
 
 static tsv set_with_keys(tsset_operation op, tsordered_table *source,
                          tsordered_table *result, tsiterator_record *record) {
-  if (!is_function(record->next)) {
+  if (!record->collection && !is_function(record->next)) {
     type_error("string \"next\" is not a function");
     return TSV_EXCEPTION;
   }
@@ -814,6 +901,10 @@ static void install_collection_symbols(void) {
          from_str(ascii("Map Iterator")), CONFIGURABLE);
   define(as_object(builtin_SetIteratorPrototype), well_known_toStringTag(),
          from_str(ascii("Set Iterator")), CONFIGURABLE);
+  watch_property(as_object(builtin_MapIteratorPrototype), key_next(),
+                 &map_iterator_next_cell);
+  watch_property(as_object(builtin_SetIteratorPrototype), key_next(),
+                 &set_iterator_next_cell);
   define(as_object(builtin_MapPrototype), well_known_iterator(),
          get_property(builtin_MapPrototype, ascii("entries")),
          WRITABLE | CONFIGURABLE);
