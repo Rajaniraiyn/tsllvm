@@ -6,7 +6,7 @@ dyn.global @counter
 // CHECK-LABEL: llvm.func @tsjs_add(%{{.*}}: i64, %{{.*}}: i64) -> i64
 func.func @tsjs_add(%a: !dyn.value, %b: !dyn.value) -> !dyn.value {
   // CHECK: llvm.call @tsllvm_rt_binary_add(%{{.*}}, %{{.*}}) : (i64, i64) -> i64
-  %r = dyn.binary "add" %a, %b
+  %r = dyn.binary add %a, %b
   return %r : !dyn.value
 }
 
@@ -46,5 +46,17 @@ func.func @tsjs_main() {
 func.func @throws() {
   // CHECK: llvm.call @tsllvm_rt_throw_error
   // CHECK-NEXT: llvm.unreachable
-  dyn.throw_error "ReferenceError", "x is not defined"
+  dyn.throw_error ReferenceError, "x is not defined"
+}
+
+// CHECK-LABEL: llvm.func @is_nullish(%[[VALUE:.*]]: i64) -> i1
+func.func @is_nullish(%value: !dyn.value) -> i1 {
+  // CHECK: %[[NULL:.*]] = llvm.mlir.constant(-1688849860263935 : i64)
+  // CHECK: %[[IS_NULL:.*]] = llvm.icmp "eq" %[[VALUE]], %[[NULL]]
+  // CHECK: %[[UNDEFINED:.*]] = llvm.mlir.constant(-1688849860263936 : i64)
+  // CHECK: %[[IS_UNDEFINED:.*]] = llvm.icmp "eq" %[[VALUE]], %[[UNDEFINED]]
+  // CHECK: %[[RESULT:.*]] = llvm.or %[[IS_NULL]], %[[IS_UNDEFINED]]
+  // CHECK-NEXT: llvm.return %[[RESULT]] : i1
+  %r = dyn.is_nullish %value
+  return %r : i1
 }

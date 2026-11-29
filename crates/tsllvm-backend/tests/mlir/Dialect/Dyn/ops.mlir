@@ -18,12 +18,14 @@ func.func @ops(%a: !dyn.value) -> !dyn.value {
   %inf = dyn.number 0x7FF0000000000000
   // CHECK: dyn.string "h\C3\A9llo"
   %s = dyn.string "h\C3\A9llo"
-  // CHECK: dyn.binary "add" %{{.*}}, %{{.*}}
-  %r = dyn.binary "add" %u, %n
-  // CHECK: dyn.unary "typeof" %{{.*}}
-  %ty = dyn.unary "typeof" %r
+  // CHECK: dyn.binary add %{{.*}}, %{{.*}}
+  %r = dyn.binary add %u, %n
+  // CHECK: dyn.unary typeof %{{.*}}
+  %ty = dyn.unary typeof %r
   // CHECK: dyn.truthy %{{.*}}
   %c = dyn.truthy %ty
+  // CHECK: dyn.is_nullish %{{.*}}
+  %nullish = dyn.is_nullish %a
   // CHECK: dyn.local
   %slot = dyn.local
   // CHECK: dyn.store %{{.*}}, %{{.*}}
@@ -46,6 +48,6 @@ func.func @ops(%a: !dyn.value) -> !dyn.value {
 
 // CHECK-LABEL: func.func @throws
 func.func @throws() {
-  // CHECK: dyn.throw_error "TypeError", "boom"
-  dyn.throw_error "TypeError", "boom"
+  // CHECK: dyn.throw_error TypeError, "boom"
+  dyn.throw_error TypeError, "boom"
 }

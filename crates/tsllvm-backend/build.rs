@@ -81,6 +81,16 @@ fn main() {
     for (args, file) in [
         (&["-gen-op-decls"][..], "DynOps.h.inc"),
         (&["-gen-op-defs"], "DynOps.cpp.inc"),
+        (&["-gen-enum-decls"], "DynEnums.h.inc"),
+        (&["-gen-enum-defs"], "DynEnums.cpp.inc"),
+        (
+            &["-gen-attrdef-decls", "-attrdefs-dialect=dyn"],
+            "DynAttrs.h.inc",
+        ),
+        (
+            &["-gen-attrdef-defs", "-attrdefs-dialect=dyn"],
+            "DynAttrs.cpp.inc",
+        ),
         (
             &["-gen-dialect-decls", "-dialect=dyn"],
             "DynOpsDialect.h.inc",

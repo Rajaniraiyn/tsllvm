@@ -1,9 +1,9 @@
 // In-process code generation: dyn MLIR text -> native object file.
 //
-// parse -> canonicalize/cse -> dyn-to-llvm -> LLVM IR -> link the runtime
-// bitcode -> internalize (only `main` exported) -> O<n> pipeline -> object.
-// The program and runtime are optimized as one module, so runtime fast paths
-// inline into generated code.
+// parse -> mem2reg/canonicalize/cse -> dyn-to-llvm -> LLVM IR -> link the
+// runtime bitcode -> internalize (only `main` exported) -> O<n> pipeline ->
+// object. The program and runtime are optimized as one module, so runtime fast
+// paths inline into generated code.
 
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
@@ -88,6 +88,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     return fail(error, "invalid MLIR from the front end:\n" + diags);
 
   mlir::PassManager pm(&ctx);
+  pm.addPass(mlir::createMem2Reg());
   pm.addPass(mlir::createCanonicalizerPass());
   pm.addPass(mlir::createCSEPass());
   pm.addPass(tsllvm::createDynToLLVM());

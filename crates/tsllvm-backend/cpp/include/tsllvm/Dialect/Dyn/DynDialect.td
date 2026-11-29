@@ -14,6 +14,9 @@ def Dyn_Dialect : Dialect {
   }];
   let cppNamespace = "::tsllvm::dyn";
   let useDefaultTypePrinterParser = 1;
+  let useDefaultAttributePrinterParser = 1;
+  let hasConstantMaterializer = 1;
+  let dependentDialects = ["::mlir::arith::ArithDialect"];
 }
 
 class Dyn_Op<string mnemonic, list<Trait> traits = []>

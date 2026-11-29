@@ -23,8 +23,14 @@ fn emits_main_and_functions() {
     let m = compile("function f(a) { return a + 1; } console.log(f(2));").unwrap();
     assert!(m.contains("func.func @tsjs_main()"), "{m}");
     assert!(m.contains("func.call @tsjs_f_"), "{m}");
-    assert!(m.contains("dyn.binary \"add\""), "{m}");
+    assert!(m.contains("dyn.binary add "), "{m}");
     assert!(m.contains("dyn.print("), "{m}");
+}
+
+#[test]
+fn emits_nullish_tests_for_coalescing() {
+    let m = compile("function f(x) { return x ?? (x ??= 2); }").unwrap();
+    assert_eq!(m.matches("dyn.is_nullish ").count(), 2, "{m}");
 }
 
 #[test]
