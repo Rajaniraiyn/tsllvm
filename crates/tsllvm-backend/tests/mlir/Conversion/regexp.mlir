@@ -2,6 +2,7 @@
 // RUN: %tsllvm emit-mlir %e2e/regexp.js | FileCheck %s --check-prefix=FRONTEND
 
 // FRONTEND: dyn.regexp.new @tsjs.regexp.0
+// FRONTEND: dyn.regexp.prototype
 // FRONTEND-LABEL: func.func private @tsjs.regexp.0
 // FRONTEND-DAG: dyn.regexp.character
 // FRONTEND-DAG: dyn.regexp.step "push"
@@ -26,4 +27,11 @@ func.func private @match_a(%state: !llvm.ptr) -> i32 {
   %matched = dyn.regexp.character %state, "a\00\00\00a\00\00\00", 0
   %result = arith.trunci %matched : i64 to i32
   return %result : i32
+}
+
+// CHECK-LABEL: llvm.func @read_prototype
+func.func @read_prototype() -> !dyn.value {
+  // CHECK: llvm.call @tsllvm_rt_regexp_prototype()
+  %prototype = dyn.regexp.prototype
+  return %prototype : !dyn.value
 }

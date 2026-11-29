@@ -233,3 +233,22 @@ fn script_and_module_emit_distinct_top_level_receivers() {
         tsllvm::compile_to_mlir(Path::new("t.mjs"), "const captured = () => this;").unwrap();
     assert!(module.contains("%receiver = dyn.undefined"), "{module}");
 }
+
+#[test]
+fn regexp_reports_unavailable_protocol_and_dynamic_patterns() {
+    for (source, construct) in [
+        (
+            "function pattern(x) { return new RegExp(x); }",
+            "dynamic RegExp constructor pattern",
+        ),
+        (
+            "function flag(x) { return RegExp('a', x); }",
+            "dynamic RegExp constructor flags",
+        ),
+        ("'abc'.match(/a/);", "String.prototype.match"),
+        ("(/a/)[Symbol.search]('abc');", "Symbol.search for RegExp"),
+    ] {
+        let error = compile(source).unwrap_err();
+        assert!(error[0].contains(construct), "{error:?}");
+    }
+}

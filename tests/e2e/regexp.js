@@ -80,3 +80,17 @@ try {
 } catch (error) {
   console.log(error.message);
 }
+
+function selectPattern(which) {
+  const selection = which ? "a+" : "b+";
+  return new RegExp(selection, which ? "ig" : "y");
+}
+console.log(selectPattern(true).exec("xxAA")[0], selectPattern(false).exec("bb")[0]);
+
+const rePrototype = RegExp.prototype;
+console.log(rePrototype === (/x/).__proto__, rePrototype.source, rePrototype.global, rePrototype.toString());
+const savedExec = rePrototype.exec;
+rePrototype.exec = function (input) { return input === "prefix" ? [] : null; };
+console.log(/x/.test("prefix"), /x/.test("x"), savedExec.call(/x/, "x")[0]);
+rePrototype.exec = savedExec;
+console.log(/x/.test("x"));

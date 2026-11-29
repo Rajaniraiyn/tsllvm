@@ -9,6 +9,12 @@ def Dyn_RegExpNewOp : Dyn_Op<"regexp.new"> {
   let assemblyFormat = "$entry `,` $source `,` $flags `,` $registers `,` $captures `,` $states `,` $names attr-dict";
 }
 
+def Dyn_RegExpPrototypeOp : Dyn_Op<"regexp.prototype"> {
+  let summary = "Read the realm's RegExp prototype object";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
+
 def Dyn_RegExpStepOp : Dyn_Op<"regexp.step"> {
   let summary = "Access matcher state with a statically selected operation";
   let arguments = (ins StrAttr:$action, LLVM_DefaultPointer:$state, I64:$a, I64:$b);

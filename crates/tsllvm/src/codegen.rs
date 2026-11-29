@@ -1328,6 +1328,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             | Expression::ComputedMemberExpression(_)
             | Expression::PrivateFieldExpression(_) => {
                 let member = e.as_member_expression().unwrap();
+                if let Some(value) = self.regexp_prototype(member) {
+                    return Ok(value);
+                }
                 if let Some(value) = self.linked_member(member)? {
                     return Ok(value);
                 }

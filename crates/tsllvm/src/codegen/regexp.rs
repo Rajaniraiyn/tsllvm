@@ -70,29 +70,135 @@ impl FnGen<'_, '_, '_> {
             if id.name.as_str() == "RegExp" && self.symbol(id).is_none())
     }
 
+    pub(super) fn regexp_prototype(&mut self, member: &MemberExpression<'_>) -> Option<String> {
+        if !member.optional()
+            && self.regexp_callee(member.object())
+            && member
+                .static_property_name()
+                .is_some_and(|key| key == "prototype")
+        {
+            return Some(self.op("dyn.regexp.prototype".into()));
+        }
+        None
+    }
+
+    pub(super) fn check_regexp_member(&self, member: &MemberExpression<'_>) -> Result<()> {
+        let Some(name) = member.static_property_name().and_then(|key| key.as_str()) else {
+            return Ok(());
+        };
+        if !matches!(
+            name,
+            "match" | "matchAll" | "replace" | "replaceAll" | "search" | "split"
+        ) {
+            return Ok(());
+        }
+        let object = member.object();
+        if matches!(unwrap(object), Expression::Identifier(id)
+            if id.name == "Symbol" && self.symbol(id).is_none())
+        {
+            return unsupported(member.span(), &format!("Symbol.{name} for RegExp"));
+        }
+        let is_string_prototype = matches!(unwrap(object),
+            Expression::StaticMemberExpression(member)
+                if member.property.name == "prototype"
+                && matches!(unwrap(&member.object), Expression::Identifier(id)
+                    if id.name == "String" && self.symbol(id).is_none()));
+        if is_string_prototype || matches!(self.regexp_string(object, 0), Some(Some(_))) {
+            return unsupported(member.span(), &format!("String.prototype.{name}"));
+        }
+        Ok(())
+    }
+
     pub(super) fn regexp_construct(
         &mut self,
         arguments: &[Argument<'_>],
         span: Span,
     ) -> Result<String> {
-        let Some(source) = self.regexp_argument(arguments.first()) else {
+        let Some(patterns) = self.regexp_argument(arguments.first()) else {
             return unsupported(span, "dynamic RegExp constructor pattern");
         };
         let Some(flags) = self.regexp_argument(arguments.get(1)) else {
             return unsupported(span, "dynamic RegExp constructor flags");
         };
-        // Keep evaluation and TDZ checks for arguments with a statically known
-        // value. Additional arguments can also change state or throw.
+        if patterns.len() * flags.len() > MAX_CONSTRUCTOR_VARIANTS {
+            return unsupported(
+                span,
+                "RegExp constructor with too many distinct pattern/flag pairs",
+            );
+        }
+
+        // Keep evaluation and TDZ checks for statically bounded arguments.
+        // Additional arguments can also change state or throw.
+        let mut values = Vec::new();
         for arg in arguments {
             match arg {
                 Argument::SpreadElement(_) => return unsupported(span, "RegExp spread arguments"),
-                other => {
-                    self.expr(other.to_expression())?;
-                }
+                other => values.push(self.expr(other.to_expression())?),
             }
         }
-        let Some(mask) = parse_flags(&flags) else {
-            let Ok(flags) = String::from_utf16(&flags) else {
+        if patterns.len() == 1 && flags.len() == 1 {
+            return self.regexp_static(&patterns[0], &flags[0], span);
+        }
+
+        let mut pairs = patterns
+            .iter()
+            .flat_map(|pattern| flags.iter().map(move |flags| (pattern, flags)))
+            .peekable();
+        let join = self.block();
+        let mut results = Vec::new();
+        while let Some((pattern, mask)) = pairs.next() {
+            let fallback = if pairs.peek().is_some() {
+                let pattern_match =
+                    (patterns.len() > 1).then(|| self.regexp_argument_matches(pattern, &values[0]));
+                let flag_match =
+                    (flags.len() > 1).then(|| self.regexp_argument_matches(mask, &values[1]));
+                let status = match (pattern_match, flag_match) {
+                    (Some(a), Some(b)) => self.op(format!("arith.andi {a}, {b} : i1")),
+                    (Some(status), None) | (None, Some(status)) => status,
+                    (None, None) => unreachable!("multiple variants"),
+                };
+                let native = self.block();
+                let other = self.block();
+                self.term(format!("cf.cond_br {status}, {native}, {other}"));
+                self.start(&native);
+                Some(other)
+            } else {
+                None
+            };
+            let value = self.regexp_static(pattern, mask, span)?;
+            self.term(format!("cf.br {join}({value} : !dyn.value)"));
+            results.push(value);
+            if let Some(fallback) = fallback {
+                self.start(&fallback);
+            }
+        }
+        let result = self.start_with_arg(&join);
+        for value in results {
+            self.flow
+                .connect(self.value_flow(&value), self.value_flow(&result));
+        }
+        Ok(result)
+    }
+
+    fn regexp_argument_matches(&mut self, value: &Option<Vec<u16>>, arg: &str) -> String {
+        let expected = match value {
+            Some(units) => self.string(&wtf8(units)),
+            None => self.undefined(),
+        };
+        let equal = self.binary("seq", arg, &expected);
+        self.truthy(&equal)
+    }
+
+    fn regexp_static(
+        &mut self,
+        source: &Option<Vec<u16>>,
+        flags: &Option<Vec<u16>>,
+        span: Span,
+    ) -> Result<String> {
+        let source = source.as_deref().unwrap_or_default();
+        let flags = flags.as_deref().unwrap_or_default();
+        let Some(mask) = parse_flags(flags) else {
+            let Ok(flags) = String::from_utf16(flags) else {
                 return unsupported(
                     span,
                     "invalid RegExp constructor flags with lone surrogates",
@@ -105,8 +211,8 @@ impl FnGen<'_, '_, '_> {
             return Ok(self.undefined());
         };
 
-        let pattern_text = quote_units(&source);
-        let flags_text = quote_units(&flags);
+        let pattern_text = quote_units(source);
+        let flags_text = quote_units(flags);
         let allocator = Allocator::default();
         let pattern = match ConstructorParser::new(
             &allocator,
@@ -119,7 +225,7 @@ impl FnGen<'_, '_, '_> {
             Ok(pattern) => pattern,
             Err(error) => {
                 let (Ok(source), Ok(flags)) =
-                    (String::from_utf16(&source), String::from_utf16(&flags))
+                    (String::from_utf16(source), String::from_utf16(flags))
                 else {
                     return unsupported(
                         span,
@@ -136,18 +242,41 @@ impl FnGen<'_, '_, '_> {
                 return Ok(self.undefined());
             }
         };
-        self.emit_regexp(&pattern, &wtf8(&source), mask)
+        self.emit_regexp(&pattern, &wtf8(source), mask)
             .map_err(|error| CompileError { span, ..error })
     }
 
-    fn regexp_argument(&self, argument: Option<&Argument<'_>>) -> Option<Vec<u16>> {
-        match argument {
-            None => Some(Vec::new()),
-            Some(Argument::SpreadElement(_)) => None,
-            Some(arg) => self
-                .regexp_string(arg.to_expression(), 0)
-                .map(Option::unwrap_or_default),
+    fn regexp_argument(&self, argument: Option<&Argument<'_>>) -> Option<Vec<Option<Vec<u16>>>> {
+        let mut values = match argument {
+            None => return Some(vec![None]),
+            Some(Argument::SpreadElement(_)) => return None,
+            Some(arg) => self.regexp_alternatives(arg.to_expression(), 0)?,
+        };
+        values.sort_unstable();
+        values.dedup();
+        Some(values)
+    }
+
+    fn regexp_alternatives(
+        &self,
+        expr: &Expression<'_>,
+        depth: usize,
+    ) -> Option<Vec<Option<Vec<u16>>>> {
+        if depth == 64 {
+            return None;
         }
+        if let Expression::ConditionalExpression(conditional) = unwrap(expr) {
+            let mut result = self.regexp_alternatives(&conditional.consequent, depth + 1)?;
+            result.extend(self.regexp_alternatives(&conditional.alternate, depth + 1)?);
+            return (result.len() <= MAX_CONSTRUCTOR_VARIANTS).then_some(result);
+        }
+        if let Expression::Identifier(id) = unwrap(expr)
+            && let Some(symbol) = self.symbol(id)
+        {
+            let initializer = self.m.regexp_constants.get(&symbol)?;
+            return self.regexp_alternatives(initializer, depth + 1);
+        }
+        self.regexp_string(expr, depth).map(|value| vec![value])
     }
 
     fn regexp_string(&self, expression: &Expression<'_>, depth: usize) -> Option<Option<Vec<u16>>> {
@@ -203,6 +332,8 @@ impl FnGen<'_, '_, '_> {
         }
     }
 }
+
+const MAX_CONSTRUCTOR_VARIANTS: usize = 16;
 
 fn parse_flags(flags: &[u16]) -> Option<RegExpFlags> {
     let mut mask = RegExpFlags::empty();

@@ -48,12 +48,13 @@ case table supports case-insensitive backreferences and word boundaries.
 Offsets and captures use UTF-16 code units. In Unicode modes input reads
 combine valid surrogate pairs in either direction.
 
-Dynamic patterns and flags need a native generic matcher with an ECMAScript
-parser, or native code generation in the runtime. Both are outside this
-initial slice. String match protocols need well-known symbol properties and
+Bounded constructor arguments are dispatched to precompiled pattern/flag
+pairs after evaluating the arguments. Unbounded dynamic patterns and flags
+need a native generic matcher with an ECMAScript parser or runtime code
+generation. String match protocols need well-known symbol properties and
 shared String intrinsic registration. Test262 variants that first hit
 RegExp literals, basic constant construction, and the supported matching
-methods can now proceed. Constructor identity, dynamic construction, legacy
+methods can now proceed. Constructor identity, unbounded dynamic construction, legacy
 RegExp statics, symbol protocols and String matching remain gated.
 
 ## Regular subsets and string classes

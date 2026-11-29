@@ -111,6 +111,7 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         member: &MemberExpression<'_>,
     ) -> Result<PropertyReference> {
+        self.check_regexp_member(member)?;
         match member {
             MemberExpression::StaticMemberExpression(m) if !m.optional => {
                 let name = m.property.name.as_js_str().as_bytes();
