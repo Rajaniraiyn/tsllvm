@@ -1,7 +1,7 @@
 //! tsllvm front end: parsing and early errors.
 
 use oxc_allocator::Allocator;
-use oxc_parser::Parser;
+use oxc_parser::{ParseOptions, Parser};
 use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 use serde::{Deserialize, Serialize};
@@ -52,7 +52,14 @@ pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
     };
 
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, text, source_type).parse();
+    let options = ParseOptions {
+        // Validate RegExp literal patterns and flags (early errors, ECMA-262 22.2.1.1).
+        parse_regular_expression: true,
+        ..ParseOptions::default()
+    };
+    let parsed = Parser::new(&allocator, text, source_type)
+        .with_options(options)
+        .parse();
     let mut errors: Vec<String> = parsed.diagnostics.iter().map(|e| e.to_string()).collect();
     if !parsed.fatal_error {
         let semantic = SemanticBuilder::new()
