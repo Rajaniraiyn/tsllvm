@@ -665,6 +665,22 @@ void tsllvm_rt_console(int32_t method, const tsv *args, uint64_t count,
     tsllvm_rt_console_group();
 }
 
+void tsllvm_rt_console_apply(int32_t method, const tsv *args, uint64_t count,
+                             int32_t grouped) {
+  switch (method) {
+  case TS_CONSOLE_GROUP_END:
+    tsllvm_rt_console_group_end();
+    break;
+  case TS_CONSOLE_COUNT:
+  case TS_CONSOLE_COUNT_RESET:
+    tsllvm_rt_console_count(method == TS_CONSOLE_COUNT_RESET,
+                            count ? args[0] : TSV_UNDEFINED, grouped);
+    break;
+  default:
+    tsllvm_rt_console(method, args, count, grouped);
+  }
+}
+
 #else
 #include "tsllvm_console_compiler.inc"
 #endif

@@ -93,7 +93,9 @@ static unsigned inspect_object(console_line *line, tsv value,
   tsstr *label = null_proto ? NULL : constructor_label(value);
   unsigned indent = depth * 2;
   size_t start = line->len;
-  if (null_proto)
+  if (obj->properties.module_namespace)
+    put_cstr(line, "[Module: null prototype]");
+  else if (null_proto)
     put_cstr(line, "[Object: null prototype]");
   else if (label && label->len)
     put_str(line, label);
@@ -129,14 +131,17 @@ static unsigned inspect_object(console_line *line, tsv value,
     uint8_t flags = fields_of(obj)[slot].flags;
     put_identifier(line, keys[i].key, flags & ENUMERABLE);
     put_cstr(line, ": ");
-    if (flags & ACCESSOR) {
+    if ((flags & ACCESSOR) && !obj->properties.module_namespace) {
       tsaccessor *pair = (tsaccessor *)(uintptr_t)obj->properties.slots[slot];
       put_cstr(line, pair->get == TSV_UNDEFINED   ? "[Setter]"
                      : pair->set == TSV_UNDEFINED ? "[Getter]"
                                                   : "[Getter/Setter]");
     } else {
       tsv child = get_own(obj, slot, value);
-      if (is_plain_object(child)) {
+      if (child == TSV_EXCEPTION && obj->properties.module_namespace) {
+        tsllvm_rt_take_exception();
+        put_cstr(line, "<uninitialized>");
+      } else if (is_plain_object(child)) {
         unsigned child_depth =
             inspect_object(line, child, options, &frame, depth + 1);
         if (child_depth > max_depth)

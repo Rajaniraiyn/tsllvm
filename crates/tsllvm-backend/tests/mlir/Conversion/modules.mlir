@@ -1,0 +1,70 @@
+// RUN: %tsllvm build %e2e/modules-exports/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=LIVE
+// RUN: %tsllvm build %e2e/modules-cycle/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=CYCLE
+// RUN: %tsllvm build %e2e/modules-builtins/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=BUILTIN
+// RUN: %tsllvm build %e2e/modules-commonjs/main.cjs --emit=dyn -o - | FileCheck %s --check-prefix=REQUIRE
+//
+// LIVE-LABEL: func.func @mod0.eval
+// LIVE: %[[IMPORT:.*]] = dyn.global_ref @mod2.binding0
+// LIVE-NEXT: %[[VALUE:.*]] = dyn.load %[[IMPORT]]
+// LIVE-NEXT: dyn.check_init %[[VALUE]], "value"
+// LIVE: dyn.invoke
+// LIVE: %[[NSREF:.*]] = dyn.global_ref @mod2.binding0
+// LIVE-NEXT: %[[CURRENT:.*]] = dyn.load %[[NSREF]]
+// LIVE-NEXT: dyn.check_init %[[CURRENT]], "value"
+//
+// CYCLE-LABEL: func.func @mod0.init
+// CYCLE: dyn.hole
+// CYCLE: dyn.closure @mod0.tsjs_early_
+// CYCLE-LABEL: func.func @mod1.eval
+// CYCLE: dyn.global_ref @mod0.binding
+// CYCLE: dyn.check_init {{.*}}, "lateLet"
+// CYCLE-LABEL: func.func @tsjs_main()
+// CYCLE: func.call @mod0.init()
+// CYCLE: func.call @mod1.init()
+// CYCLE: func.call @mod0.load()
+//
+// BUILTIN-LABEL: func.func @mod0.eval
+// BUILTIN-COUNT-4: dyn.print
+//
+// REQUIRE-LABEL: func.func @mod0.eval
+// REQUIRE: func.call @mod1.load()
+// REQUIRE: func.call @mod1.load()
+// REQUIRE: func.call @mod3.load()
+// REQUIRE: dyn.global_ref @mod4.binding0
+//
+// RUN: %tsllvm build %e2e/modules-namespace/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=NAMESPACE
+// NAMESPACE-LABEL: func.func @mod1.namespace.get
+// NAMESPACE: dyn.namespace.new
+// NAMESPACE: dyn.object.define
+// NAMESPACE-LABEL: func.func @mod1.namespace.export0
+// NAMESPACE: dyn.global_ref @mod1.binding
+//
+// RUN: %tsllvm build %e2e/modules-builtins/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SAVED
+// SAVED-LABEL: llvm.func @builtin.console.log.entry
+// SAVED: llvm.call @tsllvm_rt_console_apply
+//
+// RUN: %tsllvm build %e2e/modules-builtin-patch/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=WATCH
+// WATCH-LABEL: func.func @mod{{[0-9]+}}.tsjs_report_
+// WATCH: dyn.global_ref @builtin.console.log.invalidated
+// WATCH: cf.cond_br
+// WATCH: dyn.print
+// WATCH: dyn.invoke
+//
+// RUN: ( ! %tsllvm build %e2e/modules-diagnostics/ambiguous.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=AMBIGUOUS
+// AMBIGUOUS: ResolutionError: SyntaxError:
+// AMBIGUOUS-SAME: conflicting star exports for "clash"
+//
+// RUN: ( ! %tsllvm build %e2e/modules-diagnostics/chain.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=CHAIN
+// CHAIN: missing-extension.mjs:1:8: cannot resolve "./left": ERR_MODULE_NOT_FOUND
+// CHAIN-NEXT: imported from {{.*}}chain.mjs:1:8
+//
+// RUN: ( ! %tsllvm build %e2e/modules-diagnostics/dynamic.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=DYNAMIC
+// DYNAMIC: dynamic import() of "./features/a.mjs", "./features/b.mjs" requires Promise support
+//
+// RUN: ( ! %tsllvm build %e2e/modules-diagnostics/builtin.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=UNKNOWN
+// UNKNOWN: not supported yet: built-in export "impossibleExport" in node:console
+//
+// RUN: %tsllvm build %e2e/modules-cjs-import/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=SNAPSHOT
+// SNAPSHOT-LABEL: func.func @mod{{[0-9]+}}.import()
+// SNAPSHOT: func.call @mod{{[0-9]+}}.load()
+// SNAPSHOT: dyn.object.own_export

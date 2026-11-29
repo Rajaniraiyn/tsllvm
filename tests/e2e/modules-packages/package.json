@@ -1,0 +1,9 @@
+{
+  "type": "module",
+  "imports": {
+    "#local": {
+      "require": "./missing.cjs",
+      "node": "./local.mjs"
+    }
+  }
+}

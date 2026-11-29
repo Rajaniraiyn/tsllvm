@@ -409,6 +409,8 @@ static tsv proto_get(tsv self, tsv receiver, const tsv *args, uint64_t n) {
 static bool set_prototype(tsv receiver, tsv prototype) {
   if (!is_object(receiver) || !(is_object(prototype) || prototype == TSV_NULL))
     return true;
+  if (as_object(receiver)->properties.module_namespace)
+    return prototype == TSV_NULL;
   for (tsv p = prototype; is_object(p);
        p = as_object(p)->properties.prototype) {
     if (is_function(p))
@@ -576,6 +578,12 @@ tsv tsllvm_rt_object_new(void) {
   return object_new(object_prototype, TSV_HEAP_OBJECT);
 }
 
+tsv tsllvm_rt_namespace_new(void) {
+  tsv value = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+  as_object(value)->properties.module_namespace = true;
+  return value;
+}
+
 tsv tsllvm_rt_property_key(tsv key) {
   tsstr *string = to_string(key);
   return string ? from_str(string) : TSV_EXCEPTION;
@@ -605,10 +613,13 @@ tsv tsllvm_rt_object_define(tsv value, tsv key, tsv data, uint64_t kind) {
       pair->get = data;
     else
       pair->set = data;
-    define(obj, as_str(key), (uintptr_t)pair,
-           DATA_PROPERTY - WRITABLE + ACCESSOR);
+    uint8_t flags = ENUMERABLE | ACCESSOR;
+    if (!obj->properties.module_namespace)
+      flags |= CONFIGURABLE;
+    define(obj, as_str(key), (uintptr_t)pair, flags);
   } else {
-    define(obj, as_str(key), data, DATA_PROPERTY);
+    define(obj, as_str(key), data,
+           obj->properties.module_namespace ? ENUMERABLE : DATA_PROPERTY);
   }
   return value;
 }
@@ -723,6 +734,30 @@ tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
   return get_own(holder, i, receiver);
 }
 
+// Node snapshots only own CommonJS properties. A throwing getter supplies
+// undefined without aborting module evaluation.
+tsv tsllvm_rt_object_own_export(tsv exports, tsv key) {
+  if (nullish(exports)) {
+    type_error("Cannot convert undefined or null to object");
+    return TSV_EXCEPTION;
+  }
+  if (!is_object(exports)) {
+    uint64_t cache = 0;
+    return tsllvm_rt_object_get(exports, key, &cache);
+  }
+  if (is_function(exports))
+    init_function(exports);
+  tsobject *obj = as_object(exports);
+  uint32_t i = own_index(obj, as_str(key));
+  if (i == UINT32_MAX)
+    return TSV_UNDEFINED;
+  tsv value = get_own(obj, i, exports);
+  if (value != TSV_EXCEPTION)
+    return value;
+  tsllvm_rt_take_exception();
+  return TSV_UNDEFINED;
+}
+
 tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
   if (nullish(receiver)) {
     tsstr *property = is_object(key) ? NULL : to_string(key);
@@ -738,6 +773,15 @@ tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
   if (is_str(receiver) && (str_eq(property, key_length()) ||
                            array_index(property) < as_str(receiver)->len))
     flags = 0;
+  if (is_object(receiver) && as_object(receiver)->properties.module_namespace) {
+    if (!strict)
+      return data;
+    if (!holder)
+      return PROPERTY_ERROR(ascii("Cannot add property "), property,
+                            ascii(", object is not extensible"));
+    return PROPERTY_ERROR(ascii("Cannot assign to read only property '"),
+                          property, ascii("' of object '[object Module]'"));
+  }
   if (flags & ACCESSOR) {
     tsv setter = ((tsaccessor *)(uintptr_t)holder->properties.slots[i])->set;
     if (setter != TSV_UNDEFINED) {
@@ -910,7 +954,8 @@ static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
       keys[(*count)++] = (tsorderedkey){key, array_index(key), i};
     }
   }
-  qsort(keys, *count, sizeof *keys, key_order);
+  if (!obj->properties.module_namespace)
+    qsort(keys, *count, sizeof *keys, key_order);
   return keys;
 }
 
@@ -975,8 +1020,12 @@ tsv tsllvm_rt_for_in_next(tsforin *iterator) {
     tsstr *key = iterator->keys[iterator->pos++];
     uint32_t i;
     tsobject *holder = lookup(iterator->receiver, key, &i);
-    if (holder && (fields_of(holder)[i].flags & ENUMERABLE))
+    if (holder && (fields_of(holder)[i].flags & ENUMERABLE)) {
+      if (holder->properties.module_namespace &&
+          get_own(holder, i, iterator->receiver) == TSV_EXCEPTION)
+        return TSV_EXCEPTION;
       return from_str(key);
+    }
   }
   return TSV_UNDEFINED;
 }

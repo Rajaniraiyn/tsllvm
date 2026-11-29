@@ -69,6 +69,7 @@ typedef struct {
   uint64_t inline_slots[4];
   uint32_t count;
   uint32_t capacity;
+  bool module_namespace;
 } tsproperties;
 
 typedef struct {

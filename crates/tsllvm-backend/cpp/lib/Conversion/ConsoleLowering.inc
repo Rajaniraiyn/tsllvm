@@ -1,6 +1,5 @@
-static ts_console_method consoleMethod(dyn::PrintOp op) {
+static ts_console_method consoleMethod(dyn::ConsoleMethodAttr method) {
   using dyn::ConsoleMethod;
-  auto method = op.getMethodAttr();
   switch (method ? method.getValue() : ConsoleMethod::Log) {
   case ConsoleMethod::Log:
     return TS_CONSOLE_LOG;
@@ -31,11 +30,15 @@ static void prepareConsoleCalls(Runtime &rt, bool fold) {
   rt.module.walk([&](dyn::PrintOp op) {
     if (fold)
       prints.push_back(op);
-    rt.groupedConsole |= consoleMethod(op) == TS_CONSOLE_GROUP;
+    rt.groupedConsole |= consoleMethod(op.getMethodAttr()) == TS_CONSOLE_GROUP;
+  });
+
+  rt.module.walk([&](dyn::PrintArgsOp op) {
+    rt.groupedConsole |= consoleMethod(op.getMethodAttr()) == TS_CONSOLE_GROUP;
   });
 
   for (dyn::PrintOp op : prints) {
-    ts_console_method method = consoleMethod(op);
+    ts_console_method method = consoleMethod(op.getMethodAttr());
     if (method == TS_CONSOLE_GROUP_END || method == TS_CONSOLE_COUNT ||
         method == TS_CONSOLE_COUNT_RESET)
       continue;
@@ -84,7 +87,7 @@ struct PrintLowering : RtPattern<dyn::PrintOp> {
   LogicalResult matchAndRewrite(dyn::PrintOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    ts_console_method method = consoleMethod(op);
+    ts_console_method method = consoleMethod(op.getMethodAttr());
     ValueRange args = adaptor.getArgs();
     if (method == TS_CONSOLE_GROUP_END) {
       rt.call(rw, loc, "tsllvm_rt_console_group_end", rt.voidTy(), {});
@@ -112,6 +115,20 @@ struct PrintLowering : RtPattern<dyn::PrintOp> {
                 {kind, data, count, grouped});
       }
     }
+    rw.eraseOp(op);
+    return success();
+  }
+};
+
+struct PrintArgsLowering : RtPattern<dyn::PrintArgsOp> {
+  using RtPattern::RtPattern;
+  LogicalResult matchAndRewrite(dyn::PrintArgsOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    Value kind = rt.constI32(rw, loc, consoleMethod(op.getMethodAttr()));
+    Value grouped = rt.constI32(rw, loc, rt.groupedConsole);
+    rt.call(rw, loc, "tsllvm_rt_console_apply", rt.voidTy(),
+            {kind, adaptor.getArgs(), adaptor.getCount(), grouped});
     rw.eraseOp(op);
     return success();
   }

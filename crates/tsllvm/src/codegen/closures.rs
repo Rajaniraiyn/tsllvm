@@ -77,6 +77,7 @@ struct Collector<'a, 's> {
 pub(super) fn analyze<'a, 's>(
     program: &'a Program<'a>,
     scoping: &'s Scoping,
+    linked: Option<&'s Linked<'s>>,
 ) -> Result<Module<'a, 's>> {
     let root = program.scope_id.get().expect("semantic ran");
     let mut c = Collector {
@@ -84,7 +85,7 @@ pub(super) fn analyze<'a, 's>(
         fns: vec![FnInfo {
             node: FunctionNode::Script,
             scope: root,
-            symbol: "tsjs_main".into(),
+            symbol: linked.map_or_else(|| "tsjs_main".into(), |m| format!("mod{}.eval", m.id)),
             name: "",
             parent: 0,
             declaration: false,
@@ -120,6 +121,8 @@ pub(super) fn analyze<'a, 's>(
         globals: vec![],
         closures: c.closures,
         hints: Default::default(),
+        linked,
+        function_base: 0,
     };
 
     for sym in scoping.symbol_ids() {
@@ -159,9 +162,15 @@ pub(super) fn analyze<'a, 's>(
         } else {
             m.closures.decl_ends.get(&sym).copied().unwrap_or(u32::MAX)
         };
-        let b = if owner == 0 && scoping.symbol_scope_id(sym) == root {
+        let b = if owner == 0
+            && scoping.symbol_scope_id(sym) == root
+            && linked.is_none_or(|m| !m.graph.is_commonjs(m.id))
+        {
             Binding::Global {
-                name: format!("g_{}_{}", sanitize(scoping.symbol_name(sym)), sym.index()),
+                name: linked.map_or_else(
+                    || format!("g_{}_{}", sanitize(scoping.symbol_name(sym)), sym.index()),
+                    |module| crate::modules::global_name(module.id, sym),
+                ),
                 lexical,
                 konst,
                 decl_end,
@@ -187,7 +196,10 @@ pub(super) fn analyze<'a, 's>(
                 if !scoping.symbol_is_mutated(sym) {
                     match usage {
                         Use::Typeof => continue,
-                        Use::Call if user == target || m.fns[target].captures.is_empty() => {
+                        Use::Call
+                            if user == target
+                                || (m.fns[target].captures.is_empty() && !m.is_commonjs()) =>
+                        {
                             continue;
                         }
                         _ => {}
@@ -241,6 +253,22 @@ pub(super) fn analyze<'a, 's>(
     for f in &mut m.fns {
         f.captures.sort_by_key(|sym| sym.index());
     }
+    if let Some(linked) = linked {
+        for f in m.fns.iter_mut().skip(1) {
+            f.symbol = format!("mod{}.{}", linked.id, f.symbol);
+        }
+        m.closures.materialized.extend(
+            linked
+                .exports
+                .iter()
+                .filter_map(|sym| m.closures.declarations.get(sym).copied()),
+        );
+    }
+    if m.is_commonjs() {
+        m.closures
+            .materialized
+            .extend(m.closures.declarations.values().copied());
+    }
     // Unmaterialized declarations need no storage at all.
     m.bindings.retain(|sym, _| {
         m.closures
@@ -267,10 +295,10 @@ pub(super) fn analyze<'a, 's>(
 impl Collector<'_, '_> {
     fn mark_direct(&mut self, stmts: &[Statement<'_>]) {
         for s in stmts {
+            if let Some(f) = modules::hoistable(s) {
+                self.direct_decls.insert(f.span.start);
+            }
             match s {
-                Statement::FunctionDeclaration(f) => {
-                    self.direct_decls.insert(f.span.start);
-                }
                 Statement::VariableDeclaration(d) if d.kind == VariableDeclarationKind::Var => {
                     for item in &d.declarations {
                         self.direct_vars.insert(item.span.start);
@@ -304,7 +332,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             self.error = unsupported(f.span, "generators and async functions");
             return;
         }
-        let declaration = f.r#type == FunctionType::FunctionDeclaration;
+        let declaration = f.r#type == FunctionType::FunctionDeclaration && f.id.is_some();
         if declaration && !self.direct_decls.contains(&f.span.start) {
             self.error = unsupported(f.span, "function declarations inside blocks");
             return;

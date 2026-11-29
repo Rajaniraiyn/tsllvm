@@ -437,19 +437,20 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
     arith::populateArithToLLVMConversionPatterns(converter, patterns);
-    patterns.add<
-        ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
-        ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
-        ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering, NumberLowering,
-        StringLowering, BinaryLowering, TypeHintLowering, UnaryLowering,
-        TruthyLowering, IsNullishLowering, LocalLowering, GlobalLowering,
-        GlobalRefLowering, LoadLowering, StoreLowering, CheckInitLowering,
-        PrintLowering, ThrowErrorLowering, RaiseLowering, TakeExceptionLowering,
-        ConstLowering<dyn::ExceptionTokenOp, TSV_IMM_EXCEPTION>,
-        IsExceptionLowering, ReportExceptionLowering, CellLowering,
-        ClosureLowering, CaptureLowering, CallLowering<dyn::CallOp>,
-        CallLowering<dyn::InvokeOp>, CallLowering<dyn::ConstructOp>,
-        ArgLowering>(converter, ctx, rt);
+    patterns
+        .add<ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
+             ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
+             ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering,
+             NumberLowering, StringLowering, BinaryLowering, TypeHintLowering,
+             UnaryLowering, TruthyLowering, IsNullishLowering, LocalLowering,
+             GlobalLowering, GlobalRefLowering, LoadLowering, StoreLowering,
+             CheckInitLowering, PrintLowering, PrintArgsLowering,
+             ThrowErrorLowering, RaiseLowering, TakeExceptionLowering,
+             ConstLowering<dyn::ExceptionTokenOp, TSV_IMM_EXCEPTION>,
+             IsExceptionLowering, ReportExceptionLowering, CellLowering,
+             ClosureLowering, CaptureLowering, CallLowering<dyn::CallOp>,
+             CallLowering<dyn::InvokeOp>, CallLowering<dyn::ConstructOp>,
+             ArgLowering>(converter, ctx, rt);
     addObjectLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))

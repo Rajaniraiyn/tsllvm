@@ -163,6 +163,13 @@ def Dyn_PrintOp : Dyn_Op<"print", [MemoryEffects<[Dyn_IOWrite]>]> {
   let assemblyFormat = "`(` $args `)` attr-dict";
 }
 
+def Dyn_PrintArgsOp : Dyn_Op<"print_args", [MemoryEffects<[Dyn_IOWrite]>]> {
+  let summary = "Invoke a native console function with a borrowed argument vector";
+  let arguments = (ins Dyn_ArgsType:$args, I64:$count,
+                       OptionalAttr<Dyn_ConsoleMethodAttr>:$method);
+  let assemblyFormat = "$args `,` $count attr-dict";
+}
+
 def Dyn_ThrowErrorOp : Dyn_Op<"throw_error"> {
   let summary = "Set a new built-in error as the pending exception";
   let arguments = (ins Dyn_ErrorKindAttr:$kind, StrAttr:$message);

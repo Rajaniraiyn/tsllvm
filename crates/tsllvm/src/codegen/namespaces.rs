@@ -1,0 +1,134 @@
+//! Lazily materialize null-prototype namespace objects with live export getters.
+
+use std::collections::BTreeSet;
+
+use super::*;
+use crate::modules::{Binding as LinkedBinding, Graph, ModuleId};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Namespace {
+    pub id: ModuleId,
+    pub require_facade: bool,
+}
+
+impl Namespace {
+    fn symbol(self) -> String {
+        if self.require_facade {
+            format!("mod{}.require_namespace", self.id)
+        } else {
+            format!("mod{}.namespace", self.id)
+        }
+    }
+}
+
+pub(super) fn emit_namespaces(out: &mut String, graph: &Graph, flow: &mut ErrorFlow) {
+    let mut emitted = BTreeSet::new();
+    while let Some(namespace) = flow.namespaces.difference(&emitted).next().copied() {
+        emitted.insert(namespace);
+        emit_namespace(out, graph, flow, namespace);
+    }
+}
+
+fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Namespace) {
+    let symbol = ns.symbol();
+    let namespace_flow = Flow::Global(symbol.clone());
+    flow.new_object(namespace_flow.clone());
+    let entries = graph.namespace_entries(ns.id, ns.require_facade);
+    let _ = writeln!(out, "dyn.global @{symbol}.slot");
+    let _ = writeln!(out, "func.func @{symbol}.get() -> !dyn.value {{");
+    let _ = writeln!(out, "    %slot = dyn.global_ref @{symbol}.slot");
+    out.push_str("    %old = dyn.load %slot\n    %exists = dyn.truthy %old\n    cf.cond_br %exists, ^done(%old : !dyn.value), ^create\n  ^create:\n    %namespace = dyn.namespace.new\n");
+    for (index, (key, binding)) in entries.iter().enumerate() {
+        let attr = mlir_str(key.as_bytes());
+        let _ = writeln!(out, "    %key{index} = dyn.string {attr}");
+        if binding.is_some() {
+            let _ = writeln!(
+                out,
+                "    %getter{index} = dyn.closure @{symbol}.export{index}, \"\", \"\", 0, false () : () -> !dyn.value\n    %defined{index} = dyn.object.define %namespace, %key{index}, %getter{index}, 2"
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "    %true = dyn.bool true\n    %defined{index} = dyn.object.define %namespace, %key{index}, %true, 0"
+            );
+        }
+    }
+    out.push_str("    dyn.store %namespace, %slot\n    cf.br ^done(%namespace : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n}\n");
+    for (index, (key, binding)) in entries.iter().enumerate() {
+        let Some(binding) = binding else { continue };
+        let _ = writeln!(
+            out,
+            "func.func @{symbol}.export{index}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64) -> !dyn.value {{"
+        );
+        let (value, value_flow) = match binding {
+            LinkedBinding::Slot { name, lexical_name } => {
+                let _ = writeln!(
+                    out,
+                    "    %slot = dyn.global_ref @{name}\n    %value = dyn.load %slot"
+                );
+                let value = if let Some(lexical_name) = lexical_name {
+                    let _ = writeln!(
+                        out,
+                        "    %binding = dyn.check_init %value, {}",
+                        mlir_str(lexical_name.as_bytes())
+                    );
+                    "%binding"
+                } else {
+                    "%value"
+                };
+                (value, Flow::Global(name.clone()))
+            }
+            LinkedBinding::Namespace(id) | LinkedBinding::RequireNamespace(id) => {
+                let nested = Namespace {
+                    id: *id,
+                    require_facade: matches!(binding, LinkedBinding::RequireNamespace(_)),
+                };
+                flow.namespaces.insert(nested);
+                let nested = nested.symbol();
+                let _ = writeln!(
+                    out,
+                    "    %value = func.call @{nested}.get() : () -> !dyn.value"
+                );
+                ("%value", Flow::Global(nested))
+            }
+            LinkedBinding::Intrinsic(_, name, intrinsic) => {
+                flow.intrinsics.observe(name, *intrinsic);
+                let _ = writeln!(
+                    out,
+                    "    %value = func.call @builtin.console.{name}.get() : () -> !dyn.value"
+                );
+                let value = Flow::Global(format!("{symbol}.export{index}"));
+                flow.seed(value.clone(), Fact::Intrinsic(*intrinsic));
+                ("%value", value)
+            }
+            LinkedBinding::BuiltinObject(_) => unreachable!("checked before generating namespace"),
+        };
+        flow.write_property(
+            Some(key.as_bytes()),
+            Some(namespace_flow.clone()),
+            value_flow,
+        );
+        let _ = writeln!(out, "    return {value} : !dyn.value\n}}");
+    }
+}
+
+impl FnGen<'_, '_, '_> {
+    pub(super) fn namespace_value(&mut self, namespace: Namespace, span: Span) -> Result<String> {
+        let linked = self.m.linked.expect("linked namespace");
+        if !linked
+            .graph
+            .can_materialize_namespace(namespace.id, &mut std::collections::HashSet::new())
+        {
+            return unsupported(
+                span,
+                "escaping a module namespace containing a built-in module object",
+            );
+        }
+        self.flow.namespaces.insert(namespace);
+        let symbol = namespace.symbol();
+        let value = self.op(format!("func.call @{symbol}.get() : () -> !dyn.value"));
+        self.flow
+            .connect(Flow::Global(symbol), self.value_flow(&value));
+        Ok(value)
+    }
+}

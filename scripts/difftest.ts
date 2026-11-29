@@ -7,9 +7,9 @@
 //
 // usage: node scripts/difftest.ts [--opt N] [--hints off|on|lie|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
 
-import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, ROOT, pool, run, type Outcome } from "./lib.ts";
 
@@ -31,9 +31,18 @@ const encoding = opts["value-encoding"];
 const codegen = encoding === undefined ? [] : ["-C", `value-encoding=${encoding}`];
 const timeoutMs = Number(opts.timeout) * 1000;
 
+const entries = "main.{js,mjs,cjs,ts,mts,cts}";
+function entryFile(path: string): string {
+  if (!statSync(path).isDirectory()) return path;
+  const matches = globSync(entries, { cwd: path });
+  if (matches.length !== 1) throw new Error(`difftest: expected one main entry in ${path}`);
+  return join(path, matches[0]!);
+}
+
 const files = positionals.length
-  ? positionals.map((f) => join(process.cwd(), f))
-  : globSync("tests/e2e/**/*.{js,ts}", { cwd: ROOT }).map((f) => join(ROOT, f)).sort();
+  ? positionals.map((f) => entryFile(resolve(f)))
+  : globSync(["tests/e2e/*.{js,mjs,cjs,ts,mts,cts}", `tests/e2e/*/${entries}`], { cwd: ROOT })
+      .map((f) => join(ROOT, f)).sort();
 if (!files.length) throw new Error("difftest: no tests found");
 
 const errorClass = (o: Outcome) => /\b([A-Z][A-Za-z]*Error):/.exec(o.stderr.toString("utf8"))?.[1];

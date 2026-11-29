@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::*;
+use crate::modules::builtins::Intrinsic;
+use intrinsics::IntrinsicValues;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Completion {
@@ -21,7 +23,9 @@ pub(super) struct Finally {
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) enum Flow {
     Value(usize, String),
-    Binding(SymbolId),
+    Binding(usize, SymbolId),
+    Global(String),
+    ModuleException(usize),
     Property(Vec<u8>),
     AnyProperty,
     DynamicProperty,
@@ -39,6 +43,7 @@ pub(super) enum Fact {
     Object(usize),
     NestedError,
     Function(usize),
+    Intrinsic(Intrinsic),
     Primitive,
 }
 
@@ -47,28 +52,37 @@ struct CallFlow {
     args: Vec<Flow>,
     result: Flow,
     exception: Flow,
+    site: (usize, Span),
 }
 
 pub(super) struct ErrorFlow {
+    pub(super) intrinsics: IntrinsicValues,
+    pub(super) namespaces: std::collections::BTreeSet<namespaces::Namespace>,
     arities: Vec<usize>,
     edges: HashMap<Flow, Vec<Flow>>,
     calls: HashMap<Flow, Vec<CallFlow>>,
     facts: HashMap<Flow, HashSet<Fact>>,
     pending: Vec<(Flow, Fact)>,
-    prints: Vec<(Flow, Span)>,
+    pub(super) module: usize,
+    prints: Vec<(Flow, usize, Span)>,
     coercions: HashMap<Flow, Vec<Flow>>,
     property_writes: HashMap<Flow, Vec<Flow>>,
-    stack_reads: Vec<(Flow, Span)>,
-    object_formats: Vec<(Flow, Span)>,
+    stack_reads: Vec<(Flow, usize, Span)>,
+    object_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
-    detached: Vec<(Flow, Span)>,
+    detached: Vec<(Flow, usize, Span)>,
     requires_receiver: HashSet<usize>,
+    uses_receiver: HashSet<usize>,
+    builtin_receivers: Vec<(Flow, usize, Span)>,
 }
 
 impl ErrorFlow {
     pub(super) fn new(arities: Vec<usize>) -> Self {
         Self {
+            intrinsics: IntrinsicValues::default(),
+            namespaces: Default::default(),
             arities,
+            module: 0,
             edges: HashMap::new(),
             calls: HashMap::new(),
             facts: HashMap::new(),
@@ -81,6 +95,8 @@ impl ErrorFlow {
             next_object: 0,
             detached: Vec::new(),
             requires_receiver: HashSet::new(),
+            uses_receiver: HashSet::new(),
+            builtin_receivers: Vec::new(),
         }
     }
 
@@ -96,12 +112,18 @@ impl ErrorFlow {
         self.edges.entry(from).or_default().push(to);
     }
 
+    pub(super) fn add_functions(&mut self, arities: impl Iterator<Item = usize>) -> usize {
+        let base = self.arities.len();
+        self.arities.extend(arities);
+        base
+    }
+
     pub(super) fn print(&mut self, value: Flow, span: Span) {
-        self.prints.push((value, span));
+        self.prints.push((value, self.module, span));
     }
 
     pub(super) fn object_format(&mut self, value: Flow, span: Span) {
-        self.object_formats.push((value, span));
+        self.object_formats.push((value, self.module, span));
     }
 
     pub(super) fn new_object(&mut self, value: Flow) {
@@ -138,11 +160,19 @@ impl ErrorFlow {
             self.connect(Flow::Property(name.into()), value.clone());
             self.connect(Flow::DynamicProperty, value);
             if name == b"stack" {
-                self.stack_reads.push((receiver, span));
+                self.stack_reads.push((receiver, self.module, span));
             }
         } else {
             self.connect(Flow::AnyProperty, value);
         }
+    }
+
+    pub(super) fn uses_receiver(&mut self, target: usize) {
+        self.uses_receiver.insert(target);
+    }
+
+    pub(super) fn builtin_receiver(&mut self, value: Flow, span: Span) {
+        self.builtin_receivers.push((value, self.module, span));
     }
 
     pub(super) fn require_receiver(&mut self, target: usize) {
@@ -150,7 +180,7 @@ impl ErrorFlow {
     }
 
     pub(super) fn detached_call(&mut self, callee: Flow, span: Span) {
-        self.detached.push((callee, span));
+        self.detached.push((callee, self.module, span));
     }
 
     pub(super) fn seed_builtin_exception(&mut self, owner: usize, handler: Option<String>) {
@@ -170,7 +200,7 @@ impl ErrorFlow {
         self.connect(Flow::Exception(target, None), call.exception.clone());
     }
 
-    pub(super) fn validate(mut self) -> Result<()> {
+    pub(super) fn validate(mut self) -> std::result::Result<(), (usize, CompileError)> {
         // New indirect targets add edges as their function objects reach a call.
         // Each (value, fact) is processed once; all existing facts cross new edges.
         while let Some((value, fact)) = self.pending.pop() {
@@ -214,60 +244,90 @@ impl ErrorFlow {
             }
             if let Some(calls) = self.calls.get(&value).cloned() {
                 for call in calls {
-                    if let Fact::Function(target) = fact {
-                        self.wire_call(target, &call);
-                    } else {
-                        if fact == Fact::ErrorConstructor {
-                            self.seed(call.result, Fact::Error);
+                    match fact {
+                        Fact::Function(target) => self.wire_call(target, &call),
+                        Fact::Intrinsic(intrinsic) => {
+                            let (module, span) = call.site;
+                            let inspected = intrinsic.inspected(call.args.len());
+                            for index in inspected.clone() {
+                                self.prints.push((call.args[index].clone(), module, span));
+                                if index > inspected.start {
+                                    self.object_formats.push((
+                                        call.args[index].clone(),
+                                        module,
+                                        span,
+                                    ));
+                                }
+                            }
+                            self.seed(call.result, Fact::Primitive);
                         }
-                        if fact != Fact::NestedError {
+                        Fact::ErrorConstructor => {
+                            self.seed(call.result, Fact::Error);
                             self.seed(call.exception, Fact::Error);
                         }
+                        Fact::NestedError => {}
+                        _ => self.seed(call.exception, Fact::Error),
                     }
                 }
             }
         }
+        for (callee, module, span) in self.builtin_receivers {
+            if self.facts.get(&callee).is_some_and(|facts| {
+                facts.iter().any(|fact| {
+                matches!(fact, Fact::Function(target) if self.uses_receiver.contains(target))
+            })
+            }) {
+                return flow_error(
+                    module,
+                    span,
+                    "a replacement console method observing the built-in object receiver",
+                );
+            }
+        }
         if !self.requires_receiver.is_empty() {
-            for (callee, span) in self.detached {
+            for (callee, module, span) in self.detached {
                 let may_require_receiver = self.facts.get(&callee).is_none_or(|facts| {
                     facts.iter().any(|fact| {
                         matches!(fact, Fact::Function(target) if self.requires_receiver.contains(target))
                     })
                 });
                 if may_require_receiver {
-                    return unsupported(
+                    return flow_error(
+                        module,
                         span,
                         "sloppy call with possible implicit globalThis receiver",
                     );
                 }
             }
         }
-        for (receiver, span) in self.stack_reads {
+        for (receiver, module, span) in self.stack_reads {
             if self
                 .facts
                 .get(&receiver)
                 .is_some_and(|facts| facts.contains(&Fact::Error))
             {
-                return unsupported(span, "reading Error.stack");
+                return flow_error(module, span, "reading Error.stack");
             }
         }
-        for (value, span) in self.object_formats {
+        for (value, module, span) in self.object_formats {
             if self
                 .facts
                 .get(&value)
                 .is_some_and(|facts| facts.iter().any(|fact| matches!(fact, Fact::Object(_))))
             {
-                return unsupported(
+                return flow_error(
+                    module,
                     span,
                     "numeric or JSON console format substitution for an object",
                 );
             }
         }
-        for (value, span) in self.prints {
+        for (value, module, span) in self.prints {
             if self.facts.get(&value).is_some_and(|facts| {
                 facts.contains(&Fact::Error) || facts.contains(&Fact::NestedError)
             }) {
-                return unsupported(
+                return flow_error(
+                    module,
                     span,
                     "printing a possible built-in Error object (Node.js stack formatting)",
                 );
@@ -277,13 +337,21 @@ impl ErrorFlow {
     }
 }
 
+fn flow_error(
+    module: usize,
+    span: Span,
+    construct: &str,
+) -> std::result::Result<(), (usize, CompileError)> {
+    unsupported(span, construct).map_err(|e| (module, e))
+}
+
 impl FnGen<'_, '_, '_> {
     pub(super) fn value_flow(&self, value: &str) -> Flow {
-        Flow::Value(self.idx, value.into())
+        Flow::Value(self.body_id, value.into())
     }
 
     fn exception_flow(&self) -> Flow {
-        Flow::Exception(self.idx, self.handlers.last().cloned())
+        Flow::Exception(self.body_id, self.handlers.last().cloned())
     }
 
     pub(super) fn check_call(
@@ -292,11 +360,13 @@ impl FnGen<'_, '_, '_> {
         direct: Option<usize>,
         callee: &str,
         args: &[String],
+        span: Span,
     ) {
         let call = CallFlow {
             args: args.iter().map(|arg| self.value_flow(arg)).collect(),
             result: self.value_flow(result),
             exception: self.exception_flow(),
+            site: (self.module_id(), span),
         };
         if let Some(target) = direct {
             self.flow.wire_call(target, &call);
@@ -318,6 +388,12 @@ impl FnGen<'_, '_, '_> {
             self.exception_exit = Some(self.block());
         }
         self.exception_exit.clone().expect("exception exit")
+    }
+
+    pub(super) fn check_module_exception(&mut self, result: &str, target: usize) {
+        self.flow
+            .connect(Flow::ModuleException(target), self.exception_flow());
+        self.branch_if_exception(result);
     }
 
     pub(super) fn check_builtin_exception(&mut self, result: &str) {
@@ -359,7 +435,7 @@ impl FnGen<'_, '_, '_> {
         self.start(landing);
         let value = self.op("dyn.take_exception".into());
         self.flow.connect(
-            Flow::Exception(self.idx, Some(landing.into())),
+            Flow::Exception(self.body_id, Some(landing.into())),
             self.value_flow(&value),
         );
         value
@@ -370,7 +446,7 @@ impl FnGen<'_, '_, '_> {
             return;
         };
         self.start(&exit);
-        if self.idx == 0 {
+        if self.idx == 0 && self.m.linked.is_none() {
             self.term("dyn.report_exception".into());
         } else {
             let token = self.op("dyn.exception_token".into());
@@ -399,7 +475,7 @@ impl FnGen<'_, '_, '_> {
             Completion::Jump { dest, .. } => self.jump(&dest),
             Completion::Return => {
                 let (value, flow) = payload.expect("return value");
-                self.flow.connect(flow, Flow::Result(self.idx));
+                self.flow.connect(flow, Flow::Result(self.body_id));
                 self.term(format!("return {value} : !dyn.value"));
             }
             Completion::Throw => {
@@ -427,7 +503,7 @@ impl FnGen<'_, '_, '_> {
         let value = match payload {
             Some((value, flow)) => {
                 self.flow
-                    .connect(flow, Flow::Saved(self.idx, entry.clone(), tag));
+                    .connect(flow, Flow::Saved(self.body_id, entry.clone(), tag));
                 value.to_owned()
             }
             None => self.undefined(),
@@ -520,7 +596,7 @@ impl FnGen<'_, '_, '_> {
             } else {
                 None
             };
-            let flow = Flow::Saved(self.idx, entry.clone(), index);
+            let flow = Flow::Saved(self.body_id, entry.clone(), index);
             let payload =
                 (!matches!(completion, Completion::Jump { .. })).then_some((&*value, flow));
             self.complete_with_flow(completion, payload);

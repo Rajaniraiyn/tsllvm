@@ -63,9 +63,9 @@ passing variants after checking all existing entries in
 separately and show the compiler's first unsupported construct per variant.
 Local builds and unsupported diagnostics are reused from `.cache/test262-exec/`.
 The execution runner covers runtime and resolution negatives. The parse runner
-covers early errors. With the single-file compiler, the runner concatenates the
-harness and the test. Separate global harness evaluation, the `$262` host object,
-and full module linking still depend on compiler and host support. Async tests
+covers early errors. The execution runner still concatenates harness text with
+the test. Separate harness evaluation and the `$262` host object require
+additional host support. Async tests
 use a JavaScript `print` hook that forwards the completion marker to stdout.
 
 Only `main` writes the build caches, and every third-party action is pinned to a commit SHA. Changes that touch only docs or research skip everything except `ci-ok`.
@@ -111,6 +111,24 @@ checks the representation of both operands and calls the generic operation
 on a guard miss. `mise run bench -- --filter hinted-subtraction.js` compares
 the guarded and generic paths in both value encodings and checks their output
 against Node.
+
+## Module builds
+
+`tsllvm build src/main.ts` resolves the source graph at build time and links it
+into one artifact. The chosen import and require conditions use Node's defaults.
+Module diagnostics show the failing source location and the chain from the
+entry point. `import.meta.url`, `import.meta.filename`, and `import.meta.dirname`
+refer to the source module at build time.
+
+Dynamic `import()` resolves literal specifiers, finite string alternatives, and
+relative template or concatenation patterns bounded to files in the package
+(D11). A missing dependency or unbounded specifier is a build error. A resolved
+dynamic import reports its candidate dependencies and the missing Promise
+support. The compiler does not generate an asynchronous rejection yet.
+
+The differential runner accepts single files and directories containing one
+`main.js`, `main.mjs`, `main.cjs`, `main.ts`, `main.mts`, or `main.cts` entry.
+Keep a fixture's dependencies beside its entry, including any package metadata.
 
 ## The oracle
 

@@ -12,13 +12,19 @@ use oxc_syntax::operator::{
 use oxc_syntax::symbol::SymbolId;
 
 mod closures;
+mod commonjs;
 mod exceptions;
+mod intrinsics;
+mod modules;
+mod namespaces;
 mod objects;
 mod type_hints;
 
 use crate::hints::Hints;
+use crate::modules::Linked;
 use closures::{Closures, FnInfo, FunctionNode};
 use exceptions::{Completion, ErrorFlow, Fact, Finally, Flow};
+pub(crate) use modules::GraphEmitter;
 
 #[derive(Debug, Clone)]
 pub struct CompileError {
@@ -72,7 +78,7 @@ pub(crate) fn emit_module_with_hints<'a>(
     scoping: &Scoping,
     hints: Hints,
 ) -> Result<String> {
-    let mut module = closures::analyze(program, scoping)?;
+    let mut module = closures::analyze(program, scoping, None)?;
     module.hints = hints;
     module.emit(program)
 }
@@ -85,6 +91,8 @@ struct Module<'a, 's> {
     globals: Vec<String>,
     closures: Closures,
     hints: Hints,
+    linked: Option<&'s Linked<'s>>,
+    function_base: usize,
 }
 
 fn sanitize(name: &str) -> String {
@@ -129,28 +137,38 @@ impl Module<'_, '_> {
         }
     }
 
-    fn emit(&self, program: &Program<'_>) -> Result<String> {
-        let mut out = String::new();
+    fn arities(&self) -> impl Iterator<Item = usize> + '_ {
+        self.fns
+            .iter()
+            .map(|f| f.node.params().map_or(0, |p| p.items.len()))
+    }
+
+    fn emit_globals(&self, out: &mut String, flow: &mut ErrorFlow) {
         for g in &self.globals {
             let _ = writeln!(out, "dyn.global @{g}");
         }
-        let arities = self
-            .fns
-            .iter()
-            .map(|f| f.node.params().map_or(0, |p| p.items.len()))
-            .collect();
-        let mut flow = ErrorFlow::new(arities);
         for (&sym, binding) in &self.bindings {
-            if matches!(binding, Binding::Global { lexical: false, .. })
+            if let Binding::Global {
+                name,
+                lexical: false,
+                ..
+            } = binding
                 && !self.closures.declarations.contains_key(&sym)
             {
-                flow.seed(Flow::Binding(sym), Fact::Primitive);
+                flow.seed(Flow::Global(name.clone()), Fact::Primitive);
             }
         }
+    }
+
+    fn emit(&self, program: &Program<'_>) -> Result<String> {
+        let mut out = String::new();
+        let mut flow = ErrorFlow::new(self.arities().collect());
+        self.emit_globals(&mut out, &mut flow);
         for idx in 0..self.fns.len() {
             out.push_str(&self.emit_fn(idx, program, &mut flow)?);
         }
-        flow.validate()?;
+        flow.intrinsics.emit(&mut out);
+        flow.validate().map_err(|(_, error)| error)?;
         Ok(out)
     }
 
@@ -174,11 +192,17 @@ impl Module<'_, '_> {
                 }
             }
         }
-        let takes_self =
-            info.self_name.is_some() || !info.captures.is_empty() || info.captures_this();
+        let commonjs = self.is_commonjs();
+        let takes_self = info.self_name.is_some()
+            || !info.captures.is_empty()
+            || info.captures_this()
+            || (commonjs && idx != 0);
         let takes_receiver = info.takes_receiver();
-        if takes_receiver && !self.is_strict(idx) {
-            g.flow.require_receiver(idx);
+        if takes_receiver {
+            g.flow.uses_receiver(g.function_id(idx));
+            if !self.is_strict(idx) {
+                g.flow.require_receiver(g.function_id(idx));
+            }
         }
         let mut signature = Vec::new();
         if takes_self {
@@ -187,8 +211,15 @@ impl Module<'_, '_> {
         if takes_receiver {
             signature.push("%receiver: !dyn.value".into());
         }
+        if commonjs && idx == 0 {
+            signature.extend([
+                "%wrapper: !dyn.value".into(),
+                "%receiver: !dyn.value".into(),
+            ]);
+        }
         signature.extend((0..params.len()).map(|i| format!("%arg{i}: !dyn.value")));
-        let result = if idx == 0 { "" } else { " -> !dyn.value" };
+        let is_main = idx == 0 && self.linked.is_none();
+        let result = if is_main { "" } else { " -> !dyn.value" };
         let header = format!(
             "func.func @{}({}){result} {{\n",
             info.symbol,
@@ -204,9 +235,17 @@ impl Module<'_, '_> {
             let i = info.captures.len();
             g.line(format!("%receiver = dyn.capture %self, {i} : !dyn.value"));
         }
+        if commonjs && idx != 0 {
+            let i = info.captures.len() + usize::from(info.captures_this());
+            g.line(format!("%wrapper = dyn.capture %self, {i} : !dyn.value"));
+        }
+        if idx == 0 && !commonjs && self.linked.is_some() && info.uses_this {
+            g.line("%receiver = dyn.undefined".into());
+        }
         if let Some(sym) = info.self_name {
             g.locals.insert(sym, "%self".into());
-            g.flow.seed(Flow::Binding(sym), Fact::Function(idx));
+            g.flow
+                .seed(g.binding_flow(sym), Fact::Function(g.function_id(idx)));
         }
 
         // Stack slots can be reused across block entries. Escaping lexical
@@ -233,13 +272,15 @@ impl Module<'_, '_> {
                 let hint = g.hint_attr(params[i].1);
                 let slot = &g.locals[&sym];
                 g.line(format!("dyn.store %arg{i}, {slot}{hint}"));
-                g.flow.connect(Flow::Argument(idx, i), Flow::Binding(sym));
+                g.flow
+                    .connect(Flow::Argument(g.function_id(idx), i), g.binding_flow(sym));
             } else if !lexical && !self.closures.declarations.contains_key(&sym) {
-                g.flow.seed(Flow::Binding(sym), Fact::Primitive);
+                g.flow.seed(g.binding_flow(sym), Fact::Primitive);
             }
         }
 
         match info.node {
+            FunctionNode::Script if self.linked.is_some() => g.linked_body(&program.body)?,
             FunctionNode::Script => g.function_body(&program.body)?,
             FunctionNode::Ordinary(f) => g.function_body(&f.body.as_ref().unwrap().statements)?,
             FunctionNode::Arrow(f) => match &f.body {
@@ -251,7 +292,7 @@ impl Module<'_, '_> {
             },
         }
         if !g.terminated {
-            if idx == 0 {
+            if is_main {
                 g.term("return".into());
             } else {
                 let u = g.undefined();
@@ -300,6 +341,7 @@ struct LoopTarget {
 struct FnGen<'m, 'a, 's> {
     m: &'m Module<'a, 's>,
     idx: usize,
+    body_id: usize,
     body: String,
     next_val: u32,
     next_blk: u32,
@@ -320,6 +362,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         Self {
             m,
             idx,
+            body_id: m.function_base + idx,
             body: String::new(),
             next_val: 0,
             next_blk: 0,
@@ -493,7 +536,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let cell = self.op(format!("dyn.cell {value}"));
         self.locals.insert(sym, cell);
         self.flow
-            .connect(self.value_flow(value), Flow::Binding(sym));
+            .connect(self.value_flow(value), self.binding_flow(sym));
     }
 
     fn load_binding(&mut self, sym: SymbolId) -> String {
@@ -507,7 +550,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             self.op(format!("dyn.load {slot}"))
         };
         self.flow
-            .connect(Flow::Binding(sym), self.value_flow(&value));
+            .connect(self.binding_flow(sym), self.value_flow(&value));
         value
     }
 
@@ -515,7 +558,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let slot = self.slot(sym);
         self.line(format!("dyn.store {value}, {slot}"));
         self.flow
-            .connect(self.value_flow(value), Flow::Binding(sym));
+            .connect(self.value_flow(value), self.binding_flow(sym));
     }
 
     fn needs_tdz_check(&self, sym: SymbolId, use_start: u32) -> bool {
@@ -555,6 +598,15 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn read_ident(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
+        if self.symbol(id).is_none()
+            && self.m.is_commonjs()
+            && commonjs::PARAMS.contains(&id.name.as_str())
+        {
+            return Ok(self.wrapper_get(id.name.as_str()));
+        }
+        if let Some(binding) = self.import_binding(id).cloned() {
+            return self.read_module_binding(&binding, id.span);
+        }
         let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
             return Ok(match id.name.as_str() {
                 "undefined" => self.undefined(),
@@ -580,6 +632,17 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     /// Store into an existing binding (assignment, not declaration).
     fn write_ident(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
+        if self.symbol(id).is_none()
+            && self.m.is_commonjs()
+            && commonjs::PARAMS.contains(&id.name.as_str())
+        {
+            self.wrapper_set(id.name.as_str(), value);
+            return Ok(());
+        }
+        if self.import_binding(id).is_some() {
+            self.throw_error("TypeError", "Assignment to constant variable.");
+            return Ok(());
+        }
         let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
             return unsupported(id.span, "assignment to an undeclared variable");
         };
@@ -614,18 +677,24 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn function_body(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
         self.enter_lexicals(stmts);
+        self.hoist_functions(stmts);
+        self.emit_stmts(stmts)
+    }
+
+    fn hoist_functions(&mut self, stmts: &[Statement<'_>]) {
         for s in stmts {
-            if let Statement::FunctionDeclaration(f) = s
-                && let Some(sym) = f.id.as_ref().and_then(|id| id.symbol_id.get())
+            let Some(function) = modules::hoistable(s) else {
+                continue;
+            };
+            if let Some(sym) = function.id.as_ref().and_then(|id| id.symbol_id.get())
                 && let Some(&target) = self.m.closures.declarations.get(&sym)
                 && self.m.closures.materialized.contains(&target)
-                && self.m.fns[target].node.span() == f.span
+                && self.m.fns[target].node.span() == function.span
             {
                 let v = self.make_closure(target, "");
                 self.store_binding(sym, &v);
             }
         }
-        self.emit_stmts(stmts)
     }
 
     fn make_closure(&mut self, target: usize, inferred_name: &str) -> String {
@@ -650,6 +719,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             captures.push("%receiver".into());
             types.push("!dyn.value");
         }
+        if self.m.is_commonjs() {
+            captures.push("%wrapper".into());
+            types.push("!dyn.value");
+        }
         let name = if f.name.is_empty() {
             inferred_name
         } else {
@@ -667,8 +740,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             captures.join(", "),
             types.join(", ")
         ));
-        self.flow
-            .seed(self.value_flow(&value), Fact::Function(target));
+        self.flow.seed(
+            self.value_flow(&value),
+            Fact::Function(self.function_id(target)),
+        );
         value
     }
 
@@ -746,7 +821,20 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         match s {
             Statement::EmptyStatement(_) | Statement::DebuggerStatement(_) => Ok(()),
             Statement::FunctionDeclaration(_) => Ok(()), // hoisted, emitted separately
-            Statement::ExpressionStatement(e) => self.expr(&e.expression).map(|_| ()),
+            Statement::ImportDeclaration(_)
+            | Statement::ExportDeclaration(_)
+            | Statement::ExportNamedDeclaration(_)
+            | Statement::ExportFromDeclaration(_)
+            | Statement::ExportAllDeclaration(_)
+            | Statement::ExportDefaultDeclaration(_) => self.module_statement(s),
+            Statement::ExpressionStatement(e) => {
+                if let Expression::CallExpression(call) = unwrap(&e.expression)
+                    && self.require_call(call, false)?.is_some()
+                {
+                    return Ok(());
+                }
+                self.expr(&e.expression).map(|_| ())
+            }
             Statement::VariableDeclaration(d) => self.var_decl(d),
             Statement::BlockStatement(b) => {
                 if labels.is_empty() {
@@ -860,7 +948,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(())
             }
             Statement::ReturnStatement(r) => {
-                if self.idx == 0 {
+                if self.idx == 0 && !self.m.is_commonjs() {
                     return unsupported(r.span, "top-level return");
                 }
                 let v = match &r.argument {
@@ -1020,16 +1108,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let value = self.read_ident(id)?;
                 Ok(self.hint_value(value, id.span))
             }
-            Expression::ThisExpression(t) if self.arrow_from_script() => {
-                unsupported(t.span, "top-level `this`")
-            }
+            Expression::ThisExpression(t) if self.arrow_from_script() => self.module_this(t.span),
             Expression::ThisExpression(_) => Ok("%receiver".into()),
             Expression::ObjectExpression(o) => self.object_literal(o),
-            Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_) => {
-                let member = e.as_member_expression().unwrap();
-                let (receiver, key) = self.member_reference(member)?;
-                Ok(self.object_get(&receiver, &key, member.span()))
-            }
             Expression::NewExpression(n) => self.construct(n),
             Expression::ParenthesizedExpression(p) => self.expr(&p.expression),
             Expression::TSAsExpression(t) => self.expr(&t.expression),
@@ -1127,6 +1208,19 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let value = self.call(c)?;
                 Ok(self.hint_value(value, c.span))
             }
+            Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_) => {
+                let member = e.as_member_expression().unwrap();
+                if let Some(value) = self.linked_member(member)? {
+                    return Ok(value);
+                }
+                let (receiver, key) = self.member_reference(member)?;
+                Ok(self.object_get(&receiver, &key, member.span()))
+            }
+            Expression::ImportMeta(_) => unsupported(e.span(), "import.meta escaping as a value"),
+            Expression::ImportExpression(_) => unsupported(
+                e.span(),
+                "dynamic import() requires a disk-backed entry point",
+            ),
             Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_) => {
                 self.named_expr(e, "")
             }
@@ -1200,6 +1294,13 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if u.operator == UnaryOperator::Typeof
             && let Expression::Identifier(id) = unwrap(&u.argument)
         {
+            if self.symbol(id).is_none()
+                && self.m.is_commonjs()
+                && commonjs::PARAMS.contains(&id.name.as_str())
+            {
+                let value = self.wrapper_get(id.name.as_str());
+                return Ok(self.unary("typeof", &value));
+            }
             match self.symbol(id) {
                 Some(sym) if self.direct_declaration(sym).is_some() => {
                     return Ok(self.string(b"function"));
@@ -1232,6 +1333,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn assign(&mut self, a: &AssignmentExpression<'_>) -> Result<String> {
+        if let Some(value) = self.assign_console_member(a)? {
+            return Ok(value);
+        }
         if let Some(member) = a.left.as_member_expression() {
             return self.assign_property(member, a.operator, &a.right);
         }
@@ -1280,6 +1384,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn call(&mut self, c: &CallExpression<'_>) -> Result<String> {
+        if let Some(value) = self.require_call(c, true)? {
+            return Ok(value);
+        }
         if c.optional {
             return unsupported(c.span, "optional calls");
         }
@@ -1295,38 +1402,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
 
         let callee = unwrap(&c.callee);
-        if let Expression::StaticMemberExpression(m) = callee
-            && let Expression::Identifier(obj) = unwrap(&m.object)
-            && obj.name.as_str() == "console"
-            && self.symbol(obj).is_none()
-        {
-            let method = match m.property.name.as_str() {
-                "log" | "info" | "debug" => "log",
-                "error" | "warn" => "error",
-                "group" | "groupCollapsed" => "group",
-                method @ ("assert" | "groupEnd" | "count" | "countReset") => method,
-                method => return unsupported(c.span, &format!("console.{method}")),
-            };
-            eval_args(self, &mut args)?;
-            let inspected = match method {
-                "assert" => args.len().min(1)..args.len(),
-                "count" | "countReset" => 0..args.len().min(1),
-                "groupEnd" => 0..0,
-                _ => 0..args.len(),
-            };
-            self.observe_console_arguments(&args[inspected.clone()], &c.arguments[inspected]);
-            match method {
-                "count" | "countReset" => args.truncate(1),
-                "groupEnd" => args.clear(),
-                _ => {}
+        if let Some((name, intrinsic, mutable)) = self.intrinsic_callee(callee)? {
+            if mutable && self.console_may_change(name) {
+                return self.guarded_intrinsic_call(name, intrinsic, c, eval_args);
             }
-            let method_attr = if method == "log" {
-                String::new()
-            } else {
-                format!(" {{method = #dyn.console_method<{method}>}}")
-            };
-            self.line(format!("dyn.print({}){method_attr}", args.join(", ")));
-            return Ok(self.undefined());
+            eval_args(self, &mut args)?;
+            return Ok(self.emit_intrinsic_call(intrinsic, args, c));
         }
 
         if let Expression::Identifier(id) = callee
@@ -1334,7 +1415,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             && let Some(target) = self.direct_declaration(sym)
         {
             let f = &self.m.fns[target];
-            let env = if f.captures.is_empty() {
+            let env = if f.captures.is_empty() && !self.m.is_commonjs() {
                 None
             } else if target == self.idx {
                 Some("%self".into())
@@ -1361,13 +1442,24 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 f.symbol,
                 args.join(", ")
             ));
-            self.check_call(&result, Some(target), "", &args[prefix_count..]);
+            self.check_call(
+                &result,
+                Some(self.function_id(target)),
+                "",
+                &args[prefix_count..],
+                c.span,
+            );
             return Ok(result);
         }
 
         let (value, receiver) = if let Some(member) = callee.as_member_expression() {
-            let (receiver, key) = self.member_reference(member)?;
-            (self.object_get(&receiver, &key, member.span()), receiver)
+            if let Some(value) = self.linked_member(member)? {
+                let receiver = self.linked_receiver(member)?;
+                (value, receiver)
+            } else {
+                let (receiver, key) = self.member_reference(member)?;
+                (self.object_get(&receiver, &key, member.span()), receiver)
+            }
         } else {
             let value = self.expr(callee)?;
             self.flow.detached_call(self.value_flow(&value), c.span);
@@ -1379,7 +1471,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             "dyn.invoke {value}, {receiver}({}) {label}",
             args.join(", ")
         ));
-        self.check_call(&result, None, &value, &args);
+        self.check_call(&result, None, &value, &args, c.span);
         Ok(result)
     }
 
