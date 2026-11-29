@@ -1,4 +1,16 @@
 #ifndef ARRAY_METHOD
+#ifndef NUMBER_GLOBAL
+#define NUMBER_GLOBAL(name, entry)
+#define TSLLVM_UNDEF_NUMBER_GLOBAL
+#endif
+#ifndef MATH_CONSTANT
+#define MATH_CONSTANT(name, value)
+#define TSLLVM_UNDEF_MATH_CONSTANT
+#endif
+#ifndef MATH_METHOD
+#define MATH_METHOD(name, arity, policy, entry, llvm)
+#define TSLLVM_UNDEF_MATH_METHOD
+#endif
 #ifndef SYMBOL_METHOD
 #define SYMBOL_METHOD(owner, name, arity, handler, effects)
 #define TSLLVM_UNDEF_SYMBOL_METHOD
@@ -61,6 +73,58 @@ CONSTRUCTOR(BigUint64Array, 3, call_BigUint64Array, construct_BigUint64Array, Re
 #ifdef NAMESPACE
 NAMESPACE(JSON)
 #endif
+
+
+// MATH_METHOD(name, arity, argument policy, numeric entry, LLVM intrinsic)
+MATH_METHOD(abs, 1, Unary, fabs, "llvm.fabs")
+MATH_METHOD(acos, 1, Unary, fdlibm_acos, "")
+MATH_METHOD(acosh, 1, Unary, fdlibm_acosh, "")
+MATH_METHOD(asin, 1, Unary, fdlibm_asin, "")
+MATH_METHOD(asinh, 1, Unary, fdlibm_asinh, "")
+MATH_METHOD(atan, 1, Unary, fdlibm_atan, "")
+MATH_METHOD(atanh, 1, Unary, fdlibm_atanh, "")
+MATH_METHOD(atan2, 2, Binary, fdlibm_atan2, "")
+MATH_METHOD(ceil, 1, Unary, ceil, "llvm.ceil")
+MATH_METHOD(cbrt, 1, Unary, fdlibm_cbrt, "")
+MATH_METHOD(expm1, 1, Unary, fdlibm_expm1, "")
+MATH_METHOD(clz32, 1, Unary, math_clz32, "")
+MATH_METHOD(cos, 1, Unary, fdlibm_cos, "")
+MATH_METHOD(cosh, 1, Unary, fdlibm_cosh, "")
+MATH_METHOD(exp, 1, Unary, fdlibm_exp, "")
+MATH_METHOD(floor, 1, Unary, floor, "llvm.floor")
+MATH_METHOD(f16round, 1, Unary, math_f16round, "")
+MATH_METHOD(fround, 1, Unary, math_fround, "")
+MATH_METHOD(hypot, 2, Variadic, math_hypot, "")
+MATH_METHOD(imul, 2, Binary, math_imul, "")
+MATH_METHOD(log, 1, Unary, fdlibm_log, "")
+MATH_METHOD(log1p, 1, Unary, fdlibm_log1p, "")
+MATH_METHOD(log2, 1, Unary, fdlibm_log2, "")
+MATH_METHOD(log10, 1, Unary, fdlibm_log10, "")
+MATH_METHOD(max, 2, Variadic, math_max, "")
+MATH_METHOD(min, 2, Variadic, math_min, "")
+MATH_METHOD(pow, 2, Binary, js_pow, "")
+MATH_METHOD(random, 0, Random, math_random, "")
+MATH_METHOD(round, 1, Unary, math_round, "")
+MATH_METHOD(sign, 1, Unary, math_sign, "")
+MATH_METHOD(sin, 1, Unary, fdlibm_sin, "")
+MATH_METHOD(sinh, 1, Unary, fdlibm_sinh, "")
+MATH_METHOD(sqrt, 1, Unary, sqrt, "llvm.sqrt")
+MATH_METHOD(tan, 1, Unary, fdlibm_tan, "")
+MATH_METHOD(tanh, 1, Unary, fdlibm_tanh, "")
+MATH_METHOD(trunc, 1, Unary, trunc, "llvm.trunc")
+
+MATH_CONSTANT(E, 0x1.5bf0a8b145769p+1)
+MATH_CONSTANT(LN10, 0x1.26bb1bbb55516p+1)
+MATH_CONSTANT(LN2, 0x1.62e42fefa39efp-1)
+MATH_CONSTANT(LOG10E, 0x1.bcb7b1526e50ep-2)
+MATH_CONSTANT(LOG2E, 0x1.71547652b82fep+0)
+MATH_CONSTANT(PI, 0x1.921fb54442d18p+1)
+MATH_CONSTANT(SQRT1_2, 0x1.6a09e667f3bcdp-1)
+MATH_CONSTANT(SQRT2, 0x1.6a09e667f3bcdp+0)
+
+// NUMBER_GLOBAL(name, native entry)
+NUMBER_GLOBAL(isFinite, global_is_finite)
+NUMBER_GLOBAL(isNaN, global_is_nan)
 
 // METHOD(owner, name, arity, handler, effects)
 METHOD(Map, groupBy, 2, map_group_by, ReadOrCall)
@@ -309,6 +373,18 @@ WELL_KNOWN(toStringTag)
 WELL_KNOWN(unscopables)
 WELL_KNOWN(dispose)
 WELL_KNOWN(asyncDispose)
+#ifdef TSLLVM_UNDEF_MATH_METHOD
+#undef TSLLVM_UNDEF_MATH_METHOD
+#undef MATH_METHOD
+#endif
+#ifdef TSLLVM_UNDEF_MATH_CONSTANT
+#undef TSLLVM_UNDEF_MATH_CONSTANT
+#undef MATH_CONSTANT
+#endif
+#ifdef TSLLVM_UNDEF_NUMBER_GLOBAL
+#undef TSLLVM_UNDEF_NUMBER_GLOBAL
+#undef NUMBER_GLOBAL
+#endif
 #ifdef TSLLVM_UNDEF_SYMBOL_GETTER
 #undef TSLLVM_UNDEF_SYMBOL_GETTER
 #undef SYMBOL_GETTER

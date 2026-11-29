@@ -2,6 +2,7 @@
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
 
+use super::math::{MathMethod, math_method, numeric_global};
 use super::*;
 
 use crate::modules::builtins::{
@@ -12,7 +13,8 @@ pub(super) fn realm_binding(name: &str) -> bool {
     matches!(
         name,
         "globalThis" | "global" | "console" | "parseInt" | "parseFloat" | "Array"
-    ) || global_constructor(name).is_some()
+    ) || numeric_global(name)
+        || global_constructor(name).is_some()
         || global_namespace(name)
 }
 
@@ -58,6 +60,7 @@ fn constructor_callee<'a>(
 
 enum RegisteredCall<'a> {
     Console(&'a str, Intrinsic),
+    Math(MathMethod<'static>),
     Constructor(&'a str, Constructor),
 }
 
@@ -93,6 +96,7 @@ pub(crate) fn observes_realm(
                     if (self.is_console_require)(require.span)));
             if direct_console_require
                 || console_member(call, self.scoping).is_some()
+                || math_method(call, self.scoping).is_some()
                 || (!call.optional && constructor_callee(&call.callee, self.scoping).is_some())
             {
                 self.visit_arguments(&call.arguments);
@@ -207,6 +211,8 @@ impl FnGen<'_, '_, '_> {
                 return unsupported(call.span, &format!("console.{name}"));
             };
             RegisteredCall::Console(name, intrinsic)
+        } else if let Some(method) = math_method(call, self.m.scoping) {
+            RegisteredCall::Math(method)
         } else if let Some((name, constructor)) = constructor_callee(&call.callee, self.m.scoping) {
             RegisteredCall::Constructor(name, constructor)
         } else {
@@ -246,11 +252,15 @@ impl FnGen<'_, '_, '_> {
     ) -> Result<String> {
         let (binding, member, id) = match target {
             RegisteredCall::Console(name, console) => ("console", Some(name), console.id),
+            RegisteredCall::Math(method) => ("Math", Some(method.name), method.id),
             RegisteredCall::Constructor(name, constructor) => (name, None, constructor.id),
         };
         let fast_call = |g: &mut Self, args: &[String]| match target {
             RegisteredCall::Console(_, method) => {
                 Ok(g.call_console_intrinsic(method, args, arguments))
+            }
+            RegisteredCall::Math(method) => {
+                Ok(g.native_intrinsic_call(id, &args[..method.consumed(args.len())]))
             }
             RegisteredCall::Constructor(_, constructor) if constructor.needs_compiled_matcher => {
                 g.regexp_construct(id, arguments, args, span, construct)

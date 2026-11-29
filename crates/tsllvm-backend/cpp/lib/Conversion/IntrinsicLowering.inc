@@ -25,6 +25,11 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
       result = rt.call(rw, loc, "tsllvm_rt_realm_console", rt.i64(), {});
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicCallOp>) {
       ValueRange args = adaptor.getArgs();
+      if (StringRef intrinsic = mathLLVMIntrinsic(op.getId());
+          !intrinsic.empty() && args.size() == 1) {
+        lowerMathUnary(op, args.front(), intrinsic, rt, rw);
+        return success();
+      }
       Value data = rt.stackArgs(rw, op, args);
       if (!data)
         return rw.notifyMatchFailure(op, "expected a function body");

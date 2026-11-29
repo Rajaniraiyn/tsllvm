@@ -42,6 +42,7 @@ def Dyn_IntrinsicCallOp : Dyn_Op<"intrinsic.call"> {
   let arguments = (ins I64Attr:$id, Variadic<Dyn_ValueType>:$args);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$id `(` $args `)` attr-dict";
+  let hasFolder = 1;
 }
 
 #endif // TSLLVM_DIALECT_DYN_DYNINTRINSICOPS_TD

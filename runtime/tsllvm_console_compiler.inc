@@ -106,3 +106,39 @@ char *tsllvm_console_format(enum ts_console_method method,
   release_constants();
   return bytes;
 }
+
+ts_constant tsllvm_math_const_eval(uint64_t id, const ts_constant *args,
+                                    size_t count) {
+  tscode evaluate = NULL;
+  switch (id) {
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#define MATH_METHOD(name, arity, policy, entry, llvm)                            \
+  case INTR_Math_##name:                                                       \
+    evaluate = math_##name##_call;                                            \
+    break;
+#include "tsllvm_intrinsics.def"
+#undef MATH_METHOD
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
+  }
+  if (!evaluate || id == INTR_Math_random)
+    return (ts_constant){0};
+
+  tsv *values = count ? xrealloc(NULL, count * sizeof *values) : NULL;
+  for (size_t i = 0; i < count; i++)
+    values[i] = box_constant(args[i]);
+  tsv value = evaluate(TSV_UNDEFINED, TSV_UNDEFINED, values, count,
+                        TSV_UNDEFINED);
+  free(values);
+  ts_constant result = unbox_constant(value);
+  pending_exception = TSV_HOLE;
+  release_constants();
+  return result;
+}

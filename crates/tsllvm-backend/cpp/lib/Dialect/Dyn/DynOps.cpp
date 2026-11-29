@@ -1,5 +1,7 @@
 #include "tsllvm/Dialect/Dyn/DynOps.h"
 #include "tsllvm/Dialect/Dyn/PrimitiveConstant.h"
+#include "tsllvm_intrinsic_ids.h"
+#include "tsllvm_math.h"
 
 #include <cstdlib>
 
@@ -81,6 +83,8 @@ OpFoldResult UnaryOp::fold(FoldAdaptor adaptor) {
   return foldPrimitive(getContext(), stringifyUnaryKind(getKind()),
                        primitiveConstant(adaptor.getOperand()));
 }
+
+#include "MathFolding.inc"
 
 OpFoldResult TruthyOp::fold(FoldAdaptor adaptor) {
   Attribute value = adaptor.getValue();

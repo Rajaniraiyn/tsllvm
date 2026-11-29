@@ -1,21 +1,4 @@
 #ifndef TSLLVM_CONSOLE_COMPILER
-// Registry IDs are shared by the frontend and the runtime.
-enum intrinsic_id {
-#define CONSOLE(js_name, method, args, effects, specialization) INTR_##js_name,
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  INTR_##name,
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
-#include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-  INTRINSIC_COUNT
-};
-
 typedef struct {
   const char *name;
   enum ts_console_method formatter;
@@ -24,7 +7,7 @@ typedef struct {
   tswatchpoint *binding;
 } tsintrinsic;
 
-static tswatchpoint console_binding;
+static tswatchpoint console_binding, math_binding;
 
 static tsintrinsic intrinsics[INTRINSIC_COUNT] = {
 #define CONSOLE(js_name, method, args, effects, specialization)                \
@@ -67,12 +50,17 @@ tsv tsllvm_rt_intrinsic_call(uint64_t id, const tsv *args, uint64_t count) {
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   case INTR_##name:                                                            \
     return handler(TSV_UNDEFINED, TSV_UNDEFINED, args, count, TSV_UNDEFINED);
+#define MATH_METHOD(name, arity, policy, entry, llvm)                          \
+  case INTR_Math_##name:                                                       \
+    return math_##name##_call(TSV_UNDEFINED, TSV_UNDEFINED, args, count,       \
+                              TSV_UNDEFINED);
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
 #undef WELL_KNOWN
 #undef ALIAS
+#undef MATH_METHOD
 #undef METHOD
 #undef CONSTRUCTOR
 #undef CONSOLE
@@ -167,6 +155,44 @@ static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
   return dispatch_console(capture_slot(self, 0)->value, args, count);
 }
 
+static void install_math(tsv global) {
+  tsv math = object_new(object_prototype, TSV_HEAP_OBJECT);
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#define MATH_METHOD(name, arity, policy, entry, llvm)                          \
+  {                                                                            \
+    tsstr *key = ascii(#name);                                                 \
+    tsintrinsic *intrinsic = &intrinsics[INTR_Math_##name];                    \
+    intrinsic->function = native(math_##name##_call, #name, arity);            \
+    intrinsic->binding = &math_binding;                                        \
+    define(as_object(math), key, intrinsic->function,                          \
+           WRITABLE | CONFIGURABLE);                                           \
+    watch_property(as_object(math), key, &intrinsic->slot);                    \
+  }
+#define MATH_CONSTANT(name, value)                                             \
+  define(as_object(math), ascii(#name), from_d(value), 0);
+#define NUMBER_GLOBAL(name, entry)                                             \
+  define(as_object(global), ascii(#name), native(entry, #name, 1),             \
+         WRITABLE | CONFIGURABLE);
+#include "tsllvm_intrinsics.def"
+#undef NUMBER_GLOBAL
+#undef MATH_CONSTANT
+#undef MATH_METHOD
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
+  define(as_object(math), well_known_toStringTag(), from_str(ascii("Math")),
+         CONFIGURABLE);
+  tsstr *key = ascii("Math");
+  define(as_object(global), key, math, WRITABLE | CONFIGURABLE);
+  watch_property(as_object(global), key, &math_binding);
+}
+
 tsv tsllvm_rt_realm_global(void) {
   if (!realm_global) {
     init_intrinsics();
@@ -175,7 +201,7 @@ tsv tsllvm_rt_realm_global(void) {
                              TSV_HEAP_OBJECT);
     for (unsigned i = 0; i < INTRINSIC_COUNT; i++) {
       tsintrinsic *intrinsic = &intrinsics[i];
-      if (!intrinsic->binding)
+      if (!intrinsic->name)
         continue;
       tsstr *name = ascii(intrinsic->name);
       intrinsic->function =
@@ -223,6 +249,7 @@ tsv tsllvm_rt_realm_global(void) {
            get_property(builtin_Number, parse_float), WRITABLE | CONFIGURABLE);
     define(as_object(global), ascii("Array"), tsllvm_rt_array_constructor(),
            WRITABLE | CONFIGURABLE);
+    install_math(global);
     realm_console = console;
     realm_global = global;
   }

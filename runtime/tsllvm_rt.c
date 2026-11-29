@@ -8,6 +8,8 @@
 
 #include "tsllvm_rt.h"
 #include "tsllvm_console.h"
+#include "tsllvm_intrinsic_ids.h"
+#include "tsllvm_math.h"
 
 #include <errno.h>
 #include <math.h>
@@ -911,6 +913,12 @@ static double js_pow(double b, double e) {
     return 1;
   if ((b == 1 || b == -1) && isinf(e))
     return NAN;
+  // Node's default V8 configuration uses platform pow, with these
+  // cases shared by its interpreter and optimizing compiler.
+  if (e == 2)
+    return b * b;
+  if (e == 0.5)
+    return isinf(b) ? INFINITY : sqrt(b + 0.0);
   return pow(b, e);
 }
 
@@ -1176,6 +1184,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 
 #define NATIVE_NEW_TARGET tsv new_target __attribute__((unused))
 #include "tsllvm_core_builtins.inc"
+#include "tsllvm_math.c"
 
 #include "tsllvm_console.inc"
 #include "tsllvm_json.c"
