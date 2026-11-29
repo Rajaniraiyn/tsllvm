@@ -35,6 +35,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run difftest` | compare `tests/e2e` against Node at -O2 and -O0 with hints off, on and deliberately wrong |
 | `mise run difftest:encodings` | run the differential suite for NaN-box and JSC at both optimization levels |
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
+| `mise run corpus` | compare real-world programs against Node and report the first unsupported construct per program |
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format-23, clippy |
 
 `cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
@@ -48,7 +49,7 @@ cross-target object emission in `mise run test`. CI uses the Ubuntu
 `.github/workflows/ci.yml` runs four jobs in parallel. `ci-ok` is the single required check.
 
 - `frontend`: no LLVM. Runs rustfmt, clippy, oxlint, unit tests, `node --test` and test262. The test262 run feeds the front-end-only `tsllvm parse --batch` binary across all cores and takes about 1 second.
-- `compiler`: installs LLVM 23 from apt.llvm.org (the .debs are cached). Runs clang-format, clippy, the FileCheck suite and the difftests against Node.
+- `compiler`: installs LLVM 23 from apt.llvm.org (the .debs are cached). Runs clang-format, clippy, the FileCheck suite, the difftests against Node and the real-world corpus.
 - `test262-exec`: runs execution shard `1/64` and every expected-pass variant.
 - `workflows`: runs actionlint when `.github/` changes.
 
