@@ -50,6 +50,9 @@ function testThrow(fn, value) {
 }
 testThrow(original, Symbol("x"));
 testThrow(x => Math.sqrt(x), Symbol("x"));
+testThrow(original, 1n);
+testThrow(x => Math.sqrt(x), 1n);
+testThrow(x => Math.hypot(Infinity, x), 1n);
 
 const receiver = { valueOf() { return 2; } };
 let evaluated = 0;

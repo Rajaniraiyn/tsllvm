@@ -6,6 +6,12 @@ console.log(epsilon.writable, epsilon.enumerable, epsilon.configurable);
 console.log(Number.isInteger(-0), Number.isInteger("1"), Number.isInteger(Infinity));
 console.log(Number.isSafeInteger(9007199254740991), Number.isSafeInteger(9007199254740992));
 console.log(Number.isFinite(null), Number.isNaN("NaN"), Number.isNaN(NaN));
+console.log(Number.isInteger(1n), Number.isFinite(1n), Number.isNaN(1n), Number.isSafeInteger(1n));
+try {
+  isFinite(1n);
+} catch (error) {
+  console.log(error.name);
+}
 console.log(isFinite === globalThis.isFinite, isNaN === globalThis.isNaN);
 console.log(isFinite(null), isFinite("2"), isFinite("Infinity"), isFinite());
 console.log(isNaN("string"), isNaN(null), isNaN(undefined), isNaN());
