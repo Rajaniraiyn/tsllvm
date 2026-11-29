@@ -529,6 +529,19 @@ RT_INLINE tsv bigint_binary(bigop op, tsv a, tsv b) {
       return bigint_immediate(x | y);
     case BIG_bitxor:
       return bigint_immediate(x ^ y);
+    case BIG_shl:
+    case BIG_sar: {
+      bool left = (op == BIG_shl) != (y < 0);
+      uint64_t amount = y < 0 ? -y : y;
+      if (!left)
+        return bigint_immediate(x >> (amount < 63 ? amount : 63));
+      if (!x)
+        return a;
+      if (amount < 63 &&
+          !__builtin_mul_overflow(x, INT64_C(1) << amount, &product))
+        return big_from_i64(product);
+      break;
+    }
     default:
       break;
     }
@@ -574,6 +587,31 @@ static bool bigint_equal(tsv a, tsv b) {
   return big_cmp(bigint_view(a, x), bigint_view(b, y)) == 0;
 }
 
+// Power-of-two radix digits can be packed directly, including across limb
+// boundaries, instead of multiplying the accumulated magnitude.
+static tsv bigint_parse_binary(const uint16_t *begin, const uint16_t *end,
+                               unsigned width) {
+  uint64_t bits = (uint64_t)(end - begin - 1) * width + 32 -
+                  __builtin_clz((unsigned)digit_value(*begin));
+  if (bits > BIGINT_MAX_BITS)
+    return big_too_large();
+  uint32_t count = (bits + 31) / 32;
+  uint32_t local[2] = {0};
+  uint32_t *digits = count > 2 ? big_buffer(count) : local;
+  uint64_t bit = 0;
+  while (end != begin) {
+    uint64_t digit = digit_value(*--end);
+    uint32_t word = bit / 32;
+    uint64_t packed = digit << (bit % 32);
+    digits[word] |= (uint32_t)packed;
+    if (packed >> 32)
+      digits[word + 1] |= (uint32_t)(packed >> 32);
+    bit += width;
+  }
+  return digits == local ? big_box(digits, count, false)
+                         : big_finish(digits, count, false);
+}
+
 static tsv bigint_parse(const uint16_t *p, const uint16_t *end) {
   while (p != end && is_js_ws(*p))
     p++;
@@ -612,19 +650,21 @@ static tsv bigint_parse(const uint16_t *p, const uint16_t *end) {
     p++;
   if (p == end)
     return bigint_immediate(0);
-  if ((uint64_t)(end - p) > BIGINT_MAX_BITS)
+  if (radix != 10)
+    return bigint_parse_binary(p, end, __builtin_ctz(radix));
+  if ((uint64_t)(end - p - 1) * 3 >= BIGINT_MAX_BITS)
     return big_too_large();
   uint32_t capacity = (uint32_t)(((uint64_t)(end - p) * 4 + 31) / 32);
   uint32_t local[2] = {0};
   uint32_t *digits = capacity > 2 ? big_buffer(capacity) : local;
   uint32_t count = 0;
-  // Batches keep each multiply/add in a single 64-bit word.
+  // Nine decimal digits keep each multiply/add in a single 64-bit word.
   while (p != end) {
     uint32_t multiplier = 1, batch = 0;
     do {
-      multiplier *= radix;
-      batch = batch * radix + digit_value(*p++);
-    } while (p != end && multiplier <= UINT32_MAX / radix);
+      multiplier *= 10;
+      batch = batch * 10 + digit_value(*p++);
+    } while (p != end && multiplier < 1000000000);
     uint64_t carry = batch;
     for (uint32_t i = 0; i < count; i++) {
       carry += (uint64_t)digits[i] * multiplier;
@@ -655,6 +695,30 @@ tsv tsllvm_rt_bigint_lit(tsv *cache, const char *bytes, uint64_t len) {
   return value;
 }
 
+static const char big_alphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+static tsstr *bigint_string_binary(bigview big, unsigned width) {
+  uint32_t count = (big_bits(big) + width - 1) / width;
+  uint32_t length = count + big.negative;
+  if (length > (1u << 29) - 24) {
+    big_error("RangeError", "Invalid string length");
+    return NULL;
+  }
+  tsstr *text = str_alloc(length);
+  if (big.negative)
+    text->units[0] = '-';
+  uint32_t mask = (1u << width) - 1;
+  for (uint32_t i = 0; i < count; i++) {
+    uint64_t bit = (uint64_t)i * width;
+    uint32_t word = bit / 32, shift = bit % 32;
+    uint64_t digits = big.digits[word];
+    if (shift + width > 32)
+      digits |= (uint64_t)big_digit(big, word + 1) << 32;
+    text->units[length - i - 1] = big_alphabet[(digits >> shift) & mask];
+  }
+  return text;
+}
+
 static tsstr *bigint_string(tsv value, uint32_t radix) {
   if (is_small_bigint(value) && radix == 10) {
     char decimal[24];
@@ -666,13 +730,14 @@ static tsstr *bigint_string(tsv value, uint32_t radix) {
   bigview big = bigint_view(value, local);
   if (!big.count)
     return str_from_ascii("0", 1);
+  if (!(radix & (radix - 1)))
+    return bigint_string_binary(big, __builtin_ctz(radix));
   uint32_t *digits = big_buffer(big.count);
   memcpy(digits, big.digits, big.count * sizeof *digits);
   big.digits = digits;
   size_t capacity = big_bits(big) + 1;
   char *buffer = xrealloc(NULL, capacity);
   size_t index = capacity;
-  const char alphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz";
   uint32_t chunk_base = radix, chunk_size = 1;
   while (chunk_base <= UINT32_MAX / radix) {
     chunk_base *= radix;
@@ -682,13 +747,18 @@ static tsstr *bigint_string(tsv value, uint32_t radix) {
     uint32_t chunk = big_div_digit(digits, big, chunk_base);
     big.count = big_trim(digits, big.count);
     for (uint32_t i = 0; i < chunk_size && (chunk || big.count); i++) {
-      buffer[--index] = alphabet[chunk % radix];
+      buffer[--index] = big_alphabet[chunk % radix];
       chunk /= radix;
     }
   }
   if (big.negative)
     buffer[--index] = '-';
-  tsstr *result = str_from_ascii(buffer + index, capacity - index);
+  size_t length = capacity - index;
+  tsstr *result = NULL;
+  if (length > (1u << 29) - 24)
+    big_error("RangeError", "Invalid string length");
+  else
+    result = str_from_ascii(buffer + index, length);
   free(buffer);
   free(digits);
   return result;

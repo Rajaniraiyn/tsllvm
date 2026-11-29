@@ -1,8 +1,10 @@
+// RUN: { echo 'module attributes {dyn.use_jsc_encoding = true} {'; cat %s; echo '}'; } | tsllvm-opt --tsllvm-lower-to-llvm | FileCheck %s --check-prefixes=CHECK,JSC
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s --check-prefixes=CHECK,NANBOX
 
 // CHECK-LABEL: llvm.func @operands
 func.func @operands(%object: !dyn.value) -> !dyn.value {
   // NANBOX: %[[ONE:.*]] = llvm.mlir.constant(-1970324836974591 : i64)
+  // JSC: %[[ONE:.*]] = llvm.mlir.constant(281474976710657 : i64)
   %one = dyn.bigint "1"
   // CHECK: %[[WIDE:.*]] = llvm.call @tsllvm_rt_bigint_lit
   %wide = dyn.bigint "18446744073709551617"

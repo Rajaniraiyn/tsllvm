@@ -1,4 +1,5 @@
 console.log(BigInt(true), BigInt(false), BigInt(' \u3000 '), BigInt(' -00020 '));
+console.log(BigInt('0b1' + '0000000000000000000000000000000001'), BigInt('0o777777777777'), BigInt('0x10000000000000001'));
 console.log(BigInt(1e100), BigInt(-0), BigInt({ valueOf() { return '0XABC'; } }));
 console.log(BigInt.asIntN(8, '255'), BigInt.asUintN(8, '-1'));
 console.log(BigInt.asIntN(65, 1n << 64n), BigInt.asUintN(65, -2n));

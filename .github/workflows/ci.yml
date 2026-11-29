@@ -114,9 +114,11 @@ jobs:
       - name: Differential tests vs Node.js
         if: ${{ !cancelled() }}
         run: mise run difftest:encodings
-      - name: Benchmark guarded subtraction
+      - name: Fuzz BigInt against Node.js
+        run: mise run fuzz:bigint -- --cases 96
+      - name: Benchmark guarded subtraction and BigInt
         run: |
-          mise run bench -- --runs 7 --filter hinted-subtraction.js
+          mise run bench -- --runs 7 --filter '{hinted-subtraction,bigint}.js'
           cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
       - name: Check the corpus baseline only grows
         if: github.event_name == 'pull_request'

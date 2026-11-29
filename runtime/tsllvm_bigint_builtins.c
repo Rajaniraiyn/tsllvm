@@ -114,7 +114,8 @@ static tsv bigint_to_string(tsv self __attribute__((unused)), tsv receiver,
       return big_error("RangeError",
                        "toString() radix argument must be between 2 and 36");
   }
-  return from_str(bigint_string(receiver, (uint32_t)radix));
+  tsstr *text = bigint_string(receiver, (uint32_t)radix);
+  return text ? from_str(text) : TSV_EXCEPTION;
 }
 
 static tsv bigint_value_of(tsv self __attribute__((unused)), tsv receiver,

@@ -32,7 +32,7 @@ RT_INLINE bool is_num(tsv v) {
 #if TSV_USE_JSC
   return v >= TSV_DOUBLE_OFFSET;
 #else
-  return v < TSV_NANBOX_SMALL_BIGINT;
+  return v < TSV_NANBOX_FIRST_TAG;
 #endif
 }
 
@@ -993,6 +993,8 @@ static RT_COLD tsv add_slow(tsv a, tsv b) {
 tsv tsllvm_rt_binary_add(tsv a, tsv b) {
   if (__builtin_expect(is_num(a) && is_num(b), 1))
     return from_d(to_d(a) + to_d(b));
+  if (is_small_bigint(a) && is_small_bigint(b))
+    return big_from_i64(bigint_small(a) + bigint_small(b));
   return add_slow(a, b);
 }
 
