@@ -164,7 +164,8 @@ struct BinaryLowering : RtPattern<dyn::BinaryOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::BinaryOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    std::string fn = ("tsllvm_rt_binary_" + op.getKind()).str();
+    std::string fn =
+        ("tsllvm_rt_binary_" + dyn::stringifyBinaryKind(op.getKind())).str();
     rw.replaceOp(op, rt.call(rw, op.getLoc(), fn, rt.i64(),
                              {adaptor.getLhs(), adaptor.getRhs()}));
     return success();
@@ -175,7 +176,8 @@ struct UnaryLowering : RtPattern<dyn::UnaryOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::UnaryOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    std::string fn = ("tsllvm_rt_unary_" + op.getKind()).str();
+    std::string fn =
+        ("tsllvm_rt_unary_" + dyn::stringifyUnaryKind(op.getKind())).str();
     rw.replaceOp(
         op, rt.call(rw, op.getLoc(), fn, rt.i64(), {adaptor.getOperand()}));
     return success();
@@ -197,14 +199,32 @@ struct TruthyLowering : RtPattern<dyn::TruthyOp> {
   }
 };
 
+struct IsNullishLowering : RtPattern<dyn::IsNullishOp> {
+  using RtPattern::RtPattern;
+  LogicalResult matchAndRewrite(dyn::IsNullishOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    Value isNull =
+        LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq,
+                             adaptor.getValue(), rt.constI64(rw, loc, kNull));
+    Value isUndefined = LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq,
+                                             adaptor.getValue(),
+                                             rt.constI64(rw, loc, kUndefined));
+    rw.replaceOp(op, LLVM::OrOp::create(rw, loc, isNull, isUndefined));
+    return success();
+  }
+};
+
 struct LocalLowering : RtPattern<dyn::LocalOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::LocalOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     Value one = rt.constI64(rw, loc, 1);
-    rw.replaceOp(op, LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.i64(), one,
-                                            /*alignment=*/8));
+    Value slot = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.i64(), one,
+                                        /*alignment=*/8);
+    LLVM::StoreOp::create(rw, loc, rt.constI64(rw, loc, kUndefined), slot);
+    rw.replaceOp(op, slot);
     return success();
   }
 };
@@ -287,8 +307,9 @@ struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
   LogicalResult matchAndRewrite(dyn::ThrowErrorOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    Value kind = rt.bytesPtr(rw, loc, op.getKind());
-    Value klen = rt.constI64(rw, loc, op.getKind().size());
+    StringRef kindName = dyn::stringifyErrorKind(op.getKind());
+    Value kind = rt.bytesPtr(rw, loc, kindName);
+    Value klen = rt.constI64(rw, loc, kindName.size());
     Value msg = rt.bytesPtr(rw, loc, op.getMessage());
     Value mlen = rt.constI64(rw, loc, op.getMessage().size());
     rt.call(rw, loc, "tsllvm_rt_throw_error", rt.voidTy(),
@@ -324,8 +345,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  ConstLowering<dyn::NullOp, kNull>,
                  ConstLowering<dyn::HoleOp, kHole>, BoolLowering,
                  NumberLowering, StringLowering, BinaryLowering, UnaryLowering,
-                 TruthyLowering, LocalLowering, GlobalLowering,
-                 GlobalRefLowering, LoadLowering, StoreLowering,
+                 TruthyLowering, IsNullishLowering, LocalLowering,
+                 GlobalLowering, GlobalRefLowering, LoadLowering, StoreLowering,
                  CheckInitLowering, PrintLowering, ThrowErrorLowering>(
         converter, ctx, rt);
 

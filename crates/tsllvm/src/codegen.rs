@@ -512,10 +512,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         self.op(format!("dyn.string {}", mlir_str(bytes)))
     }
     fn binary(&mut self, kind: &str, a: &str, b: &str) -> String {
-        self.op(format!("dyn.binary \"{kind}\" {a}, {b}"))
+        self.op(format!("dyn.binary {kind} {a}, {b}"))
     }
     fn unary(&mut self, kind: &str, a: &str) -> String {
-        self.op(format!("dyn.unary \"{kind}\" {a}"))
+        self.op(format!("dyn.unary {kind} {a}"))
     }
     fn truthy(&mut self, a: &str) -> String {
         self.op(format!("dyn.truthy {a}"))
@@ -524,8 +524,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     /// lands in an unreachable block.
     fn throw(&mut self, kind: &str, msg: &str) {
         self.term(format!(
-            "dyn.throw_error {}, {}",
-            mlir_str(kind.as_bytes()),
+            "dyn.throw_error {kind}, {}",
             mlir_str(msg.as_bytes())
         ));
     }
@@ -1014,9 +1013,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 ));
             }
             LogicalOperator::Coalesce => {
-                let null = self.op("dyn.null".into());
-                let nullish = self.binary("eq", lhs, &null);
-                let c = self.truthy(&nullish);
+                let c = self.op(format!("dyn.is_nullish {lhs}"));
                 self.term(format!(
                     "cf.cond_br {c}, {rhs_b}, {join}({lhs} : !dyn.value)"
                 ));

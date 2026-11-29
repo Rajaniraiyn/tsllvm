@@ -20,8 +20,9 @@ def Dyn_ValueType : Dyn_Type<"Value", "value"> {
 def Dyn_RefType : Dyn_Type<"Ref", "ref"> {
   let summary = "A storage slot holding a !dyn.value";
   let description = [{
-    A variable binding. Function-local slots lower to stack allocations that
-    LLVM promotes to registers. Script-scope slots lower to globals.
+    A variable binding. Function-local slots can be promoted to SSA values.
+    Remaining local slots lower to stack allocations and script-scope slots
+    lower to globals.
   }];
 }
 

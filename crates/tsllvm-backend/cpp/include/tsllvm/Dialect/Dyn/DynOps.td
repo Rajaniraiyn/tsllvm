@@ -2,17 +2,24 @@
 #define TSLLVM_DIALECT_DYN_DYNOPS_TD
 
 include "mlir/IR/SymbolInterfaces.td"
+include "mlir/Interfaces/MemorySlotInterfaces.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
+include "tsllvm/Dialect/Dyn/DynAttrs.td"
 include "tsllvm/Dialect/Dyn/DynDialect.td"
 include "tsllvm/Dialect/Dyn/DynTypes.td"
+
+def Dyn_BindingResource : Resource<"::tsllvm::dyn::BindingResource">;
+def Dyn_IOResource : Resource<"::tsllvm::dyn::IOResource">;
+def Dyn_IOWrite : MemWrite<Dyn_IOResource>;
 
 //===----------------------------------------------------------------------===//
 // Constants
 //===----------------------------------------------------------------------===//
 
-class Dyn_ConstOp<string mnemonic> : Dyn_Op<mnemonic, [Pure]> {
+class Dyn_ConstOp<string mnemonic> : Dyn_Op<mnemonic, [Pure, ConstantLike]> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "attr-dict";
+  let hasFolder = 1;
 }
 
 def Dyn_UndefinedOp : Dyn_ConstOp<"undefined"> { let summary = "undefined"; }
@@ -21,21 +28,23 @@ def Dyn_HoleOp : Dyn_ConstOp<"hole"> {
   let summary = "Marker for an uninitialized lexical binding (TDZ)";
 }
 
-def Dyn_BoolOp : Dyn_Op<"bool", [Pure]> {
+def Dyn_BoolOp : Dyn_Op<"bool", [Pure, ConstantLike]> {
   let summary = "A boolean constant";
   let arguments = (ins BoolAttr:$value);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value attr-dict";
+  let hasFolder = 1;
 }
 
-def Dyn_NumberOp : Dyn_Op<"number", [Pure]> {
+def Dyn_NumberOp : Dyn_Op<"number", [Pure, ConstantLike]> {
   let summary = "An IEEE-754 double constant";
   let arguments = (ins F64Attr:$value);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value attr-dict";
+  let hasFolder = 1;
 }
 
-def Dyn_StringOp : Dyn_Op<"string", [Pure]> {
+def Dyn_StringOp : Dyn_Op<"string", [Pure, ConstantLike]> {
   let summary = "A string constant";
   let description = [{
     `value` holds the string as WTF-8 so that lone surrogates survive. The
@@ -44,6 +53,7 @@ def Dyn_StringOp : Dyn_Op<"string", [Pure]> {
   let arguments = (ins StrAttr:$value);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value attr-dict";
+  let hasFolder = 1;
 }
 
 //===----------------------------------------------------------------------===//
@@ -52,27 +62,19 @@ def Dyn_StringOp : Dyn_Op<"string", [Pure]> {
 
 def Dyn_BinaryOp : Dyn_Op<"binary"> {
   let summary = "A binary operator with full source-language semantics";
-  let description = [{
-    `kind` names the operator: add, sub, mul, div, mod, exp, lt, gt, le, ge,
-    eq, ne, seq, sne, bitand, bitor, bitxor, shl, sar, shr. Operands may be
-    coerced (ToPrimitive, ToNumeric), which can run user code, so the op is
-    not pure.
-  }];
-  let arguments = (ins StrAttr:$kind, Dyn_ValueType:$lhs, Dyn_ValueType:$rhs);
+  // Coercions can run user code, so memory effects are unknown.
+  let arguments = (ins Dyn_BinaryKindAttr:$kind, Dyn_ValueType:$lhs,
+                       Dyn_ValueType:$rhs);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$kind $lhs `,` $rhs attr-dict";
-  let hasVerifier = 1;
 }
 
 def Dyn_UnaryOp : Dyn_Op<"unary"> {
   let summary = "A unary operator with full source-language semantics";
-  let description = [{
-    `kind` is one of neg, plus, not, bitnot, typeof, tonumeric, tostring.
-  }];
-  let arguments = (ins StrAttr:$kind, Dyn_ValueType:$operand);
+  // Coercions can run user code, so memory effects are unknown.
+  let arguments = (ins Dyn_UnaryKindAttr:$kind, Dyn_ValueType:$operand);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$kind $operand attr-dict";
-  let hasVerifier = 1;
 }
 
 def Dyn_TruthyOp : Dyn_Op<"truthy", [Pure]> {
@@ -80,15 +82,28 @@ def Dyn_TruthyOp : Dyn_Op<"truthy", [Pure]> {
   let arguments = (ins Dyn_ValueType:$value);
   let results = (outs I1:$result);
   let assemblyFormat = "$value attr-dict";
+  let hasFolder = 1;
+}
+
+def Dyn_IsNullishOp : Dyn_Op<"is_nullish", [Pure]> {
+  let summary = "Test whether a value is null or undefined";
+  let arguments = (ins Dyn_ValueType:$value);
+  let results = (outs I1:$result);
+  let assemblyFormat = "$value attr-dict";
+  let hasFolder = 1;
 }
 
 //===----------------------------------------------------------------------===//
 // Bindings
 //===----------------------------------------------------------------------===//
 
-def Dyn_LocalOp : Dyn_Op<"local"> {
+def Dyn_LocalOp : Dyn_Op<"local", [DeclareOpInterfaceMethods<PromotableAllocationOpInterface>]> {
   let summary = "A function-local binding slot";
-  let results = (outs Dyn_RefType:$ref);
+  let description = [{
+    The slot starts with `undefined`. The frontend explicitly initializes
+    lexical bindings with `dyn.hole` to mark their temporal dead zone.
+  }];
+  let results = (outs Res<Dyn_RefType, "", [MemAlloc<Dyn_BindingResource>]>:$ref);
   let assemblyFormat = "attr-dict";
 }
 
@@ -98,27 +113,28 @@ def Dyn_GlobalOp : Dyn_Op<"global", [Symbol]> {
   let assemblyFormat = "$sym_name attr-dict";
 }
 
-def Dyn_GlobalRefOp : Dyn_Op<"global_ref", [Pure]> {
+def Dyn_GlobalRefOp : Dyn_Op<"global_ref", [Pure, DeclareOpInterfaceMethods<SymbolUserOpInterface>]> {
   let summary = "Address of a script-scope binding";
   let arguments = (ins FlatSymbolRefAttr:$name);
   let results = (outs Dyn_RefType:$ref);
   let assemblyFormat = "$name attr-dict";
 }
 
-def Dyn_LoadOp : Dyn_Op<"load"> {
+def Dyn_LoadOp : Dyn_Op<"load", [DeclareOpInterfaceMethods<PromotableMemOpInterface>]> {
   let summary = "Read a binding";
-  let arguments = (ins Dyn_RefType:$ref);
+  let arguments = (ins Arg<Dyn_RefType, "", [MemRead<Dyn_BindingResource>]>:$ref);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$ref attr-dict";
 }
 
-def Dyn_StoreOp : Dyn_Op<"store"> {
+def Dyn_StoreOp : Dyn_Op<"store", [DeclareOpInterfaceMethods<PromotableMemOpInterface>]> {
   let summary = "Write a binding";
-  let arguments = (ins Dyn_ValueType:$value, Dyn_RefType:$ref);
+  let arguments = (ins Dyn_ValueType:$value,
+                       Arg<Dyn_RefType, "", [MemWrite<Dyn_BindingResource>]>:$ref);
   let assemblyFormat = "$value `,` $ref attr-dict";
 }
 
-def Dyn_CheckInitOp : Dyn_Op<"check_init"> {
+def Dyn_CheckInitOp : Dyn_Op<"check_init", [MemoryEffects<[Dyn_IOWrite]>]> {
   let summary = "Throw ReferenceError if a lexical binding is in its TDZ";
   let arguments = (ins Dyn_ValueType:$value, StrAttr:$name);
   let results = (outs Dyn_ValueType:$result);
@@ -129,16 +145,16 @@ def Dyn_CheckInitOp : Dyn_Op<"check_init"> {
 // Effects
 //===----------------------------------------------------------------------===//
 
-def Dyn_PrintOp : Dyn_Op<"print"> {
+def Dyn_PrintOp : Dyn_Op<"print", [MemoryEffects<[Dyn_IOWrite]>]> {
   let summary = "console.log with Node.js util.format semantics";
   let arguments = (ins Variadic<Dyn_ValueType>:$args);
   // Parenthesized so that a zero-argument print can't swallow the next line.
   let assemblyFormat = "`(` $args `)` attr-dict";
 }
 
-def Dyn_ThrowErrorOp : Dyn_Op<"throw_error", [Terminator]> {
+def Dyn_ThrowErrorOp : Dyn_Op<"throw_error", [Terminator, MemoryEffects<[Dyn_IOWrite]>]> {
   let summary = "Throw a new built-in error (currently always uncaught: exits)";
-  let arguments = (ins StrAttr:$kind, StrAttr:$message);
+  let arguments = (ins Dyn_ErrorKindAttr:$kind, StrAttr:$message);
   let assemblyFormat = "$kind `,` $message attr-dict";
 }
 
