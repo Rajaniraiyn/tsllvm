@@ -83,7 +83,8 @@ fn multiple_artifacts_share_one_build_and_execute_like_node() {
     let text = |name| fs::read_to_string(test.path(name)).unwrap();
     assert!(text("artifact.mlir").contains("dyn."));
     assert!(text("artifact.llvm.mlir").contains("llvm.func @tsjs_main"));
-    assert!(text("artifact.ll").contains("@main("));
+    let ir = text("artifact.ll");
+    assert!(ir.contains("@main(") && ir.contains("optsize") && !ir.contains("minsize"));
     assert!(text("artifact.s").contains("main:"));
     assert!(
         fs::read(test.path("artifact.bc"))
@@ -133,7 +134,8 @@ fn stage_only_builds_and_derived_names() {
 fn pass_pipeline_and_passthrough_options() {
     let test = Test::new();
     let result = checked(test.build(&[
-        "--emit=llvm-ir",
+        "--emit=llvm-ir,exe",
+        "-Cvalue-encoding=jsc",
         "--pipeline=builtin.module(canonicalize,tsllvm-lower-to-llvm)",
         "-Xmlir",
         "--mlir-print-ir-after-all",
@@ -151,6 +153,7 @@ fn pass_pipeline_and_passthrough_options() {
     assert!(stderr.contains("IR Dump After AlwaysInlinerPass"));
     assert!(stderr.contains("Pass execution timing report"));
     assert!(test.path("driver.ll").is_file());
+    assert_eq!(test.run("driver.exe"), test.oracle());
 
     let result = test.build(&["--emit=mlir-llvm", "-Xllvm", "--tsllvm-unknown-option"]);
     assert_eq!(result.status.code(), Some(1));

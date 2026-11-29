@@ -9,3 +9,4 @@
 // LLVM: target triple =
 // LLVM: define{{.*}} @main(
 // LLVM: ret i32 0
+// LLVM: attributes #{{[0-9]+}} = { {{.*}}minsize{{.*}}optsize

@@ -113,9 +113,9 @@ fn parse(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, BuildOptions), St
                     "exe" => Kind::Exe,
                     "obj" => Kind::Obj,
                     kind @ ("staticlib" | "cdylib") => {
-                        return Err(
-                            "library output requires C exports, which are unsupported".into()
-                        );
+                        return Err(format!(
+                            "--kind={kind} requires C exports, which are unsupported"
+                        ));
                     }
                     other => return Err(format!("unknown output kind: {other}")),
                 };
@@ -142,8 +142,12 @@ fn parse(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, BuildOptions), St
                 .link
                 .inputs
                 .extend(["-Xlinker".into(), value()?.into()]),
-            "--print" if value()? == "passes" => opts.codegen.print_passes = true,
-            "--print" => return Err("--print supports only passes".into()),
+            "--print" => {
+                if value()? != "passes" {
+                    return Err("--print supports only passes".into());
+                }
+                opts.codegen.print_passes = true;
+            }
             "--time-passes" if attached.is_none() => opts.codegen.time_passes = true,
             "-v" if attached.is_none() => opts.codegen.verbose = true,
             "--static" if attached.is_none() => opts.link.static_link = true,

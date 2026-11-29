@@ -24,6 +24,8 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
+#include "llvm/IR/Attributes.h"
+#include "llvm/IR/Function.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Metadata.h"
@@ -228,9 +230,10 @@ std::string makeTargetMachine(const TsllvmCompileOptionsV1 &opts,
   if (!tm)
     return "LLVM cannot create a target machine for " + triple.str();
   if (opts.relocationModel) {
-    mod.setPICLevel(*reloc == llvm::Reloc::PIC_ ? llvm::PICLevel::BigPIC
-                                                : llvm::PICLevel::NotPIC);
-    mod.setPIELevel(llvm::PIELevel::Default);
+    mod.setModuleFlag(llvm::Module::Min, "PIC Level",
+                      *reloc == llvm::Reloc::PIC_ ? llvm::PICLevel::BigPIC
+                                                  : llvm::PICLevel::NotPIC);
+    mod.setModuleFlag(llvm::Module::Max, "PIE Level", llvm::PIELevel::Default);
   }
   return {};
 }
@@ -251,11 +254,18 @@ void optimize(llvm::Module &mod, llvm::TargetMachine &tm,
   pb.registerLoopAnalyses(lam);
   pb.crossRegisterProxies(lam, fam, cgam, mam);
 
-  const llvm::OptimizationLevel levels[] = {
-      llvm::OptimizationLevel::O0, llvm::OptimizationLevel::O1,
-      llvm::OptimizationLevel::O2, llvm::OptimizationLevel::O3,
-      llvm::OptimizationLevel::Os, llvm::OptimizationLevel::Oz};
-  auto level = levels[opts.optLevel];
+  // LLVM 23 models -Os/-Oz as O2 with size attributes on definitions.
+  if (opts.optLevel >= 4) {
+    for (llvm::Function &fn : mod) {
+      if (fn.isDeclaration() || fn.hasOptNone())
+        continue;
+      fn.addFnAttr(llvm::Attribute::OptimizeForSize);
+      if (opts.optLevel == 5)
+        fn.addFnAttr(llvm::Attribute::MinSize);
+    }
+  }
+  auto level = static_cast<llvm::OptimizationLevel>(
+      opts.optLevel <= 3 ? opts.optLevel : 2);
   llvm::ModulePassManager mpm = level == llvm::OptimizationLevel::O0
                                     ? pb.buildO0DefaultPipeline(level)
                                     : pb.buildPerModuleDefaultPipeline(level);
@@ -363,6 +373,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     return fail(error, "MLIR pipeline did not lower all operations to LLVM");
 
   if (opts.loweredMLIR) {
+    stage(opts, "emit LLVM dialect MLIR");
     auto msg = writeArtifact(opts.loweredMLIR, [&](llvm::raw_fd_ostream &out) {
       (*module)->print(out);
       out << '\n';
@@ -415,6 +426,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   optimize(*mod, *tm, opts);
 
   if (opts.llvmIR) {
+    stage(opts, "emit LLVM IR");
     auto msg = writeArtifact(opts.llvmIR, [&](llvm::raw_fd_ostream &out) {
       mod->print(out, nullptr);
       return std::string();
@@ -423,6 +435,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       return fail(error, msg);
   }
   if (opts.bitcode) {
+    stage(opts, "emit LLVM bitcode");
     auto msg = writeArtifact(opts.bitcode, [&](llvm::raw_fd_ostream &out) {
       llvm::WriteBitcodeToFile(*mod, out);
       return std::string();
