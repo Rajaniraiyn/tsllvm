@@ -1,3 +1,0 @@
-[alias]
-# Developer and CI tasks: `cargo xtask test262`, `cargo xtask difftest`.
-xtask = "run --quiet --profile ci -p xtask --"
