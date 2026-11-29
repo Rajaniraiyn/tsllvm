@@ -87,8 +87,11 @@ fn syntax_errors_fail() {
 fn host_globals_are_not_reported_missing() {
     let e = compile("console.log(typeof Promise);").unwrap_err();
     assert!(e[0].contains("the global `Promise`"), "{e:?}");
-    let e = compile("console.log(Math);").unwrap_err();
-    assert!(e[0].contains("the global `Math`"), "{e:?}");
+    assert!(
+        compile("console.log(Math);")
+            .unwrap()
+            .contains("dyn.realm.get \"Math\"")
+    );
     assert!(
         compile("console.log(typeof (notAGlobal));")
             .unwrap()
