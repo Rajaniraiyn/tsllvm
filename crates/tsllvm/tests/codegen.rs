@@ -67,6 +67,7 @@ fn unsupported_is_reported_with_location() {
             "BigInt.prototype.toLocaleString (Intl)",
         ),
         ("console.trace('message');", "console.trace"),
+        ("console.log(process.argv);", "process.argv"),
         ("console.time();", "console.time"),
         ("console.timeLog();", "console.timeLog"),
         ("console.timeEnd();", "console.timeEnd"),
