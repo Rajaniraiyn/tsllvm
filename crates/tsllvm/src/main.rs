@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use tsllvm::{ParseMode, check};
 
 const USAGE: &str = "\
-usage: tsllvm build <file> -o <output> [-O0|-O1|-O2|-O3] [--keep-temps <dir>]
+usage: tsllvm build <file> -o <output> [-O0|-O1|-O2|-O3] [--target <zig-triple>] [--keep-temps <dir>]
        tsllvm run <file>          compile to a temporary executable and run it
        tsllvm emit-mlir <file>    print the dyn-dialect MLIR
        tsllvm parse [--module] [--strict] <file>...
@@ -158,6 +158,17 @@ fn build_cmd(args: &[String]) -> ExitCode {
         match a.as_str() {
             "-o" => output = it.next().map(PathBuf::from),
             "--keep-temps" => keep = it.next().map(PathBuf::from),
+            "--target" => match it.next().map(|t| tsllvm::driver::Target::parse(t)) {
+                Some(Ok(t)) => opts.target = Some(t),
+                Some(Err(e)) => {
+                    eprintln!("{e}");
+                    return ExitCode::from(2);
+                }
+                None => {
+                    eprintln!("--target needs a value\n{USAGE}");
+                    return ExitCode::from(2);
+                }
+            },
             "-O0" | "-O1" | "-O2" | "-O3" => opts.opt_level = a,
             s if s.starts_with('-') => {
                 eprintln!("unknown flag: {s}\n{USAGE}");

@@ -29,16 +29,20 @@ def run(cmd: list[str], timeout: float) -> tuple[int, str, str]:
     return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
 
 
-def check(test: Path, tsllvm: str, node: str, tmp: Path, timeout: float) -> tuple[str, str | None]:
+def check(test: Path, args: argparse.Namespace, tmp: Path) -> tuple[str, str | None]:
+    tsllvm, node, timeout = args.tsllvm, args.node, args.timeout
     rel = test.relative_to(ROOT).as_posix()
     exe = tmp / (test.stem + ".exe")
     t0 = time.monotonic()
-    code, _, err = run([tsllvm, "build", str(test), "-o", str(exe)], timeout=120)
+    cmd = [tsllvm, "build", str(test), "-o", str(exe)]
+    if args.target:
+        cmd += ["--target", args.target]
+    code, _, err = run(cmd, timeout=120)
     t_build = time.monotonic() - t0
     if code != 0:
         return rel, f"compile failed:\n{err}"
     want = run([node, str(test)], timeout)
-    got = run([str(exe)], timeout)
+    got = run([*args.runner.split(), str(exe)] if args.runner else [str(exe)], timeout)
     if want[:2] == got[:2]:
         return rel, None
     msg = []
@@ -61,6 +65,8 @@ def main() -> int:
     ap.add_argument("--node", default="node")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--timeout", type=float, default=30)
+    ap.add_argument("--target", help="cross-compile for this Zig target triple")
+    ap.add_argument("--runner", help="run executables through this command, e.g. qemu-aarch64")
     ap.add_argument("tests", nargs="*", help="files (default: tests/e2e/**/*.js)")
     args = ap.parse_args()
 
@@ -70,14 +76,13 @@ def main() -> int:
         tempfile.TemporaryDirectory(prefix="tsllvm-difftest-") as tmp,
         ThreadPoolExecutor(args.jobs) as pool,
     ):
-        results = list(
-            pool.map(lambda t: check(t, args.tsllvm, args.node, Path(tmp), args.timeout), tests)
-        )
+        results = list(pool.map(lambda t: check(t, args, Path(tmp)), tests))
     failed = [(name, msg) for name, msg in results if msg]
     for name, msg in failed:
         print(f"FAIL {name}\n{msg}\n")
     print(
-        f"difftest: {len(tests) - len(failed)}/{len(tests)} passed in {time.monotonic() - t0:.1f}s"
+        f"difftest{f' [{args.target}]' if args.target else ''}: "
+        f"{len(tests) - len(failed)}/{len(tests)} passed in {time.monotonic() - t0:.1f}s"
     )
     return 1 if failed else 0
 
