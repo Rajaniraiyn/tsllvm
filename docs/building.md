@@ -45,15 +45,15 @@ cross-target object emission in `mise run test`. CI uses the Ubuntu
 
 ## CI
 
-`.github/workflows/ci.yml` runs three jobs in parallel. `ci-ok` is the single required check.
+`.github/workflows/ci.yml` runs four jobs in parallel. `ci-ok` is the single required check.
 
 - `frontend`: no LLVM. Runs rustfmt, clippy, oxlint, unit tests, `node --test` and test262. The test262 run feeds the front-end-only `tsllvm parse --batch` binary across all cores and takes about 1 second.
 - `compiler`: installs LLVM 23 from apt.llvm.org (the .debs are cached). Runs clang-format, clippy, the FileCheck suite and the difftests against Node.
+- `test262-exec`: runs execution shard `1/64` and every expected-pass variant.
 - `workflows`: runs actionlint when `.github/` changes.
 
-The compiler job also runs Test262 execution shard `1/64` and every baseline
-variant. The weekly and manually triggered **Test262 execution** workflow runs the
-full suite. Both upload the JSON and Markdown reports from `out/`.
+The weekly and manually triggered **Test262 execution** workflow runs the full
+suite. Both run modes upload the JSON and Markdown reports from `out/`.
 
 Run `mise run test262:exec -- --shard 1/64` for the PR selection, or pass test
 path prefixes to focus a run. A full run with `--update-baseline` records newly
