@@ -88,7 +88,8 @@ typedef struct {
 
 RT_INLINE bool is_plain_object(tsv v) {
 #if TSV_USE_JSC
-  return is_heap_kind(v, TSV_HEAP_OBJECT) || is_heap_kind(v, TSV_HEAP_ARRAY);
+  return is_heap_kind(v, TSV_HEAP_OBJECT) || is_heap_kind(v, TSV_HEAP_ARRAY) ||
+         is_heap_kind(v, TSV_HEAP_REGEXP);
 #else
   return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_OBJECT;
 #endif
@@ -900,6 +901,7 @@ static double js_pow(double b, double e) {
 #include "tsllvm_classes.c"
 
 #include "tsllvm_array_methods.h"
+#include "tsllvm_regexp.c"
 
 //===----------------------------------------------------------------------===//
 // Operators (compiler ABI)

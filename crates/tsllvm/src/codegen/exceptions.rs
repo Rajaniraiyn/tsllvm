@@ -62,6 +62,7 @@ struct CallFlow {
 }
 
 pub(super) struct ErrorFlow {
+    pub(super) regexps: regexp::Regexps,
     pub(super) namespaces: std::collections::BTreeSet<namespaces::Namespace>,
     arities: Vec<usize>,
     edges: HashMap<Flow, Vec<Flow>>,
@@ -85,6 +86,7 @@ pub(super) struct ErrorFlow {
 impl ErrorFlow {
     pub(super) fn new(arities: Vec<usize>) -> Self {
         Self {
+            regexps: regexp::Regexps::default(),
             namespaces: Default::default(),
             arities,
             module: 0,

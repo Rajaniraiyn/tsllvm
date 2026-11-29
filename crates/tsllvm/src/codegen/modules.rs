@@ -36,6 +36,7 @@ impl GraphEmitter {
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
         namespaces::emit_namespaces(out, graph, &mut self.flow);
+        self.flow.regexps.emit(out);
         self.flow.validate()?;
         out.push_str("func.func @tsjs_main() {\n");
         for &id in order {

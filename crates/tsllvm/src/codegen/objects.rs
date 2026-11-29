@@ -328,6 +328,9 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn construct(&mut self, new: &NewExpression<'_>) -> Result<String> {
+        if self.regexp_callee(&new.callee) {
+            return self.regexp_construct(&new.arguments, new.span);
+        }
         let callee = self.expr(&new.callee)?;
         let mut args = Vec::new();
         for arg in &new.arguments {

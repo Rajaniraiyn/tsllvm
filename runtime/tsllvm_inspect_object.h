@@ -277,6 +277,7 @@ static unsigned inspect_object(console_line *line, tsv value,
   tsobject *obj = as_object(value);
   bool class = is_function(value) && as_function(value)->class;
   bool array = is_array(value);
+  bool regexp = is_regexp(value);
   bool null_proto =
       obj->properties.prototype == TSV_NULL && value != object_prototype;
   bool wrapped = obj->has_wrapped && value != builtin_StringPrototype &&
@@ -306,6 +307,21 @@ static unsigned inspect_object(console_line *line, tsv value,
         put_unit(line, ')');
       }
     }
+  } else if (regexp) {
+    if (null_proto)
+      put_cstr(line, "[RegExp: null prototype] ");
+    tsv text;
+    if (null_proto) {
+      tsregexp *object = as_regexp(value);
+      tsstr *display =
+          rx_display(object->source, rx_flags_string(object->flags));
+      text = display ? from_str(display) : TSV_EXCEPTION;
+    } else {
+      text = rx_to_string(TSV_UNDEFINED, value, NULL, 0, TSV_UNDEFINED);
+    }
+    if (text == TSV_EXCEPTION)
+      return depth;
+    put_str(line, as_str(text));
   } else if (obj->properties.module_namespace) {
     put_cstr(line, "[Module: null prototype]");
   } else if (wrapped) {
@@ -344,7 +360,7 @@ static unsigned inspect_object(console_line *line, tsv value,
         entries[used++] = entries[i];
     count = used;
   }
-  if ((class || wrapped) && !count) {
+  if ((class || wrapped || regexp) && !count) {
     free(entries);
     return depth;
   }

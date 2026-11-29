@@ -25,6 +25,7 @@ mod namespaces;
 mod objects;
 mod pattern_diagnostics;
 mod patterns;
+mod regexp;
 mod switch;
 mod type_hints;
 
@@ -184,6 +185,7 @@ impl Module<'_, '_> {
         for idx in 0..self.fns.len() {
             out.push_str(&self.emit_fn(idx, program, &mut flow, observes_realm)?);
         }
+        flow.regexps.emit(&mut out);
         flow.validate().map_err(|(_, error)| error)?;
         Ok(out)
     }
@@ -1305,6 +1307,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn expr(&mut self, e: &Expression<'_>) -> Result<String> {
         match e {
+            Expression::RegExpLiteral(literal) => self.regexp_literal(literal),
             Expression::NumericLiteral(n) => Ok(self.number(n.value)),
             Expression::StringLiteral(s) => Ok(self.string(s.value.as_bytes())),
             Expression::BooleanLiteral(b) => Ok(self.bounded(format!("dyn.bool {}", b.value), 5)),
@@ -1609,6 +1612,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(result);
         }
         let callee = unwrap(&c.callee);
+        if self.regexp_callee(callee) {
+            return self.regexp_construct(&c.arguments, c.span);
+        }
         if matches!(callee, Expression::Super(_)) {
             return self.super_call(c);
         }
