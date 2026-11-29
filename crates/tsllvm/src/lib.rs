@@ -105,23 +105,18 @@ pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>>
     let mut errors: Vec<String> = parsed
         .diagnostics
         .iter()
-        .map(|e| {
-            at(
-                e.labels.first().map_or(0, |l| l.offset() as u32),
-                &e.to_string(),
-            )
-        })
+        .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string()))
         .collect();
     if parsed.fatal_error || !errors.is_empty() {
         return Err(errors);
     }
     let semantic = analyze(&parsed);
-    errors.extend(semantic.diagnostics.iter().map(|e| {
-        at(
-            e.labels.first().map_or(0, |l| l.offset() as u32),
-            &e.to_string(),
-        )
-    }));
+    errors.extend(
+        semantic
+            .diagnostics
+            .iter()
+            .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string())),
+    );
     if !errors.is_empty() {
         return Err(errors);
     }

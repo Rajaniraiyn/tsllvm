@@ -255,10 +255,10 @@ impl<'a, 's> Module<'a, 's> {
 
     fn collect_decl(&mut self, d: &VariableDeclaration<'_>) {
         for decl in &d.declarations {
-            if let BindingPattern::BindingIdentifier(id) = &decl.id {
-                if let Some(sym) = id.symbol_id.get() {
-                    self.decl_ends.insert(sym, decl.span.end);
-                }
+            if let BindingPattern::BindingIdentifier(id) = &decl.id
+                && let Some(sym) = id.symbol_id.get()
+            {
+                self.decl_ends.insert(sym, decl.span.end);
             }
         }
     }
@@ -599,13 +599,13 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     fn stmts(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
         // Re-entering a block puts its lexical bindings back into the TDZ.
         for s in stmts {
-            if let Statement::VariableDeclaration(d) = s {
-                if d.kind != VariableDeclarationKind::Var {
-                    for decl in &d.declarations {
-                        if let BindingPattern::BindingIdentifier(id) = &decl.id {
-                            let h = self.hole();
-                            self.init_binding(id, &h)?;
-                        }
+            if let Statement::VariableDeclaration(d) = s
+                && d.kind != VariableDeclarationKind::Var
+            {
+                for decl in &d.declarations {
+                    if let BindingPattern::BindingIdentifier(id) = &decl.id {
+                        let h = self.hole();
+                        self.init_binding(id, &h)?;
                     }
                 }
             }
@@ -974,15 +974,15 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn unary_expr(&mut self, u: &UnaryExpression<'_>) -> Result<String> {
-        if u.operator == UnaryOperator::Typeof {
-            if let Expression::Identifier(id) = &u.argument {
-                match self.resolve(id) {
-                    None if !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity") => {
-                        return Ok(self.string(b"undefined"));
-                    }
-                    Some((_, Binding::Func { .. })) => return Ok(self.string(b"function")),
-                    _ => {}
+        if u.operator == UnaryOperator::Typeof
+            && let Expression::Identifier(id) = &u.argument
+        {
+            match self.resolve(id) {
+                None if !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity") => {
+                    return Ok(self.string(b"undefined"));
                 }
+                Some((_, Binding::Func { .. })) => return Ok(self.string(b"function")),
+                _ => {}
             }
         }
         let v = self.expr(&u.argument)?;
@@ -1059,19 +1059,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
         // console.log / info / debug -> stdout
         if let Expression::StaticMemberExpression(m) = &c.callee {
-            if let Expression::Identifier(obj) = &m.object {
-                if obj.name.as_str() == "console"
-                    && self.resolve(obj).is_none()
-                    && matches!(m.property.name.as_str(), "log" | "info" | "debug")
-                {
-                    eval_args(self, &mut args)?;
-                    self.line(
-                        format!("dyn.print {}", args.join(", "))
-                            .trim_end()
-                            .to_string(),
-                    );
-                    return Ok(self.undefined());
-                }
+            if let Expression::Identifier(obj) = &m.object
+                && obj.name.as_str() == "console"
+                && self.resolve(obj).is_none()
+                && matches!(m.property.name.as_str(), "log" | "info" | "debug")
+            {
+                eval_args(self, &mut args)?;
+                self.line(
+                    format!("dyn.print {}", args.join(", "))
+                        .trim_end()
+                        .to_string(),
+                );
+                return Ok(self.undefined());
             }
             return unsupported(c.span, "method calls");
         }
