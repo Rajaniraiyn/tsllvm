@@ -48,8 +48,18 @@ fn unsupported_is_reported_with_location() {
         e[0].starts_with("t.js:1:9: not supported yet: object literals"),
         "{e:?}"
     );
-    let e = compile("function outer() { let x = 1; function inner() { return x; } }").unwrap_err();
-    assert!(e[0].contains("closures"), "{e:?}");
+    for (source, construct) in [
+        ("const f = () => this;", "`this`"),
+        (
+            "const f = function () { return arguments; };",
+            "`arguments`",
+        ),
+        ("const f = (...xs) => xs;", "rest parameters"),
+        ("const f = async () => 1;", "async arrow functions"),
+    ] {
+        let errors = compile(source).unwrap_err();
+        assert!(errors[0].contains(construct), "{errors:?}");
+    }
 }
 
 #[test]
@@ -86,4 +96,12 @@ fn overloads_and_redeclarations() {
 #[test]
 fn labeled_if_is_a_break_target() {
     assert!(compile("done: if (true) { break done; } console.log(1);").is_ok());
+}
+
+#[test]
+fn closures_use_cells_for_shared_changes_and_snapshot_initialized_values() {
+    let m = compile("function f(p) { const k = 2; let n = 0; return () => ++n + p + k; }").unwrap();
+    assert_eq!(m.matches(" = dyn.cell ").count(), 1, "{m}");
+    assert_eq!(m.matches(" : !dyn.ref").count(), 1, "{m}");
+    assert!(m.contains(": (!dyn.value, !dyn.value, !dyn.ref)"), "{m}");
 }

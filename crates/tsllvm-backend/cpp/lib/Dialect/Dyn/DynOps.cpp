@@ -1,5 +1,6 @@
 #include "tsllvm/Dialect/Dyn/DynOps.h"
 
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/OpImplementation.h"
 
@@ -139,4 +140,44 @@ DeletionKind StoreOp::removeBlockingUses(const MemorySlot &,
                                          OpBuilder &, Value,
                                          const DataLayout &) {
   return DeletionKind::Delete;
+}
+
+LogicalResult ClosureOp::verifySymbolUses(SymbolTableCollection &symbols) {
+  auto entry =
+      symbols.lookupNearestSymbolFrom<func::FuncOp>(*this, getEntryAttr());
+  if (!entry || entry.isExternal())
+    return emitOpError("expected a defined func.func for ") << getEntryAttr();
+  Type value = ValueType::get(getContext());
+  Type args = ArgsType::get(getContext());
+  Type count = IntegerType::get(getContext(), 64);
+  FunctionType expected =
+      FunctionType::get(getContext(), {value, args, count}, {value});
+  if (entry.getFunctionType() != expected)
+    return emitOpError("expected a closure entry of type ") << expected;
+  if (getArityAttr().getInt() < 0)
+    return emitOpError("arity must be nonnegative");
+  for (Value capture : getCaptures()) {
+    if (isa<RefType>(capture.getType()) && capture.getDefiningOp<LocalOp>())
+      return emitOpError("cannot capture a stack slot; use dyn.cell");
+  }
+  return success();
+}
+
+LogicalResult CaptureOp::verify() {
+  int64_t index = getIndexAttr().getInt();
+  if (index < 0)
+    return emitOpError("capture index must be nonnegative");
+  if (auto closure = getFunction().getDefiningOp<ClosureOp>()) {
+    if (static_cast<uint64_t>(index) >= closure.getCaptures().size())
+      return emitOpError("capture index is outside the closure environment");
+    if (getResult().getType() != closure.getCaptures()[index].getType())
+      return emitOpError("result type must match the captured operand type");
+  }
+  return success();
+}
+
+LogicalResult ArgOp::verify() {
+  if (getIndexAttr().getInt() < 0)
+    return emitOpError("argument index must be nonnegative");
+  return success();
 }

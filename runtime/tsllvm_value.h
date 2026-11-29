@@ -9,6 +9,7 @@
 
 #define TSV_NANBOX_SPECIAL 0xFFFA000000000000ULL
 #define TSV_NANBOX_STRING 0xFFFB000000000000ULL
+#define TSV_NANBOX_FUNCTION 0xFFFC000000000000ULL
 
 // All canonical IEEE-754 values, including negative infinity, fit in the
 // unsigned range starting at this offset after encoding.

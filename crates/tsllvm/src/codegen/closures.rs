@@ -1,0 +1,413 @@
+use std::collections::{HashMap, HashSet};
+
+use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::scope::{ScopeFlags, ScopeId};
+
+use super::*;
+
+#[derive(Clone, Copy)]
+pub(super) enum FunctionNode<'a> {
+    Script,
+    Ordinary(&'a Function<'a>),
+    Arrow(&'a ArrowFunctionExpression<'a>),
+}
+
+impl<'a> FunctionNode<'a> {
+    pub(super) fn params(self) -> Option<&'a FormalParameters<'a>> {
+        match self {
+            Self::Script => None,
+            Self::Ordinary(f) => Some(&f.params),
+            Self::Arrow(f) => Some(&f.params),
+        }
+    }
+
+    pub(super) fn span(self) -> Span {
+        match self {
+            Self::Script => unreachable!(),
+            Self::Ordinary(f) => f.span,
+            Self::Arrow(f) => f.span,
+        }
+    }
+}
+
+pub(super) struct FnInfo<'a> {
+    pub(super) node: FunctionNode<'a>,
+    pub(super) scope: ScopeId,
+    pub(super) symbol: String,
+    pub(super) name: &'a str,
+    pub(super) parent: usize,
+    pub(super) declaration: bool,
+    pub(super) self_name: Option<SymbolId>,
+    pub(super) captures: Vec<SymbolId>,
+}
+
+#[derive(Default)]
+pub(super) struct Closures {
+    pub(super) declarations: HashMap<SymbolId, usize>,
+    pub(super) expressions: HashMap<u32, usize>,
+    pub(super) materialized: HashSet<usize>,
+    pub(super) cells: HashSet<SymbolId>,
+    pub(super) decl_ends: HashMap<SymbolId, u32>,
+    pub(super) self_names: HashMap<SymbolId, usize>,
+}
+
+#[derive(Clone, Copy)]
+enum Use {
+    Value,
+    Call,
+    Typeof,
+}
+
+struct Collector<'a, 's> {
+    scoping: &'s Scoping,
+    fns: Vec<FnInfo<'a>>,
+    closures: Closures,
+    owner: usize,
+    uses: Vec<(usize, SymbolId, Use)>,
+    direct_decls: HashSet<u32>,
+    direct_vars: HashSet<u32>,
+    var_inits: HashMap<SymbolId, (u32, bool)>,
+    erased_scopes: HashSet<ScopeId>,
+    error: Result<()>,
+}
+
+pub(super) fn analyze<'a, 's>(
+    program: &'a Program<'a>,
+    scoping: &'s Scoping,
+) -> Result<Module<'a, 's>> {
+    let root = program.scope_id.get().expect("semantic ran");
+    let mut c = Collector {
+        scoping,
+        fns: vec![FnInfo {
+            node: FunctionNode::Script,
+            scope: root,
+            symbol: "tsjs_main".into(),
+            name: "",
+            parent: 0,
+            declaration: false,
+            self_name: None,
+            captures: vec![],
+        }],
+        closures: Closures::default(),
+        owner: 0,
+        uses: vec![],
+        direct_decls: HashSet::new(),
+        direct_vars: HashSet::new(),
+        var_inits: HashMap::new(),
+        erased_scopes: HashSet::new(),
+        error: Ok(()),
+    };
+    c.mark_direct(&program.body);
+    c.visit_program(program);
+    c.error?;
+    let owners: HashMap<_, _> = c
+        .fns
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.scope, i))
+        .collect();
+    let mut m = Module {
+        scoping,
+        source: program.source_text,
+        fns: c.fns,
+        bindings: HashMap::new(),
+        globals: vec![],
+        closures: c.closures,
+    };
+
+    for sym in scoping.symbol_ids() {
+        let flags = scoping.symbol_flags(sym);
+        let declaration = m.closures.declarations.get(&sym).copied();
+        if declaration.is_some() && flags.is_variable() {
+            return unsupported(
+                scoping.symbol_span(sym),
+                "a variable with the same name as a function declaration",
+            );
+        }
+        if let Some(&owner) = m.closures.self_names.get(&sym) {
+            m.bindings.insert(sym, Binding::SelfName { owner });
+            continue;
+        }
+        if declaration.is_none() && (flags.is_function() || !flags.is_variable()) {
+            continue;
+        }
+        let owner_scope = scoping
+            .scope_ancestors(scoping.symbol_scope_id(sym))
+            .find(|&s| {
+                let flags = scoping.scope_flags(s);
+                flags.is_function() || flags.is_top()
+            })
+            .expect("script or function");
+        if c.erased_scopes.contains(&owner_scope) {
+            continue;
+        }
+        let Some(&owner) = owners.get(&owner_scope) else {
+            return unsupported(scoping.symbol_span(sym), "bindings in unsupported syntax");
+        };
+        let lexical =
+            declaration.is_none() && (flags.is_block_scoped() || flags.is_const_variable());
+        let konst = flags.is_const_variable();
+        let decl_end = m.closures.decl_ends.get(&sym).copied().unwrap_or(u32::MAX);
+        let b = if owner == 0 && scoping.symbol_scope_id(sym) == root {
+            Binding::Global {
+                name: format!("g_{}_{}", sanitize(scoping.symbol_name(sym)), sym.index()),
+                lexical,
+                konst,
+            }
+        } else {
+            Binding::Local {
+                owner,
+                lexical,
+                konst,
+                decl_end,
+            }
+        };
+        m.bindings.insert(sym, b);
+    }
+
+    // A direct call to a capturing declaration passes its function object as
+    // the hidden environment argument. Such a call can itself make its caller
+    // capture a declaration, so propagate until no new captures are found.
+    loop {
+        let mut changed = false;
+        for &(user, sym, usage) in &c.uses {
+            if let Some(&target) = m.closures.declarations.get(&sym) {
+                if !scoping.symbol_is_mutated(sym) {
+                    match usage {
+                        Use::Typeof => continue,
+                        Use::Call if user == target || m.fns[target].captures.is_empty() => {
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+                m.closures.materialized.insert(target);
+            }
+            let Some(owner) = m.bindings.get(&sym).and_then(Binding::owner) else {
+                continue;
+            };
+            let mut child = user;
+            while child != owner {
+                debug_assert_ne!(child, 0, "resolved local must be in an enclosing function");
+                if !m.fns[child].captures.contains(&sym) {
+                    m.fns[child].captures.push(sym);
+                    changed = true;
+                }
+                let creator = &m.fns[child];
+                if creator.parent == owner && !m.closures.self_names.contains_key(&sym) {
+                    let start = if creator.declaration {
+                        0
+                    } else {
+                        creator.node.span().start
+                    };
+                    let uninitialized = match &m.bindings[&sym] {
+                        Binding::Local {
+                            lexical: true,
+                            decl_end,
+                            ..
+                        } => start < *decl_end,
+                        _ => c
+                            .var_inits
+                            .get(&sym)
+                            .is_some_and(|&(end, direct)| !direct || start < end),
+                    };
+                    if scoping.symbol_is_mutated(sym)
+                        || uninitialized
+                        || (creator.declaration && m.closures.declarations.contains_key(&sym))
+                    {
+                        m.closures.cells.insert(sym);
+                    }
+                }
+                child = creator.parent;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    for f in &mut m.fns {
+        f.captures.sort_by_key(|sym| sym.index());
+    }
+    // Unmaterialized declarations need no storage at all.
+    m.bindings.retain(|sym, _| {
+        m.closures
+            .declarations
+            .get(sym)
+            .is_none_or(|f| m.closures.materialized.contains(f))
+    });
+    let mut globals: Vec<_> = m
+        .bindings
+        .iter()
+        .filter_map(|(sym, b)| {
+            if let Binding::Global { name, .. } = b {
+                Some((sym.index(), name.clone()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    globals.sort_by_key(|(sym, _)| *sym);
+    m.globals = globals.into_iter().map(|(_, name)| name).collect();
+    Ok(m)
+}
+
+impl Collector<'_, '_> {
+    fn mark_direct(&mut self, stmts: &[Statement<'_>]) {
+        for s in stmts {
+            match s {
+                Statement::FunctionDeclaration(f) => {
+                    self.direct_decls.insert(f.span.start);
+                }
+                Statement::VariableDeclaration(d) if d.kind == VariableDeclarationKind::Var => {
+                    for item in &d.declarations {
+                        self.direct_vars.insert(item.span.start);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn record(&mut self, id: &IdentifierReference<'_>, usage: Use) {
+        if let Some(reference) = id.reference_id.get().map(|r| self.scoping.get_reference(r))
+            && reference.is_value()
+            && let Some(sym) = reference.symbol_id()
+        {
+            self.uses.push((self.owner, sym, usage));
+        }
+    }
+}
+
+impl<'a> Visit<'a> for Collector<'a, '_> {
+    fn visit_function(&mut self, f: &Function<'a>, flags: ScopeFlags) {
+        let f = self.alloc(f);
+        let Some(body) = &f.body else {
+            if let Some(scope) = f.scope_id.get() {
+                self.erased_scopes.insert(scope);
+            }
+            return;
+        };
+        if f.r#async || f.generator {
+            self.error = unsupported(f.span, "generators and async functions");
+            return;
+        }
+        let declaration = f.r#type == FunctionType::FunctionDeclaration;
+        if declaration && !self.direct_decls.contains(&f.span.start) {
+            self.error = unsupported(f.span, "function declarations inside blocks");
+            return;
+        }
+        let scope = f.scope_id.get().expect("semantic ran");
+        let index = self.fns.len();
+        let id = f.id.as_ref().and_then(|id| id.symbol_id.get());
+        let name = f.id.as_ref().map_or("", |id| id.name.as_str());
+        let symbol = if declaration {
+            let sym = id.expect("named declaration");
+            let symbol = format!("tsjs_{}_{}", sanitize(name), sym.index());
+            if let Some(previous) = self.closures.declarations.insert(sym, index) {
+                self.fns[previous].symbol = format!("{symbol}_shadowed{index}");
+            }
+            symbol
+        } else {
+            self.closures.expressions.insert(f.span.start, index);
+            format!("tsjs_closure.{index}")
+        };
+        let self_name = id.filter(|_| !declaration);
+        if let Some(sym) = self_name {
+            self.closures.self_names.insert(sym, index);
+        }
+        self.fns.push(FnInfo {
+            node: FunctionNode::Ordinary(f),
+            scope,
+            symbol,
+            name,
+            parent: self.owner,
+            declaration,
+            self_name,
+            captures: vec![],
+        });
+        self.mark_direct(&body.statements);
+        let outer = std::mem::replace(&mut self.owner, index);
+        walk::walk_function(self, f, flags);
+        self.owner = outer;
+    }
+
+    fn visit_arrow_function_expression(&mut self, f: &ArrowFunctionExpression<'a>) {
+        let f = self.alloc(f);
+        if f.r#async {
+            self.error = unsupported(f.span, "async arrow functions");
+            return;
+        }
+        let index = self.fns.len();
+        self.closures.expressions.insert(f.span.start, index);
+        self.fns.push(FnInfo {
+            node: FunctionNode::Arrow(f),
+            scope: f.scope_id.get().expect("semantic ran"),
+            symbol: format!("tsjs_closure.{index}"),
+            name: "",
+            parent: self.owner,
+            declaration: false,
+            self_name: None,
+            captures: vec![],
+        });
+        if let ArrowFunctionBody::FunctionBody(body) = &f.body {
+            self.mark_direct(&body.statements);
+        }
+        let outer = std::mem::replace(&mut self.owner, index);
+        walk::walk_arrow_function_expression(self, f);
+        self.owner = outer;
+    }
+
+    fn visit_variable_declaration(&mut self, d: &VariableDeclaration<'a>) {
+        if d.declare {
+            self.error = unsupported(d.span, "ambient (`declare`) variables");
+            return;
+        }
+        if d.kind == VariableDeclarationKind::Var {
+            for item in &d.declarations {
+                if let BindingPattern::BindingIdentifier(id) = &item.id
+                    && let Some(sym) = id.symbol_id.get()
+                    && item.init.is_some()
+                {
+                    self.var_inits
+                        .entry(sym)
+                        .and_modify(|init| init.1 = false)
+                        .or_insert((item.span.end, self.direct_vars.contains(&item.span.start)));
+                }
+            }
+        }
+        walk::walk_variable_declaration(self, d);
+    }
+
+    fn visit_variable_declarator(&mut self, d: &VariableDeclarator<'a>) {
+        if let BindingPattern::BindingIdentifier(id) = &d.id
+            && let Some(sym) = id.symbol_id.get()
+        {
+            self.closures.decl_ends.insert(sym, d.span.end);
+        }
+        walk::walk_variable_declarator(self, d);
+    }
+
+    fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {
+        self.record(id, Use::Value);
+    }
+
+    fn visit_call_expression(&mut self, c: &CallExpression<'a>) {
+        if let Expression::Identifier(id) = unwrap(&c.callee) {
+            self.record(id, Use::Call);
+            self.visit_arguments(&c.arguments);
+        } else {
+            walk::walk_call_expression(self, c);
+        }
+    }
+
+    fn visit_unary_expression(&mut self, u: &UnaryExpression<'a>) {
+        if u.operator == UnaryOperator::Typeof
+            && let Expression::Identifier(id) = unwrap(&u.argument)
+        {
+            self.record(id, Use::Typeof);
+        } else {
+            walk::walk_unary_expression(self, u);
+        }
+    }
+}

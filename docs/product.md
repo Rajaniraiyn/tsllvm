@@ -84,3 +84,22 @@ Exporting goes the other way. In a `staticlib`/`cdylib`, exported functions with
 - The backend is C++ against LLVM/MLIR 23, statically linked into the release binary so `tsllvm` is a single file.
 - The runtime ships inside the binary as bitcode **(now)**.
 - Which language goes where is decided by what each part needs from LLVM (`docs/building.md`, "Which language for what").
+
+## First-class functions and closures (now)
+
+Ordinary function expressions, arrows and supported function declarations can
+be passed, returned and called as values. Calls to known, unreassigned
+declarations are direct. Missing arguments are `undefined` and excess
+arguments are evaluated before the call. Parameters must be simple identifiers.
+
+Each function object has a native entry point, an environment, and name and
+arity metadata. Captures copy values when the binding cannot change or be
+observed before initialization. Shared bindings that can change use cells.
+A classic `for (let …)` creates new bindings before the first test and
+before each update. Reads through a captured lexical binding enforce the
+temporal dead zone.
+
+Function properties (including `.name` and `.length`), `new`, `this`, the
+`arguments` object, default/rest/destructured parameters, async functions
+and generators are unsupported. Heap allocations for function objects and
+cells live until process exit. Reclamation comes with the heap milestone.

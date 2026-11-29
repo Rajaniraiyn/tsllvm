@@ -12,6 +12,7 @@
 #include "mlir/Conversion/LLVMCommon/ConversionTarget.h"
 #include "mlir/Conversion/LLVMCommon/TypeConverter.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
+#include "mlir/Interfaces/FunctionInterfaces.h"
 #include "mlir/Transforms/DialectConversion.h"
 #include "llvm/ADT/StringMap.h"
 
@@ -100,6 +101,13 @@ struct Runtime {
     }
     return LLVM::AddressOfOp::create(b, loc, global);
   }
+
+  Value stringValue(OpBuilder &b, Location loc, StringRef bytes) {
+    Value cache = cacheSlot(b, loc);
+    Value data = bytesPtr(b, loc, bytes);
+    Value len = constI64(b, loc, bytes.size());
+    return call(b, loc, "tsllvm_rt_string_lit", i64(), {cache, data, len});
+  }
 };
 
 template <typename OpTy> struct RtPattern : OpConversionPattern<OpTy> {
@@ -148,13 +156,7 @@ struct StringLowering : RtPattern<dyn::StringOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::StringOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    Location loc = op.getLoc();
-    StringRef bytes = op.getValue();
-    Value cache = rt.cacheSlot(rw, loc);
-    Value data = rt.bytesPtr(rw, loc, bytes);
-    Value len = rt.constI64(rw, loc, bytes.size());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_string_lit", rt.i64(),
-                             {cache, data, len}));
+    rw.replaceOp(op, rt.stringValue(rw, op.getLoc(), op.getValue()));
     return success();
   }
 };
@@ -321,6 +323,8 @@ struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
   }
 };
 
+#include "ClosureLowering.inc"
+
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
   explicit DynToLLVMPass(bool useJscEncoding = false)
       : useJscEncoding(useJscEncoding) {}
@@ -337,6 +341,10 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       return LLVM::LLVMPointerType::get(t.getContext());
     });
 
+    converter.addConversion([](dyn::ArgsType t) -> Type {
+      return LLVM::LLVMPointerType::get(t.getContext());
+    });
+
     LLVMConversionTarget target(*ctx);
     target.addLegalOp<ModuleOp>();
 
@@ -345,14 +353,15 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
     arith::populateArithToLLVMConversionPatterns(converter, patterns);
-    patterns.add<ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
-                 ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
-                 ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering,
-                 NumberLowering, StringLowering, BinaryLowering, UnaryLowering,
-                 TruthyLowering, IsNullishLowering, LocalLowering,
-                 GlobalLowering, GlobalRefLowering, LoadLowering, StoreLowering,
-                 CheckInitLowering, PrintLowering, ThrowErrorLowering>(
-        converter, ctx, rt);
+    patterns
+        .add<ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
+             ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
+             ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering,
+             NumberLowering, StringLowering, BinaryLowering, UnaryLowering,
+             TruthyLowering, IsNullishLowering, LocalLowering, GlobalLowering,
+             GlobalRefLowering, LoadLowering, StoreLowering, CheckInitLowering,
+             PrintLowering, ThrowErrorLowering, CellLowering, ClosureLowering,
+             CaptureLowering, CallLowering, ArgLowering>(converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

@@ -26,4 +26,12 @@ def Dyn_RefType : Dyn_Type<"Ref", "ref"> {
   }];
 }
 
+def Dyn_ArgsType : Dyn_Type<"Args", "args"> {
+  let summary = "Borrowed native call arguments";
+  let description = [{
+    A pointer to the argument vector, valid for the duration of a call.
+    Its length is passed as a separate i64 operand.
+  }];
+}
+
 #endif // TSLLVM_DIALECT_DYN_DYNTYPES_TD

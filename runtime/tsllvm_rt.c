@@ -1,11 +1,10 @@
-// tsllvm runtime (M1): primitive values, strings, operators, console.log.
+// tsllvm runtime: primitives, functions, operators and console.log.
 //
 // Semantics follow ECMA-262 for the abstract operations used here
 // (ToNumber, ToString, ToBoolean, ToInt32, IsLessThan, IsLooselyEqual, ...)
-// restricted to primitive values; objects arrive in a later milestone.
-// console.log follows Node.js util.format / util.inspect for primitives.
-//
-// Memory: strings are never freed yet. Reference counting lands in M3.
+// for the supported types. Property access and general objects come later.
+// Heap allocations are reclaimed when the process exits until the heap
+// milestone.
 
 #include "tsllvm_rt.h"
 
@@ -34,11 +33,27 @@ RT_INLINE bool is_num(tsv v) {
 #endif
 }
 
+#if TSV_USE_JSC
+RT_INLINE bool is_heap_kind(tsv v, tsheapkind kind) {
+  if (v < TSV_JSC_HEAP_START || v > TSV_POINTER_MASK)
+    return false;
+  return ((const tsheapheader *)(uintptr_t)v)->kind == kind;
+}
+#endif
+
 RT_INLINE bool is_str(tsv v) {
 #if TSV_USE_JSC
-  return v >= TSV_JSC_HEAP_START && v <= TSV_POINTER_MASK;
+  return is_heap_kind(v, TSV_HEAP_STRING);
 #else
   return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_STRING;
+#endif
+}
+
+RT_INLINE bool is_function(tsv v) {
+#if TSV_USE_JSC
+  return is_heap_kind(v, TSV_HEAP_FUNCTION);
+#else
+  return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_FUNCTION;
 #endif
 }
 
@@ -90,22 +105,113 @@ static void *xrealloc(void *p, size_t n) {
   return p;
 }
 
+static void *heap_alloc(size_t size) {
+  void *p = malloc(size);
+  if (!p)
+    fatal("out of memory");
+  if ((uintptr_t)p & ~TSV_POINTER_MASK)
+    fatal("heap pointer outside the 48-bit value payload");
+#if TSV_USE_JSC
+  if ((uintptr_t)p < TSV_JSC_HEAP_START)
+    fatal("heap pointer in the immediate value range");
+#endif
+  return p;
+}
+
+//===----------------------------------------------------------------------===//
+// Functions
+//===----------------------------------------------------------------------===//
+
+typedef tsv (*tscode)(tsv self, const tsv *args, uint64_t count);
+
+typedef union {
+  tsv value;
+  tsv *ref;
+} tscapture;
+
+typedef struct {
+  tsheapheader header;
+  tscode code;
+  tsv name;
+  tsv source;
+  uint64_t arity;
+  bool ordinary;
+  uint64_t count;
+  tscapture captures[];
+} tsfunction;
+
+RT_INLINE tsfunction *as_function(tsv v) {
+#if !TSV_USE_JSC
+  v &= TSV_POINTER_MASK;
+#endif
+  return (tsfunction *)(uintptr_t)v;
+}
+
+tsv *tsllvm_rt_cell(tsv initial) {
+  tsv *cell = heap_alloc(sizeof *cell);
+  *cell = initial;
+  return cell;
+}
+
+tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
+                      int32_t ordinary, uint64_t count) {
+  if (count > (SIZE_MAX - sizeof(tsfunction)) / sizeof(tscapture))
+    fatal("closure environment too large");
+  tsfunction *fn = heap_alloc(sizeof *fn + count * sizeof(tscapture));
+  fn->header.kind = TSV_HEAP_FUNCTION;
+  fn->code = code;
+  fn->name = name;
+  fn->source = source;
+  fn->arity = arity;
+  fn->ordinary = ordinary != 0;
+  fn->count = count;
+  tsv v = (uintptr_t)fn;
+#if !TSV_USE_JSC
+  v |= TSV_NANBOX_FUNCTION;
+#endif
+  return v;
+}
+
+RT_INLINE tscapture *capture_slot(tsv v, uint64_t index) {
+  if (!is_function(v) || index >= as_function(v)->count)
+    fatal("invalid native closure environment access");
+  return &as_function(v)->captures[index];
+}
+
+void tsllvm_rt_capture_set_value(tsv fn, uint64_t index, tsv value) {
+  capture_slot(fn, index)->value = value;
+}
+
+void tsllvm_rt_capture_set_ref(tsv fn, uint64_t index, tsv *ref) {
+  capture_slot(fn, index)->ref = ref;
+}
+
+tsv tsllvm_rt_capture_value(tsv fn, uint64_t index) {
+  return capture_slot(fn, index)->value;
+}
+
+tsv *tsllvm_rt_capture_ref(tsv fn, uint64_t index) {
+  return capture_slot(fn, index)->ref;
+}
+
+tsv tsllvm_rt_call(tsv callee, const tsv *args, uint64_t count) {
+  if (!is_function(callee))
+    tsllvm_rt_throw_error("TypeError", 9, "Value is not a function", 23);
+  return as_function(callee)->code(callee, args, count);
+}
+
+tsv tsllvm_rt_arg(const tsv *args, uint64_t count, uint64_t index) {
+  return index < count ? args[index] : TSV_UNDEFINED;
+}
+
 //===----------------------------------------------------------------------===//
 // Strings
 //===----------------------------------------------------------------------===//
 
 static tsstr *str_alloc(uint32_t len) {
-  tsstr *s = malloc(sizeof(tsstr) + (size_t)len * sizeof(uint16_t));
-  if (!s)
-    fatal("out of memory");
-  if ((uintptr_t)s & ~TSV_POINTER_MASK)
-    fatal("heap pointer outside the 48-bit value payload");
-#if TSV_USE_JSC
-  if ((uintptr_t)s < TSV_JSC_HEAP_START)
-    fatal("heap pointer in the immediate value range");
-#endif
+  tsstr *s = heap_alloc(sizeof(tsstr) + (size_t)len * sizeof(uint16_t));
+  s->header.kind = TSV_HEAP_STRING;
   s->len = len;
-  s->hash = 0;
   return s;
 }
 
@@ -209,6 +315,7 @@ STATIC_STR(s_number, "number")
 STATIC_STR(s_string, "string")
 STATIC_STR(s_boolean, "boolean")
 STATIC_STR(s_object, "object")
+STATIC_STR(s_function, "function")
 
 //===----------------------------------------------------------------------===//
 // Number -> string
@@ -516,6 +623,8 @@ static tsstr *num_to_str(double d) {
 }
 
 static tsstr *to_string(tsv v) {
+  if (is_function(v))
+    return as_str(as_function(v)->source);
   if (is_str(v))
     return as_str(v);
   if (is_num(v))
@@ -539,7 +648,7 @@ RT_INLINE bool truthy(tsv v) {
   }
   if (is_str(v))
     return as_str(v)->len != 0;
-  return v == TSV_TRUE;
+  return v == TSV_TRUE || is_function(v);
 }
 
 static int32_t to_int32(double d) {
@@ -581,7 +690,7 @@ tsv tsllvm_rt_check_init(tsv v, const char *name, int64_t len) {
 }
 
 static RT_COLD tsv add_slow(tsv a, tsv b) {
-  if (is_str(a) || is_str(b))
+  if (is_str(a) || is_str(b) || is_function(a) || is_function(b))
     return from_str(str_concat(to_string(a), to_string(b)));
   return from_d(to_number(a) + to_number(b));
 }
@@ -618,6 +727,10 @@ INT_BINOP(shr, (uint32_t)x >> ((uint32_t)y & 31))
 
 /// IsLessThan: 1 true, 0 false, -1 undefined (NaN involved).
 static int less_than(tsv a, tsv b) {
+  if (is_function(a))
+    a = as_function(a)->source;
+  if (is_function(b))
+    b = as_function(b)->source;
   if (is_str(a) && is_str(b))
     return str_cmp(as_str(a), as_str(b)) < 0;
   double x = to_number(a), y = to_number(b);
@@ -655,6 +768,13 @@ static bool loose_eq(tsv a, tsv b) {
   bool b_nullish = b == TSV_NULL || b == TSV_UNDEFINED;
   if (a_nullish || b_nullish)
     return a_nullish && b_nullish;
+  if (is_function(a) || is_function(b)) {
+    if (is_function(a) && is_function(b))
+      return false; // Object identity was checked above.
+    if (is_function(a))
+      return loose_eq(as_function(a)->source, b);
+    return loose_eq(a, as_function(b)->source);
+  }
   if (a == TSV_TRUE || a == TSV_FALSE)
     return loose_eq(from_d(a == TSV_TRUE), b);
   if (b == TSV_TRUE || b == TSV_FALSE)
@@ -679,6 +799,8 @@ tsv tsllvm_rt_unary_bitnot(tsv a) {
 tsv tsllvm_rt_unary_tostring(tsv a) { return from_str(to_string(a)); }
 
 tsv tsllvm_rt_unary_typeof(tsv a) {
+  if (is_function(a))
+    return from_str(s_function());
   if (is_num(a))
     return from_str(s_number());
   if (is_str(a))
@@ -803,8 +925,39 @@ static void put_inspect_string(tsstr *s) {
   put_unit(quote);
 }
 
+static void put_function_label(tsfunction *fn) {
+  tsstr *name = as_str(fn->name);
+  if (name->len) {
+    put_cstr("[Function: ");
+    put_str(name);
+    put_unit(']');
+  } else {
+    put_cstr("[Function (anonymous)]");
+  }
+}
+
+static void put_inspect_function(tsfunction *fn, bool show_hidden) {
+  if (show_hidden && fn->ordinary)
+    put_cstr("<ref *1> ");
+  put_function_label(fn);
+  if (!show_hidden)
+    return;
+
+  // Node exposes an ordinary function's constructor cycle in %o.
+  put_cstr(fn->ordinary ? " {\n  [length]: " : " { [length]: ");
+  put_number((double)fn->arity);
+  put_cstr(fn->ordinary ? ",\n  [name]: " : ", [name]: ");
+  put_inspect_string(as_str(fn->name));
+  if (fn->ordinary)
+    put_cstr(",\n  [prototype]: { [constructor]: [Circular *1] }\n}");
+  else
+    put_cstr(" }");
+}
+
 static void put_inspect(tsv v) {
-  if (is_num(v))
+  if (is_function(v))
+    put_inspect_function(as_function(v), false);
+  else if (is_num(v))
     put_number(to_d(v));
   else if (is_str(v))
     put_inspect_string(as_str(v));
@@ -814,6 +967,10 @@ static void put_inspect(tsv v) {
 
 /// JSON.stringify for primitives (QuoteJSONString for strings).
 static void put_json(tsv v) {
+  if (is_function(v)) {
+    put_str(s_undefined());
+    return;
+  }
   if (is_num(v)) {
     double d = to_d(v);
     if (!isfinite(d))
@@ -1002,7 +1159,10 @@ void tsllvm_rt_print_end(void) {
           } else if (c == 'j') {
             put_json(arg);
           } else if (c == 'o' || c == 'O') {
-            put_inspect(arg);
+            if (is_function(arg))
+              put_inspect_function(as_function(arg), c == 'o');
+            else
+              put_inspect(arg);
           }
           last = i + 1;
           break;
