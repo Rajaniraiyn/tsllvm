@@ -127,3 +127,37 @@ console.log(snapshotted.source, RegExp("a"));
 console.log(new RegExp("value").value);
 globalThis.RegExp = original;
 console.log(new RegExp("a") instanceof RegExp, "a".search(/a/));
+
+const stringMatch = String.prototype.match;
+String.prototype.match = function (pattern) {
+  return this + ":" + pattern.source;
+};
+console.log("a".match(/b/), stringMatch.call("ba", /a/)[0]);
+String.prototype.match = stringMatch;
+
+const flagOrder = {
+  get flags() {
+    console.log("flags first");
+    return "g";
+  },
+  get [Symbol.match]() {
+    console.log("is regexp");
+    return true;
+  },
+  get [Symbol.matchAll]() {
+    console.log("method");
+    return value => "found " + value;
+  }
+};
+console.log("a".matchAll(flagOrder));
+
+const toClose = "aa".matchAll(/a/g);
+toClose.return = function () {
+  console.log("closed");
+  throw "close error";
+};
+try {
+  Array.from(toClose, () => { throw "mapper error"; });
+} catch (error) {
+  console.log(error === "mapper error");
+}

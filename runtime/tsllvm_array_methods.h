@@ -288,20 +288,23 @@ static tsv array_from(tsv self, tsv receiver, const tsv *args, uint64_t n,
     type_error("Cannot convert undefined or null to object");
     return TSV_EXCEPTION;
   }
-  uint64_t cache = 0;
-  tsv method =
-      tsllvm_rt_object_get(source, from_key(well_known_iterator()), &cache);
-  if (method == TSV_EXCEPTION)
-    return method;
-  if (!nullish(method)) {
-    if (!is_function(method)) {
-      type_error("Found non-callable @@iterator");
-      return TSV_EXCEPTION;
+  uint64_t iterator_slot;
+  tsv base = is_object(source) ? source : primitive_prototype(source);
+  tsobject *holder = lookup(base, well_known_iterator(), &iterator_slot);
+  if (holder) {
+    tsv method = get_own(holder, iterator_slot, source);
+    if (method == TSV_EXCEPTION)
+      return method;
+    if (!nullish(method)) {
+      if (!is_function(method)) {
+        type_error("Found non-callable @@iterator");
+        return TSV_EXCEPTION;
+      }
+      return array_from_iterator(receiver, source, method, mapper, this_arg);
     }
-    return array_from_iterator(receiver, source, method, mapper, this_arg);
   }
-  bool string = is_str(source);
-  bool iterable = string || has_array_iterator(source);
+  bool string = !holder && is_str(source);
+  bool iterable = !holder && (string || has_array_iterator(source));
   uint64_t length = 0;
   if (!iterable && !array_length_of(source, &length, "Array.from"))
     return TSV_EXCEPTION;

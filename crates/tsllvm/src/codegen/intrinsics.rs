@@ -96,6 +96,16 @@ pub(crate) fn observes_realm(
             }
         }
 
+        fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
+            if constructor_callee(&new.callee, self.scoping)
+                .is_some_and(|(_, constructor)| constructor.needs_compiled_matcher)
+            {
+                self.visit_arguments(&new.arguments);
+            } else {
+                walk::walk_new_expression(self, new);
+            }
+        }
+
         fn visit_this_expression(&mut self, _: &ThisExpression) {
             self.observes |= self.script || self.ordinary_depth != 0;
         }

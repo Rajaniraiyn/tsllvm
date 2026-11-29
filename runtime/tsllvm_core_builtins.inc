@@ -222,12 +222,6 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
 
-static tsv string_symbol_method(tsv value, tsstr *key,
-                                bool property_error_style);
-
-#include "tsllvm_intrinsic_array_results.inc"
-#include "tsllvm_regexp_protocol.inc"
-
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
@@ -241,6 +235,10 @@ static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 #undef CONSOLE
 #undef CONSTRUCTOR
 #undef METHOD
+
+#include "tsllvm_regexp_protocol.inc"
+
+#include "tsllvm_intrinsic_array_results.inc"
 
 static tsv builtin_constructor(tscode call, tscode construct, const char *name,
                                uint64_t arity, tsv prototype) {

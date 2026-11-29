@@ -1,7 +1,6 @@
 // RegExp and String protocol entries share native property and call dispatch.
 
-static tsv builtin_RegExp, builtin_IteratorPrototype,
-    builtin_RegExpStringIteratorPrototype;
+static tsv builtin_IteratorPrototype, builtin_RegExpStringIteratorPrototype;
 
 static tsv is_regexp_value(tsv value) {
   if (!is_object(value))
@@ -221,18 +220,18 @@ static tsv rx_match(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (!flags)
     return TSV_EXCEPTION;
   if (!rx_has_flag(flags, 'g'))
-    return rx_regexp_exec(receiver, input, true);
+    return rx_regexp_exec(receiver, input, RX_EXEC_ARRAY);
   if (!rx_set_index(receiver, from_d(0)))
     return TSV_EXCEPTION;
   bool unicode = rx_unicode_flags(flags);
   tsv array = TSV_NULL;
   for (;;) {
-    tsv result = rx_regexp_exec(receiver, input, true);
+    tsv result = rx_regexp_exec(receiver, input, RX_EXEC_TEXT);
     if (result == TSV_NULL)
       return array;
     if (result == TSV_EXCEPTION)
       return result;
-    tsstr *matched = rx_match_string(result);
+    tsstr *matched = is_str(result) ? as_str(result) : rx_match_string(result);
     if (!matched)
       return TSV_EXCEPTION;
     if (array == TSV_NULL)
@@ -253,14 +252,16 @@ static tsv rx_search(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (previous == TSV_EXCEPTION ||
       (!same_value(previous, from_d(0)) && !rx_set_index(receiver, from_d(0))))
     return TSV_EXCEPTION;
-  tsv result = rx_regexp_exec(receiver, input, true);
+  tsv result = rx_regexp_exec(receiver, input, RX_EXEC_INDEX);
   if (result == TSV_EXCEPTION)
     return result;
   tsv current = get_property(receiver, rx_last_index());
   if (current == TSV_EXCEPTION ||
       (!same_value(current, previous) && !rx_set_index(receiver, previous)))
     return TSV_EXCEPTION;
-  return result == TSV_NULL ? from_d(-1) : get_property(result, rx_index_key());
+  if (result == TSV_NULL)
+    return from_d(-1);
+  return is_num(result) ? result : get_property(result, rx_index_key());
 }
 
 typedef struct {
@@ -292,7 +293,8 @@ static tsv rx_iterator_next(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tsv value = TSV_UNDEFINED;
   bool done = iterator->done;
   if (!done) {
-    tsv result = rx_regexp_exec(iterator->matcher, iterator->input, true);
+    tsv result =
+        rx_regexp_exec(iterator->matcher, iterator->input, RX_EXEC_ARRAY);
     if (result == TSV_EXCEPTION)
       return result;
     if (result == TSV_NULL) {
@@ -382,7 +384,7 @@ static tsv rx_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (!maximum)
     return array;
   if (!input->len) {
-    tsv result = rx_regexp_exec(splitter, input, true);
+    tsv result = rx_regexp_exec(splitter, input, RX_EXEC_BOOLEAN);
     if (result == TSV_EXCEPTION)
       return result;
     return result == TSV_NULL ? tsllvm_rt_array_append(array, from_str(input))
@@ -393,7 +395,7 @@ static tsv rx_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
   while (search < input->len) {
     if (!rx_set_index(splitter, from_d(search)))
       return TSV_EXCEPTION;
-    tsv result = rx_regexp_exec(splitter, input, true);
+    tsv result = rx_regexp_exec(splitter, input, RX_EXEC_ARRAY);
     if (result == TSV_EXCEPTION)
       return result;
     uint64_t next = end;
@@ -638,7 +640,7 @@ static tsv rx_replace(tsv self, tsv receiver, const tsv *args, uint64_t n,
   size_t length = 0, capacity = 1;
   tsv status = TSV_EXCEPTION;
   do {
-    tsv result = rx_regexp_exec(receiver, input, true);
+    tsv result = rx_regexp_exec(receiver, input, RX_EXEC_ARRAY);
     if (result == TSV_EXCEPTION)
       goto cleanup;
     if (result == TSV_NULL)

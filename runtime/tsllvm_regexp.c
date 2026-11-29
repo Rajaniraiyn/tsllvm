@@ -294,6 +294,10 @@ static tsstr *rx_flags_string(uint8_t bits) {
 }
 
 static tsstr *rx_slice(const tsstr *input, uint64_t start, uint64_t end) {
+  if (start == end)
+    return empty_string();
+  if (!start && end == input->len)
+    return (tsstr *)input;
   tsstr *value = str_alloc((uint32_t)(end - start));
   memcpy(value->units, input->units + start, (end - start) * sizeof(uint16_t));
   return value;
@@ -482,7 +486,15 @@ static tsv rx_result(const tsregexp *regexp, const rx_state *state,
   return result;
 }
 
-static tsv rx_builtin_exec(tsv receiver, const tsstr *input, bool materialize) {
+typedef enum {
+  RX_EXEC_BOOLEAN,
+  RX_EXEC_INDEX,
+  RX_EXEC_TEXT,
+  RX_EXEC_ARRAY
+} rx_exec_result;
+
+static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
+                           rx_exec_result mode) {
   tsregexp *regexp = as_regexp(receiver);
   tsv index = get_property(receiver, rx_last_index());
   if (index == TSV_EXCEPTION)
@@ -520,8 +532,22 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input, bool materialize) {
                                            from_d((double)state.regs[0]),
                                            1) == TSV_EXCEPTION)
         result = TSV_EXCEPTION;
-      else
-        result = materialize ? rx_result(regexp, &state, start) : TSV_TRUE;
+      else {
+        switch (mode) {
+        case RX_EXEC_BOOLEAN:
+          result = TSV_TRUE;
+          break;
+        case RX_EXEC_INDEX:
+          result = from_d(start);
+          break;
+        case RX_EXEC_TEXT:
+          result = from_str(rx_slice(input, start, state.regs[0]));
+          break;
+        case RX_EXEC_ARRAY:
+          result = rx_result(regexp, &state, start);
+          break;
+        }
+      }
       break;
     }
     if ((regexp->flags & RX_STICKY) || start == input->len)
@@ -550,16 +576,17 @@ static tsv rx_exec(tsv self, tsv receiver, const tsv *args, uint64_t n,
         ascii("Method RegExp.prototype.exec called on incompatible receiver "),
         diagnostic_value(receiver));
   tsstr *input = to_string(tsllvm_rt_arg(args, n, 0));
-  return input ? rx_builtin_exec(receiver, input, true) : TSV_EXCEPTION;
+  return input ? rx_builtin_exec(receiver, input, RX_EXEC_ARRAY)
+               : TSV_EXCEPTION;
 }
 
-static tsv rx_regexp_exec(tsv receiver, tsstr *input, bool materialize) {
+static tsv rx_regexp_exec(tsv receiver, tsstr *input, rx_exec_result mode) {
   tsv method = get_property(receiver, rx_exec_key());
   if (method == TSV_EXCEPTION)
     return method;
   if (is_regexp(receiver) &&
       (!is_function(method) || as_function(method)->code == rx_exec))
-    return rx_builtin_exec(receiver, input, materialize);
+    return rx_builtin_exec(receiver, input, mode);
   if (!is_function(method)) {
     return PROPERTY_ERROR(
         ascii("Method RegExp.prototype.exec called on incompatible receiver "),
@@ -585,7 +612,7 @@ static tsv rx_test(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tsstr *input = to_string(tsllvm_rt_arg(args, n, 0));
   if (!input)
     return TSV_EXCEPTION;
-  tsv result = rx_regexp_exec(receiver, input, false);
+  tsv result = rx_regexp_exec(receiver, input, RX_EXEC_BOOLEAN);
   return result == TSV_EXCEPTION ? result : from_bool(result != TSV_NULL);
 }
 

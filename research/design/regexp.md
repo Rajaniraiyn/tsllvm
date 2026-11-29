@@ -57,7 +57,8 @@ Getters and overrides therefore run before fallback string coercion.
 
 Match and replace advance empty global matches in UTF-16 code units or
 Unicode code points as specified. Search saves and restores the exact
-`lastIndex` value. MatchAll and split use species construction. The default
+`lastIndex` value. Global match and search use the native match text or
+offset directly after resolving the built-in exec method. MatchAll and split use species construction. The default
 species shares the existing native matcher when only wrapper flags change.
 MatchAll returns a lazy iterator with independent matching state. Array.from
 consumes it through the same iterator protocol it uses for user objects.
