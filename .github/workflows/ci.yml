@@ -118,6 +118,35 @@ jobs:
         run: |
           mise run bench -- --runs 7 --filter hinted-subtraction.js
           cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the corpus baseline only grows
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          baseline=conformance/corpus.txt
+          if git cat-file -e "$BASE_SHA:$baseline"; then
+            git show "$BASE_SHA:$baseline" > "$RUNNER_TEMP/corpus-base.txt"
+            removed=$(LC_ALL=C comm -23 \
+              <(sed '/^#/d; /^$/d' "$RUNNER_TEMP/corpus-base.txt" | LC_ALL=C sort -u) \
+              <(sed '/^#/d; /^$/d' "$baseline" | LC_ALL=C sort -u))
+            if [[ -n "$removed" ]]; then
+              printf 'Removed passing corpus programs:\n%s\n' "$removed"
+              exit 1
+            fi
+          fi
+      - name: Real-world compatibility corpus
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: mise run corpus
+      - name: Upload corpus reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-world-corpus
+          path: |
+            out/corpus.json
+            out/corpus.md
 
   test262-exec:
     needs: changes

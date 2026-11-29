@@ -70,7 +70,7 @@ run = ["node scripts/difftest.ts --hints all", "node scripts/difftest.ts --hints
 
 [tasks.ci]
 description = "Everything CI runs"
-depends = ["lint", "test", "test262", "test262:exec", "difftest:encodings"]
+depends = ["lint", "test", "test262", "test262:exec", "difftest:encodings", "corpus"]
 
 [tasks."difftest:encodings"]
 description = "Compare both value encodings against Node.js at -O2 and -O0"
@@ -84,3 +84,12 @@ run = [
 description = "Benchmark both value encodings against Node.js and Node.js --jitless"
 depends = ["build"]
 run = "node scripts/bench.ts"
+
+[tasks."corpus:fetch"]
+description = "Fetch and verify pinned real-world corpus sources"
+run = "node scripts/corpus-fetch.ts"
+
+[tasks.corpus]
+description = "Compare the real-world corpus against Node.js and check the passing baseline"
+depends = ["build"]
+run = "node scripts/corpus.ts"
