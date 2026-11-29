@@ -26,3 +26,17 @@ try {
 } catch (error) {
   console.log(error.name, error.message, target.toHex());
 }
+
+const exact = new Uint8Array(3);
+const paddedRead = exact.setFromBase64("YWJj ");
+console.log(paddedRead.read, paddedRead.written, exact.toHex());
+try {
+  exact.setFromBase64("eHl6!");
+} catch (error) {
+  console.log(error.name, error.message, exact.toHex());
+}
+try {
+  Uint8Array.fromBase64("YQ=", { lastChunkHandling: "strict" });
+} catch (error) {
+  console.log(error.name, error.message);
+}

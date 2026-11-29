@@ -68,8 +68,8 @@ static int base64_value(uint16_t ch, bool url) {
   return ch == (url ? '_' : '/') ? 63 : -1;
 }
 
-static uint64_t skip_base64_space(tsstr *input, uint64_t i) {
-  while (i < input->len) {
+static uint64_t skip_base64_space(tsstr *input, uint64_t i, uint64_t end) {
+  while (i < end) {
     uint16_t ch = input->units[i];
     if (ch != '\t' && ch != '\n' && ch != '\r' && ch != '\f' && ch != ' ')
       break;
@@ -78,13 +78,22 @@ static uint64_t skip_base64_space(tsstr *input, uint64_t i) {
   return i;
 }
 
-static bool base64_final(tsbyte_decode *result, uint8_t *out, unsigned bits,
-                         unsigned count, bool strict) {
+static bool base64_padding_end(tsstr *input, uint64_t i, uint64_t end) {
+  i = skip_base64_space(input, i, end);
+  if (i < end && input->units[i] == '=')
+    i = skip_base64_space(input, i + 1, end);
+  return i == end;
+}
+
+static bool base64_final(tsbyte_decode *result, uint8_t *out, uint64_t capacity,
+                         unsigned bits, unsigned count, bool strict) {
   unsigned unused = count == 2 ? 4 : 2;
   if (strict && (bits & ((1u << unused) - 1))) {
     result->error = base64_extra_bits;
     return false;
   }
+  if (capacity - result->written < count - 1)
+    return false;
   bits >>= unused;
   out[result->written++] = (uint8_t)(count == 2 ? bits : bits >> 8);
   if (count == 3)
@@ -96,10 +105,12 @@ static tsbyte_decode decode_base64(tsstr *input, uint8_t *out,
                                    uint64_t capacity,
                                    tsbase64_options options) {
   tsbyte_decode result = {0};
+  if (!capacity)
+    return result;
   uint64_t i = 0;
   unsigned bits = 0, count = 0;
-  while (result.written < capacity) {
-    i = skip_base64_space(input, i);
+  for (;;) {
+    i = skip_base64_space(input, i, input->len);
     if (i == input->len) {
       if (count && options.last == BASE64_STOP)
         break;
@@ -107,18 +118,31 @@ static tsbyte_decode decode_base64(tsstr *input, uint8_t *out,
         result.error = base64_incomplete;
         break;
       }
-      if (count)
-        base64_final(&result, out, bits, count, false);
-      result.read = i;
+      if (!count || base64_final(&result, out, capacity, bits, count, false))
+        result.read = i;
       break;
     }
     uint16_t ch = input->units[i++];
     if (ch == '=') {
-      i = skip_base64_space(input, i);
-      if (count == 2 && i == input->len && options.last == BASE64_STOP)
+      if (count == 1) {
+        // The bounded Node decoder can diagnose a one-character remainder
+        // at the end of its first scan before examining the rest of the input.
+        uint64_t scan = capacity / 3 * 4;
+        bool remainder = base64_padding_end(input, i, input->len) ||
+                         (i <= scan && scan < input->len &&
+                          base64_padding_end(input, i, scan));
+        result.error = remainder ? base64_incomplete : base64_invalid;
         break;
+      }
+      i = skip_base64_space(input, i, input->len);
+      if (count == 2 && i == input->len) {
+        if (options.last != BASE64_STOP)
+          result.error = options.last == BASE64_STRICT ? base64_incomplete
+                                                       : base64_invalid;
+        break;
+      }
       if (count == 2 && i < input->len && input->units[i] == '=')
-        i = skip_base64_space(input, i + 1);
+        i = skip_base64_space(input, i + 1, input->len);
       else if (count != 3) {
         result.error = base64_invalid;
         break;
@@ -127,7 +151,7 @@ static tsbyte_decode decode_base64(tsstr *input, uint8_t *out,
         result.error = base64_invalid;
         break;
       }
-      if (base64_final(&result, out, bits, count,
+      if (base64_final(&result, out, capacity, bits, count,
                        options.last == BASE64_STRICT))
         result.read = i;
       break;
@@ -137,10 +161,11 @@ static tsbyte_decode decode_base64(tsstr *input, uint8_t *out,
       result.error = base64_invalid;
       break;
     }
-    if (count && capacity - result.written < count)
-      break;
     bits = (bits << 6) | (unsigned)value;
     if (++count == 4) {
+      // Node validates a complete chunk before reporting a full destination.
+      if (capacity - result.written < 3)
+        break;
       out[result.written++] = (uint8_t)(bits >> 16);
       out[result.written++] = (uint8_t)(bits >> 8);
       out[result.written++] = (uint8_t)bits;
