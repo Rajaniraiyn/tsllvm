@@ -4,7 +4,9 @@ use oxc_syntax::scope::ScopeFlags;
 
 use super::*;
 
-use crate::modules::builtins::{Constructor, Intrinsic, console_method, global_constructor, global_namespace};
+use crate::modules::builtins::{
+    Constructor, Intrinsic, console_method, global_constructor, global_namespace,
+};
 
 pub(super) fn realm_binding(name: &str) -> bool {
     matches!(
@@ -257,7 +259,9 @@ impl FnGen<'_, '_, '_> {
                 let value = g.native_intrinsic_call(id, args);
                 if name == "BigInt" {
                     g.flow.seed(g.value_flow(&value), Fact::BigInt);
-                } else if name == "Object" && let Some(arg) = args.first() {
+                } else if name == "Object"
+                    && let Some(arg) = args.first()
+                {
                     g.propagate_boxed_bigint(arg, &value);
                 }
                 Ok(value)
