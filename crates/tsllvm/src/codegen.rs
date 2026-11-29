@@ -15,6 +15,7 @@ mod annex_b;
 mod arguments;
 mod arrays;
 mod bigint;
+mod binary_loops;
 mod classes;
 mod closures;
 mod commonjs;
@@ -1208,6 +1209,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn for_loop(&mut self, f: &ForStatement<'_>, labels: Vec<String>) -> Result<()> {
+        let binary_join = self.binary_loop_guard(f)?;
         let mut iteration_cells = Vec::new();
         match &f.init {
             None => {}
@@ -1269,6 +1271,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
         self.branch_to_iteration(&cond, &iteration_cells);
         self.start(&exit);
+        if let Some(join) = binary_join {
+            self.jump(&join);
+            self.start(&join);
+        }
         Ok(())
     }
 

@@ -334,6 +334,8 @@ static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
 static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
   if (i == LENGTH_SLOT)
     return from_d(((tsarray *)obj)->length);
+  if (i & TYPED_ELEMENT_SLOT)
+    return typed_array_read((tsview *)obj, i & ~TYPED_ELEMENT_SLOT);
   if (i & ELEMENT_SLOT)
     return dense_get((tsarray *)obj, (uint32_t)i);
   const tsproperty *field = &fields_of(obj)[i];
@@ -351,7 +353,12 @@ static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
                                          TSV_UNDEFINED);
 }
 
+// A canonical numeric key stops prototype lookup at an integer-indexed
+// exotic even when the index is invalid.
+#define INTEGER_INDEX_BARRIER (UINT64_MAX - 1)
+
 static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
+  *index = MISSING_SLOT;
   for (; is_object(current);
        current = as_object(current)->properties.prototype) {
     if (is_function(current))
@@ -360,6 +367,11 @@ static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
     *index = own_slot(obj, key);
     if (*index != MISSING_SLOT)
       return obj;
+    double numeric;
+    if (is_typed_array(obj) && binary_numeric_key(key, &numeric)) {
+      *index = INTEGER_INDEX_BARRIER;
+      return NULL;
+    }
   }
   return NULL;
 }
@@ -858,6 +870,14 @@ static tsv property_error(const tsstr *const *parts, size_t count) {
                  sizeof((const tsstr *[]){__VA_ARGS__}) / sizeof(tsstr *))
 
 tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
+  if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
+      is_num(key)) {
+    tsview *view = (tsview *)as_object(receiver);
+    double index = to_d(key) + 0.0; // ToPropertyKey turns numeric -0 into "0".
+    return binary_valid_index(view, index)
+               ? typed_array_read(view, (uint64_t)index)
+               : TSV_UNDEFINED;
+  }
   if (nullish(receiver)) {
     tsstr *property =
         is_object(key) ? ascii("#<Object>") : diagnostic_value(key);
@@ -934,9 +954,21 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
   if (key == TSV_EXCEPTION)
     return key;
   tsstr *property = as_str(key);
+  if (is_plain_object(base) && is_typed_array(as_object(base))) {
+    double index;
+    tsview *view = (tsview *)as_object(base);
+    if (binary_numeric_key(property, &index)) {
+      if (base == receiver)
+        return typed_array_write(view, index, data) ? data : TSV_EXCEPTION;
+      if (!binary_valid_index(view, index))
+        return data;
+    }
+  }
   uint64_t i;
   tsobject *holder =
       lookup(is_object(base) ? base : primitive_prototype(base), property, &i);
+  if (!holder && i == INTEGER_INDEX_BARRIER)
+    return data;
   uint8_t flags = holder ? slot_flags(holder, i) : DATA_PROPERTY;
   if (is_str(base) && (str_eq(property, key_length()) ||
                        array_index(property) < as_str(base)->len))
@@ -958,6 +990,17 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
       return result == TSV_EXCEPTION ? result : data;
     }
   } else if (is_object(receiver) && (flags & WRITABLE)) {
+    if (is_typed_array(as_object(receiver))) {
+      double index;
+      tsview *view = (tsview *)as_object(receiver);
+      if (binary_numeric_key(property, &index)) {
+        if (binary_valid_index(view, index))
+          return typed_array_write(view, index, data) ? data : TSV_EXCEPTION;
+        if (strict)
+          return PROPERTY_ERROR(ascii("Cannot redefine property: "), property);
+        return data;
+      }
+    }
     if (is_function(receiver))
       init_function(receiver);
     tsobject *obj = as_object(receiver);
@@ -1033,6 +1076,12 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
 }
 
 tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
+  if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
+      is_num(key))
+    return typed_array_write((tsview *)as_object(receiver), to_d(key) + 0.0,
+                             data)
+               ? data
+               : TSV_EXCEPTION;
   return set_property(receiver, receiver, key, data, strict);
 }
 
@@ -1054,7 +1103,8 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
     tsobject *obj = as_object(receiver);
     uint64_t i = own_slot(obj, property);
     if (i != MISSING_SLOT) {
-      fixed = !(slot_flags(obj, i) & CONFIGURABLE);
+      fixed = (i & TYPED_ELEMENT_SLOT) != 0;
+      fixed |= !(slot_flags(obj, i) & CONFIGURABLE);
       if (!fixed && (i & ELEMENT_SLOT))
         element_delete((tsarray *)obj, (uint32_t)i);
       else if (!fixed) {
@@ -1070,6 +1120,11 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
     }
   }
   if (fixed && strict) {
+    if (is_plain_object(receiver) && is_typed_array(as_object(receiver))) {
+      const char *name = typed_array_name((tsview *)as_object(receiver));
+      return PROPERTY_ERROR(ascii("Cannot delete property '"), property,
+                            ascii("' of [object "), ascii(name), ascii("]"));
+    }
     tsstr *label = is_str(receiver)     ? ascii("[object String]")
                    : is_array(receiver) ? ascii("[object Array]")
                                         : diagnostic_value(receiver);
@@ -1171,13 +1226,19 @@ static int key_order(const void *left, const void *right) {
   return (left_slot > right_slot) - (left_slot < right_slot);
 }
 
-static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
-                                  uint32_t *count) {
+static tsorderedkey *ordered_keys_limited(tsobject *obj, bool enumerable_only,
+                                          uint32_t *count,
+                                          uint64_t typed_limit) {
   tsproperties *p = &obj->properties;
   const tsproperty *fields = fields_of(obj);
   *count = 0;
   tsarray *array = obj->header.kind == TSV_HEAP_ARRAY ? (tsarray *)obj : NULL;
-  size_t capacity = p->count + (array ? (size_t)array->extent + 1 : 0);
+  uint64_t typed_length =
+      is_typed_array(obj) ? typed_array_length((tsview *)obj) : 0;
+  if (typed_length > typed_limit)
+    typed_length = typed_limit;
+  size_t capacity =
+      p->count + (array ? (size_t)array->extent + 1 : typed_length);
   if (!capacity)
     return NULL;
   tsorderedkey *keys = xrealloc(NULL, capacity * sizeof *keys);
@@ -1188,6 +1249,8 @@ static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
     if (!enumerable_only)
       keys[(*count)++] = (tsorderedkey){key_length(), UINT32_MAX, LENGTH_SLOT};
   }
+  for (uint32_t i = 0; i < typed_length; i++)
+    keys[(*count)++] = (tsorderedkey){num_to_str(i), i, TYPED_ELEMENT_SLOT | i};
   for (uint32_t i = 0; i < p->count; i++) {
     if (!enumerable_only || (fields[i].flags & ENUMERABLE)) {
       tsstr *key = fields[i].key;
@@ -1197,6 +1260,12 @@ static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
   if (!obj->properties.module_namespace)
     qsort(keys, *count, sizeof *keys, key_order);
   return keys;
+}
+
+static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
+                                  uint32_t *count) {
+  return ordered_keys_limited(obj, enumerable_only, count,
+                              UINT32_MAX - obj->properties.count);
 }
 
 #include "tsllvm_binding.c"

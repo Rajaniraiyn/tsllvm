@@ -38,7 +38,10 @@ typedef enum {
   TSV_HEAP_GENERATOR,
   TSV_HEAP_BIGINT,
   TSV_HEAP_COLLECTION,
-  TSV_HEAP_COLLECTION_ITERATOR
+  TSV_HEAP_COLLECTION_ITERATOR,
+  TSV_HEAP_BUFFER,
+  TSV_HEAP_DATA_VIEW,
+  TSV_HEAP_TYPED_ARRAY
 } tsheapkind;
 
 typedef struct {
@@ -53,5 +56,7 @@ typedef struct tsstr {
   uint32_t len;
   uint16_t units[];
 } tsstr;
+
+uint8_t *tsllvm_rt_f64_span(tsv receiver, tsv initial, uint64_t count);
 
 #endif // TSLLVM_RT_H

@@ -266,9 +266,17 @@ static tsv set_array_length(tsarray *array, tsv value, bool strict) {
 
 #define ELEMENT_SLOT (UINT64_C(1) << 32)
 #define LENGTH_SLOT (UINT64_C(1) << 33)
+#define TYPED_ELEMENT_SLOT (UINT64_C(1) << 63)
 #define MISSING_SLOT UINT64_MAX
 
 static uint64_t own_slot(tsobject *obj, tsstr *key) {
+  if (is_typed_array(obj)) {
+    double index;
+    if (binary_numeric_key(key, &index))
+      return binary_valid_index((tsview *)obj, index)
+                 ? TYPED_ELEMENT_SLOT | (uint64_t)index
+                 : MISSING_SLOT;
+  }
   if (obj->header.kind == TSV_HEAP_ARRAY) {
     if (str_eq(key, key_length()))
       return LENGTH_SLOT;
@@ -283,7 +291,7 @@ static uint64_t own_slot(tsobject *obj, tsstr *key) {
 static uint8_t slot_flags(tsobject *obj, uint64_t slot) {
   if (slot == LENGTH_SLOT)
     return ((tsarray *)obj)->length_readonly ? 0 : WRITABLE;
-  if (slot & ELEMENT_SLOT)
+  if (slot & (ELEMENT_SLOT | TYPED_ELEMENT_SLOT))
     return DATA_PROPERTY;
   return fields_of(obj)[slot].flags;
 }

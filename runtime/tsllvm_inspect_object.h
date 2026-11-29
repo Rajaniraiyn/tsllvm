@@ -130,16 +130,27 @@ static void put_class_label(console_line *line, tsv value) {
   put_unit(line, ']');
 }
 
+typedef enum {
+  INSPECT_OWN,
+  INSPECT_BINARY_BYTES,
+  INSPECT_BINARY_LENGTH,
+  INSPECT_BINARY_OFFSET,
+  INSPECT_BINARY_BUFFER,
+  INSPECT_ELEMENT_SIZE,
+  INSPECT_ELEMENT_COUNT,
+} tsinspect_kind;
+
 typedef struct {
   tsorderedkey property;
-  uint32_t omitted;
+  uint64_t omitted;
+  tsinspect_kind kind;
   bool remaining;
 } tsinspect_entry;
 
 static tsinspect_entry *inspect_entries(tsobject *obj, bool hidden,
                                         uint32_t *count) {
   uint32_t keys_count;
-  tsorderedkey *keys = ordered_keys(obj, !hidden, &keys_count);
+  tsorderedkey *keys = ordered_keys_limited(obj, !hidden, &keys_count, 100);
   tsinspect_entry *entries =
       xrealloc(NULL, ((size_t)keys_count + 101) * sizeof *entries);
   uint32_t i = 0;
@@ -164,6 +175,28 @@ static tsinspect_entry *inspect_entries(tsobject *obj, bool hidden,
           (tsinspect_entry){.omitted = length - index, .remaining = true};
     while (i < keys_count && keys[i].index != UINT32_MAX)
       i++;
+  } else if (is_typed_array(obj)) {
+    uint64_t length = typed_array_length((tsview *)obj);
+    uint32_t shown = length > 100 ? 100 : (uint32_t)length;
+    for (; i < shown; i++)
+      entries[(*count)++] = (tsinspect_entry){.property = keys[i]};
+    if (length > shown)
+      entries[(*count)++] =
+          (tsinspect_entry){.omitted = length - shown, .remaining = true};
+    if (hidden) {
+      entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_ELEMENT_SIZE};
+      entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_ELEMENT_COUNT};
+      entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_LENGTH};
+      entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_OFFSET};
+      entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_BUFFER};
+    }
+  } else if (obj->header.kind == TSV_HEAP_BUFFER) {
+    entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_BYTES};
+    entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_LENGTH};
+  } else if (obj->header.kind == TSV_HEAP_DATA_VIEW) {
+    entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_LENGTH};
+    entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_OFFSET};
+    entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_BUFFER};
   }
   for (; i < keys_count; i++)
     entries[(*count)++] = (tsinspect_entry){.property = keys[i]};
@@ -380,6 +413,60 @@ static void inspect_child(console_line *line, tsv child,
   }
 }
 
+static void put_buffer_contents(console_line *line, tsbuffer *buffer) {
+  if (buffer->detached) {
+    put_cstr(line, "(detached)");
+    return;
+  }
+  static const char digits[] = "0123456789abcdef";
+  put_cstr(line, "[Uint8Contents]: <");
+  uint64_t shown = buffer->length > 100 ? 100 : buffer->length;
+  for (uint64_t i = 0; i < shown; i++) {
+    if (i)
+      put_unit(line, ' ');
+    uint8_t byte = buffer->bytes[i];
+    put_unit(line, digits[byte >> 4]);
+    put_unit(line, digits[byte & 15]);
+  }
+  if (buffer->length > shown) {
+    uint64_t more = buffer->length - shown;
+    put_cstr(line, " ... ");
+    put_number_raw(line, (double)more);
+    put_cstr(line, more == 1 ? " more byte" : " more bytes");
+  }
+  put_unit(line, '>');
+}
+
+static tsv inspect_binary_slot(console_line *line, tsobject *obj,
+                               tsinspect_kind kind) {
+  static const char *const names[] = {
+      [INSPECT_BINARY_LENGTH] = "[byteLength]: ",
+      [INSPECT_BINARY_OFFSET] = "[byteOffset]: ",
+      [INSPECT_BINARY_BUFFER] = "[buffer]: ",
+      [INSPECT_ELEMENT_SIZE] = "[BYTES_PER_ELEMENT]: ",
+      [INSPECT_ELEMENT_COUNT] = "[length]: ",
+  };
+  put_cstr(line, names[kind]);
+  if (obj->header.kind == TSV_HEAP_BUFFER)
+    return from_d((double)((tsbuffer *)obj)->length);
+  tsview *view = (tsview *)obj;
+  if (kind == INSPECT_BINARY_BUFFER)
+    return view->buffer;
+  if (kind == INSPECT_ELEMENT_SIZE)
+    return from_d(binary_element_size(view->type));
+  if (kind == INSPECT_ELEMENT_COUNT)
+    return from_d((double)typed_array_length(view));
+  uint64_t length;
+  bool valid = view_byte_length(view, &length);
+  if (kind == INSPECT_BINARY_OFFSET)
+    return valid ? from_d((double)view->offset) : TSV_UNDEFINED;
+  return from_d(
+      !valid ? 0
+      : is_typed_array(obj)
+          ? (double)(length - length % binary_element_size(view->type))
+          : (double)length);
+}
+
 static unsigned inspect_object(console_line *line, tsv value,
                                tsinspect_options *options,
                                tsinspect_frame *parent, unsigned depth) {
@@ -396,7 +483,10 @@ static unsigned inspect_object(console_line *line, tsv value,
   tsinspect_frame frame = {parent, value, 0};
   tsobject *obj = as_object(value);
   bool class = is_function(value) && as_function(value)->class;
-  bool array = is_array(value);
+  bool typed = is_typed_array(obj);
+  bool array = is_array(value) || typed;
+  bool data_view = obj->header.kind == TSV_HEAP_DATA_VIEW;
+  bool buffer = obj->header.kind == TSV_HEAP_BUFFER;
   bool null_proto =
       obj->properties.prototype == TSV_NULL && value != object_prototype;
   bool regexp =
@@ -449,6 +539,29 @@ static unsigned inspect_object(console_line *line, tsv value,
     }
   } else if (class) {
     put_class_label(line, value);
+  } else if (typed || data_view || buffer) {
+    const char *name = typed       ? typed_array_name((tsview *)obj)
+                       : data_view ? "DataView"
+                       : ((tsbuffer *)obj)->shared ? "SharedArrayBuffer"
+                                                   : "ArrayBuffer";
+    if (null_proto)
+      put_unit(line, '[');
+    if (label)
+      put_str(line, label);
+    else
+      put_cstr(line, name);
+    if (typed) {
+      put_unit(line, '(');
+      put_number_raw(line, (double)typed_array_length((tsview *)obj));
+      put_unit(line, ')');
+    }
+    if (null_proto) {
+      put_cstr(line, ": null prototype]");
+    } else if (label && !str_eq(label, ascii(name))) {
+      put_cstr(line, " [");
+      put_cstr(line, name);
+      put_unit(line, ']');
+    }
   } else if (array) {
     uint32_t length = ((tsarray *)obj)->length;
     if (null_proto) {
@@ -575,8 +688,16 @@ static unsigned inspect_object(console_line *line, tsv value,
         type_error("Cannot read properties of undefined (reading 'value')");
         break;
       }
-      uint8_t flags = entry->omitted ? 0 : slot_flags(obj, slot);
-      if (entry->omitted) {
+      uint8_t flags = entry->omitted || entry->kind ? 0 : slot_flags(obj, slot);
+      if (entry->kind) {
+        numeric = false;
+        if (entry->kind == INSPECT_BINARY_BYTES) {
+          put_buffer_contents(line, (tsbuffer *)obj);
+        } else {
+          tsv child = inspect_binary_slot(line, obj, entry->kind);
+          inspect_child(line, child, options, &frame, depth, &max_depth);
+        }
+      } else if (entry->omitted) {
         put_cstr(line, entry->remaining ? "... " : "<");
         put_number_raw(line, entry->omitted);
         put_cstr(line, entry->remaining ? " more item" : " empty item");
@@ -600,7 +721,7 @@ static unsigned inspect_object(console_line *line, tsv value,
           numeric = false;
         } else {
           tsv child = get_own(obj, slot, value);
-          numeric &= is_num(child);
+          numeric &= is_num(child) || (typed && is_bigint(child));
           if (child == TSV_EXCEPTION && obj->properties.module_namespace) {
             tsllvm_rt_take_exception();
             put_cstr(line, "<uninitialized>");
