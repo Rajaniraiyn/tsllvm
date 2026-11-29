@@ -41,9 +41,9 @@ RT_INLINE bool is_typed_array(tsobject *object) {
 
 static const char *typed_array_name(tsview *view);
 static bool binary_numeric_key(tsstr *key, double *index);
-static bool binary_valid_index(tsview *view, double index);
-static uint64_t typed_array_length(tsview *view);
-static tsv typed_array_read(tsview *view, uint64_t index);
+RT_INLINE bool binary_valid_index(tsview *view, double index);
+RT_INLINE uint64_t typed_array_length(tsview *view);
+RT_INLINE tsv typed_array_read(tsview *view, uint64_t index);
 static bool typed_array_write(tsview *view, double index, tsv value);
 static bool typed_array_iterator_length(tsv value, uint64_t *length);
 

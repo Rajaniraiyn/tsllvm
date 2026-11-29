@@ -45,3 +45,23 @@ try {
 let coerced = 0;
 a[50] = { valueOf() { coerced++; return 1; } };
 console.log(coerced, a[50], a[-0]);
+
+const derived = Object.create(a);
+derived[0] = 22;
+derived[5] = 99;
+console.log(derived[0], a[0], derived[5], Object.hasOwn(derived, 5));
+try {
+  new Uint32Array(buffer, 3);
+} catch (error) {
+  console.log(error.name, error.message);
+}
+try {
+  new DataView(buffer, 18);
+} catch (error) {
+  console.log(error.name, error.message);
+}
+try {
+  Float64Array(2);
+} catch (error) {
+  console.log(error.name, error.message);
+}

@@ -204,6 +204,15 @@ static bool codec_receiver(tsv value, const char *name) {
   return false;
 }
 
+static bool codec_length(tsv receiver, uint64_t *length, const char *name) {
+  tsview *view = (tsview *)as_object(receiver);
+  if (view_byte_length(view, length))
+    return true;
+  PROPERTY_ERROR(ascii("Cannot perform Uint8Array.prototype."), ascii(name),
+                 ascii(" on a detached or out-of-bounds ArrayBuffer"));
+  return false;
+}
+
 static tsv codec_decode(tsv receiver, tsv input, tsv options_arg, bool base64,
                         bool into, const char *name) {
   if (into && !codec_receiver(receiver, name))
@@ -218,7 +227,7 @@ static tsv codec_decode(tsv receiver, tsv input, tsv options_arg, bool base64,
   uint64_t capacity = string->len;
   uint8_t *out;
   if (into) {
-    if (!typed_array_validate(receiver, &capacity, name))
+    if (!codec_length(receiver, &capacity, name))
       return TSV_EXCEPTION;
     out = typed_array_address((tsview *)as_object(receiver), 0);
   } else {
@@ -258,7 +267,7 @@ static tsv codec_encode(tsv receiver, tsv input, bool base64,
   if (base64 && !read_base64_options(input, true, &options))
     return TSV_EXCEPTION;
   uint64_t length;
-  if (!typed_array_validate(receiver, &length, name))
+  if (!codec_length(receiver, &length, name))
     return TSV_EXCEPTION;
   uint64_t remainder = length % 3;
   uint64_t size = base64 ? ((length + 2) / 3) * 4 : length * 2;

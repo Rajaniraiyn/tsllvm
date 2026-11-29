@@ -334,9 +334,10 @@ static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
 static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
   if (i == LENGTH_SLOT)
     return from_d(((tsarray *)obj)->length);
+  if (i & TYPED_ELEMENT_SLOT)
+    return typed_array_read((tsview *)obj, i & ~TYPED_ELEMENT_SLOT);
   if (i & ELEMENT_SLOT)
-    return is_typed_array(obj) ? typed_array_read((tsview *)obj, (uint32_t)i)
-                               : dense_get((tsarray *)obj, (uint32_t)i);
+    return dense_get((tsarray *)obj, (uint32_t)i);
   const tsproperty *field = &fields_of(obj)[i];
   uint64_t bits = obj->properties.slots[i];
   if (field->flags & MAPPED)
@@ -868,20 +869,13 @@ static tsv property_error(const tsstr *const *parts, size_t count) {
   property_error((const tsstr *[]){__VA_ARGS__},                               \
                  sizeof((const tsstr *[]){__VA_ARGS__}) / sizeof(tsstr *))
 
-tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
+static __attribute__((noinline)) tsv object_get_generic(tsv receiver, tsv key,
+                                                        uint64_t *cache) {
   if (nullish(receiver)) {
     tsstr *property =
         is_object(key) ? ascii("#<Object>") : diagnostic_value(key);
     return property_type_error(receiver, property, "Cannot read properties of ",
                                " (reading '");
-  }
-  if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
-      is_num(key)) {
-    tsview *view = (tsview *)as_object(receiver);
-    double index = to_d(key) + 0.0; // ToPropertyKey turns numeric -0 into "0".
-    return binary_valid_index(view, index)
-               ? typed_array_read(view, (uint64_t)index)
-               : TSV_UNDEFINED;
   }
   key = tsllvm_rt_property_key(key);
   if (key == TSV_EXCEPTION)
@@ -918,6 +912,19 @@ tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
   return get_own(holder, i, receiver);
 }
 
+__attribute__((always_inline)) tsv tsllvm_rt_object_get(tsv receiver, tsv key,
+                                                        uint64_t *cache) {
+  if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
+      is_num(key)) {
+    tsview *view = (tsview *)as_object(receiver);
+    double index = to_d(key) + 0.0; // ToPropertyKey turns numeric -0 into "0".
+    return binary_valid_index(view, index)
+               ? typed_array_read(view, (uint64_t)index)
+               : TSV_UNDEFINED;
+  }
+  return object_get_generic(receiver, key, cache);
+}
+
 // Node snapshots only own CommonJS properties. A throwing getter supplies
 // undefined without aborting module evaluation.
 tsv tsllvm_rt_object_own_export(tsv exports, tsv key) {
@@ -949,11 +956,6 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
     return property_type_error(base, property, "Cannot set properties of ",
                                " (setting '");
   }
-  if (base == receiver && is_plain_object(base) &&
-      is_typed_array(as_object(base)) && is_num(key))
-    return typed_array_write((tsview *)as_object(base), to_d(key) + 0.0, data)
-               ? data
-               : TSV_EXCEPTION;
   key = tsllvm_rt_property_key(key);
   if (key == TSV_EXCEPTION)
     return key;
@@ -1079,7 +1081,15 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
   return data;
 }
 
-tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
+__attribute__((always_inline)) tsv tsllvm_rt_object_set(tsv receiver, tsv key,
+                                                        tsv data,
+                                                        uint64_t strict) {
+  if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
+      is_num(key))
+    return typed_array_write((tsview *)as_object(receiver), to_d(key) + 0.0,
+                             data)
+               ? data
+               : TSV_EXCEPTION;
   return set_property(receiver, receiver, key, data, strict);
 }
 
@@ -1101,7 +1111,7 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
     tsobject *obj = as_object(receiver);
     uint64_t i = own_slot(obj, property);
     if (i != MISSING_SLOT) {
-      fixed = is_typed_array(obj) && (i & ELEMENT_SLOT);
+      fixed = (i & TYPED_ELEMENT_SLOT) != 0;
       fixed |= !(slot_flags(obj, i) & CONFIGURABLE);
       if (!fixed && (i & ELEMENT_SLOT))
         element_delete((tsarray *)obj, (uint32_t)i);
@@ -1248,7 +1258,7 @@ static tsorderedkey *ordered_keys_limited(tsobject *obj, bool enumerable_only,
       keys[(*count)++] = (tsorderedkey){key_length(), UINT32_MAX, LENGTH_SLOT};
   }
   for (uint32_t i = 0; i < typed_length; i++)
-    keys[(*count)++] = (tsorderedkey){num_to_str(i), i, ELEMENT_SLOT | i};
+    keys[(*count)++] = (tsorderedkey){num_to_str(i), i, TYPED_ELEMENT_SLOT | i};
   for (uint32_t i = 0; i < p->count; i++) {
     if (!enumerable_only || (fields[i].flags & ENUMERABLE)) {
       tsstr *key = fields[i].key;

@@ -2,21 +2,25 @@
 // views retain its identity, so resizing and detaching affect every alias.
 static const struct {
   const char *name;
-  unsigned size;
+  unsigned shift;
 } binary_elements[BIN_TYPE_COUNT] = {
-    [BIN_INT8] = {"Int8Array", 1},
-    [BIN_UINT8] = {"Uint8Array", 1},
-    [BIN_UINT8_CLAMPED] = {"Uint8ClampedArray", 1},
-    [BIN_INT16] = {"Int16Array", 2},
-    [BIN_UINT16] = {"Uint16Array", 2},
-    [BIN_INT32] = {"Int32Array", 4},
-    [BIN_UINT32] = {"Uint32Array", 4},
-    [BIN_FLOAT16] = {"Float16Array", 2},
-    [BIN_FLOAT32] = {"Float32Array", 4},
-    [BIN_FLOAT64] = {"Float64Array", 8},
-    [BIN_BIGINT64] = {"BigInt64Array", 8},
-    [BIN_BIGUINT64] = {"BigUint64Array", 8},
+    [BIN_INT8] = {"Int8Array", 0},
+    [BIN_UINT8] = {"Uint8Array", 0},
+    [BIN_UINT8_CLAMPED] = {"Uint8ClampedArray", 0},
+    [BIN_INT16] = {"Int16Array", 1},
+    [BIN_UINT16] = {"Uint16Array", 1},
+    [BIN_INT32] = {"Int32Array", 2},
+    [BIN_UINT32] = {"Uint32Array", 2},
+    [BIN_FLOAT16] = {"Float16Array", 1},
+    [BIN_FLOAT32] = {"Float32Array", 2},
+    [BIN_FLOAT64] = {"Float64Array", 3},
+    [BIN_BIGINT64] = {"BigInt64Array", 3},
+    [BIN_BIGUINT64] = {"BigUint64Array", 3},
 };
+
+RT_INLINE unsigned binary_element_size(tselement_type type) {
+  return 1u << binary_elements[type].shift;
+}
 
 static const char *typed_array_name(tsview *view) {
   return binary_elements[view->type].name;
@@ -32,12 +36,30 @@ static tsv binary_range_error(const char *message) {
   return TSV_EXCEPTION;
 }
 
+static tsv binary_range_value(const char *prefix, tsv value,
+                              const char *suffix) {
+  tsstr *message = str_concat(ascii(prefix), diagnostic_value(value));
+  if (message && suffix)
+    message = str_concat(message, ascii(suffix));
+  if (message) {
+    tsllvm_rt_error_constructor(RANGE_ERROR);
+    tsllvm_rt_raise(make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED));
+  }
+  return TSV_EXCEPTION;
+}
+
+static double binary_integer(double n) { return isnan(n) ? 0 : trunc(n); }
+
+static bool binary_index_valid(double integer) {
+  return integer >= 0 && integer <= MAX_SAFE_LENGTH;
+}
+
 static bool binary_index(tsv value, uint64_t *index, const char *error) {
   double n;
   if (!numeric_value(value, &n))
     return false;
-  n = isnan(n) ? 0 : trunc(n);
-  if (!(n >= 0 && n <= MAX_SAFE_LENGTH)) {
+  n = binary_integer(n);
+  if (!binary_index_valid(n)) {
     binary_range_error(error);
     return false;
   }
@@ -58,6 +80,10 @@ static bool binary_numeric_key(tsstr *key, double *index) {
     return true;
   }
   if (!key->len || key->len >= 40)
+    return false;
+  uint16_t first = key->units[0];
+  if ((first < '0' || first > '9') && first != '-' && first != 'I' &&
+      first != 'N')
     return false;
   double n = str_to_num(key);
   char spelling[40];
@@ -89,14 +115,14 @@ RT_INLINE bool view_byte_length(tsview *view, uint64_t *length) {
   return true;
 }
 
-static uint64_t typed_array_length(tsview *view) {
+RT_INLINE uint64_t typed_array_length(tsview *view) {
   uint64_t bytes;
   return view_byte_length(view, &bytes)
-             ? bytes / binary_elements[view->type].size
+             ? bytes >> binary_elements[view->type].shift
              : 0;
 }
 
-static bool binary_valid_index(tsview *view, double index) {
+RT_INLINE bool binary_valid_index(tsview *view, double index) {
   return index >= 0 && index < (double)typed_array_length(view) &&
          !signbit(index) && trunc(index) == index;
 }
@@ -120,7 +146,7 @@ static bool typed_array_validate(tsv value, uint64_t *length,
                    ascii(" on a detached or out-of-bounds ArrayBuffer"));
     return false;
   }
-  *length = bytes / binary_elements[view->type].size;
+  *length = bytes >> binary_elements[view->type].shift;
   return true;
 }
 
@@ -132,7 +158,7 @@ static bool typed_array_iterator_length(tsv value, uint64_t *length) {
                "out-of-bounds ArrayBuffer");
     return false;
   }
-  *length = bytes / binary_elements[view->type].size;
+  *length = bytes >> binary_elements[view->type].shift;
   return true;
 }
 
@@ -285,13 +311,13 @@ static uint64_t binary_encode(tselement_type type, tsv value) {
 
 static uint8_t *typed_array_address(tsview *view, uint64_t index) {
   return view_buffer(view)->bytes + view->offset +
-         index * binary_elements[view->type].size;
+         (index << binary_elements[view->type].shift);
 }
 
 // Constant-width copies lower to unaligned native loads and stores.
 static uint64_t typed_array_load_bits(tsview *view, uint64_t index) {
   const uint8_t *address = typed_array_address(view, index);
-  switch (binary_elements[view->type].size) {
+  switch (binary_element_size(view->type)) {
   case 1:
     return *address;
   case 2: {
@@ -314,7 +340,7 @@ static uint64_t typed_array_load_bits(tsview *view, uint64_t index) {
   }
 }
 
-static tsv typed_array_read(tsview *view, uint64_t index) {
+RT_INLINE tsv typed_array_read(tsview *view, uint64_t index) {
   return binary_decode(view->type, typed_array_load_bits(view, index));
 }
 
@@ -326,7 +352,7 @@ static tsv typed_array_get(tsview *view, uint64_t index) {
 static void typed_array_store(tsview *view, uint64_t index, tsv numeric) {
   uint8_t *address = typed_array_address(view, index);
   uint64_t value = binary_encode(view->type, numeric);
-  switch (binary_elements[view->type].size) {
+  switch (binary_element_size(view->type)) {
   case 1:
     *address = (uint8_t)value;
     return;
@@ -460,40 +486,49 @@ BINARY_NATIVE(data_view_construct) {
     return binary_type_error(
         "First argument to DataView constructor must be an ArrayBuffer");
   tsbuffer *buffer = (tsbuffer *)as_object(buffer_value);
-  uint64_t offset, length;
-  if (!binary_index(array_argument(args, n, 1), &offset,
-                    "Start offset is outside the bounds of the buffer"))
+  double start;
+  if (!numeric_value(array_argument(args, n, 1), &start))
     return TSV_EXCEPTION;
+  start = binary_integer(start);
+  const char *detached =
+      "Cannot perform DataView constructor on a detached ArrayBuffer";
+  const char *offset_suffix = " is outside the bounds of the buffer";
+  if (!binary_index_valid(start))
+    return binary_range_value("Start offset ", from_d(start), offset_suffix);
   if (buffer->detached)
-    return binary_type_error(
-        "Cannot perform DataView constructor on a detached ArrayBuffer");
-  if (offset > buffer->length)
-    return binary_range_error(
-        "Start offset is outside the bounds of the buffer");
+    return binary_type_error(detached);
+  uint64_t offset = (uint64_t)start;
+  uint64_t initial_length = buffer->length;
+  if (offset > initial_length)
+    return binary_range_value("Start offset ", from_d(start), offset_suffix);
   tsv length_arg = array_argument(args, n, 2);
-  length = buffer->variable ? UINT64_MAX : buffer->length - offset;
+  uint64_t length = buffer->variable ? UINT64_MAX : initial_length - offset;
   if (length_arg != TSV_UNDEFINED) {
-    if (!binary_index(length_arg, &length, "Invalid DataView length"))
+    double size;
+    if (!numeric_value(length_arg, &size))
       return TSV_EXCEPTION;
-    if (length > buffer->length - offset)
-      return binary_range_error("Invalid DataView length");
+    size = binary_integer(size);
+    if (!binary_index_valid(size) || size > (double)(initial_length - offset))
+      return binary_range_value("Invalid DataView length ", from_d(size), NULL);
+    length = (uint64_t)size;
   }
   tsv proto = binary_prototype(self, new_target);
   if (proto == TSV_EXCEPTION)
     return proto;
   if (buffer->detached)
-    return binary_type_error(
-        "Cannot perform DataView constructor on a detached ArrayBuffer");
-  if (offset > buffer->length ||
-      (length != UINT64_MAX && length > buffer->length - offset))
-    return binary_range_error("Invalid DataView length");
+    return binary_type_error(detached);
+  if (offset > buffer->length)
+    return binary_range_value("Start offset ", from_d(start), offset_suffix);
+  if (length != UINT64_MAX && length > buffer->length - offset)
+    return binary_range_value("Invalid DataView length ",
+                              from_d((double)length), NULL);
   return binary_new_view(proto, TSV_HEAP_DATA_VIEW, buffer_value, offset,
                          length, BIN_UINT8);
 }
 
 static tsv typed_array_allocate(tsv proto, tselement_type type,
                                 uint64_t count) {
-  uint64_t size = binary_elements[type].size;
+  uint64_t size = binary_element_size(type);
   if (count > MAX_SAFE_LENGTH / size)
     return binary_range_error("Invalid typed array length");
   uint64_t length = count * size;
@@ -507,35 +542,45 @@ static tsv typed_array_allocate(tsv proto, tselement_type type,
 static tsv typed_array_over_buffer(tsv proto, tselement_type type, tsv value,
                                    tsv offset_arg, tsv length_arg) {
   tsbuffer *buffer = (tsbuffer *)as_object(value);
-  unsigned size = binary_elements[type].size;
+  unsigned size = binary_element_size(type);
   const char *name = binary_elements[type].name;
-  uint64_t offset, count = 0;
-  tsv numeric_offset = tsllvm_rt_unary_plus(offset_arg);
-  if (numeric_offset == TSV_EXCEPTION)
+  double start;
+  if (!numeric_value(offset_arg, &start))
     return TSV_EXCEPTION;
-  if (!binary_index(numeric_offset, &offset,
-                    "Start offset is outside the bounds of the buffer"))
-    return TSV_EXCEPTION;
+  start = binary_integer(start);
+  const char *offset_suffix = " is outside the bounds of the buffer";
+  if (!binary_index_valid(start))
+    return binary_range_value("Start offset ", offset_arg, offset_suffix);
+  uint64_t offset = (uint64_t)start;
   if (offset % size) {
     char message[112];
     snprintf(message, sizeof message,
              "start offset of %s should be a multiple of %u", name, size);
     return binary_range_error(message);
   }
-  if (length_arg != TSV_UNDEFINED &&
-      !binary_index(length_arg, &count, "Invalid typed array length"))
-    return TSV_EXCEPTION;
+  uint64_t count = 0;
+  if (length_arg != TSV_UNDEFINED) {
+    double length;
+    if (!numeric_value(length_arg, &length))
+      return TSV_EXCEPTION;
+    length = binary_integer(length);
+    if (!binary_index_valid(length))
+      return binary_range_value("Invalid typed array length: ", length_arg,
+                                NULL);
+    count = (uint64_t)length;
+  }
   if (buffer->detached) {
     return binary_type_error(
         "Cannot perform Construct on a detached ArrayBuffer");
   }
   if (offset > buffer->length)
-    return binary_range_error("Invalid typed array length");
+    return binary_range_value("Start offset ", offset_arg, offset_suffix);
   uint64_t available = buffer->length - offset;
   uint64_t length;
   if (length_arg != TSV_UNDEFINED) {
     if (count > available / size)
-      return binary_range_error("Invalid typed array length");
+      return binary_range_value("Invalid typed array length: ", length_arg,
+                                NULL);
     length = count * size;
   } else if (buffer->variable) {
     length = UINT64_MAX;
@@ -581,7 +626,7 @@ static tsv typed_array_from_object(tsv proto, tselement_type type, tsv source) {
     tsview *to = (tsview *)as_object(result);
     if (type == from->type && length)
       memcpy(typed_array_address(to, 0), typed_array_address(from, 0),
-             length * binary_elements[type].size);
+             length * binary_element_size(type));
     else
       for (uint64_t i = 0; i < length; i++)
         typed_array_store(to, i, typed_array_read(from, i));
@@ -613,20 +658,13 @@ static tsv typed_array_construct(tsv self, const tsv *args, uint64_t n,
                                  tsv new_target, tselement_type type) {
   tsv input = array_argument(args, n, 0);
   if (!is_object(input)) {
-    tsv number = tsllvm_rt_unary_plus(input);
-    if (number == TSV_EXCEPTION)
-      return number;
-    uint64_t count;
-    double requested = to_d(number);
-    if (requested <= -1 || requested >= 9007199254740992.0) {
-      char digits[40], message[72];
-      digits[num_format(requested, digits)] = 0;
-      snprintf(message, sizeof message, "Invalid typed array length: %s",
-               digits);
-      return binary_range_error(message);
-    }
-    if (!binary_index(number, &count, "Invalid typed array length"))
+    double requested;
+    if (!numeric_value(input, &requested))
       return TSV_EXCEPTION;
+    double size = binary_integer(requested);
+    if (!binary_index_valid(size))
+      return binary_range_value("Invalid typed array length: ", input, NULL);
+    uint64_t count = (uint64_t)size;
     tsv proto = binary_prototype(self, new_target);
     return proto == TSV_EXCEPTION ? proto
                                   : typed_array_allocate(proto, type, count);
@@ -897,7 +935,7 @@ static tsv data_view_access(tsv receiver, const tsv *args, uint64_t n,
   uint64_t length;
   if (!view_byte_length(view, &length))
     return view_invalid_error(method);
-  unsigned size = binary_elements[type].size;
+  unsigned size = binary_element_size(type);
   if (offset > length || size > length - offset)
     return binary_range_error(range);
   uint8_t *bytes = view_buffer(view)->bytes + view->offset + offset;
@@ -945,7 +983,7 @@ static tsv binary_view_property(tsv receiver, tsheapkind kind,
   if (property == 2)
     return from_d((double)view->offset);
   if (kind == TSV_HEAP_TYPED_ARRAY)
-    length -= length % binary_elements[view->type].size;
+    length -= length % binary_element_size(view->type);
   return from_d((double)length);
 }
 

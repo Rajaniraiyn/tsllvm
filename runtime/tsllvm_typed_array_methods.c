@@ -40,7 +40,7 @@ BINARY_NATIVE(ta_subarray) {
       view->length == UINT64_MAX && array_argument(args, n, 1) == TSV_UNDEFINED;
   tsv parameters[] = {
       view->buffer,
-      from_d((double)(view->offset + start * binary_elements[view->type].size)),
+      from_d((double)(view->offset + start * binary_element_size(view->type))),
       from_d((double)count)};
   return typed_array_species(receiver, parameters, tracking ? 2 : 3, 0,
                              "subarray");
@@ -64,7 +64,7 @@ BINARY_NATIVE(ta_slice) {
   tsview *from = (tsview *)as_object(receiver);
   tsview *to = (tsview *)as_object(target);
   if (from->type == to->type) {
-    unsigned size = binary_elements[from->type].size;
+    unsigned size = binary_element_size(from->type);
     // Species may return an alias. Slice copies forward in that case.
     for (uint64_t i = 0; i < count; i++)
       memmove(typed_array_address(to, i), typed_array_address(from, start + i),
@@ -104,7 +104,7 @@ BINARY_NATIVE(ta_set) {
     if (from->type == target->type) {
       memmove(typed_array_address(target, (uint64_t)offset),
               typed_array_address(from, 0),
-              count * binary_elements[from->type].size);
+              count * binary_element_size(from->type));
     } else if (from->buffer == target->buffer) {
       tsv *values = xrealloc(NULL, count * sizeof *values);
       for (uint64_t i = 0; i < count; i++)
@@ -184,7 +184,7 @@ BINARY_NATIVE(ta_copy_within) {
     count = length - start;
   tsview *view = (tsview *)as_object(receiver);
   memmove(typed_array_address(view, target), typed_array_address(view, start),
-          count * binary_elements[view->type].size);
+          count * binary_element_size(view->type));
   return receiver;
 }
 
@@ -193,7 +193,7 @@ static tsv typed_array_reverse(tsv receiver, bool copy) {
   if (!typed_array_validate(receiver, &length, copy ? "toReversed" : "reverse"))
     return TSV_EXCEPTION;
   tsview *view = (tsview *)as_object(receiver);
-  unsigned size = binary_elements[view->type].size;
+  unsigned size = binary_element_size(view->type);
   if (copy) {
     tsv result = typed_array_allocate(binary_array_prototypes[view->type],
                                       view->type, length);
@@ -527,7 +527,7 @@ static tsv typed_array_sort(tsv receiver, tsv compare, bool copy) {
   if (result == TSV_EXCEPTION || !length || (!copy && length == 1))
     return result;
   tsview *out = (tsview *)as_object(result);
-  unsigned size = binary_elements[view->type].size;
+  unsigned size = binary_element_size(view->type);
   uint64_t *source = xrealloc(NULL, length * sizeof *source);
   uint64_t *target = xrealloc(NULL, length * sizeof *target);
   for (uint64_t i = 0; i < length; i++) {

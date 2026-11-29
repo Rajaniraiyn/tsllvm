@@ -453,7 +453,7 @@ static tsv inspect_binary_slot(console_line *line, tsobject *obj,
   if (kind == INSPECT_BINARY_BUFFER)
     return view->buffer;
   if (kind == INSPECT_ELEMENT_SIZE)
-    return from_d(binary_elements[view->type].size);
+    return from_d(binary_element_size(view->type));
   if (kind == INSPECT_ELEMENT_COUNT)
     return from_d((double)typed_array_length(view));
   uint64_t length;
@@ -463,7 +463,7 @@ static tsv inspect_binary_slot(console_line *line, tsobject *obj,
   return from_d(
       !valid ? 0
       : is_typed_array(obj)
-          ? (double)(length - length % binary_elements[view->type].size)
+          ? (double)(length - length % binary_element_size(view->type))
           : (double)length);
 }
 

@@ -385,7 +385,7 @@ static void init_core_intrinsics(void) {
     tsv ctor = binary_array_constructors[i];
     as_object(ctor)->properties.prototype = typed_array_constructor;
     tsstr *size = ascii("BYTES_PER_ELEMENT");
-    tsv bytes = from_d(binary_elements[i].size);
+    tsv bytes = from_d(binary_element_size(i));
     define(as_object(ctor), size, bytes, 0);
     define(as_object(binary_array_prototypes[i]), size, bytes, 0);
   }
