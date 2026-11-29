@@ -317,8 +317,50 @@ struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
     Value mlen = rt.constI64(rw, loc, op.getMessage().size());
     rt.call(rw, loc, "tsllvm_rt_throw_error", rt.voidTy(),
             {kind, klen, msg, mlen});
-    LLVM::UnreachableOp::create(rw, loc);
     rw.eraseOp(op);
+    return success();
+  }
+};
+
+struct RaiseLowering : RtPattern<dyn::RaiseOp> {
+  using RtPattern::RtPattern;
+  LogicalResult matchAndRewrite(dyn::RaiseOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rt.call(rw, op.getLoc(), "tsllvm_rt_raise", rt.voidTy(),
+            {adaptor.getValue()});
+    rw.eraseOp(op);
+    return success();
+  }
+};
+
+struct TakeExceptionLowering : RtPattern<dyn::TakeExceptionOp> {
+  using RtPattern::RtPattern;
+  LogicalResult matchAndRewrite(dyn::TakeExceptionOp op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rw.replaceOp(
+        op, rt.call(rw, op.getLoc(), "tsllvm_rt_take_exception", rt.i64(), {}));
+    return success();
+  }
+};
+
+struct IsExceptionLowering : RtPattern<dyn::IsExceptionOp> {
+  using RtPattern::RtPattern;
+  LogicalResult matchAndRewrite(dyn::IsExceptionOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    Value token = rt.constI64(rw, loc, rt.immediate(TSV_IMM_EXCEPTION));
+    rw.replaceOp(op, LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq,
+                                          adaptor.getValue(), token));
+    return success();
+  }
+};
+
+struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
+  using RtPattern::RtPattern;
+  LogicalResult matchAndRewrite(dyn::ReportExceptionOp op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rt.call(rw, op.getLoc(), "tsllvm_rt_report_exception", rt.voidTy(), {});
+    rw.replaceOpWithNewOp<LLVM::UnreachableOp>(op);
     return success();
   }
 };
@@ -359,15 +401,18 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
     arith::populateArithToLLVMConversionPatterns(converter, patterns);
-    patterns
-        .add<ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
-             ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
-             ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering,
-             NumberLowering, StringLowering, BinaryLowering, UnaryLowering,
-             TruthyLowering, IsNullishLowering, LocalLowering, GlobalLowering,
-             GlobalRefLowering, LoadLowering, StoreLowering, CheckInitLowering,
-             PrintLowering, ThrowErrorLowering, CellLowering, ClosureLowering,
-             CaptureLowering, CallLowering, ArgLowering>(converter, ctx, rt);
+    patterns.add<ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
+                 ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
+                 ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering,
+                 NumberLowering, StringLowering, BinaryLowering, UnaryLowering,
+                 TruthyLowering, IsNullishLowering, LocalLowering,
+                 GlobalLowering, GlobalRefLowering, LoadLowering, StoreLowering,
+                 CheckInitLowering, PrintLowering, ThrowErrorLowering,
+                 RaiseLowering, TakeExceptionLowering,
+                 ConstLowering<dyn::ExceptionTokenOp, TSV_IMM_EXCEPTION>,
+                 IsExceptionLowering, ReportExceptionLowering, CellLowering,
+                 ClosureLowering, CaptureLowering, CallLowering, ArgLowering>(
+        converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

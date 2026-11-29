@@ -22,4 +22,5 @@ func.func @effects(%value: !dyn.value) {
   dyn.print(%after, %later)
   // CHECK-NEXT: dyn.throw_error TypeError, "stop"
   dyn.throw_error TypeError, "stop"
+  return
 }

@@ -134,7 +134,7 @@ def Dyn_StoreOp : Dyn_Op<"store", [DeclareOpInterfaceMethods<PromotableMemOpInte
   let assemblyFormat = "$value `,` $ref attr-dict";
 }
 
-def Dyn_CheckInitOp : Dyn_Op<"check_init", [MemoryEffects<[Dyn_IOWrite]>]> {
+def Dyn_CheckInitOp : Dyn_Op<"check_init"> {
   let summary = "Throw ReferenceError if a lexical binding is in its TDZ";
   let arguments = (ins Dyn_ValueType:$value, StrAttr:$name);
   let results = (outs Dyn_ValueType:$result);
@@ -152,10 +152,40 @@ def Dyn_PrintOp : Dyn_Op<"print", [MemoryEffects<[Dyn_IOWrite]>]> {
   let assemblyFormat = "`(` $args `)` attr-dict";
 }
 
-def Dyn_ThrowErrorOp : Dyn_Op<"throw_error", [Terminator, MemoryEffects<[Dyn_IOWrite]>]> {
-  let summary = "Throw a new built-in error (currently always uncaught: exits)";
+def Dyn_ThrowErrorOp : Dyn_Op<"throw_error"> {
+  let summary = "Set a new built-in error as the pending exception";
   let arguments = (ins Dyn_ErrorKindAttr:$kind, StrAttr:$message);
   let assemblyFormat = "$kind `,` $message attr-dict";
+}
+
+def Dyn_RaiseOp : Dyn_Op<"raise"> {
+  let summary = "Set a JavaScript value as the pending exception";
+  let arguments = (ins Dyn_ValueType:$value);
+  let assemblyFormat = "$value attr-dict";
+}
+
+def Dyn_TakeExceptionOp : Dyn_Op<"take_exception"> {
+  let summary = "Read and clear the pending exception at a handler entry";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
+
+def Dyn_ExceptionTokenOp : Dyn_Op<"exception_token", [Pure]> {
+  let summary = "Internal return token used when a call raised an exception";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
+
+def Dyn_IsExceptionOp : Dyn_Op<"is_exception", [Pure]> {
+  let summary = "Check whether a call returned the exception token";
+  let arguments = (ins Dyn_ValueType:$value);
+  let results = (outs I1:$result);
+  let assemblyFormat = "$value attr-dict";
+}
+
+def Dyn_ReportExceptionOp : Dyn_Op<"report_exception", [Terminator, MemoryEffects<[Dyn_IOWrite]>]> {
+  let summary = "Report the pending uncaught exception and exit";
+  let assemblyFormat = "attr-dict";
 }
 
 include "tsllvm/Dialect/Dyn/DynClosureOps.td"

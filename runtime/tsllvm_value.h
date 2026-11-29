@@ -10,6 +10,7 @@
 #define TSV_NANBOX_SPECIAL 0xFFFA000000000000ULL
 #define TSV_NANBOX_STRING 0xFFFB000000000000ULL
 #define TSV_NANBOX_FUNCTION 0xFFFC000000000000ULL
+#define TSV_NANBOX_ERROR 0xFFFD000000000000ULL
 
 // All canonical IEEE-754 values, including negative infinity, fit in the
 // unsigned range starting at this offset after encoding.
@@ -23,6 +24,7 @@ enum tsv_immediate {
   TSV_IMM_FALSE,
   TSV_IMM_TRUE,
   TSV_IMM_HOLE,
+  TSV_IMM_EXCEPTION,
 };
 
 static inline uint64_t tsv_encode_double_bits(uint64_t bits, uint64_t offset) {

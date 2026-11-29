@@ -344,6 +344,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
           tsllvm::ValueEncodingAttr,
           mlir::BoolAttr::get(&ctx, opts.flags & TsllvmJscEncoding));
     } else {
+      // Remove disconnected catch and finally blocks before promoting local
+      // slots.
+      pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createMem2Reg());
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());

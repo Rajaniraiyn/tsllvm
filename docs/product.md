@@ -132,3 +132,18 @@ Function properties (including `.name` and `.length`), `new`, `this`, the
 `arguments` object, default/rest/destructured parameters, async functions
 and generators are unsupported. Heap allocations for function objects and
 cells live until process exit. Reclamation comes with the heap milestone.
+
+## Exceptions (now)
+
+Native code supports `throw`, `catch`, and `finally` with direct and indirect
+calls. A finalizer that completes normally resumes the saved completion.
+A finalizer can also replace that completion with a throw, return, break,
+or continue. Uncaught exceptions write a diagnostic to stderr and exit with
+status 1.
+
+Caught built-in errors preserve their identity, report `"object"` for
+`typeof`, and can be rethrown. Catch destructuring and Error property access
+require more of the object model. The compiler rejects console arguments
+that can contain built-in errors because Node's Error formatting includes
+stack frames. Uncaught diagnostics include the thrown value or the error
+class and message. Node's source excerpts and stack frames are pending.

@@ -57,6 +57,27 @@ RT_INLINE bool is_function(tsv v) {
 #endif
 }
 
+typedef struct {
+  tsheapheader header;
+  uint32_t name_len; // name and message occupy slices of display
+  tsstr *display;
+} tserror;
+
+RT_INLINE bool is_error(tsv v) {
+#if TSV_USE_JSC
+  return is_heap_kind(v, TSV_HEAP_ERROR);
+#else
+  return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_ERROR;
+#endif
+}
+
+RT_INLINE tserror *as_error(tsv v) {
+#if !TSV_USE_JSC
+  v &= TSV_POINTER_MASK;
+#endif
+  return (tserror *)(uintptr_t)v;
+}
+
 RT_INLINE double to_d(tsv v) {
   v -= TSV_DOUBLE_OFFSET;
   double d;
@@ -85,12 +106,20 @@ RT_INLINE tsv from_bool(bool b) { return b ? TSV_TRUE : TSV_FALSE; }
 // Fatal errors
 //===----------------------------------------------------------------------===//
 
-RT_NORETURN RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
-                                               const char *msg, int64_t mlen) {
-  fflush(stdout);
-  fprintf(stderr, "Uncaught %.*s: %.*s\n", (int)klen, kind, (int)mlen, msg);
-  exit(1);
+// The return token selects exceptional control flow. Only that path
+// accesses the payload, which may itself be any JavaScript value.
+static _Thread_local tsv pending_exception = TSV_UNDEFINED;
+
+void tsllvm_rt_raise(tsv value) { pending_exception = value; }
+
+tsv tsllvm_rt_take_exception(void) {
+  tsv value = pending_exception;
+  pending_exception = TSV_UNDEFINED;
+  return value;
 }
+
+RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
+                                   const char *msg, int64_t mlen);
 
 static RT_NORETURN RT_COLD void fatal(const char *what) {
   fflush(stdout);
@@ -195,8 +224,10 @@ tsv *tsllvm_rt_capture_ref(tsv fn, uint64_t index) {
 }
 
 tsv tsllvm_rt_call(tsv callee, const tsv *args, uint64_t count) {
-  if (!is_function(callee))
+  if (!is_function(callee)) {
     tsllvm_rt_throw_error("TypeError", 9, "Value is not a function", 23);
+    return TSV_EXCEPTION;
+  }
   return as_function(callee)->code(callee, args, count);
 }
 
@@ -264,14 +295,39 @@ static tsstr *str_from_wtf8(const uint8_t *p, size_t n) {
   return s;
 }
 
+RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
+                                   const char *msg, int64_t mlen) {
+  tsstr *message = str_from_wtf8((const uint8_t *)msg, (size_t)mlen);
+  uint32_t prefix = (uint32_t)klen + (message->len ? 2 : 0);
+  tsstr *display = str_alloc(prefix + message->len);
+  for (int64_t i = 0; i < klen; i++)
+    display->units[i] = (uint8_t)kind[i];
+  if (message->len) {
+    display->units[klen] = ':';
+    display->units[klen + 1] = ' ';
+    memcpy(display->units + prefix, message->units,
+           message->len * sizeof(uint16_t));
+  }
+  free(message);
+  tserror *error = heap_alloc(sizeof *error);
+  *error = (tserror){{TSV_HEAP_ERROR}, (uint32_t)klen, display};
+  tsv value = (uintptr_t)error;
+#if !TSV_USE_JSC
+  value |= TSV_NANBOX_ERROR;
+#endif
+  tsllvm_rt_raise(value);
+}
+
 static tsstr *str_concat(tsstr *a, tsstr *b) {
   if (a->len == 0)
     return b;
   if (b->len == 0)
     return a;
   uint64_t len = (uint64_t)a->len + b->len;
-  if (len > (1u << 29) - 24) // V8's String::kMaxLength on 64-bit
+  if (len > (1u << 29) - 24) { // V8's String::kMaxLength on 64-bit
     tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
+    return NULL;
+  }
   tsstr *s = str_alloc((uint32_t)len);
   memcpy(s->units, a->units, a->len * sizeof(uint16_t));
   memcpy(s->units + a->len, b->units, b->len * sizeof(uint16_t));
@@ -623,6 +679,8 @@ static tsstr *num_to_str(double d) {
 }
 
 static tsstr *to_string(tsv v) {
+  if (is_error(v))
+    return as_error(v)->display;
   if (is_function(v))
     return as_str(as_function(v)->source);
   if (is_str(v))
@@ -648,7 +706,7 @@ RT_INLINE bool truthy(tsv v) {
   }
   if (is_str(v))
     return as_str(v)->len != 0;
-  return v == TSV_TRUE || is_function(v);
+  return v == TSV_TRUE || is_function(v) || is_error(v);
 }
 
 static int32_t to_int32(double d) {
@@ -680,18 +738,33 @@ int32_t tsllvm_rt_truthy(tsv v) { return truthy(v); }
 
 tsv tsllvm_rt_check_init(tsv v, const char *name, int64_t len) {
   if (__builtin_expect(v == TSV_HOLE, 0)) {
-    char msg[600];
-    int n =
-        snprintf(msg, sizeof msg, "Cannot access '%.*s' before initialization",
-                 (int)(len > 500 ? 500 : len), name);
-    tsllvm_rt_throw_error("ReferenceError", 14, msg, n);
+    const char prefix[] = "Cannot access '";
+    const char suffix[] = "' before initialization";
+    size_t size = sizeof prefix - 1 + (size_t)len + sizeof suffix - 1;
+    char *msg = xrealloc(NULL, size);
+    memcpy(msg, prefix, sizeof prefix - 1);
+    memcpy(msg + sizeof prefix - 1, name, (size_t)len);
+    memcpy(msg + sizeof prefix - 1 + len, suffix, sizeof suffix - 1);
+    tsllvm_rt_throw_error("ReferenceError", 14, msg, size);
+    free(msg);
+    return TSV_EXCEPTION;
   }
   return v;
 }
 
+RT_INLINE tsv to_primitive(tsv v) {
+  if (is_function(v))
+    return as_function(v)->source;
+  return is_error(v) ? from_str(as_error(v)->display) : v;
+}
+
 static RT_COLD tsv add_slow(tsv a, tsv b) {
-  if (is_str(a) || is_str(b) || is_function(a) || is_function(b))
-    return from_str(str_concat(to_string(a), to_string(b)));
+  a = to_primitive(a);
+  b = to_primitive(b);
+  if (is_str(a) || is_str(b)) {
+    tsstr *joined = str_concat(to_string(a), to_string(b));
+    return joined ? from_str(joined) : TSV_EXCEPTION;
+  }
   return from_d(to_number(a) + to_number(b));
 }
 
@@ -727,10 +800,8 @@ INT_BINOP(shr, (uint32_t)x >> ((uint32_t)y & 31))
 
 /// IsLessThan: 1 true, 0 false, -1 undefined (NaN involved).
 static int less_than(tsv a, tsv b) {
-  if (is_function(a))
-    a = as_function(a)->source;
-  if (is_function(b))
-    b = as_function(b)->source;
+  a = to_primitive(a);
+  b = to_primitive(b);
   if (is_str(a) && is_str(b))
     return str_cmp(as_str(a), as_str(b)) < 0;
   double x = to_number(a), y = to_number(b);
@@ -768,13 +839,14 @@ static bool loose_eq(tsv a, tsv b) {
   bool b_nullish = b == TSV_NULL || b == TSV_UNDEFINED;
   if (a_nullish || b_nullish)
     return a_nullish && b_nullish;
-  if (is_function(a) || is_function(b)) {
-    if (is_function(a) && is_function(b))
-      return false; // Object identity was checked above.
-    if (is_function(a))
-      return loose_eq(as_function(a)->source, b);
-    return loose_eq(a, as_function(b)->source);
-  }
+  bool a_object = is_function(a) || is_error(a);
+  bool b_object = is_function(b) || is_error(b);
+  if (a_object && b_object)
+    return false; // Object identity was checked above.
+  if (a_object)
+    return loose_eq(to_primitive(a), b);
+  if (b_object)
+    return loose_eq(a, to_primitive(b));
   if (a == TSV_TRUE || a == TSV_FALSE)
     return loose_eq(from_d(a == TSV_TRUE), b);
   if (b == TSV_TRUE || b == TSV_FALSE)
@@ -807,7 +879,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
     return from_str(s_string());
   if (a == TSV_TRUE || a == TSV_FALSE)
     return from_str(s_boolean());
-  if (a == TSV_NULL)
+  if (a == TSV_NULL || is_error(a))
     return from_str(s_object());
   return from_str(s_undefined());
 }
@@ -1072,7 +1144,7 @@ static void put_plain(tsv v) {
     put_inspect(v);
 }
 
-static void emit_line(void) {
+static void emit_line(FILE *stream) {
   // UTF-16 -> UTF-8; lone surrogates become U+FFFD like Node's encoder.
   static char *bytes;
   static size_t cap;
@@ -1106,8 +1178,8 @@ static void emit_line(void) {
       bytes[k++] = (char)(0x80 | (c & 0x3F));
     }
   }
-  fwrite(bytes, 1, k, stdout);
-  fflush(stdout);
+  fwrite(bytes, 1, k, stream);
+  fflush(stream);
 }
 
 void tsllvm_rt_print_begin(void) { log_len = 0; }
@@ -1191,7 +1263,25 @@ void tsllvm_rt_print_end(void) {
     }
   }
   put_unit('\n');
-  emit_line();
+  emit_line(stdout);
+}
+
+//===----------------------------------------------------------------------===//
+// Uncaught exceptions
+//===----------------------------------------------------------------------===//
+
+RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
+  tsv value = tsllvm_rt_take_exception();
+  fflush(stdout);
+  line_len = 0;
+  put_cstr("Uncaught ");
+  if (is_function(value))
+    put_inspect(value);
+  else
+    put_str(to_string(value));
+  put_unit('\n');
+  emit_line(stderr);
+  exit(1);
 }
 
 //===----------------------------------------------------------------------===//

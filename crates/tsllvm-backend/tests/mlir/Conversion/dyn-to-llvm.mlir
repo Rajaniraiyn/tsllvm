@@ -45,8 +45,10 @@ func.func @tsjs_main() {
 // CHECK-LABEL: llvm.func @throws()
 func.func @throws() {
   // CHECK: llvm.call @tsllvm_rt_throw_error
-  // CHECK-NEXT: llvm.unreachable
   dyn.throw_error ReferenceError, "x is not defined"
+  // CHECK-NEXT: llvm.call @tsllvm_rt_report_exception
+  // CHECK-NEXT: llvm.unreachable
+  dyn.report_exception
 }
 
 // CHECK-LABEL: llvm.func @is_nullish
