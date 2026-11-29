@@ -15,15 +15,18 @@ Compiling a JS program runs entirely in-process: parse → `dyn` MLIR → loweri
 ```sh
 # LLVM/MLIR 23 (Debian/Ubuntu; CI does exactly this, see .github/actions/setup-llvm)
 sudo apt install llvm-23-dev llvm-23-tools libmlir-23-dev mlir-23-tools clang-23 clang-format-23
-mise install            # Rust 1.100.1, Node 26 (the oracle), actionlint
+mise install            # Rust 1.100.1, Node 26 (the oracle), actionlint; checksums pinned in mise.lock
 ```
 
 On other systems, set `LLVM_CONFIG` to an LLVM 23+ `llvm-config` built with MLIR (`libMLIR.so`).
 
 ## Tasks
 
+CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
+
 | | |
 |---|---|
+| `mise run ci` | everything CI runs |
 | `mise run build` | build the compiler (`target/ci/tsllvm`) |
 | `mise run test` | unit tests, the MLIR FileCheck suite, codegen tests |
 | `mise run test262` | test262 parse-phase conformance (front end only; doesn't need LLVM) |
@@ -41,6 +44,16 @@ On other systems, set `LLVM_CONFIG` to an LLVM 23+ `llvm-config` built with MLIR
 - `workflows`: runs actionlint when `.github/` changes.
 
 Only `main` writes the build caches, and every third-party action is pinned to a commit SHA. Changes that touch only docs or research skip everything except `ci-ok`.
+
+## Why Node and not Bun as the oracle
+
+The difftests compare against **Node.js**, because Node is the behavior tsllvm promises to match. On our own fixtures, Bun 1.4.5 departs from both ECMA-262 and Node:
+
+- It rejects `function f(a, a) {}` in sloppy mode at parse time. The spec allows it.
+- It reports `const c = 1; c = 2;` as an early error. Per the spec and in Node it's a runtime TypeError, so `console.log` output before that line never appears.
+- Its `util.format` differs for `%i`, `%f`, `%o` and `%d` with `-0`.
+
+Bun would make a good second target to diff against later, as a compatibility report. It can't be the source of truth.
 
 ## Toolchain policy
 

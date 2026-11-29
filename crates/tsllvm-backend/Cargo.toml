@@ -14,5 +14,8 @@ links = "tsllvm_backend"
 name = "tsllvm-opt"
 path = "src/bin/tsllvm-opt.rs"
 
+[lints]
+workspace = true
+
 [build-dependencies]
 cc = { version = "1.12", features = ["parallel"] }

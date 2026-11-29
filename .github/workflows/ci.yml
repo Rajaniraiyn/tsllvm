@@ -37,6 +37,7 @@ jobs:
               - Cargo.lock
               - .cargo/**
               - mise.toml
+              - mise.lock
               - .clang-format
               - crates/**
               - runtime/**
@@ -61,14 +62,11 @@ jobs:
         with:
           key: frontend
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Clippy
-        if: ${{ !cancelled() }}
-        run: cargo clippy -p tsllvm -p xtask --no-default-features --all-targets --locked -- -D warnings
+      - name: Lint
+        run: mise run lint:frontend
       - name: Unit tests
         if: ${{ !cancelled() }}
-        run: cargo test -p tsllvm -p xtask --no-default-features --locked
+        run: mise run test:frontend
       - name: Cache test262
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -76,7 +74,7 @@ jobs:
           key: test262-${{ hashFiles('conformance/test262.revision') }}
       - name: test262 parse conformance
         if: ${{ !cancelled() }}
-        run: cargo xtask test262
+        run: mise run test262
       - name: Upload test262 results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -101,20 +99,14 @@ jobs:
         with:
           key: compiler
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: C/C++ format
-        run: git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 --dry-run -Werror
-      - name: Clippy (with backend)
-        if: ${{ !cancelled() }}
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Lint (C/C++ format, clippy with backend)
+        run: mise run lint
       - name: Tests (FileCheck suite, codegen)
         if: ${{ !cancelled() }}
-        run: cargo test --workspace --locked
-      - name: Build compiler
-        run: cargo build --profile ci --locked -p tsllvm
+        run: mise run test
       - name: Differential tests vs Node.js
-        run: |
-          cargo xtask difftest
-          cargo xtask difftest --opt 0
+        if: ${{ !cancelled() }}
+        run: mise run difftest
 
   workflows:
     needs: changes

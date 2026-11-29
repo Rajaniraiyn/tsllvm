@@ -1,39 +1,59 @@
-# Project-local toolchain. LLVM/MLIR 23 (llvm-config, mlir-tblgen, clang,
-# FileCheck, libMLIR.so) comes from the system: apt.llvm.org in CI, see
-# docs/building.md.
+# Project toolchain and tasks. CI runs these same tasks (`mise run …`), so a
+# green local run means a green CI run.
+#
+# LLVM/MLIR 23 is the one system dependency: mise has no backend that ships
+# libMLIR.so (the official release tarball is 1.1 GB and static), so it comes
+# from apt.llvm.org (CI) or your distro. See docs/building.md.
+min_version = "2026.11.0"
+
+[settings]
+lockfile = true
+
 [tools]
 rust = { version = "1.100.1", components = "clippy,rustfmt" }
-node = "26.13.1"
+node = "26.13.1" # the conformance oracle; see docs/building.md for why not Bun
 actionlint = "1.7.12"
 
 [tasks.build]
-description = "Build the compiler (release-like `ci` profile)"
-run = "cargo build --profile ci -p tsllvm"
+description = "Build the compiler (`ci` profile) to target/ci/tsllvm"
+run = "cargo build --profile ci --locked -p tsllvm"
 
-[tasks.test]
-description = "Unit tests, FileCheck suite and codegen tests"
-run = "cargo test --workspace --locked"
-
-[tasks.test262]
-description = "test262 parse-phase conformance (front end only, no LLVM needed)"
-run = "cargo xtask test262"
-
-[tasks.difftest]
-description = "Compile tests/e2e with tsllvm and compare against Node.js"
-depends = ["build"]
-run = ["cargo xtask difftest", "cargo xtask difftest --opt 0"]
-
-[tasks.fmt]
-description = "Format Rust and C/C++"
+[tasks."lint:frontend"]
+description = "Formatting and lints for code that doesn't need LLVM"
 run = [
-  "cargo fmt --all",
-  "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 -i",
+  "cargo fmt --all --check",
+  "cargo clippy -p tsllvm -p xtask --no-default-features --all-targets --locked -- -D warnings",
 ]
 
 [tasks.lint]
-description = "Check formatting and lints"
+description = "All formatting and lints (needs LLVM)"
+depends = ["lint:frontend"]
 run = [
-  "cargo fmt --all --check",
   "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 --dry-run -Werror",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
 ]
+
+[tasks.fmt]
+description = "Format Rust and C/C++"
+run = ["cargo fmt --all", "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 -i"]
+
+[tasks."test:frontend"]
+description = "Front-end unit tests (no LLVM)"
+run = "cargo test -p tsllvm -p xtask --no-default-features --locked"
+
+[tasks.test]
+description = "All unit tests, the MLIR FileCheck suite and codegen tests"
+run = "cargo test --workspace --locked"
+
+[tasks.test262]
+description = "test262 parse-phase conformance (front end only)"
+run = "cargo xtask test262"
+
+[tasks.difftest]
+description = "Compile tests/e2e natively and compare against Node.js at -O2 and -O0"
+depends = ["build"]
+run = ["cargo xtask difftest", "cargo xtask difftest --opt 0"]
+
+[tasks.ci]
+description = "Everything CI runs"
+depends = ["lint", "test", "test262", "difftest"]
