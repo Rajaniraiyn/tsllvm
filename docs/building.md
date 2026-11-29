@@ -34,6 +34,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run test262:exec` | compile and run the Test262 execution suite and check the expected-pass baseline |
 | `mise run difftest` | compare `tests/e2e` against Node at -O2 and -O0 with hints off, on and deliberately wrong |
 | `mise run difftest:encodings` | run the differential suite for NaN-box and JSC at both optimization levels |
+| `mise run difftest:async` | compare seeded Promise, tick, microtask, and timer schedules against Node |
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
 | `mise run corpus` | compare real-world programs against Node and report the first unsupported construct per program |
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format-23, clippy |
@@ -146,9 +147,10 @@ refer to the source module at build time.
 
 Dynamic `import()` resolves literal specifiers, finite string alternatives, and
 relative template or concatenation patterns bounded to files in the package
-(D11). A missing dependency or unbounded specifier is a build error. A resolved
-dynamic import reports its candidate dependencies and the missing Promise
-support. The compiler does not generate an asynchronous rejection yet.
+(D11). A missing statically selected dependency or an unbounded specifier is a
+build error. A resolved import evaluates through the native module cache and
+returns a Promise for the module namespace. Dynamic import attributes and
+top-level await require further module support.
 
 The differential runner accepts single files and directories containing one
 `main.js`, `main.mjs`, `main.cjs`, `main.ts`, `main.mts`, or `main.cts` entry.

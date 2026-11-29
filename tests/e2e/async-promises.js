@@ -46,3 +46,8 @@ Object.defineProperty(throwing, "constructor", { get() { throw "constructor"; } 
   try { await throwing; } catch (reason) { console.log("" + reason); }
 })();
 console.log("after await constructor");
+
+globalThis.Promise = function replacement(value) { return "custom " + value; };
+console.log(Promise(2));
+(async () => console.log("intrinsic Promise", await executor))();
+globalThis.Promise = saved;

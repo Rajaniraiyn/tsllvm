@@ -74,9 +74,9 @@ def Dyn_AsyncGeneratorFrameRefOp : Dyn_Op<"async_generator.frame_ref"> {
 }
 
 def Dyn_AsyncIteratorOpenOp : Dyn_Op<"async_iterator.open"> {
-  let arguments = (ins Dyn_ValueType:$source);
+  let arguments = (ins Dyn_ValueType:$source, StrAttr:$message);
   let results = (outs Dyn_RefType:$record);
-  let assemblyFormat = "$source attr-dict";
+  let assemblyFormat = "$source `,` $message attr-dict";
 }
 
 def Dyn_AsyncIteratorNextOp : Dyn_Op<"async_iterator.next"> {

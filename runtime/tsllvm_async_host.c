@@ -2,6 +2,7 @@
 #include <time.h>
 
 static tsv host_process;
+static tswatchpoint process_emit_cell;
 static bool host_exiting;
 static int host_exit_code;
 static bool host_exit_code_set;
@@ -146,6 +147,26 @@ PROMISE_NATIVE(process_emit) {
   return emit_process(event, count ? args + 1 : NULL, count ? count - 1 : 0);
 }
 
+static tsv host_emit(const char *event, const tsv *args, uint64_t count) {
+  tsv name = from_str(ascii(event));
+  if (process_emit_cell.valid)
+    return emit_process(name, args, count);
+  if (!host_process)
+    return TSV_FALSE;
+  tsv emit = get_property(host_process, ascii("emit"));
+  if (emit == TSV_EXCEPTION)
+    return emit;
+  if (!is_function(emit)) {
+    type_error("process.emit is not a function");
+    return TSV_EXCEPTION;
+  }
+  // Host events in this profile carry at most two payload values.
+  tsv forwarded[] = {name, tsllvm_rt_arg(args, count, 0),
+                     tsllvm_rt_arg(args, count, 1)};
+  tsv result = call_js(emit, host_process, forwarded, count + 1);
+  return result == TSV_EXCEPTION ? result : from_bool(truthy(result));
+}
+
 static bool set_exit_code(tsv value) {
   if (nullish(value)) {
     host_exit_code = 0;
@@ -178,7 +199,7 @@ PROMISE_NATIVE(process_exit) {
   if (!host_exiting) {
     host_exiting = true;
     tsv status = from_d(host_exit_code);
-    if (emit_process(from_str(ascii("exit")), &status, 1) == TSV_EXCEPTION)
+    if (host_emit("exit", &status, 1) == TSV_EXCEPTION)
       tsllvm_rt_report_exception();
   }
   exit(host_exit_code);
@@ -191,7 +212,9 @@ static RT_NORETURN void fatal_rejection(tsv error) {
   put_cstr(&line, "node:internal/process/promises:322\n"
                   "      new UnhandledPromiseRejection(reason);\n"
                   "      ^\n\nUnhandledPromiseRejection: ");
-  put_str(&line, as_str(get_property(error, key_message())));
+  tsv message = get_property(error, key_message());
+  if (is_str(message))
+    put_str(&line, as_str(message));
   put_cstr(&line, "\n"
                   "    at throwUnhandledRejectionsMode "
                   "(node:internal/process/promises:322:7)\n"
@@ -208,10 +231,9 @@ static RT_NORETURN void fatal_rejection(tsv error) {
 static void dispatch_uncaught(tsv error, bool rejection, bool synthetic) {
   tsv args[] = {error, from_str(ascii(rejection ? "unhandledRejection"
                                                 : "uncaughtException"))};
-  tsv result =
-      emit_process(from_str(ascii("uncaughtExceptionMonitor")), args, 2);
+  tsv result = host_emit("uncaughtExceptionMonitor", args, 2);
   if (result != TSV_EXCEPTION)
-    result = emit_process(from_str(ascii("uncaughtException")), args, 2);
+    result = host_emit("uncaughtException", args, 2);
   if (result == TSV_EXCEPTION)
     tsllvm_rt_report_exception();
   if (result == TSV_FALSE) {
@@ -277,7 +299,7 @@ static void run_warning(tsjob *entry) {
   }
   emit_line(&line, STDERR_FILENO, 0);
   dispose_line(&line);
-  tsv result = emit_process(from_str(ascii("warning")), &job->warning, 1);
+  tsv result = host_emit("warning", &job->warning, 1);
   free(job);
   if (result == TSV_EXCEPTION)
     host_uncaught(tsllvm_rt_take_exception(), false);
@@ -390,7 +412,7 @@ static bool process_rejections(void) {
   while (handled_rejections.first) {
     tsrejection *entry = shift_rejection(&handled_rejections);
     tsv promise = boxed_object(entry->promise);
-    tsv result = emit_process(from_str(ascii("rejectionHandled")), &promise, 1);
+    tsv result = host_emit("rejectionHandled", &promise, 1);
     if (result == TSV_EXCEPTION)
       host_uncaught(tsllvm_rt_take_exception(), false);
     if (result == TSV_FALSE) {
@@ -413,7 +435,7 @@ static bool process_rejections(void) {
     if (!entry->cancelled) {
       promise->reported = true;
       tsv args[] = {promise->value, boxed_object(promise)};
-      tsv result = emit_process(from_str(ascii("unhandledRejection")), args, 2);
+      tsv result = host_emit("unhandledRejection", args, 2);
       if (result == TSV_EXCEPTION)
         host_uncaught(tsllvm_rt_take_exception(), false);
       else if (result == TSV_FALSE) {
@@ -446,6 +468,12 @@ static void define_host_method(tsv object, const char *name, tscode entry,
          WRITABLE | CONFIGURABLE);
 }
 
+static void define_host_global(tsv object, const char *name, tscode entry,
+                               unsigned arity) {
+  define(as_object(object), ascii(name), native(entry, name, arity),
+         DATA_PROPERTY);
+}
+
 void tsllvm_rt_async_install(void) {
   tsv global = tsllvm_rt_realm_global();
   init_promise();
@@ -454,10 +482,11 @@ void tsllvm_rt_async_install(void) {
          WRITABLE | CONFIGURABLE);
   define(as_object(global), ascii("AggregateError"),
          aggregate_error_constructor, WRITABLE | CONFIGURABLE);
-  define_host_method(global, "queueMicrotask", queue_microtask, 1);
+  define_host_global(global, "queueMicrotask", queue_microtask, 1);
   install_timers(global);
   host_process = tsllvm_rt_object_new();
-  define(as_object(global), ascii("process"), host_process, CONFIGURABLE);
+  define(as_object(global), ascii("process"), host_process,
+         WRITABLE | CONFIGURABLE);
   define_host_method(host_process, "nextTick", process_next_tick, 1);
   define_host_method(host_process, "on", process_on, 2);
   tsv add = get_property(host_process, ascii("on"));
@@ -473,6 +502,7 @@ void tsllvm_rt_async_install(void) {
          WRITABLE | CONFIGURABLE);
   define_host_method(host_process, "removeAllListeners", process_remove_all, 1);
   define_host_method(host_process, "emit", process_emit, 1);
+  watch_property(as_object(host_process), ascii("emit"), &process_emit_cell);
   define_host_method(host_process, "exit", process_exit, 1);
   tsaccessor *exit_code = heap_alloc(sizeof *exit_code);
   *exit_code = (tsaccessor){native(process_get_exit_code, "get exitCode", 0),
@@ -488,8 +518,7 @@ void tsllvm_rt_async_drain(uint64_t module_entry) {
   timer_loop();
   for (;;) {
     tsv status = from_d(host_exit_code);
-    if (emit_process(from_str(ascii("beforeExit")), &status, 1) ==
-        TSV_EXCEPTION)
+    if (host_emit("beforeExit", &status, 1) == TSV_EXCEPTION)
       host_uncaught(tsllvm_rt_take_exception(), false);
     checkpoint(false);
     if (!timer_refs)
@@ -498,7 +527,7 @@ void tsllvm_rt_async_drain(uint64_t module_entry) {
   }
   host_exiting = true;
   tsv status = from_d(host_exit_code);
-  if (emit_process(from_str(ascii("exit")), &status, 1) == TSV_EXCEPTION)
+  if (host_emit("exit", &status, 1) == TSV_EXCEPTION)
     host_uncaught(tsllvm_rt_take_exception(), false);
   checkpoint(false);
   if (host_exit_code)

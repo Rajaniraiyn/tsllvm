@@ -181,8 +181,9 @@ pub(super) fn scalar_literal(value: &Expression<'_>) -> bool {
 }
 
 impl FnGen<'_, '_, '_> {
-    pub(super) fn async_iterator_open(&mut self, source: &str) -> String {
-        let record = self.op(format!("dyn.async_iterator.open {source}"));
+    pub(super) fn async_iterator_open(&mut self, source: &str, message: &str) -> String {
+        let message = mlir_str(message.as_bytes());
+        let record = self.op(format!("dyn.async_iterator.open {source}, {message}"));
         let status = self.op("dyn.console.status".into());
         self.check_builtin_exception(&status);
         record
@@ -220,7 +221,7 @@ impl FnGen<'_, '_, '_> {
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn async_yield_delegate(&mut self, value: &str, span: Span) -> String {
-        let record = self.async_iterator_open(value);
+        let record = self.async_iterator_open(value, "");
         let step = self.block();
         let normal = self.op("arith.constant 0 : i64".into());
         let undefined = self.undefined();

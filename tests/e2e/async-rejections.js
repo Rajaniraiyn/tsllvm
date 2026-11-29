@@ -1,3 +1,8 @@
+const emit = process.emit;
+process.emit = function (event, value, promise) {
+  if (event === "unhandledRejection") console.log("emit observed");
+  return emit.call(this, event, value, promise);
+};
 const early = Promise.reject("early");
 queueMicrotask(() => early.catch(reason => console.log("early", reason)));
 let late;

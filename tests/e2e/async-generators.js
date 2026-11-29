@@ -60,3 +60,17 @@ async function* outer() {
   const returned = await values.return(Promise.resolve(24));
   console.log("delegated", item.value, item.done, returned.value, returned.done);
 })();
+
+(async () => {
+  const bad = {};
+  try {
+    for await (const item of bad) console.log(item);
+  } catch (error) {
+    console.log(error.message);
+  }
+  try {
+    for await (const item of null) console.log(item);
+  } catch (error) {
+    console.log(error.message);
+  }
+})();

@@ -49,8 +49,12 @@ struct AsyncIteratorOpenLowering : RtPattern<dyn::AsyncIteratorOpenOp> {
 
   LogicalResult matchAndRewrite(dyn::AsyncIteratorOpenOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_async_iterator_open",
-                             rt.ptr(), {adaptor.getSource()}));
+    Location loc = op.getLoc();
+    StringRef message = op.getMessage();
+    rw.replaceOp(op,
+                 rt.call(rw, loc, "tsllvm_rt_async_iterator_open", rt.ptr(),
+                         {adaptor.getSource(), rt.bytesPtr(rw, loc, message),
+                          rt.constI64(rw, loc, message.size())}));
     return success();
   }
 };

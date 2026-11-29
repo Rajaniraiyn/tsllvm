@@ -569,19 +569,30 @@ impl Graph {
     }
 
     pub(crate) fn dynamic_dependency_depth(&self, id: ModuleId) -> usize {
-        fn depth(graph: &Graph, id: ModuleId, visited: &mut HashSet<ModuleId>) -> usize {
-            if graph.builtin(id) || !visited.insert(id) {
-                return 0;
+        fn depth(
+            graph: &Graph,
+            id: ModuleId,
+            seen: &mut HashMap<ModuleId, Option<usize>>,
+        ) -> Option<usize> {
+            if let Some(previous) = seen.get(&id) {
+                return *previous;
             }
-            let result = graph
-                .dependencies(id)
-                .map(|dependency| 1 + depth(graph, dependency, visited))
-                .max()
-                .unwrap_or(0);
-            visited.remove(&id);
-            result
+            // Back edges join the existing link job.
+            seen.insert(id, None);
+            let result = if graph.builtin(id) {
+                0
+            } else {
+                graph
+                    .dependencies(id)
+                    .filter_map(|dependency| depth(graph, dependency, seen))
+                    .map(|depth| depth + 1)
+                    .max()
+                    .unwrap_or(0)
+            };
+            seen.insert(id, Some(result));
+            Some(result)
         }
-        depth(self, id, &mut HashSet::new())
+        depth(self, id, &mut HashMap::new()).unwrap_or(0)
     }
 
     pub(crate) fn require_target(&self, id: ModuleId, span: Span) -> Option<ModuleId> {

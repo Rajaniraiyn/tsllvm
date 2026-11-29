@@ -5,7 +5,13 @@ typedef struct {
   unsigned delegate_action;
 } tsasync_iterator;
 
-tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source) {
+tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source, const char *message,
+                                                uint64_t length) {
+  if (nullish(source)) {
+    property_type_error(source, ascii("Symbol(Symbol.asyncIterator)"),
+                        "Cannot read properties of ", " (reading '");
+    return NULL;
+  }
   init_iterator_intrinsics();
   tsv method = get_property(source, well_known_asyncIterator());
   if (method == TSV_EXCEPTION)
@@ -16,7 +22,10 @@ tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source) {
   if (method == TSV_EXCEPTION)
     return NULL;
   if (!is_function(method)) {
-    type_error("object is not async iterable");
+    if (length)
+      tsllvm_rt_throw_error("TypeError", 9, message, length);
+    else
+      array_callback_error(method);
     return NULL;
   }
   tsv iterator = call_js(method, source, NULL, 0);

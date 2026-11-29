@@ -114,7 +114,8 @@ impl FnGen<'_, '_, '_> {
             self.expr(&node.right)?
         };
         let record = if node.r#await {
-            self.async_iterator_open(&source)
+            let label = pattern_diagnostics::expression_label(&node.right);
+            self.async_iterator_open(&source, &format!("{label} is not async iterable"))
         } else {
             let message = pattern_diagnostics::iterator_expression_message(&node.right);
             self.iterator_open(&source, &message)

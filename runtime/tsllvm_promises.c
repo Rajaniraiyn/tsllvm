@@ -445,6 +445,7 @@ static void init_promise(void) {
     return;
   init_intrinsics();
   promise_constructor = native(promise_call, "Promise", 1);
+  init_function(promise_constructor);
   as_function(promise_constructor)->construct = promise_construct;
   promise_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   define(as_object(promise_constructor), key_prototype(), promise_prototype, 0);

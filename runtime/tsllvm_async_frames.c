@@ -25,6 +25,7 @@ static void async_resume(void *target, bool rejected, tsv value) {
       settle(owner->result, true, tsllvm_rt_take_exception());
     else
       resolve_promise(owner->result, result);
+    free(owner);
   }
 }
 
@@ -32,9 +33,10 @@ tsv tsllvm_rt_async_run(tsresume_frame *frame) {
   tsasync_frame *owner =
       (tsasync_frame *)((char *)frame - offsetof(tsasync_frame, frame));
   init_promise();
-  owner->result = new_promise(promise_prototype);
+  tspromise *result = new_promise(promise_prototype);
+  owner->result = result;
   async_resume(owner, false, TSV_UNDEFINED);
-  return boxed_object(owner->result);
+  return boxed_object(result);
 }
 
 tsv tsllvm_rt_async_park(tsresume_frame *frame, tsv value, uint64_t state) {
