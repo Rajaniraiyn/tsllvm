@@ -1,13 +1,47 @@
 // RUN: tsllvm-opt %s | tsllvm-opt | FileCheck %s
 // RUN: tsllvm-opt %s --emit-bytecode | tsllvm-opt | FileCheck %s
 
-// CHECK-LABEL: func.func @add
-func.func @add() -> !dyn.value {
-  // CHECK: %[[U:.*]] = dyn.undefined
+// CHECK: dyn.global @g
+dyn.global @g
+
+// CHECK-LABEL: func.func @ops
+func.func @ops(%a: !dyn.value) -> !dyn.value {
+  // CHECK: dyn.undefined
   %u = dyn.undefined
-  // CHECK: %[[N:.*]] = dyn.number 1.5
+  // CHECK: dyn.null
+  %n0 = dyn.null
+  // CHECK: dyn.bool true
+  %t = dyn.bool true
+  // CHECK: dyn.number 1.5
   %n = dyn.number 1.5
-  // CHECK: dyn.add %[[U]], %[[N]]
-  %r = dyn.add %u, %n
+  // CHECK: dyn.number 0x7FF0000000000000
+  %inf = dyn.number 0x7FF0000000000000
+  // CHECK: dyn.string "h\C3\A9llo"
+  %s = dyn.string "h\C3\A9llo"
+  // CHECK: dyn.binary "add" %{{.*}}, %{{.*}}
+  %r = dyn.binary "add" %u, %n
+  // CHECK: dyn.unary "typeof" %{{.*}}
+  %ty = dyn.unary "typeof" %r
+  // CHECK: dyn.truthy %{{.*}}
+  %c = dyn.truthy %ty
+  // CHECK: dyn.local
+  %slot = dyn.local
+  // CHECK: dyn.store %{{.*}}, %{{.*}}
+  dyn.store %a, %slot
+  // CHECK: dyn.load
+  %l = dyn.load %slot
+  // CHECK: dyn.global_ref @g
+  %gr = dyn.global_ref @g
+  %h = dyn.hole
+  // CHECK: dyn.check_init %{{.*}}, "x"
+  %ci = dyn.check_init %h, "x"
+  // CHECK: dyn.print(%{{.*}}, %{{.*}})
+  dyn.print(%s, %l)
+  // CHECK: dyn.print(){{$}}
+  dyn.print()
+  // CHECK-NEXT: dyn.undefined
+  %after = dyn.undefined
+  // CHECK: dyn.throw_error "TypeError", "boom"
+  dyn.throw_error "TypeError", "boom"
   return %r : !dyn.value
 }

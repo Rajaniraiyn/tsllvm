@@ -31,7 +31,7 @@ run = "lit -sv build/test"
 
 [tasks.fmt]
 description = "Check C++ formatting"
-run = "git ls-files '*.cpp' '*.h' | xargs -r clang-format-$LLVM_VERSION --dry-run -Werror"
+run = "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-$LLVM_VERSION --dry-run -Werror"
 
 [tasks.rust]
 description = "Format check, lint and test the Rust workspace"

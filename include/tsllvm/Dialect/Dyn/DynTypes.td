@@ -12,8 +12,16 @@ class Dyn_Type<string name, string typeMnemonic, list<Trait> traits = []>
 def Dyn_ValueType : Dyn_Type<"Value", "value"> {
   let summary = "A boxed dynamic value";
   let description = [{
-    A value of any type in the source language. Lowers to a single 64-bit
-    LLVM byte type (`b64`) holding a tagged encoding.
+    A value of any type in the source language. Lowers to a 64-bit tagged
+    encoding (see runtime/tsllvm_rt.h).
+  }];
+}
+
+def Dyn_RefType : Dyn_Type<"Ref", "ref"> {
+  let summary = "A storage slot holding a !dyn.value";
+  let description = [{
+    A variable binding. Function-local slots lower to stack allocations that
+    LLVM promotes to registers. Script-scope slots lower to globals.
   }];
 }
 

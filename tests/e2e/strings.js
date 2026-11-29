@@ -1,0 +1,12 @@
+const greeting = "hello";
+const name = 'wörld 🌍';
+console.log(greeting + ", " + name + "!");
+console.log(`template ${1 + 2} and ${greeting} ${null} ${undefined} ${true} ${0.5}`);
+console.log("a" < "b", "B" < "a", "abc" < "abd", "ab" < "abc", "10" < "9", 10 < 9, "10" < 9);
+console.log("5" * "2", "5" + 2, 5 + "2", "5" - 2, true + 1, null + 1, undefined + 1, "x" + null);
+console.log("tab\there", "new\\nline", 'quote"s', "it's");
+console.log("" + 1e21, "" + -0, "" + 1 / 3);
+let s = "";
+for (let k = 0; k < 5; k++) s += k;
+console.log(s);
+console.log("é" === "é", "\u{1F600}");

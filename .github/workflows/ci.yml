@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       cxx: ${{ steps.filter.outputs.cxx }}
+      e2e: ${{ steps.filter.outputs.e2e }}
       workflows: ${{ steps.filter.outputs.workflows }}
       rust: ${{ steps.filter.outputs.rust }}
       test262: ${{ steps.filter.outputs.test262 }}
@@ -42,7 +43,7 @@ jobs:
               - mise.toml
               - .github/actions/**
               - .github/workflows/ci.yml
-            cxx:
+            cxx: &cxx
               - *shared
               - CMakeLists.txt
               - .clang-format
@@ -55,6 +56,12 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               - crates/**
+            e2e:
+              - *cxx
+              - *rust
+              - runtime/**
+              - tests/e2e/**
+              - tools/difftest/**
             test262:
               - *rust
               - tools/test262/**
@@ -79,14 +86,17 @@ jobs:
           install_args: actionlint
       - run: actionlint
 
-  cxx:
+  # C++/MLIR build + lit, then the end-to-end compiler against Node.js.
+  compiler:
     needs: changes
-    if: needs.changes.outputs.cxx == 'true' || github.event_name != 'pull_request'
+    if: needs.changes.outputs.e2e == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_MAXSIZE: 500M
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-llvm
@@ -94,7 +104,11 @@ jobs:
           version: ${{ env.LLVM_VERSION }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          install_args: cmake ninja ccache python uv pipx:lit
+          install_args: cmake ninja ccache python uv pipx:lit rust node
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: compiler
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check formatting
         run: mise run fmt
       - name: Restore ccache
@@ -107,6 +121,12 @@ jobs:
         run: mise run build
       - name: Test
         run: lit -sv build/test
+      - name: Build driver
+        run: cargo build --profile ci --locked -p tsllvm
+      - name: Differential tests vs Node.js
+        run: |
+          export PATH="$PWD/build/bin:$PATH"
+          python3 tools/difftest/run.py
       - name: ccache stats
         if: always()
         run: ccache -s
@@ -197,7 +217,7 @@ jobs:
   # Single required status check. Skipped jobs count as success.
   ci-ok:
     if: always()
-    needs: [changes, workflows, cxx, rust, python, test262]
+    needs: [changes, workflows, compiler, rust, python, test262]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

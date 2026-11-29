@@ -1,8 +1,11 @@
-//! tsllvm front end: parsing and early errors.
+//! tsllvm front end: parsing, early errors, and lowering to the `dyn` dialect.
+
+pub mod codegen;
+pub mod driver;
 
 use oxc_allocator::Allocator;
-use oxc_parser::{ParseOptions, Parser};
-use oxc_semantic::SemanticBuilder;
+use oxc_parser::{ParseOptions, Parser, ParserReturn};
+use oxc_semantic::{SemanticBuilder, SemanticBuilderReturn};
 use oxc_span::SourceType;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -24,6 +27,41 @@ pub struct ParseOutcome {
     pub errors: Vec<String>,
 }
 
+fn source_type(path: &Path, module: bool) -> SourceType {
+    let ext = path.extension().and_then(|e| e.to_str());
+    match ext {
+        Some("ts" | "mts" | "cts" | "tsx") => {
+            let st = SourceType::from_path(path).unwrap_or_default();
+            st.with_module(module || st.is_module())
+        }
+        Some("mjs") => SourceType::mjs(),
+        _ if module => SourceType::mjs(),
+        _ => SourceType::script(),
+    }
+}
+
+fn parse<'a>(
+    allocator: &'a Allocator,
+    path: &Path,
+    text: &'a str,
+    module: bool,
+) -> ParserReturn<'a> {
+    let options = ParseOptions {
+        // Validate RegExp literal patterns and flags (early errors, ECMA-262 22.2.1.1).
+        parse_regular_expression: true,
+        ..ParseOptions::default()
+    };
+    Parser::new(allocator, text, source_type(path, module))
+        .with_options(options)
+        .parse()
+}
+
+fn analyze<'a>(parsed: &'a ParserReturn<'a>) -> SemanticBuilderReturn<'a> {
+    SemanticBuilder::new()
+        .with_check_syntax_error(true)
+        .build(&parsed.program)
+}
+
 /// Parse `source` and run early-error checks. Never panics on malformed input.
 pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
     let owned;
@@ -33,42 +71,55 @@ pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
     } else {
         source
     };
-
-    let is_ts = matches!(
-        path.extension().and_then(|e| e.to_str()),
-        Some("ts" | "mts" | "cts" | "tsx")
-    );
-    let source_type = if is_ts {
-        SourceType::from_path(path).unwrap_or_default()
-    } else if mode.module {
-        SourceType::mjs()
-    } else {
-        SourceType::script()
-    };
-    let source_type = if is_ts {
-        source_type.with_module(mode.module || source_type.is_module())
-    } else {
-        source_type
-    };
-
     let allocator = Allocator::default();
-    let options = ParseOptions {
-        // Validate RegExp literal patterns and flags (early errors, ECMA-262 22.2.1.1).
-        parse_regular_expression: true,
-        ..ParseOptions::default()
-    };
-    let parsed = Parser::new(&allocator, text, source_type)
-        .with_options(options)
-        .parse();
+    let parsed = parse(&allocator, path, text, mode.module);
     let mut errors: Vec<String> = parsed.diagnostics.iter().map(|e| e.to_string()).collect();
     if !parsed.fatal_error {
-        let semantic = SemanticBuilder::new()
-            .with_check_syntax_error(true)
-            .build(&parsed.program);
+        let semantic = analyze(&parsed);
         errors.extend(semantic.diagnostics.iter().map(|e| e.to_string()));
     }
     ParseOutcome {
         ok: errors.is_empty() && !parsed.fatal_error,
         errors,
     }
+}
+
+/// 1-based line and column (in UTF-8 bytes) of a byte offset.
+pub fn line_col(source: &str, offset: u32) -> (usize, usize) {
+    let offset = (offset as usize).min(source.len());
+    let before = &source[..offset];
+    let line = before.matches('\n').count() + 1;
+    let col = offset - before.rfind('\n').map_or(0, |i| i + 1) + 1;
+    (line, col)
+}
+
+/// Compile a source file to `dyn` dialect MLIR text. Errors are rendered as
+/// `path:line:col: message`.
+pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
+    let allocator = Allocator::default();
+    let parsed = parse(&allocator, path, source, false);
+    let at = |offset: u32, msg: &str| {
+        let (l, c) = line_col(source, offset);
+        format!("{}:{l}:{c}: {msg}", path.display())
+    };
+    let mut errors: Vec<String> = parsed
+        .diagnostics
+        .iter()
+        .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string()))
+        .collect();
+    if parsed.fatal_error || !errors.is_empty() {
+        return Err(errors);
+    }
+    let semantic = analyze(&parsed);
+    errors.extend(
+        semantic
+            .diagnostics
+            .iter()
+            .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string())),
+    );
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let scoping = semantic.semantic.scoping();
+    codegen::emit_module(&parsed.program, scoping).map_err(|e| vec![at(e.span.start, &e.message)])
 }

@@ -1,0 +1,11 @@
+console.log("%s is %d years", "Bob", 42);
+console.log("%i %f %j %o %O", "42.9px", "3.25e1abc", "json", "obj", 7);
+console.log("100%% sure", 1);
+console.log("100%% literal");
+console.log("%s %s", "only one");
+console.log("%c styled", "color: red");
+console.log("extra", "args", 1, null, undefined, true, "end");
+console.log(-0, -0 === 0 ? "x" : "y");
+console.log();
+console.log("%d", -0, "%s", -0);
+console.log("%x unknown", 5);
