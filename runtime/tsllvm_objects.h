@@ -869,8 +869,15 @@ static tsv property_error(const tsstr *const *parts, size_t count) {
   property_error((const tsstr *[]){__VA_ARGS__},                               \
                  sizeof((const tsstr *[]){__VA_ARGS__}) / sizeof(tsstr *))
 
-static __attribute__((noinline)) tsv object_get_generic(tsv receiver, tsv key,
-                                                        uint64_t *cache) {
+tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
+  if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
+      is_num(key)) {
+    tsview *view = (tsview *)as_object(receiver);
+    double index = to_d(key) + 0.0; // ToPropertyKey turns numeric -0 into "0".
+    return binary_valid_index(view, index)
+               ? typed_array_read(view, (uint64_t)index)
+               : TSV_UNDEFINED;
+  }
   if (nullish(receiver)) {
     tsstr *property =
         is_object(key) ? ascii("#<Object>") : diagnostic_value(key);
@@ -910,19 +917,6 @@ static __attribute__((noinline)) tsv object_get_generic(tsv receiver, tsv key,
       obj->header.shape_id != DICTIONARY_SHAPE)
     *cache = (uint64_t)obj->header.shape_id << 32 | i;
   return get_own(holder, i, receiver);
-}
-
-__attribute__((always_inline)) tsv tsllvm_rt_object_get(tsv receiver, tsv key,
-                                                        uint64_t *cache) {
-  if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
-      is_num(key)) {
-    tsview *view = (tsview *)as_object(receiver);
-    double index = to_d(key) + 0.0; // ToPropertyKey turns numeric -0 into "0".
-    return binary_valid_index(view, index)
-               ? typed_array_read(view, (uint64_t)index)
-               : TSV_UNDEFINED;
-  }
-  return object_get_generic(receiver, key, cache);
 }
 
 // Node snapshots only own CommonJS properties. A throwing getter supplies
@@ -1081,9 +1075,7 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
   return data;
 }
 
-__attribute__((always_inline)) tsv tsllvm_rt_object_set(tsv receiver, tsv key,
-                                                        tsv data,
-                                                        uint64_t strict) {
+tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
   if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
       is_num(key))
     return typed_array_write((tsview *)as_object(receiver), to_d(key) + 0.0,

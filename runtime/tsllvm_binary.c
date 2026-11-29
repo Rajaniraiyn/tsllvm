@@ -1033,6 +1033,18 @@ BINARY_NATIVE(ta_entries) {
   return typed_array_iterator(receiver, ITER_ARRAY_ENTRY, "entries");
 }
 
+// The compiler borrows these bytes only within a region that cannot reenter
+// JavaScript, resize the buffer, or detach it.
+uint8_t *tsllvm_rt_f64_span(tsv receiver, tsv initial, uint64_t count) {
+  if (!count || !is_num(initial) ||
+      !binary_brand(receiver, TSV_HEAP_TYPED_ARRAY))
+    return NULL;
+  tsview *view = (tsview *)as_object(receiver);
+  if (view->type != BIN_FLOAT64 || typed_array_length(view) < count)
+    return NULL;
+  return typed_array_address(view, 0);
+}
+
 #include "tsllvm_typed_array_methods.c"
 #include "tsllvm_uint8_codec.c"
 #undef BINARY_NATIVE
