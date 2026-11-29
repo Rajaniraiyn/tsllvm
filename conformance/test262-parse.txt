@@ -1,0 +1,7 @@
+annexB/language/expressions/assignmenttargettype/callexpression-as-for-in-lhs.js:sloppy
+annexB/language/expressions/assignmenttargettype/callexpression-as-for-of-lhs.js:sloppy
+annexB/language/expressions/assignmenttargettype/callexpression-in-compound-assignment.js:sloppy
+annexB/language/expressions/assignmenttargettype/callexpression-in-postfix-update.js:sloppy
+annexB/language/expressions/assignmenttargettype/callexpression-in-prefix-update.js:sloppy
+annexB/language/expressions/assignmenttargettype/callexpression.js:sloppy
+annexB/language/expressions/assignmenttargettype/cover-callexpression-and-asyncarrowhead.js:sloppy

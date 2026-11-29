@@ -10,6 +10,7 @@ node = "26.13.1"
 rust = { version = "1.100.1", components = "clippy,rustfmt" }
 "pipx:lit" = "23.1.6"
 actionlint = "1.7.12"
+ruff = "0.17.6"
 
 [env]
 LLVM_VERSION = "23"
@@ -38,4 +39,12 @@ run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
   "cargo test --workspace --locked",
+]
+
+[tasks.test262]
+description = "Run the test262 parse-phase conformance suite"
+run = [
+  "tools/test262/fetch.sh",
+  "cargo build --profile ci --locked -p tsllvm",
+  "python3 tools/test262/run.py --mode parse",
 ]

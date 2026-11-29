@@ -55,3 +55,9 @@ fn typescript_parses() {
     );
     assert!(o.ok, "{:?}", o.errors);
 }
+
+#[test]
+fn invalid_regexp_is_early_error() {
+    assert!(!script("/(?<n>a)(?<n>b)/;"));
+    assert!(!script("/a/gg;"));
+}

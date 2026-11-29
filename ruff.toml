@@ -1,0 +1,6 @@
+target-version = "py312"
+line-length = 100
+
+[lint.per-file-ignores]
+# lit injects `config` and `lit_config` into these files.
+"test/lit.cfg.py" = ["F821"]
