@@ -11,6 +11,7 @@ rust = { version = "1.100.1", components = "clippy,rustfmt" }
 "pipx:lit" = "23.1.6"
 actionlint = "1.7.12"
 ruff = "0.17.6"
+zig = "0.17.1"
 
 [env]
 LLVM_VERSION = "23"

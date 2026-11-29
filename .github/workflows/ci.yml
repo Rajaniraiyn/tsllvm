@@ -104,7 +104,7 @@ jobs:
           version: ${{ env.LLVM_VERSION }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          install_args: cmake ninja ccache python uv pipx:lit rust node
+          install_args: cmake ninja ccache python uv pipx:lit rust node zig
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: compiler
@@ -123,10 +123,25 @@ jobs:
         run: lit -sv build/test
       - name: Build driver
         run: cargo build --profile ci --locked -p tsllvm
-      - name: Differential tests vs Node.js
+      - name: Differential tests vs Node.js (host)
         run: |
           export PATH="$PWD/build/bin:$PATH"
           python3 tools/difftest/run.py
+      - name: Install qemu-user
+        run: sudo apt-get install -y -qq --no-install-recommends qemu-user
+      - name: Differential tests vs Node.js (cross, via Zig)
+        run: |
+          export PATH="$PWD/build/bin:$PATH"
+          python3 tools/difftest/run.py --target x86_64-linux-musl
+          python3 tools/difftest/run.py --target aarch64-linux-musl --runner qemu-aarch64
+          python3 tools/difftest/run.py --target riscv64-linux-musl --runner qemu-riscv64
+      - name: Cross-link smoke test (macOS, Windows)
+        run: |
+          export PATH="$PWD/build/bin:$PATH"
+          for t in aarch64-macos x86_64-macos x86_64-windows-gnu; do
+            target/ci/tsllvm build tests/e2e/functions.js --target "$t" -o "out-$t"
+            file "out-$t"
+          done
       - name: ccache stats
         if: always()
         run: ccache -s
