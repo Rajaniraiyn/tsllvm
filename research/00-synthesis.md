@@ -1,0 +1,106 @@
+# tsllvm — research synthesis and proposed architecture
+
+Sources: `01-llvm-mlir-features.md`, `02-papers-2020-2026.md`, `03-projects-landscape.md`, `04-open-questions-fable.md`, `04-open-questions-codex.md`. Claims here inherit those files' citations and UNVERIFIED marks. Date: 2026-11-29.
+
+## 1. Where the field is (Nov 2026)
+
+No existing system is both spec-faithful and interpreter-free:
+
+| System | Spec fidelity | Interpreter/VM kept? | Notes |
+|---|---|---|---|
+| Bun AOT (canary) | high | yes: JSC runtime + LLInt for eval | no-deopt compiled fallback paths, TS types guide but never remove checks |
+| Perry | ~97% Node tests (self-reported) | yes: "linked interpreter" for eval | freezes builtin prototypes; `__proto__ =` ignored |
+| scriptc (Vercel Labs) | deviates (UTF-8 strings, key order) | quickjs-ng originally; status unclear | RC + cycle collector, LLVM-only since v0.2.0; slow on untyped code |
+| Static Hermes | high | yes (Hermes VM, Hades GC) | sound typed mode changes semantics |
+| Porffor | ~50–55% test262 | no | proves interpreter-free is possible, not yet complete |
+| Hopc (research) | high | (UNVERIFIED for eval) | closest research design: AOT guarded fast paths + compiled fallbacks |
+
+tsllvm's target is the empty cell: test262/Node-faithful and no interpreter. The research says each needed piece exists separately; nobody has combined them.
+
+Two deviations seen in competitors that tsllvm must not copy: freezing builtin prototypes (Perry, Bun AOT) and changing string encoding or key order (scriptc). Handle prototype mutation with watchpoint cells instead (§3.4).
+
+## 2. Decisions
+
+| # | Decision | Basis |
+|---|---|---|
+| D1 | Closed-world release builds made of separately compiled, cached package artefacts + summary-driven semantic linker (ThinLTO-shaped); dev builds skip the whole-program phase | Fable + Codex agree; Native Image PLDI 2024 for scalable analysis |
+| D2 | Mutable JS state is always treated as open, even in closed-world; global assumptions are explicit watchpoint cells | Codex |
+| D3 | TS types are profitability hints only; proofs come from shapes (with per-field representations), ranges, effects and guards; mismatches never throw | Fable + Codex; Static Python 2023; Deep vs Shallow PLDI 2022 |
+| D4 | Guard failure continues in compiled generic code. Stage 1: guards at entry/loop preheaders, failure = call generic version. Stage 2: Deoptless-style mid-function side exits carrying values + ownership | Fable (stage 1), Codex (stage 2); Deoptless PLDI 2022; Bun AOT |
+| D5 | Static BBV is the core specialization pass | Melançon/Feeley/Serrano ECOOP 2024 |
+| D6 | Value representation: LLVM 23 byte type `b64` holding a Float-Self-Tagged (or NaN-boxed, benchmark both) JSValue; unboxed i32/f64/i8 wherever proven | 01 §1.5; Float Self-Tagging OOPSLA 2025 |
+| D7 | Data-level adaptivity without JIT: V8-style elements kinds and per-field representations in shapes (int8/int32/double/any) with transitions | V8 maps, PyPy storage strategies |
+| D8 | Memory: custom non-moving per-isolate heap. Escape analysis → stack/region; ownership + borrow inference + Perceus RC with reuse (non-atomic, per isolate); stop-the-isolate precise tracing first (also a correctness oracle); then bounded trial deletion; then concurrent SATB mark. Statically acyclic shapes never buffered. Mark at event-loop turn boundaries when cheap. | Fable + Codex; Perceus, Lean, Nim ORC, Bacon–Rajan |
+| D9 | GC roots: marker address space (`u` non-integral flag), own Julia-style root-finding pass, shadow stack fallback; do **not** depend on statepoints | 01: statepoints in maintenance, EH relocation broken |
+| D10 | Not MMTk/LXR as core (deferred counts break uniqueness/reuse); keep it as a benchmark | Fable + Codex |
+| D11 | eval/new Function/import(): build-time resolution (constant folding, partial evaluation, glob manifests); else `EvalError` via HostEnsureCanCompileStrings; blocked `import()` rejects its promise. JIT mode compiles them via the embedded pipeline | user + Codex; ECMA-262 |
+| D12 | Optional JIT = ORC ReOptimizeLayer + embedded MLIR bytecode + guard/range profiles; out-of-process capable; AOT code always remains valid | 01 §ORC |
+| D13 | async/generators: switched-resume coroutines + `coro_elide_safe`/CoroAnnotationElide; Lua coroutines later need stackful switching | 01 §coroutines |
+| D14 | Slow-path helpers use `preserve_mostcc`; ICs are data cells (shape id + slot), never code patching | 01; Hopc CC 2019/2020 |
+| D15 | Startup: build-time execution of replay-safe module init, snapshotted into `.data`; env/I/O-dependent init runs normally | Native Image OOPSLA 2019; Codex |
+| D16 | Native addons via Node-API; V8-internal addons out of scope | Codex |
+| D17 | Target LLVM ≥ 23; MLIR Python (nanobind) bindings acceptable for prototyping, C++ for the real compiler | 01 |
+
+## 3. Architecture
+
+### 3.1 Pipeline
+
+```
+TS/JS source ──(TS 7 checker for hints, or SWC/oxc parse)──►
+  js dialect        spec-level ops (abstract operations), AST-faithful
+                    — evaluate Google JSIR as the base (RFC Apr 2026)
+  ──► dyn dialect   shared by JS/Py/Lua/Ruby: !dyn.value, shapes, IC cells,
+                    watchpoints, guards, envs/closures, coroutines, effects
+  ──► typed dialect static BBV + summaries + TS hints: unboxed scalars,
+                    fixed layouts, versioned regions with guards
+  ──► own dialect   escape/region, borrow/move, dup/drop, reuse tokens
+  ──► llvm dialect  b64 values, GC addrspace, root pass, coroutines,
+                    preserve_most stubs ──► LLVM 23+ ──► ThinLTO/PGO/BOLT
+```
+
+### 3.2 Build model
+
+Per package: MLIR bytecode + generic native code + summary (exports, call targets, effects, escape/ownership signatures, shapes, world effects). Semantic linker solves summaries by SCC, imports bodies under budget, requests specializations; content-addressed cache keyed on compiler/ABI/resolution inputs/consumed facts.
+
+### 3.3 Runtime (written in the same pipeline where possible)
+
+- Object model: shapes with per-field representation, elements kinds, data-cell ICs, dictionary-mode fallback (compiled).
+- Builtins and Node stdlib: implemented in TS compiled by tsllvm itself (so they specialize and inline), over a thin native layer (libuv-equivalent event loop, Buffer stores, fs/net/crypto bindings).
+- Strings: UTF-16 semantics required; use rope + Latin-1/UTF-16 dual representation internally.
+
+### 3.4 Assumption invalidation
+
+Watchpoint cells per assumption ("`Array.prototype[Symbol.iterator]` unmodified"). Writers flip the cell; guards check it (hoistable). In JIT mode flipping also triggers re-specialization. This replaces "freeze builtins".
+
+## 4. Conformance strategy
+
+- test262 in CI from milestone 1; Node's own test suite from the stdlib milestone.
+- Differential testing vs Node on every guard-exit path (re-entrant getters, proxies, prototype changes, lying `.d.ts`, array holes, NaN, -0).
+- ESMeta/JEST for spec-derived test generation and as an oracle.
+- Every optimization has an off-switch; RC-elision-disabled and specialization-disabled builds must give identical results.
+
+## 5. Milestones
+
+| M | Deliverable | Proves |
+|---|---|---|
+| M0 | Repo scaffold: MLIR out-of-tree project on LLVM 23, test262 runner, Node differential harness, benchmark harness (vs Node, Bun, Bun AOT, Perry, Porffor, scriptc, QuickJS) | infrastructure |
+| M1 | Numbers/strings/objects/functions/closures subset: `dyn` dialect, b64 values, shapes + data ICs, entry-level versioning with compiled generic fallback, simple RC + stop-the-isolate tracer, shadow-stack roots | core thesis: speculation without interpreter |
+| M2 | Static BBV + summaries across modules; elements kinds; watchpoints; ESM/CJS cycles; build-time eval/import resolution | closed-world power |
+| M3 | Ownership dialect: escape/region, borrow inference, Perceus reuse; trial deletion; WeakRef/FinalizationRegistry/WeakMap | GC reduction |
+| M4 | async/await, generators, Promise jobs, event loop; fs/net/Buffer streams; Node-API | real programs |
+| M5 | Mid-function side exits (Deoptless-style); JIT tier via ReOptimizeLayer; PGO loop | peak performance |
+| M6 | Build-time init snapshots; concurrent mark; worker_threads + SharedArrayBuffer | startup + scale |
+
+## 6. Risks
+
+- **Stdlib surface** (Node + ECMA-262 builtins) dominates effort; mitigate by writing builtins in TS compiled by tsllvm and generating stubs from specs.
+- **Code size** from versioning: clone budgets, PGO-selected versions, BBV cap of ~2 versions/block.
+- **Compile time** of whole-program analysis: summaries only, parallel partitions, cache.
+- **RC overhead** on mutation-heavy code: borrow inference, deferred decrements in loops, benchmark vs LXR.
+- **Guard-exit correctness** (exception order, getter side effects): differential testing + specialization-off oracle.
+
+## 7. Open research contributions (gaps found in 02)
+
+1. Native AOT lowering of JS generators/async functions.
+2. Ownership/RC inference for a dynamic OO language.
+3. Full TypeScript to native with sound use of annotations without semantic change.
