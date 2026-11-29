@@ -27,3 +27,15 @@ console.log(BigInt.asUintN(64, -1n), wrap(64, -1n));
 console.log(...accumulate());
 const [first, ...rest] = accumulate();
 console.log(first, ...rest);
+
+function* delegate(value) {
+  yield* value;
+}
+
+try { delegate(2n).next(); } catch (e) { console.log(e.name, e.message); }
+BigInt.prototype[Symbol.iterator] = function* () {
+  yield this;
+  yield this + 1n;
+};
+console.log(...delegate(18446744073709551617n));
+delete BigInt.prototype[Symbol.iterator];
