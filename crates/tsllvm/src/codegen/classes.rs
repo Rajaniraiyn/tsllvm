@@ -413,6 +413,22 @@ impl FnGen<'_, '_, '_> {
         Ok(self.checked_object_op(format!("dyn.private.has {value}, {base}, {key}")))
     }
 
+    pub(super) fn get_call_reference(
+        &mut self,
+        reference: &PropertyReference,
+        span: Span,
+    ) -> (String, Option<usize>) {
+        if !matches!(reference.kind, ReferenceKind::Ordinary) {
+            return (self.get_reference(reference, span), None);
+        }
+        let intrinsic = self
+            .constant_strings
+            .get(&reference.key)
+            .and_then(|name| arrays::array_intrinsic(name));
+        let value = self.object_get_for_call(&reference.receiver, &reference.key, span, intrinsic);
+        (value, intrinsic)
+    }
+
     pub(super) fn get_reference(&mut self, r: &PropertyReference, span: Span) -> String {
         let PropertyReference {
             kind,

@@ -13,6 +13,7 @@ use oxc_syntax::symbol::SymbolId;
 
 mod annex_b;
 mod arguments;
+mod arrays;
 mod classes;
 mod closures;
 mod commonjs;
@@ -699,6 +700,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 "undefined" => self.undefined(),
                 "NaN" => self.number(f64::NAN),
                 "Infinity" => self.number(f64::INFINITY),
+                "Array" => self.array_constructor(),
                 "arguments" => return self.read_arguments(id.span),
                 name if objects::error_kind(name).is_some() => self.error_constructor(name),
                 name if is_host_global(name) => {
@@ -1278,6 +1280,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             Expression::NewTarget(_) => Ok("%new_target".into()),
             Expression::ClassExpression(class) => self.class_value(class, ""),
             Expression::PrivateInExpression(expr) => self.private_in(expr),
+            Expression::ArrayExpression(a) => self.array_literal(a),
             Expression::ObjectExpression(o) => self.object_literal(o),
             Expression::StaticMemberExpression(_)
             | Expression::ComputedMemberExpression(_)
@@ -1477,6 +1480,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
                 None if id.name == "arguments"
                     && (self.arguments.is_some() || self.m.commonjs_goal) => {}
+                None if id.name.as_str() == "Array" => {
+                    return Ok(self.string(b"function"));
+                }
                 None if objects::error_kind(id.name.as_str()).is_some() => {
                     return Ok(self.string(b"function"));
                 }
@@ -1633,28 +1639,27 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(result);
         }
 
-        let (value, receiver) = if let Some(member) = callee.as_member_expression() {
+        let (value, receiver, intrinsic) = if let Some(member) = callee.as_member_expression() {
             if let Some(value) = self.linked_member(member)? {
                 let receiver = self.linked_receiver(member)?;
-                (value, receiver)
+                (value, receiver, None)
             } else {
                 let reference = self.member_reference(member)?;
-                (
-                    self.get_reference(&reference, member.span()),
-                    reference.receiver,
-                )
+                let (value, intrinsic) = self.get_call_reference(&reference, member.span());
+                (value, reference.receiver, intrinsic)
             }
         } else {
             let value = self.expr(callee)?;
             self.flow.detached_call(self.value_flow(&value), c.span);
-            (value, self.undefined())
+            (value, self.undefined(), None)
         };
         eval_args(self, &mut args)?;
         let label = self.callee_label(callee);
-        let result = self.op(format!(
-            "dyn.invoke {value}, {receiver}({}) {label}",
-            args.join(", ")
-        ));
+        let args_text = args.join(", ");
+        let result = self.op(match intrinsic {
+            Some(id) => format!("dyn.array.invoke {value}, {receiver}({args_text}) {label}, {id}"),
+            None => format!("dyn.invoke {value}, {receiver}({args_text}) {label}"),
+        });
         self.check_call(&result, None, &value, &args, c.span);
         Ok(result)
     }

@@ -32,7 +32,8 @@ static bool is_constructor(tsv value) {
   if (!is_function(value))
     return false;
   tsfunction *fn = as_function(value);
-  return fn->ordinary || fn->class || fn->code == error_call;
+  return fn->ordinary || fn->class || fn->code == error_call ||
+         fn->code == array_call;
 }
 
 tsv tsllvm_rt_class_parent(tsv heritage) {
@@ -220,10 +221,14 @@ static tsv define_field(tsv receiver, tsv brand, tsstr *key, tsv initializer,
   if (is_function(receiver))
     init_function(receiver);
   tsobject *obj = as_object(receiver);
-  uint32_t index = own_index(obj, key);
-  if (index != UINT32_MAX && !(fields_of(obj)[index].flags & CONFIGURABLE))
+  uint64_t slot = own_slot(obj, key);
+  if (slot != MISSING_SLOT && !(slot_flags(obj, slot) & CONFIGURABLE))
     return PROPERTY_ERROR(ascii("Cannot redefine property: "), key);
-  define(obj, key, value, DATA_PROPERTY);
+  uint32_t index = array_index(key);
+  if (is_array(receiver) && index != UINT32_MAX)
+    element_define((tsarray *)obj, key, index, value);
+  else
+    define(obj, key, value, DATA_PROPERTY);
   return receiver;
 }
 
@@ -333,7 +338,7 @@ tsv tsllvm_rt_super_get(tsv receiver, tsv base, tsv key) {
   tsstr *property = to_string(key);
   if (!property)
     return TSV_EXCEPTION;
-  uint32_t index;
+  uint64_t index;
   tsobject *holder = lookup(base, property, &index);
   return holder ? get_own(holder, index, receiver) : TSV_UNDEFINED;
 }
@@ -409,8 +414,8 @@ static bool predict_class_layout(void) {
 static tsv construct(tsv callee, tsv new_target, const tsv *args,
                      uint64_t count) {
   tsfunction *fn = as_function(callee);
-  if (fn->code == error_call)
-    return error_call(callee, TSV_UNDEFINED, args, count, new_target);
+  if (fn->code == error_call || fn->code == array_call)
+    return fn->code(callee, TSV_UNDEFINED, args, count, new_target);
 
   tsclass *class = fn->class;
   if (class && class->derived) {

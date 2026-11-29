@@ -1,0 +1,14 @@
+console.log([], [, ,], [1, , undefined, { a: [3, 4] }]);
+console.log([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+console.log(["a", "bb", "c", "d", "eee", "f", "g", "h"]);
+console.log(["a string long enough to force its whole array onto a second line", "another long string"]);
+console.log([[[[1]]]], { child: [1, [, 2], { deep: [3] }] });
+const sparse = [];
+sparse[500000] = "present";
+console.log(sparse);
+const circular = [];
+circular[0] = circular;
+console.log(circular);
+const named = [1];
+named.custom = true;
+console.log("%o", named);

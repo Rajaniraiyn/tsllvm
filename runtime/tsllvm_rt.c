@@ -63,11 +63,13 @@ RT_INLINE bool is_function(tsv v) {
 typedef struct tsproperty tsproperty;
 typedef struct tsprivate tsprivate;
 typedef struct tsclass tsclass;
+typedef struct tswatchpoint tswatchpoint;
 typedef struct {
   tsv prototype;
   uint64_t *slots;
   tsproperty *dictionary;
   uint32_t *dictionary_indices;
+  tswatchpoint *watchpoints;
   uint64_t inline_slots[4];
   uint32_t count;
   uint32_t capacity;
@@ -83,7 +85,7 @@ typedef struct {
 
 RT_INLINE bool is_plain_object(tsv v) {
 #if TSV_USE_JSC
-  return is_heap_kind(v, TSV_HEAP_OBJECT);
+  return is_heap_kind(v, TSV_HEAP_OBJECT) || is_heap_kind(v, TSV_HEAP_ARRAY);
 #else
   return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_OBJECT;
 #endif
@@ -785,6 +787,8 @@ static double js_pow(double b, double e) {
 #include "tsllvm_objects.h"
 // Class operations use the preceding shared object primitives.
 #include "tsllvm_classes.c"
+
+#include "tsllvm_array_methods.h"
 
 //===----------------------------------------------------------------------===//
 // Operators (compiler ABI)

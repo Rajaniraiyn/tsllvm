@@ -154,7 +154,20 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn object_get(&mut self, receiver: &str, key: &str, span: Span) -> String {
-        let result = self.checked_object_op(format!("dyn.object.get {receiver}, {key}"));
+        self.object_get_for_call(receiver, key, span, None)
+    }
+
+    pub(super) fn object_get_for_call(
+        &mut self,
+        receiver: &str,
+        key: &str,
+        span: Span,
+        intrinsic: Option<usize>,
+    ) -> String {
+        let result = self.checked_object_op(match intrinsic {
+            Some(id) => format!("dyn.array.method {receiver}, {key}, {id}"),
+            None => format!("dyn.object.get {receiver}, {key}"),
+        });
         let name = self.constant_strings.get(key).map(Vec::as_slice);
         self.flow.read_property(
             name,
