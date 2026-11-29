@@ -5,9 +5,15 @@ use oxc_syntax::scope::{ScopeFlags, ScopeId};
 
 use super::*;
 
+#[path = "classes/collect.rs"]
+mod class_collect;
+use class_collect::ClassScope;
+
 #[derive(Clone, Copy)]
 pub(super) enum FunctionNode<'a> {
     Script,
+    Field(&'a PropertyDefinition<'a>),
+    StaticBlock(&'a StaticBlock<'a>),
     Ordinary(&'a Function<'a>),
     Arrow(&'a ArrowFunctionExpression<'a>),
 }
@@ -15,7 +21,7 @@ pub(super) enum FunctionNode<'a> {
 impl<'a> FunctionNode<'a> {
     pub(super) fn params(self) -> Option<&'a FormalParameters<'a>> {
         match self {
-            Self::Script => None,
+            Self::Script | Self::Field(_) | Self::StaticBlock(_) => None,
             Self::Ordinary(f) => Some(&f.params),
             Self::Arrow(f) => Some(&f.params),
         }
@@ -24,6 +30,8 @@ impl<'a> FunctionNode<'a> {
     pub(super) fn span(self) -> Span {
         match self {
             Self::Script => unreachable!(),
+            Self::Field(f) => f.span,
+            Self::StaticBlock(b) => b.span,
             Self::Ordinary(f) => f.span,
             Self::Arrow(f) => f.span,
         }
@@ -41,6 +49,7 @@ pub(super) struct FnInfo<'a> {
     pub(super) captures: Vec<SymbolId>,
     pub(super) uses_this: bool,
     pub(super) method_source: Option<Span>,
+    pub(super) class: ClassContext,
 }
 
 #[derive(Default)]
@@ -51,6 +60,7 @@ pub(super) struct Closures {
     pub(super) cells: HashSet<SymbolId>,
     pub(super) decl_ends: HashMap<SymbolId, u32>,
     pub(super) self_names: HashMap<SymbolId, usize>,
+    pub(super) classes: Classes,
 }
 
 #[derive(Clone, Copy)]
@@ -72,6 +82,9 @@ struct Collector<'a, 's> {
     erased_scopes: HashSet<ScopeId>,
     error: Result<()>,
     method_sources: HashMap<u32, Span>,
+    class_stack: Vec<ClassScope<'a>>,
+    class_methods: HashMap<u32, ClassContext>,
+    class_expression_names: HashSet<SymbolId>,
 }
 
 pub(super) fn analyze<'a, 's>(
@@ -93,6 +106,7 @@ pub(super) fn analyze<'a, 's>(
             captures: vec![],
             uses_this: false,
             method_source: None,
+            class: ClassContext::default(),
         }],
         closures: Closures::default(),
         owner: 0,
@@ -103,6 +117,9 @@ pub(super) fn analyze<'a, 's>(
         erased_scopes: HashSet::new(),
         error: Ok(()),
         method_sources: HashMap::new(),
+        class_stack: vec![],
+        class_methods: HashMap::new(),
+        class_expression_names: HashSet::new(),
     };
     c.mark_direct(&program.body);
     c.visit_program(program);
@@ -111,6 +128,7 @@ pub(super) fn analyze<'a, 's>(
         .fns
         .iter()
         .enumerate()
+        .filter(|(_, f)| !matches!(f.node, FunctionNode::Field(_)))
         .map(|(i, f)| (f.scope, i))
         .collect();
     let mut m = Module {
@@ -125,6 +143,20 @@ pub(super) fn analyze<'a, 's>(
         function_base: 0,
     };
 
+    let used_class_bindings: HashSet<_> = m
+        .closures
+        .classes
+        .names
+        .values()
+        .chain(m.closures.classes.private.values())
+        .copied()
+        .collect();
+    for &(sym, owner) in &m.closures.classes.bindings {
+        if used_class_bindings.contains(&sym) {
+            m.bindings.insert(sym, Binding::ClassName { owner });
+            m.closures.cells.insert(sym);
+        }
+    }
     for sym in scoping.symbol_ids() {
         let flags = scoping.symbol_flags(sym);
         let declaration = m.closures.declarations.get(&sym).copied();
@@ -138,14 +170,19 @@ pub(super) fn analyze<'a, 's>(
             m.bindings.insert(sym, Binding::SelfName { owner });
             continue;
         }
-        if declaration.is_none() && (flags.is_function() || !flags.is_variable()) {
+        if declaration.is_none()
+            && (flags.is_function() || (!flags.is_variable() && !flags.is_class()))
+        {
+            continue;
+        }
+        if flags.is_class() && c.class_expression_names.contains(&sym) {
             continue;
         }
         let owner_scope = scoping
             .scope_ancestors(scoping.symbol_scope_id(sym))
             .find(|&s| {
                 let flags = scoping.scope_flags(s);
-                flags.is_function() || flags.is_top()
+                owners.contains_key(&s) || flags.is_function() || flags.is_top()
             })
             .expect("script or function");
         if c.erased_scopes.contains(&owner_scope) {
@@ -155,7 +192,10 @@ pub(super) fn analyze<'a, 's>(
             return unsupported(scoping.symbol_span(sym), "bindings in unsupported syntax");
         };
         let lexical = declaration.is_none()
-            && (flags.is_block_scoped() || flags.is_const_variable() || flags.is_catch_variable());
+            && (flags.is_block_scoped()
+                || flags.is_const_variable()
+                || flags.is_catch_variable()
+                || flags.is_class());
         let konst = flags.is_const_variable();
         let decl_end = if flags.is_catch_variable() {
             scoping.symbol_span(sym).end
@@ -218,7 +258,10 @@ pub(super) fn analyze<'a, 's>(
                     changed = true;
                 }
                 let creator = &m.fns[child];
-                if creator.parent == owner && !m.closures.self_names.contains_key(&sym) {
+                if creator.parent == owner
+                    && !m.closures.self_names.contains_key(&sym)
+                    && !matches!(m.bindings[&sym], Binding::ClassName { .. })
+                {
                     let start = if creator.declaration {
                         0
                     } else {
@@ -314,7 +357,15 @@ impl Collector<'_, '_> {
             && reference.is_value()
             && let Some(sym) = reference.symbol_id()
         {
-            self.uses.push((self.owner, sym, usage));
+            let binding = self
+                .class_stack
+                .iter()
+                .rev()
+                .find_map(|scope| (scope.source_name == Some(sym)).then_some(scope.name));
+            if let Some(binding) = binding {
+                self.closures.classes.names.insert(id.span.start, binding);
+            }
+            self.uses.push((self.owner, binding.unwrap_or(sym), usage));
         }
     }
 }
@@ -367,6 +418,11 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             captures: vec![],
             uses_this: false,
             method_source: self.method_sources.get(&f.span.start).copied(),
+            class: self
+                .class_methods
+                .get(&f.span.start)
+                .copied()
+                .unwrap_or_default(),
         });
         self.mark_direct(&body.statements);
         let outer = std::mem::replace(&mut self.owner, index);
@@ -393,6 +449,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             captures: vec![],
             uses_this: false,
             method_source: None,
+            class: ClassContext::default(),
         });
         if let ArrowFunctionBody::FunctionBody(body) = &f.body {
             self.mark_direct(&body.statements);
@@ -411,15 +468,27 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         walk::walk_object_property(self, property);
     }
 
+    fn visit_class(&mut self, class: &Class<'a>) {
+        self.collect_class(class);
+    }
+
+    fn visit_private_identifier(&mut self, id: &PrivateIdentifier<'a>) {
+        self.record_private_identifier(id);
+    }
+
     fn visit_this_expression(&mut self, _: &ThisExpression) {
-        let mut owner = self.owner;
-        loop {
-            self.fns[owner].uses_this = true;
-            if !matches!(self.fns[owner].node, FunctionNode::Arrow(_)) {
-                break;
-            }
-            owner = self.fns[owner].parent;
-        }
+        self.mark_lexical_context(|f| f.uses_this = true);
+    }
+
+    fn visit_super(&mut self, _: &Super) {
+        self.mark_lexical_context(|f| {
+            f.uses_this = true;
+            f.class.home = true;
+        });
+    }
+
+    fn visit_new_target(&mut self, _: &NewTarget) {
+        self.mark_lexical_context(|f| f.class.new_target = true);
     }
 
     fn visit_variable_declaration(&mut self, d: &VariableDeclaration<'a>) {
@@ -468,7 +537,14 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
     }
 
     fn visit_call_expression(&mut self, c: &CallExpression<'a>) {
-        if let Expression::Identifier(id) = unwrap(&c.callee) {
+        if matches!(unwrap(&c.callee), Expression::Super(_)) {
+            self.mark_lexical_context(|f| {
+                f.class.super_call = true;
+                f.class.new_target = true;
+                f.uses_this = true;
+            });
+            self.visit_arguments(&c.arguments);
+        } else if let Expression::Identifier(id) = unwrap(&c.callee) {
             self.record(id, Use::Call);
             self.visit_arguments(&c.arguments);
         } else {
@@ -483,6 +559,19 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             self.record(id, Use::Typeof);
         } else {
             walk::walk_unary_expression(self, u);
+        }
+    }
+}
+
+impl<'a> Collector<'a, '_> {
+    fn mark_lexical_context(&mut self, mark: impl Fn(&mut FnInfo<'a>)) {
+        let mut owner = self.owner;
+        loop {
+            mark(&mut self.fns[owner]);
+            if !self.fns[owner].lexical_function() {
+                break;
+            }
+            owner = self.fns[owner].parent;
         }
     }
 }

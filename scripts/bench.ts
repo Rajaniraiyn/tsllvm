@@ -23,13 +23,16 @@ if (!files.length) throw new Error("no benchmarks found in bench/");
 
 const encodings = ["nanbox", "jsc"] as const;
 const hintModes = ["nanbox+hints", "jsc+hints"] as const;
-const allModes = [...encodings, "node", "node --jitless", ...hintModes] as const;
-type Mode = (typeof allModes)[number];
+const baseModes = [...encodings, "node", "node --jitless"] as const;
+const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
+type Mode = (typeof baseModes | typeof hintModes | typeof predictionOffModes)[number];
 const env = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
-async function measure(command: string[], timeoutMs: number, hints = "off") {
+async function measure(command: string[], timeoutMs: number, hints = "off", layoutOff?: boolean) {
+  const runtime = { ...env, TSLLVM_HINTS: hints };
+  if (layoutOff !== undefined) runtime.TSLLVM_DISABLE_CLASS_LAYOUT_PREDICTION = layoutOff ? "1" : undefined;
   const start = performance.now();
-  const result = await run(command, { timeoutMs, env: { ...env, TSLLVM_HINTS: hints } });
+  const result = await run(command, { timeoutMs, env: runtime });
   const ms = performance.now() - start;
   if (result.timedOut || result.code !== 0)
     throw new Error(`${command.join(" ")}: ${result.timedOut ? "timed out" : `exit status ${result.code}`}\n${result.stderr}`);
@@ -52,14 +55,17 @@ async function benchmark(file: string, index: number) {
   const { stdout: expected } = await measure(node, 30_000);
   if (!expected.length) throw new Error(`${file}: Node produced no checksum`);
 
-  const modes = allModes.slice(0, basename(file) === "hinted-subtraction.js" ? allModes.length : 4);
+  const layout = basename(file) === "class-layout.js";
+  const modes: Mode[] = [...baseModes];
+  if (basename(file) === "hinted-subtraction.js") modes.push(...hintModes);
+  if (layout) modes.push(...predictionOffModes);
   const builds = [];
   const commands = new Map<Mode, string[]>([
     ["node", node],
     ["node --jitless", [process.execPath, "--jitless", source]],
   ]);
 
-  const nativeModes = modes.filter((mode) => !mode.startsWith("node"));
+  const nativeModes = modes.filter((mode) => !mode.startsWith("node") && !mode.endsWith("+layout-off"));
   // Alternate build order across workloads to balance startup and cache effects.
   for (const mode of index % 2 ? nativeModes.toReversed() : nativeModes) {
     const encoding = mode.startsWith("nanbox") ? "nanbox" : "jsc";
@@ -79,9 +85,13 @@ async function benchmark(file: string, index: number) {
     commands.set(mode, [exe]);
   }
 
+  if (layout) {
+    for (const [i, mode] of predictionOffModes.entries()) commands.set(mode, commands.get(encodings[i]!)!);
+  }
   const samples = new Map(modes.map((mode) => [mode, [] as number[]]));
   async function checkedSample(mode: Mode) {
-    const { ms, stdout } = await measure(commands.get(mode)!, 30_000);
+    const { ms, stdout } = await measure(commands.get(mode)!, 30_000, "off",
+      layout ? mode.endsWith("+layout-off") : undefined);
     if (!stdout.equals(expected))
       throw new Error(`${file} (${mode}): expected ${JSON.stringify(expected.toString())}, got ${JSON.stringify(stdout.toString())}`);
     return ms;
@@ -129,7 +139,7 @@ const markdown = [
     return `| ${[name, ...times, ...sizes].join(" | ")} |`;
   }),
   ...results.flatMap(({ name, timings, builds }) => {
-    const hinted = timings.slice(4);
+    const hinted = timings.filter(({ mode }) => mode.endsWith("+hints"));
     return hinted.length ? [
       "",
       `| ${name} | Hints off (ms) | Hints on (ms) | Hints off build (ms / bytes) | Hints on build (ms / bytes) |`,
@@ -143,6 +153,16 @@ const markdown = [
       }),
     ] : [];
   }),
+  ...results.filter(({ name }) => name === "class-layout").flatMap(({ timings }) => [
+    "",
+    "| Encoding | Class layout prediction on (ms) | Class layout prediction off (ms) |",
+    "| --- | ---: | ---: |",
+    ...encodings.map((encoding, i) => {
+      const on = timings.find(({ mode }) => mode === encoding)!;
+      const off = timings.find(({ mode }) => mode === predictionOffModes[i])!;
+      return `| ${encoding} | ${formatTiming(on)} | ${formatTiming(off)} |`;
+    }),
+  ]),
 ].join("\n") + "\n";
 
 const out = join(ROOT, "out");

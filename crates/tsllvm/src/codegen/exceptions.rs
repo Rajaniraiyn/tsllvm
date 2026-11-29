@@ -26,6 +26,7 @@ pub(super) enum Flow {
     Binding(usize, SymbolId),
     Global(String),
     ModuleException(usize),
+    ClassInspection,
     Property(Vec<u8>),
     AnyProperty,
     DynamicProperty,
@@ -247,6 +248,7 @@ impl ErrorFlow {
                     match fact {
                         Fact::Function(target) => self.wire_call(target, &call),
                         Fact::Intrinsic(intrinsic) => {
+                            self.connect(Flow::ClassInspection, call.exception.clone());
                             let (module, span) = call.site;
                             let inspected = intrinsic.inspected(call.args.len());
                             for index in inspected.clone() {
@@ -396,6 +398,12 @@ impl FnGen<'_, '_, '_> {
         self.branch_if_exception(result);
     }
 
+    pub(super) fn check_console_exception(&mut self, result: &str) {
+        self.flow
+            .connect(Flow::ClassInspection, self.exception_flow());
+        self.branch_if_exception(result);
+    }
+
     pub(super) fn check_builtin_exception(&mut self, result: &str) {
         self.flow.seed(self.exception_flow(), Fact::Error);
         self.branch_if_exception(result);
@@ -476,7 +484,15 @@ impl FnGen<'_, '_, '_> {
             Completion::Return => {
                 let (value, flow) = payload.expect("return value");
                 self.flow.connect(flow, Flow::Result(self.body_id));
-                self.term(format!("return {value} : !dyn.value"));
+                if self.m.fns[self.idx].class.derived {
+                    // Constructor return validation occurs outside the constructor's
+                    // own handlers, after its pending finally regions have run.
+                    let receiver = self.op("dyn.load %lexthis".into());
+                    let result = self.op(format!("dyn.constructor.return {receiver}, {value}"));
+                    self.term(format!("return {result} : !dyn.value"));
+                } else {
+                    self.term(format!("return {value} : !dyn.value"));
+                }
             }
             Completion::Throw => {
                 let (value, flow) = payload.expect("thrown value");

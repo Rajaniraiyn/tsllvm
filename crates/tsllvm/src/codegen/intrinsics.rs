@@ -34,14 +34,14 @@ impl IntrinsicValues {
             out.push_str("    dyn.store %fn, %slot\n    cf.br ^done(%fn : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n}\n");
             let _ = writeln!(
                 out,
-                "func.func @{symbol}.entry(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64) -> !dyn.value {{"
+                "func.func @{symbol}.entry(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {{"
             );
             let _ = writeln!(
                 out,
                 "    dyn.print_args %args, %argc{}",
                 intrinsic.attribute()
             );
-            out.push_str("    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n}\n");
+            out.push_str("    %status = dyn.console.status\n    return %status : !dyn.value\n}\n");
         }
     }
 }
@@ -188,6 +188,11 @@ impl FnGen<'_, '_, '_> {
             args.join(", "),
             intrinsic.attribute()
         ));
-        self.undefined()
+        if args.iter().all(|arg| self.string_bounds.contains_key(arg)) {
+            return self.undefined();
+        }
+        let status = self.op("dyn.console.status".into());
+        self.check_console_exception(&status);
+        status
     }
 }

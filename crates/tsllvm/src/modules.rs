@@ -404,8 +404,10 @@ impl Graph {
         let flags = scope.symbol_flags(sym);
         Binding::Slot {
             name: global_name(id, sym),
-            lexical_name: (flags.is_block_scoped() || flags.is_const_variable())
-                .then(|| scope.symbol_name(sym).into()),
+            lexical_name: (flags.is_block_scoped()
+                || flags.is_const_variable()
+                || flags.is_class())
+            .then(|| scope.symbol_name(sym).into()),
         }
     }
 

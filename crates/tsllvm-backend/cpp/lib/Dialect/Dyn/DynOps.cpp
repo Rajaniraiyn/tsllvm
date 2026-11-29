@@ -191,8 +191,8 @@ LogicalResult ClosureOp::verifySymbolUses(SymbolTableCollection &symbols) {
   Type value = ValueType::get(getContext());
   Type args = ArgsType::get(getContext());
   Type count = IntegerType::get(getContext(), 64);
-  FunctionType expected =
-      FunctionType::get(getContext(), {value, value, args, count}, {value});
+  FunctionType expected = FunctionType::get(
+      getContext(), {value, value, args, count, value}, {value});
   if (entry.getFunctionType() != expected)
     return emitOpError("expected a closure entry of type ") << expected;
   if (getArityAttr().getInt() < 0)

@@ -311,6 +311,10 @@ fn runtime_bitcode(
         &scratch.dir.join("tsllvm_inspect_object.h"),
         include_str!("../../../runtime/tsllvm_inspect_object.h"),
     )?;
+    write(
+        &scratch.dir.join("tsllvm_classes.c"),
+        include_str!("../../../runtime/tsllvm_classes.c"),
+    )?;
     write(&source, include_str!("../../../runtime/tsllvm_rt.c"))?;
     write(
         &scratch.dir.join("tsllvm_rt.h"),
