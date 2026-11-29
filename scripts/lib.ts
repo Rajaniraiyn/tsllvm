@@ -15,33 +15,58 @@ export interface Outcome {
   stdout: Buffer;
   stderr: Buffer;
   timedOut: boolean;
+  truncated: boolean;
 }
 
 /** Run a command to completion, capturing output, killing it after `timeoutMs`. */
 export function run(
   cmd: string[],
-  opts: { timeoutMs?: number; stdin?: string; env?: NodeJS.ProcessEnv } = {},
+  opts: {
+    timeoutMs?: number;
+    stdin?: string;
+    env?: NodeJS.ProcessEnv;
+    cwd?: string;
+    maxOutputBytes?: number;
+    killGroup?: boolean;
+  } = {},
 ): Promise<Outcome> {
   return new Promise((done, fail) => {
     const child = spawn(cmd[0]!, cmd.slice(1), {
       env: opts.env,
+      cwd: opts.cwd,
+      detached: opts.killGroup && process.platform !== "win32",
       stdio: [opts.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    child.stdout!.on("data", (b: Buffer) => out.push(b));
-    child.stderr!.on("data", (b: Buffer) => err.push(b));
+    let remaining = opts.maxOutputBytes ?? Infinity;
+    let truncated = false;
+    function capture(chunks: Buffer[], b: Buffer): void {
+      if (b.length > remaining) truncated = true;
+      if (remaining > 0) chunks.push(b.subarray(0, remaining));
+      remaining = Math.max(0, remaining - b.length);
+    }
+    child.stdout!.on("data", (b: Buffer) => capture(out, b));
+    child.stderr!.on("data", (b: Buffer) => capture(err, b));
     let timedOut = false;
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
-          child.kill("SIGKILL");
+          if (opts.killGroup && process.platform !== "win32" && child.pid) {
+            try {
+              process.kill(-child.pid, "SIGKILL");
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== "ESRCH") fail(error);
+            }
+          } else {
+            child.kill("SIGKILL");
+          }
         }, opts.timeoutMs)
       : undefined;
     child.on("error", fail);
     child.on("close", (code) => {
       clearTimeout(timer);
-      done({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err), timedOut });
+      done({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err), timedOut, truncated });
     });
     if (opts.stdin !== undefined) {
       child.stdin!.on("error", () => {}); // the child may exit (crash) before reading everything

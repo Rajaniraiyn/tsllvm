@@ -31,6 +31,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run build` | build the compiler (`target/ci/tsllvm`) |
 | `mise run test` | unit tests, the MLIR FileCheck suite, codegen tests |
 | `mise run test262` | test262 parse-phase conformance (front end only; doesn't need LLVM) |
+| `mise run test262:exec` | compile and run the Test262 execution suite and check the expected-pass baseline |
 | `mise run difftest` | compile `tests/e2e` and compare against Node at -O2 and -O0 |
 | `mise run difftest:encodings` | run the differential suite for NaN-box and JSC at both optimization levels |
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
@@ -49,6 +50,21 @@ cross-target object emission in `mise run test`. CI uses the Ubuntu
 - `frontend`: no LLVM. Runs rustfmt, clippy, oxlint, unit tests, `node --test` and test262. The test262 run feeds the front-end-only `tsllvm parse --batch` binary across all cores and takes about 1 second.
 - `compiler`: installs LLVM 23 from apt.llvm.org (the .debs are cached). Runs clang-format, clippy, the FileCheck suite and the difftests against Node.
 - `workflows`: runs actionlint when `.github/` changes.
+
+The compiler job also runs Test262 execution shard `1/64` and every baseline
+variant. The weekly and manually triggered **Test262 execution** workflow runs the
+full suite. Both upload the JSON and Markdown reports from `out/`.
+
+Run `mise run test262:exec -- --shard 1/64` for the PR selection, or pass test
+path prefixes to focus a run. A full run with `--update-baseline` records newly
+passing variants after checking all existing entries in
+`conformance/test262-exec.txt`. The results count strict and sloppy variants
+separately and show the compiler's first unsupported construct per variant.
+Local builds and unsupported diagnostics are reused from `.cache/test262-exec/`.
+The execution runner covers runtime and resolution negatives. The parse runner
+covers early errors. With the single-file compiler, the runner concatenates the
+harness and the test, so shared-realm setup, Test262 host hooks such as `$262`
+and `print`, and module linking still depend on compiler and host support.
 
 Only `main` writes the build caches, and every third-party action is pinned to a commit SHA. Changes that touch only docs or research skip everything except `ci-ok`.
 

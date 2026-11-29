@@ -8,12 +8,12 @@
 //
 // usage: node scripts/test262.ts [--tsllvm PATH] [--shard I/N] [--update-baseline] [PREFIX...]
 
-import { existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, ROOT, run } from "./lib.ts";
-import { type Meta, parseMeta } from "./test262-meta.ts";
+import { parseMeta } from "./test262-meta.ts";
+import { fetchTest262, inShard, variants } from "./test262-suite.ts";
 
 const { values: opts, positionals: prefixes } = parseArgs({
   allowPositionals: true,
@@ -26,37 +26,6 @@ const { values: opts, positionals: prefixes } = parseArgs({
 const [shardI, shardN] = opts.shard!.split("/").map(Number) as [number, number];
 const update = opts["update-baseline"]!;
 if (update && (prefixes.length || shardN !== 1)) throw new Error("--update-baseline needs a full, unsharded run");
-
-type Mode = { module: boolean; strict: boolean };
-
-function variants(meta: Meta): [string, Mode][] {
-  const f = (s: string) => meta.flags.has(s);
-  if (f("module")) return [["module", { module: true, strict: false }]];
-  if (f("raw") || f("noStrict")) return [["sloppy", { module: false, strict: false }]];
-  if (f("onlyStrict")) return [["strict", { module: false, strict: true }]];
-  return [
-    ["sloppy", { module: false, strict: false }],
-    ["strict", { module: false, strict: true }],
-  ];
-}
-
-async function fetchTest262(): Promise<string> {
-  const rev = readFileSync(join(ROOT, "conformance/test262.revision"), "utf8").trim();
-  const dest = join(ROOT, "third_party/test262");
-  const stamp = join(dest, ".revision");
-  if (existsSync(stamp) && readFileSync(stamp, "utf8").trim() === rev) return dest;
-  rmSync(dest, { recursive: true, force: true });
-  mkdirSync(dest, { recursive: true });
-  const res = await fetch(`https://codeload.github.com/tc39/test262/tar.gz/${rev}`);
-  if (!res.ok) throw new Error(`download test262 ${rev}: HTTP ${res.status}`);
-  const tarball = join(dest, "test262.tar.gz");
-  writeFileSync(tarball, Buffer.from(await res.arrayBuffer()));
-  const tar = await run(["tar", "-xzf", tarball, "-C", dest, "--strip-components=1", "--wildcards", "*/test/*", "*/harness/*"]);
-  if (tar.code !== 0) throw new Error(`tar failed: ${tar.stderr}`);
-  rmSync(tarball);
-  writeFileSync(stamp, rev);
-  return dest;
-}
 
 interface Case {
   id: string;
@@ -105,7 +74,7 @@ for (const rel of files) {
   const meta = parseMeta(readFileSync(path, "utf8"));
   for (const [suffix, mode] of variants(meta)) {
     const id = `${rel}:${suffix}`;
-    if (shardN > 1 && createHash("sha1").update(id).digest().readUInt32BE(0) % shardN !== shardI - 1) continue;
+    if (!inShard(id, shardI, shardN)) continue;
     cases.push({ id, path, ...mode, expectFail: meta.negativePhase === "parse" });
   }
 }

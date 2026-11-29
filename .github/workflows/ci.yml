@@ -112,6 +112,38 @@ jobs:
       - name: Differential tests vs Node.js
         if: ${{ !cancelled() }}
         run: mise run difftest:encodings
+      - name: Check the Test262 execution baseline only grows
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          baseline=conformance/test262-exec.txt
+          if git cat-file -e "$BASE_SHA:$baseline"; then
+            git show "$BASE_SHA:$baseline" > "$RUNNER_TEMP/test262-exec-base.txt"
+            removed=$(LC_ALL=C comm -23 \
+              <(sed '/^#/d; /^$/d' "$RUNNER_TEMP/test262-exec-base.txt" | LC_ALL=C sort -u) \
+              <(sed '/^#/d; /^$/d' "$baseline" | LC_ALL=C sort -u))
+            if [[ -n "$removed" ]]; then
+              printf 'Removed passing Test262 variants:\n%s\n' "$removed"
+              exit 1
+            fi
+          fi
+      - name: Cache test262
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/test262
+          key: test262-${{ hashFiles('conformance/test262.revision') }}
+      - name: Test262 execution shard
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: mise run test262:exec -- --shard 1/64
+      - name: Upload Test262 execution report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test262-exec-shard
+          path: out/test262-exec-1of64.*
 
   workflows:
     needs: changes
