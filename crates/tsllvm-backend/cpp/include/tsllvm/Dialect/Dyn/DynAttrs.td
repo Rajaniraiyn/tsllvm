@@ -57,7 +57,9 @@ def Dyn_UnaryKind : I32EnumAttr<"UnaryKind", "unary operator", [
   I32EnumAttrCase<"Bitnot", 3, "bitnot">,
   I32EnumAttrCase<"Typeof", 4, "typeof">,
   I32EnumAttrCase<"Tonumeric", 5, "tonumeric">,
-  I32EnumAttrCase<"Tostring", 6, "tostring">
+  I32EnumAttrCase<"Tostring", 6, "tostring">,
+  I32EnumAttrCase<"Inc", 7, "inc">,
+  I32EnumAttrCase<"Dec", 8, "dec">
 ]> {
   let cppNamespace = "::tsllvm::dyn";
   let genSpecializedAttr = 0;

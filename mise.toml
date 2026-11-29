@@ -97,3 +97,7 @@ run = "node scripts/corpus.ts"
 [tasks."regexp:unicode"]
 description = "Regenerate RegExp tables from checksummed Unicode 17.0.0 inputs"
 run = "node scripts/regexp-unicode.ts"
+
+[tasks."fuzz:bigint"]
+description = "Compare seeded BigInt expressions against Node in both encodings"
+run = "node scripts/fuzz-bigint.ts"

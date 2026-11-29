@@ -44,6 +44,11 @@ pub(super) enum Fact {
     Error,
     ErrorConstructor,
     ArrayConstructor,
+    BigIntConstructor,
+    BigIntPrototype,
+    BigIntFactory,
+    BigInt,
+    Json,
     Array,
     Object(usize),
     ArgumentsObject,
@@ -78,6 +83,10 @@ pub(super) struct ErrorFlow {
     argument_maps: HashMap<Flow, Vec<Flow>>,
     stack_reads: Vec<(Flow, usize, Span)>,
     array_prototypes: HashMap<Flow, Vec<Flow>>,
+    pub(super) bigint_edges: HashMap<Flow, Vec<Flow>>,
+    bigint_members: HashMap<Flow, Vec<(Vec<u8>, Flow)>>,
+    gated_numeric_members: Vec<(Flow, Fact, usize, Span, &'static str)>,
+    array_iterators: Vec<(Flow, Flow, Vec<u8>, usize, Span)>,
     object_formats: Vec<(Flow, usize, Span)>,
     hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
@@ -101,6 +110,10 @@ impl ErrorFlow {
             argument_maps: HashMap::new(),
             stack_reads: Vec::new(),
             array_prototypes: HashMap::new(),
+            bigint_edges: HashMap::new(),
+            bigint_members: HashMap::new(),
+            gated_numeric_members: Vec::new(),
+            array_iterators: Vec::new(),
             object_formats: Vec::new(),
             hidden_formats: Vec::new(),
             next_object: 0,
@@ -185,6 +198,38 @@ impl ErrorFlow {
         span: Span,
     ) {
         if let Some(name) = name {
+            for (property, fact, feature) in [
+                (
+                    b"toLocaleString".as_slice(),
+                    Fact::BigInt,
+                    "BigInt.prototype.toLocaleString (Intl)",
+                ),
+                (
+                    b"toLocaleString",
+                    Fact::BigIntPrototype,
+                    "BigInt.prototype.toLocaleString (Intl)",
+                ),
+                (b"parse", Fact::Json, "JSON.parse"),
+            ] {
+                if name == property {
+                    self.gated_numeric_members.push((
+                        receiver.clone(),
+                        fact,
+                        self.module,
+                        span,
+                        feature,
+                    ));
+                }
+            }
+            if matches!(
+                name,
+                b"prototype" | b"constructor" | b"asIntN" | b"asUintN" | b"valueOf"
+            ) {
+                self.bigint_members
+                    .entry(receiver.clone())
+                    .or_default()
+                    .push((name.into(), value.clone()));
+            }
             self.connect(Flow::Property(name.into()), value.clone());
             self.connect(Flow::DynamicProperty, value.clone());
             if std::str::from_utf8(name)
@@ -299,6 +344,26 @@ impl ErrorFlow {
             {
                 self.pending.push((value.clone(), Fact::NestedError));
             }
+            if fact == Fact::BigInt
+                && let Some(outputs) = self.bigint_edges.get(&value)
+            {
+                self.pending
+                    .extend(outputs.iter().map(|out| (out.clone(), fact)));
+            }
+            if let Some(members) = self.bigint_members.get(&value).cloned() {
+                for (name, result) in members {
+                    let output = match (fact, name.as_slice()) {
+                        (Fact::BigIntConstructor, b"prototype") => Fact::BigIntPrototype,
+                        (Fact::BigInt | Fact::BigIntPrototype, b"constructor") => {
+                            Fact::BigIntConstructor
+                        }
+                        (Fact::BigIntConstructor, b"asIntN" | b"asUintN")
+                        | (Fact::BigInt | Fact::BigIntPrototype, b"valueOf") => Fact::BigIntFactory,
+                        _ => continue,
+                    };
+                    self.seed(result, output);
+                }
+            }
             if fact == Fact::ArrayConstructor
                 && let Some(prototypes) = self.array_prototypes.get(&value).cloned()
             {
@@ -334,6 +399,10 @@ impl ErrorFlow {
                             self.seed(call.result, Fact::Array);
                             self.seed(call.exception, Fact::Error);
                         }
+                        Fact::BigIntConstructor | Fact::BigIntFactory => {
+                            self.seed(call.result, Fact::BigInt);
+                            self.seed(call.exception, Fact::Error);
+                        }
                         Fact::ErrorConstructor => {
                             self.seed(call.result, Fact::Error);
                             self.seed(call.exception, Fact::Error);
@@ -342,6 +411,35 @@ impl ErrorFlow {
                         _ => self.seed(call.exception, Fact::Error),
                     }
                 }
+            }
+        }
+        for (receiver, fact, module, span, feature) in self.gated_numeric_members {
+            if self
+                .facts
+                .get(&receiver)
+                .is_some_and(|facts| facts.contains(&fact))
+            {
+                return flow_error(module, span, feature);
+            }
+        }
+        for (receiver, value, name, module, span) in self.array_iterators {
+            let is_array = self
+                .facts
+                .get(&receiver)
+                .is_some_and(|facts| facts.contains(&Fact::Array));
+            let has_replacement = self
+                .facts
+                .get(&value)
+                .is_some_and(|facts| !facts.is_empty());
+            if is_array && !has_replacement {
+                return flow_error(
+                    module,
+                    span,
+                    &format!(
+                        "Array.prototype.{} (array iterator protocol)",
+                        String::from_utf8_lossy(&name)
+                    ),
+                );
             }
         }
         for (receiver, module, span) in self.stack_reads {

@@ -174,6 +174,10 @@ static bool numeric_value(tsv value, double *result) {
     value = object_to_primitive(value, false, false);
   if (value == TSV_EXCEPTION)
     return false;
+  if (is_bigint(value)) {
+    big_number_error();
+    return false;
+  }
   if (is_symbol(value)) {
     type_error("Cannot convert a Symbol value to a number");
     return false;

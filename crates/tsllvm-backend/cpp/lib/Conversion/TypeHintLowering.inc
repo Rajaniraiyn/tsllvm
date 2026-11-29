@@ -20,8 +20,8 @@ void lowerHintedSub(dyn::BinaryOp op, Value lhs, Value rhs, StringRef generic,
 
   rw.setInsertionPointToEnd(entry);
   uint64_t offset = rt.useJscEncoding ? TSV_JSC_DOUBLE_OFFSET : 0;
-  Value boundary =
-      rt.constI64(rw, loc, rt.useJscEncoding ? offset : TSV_NANBOX_SPECIAL);
+  Value boundary = rt.constI64(
+      rw, loc, rt.useJscEncoding ? offset : TSV_NANBOX_SMALL_BIGINT);
   auto predicate =
       rt.useJscEncoding ? LLVM::ICmpPredicate::uge : LLVM::ICmpPredicate::ult;
   Value leftNum = LLVM::ICmpOp::create(rw, loc, predicate, lhs, boundary);

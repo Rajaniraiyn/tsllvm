@@ -359,6 +359,18 @@ fn runtime_bitcode(
     )?;
     write(&source, include_str!("../../../runtime/tsllvm_rt.c"))?;
     write(
+        &scratch.dir.join("tsllvm_bigint.c"),
+        include_str!("../../../runtime/tsllvm_bigint.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_bigint_builtins.c"),
+        include_str!("../../../runtime/tsllvm_bigint_builtins.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_json.c"),
+        include_str!("../../../runtime/tsllvm_json.c"),
+    )?;
+    write(
         &scratch.dir.join("tsllvm_rt.h"),
         include_str!("../../../runtime/tsllvm_rt.h"),
     )?;

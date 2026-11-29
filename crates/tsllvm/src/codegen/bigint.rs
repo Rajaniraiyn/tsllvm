@@ -1,0 +1,36 @@
+use super::*;
+
+impl FnGen<'_, '_, '_> {
+    pub(super) fn bigint_literal(&mut self, literal: &BigIntLiteral<'_>) -> String {
+        let value = self.op(format!("dyn.bigint {}", mlir_str(literal.value.as_bytes())));
+        self.flow.seed(self.value_flow(&value), Fact::BigInt);
+        if literal.value.len() > 15 {
+            self.check_builtin_exception(&value);
+        }
+        value
+    }
+
+    pub(super) fn bigint_constructor(&mut self) -> String {
+        let value = self.op("dyn.bigint.constructor".into());
+        self.flow
+            .seed(self.value_flow(&value), Fact::BigIntConstructor);
+        value
+    }
+
+    pub(super) fn numeric_update(&mut self, operator: UpdateOperator, value: &str) -> String {
+        let kind = match operator {
+            UpdateOperator::Increment => "inc",
+            UpdateOperator::Decrement => "dec",
+        };
+        self.unary(kind, value)
+    }
+
+    pub(super) fn propagate_bigint(&mut self, operand: &str, result: &str) {
+        let result = self.value_flow(result);
+        self.flow
+            .bigint_edges
+            .entry(self.value_flow(operand))
+            .or_default()
+            .push(result);
+    }
+}

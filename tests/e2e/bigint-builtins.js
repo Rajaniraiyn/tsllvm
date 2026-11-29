@@ -1,0 +1,25 @@
+console.log(BigInt(true), BigInt(false), BigInt(' \u3000 '), BigInt(' -00020 '));
+console.log(BigInt(1e100), BigInt(-0), BigInt({ valueOf() { return '0XABC'; } }));
+console.log(BigInt.asIntN(8, '255'), BigInt.asUintN(8, '-1'));
+console.log(BigInt.asIntN(65, 1n << 64n), BigInt.asUintN(65, -2n));
+console.log(BigInt.asIntN(2.9, 3n), BigInt.asUintN(undefined, true));
+console.log(BigInt.asIntN(9007199254740991, -15n), BigInt.asUintN(9007199254740991, 15n));
+console.log((1234567890987654321n).toString(2), (-90210n).toString(36));
+console.log((255n).toString({ valueOf() { return 16; } }), (0n).toString(3));
+const toString = BigInt.prototype.toString;
+console.log(toString.call(1024n, 16), (123n).valueOf());
+const convert = BigInt;
+const wrap = BigInt.asIntN;
+BigInt.asIntN = (bits, input) => wrap(bits, input) + 10n;
+console.log(convert === BigInt, BigInt.asIntN(8, 255n), wrap(8, 255n));
+const saved = BigInt.prototype.toString;
+BigInt.prototype.toString = function (radix) { return '[' + saved.call(this, radix) + ']'; };
+console.log((255n).toString(16), `${255n}`);
+BigInt.prototype.toString = saved;
+const o = { [1000000000000000000000n]: 'wide index' };
+console.log(o[1000000000000000000000n]);
+BigInt.prototype.toJSON = function (key) { return key + ':' + this.toString(); };
+console.log(JSON.stringify({ a: 42n, b: [111n] }));
+delete BigInt.prototype.toJSON;
+console.log(JSON.stringify({ z: 2n, a: 7n }, (_key, value) =>
+  typeof value === 'bigint' ? value.toString() : value, 2));

@@ -210,6 +210,8 @@ static tsv decode_field(tsfield field, uint64_t bits) {
       return bits | TSV_NANBOX_STRING;
     case TSV_HEAP_FUNCTION:
       return bits | TSV_NANBOX_FUNCTION;
+    case TSV_HEAP_BIGINT:
+      return bits | TSV_NANBOX_BIGINT;
     case TSV_HEAP_ERROR:
       return bits | TSV_NANBOX_ERROR;
     default:
@@ -350,6 +352,8 @@ static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
 }
 
 static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
+  if (is_bigint(current))
+    current = bigint_prototype();
   for (; is_object(current);
        current = as_object(current)->properties.prototype) {
     if (is_function(current))
@@ -1014,6 +1018,7 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
     const char *type = is_function(receiver) ? "function"
                        : is_str(receiver)    ? "string"
                        : is_num(receiver)    ? "number"
+                       : is_bigint(receiver) ? "bigint"
                        : is_object(receiver) ? NULL
                                              : "boolean";
     if (!(flags & WRITABLE) && !type)

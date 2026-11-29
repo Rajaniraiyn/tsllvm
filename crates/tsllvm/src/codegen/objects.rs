@@ -244,13 +244,7 @@ impl FnGen<'_, '_, '_> {
         let reference = self.member_reference(member)?;
         let current = self.get_reference(&reference, member.span());
         let old = self.unary("tonumeric", &current);
-        let one = self.number(1.0);
-        let kind = if op == UpdateOperator::Increment {
-            "add"
-        } else {
-            "sub"
-        };
-        let new = self.binary(kind, &old, &one);
+        let new = self.numeric_update(op, &old);
         self.set_reference(&reference, &new);
         Ok(if prefix { new } else { old })
     }
