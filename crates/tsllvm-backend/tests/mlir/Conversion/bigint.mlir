@@ -19,8 +19,15 @@ func.func @operands(%object: !dyn.value) -> !dyn.value {
   return %r : !dyn.value
 }
 
+// RUN: %tsllvm build %e2e/bigint-realm.js --emit=dyn -o - | FileCheck %s --check-prefix=REGISTERED
 // RUN: %tsllvm build %e2e/bigint-realm.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=REALM
 // RUN: %tsllvm build %e2e/bigint-realm.js --emit=mlir-llvm -o - --pipeline="builtin.module(tsllvm-lower-to-llvm{force-intrinsic-miss=true})" | FileCheck %s --check-prefix=MISS --implicit-check-not=tsllvm_rt_intrinsic_pristine
+
+// REGISTERED-LABEL: func.func @tsjs_main
+// REGISTERED: dyn.intrinsic.pristine 16
+// REGISTERED: dyn.realm.get "BigInt", 0
+// REGISTERED: dyn.intrinsic.call 16 (
+// REGISTERED: dyn.invoke {{.*}} "BigInt"
 
 // REALM-LABEL: llvm.func @tsjs_main
 // REALM: llvm.call @tsllvm_rt_realm_get

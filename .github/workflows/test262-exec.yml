@@ -57,6 +57,8 @@ jobs:
         with:
           path: third_party/test262
           key: test262-${{ hashFiles('conformance/test262.revision') }}
+      - name: Build compiler
+        run: mise run build
       - name: Run Test262 execution conformance
         timeout-minutes: ${{ inputs.shard && 3 || 50 }}
         env:
