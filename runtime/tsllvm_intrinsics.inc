@@ -196,6 +196,9 @@ tsv tsllvm_rt_realm_global(void) {
     define(as_object(global), ascii("Infinity"), from_d(INFINITY), 0);
     define(as_object(global), ascii("NaN"), from_d(NAN), 0);
 #define CONSOLE(js_name, method, args, effects, specialization)
+#define NAMESPACE(name)                                                        \
+  define(as_object(global), ascii(#name), builtin_##name,                      \
+         WRITABLE | CONFIGURABLE);
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   intrinsics[INTR_##name].function = builtin_##name;                           \
   define(as_object(global), ascii(#name), builtin_##name,                      \
@@ -211,6 +214,7 @@ tsv tsllvm_rt_realm_global(void) {
 #undef CONSOLE
 #undef CONSTRUCTOR
 #undef METHOD
+#undef NAMESPACE
     tsstr *parse_int = ascii("parseInt");
     tsstr *parse_float = ascii("parseFloat");
     define(as_object(global), parse_int,

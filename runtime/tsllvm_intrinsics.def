@@ -32,6 +32,11 @@ CONSTRUCTOR(Number, 1, number_call, primitive_construct, CoerceOrAllocate)
 CONSTRUCTOR(String, 1, string_call, string_construct, CoerceOrAllocate)
 CONSTRUCTOR(Symbol, 0, symbol_call, NULL, CoerceOrAllocate)
 CONSTRUCTOR(RegExp, 2, rx_constructor, rx_constructor, CompiledMatcher)
+CONSTRUCTOR(BigInt, 1, bigint_call, NULL, CoerceOrAllocate)
+
+#ifdef NAMESPACE
+NAMESPACE(JSON)
+#endif
 
 // METHOD(owner, name, arity, handler, effects)
 METHOD(Object, assign, 2, object_assign, ReadWriteOrCall)
@@ -127,6 +132,11 @@ SYMBOL_METHOD(RegExpPrototype, search, 1, rx_search, ReadWriteOrCall)
 SYMBOL_METHOD(RegExpPrototype, split, 2, rx_split, ReadWriteOrCall)
 SYMBOL_METHOD(IteratorPrototype, iterator, 0, iterator_identity, Pure)
 METHOD(RegExpStringIteratorPrototype, next, 0, rx_iterator_next, ReadWriteOrCall)
+METHOD(BigInt, asIntN, 2, bigint_as_int_n, CoerceOrAllocate)
+METHOD(BigInt, asUintN, 2, bigint_as_uint_n, CoerceOrAllocate)
+METHOD(BigIntPrototype, toString, 0, bigint_to_string, ReadOrCall)
+METHOD(BigIntPrototype, valueOf, 0, bigint_value_of, ReadOrThrow)
+METHOD(JSON, stringify, 3, json_stringify, ReadOrCall)
 WELL_KNOWN(asyncIterator)
 WELL_KNOWN(hasInstance)
 WELL_KNOWN(isConcatSpreadable)

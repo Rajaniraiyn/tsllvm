@@ -51,6 +51,23 @@ fn unsupported_is_reported_with_location() {
             "function f() { console.log('%o', arguments); } f();",
             "hidden arguments properties",
         ),
+        (
+            "const local = BigInt.asIntN(32, -9n); local.toLocaleString();",
+            "BigInt.prototype.toLocaleString (Intl)",
+        ),
+        (
+            "const base = BigInt.prototype; base['toLocaleString']();",
+            "BigInt.prototype.toLocaleString (Intl)",
+        ),
+        (
+            "const convert = globalThis.BigInt; convert(1).toLocaleString();",
+            "BigInt.prototype.toLocaleString (Intl)",
+        ),
+        (
+            "Object(1n).toLocaleString();",
+            "BigInt.prototype.toLocaleString (Intl)",
+        ),
+        ("const ns = globalThis.JSON; ns.parse('[]');", "JSON.parse"),
         ("console.trace('message');", "console.trace"),
         ("console.time();", "console.time"),
         ("console.timeLog();", "console.timeLog"),

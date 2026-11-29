@@ -194,6 +194,15 @@ static void put_inspect_function(console_line *line, tsfunction *fn,
 
 #include "tsllvm_inspect_object.h"
 
+static void put_bigint(console_line *line, tsv value) {
+  tsstr *text = bigint_string(value, 10);
+  put_str(line, text);
+  put_unit(line, 'n');
+#ifndef TSLLVM_CONSOLE_COMPILER
+  free(text);
+#endif
+}
+
 static void put_inspect(console_line *line, tsv v) {
   if (is_plain_object(v) || (is_function(v) && as_function(v)->class))
     put_inspect_object(line, v, 2, 3, 80, false);
@@ -203,6 +212,8 @@ static void put_inspect(console_line *line, tsv v) {
     put_inspect_function(line, as_function(v), false);
   else if (is_num(v))
     put_number(line, to_d(v));
+  else if (is_bigint(v))
+    put_bigint(line, v);
   else if (is_str(v))
     put_inspect_string(line, as_str(v));
   else if (is_symbol(v))
@@ -213,6 +224,10 @@ static void put_inspect(console_line *line, tsv v) {
 
 /// JSON.stringify for primitives (QuoteJSONString for strings).
 static void put_json(console_line *line, tsv v) {
+  if (is_bigint(v)) {
+    big_error("TypeError", "Do not know how to serialize a BigInt");
+    return;
+  }
   if (is_function(v) || is_symbol(v)) {
     put_str(line, s_undefined());
     return;
@@ -308,7 +323,9 @@ static void format_args(console_line *line, const tsv *args, size_t count,
               (c == 'd' || c == 'i' || c == 'f' || c == 'j'))
             fatal("numeric or JSON console format substitution for an object "
                   "is unsupported");
-          if (c == 's') {
+          if (is_bigint(arg) && (c == 's' || c == 'd' || c == 'i')) {
+            put_bigint(line, arg);
+          } else if (c == 's') {
             if (is_plain_object(arg))
               put_inspect_object(line, arg, 0, 3, 80, false);
             else if (is_num(arg))
@@ -331,7 +348,7 @@ static void format_args(console_line *line, const tsv *args, size_t count,
               return;
             put_number(line, c == 'i' ? parse_int(text, 0) : parse_float(text));
 #ifndef TSLLVM_CONSOLE_COMPILER
-            if (is_num(arg))
+            if (is_num(arg) || is_bigint(arg))
               free(text);
 #endif
           } else if (c == 'j') {

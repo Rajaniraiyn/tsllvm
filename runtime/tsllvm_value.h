@@ -10,6 +10,11 @@
 #define TSV_CANONICAL_NAN 0x7FF8000000000000ULL
 #define TSV_POINTER_MASK 0x0000FFFFFFFFFFFFULL
 
+// All NaNs are canonicalized to a positive NaN, leaving negative NaN
+// space for tags. Keep the first tag as the shared Number predicate bound.
+#define TSV_NANBOX_FIRST_TAG 0xFFF8000000000000ULL
+#define TSV_NANBOX_BIGINT TSV_NANBOX_FIRST_TAG
+#define TSV_NANBOX_SMALL_BIGINT 0xFFF9000000000000ULL
 #define TSV_NANBOX_SPECIAL 0xFFFA000000000000ULL
 #define TSV_NANBOX_STRING 0xFFFB000000000000ULL
 #define TSV_NANBOX_FUNCTION 0xFFFC000000000000ULL
@@ -17,6 +22,8 @@
 #define TSV_NANBOX_OBJECT 0xFFFE000000000000ULL
 #define TSV_NANBOX_SYMBOL 0xFFFF000000000000ULL
 
+// Keep signed 48-bit immediates above raw pointers and below the doubles.
+#define TSV_JSC_SMALL_BIGINT (1ULL << 48)
 // All canonical IEEE-754 values, including negative infinity, fit in the
 // unsigned range starting at this offset after encoding.
 #define TSV_JSC_DOUBLE_OFFSET (1ULL << 49)

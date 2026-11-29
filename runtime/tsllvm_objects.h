@@ -210,6 +210,8 @@ static tsv decode_field(tsfield field, uint64_t bits) {
       return bits | TSV_NANBOX_STRING;
     case TSV_HEAP_FUNCTION:
       return bits | TSV_NANBOX_FUNCTION;
+    case TSV_HEAP_BIGINT:
+      return bits | TSV_NANBOX_BIGINT;
     case TSV_HEAP_ERROR:
       return bits | TSV_NANBOX_ERROR;
     default:
@@ -364,7 +366,8 @@ static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
 
 static tsv get_property(tsv receiver, tsstr *key) {
   uint64_t i;
-  tsobject *holder = lookup(receiver, key, &i);
+  tsv base = is_object(receiver) ? receiver : primitive_prototype(receiver);
+  tsobject *holder = lookup(base, key, &i);
   return holder ? get_own(holder, i, receiver) : TSV_UNDEFINED;
 }
 
@@ -876,11 +879,8 @@ tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
       return from_str(unit);
     }
   }
-  if (!is_object(receiver)) {
-    uint64_t i;
-    tsobject *holder = lookup(primitive_prototype(receiver), property, &i);
-    return holder ? get_own(holder, i, receiver) : TSV_UNDEFINED;
-  }
+  if (!is_object(receiver))
+    return get_property(receiver, property);
   tsobject *obj = as_object(receiver);
   uint32_t shape = obj->header.shape_id;
   uint64_t entry = *cache;
@@ -1014,6 +1014,7 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
     const char *type = is_function(receiver) ? "function"
                        : is_str(receiver)    ? "string"
                        : is_num(receiver)    ? "number"
+                       : is_bigint(receiver) ? "bigint"
                        : is_object(receiver) ? NULL
                                              : "boolean";
     if (!(flags & WRITABLE) && !type)

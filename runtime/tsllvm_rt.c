@@ -32,7 +32,7 @@ RT_INLINE bool is_num(tsv v) {
 #if TSV_USE_JSC
   return v >= TSV_DOUBLE_OFFSET;
 #else
-  return v < TSV_NANBOX_SPECIAL;
+  return v < TSV_NANBOX_FIRST_TAG;
 #endif
 }
 
@@ -841,6 +841,8 @@ static tsstr *num_to_str(double d) {
   return str_from_ascii(buf, (size_t)n);
 }
 
+#include "tsllvm_bigint.c"
+
 static tsv object_to_primitive(tsv v, bool string_first, bool default_hint);
 tsv tsllvm_rt_unary_plus(tsv value);
 tsv tsllvm_rt_unary_tostring(tsv value);
@@ -860,6 +862,8 @@ static tsstr *to_string(tsv v) {
     return as_str(v);
   if (is_num(v))
     return num_to_str(to_d(v));
+  if (is_bigint(v))
+    return bigint_string(v, 10);
   switch (v) {
   case TSV_UNDEFINED:
     return s_undefined();
@@ -879,6 +883,8 @@ RT_INLINE bool truthy(tsv v) {
   }
   if (is_str(v))
     return as_str(v)->len != 0;
+  if (is_bigint(v))
+    return v != bigint_immediate(0);
   return v == TSV_TRUE || is_object(v) || is_symbol(v);
 }
 
@@ -979,12 +985,16 @@ static RT_COLD tsv add_slow(tsv a, tsv b) {
   }
   if (!numeric_primitive(a) || !numeric_primitive(b))
     return TSV_EXCEPTION;
+  if (is_bigint(a) || is_bigint(b))
+    return bigint_binary(BIG_add, a, b);
   return from_d(to_number(a) + to_number(b));
 }
 
 tsv tsllvm_rt_binary_add(tsv a, tsv b) {
   if (__builtin_expect(is_num(a) && is_num(b), 1))
     return from_d(to_d(a) + to_d(b));
+  if (is_small_bigint(a) && is_small_bigint(b))
+    return big_from_i64(bigint_small(a) + bigint_small(b));
   return add_slow(a, b);
 }
 
@@ -992,6 +1002,8 @@ tsv tsllvm_rt_binary_add(tsv a, tsv b) {
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
     if (!numeric_operands(&a, &b))                                             \
       return TSV_EXCEPTION;                                                    \
+    if (is_bigint(a) || is_bigint(b))                                          \
+      return bigint_binary(BIG_##name, a, b);                                  \
     double x = to_number(a), y = to_number(b);                                 \
     return from_d(expr);                                                       \
   }
@@ -1005,6 +1017,8 @@ NUM_BINOP(exp, js_pow(x, y))
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
     if (!numeric_operands(&a, &b))                                             \
       return TSV_EXCEPTION;                                                    \
+    if (is_bigint(a) || is_bigint(b))                                          \
+      return bigint_binary(BIG_##name, a, b);                                  \
     int32_t x = to_int32(to_number(a));                                        \
     int32_t y = to_int32(to_number(b));                                        \
     return from_d((double)(expr));                                             \
@@ -1020,29 +1034,39 @@ INT_BINOP(shr, (uint32_t)x >> ((uint32_t)y & 31))
 static int less_than(tsv a, tsv b) {
   if (is_str(a) && is_str(b))
     return str_cmp(as_str(a), as_str(b)) < 0;
+  if (is_bigint(a) || is_bigint(b)) {
+    int cmp = bigint_compare(a, b);
+    return cmp == BIG_COMPARE_EXCEPTION ? -2
+           : cmp == BIG_UNORDERED       ? -1
+                                        : cmp < 0;
+  }
   double x = to_number(a), y = to_number(b);
   if (x != x || y != y)
     return -1;
   return x < y;
 }
 
-#define REL_BINOP(name, expr)                                                  \
+#define REL_BINOP(name, lhs, rhs, expected)                                    \
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
     if (!primitive_operands(&a, &b, false) || !numeric_primitive(a) ||         \
         !numeric_primitive(b))                                                 \
       return TSV_EXCEPTION;                                                    \
-    return from_bool(expr);                                                    \
+    int comparison = less_than(lhs, rhs);                                      \
+    return comparison == -2 ? TSV_EXCEPTION                                    \
+                            : from_bool(comparison == expected);               \
   }
-REL_BINOP(lt, less_than(a, b) == 1)
-REL_BINOP(gt, less_than(b, a) == 1)
-REL_BINOP(le, less_than(b, a) == 0)
-REL_BINOP(ge, less_than(a, b) == 0)
+REL_BINOP(lt, a, b, 1)
+REL_BINOP(gt, b, a, 1)
+REL_BINOP(le, b, a, 0)
+REL_BINOP(ge, a, b, 0)
 
 static bool strict_eq(tsv a, tsv b) {
   if (is_num(a) && is_num(b))
     return to_d(a) == to_d(b);
   if (is_str(a) && is_str(b))
     return str_eq(as_str(a), as_str(b));
+  if (is_bigint(a) && is_bigint(b))
+    return bigint_equal(a, b);
   return a == b;
 }
 
@@ -1066,6 +1090,11 @@ static tsv loose_eq(tsv a, tsv b) {
     return loose_eq(from_d(a == TSV_TRUE), b);
   if (b == TSV_TRUE || b == TSV_FALSE)
     return loose_eq(a, from_d(b == TSV_TRUE));
+  bool ai = is_bigint(a), bi = is_bigint(b);
+  if ((ai && (bi || bn || bs)) || (bi && (an || as))) {
+    int cmp = bigint_compare(a, b);
+    return cmp == BIG_COMPARE_EXCEPTION ? TSV_EXCEPTION : from_bool(cmp == 0);
+  }
   if ((an && bs) || (as && bn))
     return from_bool(to_number(a) == to_number(b));
   return TSV_FALSE;
@@ -1081,16 +1110,37 @@ tsv tsllvm_rt_binary_ne(tsv a, tsv b) {
 
 tsv tsllvm_rt_unary_neg(tsv a) {
   a = number_primitive(a);
+  if (is_bigint(a))
+    return bigint_neg(a);
   return numeric_primitive(a) ? from_d(-to_number(a)) : TSV_EXCEPTION;
 }
 tsv tsllvm_rt_unary_plus(tsv a) {
   a = number_primitive(a);
+  if (is_bigint(a))
+    return big_number_error();
   return numeric_primitive(a) ? from_d(to_number(a)) : TSV_EXCEPTION;
 }
-tsv tsllvm_rt_unary_tonumeric(tsv a) { return tsllvm_rt_unary_plus(a); }
+tsv tsllvm_rt_unary_tonumeric(tsv a) {
+  a = number_primitive(a);
+  if (!numeric_primitive(a))
+    return TSV_EXCEPTION;
+  return is_bigint(a) || is_num(a) ? a : from_d(to_number(a));
+}
+
+// The frontend performs ToNumeric once so postfix update can return it.
+tsv tsllvm_rt_unary_inc(tsv a) {
+  return is_bigint(a) ? bigint_binary(BIG_add, a, bigint_immediate(1))
+                      : from_d(to_d(a) + 1);
+}
+tsv tsllvm_rt_unary_dec(tsv a) {
+  return is_bigint(a) ? bigint_binary(BIG_sub, a, bigint_immediate(1))
+                      : from_d(to_d(a) - 1);
+}
 tsv tsllvm_rt_unary_not(tsv a) { return from_bool(!truthy(a)); }
 tsv tsllvm_rt_unary_bitnot(tsv a) {
   a = number_primitive(a);
+  if (is_bigint(a))
+    return bigint_binary(BIG_bitxor, a, bigint_immediate(-1));
   return numeric_primitive(a) ? from_d((double)~to_int32(to_number(a)))
                               : TSV_EXCEPTION;
 }
@@ -1108,6 +1158,8 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
     return from_str(s_number());
   if (is_str(a))
     return from_str(s_string());
+  if (is_bigint(a))
+    return from_str(s_bigint());
   if (a == TSV_TRUE || a == TSV_FALSE)
     return from_str(s_boolean());
   if (a == TSV_NULL || is_object(a))
@@ -1119,6 +1171,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_core_builtins.inc"
 
 #include "tsllvm_console.inc"
+#include "tsllvm_json.c"
 
 #include "tsllvm_intrinsics.inc"
 

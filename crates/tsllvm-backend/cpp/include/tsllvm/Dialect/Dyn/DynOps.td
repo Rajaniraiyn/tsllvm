@@ -221,5 +221,6 @@ include "tsllvm/Dialect/Dyn/DynIteratorOps.td"
 include "tsllvm/Dialect/Dyn/DynSuspensionOps.td"
 include "tsllvm/Dialect/Dyn/DynIntrinsicOps.td"
 include "tsllvm/Dialect/Dyn/DynRegExpOps.td"
+include "tsllvm/Dialect/Dyn/DynBigIntOps.td"
 
 #endif // TSLLVM_DIALECT_DYN_DYNOPS_TD

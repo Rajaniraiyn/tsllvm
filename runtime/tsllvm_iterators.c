@@ -173,14 +173,6 @@ static tsv string_next(tsv self __attribute__((unused)), tsv receiver,
   return iterator_result(value, false);
 }
 
-static tsv iterator_method(tsv receiver, tsstr *key) {
-  uint64_t slot;
-  tsobject *holder =
-      lookup(is_object(receiver) ? receiver : primitive_prototype(receiver),
-             key, &slot);
-  return holder ? get_own(holder, slot, receiver) : TSV_UNDEFINED;
-}
-
 static bool iterator_from_method(tsiterator_record *record, tsv source,
                                  tsv method) {
   tsv iterator =
@@ -204,6 +196,7 @@ static void iterator_bad_value(tsv value) {
       : value == TSV_UNDEFINED ? ascii("undefined")
       : is_object(value)       ? ascii("object")
       : is_num(value)    ? str_concat(ascii("number "), diagnostic_value(value))
+      : is_bigint(value) ? ascii("bigint")
       : is_symbol(value) ? ascii("symbol")
       : is_str(value) ? ascii("string")
                       : str_concat(ascii("boolean "), diagnostic_value(value));
@@ -226,7 +219,7 @@ static bool iterator_open(tsiterator_record *record, tsv source,
       return true;
     }
   }
-  tsv method = iterator_method(source, well_known_iterator());
+  tsv method = get_property(source, well_known_iterator());
   if (method == TSV_EXCEPTION)
     return false;
   if (!is_function(method)) {
@@ -428,7 +421,7 @@ static tsv array_from(tsv self __attribute__((unused)), tsv receiver,
     type_error("Cannot convert undefined or null to object");
     return TSV_EXCEPTION;
   }
-  tsv method = iterator_method(source, well_known_iterator());
+  tsv method = get_property(source, well_known_iterator());
   if (method == TSV_EXCEPTION)
     return method;
   bool iterable = !nullish(method);

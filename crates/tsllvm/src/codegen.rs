@@ -14,6 +14,7 @@ use oxc_syntax::symbol::SymbolId;
 mod annex_b;
 mod arguments;
 mod arrays;
+mod bigint;
 mod classes;
 mod closures;
 mod commonjs;
@@ -576,7 +577,29 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if kind != "add" {
             let can_coerce = !matches!(kind, "seq" | "sne")
                 && !(self.string_bounds.contains_key(a) && self.string_bounds.contains_key(b));
-            let result = self.bounded(op, 40);
+            let numeric = matches!(
+                kind,
+                "sub"
+                    | "mul"
+                    | "div"
+                    | "mod"
+                    | "exp"
+                    | "bitand"
+                    | "bitor"
+                    | "bitxor"
+                    | "shl"
+                    | "sar"
+                    | "shr"
+            );
+            let result = if numeric && can_coerce {
+                let result = self.op(op);
+                self.flow.seed(self.value_flow(&result), Fact::Primitive);
+                self.propagate_bigint(a, &result);
+                self.propagate_bigint(b, &result);
+                result
+            } else {
+                self.bounded(op, 40)
+            };
             if can_coerce {
                 self.check_coercion_exception(&result, &[a, b]);
             }
@@ -595,6 +618,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let result = self.op(op);
         self.check_builtin_exception(&result);
         self.flow.seed(self.value_flow(&result), Fact::Primitive);
+        self.propagate_bigint(a, &result);
+        self.propagate_bigint(b, &result);
         result
     }
     fn unary(&mut self, kind: &str, a: &str) -> String {
@@ -608,10 +633,17 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             self.check_coercion_exception(&result, &[a]);
             return result;
         }
-        let result = self.bounded(op, 40);
-        if matches!(kind, "plus" | "neg" | "tonumeric" | "bitnot")
-            && !self.string_bounds.contains_key(a)
-        {
+        let known_bounded = self.string_bounds.contains_key(a);
+        let keeps_bigint = matches!(kind, "neg" | "tonumeric" | "bitnot" | "inc" | "dec");
+        let result = if keeps_bigint && !known_bounded {
+            let result = self.op(op);
+            self.flow.seed(self.value_flow(&result), Fact::Primitive);
+            self.propagate_bigint(a, &result);
+            result
+        } else {
+            self.bounded(op, 40)
+        };
+        if !known_bounded && (keeps_bigint || kind == "plus") {
             self.check_coercion_exception(&result, &[a]);
         }
         result
@@ -1312,6 +1344,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         match e {
             Expression::RegExpLiteral(literal) => self.regexp_literal(literal),
             Expression::NumericLiteral(n) => Ok(self.number(n.value)),
+            Expression::BigIntLiteral(n) => Ok(self.bigint_literal(n)),
             Expression::StringLiteral(s) => Ok(self.string(s.value.as_bytes())),
             Expression::BooleanLiteral(b) => Ok(self.bounded(format!("dyn.bool {}", b.value), 5)),
             Expression::NullLiteral(_) => Ok(self.bounded("dyn.null".into(), 4)),
@@ -1417,13 +1450,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 };
                 let old = self.read_ident(id)?;
                 let old = self.unary("tonumeric", &old);
-                let one = self.number(1.0);
-                let kind = if u.operator == UpdateOperator::Increment {
-                    "add"
-                } else {
-                    "sub"
-                };
-                let new = self.binary(kind, &old, &one);
+                let new = self.numeric_update(u.operator, &old);
                 self.write_ident(id, &new)?;
                 Ok(if u.prefix { new } else { old })
             }

@@ -1,0 +1,16 @@
+const exact = 9007199254740992n;
+const next = 9007199254740993n;
+console.log(exact == 9007199254740992, next == 9007199254740992);
+console.log(exact === 9007199254740992, next === 9007199254740993n);
+console.log(next > 9007199254740992, -next < -9007199254740992);
+console.log(0n > -0.5, 0n < 0.5, -5n < -4.9, -5n > -5.1);
+console.log(0n == 0.5, 0n == -0, 1n == true, 0n == false, 0n != null);
+console.log(0n < Infinity, -Infinity < 0n, 0n <= NaN, NaN >= 0n);
+console.log((1n << 1023n) == 8.98846567431158e307);
+console.log((1n << 1024n) > 1.7976931348623157e308);
+console.log(0n == ' \uFEFF \u2009', 1n == '  +01 ', 255n == '0xff');
+console.log(1n == '1.0', 16n == '+0x10', 10n == '1_0', 0n == '0\0');
+console.log(5n < '0x6', '0o6' > 5n, 0n <= '0.5', 0n >= '-0x1');
+const box = { valueOf() { return 9n; } };
+console.log(box == 9n, box === 9n, box < 10n, 9n >= box);
+console.log([next].includes(9007199254740993n), [next].indexOf(exact));
