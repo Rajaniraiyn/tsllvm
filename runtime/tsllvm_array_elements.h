@@ -1,0 +1,239 @@
+// Array payload and indexed storage. Included after ordinary descriptor
+// storage.
+typedef enum {
+  ELEMENT_I32,
+  ELEMENT_F64,
+  ELEMENT_TAGGED,
+} tselementrep;
+
+typedef struct {
+  tsobject object;
+  uint32_t length, capacity, extent;
+  tselementrep rep;
+  bool sparse;
+  uint64_t *present; // Allocated only after a hole appears in dense storage.
+  void *elements;
+} tsarray;
+
+static bool is_array(tsv value) {
+  return is_plain_object(value) &&
+         as_object(value)->header.kind == TSV_HEAP_ARRAY;
+}
+
+static tsv array_prototype, array_constructor;
+
+static tsv array_new(tsv prototype, uint32_t length) {
+  tsarray *array = heap_alloc(sizeof *array);
+  *array = (tsarray){.object = {.header = {0, 0, TSV_HEAP_ARRAY},
+                                .properties = {.prototype = prototype}},
+                     .length = length};
+  tsv value = (uintptr_t)array;
+#if !TSV_USE_JSC
+  value |= TSV_NANBOX_OBJECT;
+#endif
+  return value;
+}
+
+static uint32_t array_index(tsstr *key) {
+  if (!key->len || key->len > 10 || (key->len > 1 && key->units[0] == '0'))
+    return UINT32_MAX;
+  uint64_t index = 0;
+  for (uint32_t i = 0; i < key->len; i++) {
+    if (key->units[i] < '0' || key->units[i] > '9')
+      return UINT32_MAX;
+    index = index * 10 + key->units[i] - '0';
+  }
+  return index < UINT32_MAX ? (uint32_t)index : UINT32_MAX;
+}
+
+static bool dense_has(const tsarray *array, uint32_t index) {
+  return index < array->extent &&
+         (!array->present || (array->present[index / 64] >> (index % 64) & 1));
+}
+
+static tsv dense_get(const tsarray *array, uint32_t index) {
+  if (array->rep == ELEMENT_I32)
+    return from_d(((int32_t *)array->elements)[index]);
+  uint64_t bits = ((uint64_t *)array->elements)[index];
+  return array->rep == ELEMENT_F64 ? decode_field(FIELD_F64, bits) : bits;
+}
+
+static void set_present(tsarray *array, uint32_t index) {
+  array->present[index / 64] |= UINT64_C(1) << (index % 64);
+}
+
+static void dense_holes(tsarray *array) {
+  if (array->present)
+    return;
+  size_t words = ((size_t)array->capacity + 63) / 64;
+  array->present = xrealloc(NULL, words * sizeof *array->present);
+  memset(array->present, 0, words * sizeof *array->present);
+  for (uint32_t i = 0; i < array->extent; i++)
+    set_present(array, i);
+}
+
+static void element_delete(tsarray *array, uint32_t index) {
+  if (!dense_has(array, index))
+    return;
+  if (index + 1 == array->extent)
+    array->extent--;
+  else
+    dense_holes(array);
+  if (array->present)
+    array->present[index / 64] &= ~(UINT64_C(1) << (index % 64));
+}
+
+static void dense_write(tsarray *array, uint32_t index, tsv value) {
+  if (array->rep == ELEMENT_I32)
+    ((int32_t *)array->elements)[index] = (int32_t)to_d(value);
+  else
+    ((uint64_t *)array->elements)[index] =
+        array->rep == ELEMENT_F64 ? encode_field(FIELD_F64, value) : value;
+}
+
+static void element_define(tsarray *array, tsstr *key, uint32_t index,
+                           tsv value) {
+  if (!array->sparse && index >= array->capacity &&
+      (uint64_t)index >= (uint64_t)array->capacity * 2 + 256) {
+    if (!array->object.properties.capacity)
+      reserve_slots(&array->object.properties);
+    use_dictionary(&array->object);
+    for (uint32_t i = 0; i < array->extent; i++)
+      if (dense_has(array, i))
+        define(&array->object, num_to_str(i), dense_get(array, i),
+               DATA_PROPERTY);
+    free(array->elements);
+    free(array->present);
+    array->elements = NULL;
+    array->present = NULL;
+    array->extent = array->capacity = 0;
+    array->sparse = true;
+  }
+  if (array->sparse) {
+    define(&array->object, key ? key : num_to_str(index), value, DATA_PROPERTY);
+  } else {
+    tsfield field = field_for(value);
+    tselementrep rep = field == FIELD_I32   ? ELEMENT_I32
+                       : field == FIELD_F64 ? ELEMENT_F64
+                                            : ELEMENT_TAGGED;
+    if (rep < array->rep)
+      rep = array->rep;
+    uint32_t capacity = array->capacity;
+    if (index >= capacity) {
+      uint64_t grow = (uint64_t)capacity * 2 + 8;
+      if (grow < (uint64_t)index + 1)
+        grow = (uint64_t)index + 1;
+      capacity = grow > UINT32_MAX ? UINT32_MAX : (uint32_t)grow;
+    }
+    if (capacity != array->capacity || rep != array->rep) {
+      tsarray old = *array;
+      array->elements =
+          xrealloc(NULL, (size_t)capacity * (rep == ELEMENT_I32 ? 4 : 8));
+      array->rep = rep;
+      for (uint32_t i = 0; i < old.extent; i++)
+        if (dense_has(&old, i))
+          dense_write(array, i, dense_get(&old, i));
+      free(old.elements);
+      if (array->present && capacity != old.capacity) {
+        size_t before = ((size_t)old.capacity + 63) / 64;
+        size_t after = ((size_t)capacity + 63) / 64;
+        array->present =
+            xrealloc(array->present, after * sizeof *array->present);
+        memset(array->present + before, 0,
+               (after - before) * sizeof *array->present);
+      }
+      array->capacity = capacity;
+    }
+    if (index > array->extent)
+      dense_holes(array);
+    if (array->present)
+      set_present(array, index);
+    dense_write(array, index, value);
+    if (index >= array->extent)
+      array->extent = index + 1;
+  }
+  if (index >= array->length)
+    array->length = index + 1;
+}
+
+static tsv invalid_array_length(void) {
+  tsllvm_rt_throw_error("RangeError", 10, "Invalid array length", 20);
+  return TSV_EXCEPTION;
+}
+
+static bool numeric_value(tsv value, double *result) {
+  if (is_object(value))
+    value = object_to_primitive(value, false);
+  if (value == TSV_EXCEPTION)
+    return false;
+  *result = to_number(value);
+  return true;
+}
+
+static void array_truncate(tsarray *array, uint32_t length) {
+  if (array->sparse) {
+    tsproperties *p = &array->object.properties;
+    if (p->count) {
+      use_dictionary(&array->object);
+      uint32_t out = 0;
+      for (uint32_t i = 0; i < p->count; i++) {
+        uint32_t index = array_index(p->dictionary[i].key);
+        if (index != UINT32_MAX && index >= length)
+          continue;
+        p->dictionary[out] = p->dictionary[i];
+        p->slots[out++] = p->slots[i];
+      }
+      p->count = out;
+      index_dictionary(p);
+    }
+  } else if (length < array->extent) {
+    if (array->present) {
+      for (uint32_t i = length; i < array->extent; i++)
+        array->present[i / 64] &= ~(UINT64_C(1) << (i % 64));
+    }
+    array->extent = length;
+  }
+  array->length = length;
+}
+
+static tsv set_array_length(tsarray *array, tsv value) {
+  // ArraySetLength performs two independent coercions.
+  double first, second;
+  if (!numeric_value(value, &first) || !numeric_value(value, &second))
+    return TSV_EXCEPTION;
+  double modulo = isfinite(first) ? fmod(trunc(first), 4294967296.0) : 0;
+  if (modulo < 0)
+    modulo += 4294967296.0;
+  if (modulo != second)
+    return invalid_array_length();
+  uint32_t length = (uint32_t)modulo;
+  if (length < array->length)
+    array_truncate(array, length);
+  else
+    array->length = length;
+  return value;
+}
+
+#define ELEMENT_SLOT (UINT64_C(1) << 32)
+#define LENGTH_SLOT (UINT64_C(1) << 33)
+#define MISSING_SLOT UINT64_MAX
+
+static uint64_t own_slot(tsobject *obj, tsstr *key) {
+  if (obj->header.kind == TSV_HEAP_ARRAY) {
+    if (str_eq(key, key_length()))
+      return LENGTH_SLOT;
+    uint32_t index = array_index(key);
+    if (dense_has((tsarray *)obj, index))
+      return ELEMENT_SLOT | index;
+  }
+  uint32_t index = own_index(obj, key);
+  return index == UINT32_MAX ? MISSING_SLOT : index;
+}
+
+static uint8_t slot_flags(tsobject *obj, uint64_t slot) {
+  if (slot == LENGTH_SLOT)
+    return WRITABLE;
+  if (slot & ELEMENT_SLOT)
+    return DATA_PROPERTY;
+  return fields_of(obj)[slot].flags;
+}

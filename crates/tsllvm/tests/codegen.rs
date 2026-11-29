@@ -196,3 +196,21 @@ fn object_model_diagnostics_cover_unsupported_observations() {
         assert!(errors[0].contains(construct), "{errors:?}");
     }
 }
+
+#[test]
+fn array_iterator_methods_report_the_missing_protocol() {
+    for (source, method) in [
+        ("const a = [1]; a.keys();", "keys"),
+        ("Array.prototype.values;", "values"),
+        ("const A = Array; new A(2).entries();", "entries"),
+    ] {
+        let errors = compile(source).unwrap_err();
+        assert!(
+            errors[0].contains(&format!(
+                "Array.prototype.{method} (array iterator protocol)"
+            )),
+            "{errors:?}"
+        );
+    }
+    compile("const a = []; a.values = () => 1; console.log(a.values());").unwrap();
+}

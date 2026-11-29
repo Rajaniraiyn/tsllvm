@@ -120,6 +120,117 @@ static void put_class_label(console_line *line, tsv value) {
   put_unit(line, ']');
 }
 
+typedef struct {
+  tsorderedkey property;
+  uint32_t omitted;
+  bool remaining;
+} tsinspect_entry;
+
+static tsinspect_entry *inspect_entries(tsobject *obj, bool hidden,
+                                        uint32_t *count) {
+  uint32_t keys_count;
+  tsorderedkey *keys = ordered_keys(obj, !hidden, &keys_count);
+  tsinspect_entry *entries =
+      xrealloc(NULL, ((size_t)keys_count + 101) * sizeof *entries);
+  uint32_t i = 0;
+  *count = 0;
+  if (obj->header.kind == TSV_HEAP_ARRAY) {
+    uint32_t length = ((tsarray *)obj)->length;
+    uint32_t index = 0;
+    while (index < length && *count < 100) {
+      uint32_t next = i < keys_count && keys[i].index != UINT32_MAX
+                          ? keys[i].index
+                          : length;
+      if (next > index) {
+        entries[(*count)++] = (tsinspect_entry){.omitted = next - index};
+        index = next;
+      } else {
+        entries[(*count)++] = (tsinspect_entry){.property = keys[i++]};
+        index++;
+      }
+    }
+    if (index < length)
+      entries[(*count)++] =
+          (tsinspect_entry){.omitted = length - index, .remaining = true};
+    while (i < keys_count && keys[i].index != UINT32_MAX)
+      i++;
+  }
+  for (; i < keys_count; i++)
+    entries[(*count)++] = (tsinspect_entry){.property = keys[i]};
+  free(keys);
+  return entries;
+}
+
+static bool group_inspect_array(console_line *line, const size_t *ends,
+                                uint32_t count, size_t content, unsigned indent,
+                                const tsinspect_options *options,
+                                bool numeric) {
+  if (count <= 6 || !options->compact)
+    return false;
+  uint32_t grouped = count > 100 ? count - 1 : count;
+  size_t total = 0, widest = 0;
+  size_t *lengths = xrealloc(NULL, count * sizeof *lengths);
+  size_t begin = content + indent + 3;
+  for (uint32_t i = 0; i < count; i++) {
+    size_t length = ends[i] - begin;
+    lengths[i] = length;
+    if (i < grouped) {
+      if (length > widest)
+        widest = length;
+      total += length + 2;
+    }
+    begin = ends[i] + indent + 4;
+  }
+  size_t actual = widest + 2;
+  if (actual * 3 + indent >= options->break_length ||
+      (total <= 5 * actual && widest > 6)) {
+    free(lengths);
+    return false;
+  }
+  double bias = fmax(actual - 3.0 - sqrt(actual - (double)total / count), 1);
+  unsigned cols =
+      (unsigned)fmin(fmin(round(sqrt(2.5 * bias * grouped) / bias),
+                          (options->break_length - indent) / actual),
+                     fmin(options->compact * 4, 15));
+  if (cols <= 1) {
+    free(lengths);
+    return false;
+  }
+  size_t widths[15] = {0};
+  for (uint32_t i = 0; i < grouped; i++)
+    if (lengths[i] > widths[i % cols])
+      widths[i % cols] = lengths[i];
+
+  size_t bytes = (line->len - content) * sizeof *line->units;
+  uint16_t *items = xrealloc(NULL, bytes);
+  memcpy(items, line->units + content, bytes);
+  line->len = content;
+  for (uint32_t i = 0; i < count; i++) {
+    unsigned column = i % cols;
+    bool extra = i == grouped;
+    if (!column || extra) {
+      if (i)
+        put_unit(line, ',');
+      put_indent(line, indent + 2);
+    } else if (numeric) {
+      put_cstr(line, ", ");
+    }
+    size_t padding = extra ? 0 : widths[column] - lengths[i];
+    if (numeric)
+      for (size_t j = 0; j < padding; j++)
+        put_unit(line, ' ');
+    put_units(line, items + ends[i] - content - lengths[i], lengths[i]);
+    if (!numeric && column + 1 < cols && i + 1 < grouped) {
+      put_cstr(line, ", ");
+      for (size_t j = 0; j < padding; j++)
+        put_unit(line, ' ');
+    }
+  }
+  free(items);
+  free(lengths);
+  return true;
+}
+
 static unsigned inspect_object(console_line *line, tsv value,
                                tsinspect_options *options,
                                tsinspect_frame *parent, unsigned depth) {
@@ -136,28 +247,48 @@ static unsigned inspect_object(console_line *line, tsv value,
   tsinspect_frame frame = {parent, value, 0};
   tsobject *obj = as_object(value);
   bool class = is_function(value) && as_function(value)->class;
+  bool array = is_array(value);
   bool null_proto =
       obj->properties.prototype == TSV_NULL && value != object_prototype;
   tsstr *label = class || null_proto ? NULL : constructor_label(value);
   unsigned indent = depth * 2;
   size_t start = line->len;
-  if (class)
+  if (class) {
     put_class_label(line, value);
-  else if (obj->properties.module_namespace)
+  } else if (array) {
+    uint32_t length = ((tsarray *)obj)->length;
+    if (null_proto) {
+      put_cstr(line, "[Array(");
+      put_number_raw(line, length);
+      put_cstr(line, "): null prototype]");
+    } else if (value == array_prototype) {
+      put_cstr(line, "Object(");
+      put_number_raw(line, length);
+      put_unit(line, ')');
+    } else if (label && !str_eq(label, ascii("Array"))) {
+      put_str(line, label);
+      if (depth <= options->depth_limit) {
+        put_unit(line, '(');
+        put_number_raw(line, length);
+        put_unit(line, ')');
+      }
+    }
+  } else if (obj->properties.module_namespace) {
     put_cstr(line, "[Module: null prototype]");
-  else if (null_proto)
+  } else if (null_proto) {
     put_cstr(line, "[Object: null prototype]");
-  else if (obj->properties.arguments)
+  } else if (obj->properties.arguments) {
     put_cstr(line, "[Arguments]");
-  else if (label && label->len)
+  } else if (label && label->len) {
     put_str(line, label);
+  }
   if (pending_exception != TSV_HOLE)
     return depth;
   if (depth > options->depth_limit) {
     if (class)
       return depth - 1;
     if (line->len == start)
-      put_cstr(line, "[Object]");
+      put_cstr(line, array ? "[Array]" : "[Object]");
     else if (!null_proto && !obj->properties.arguments) {
       put_unit(line, ']');
       put_unit(line, '[');
@@ -168,18 +299,18 @@ static unsigned inspect_object(console_line *line, tsv value,
     return depth - 1;
   }
   uint32_t count;
-  tsorderedkey *keys = ordered_keys(obj, !options->show_hidden, &count);
+  tsinspect_entry *entries = inspect_entries(obj, options->show_hidden, &count);
   if (class && !count) {
-    free(keys);
+    free(entries);
     return depth;
   }
   if (line->len != start)
     put_unit(line, ' ');
-  put_unit(line, '{');
+  put_unit(line, array ? '[' : '{');
   size_t opening = line->len - start;
   size_t content = line->len;
   size_t *ends = count ? xrealloc(NULL, count * sizeof *ends) : NULL;
-  bool child_multiline = false;
+  bool child_multiline = false, numeric = true;
   size_t flat = opening + indent + 10 + 2 * (size_t)count;
   unsigned max_depth = depth;
   for (uint32_t i = 0; i < count; i++) {
@@ -187,36 +318,53 @@ static unsigned inspect_object(console_line *line, tsv value,
       put_unit(line, ',');
     put_indent(line, indent + 2);
     size_t begin = line->len;
-    uint32_t slot = keys[i].slot;
-    uint8_t flags = fields_of(obj)[slot].flags;
-    put_identifier(line, keys[i].key, flags & ENUMERABLE);
-    put_cstr(line, ": ");
-    if ((flags & ACCESSOR) && !obj->properties.module_namespace) {
-      tsaccessor *pair = (tsaccessor *)(uintptr_t)obj->properties.slots[slot];
-      put_cstr(line, pair->get == TSV_UNDEFINED   ? "[Setter]"
-                     : pair->set == TSV_UNDEFINED ? "[Getter]"
-                                                  : "[Getter/Setter]");
+    tsinspect_entry *entry = &entries[i];
+    uint64_t slot = entry->property.slot;
+    uint8_t flags = entry->omitted ? 0 : slot_flags(obj, slot);
+    if (entry->omitted) {
+      put_cstr(line, entry->remaining ? "... " : "<");
+      put_number_raw(line, entry->omitted);
+      put_cstr(line, entry->remaining ? " more item" : " empty item");
+      if (entry->omitted != 1)
+        put_unit(line, 's');
+      if (!entry->remaining)
+        put_unit(line, '>');
+      numeric &= entry->remaining;
     } else {
-      tsv child = get_own(obj, slot, value);
-      if (child == TSV_EXCEPTION && obj->properties.module_namespace) {
-        tsllvm_rt_take_exception();
-        put_cstr(line, "<uninitialized>");
-      } else if (is_plain_object(child) ||
-                 (is_function(child) && as_function(child)->class)) {
-        unsigned child_depth =
-            inspect_object(line, child, options, &frame, depth + 1);
-        if (child_depth > max_depth)
-          max_depth = child_depth;
-      } else if (is_str(child)) {
-        put_inspect_string_at_indent(line, as_str(child), indent + 2,
-                                     options->break_length);
+      if (!array || entry->property.index == UINT32_MAX) {
+        put_identifier(line, entry->property.key, flags & ENUMERABLE);
+        put_cstr(line, ": ");
+        numeric = false;
+      }
+      if ((flags & ACCESSOR) && !obj->properties.module_namespace) {
+        tsaccessor *pair = (tsaccessor *)(uintptr_t)obj->properties.slots[slot];
+        put_cstr(line, pair->get == TSV_UNDEFINED   ? "[Setter]"
+                       : pair->set == TSV_UNDEFINED ? "[Getter]"
+                                                    : "[Getter/Setter]");
+        numeric = false;
       } else {
-        put_inspect(line, child);
+        tsv child = get_own(obj, slot, value);
+        numeric &= is_num(child);
+        if (child == TSV_EXCEPTION && obj->properties.module_namespace) {
+          tsllvm_rt_take_exception();
+          put_cstr(line, "<uninitialized>");
+        } else if (is_plain_object(child) ||
+                   (is_function(child) && as_function(child)->class)) {
+          unsigned child_depth =
+              inspect_object(line, child, options, &frame, depth + 1);
+          if (child_depth > max_depth)
+            max_depth = child_depth;
+        } else if (is_str(child)) {
+          put_inspect_string_at_indent(line, as_str(child), indent + 2,
+                                       options->break_length);
+        } else {
+          put_inspect(line, child);
+        }
       }
     }
     if (pending_exception != TSV_HOLE) {
       free(ends);
-      free(keys);
+      free(entries);
       return depth;
     }
     for (size_t j = begin; j < line->len; j++)
@@ -236,17 +384,23 @@ static unsigned inspect_object(console_line *line, tsv value,
       line->units[start + i] = (uint8_t)id[i];
     line->len += prefix;
     content += prefix;
+    for (uint32_t i = 0; i < count; i++)
+      ends[i] += prefix;
   }
   if (count) {
-    if (!child_multiline && max_depth - depth < options->compact &&
-        flat + prefix <= options->break_length) {
+    if (array && !child_multiline &&
+        group_inspect_array(line, ends, count, content, indent, options,
+                            numeric)) {
+      put_indent(line, indent);
+    } else if (!child_multiline && max_depth - depth < options->compact &&
+               flat + prefix <= options->break_length) {
       size_t out = content;
       size_t begin = content + indent + 3;
       for (uint32_t i = 0; i < count; i++) {
         if (i)
           line->units[out++] = ',';
         line->units[out++] = ' ';
-        size_t end = ends[i] + prefix;
+        size_t end = ends[i];
         memmove(line->units + out, line->units + begin,
                 (end - begin) * sizeof *line->units);
         out += end - begin;
@@ -258,9 +412,9 @@ static unsigned inspect_object(console_line *line, tsv value,
       put_indent(line, indent);
     }
   }
-  put_unit(line, '}');
+  put_unit(line, array ? ']' : '}');
   free(ends);
-  free(keys);
+  free(entries);
   return max_depth;
 }
 

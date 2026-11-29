@@ -319,6 +319,22 @@ fn runtime_bitcode(
         &scratch.dir.join("tsllvm_binding.c"),
         include_str!("../../../runtime/tsllvm_binding.c"),
     )?;
+    write(
+        &scratch.dir.join("tsllvm_array_elements.h"),
+        include_str!("../../../runtime/tsllvm_array_elements.h"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_array_methods.h"),
+        include_str!("../../../runtime/tsllvm_array_methods.h"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_array_intrinsics.def"),
+        include_str!("../../../runtime/tsllvm_array_intrinsics.def"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_array_sort.h"),
+        include_str!("../../../runtime/tsllvm_array_sort.h"),
+    )?;
     write(&source, include_str!("../../../runtime/tsllvm_rt.c"))?;
     write(
         &scratch.dir.join("tsllvm_rt.h"),

@@ -12,7 +12,9 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
   }];
   let options = [
     Option<"foldConsole", "fold-console", "bool", "true",
-           "Preformat constant console lines">
+           "Preformat constant console lines">,
+    Option<"guardArrayMethods", "guard-array-methods", "bool", "true",
+           "Use guarded native Array method calls">
   ];
   let dependentDialects = ["::mlir::LLVM::LLVMDialect"];
 }

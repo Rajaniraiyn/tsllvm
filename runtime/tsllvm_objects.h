@@ -8,8 +8,10 @@ enum {
   WRITABLE = 2,
   CONFIGURABLE = 4,
   ACCESSOR = 8,
-  MAPPED = 16
+  MAPPED = 16,
+  NATIVE_PROPERTY = 32,
 };
+#define RAW_PROPERTY (ACCESSOR | MAPPED | NATIVE_PROPERTY)
 enum { DATA_PROPERTY = ENUMERABLE | WRITABLE | CONFIGURABLE };
 typedef enum {
   FIELD_I32,
@@ -39,6 +41,15 @@ typedef struct {
   tsv get, set;
 } tsaccessor;
 
+typedef struct {
+  const char *name;
+  uint64_t arity;
+  tscode entry;
+  tsv value;
+} tsnative_method;
+
+static tsv materialize_native(tsnative_method *method);
+
 static tsshape empty_shape;
 static tsshape **shapes;
 static uint32_t shape_count, shape_capacity;
@@ -60,6 +71,24 @@ STATIC_STR(key_valueof, "valueOf")
 STATIC_STR(key_tostring, "toString")
 STATIC_STR(empty_string, "")
 STATIC_STR(arguments_string, "[object Arguments]")
+
+struct tswatchpoint {
+  tswatchpoint *next;
+  tsstr *key;
+  bool valid;
+};
+
+static void watch_property(tsobject *holder, tsstr *key, tswatchpoint *point) {
+  *point = (tswatchpoint){holder->properties.watchpoints, key, true};
+  holder->properties.watchpoints = point;
+}
+
+static void invalidate_property(tsobject *holder, tsstr *key) {
+  for (tswatchpoint *point = holder->properties.watchpoints; point;
+       point = point->next)
+    if (!key || str_eq(point->key, key))
+      point->valid = false;
+}
 
 static tsv object_new(tsv prototype, tsheapkind kind) {
   tsobject *obj = heap_alloc(sizeof *obj);
@@ -258,14 +287,14 @@ static void use_dictionary(tsobject *obj) {
 static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
   tsproperties *p = &obj->properties;
   uint32_t i = own_index(obj, key);
-  tsfield field = flags & (ACCESSOR | MAPPED) ? FIELD_TAGGED : field_for(value);
+  tsfield field = flags & RAW_PROPERTY ? FIELD_TAGGED : field_for(value);
   if (i == UINT32_MAX) {
     if (p->count == SHAPE_LIMIT)
       use_dictionary(obj);
     reserve_slots(p);
     i = p->count++;
-  } else if (!(flags & (ACCESSOR | MAPPED)) &&
-             !(fields_of(obj)[i].flags & (ACCESSOR | MAPPED))) {
+  } else if (!(flags & RAW_PROPERTY) &&
+             !(fields_of(obj)[i].flags & RAW_PROPERTY)) {
     field = widen(fields_of(obj)[i].field, field);
   }
   if (p->dictionary) {
@@ -279,15 +308,23 @@ static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
       obj->header.shape_id =
           transition(shape, i, (tsproperty){key, flags, field})->id;
   }
-  p->slots[i] =
-      flags & (ACCESSOR | MAPPED) ? value : encode_field(field, value);
+  p->slots[i] = flags & RAW_PROPERTY ? value : encode_field(field, value);
+  invalidate_property(obj, key);
 }
 
-static tsv get_own(tsobject *obj, uint32_t i, tsv receiver) {
+#include "tsllvm_array_elements.h"
+
+static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
+  if (i == LENGTH_SLOT)
+    return from_d(((tsarray *)obj)->length);
+  if (i & ELEMENT_SLOT)
+    return dense_get((tsarray *)obj, (uint32_t)i);
   const tsproperty *field = &fields_of(obj)[i];
   uint64_t bits = obj->properties.slots[i];
   if (field->flags & MAPPED)
     return *(tsv *)(uintptr_t)bits;
+  if (field->flags & NATIVE_PROPERTY)
+    return materialize_native((tsnative_method *)(uintptr_t)bits);
   if (!(field->flags & ACCESSOR))
     return decode_field(field->field, bits);
   tsv getter = ((tsaccessor *)(uintptr_t)bits)->get;
@@ -297,21 +334,21 @@ static tsv get_own(tsobject *obj, uint32_t i, tsv receiver) {
                                          TSV_UNDEFINED);
 }
 
-static tsobject *lookup(tsv current, tsstr *key, uint32_t *index) {
+static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
   for (; is_object(current);
        current = as_object(current)->properties.prototype) {
     if (is_function(current))
       init_function(current);
     tsobject *obj = as_object(current);
-    *index = own_index(obj, key);
-    if (*index != UINT32_MAX)
+    *index = own_slot(obj, key);
+    if (*index != MISSING_SLOT)
       return obj;
   }
   return NULL;
 }
 
 static tsv get_property(tsv receiver, tsstr *key) {
-  uint32_t i;
+  uint64_t i;
   tsobject *holder = lookup(receiver, key, &i);
   return holder ? get_own(holder, i, receiver) : TSV_UNDEFINED;
 }
@@ -365,7 +402,21 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
     return from_str(function_string());
   if (is_object(receiver) && as_object(receiver)->properties.arguments)
     return from_str(arguments_string());
+  if (is_array(receiver))
+    return from_str(str_from_ascii("[object Array]", 14));
   return from_str(object_string());
+}
+
+static tsv function_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                         tsv new_target __attribute__((unused))) {
+  (void)self;
+  if (!is_function(receiver)) {
+    type_error("Function.prototype.call was called on a non-function");
+    return TSV_EXCEPTION;
+  }
+  tsv this_arg = tsllvm_rt_arg(args, n, 0);
+  return as_function(receiver)->code(receiver, this_arg, n ? args + 1 : args,
+                                     n ? n - 1 : 0, TSV_UNDEFINED);
 }
 
 static tsv function_tostring(tsv self, tsv receiver, const tsv *args,
@@ -438,6 +489,7 @@ static bool set_prototype(tsv receiver, tsv prototype) {
       return false;
   }
   as_object(receiver)->properties.prototype = prototype;
+  invalidate_property(as_object(receiver), NULL);
   return true;
 }
 
@@ -475,6 +527,12 @@ static tsv native(tscode code, const char *name, uint64_t arity) {
                            from_str(str_from_ascii(text, len)), arity, 0, 0);
 }
 
+static tsv materialize_native(tsnative_method *method) {
+  if (!method->value)
+    method->value = native(method->entry, method->name, method->arity);
+  return method->value;
+}
+
 static tsv empty_function(tsv self, tsv receiver, const tsv *args, uint64_t n,
                           tsv new_target __attribute__((unused))) {
   (void)self;
@@ -499,6 +557,8 @@ static void init_intrinsics(void) {
          native(object_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
   define(as_object(function_prototype), key_tostring(),
          native(function_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
+  define(as_object(function_prototype), str_from_ascii("call", 4),
+         native(function_call, "call", 1), WRITABLE | CONFIGURABLE);
   tsaccessor *accessor = heap_alloc(sizeof *accessor);
   *accessor = (tsaccessor){native(proto_get, "get __proto__", 0),
                            native(proto_set, "set __proto__", 1)};
@@ -526,7 +586,7 @@ static tsv make_error(unsigned kind, tsv message, tsv options) {
            WRITABLE | CONFIGURABLE);
   }
   if (is_object(options)) {
-    uint32_t i;
+    uint64_t i;
     tsobject *holder = lookup(options, key_cause(), &i);
     if (holder) {
       tsv cause = get_own(holder, i, options);
@@ -721,18 +781,6 @@ static tsv property_error(const tsstr *const *parts, size_t count) {
   property_error((const tsstr *[]){__VA_ARGS__},                               \
                  sizeof((const tsstr *[]){__VA_ARGS__}) / sizeof(tsstr *))
 
-static uint32_t array_index(tsstr *key) {
-  if (!key->len || key->len > 10 || (key->len > 1 && key->units[0] == '0'))
-    return UINT32_MAX;
-  uint64_t index = 0;
-  for (uint32_t i = 0; i < key->len; i++) {
-    if (key->units[i] < '0' || key->units[i] > '9')
-      return UINT32_MAX;
-    index = index * 10 + key->units[i] - '0';
-  }
-  return index < UINT32_MAX ? (uint32_t)index : UINT32_MAX;
-}
-
 tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
   if (nullish(receiver)) {
     tsstr *property = is_object(key) ? ascii("#<Object>") : to_string(key);
@@ -763,11 +811,12 @@ tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
     if (str_eq(fields_of(obj)[i].key, property))
       return get_own(obj, i, receiver);
   }
-  uint32_t i;
+  uint64_t i;
   tsobject *holder = lookup(receiver, property, &i);
   if (!holder)
     return TSV_UNDEFINED;
-  if (holder == obj && obj->header.shape_id != DICTIONARY_SHAPE)
+  if (holder == obj && i < ELEMENT_SLOT &&
+      obj->header.shape_id != DICTIONARY_SHAPE)
     *cache = (uint64_t)obj->header.shape_id << 32 | i;
   return get_own(holder, i, receiver);
 }
@@ -786,8 +835,8 @@ tsv tsllvm_rt_object_own_export(tsv exports, tsv key) {
   if (is_function(exports))
     init_function(exports);
   tsobject *obj = as_object(exports);
-  uint32_t i = own_index(obj, as_str(key));
-  if (i == UINT32_MAX)
+  uint64_t i = own_slot(obj, as_str(key));
+  if (i == MISSING_SLOT)
     return TSV_UNDEFINED;
   tsv value = get_own(obj, i, exports);
   if (value != TSV_EXCEPTION)
@@ -806,9 +855,9 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
   tsstr *property = to_string(key);
   if (!property)
     return TSV_EXCEPTION;
-  uint32_t i;
+  uint64_t i;
   tsobject *holder = lookup(base, property, &i);
-  uint8_t flags = holder ? fields_of(holder)[i].flags : DATA_PROPERTY;
+  uint8_t flags = holder ? slot_flags(holder, i) : DATA_PROPERTY;
   if (is_str(base) && (str_eq(property, key_length()) ||
                        array_index(property) < as_str(base)->len))
     flags = 0;
@@ -832,19 +881,29 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
     if (is_function(receiver))
       init_function(receiver);
     tsobject *obj = as_object(receiver);
-    uint32_t existing = own_index(obj, property);
+    uint64_t existing = own_slot(obj, property);
     uint8_t own_flags =
-        existing == UINT32_MAX ? DATA_PROPERTY : fields_of(obj)[existing].flags;
+        existing == MISSING_SLOT ? DATA_PROPERTY : slot_flags(obj, existing);
     if (own_flags & ACCESSOR) {
       if (strict)
         return PROPERTY_ERROR(ascii("Cannot redefine property: "), property);
       return data;
     }
     if (own_flags & WRITABLE) {
+      if (is_array(receiver)) {
+        if (str_eq(property, key_length()))
+          return set_array_length((tsarray *)obj, data);
+        uint32_t index = array_index(property);
+        if (index != UINT32_MAX) {
+          element_define((tsarray *)obj, property, index, data);
+          return data;
+        }
+      }
       if (own_flags & MAPPED)
         *(tsv *)(uintptr_t)obj->properties.slots[existing] = data;
       else
-        define(obj, property, data, own_flags);
+        define(obj, property, data, own_flags & ~NATIVE_PROPERTY);
+
       return data;
     }
     flags = own_flags;
@@ -894,10 +953,12 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
     if (is_function(receiver))
       init_function(receiver);
     tsobject *obj = as_object(receiver);
-    uint32_t i = own_index(obj, property);
-    if (i != UINT32_MAX) {
-      fixed = !(fields_of(obj)[i].flags & CONFIGURABLE);
-      if (!fixed) {
+    uint64_t i = own_slot(obj, property);
+    if (i != MISSING_SLOT) {
+      fixed = !(slot_flags(obj, i) & CONFIGURABLE);
+      if (!fixed && (i & ELEMENT_SLOT))
+        element_delete((tsarray *)obj, (uint32_t)i);
+      else if (!fixed) {
         use_dictionary(obj);
         tsproperties *p = &obj->properties;
         uint32_t tail = --p->count - i;
@@ -905,12 +966,14 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
                 tail * sizeof *p->dictionary);
         memmove(p->slots + i, p->slots + i + 1, tail * sizeof *p->slots);
         index_dictionary(p);
+        invalidate_property(obj, property);
       }
     }
   }
   if (fixed && strict) {
-    tsstr *label = is_str(receiver) ? ascii("[object String]")
-                                    : diagnostic_value(receiver);
+    tsstr *label = is_str(receiver)     ? ascii("[object String]")
+                   : is_array(receiver) ? ascii("[object Array]")
+                                        : diagnostic_value(receiver);
     return PROPERTY_ERROR(ascii("Cannot delete property '"), property,
                           ascii("' of "), label);
   }
@@ -926,7 +989,7 @@ tsv tsllvm_rt_object_has(tsv key, tsv receiver) {
   key = tsllvm_rt_property_key(key);
   if (key == TSV_EXCEPTION)
     return key;
-  uint32_t i;
+  uint64_t i;
   return from_bool(lookup(receiver, as_str(key), &i) != NULL);
 }
 
@@ -972,14 +1035,17 @@ tsv tsllvm_rt_invoke(tsv callee, tsv receiver, const tsv *args, uint64_t count,
 typedef struct {
   tsstr *key;
   uint32_t index;
-  uint32_t slot;
+  uint64_t slot;
 } tsorderedkey;
 
 static int key_order(const void *left, const void *right) {
   const tsorderedkey *a = left, *b = right;
   if (a->index != b->index)
     return a->index < b->index ? -1 : 1;
-  return (a->slot > b->slot) - (a->slot < b->slot);
+  // The virtual length property predates all named properties.
+  uint64_t left_slot = a->slot == LENGTH_SLOT ? 0 : a->slot + 1;
+  uint64_t right_slot = b->slot == LENGTH_SLOT ? 0 : b->slot + 1;
+  return (left_slot > right_slot) - (left_slot < right_slot);
 }
 
 static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
@@ -987,9 +1053,18 @@ static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
   tsproperties *p = &obj->properties;
   const tsproperty *fields = fields_of(obj);
   *count = 0;
-  if (!p->count)
+  tsarray *array = obj->header.kind == TSV_HEAP_ARRAY ? (tsarray *)obj : NULL;
+  size_t capacity = p->count + (array ? (size_t)array->extent + 1 : 0);
+  if (!capacity)
     return NULL;
-  tsorderedkey *keys = xrealloc(NULL, p->count * sizeof *keys);
+  tsorderedkey *keys = xrealloc(NULL, capacity * sizeof *keys);
+  if (array) {
+    for (uint32_t i = 0; i < array->extent; i++)
+      if (dense_has(array, i))
+        keys[(*count)++] = (tsorderedkey){num_to_str(i), i, ELEMENT_SLOT | i};
+    if (!enumerable_only)
+      keys[(*count)++] = (tsorderedkey){key_length(), UINT32_MAX, LENGTH_SLOT};
+  }
   for (uint32_t i = 0; i < p->count; i++) {
     if (!enumerable_only || (fields[i].flags & ENUMERABLE)) {
       tsstr *key = fields[i].key;
@@ -1037,7 +1112,7 @@ tsforin *tsllvm_rt_for_in(tsv receiver) {
         capacity = capacity ? capacity * 2 : 8;
         seen = xrealloc(seen, capacity * sizeof *seen);
       }
-      bool enumerable = fields_of(obj)[own[i].slot].flags & ENUMERABLE;
+      bool enumerable = slot_flags(obj, own[i].slot) & ENUMERABLE;
       seen[count++] = (tsforinkey){key, enumerable};
       iterator->count += enumerable;
     }
@@ -1062,9 +1137,9 @@ tsv tsllvm_rt_for_in_next(tsforin *iterator) {
   // Mutations may remove a key, or reveal an inherited one with that name.
   while (iterator->pos < iterator->count) {
     tsstr *key = iterator->keys[iterator->pos++];
-    uint32_t i;
+    uint64_t i;
     tsobject *holder = lookup(iterator->receiver, key, &i);
-    if (holder && (fields_of(holder)[i].flags & ENUMERABLE)) {
+    if (holder && (slot_flags(holder, i) & ENUMERABLE)) {
       if (holder->properties.module_namespace &&
           get_own(holder, i, iterator->receiver) == TSV_EXCEPTION)
         return TSV_EXCEPTION;
@@ -1073,3 +1148,6 @@ tsv tsllvm_rt_for_in_next(tsforin *iterator) {
   }
   return TSV_UNDEFINED;
 }
+
+static tsv array_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                      tsv new_target);

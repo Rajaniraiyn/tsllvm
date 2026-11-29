@@ -29,7 +29,8 @@ typedef enum {
   TSV_HEAP_STRING,
   TSV_HEAP_FUNCTION,
   TSV_HEAP_ERROR,
-  TSV_HEAP_OBJECT
+  TSV_HEAP_OBJECT,
+  TSV_HEAP_ARRAY
 } tsheapkind;
 
 typedef struct {

@@ -32,8 +32,8 @@ tsv tsllvm_rt_copy_data_properties(tsv target, tsv source, const tsv *excluded,
         continue;
       // A getter can remove, replace, or reorder a later property. Keys are
       // snapshotted once, but each own descriptor is checked just before Get.
-      uint32_t index = own_index(from, key);
-      if (index == UINT32_MAX || !(fields_of(from)[index].flags & ENUMERABLE))
+      uint64_t index = own_slot(from, key);
+      if (index == MISSING_SLOT || !(slot_flags(from, index) & ENUMERABLE))
         continue;
       tsv value = get_own(from, index, source);
       if (value == TSV_EXCEPTION) {

@@ -30,6 +30,7 @@ pub(super) enum Flow {
     Property(Vec<u8>),
     AnyProperty,
     DynamicProperty,
+    ArrayElement,
     Contents(usize),
     Argument(usize, usize),
     AllArguments(usize),
@@ -43,6 +44,8 @@ pub(super) enum Flow {
 pub(super) enum Fact {
     Error,
     ErrorConstructor,
+    ArrayConstructor,
+    Array,
     Object(usize),
     ArgumentsObject,
     NestedError,
@@ -74,6 +77,8 @@ pub(super) struct ErrorFlow {
     property_copies: HashMap<Flow, Vec<Flow>>,
     argument_maps: HashMap<Flow, Vec<Flow>>,
     stack_reads: Vec<(Flow, usize, Span)>,
+    array_prototypes: HashMap<Flow, Vec<Flow>>,
+    array_iterators: Vec<(Flow, Flow, Vec<u8>, usize, Span)>,
     object_formats: Vec<(Flow, usize, Span)>,
     hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
@@ -100,6 +105,8 @@ impl ErrorFlow {
             property_copies: HashMap::new(),
             argument_maps: HashMap::new(),
             stack_reads: Vec::new(),
+            array_prototypes: HashMap::new(),
+            array_iterators: Vec::new(),
             object_formats: Vec::new(),
             hidden_formats: Vec::new(),
             next_object: 0,
@@ -171,6 +178,15 @@ impl ErrorFlow {
         self.argument_maps.entry(object).or_default().push(binding);
     }
 
+    pub(super) fn write_array_element(&mut self, receiver: Flow, value: Flow) {
+        self.connect(value.clone(), Flow::AnyProperty);
+        self.connect(value.clone(), Flow::ArrayElement);
+        self.property_writes
+            .entry(receiver)
+            .or_default()
+            .push(value);
+    }
+
     pub(super) fn read_property(
         &mut self,
         name: Option<&[u8]>,
@@ -180,7 +196,29 @@ impl ErrorFlow {
     ) {
         if let Some(name) = name {
             self.connect(Flow::Property(name.into()), value.clone());
-            self.connect(Flow::DynamicProperty, value);
+            self.connect(Flow::DynamicProperty, value.clone());
+            if std::str::from_utf8(name)
+                .ok()
+                .and_then(|name| name.parse::<u32>().ok().map(|index| (name, index)))
+                .is_some_and(|(name, index)| index != u32::MAX && name == index.to_string())
+            {
+                self.connect(Flow::ArrayElement, value.clone());
+            }
+            if name == b"prototype" {
+                self.array_prototypes
+                    .entry(receiver.clone())
+                    .or_default()
+                    .push(value.clone());
+            }
+            if matches!(name, b"keys" | b"values" | b"entries") {
+                self.array_iterators.push((
+                    receiver.clone(),
+                    value,
+                    name.into(),
+                    self.module,
+                    span,
+                ));
+            }
             if name == b"stack" {
                 self.stack_reads.push((receiver, self.module, span));
             }
@@ -290,6 +328,13 @@ impl ErrorFlow {
             {
                 self.pending.push((value.clone(), Fact::NestedError));
             }
+            if fact == Fact::ArrayConstructor
+                && let Some(prototypes) = self.array_prototypes.get(&value).cloned()
+            {
+                for prototype in prototypes {
+                    self.seed(prototype, Fact::Array);
+                }
+            }
             if let Some(calls) = self.calls.get(&value).cloned() {
                 for call in calls {
                     match fact {
@@ -309,6 +354,10 @@ impl ErrorFlow {
                                 }
                             }
                             self.seed(call.result, Fact::Primitive);
+                        }
+                        Fact::ArrayConstructor => {
+                            self.seed(call.result, Fact::Array);
+                            self.seed(call.exception, Fact::Error);
                         }
                         Fact::ErrorConstructor => {
                             self.seed(call.result, Fact::Error);
@@ -349,6 +398,26 @@ impl ErrorFlow {
                 }
             }
         }
+        for (receiver, value, name, module, span) in self.array_iterators {
+            let is_array = self
+                .facts
+                .get(&receiver)
+                .is_some_and(|facts| facts.contains(&Fact::Array));
+            let has_replacement = self
+                .facts
+                .get(&value)
+                .is_some_and(|facts| !facts.is_empty());
+            if is_array && !has_replacement {
+                return flow_error(
+                    module,
+                    span,
+                    &format!(
+                        "Array.prototype.{} (array iterator protocol)",
+                        String::from_utf8_lossy(&name)
+                    ),
+                );
+            }
+        }
         for (receiver, module, span) in self.stack_reads {
             if self
                 .facts
@@ -359,11 +428,11 @@ impl ErrorFlow {
             }
         }
         for (value, module, span) in self.object_formats {
-            if self
-                .facts
-                .get(&value)
-                .is_some_and(|facts| facts.iter().any(|fact| matches!(fact, Fact::Object(_))))
-            {
+            if self.facts.get(&value).is_some_and(|facts| {
+                facts
+                    .iter()
+                    .any(|fact| matches!(fact, Fact::Object(_) | Fact::Array))
+            }) {
                 return flow_error(
                     module,
                     span,

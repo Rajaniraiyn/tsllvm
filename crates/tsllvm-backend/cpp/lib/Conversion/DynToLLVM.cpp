@@ -12,6 +12,8 @@
 #include "mlir/Conversion/FuncToLLVM/ConvertFuncToLLVM.h"
 #include "mlir/Conversion/LLVMCommon/ConversionTarget.h"
 #include "mlir/Conversion/LLVMCommon/TypeConverter.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
@@ -39,6 +41,8 @@ struct Runtime {
   ModuleOp module;
   bool useJscEncoding;
   bool groupedConsole = false;
+  bool guardArrayMethods = true;
+  bool elideArrayGuards = false;
   llvm::StringMap<LLVM::GlobalOp> strings;
   unsigned counter = 0;
 
@@ -402,6 +406,8 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "ClosureLowering.inc"
 #include "ObjectLowering.inc"
 
+#include "ArrayLowering.inc"
+
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
   explicit DynToLLVMPass(bool useJscEncoding = false)
       : useJscEncoding(useJscEncoding) {}
@@ -434,6 +440,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       module->removeAttr(tsllvm::ValueEncodingAttr);
     }
     Runtime rt{module, useJsc};
+    rt.guardArrayMethods = guardArrayMethods.getValue();
+    rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
     prepareConsoleCalls(rt, foldConsole.getValue());
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
@@ -458,6 +466,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<ConsoleStatusLowering>(converter, ctx, rt);
     patterns.add<CopyDataPropertiesLowering, ArgumentsNewLowering,
                  ArgumentsMapLowering>(converter, ctx, rt);
+    addArrayLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();
