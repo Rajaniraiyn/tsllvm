@@ -39,6 +39,7 @@ impl FnGen<'_, '_, '_> {
             cont: None,
             unlabeled_break: true,
             finally_depth: self.finalizers.len(),
+            close_on_break: false,
         });
         for (case, body) in statement.cases.iter().zip(&bodies) {
             self.start(body);

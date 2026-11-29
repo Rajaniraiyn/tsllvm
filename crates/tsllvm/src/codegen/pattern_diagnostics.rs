@@ -10,6 +10,23 @@ pub(super) enum PatternOrigin<'e, 'a> {
 }
 
 impl PatternOrigin<'_, '_> {
+    pub(super) fn iterator_message(self) -> String {
+        let label = match self {
+            Self::Expression(expr)
+                if matches!(
+                    unwrap(expr),
+                    Expression::Identifier(_) | Expression::StaticMemberExpression(_)
+                ) =>
+            {
+                expression_label(expr)
+            }
+            Self::Iteration => ".for".into(),
+            _ => String::new(),
+        };
+        // The runtime supplies the value-dependent wording for anonymous inputs.
+        mlir_str(format!(":{label}").as_bytes())
+    }
+
     fn label(self, primitive: &str) -> String {
         match self {
             Self::Expression(expr) => expression_label(expr),

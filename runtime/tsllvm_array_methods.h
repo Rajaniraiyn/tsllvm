@@ -197,13 +197,6 @@ static tsv array_of(tsv self, tsv receiver, const tsv *args, uint64_t n,
   return put_length(result, n) ? result : TSV_EXCEPTION;
 }
 
-static bool has_array_iterator(tsv value) {
-  for (tsv p = value; is_object(p); p = as_object(p)->properties.prototype)
-    if (p == array_prototype)
-      return true;
-  return false;
-}
-
 static tsv string_iterator_next(tsstr *string, uint32_t *index) {
   uint32_t start = (*index)++;
   uint16_t lead = string->units[start];
@@ -218,123 +211,7 @@ static tsv string_iterator_next(tsstr *string, uint32_t *index) {
   return from_str(part);
 }
 
-static tsv array_from_close(tsv iterator) {
-  tsv exception = tsllvm_rt_take_exception();
-  tsv close = get_property(iterator, ascii("return"));
-  if (is_function(close))
-    as_function(close)->code(close, iterator, NULL, 0, TSV_UNDEFINED);
-  tsllvm_rt_raise(exception);
-  return TSV_EXCEPTION;
-}
-
-static tsv array_from_iterator(tsv receiver, tsv source, tsv method, tsv mapper,
-                               tsv this_arg) {
-  // Array.from allocates its result before calling the iterator method.
-  tsv result = array_form_result(receiver, 0, true);
-  if (result == TSV_EXCEPTION)
-    return result;
-  tsv iterator =
-      as_function(method)->code(method, source, NULL, 0, TSV_UNDEFINED);
-  if (iterator == TSV_EXCEPTION)
-    return iterator;
-  if (!is_object(iterator))
-    return PROPERTY_ERROR(
-        ascii("Result of the Symbol.iterator method is not an object"));
-  tsv next = get_property(iterator, ascii("next"));
-  if (next == TSV_EXCEPTION)
-    return next;
-  if (!is_function(next))
-    return PROPERTY_ERROR(diagnostic_value(next), ascii(" is not a function"));
-  for (uint64_t index = 0; index < MAX_SAFE_LENGTH; index++) {
-    tsv entry = as_function(next)->code(next, iterator, NULL, 0, TSV_UNDEFINED);
-    if (entry == TSV_EXCEPTION)
-      return entry;
-    if (!is_object(entry))
-      return PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(entry),
-                            ascii(" is not an object"));
-    tsv done = get_property(entry, ascii("done"));
-    if (done == TSV_EXCEPTION)
-      return done;
-    if (truthy(done))
-      return put_length(result, index) ? result : TSV_EXCEPTION;
-    tsv value = get_property(entry, ascii("value"));
-    if (value == TSV_EXCEPTION)
-      return value;
-    if (mapper != TSV_UNDEFINED) {
-      tsv inputs[] = {value, from_d(index)};
-      value =
-          as_function(mapper)->code(mapper, this_arg, inputs, 2, TSV_UNDEFINED);
-      if (value == TSV_EXCEPTION)
-        return array_from_close(iterator);
-    }
-    if (!create_element(result, index, value))
-      return array_from_close(iterator);
-  }
-  type_error("Array.from iterator exceeded the maximum safe integer");
-  return array_from_close(iterator);
-}
-
-static tsv array_from(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                      tsv new_target __attribute__((unused))) {
-  (void)self;
-  tsv source = array_argument(args, n, 0);
-  tsv mapper = array_argument(args, n, 1);
-  tsv this_arg = array_argument(args, n, 2);
-  if (mapper != TSV_UNDEFINED && !is_function(mapper)) {
-    array_callback_error(mapper);
-    return TSV_EXCEPTION;
-  }
-  if (nullish(source)) {
-    type_error("Cannot convert undefined or null to object");
-    return TSV_EXCEPTION;
-  }
-  uint64_t iterator_slot;
-  tsv base = is_object(source) ? source : primitive_prototype(source);
-  tsobject *holder = lookup(base, well_known_iterator(), &iterator_slot);
-  if (holder) {
-    tsv method = get_own(holder, iterator_slot, source);
-    if (method == TSV_EXCEPTION)
-      return method;
-    if (!nullish(method)) {
-      if (!is_function(method)) {
-        type_error("Found non-callable @@iterator");
-        return TSV_EXCEPTION;
-      }
-      return array_from_iterator(receiver, source, method, mapper, this_arg);
-    }
-  }
-  bool string = !holder && is_str(source);
-  bool iterable = !holder && (string || has_array_iterator(source));
-  uint64_t length = 0;
-  if (!iterable && !array_length_of(source, &length, "Array.from"))
-    return TSV_EXCEPTION;
-  tsv result = array_form_result(receiver, length, iterable);
-  if (result == TSV_EXCEPTION)
-    return result;
-  uint32_t string_index = 0;
-  uint64_t i = 0;
-  for (;; i++) {
-    if (iterable && !string &&
-        !array_length_of(source, &length, "Array Iterator"))
-      return TSV_EXCEPTION;
-    if (string ? string_index >= as_str(source)->len : i >= length)
-      break;
-    tsv value = string ? string_iterator_next(as_str(source), &string_index)
-                       : indexed_get(source, i, false);
-    if (value == TSV_EXCEPTION)
-      return value;
-    if (mapper != TSV_UNDEFINED) {
-      tsv inputs[] = {value, from_d((double)i)};
-      value =
-          as_function(mapper)->code(mapper, this_arg, inputs, 2, TSV_UNDEFINED);
-      if (value == TSV_EXCEPTION)
-        return value;
-    }
-    if (!create_element(result, i, value))
-      return TSV_EXCEPTION;
-  }
-  return put_length(result, i) ? result : TSV_EXCEPTION;
-}
+#include "tsllvm_iterators.c"
 
 static tsv array_push(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
@@ -1049,6 +926,7 @@ tsv tsllvm_rt_array_constructor(void) {
     define(as_object(array_prototype), key_constructor(), array_constructor,
            WRITABLE | CONFIGURABLE);
     install_array_intrinsics();
+    install_array_iterators();
   }
   return array_constructor;
 }
@@ -1072,32 +950,4 @@ tsv tsllvm_rt_array_elide(tsv value) {
     return invalid_array_length();
   array->length++;
   return value;
-}
-
-tsv tsllvm_rt_array_spread(tsv target, tsv source, const char *message,
-                           int64_t message_length) {
-  if (is_str(source)) {
-    tsstr *string = as_str(source);
-    for (uint32_t i = 0; i < string->len;) {
-      if (tsllvm_rt_array_append(target, string_iterator_next(string, &i)) ==
-          TSV_EXCEPTION)
-        return TSV_EXCEPTION;
-    }
-    return target;
-  }
-  if (!has_array_iterator(source)) {
-    tsllvm_rt_throw_error("TypeError", 9, message, message_length);
-    return TSV_EXCEPTION;
-  }
-  for (uint64_t i = 0;; i++) {
-    uint64_t length;
-    if (!array_length_of(source, &length, "Array Iterator"))
-      return TSV_EXCEPTION;
-    if (i >= length)
-      return target;
-    tsv element = indexed_get(source, i, false);
-    if (element == TSV_EXCEPTION ||
-        tsllvm_rt_array_append(target, element) == TSV_EXCEPTION)
-      return TSV_EXCEPTION;
-  }
 }

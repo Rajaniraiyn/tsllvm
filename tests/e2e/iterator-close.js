@@ -1,0 +1,78 @@
+function source(next, close) {
+  return {
+    [Symbol.iterator]() {
+      return { next, return: close };
+    },
+  };
+}
+function next() {
+  return { done: false, value: 1 };
+}
+function badClose() {
+  console.log("closing");
+  throw 9;
+}
+try {
+  for (const value of source(next, badClose)) throw value;
+} catch (error) {
+  console.log("incoming throw", error === 1);
+}
+try {
+  for (const value of source(next, badClose)) break;
+} catch (error) {
+  console.log("break replaced", error === 9);
+}
+const bad = source(() => 1, () => { console.log("unexpected close"); });
+try {
+  for (const value of bad) console.log(value);
+} catch (error) {
+  console.log(error.name, error.message);
+}
+const badValue = source(() => ({ get value() { throw 8; } }), badClose);
+try {
+  const [value] = badValue;
+  console.log("unexpected value");
+} catch (error) {
+  console.log("value getter threw");
+}
+const empty = source(() => ({ done: true, get value() { throw 8; } }), badClose);
+for (const value of empty) console.log("unexpected value");
+function early() {
+  for (const item of source(next, () => { console.log("close on return"); return {}; })) {
+    try {
+      return item;
+    } finally {
+      console.log("body finally");
+    }
+  }
+}
+console.log(early());
+outer: for (const value of [1, 2]) {
+  for (const _ of source(next, () => { console.log("close inner"); return {}; })) {
+    console.log(value);
+    continue outer;
+  }
+}
+
+const prototype = Object.getPrototypeOf([].values());
+const originalNext = prototype.next;
+let leaked;
+prototype.return = function () {
+  leaked = this;
+  return {};
+};
+for (const value of [7, 8]) {
+  console.log("first", value);
+  prototype.next = function () { return { done: true }; };
+  break;
+}
+console.log(leaked.next().done, originalNext.call(leaked).value);
+delete prototype.return;
+console.log([...[1, 2]].length);
+prototype.next = originalNext;
+const originalIterator = Array.prototype[Symbol.iterator];
+Array.prototype[Symbol.iterator] = function () {
+  return { next() { return { done: true }; } };
+};
+console.log([...[1, 2]].length);
+Array.prototype[Symbol.iterator] = originalIterator;

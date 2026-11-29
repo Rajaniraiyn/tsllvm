@@ -1,0 +1,17 @@
+// RUN: %tsllvm emit-mlir %e2e/iterator-protocol.js | FileCheck %s --check-prefix=DYN
+// RUN: %tsllvm build %e2e/iterator-close.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
+// DYN: dyn.iterator.open
+// DYN: dyn.iterator.step {{.*}}, 1
+// DYN: dyn.iterator.done
+// DYN: dyn.iterator.close
+// DYN: dyn.iterator.close_abrupt
+// DYN: dyn.iterator.step {{.*}}, 0
+// DYN: dyn.iterator.collect
+// DYN: dyn.invoke_spread
+// DYN: dyn.construct_spread
+// DYN-DAG: dyn.rest
+// DYN-DAG: dyn.super.spread
+// ABI-DAG: llvm.call @tsllvm_rt_iterator_open
+// ABI-DAG: llvm.call @tsllvm_rt_iterator_step
+// ABI-DAG: llvm.call @tsllvm_rt_iterator_close
+// ABI-DAG: llvm.call @tsllvm_rt_iterator_close_abrupt
