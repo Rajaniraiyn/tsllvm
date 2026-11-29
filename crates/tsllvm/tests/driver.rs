@@ -350,6 +350,7 @@ console.groupEnd();
 console.countReset("7");
 console.count(7);
 console.log("after");
+console.group();
 "#,
     )
     .unwrap();
@@ -377,7 +378,7 @@ console.log("after");
     let mut node = Command::new("node");
     node.arg(&test.input);
     let want = capture(node, "node-out");
-    assert!(want.contains("after\n(node:PID) Warning: Count for '7' does not exist"));
+    assert!(want.contains("after\n  (node:PID) Warning: Count for '7' does not exist"));
     assert_eq!(
         capture(Command::new(test.path("console-order")), "tsllvm-out"),
         want,

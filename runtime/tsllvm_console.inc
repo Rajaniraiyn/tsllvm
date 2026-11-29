@@ -567,7 +567,8 @@ static void flush_count_warnings(void) {
                       "warning was created)");
       first = false;
     }
-    emit_line(&line, STDERR_FILENO, 0);
+    // Node sends deferred warnings through console.error at delivery time.
+    emit_line(&line, STDERR_FILENO, console_indent);
     dispose_line(&line);
     free(warning);
   }

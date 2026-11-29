@@ -402,6 +402,8 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
   explicit DynToLLVMPass(bool useJscEncoding = false)
       : useJscEncoding(useJscEncoding) {}
+  explicit DynToLLVMPass(const tsllvm::DynToLLVMOptions &options)
+      : DynToLLVMBase(options) {}
 
   void runOnOperation() override {
     ModuleOp module = getOperation();
@@ -452,7 +454,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
   }
 
 private:
-  bool useJscEncoding;
+  bool useJscEncoding = false;
 };
 
 } // namespace
