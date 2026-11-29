@@ -496,6 +496,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         let declaration = f.r#type == FunctionType::FunctionDeclaration && f.id.is_some();
         let block_declaration = declaration && !self.direct_decls.contains(&f.span.start);
         if block_declaration
+            && !f.generator
             && !self.closures.legacy.contains_key(&f.span.start)
             && !self
                 .scoping

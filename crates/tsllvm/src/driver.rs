@@ -334,6 +334,14 @@ fn runtime_bitcode(
         include_str!("../../../runtime/tsllvm_array_methods.h"),
     )?;
     write(
+        &scratch.dir.join("tsllvm_iterators.c"),
+        include_str!("../../../runtime/tsllvm_iterators.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_generators.c"),
+        include_str!("../../../runtime/tsllvm_generators.c"),
+    )?;
+    write(
         &scratch.dir.join("tsllvm_array_sort.h"),
         include_str!("../../../runtime/tsllvm_array_sort.h"),
     )?;

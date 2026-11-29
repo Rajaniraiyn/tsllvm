@@ -126,3 +126,9 @@ try {
 } catch (error) {
   console.log(error.name, error.message, noThrow.next().done);
 }
+
+{
+  console.log("block", local().next().value, (function* named() { yield named.name; })().next().value);
+  function* local() { yield 23; }
+}
+console.log(typeof local);
