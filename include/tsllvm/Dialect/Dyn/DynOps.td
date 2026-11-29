@@ -132,7 +132,8 @@ def Dyn_CheckInitOp : Dyn_Op<"check_init"> {
 def Dyn_PrintOp : Dyn_Op<"print"> {
   let summary = "console.log with Node.js util.format semantics";
   let arguments = (ins Variadic<Dyn_ValueType>:$args);
-  let assemblyFormat = "($args^)? attr-dict";
+  // Parenthesized so that a zero-argument print can't swallow the next line.
+  let assemblyFormat = "`(` $args `)` attr-dict";
 }
 
 def Dyn_ThrowErrorOp : Dyn_Op<"throw_error"> {

@@ -35,10 +35,12 @@ func.func @ops(%a: !dyn.value) -> !dyn.value {
   %h = dyn.hole
   // CHECK: dyn.check_init %{{.*}}, "x"
   %ci = dyn.check_init %h, "x"
-  // CHECK: dyn.print %{{.*}}, %{{.*}}
-  dyn.print %s, %l
-  // CHECK: dyn.print{{$}}
-  dyn.print
+  // CHECK: dyn.print(%{{.*}}, %{{.*}})
+  dyn.print(%s, %l)
+  // CHECK: dyn.print(){{$}}
+  dyn.print()
+  // CHECK-NEXT: dyn.undefined
+  %after = dyn.undefined
   // CHECK: dyn.throw_error "TypeError", "boom"
   dyn.throw_error "TypeError", "boom"
   return %r : !dyn.value

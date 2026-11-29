@@ -36,7 +36,7 @@ func.func @tsjs_main() {
   // CHECK: llvm.call @tsllvm_rt_print_arg
   // CHECK: llvm.call @tsllvm_rt_print_arg
   // CHECK: llvm.call @tsllvm_rt_print_end()
-  dyn.print %s, %nan
+  dyn.print(%s, %nan)
   cf.br ^no
 ^no:
   return
