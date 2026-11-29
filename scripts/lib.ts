@@ -1,41 +1,53 @@
-// Shared helpers for tsllvm's dev scripts (run with Bun).
+// Shared helpers for tsllvm's dev scripts. Node runs them directly; its
+// built-in TypeScript type stripping means there's no build step.
 
-import { resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-export const ROOT = resolve(import.meta.dir, "..");
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const CPUS = availableParallelism();
 
 export interface Outcome {
   code: number | null;
-  stdout: Uint8Array;
-  stderr: Uint8Array;
+  stdout: Buffer;
+  stderr: Buffer;
   timedOut: boolean;
 }
 
 /** Run a command to completion, capturing output, killing it after `timeoutMs`. */
-export async function run(
+export function run(
   cmd: string[],
-  opts: { timeoutMs?: number; stdin?: string; env?: Record<string, string | undefined> } = {},
+  opts: { timeoutMs?: number; stdin?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<Outcome> {
-  const proc = Bun.spawn(cmd, {
-    stdin: opts.stdin === undefined ? "ignore" : new TextEncoder().encode(opts.stdin),
-    stdout: "pipe",
-    stderr: "pipe",
-    env: opts.env,
+  return new Promise((done, fail) => {
+    const child = spawn(cmd[0]!, cmd.slice(1), {
+      env: opts.env,
+      stdio: [opts.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout!.on("data", (b: Buffer) => out.push(b));
+    child.stderr!.on("data", (b: Buffer) => err.push(b));
+    let timedOut = false;
+    const timer = opts.timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGKILL");
+        }, opts.timeoutMs)
+      : undefined;
+    child.on("error", fail);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      done({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err), timedOut });
+    });
+    if (opts.stdin !== undefined) {
+      child.stdin!.on("error", () => {}); // the child may exit (crash) before reading everything
+      child.stdin!.end(opts.stdin);
+    }
   });
-  let timedOut = false;
-  const timer = opts.timeoutMs
-    ? setTimeout(() => {
-        timedOut = true;
-        proc.kill("SIGKILL");
-      }, opts.timeoutMs)
-    : undefined;
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(proc.stdout).bytes(),
-    new Response(proc.stderr).bytes(),
-    proc.exited,
-  ]);
-  clearTimeout(timer);
-  return { code: proc.signalCode ? null : code, stdout, stderr, timedOut };
 }
 
 /** Map over `items` with at most `limit` promises in flight, keeping order. */
@@ -52,8 +64,11 @@ export async function pool<T, R>(items: T[], limit: number, f: (t: T, i: number)
   return out;
 }
 
-export const CPUS = navigator.hardwareConcurrency || 2;
-
-export function decode(b: Uint8Array): string {
-  return new TextDecoder().decode(b);
+/** Find the first of `names` on PATH. */
+export function which(...names: string[]): string | undefined {
+  const dirs = (process.env.PATH ?? "").split(":");
+  for (const n of names) for (const d of dirs) if (existsSync(`${d}/${n}`)) return `${d}/${n}`;
+  return undefined;
 }
+
+

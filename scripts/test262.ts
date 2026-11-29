@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 // test262 parse-phase conformance for the tsllvm front end.
 //
 // A test passes iff `tsllvm parse` rejects it exactly when its frontmatter
@@ -6,12 +6,13 @@
 // failures and works as a ratchet: a new failure fails the run, and so does a
 // listed test that now passes (regenerate with --update-baseline).
 //
-// usage: bun scripts/test262.ts [--tsllvm PATH] [--shard I/N] [--update-baseline] [PREFIX...]
+// usage: node scripts/test262.ts [--tsllvm PATH] [--shard I/N] [--update-baseline] [PREFIX...]
 
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, ROOT, decode, run } from "./lib.ts";
+import { CPUS, ROOT, run } from "./lib.ts";
 import { type Meta, parseMeta } from "./test262-meta.ts";
 
 const { values: opts, positionals: prefixes } = parseArgs({
@@ -40,20 +41,20 @@ function variants(meta: Meta): [string, Mode][] {
 }
 
 async function fetchTest262(): Promise<string> {
-  const rev = (await Bun.file(join(ROOT, "conformance/test262.revision")).text()).trim();
+  const rev = readFileSync(join(ROOT, "conformance/test262.revision"), "utf8").trim();
   const dest = join(ROOT, "third_party/test262");
-  const stamp = Bun.file(join(dest, ".revision"));
-  if ((await stamp.exists()) && (await stamp.text()).trim() === rev) return dest;
+  const stamp = join(dest, ".revision");
+  if (existsSync(stamp) && readFileSync(stamp, "utf8").trim() === rev) return dest;
   rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
   const res = await fetch(`https://codeload.github.com/tc39/test262/tar.gz/${rev}`);
   if (!res.ok) throw new Error(`download test262 ${rev}: HTTP ${res.status}`);
-  const tar = Bun.spawn(
-    ["tar", "-xz", "-C", dest, "--strip-components=1", "--wildcards", "*/test/*", "*/harness/*"],
-    { stdin: await res.bytes() },
-  );
-  if ((await tar.exited) !== 0) throw new Error("tar failed");
-  await Bun.write(stamp, rev);
+  const tarball = join(dest, "test262.tar.gz");
+  writeFileSync(tarball, Buffer.from(await res.arrayBuffer()));
+  const tar = await run(["tar", "-xzf", tarball, "-C", dest, "--strip-components=1", "--wildcards", "*/test/*", "*/harness/*"]);
+  if (tar.code !== 0) throw new Error(`tar failed: ${tar.stderr}`);
+  rmSync(tarball);
+  writeFileSync(stamp, rev);
   return dest;
 }
 
@@ -73,7 +74,7 @@ async function runBatch(cases: Case[]): Promise<Map<string, string>> {
     const rest = cases.slice(done);
     const input = rest.map((c) => JSON.stringify({ path: c.path, module: c.module, strict: c.strict })).join("\n");
     const out = await run([opts.tsllvm!, "parse", "--batch"], { stdin: input + "\n" });
-    const lines = decode(out.stdout).split("\n");
+    const lines = out.stdout.toString("utf8").split("\n");
     for (const line of lines) {
       if (!line || done === cases.length) continue;
       let r: { ok: boolean };
@@ -97,14 +98,14 @@ const t0 = performance.now();
 const t262 = await fetchTest262();
 const testDir = join(t262, "test");
 const cases: Case[] = [];
-const files = [...new Bun.Glob("**/*.js").scanSync({ cwd: testDir })].filter((f) => !f.includes("_FIXTURE")).sort();
+const files = globSync("**/*.js", { cwd: testDir }).filter((f) => !f.includes("_FIXTURE")).sort();
 for (const rel of files) {
   if (prefixes.length && !prefixes.some((p) => rel.startsWith(p))) continue;
   const path = join(testDir, rel);
-  const meta = parseMeta(await Bun.file(path).text());
+  const meta = parseMeta(readFileSync(path, "utf8"));
   for (const [suffix, mode] of variants(meta)) {
     const id = `${rel}:${suffix}`;
-    if (shardN > 1 && Number(BigInt(Bun.hash(id)) % BigInt(shardN)) !== shardI - 1) continue;
+    if (shardN > 1 && createHash("sha1").update(id).digest().readUInt32BE(0) % shardN !== shardI - 1) continue;
     cases.push({ id, path, ...mode, expectFail: meta.negativePhase === "parse" });
   }
 }
@@ -121,18 +122,18 @@ console.log(
 const sorted = [...failures.keys()].sort();
 const list = sorted.map((k) => k + "\n").join("");
 mkdirSync(join(ROOT, "out"), { recursive: true });
-await Bun.write(join(ROOT, `out/test262-parse-${shardI}of${shardN}.failures.txt`), list);
+writeFileSync(join(ROOT, `out/test262-parse-${shardI}of${shardN}.failures.txt`), list);
 
 const baselinePath = join(ROOT, "conformance/test262-parse.txt");
 if (update) {
-  await Bun.write(baselinePath, list);
+  writeFileSync(baselinePath, list);
   console.log(`wrote ${failures.size} expected failures to ${relative(ROOT, baselinePath)}`);
   process.exit(0);
 }
 const inScope = new Set(cases.map((c) => c.id));
 const known = new Set(
   existsSync(baselinePath)
-    ? (await Bun.file(baselinePath).text()).split("\n").map((l) => l.trim()).filter((l) => l && inScope.has(l))
+    ? readFileSync(baselinePath, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && inScope.has(l))
     : [],
 );
 const regressions = sorted.filter((k) => !known.has(k));
@@ -141,7 +142,7 @@ for (const t of regressions.slice(0, 200)) console.log(`NEW FAILURE (${failures.
 for (const t of fixed.slice(0, 200)) console.log(`NOW PASSING (remove from baseline): ${t}`);
 if (regressions.length || fixed.length) {
   console.error(
-    `${regressions.length} new failures, ${fixed.length} newly passing. If intended: bun scripts/test262.ts --update-baseline`,
+    `${regressions.length} new failures, ${fixed.length} newly passing. If intended: node scripts/test262.ts --update-baseline`,
   );
   process.exit(1);
 }

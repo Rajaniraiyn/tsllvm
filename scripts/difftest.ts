@@ -1,16 +1,16 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 // Differential tests: compile each tests/e2e program with tsllvm and compare
 // against Node.js (the conformance oracle). Stdout must match byte for byte,
 // exit status must match, and when Node dies of an uncaught error tsllvm must
 // report the same error class. A timeout on either side is a failure.
 //
-// usage: bun scripts/difftest.ts [--opt N] [--tsllvm PATH] [--node PATH] [FILE...]
+// usage: node scripts/difftest.ts [--opt N] [--tsllvm PATH] [--node PATH] [FILE...]
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { globSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, ROOT, decode, pool, run, type Outcome } from "./lib.ts";
+import { CPUS, ROOT, pool, run, type Outcome } from "./lib.ts";
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
@@ -25,10 +25,10 @@ const timeoutMs = Number(opts.timeout) * 1000;
 
 const files = positionals.length
   ? positionals.map((f) => join(process.cwd(), f))
-  : [...new Bun.Glob("tests/e2e/**/*.{js,ts}").scanSync({ cwd: ROOT, absolute: true })].sort();
+  : globSync("tests/e2e/**/*.{js,ts}", { cwd: ROOT }).map((f) => join(ROOT, f)).sort();
 if (!files.length) throw new Error("difftest: no tests found");
 
-const errorClass = (o: Outcome) => /\b([A-Z][A-Za-z]*Error):/.exec(decode(o.stderr))?.[1];
+const errorClass = (o: Outcome) => /\b([A-Z][A-Za-z]*Error):/.exec(o.stderr.toString("utf8"))?.[1];
 const nodeEnv = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
 function lineDiff(want: string, got: string): string {
@@ -46,7 +46,7 @@ const t0 = performance.now();
 const results = await pool(files, CPUS, async (file, i) => {
   const exe = join(work, `${i}.out`);
   const built = await run([opts.tsllvm!, "build", file, "-o", exe, `-O${opts.opt}`], { timeoutMs: 180_000 });
-  if (built.code !== 0) return `compile failed:\n${decode(built.stderr)}`;
+  if (built.code !== 0) return `compile failed:\n${built.stderr}`;
   const [want, got] = await Promise.all([
     run([opts.node!, file], { timeoutMs, env: nodeEnv }),
     run([exe], { timeoutMs }),
@@ -54,11 +54,10 @@ const results = await pool(files, CPUS, async (file, i) => {
   const msg: string[] = [];
   if (want.timedOut || got.timedOut) msg.push(`timeout: node=${want.timedOut} tsllvm=${got.timedOut}`);
   if (want.code !== got.code) msg.push(`exit status: node=${want.code} tsllvm=${got.code}`);
-  if (!Buffer.from(want.stdout).equals(Buffer.from(got.stdout)))
-    msg.push(lineDiff(decode(want.stdout), decode(got.stdout)));
+  if (!want.stdout.equals(got.stdout)) msg.push(lineDiff(want.stdout.toString("utf8"), got.stdout.toString("utf8")));
   if (want.code !== 0 && errorClass(want) !== errorClass(got))
     msg.push(`error class: node=${errorClass(want)} tsllvm=${errorClass(got)}`);
-  if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${decode(got.stderr).slice(-2000)}`);
+  if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${got.stderr.toString("utf8").slice(-2000)}`);
   return msg.length ? msg.join("\n") : null;
 });
 
