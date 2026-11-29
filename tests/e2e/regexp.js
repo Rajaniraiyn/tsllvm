@@ -94,3 +94,11 @@ rePrototype.exec = function (input) { return input === "prefix" ? [] : null; };
 console.log(/x/.test("prefix"), /x/.test("x"), savedExec.call(/x/, "x")[0]);
 rePrototype.exec = savedExec;
 console.log(/x/.test("x"));
+
+const nested = /x/g;
+nested.detail = 4;
+console.log({ a: { b: { c: nested } } });
+nested.__proto__ = {};
+console.log(nested);
+nested.__proto__ = null;
+console.log(nested);

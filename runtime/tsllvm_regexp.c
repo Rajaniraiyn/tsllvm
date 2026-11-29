@@ -254,6 +254,16 @@ uint64_t tsllvm_rt_regexp_reference(rx_state *state, uint64_t capture,
 }
 
 static tsv regexp_prototype;
+static bool inherits_regexp_prototype(tsv value) {
+  for (tsv ancestor = as_object(value)->properties.prototype;
+       is_object(ancestor);
+       ancestor = as_object(ancestor)->properties.prototype) {
+    if (ancestor == regexp_prototype)
+      return true;
+  }
+  return false;
+}
+
 STATIC_STR(rx_last_index, "lastIndex")
 STATIC_STR(rx_source_key, "source")
 STATIC_STR(rx_flags_key, "flags")

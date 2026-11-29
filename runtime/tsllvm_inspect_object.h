@@ -277,9 +277,10 @@ static unsigned inspect_object(console_line *line, tsv value,
   tsobject *obj = as_object(value);
   bool class = is_function(value) && as_function(value)->class;
   bool array = is_array(value);
-  bool regexp = is_regexp(value);
   bool null_proto =
       obj->properties.prototype == TSV_NULL && value != object_prototype;
+  bool regexp =
+      is_regexp(value) && (null_proto || inherits_regexp_prototype(value));
   bool wrapped = obj->has_wrapped && value != builtin_StringPrototype &&
                  value != builtin_NumberPrototype &&
                  value != builtin_BooleanPrototype;
@@ -336,7 +337,7 @@ static unsigned inspect_object(console_line *line, tsv value,
   if (pending_exception != TSV_HOLE)
     return depth;
   if (depth > options->depth_limit) {
-    if (class)
+    if (class || regexp)
       return depth - 1;
     if (wrapped)
       return depth;
