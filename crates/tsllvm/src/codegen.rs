@@ -34,6 +34,7 @@ mod namespaces;
 mod objects;
 mod pattern_diagnostics;
 mod patterns;
+mod private_async;
 mod regexp;
 mod switch;
 mod type_hints;
@@ -191,6 +192,10 @@ impl Module<'_, '_> {
         let observes_realm = intrinsics::observes_realm(program, self.scoping, |_| false);
         let mut out = String::new();
         let mut flow = ErrorFlow::new(self.arities().collect());
+        if let Some(out) = self.emit_private_async_entry(program, &mut flow)? {
+            flow.validate().map_err(|(_, error)| error)?;
+            return Ok(out);
+        }
         self.emit_globals(&mut out, &mut flow);
         for idx in 0..self.fns.len() {
             out.push_str(&self.emit_fn(idx, program, &mut flow, observes_realm)?);

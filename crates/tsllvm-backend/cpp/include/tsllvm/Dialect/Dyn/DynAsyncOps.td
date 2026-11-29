@@ -145,3 +145,8 @@ def Dyn_AsyncDelegateActionOp : Dyn_Op<"async_iterator.delegate_action"> {
   let results = (outs I64:$action);
   let assemblyFormat = "$record attr-dict";
 }
+
+def Dyn_AwaitPristineOp : Dyn_Op<"await.pristine"> {
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}

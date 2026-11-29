@@ -80,12 +80,19 @@ impl FnGen<'_, '_, '_> {
         if !self.m.fns[self.idx].is_async() {
             return unsupported(node.span, "top-level await");
         }
+        if let Some(prepared) = self.private_await(&node.argument)? {
+            return Ok(self.await_prepared(&prepared));
+        }
         let value = self.expr(&node.argument)?;
         Ok(self.await_value(&value))
     }
 
     pub(super) fn await_value(&mut self, value: &str) -> String {
         let prepared = self.checked_object_op(format!("dyn.await.prepare {value}"));
+        self.await_prepared(&prepared)
+    }
+
+    fn await_prepared(&mut self, prepared: &str) -> String {
         let resume = self.block();
         self.term(format!("dyn.await {prepared}, {resume}"));
         let (kind, input) = self.resume_block(&resume);
@@ -98,6 +105,79 @@ impl FnGen<'_, '_, '_> {
         self.start(&next);
         input
     }
+}
+
+// A zero-argument direct call returning a literal has an unobservable prefix.
+// Keep its continuation in the ordinary queue so competing jobs still see the
+// same enqueue position. A prototype mutation can observe the Promise during
+// Await's constructor lookup and must use the ordinary materialized call.
+impl FnGen<'_, '_, '_> {
+    fn private_await(&mut self, expression: &Expression<'_>) -> Result<Option<String>> {
+        let Expression::CallExpression(call) = unwrap(expression) else {
+            return Ok(None);
+        };
+        if call.optional || !call.arguments.is_empty() {
+            return Ok(None);
+        }
+        let Expression::Identifier(id) = unwrap(&call.callee) else {
+            return Ok(None);
+        };
+        let Some(target) = self.symbol(id).and_then(|sym| self.direct_declaration(sym)) else {
+            return Ok(None);
+        };
+        let function = &self.m.fns[target];
+        let FunctionNode::Ordinary(node) = function.node else {
+            return Ok(None);
+        };
+        if !node.r#async
+            || !node.params.items.is_empty()
+            || node.params.rest.is_some()
+            || !function.captures.is_empty()
+            || function.class.new_target
+            || function.takes_receiver()
+        {
+            return Ok(None);
+        }
+        let Some([Statement::ReturnStatement(returned)]) =
+            node.body.as_ref().map(|body| body.statements.as_slice())
+        else {
+            return Ok(None);
+        };
+        let Some(literal) = returned
+            .argument
+            .as_ref()
+            .filter(|value| scalar_literal(value))
+        else {
+            return Ok(None);
+        };
+
+        let pristine = self.op("dyn.await.pristine".into());
+        let condition = self.truthy(&pristine);
+        let fast = self.block();
+        let generic = self.block();
+        let merge = self.block();
+        self.term(format!("cf.cond_br {condition}, {fast}, {generic}"));
+        self.start(&fast);
+        let scalar = self.expr(literal)?;
+        self.term(format!("cf.br {merge}({scalar} : !dyn.value)"));
+        self.start(&generic);
+        let promise = self.call(call)?;
+        let prepared = self.checked_object_op(format!("dyn.await.prepare {promise}"));
+        self.term(format!("cf.br {merge}({prepared} : !dyn.value)"));
+        let value = self.val();
+        self.start(&format!("{merge}({value}: !dyn.value)"));
+        Ok(Some(value))
+    }
+}
+
+pub(super) fn scalar_literal(value: &Expression<'_>) -> bool {
+    matches!(
+        unwrap(value),
+        Expression::NumericLiteral(_)
+            | Expression::StringLiteral(_)
+            | Expression::BooleanLiteral(_)
+            | Expression::NullLiteral(_)
+    )
 }
 
 impl FnGen<'_, '_, '_> {

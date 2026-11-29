@@ -1,3 +1,18 @@
+struct AwaitPristineLowering : RtPattern<dyn::AwaitPristineOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::AwaitPristineOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    if (rt.forceIntrinsicMiss)
+      rw.replaceOp(op, rt.constI64(rw, loc, rt.immediate(TSV_IMM_FALSE)));
+    else
+      rw.replaceOp(op,
+                   rt.call(rw, loc, "tsllvm_rt_await_pristine", rt.i64(), {}));
+    return success();
+  }
+};
+
 struct ImportModuleLowering : RtPattern<dyn::ImportModuleOp> {
   using RtPattern::RtPattern;
 
@@ -126,11 +141,11 @@ struct AsyncDrainLowering : RtPattern<dyn::AsyncDrainOp> {
 static void addAsyncLowering(RewritePatternSet &patterns,
                              const TypeConverter &converter, MLIRContext *ctx,
                              Runtime &rt) {
-  patterns.add<ImportModuleLowering, ImportBuiltinLowering,
-               AsyncIteratorOpenLowering, AsyncGeneratorFrameRefLowering,
-               AsyncGeneratorCreateLowering, AsyncFrameLowering,
-               AsyncParkLowering, AsyncInstallLowering, AsyncDrainLowering>(
-      converter, ctx, rt);
+  patterns
+      .add<AwaitPristineLowering, ImportModuleLowering, ImportBuiltinLowering,
+           AsyncIteratorOpenLowering, AsyncGeneratorFrameRefLowering,
+           AsyncGeneratorCreateLowering, AsyncFrameLowering, AsyncParkLowering,
+           AsyncInstallLowering, AsyncDrainLowering>(converter, ctx, rt);
   patterns.add<ObjectLowering<dyn::AsyncGeneratorFunctionOp>>(
       converter, ctx, rt, "tsllvm_rt_async_generator_function");
   patterns.add<ObjectLowering<dyn::AsyncRunOp>>(converter, ctx, rt,

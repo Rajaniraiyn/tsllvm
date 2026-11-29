@@ -470,6 +470,11 @@ static void init_promise(void) {
   define_promise_static_methods();
 }
 
+tsv tsllvm_rt_await_pristine(void) {
+  init_promise();
+  return from_bool(promise_constructor_cell.valid && promise_then_cell.valid);
+}
+
 tsv tsllvm_rt_await_prepare(tsv value) {
   if (!is_object(value))
     return value;

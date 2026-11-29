@@ -28,3 +28,14 @@
 // SYNC: define{{.*}} @main(
 // SYNC-NOT: tsllvm_rt_async_drain
 // SYNC-NOT: microtasks
+
+// RUN: %tsllvm build %e2e/async-private-entry.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=PRIVATE
+// RUN: %tsllvm build %e2e/async-private-await.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=GUARD
+// PRIVATE-NOT: tsllvm_rt_async_install
+// PRIVATE-NOT: tsllvm_rt_async_park
+// PRIVATE: define{{.*}} @main(
+// PRIVATE-NOT: tsllvm_rt_async_install
+// PRIVATE-NOT: tsllvm_rt_async_park
+// GUARD-DAG: llvm.call @tsllvm_rt_await_pristine
+// GUARD-DAG: llvm.call @tsllvm_rt_await_prepare
+// GUARD-DAG: llvm.call @tsllvm_rt_async_park
