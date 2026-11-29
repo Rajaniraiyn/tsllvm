@@ -19,8 +19,15 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("parse") => parse_cmd(&args[1..]),
         Some("emit-mlir") => emit_mlir_cmd(&args[1..]),
+        #[cfg(feature = "backend")]
         Some("build") => build_cmd(&args[1..]),
+        #[cfg(feature = "backend")]
         Some("run") => run_cmd(&args[1..]),
+        #[cfg(not(feature = "backend"))]
+        Some("build" | "run") => {
+            eprintln!("this tsllvm was built without the code generator (feature `backend`)");
+            ExitCode::from(2)
+        }
         Some("-h" | "--help") => {
             println!("{USAGE}");
             ExitCode::SUCCESS
@@ -148,6 +155,7 @@ fn emit_mlir_cmd(args: &[String]) -> ExitCode {
     }
 }
 
+#[cfg(feature = "backend")]
 fn build_cmd(args: &[String]) -> ExitCode {
     let mut input = None;
     let mut output = None;
@@ -180,6 +188,7 @@ fn build_cmd(args: &[String]) -> ExitCode {
     }
 }
 
+#[cfg(feature = "backend")]
 fn run_cmd(args: &[String]) -> ExitCode {
     let Some((file, rest)) = args.split_first() else {
         eprintln!("{USAGE}");

@@ -11,18 +11,26 @@ lockfile = true
 
 [tools]
 rust = { version = "1.100.1", components = "clippy,rustfmt" }
-node = "26.13.1" # the conformance oracle; see docs/building.md for why not Bun
+node = "26.13.1" # the conformance oracle (docs/building.md: why not Bun)
+bun = "1.4.5"    # runs the dev scripts in scripts/ (TypeScript, no build step)
+oxlint = "1.95.0"
 actionlint = "1.7.12"
 
 [tasks.build]
-description = "Build the compiler (`ci` profile) to target/ci/tsllvm"
-run = "cargo build --profile ci --locked -p tsllvm"
+description = "Build the compiler and tsllvm-opt (`ci` profile) into target/ci/"
+run = "cargo build --profile ci --locked -p tsllvm -p tsllvm-backend"
+
+[tasks."build:frontend"]
+description = "Build the front-end-only tsllvm (no LLVM) into target/frontend/ci/"
+run = "cargo build --profile ci --locked -p tsllvm --no-default-features --target-dir target/frontend"
 
 [tasks."lint:frontend"]
 description = "Formatting and lints for code that doesn't need LLVM"
 run = [
   "cargo fmt --all --check",
-  "cargo clippy -p tsllvm -p xtask --no-default-features --all-targets --locked -- -D warnings",
+  "cargo clippy -p tsllvm --no-default-features --all-targets --locked -- -D warnings",
+  "oxlint --deny-warnings scripts",
+  "bun build scripts/*.ts --target=bun --outdir target/scripts-check >/dev/null",
 ]
 
 [tasks.lint]
@@ -39,20 +47,22 @@ run = ["cargo fmt --all", "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-for
 
 [tasks."test:frontend"]
 description = "Front-end unit tests (no LLVM)"
-run = "cargo test -p tsllvm -p xtask --no-default-features --locked"
+run = ["cargo test -p tsllvm --no-default-features --locked", "bun test scripts"]
 
 [tasks.test]
-description = "All unit tests, the MLIR FileCheck suite and codegen tests"
-run = "cargo test --workspace --locked"
+description = "All unit tests, then the MLIR FileCheck suite"
+depends = ["build"]
+run = ["cargo test --workspace --locked", "bun scripts/filecheck.ts"]
 
 [tasks.test262]
-description = "test262 parse-phase conformance (front end only)"
-run = "cargo xtask test262"
+description = "test262 parse-phase conformance (front end only, no LLVM)"
+depends = ["build:frontend"]
+run = "bun scripts/test262.ts"
 
 [tasks.difftest]
 description = "Compile tests/e2e natively and compare against Node.js at -O2 and -O0"
 depends = ["build"]
-run = ["cargo xtask difftest", "cargo xtask difftest --opt 0"]
+run = ["bun scripts/difftest.ts", "bun scripts/difftest.ts --opt 0"]
 
 [tasks.ci]
 description = "Everything CI runs"
