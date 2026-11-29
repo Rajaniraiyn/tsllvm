@@ -79,13 +79,21 @@ export function run(
 export async function pool<T, R>(items: T[], limit: number, f: (t: T, i: number) => Promise<R>): Promise<R[]> {
   const out = Array.from<R>({ length: items.length });
   let next = 0;
+  let stopped = false;
   const worker = async () => {
-    while (next < items.length) {
+    while (!stopped && next < items.length) {
       const i = next++;
-      out[i] = await f(items[i]!, i);
+      try {
+        out[i] = await f(items[i]!, i);
+      } catch (error) {
+        stopped = true;
+        throw error;
+      }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  const workers = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, worker));
+  const failed = workers.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
   return out;
 }
 

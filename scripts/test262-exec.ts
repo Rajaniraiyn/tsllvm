@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, pool, ROOT, run } from "./lib.ts";
 import { compileResult, programFor, runtimeResult } from "./test262-exec-case.ts";
@@ -45,21 +45,24 @@ interface Case {
   path: string;
   input: string;
   meta: Meta;
+  module: boolean;
   strict: boolean;
 }
 const inScope = (rel: string) => prefixes.length === 0 || prefixes.some((prefix) => rel.startsWith(prefix));
 const cases: Case[] = [];
-const files = allFiles.map((entry) => join(entry.parentPath, entry.name).slice(testDir.length + 1)).sort();
+const files = allFiles.map((entry) => relative(testDir, join(entry.parentPath, entry.name))).sort();
 for (const rel of files) {
   if (!rel.endsWith(".js") || basename(rel).includes("_FIXTURE") || !inScope(rel)) continue;
   const meta = parseMeta(readFileSync(join(testDir, rel), "utf8"));
   if (meta.negativePhase === "parse" || meta.negativePhase === "early") continue;
+  if (meta.negativePhase && meta.negativePhase !== "runtime" && meta.negativePhase !== "resolution")
+    throw new Error(`unknown negative phase in ${rel}: ${meta.negativePhase}`);
   if (meta.negativePhase && !meta.negativeType) throw new Error(`missing negative type in ${rel}`);
   for (const [mode, { strict, module }] of variants(meta)) {
     const id = `${rel}:${mode}`;
     if (!baseline.has(id) && !inShard(id, index, count)) continue;
-    const input = module ? rel.replace(/\.js$/, ".mjs") : rel.replace(/\.js$/, `.${mode}.js`);
-    cases.push({ id, path: rel, input, meta, strict });
+    const input = join(mode, module ? rel.replace(/\.js$/, ".mjs") : rel);
+    cases.push({ id, path: rel, input, meta, module, strict });
   }
 }
 if (!cases.length) throw new Error("no execution variants matched");
@@ -77,8 +80,11 @@ try {
   for (const fixture of files.filter((file) => basename(file).includes("_FIXTURE"))) {
     const path = join(testDir, fixture);
     anchor.update(fixture).update("\0").update(readFileSync(path)).update("\0");
-    mkdirSync(dirname(join(work, fixture)), { recursive: true });
-    symlinkSync(path, join(work, fixture));
+    for (const mode of ["sloppy", "strict", "module"]) {
+      const staged = join(work, mode, fixture);
+      mkdirSync(dirname(staged), { recursive: true });
+      symlinkSync(path, staged);
+    }
   }
   const context = anchor.digest("hex");
   for (const c of cases) mkdirSync(dirname(join(work, c.input)), { recursive: true });
@@ -102,9 +108,11 @@ try {
       cacheHits++;
     } else {
       const input = join(work, c.input);
+      const moduleAlias = c.module ? input.replace(/\.mjs$/, ".js") : undefined;
       const built = `${input}.exe`;
       try {
         await writeFile(input, program);
+        if (moduleAlias) symlinkSync(basename(input), moduleAlias);
         const outcome = await run([compiler, "build", input, "-o", built], { ...runOptions, timeoutMs: 30_000 });
         if (outcome.code === 2) throw new Error(`cannot run tsllvm build: ${outcome.stderr}`);
         const result = compileResult(outcome, meta);
@@ -119,7 +127,11 @@ try {
         }
         if (result) return { id, ...result };
       } finally {
-        await Promise.all([rm(input, { force: true }), rm(built, { force: true })]);
+        await Promise.all([
+          rm(input, { force: true }),
+          rm(built, { force: true }),
+          moduleAlias && rm(moduleAlias, { force: true }),
+        ]);
       }
     }
     return { id, ...runtimeResult(await run([executable], { ...runOptions, cwd: work, timeoutMs: 5_000 }), meta) };

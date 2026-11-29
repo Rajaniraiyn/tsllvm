@@ -19,9 +19,15 @@ export function variants(meta: Meta): [string, Mode][] {
 
 export async function fetchTest262(): Promise<string> {
   const rev = readFileSync(join(ROOT, "conformance/test262.revision"), "utf8").trim();
-  const dest = join(ROOT, "third_party/test262");
-  const stamp = join(dest, ".revision");
-  if (existsSync(stamp) && readFileSync(stamp, "utf8").trim() === rev) return dest;
+  const root = join(ROOT, "third_party/test262");
+  const pinned = (dir: string) => {
+    const stamp = join(dir, ".revision");
+    return existsSync(stamp) && readFileSync(stamp, "utf8").trim() === rev;
+  };
+  // Reuse checkouts cached by the parse runner before it shared this helper.
+  if (pinned(root)) return root;
+  const dest = join(root, rev);
+  if (pinned(dest)) return dest;
   mkdirSync(dirname(dest), { recursive: true });
   const scratch = mkdtempSync(join(dirname(dest), ".test262-"));
   try {
@@ -33,10 +39,10 @@ export async function fetchTest262(): Promise<string> {
     if (tar.code !== 0) throw new Error(`tar failed: ${tar.stderr}`);
     rmSync(tarball);
     writeFileSync(join(scratch, ".revision"), rev);
-    // Another runner may have published the same checkout while we downloaded it.
-    if (!existsSync(stamp) || readFileSync(stamp, "utf8").trim() !== rev) {
-      rmSync(dest, { recursive: true, force: true });
+    try {
       renameSync(scratch, dest);
+    } catch (error) {
+      if (!pinned(dest)) throw error;
     }
     return dest;
   } finally {

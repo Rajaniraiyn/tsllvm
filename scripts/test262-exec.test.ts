@@ -14,9 +14,9 @@ test("assembles harness files in evaluation order and preserves raw source", () 
   const source = '// prelude\n/*---\nflags: [onlyStrict, async]\nincludes:\n  - a.js\n  - dir/b.js\n---*/\nx();';
   const meta = parseMeta(source);
   assert.deepEqual(variants(meta).map(([mode]) => mode), ["strict"]);
-  assert.equal(programFor(source, meta, true, String), [
-    '"use strict";', "assert.js", "sta.js", "doneprintHandle.js", "a.js", "dir/b.js", source,
-  ].join("\n;\n"));
+  const program = programFor(source, meta, true, String);
+  assert.match(program, /^"use strict";\n;\nassert\.js\n;\nsta\.js\n;\nObject\.defineProperty\(globalThis, "print"/);
+  assert.ok(program.endsWith(["doneprintHandle.js", "a.js", "dir/b.js", source].join("\n;\n")));
   const raw = "#!hashbang\r\n/*---\r\nflags: [module, raw]\r\n---*/\r\n";
   assert.deepEqual(variants(parseMeta(raw)), [["module", { module: true, strict: false }]]);
   assert.equal(programFor(raw, parseMeta(raw), false, () => assert.fail("raw loaded a harness")), raw);

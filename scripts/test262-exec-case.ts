@@ -4,6 +4,13 @@ import type { Meta } from "./test262-meta.ts";
 export const categories = ["pass", "fail", "compile-unsupported", "crash", "timeout"] as const;
 export type Result = { category: (typeof categories)[number]; detail?: string };
 
+// Test262's async harness calls the host's print hook with its completion status.
+const printHook = `Object.defineProperty(globalThis, "print", {
+  value: function print(message) { console.log(String(message)); },
+  writable: true,
+  configurable: true
+});`;
+
 export function programFor(
   source: string,
   meta: Meta,
@@ -11,10 +18,16 @@ export function programFor(
   harness: (name: string) => string,
 ): string {
   if (meta.flags.has("raw")) return source;
-  const files = ["assert.js", "sta.js"];
-  if (meta.flags.has("async")) files.push("doneprintHandle.js");
-  files.push(...meta.includes);
-  const parts = [...new Set(files)].map(harness);
+  const files = new Set(["assert.js", "sta.js"]);
+  const parts = [...files].map(harness);
+  if (meta.flags.has("async")) {
+    parts.push(printHook, harness("doneprintHandle.js"));
+    files.add("doneprintHandle.js");
+  }
+  for (const file of meta.includes) {
+    if (!files.has(file)) parts.push(harness(file));
+    files.add(file);
+  }
   if (strict) parts.unshift('"use strict";');
   parts.push(source);
   return parts.join("\n;\n");

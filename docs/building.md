@@ -63,8 +63,9 @@ separately and show the compiler's first unsupported construct per variant.
 Local builds and unsupported diagnostics are reused from `.cache/test262-exec/`.
 The execution runner covers runtime and resolution negatives. The parse runner
 covers early errors. With the single-file compiler, the runner concatenates the
-harness and the test, so shared-realm setup, Test262 host hooks such as `$262`
-and `print`, and module linking still depend on compiler and host support.
+harness and the test. Separate global harness evaluation, the `$262` host object,
+and full module linking still depend on compiler and host support. Async tests
+use a JavaScript `print` hook that forwards the completion marker to stdout.
 
 Only `main` writes the build caches, and every third-party action is pinned to a commit SHA. Changes that touch only docs or research skip everything except `ci-ok`.
 
