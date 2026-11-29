@@ -1,10 +1,5 @@
 //! Lowering from the oxc AST to the `dyn` MLIR dialect (textual form).
 //!
-//! Scope (M1): primitives, strings, operators, `let`/`const`/`var` with TDZ,
-//! control flow, top-level and nested function declarations with direct
-//! calls, recursion, and `console.log`. Anything else is a compile error that
-//! names the construct. Nothing is silently approximated.
-
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -14,8 +9,11 @@ use oxc_span::{GetSpan, Span};
 use oxc_syntax::operator::{
     AssignmentOperator, BinaryOperator, LogicalOperator, UnaryOperator, UpdateOperator,
 };
-use oxc_syntax::scope::ScopeId;
 use oxc_syntax::symbol::SymbolId;
+
+mod closures;
+
+use closures::{Closures, FnInfo, FunctionNode};
 
 #[derive(Debug, Clone)]
 pub struct CompileError {
@@ -32,57 +30,44 @@ fn unsupported<T>(span: Span, what: &str) -> Result<T> {
     })
 }
 
-/// Where a symbol's value lives.
-#[derive(Debug, Clone)]
+/// Where a symbol's value lives in its owning activation.
 enum Binding {
-    /// A `dyn.local` slot in function `owner`.
     Local {
         owner: usize,
-        slot: String,
         lexical: bool,
         konst: bool,
         decl_end: u32,
     },
-    /// A `dyn.global` slot (script scope).
     Global {
         name: String,
         lexical: bool,
         konst: bool,
-        decl_end: u32,
     },
-    /// A function declaration, called directly.
-    Func { symbol: String, arity: usize },
+    SelfName {
+        owner: usize,
+    },
 }
 
-struct FnInfo<'a> {
-    /// `None` for the script body.
-    func: Option<&'a Function<'a>>,
-    scope: ScopeId,
-    symbol: String,
+impl Binding {
+    fn owner(&self) -> Option<usize> {
+        match self {
+            Self::Local { owner, .. } | Self::SelfName { owner } => Some(*owner),
+            Self::Global { .. } => None,
+        }
+    }
 }
 
 pub fn emit_module<'a>(program: &'a Program<'a>, scoping: &Scoping) -> Result<String> {
-    let mut cx = Module {
-        scoping,
-        fns: Vec::new(),
-        bindings: HashMap::new(),
-        globals: Vec::new(),
-        decl_ends: HashMap::new(),
-        erased_scopes: Default::default(),
-    };
-    cx.collect(program)?;
-    cx.emit(program)
+    closures::analyze(program, scoping)?.emit(program)
 }
 
 struct Module<'a, 's> {
     scoping: &'s Scoping,
+    source: &'a str,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
     globals: Vec<String>,
-    /// End offset of each variable's declarator (after its initializer).
-    decl_ends: HashMap<SymbolId, u32>,
-    /// Scopes of erased declarations (TS overload signatures, `declare`).
-    erased_scopes: std::collections::HashSet<ScopeId>,
+    closures: Closures,
 }
 
 fn sanitize(name: &str) -> String {
@@ -112,200 +97,14 @@ fn mlir_str(bytes: &[u8]) -> String {
     s
 }
 
-impl<'a, 's> Module<'a, 's> {
-    // ---------------------------------------------------------------------
-    // Collection: functions and bindings
-    // ---------------------------------------------------------------------
-
-    fn collect(&mut self, program: &'a Program<'a>) -> Result<()> {
-        let root = program.scope_id.get().expect("semantic ran");
-        self.fns.push(FnInfo {
-            func: None,
-            scope: root,
-            symbol: "tsjs_main".into(),
-        });
-        self.collect_stmts(&program.body, true)?;
-
-        let fn_index: HashMap<ScopeId, usize> = self
-            .fns
-            .iter()
-            .enumerate()
-            .map(|(i, f)| (f.scope, i))
-            .collect();
-
-        for sym in self.scoping.symbol_ids() {
-            let flags = self.scoping.symbol_flags(sym);
-            if flags.is_function() {
-                if flags.is_variable() {
-                    return unsupported(
-                        self.scoping.symbol_span(sym),
-                        "a variable with the same name as a function declaration",
-                    );
-                }
-                continue;
-            }
-            if !flags.is_variable() {
-                continue;
-            }
-            let owner_scope = self.owner_scope(sym);
-            if self.erased_scopes.contains(&owner_scope) {
-                continue;
-            }
-            let Some(&owner) = fn_index.get(&owner_scope) else {
-                return unsupported(
-                    self.scoping.symbol_span(sym),
-                    "bindings inside function expressions, arrows or classes",
-                );
-            };
-            let lexical = flags.is_block_scoped() || flags.is_const_variable();
-            let konst = flags.is_const_variable();
-            // Unknown (e.g. parameters): u32::MAX forces a check for lexicals.
-            let decl_end = self.decl_ends.get(&sym).copied().unwrap_or(u32::MAX);
-            let name = sanitize(self.scoping.symbol_name(sym));
-            // Only true script-scope bindings are globals (visible to other
-            // functions); block-scoped bindings in the script body are locals
-            // of the main function.
-            let binding = if owner == 0 && self.scoping.symbol_scope_id(sym) == root {
-                let g = format!("g_{name}_{}", sym.index());
-                self.globals.push(g.clone());
-                Binding::Global {
-                    name: g,
-                    lexical,
-                    konst,
-                    decl_end,
-                }
-            } else {
-                let slot = format!("%s{}", sym.index());
-                Binding::Local {
-                    owner,
-                    slot,
-                    lexical,
-                    konst,
-                    decl_end,
-                }
-            };
-            self.bindings.insert(sym, binding);
-        }
-        Ok(())
-    }
-
-    fn owner_scope(&self, sym: SymbolId) -> ScopeId {
-        let mut s = self.scoping.symbol_scope_id(sym);
-        loop {
-            let flags = self.scoping.scope_flags(s);
-            if flags.is_function() || flags.is_top() {
-                return s;
-            }
-            match self.scoping.scope_parent_id(s) {
-                Some(p) => s = p,
-                None => return s,
-            }
+impl Module<'_, '_> {
+    fn capture_type(&self, sym: SymbolId) -> &'static str {
+        if self.closures.cells.contains(&sym) {
+            "!dyn.ref"
+        } else {
+            "!dyn.value"
         }
     }
-
-    /// Find function declarations. `top` is true directly in a function or script body.
-    fn collect_stmts(&mut self, stmts: &'a [Statement<'a>], top: bool) -> Result<()> {
-        for s in stmts {
-            self.collect_stmt(s, top)?;
-        }
-        Ok(())
-    }
-
-    fn collect_stmt(&mut self, s: &'a Statement<'a>, top: bool) -> Result<()> {
-        match s {
-            Statement::FunctionDeclaration(f) => {
-                if !top {
-                    return unsupported(f.span, "function declarations inside blocks");
-                }
-                if f.declare || f.body.is_none() {
-                    // TypeScript overload signatures and ambient declarations.
-                    if let Some(scope) = f.scope_id.get() {
-                        self.erased_scopes.insert(scope);
-                    }
-                    return Ok(());
-                }
-                if f.generator || f.r#async {
-                    return unsupported(f.span, "generators and async functions");
-                }
-                let id = f.id.as_ref().expect("declarations are named");
-                let sym = id.symbol_id.get().expect("semantic ran");
-                // A later declaration of the same name replaces the earlier
-                // body (FunctionDeclarationInstantiation). The earlier one is
-                // still emitted, under a private name, and dropped as dead code.
-                if let Some(Binding::Func { symbol, .. }) = self.bindings.get(&sym) {
-                    let old = symbol.clone();
-                    let dead = format!("{old}_shadowed{}", self.fns.len());
-                    for f in &mut self.fns {
-                        if f.symbol == old {
-                            f.symbol = dead.clone();
-                        }
-                    }
-                }
-                if self.scoping.symbol_is_mutated(sym) {
-                    return unsupported(f.span, "reassigning a function declaration");
-                }
-                if f.params.rest.is_some() {
-                    return unsupported(f.params.span, "rest parameters");
-                }
-                let symbol = format!("tsjs_{}_{}", sanitize(&id.name), sym.index());
-                self.bindings.insert(
-                    sym,
-                    Binding::Func {
-                        symbol: symbol.clone(),
-                        arity: f.params.items.len(),
-                    },
-                );
-                self.fns.push(FnInfo {
-                    func: Some(f),
-                    scope: f.scope_id.get().expect("semantic ran"),
-                    symbol,
-                });
-                if let Some(body) = &f.body {
-                    self.collect_stmts(&body.statements, true)?;
-                }
-                Ok(())
-            }
-            Statement::VariableDeclaration(d) => {
-                if d.declare {
-                    return unsupported(d.span, "ambient (`declare`) variables");
-                }
-                self.collect_decl(d);
-                Ok(())
-            }
-            Statement::BlockStatement(b) => self.collect_stmts(&b.body, false),
-            Statement::IfStatement(i) => {
-                self.collect_stmt(&i.consequent, false)?;
-                if let Some(a) = &i.alternate {
-                    self.collect_stmt(a, false)?;
-                }
-                Ok(())
-            }
-            Statement::WhileStatement(w) => self.collect_stmt(&w.body, false),
-            Statement::DoWhileStatement(w) => self.collect_stmt(&w.body, false),
-            Statement::ForStatement(f) => {
-                if let Some(ForStatementInit::VariableDeclaration(d)) = &f.init {
-                    self.collect_decl(d);
-                }
-                self.collect_stmt(&f.body, false)
-            }
-            Statement::LabeledStatement(l) => self.collect_stmt(&l.body, false),
-            _ => Ok(()),
-        }
-    }
-
-    fn collect_decl(&mut self, d: &VariableDeclaration<'_>) {
-        for decl in &d.declarations {
-            if let BindingPattern::BindingIdentifier(id) = &decl.id
-                && let Some(sym) = id.symbol_id.get()
-            {
-                self.decl_ends.insert(sym, decl.span.end);
-            }
-        }
-    }
-
-    // ---------------------------------------------------------------------
-    // Emission
-    // ---------------------------------------------------------------------
 
     fn emit(&self, program: &Program<'_>) -> Result<String> {
         let mut out = String::new();
@@ -321,84 +120,82 @@ impl<'a, 's> Module<'a, 's> {
     fn emit_fn(&self, idx: usize, program: &Program<'_>) -> Result<String> {
         let info = &self.fns[idx];
         let mut g = FnGen::new(self, idx);
+        let mut params = Vec::new();
+        if let Some(formals) = info.node.params() {
+            if formals.rest.is_some() {
+                return unsupported(formals.span, "rest parameters");
+            }
+            for p in &formals.items {
+                if p.initializer.is_some() {
+                    return unsupported(p.span, "default parameter values");
+                }
+                match &p.pattern {
+                    BindingPattern::BindingIdentifier(id) => {
+                        params.push(id.symbol_id.get().expect("semantic ran"));
+                    }
+                    _ => return unsupported(p.span, "destructuring parameters"),
+                }
+            }
+        }
+        let takes_self = info.self_name.is_some() || !info.captures.is_empty();
+        let mut signature = Vec::new();
+        if takes_self {
+            signature.push("%self: !dyn.value".into());
+        }
+        signature.extend((0..params.len()).map(|i| format!("%arg{i}: !dyn.value")));
+        let result = if idx == 0 { "" } else { " -> !dyn.value" };
+        let header = format!(
+            "func.func @{}({}){result} {{\n",
+            info.symbol,
+            signature.join(", ")
+        );
 
-        // Slots for every variable this function owns, at entry.
-        let mut owned: Vec<(SymbolId, &Binding)> = self
+        for (i, &sym) in info.captures.iter().enumerate() {
+            let ty = self.capture_type(sym);
+            let capture = g.op(format!("dyn.capture %self, {i} : {ty}"));
+            g.locals.insert(sym, capture);
+        }
+        if let Some(sym) = info.self_name {
+            g.locals.insert(sym, "%self".into());
+        }
+
+        // Stack slots can be reused across block entries. Escaping lexical
+        // bindings instead receive a fresh cell whenever their scope opens.
+        let mut owned: Vec<_> = self
             .bindings
             .iter()
             .filter(|(_, b)| matches!(b, Binding::Local { owner, .. } if *owner == idx))
-            .map(|(s, b)| (*s, b))
             .collect();
-        owned.sort_by_key(|(s, _)| s.index());
-        for (_, b) in &owned {
-            if let Binding::Local { slot, .. } = b {
-                let _ = writeln!(g.body, "    {slot} = dyn.local");
+        owned.sort_by_key(|(sym, _)| sym.index());
+        for (&sym, b) in owned {
+            let Binding::Local { lexical, .. } = b else {
+                unreachable!()
+            };
+            if !self.closures.cells.contains(&sym) {
+                let slot = g.op("dyn.local".into());
+                g.locals.insert(sym, slot);
+            } else if !lexical {
+                let u = g.undefined();
+                g.open_cell(sym, &u);
+            }
+            // With duplicate parameter names the last one wins.
+            if let Some(i) = params.iter().rposition(|p| *p == sym) {
+                let slot = &g.locals[&sym];
+                g.line(format!("dyn.store %arg{i}, {slot}"));
             }
         }
 
-        let (header, stmts, params): (String, &[Statement<'_>], Vec<SymbolId>) = match info.func {
-            None => (
-                format!("func.func @{}() {{\n", info.symbol),
-                &program.body,
-                vec![],
-            ),
-            Some(f) => {
-                let mut params = Vec::new();
-                for p in &f.params.items {
-                    if p.initializer.is_some() {
-                        return unsupported(p.span, "default parameter values");
-                    }
-                    match &p.pattern {
-                        BindingPattern::BindingIdentifier(id) => {
-                            params.push(id.symbol_id.get().expect("semantic ran"))
-                        }
-                        _ => return unsupported(p.span, "destructuring parameters"),
-                    }
+        match info.node {
+            FunctionNode::Script => g.function_body(&program.body)?,
+            FunctionNode::Ordinary(f) => g.function_body(&f.body.as_ref().unwrap().statements)?,
+            FunctionNode::Arrow(f) => match &f.body {
+                ArrowFunctionBody::FunctionBody(b) => g.function_body(&b.statements)?,
+                body => {
+                    let v = g.expr(body.to_expression())?;
+                    g.term(format!("return {v} : !dyn.value"));
                 }
-                let args: Vec<String> = (0..params.len())
-                    .map(|i| format!("%arg{i}: !dyn.value"))
-                    .collect();
-                let body = f.body.as_ref().map(|b| &b.statements[..]).unwrap_or(&[]);
-                (
-                    format!(
-                        "func.func @{}({}) -> !dyn.value {{\n",
-                        info.symbol,
-                        args.join(", ")
-                    ),
-                    body,
-                    params,
-                )
-            }
-        };
-
-        // Initial binding states: vars are undefined, lexicals are in their TDZ.
-        if idx == 0 {
-            for name in &self.globals {
-                let sym = self
-                    .bindings
-                    .iter()
-                    .find(|(_, b)| matches!(b, Binding::Global { name: n, .. } if n == name))
-                    .map(|(_, b)| b);
-                let lexical = matches!(sym, Some(Binding::Global { lexical: true, .. }));
-                let r = g.val();
-                g.line(format!("{r} = dyn.global_ref @{name}"));
-                let v = if lexical { g.hole() } else { g.undefined() };
-                g.line(format!("dyn.store {v}, {r}"));
-            }
+            },
         }
-        for (sym, b) in &owned {
-            if let Binding::Local { slot, lexical, .. } = b {
-                // With duplicate parameter names the last one wins.
-                if let Some(i) = params.iter().rposition(|p| p == sym) {
-                    g.line(format!("dyn.store %arg{i}, {slot}"));
-                } else {
-                    let v = if *lexical { g.hole() } else { g.undefined() };
-                    g.line(format!("dyn.store {v}, {slot}"));
-                }
-            }
-        }
-
-        g.stmts(stmts)?;
         if !g.terminated {
             if idx == 0 {
                 g.line("return".into());
@@ -407,7 +204,31 @@ impl<'a, 's> Module<'a, 's> {
                 g.line(format!("return {u} : !dyn.value"));
             }
         }
-        Ok(format!("{header}{}}}\n", g.body))
+        let mut output = format!("{header}{}}}\n", g.body);
+        if idx != 0 && (!info.declaration || self.closures.materialized.contains(&idx)) {
+            let wrapper = format!("{}.entry", info.symbol);
+            let _ = writeln!(
+                output,
+                "func.func @{wrapper}(%self: !dyn.value, %args: !dyn.args, %argc: i64) -> !dyn.value {{"
+            );
+            let mut args = Vec::new();
+            if takes_self {
+                args.push("%self".into());
+            }
+            for i in 0..params.len() {
+                let _ = writeln!(output, "    %a{i} = dyn.arg %args, %argc, {i}");
+                args.push(format!("%a{i}"));
+            }
+            let types = vec!["!dyn.value"; args.len()].join(", ");
+            let _ = writeln!(
+                output,
+                "    %r = func.call @{}({}) : ({types}) -> !dyn.value",
+                info.symbol,
+                args.join(", ")
+            );
+            output.push_str("    return %r : !dyn.value\n}\n");
+        }
+        Ok(output)
     }
 }
 
@@ -426,6 +247,7 @@ struct FnGen<'m, 'a, 's> {
     terminated: bool,
     targets: Vec<LoopTarget>,
     pending_labels: Vec<String>,
+    locals: HashMap<SymbolId, String>,
 }
 
 impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
@@ -439,6 +261,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             terminated: false,
             targets: Vec::new(),
             pending_labels: Vec::new(),
+            locals: HashMap::new(),
         }
     }
 
@@ -533,61 +356,76 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     // Bindings
     // ---------------------------------------------------------------------
 
-    fn resolve(&self, id: &IdentifierReference<'_>) -> Option<(SymbolId, &'m Binding)> {
-        let rid = id.reference_id.get()?;
-        let sym = self.m.scoping.get_reference(rid).symbol_id()?;
-        self.m.bindings.get(&sym).map(|b| (sym, b))
+    fn symbol(&self, id: &IdentifierReference<'_>) -> Option<SymbolId> {
+        self.m
+            .scoping
+            .get_reference(id.reference_id.get()?)
+            .symbol_id()
     }
 
-    /// The slot for a variable binding, plus (lexical, const, decl_end).
-    fn slot(&mut self, b: &Binding, span: Span) -> Result<(String, bool, bool, u32)> {
-        match b {
+    fn slot(&mut self, sym: SymbolId) -> String {
+        match &self.m.bindings[&sym] {
+            Binding::Global { name, .. } => self.op(format!("dyn.global_ref @{name}")),
+            _ => self.locals[&sym].clone(),
+        }
+    }
+
+    fn open_cell(&mut self, sym: SymbolId, value: &str) {
+        let cell = self.op(format!("dyn.cell {value}"));
+        self.locals.insert(sym, cell);
+    }
+
+    fn load_binding(&mut self, sym: SymbolId) -> String {
+        let slot = self.slot(sym);
+        let by_value = self.m.bindings[&sym]
+            .owner()
+            .is_some_and(|owner| owner != self.idx && !self.m.closures.cells.contains(&sym));
+        if by_value || matches!(self.m.bindings[&sym], Binding::SelfName { .. }) {
+            slot
+        } else {
+            self.op(format!("dyn.load {slot}"))
+        }
+    }
+
+    fn store_binding(&mut self, sym: SymbolId, value: &str) {
+        let slot = self.slot(sym);
+        self.line(format!("dyn.store {value}, {slot}"));
+    }
+
+    fn needs_tdz_check(&self, sym: SymbolId, use_start: u32) -> bool {
+        match self.m.bindings[&sym] {
             Binding::Local {
                 owner,
-                slot,
                 lexical,
-                konst,
                 decl_end,
+                ..
             } => {
-                if *owner != self.idx {
-                    return unsupported(span, "closures (capturing an outer function's variable)");
-                }
-                Ok((slot.clone(), *lexical, *konst, *decl_end))
+                lexical
+                    && if owner == self.idx {
+                        use_start < decl_end
+                    } else {
+                        self.m.closures.cells.contains(&sym)
+                    }
             }
-            Binding::Global {
-                name,
-                lexical,
-                konst,
-                decl_end,
-            } => {
-                let r = self.op(format!("dyn.global_ref @{name}"));
-                Ok((r, *lexical, *konst, *decl_end))
-            }
-            Binding::Func { .. } => unsupported(span, "functions as values"),
+            Binding::Global { lexical, .. } => lexical,
+            Binding::SelfName { .. } => false,
         }
     }
 
-    /// Whether a TDZ check is needed. Without closures or `switch`, a use that
-    /// comes textually after the declaration in the same function always runs
-    /// after it.
-    fn needs_tdz_check(&self, b: &Binding, use_start: u32) -> bool {
-        match b {
-            Binding::Local {
-                lexical, decl_end, ..
-            } => *lexical && use_start < *decl_end,
-            // Script bindings can be read from functions called before the
-            // declaration ran.
-            Binding::Global { lexical, .. } => *lexical,
-            Binding::Func { .. } => false,
-        }
+    fn check_init(&mut self, value: &str, name: &str) -> String {
+        self.op(format!(
+            "dyn.check_init {value}, {}",
+            mlir_str(name.as_bytes())
+        ))
     }
 
     fn read_ident(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
-        let Some((_, b)) = self.resolve(id) else {
+        let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
             return Ok(match id.name.as_str() {
                 "undefined" => self.undefined(),
                 "NaN" => self.number(f64::NAN),
                 "Infinity" => self.number(f64::INFINITY),
+                "arguments" => return unsupported(id.span, "the `arguments` object"),
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
                 }
@@ -597,44 +435,107 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
             });
         };
-        let (slot, _, _, _) = self.slot(b, id.span)?;
-        let v = self.op(format!("dyn.load {slot}"));
-        if self.needs_tdz_check(b, id.span.start) {
-            return Ok(self.op(format!(
-                "dyn.check_init {v}, {}",
-                mlir_str(id.name.as_bytes())
-            )));
+        let v = self.load_binding(sym);
+        if self.needs_tdz_check(sym, id.span.start) {
+            return Ok(self.check_init(&v, id.name.as_str()));
         }
         Ok(v)
     }
 
     /// Store into an existing binding (assignment, not declaration).
     fn write_ident(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
-        let Some((_, b)) = self.resolve(id) else {
+        let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
             return unsupported(id.span, "assignment to an undeclared variable");
         };
-        let (slot, _, konst, _) = self.slot(b, id.span)?;
-        if self.needs_tdz_check(b, id.span.start) {
-            let cur = self.op(format!("dyn.load {slot}"));
-            self.op(format!(
-                "dyn.check_init {cur}, {}",
-                mlir_str(id.name.as_bytes())
-            ));
+        if self.needs_tdz_check(sym, id.span.start) {
+            let cur = self.load_binding(sym);
+            self.check_init(&cur, id.name.as_str());
         }
-        if konst {
-            self.throw("TypeError", "Assignment to constant variable.");
-            return Ok(());
+        match self.m.bindings[&sym] {
+            Binding::Local { konst: true, .. } | Binding::Global { konst: true, .. } => {
+                self.throw("TypeError", "Assignment to constant variable.");
+            }
+            Binding::SelfName { .. } => {
+                let scope = self.m.fns[self.idx].scope;
+                if self.m.scoping.scope_flags(scope).is_strict_mode() {
+                    self.throw("TypeError", "Assignment to constant variable.");
+                }
+            }
+            _ => self.store_binding(sym, value),
         }
-        self.line(format!("dyn.store {value}, {slot}"));
         Ok(())
     }
 
-    fn init_binding(&mut self, id: &BindingIdentifier<'_>, value: &str) -> Result<()> {
+    fn reset_lexical(&mut self, id: &BindingIdentifier<'_>) {
         let sym = id.symbol_id.get().expect("semantic ran");
-        let b = self.m.bindings.get(&sym).expect("collected");
-        let (slot, ..) = self.slot(b, id.span)?;
-        self.line(format!("dyn.store {value}, {slot}"));
-        Ok(())
+        let h = self.hole();
+        if self.m.closures.cells.contains(&sym) {
+            self.open_cell(sym, &h);
+        } else {
+            self.store_binding(sym, &h);
+        }
+    }
+
+    fn function_body(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
+        self.enter_lexicals(stmts);
+        for s in stmts {
+            if let Statement::FunctionDeclaration(f) = s
+                && let Some(sym) = f.id.as_ref().and_then(|id| id.symbol_id.get())
+                && let Some(&target) = self.m.closures.declarations.get(&sym)
+                && self.m.closures.materialized.contains(&target)
+                && self.m.fns[target].node.span() == f.span
+            {
+                let v = self.make_closure(target, "");
+                self.store_binding(sym, &v);
+            }
+        }
+        self.emit_stmts(stmts)
+    }
+
+    fn make_closure(&mut self, target: usize, inferred_name: &str) -> String {
+        let f = &self.m.fns[target];
+        let captures: Vec<_> = f
+            .captures
+            .iter()
+            .map(|&sym| {
+                if self.m.closures.cells.contains(&sym) {
+                    self.slot(sym)
+                } else {
+                    self.load_binding(sym)
+                }
+            })
+            .collect();
+        let types: Vec<_> = f
+            .captures
+            .iter()
+            .map(|&sym| self.m.capture_type(sym))
+            .collect();
+        let name = if f.name.is_empty() {
+            inferred_name
+        } else {
+            f.name
+        };
+        let span = f.node.span();
+        let source = &self.m.source.as_bytes()[span.start as usize..span.end as usize];
+        let arity = f.node.params().unwrap().items.len();
+        let ordinary = matches!(f.node, FunctionNode::Ordinary(_));
+        self.op(format!(
+            "dyn.closure @{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({})",
+            f.symbol,
+            mlir_str(name.as_bytes()),
+            mlir_str(source),
+            captures.join(", "),
+            types.join(", ")
+        ))
+    }
+
+    fn named_expr(&mut self, e: &Expression<'_>, name: &str) -> Result<String> {
+        match unwrap(e) {
+            e @ (Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)) => {
+                Ok(self.make_closure(self.m.closures.expressions[&e.span().start], name))
+            }
+            _ => self.expr(e),
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -642,19 +543,28 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     // ---------------------------------------------------------------------
 
     fn stmts(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
-        // Re-entering a block puts its lexical bindings back into the TDZ.
+        self.enter_lexicals(stmts);
+        self.emit_stmts(stmts)
+    }
+
+    fn enter_lexicals(&mut self, stmts: &[Statement<'_>]) {
         for s in stmts {
             if let Statement::VariableDeclaration(d) = s
-                && d.kind != VariableDeclarationKind::Var
+                && matches!(
+                    d.kind,
+                    VariableDeclarationKind::Let | VariableDeclarationKind::Const
+                )
             {
                 for decl in &d.declarations {
                     if let BindingPattern::BindingIdentifier(id) = &decl.id {
-                        let h = self.hole();
-                        self.init_binding(id, &h)?;
+                        self.reset_lexical(id);
                     }
                 }
             }
         }
+    }
+
+    fn emit_stmts(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
         for s in stmts {
             self.stmt(s)?;
         }
@@ -757,44 +667,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 self.start(&exit);
                 Ok(())
             }
-            Statement::ForStatement(f) => {
-                match &f.init {
-                    None => {}
-                    Some(ForStatementInit::VariableDeclaration(d)) => {
-                        if d.kind != VariableDeclarationKind::Var {
-                            for decl in &d.declarations {
-                                if let BindingPattern::BindingIdentifier(id) = &decl.id {
-                                    let h = self.hole();
-                                    self.init_binding(id, &h)?;
-                                }
-                            }
-                        }
-                        self.var_decl(d)?;
-                    }
-                    Some(init) => {
-                        self.expr(init.to_expression())?;
-                    }
-                }
-                let cond = self.block();
-                let body = self.block();
-                let update = self.block();
-                let exit = self.block();
-                self.start(&cond);
-                if let Some(test) = &f.test {
-                    let t = self.expr(test)?;
-                    let c = self.truthy(&t);
-                    self.term(format!("cf.cond_br {c}, {body}, {exit}"));
-                }
-                self.start(&body);
-                self.loop_body(labels, &exit, &update, &f.body)?;
-                self.start(&update);
-                if let Some(u) = &f.update {
-                    self.expr(u)?;
-                }
-                self.term(format!("cf.br {cond}"));
-                self.start(&exit);
-                Ok(())
-            }
+            Statement::ForStatement(f) => self.for_loop(f, labels),
             Statement::LabeledStatement(l) => {
                 let mut labels = labels;
                 labels.push(l.label.name.as_str().to_string());
@@ -846,6 +719,88 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
     }
 
+    fn for_loop(&mut self, f: &ForStatement<'_>, labels: Vec<String>) -> Result<()> {
+        let mut iteration_cells = Vec::new();
+        match &f.init {
+            None => {}
+            Some(ForStatementInit::VariableDeclaration(d)) => {
+                if matches!(
+                    d.kind,
+                    VariableDeclarationKind::Let | VariableDeclarationKind::Const
+                ) {
+                    for decl in &d.declarations {
+                        if let BindingPattern::BindingIdentifier(id) = &decl.id {
+                            self.reset_lexical(id);
+                            let sym = id.symbol_id.get().expect("semantic ran");
+                            if d.kind == VariableDeclarationKind::Let
+                                && self.m.closures.cells.contains(&sym)
+                            {
+                                iteration_cells.push(sym);
+                            }
+                        }
+                    }
+                }
+                self.var_decl(d)?;
+            }
+            Some(init) => {
+                self.expr(init.to_expression())?;
+            }
+        }
+        let cond = self.block();
+        let body = self.block();
+        let update = self.block();
+        let exit = self.block();
+        // The initializers have their own bindings. Copy those before the
+        // first test, then copy the current bindings before each update.
+        self.copy_iteration_cells(&iteration_cells);
+        self.branch_to_iteration(&cond, &iteration_cells);
+        let mut args = Vec::new();
+        for &sym in &iteration_cells {
+            let arg = self.val();
+            args.push(format!("{arg}: !dyn.ref"));
+            self.locals.insert(sym, arg);
+        }
+        let args = if args.is_empty() {
+            String::new()
+        } else {
+            format!("({})", args.join(", "))
+        };
+        let _ = writeln!(self.body, "  {cond}{args}:");
+        self.terminated = false;
+        if let Some(test) = &f.test {
+            let t = self.expr(test)?;
+            let c = self.truthy(&t);
+            self.term(format!("cf.cond_br {c}, {body}, {exit}"));
+        }
+        self.start(&body);
+        self.loop_body(labels, &exit, &update, &f.body)?;
+        self.start(&update);
+        self.copy_iteration_cells(&iteration_cells);
+        if let Some(u) = &f.update {
+            self.expr(u)?;
+        }
+        self.branch_to_iteration(&cond, &iteration_cells);
+        self.start(&exit);
+        Ok(())
+    }
+
+    fn copy_iteration_cells(&mut self, cells: &[SymbolId]) {
+        for &sym in cells {
+            let v = self.load_binding(sym);
+            self.open_cell(sym, &v);
+        }
+    }
+
+    fn branch_to_iteration(&mut self, dest: &str, cells: &[SymbolId]) {
+        let mut args = String::new();
+        if !cells.is_empty() {
+            let values: Vec<_> = cells.iter().map(|sym| self.locals[sym].as_str()).collect();
+            let types = vec!["!dyn.ref"; cells.len()].join(", ");
+            args = format!("({} : {types})", values.join(", "));
+        }
+        self.term(format!("cf.br {dest}{args}"));
+    }
+
     fn loop_body(
         &mut self,
         labels: Vec<String>,
@@ -876,15 +831,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             };
             match &decl.init {
                 Some(init) => {
-                    if is_anonymous_function(init) {
-                        return unsupported(init.span(), "function expressions");
-                    }
-                    let v = self.expr(init)?;
-                    self.init_binding(id, &v)?;
+                    let v = self.named_expr(init, id.name.as_str())?;
+                    self.store_binding(id.symbol_id.get().expect("semantic ran"), &v);
                 }
                 None if d.kind == VariableDeclarationKind::Let => {
                     let u = self.undefined();
-                    self.init_binding(id, &u)?;
+                    self.store_binding(id.symbol_id.get().expect("semantic ran"), &u);
                 }
                 None => {}
             }
@@ -985,8 +937,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             Expression::AssignmentExpression(a) => self.assign(a),
             Expression::CallExpression(c) => self.call(c),
-            Expression::FunctionExpression(f) => unsupported(f.span, "function expressions"),
-            Expression::ArrowFunctionExpression(f) => unsupported(f.span, "arrow functions"),
+            Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_) => {
+                self.named_expr(e, "")
+            }
             other => unsupported(other.span(), expression_name(other)),
         }
     }
@@ -1049,14 +1002,19 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if u.operator == UnaryOperator::Typeof
             && let Expression::Identifier(id) = unwrap(&u.argument)
         {
-            match self.resolve(id) {
+            match self.symbol(id) {
+                Some(sym) if self.direct_declaration(sym).is_some() => {
+                    return Ok(self.string(b"function"));
+                }
+                None if id.name.as_str() == "arguments" => {
+                    return unsupported(id.span, "the `arguments` object");
+                }
                 None if is_host_global(id.name.as_str()) => {
                     return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
                 }
                 None if !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity") => {
                     return Ok(self.string(b"undefined"));
                 }
-                Some((_, Binding::Func { .. })) => return Ok(self.string(b"function")),
                 _ => {}
             }
         }
@@ -1078,7 +1036,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
         let kind = match a.operator {
             AssignmentOperator::Assign => {
-                let v = self.expr(&a.right)?;
+                let v = self.named_expr(&a.right, id.name.as_str())?;
                 self.write_ident(id, &v)?;
                 return Ok(v);
             }
@@ -1090,7 +1048,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if let Some(op) = kind {
             let cur = self.read_ident(id)?;
             return self.short_circuit(op, &cur, |g| {
-                let v = g.expr(&a.right)?;
+                let v = g.named_expr(&a.right, id.name.as_str())?;
                 g.write_ident(id, &v)?;
                 Ok(v)
             });
@@ -1137,7 +1095,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if let Expression::StaticMemberExpression(m) = callee {
             if let Expression::Identifier(obj) = unwrap(&m.object)
                 && obj.name.as_str() == "console"
-                && self.resolve(obj).is_none()
+                && self.symbol(obj).is_none()
                 && matches!(m.property.name.as_str(), "log" | "info" | "debug")
             {
                 eval_args(self, &mut args)?;
@@ -1147,31 +1105,44 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return unsupported(c.span, "method calls");
         }
 
-        let Expression::Identifier(id) = callee else {
-            return unsupported(c.span, "calling computed values");
-        };
-        let Some((_, Binding::Func { symbol, arity })) = self.resolve(id) else {
-            return unsupported(c.span, "calling values that are not function declarations");
-        };
-        let (symbol, arity) = (symbol.clone(), *arity);
-        eval_args(self, &mut args)?;
-        args.truncate(arity);
-        while args.len() < arity {
-            args.push(self.undefined());
+        if let Expression::Identifier(id) = callee
+            && let Some(sym) = self.symbol(id)
+            && let Some(target) = self.direct_declaration(sym)
+        {
+            let f = &self.m.fns[target];
+            let env = if f.captures.is_empty() {
+                None
+            } else if target == self.idx {
+                Some("%self".into())
+            } else {
+                Some(self.load_binding(sym))
+            };
+            eval_args(self, &mut args)?;
+            args.resize_with(f.node.params().unwrap().items.len(), || self.undefined());
+            if let Some(env) = env {
+                args.insert(0, env);
+            }
+            let types = vec!["!dyn.value"; args.len()].join(", ");
+            return Ok(self.op(format!(
+                "func.call @{}({}) : ({types}) -> !dyn.value",
+                f.symbol,
+                args.join(", ")
+            )));
         }
-        let types = vec!["!dyn.value"; arity].join(", ");
-        Ok(self.op(format!(
-            "func.call @{symbol}({}) : ({types}) -> !dyn.value",
-            args.join(", ")
-        )))
-    }
-}
 
-fn is_anonymous_function(e: &Expression<'_>) -> bool {
-    matches!(
-        e,
-        Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_)
-    )
+        let callee = self.expr(callee)?;
+        eval_args(self, &mut args)?;
+        Ok(self.op(format!("dyn.call {callee}({})", args.join(", "))))
+    }
+
+    fn direct_declaration(&self, sym: SymbolId) -> Option<usize> {
+        self.m
+            .closures
+            .declarations
+            .get(&sym)
+            .copied()
+            .filter(|_| !self.m.scoping.symbol_is_mutated(sym))
+    }
 }
 
 fn statement_name(s: &Statement<'_>) -> &'static str {

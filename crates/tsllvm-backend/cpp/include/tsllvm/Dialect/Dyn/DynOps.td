@@ -158,4 +158,6 @@ def Dyn_ThrowErrorOp : Dyn_Op<"throw_error", [Terminator, MemoryEffects<[Dyn_IOW
   let assemblyFormat = "$kind `,` $message attr-dict";
 }
 
+include "tsllvm/Dialect/Dyn/DynClosureOps.td"
+
 #endif // TSLLVM_DIALECT_DYN_DYNOPS_TD

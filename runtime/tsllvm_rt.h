@@ -24,10 +24,16 @@ typedef uint64_t tsv;
 #define TSV_TRUE (TSV_SPECIAL_BASE + TSV_IMM_TRUE)
 #define TSV_HOLE (TSV_SPECIAL_BASE + TSV_IMM_HOLE)
 
+typedef enum { TSV_HEAP_STRING, TSV_HEAP_FUNCTION } tsheapkind;
+
+typedef struct {
+  uint32_t kind;
+} tsheapheader;
+
 /// An immutable UTF-16 string.
 typedef struct tsstr {
+  tsheapheader header;
   uint32_t len;
-  uint32_t hash; // 0 = not computed
   uint16_t units[];
 } tsstr;
 
