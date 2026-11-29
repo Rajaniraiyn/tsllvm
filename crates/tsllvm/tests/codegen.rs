@@ -105,3 +105,61 @@ fn closures_use_cells_for_shared_changes_and_snapshot_initialized_values() {
     assert_eq!(m.matches(" : !dyn.ref").count(), 1, "{m}");
     assert!(m.contains(": (!dyn.value, !dyn.value, !dyn.ref)"), "{m}");
 }
+
+#[test]
+fn builtin_error_console_diagnostic_follows_value_flow() {
+    let err = compile(
+        "function pass(a) { try { return a; } finally {} }
+         function print(a) { console.log(a); }
+         try { missing; } catch (e) { print(pass(e)); }",
+    )
+    .unwrap_err();
+    assert!(
+        err[0].contains("printing a possible built-in Error object"),
+        "{err:?}"
+    );
+    assert!(compile("try { throw 1; } catch (e) { console.log(e); }").is_ok());
+    assert!(compile("try { missing; } catch (e) { console.log(typeof e); }").is_ok());
+}
+
+#[test]
+fn destructuring_catch_reports_unsupported_construct() {
+    let err = compile("try { throw 1; } catch ({x}) {}").unwrap_err();
+    assert!(err[0].contains("destructuring catch bindings"), "{err:?}");
+}
+
+#[cfg(feature = "backend")]
+#[test]
+fn uncaught_primitive_reports_value_on_stderr() {
+    use std::process::Command;
+    use tsllvm::driver::{BuildOptions, Scratch, build};
+
+    let scratch = Scratch::new(None).unwrap();
+    let input = scratch.dir.join("uncaught.js");
+    let output = scratch.dir.join("uncaught");
+    std::fs::write(
+        &input,
+        "try { throw 1; } finally { console.log('before exit'); }",
+    )
+    .unwrap();
+    build(&input, Some(&output), &BuildOptions::default()).unwrap();
+    let result = Command::new(output).output().unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(result.stdout, b"before exit\n");
+    assert_eq!(result.stderr, b"Uncaught 1\n");
+}
+
+#[test]
+fn implicit_returns_end_the_block_before_exception_exits() {
+    let mlir = compile("function f(x) { x + 1; } f(2);").unwrap();
+    assert_eq!(mlir.matches("\n    return\n  ^").count(), 1, "{mlir}");
+    assert!(mlir.contains(" : !dyn.value\n  ^"), "{mlir}");
+    assert!(!mlir.contains("\n    return\n    cf.br"), "{mlir}");
+    assert!(
+        mlir.lines()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|lines| { lines[0].starts_with("    return %") && lines[1].starts_with("  ^") }),
+        "{mlir}"
+    );
+}

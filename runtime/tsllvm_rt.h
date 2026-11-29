@@ -23,8 +23,9 @@ typedef uint64_t tsv;
 #define TSV_FALSE (TSV_SPECIAL_BASE + TSV_IMM_FALSE)
 #define TSV_TRUE (TSV_SPECIAL_BASE + TSV_IMM_TRUE)
 #define TSV_HOLE (TSV_SPECIAL_BASE + TSV_IMM_HOLE)
+#define TSV_EXCEPTION (TSV_SPECIAL_BASE + TSV_IMM_EXCEPTION)
 
-typedef enum { TSV_HEAP_STRING, TSV_HEAP_FUNCTION } tsheapkind;
+typedef enum { TSV_HEAP_STRING, TSV_HEAP_FUNCTION, TSV_HEAP_ERROR } tsheapkind;
 
 typedef struct {
   uint32_t kind;

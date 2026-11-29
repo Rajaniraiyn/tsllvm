@@ -31,6 +31,7 @@ func.func @bad_error_kind() {
   // expected-error @+2 {{expected ::tsllvm::dyn::ErrorKind to be one of}}
   // expected-error @+1 {{failed to parse Dyn_ErrorKindAttr parameter 'value'}}
   dyn.throw_error UnknownError, "boom"
+  return
 }
 
 // -----

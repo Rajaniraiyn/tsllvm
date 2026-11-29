@@ -50,4 +50,23 @@ func.func @ops(%a: !dyn.value) -> !dyn.value {
 func.func @throws() {
   // CHECK: dyn.throw_error TypeError, "boom"
   dyn.throw_error TypeError, "boom"
+  return
+}
+
+// CHECK-LABEL: func.func @rethrow(
+func.func @rethrow(%value: !dyn.value) -> !dyn.value {
+  // CHECK: dyn.raise
+  dyn.raise %value
+  // CHECK: dyn.take_exception
+  %payload = dyn.take_exception
+  // CHECK: dyn.exception_token
+  %token = dyn.exception_token
+  // CHECK: dyn.is_exception
+  %threw = dyn.is_exception %token
+  cf.cond_br %threw, ^uncaught, ^done
+^uncaught:
+  // CHECK: dyn.report_exception
+  dyn.report_exception
+^done:
+  return %payload : !dyn.value
 }

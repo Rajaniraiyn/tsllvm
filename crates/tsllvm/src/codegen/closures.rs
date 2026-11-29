@@ -144,15 +144,20 @@ pub(super) fn analyze<'a, 's>(
         let Some(&owner) = owners.get(&owner_scope) else {
             return unsupported(scoping.symbol_span(sym), "bindings in unsupported syntax");
         };
-        let lexical =
-            declaration.is_none() && (flags.is_block_scoped() || flags.is_const_variable());
+        let lexical = declaration.is_none()
+            && (flags.is_block_scoped() || flags.is_const_variable() || flags.is_catch_variable());
         let konst = flags.is_const_variable();
-        let decl_end = m.closures.decl_ends.get(&sym).copied().unwrap_or(u32::MAX);
+        let decl_end = if flags.is_catch_variable() {
+            scoping.symbol_span(sym).end
+        } else {
+            m.closures.decl_ends.get(&sym).copied().unwrap_or(u32::MAX)
+        };
         let b = if owner == 0 && scoping.symbol_scope_id(sym) == root {
             Binding::Global {
                 name: format!("g_{}_{}", sanitize(scoping.symbol_name(sym)), sym.index()),
                 lexical,
                 konst,
+                decl_end,
             }
         } else {
             Binding::Local {
