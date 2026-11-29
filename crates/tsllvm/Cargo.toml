@@ -1,0 +1,24 @@
+[package]
+name = "tsllvm"
+version = "0.0.0"
+description = "tsllvm compiler driver"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tsllvm"
+path = "src/main.rs"
+
+[dependencies]
+oxc_allocator.workspace = true
+oxc_parser.workspace = true
+oxc_semantic.workspace = true
+oxc_span.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

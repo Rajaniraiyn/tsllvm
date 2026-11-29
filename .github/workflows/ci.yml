@@ -29,6 +29,7 @@ jobs:
     outputs:
       cxx: ${{ steps.filter.outputs.cxx }}
       workflows: ${{ steps.filter.outputs.workflows }}
+      rust: ${{ steps.filter.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: filter
@@ -47,6 +48,11 @@ jobs:
               - lib/**
               - tools/**
               - test/**
+            rust:
+              - *shared
+              - Cargo.toml
+              - Cargo.lock
+              - crates/**
             workflows:
               - .github/**
 
@@ -100,10 +106,36 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-llvm${{ env.LLVM_VERSION }}-${{ github.sha }}
 
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Independent steps so one failure doesn't hide the others.
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked
+
   # Single required status check. Skipped jobs count as success.
   ci-ok:
     if: always()
-    needs: [changes, workflows, cxx]
+    needs: [changes, workflows, cxx, rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

@@ -7,7 +7,7 @@ ccache = "4.14.3"
 python = "3.15.2"
 uv = "0.13.10"
 node = "26.13.1"
-rust = "1.100.1"
+rust = { version = "1.100.1", components = "clippy,rustfmt" }
 "pipx:lit" = "23.1.6"
 actionlint = "1.7.12"
 
@@ -31,3 +31,11 @@ run = "lit -sv build/test"
 [tasks.fmt]
 description = "Check C++ formatting"
 run = "git ls-files '*.cpp' '*.h' | xargs -r clang-format-$LLVM_VERSION --dry-run -Werror"
+
+[tasks.rust]
+description = "Format check, lint and test the Rust workspace"
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "cargo test --workspace --locked",
+]
