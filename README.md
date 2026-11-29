@@ -11,3 +11,4 @@ target/ci/tsllvm build hello.js -o hello && ./hello
 
 - Design: [`research/00-synthesis.md`](research/00-synthesis.md). Source-verified research is in [`research/verified/`](research/verified/).
 - Building, testing, CI: [`docs/building.md`](docs/building.md)
+- The end-state CLI, linking and `node:ffi` C-ABI interop: [`docs/product.md`](docs/product.md)
