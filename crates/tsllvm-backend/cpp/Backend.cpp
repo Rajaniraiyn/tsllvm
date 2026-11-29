@@ -229,6 +229,8 @@ std::string makeTargetMachine(const TsllvmCompileOptionsV1 &opts,
                                        code, speed));
   if (!tm)
     return "LLVM cannot create a target machine for " + triple.str();
+  if (code)
+    mod.setModuleFlag(llvm::Module::Error, "Code Model", *code);
   if (opts.relocationModel) {
     mod.setModuleFlag(llvm::Module::Min, "PIC Level",
                       *reloc == llvm::Reloc::PIC_ ? llvm::PICLevel::BigPIC
@@ -349,10 +351,11 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     }
     if (mlir::failed(mlir::applyPassManagerCLOptions(pm)))
       return fail(error, "invalid MLIR pass manager options:\n" + diags);
+    auto timer = std::make_unique<mlir::DefaultTimingManager>();
+    mlir::applyDefaultTimingManagerCLOptions(*timer);
     if (opts.flags & TsllvmTimePasses)
-      pm.enableTiming();
-    else
-      mlir::applyDefaultTimingPassManagerCLOptions(pm);
+      timer->setEnabled(true);
+    pm.enableTiming(std::move(timer));
     if (opts.flags & TsllvmPrintPasses) {
       llvm::errs() << "MLIR pipeline: ";
       pm.printAsTextualPipeline(llvm::errs());
@@ -404,6 +407,16 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   mod->setDataLayout(tm->createDataLayout());
   program->setTargetTriple(mod->getTargetTriple());
   program->setDataLayout(mod->getDataLayout());
+  if (opts.cpu || opts.features) {
+    for (llvm::Function &fn : *program) {
+      if (fn.isDeclaration())
+        continue;
+      if (opts.cpu)
+        fn.addFnAttr("target-cpu", opts.cpu);
+      if (opts.features)
+        fn.addFnAttr("target-features", opts.features);
+    }
+  }
   if (llvm::Linker::linkModules(*mod, std::move(program)))
     return fail(error, "linking the runtime failed");
   llvm::internalizeModule(

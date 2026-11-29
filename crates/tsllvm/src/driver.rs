@@ -136,6 +136,10 @@ fn copy(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn output_path(path: &Path) -> io::Result<PathBuf> {
+    std::fs::canonicalize(path).or_else(|_| std::path::absolute(path))
+}
+
 /// Compile the requested artifacts. An explicit emit list controls which
 /// files are published. Object code for an executable is an intermediate.
 pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result<(), String> {
@@ -178,7 +182,7 @@ pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result
     let source_path =
         std::fs::canonicalize(input).map_err(|e| format!("{}: {e}", input.display()))?;
     for (_, dest) in destinations.iter().chain(&snapshots) {
-        if std::fs::canonicalize(dest).is_ok_and(|path| path == source_path) {
+        if dest != Path::new("-") && output_path(dest).is_ok_and(|path| path == source_path) {
             return Err(format!(
                 "output would overwrite the input: {}",
                 dest.display()
@@ -188,9 +192,8 @@ pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result
     for (kind, dest) in &destinations {
         if snapshots.iter().any(|(snapshot_kind, snapshot)| {
             kind != snapshot_kind
-                && (dest == snapshot
-                    || std::fs::canonicalize(dest)
-                        .is_ok_and(|d| std::fs::canonicalize(snapshot).is_ok_and(|s| s == d)))
+                && dest != Path::new("-")
+                && output_path(dest).is_ok_and(|d| output_path(snapshot).is_ok_and(|s| s == d))
         }) {
             return Err(format!(
                 "output conflicts with --keep-temps: {}",

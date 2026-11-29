@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 // Match CompileOptionsV1 in src/lib.rs. A null output path skips that artifact.
-struct TsllvmCompileOptionsV1 {
+typedef struct TsllvmCompileOptionsV1 {
   uint32_t version;
   uint32_t flags;
   uint32_t optLevel;
@@ -21,7 +21,7 @@ struct TsllvmCompileOptionsV1 {
   const char *bitcode;
   const char *assembly;
   const char *object;
-};
+} TsllvmCompileOptionsV1;
 
 enum TsllvmCompileFlags {
   TsllvmVerbose = 1,
@@ -31,9 +31,17 @@ enum TsllvmCompileFlags {
   TsllvmJscEncoding = 16,
 };
 
-extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
-                              const char *runtimeBitcode, size_t runtimeLen,
-                              const TsllvmCompileOptionsV1 *options,
-                              char **error);
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+int tsllvm_compile(const char *mlirText, size_t mlirLen,
+                   const char *runtimeBitcode, size_t runtimeLen,
+                   const TsllvmCompileOptionsV1 *options, char **error);
+void tsllvm_free(char *error);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

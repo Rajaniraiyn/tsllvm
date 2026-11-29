@@ -93,6 +93,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-llvm
+      - name: Install AArch64 runtime headers
+        run: sudo apt-get install -y -qq --no-install-recommends libc6-dev-arm64-cross
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: rust node
@@ -104,6 +106,8 @@ jobs:
         run: mise run lint
       - name: Tests (FileCheck suite, codegen)
         if: ${{ !cancelled() }}
+        env:
+          TSLLVM_TEST_AARCH64_SYSROOT: /usr/aarch64-linux-gnu
         run: mise run test
       - name: Differential tests vs Node.js
         if: ${{ !cancelled() }}

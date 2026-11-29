@@ -43,6 +43,7 @@ impl Test {
     fn tool(&self, name: &str, args: &[&str]) -> Output {
         checked(
             Command::new(name)
+                .env("LC_ALL", "C")
                 .current_dir(&self.scratch.dir)
                 .args(args)
                 .output()
@@ -121,6 +122,20 @@ fn stage_only_builds_and_derived_names() {
     assert!(String::from_utf8(result.stdout).unwrap().contains("dyn."));
     assert!(!test.path("driver.mlir").exists());
 
+    let result = test.build(&[
+        "--kind=obj",
+        "--keep-temps",
+        ".",
+        "-o",
+        test.path("program.ll").to_str().unwrap(),
+    ]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("conflicts with --keep-temps")
+    );
+
     let result = test.build(&["--kind=staticlib"]);
     assert_eq!(result.status.code(), Some(2));
     assert!(
@@ -190,20 +205,45 @@ fn target_controls_and_foreign_object_use_the_runtime_for_that_triple() {
         "--emit=llvm-ir,obj",
         "--target",
         target,
-        "-Ctarget-cpu=x86-64",
+        "-Ctarget-cpu=x86-64-v2",
         "-C",
         "target-feature=+sse2",
         "-C",
         "relocation-model=static",
         "-C",
         "code-model=small",
+        "-O0",
         "-v",
     ]));
     let stderr = String::from_utf8(result.stderr).unwrap();
     assert!(stderr.contains("compile runtime bitcode"));
     let ir = fs::read_to_string(test.path("driver.ll")).unwrap();
     assert!(ir.contains(&format!("target triple = \"{target}\"")));
+    assert!(ir.contains("\"target-cpu\"=\"x86-64-v2\""));
+    assert!(ir.contains("\"target-features\"=\"+sse2\""));
+    assert!(ir.contains("!\"Code Model\""));
     assert!(test.path("driver.o").is_file());
+}
+
+#[test]
+fn cross_compiles_an_aarch64_object_with_target_libc_headers() {
+    let Ok(root) = std::env::var("TSLLVM_TEST_AARCH64_SYSROOT") else {
+        return;
+    };
+    let test = Test::new();
+    checked(test.build(&[
+        "--kind=obj",
+        "--target=aarch64-linux-gnu",
+        "--sysroot",
+        &root,
+        "-Ctarget-cpu=neoverse-v2",
+        "-Cvalue-encoding=jsc",
+        "--linker=unused",
+        "-o",
+        "aarch64.o",
+    ]));
+    let header = test.tool("readelf", &["-h", "aarch64.o"]).stdout;
+    assert!(String::from_utf8(header).unwrap().contains("AArch64"));
 }
 
 #[test]

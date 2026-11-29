@@ -66,8 +66,9 @@ with Clang 23 (`TSLLVM_CLANG` or `clang-23` on PATH), using target libc headers
 from the toolchain or `--sysroot`. On-demand compilation lets the caller select
 the target and libc without shipping a fixed set of runtime builds. For a
 foreign executable, use `--linker` or `TSLLVM_CC` to select a suitably configured
-compiler driver, and supply its sysroot and any additional link flags. For
-example, with an AArch64 sysroot and cross compiler installed:
+compiler driver, and supply its sysroot and any additional link flags. When
+using a generic Clang driver for linking, pass its target separately with
+`--link-arg=--target=TRIPLE`. With an AArch64 sysroot and cross compiler installed:
 
 ```sh
 tsllvm build hello.js --kind=obj --target=aarch64-linux-gnu --sysroot=/path/to/sysroot

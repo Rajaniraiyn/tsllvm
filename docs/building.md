@@ -38,6 +38,10 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 
 `cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
 
+Set `TSLLVM_TEST_AARCH64_SYSROOT` to an AArch64 Linux sysroot to include
+cross-target object emission in `mise run test`. CI uses the Ubuntu
+`libc6-dev-arm64-cross` package.
+
 ## CI
 
 `.github/workflows/ci.yml` runs three jobs in parallel. `ci-ok` is the single required check.
