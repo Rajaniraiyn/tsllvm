@@ -26,10 +26,11 @@ static int consoleStream(ts_console_method method) {
 
 // Run before dialect conversion materializes boxed constants. Standard
 // canonicalization has already propagated and folded primitive expressions.
-static void foldConsoleCalls(Runtime &rt) {
+static void prepareConsoleCalls(Runtime &rt, bool fold) {
   SmallVector<dyn::PrintOp> prints;
   rt.module.walk([&](dyn::PrintOp op) {
-    prints.push_back(op);
+    if (fold)
+      prints.push_back(op);
     rt.groupedConsole |= consoleMethod(op) == TS_CONSOLE_GROUP;
   });
 

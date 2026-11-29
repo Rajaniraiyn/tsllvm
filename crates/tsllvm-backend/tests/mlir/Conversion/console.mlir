@@ -2,6 +2,7 @@
 // RUN: %tsllvm build %e2e/console_hello.js --emit=llvm-ir -o - -O2 | FileCheck %s --check-prefix=HELLO --implicit-check-not=@tsllvm_rt_ --implicit-check-not=@malloc --implicit-check-not=@fflush
 // RUN: %tsllvm build %e2e/console_hello.js --emit=llvm-ir -o - -O0 | FileCheck %s --check-prefix=HELLO-O0 --implicit-check-not=@tsllvm_rt_ --implicit-check-not=@malloc
 // RUN: tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/console_hello.js -o "$tmp/hello" && nm -a "$tmp/hello" | FileCheck %s --check-prefix=SYMBOLS --implicit-check-not=tsllvm_rt --implicit-check-not=malloc
+// RUN: %tsllvm build %e2e/console_hello.js --emit=mlir-llvm -o - --pipeline='builtin.module(tsllvm-lower-to-llvm{fold-console=false})' | FileCheck %s --check-prefix=UNFOLDED
 
 // HELLO: c"hello world\0A\00"
 // HELLO-LABEL: define {{.*}}@main(
@@ -11,6 +12,9 @@
 // HELLO-O0: c"hello world\0A\00"
 // HELLO-O0: call {{.*}}@write(i32 {{.*}}, ptr {{.*}}, i64 {{.*}})
 // SYMBOLS: U write
+// UNFOLDED-LABEL: llvm.func @tsjs_main
+// UNFOLDED: llvm.call @tsllvm_rt_string_lit
+// UNFOLDED: llvm.call @tsllvm_rt_console_one
 
 // LOWERING-DAG: llvm.mlir.global private constant @{{.*}}("total 42\0A\00")
 // LOWERING-DAG: llvm.mlir.global private constant @{{.*}}("Assertion failed: got null\0A\00")

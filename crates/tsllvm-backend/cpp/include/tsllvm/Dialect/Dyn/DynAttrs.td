@@ -76,7 +76,9 @@ def Dyn_ConsoleMethod : I32EnumAttr<"ConsoleMethod", "native console method", [
   let cppNamespace = "::tsllvm::dyn";
   let genSpecializedAttr = 0;
 }
-def Dyn_ConsoleMethodAttr : EnumAttr<Dyn_Dialect, Dyn_ConsoleMethod, "console_method">;
+def Dyn_ConsoleMethodAttr : EnumAttr<Dyn_Dialect, Dyn_ConsoleMethod, "console_method"> {
+  let assemblyFormat = "`<` $value `>`";
+}
 
 def Dyn_ErrorKind : I32EnumAttr<"ErrorKind", "built-in error kind", [
   I32EnumAttrCase<"Error", 0, "Error">,

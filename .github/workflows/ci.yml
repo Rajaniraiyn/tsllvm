@@ -111,14 +111,6 @@ jobs:
         env:
           TSLLVM_TEST_AARCH64_SYSROOT: /usr/aarch64-linux-gnu
         run: mise run test
-      - name: Measure console hello executable
-        if: ${{ !cancelled() }}
-        run: |
-          scratch=$(mktemp -d)
-          target/ci/tsllvm build tests/e2e/console_hello.js -o "$scratch/hello"
-          stat -c '%s bytes' "$scratch/hello"
-          size "$scratch/hello"
-          nm -u "$scratch/hello"
       - name: Differential tests vs Node.js
         if: ${{ !cancelled() }}
         run: mise run difftest:encodings

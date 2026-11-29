@@ -9,7 +9,8 @@ console.assert();
 console.assert(false, "");
 console.assert(0, "want %d", 1);
 console.assert(false, null, "%s", 2);
-console.assert(true, "hidden");
+console.assert(true, console.debug("assert arguments still run"));
+console.warn("%o %O %j", "first line\nabcdefghijklmnopqrstuvwxabcdefghijklmnopqrstuvwxabcdefghijklmnopqrstuvwx", "both'\"quotes", undefined);
 
 function lines(value, number) {
   console.log(value);
@@ -25,7 +26,7 @@ console.log("multi\nline\n");
 console.error("stderr\nline");
 console.assert(false, "multi\nline");
 console.log(lines("dynamic\u0000\ud800", -0));
-console.groupEnd();
+console.groupEnd(console.info("groupEnd arguments still run"));
 console.group();
 console.warn("blank group");
 console.groupEnd();

@@ -429,7 +429,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       module->removeAttr(tsllvm::ValueEncodingAttr);
     }
     Runtime rt{module, useJsc};
-    foldConsoleCalls(rt);
+    prepareConsoleCalls(rt, foldConsole.getValue());
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);

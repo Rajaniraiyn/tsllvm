@@ -10,6 +10,10 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
     Operators become calls into the runtime, which is linked as LLVM bitcode,
     so LTO inlines the fast paths.
   }];
+  let options = [
+    Option<"foldConsole", "fold-console", "bool", "true",
+           "Preformat constant console lines">
+  ];
   let dependentDialects = ["::mlir::LLVM::LLVMDialect"];
 }
 

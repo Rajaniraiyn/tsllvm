@@ -101,7 +101,9 @@ or another LLVM version cannot share the program's LLVM 23 LTO pipeline.
 Direct calls to the global console support `log`, `info`, `debug`, `error`,
 `warn`, `assert`, `count`, `countReset`, `group`, `groupCollapsed` and
 `groupEnd` for primitive arguments. The compiler uses the runtime's formatter
-for constant lines. Runtime calls use caller-owned arguments and write
+for constant lines. Set `fold-console=false` on the
+`tsllvm-lower-to-llvm`pass to exercise the runtime path for constant calls.
+Runtime calls use caller-owned arguments and write
 complete records to stdout or stderr in call order. Group indentation is two
 spaces per level, including after embedded newlines. Counters and group
 indentation belong to the running console. A missing count label queues a
