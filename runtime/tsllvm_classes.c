@@ -461,7 +461,7 @@ tsv tsllvm_rt_construct(tsv callee, const tsv *args, uint64_t count,
                           ascii(" is not a constructor"));
   tsv result = construct(callee, callee, args, count);
   tsclass *class = as_function(callee)->class;
-  if (class && is_plain_object(result) &&
+  if (class && predict_class_layout() && is_plain_object(result) &&
       as_object(result)->header.shape_id != DICTIONARY_SHAPE) {
     class->predicted_prototype = as_object(result)->properties.prototype;
     class->predicted_layout = shape_of(as_object(result));
