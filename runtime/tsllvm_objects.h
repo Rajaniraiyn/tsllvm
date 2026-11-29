@@ -1,0 +1,982 @@
+// Included by tsllvm_rt.c. All objects share the same property storage,
+// including functions and Errors. Shape IDs are stable for the isolate.
+#define DICTIONARY_SHAPE UINT32_MAX
+#define SHAPE_LIMIT 16
+
+enum { ENUMERABLE = 1, WRITABLE = 2, CONFIGURABLE = 4, ACCESSOR = 8 };
+enum { DATA_PROPERTY = ENUMERABLE | WRITABLE | CONFIGURABLE };
+typedef enum {
+  FIELD_I32,
+  FIELD_F64,
+  FIELD_ACYCLIC,
+  FIELD_HEAP,
+  FIELD_TAGGED
+} tsfield;
+
+struct tsproperty {
+  tsstr *key;
+  uint8_t flags;
+  tsfield field;
+};
+
+typedef struct tsshape {
+  struct tsshape *transitions;
+  struct tsshape *sibling;
+  uint32_t id;
+  uint32_t changed;
+  uint32_t count;
+  bool may_be_cyclic;
+  tsproperty fields[SHAPE_LIMIT];
+} tsshape;
+
+typedef struct {
+  tsv get, set;
+} tsaccessor;
+
+static tsshape empty_shape;
+static tsshape **shapes;
+static uint32_t shape_count, shape_capacity;
+
+static tsv object_prototype, function_prototype;
+static void init_intrinsics(void);
+static void init_function(tsv function);
+
+STATIC_STR(key_name, "name")
+STATIC_STR(key_message, "message")
+STATIC_STR(key_cause, "cause")
+STATIC_STR(get_prefix, "get ")
+STATIC_STR(set_prefix, "set ")
+STATIC_STR(key_length, "length")
+STATIC_STR(key_prototype, "prototype")
+STATIC_STR(key_constructor, "constructor")
+STATIC_STR(key_proto, "__proto__")
+STATIC_STR(key_valueof, "valueOf")
+STATIC_STR(key_tostring, "toString")
+STATIC_STR(empty_string, "")
+
+static tsv object_new(tsv prototype, tsheapkind kind) {
+  tsobject *obj = heap_alloc(sizeof *obj);
+  *obj = (tsobject){{0, 0, kind}, {.prototype = prototype}};
+  tsv value = (uintptr_t)obj;
+#if !TSV_USE_JSC
+  value |= kind == TSV_HEAP_ERROR ? TSV_NANBOX_ERROR : TSV_NANBOX_OBJECT;
+#endif
+  return value;
+}
+
+static tsshape *shape_of(const tsobject *obj) {
+  return obj->header.shape_id ? shapes[obj->header.shape_id - 1] : &empty_shape;
+}
+
+static const tsproperty *fields_of(const tsobject *obj) {
+  return obj->properties.dictionary ? obj->properties.dictionary
+                                    : shape_of(obj)->fields;
+}
+
+static tsshape *transition(tsshape *old, uint32_t index, tsproperty prop) {
+  for (tsshape *next = old->transitions; next; next = next->sibling) {
+    tsproperty *p = &next->fields[index];
+    if (next->changed == index && p->flags == prop.flags &&
+        p->field == prop.field && str_eq(p->key, prop.key))
+      return next;
+  }
+  tsshape *next = heap_alloc(sizeof *next);
+  *next = *old;
+  next->transitions = NULL;
+  next->sibling = old->transitions;
+  old->transitions = next;
+  next->changed = index;
+  next->fields[index] = prop;
+  if (index == old->count)
+    next->count++;
+  next->may_be_cyclic = false;
+  for (uint32_t i = 0; i < next->count; i++) {
+    tsproperty *field = &next->fields[i];
+    next->may_be_cyclic |=
+        field->field == FIELD_HEAP || field->field == FIELD_TAGGED;
+  }
+  if (shape_count == shape_capacity) {
+    if (shape_capacity > UINT32_MAX / 2)
+      fatal("too many object shapes");
+    shape_capacity = shape_capacity ? shape_capacity * 2 : 64;
+    shapes = xrealloc(shapes, shape_capacity * sizeof *shapes);
+  }
+  shapes[shape_count++] = next;
+  next->id = shape_count;
+  return next;
+}
+
+static tsfield field_for(tsv value) {
+  if (is_num(value)) {
+    double d = to_d(value);
+    if (d >= INT32_MIN && d <= INT32_MAX && trunc(d) == d &&
+        (d != 0 || !signbit(d)))
+      return FIELD_I32;
+    return FIELD_F64;
+  }
+  if (is_str(value))
+    return FIELD_ACYCLIC;
+  if (is_object(value))
+    return FIELD_HEAP;
+  return FIELD_TAGGED;
+}
+
+static tsfield widen(tsfield from, tsfield to) {
+  if (from == to)
+    return from;
+  if (from <= FIELD_F64 && to <= FIELD_F64)
+    return FIELD_F64;
+  if ((from == FIELD_ACYCLIC && to == FIELD_HEAP) ||
+      (from == FIELD_HEAP && to == FIELD_ACYCLIC))
+    return FIELD_HEAP;
+  return FIELD_TAGGED;
+}
+
+static uint64_t encode_field(tsfield field, tsv value) {
+  switch (field) {
+  case FIELD_I32:
+    return (uint32_t)(int32_t)to_d(value);
+  case FIELD_F64:
+    return value - TSV_DOUBLE_OFFSET;
+  case FIELD_ACYCLIC:
+  case FIELD_HEAP:
+    return value & TSV_POINTER_MASK;
+  case FIELD_TAGGED:
+    return value;
+  }
+  abort();
+}
+
+static tsv decode_field(tsfield field, uint64_t bits) {
+  switch (field) {
+  case FIELD_I32:
+    return from_d((int32_t)(uint32_t)bits);
+  case FIELD_F64:
+    return tsv_encode_double_bits(bits, TSV_DOUBLE_OFFSET);
+  case FIELD_ACYCLIC:
+    return from_str((tsstr *)(uintptr_t)bits);
+  case FIELD_HEAP:
+#if !TSV_USE_JSC
+    switch (((const tsheapheader *)(uintptr_t)bits)->kind) {
+    case TSV_HEAP_STRING:
+      return bits | TSV_NANBOX_STRING;
+    case TSV_HEAP_FUNCTION:
+      return bits | TSV_NANBOX_FUNCTION;
+    case TSV_HEAP_ERROR:
+      return bits | TSV_NANBOX_ERROR;
+    default:
+      return bits | TSV_NANBOX_OBJECT;
+    }
+#endif
+    return bits;
+  case FIELD_TAGGED:
+    return bits;
+  }
+  abort();
+}
+
+static size_t dictionary_index(const tsproperties *p, const tsstr *key) {
+  uint32_t hash = 2166136261u;
+  for (uint32_t i = 0; i < key->len; i++)
+    hash = (hash ^ key->units[i]) * 16777619u;
+  size_t mask = (size_t)p->capacity * 2 - 1;
+  size_t i = hash & mask;
+  while (p->dictionary_indices[i] &&
+         !str_eq(p->dictionary[p->dictionary_indices[i] - 1].key, key))
+    i = (i + 1) & mask;
+  return i;
+}
+
+static void index_dictionary(tsproperties *p) {
+  memset(p->dictionary_indices, 0,
+         (size_t)p->capacity * 2 * sizeof *p->dictionary_indices);
+  for (uint32_t i = 0; i < p->count; i++) {
+    size_t index = dictionary_index(p, p->dictionary[i].key);
+    p->dictionary_indices[index] = i + 1;
+  }
+}
+
+static uint32_t own_index(const tsobject *obj, tsstr *key) {
+  const tsproperties *p = &obj->properties;
+  if (p->dictionary)
+    return p->dictionary_indices[dictionary_index(p, key)] - 1;
+  const tsproperty *fields = fields_of(obj);
+  for (uint32_t i = 0; i < obj->properties.count; i++)
+    if (str_eq(fields[i].key, key))
+      return i;
+  return UINT32_MAX;
+}
+
+static void reserve_slots(tsproperties *p) {
+  if (p->count < p->capacity)
+    return;
+  if (!p->capacity) {
+    p->slots = p->inline_slots;
+    p->capacity = sizeof p->inline_slots / sizeof *p->inline_slots;
+    return;
+  }
+  if (p->capacity > UINT32_MAX / 2)
+    fatal("too many object properties");
+  uint32_t cap = p->capacity * 2;
+  uint64_t *slots = heap_alloc(cap * sizeof *slots);
+  if (p->count)
+    memcpy(slots, p->slots, p->count * sizeof *slots);
+  p->slots = slots;
+  if (p->dictionary) {
+    tsproperty *fields = heap_alloc(cap * sizeof *fields);
+    memcpy(fields, p->dictionary, p->count * sizeof *fields);
+    p->dictionary = fields;
+    p->dictionary_indices =
+        heap_alloc((size_t)cap * 2 * sizeof *p->dictionary_indices);
+  }
+  p->capacity = cap;
+  if (p->dictionary)
+    index_dictionary(p);
+}
+
+static void use_dictionary(tsobject *obj) {
+  tsproperties *p = &obj->properties;
+  if (p->dictionary)
+    return;
+  const tsproperty *fields = fields_of(obj);
+  p->dictionary = heap_alloc(p->capacity * sizeof *p->dictionary);
+  memcpy(p->dictionary, fields, p->count * sizeof *fields);
+  p->dictionary_indices =
+      heap_alloc((size_t)p->capacity * 2 * sizeof *p->dictionary_indices);
+  index_dictionary(p);
+  obj->header.shape_id = DICTIONARY_SHAPE;
+}
+
+static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
+  tsproperties *p = &obj->properties;
+  uint32_t i = own_index(obj, key);
+  tsfield field = flags & ACCESSOR ? FIELD_TAGGED : field_for(value);
+  if (i == UINT32_MAX) {
+    if (p->count == SHAPE_LIMIT)
+      use_dictionary(obj);
+    reserve_slots(p);
+    i = p->count++;
+  } else if (!(flags & ACCESSOR) && !(fields_of(obj)[i].flags & ACCESSOR)) {
+    field = widen(fields_of(obj)[i].field, field);
+  }
+  if (p->dictionary) {
+    size_t index = dictionary_index(p, key);
+    p->dictionary[i] = (tsproperty){key, flags, field};
+    p->dictionary_indices[index] = i + 1;
+  } else {
+    tsshape *shape = shape_of(obj);
+    if (i == shape->count || flags != shape->fields[i].flags ||
+        field != shape->fields[i].field)
+      obj->header.shape_id =
+          transition(shape, i, (tsproperty){key, flags, field})->id;
+  }
+  p->slots[i] = flags & ACCESSOR ? value : encode_field(field, value);
+}
+
+static tsv get_own(tsobject *obj, uint32_t i, tsv receiver) {
+  const tsproperty *field = &fields_of(obj)[i];
+  uint64_t bits = obj->properties.slots[i];
+  if (!(field->flags & ACCESSOR))
+    return decode_field(field->field, bits);
+  tsv getter = ((tsaccessor *)(uintptr_t)bits)->get;
+  return getter == TSV_UNDEFINED
+             ? TSV_UNDEFINED
+             : as_function(getter)->code(getter, receiver, NULL, 0);
+}
+
+static tsobject *lookup(tsv current, tsstr *key, uint32_t *index) {
+  for (; is_object(current);
+       current = as_object(current)->properties.prototype) {
+    if (is_function(current))
+      init_function(current);
+    tsobject *obj = as_object(current);
+    *index = own_index(obj, key);
+    if (*index != UINT32_MAX)
+      return obj;
+  }
+  return NULL;
+}
+
+static tsv get_property(tsv receiver, tsstr *key) {
+  uint32_t i;
+  tsobject *holder = lookup(receiver, key, &i);
+  return holder ? get_own(holder, i, receiver) : TSV_UNDEFINED;
+}
+
+static void type_error(const char *message) {
+  tsllvm_rt_throw_error("TypeError", 9, message, strlen(message));
+}
+
+static tsv object_to_primitive(tsv v, bool string_first) {
+  tsstr *methods[] = {key_valueof(), key_tostring()};
+  for (unsigned i = 0; i < 2; i++) {
+    tsv method = get_property(v, methods[i ^ string_first]);
+    if (method == TSV_EXCEPTION)
+      return method;
+    if (!is_function(method))
+      continue;
+    tsv result = as_function(method)->code(method, v, NULL, 0);
+    if (!is_object(result))
+      return result;
+  }
+  type_error("Cannot convert object to primitive value");
+  return TSV_EXCEPTION;
+}
+
+static tsv object_valueof(tsv self, tsv receiver, const tsv *args, uint64_t n) {
+  (void)self;
+  (void)args;
+  (void)n;
+  return receiver;
+}
+
+STATIC_STR(object_string, "[object Object]")
+STATIC_STR(null_string, "[object Null]")
+STATIC_STR(undefined_string, "[object Undefined]")
+STATIC_STR(error_string, "[object Error]")
+STATIC_STR(function_string, "[object Function]")
+
+static tsv object_tostring(tsv self, tsv receiver, const tsv *args,
+                           uint64_t n) {
+  (void)self;
+  (void)args;
+  (void)n;
+  if (receiver == TSV_UNDEFINED)
+    return from_str(undefined_string());
+  if (receiver == TSV_NULL)
+    return from_str(null_string());
+  if (is_error(receiver))
+    return from_str(error_string());
+  if (is_function(receiver))
+    return from_str(function_string());
+  return from_str(object_string());
+}
+
+static tsv function_tostring(tsv self, tsv receiver, const tsv *args,
+                             uint64_t n) {
+  (void)self;
+  (void)args;
+  (void)n;
+  if (is_function(receiver))
+    return as_function(receiver)->source;
+  type_error("Function.prototype.toString requires that 'this' be a Function");
+  return TSV_EXCEPTION;
+}
+
+STATIC_STR(colon_space, ": ")
+STATIC_STR(error_name, "Error")
+
+static tsv error_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n) {
+  (void)self;
+  (void)args;
+  (void)n;
+  if (!is_object(receiver)) {
+    type_error(
+        "Method Error.prototype.toString called on incompatible receiver");
+    return TSV_EXCEPTION;
+  }
+  tsv name_value = get_property(receiver, key_name());
+  if (name_value == TSV_EXCEPTION)
+    return name_value;
+  tsstr *name =
+      name_value == TSV_UNDEFINED ? error_name() : to_string(name_value);
+  if (!name)
+    return TSV_EXCEPTION;
+  tsv msg_value = get_property(receiver, key_message());
+  if (msg_value == TSV_EXCEPTION)
+    return msg_value;
+  tsstr *message =
+      msg_value == TSV_UNDEFINED ? empty_string() : to_string(msg_value);
+  if (!message)
+    return TSV_EXCEPTION;
+  if (!name->len)
+    return from_str(message);
+  if (!message->len)
+    return from_str(name);
+  tsstr *prefix = str_concat(name, colon_space());
+  tsstr *result = prefix ? str_concat(prefix, message) : NULL;
+  return result ? from_str(result) : TSV_EXCEPTION;
+}
+
+static tsv proto_get(tsv self, tsv receiver, const tsv *args, uint64_t n) {
+  (void)self;
+  (void)args;
+  (void)n;
+  return is_object(receiver) ? as_object(receiver)->properties.prototype
+                             : TSV_UNDEFINED;
+}
+
+static bool set_prototype(tsv receiver, tsv prototype) {
+  if (!is_object(receiver) || !(is_object(prototype) || prototype == TSV_NULL))
+    return true;
+  for (tsv p = prototype; is_object(p);
+       p = as_object(p)->properties.prototype) {
+    if (is_function(p))
+      init_function(p);
+    if (p == receiver)
+      return false;
+  }
+  as_object(receiver)->properties.prototype = prototype;
+  return true;
+}
+
+static tsv proto_set(tsv self, tsv receiver, const tsv *args, uint64_t n) {
+  (void)self;
+  if (!set_prototype(receiver, tsllvm_rt_arg(args, n, 0))) {
+    type_error("Cyclic __proto__ value");
+    return TSV_EXCEPTION;
+  }
+  return TSV_UNDEFINED;
+}
+
+static void init_function(tsv function) {
+  tsfunction *fn = as_function(function);
+  if (fn->object.properties.prototype)
+    return;
+  init_intrinsics();
+  fn->object.properties.prototype = function_prototype;
+  define(&fn->object, key_name(), fn->name, CONFIGURABLE);
+  define(&fn->object, key_length(), from_d((double)fn->arity), CONFIGURABLE);
+  if (fn->ordinary) {
+    tsv proto = object_new(object_prototype, TSV_HEAP_OBJECT);
+    define(as_object(proto), key_constructor(), function,
+           WRITABLE | CONFIGURABLE);
+    define(&fn->object, key_prototype(), proto, WRITABLE);
+  }
+}
+
+static tsv native(tscode code, const char *name, uint64_t arity) {
+  char text[96];
+  int len =
+      snprintf(text, sizeof text, "function %s() { [native code] }", name);
+  return tsllvm_rt_closure(code, from_str(str_from_ascii(name, strlen(name))),
+                           from_str(str_from_ascii(text, len)), arity, 0, 0);
+}
+
+static tsv empty_function(tsv self, tsv receiver, const tsv *args, uint64_t n) {
+  (void)self;
+  (void)receiver;
+  (void)args;
+  (void)n;
+  return TSV_UNDEFINED;
+}
+
+static void init_intrinsics(void) {
+  if (object_prototype)
+    return;
+  object_prototype = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+  function_prototype = native(empty_function, "", 0);
+  as_object(function_prototype)->properties.prototype = object_prototype;
+  define(as_object(function_prototype), key_name(), from_str(empty_string()),
+         CONFIGURABLE);
+  define(as_object(function_prototype), key_length(), from_d(0), CONFIGURABLE);
+  define(as_object(object_prototype), key_valueof(),
+         native(object_valueof, "valueOf", 0), WRITABLE | CONFIGURABLE);
+  define(as_object(object_prototype), key_tostring(),
+         native(object_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
+  define(as_object(function_prototype), key_tostring(),
+         native(function_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
+  tsaccessor *accessor = heap_alloc(sizeof *accessor);
+  *accessor = (tsaccessor){native(proto_get, "get __proto__", 0),
+                           native(proto_set, "set __proto__", 1)};
+  define(as_object(object_prototype), key_proto(), (uintptr_t)accessor,
+         ACCESSOR | CONFIGURABLE);
+}
+
+enum {
+  ERROR,
+  TYPE_ERROR,
+  RANGE_ERROR,
+  REFERENCE_ERROR,
+  SYNTAX_ERROR,
+  ERROR_COUNT
+};
+static tsv error_constructors[ERROR_COUNT], error_prototypes[ERROR_COUNT];
+
+static tsv make_error(unsigned kind, tsv message, tsv options) {
+  tsv value = object_new(error_prototypes[kind], TSV_HEAP_ERROR);
+  if (message != TSV_UNDEFINED) {
+    tsstr *string = to_string(message);
+    if (!string)
+      return TSV_EXCEPTION;
+    define(as_object(value), key_message(), from_str(string),
+           WRITABLE | CONFIGURABLE);
+  }
+  if (is_object(options)) {
+    uint32_t i;
+    tsobject *holder = lookup(options, key_cause(), &i);
+    if (holder) {
+      tsv cause = get_own(holder, i, options);
+      if (cause == TSV_EXCEPTION)
+        return cause;
+      define(as_object(value), key_cause(), cause, WRITABLE | CONFIGURABLE);
+    }
+  }
+  return value;
+}
+
+static tsv error_call(tsv self, tsv receiver, const tsv *args, uint64_t n) {
+  (void)receiver;
+  for (unsigned kind = 0; kind < ERROR_COUNT; kind++) {
+    if (error_constructors[kind] == self)
+      return make_error(kind, tsllvm_rt_arg(args, n, 0),
+                        tsllvm_rt_arg(args, n, 1));
+  }
+  abort();
+}
+
+tsv tsllvm_rt_error_constructor(uint64_t kind) {
+  if (kind >= ERROR_COUNT)
+    abort();
+  if (!error_constructors[kind]) {
+    static const char *names[] = {"Error", "TypeError", "RangeError",
+                                  "ReferenceError", "SyntaxError"};
+    tsv base = kind == ERROR ? 0 : tsllvm_rt_error_constructor(ERROR);
+    init_intrinsics();
+    tsv constructor = native(error_call, names[kind], 1);
+    init_function(constructor);
+    if (base)
+      as_object(constructor)->properties.prototype = base;
+    tsv proto = object_new(base ? error_prototypes[ERROR] : object_prototype,
+                           TSV_HEAP_OBJECT);
+    if (!base)
+      define(as_object(proto), key_tostring(),
+             native(error_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
+    define(as_object(proto), key_name(), as_function(constructor)->name,
+           WRITABLE | CONFIGURABLE);
+    define(as_object(proto), key_message(), from_str(empty_string()),
+           WRITABLE | CONFIGURABLE);
+    define(as_object(proto), key_constructor(), constructor,
+           WRITABLE | CONFIGURABLE);
+    define(as_object(constructor), key_prototype(), proto, 0);
+    error_prototypes[kind] = proto;
+    error_constructors[kind] = constructor;
+  }
+  return error_constructors[kind];
+}
+
+RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
+                                   const char *msg, int64_t mlen) {
+  unsigned index = ERROR;
+  if (klen == 9 && !memcmp(kind, "TypeError", 9))
+    index = TYPE_ERROR;
+  else if (klen == 10 && !memcmp(kind, "RangeError", 10))
+    index = RANGE_ERROR;
+  else if (klen == 14 && !memcmp(kind, "ReferenceError", 14))
+    index = REFERENCE_ERROR;
+  else if (klen == 11 && !memcmp(kind, "SyntaxError", 11))
+    index = SYNTAX_ERROR;
+  tsllvm_rt_error_constructor(index);
+  tsstr *message = str_from_wtf8((const uint8_t *)msg, (size_t)mlen);
+  tsllvm_rt_raise(make_error(index, from_str(message), TSV_UNDEFINED));
+}
+
+tsv tsllvm_rt_object_new(void) {
+  init_intrinsics();
+  return object_new(object_prototype, TSV_HEAP_OBJECT);
+}
+
+tsv tsllvm_rt_property_key(tsv key) {
+  tsstr *string = to_string(key);
+  return string ? from_str(string) : TSV_EXCEPTION;
+}
+
+tsv tsllvm_rt_object_define(tsv value, tsv key, tsv data, uint64_t kind) {
+  tsobject *obj = as_object(value);
+  bool infer_name = kind & 4;
+  kind &= 3;
+  if (infer_name) {
+    tsstr *name = as_str(key);
+    if (kind == 2 || kind == 3)
+      name = str_concat(kind == 2 ? get_prefix() : set_prefix(), name);
+    if (!name)
+      return TSV_EXCEPTION;
+    as_function(data)->name = from_str(name);
+  }
+  if (kind == 1) {
+    set_prototype(value, data);
+  } else if (kind != 0) {
+    uint32_t i = own_index(obj, as_str(key));
+    tsaccessor *pair = heap_alloc(sizeof *pair);
+    *pair = (tsaccessor){TSV_UNDEFINED, TSV_UNDEFINED};
+    if (i != UINT32_MAX && fields_of(obj)[i].flags & ACCESSOR)
+      *pair = *(tsaccessor *)(uintptr_t)obj->properties.slots[i];
+    if (kind == 2)
+      pair->get = data;
+    else
+      pair->set = data;
+    define(obj, as_str(key), (uintptr_t)pair,
+           DATA_PROPERTY - WRITABLE + ACCESSOR);
+  } else {
+    define(obj, as_str(key), data, DATA_PROPERTY);
+  }
+  return value;
+}
+
+static bool nullish(tsv value) {
+  return value == TSV_UNDEFINED || value == TSV_NULL;
+}
+
+static tsv property_type_error(tsv value, tsstr *key, const char *before,
+                               const char *after) {
+  const char *name = value == TSV_NULL ? "null" : "undefined";
+  tsstr *prefix = str_from_ascii(before, strlen(before));
+  tsstr *suffix = after ? str_from_ascii(after, strlen(after)) : NULL;
+  tsstr *text = str_concat(prefix, str_from_ascii(name, strlen(name)));
+  if (text && key)
+    text = str_concat(text, suffix);
+  if (text && key)
+    text = str_concat(text, key);
+  if (text && key)
+    text = str_concat(text, str_from_ascii("')", 2));
+  if (text) {
+    tsllvm_rt_error_constructor(TYPE_ERROR);
+    tsllvm_rt_raise(make_error(TYPE_ERROR, from_str(text), TSV_UNDEFINED));
+  }
+  return TSV_EXCEPTION;
+}
+
+static tsstr *ascii(const char *text) {
+  return str_from_ascii(text, strlen(text));
+}
+
+static tsstr *diagnostic_value(tsv value) {
+  if (is_function(value))
+    return as_str(as_function(value)->source);
+  if (is_object(value))
+    return ascii("#<Object>");
+  return to_string(value);
+}
+
+static tsv property_error(const tsstr *const *parts, size_t count) {
+  uint64_t total = 0;
+  for (size_t i = 0; i < count; i++)
+    total += parts[i]->len;
+  if (total > (1u << 29) - 24) {
+    tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
+    return TSV_EXCEPTION;
+  }
+  tsstr *message = str_alloc((uint32_t)total);
+  uint32_t offset = 0;
+  for (size_t i = 0; i < count; i++) {
+    memcpy(message->units + offset, parts[i]->units,
+           parts[i]->len * sizeof *message->units);
+    offset += parts[i]->len;
+  }
+  tsllvm_rt_error_constructor(TYPE_ERROR);
+  tsllvm_rt_raise(make_error(TYPE_ERROR, from_str(message), TSV_UNDEFINED));
+  return TSV_EXCEPTION;
+}
+
+#define PROPERTY_ERROR(...)                                                    \
+  property_error((const tsstr *[]){__VA_ARGS__},                               \
+                 sizeof((const tsstr *[]){__VA_ARGS__}) / sizeof(tsstr *))
+
+static uint32_t array_index(tsstr *key) {
+  if (!key->len || key->len > 10 || (key->len > 1 && key->units[0] == '0'))
+    return UINT32_MAX;
+  uint64_t index = 0;
+  for (uint32_t i = 0; i < key->len; i++) {
+    if (key->units[i] < '0' || key->units[i] > '9')
+      return UINT32_MAX;
+    index = index * 10 + key->units[i] - '0';
+  }
+  return index < UINT32_MAX ? (uint32_t)index : UINT32_MAX;
+}
+
+tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
+  if (nullish(receiver)) {
+    tsstr *property = is_object(key) ? ascii("#<Object>") : to_string(key);
+    return property_type_error(receiver, property, "Cannot read properties of ",
+                               " (reading '");
+  }
+  tsstr *property = to_string(key);
+  if (!property)
+    return TSV_EXCEPTION;
+  if (is_str(receiver)) {
+    tsstr *s = as_str(receiver);
+    if (str_eq(property, key_length()))
+      return from_d(s->len);
+    uint32_t i = array_index(property);
+    if (i < s->len) {
+      tsstr *unit = str_alloc(1);
+      unit->units[0] = s->units[i];
+      return from_str(unit);
+    }
+  }
+  if (!is_object(receiver))
+    return TSV_UNDEFINED;
+  tsobject *obj = as_object(receiver);
+  uint32_t shape = obj->header.shape_id;
+  uint64_t entry = *cache;
+  if (entry && shape == entry >> 32) {
+    uint32_t i = (uint32_t)entry;
+    if (str_eq(fields_of(obj)[i].key, property))
+      return get_own(obj, i, receiver);
+  }
+  uint32_t i;
+  tsobject *holder = lookup(receiver, property, &i);
+  if (!holder)
+    return TSV_UNDEFINED;
+  if (holder == obj && obj->header.shape_id != DICTIONARY_SHAPE)
+    *cache = (uint64_t)obj->header.shape_id << 32 | i;
+  return get_own(holder, i, receiver);
+}
+
+tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
+  if (nullish(receiver)) {
+    tsstr *property = is_object(key) ? NULL : to_string(key);
+    return property_type_error(receiver, property, "Cannot set properties of ",
+                               " (setting '");
+  }
+  tsstr *property = to_string(key);
+  if (!property)
+    return TSV_EXCEPTION;
+  uint32_t i;
+  tsobject *holder = lookup(receiver, property, &i);
+  uint8_t flags = holder ? fields_of(holder)[i].flags : DATA_PROPERTY;
+  if (is_str(receiver) && (str_eq(property, key_length()) ||
+                           array_index(property) < as_str(receiver)->len))
+    flags = 0;
+  if (flags & ACCESSOR) {
+    tsv setter = ((tsaccessor *)(uintptr_t)holder->properties.slots[i])->set;
+    if (setter != TSV_UNDEFINED) {
+      tsv result = as_function(setter)->code(setter, receiver, &data, 1);
+      return result == TSV_EXCEPTION ? result : data;
+    }
+  } else if (is_object(receiver) && (flags & WRITABLE)) {
+    tsobject *obj = as_object(receiver);
+    define(obj, property, data, holder == obj ? flags : DATA_PROPERTY);
+    return data;
+  }
+  if (strict) {
+    if (flags & ACCESSOR)
+      return PROPERTY_ERROR(ascii("Cannot set property "), property,
+                            ascii(" of "), diagnostic_value(receiver),
+                            ascii(" which has only a getter"));
+    const char *type = is_function(receiver) ? "function"
+                       : is_str(receiver)    ? "string"
+                       : is_num(receiver)    ? "number"
+                       : is_object(receiver) ? NULL
+                                             : "boolean";
+    if (!(flags & WRITABLE) && !type)
+      return PROPERTY_ERROR(ascii("Cannot assign to read only property '"),
+                            property, ascii("' of object '"),
+                            diagnostic_value(receiver), ascii("'"));
+    if (!(flags & WRITABLE))
+      return PROPERTY_ERROR(ascii("Cannot assign to read only property '"),
+                            property, ascii("' of "), ascii(type), ascii(" '"),
+                            diagnostic_value(receiver), ascii("'"));
+    return PROPERTY_ERROR(ascii("Cannot create property '"), property,
+                          ascii("' on "), ascii(type), ascii(" '"),
+                          diagnostic_value(receiver), ascii("'"));
+  }
+  return data;
+}
+
+tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
+  if (nullish(receiver)) {
+    type_error("Cannot convert undefined or null to object");
+    return TSV_EXCEPTION;
+  }
+  tsstr *property = to_string(key);
+  if (!property)
+    return TSV_EXCEPTION;
+  bool fixed =
+      is_str(receiver) && (str_eq(property, key_length()) ||
+                           array_index(property) < as_str(receiver)->len);
+  if (is_object(receiver)) {
+    if (is_function(receiver))
+      init_function(receiver);
+    tsobject *obj = as_object(receiver);
+    uint32_t i = own_index(obj, property);
+    if (i != UINT32_MAX) {
+      fixed = !(fields_of(obj)[i].flags & CONFIGURABLE);
+      if (!fixed) {
+        use_dictionary(obj);
+        tsproperties *p = &obj->properties;
+        uint32_t tail = --p->count - i;
+        memmove(p->dictionary + i, p->dictionary + i + 1,
+                tail * sizeof *p->dictionary);
+        memmove(p->slots + i, p->slots + i + 1, tail * sizeof *p->slots);
+        index_dictionary(p);
+      }
+    }
+  }
+  if (fixed && strict) {
+    tsstr *label = is_str(receiver) ? ascii("[object String]")
+                                    : diagnostic_value(receiver);
+    return PROPERTY_ERROR(ascii("Cannot delete property '"), property,
+                          ascii("' of "), label);
+  }
+  return from_bool(!fixed);
+}
+
+tsv tsllvm_rt_object_has(tsv key, tsv receiver) {
+  if (!is_object(receiver)) {
+    return PROPERTY_ERROR(ascii("Cannot use 'in' operator to search for '"),
+                          diagnostic_value(key), ascii("' in "),
+                          diagnostic_value(receiver));
+  }
+  key = tsllvm_rt_property_key(key);
+  if (key == TSV_EXCEPTION)
+    return key;
+  uint32_t i;
+  return from_bool(lookup(receiver, as_str(key), &i) != NULL);
+}
+
+tsv tsllvm_rt_instanceof(tsv value, tsv constructor) {
+  if (!is_function(constructor)) {
+    type_error(is_object(constructor)
+                   ? "Right-hand side of 'instanceof' is not callable"
+                   : "Right-hand side of 'instanceof' is not an object");
+    return TSV_EXCEPTION;
+  }
+  if (!is_object(value))
+    return TSV_FALSE;
+  tsv prototype = get_property(constructor, key_prototype());
+  if (prototype == TSV_EXCEPTION)
+    return prototype;
+  if (!is_object(prototype)) {
+    return PROPERTY_ERROR(ascii("Function has non-object prototype '"),
+                          diagnostic_value(prototype),
+                          ascii("' in instanceof check"));
+  }
+  if (is_function(value))
+    init_function(value);
+  for (tsv p = as_object(value)->properties.prototype; is_object(p);
+       p = as_object(p)->properties.prototype) {
+    if (p == prototype)
+      return TSV_TRUE;
+    if (is_function(p))
+      init_function(p);
+  }
+  return TSV_FALSE;
+}
+
+tsv tsllvm_rt_invoke(tsv callee, tsv receiver, const tsv *args, uint64_t count,
+                     const uint8_t *label, int64_t length) {
+  if (!is_function(callee)) {
+    return PROPERTY_ERROR(str_from_wtf8(label, (size_t)length),
+                          ascii(" is not a function"));
+  }
+  return as_function(callee)->code(callee, receiver, args, count);
+}
+
+tsv tsllvm_rt_construct(tsv callee, const tsv *args, uint64_t count,
+                        const uint8_t *label, int64_t length) {
+  if (is_function(callee)) {
+    tsfunction *fn = as_function(callee);
+    if (fn->code == error_call)
+      return error_call(callee, TSV_UNDEFINED, args, count);
+    if (fn->ordinary) {
+      tsv proto = get_property(callee, key_prototype());
+      if (proto == TSV_EXCEPTION)
+        return proto;
+      tsv receiver = object_new(is_object(proto) ? proto : object_prototype,
+                                TSV_HEAP_OBJECT);
+      tsv result = fn->code(callee, receiver, args, count);
+      return result == TSV_EXCEPTION || is_object(result) ? result : receiver;
+    }
+  }
+  return PROPERTY_ERROR(str_from_wtf8(label, (size_t)length),
+                        ascii(" is not a constructor"));
+}
+
+typedef struct {
+  tsstr *key;
+  uint32_t index;
+  uint32_t slot;
+} tsorderedkey;
+
+static int key_order(const void *left, const void *right) {
+  const tsorderedkey *a = left, *b = right;
+  if (a->index != b->index)
+    return a->index < b->index ? -1 : 1;
+  return (a->slot > b->slot) - (a->slot < b->slot);
+}
+
+static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
+                                  uint32_t *count) {
+  tsproperties *p = &obj->properties;
+  const tsproperty *fields = fields_of(obj);
+  *count = 0;
+  if (!p->count)
+    return NULL;
+  tsorderedkey *keys = xrealloc(NULL, p->count * sizeof *keys);
+  for (uint32_t i = 0; i < p->count; i++) {
+    if (!enumerable_only || (fields[i].flags & ENUMERABLE)) {
+      tsstr *key = fields[i].key;
+      keys[(*count)++] = (tsorderedkey){key, array_index(key), i};
+    }
+  }
+  qsort(keys, *count, sizeof *keys, key_order);
+  return keys;
+}
+
+typedef struct {
+  tsv receiver;
+  tsstr **keys;
+  uint32_t pos, count;
+} tsforin;
+
+typedef struct {
+  tsstr *key;
+  bool enumerable;
+} tsforinkey;
+
+tsforin *tsllvm_rt_for_in(tsv receiver) {
+  tsforin *iterator = heap_alloc(sizeof *iterator);
+  *iterator = (tsforin){.receiver = receiver};
+  tsforinkey *seen = NULL;
+  uint32_t count = 0, capacity = 0;
+  for (tsv value = receiver; is_object(value);
+       value = as_object(value)->properties.prototype) {
+    if (is_function(value))
+      init_function(value);
+    tsobject *obj = as_object(value);
+    uint32_t length;
+    tsorderedkey *own = ordered_keys(obj, false, &length);
+    for (uint32_t i = 0; i < length; i++) {
+      tsstr *key = own[i].key;
+      uint32_t j = 0;
+      while (j < count && !str_eq(seen[j].key, key))
+        j++;
+      if (j != count)
+        continue;
+      if (count == capacity) {
+        capacity = capacity ? capacity * 2 : 8;
+        seen = xrealloc(seen, capacity * sizeof *seen);
+      }
+      bool enumerable = fields_of(obj)[own[i].slot].flags & ENUMERABLE;
+      seen[count++] = (tsforinkey){key, enumerable};
+      iterator->count += enumerable;
+    }
+    free(own);
+  }
+  if (iterator->count) {
+    iterator->keys = heap_alloc(iterator->count * sizeof *iterator->keys);
+    for (uint32_t i = 0, out = 0; i < count; i++)
+      if (seen[i].enumerable)
+        iterator->keys[out++] = seen[i].key;
+  }
+  free(seen);
+  return iterator;
+}
+
+tsv tsllvm_rt_for_in_next(tsforin *iterator) {
+  if (is_str(iterator->receiver)) {
+    if (iterator->pos >= as_str(iterator->receiver)->len)
+      return TSV_UNDEFINED;
+    return from_str(num_to_str(iterator->pos++));
+  }
+  // Mutations may remove a key, or reveal an inherited one with that name.
+  while (iterator->pos < iterator->count) {
+    tsstr *key = iterator->keys[iterator->pos++];
+    uint32_t i;
+    tsobject *holder = lookup(iterator->receiver, key, &i);
+    if (holder && (fields_of(holder)[i].flags & ENUMERABLE))
+      return from_str(key);
+  }
+  return TSV_UNDEFINED;
+}

@@ -13,6 +13,7 @@ use oxc_syntax::symbol::SymbolId;
 
 mod closures;
 mod exceptions;
+mod objects;
 mod type_hints;
 
 use crate::hints::Hints;
@@ -114,6 +115,12 @@ fn mlir_str(bytes: &[u8]) -> String {
 }
 
 impl Module<'_, '_> {
+    fn is_strict(&self, idx: usize) -> bool {
+        self.scoping
+            .scope_flags(self.fns[idx].scope)
+            .is_strict_mode()
+    }
+
     fn capture_type(&self, sym: SymbolId) -> &'static str {
         if self.closures.cells.contains(&sym) {
             "!dyn.ref"
@@ -167,10 +174,18 @@ impl Module<'_, '_> {
                 }
             }
         }
-        let takes_self = info.self_name.is_some() || !info.captures.is_empty();
+        let takes_self =
+            info.self_name.is_some() || !info.captures.is_empty() || info.captures_this();
+        let takes_receiver = info.takes_receiver();
+        if takes_receiver && !self.is_strict(idx) {
+            g.flow.require_receiver(idx);
+        }
         let mut signature = Vec::new();
         if takes_self {
             signature.push("%self: !dyn.value".into());
+        }
+        if takes_receiver {
+            signature.push("%receiver: !dyn.value".into());
         }
         signature.extend((0..params.len()).map(|i| format!("%arg{i}: !dyn.value")));
         let result = if idx == 0 { "" } else { " -> !dyn.value" };
@@ -184,6 +199,10 @@ impl Module<'_, '_> {
             let ty = self.capture_type(sym);
             let capture = g.op(format!("dyn.capture %self, {i} : {ty}"));
             g.locals.insert(sym, capture);
+        }
+        if info.captures_this() {
+            let i = info.captures.len();
+            g.line(format!("%receiver = dyn.capture %self, {i} : !dyn.value"));
         }
         if let Some(sym) = info.self_name {
             g.locals.insert(sym, "%self".into());
@@ -245,11 +264,14 @@ impl Module<'_, '_> {
             let wrapper = format!("{}.entry", info.symbol);
             let _ = writeln!(
                 output,
-                "func.func @{wrapper}(%self: !dyn.value, %args: !dyn.args, %argc: i64) -> !dyn.value {{"
+                "func.func @{wrapper}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64) -> !dyn.value {{"
             );
             let mut args = Vec::new();
             if takes_self {
                 args.push("%self".into());
+            }
+            if takes_receiver {
+                args.push("%receiver".into());
             }
             for i in 0..params.len() {
                 let _ = writeln!(output, "    %a{i} = dyn.arg %args, %argc, {i}");
@@ -289,6 +311,7 @@ struct FnGen<'m, 'a, 's> {
     exception_exit: Option<String>,
     flow: &'m mut ErrorFlow,
     string_bounds: HashMap<String, u32>,
+    constant_strings: HashMap<String, Vec<u8>>,
     locals: HashMap<SymbolId, String>,
 }
 
@@ -308,6 +331,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             exception_exit: None,
             flow,
             string_bounds: HashMap::new(),
+            constant_strings: HashMap::new(),
             locals: HashMap::new(),
         }
     }
@@ -388,10 +412,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         self.bounded(format!("dyn.number 0x{:016X}", d.to_bits()), 40)
     }
     fn string(&mut self, bytes: &[u8]) -> String {
-        self.bounded(
+        let value = self.bounded(
             format!("dyn.string {}", mlir_str(bytes)),
             bytes.len() as u32,
-        )
+        );
+        self.constant_strings.insert(value.clone(), bytes.to_vec());
+        value
     }
     fn binary(&mut self, kind: &str, a: &str, b: &str) -> String {
         self.binary_with_hint(kind, a, b, "")
@@ -400,7 +426,13 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     fn binary_with_hint(&mut self, kind: &str, a: &str, b: &str, hint: &str) -> String {
         let op = format!("dyn.binary {kind} {a}, {b}{hint}");
         if kind != "add" {
-            return self.bounded(op, 40);
+            let can_coerce = !matches!(kind, "seq" | "sne")
+                && !(self.string_bounds.contains_key(a) && self.string_bounds.contains_key(b));
+            let result = self.bounded(op, 40);
+            if can_coerce {
+                self.check_coercion_exception(&result, &[a, b]);
+            }
+            return result;
         }
         const MAX_STRING_LENGTH: u32 = (1 << 29) - 24; // V8 on 64-bit targets
         if let Some(sum) = self
@@ -423,11 +455,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             if let Some(&bound) = self.string_bounds.get(a) {
                 return self.bounded(op, bound);
             }
-            let value = self.op(op);
-            self.flow.seed(self.value_flow(&value), Fact::Primitive);
-            return value;
+            let result = self.op(op);
+            self.flow.seed(self.value_flow(&result), Fact::Primitive);
+            self.check_coercion_exception(&result, &[a]);
+            return result;
         }
-        self.bounded(op, 40)
+        let result = self.bounded(op, 40);
+        if matches!(kind, "plus" | "neg" | "tonumeric" | "bitnot")
+            && !self.string_bounds.contains_key(a)
+        {
+            self.check_coercion_exception(&result, &[a]);
+        }
+        result
     }
     fn truthy(&mut self, a: &str) -> String {
         self.op(format!("dyn.truthy {a}"))
@@ -522,6 +561,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 "NaN" => self.number(f64::NAN),
                 "Infinity" => self.number(f64::INFINITY),
                 "arguments" => return unsupported(id.span, "the `arguments` object"),
+                name if objects::error_kind(name).is_some() => self.error_constructor(name),
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
                 }
@@ -590,7 +630,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn make_closure(&mut self, target: usize, inferred_name: &str) -> String {
         let f = &self.m.fns[target];
-        let captures: Vec<_> = f
+        let mut captures: Vec<_> = f
             .captures
             .iter()
             .map(|&sym| {
@@ -601,20 +641,24 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
             })
             .collect();
-        let types: Vec<_> = f
+        let mut types: Vec<_> = f
             .captures
             .iter()
             .map(|&sym| self.m.capture_type(sym))
             .collect();
+        if f.captures_this() {
+            captures.push("%receiver".into());
+            types.push("!dyn.value");
+        }
         let name = if f.name.is_empty() {
             inferred_name
         } else {
             f.name
         };
-        let span = f.node.span();
+        let span = f.method_source.unwrap_or_else(|| f.node.span());
         let source = &self.m.source.as_bytes()[span.start as usize..span.end as usize];
         let arity = f.node.params().unwrap().items.len();
-        let ordinary = matches!(f.node, FunctionNode::Ordinary(_));
+        let ordinary = matches!(f.node, FunctionNode::Ordinary(_)) && f.method_source.is_none();
         let value = self.op(format!(
             "dyn.closure @{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({}) -> !dyn.value",
             f.symbol,
@@ -677,6 +721,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             Statement::WhileStatement(_)
                 | Statement::DoWhileStatement(_)
                 | Statement::ForStatement(_)
+                | Statement::ForInStatement(_)
         );
         if !labels.is_empty()
             && !is_loop
@@ -769,6 +814,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(())
             }
             Statement::ForStatement(f) => self.for_loop(f, labels),
+            Statement::ForInStatement(f) => self.for_in(f, labels),
             Statement::LabeledStatement(l) => {
                 let mut labels = labels;
                 labels.push(l.label.name.as_str().to_string());
@@ -974,6 +1020,17 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let value = self.read_ident(id)?;
                 Ok(self.hint_value(value, id.span))
             }
+            Expression::ThisExpression(t) if self.arrow_from_script() => {
+                unsupported(t.span, "top-level `this`")
+            }
+            Expression::ThisExpression(_) => Ok("%receiver".into()),
+            Expression::ObjectExpression(o) => self.object_literal(o),
+            Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_) => {
+                let member = e.as_member_expression().unwrap();
+                let (receiver, key) = self.member_reference(member)?;
+                Ok(self.object_get(&receiver, &key, member.span()))
+            }
+            Expression::NewExpression(n) => self.construct(n),
             Expression::ParenthesizedExpression(p) => self.expr(&p.expression),
             Expression::TSAsExpression(t) => self.expr(&t.expression),
             Expression::TSSatisfiesExpression(t) => self.expr(&t.expression),
@@ -1010,12 +1067,14 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     BinaryOperator::BitwiseOR => "bitor",
                     BinaryOperator::BitwiseXOR => "bitxor",
                     BinaryOperator::BitwiseAnd => "bitand",
-                    BinaryOperator::In | BinaryOperator::Instanceof => {
-                        return unsupported(b.span, "`in` and `instanceof`");
-                    }
+                    BinaryOperator::In => "object.has",
+                    BinaryOperator::Instanceof => "instanceof",
                 };
                 let l = self.expr(&b.left)?;
                 let r = self.expr(&b.right)?;
+                if matches!(b.operator, BinaryOperator::In | BinaryOperator::Instanceof) {
+                    return Ok(self.checked_object_op(format!("dyn.{kind} {l}, {r}")));
+                }
                 let hint = self.binary_hint(kind, &b.left, &b.right);
                 Ok(self.binary_with_hint(kind, &l, &r, hint))
             }
@@ -1045,6 +1104,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             Expression::UnaryExpression(u) => self.unary_expr(u),
             Expression::UpdateExpression(u) => {
+                if let Some(member) = u.argument.as_member_expression() {
+                    return self.update_property(member, u.operator, u.prefix);
+                }
                 let SimpleAssignmentTarget::AssignmentTargetIdentifier(id) = &u.argument else {
                     return unsupported(u.span, "updating a property");
                 };
@@ -1132,6 +1194,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn unary_expr(&mut self, u: &UnaryExpression<'_>) -> Result<String> {
+        if u.operator == UnaryOperator::Delete {
+            return self.delete(&u.argument);
+        }
         if u.operator == UnaryOperator::Typeof
             && let Expression::Identifier(id) = unwrap(&u.argument)
         {
@@ -1141,6 +1206,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
                 None if id.name.as_str() == "arguments" => {
                     return unsupported(id.span, "the `arguments` object");
+                }
+                None if objects::error_kind(id.name.as_str()).is_some() => {
+                    return Ok(self.string(b"function"));
                 }
                 None if is_host_global(id.name.as_str()) => {
                     return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
@@ -1164,6 +1232,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn assign(&mut self, a: &AssignmentExpression<'_>) -> Result<String> {
+        if let Some(member) = a.left.as_member_expression() {
+            return self.assign_property(member, a.operator, &a.right);
+        }
         let AssignmentTarget::AssignmentTargetIdentifier(id) = &a.left else {
             return unsupported(a.span, "assignment to properties or patterns");
         };
@@ -1224,43 +1295,38 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
 
         let callee = unwrap(&c.callee);
-        if let Expression::StaticMemberExpression(m) = callee {
-            if let Expression::Identifier(obj) = unwrap(&m.object)
-                && obj.name.as_str() == "console"
-                && self.symbol(obj).is_none()
-            {
-                let method = match m.property.name.as_str() {
-                    "log" | "info" | "debug" => "log",
-                    "error" | "warn" => "error",
-                    "group" | "groupCollapsed" => "group",
-                    method @ ("assert" | "groupEnd" | "count" | "countReset") => method,
-                    method => return unsupported(c.span, &format!("console.{method}")),
-                };
-                eval_args(self, &mut args)?;
-                let inspected = match method {
-                    "assert" => 1..args.len(),
-                    "count" | "countReset" => 0..args.len().min(1),
-                    "groupEnd" => 0..0,
-                    _ => 0..args.len(),
-                };
-                for i in inspected {
-                    self.flow
-                        .print(self.value_flow(&args[i]), c.arguments[i].span());
-                }
-                match method {
-                    "count" | "countReset" => args.truncate(1),
-                    "groupEnd" => args.clear(),
-                    _ => {}
-                }
-                let method_attr = if method == "log" {
-                    String::new()
-                } else {
-                    format!(" {{method = #dyn.console_method<{method}>}}")
-                };
-                self.line(format!("dyn.print({}){method_attr}", args.join(", ")));
-                return Ok(self.undefined());
+        if let Expression::StaticMemberExpression(m) = callee
+            && let Expression::Identifier(obj) = unwrap(&m.object)
+            && obj.name.as_str() == "console"
+            && self.symbol(obj).is_none()
+        {
+            let method = match m.property.name.as_str() {
+                "log" | "info" | "debug" => "log",
+                "error" | "warn" => "error",
+                "group" | "groupCollapsed" => "group",
+                method @ ("assert" | "groupEnd" | "count" | "countReset") => method,
+                method => return unsupported(c.span, &format!("console.{method}")),
+            };
+            eval_args(self, &mut args)?;
+            let inspected = match method {
+                "assert" => args.len().min(1)..args.len(),
+                "count" | "countReset" => 0..args.len().min(1),
+                "groupEnd" => 0..0,
+                _ => 0..args.len(),
+            };
+            self.observe_console_arguments(&args[inspected.clone()], &c.arguments[inspected]);
+            match method {
+                "count" | "countReset" => args.truncate(1),
+                "groupEnd" => args.clear(),
+                _ => {}
             }
-            return unsupported(c.span, "method calls");
+            let method_attr = if method == "log" {
+                String::new()
+            } else {
+                format!(" {{method = #dyn.console_method<{method}>}}")
+            };
+            self.line(format!("dyn.print({}){method_attr}", args.join(", ")));
+            return Ok(self.undefined());
         }
 
         if let Expression::Identifier(id) = callee
@@ -1277,7 +1343,15 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             };
             eval_args(self, &mut args)?;
             args.resize_with(f.node.params().unwrap().items.len(), || self.undefined());
-            let env_count = usize::from(env.is_some());
+            let takes_receiver = f.takes_receiver();
+            if takes_receiver && !self.m.is_strict(target) {
+                return unsupported(c.span, "sloppy call with implicit globalThis receiver");
+            }
+            let prefix_count = usize::from(env.is_some()) + usize::from(takes_receiver);
+            if takes_receiver {
+                let receiver = self.undefined();
+                args.insert(0, receiver);
+            }
             if let Some(env) = env {
                 args.insert(0, env);
             }
@@ -1287,14 +1361,25 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 f.symbol,
                 args.join(", ")
             ));
-            self.check_call(&result, Some(target), "", &args[env_count..]);
+            self.check_call(&result, Some(target), "", &args[prefix_count..]);
             return Ok(result);
         }
 
-        let callee = self.expr(callee)?;
+        let (value, receiver) = if let Some(member) = callee.as_member_expression() {
+            let (receiver, key) = self.member_reference(member)?;
+            (self.object_get(&receiver, &key, member.span()), receiver)
+        } else {
+            let value = self.expr(callee)?;
+            self.flow.detached_call(self.value_flow(&value), c.span);
+            (value, self.undefined())
+        };
         eval_args(self, &mut args)?;
-        let result = self.op(format!("dyn.call {callee}({})", args.join(", ")));
-        self.check_call(&result, None, &callee, &args);
+        let label = self.callee_label(callee);
+        let result = self.op(format!(
+            "dyn.invoke {value}, {receiver}({}) {label}",
+            args.join(", ")
+        ));
+        self.check_call(&result, None, &value, &args);
         Ok(result)
     }
 

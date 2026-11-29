@@ -133,14 +133,17 @@ static void put_quoted(console_line *line, const uint16_t *units,
   put_unit(line, quote);
 }
 
-static void put_inspect_string(console_line *line, tsstr *s) {
+static void put_inspect_string_at_indent(console_line *line, tsstr *s,
+                                         unsigned indent, unsigned limit) {
   uint32_t len = s->len > 10000 ? 10000 : s->len;
   uint32_t start = 0;
-  if (len > 76) {
+  if (len + indent + 4 > limit) {
     for (uint32_t i = 0; i + 1 < len; i++) {
       if (s->units[i] == '\n') {
         put_quoted(line, s->units + start, i + 1 - start);
-        put_cstr(line, " +\n  ");
+        put_cstr(line, " +\n");
+        for (unsigned j = 0; j < indent + 2; j++)
+          put_unit(line, ' ');
         start = i + 1;
       }
     }
@@ -153,6 +156,10 @@ static void put_inspect_string(console_line *line, tsstr *s) {
              remaining == 1 ? "" : "s");
     put_cstr(line, trailer);
   }
+}
+
+static void put_inspect_string(console_line *line, tsstr *s) {
+  put_inspect_string_at_indent(line, s, 0, 80);
 }
 
 static void put_function_label(console_line *line, tsfunction *fn) {
@@ -185,8 +192,14 @@ static void put_inspect_function(console_line *line, tsfunction *fn,
     put_cstr(line, " }");
 }
 
+#include "tsllvm_inspect_object.h"
+
 static void put_inspect(console_line *line, tsv v) {
-  if (is_function(v))
+  if (is_plain_object(v))
+    put_inspect_object(line, v, 2, 3, 80, false);
+  else if (is_error(v))
+    fatal("printing Error objects requires Node.js stack formatting");
+  else if (is_function(v))
     put_inspect_function(line, as_function(v), false);
   else if (is_num(v))
     put_number(line, to_d(v));
@@ -332,8 +345,14 @@ static void format_args(console_line *line, const tsv *args, size_t count,
         case 'c':
           put_units(line, f->units + last, i - 1 - last);
           arg = args[a++];
+          if (is_plain_object(arg) &&
+              (c == 'd' || c == 'i' || c == 'f' || c == 'j'))
+            fatal("numeric or JSON console format substitution for an object "
+                  "is unsupported");
           if (c == 's') {
-            if (is_num(arg))
+            if (is_plain_object(arg))
+              put_inspect_object(line, arg, 0, 3, 80, false);
+            else if (is_num(arg))
               put_number(line, to_d(arg));
             else
               put_str(line, to_string(arg));
@@ -351,6 +370,8 @@ static void format_args(console_line *line, const tsv *args, size_t count,
           } else if (c == 'o' || c == 'O') {
             if (is_function(arg))
               put_inspect_function(line, as_function(arg), c == 'o');
+            else if (is_plain_object(arg))
+              put_inspect_object(line, arg, c == 'o' ? 4 : 2, 3, 80, c == 'o');
             else
               put_inspect(line, arg);
           }

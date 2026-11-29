@@ -200,5 +200,6 @@ def Dyn_ReportExceptionOp : Dyn_Op<"report_exception", [Terminator, MemoryEffect
 }
 
 include "tsllvm/Dialect/Dyn/DynClosureOps.td"
+include "tsllvm/Dialect/Dyn/DynObjectOps.td"
 
 #endif // TSLLVM_DIALECT_DYN_DYNOPS_TD

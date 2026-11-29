@@ -159,10 +159,36 @@ A classic `for (let …)` creates new bindings before the first test and
 before each update. Reads through a captured lexical binding enforce the
 temporal dead zone.
 
-Function properties (including `.name` and `.length`), `new`, `this`, the
-`arguments` object, default/rest/destructured parameters, async functions
-and generators are unsupported. Heap allocations for function objects and
-cells live until process exit. Reclamation comes with the heap milestone.
+The function object exposes `.name`, `.length` and, for ordinary functions,
+`.prototype`. Constructors receive a fresh object as `this` and can return a
+replacement object. Method calls pass the receiver, strict detached calls
+pass `undefined`, and arrows capture their enclosing receiver. Sloppy calls
+that would bind an observed `this` to `globalThis` are rejected when identified
+by the compiler. Top-level `this`, `arguments`, default/rest/destructured
+parameters, async functions and generators remain unsupported.
+
+## Ordinary objects (now)
+
+Object literals support shorthand and computed string keys, methods,
+accessors, and the literal `__proto__` initializer. Property reads, writes,
+deletion, `in`, `instanceof`, and `for-in` support ordinary prototype chains.
+Enumeration visits array-index keys numerically, then other strings in
+insertion order at each prototype. Object spread, symbol keys, primitive
+wrapper APIs and the full Object and Function intrinsic libraries are pending.
+
+Objects share hidden classes with per-field representations. Writes widen
+fields through shape transitions. Each read site has a data-only cache for own
+properties, and deletion or growth past the shape limit switches the instance
+to hash-indexed dictionary storage. A single non-escaping read of an own
+data property on a fresh literal is folded to its initializer by the
+canonicalizer. The initializers still execute in source order. Objects,
+slots, closures and cells share the runtime heap allocator and live until
+process exit.
+
+Console inspection covers ordinary objects, including nested values, accessor
+labels, cycles, and null prototypes. Pending coverage includes Error stacks,
+numeric and JSON substitutions for objects, custom object coercions in
+format substitutions, and hidden properties on custom prototype chains.
 
 ## Exceptions (now)
 
@@ -172,9 +198,10 @@ A finalizer can also replace that completion with a throw, return, break,
 or continue. Uncaught exceptions write a diagnostic to stderr and exit with
 status 1.
 
-Caught built-in errors preserve their identity, report `"object"` for
-`typeof`, and can be rethrown. Catch destructuring and Error property access
-require more of the object model. The compiler rejects console arguments
+Caught built-in errors are ordinary Error instances with class-specific
+prototypes, `.name` and `.message`. The Error, TypeError, RangeError,
+ReferenceError and SyntaxError constructors are available as values. Catch
+destructuring is pending. The compiler rejects console arguments
 that can contain built-in errors because Node's Error formatting includes
 stack frames. Uncaught diagnostics include the thrown value or the error
 class and message. Node's source excerpts and stack frames are pending.

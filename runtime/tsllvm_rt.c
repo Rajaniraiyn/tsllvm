@@ -2,7 +2,7 @@
 //
 // Semantics follow ECMA-262 for the abstract operations used here
 // (ToNumber, ToString, ToBoolean, ToInt32, IsLessThan, IsLooselyEqual, ...)
-// for the supported types. Property access and general objects come later.
+// for the supported types.
 // Heap allocations are reclaimed when the process exits until the heap
 // milestone.
 
@@ -60,11 +60,29 @@ RT_INLINE bool is_function(tsv v) {
 #endif
 }
 
+typedef struct tsproperty tsproperty;
+typedef struct {
+  tsv prototype;
+  uint64_t *slots;
+  tsproperty *dictionary;
+  uint32_t *dictionary_indices;
+  uint64_t inline_slots[4];
+  uint32_t count;
+  uint32_t capacity;
+} tsproperties;
+
 typedef struct {
   tsheapheader header;
-  uint32_t name_len; // name and message occupy slices of display
-  tsstr *display;
-} tserror;
+  tsproperties properties;
+} tsobject;
+
+RT_INLINE bool is_plain_object(tsv v) {
+#if TSV_USE_JSC
+  return is_heap_kind(v, TSV_HEAP_OBJECT);
+#else
+  return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_OBJECT;
+#endif
+}
 
 RT_INLINE bool is_error(tsv v) {
 #if TSV_USE_JSC
@@ -74,11 +92,12 @@ RT_INLINE bool is_error(tsv v) {
 #endif
 }
 
-RT_INLINE tserror *as_error(tsv v) {
-#if !TSV_USE_JSC
-  v &= TSV_POINTER_MASK;
-#endif
-  return (tserror *)(uintptr_t)v;
+RT_INLINE bool is_object(tsv v) {
+  return is_plain_object(v) || is_function(v) || is_error(v);
+}
+
+RT_INLINE tsobject *as_object(tsv v) {
+  return (tsobject *)(uintptr_t)(v & TSV_POINTER_MASK);
 }
 
 RT_INLINE double to_d(tsv v) {
@@ -181,7 +200,7 @@ static void *heap_alloc(size_t size) {
 // Functions
 //===----------------------------------------------------------------------===//
 
-typedef tsv (*tscode)(tsv self, const tsv *args, uint64_t count);
+typedef tsv (*tscode)(tsv self, tsv receiver, const tsv *args, uint64_t count);
 
 typedef union {
   tsv value;
@@ -189,7 +208,7 @@ typedef union {
 } tscapture;
 
 typedef struct {
-  tsheapheader header;
+  tsobject object;
   tscode code;
   tsv name;
   tsv source;
@@ -217,7 +236,7 @@ tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
   if (count > (SIZE_MAX - sizeof(tsfunction)) / sizeof(tscapture))
     fatal("closure environment too large");
   tsfunction *fn = heap_alloc(sizeof *fn + count * sizeof(tscapture));
-  fn->header.kind = TSV_HEAP_FUNCTION;
+  fn->object = (tsobject){{0, 0, TSV_HEAP_FUNCTION}, {0}};
   fn->code = code;
   fn->name = name;
   fn->source = source;
@@ -258,7 +277,7 @@ tsv tsllvm_rt_call(tsv callee, const tsv *args, uint64_t count) {
     tsllvm_rt_throw_error("TypeError", 9, "Value is not a function", 23);
     return TSV_EXCEPTION;
   }
-  return as_function(callee)->code(callee, args, count);
+  return as_function(callee)->code(callee, TSV_UNDEFINED, args, count);
 }
 
 tsv tsllvm_rt_arg(const tsv *args, uint64_t count, uint64_t index) {
@@ -271,7 +290,7 @@ tsv tsllvm_rt_arg(const tsv *args, uint64_t count, uint64_t index) {
 
 static tsstr *str_alloc(uint32_t len) {
   tsstr *s = heap_alloc(sizeof(tsstr) + (size_t)len * sizeof(uint16_t));
-  s->header.kind = TSV_HEAP_STRING;
+  s->header = (tsheapheader){0, 0, TSV_HEAP_STRING};
   s->len = len;
   return s;
 }
@@ -325,29 +344,6 @@ static tsstr *str_from_wtf8(const uint8_t *p, size_t n) {
   return s;
 }
 
-RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
-                                   const char *msg, int64_t mlen) {
-  tsstr *message = str_from_wtf8((const uint8_t *)msg, (size_t)mlen);
-  uint32_t prefix = (uint32_t)klen + (message->len ? 2 : 0);
-  tsstr *display = str_alloc(prefix + message->len);
-  for (int64_t i = 0; i < klen; i++)
-    display->units[i] = (uint8_t)kind[i];
-  if (message->len) {
-    display->units[klen] = ':';
-    display->units[klen + 1] = ' ';
-    memcpy(display->units + prefix, message->units,
-           message->len * sizeof(uint16_t));
-  }
-  free(message);
-  tserror *error = heap_alloc(sizeof *error);
-  *error = (tserror){{TSV_HEAP_ERROR}, (uint32_t)klen, display};
-  tsv value = (uintptr_t)error;
-#if !TSV_USE_JSC
-  value |= TSV_NANBOX_ERROR;
-#endif
-  tsllvm_rt_raise(value);
-}
-
 static tsstr *str_concat(tsstr *a, tsstr *b) {
   if (a->len == 0)
     return b;
@@ -364,7 +360,7 @@ static tsstr *str_concat(tsstr *a, tsstr *b) {
   return s;
 }
 
-static bool str_eq(tsstr *a, tsstr *b) {
+static bool str_eq(const tsstr *a, const tsstr *b) {
   return a == b || (a->len == b->len &&
                     memcmp(a->units, b->units, a->len * sizeof(uint16_t)) == 0);
 }
@@ -716,11 +712,14 @@ static tsstr *num_to_str(double d) {
   return str_from_ascii(buf, (size_t)n);
 }
 
+static tsv object_to_primitive(tsv v, bool string_first);
+
 static tsstr *to_string(tsv v) {
-  if (is_error(v))
-    return as_error(v)->display;
-  if (is_function(v))
-    return as_str(as_function(v)->source);
+  if (is_object(v)) {
+    v = object_to_primitive(v, true);
+    if (v == TSV_EXCEPTION)
+      return NULL;
+  }
   if (is_str(v))
     return as_str(v);
   if (is_num(v))
@@ -744,7 +743,7 @@ RT_INLINE bool truthy(tsv v) {
   }
   if (is_str(v))
     return as_str(v)->len != 0;
-  return v == TSV_TRUE || is_function(v) || is_error(v);
+  return v == TSV_TRUE || is_object(v);
 }
 
 static int32_t to_int32(double d) {
@@ -767,6 +766,8 @@ static double js_pow(double b, double e) {
     return NAN;
   return pow(b, e);
 }
+
+#include "tsllvm_objects.h"
 
 //===----------------------------------------------------------------------===//
 // Operators (compiler ABI)
@@ -791,14 +792,20 @@ tsv tsllvm_rt_check_init(tsv v, const char *name, int64_t len) {
 }
 
 RT_INLINE tsv to_primitive(tsv v) {
-  if (is_function(v))
-    return as_function(v)->source;
-  return is_error(v) ? from_str(as_error(v)->display) : v;
+  return is_object(v) ? object_to_primitive(v, false) : v;
+}
+
+static bool primitive_operands(tsv *a, tsv *b) {
+  *a = to_primitive(*a);
+  if (*a == TSV_EXCEPTION)
+    return false;
+  *b = to_primitive(*b);
+  return *b != TSV_EXCEPTION;
 }
 
 static RT_COLD tsv add_slow(tsv a, tsv b) {
-  a = to_primitive(a);
-  b = to_primitive(b);
+  if (!primitive_operands(&a, &b))
+    return TSV_EXCEPTION;
   if (is_str(a) || is_str(b)) {
     tsstr *joined = str_concat(to_string(a), to_string(b));
     return joined ? from_str(joined) : TSV_EXCEPTION;
@@ -814,6 +821,8 @@ tsv tsllvm_rt_binary_add(tsv a, tsv b) {
 
 #define NUM_BINOP(name, expr)                                                  \
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
+    if (!primitive_operands(&a, &b))                                           \
+      return TSV_EXCEPTION;                                                    \
     double x = to_number(a), y = to_number(b);                                 \
     return from_d(expr);                                                       \
   }
@@ -825,6 +834,8 @@ NUM_BINOP(exp, js_pow(x, y))
 
 #define INT_BINOP(name, expr)                                                  \
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
+    if (!primitive_operands(&a, &b))                                           \
+      return TSV_EXCEPTION;                                                    \
     int32_t x = to_int32(to_number(a));                                        \
     int32_t y = to_int32(to_number(b));                                        \
     return from_d((double)(expr));                                             \
@@ -838,8 +849,6 @@ INT_BINOP(shr, (uint32_t)x >> ((uint32_t)y & 31))
 
 /// IsLessThan: 1 true, 0 false, -1 undefined (NaN involved).
 static int less_than(tsv a, tsv b) {
-  a = to_primitive(a);
-  b = to_primitive(b);
   if (is_str(a) && is_str(b))
     return str_cmp(as_str(a), as_str(b)) < 0;
   double x = to_number(a), y = to_number(b);
@@ -848,18 +857,16 @@ static int less_than(tsv a, tsv b) {
   return x < y;
 }
 
-tsv tsllvm_rt_binary_lt(tsv a, tsv b) {
-  return from_bool(less_than(a, b) == 1);
-}
-tsv tsllvm_rt_binary_gt(tsv a, tsv b) {
-  return from_bool(less_than(b, a) == 1);
-}
-tsv tsllvm_rt_binary_le(tsv a, tsv b) {
-  return from_bool(less_than(b, a) == 0);
-}
-tsv tsllvm_rt_binary_ge(tsv a, tsv b) {
-  return from_bool(less_than(a, b) == 0);
-}
+#define REL_BINOP(name, expr)                                                  \
+  tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
+    if (!primitive_operands(&a, &b))                                           \
+      return TSV_EXCEPTION;                                                    \
+    return from_bool(expr);                                                    \
+  }
+REL_BINOP(lt, less_than(a, b) == 1)
+REL_BINOP(gt, less_than(b, a) == 1)
+REL_BINOP(le, less_than(b, a) == 0)
+REL_BINOP(ge, less_than(a, b) == 0)
 
 static bool strict_eq(tsv a, tsv b) {
   if (is_num(a) && is_num(b))
@@ -869,18 +876,18 @@ static bool strict_eq(tsv a, tsv b) {
   return a == b;
 }
 
-static bool loose_eq(tsv a, tsv b) {
+static tsv loose_eq(tsv a, tsv b) {
+  if (a == TSV_EXCEPTION || b == TSV_EXCEPTION)
+    return TSV_EXCEPTION;
   bool an = is_num(a), bn = is_num(b), as = is_str(a), bs = is_str(b);
-  if ((an && bn) || (as && bs) || (!an && !as && !bn && !bs && a == b))
-    return strict_eq(a, b);
-  bool a_nullish = a == TSV_NULL || a == TSV_UNDEFINED;
-  bool b_nullish = b == TSV_NULL || b == TSV_UNDEFINED;
+  if ((an && bn) || (as && bs) || a == b)
+    return from_bool(strict_eq(a, b));
+  bool a_nullish = nullish(a), b_nullish = nullish(b);
   if (a_nullish || b_nullish)
-    return a_nullish && b_nullish;
-  bool a_object = is_function(a) || is_error(a);
-  bool b_object = is_function(b) || is_error(b);
+    return from_bool(a_nullish && b_nullish);
+  bool a_object = is_object(a), b_object = is_object(b);
   if (a_object && b_object)
-    return false; // Object identity was checked above.
+    return TSV_FALSE;
   if (a_object)
     return loose_eq(to_primitive(a), b);
   if (b_object)
@@ -890,23 +897,36 @@ static bool loose_eq(tsv a, tsv b) {
   if (b == TSV_TRUE || b == TSV_FALSE)
     return loose_eq(a, from_d(b == TSV_TRUE));
   if ((an && bs) || (as && bn))
-    return to_number(a) == to_number(b);
-  return false;
+    return from_bool(to_number(a) == to_number(b));
+  return TSV_FALSE;
 }
 
 tsv tsllvm_rt_binary_seq(tsv a, tsv b) { return from_bool(strict_eq(a, b)); }
 tsv tsllvm_rt_binary_sne(tsv a, tsv b) { return from_bool(!strict_eq(a, b)); }
-tsv tsllvm_rt_binary_eq(tsv a, tsv b) { return from_bool(loose_eq(a, b)); }
-tsv tsllvm_rt_binary_ne(tsv a, tsv b) { return from_bool(!loose_eq(a, b)); }
+tsv tsllvm_rt_binary_eq(tsv a, tsv b) { return loose_eq(a, b); }
+tsv tsllvm_rt_binary_ne(tsv a, tsv b) {
+  tsv equal = loose_eq(a, b);
+  return equal == TSV_EXCEPTION ? equal : from_bool(equal == TSV_FALSE);
+}
 
-tsv tsllvm_rt_unary_neg(tsv a) { return from_d(-to_number(a)); }
-tsv tsllvm_rt_unary_plus(tsv a) { return is_num(a) ? a : from_d(to_number(a)); }
+tsv tsllvm_rt_unary_neg(tsv a) {
+  a = to_primitive(a);
+  return a == TSV_EXCEPTION ? a : from_d(-to_number(a));
+}
+tsv tsllvm_rt_unary_plus(tsv a) {
+  a = to_primitive(a);
+  return a == TSV_EXCEPTION || is_num(a) ? a : from_d(to_number(a));
+}
 tsv tsllvm_rt_unary_tonumeric(tsv a) { return tsllvm_rt_unary_plus(a); }
 tsv tsllvm_rt_unary_not(tsv a) { return from_bool(!truthy(a)); }
 tsv tsllvm_rt_unary_bitnot(tsv a) {
-  return from_d((double)~to_int32(to_number(a)));
+  a = to_primitive(a);
+  return a == TSV_EXCEPTION ? a : from_d((double)~to_int32(to_number(a)));
 }
-tsv tsllvm_rt_unary_tostring(tsv a) { return from_str(to_string(a)); }
+tsv tsllvm_rt_unary_tostring(tsv a) {
+  tsstr *str = to_string(a);
+  return str ? from_str(str) : TSV_EXCEPTION;
+}
 
 tsv tsllvm_rt_unary_typeof(tsv a) {
   if (is_function(a))
@@ -917,7 +937,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
     return from_str(s_string());
   if (a == TSV_TRUE || a == TSV_FALSE)
     return from_str(s_boolean());
-  if (a == TSV_NULL || is_error(a))
+  if (a == TSV_NULL || is_object(a))
     return from_str(s_object());
   return from_str(s_undefined());
 }
@@ -933,10 +953,15 @@ RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
   tsv value = tsllvm_rt_take_exception();
   CONSOLE_LINE(line);
   put_cstr(&line, "Uncaught ");
-  if (is_function(value))
-    put_inspect(&line, value);
-  else
-    put_str(&line, to_string(value));
+  if (is_error(value)) {
+    tsstr *display = to_string(value);
+    if (display)
+      put_str(&line, display);
+    else
+      put_cstr(&line, "Error");
+  } else {
+    put_plain(&line, value);
+  }
   emit_line(&line, STDERR_FILENO, 0);
   dispose_line(&line);
   _Exit(1);

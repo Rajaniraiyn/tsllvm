@@ -1,0 +1,12 @@
+console.log({a: 1, b: 'x'}, { '01': 1, 2: 2, 1: 3 });
+console.log({a: {b: {c: {d: 1}}}}, {__proto__: null}, {__proto__: null, name: 'x'});
+console.log({one: 'a lengthy string that makes the whole object longer', two: 'a second string'});
+console.log({nested: {one: 'a lengthy string that makes the whole object longer', two: 'a second string'}});
+console.log({get a() { return 3; }, set a(v) {}, set b(v) {}, get c() { return 4; }});
+const cyclic = {label: 'cycle'};
+cyclic.self = cyclic;
+console.log(cyclic);
+console.log('%s', {a: {b: 1}});
+console.log('%O', {a: {b: 1}});
+console.log({ multiline: 'a value with enough characters to present its newlines\nacross several output lines\n' });
+console.log({ constructor: function Unrelated() {}, value: 1 });
