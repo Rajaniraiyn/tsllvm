@@ -928,6 +928,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 // Uncaught exceptions
 //===----------------------------------------------------------------------===//
 
+#ifndef TSLLVM_CONSOLE_COMPILER
 RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
   tsv value = tsllvm_rt_take_exception();
   CONSOLE_LINE(line);
@@ -945,7 +946,8 @@ RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
 // Entry point
 //===----------------------------------------------------------------------===//
 
-#ifndef TSLLVM_CONSOLE_COMPILER
+void tsllvm_rt_flush_native_stdio(void) { fflush(NULL); }
+
 extern void tsjs_main(void);
 
 int main(void) {

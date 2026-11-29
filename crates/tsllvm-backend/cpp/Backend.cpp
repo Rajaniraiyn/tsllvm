@@ -26,6 +26,7 @@
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Metadata.h"
@@ -425,6 +426,16 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   }
   if (llvm::Linker::linkModules(*mod, std::move(program)))
     return fail(error, "linking the runtime failed");
+  if (opts.flags & TsllvmFlushNativeStdio) {
+    // Constructors in explicitly linked native inputs can buffer stdio
+    // output before main. Publish it before the first direct console write.
+    auto *main = mod->getFunction("main");
+    auto *flush = mod->getFunction("tsllvm_rt_flush_native_stdio");
+    if (!main || main->isDeclaration() || !flush)
+      return fail(error, "missing runtime entry points for native stdio");
+    llvm::IRBuilder<> entry(&main->getEntryBlock().front());
+    entry.CreateCall(flush);
+  }
   llvm::internalizeModule(
       *mod, [](const llvm::GlobalValue &gv) { return gv.getName() == "main"; });
 

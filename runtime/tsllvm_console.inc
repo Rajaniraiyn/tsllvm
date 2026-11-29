@@ -435,6 +435,8 @@ static size_t encode_units(const uint16_t *units, size_t len, char *bytes,
   return k;
 }
 
+#ifndef TSLLVM_CONSOLE_COMPILER
+
 // The host stream receives one complete record. Retry interrupted or partial
 // writes so the next console call cannot overtake this record.
 __attribute__((always_inline)) void
@@ -491,8 +493,6 @@ static void emit_units(const uint16_t *units, size_t len, int32_t fd,
 static void emit_line(const console_line *line, int32_t fd, size_t indent) {
   emit_units(line->units, line->len, fd, indent);
 }
-
-#ifndef TSLLVM_CONSOLE_COMPILER
 
 // These hold JS-visible console state. Formatting and argument storage belong
 // to each call. The runtime currently runs one JS isolate per process.
