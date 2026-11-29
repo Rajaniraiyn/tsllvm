@@ -10,7 +10,8 @@ func.func @bad_operand(%x: i32) {
 // -----
 
 func.func @bad_kind(%x: !dyn.value) {
-  // expected-error @+1 {{expected .*BinaryKind}}
+  // expected-error @+2 {{expected ::tsllvm::dyn::BinaryKind to be one of}}
+  // expected-error @+1 {{failed to parse Dyn_BinaryKindAttr parameter 'value'}}
   %r = dyn.binary frobnicate %x, %x
   return
 }
@@ -18,7 +19,8 @@ func.func @bad_kind(%x: !dyn.value) {
 // -----
 
 func.func @bad_unary(%x: !dyn.value) {
-  // expected-error @+1 {{expected .*UnaryKind}}
+  // expected-error @+2 {{expected ::tsllvm::dyn::UnaryKind to be one of}}
+  // expected-error @+1 {{failed to parse Dyn_UnaryKindAttr parameter 'value'}}
   %r = dyn.unary sqrt %x
   return
 }
@@ -26,7 +28,8 @@ func.func @bad_unary(%x: !dyn.value) {
 // -----
 
 func.func @bad_error_kind() {
-  // expected-error @+1 {{expected .*ErrorKind}}
+  // expected-error @+2 {{expected ::tsllvm::dyn::ErrorKind to be one of}}
+  // expected-error @+1 {{failed to parse Dyn_ErrorKindAttr parameter 'value'}}
   dyn.throw_error UnknownError, "boom"
 }
 

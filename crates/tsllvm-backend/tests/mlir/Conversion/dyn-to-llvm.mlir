@@ -49,7 +49,8 @@ func.func @throws() {
   dyn.throw_error ReferenceError, "x is not defined"
 }
 
-// CHECK-LABEL: llvm.func @is_nullish(%[[VALUE:.*]]: i64) -> i1
+// CHECK-LABEL: llvm.func @is_nullish
+// CHECK-SAME: (%[[VALUE:.*]]: i64) -> i1
 func.func @is_nullish(%value: !dyn.value) -> i1 {
   // CHECK: %[[NULL:.*]] = llvm.mlir.constant(-1688849860263935 : i64)
   // CHECK: %[[IS_NULL:.*]] = llvm.icmp "eq" %[[VALUE]], %[[NULL]]
