@@ -1,1 +1,6 @@
 # Passing Test262 execution variants
+language/comments/hashbang/line-terminator-carriage-return.js:sloppy
+language/comments/hashbang/line-terminator-line-separator.js:sloppy
+language/comments/hashbang/line-terminator-paragraph-separator.js:sloppy
+language/comments/hashbang/module.js:module
+language/comments/hashbang/not-empty.js:sloppy

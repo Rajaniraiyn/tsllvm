@@ -4,9 +4,6 @@ on:
   schedule:
     - cron: '23 4 * * 1'
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/test262-exec.yml'
 
 permissions:
   contents: read
