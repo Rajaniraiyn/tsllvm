@@ -68,6 +68,7 @@ pub fn emit_module<'a>(program: &'a Program<'a>, scoping: &Scoping) -> Result<St
         bindings: HashMap::new(),
         globals: Vec::new(),
         decl_ends: HashMap::new(),
+        erased_scopes: Default::default(),
     };
     cx.collect(program)?;
     cx.emit(program)
@@ -80,6 +81,8 @@ struct Module<'a, 's> {
     globals: Vec<String>,
     /// End offset of each variable's declarator (after its initializer).
     decl_ends: HashMap<SymbolId, u32>,
+    /// Scopes of erased declarations (TS overload signatures, `declare`).
+    erased_scopes: std::collections::HashSet<ScopeId>,
 }
 
 fn sanitize(name: &str) -> String {
@@ -145,6 +148,9 @@ impl<'a, 's> Module<'a, 's> {
                 continue;
             }
             let owner_scope = self.owner_scope(sym);
+            if self.erased_scopes.contains(&owner_scope) {
+                continue;
+            }
             let Some(&owner) = fn_index.get(&owner_scope) else {
                 return unsupported(
                     self.scoping.symbol_span(sym),
@@ -213,6 +219,9 @@ impl<'a, 's> Module<'a, 's> {
                 }
                 if f.declare || f.body.is_none() {
                     // TypeScript overload signatures and ambient declarations.
+                    if let Some(scope) = f.scope_id.get() {
+                        self.erased_scopes.insert(scope);
+                    }
                     return Ok(());
                 }
                 if f.generator || f.r#async {
