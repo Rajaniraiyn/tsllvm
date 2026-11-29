@@ -13,6 +13,8 @@ test("distinguishes explicit compiler rejections from failures and interruptions
     category: "compile-unsupported", phase: "compile", construct: "array literals",
   });
   assert.equal(classify(outcome({ code: 2, stderr }), "compile")?.category, "fail");
+  const panic = Buffer.from("thread 'main' panicked at driver.rs:101:3:\nassertion failed");
+  assert.equal(classify(outcome({ code: 101, stderr: panic }), "compile")?.category, "crash");
   assert.equal(classify(outcome({ code: 1, stderr }), "node")?.category, "fail");
   assert.equal(classify(outcome({ code: null }), "native")?.category, "crash");
   assert.equal(classify(outcome({ code: null, timedOut: true }), "compile")?.category, "timeout");

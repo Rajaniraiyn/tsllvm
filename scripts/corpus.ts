@@ -23,6 +23,8 @@ export function classify(outcome: Outcome, phase: Phase): Verdict | undefined {
   if (outcome.truncated) return { category: "fail", phase, detail: "output exceeded the limit" };
   if (phase === "native" || outcome.code === 0) return;
   const stderr = outcome.stderr.toString().trim();
+  if (phase === "compile" && outcome.code === 101 && /^thread .* panicked at /m.test(stderr))
+    return { category: "crash", phase, detail: stderr };
   const construct = phase === "compile" && outcome.code === 1
     ? /^.*:\d+:\d+: not supported yet: (.+)$/m.exec(stderr)?.[1]
     : undefined;
@@ -56,12 +58,12 @@ export async function stage(c: Program, cwd: string, upstream: Map<string, Buffe
   }
   if (!upstream.has(c.entry)) {
     const contents = await readFile(join(ROOT, "conformance/corpus", c.entry));
-    const parts = (c.scripts ?? []).map((path) => {
+    const parts = (c.scripts ?? []).flatMap((path) => {
       const bytes = upstream.get(path);
       if (!bytes) throw new Error(`missing pinned script ${path} for ${c.id}`);
-      return bytes;
+      return [bytes, Buffer.from("\n;\n")];
     });
-    await writeFile(join(cwd, c.entry), Buffer.concat([...parts, contents].flatMap((part) => [part, Buffer.from("\n")])));
+    await writeFile(join(cwd, c.entry), Buffer.concat([...parts, contents]));
   }
 }
 
@@ -75,14 +77,15 @@ async function execute(c: Program, cwd: string, compiler: string): Promise<CaseR
     timeoutMs: 5_000,
   };
   const entry = join(cwd, c.entry);
-  const want = await run([process.execPath, entry, ...c.args ?? []], options);
+  const args = c.args ?? [];
+  const want = await run([process.execPath, entry, ...args], options);
   const oracleIssue = classify(want, "node");
   if (oracleIssue) return { ...identity, ...oracleIssue };
   const executable = join(cwd, ".tsllvm-program");
   const built = await run([compiler, "build", entry, "-o", executable], { ...options, timeoutMs: 20_000 });
   const compileIssue = classify(built, "compile");
   if (compileIssue) return { ...identity, ...compileIssue };
-  const got = await run([executable, ...c.args ?? []], options);
+  const got = await run([executable, ...args], options);
   const verdict = classify(got, "native") ?? compare(want, got);
   return {
     ...identity,
