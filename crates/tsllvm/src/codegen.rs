@@ -132,7 +132,16 @@ impl<'a, 's> Module<'a, 's> {
 
         for sym in self.scoping.symbol_ids() {
             let flags = self.scoping.symbol_flags(sym);
-            if flags.is_function() || !flags.is_variable() {
+            if flags.is_function() {
+                if flags.is_variable() {
+                    return unsupported(
+                        self.scoping.symbol_span(sym),
+                        "a variable with the same name as a function declaration",
+                    );
+                }
+                continue;
+            }
+            if !flags.is_variable() {
                 continue;
             }
             let owner_scope = self.owner_scope(sym);
@@ -147,7 +156,10 @@ impl<'a, 's> Module<'a, 's> {
             // Unknown (e.g. parameters): u32::MAX forces a check for lexicals.
             let decl_end = self.decl_ends.get(&sym).copied().unwrap_or(u32::MAX);
             let name = sanitize(self.scoping.symbol_name(sym));
-            let binding = if owner == 0 {
+            // Only true script-scope bindings are globals (visible to other
+            // functions); block-scoped bindings in the script body are locals
+            // of the main function.
+            let binding = if owner == 0 && self.scoping.symbol_scope_id(sym) == root {
                 let g = format!("g_{name}_{}", sym.index());
                 self.globals.push(g.clone());
                 Binding::Global {
@@ -199,11 +211,27 @@ impl<'a, 's> Module<'a, 's> {
                 if !top {
                     return unsupported(f.span, "function declarations inside blocks");
                 }
+                if f.declare || f.body.is_none() {
+                    // TypeScript overload signatures and ambient declarations.
+                    return Ok(());
+                }
                 if f.generator || f.r#async {
                     return unsupported(f.span, "generators and async functions");
                 }
                 let id = f.id.as_ref().expect("declarations are named");
                 let sym = id.symbol_id.get().expect("semantic ran");
+                // A later declaration of the same name replaces the earlier
+                // body (FunctionDeclarationInstantiation). The earlier one is
+                // still emitted, under a private name, and dropped as dead code.
+                if let Some(Binding::Func { symbol, .. }) = self.bindings.get(&sym) {
+                    let old = symbol.clone();
+                    let dead = format!("{old}_shadowed{}", self.fns.len());
+                    for f in &mut self.fns {
+                        if f.symbol == old {
+                            f.symbol = dead.clone();
+                        }
+                    }
+                }
                 if self.scoping.symbol_is_mutated(sym) {
                     return unsupported(f.span, "reassigning a function declaration");
                 }
@@ -229,6 +257,9 @@ impl<'a, 's> Module<'a, 's> {
                 Ok(())
             }
             Statement::VariableDeclaration(d) => {
+                if d.declare {
+                    return unsupported(d.span, "ambient (`declare`) variables");
+                }
                 self.collect_decl(d);
                 Ok(())
             }
@@ -348,7 +379,8 @@ impl<'a, 's> Module<'a, 's> {
         }
         for (sym, b) in &owned {
             if let Binding::Local { slot, lexical, .. } = b {
-                if let Some(i) = params.iter().position(|p| p == sym) {
+                // With duplicate parameter names the last one wins.
+                if let Some(i) = params.iter().rposition(|p| p == sym) {
                     g.line(format!("dyn.store %arg{i}, {slot}"));
                 } else {
                     let v = if *lexical { g.hole() } else { g.undefined() };
@@ -479,8 +511,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     fn truthy(&mut self, a: &str) -> String {
         self.op(format!("dyn.truthy {a}"))
     }
+    /// Throw a built-in error. This ends the block; anything emitted after it
+    /// lands in an unreachable block.
     fn throw(&mut self, kind: &str, msg: &str) {
-        self.line(format!(
+        self.term(format!(
             "dyn.throw_error {}, {}",
             mlir_str(kind.as_bytes()),
             mlir_str(msg.as_bytes())
@@ -546,6 +580,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 "undefined" => self.undefined(),
                 "NaN" => self.number(f64::NAN),
                 "Infinity" => self.number(f64::INFINITY),
+                name if is_host_global(name) => {
+                    return unsupported(id.span, &format!("the global `{name}`"));
+                }
                 name => {
                     self.throw("ReferenceError", &format!("{name} is not defined"));
                     self.undefined()
@@ -618,6 +655,31 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn stmt(&mut self, s: &Statement<'_>) -> Result<()> {
         let labels = std::mem::take(&mut self.pending_labels);
+        let is_loop = matches!(
+            s,
+            Statement::WhileStatement(_)
+                | Statement::DoWhileStatement(_)
+                | Statement::ForStatement(_)
+        );
+        if !labels.is_empty()
+            && !is_loop
+            && !matches!(
+                s,
+                Statement::BlockStatement(_) | Statement::LabeledStatement(_)
+            )
+        {
+            // Any labeled statement is a `break` target (ECMA-262 14.13).
+            let exit = self.block();
+            self.targets.push(LoopTarget {
+                labels,
+                brk: exit.clone(),
+                cont: None,
+            });
+            self.stmt(s)?;
+            self.targets.pop();
+            self.start(&exit);
+            return Ok(());
+        }
         match s {
             Statement::EmptyStatement(_) | Statement::DebuggerStatement(_) => Ok(()),
             Statement::FunctionDeclaration(_) => Ok(()), // hoisted, emitted separately
@@ -740,7 +802,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                         .rev()
                         .find(|t| t.labels.iter().any(|x| x == l.name.as_str())),
                 };
-                let dest = target.expect("syntax checked").brk.clone();
+                let Some(dest) = target.map(|t| t.brk.clone()) else {
+                    return unsupported(b.span, "this break target");
+                };
                 self.term(format!("cf.br {dest}"));
                 Ok(())
             }
@@ -753,7 +817,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                         .rev()
                         .find(|t| t.labels.iter().any(|x| x == l.name.as_str())),
                 };
-                let dest = target.and_then(|t| t.cont.clone()).expect("syntax checked");
+                let Some(dest) = target.and_then(|t| t.cont.clone()) else {
+                    return unsupported(c.span, "this continue target");
+                };
                 self.term(format!("cf.br {dest}"));
                 Ok(())
             }
@@ -975,9 +1041,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn unary_expr(&mut self, u: &UnaryExpression<'_>) -> Result<String> {
         if u.operator == UnaryOperator::Typeof
-            && let Expression::Identifier(id) = &u.argument
+            && let Expression::Identifier(id) = unwrap(&u.argument)
         {
             match self.resolve(id) {
+                None if is_host_global(id.name.as_str()) => {
+                    return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
+                }
                 None if !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity") => {
                     return Ok(self.string(b"undefined"));
                 }
@@ -1058,8 +1127,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
 
         // console.log / info / debug -> stdout
-        if let Expression::StaticMemberExpression(m) = &c.callee {
-            if let Expression::Identifier(obj) = &m.object
+        let callee = unwrap(&c.callee);
+        if let Expression::StaticMemberExpression(m) = callee {
+            if let Expression::Identifier(obj) = unwrap(&m.object)
                 && obj.name.as_str() == "console"
                 && self.resolve(obj).is_none()
                 && matches!(m.property.name.as_str(), "log" | "info" | "debug")
@@ -1071,7 +1141,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return unsupported(c.span, "method calls");
         }
 
-        let Expression::Identifier(id) = &c.callee else {
+        let Expression::Identifier(id) = callee else {
             return unsupported(c.span, "calling computed values");
         };
         let Some((_, Binding::Func { symbol, arity })) = self.resolve(id) else {
@@ -1130,4 +1200,54 @@ fn expression_name(e: &Expression<'_>) -> &'static str {
         | Expression::PrivateFieldExpression(_) => "property access",
         _ => "this expression",
     }
+}
+
+/// Strip grouping parentheses and erased TypeScript wrappers. Grouping does
+/// not apply GetValue, so `typeof (x)` and `(f)()` behave like `typeof x`
+/// and `f()` (ECMA-262 13.2.9).
+fn unwrap<'b, 'a>(mut e: &'b Expression<'a>) -> &'b Expression<'a> {
+    loop {
+        e = match e {
+            Expression::ParenthesizedExpression(p) => &p.expression,
+            Expression::TSAsExpression(t) => &t.expression,
+            Expression::TSSatisfiesExpression(t) => &t.expression,
+            Expression::TSNonNullExpression(t) => &t.expression,
+            Expression::TSTypeAssertion(t) => &t.expression,
+            Expression::TSInstantiationExpression(t) => &t.expression,
+            _ => return e,
+        };
+    }
+}
+
+/// Global bindings a Node.js host provides that tsllvm doesn't implement yet.
+/// An unresolved reference to one of these is a compile error rather than a
+/// ReferenceError, because in Node it would resolve.
+fn is_host_global(name: &str) -> bool {
+    matches!(
+        name,
+        // ECMA-262 global object properties and intrinsics
+        "globalThis" | "Object" | "Function" | "Array" | "Number" | "parseFloat" | "parseInt"
+            | "Boolean" | "String" | "Symbol" | "Date" | "Promise" | "RegExp" | "Error"
+            | "AggregateError" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError"
+            | "TypeError" | "URIError" | "JSON" | "Math" | "Intl" | "ArrayBuffer" | "Atomics"
+            | "Uint8Array" | "Int8Array" | "Uint16Array" | "Int16Array" | "Uint32Array"
+            | "Int32Array" | "Float16Array" | "Float32Array" | "Float64Array"
+            | "Uint8ClampedArray" | "BigUint64Array" | "BigInt64Array" | "DataView" | "Map"
+            | "BigInt" | "Set" | "WeakMap" | "WeakSet" | "Proxy" | "Reflect"
+            | "FinalizationRegistry" | "WeakRef" | "decodeURI" | "decodeURIComponent"
+            | "encodeURI" | "encodeURIComponent" | "escape" | "unescape" | "eval" | "isFinite"
+            | "isNaN" | "Iterator" | "SharedArrayBuffer" | "DisposableStack"
+            | "AsyncDisposableStack" | "SuppressedError" | "WebAssembly"
+            // Node.js and web-platform globals
+            | "console" | "process" | "Buffer" | "global" | "require" | "module" | "exports"
+            | "__filename" | "__dirname" | "setTimeout" | "clearTimeout" | "setInterval"
+            | "clearInterval" | "setImmediate" | "clearImmediate" | "queueMicrotask"
+            | "structuredClone" | "fetch" | "URL" | "URLSearchParams" | "TextEncoder"
+            | "TextDecoder" | "AbortController" | "AbortSignal" | "Event" | "EventTarget"
+            | "performance" | "crypto" | "navigator" | "atob" | "btoa" | "Blob" | "File"
+            | "FormData" | "Headers" | "Request" | "Response" | "WebSocket"
+            | "BroadcastChannel" | "MessageChannel" | "MessagePort" | "MessageEvent"
+            | "DOMException" | "ReadableStream" | "WritableStream" | "TransformStream"
+            | "CompressionStream" | "DecompressionStream" | "CustomEvent" | "Navigator"
+    )
 }

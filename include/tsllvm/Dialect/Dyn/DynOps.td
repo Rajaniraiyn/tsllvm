@@ -136,8 +136,8 @@ def Dyn_PrintOp : Dyn_Op<"print"> {
   let assemblyFormat = "`(` $args `)` attr-dict";
 }
 
-def Dyn_ThrowErrorOp : Dyn_Op<"throw_error"> {
-  let summary = "Throw a new built-in error (currently: uncaught, exits)";
+def Dyn_ThrowErrorOp : Dyn_Op<"throw_error", [Terminator]> {
+  let summary = "Throw a new built-in error (currently always uncaught: exits)";
   let arguments = (ins StrAttr:$kind, StrAttr:$message);
   let assemblyFormat = "$kind `,` $message attr-dict";
 }
