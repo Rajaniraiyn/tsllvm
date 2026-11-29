@@ -7,11 +7,28 @@ pub(super) fn simple_parameters(params: &FormalParameters<'_>) -> bool {
         })
 }
 
+pub(super) fn observed_rest<'p, 'a>(
+    params: &'p FormalParameters<'a>,
+    scoping: &Scoping,
+) -> Option<&'p BindingPattern<'a>> {
+    let pattern = &params.rest.as_ref()?.rest.argument;
+    if let BindingPattern::BindingIdentifier(id) = pattern
+        && scoping.symbol_is_unused(id.symbol_id.get().expect("semantic ran"))
+    {
+        return None;
+    }
+    Some(pattern)
+}
+
 pub(super) fn has_parameter_expressions(params: &FormalParameters<'_>) -> bool {
     params
         .items
         .iter()
         .any(|param| param.initializer.is_some() || has_binding_expressions(&param.pattern))
+        || params
+            .rest
+            .as_ref()
+            .is_some_and(|rest| has_binding_expressions(&rest.rest.argument))
 }
 
 fn has_binding_expressions(pattern: &BindingPattern<'_>) -> bool {
@@ -20,11 +37,17 @@ fn has_binding_expressions(pattern: &BindingPattern<'_>) -> bool {
         BindingPattern::ObjectPattern(pattern) => pattern.properties.iter().any(|property| {
             property.key.as_expression().is_some() || has_binding_expressions(&property.value)
         }),
-        BindingPattern::ArrayPattern(pattern) => pattern
-            .elements
-            .iter()
-            .flatten()
-            .any(has_binding_expressions),
+        BindingPattern::ArrayPattern(pattern) => {
+            pattern
+                .elements
+                .iter()
+                .flatten()
+                .any(has_binding_expressions)
+                || pattern
+                    .rest
+                    .as_ref()
+                    .is_some_and(|rest| has_binding_expressions(&rest.argument))
+        }
         BindingPattern::BindingIdentifier(_) => false,
     }
 }
@@ -39,6 +62,10 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn initialize_parameters(&mut self, params: &FormalParameters<'_>) -> Result<()> {
         for param in &params.items {
             self.reset_pattern(&param.pattern);
+        }
+        let rest = observed_rest(params, self.m.scoping);
+        if let Some(rest) = rest {
+            self.reset_pattern(rest);
         }
         for (i, param) in params.items.iter().enumerate() {
             let arg = format!("%arg{i}");
@@ -58,11 +85,21 @@ impl FnGen<'_, '_, '_> {
             self.bind_pattern(
                 &param.pattern,
                 &value,
-                "destructuring parameters",
                 PatternOrigin::Parameter {
                     has_default: param.initializer.is_some(),
                 },
             )?;
+        }
+        if let Some(rest) = rest {
+            let start = params.items.len();
+            let array = self.checked_object_op(format!("dyn.rest %args, %argc, {start}"));
+            self.flow.new_object(self.value_flow(&array));
+            self.flow.seed(self.value_flow(&array), Fact::Array);
+            self.flow.write_array_element(
+                self.value_flow(&array),
+                Flow::AllArguments(self.function_id(self.idx)),
+            );
+            self.bind_pattern(rest, &array, PatternOrigin::Nested)?;
         }
         Ok(())
     }
@@ -114,7 +151,6 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         pattern: &BindingPattern<'_>,
         value: &str,
-        context: &str,
         origin: PatternOrigin<'_, '_>,
     ) -> Result<()> {
         match pattern {
@@ -128,7 +164,7 @@ impl FnGen<'_, '_, '_> {
                     .map(|name| name.as_str())
                     .unwrap_or("");
                 let value = self.default_value(value, Some(&p.right), name)?;
-                self.bind_pattern(&p.left, &value, context, origin)?;
+                self.bind_pattern(&p.left, &value, origin)?;
             }
             BindingPattern::ObjectPattern(p) => {
                 let first = p.properties.first();
@@ -148,16 +184,28 @@ impl FnGen<'_, '_, '_> {
                 for prop in &p.properties {
                     let key = self.static_or_computed_key(&prop.key)?;
                     let item = self.object_get(value, &key, prop.span);
-                    self.bind_pattern(&prop.value, &item, context, PatternOrigin::Nested)?;
+                    self.bind_pattern(&prop.value, &item, PatternOrigin::Nested)?;
                     excluded.push(key);
                 }
                 if let Some(rest) = &p.rest {
                     let copy = self.copy_data_properties(None, value, &excluded);
-                    self.bind_pattern(&rest.argument, &copy, context, PatternOrigin::Nested)?;
+                    self.bind_pattern(&rest.argument, &copy, PatternOrigin::Nested)?;
                 }
             }
             BindingPattern::ArrayPattern(p) => {
-                return unsupported(p.span, &format!("array {context} (iterator protocol)"));
+                self.with_pattern_iterator(value, origin, |compiler, record| {
+                    for element in &p.elements {
+                        let item = compiler.iterator_step(record, element.is_some());
+                        if let Some(element) = element {
+                            compiler.bind_pattern(element, &item, PatternOrigin::Nested)?;
+                        }
+                    }
+                    if let Some(rest) = &p.rest {
+                        let array = compiler.iterator_collect(record);
+                        compiler.bind_pattern(&rest.argument, &array, PatternOrigin::Nested)?;
+                    }
+                    Ok(())
+                })?;
             }
         }
         Ok(())
@@ -195,10 +243,15 @@ impl FnGen<'_, '_, '_> {
         value: &str,
         origin: PatternOrigin<'_, '_>,
     ) -> Result<()> {
-        if let AssignmentTarget::ObjectAssignmentTarget(pattern) = target {
-            return self.assign_object(pattern, value, origin);
+        match target {
+            AssignmentTarget::ObjectAssignmentTarget(pattern) => {
+                self.assign_object(pattern, value, origin)
+            }
+            AssignmentTarget::ArrayAssignmentTarget(pattern) => {
+                self.assign_array(pattern, value, origin)
+            }
+            _ => self.assign_target_from(target, None, |_, _| Ok(value.into())),
         }
-        self.assign_target_from(target, None, |_, _| Ok(value.into()))
     }
 
     // For a member target the reference (including the key expression) is
@@ -230,13 +283,43 @@ impl FnGen<'_, '_, '_> {
                 AssignmentTarget::ObjectAssignmentTarget(pattern) => {
                     self.assign_object(pattern, &value, PatternOrigin::Nested)
                 }
-                AssignmentTarget::ArrayAssignmentTarget(pattern) => unsupported(
-                    pattern.span,
-                    "array destructuring assignments (iterator protocol)",
-                ),
+                AssignmentTarget::ArrayAssignmentTarget(pattern) => {
+                    self.assign_array(pattern, &value, PatternOrigin::Nested)
+                }
                 _ => unsupported(target.span(), "this destructuring assignment target"),
             }
         }
+    }
+
+    fn assign_array(
+        &mut self,
+        pattern: &ArrayAssignmentTarget<'_>,
+        value: &str,
+        origin: PatternOrigin<'_, '_>,
+    ) -> Result<()> {
+        self.with_pattern_iterator(value, origin, |compiler, record| {
+            for element in &pattern.elements {
+                let Some(element) = element else {
+                    compiler.iterator_step(record, false);
+                    continue;
+                };
+                let (target, init) = match element {
+                    AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(target) => {
+                        (&target.binding, Some(&target.init))
+                    }
+                    target => (target.to_assignment_target(), None),
+                };
+                compiler.assign_target_from(target, init, |compiler, _| {
+                    Ok(compiler.iterator_step(record, true))
+                })?;
+            }
+            if let Some(rest) = &pattern.rest {
+                compiler.assign_target_from(&rest.target, None, |compiler, _| {
+                    Ok(compiler.iterator_collect(record))
+                })?;
+            }
+            Ok(())
+        })
     }
 
     fn assign_object(

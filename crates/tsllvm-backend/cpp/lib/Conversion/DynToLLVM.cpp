@@ -12,11 +12,14 @@
 #include "mlir/Conversion/FuncToLLVM/ConvertFuncToLLVM.h"
 #include "mlir/Conversion/LLVMCommon/ConversionTarget.h"
 #include "mlir/Conversion/LLVMCommon/TypeConverter.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
+#include "mlir/IR/Dominance.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
+#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 
 #include "mlir/Transforms/DialectConversion.h"
@@ -26,6 +29,7 @@
 
 namespace tsllvm {
 #define GEN_PASS_DEF_DYNTOLLVM
+#define GEN_PASS_DEF_SPLITSUSPENSIONS
 #include "tsllvm/Conversion/Passes.h.inc"
 } // namespace tsllvm
 
@@ -408,6 +412,10 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "ClosureLowering.inc"
 #include "ObjectLowering.inc"
 
+#include "IteratorLowering.inc"
+#include "SplitSuspensions.inc"
+#include "SuspensionLowering.inc"
+
 #include "ArrayLowering.inc"
 #include "RegExpLowering.inc"
 
@@ -419,6 +427,10 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
 
   void runOnOperation() override {
     ModuleOp module = getOperation();
+    if (failed(splitSuspensions(module))) {
+      signalPassFailure();
+      return;
+    }
     MLIRContext *ctx = &getContext();
 
     LLVMTypeConverter converter(ctx);
@@ -466,6 +478,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
              CallLowering<dyn::InvokeOp>, CallLowering<dyn::ConstructOp>,
              ArgLowering>(converter, ctx, rt);
     addObjectLowering(patterns, converter, ctx, rt);
+    addIteratorLowering(patterns, converter, ctx, rt);
+    addSuspensionLowering(patterns, converter, ctx, rt);
     addClassLowering(patterns, converter, ctx, rt);
     patterns.add<ConsoleStatusLowering>(converter, ctx, rt);
     patterns.add<CopyDataPropertiesLowering, ArgumentsNewLowering,
@@ -492,4 +506,8 @@ private:
 
 std::unique_ptr<Pass> tsllvm::createDynToLLVM(bool useJscEncoding) {
   return std::make_unique<DynToLLVMPass>(useJscEncoding);
+}
+
+std::unique_ptr<Pass> tsllvm::createSplitSuspensions() {
+  return std::make_unique<SplitSuspensionsPass>();
 }

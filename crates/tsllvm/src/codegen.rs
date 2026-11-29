@@ -19,7 +19,10 @@ mod closures;
 mod commonjs;
 use classes::{ClassContext, Classes, PropertyReference};
 mod exceptions;
+mod generator_fusion;
+mod generators;
 pub(crate) mod intrinsics;
+mod iterators;
 mod modules;
 mod namespaces;
 mod objects;
@@ -209,16 +212,6 @@ impl Module<'_, '_> {
                     return unsupported(p.span, "TypeScript constructor parameter properties");
                 }
             }
-            if let Some(rest) = &formals.rest {
-                // An unused identifier neither observes nor binds any of the
-                // elements. The caller still evaluates every supplied argument.
-                let BindingPattern::BindingIdentifier(id) = &rest.rest.argument else {
-                    return unsupported(rest.span, "destructuring rest parameters");
-                };
-                if !self.scoping.symbol_is_unused(id.symbol_id.get().unwrap()) {
-                    return unsupported(rest.span, "observable rest parameters (array support)");
-                }
-            }
             if patterns::simple_parameters(formals) {
                 for p in &formals.items {
                     let BindingPattern::BindingIdentifier(id) = &p.pattern else {
@@ -262,7 +255,7 @@ impl Module<'_, '_> {
             signature.push("%field_key: !dyn.value".into());
         }
         signature.extend((0..arg_count).map(|i| format!("%arg{i}: !dyn.value")));
-        if info.owns_arguments() {
+        if info.takes_argument_vector(self.scoping) {
             signature.extend(["%args: !dyn.args".into(), "%argc: i64".into()]);
         }
         let is_main = idx == 0 && self.linked.is_none();
@@ -362,6 +355,9 @@ impl Module<'_, '_> {
             }
         }
 
+        if info.is_generator() {
+            g.generator_start();
+        }
         match info.node {
             FunctionNode::Script if self.linked.is_some() => g.linked_body(&program.body)?,
             FunctionNode::Script => g.function_body(&program.body)?,
@@ -415,7 +411,7 @@ impl Module<'_, '_> {
                 args.push(format!("%a{i}"));
             }
             let mut types = vec!["!dyn.value"; args.len()];
-            if info.owns_arguments() {
+            if info.takes_argument_vector(self.scoping) {
                 args.extend(["%args".into(), "%argc".into()]);
                 types.extend(["!dyn.args", "i64"]);
             }
@@ -438,6 +434,7 @@ struct LoopTarget {
     cont: Option<String>,
     unlabeled_break: bool,
     finally_depth: usize,
+    close_on_break: bool,
 }
 
 struct FnGen<'m, 'a, 's> {
@@ -909,7 +906,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 .take_while(|p| p.initializer.is_none())
                 .count()
         });
-        let ordinary = matches!(f.node, FunctionNode::Ordinary(_)) && f.method_source.is_none();
+        let ordinary = matches!(f.node, FunctionNode::Ordinary(_))
+            && !f.is_generator()
+            && f.method_source.is_none();
         let value = self.op(format!(
             "dyn.closure @{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({}) -> !dyn.value",
             f.symbol,
@@ -918,6 +917,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             captures.join(", "),
             types.join(", ")
         ));
+        let value = if f.is_generator() {
+            self.op(format!("dyn.generator.function {value}"))
+        } else {
+            value
+        };
         self.flow.seed(
             self.value_flow(&value),
             Fact::Function(self.function_id(target)),
@@ -981,6 +985,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 | Statement::DoWhileStatement(_)
                 | Statement::ForStatement(_)
                 | Statement::ForInStatement(_)
+                | Statement::ForOfStatement(_)
         );
         if !labels.is_empty()
             && !is_loop
@@ -999,6 +1004,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 cont: None,
                 unlabeled_break: false,
                 finally_depth: self.finalizers.len(),
+                close_on_break: false,
             });
             self.stmt(s)?;
             self.targets.pop();
@@ -1041,6 +1047,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     cont: None,
                     unlabeled_break: false,
                     finally_depth: self.finalizers.len(),
+                    close_on_break: false,
                 });
                 self.stmts(&b.body)?;
                 self.targets.pop();
@@ -1098,6 +1105,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             Statement::ForStatement(f) => self.for_loop(f, labels),
             Statement::ForInStatement(f) => self.for_in(f, labels),
+            Statement::ForOfStatement(f) => self.for_of(f, labels),
             Statement::LabeledStatement(l) => {
                 let mut labels = labels;
                 labels.push(l.label.name.as_str().to_string());
@@ -1134,9 +1142,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                         .rev()
                         .find(|t| t.labels.iter().any(|x| x == l.name.as_str())),
                 };
-                let Some((dest, depth)) =
-                    target.and_then(|t| Some((t.cont.clone()?, t.finally_depth)))
-                else {
+                let Some((dest, depth)) = target.and_then(|t| {
+                    Some((
+                        t.cont.clone()?,
+                        t.finally_depth + usize::from(t.close_on_break),
+                    ))
+                }) else {
                     return unsupported(c.span, "this continue target");
                 };
                 self.complete(Completion::Jump { dest, depth }, None);
@@ -1259,6 +1270,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             cont: Some(cont.into()),
             unlabeled_break: true,
             finally_depth: self.finalizers.len(),
+            close_on_break: false,
         });
         self.stmt(body)?;
         self.targets.pop();
@@ -1280,21 +1292,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     } else {
                         self.expr(init)?
                     };
-                    self.bind_pattern(
-                        &decl.id,
-                        &v,
-                        "destructuring declarations",
-                        PatternOrigin::Expression(init),
-                    )?;
+                    self.bind_pattern(&decl.id, &v, PatternOrigin::Expression(init))?;
                 }
                 None if d.kind == VariableDeclarationKind::Let => {
                     let u = self.undefined();
-                    self.bind_pattern(
-                        &decl.id,
-                        &u,
-                        "destructuring declarations",
-                        PatternOrigin::Nested,
-                    )?;
+                    self.bind_pattern(&decl.id, &u, PatternOrigin::Nested)?;
                 }
                 None => {}
             }
@@ -1426,6 +1428,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(if u.prefix { new } else { old })
             }
             Expression::AssignmentExpression(a) => self.assign(a),
+            Expression::YieldExpression(node) => self.yield_expression(node),
             Expression::CallExpression(c) => {
                 let value = self.call(c)?;
                 Ok(self.hint_value(value, c.span))
@@ -1609,12 +1612,15 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if c.optional {
             return unsupported(c.span, "optional calls");
         }
-        if let Some(result) = self.call_registered(c)? {
-            return Ok(result);
-        }
         let callee = unwrap(&c.callee);
         if matches!(callee, Expression::Super(_)) {
             return self.super_call(c);
+        }
+        if iterators::has_spread(&c.arguments) {
+            return self.call_spread(c);
+        }
+        if let Some(result) = self.call_registered(c)? {
+            return Ok(result);
         }
         if let Some(intrinsic) = self.intrinsic_callee(callee)? {
             let args = self.call_arguments(&c.arguments)?;
@@ -1697,7 +1703,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .get(&sym)
             .copied()
             .filter(|target| {
-                !self.m.fns[*target].block_declaration && !self.m.fns[*target].owns_arguments()
+                !self.m.fns[*target].block_declaration
+                    && !self.m.fns[*target].takes_argument_vector(self.m.scoping)
+                    && !self.m.fns[*target].is_generator()
             })
             .filter(|_| !self.m.closures.var_initializers.contains(&sym))
             .filter(|_| !self.m.scoping.symbol_is_mutated(sym))
@@ -1707,7 +1715,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 fn statement_name(s: &Statement<'_>) -> &'static str {
     match s {
         Statement::ForInStatement(_) => "for-in loops",
-        Statement::ForOfStatement(_) => "for-of loops",
         Statement::SwitchStatement(_) => "switch statements",
         Statement::ThrowStatement(_) => "throw",
         Statement::TryStatement(_) => "try/catch",
@@ -1728,7 +1735,6 @@ fn expression_name(e: &Expression<'_>) -> &'static str {
         Expression::NewExpression(_) => "`new`",
         Expression::ThisExpression(_) => "`this`",
         Expression::AwaitExpression(_) => "await",
-        Expression::YieldExpression(_) => "yield",
         Expression::TaggedTemplateExpression(_) => "tagged templates",
         Expression::ChainExpression(_) => "optional chaining",
         Expression::StaticMemberExpression(_)

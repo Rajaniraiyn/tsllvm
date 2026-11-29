@@ -45,7 +45,8 @@ impl PropertyReference {
 
 impl FnInfo<'_> {
     pub(super) fn uses_self(&self) -> bool {
-        self.self_name.is_some()
+        self.is_generator()
+            || self.self_name.is_some()
             || !self.captures.is_empty()
             || self.captures_this()
             || self.captures_arguments()
@@ -122,15 +123,13 @@ impl FnGen<'_, '_, '_> {
         }
         let constructor = self.constructor_value();
         let base = self.op(format!("dyn.home.base {constructor}"));
-        let mut args = Vec::new();
-        for arg in &call.arguments {
-            match arg {
-                Argument::SpreadElement(s) => {
-                    return unsupported(s.span, "spread arguments to `super()`");
-                }
-                arg => args.push(self.expr(arg.to_expression())?),
-            }
+        if iterators::has_spread(&call.arguments) {
+            let list = self.spread_arguments(&call.arguments)?;
+            return Ok(self.checked_object_op(format!(
+                "dyn.super.spread {base}, {constructor}, %new_target, %lexthis, {list}"
+            )));
         }
+        let args = self.call_arguments(&call.arguments)?;
         Ok(self.checked_object_op(format!(
             "dyn.super.call {base}, {constructor}, %new_target, %lexthis({})",
             args.join(", ")

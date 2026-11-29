@@ -264,10 +264,10 @@ pub(super) fn analyze<'a, 's>(
                 }
             }
         }
+        if (f.takes_argument_vector(scoping) || f.is_generator()) && f.declaration {
+            m.closures.materialized.insert(index);
+        }
         if f.owns_arguments() {
-            if f.declaration {
-                m.closures.materialized.insert(index);
-            }
             let params = f.node.params().unwrap();
             if !scoping.scope_flags(f.scope).is_strict_mode() && patterns::simple_parameters(params)
             {
@@ -292,7 +292,8 @@ pub(super) fn analyze<'a, 's>(
         for &(user, sym, usage) in &c.uses {
             if let Some(&target) = m.closures.declarations.get(&sym) {
                 if !m.fns[target].block_declaration
-                    && !m.fns[target].owns_arguments()
+                    && !m.fns[target].takes_argument_vector(scoping)
+                    && !m.fns[target].is_generator()
                     && !m.closures.var_initializers.contains(&sym)
                     && !scoping.symbol_is_mutated(sym)
                 {
@@ -481,13 +482,21 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             }
             return;
         };
-        if f.r#async || f.generator {
-            self.error = unsupported(f.span, "generators and async functions");
+        if f.r#async {
+            self.error = unsupported(
+                f.span,
+                if f.generator {
+                    "async generators"
+                } else {
+                    "async functions"
+                },
+            );
             return;
         }
         let declaration = f.r#type == FunctionType::FunctionDeclaration && f.id.is_some();
         let block_declaration = declaration && !self.direct_decls.contains(&f.span.start);
         if block_declaration
+            && !f.generator
             && !self.closures.legacy.contains_key(&f.span.start)
             && !self
                 .scoping
@@ -683,6 +692,19 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         }
     }
 
+    fn visit_for_of_statement(&mut self, node: &ForOfStatement<'a>) {
+        walk::walk_for_of_statement(self, node);
+        if let ForStatementLeft::VariableDeclaration(declaration) = &node.left
+            && declaration.kind != VariableDeclarationKind::Var
+        {
+            for id in declaration.declarations[0].id.get_binding_identifiers() {
+                self.closures
+                    .decl_ends
+                    .insert(id.symbol_id.get().unwrap(), node.right.span().end);
+            }
+        }
+    }
+
     fn visit_variable_declarator(&mut self, d: &VariableDeclarator<'a>) {
         for id in d.id.get_binding_identifiers() {
             let sym = id.symbol_id.get().unwrap();
@@ -693,8 +715,13 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
 
     fn visit_formal_parameters(&mut self, params: &FormalParameters<'a>) {
         if !patterns::simple_parameters(params) {
-            for param in &params.items {
-                for id in param.pattern.get_binding_identifiers() {
+            let patterns = params
+                .items
+                .iter()
+                .map(|p| &p.pattern)
+                .chain(params.rest.iter().map(|rest| &rest.rest.argument));
+            for pattern in patterns {
+                for id in pattern.get_binding_identifiers() {
                     let sym = id.symbol_id.get().unwrap();
                     self.closures.parameter_tdz.insert(sym);
                     self.closures.decl_ends.insert(sym, params.span.end);
@@ -735,7 +762,14 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             });
             self.visit_arguments(&c.arguments);
         } else if let Expression::Identifier(id) = unwrap(&c.callee) {
-            self.record(id, Use::Call);
+            self.record(
+                id,
+                if iterators::has_spread(&c.arguments) {
+                    Use::Value
+                } else {
+                    Use::Call
+                },
+            );
             self.visit_arguments(&c.arguments);
         } else {
             walk::walk_call_expression(self, c);

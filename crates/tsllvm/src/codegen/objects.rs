@@ -332,16 +332,17 @@ impl FnGen<'_, '_, '_> {
             return Ok(value);
         }
         let callee = self.expr(&new.callee)?;
-        let mut args = Vec::new();
-        for arg in &new.arguments {
-            match arg {
-                Argument::SpreadElement(s) => {
-                    return unsupported(s.span, "spread constructor arguments");
-                }
-                arg => args.push(self.expr(arg.to_expression())?),
-            }
-        }
         let label = self.callee_label(&new.callee);
+        if iterators::has_spread(&new.arguments) {
+            let list = self.spread_arguments(&new.arguments)?;
+            let result = self.op(format!("dyn.construct_spread {callee}, {list}, {label}"));
+            self.flow.new_object(self.value_flow(&result));
+            self.check_spread_call(&result, &callee, new.span);
+            self.flow
+                .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
+            return Ok(result);
+        }
+        let args = self.call_arguments(&new.arguments)?;
         let result = self.op(format!(
             "dyn.construct {callee}({}) {label}",
             args.join(", ")
@@ -387,12 +388,7 @@ impl FnGen<'_, '_, '_> {
             if lexical {
                 self.reset_pattern(pattern);
             }
-            self.bind_pattern(
-                pattern,
-                &key,
-                "destructuring for-in bindings",
-                PatternOrigin::Iteration,
-            )?;
+            self.bind_pattern(pattern, &key, PatternOrigin::Iteration)?;
         } else {
             self.assign_target(
                 node.left.to_assignment_target(),

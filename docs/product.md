@@ -150,7 +150,7 @@ Exporting goes the other way. In a `staticlib`/`cdylib`, exported functions with
 Ordinary function expressions, arrows and supported function declarations can
 be passed, returned and called as values. Calls to known, unreassigned
 declarations are direct. Missing arguments are `undefined` and excess
-arguments are evaluated before the call. Parameters must be simple identifiers.
+arguments are evaluated before the call.
 
 Each function object has a native entry point, an environment, and name and
 arity metadata. Captures copy values when the binding cannot change or be
@@ -164,8 +164,23 @@ The function object exposes `.name`, `.length` and, for ordinary functions,
 replacement object. Method calls pass the receiver, strict detached calls
 pass `undefined`, and arrows capture their enclosing receiver. Sloppy calls
 that would bind an observed `this` to `globalThis` are rejected when identified
-by the compiler. Top-level `this`, `arguments`, default/rest/destructured
-parameters, async functions and generators remain unsupported.
+by the compiler.
+
+## Synchronous iteration and generators (now)
+
+`for-of`, array destructuring and spread acquire an iterator through
+`Symbol.iterator`. Calls and constructors can spread arguments, and rest
+parameters bind a fresh array of the remaining arguments. Array and string
+iterators expose native `next` methods. A packed array with pristine iterator
+methods can use an indexed path.
+
+Generator calls initialize parameters before handing control back to the caller.
+The first `next` enters the body through a native resume function. `yield`,
+`yield*`, `return`, and `throw` share the ordinary completion paths, including
+`finally`. A guarded counted generator consumed by a private numeric reduction
+can lower to a single loop. Compare its cost with the materialized generator
+using `mise run bench -- --filter 'generator-*.js'`. Async functions and async
+generators remain unsupported.
 
 ## Ordinary objects (now)
 

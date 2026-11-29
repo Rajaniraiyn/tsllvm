@@ -5,6 +5,14 @@ impl FnInfo<'_> {
         self.uses_arguments && matches!(self.node, FunctionNode::Ordinary(_))
     }
 
+    pub(super) fn takes_argument_vector(&self, scoping: &Scoping) -> bool {
+        self.owns_arguments()
+            || self
+                .node
+                .params()
+                .is_some_and(|params| patterns::observed_rest(params, scoping).is_some())
+    }
+
     pub(super) fn captures_arguments(&self) -> bool {
         self.uses_arguments && matches!(self.node, FunctionNode::Arrow(_))
     }

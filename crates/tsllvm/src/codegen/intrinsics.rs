@@ -80,6 +80,9 @@ pub(crate) fn observes_realm(
         }
 
         fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+            if iterators::has_spread(&call.arguments) {
+                self.observes = true;
+            }
             let direct_console_require = matches!(unwrap(&call.callee), Expression::StaticMemberExpression(member)
                 if !call.optional && !member.optional
                 && console_method(member.property.name.as_str()).is_some()

@@ -1,6 +1,6 @@
 // RegExp and String protocol entries share native property and call dispatch.
 
-static tsv builtin_IteratorPrototype, builtin_RegExpStringIteratorPrototype;
+static tsv builtin_RegExpStringIteratorPrototype;
 
 static tsv is_regexp_value(tsv value) {
   if (!is_object(value))
@@ -271,14 +271,6 @@ typedef struct {
   bool global, unicode, done;
 } tsregexp_iterator;
 
-static tsv iterator_identity(tsv self, tsv receiver, const tsv *args,
-                             uint64_t n, NATIVE_NEW_TARGET) {
-  (void)self;
-  (void)args;
-  (void)n;
-  return receiver;
-}
-
 static tsv rx_iterator_next(tsv self, tsv receiver, const tsv *args, uint64_t n,
                             NATIVE_NEW_TARGET) {
   (void)self;
@@ -312,10 +304,7 @@ static tsv rx_iterator_next(tsv self, tsv receiver, const tsv *args, uint64_t n,
       }
     }
   }
-  tsv result = object_new(object_prototype, TSV_HEAP_OBJECT);
-  define(as_object(result), ascii("value"), value, DATA_PROPERTY);
-  define(as_object(result), ascii("done"), from_bool(done), DATA_PROPERTY);
-  return result;
+  return iterator_result(value, done);
 }
 
 static tsv rx_match_all(tsv self, tsv receiver, const tsv *args, uint64_t n,

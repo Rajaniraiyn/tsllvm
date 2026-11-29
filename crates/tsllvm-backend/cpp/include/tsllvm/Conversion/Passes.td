@@ -3,6 +3,13 @@
 
 include "mlir/Pass/PassBase.td"
 
+def SplitSuspensions : Pass<"tsllvm-split-suspensions", "::mlir::ModuleOp"> {
+  let summary = "Split dyn suspensions into native resume functions and frame layouts";
+  let dependentDialects = ["::mlir::arith::ArithDialect", "::mlir::cf::ControlFlowDialect",
+                           "::mlir::func::FuncDialect"];
+  let constructor = "::tsllvm::createSplitSuspensions()";
+}
+
 def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
   let summary = "Lower dyn, func, cf and arith to the LLVM dialect";
   let description = [{
@@ -18,7 +25,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
     Option<"forceIntrinsicMiss", "force-intrinsic-miss", "bool", "false",
            "Take the generic path at guarded native call sites">
   ];
-  let dependentDialects = ["::mlir::LLVM::LLVMDialect"];
+  let dependentDialects = ["::mlir::LLVM::LLVMDialect", "::mlir::arith::ArithDialect",
+                           "::mlir::cf::ControlFlowDialect", "::mlir::func::FuncDialect"];
 }
 
 #endif // TSLLVM_CONVERSION_PASSES_TD

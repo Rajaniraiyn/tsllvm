@@ -16,6 +16,8 @@ inline constexpr char ValueEncodingAttr[] = "dyn.use_jsc_encoding";
 
 std::unique_ptr<mlir::Pass> createDynToLLVM(bool useJscEncoding);
 
+std::unique_ptr<mlir::Pass> createSplitSuspensions();
+
 #define GEN_PASS_REGISTRATION
 #include "tsllvm/Conversion/Passes.h.inc"
 

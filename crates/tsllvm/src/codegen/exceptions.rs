@@ -57,6 +57,7 @@ pub(super) enum Fact {
 struct CallFlow {
     args: Vec<Flow>,
     result: Flow,
+    spread: bool,
     exception: Flow,
     site: (usize, Span),
 }
@@ -77,7 +78,6 @@ pub(super) struct ErrorFlow {
     argument_maps: HashMap<Flow, Vec<Flow>>,
     stack_reads: Vec<(Flow, usize, Span)>,
     array_prototypes: HashMap<Flow, Vec<Flow>>,
-    array_iterators: Vec<(Flow, Flow, Vec<u8>, usize, Span)>,
     object_formats: Vec<(Flow, usize, Span)>,
     hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
@@ -101,7 +101,6 @@ impl ErrorFlow {
             argument_maps: HashMap::new(),
             stack_reads: Vec::new(),
             array_prototypes: HashMap::new(),
-            array_iterators: Vec::new(),
             object_formats: Vec::new(),
             hidden_formats: Vec::new(),
             next_object: 0,
@@ -201,15 +200,6 @@ impl ErrorFlow {
                     .or_default()
                     .push(value.clone());
             }
-            if matches!(name, b"keys" | b"values" | b"entries") {
-                self.array_iterators.push((
-                    receiver.clone(),
-                    value,
-                    name.into(),
-                    self.module,
-                    span,
-                ));
-            }
             if name == b"stack" {
                 self.stack_reads.push((receiver, self.module, span));
             }
@@ -226,9 +216,15 @@ impl ErrorFlow {
         for arg in &call.args {
             self.connect(arg.clone(), Flow::AllArguments(target));
         }
+        if call.spread {
+            self.connect(Flow::ArrayElement, Flow::AllArguments(target));
+        }
         for index in 0..self.arities[target] {
             let param = Flow::Argument(target, index);
-            if let Some(arg) = call.args.get(index) {
+            if call.spread {
+                self.connect(Flow::ArrayElement, param.clone());
+                self.seed(param, Fact::Primitive);
+            } else if let Some(arg) = call.args.get(index) {
                 self.connect(arg.clone(), param);
             } else {
                 self.seed(param, Fact::Primitive); // omitted argument is undefined
@@ -317,6 +313,10 @@ impl ErrorFlow {
                         Fact::Intrinsic(intrinsic) => {
                             self.connect(Flow::ClassInspection, call.exception.clone());
                             let (module, span) = call.site;
+                            if call.spread {
+                                self.prints.push((Flow::ArrayElement, module, span));
+                                self.object_formats.push((Flow::ArrayElement, module, span));
+                            }
                             let inspected = intrinsic.inspected(call.args.len());
                             for index in inspected.clone() {
                                 self.prints.push((call.args[index].clone(), module, span));
@@ -342,26 +342,6 @@ impl ErrorFlow {
                         _ => self.seed(call.exception, Fact::Error),
                     }
                 }
-            }
-        }
-        for (receiver, value, name, module, span) in self.array_iterators {
-            let is_array = self
-                .facts
-                .get(&receiver)
-                .is_some_and(|facts| facts.contains(&Fact::Array));
-            let has_replacement = self
-                .facts
-                .get(&value)
-                .is_some_and(|facts| !facts.is_empty());
-            if is_array && !has_replacement {
-                return flow_error(
-                    module,
-                    span,
-                    &format!(
-                        "Array.prototype.{} (array iterator protocol)",
-                        String::from_utf8_lossy(&name)
-                    ),
-                );
             }
         }
         for (receiver, module, span) in self.stack_reads {
@@ -442,6 +422,7 @@ impl FnGen<'_, '_, '_> {
         let call = CallFlow {
             args: args.iter().map(|arg| self.value_flow(arg)).collect(),
             result: self.value_flow(result),
+            spread: false,
             exception: self.exception_flow(),
             site: (self.module_id(), span),
         };
@@ -454,6 +435,22 @@ impl FnGen<'_, '_, '_> {
                 .or_default()
                 .push(call);
         }
+        self.branch_if_exception(result);
+    }
+
+    pub(super) fn check_spread_call(&mut self, result: &str, callee: &str, span: Span) {
+        let call = CallFlow {
+            args: Vec::new(),
+            result: self.value_flow(result),
+            spread: true,
+            exception: self.exception_flow(),
+            site: (self.module_id(), span),
+        };
+        self.flow
+            .calls
+            .entry(self.value_flow(callee))
+            .or_default()
+            .push(call);
         self.branch_if_exception(result);
     }
 
@@ -635,12 +632,7 @@ impl FnGen<'_, '_, '_> {
             let value = self.take_exception(&catch);
             if let Some(param) = &handler.param {
                 self.reset_pattern(&param.pattern);
-                self.bind_pattern(
-                    &param.pattern,
-                    &value,
-                    "destructuring catch bindings",
-                    PatternOrigin::Catch,
-                )?;
+                self.bind_pattern(&param.pattern, &value, PatternOrigin::Catch)?;
             }
             self.stmts(&handler.body.body)?;
             if !self.terminated {
@@ -661,17 +653,53 @@ impl FnGen<'_, '_, '_> {
         Ok(())
     }
 
+    pub(super) fn begin_iterator_cleanup(&mut self) -> String {
+        let entry = self.block();
+        let unwind = self.block();
+        self.finalizers.push(Finally {
+            entry,
+            resumes: Vec::new(),
+        });
+        self.handlers.push(unwind.clone());
+        unwind
+    }
+
+    pub(super) fn end_iterator_cleanup(&mut self, unwind: &str, record: &str) {
+        self.handlers.pop();
+        let exception = self.take_exception(unwind);
+        self.save_completion(
+            Completion::Throw,
+            Some((&exception, self.value_flow(&exception))),
+        );
+        let finally = self.finalizers.pop().expect("active iterator cleanup");
+        let (tag, value) = self.start_finally(&finally.entry);
+        self.resume_completions(finally, &tag, &value, Some(record));
+    }
+
     fn emit_finally(&mut self, body: &BlockStatement<'_>, finally: Finally) -> Result<()> {
+        let (tag, value) = self.start_finally(&finally.entry);
+        self.stmts(&body.body)?;
+        if !self.terminated {
+            self.resume_completions(finally, &tag, &value, None);
+        }
+        Ok(())
+    }
+
+    fn start_finally(&mut self, entry: &str) -> (String, String) {
         let tag = self.val();
         let value = self.val();
-        let entry = finally.entry;
         let _ = writeln!(self.body, "  {entry}({tag}: i32, {value}: !dyn.value):");
         self.terminated = false;
-        self.stmts(&body.body)?;
-        if self.terminated {
-            return Ok(());
-        }
+        (tag, value)
+    }
 
+    fn resume_completions(
+        &mut self,
+        finally: Finally,
+        tag: &str,
+        value: &str,
+        iterator: Option<&str>,
+    ) {
         let count = finally.resumes.len();
         for (index, completion) in finally.resumes.into_iter().enumerate() {
             let other = if index + 1 < count {
@@ -685,14 +713,19 @@ impl FnGen<'_, '_, '_> {
             } else {
                 None
             };
-            let flow = Flow::Saved(self.body_id, entry.clone(), index);
-            let payload =
-                (!matches!(completion, Completion::Jump { .. })).then_some((&*value, flow));
+            if let Some(iterator) = iterator {
+                if completion == Completion::Throw {
+                    self.op(format!("dyn.iterator.close_abrupt {iterator}"));
+                } else {
+                    self.checked_object_op(format!("dyn.iterator.close {iterator}"));
+                }
+            }
+            let flow = Flow::Saved(self.body_id, finally.entry.clone(), index);
+            let payload = (!matches!(completion, Completion::Jump { .. })).then_some((value, flow));
             self.complete_with_flow(completion, payload);
             if let Some(other) = other {
                 self.start(&other);
             }
         }
-        Ok(())
     }
 }
