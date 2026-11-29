@@ -25,7 +25,7 @@ def Dyn_ClosureOp : Dyn_Op<"closure", [
   let results = (outs Res<Dyn_ValueType, "", [MemAlloc, MemWrite]>:$result);
   let assemblyFormat = [{
     $entry `,` $name `,` $source `,` $arity `,` $ordinary
-    `(` $captures `)` attr-dict `:` `(` type($captures) `)`
+    `(` $captures `)` attr-dict `:` functional-type($captures, results)
   }];
 }
 

@@ -213,7 +213,7 @@ pub(super) fn analyze<'a, 's>(
                     };
                     if scoping.symbol_is_mutated(sym)
                         || uninitialized
-                        || m.closures.declarations.contains_key(&sym)
+                        || (creator.declaration && m.closures.declarations.contains_key(&sym))
                     {
                         m.closures.cells.insert(sym);
                     }

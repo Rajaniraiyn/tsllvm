@@ -28,7 +28,7 @@ func.func @run(%value: !dyn.value) -> !dyn.value {
   // CHECK: %[[CLOSURE:.*]] = llvm.call @tsllvm_rt_closure(%[[CODE]],
   // CHECK: llvm.call @tsllvm_rt_capture_set_ref(%[[CLOSURE]], %{{.*}}, %[[CELL]])
   // CHECK: llvm.call @tsllvm_rt_capture_set_value(%[[CLOSURE]], %{{.*}}, %[[VALUE]])
-  %f = dyn.closure @entry, "f", "() => 1", 1, false (%cell, %value) : (!dyn.ref, !dyn.value)
+  %f = dyn.closure @entry, "f", "() => 1", 1, false (%cell, %value) : (!dyn.ref, !dyn.value) -> !dyn.value
   // CHECK: %[[SLOT:.*]] = llvm.getelementptr %[[BUFFER]]
   // CHECK: llvm.store %[[VALUE]], %[[SLOT]]
   // CHECK: llvm.call @tsllvm_rt_call(%[[CLOSURE]], %[[BUFFER]], %{{.*}}) : (i64, !llvm.ptr, i64) -> i64

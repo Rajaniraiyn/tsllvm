@@ -2,7 +2,7 @@
 
 func.func @bad_entry(%v: !dyn.value) -> !dyn.value {
   // expected-error @+1 {{expected a closure entry of type}}
-  %r = dyn.closure @bad_entry, "f", "() => 1", 0, false () : ()
+  %r = dyn.closure @bad_entry, "f", "() => 1", 0, false () : () -> !dyn.value
   return %r : !dyn.value
 }
 
@@ -15,7 +15,7 @@ func.func @entry(%s: !dyn.value, %a: !dyn.args, %n: i64) -> !dyn.value {
 func.func @stack_capture() -> !dyn.value {
   %slot = dyn.local
   // expected-error @+1 {{cannot capture a stack slot}}
-  %r = dyn.closure @entry, "f", "() => 1", 0, false (%slot) : (!dyn.ref)
+  %r = dyn.closure @entry, "f", "() => 1", 0, false (%slot) : (!dyn.ref) -> !dyn.value
   return %r : !dyn.value
 }
 
@@ -26,7 +26,7 @@ func.func @entry(%s: !dyn.value, %a: !dyn.args, %n: i64) -> !dyn.value {
 }
 
 func.func @mismatch(%v: !dyn.value) {
-  %f = dyn.closure @entry, "f", "() => 1", 0, false (%v) : (!dyn.value)
+  %f = dyn.closure @entry, "f", "() => 1", 0, false (%v) : (!dyn.value) -> !dyn.value
   // expected-error @+1 {{result type must match the captured operand type}}
   %r = dyn.capture %f, 0 : !dyn.ref
   return

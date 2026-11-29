@@ -520,7 +520,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let arity = f.node.params().unwrap().items.len();
         let ordinary = matches!(f.node, FunctionNode::Ordinary(_));
         self.op(format!(
-            "dyn.closure @{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({})",
+            "dyn.closure @{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({}) -> !dyn.value",
             f.symbol,
             mlir_str(name.as_bytes()),
             mlir_str(source),
