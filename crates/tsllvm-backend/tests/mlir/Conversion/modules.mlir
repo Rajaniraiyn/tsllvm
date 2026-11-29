@@ -40,13 +40,16 @@
 // NAMESPACE: dyn.global_ref @mod1.binding
 //
 // RUN: %tsllvm build %e2e/modules-builtins/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SAVED
-// SAVED-LABEL: llvm.func @builtin.console.log.entry
-// SAVED: llvm.call @tsllvm_rt_console_apply
+// SAVED-LABEL: llvm.func @mod0.eval
+// SAVED: llvm.call @tsllvm_rt_realm_console
+// SAVED: llvm.call @tsllvm_rt_intrinsic_value
 //
 // RUN: %tsllvm build %e2e/modules-builtin-patch/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=WATCH
 // WATCH-LABEL: func.func @mod{{[0-9]+}}.tsjs_report_
-// WATCH: dyn.global_ref @builtin.console.log.invalidated
+// WATCH: dyn.intrinsic.pristine 0
 // WATCH: cf.cond_br
+// WATCH: dyn.realm.get "console", 0
+// WATCH: dyn.object.get
 // WATCH: dyn.print
 // WATCH: dyn.invoke
 //

@@ -35,7 +35,7 @@ const revision = readFileSync(join(test262, ".revision"), "utf8").trim();
 const testDir = join(test262, "test");
 const allFiles = globSync("**/*", { cwd: testDir, withFileTypes: true }).filter((entry) => entry.isFile());
 const anchor = createHash("sha256").update(JSON.stringify([
-  "test262-exec-v1", revision, compiler, process.platform, process.arch,
+  "test262-exec-v2", revision, compiler, process.platform, process.arch,
   process.env.TSLLVM_CC, process.env.PATH, process.env.LD_LIBRARY_PATH,
 ]));
 for await (const chunk of createReadStream(compiler)) anchor.update(chunk);
@@ -113,7 +113,8 @@ try {
       try {
         await writeFile(input, program);
         if (moduleAlias) symlinkSync(basename(input), moduleAlias);
-        const outcome = await run([compiler, "build", input, "-o", built], { ...runOptions, timeoutMs: 30_000 });
+        const goal = c.module ? [] : ["--script"];
+        const outcome = await run([compiler, "build", input, ...goal, "-o", built], { ...runOptions, timeoutMs: 30_000 });
         if (outcome.code === 2) throw new Error(`cannot run tsllvm build: ${outcome.stderr}`);
         const result = compileResult(outcome, meta);
         if (!result || result.category === "compile-unsupported") {

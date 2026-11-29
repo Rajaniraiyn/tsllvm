@@ -43,6 +43,7 @@ struct Runtime {
   bool groupedConsole = false;
   bool guardArrayMethods = true;
   bool elideArrayGuards = false;
+  bool forceIntrinsicMiss = false;
   llvm::StringMap<LLVM::GlobalOp> strings;
   unsigned counter = 0;
 
@@ -340,6 +341,7 @@ struct CheckInitLowering : RtPattern<dyn::CheckInitOp> {
 };
 
 #include "ConsoleLowering.inc"
+#include "IntrinsicLowering.inc"
 
 struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
   using RtPattern::RtPattern;
@@ -442,6 +444,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     Runtime rt{module, useJsc};
     rt.guardArrayMethods = guardArrayMethods.getValue();
     rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
+    rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
     prepareConsoleCalls(rt, foldConsole.getValue());
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
@@ -467,6 +470,13 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<CopyDataPropertiesLowering, ArgumentsNewLowering,
                  ArgumentsMapLowering>(converter, ctx, rt);
     addArrayLowering(patterns, converter, ctx, rt);
+    patterns.add<IntrinsicLowering<dyn::IntrinsicPristineOp>,
+                 IntrinsicLowering<dyn::RealmGlobalOp>,
+                 IntrinsicLowering<dyn::RealmGetOp>,
+                 IntrinsicLowering<dyn::RealmConsoleOp>,
+                 IntrinsicLowering<dyn::IntrinsicValueOp>,
+                 IntrinsicLowering<dyn::IntrinsicCallOp>,
+                 IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

@@ -36,7 +36,6 @@ impl GraphEmitter {
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
         namespaces::emit_namespaces(out, graph, &mut self.flow);
-        self.flow.intrinsics.emit(out);
         self.flow.validate()?;
         out.push_str("func.func @tsjs_main() {\n");
         for &id in order {
@@ -103,8 +102,9 @@ impl Module<'_, '_> {
             "func.func @mod{}.init() {{\n{}    return\n}}",
             linked.id, init.body
         );
+        let observes_realm = linked.graph.observes_realm();
         for idx in 0..self.fns.len() {
-            out.push_str(&self.emit_fn(idx, program, flow)?);
+            out.push_str(&self.emit_fn(idx, program, flow, observes_realm)?);
         }
         if commonjs {
             self.emit_commonjs_loader(&mut out, flow);
@@ -234,16 +234,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
     }
 
-    pub(super) fn module_this(&mut self, span: Span) -> Result<String> {
-        if self.m.is_commonjs() {
-            Ok("%receiver".into())
-        } else if self.m.module_goal {
-            Ok(self.undefined())
-        } else {
-            unsupported(span, "top-level `this`")
-        }
-    }
-
     pub(super) fn require_call(
         &mut self,
         c: &CallExpression<'_>,
@@ -337,16 +327,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         span: Span,
     ) -> Result<Option<LinkedBinding>> {
         let object = unwrap(object);
-        if let Expression::CallExpression(call) = object
-            && let Some(linked) = self.m.linked
-            && let Some(target) = linked.graph.require_target(linked.id, call.span)
-            && linked.graph.builtin(target)
-        {
-            return linked
-                .graph
-                .builtin_member(target, property, span)
-                .map(Some);
-        }
         let Expression::Identifier(id) = object else {
             return Ok(None);
         };
@@ -356,10 +336,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let linked = self.m.linked.expect("linked import");
         match *kind {
             LinkedBinding::Namespace(target) => linked.graph.member(target, property, span),
-            LinkedBinding::BuiltinObject(target) => linked
-                .graph
-                .builtin_member(target, property, span)
-                .map(Some),
             _ => Ok(None),
         }
     }
@@ -388,12 +364,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     },
                     span,
                 ),
-            LinkedBinding::BuiltinObject(_) => {
-                unsupported(span, "built-in module object escaping as a value")
-            }
-            LinkedBinding::Intrinsic(_, name, intrinsic) => {
-                Ok(self.intrinsic_value(name, *intrinsic))
-            }
+            LinkedBinding::BuiltinObject(_) => Ok(self.op("dyn.realm.console".into())),
+            LinkedBinding::Intrinsic(_, _, intrinsic) => Ok(self.intrinsic_value(*intrinsic)),
         }
     }
 
@@ -426,9 +398,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         &mut self,
         member: &MemberExpression<'_>,
     ) -> Result<Option<String>> {
-        if let Some((name, intrinsic, mutable)) = self.member_intrinsic(member)? {
-            return Ok(Some(self.console_member_value(name, intrinsic, mutable)));
-        }
         match member {
             MemberExpression::StaticMemberExpression(m) if !m.optional => {
                 self.read_module_member(unwrap(&m.object), m.property.name.as_str(), m.span)
@@ -496,25 +465,16 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         Ok(None)
     }
 
-    pub(super) fn intrinsic_callee(
-        &self,
-        callee: &Expression<'_>,
-    ) -> Result<Option<(&'static str, Intrinsic, bool)>> {
-        if let Expression::Identifier(id) = callee
-            && let Some(LinkedBinding::Intrinsic(_, name, intrinsic)) = self.import_binding(id)
-        {
-            return Ok(Some((name, *intrinsic, false)));
+    pub(super) fn intrinsic_callee(&self, callee: &Expression<'_>) -> Result<Option<Intrinsic>> {
+        if let Expression::Identifier(id) = callee {
+            return Ok(match self.import_binding(id) {
+                Some(LinkedBinding::Intrinsic(_, _, intrinsic)) => Some(*intrinsic),
+                _ => None,
+            });
         }
-        match callee.as_member_expression() {
-            Some(member) => self.member_intrinsic(member),
-            None => Ok(None),
-        }
-    }
-
-    pub(super) fn member_intrinsic(
-        &self,
-        member: &MemberExpression<'_>,
-    ) -> Result<Option<(&'static str, Intrinsic, bool)>> {
+        let Some(member) = callee.as_member_expression() else {
+            return Ok(None);
+        };
         let key = match member {
             MemberExpression::StaticMemberExpression(m) if !m.optional => m.property.name.as_str(),
             MemberExpression::ComputedMemberExpression(m) if !m.optional => {
@@ -528,35 +488,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             _ => return Ok(None),
         };
-        let object = unwrap(member.object());
-        let mut mutable = false;
-        match object {
-            Expression::Identifier(id) if id.name == "console" && self.symbol(id).is_none() => {
-                return modules::builtins::console_method(key)
-                    .map(|(name, intrinsic)| Some((name, intrinsic, true)))
-                    .ok_or_else(|| CompileError {
-                        span: member.span(),
-                        message: format!("not supported yet: console.{key}"),
-                    });
-            }
-            Expression::Identifier(id) => {
-                mutable = matches!(
-                    self.import_binding(id),
-                    Some(LinkedBinding::BuiltinObject(_))
-                );
-            }
-            Expression::CallExpression(call) => {
-                if let Some(linked) = self.m.linked
-                    && let Some(target) = linked.graph.require_target(linked.id, call.span)
-                {
-                    mutable = linked.graph.builtin(target);
-                }
-            }
-            _ => {}
-        }
-        Ok(match self.module_member(object, key, member.span())? {
-            Some(LinkedBinding::Intrinsic(_, name, intrinsic)) => Some((name, intrinsic, mutable)),
-            _ => None,
-        })
+        Ok(
+            match self.module_member(member.object(), key, member.span())? {
+                Some(LinkedBinding::Intrinsic(_, _, intrinsic)) => Some(intrinsic),
+                _ => None,
+            },
+        )
     }
 }

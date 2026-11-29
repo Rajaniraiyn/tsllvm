@@ -24,6 +24,14 @@ static void put_indent(console_line *line, unsigned n) {
 }
 
 static void put_identifier(console_line *line, tsstr *key, bool visible) {
+  if (symbol_key(key)) {
+    if (!visible)
+      put_unit(line, '[');
+    put_str(line, symbol_description_string(key));
+    if (!visible)
+      put_unit(line, ']');
+    return;
+  }
   if (!visible) {
     put_unit(line, '[');
     put_str(line, key);
@@ -52,6 +60,8 @@ static tsstr *constructor_label(tsv value) {
     uint32_t i = own_index(as_object(p), key_constructor());
     if (i != UINT32_MAX && !(fields_of(as_object(p))[i].flags & ACCESSOR)) {
       tsv constructor = get_own(as_object(p), i, p);
+      if (constructor == builtin_Object)
+        return NULL;
       if (is_function(constructor)) {
         init_function(constructor);
         tsobject *fn = as_object(constructor);
@@ -231,6 +241,25 @@ static bool group_inspect_array(console_line *line, const size_t *ends,
   return true;
 }
 
+static void put_wrapper_label(console_line *line, tsv wrapped,
+                              bool null_proto) {
+  put_unit(line, '[');
+  put_cstr(line, is_str(wrapped)      ? "String"
+                 : is_num(wrapped)    ? "Number"
+                 : is_symbol(wrapped) ? "Symbol"
+                                      : "Boolean");
+  if (null_proto)
+    put_cstr(line, " (null prototype)");
+  put_cstr(line, ": ");
+  if (is_str(wrapped)) {
+    tsstr *text = as_str(wrapped);
+    put_quoted(line, text->units, text->len);
+  } else {
+    put_inspect(line, wrapped);
+  }
+  put_unit(line, ']');
+}
+
 static unsigned inspect_object(console_line *line, tsv value,
                                tsinspect_options *options,
                                tsinspect_frame *parent, unsigned depth) {
@@ -250,7 +279,11 @@ static unsigned inspect_object(console_line *line, tsv value,
   bool array = is_array(value);
   bool null_proto =
       obj->properties.prototype == TSV_NULL && value != object_prototype;
-  tsstr *label = class || null_proto ? NULL : constructor_label(value);
+  bool wrapped = obj->has_wrapped && value != builtin_StringPrototype &&
+                 value != builtin_NumberPrototype &&
+                 value != builtin_BooleanPrototype;
+  tsstr *label =
+      class || null_proto || wrapped ? NULL : constructor_label(value);
   unsigned indent = depth * 2;
   size_t start = line->len;
   if (class) {
@@ -275,6 +308,8 @@ static unsigned inspect_object(console_line *line, tsv value,
     }
   } else if (obj->properties.module_namespace) {
     put_cstr(line, "[Module: null prototype]");
+  } else if (wrapped) {
+    put_wrapper_label(line, obj->wrapped, null_proto);
   } else if (null_proto) {
     put_cstr(line, "[Object: null prototype]");
   } else if (obj->properties.arguments) {
@@ -287,6 +322,8 @@ static unsigned inspect_object(console_line *line, tsv value,
   if (depth > options->depth_limit) {
     if (class)
       return depth - 1;
+    if (wrapped)
+      return depth;
     if (line->len == start)
       put_cstr(line, array ? "[Array]" : "[Object]");
     else if (!null_proto && !obj->properties.arguments) {
@@ -300,7 +337,14 @@ static unsigned inspect_object(console_line *line, tsv value,
   }
   uint32_t count;
   tsinspect_entry *entries = inspect_entries(obj, options->show_hidden, &count);
-  if (class && !count) {
+  if (wrapped && is_str(obj->wrapped)) {
+    uint32_t used = 0, length = as_str(obj->wrapped)->len;
+    for (uint32_t i = 0; i < count; i++)
+      if (entries[i].property.index >= length)
+        entries[used++] = entries[i];
+    count = used;
+  }
+  if ((class || wrapped) && !count) {
     free(entries);
     return depth;
   }

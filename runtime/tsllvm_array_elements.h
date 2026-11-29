@@ -11,6 +11,7 @@ typedef struct {
   uint32_t length, capacity, extent;
   tselementrep rep;
   bool sparse;
+  bool length_readonly;
   uint64_t *present; // Allocated only after a hole appears in dense storage.
   void *elements;
 } tsarray;
@@ -35,7 +36,8 @@ static tsv array_new(tsv prototype, uint32_t length) {
 }
 
 static uint32_t array_index(tsstr *key) {
-  if (!key->len || key->len > 10 || (key->len > 1 && key->units[0] == '0'))
+  if (symbol_key(key) || !key->len || key->len > 10 ||
+      (key->len > 1 && key->units[0] == '0'))
     return UINT32_MAX;
   uint64_t index = 0;
   for (uint32_t i = 0; i < key->len; i++) {
@@ -91,23 +93,29 @@ static void dense_write(tsarray *array, uint32_t index, tsv value) {
         array->rep == ELEMENT_F64 ? encode_field(FIELD_F64, value) : value;
 }
 
+// Ordinary descriptors represent indexed accessors and element attributes.
+static void array_use_sparse(tsarray *array) {
+  if (array->sparse)
+    return;
+  if (!array->object.properties.capacity)
+    reserve_slots(&array->object.properties);
+  use_dictionary(&array->object);
+  for (uint32_t i = 0; i < array->extent; i++)
+    if (dense_has(array, i))
+      define(&array->object, num_to_str(i), dense_get(array, i), DATA_PROPERTY);
+  free(array->elements);
+  free(array->present);
+  array->elements = NULL;
+  array->present = NULL;
+  array->extent = array->capacity = 0;
+  array->sparse = true;
+}
+
 static void element_define(tsarray *array, tsstr *key, uint32_t index,
                            tsv value) {
   if (!array->sparse && index >= array->capacity &&
       (uint64_t)index >= (uint64_t)array->capacity * 2 + 256) {
-    if (!array->object.properties.capacity)
-      reserve_slots(&array->object.properties);
-    use_dictionary(&array->object);
-    for (uint32_t i = 0; i < array->extent; i++)
-      if (dense_has(array, i))
-        define(&array->object, num_to_str(i), dense_get(array, i),
-               DATA_PROPERTY);
-    free(array->elements);
-    free(array->present);
-    array->elements = NULL;
-    array->present = NULL;
-    array->extent = array->capacity = 0;
-    array->sparse = true;
+    array_use_sparse(array);
   }
   if (array->sparse) {
     define(&array->object, key ? key : num_to_str(index), value, DATA_PROPERTY);
@@ -163,9 +171,13 @@ static tsv invalid_array_length(void) {
 
 static bool numeric_value(tsv value, double *result) {
   if (is_object(value))
-    value = object_to_primitive(value, false);
+    value = object_to_primitive(value, false, false);
   if (value == TSV_EXCEPTION)
     return false;
+  if (is_symbol(value)) {
+    type_error("Cannot convert a Symbol value to a number");
+    return false;
+  }
   *result = to_number(value);
   return true;
 }
@@ -196,21 +208,55 @@ static void array_truncate(tsarray *array, uint32_t length) {
   array->length = length;
 }
 
-static tsv set_array_length(tsarray *array, tsv value) {
+static bool array_length_value(tsv value, uint32_t *length) {
   // ArraySetLength performs two independent coercions.
   double first, second;
   if (!numeric_value(value, &first) || !numeric_value(value, &second))
-    return TSV_EXCEPTION;
+    return false;
   double modulo = isfinite(first) ? fmod(trunc(first), 4294967296.0) : 0;
   if (modulo < 0)
     modulo += 4294967296.0;
-  if (modulo != second)
-    return invalid_array_length();
-  uint32_t length = (uint32_t)modulo;
-  if (length < array->length)
-    array_truncate(array, length);
-  else
+  if (modulo != second) {
+    invalid_array_length();
+    return false;
+  }
+  *length = (uint32_t)modulo;
+  return true;
+}
+
+static bool update_array_length(tsarray *array, uint32_t length) {
+  if (length >= array->length) {
     array->length = length;
+    return true;
+  }
+  uint32_t allowed = length;
+  if (array->sparse) {
+    const tsproperty *fields = fields_of(&array->object);
+    for (uint32_t i = 0; i < array->object.properties.count; i++) {
+      uint32_t index = array_index(fields[i].key);
+      if (index != UINT32_MAX && index >= allowed &&
+          !(fields[i].flags & CONFIGURABLE))
+        allowed = index + 1;
+    }
+  }
+  array_truncate(array, allowed);
+  return allowed == length;
+}
+
+static tsv blocked_array_length(uint32_t length) {
+  char message[90];
+  snprintf(message, sizeof message,
+           "Cannot delete property '%u' of [object Array]", length - 1);
+  type_error(message);
+  return TSV_EXCEPTION;
+}
+
+static tsv set_array_length(tsarray *array, tsv value, bool strict) {
+  uint32_t length;
+  if (!array_length_value(value, &length))
+    return TSV_EXCEPTION;
+  if (!update_array_length(array, length) && strict)
+    return blocked_array_length(array->length);
   return value;
 }
 
@@ -232,7 +278,7 @@ static uint64_t own_slot(tsobject *obj, tsstr *key) {
 
 static uint8_t slot_flags(tsobject *obj, uint64_t slot) {
   if (slot == LENGTH_SLOT)
-    return WRITABLE;
+    return ((tsarray *)obj)->length_readonly ? 0 : WRITABLE;
   if (slot & ELEMENT_SLOT)
     return DATA_PROPERTY;
   return fields_of(obj)[slot].flags;

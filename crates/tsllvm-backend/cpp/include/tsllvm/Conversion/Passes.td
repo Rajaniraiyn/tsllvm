@@ -14,7 +14,9 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
     Option<"foldConsole", "fold-console", "bool", "true",
            "Preformat constant console lines">,
     Option<"guardArrayMethods", "guard-array-methods", "bool", "true",
-           "Use guarded native Array method calls">
+           "Use guarded native Array method calls">,
+    Option<"forceIntrinsicMiss", "force-intrinsic-miss", "bool", "false",
+           "Take the generic path at guarded native call sites">
   ];
   let dependentDialects = ["::mlir::LLVM::LLVMDialect"];
 }

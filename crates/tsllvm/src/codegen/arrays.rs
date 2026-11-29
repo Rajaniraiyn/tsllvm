@@ -1,9 +1,9 @@
 use super::*;
 
-const ARRAY_REGISTRY: &str = include_str!("../../../../runtime/tsllvm_array_intrinsics.def");
+use crate::modules::builtins::REGISTRY;
 
 pub(super) fn array_intrinsic(name: &[u8]) -> Option<usize> {
-    ARRAY_REGISTRY
+    REGISTRY
         .lines()
         .filter_map(|line| line.strip_prefix("ARRAY_METHOD("))
         .position(|entry| {

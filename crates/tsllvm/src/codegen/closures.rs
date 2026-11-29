@@ -165,7 +165,6 @@ pub(super) fn analyze<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
-        module_goal: program.source_type.is_module(),
         commonjs_goal: program.source_type.is_commonjs(),
         fns: c.fns,
         bindings: HashMap::new(),

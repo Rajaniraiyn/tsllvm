@@ -49,7 +49,6 @@ fn unsupported_is_reported_with_location() {
         "{e:?}"
     );
     for (source, construct) in [
-        ("const f = () => this;", "`this`"),
         ("const f = (...xs) => xs;", "rest parameters"),
         ("const f = async () => 1;", "async arrow functions"),
         (
@@ -73,8 +72,8 @@ fn syntax_errors_fail() {
 
 #[test]
 fn host_globals_are_not_reported_missing() {
-    let e = compile("console.log(typeof Object);").unwrap_err();
-    assert!(e[0].contains("the global `Object`"), "{e:?}");
+    let e = compile("console.log(typeof Promise);").unwrap_err();
+    assert!(e[0].contains("the global `Promise`"), "{e:?}");
     let e = compile("console.log(Math);").unwrap_err();
     assert!(e[0].contains("the global `Math`"), "{e:?}");
     assert!(
@@ -172,14 +171,6 @@ fn implicit_returns_end_the_block_before_exception_exits() {
 fn object_model_diagnostics_cover_unsupported_observations() {
     for (source, construct) in [
         (
-            "function f() { return this; } f();",
-            "implicit globalThis receiver",
-        ),
-        (
-            "const o = { f() { return this; } }; const f = o.f; f();",
-            "implicit globalThis receiver",
-        ),
-        (
             "console.log(new TypeError('message'));",
             "Node.js stack formatting",
         ),
@@ -213,4 +204,32 @@ fn array_iterator_methods_report_the_missing_protocol() {
         );
     }
     compile("const a = []; a.values = () => 1; console.log(a.values());").unwrap();
+}
+
+#[test]
+fn console_calls_only_guard_observable_intrinsics() {
+    let closed = compile("console.log('hello');").unwrap();
+    assert!(closed.contains("dyn.print("), "{closed}");
+    assert!(!closed.contains("dyn.intrinsic.pristine"), "{closed}");
+    assert!(!closed.contains("dyn.realm."), "{closed}");
+
+    let observable = compile("const log = console.log; console.log(log('hello'));").unwrap();
+    assert!(
+        observable.contains("dyn.intrinsic.pristine 0"),
+        "{observable}"
+    );
+    assert!(
+        observable.contains("dyn.realm.get \"console\", 0"),
+        "{observable}"
+    );
+    assert!(observable.contains("dyn.invoke "), "{observable}");
+}
+
+#[test]
+fn script_and_module_emit_distinct_top_level_receivers() {
+    let script = compile("const captured = () => this; captured();").unwrap();
+    assert!(script.contains("%receiver = dyn.realm.global"), "{script}");
+    let module =
+        tsllvm::compile_to_mlir(Path::new("t.mjs"), "const captured = () => this;").unwrap();
+    assert!(module.contains("%receiver = dyn.undefined"), "{module}");
 }

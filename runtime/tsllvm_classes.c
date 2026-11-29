@@ -32,7 +32,7 @@ static bool is_constructor(tsv value) {
   if (!is_function(value))
     return false;
   tsfunction *fn = as_function(value);
-  return fn->ordinary || fn->class || fn->code == error_call ||
+  return fn->ordinary || fn->class || fn->construct || fn->code == error_call ||
          fn->code == array_call;
 }
 
@@ -414,6 +414,8 @@ static bool predict_class_layout(void) {
 static tsv construct(tsv callee, tsv new_target, const tsv *args,
                      uint64_t count) {
   tsfunction *fn = as_function(callee);
+  if (fn->construct)
+    return fn->construct(callee, TSV_UNDEFINED, args, count, new_target);
   if (fn->code == error_call || fn->code == array_call)
     return fn->code(callee, TSV_UNDEFINED, args, count, new_target);
 

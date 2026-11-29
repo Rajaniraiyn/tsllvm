@@ -6,6 +6,7 @@ use tsllvm_backend::OptLevel;
 const HELP: &str = "\
 usage: tsllvm build <file> [options]
   -o <path>              Output file, or base path for multiple artifacts
+  --script               Parse an ECMAScript script outside the Node module wrapper
   --kind exe|obj         Default output kind (exe)
   --emit=<kinds>         dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe
   -O0…-O3, -Os, -Oz      Optimization level (default -O2)
@@ -129,6 +130,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, BuildOptions), St
                 }
             }
             "--keep-temps" => opts.keep_temps = Some(PathBuf::from(value()?)),
+            "--script" if attached.is_none() => opts.script = true,
             "--target" => opts.target = Some(value()?.into()),
             "--sysroot" => opts.sysroot = Some(PathBuf::from(value()?)),
             "--pipeline" => opts.codegen.pipeline = Some(value()?.into()),

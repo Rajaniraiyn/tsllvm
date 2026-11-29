@@ -1,0 +1,13 @@
+const fromNumber = Number;
+const original = console.log;
+function replace() {
+  globalThis.Number = value => "replacement " + value;
+  return "4";
+}
+original(Number(replace()));
+original(Number("5"), fromNumber("6"));
+delete globalThis.Number;
+original(typeof Number);
+try { Number(9); } catch (error) { original(error.name); }
+globalThis.Number = fromNumber;
+original(Number("7"));

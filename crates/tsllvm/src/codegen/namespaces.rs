@@ -91,17 +91,16 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
                 );
                 ("%value", Flow::Global(nested))
             }
-            LinkedBinding::Intrinsic(_, name, intrinsic) => {
-                flow.intrinsics.observe(name, *intrinsic);
-                let _ = writeln!(
-                    out,
-                    "    %value = func.call @builtin.console.{name}.get() : () -> !dyn.value"
-                );
+            LinkedBinding::Intrinsic(_, _, intrinsic) => {
+                let _ = writeln!(out, "    %value = dyn.intrinsic.value {}", intrinsic.id);
                 let value = Flow::Global(format!("{symbol}.export{index}"));
                 flow.seed(value.clone(), Fact::Intrinsic(*intrinsic));
                 ("%value", value)
             }
-            LinkedBinding::BuiltinObject(_) => unreachable!("checked before generating namespace"),
+            LinkedBinding::BuiltinObject(_) => {
+                out.push_str("    %value = dyn.realm.console\n");
+                ("%value", Flow::Global(format!("{symbol}.export{index}")))
+            }
         };
         flow.write_property(
             Some(key.as_bytes()),

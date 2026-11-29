@@ -1,198 +1,286 @@
-//! Materialize observed native functions and keep statically known calls direct.
-
-use std::collections::{BTreeMap, BTreeSet};
+//! Registry-driven native calls with a generic property lookup on guard misses.
+use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::scope::ScopeFlags;
 
 use super::*;
-use crate::modules::builtins::Intrinsic;
 
-#[derive(Default)]
-pub(super) struct IntrinsicValues {
-    patched: BTreeSet<&'static str>,
-    observed: BTreeMap<&'static str, Intrinsic>,
+use crate::modules::builtins::{Intrinsic, console_method, global_constructor};
+
+pub(super) fn realm_binding(name: &str) -> bool {
+    matches!(
+        name,
+        "globalThis" | "global" | "console" | "parseInt" | "parseFloat"
+    ) || global_constructor(name).is_some()
 }
 
-impl IntrinsicValues {
-    pub(super) fn observe(&mut self, name: &'static str, intrinsic: Intrinsic) {
-        self.observed.insert(name, intrinsic);
+fn console_member<'a, 'b>(
+    call: &'b CallExpression<'a>,
+    scoping: &Scoping,
+) -> Option<&'b StaticMemberExpression<'a>> {
+    let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
+        return None;
+    };
+    let Expression::Identifier(object) = unwrap(&member.object) else {
+        return None;
+    };
+    (object.name == "console"
+        && object
+            .reference_id
+            .get()
+            .and_then(|reference| scoping.get_reference(reference).symbol_id())
+            .is_none()
+        && !member.optional
+        && !call.optional)
+        .then_some(member)
+}
+
+fn constructor_callee<'a>(
+    call: &'a CallExpression<'_>,
+    scoping: &Scoping,
+) -> Option<(&'a str, usize)> {
+    let Expression::Identifier(id) = unwrap(&call.callee) else {
+        return None;
+    };
+    if call.optional
+        || id
+            .reference_id
+            .get()
+            .and_then(|reference| scoping.get_reference(reference).symbol_id())
+            .is_some()
+    {
+        return None;
+    }
+    let name = id.name.as_str();
+    global_constructor(name).map(|intrinsic| (name, intrinsic))
+}
+
+/// Unobserved console identities cannot be reached through a property store.
+/// Looking up a realm binding as a value opens the realm to mutation via aliases.
+pub(crate) fn observes_realm(
+    program: &Program<'_>,
+    scoping: &Scoping,
+    is_console_require: impl Fn(Span) -> bool,
+) -> bool {
+    struct Observations<'s, F> {
+        scoping: &'s Scoping,
+        observes: bool,
+        ordinary_depth: usize,
+        script: bool,
+        is_console_require: F,
+    }
+    impl<'a, F: Fn(Span) -> bool> Visit<'a> for Observations<'_, F> {
+        fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+            self.ordinary_depth += 1;
+            walk::walk_function(self, function, flags);
+            self.ordinary_depth -= 1;
+        }
+
+        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+            let direct_console_require = matches!(unwrap(&call.callee), Expression::StaticMemberExpression(member)
+                if !call.optional && !member.optional
+                && console_method(member.property.name.as_str()).is_some()
+                && matches!(unwrap(&member.object), Expression::CallExpression(require)
+                    if (self.is_console_require)(require.span)));
+            if direct_console_require
+                || console_member(call, self.scoping).is_some()
+                || constructor_callee(call, self.scoping).is_some()
+            {
+                self.visit_arguments(&call.arguments);
+            } else {
+                self.observes |= (self.is_console_require)(call.span);
+                walk::walk_call_expression(self, call);
+            }
+        }
+
+        fn visit_this_expression(&mut self, _: &ThisExpression) {
+            self.observes |= self.script || self.ordinary_depth != 0;
+        }
+
+        fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {
+            self.observes |= realm_binding(id.name.as_str())
+                && id
+                    .reference_id
+                    .get()
+                    .and_then(|reference| self.scoping.get_reference(reference).symbol_id())
+                    .is_none();
+        }
     }
 
-    pub(super) fn emit(&self, out: &mut String) {
-        for name in &self.patched {
-            let _ = writeln!(out, "dyn.global @builtin.console.{name}.replacement");
-            let _ = writeln!(out, "dyn.global @builtin.console.{name}.invalidated");
-        }
-        for (&name, &intrinsic) in &self.observed {
-            let symbol = format!("builtin.console.{name}");
-            let _ = writeln!(out, "dyn.global @{symbol}.slot");
-            let _ = writeln!(out, "func.func @{symbol}.get() -> !dyn.value {{");
-            let _ = writeln!(out, "    %slot = dyn.global_ref @{symbol}.slot");
-            out.push_str("    %old = dyn.load %slot\n    %exists = dyn.truthy %old\n    cf.cond_br %exists, ^done(%old : !dyn.value), ^create\n  ^create:\n");
-            let _ = writeln!(
-                out,
-                "    %fn = dyn.closure @{symbol}.entry, \"{name}\", \"function () {{ [native code] }}\", 0, false () : () -> !dyn.value"
-            );
-            out.push_str("    dyn.store %fn, %slot\n    cf.br ^done(%fn : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n}\n");
-            let _ = writeln!(
-                out,
-                "func.func @{symbol}.entry(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {{"
-            );
-            let _ = writeln!(
-                out,
-                "    dyn.print_args %args, %argc{}",
-                intrinsic.attribute()
-            );
-            out.push_str("    %status = dyn.console.status\n    return %status : !dyn.value\n}\n");
-        }
-    }
+    let mut observations = Observations {
+        scoping,
+        observes: false,
+        ordinary_depth: 0,
+        script: program.source_type.is_script(),
+        is_console_require,
+    };
+    observations.visit_program(program);
+    observations.observes
 }
 
 impl FnGen<'_, '_, '_> {
-    pub(super) fn intrinsic_value(&mut self, name: &'static str, intrinsic: Intrinsic) -> String {
-        self.flow.intrinsics.observe(name, intrinsic);
-        let value = self.op(format!(
-            "func.call @builtin.console.{name}.get() : () -> !dyn.value"
+    pub(super) fn check_intrinsic_member(&self, member: &StaticMemberExpression<'_>) -> Result<()> {
+        let name = member.property.name.as_str();
+        if name == "localeCompare" {
+            return unsupported(
+                member.span,
+                "String.prototype.localeCompare (requires Intl)",
+            );
+        }
+        if let Expression::Identifier(owner) = unwrap(&member.object)
+            && self.symbol(owner).is_none()
+        {
+            match (owner.name.as_str(), name) {
+                ("console", _) if console_method(name).is_none() => {
+                    return unsupported(member.span, &format!("console.{name}"));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn realm_get(&mut self, name: &str, allow_missing: bool) -> String {
+        self.checked_object_op(format!(
+            "dyn.realm.get {}, {}",
+            mlir_str(name.as_bytes()),
+            u8::from(allow_missing)
+        ))
+    }
+
+    pub(super) fn realm_global(&mut self) -> String {
+        self.op("dyn.realm.global".into())
+    }
+
+    pub(super) fn call_registered(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
+        let (binding, member, id, console) =
+            if let Some(member) = console_member(call, self.m.scoping) {
+                let name = member.property.name.as_str();
+                let Some(intrinsic) = console_method(name) else {
+                    return unsupported(call.span, &format!("console.{name}"));
+                };
+                ("console", Some(name), intrinsic.id, Some(intrinsic))
+            } else if let Some((name, id)) = constructor_callee(call, self.m.scoping) {
+                (name, None, id, None)
+            } else {
+                return Ok(None);
+            };
+
+        let fast_call = |g: &mut Self, args: &[String]| {
+            if let Some(method) = console {
+                g.call_console_intrinsic(method, args, &call.arguments)
+            } else {
+                g.native_intrinsic_call(id, args)
+            }
+        };
+
+        if !self.observes_realm {
+            let args = self.call_arguments(&call.arguments)?;
+            return Ok(Some(fast_call(self, &args)));
+        }
+
+        // Resolve and snapshot the reference before evaluating any argument.
+        // The same guard result chooses dispatch after argument evaluation.
+        let pristine = self.op(format!("dyn.intrinsic.pristine {id}"));
+        let miss = self.block();
+        let resolved = self.block();
+        let unused = self.undefined();
+        self.term(format!(
+            "cf.cond_br {pristine}, {resolved}({unused}, {unused} : !dyn.value, !dyn.value), {miss}"
+        ));
+        self.start(&miss);
+        let binding_value = self.realm_get(binding, false);
+        let (callee, receiver) = if let Some(name) = member {
+            let key = self.string(name.as_bytes());
+            (
+                self.object_get(&binding_value, &key, call.callee.span()),
+                binding_value,
+            )
+        } else {
+            (binding_value, unused)
+        };
+        self.term(format!(
+            "cf.br {resolved}({callee}, {receiver} : !dyn.value, !dyn.value)"
+        ));
+        let snapshot = self.val();
+        let this = self.val();
+        self.start(&format!(
+            "{resolved}({snapshot}: !dyn.value, {this}: !dyn.value)"
         ));
         self.flow
-            .seed(self.value_flow(&value), Fact::Intrinsic(intrinsic));
-        value
-    }
+            .connect(self.value_flow(&callee), self.value_flow(&snapshot));
 
-    pub(super) fn console_may_change(&self, name: &str) -> bool {
-        self.m
-            .linked
-            .is_some_and(|linked| linked.graph.console_may_change(name))
-    }
+        let args = self.call_arguments(&call.arguments)?;
+        let fast = self.block();
+        let generic = self.block();
+        let done = self.block();
+        self.term(format!("cf.cond_br {pristine}, {fast}, {generic}"));
+        self.start(&fast);
+        let native = fast_call(self, &args);
+        self.term(format!("cf.br {done}({native} : !dyn.value)"));
 
-    fn console_override(&mut self, name: &'static str) -> (String, String) {
-        self.flow.intrinsics.patched.insert(name);
-        let base = format!("builtin.console.{name}");
-        let flag = self.op(format!("dyn.global_ref @{base}.invalidated"));
-        let invalidated = self.op(format!("dyn.load {flag}"));
-        let condition = self.truthy(&invalidated);
-        let reference = self.op(format!("dyn.global_ref @{base}.replacement"));
-        let replacement = self.op(format!("dyn.load {reference}"));
-        self.flow.connect(
-            Flow::Global(format!("{base}.replacement")),
-            self.value_flow(&replacement),
-        );
-        (condition, replacement)
-    }
+        self.start(&generic);
+        let label = self.callee_label(&call.callee);
+        let result = self.op(format!(
+            "dyn.invoke {snapshot}, {this}({}) {label}",
+            args.join(", ")
+        ));
+        self.check_call(&result, None, &snapshot, &args, call.span);
+        self.term(format!("cf.br {done}({result} : !dyn.value)"));
 
-    pub(super) fn console_member_value(
-        &mut self,
-        name: &'static str,
-        intrinsic: Intrinsic,
-        mutable: bool,
-    ) -> String {
-        if !mutable || !self.console_may_change(name) {
-            return self.intrinsic_value(name, intrinsic);
-        }
-        let (condition, replacement) = self.console_override(name);
-        let patched = self.block();
-        let original = self.block();
-        let join = self.block();
-        self.term(format!("cf.cond_br {condition}, {patched}, {original}"));
-        self.start(&patched);
-        self.term(format!("cf.br {join}({replacement} : !dyn.value)"));
-        self.start(&original);
-        let native = self.intrinsic_value(name, intrinsic);
-        self.term(format!("cf.br {join}({native} : !dyn.value)"));
-        let result = self.start_with_arg(&join);
-        for source in [replacement, native] {
+        let value = self.start_with_arg(&done);
+        for source in [native, result] {
             self.flow
-                .connect(self.value_flow(&source), self.value_flow(&result));
+                .connect(self.value_flow(&source), self.value_flow(&value));
         }
-        result
-    }
-
-    pub(super) fn assign_console_member(
-        &mut self,
-        assignment: &AssignmentExpression<'_>,
-    ) -> Result<Option<String>> {
-        let Some(member) = assignment.left.as_member_expression() else {
-            return Ok(None);
-        };
-        let Some((name, _, true)) = self.member_intrinsic(member)? else {
-            return Ok(None);
-        };
-        if assignment.operator != AssignmentOperator::Assign {
-            return unsupported(
-                assignment.span,
-                "compound assignment to a built-in console method",
-            );
-        }
-        if self.m.linked.is_none() {
-            return unsupported(
-                assignment.span,
-                "replacing a built-in console method without a module graph",
-            );
-        }
-        let value = self.expr(&assignment.right)?;
-        self.flow.intrinsics.patched.insert(name);
-        let base = format!("builtin.console.{name}");
-        self.store_global(&format!("{base}.replacement"), &value);
-        let flag = self.op("dyn.bool true".into());
-        self.store_global(&format!("{base}.invalidated"), &flag);
         Ok(Some(value))
     }
 
-    pub(super) fn guarded_intrinsic_call(
-        &mut self,
-        name: &'static str,
-        intrinsic: Intrinsic,
-        call: &CallExpression<'_>,
-        eval: impl FnOnce(&mut Self, &mut Vec<String>) -> Result<()>,
-    ) -> Result<String> {
-        // Resolve the callee before evaluating arguments, which can themselves
-        // replace the method. The call uses the value captured at this site.
-        let (condition, replacement) = self.console_override(name);
-        let mut args = Vec::with_capacity(call.arguments.len());
-        eval(self, &mut args)?;
-        let patched = self.block();
-        let original = self.block();
-        let join = self.block();
-        self.term(format!("cf.cond_br {condition}, {patched}, {original}"));
-        self.start(&original);
-        let native = self.emit_intrinsic_call(intrinsic, args.clone(), call);
-        self.term(format!("cf.br {join}({native} : !dyn.value)"));
-        self.start(&patched);
-        self.flow
-            .builtin_receiver(self.value_flow(&replacement), call.span);
-        let receiver = self.undefined();
-        let label = self.callee_label(&call.callee);
-        let dynamic = self.op(format!(
-            "dyn.invoke {replacement}, {receiver}({}) {label}",
-            args.join(", ")
-        ));
-        self.check_call(&dynamic, None, &replacement, &args, call.span);
-        self.term(format!("cf.br {join}({dynamic} : !dyn.value)"));
-        let result = self.start_with_arg(&join);
-        for source in [native, dynamic] {
-            self.flow
-                .connect(self.value_flow(&source), self.value_flow(&result));
-        }
-        Ok(result)
-    }
-
-    pub(super) fn emit_intrinsic_call(
+    pub(super) fn call_console_intrinsic(
         &mut self,
         intrinsic: Intrinsic,
-        mut args: Vec<String>,
-        call: &CallExpression<'_>,
+        args: &[String],
+        ast: &[Argument<'_>],
     ) -> String {
         let inspected = intrinsic.inspected(args.len());
-        self.observe_console_arguments(&args[inspected.clone()], &call.arguments[inspected]);
-        args.truncate(intrinsic.consumed(args.len()));
+        self.observe_console_arguments(&args[inspected.clone()], &ast[inspected]);
+        let operands = &args[..intrinsic.consumed(args.len())];
+        if intrinsic.needs_runtime_dispatch(self.observes_realm) {
+            return self.native_intrinsic_call(intrinsic.id, operands);
+        }
         self.line(format!(
             "dyn.print({}){}",
-            args.join(", "),
+            operands.join(", "),
             intrinsic.attribute()
         ));
-        if args.iter().all(|arg| self.string_bounds.contains_key(arg)) {
+        if operands
+            .iter()
+            .all(|arg| self.string_bounds.contains_key(arg))
+        {
             return self.undefined();
         }
         let status = self.op("dyn.console.status".into());
         self.check_console_exception(&status);
         status
+    }
+
+    fn native_intrinsic_call(&mut self, id: usize, args: &[String]) -> String {
+        self.checked_object_op(format!("dyn.intrinsic.call {id} ({})", args.join(", ")))
+    }
+
+    pub(super) fn intrinsic_value(&mut self, intrinsic: Intrinsic) -> String {
+        let value = self.op(format!("dyn.intrinsic.value {}", intrinsic.id));
+        self.flow
+            .seed(self.value_flow(&value), Fact::Intrinsic(intrinsic));
+        value
+    }
+
+    pub(super) fn call_arguments(&mut self, arguments: &[Argument<'_>]) -> Result<Vec<String>> {
+        arguments
+            .iter()
+            .map(|arg| match arg {
+                Argument::SpreadElement(s) => unsupported(s.span, "spread arguments"),
+                arg => self.expr(arg.to_expression()),
+            })
+            .collect()
     }
 }

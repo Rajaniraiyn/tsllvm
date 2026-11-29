@@ -1,67 +1,103 @@
-//! Native module exports link through the same export resolution as source modules.
+//! Native module exports use the same registry as global intrinsics.
+
+use std::sync::OnceLock;
+
+pub(crate) const REGISTRY: &str = include_str!("../../../../runtime/tsllvm_intrinsics.def");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Intrinsic {
-    Console(&'static str),
+pub(crate) struct Intrinsic {
+    pub(crate) id: usize,
+    formatter: &'static str,
+    inspected: &'static str,
 }
 
 impl Intrinsic {
     pub(crate) fn attribute(self) -> String {
-        match self {
-            Self::Console("log") => String::new(),
-            Self::Console(method) => format!(" {{method = #dyn.console_method<{method}>}}"),
-        }
+        let method = match self.formatter {
+            "LOG" => return String::new(),
+            "ERROR" => "error",
+            "ASSERT" => "assert",
+            "GROUP" => "group",
+            "GROUP_END" => "groupEnd",
+            "COUNT" => "count",
+            "COUNT_RESET" => "countReset",
+            _ => unreachable!("unknown console formatter in intrinsic registry"),
+        };
+        format!(" {{method = #dyn.console_method<{method}>}}")
+    }
+
+    pub(crate) fn needs_runtime_dispatch(self, observed_realm: bool) -> bool {
+        matches!(self.formatter, "COUNT" | "COUNT_RESET")
+            || (observed_realm && matches!(self.formatter, "GROUP" | "ASSERT"))
     }
 
     pub(crate) fn inspected(self, count: usize) -> std::ops::Range<usize> {
-        let start = usize::from(matches!(self, Self::Console("assert"))).min(count);
+        let start = if self.inspected == "AfterFirst" {
+            count.min(1)
+        } else {
+            0
+        };
         start..self.consumed(count)
     }
 
     pub(crate) fn consumed(self, count: usize) -> usize {
-        match self {
-            Self::Console("count" | "countReset") => count.min(1),
-            Self::Console("groupEnd") => 0,
-            _ => count,
+        match self.inspected {
+            "First" => count.min(1),
+            "None" => 0,
+            "All" | "AfterFirst" => count,
+            _ => unreachable!("unknown argument policy in intrinsic registry"),
         }
     }
 }
 
 pub(crate) struct Builtin {
-    pub exports: &'static [(&'static str, Intrinsic)],
+    pub exports: Vec<(&'static str, Intrinsic)>,
     pub default_is_module_object: bool,
 }
 
-const CONSOLE_EXPORTS: &[(&str, Intrinsic)] = &[
-    ("log", Intrinsic::Console("log")),
-    ("info", Intrinsic::Console("log")),
-    ("debug", Intrinsic::Console("log")),
-    ("error", Intrinsic::Console("error")),
-    ("warn", Intrinsic::Console("error")),
-    ("group", Intrinsic::Console("group")),
-    ("groupCollapsed", Intrinsic::Console("group")),
-    ("assert", Intrinsic::Console("assert")),
-    ("groupEnd", Intrinsic::Console("groupEnd")),
-    ("count", Intrinsic::Console("count")),
-    ("countReset", Intrinsic::Console("countReset")),
-];
-
-pub(crate) fn console_method(name: &str) -> Option<(&'static str, Intrinsic)> {
-    CONSOLE_EXPORTS
-        .iter()
-        .find_map(|&(key, intrinsic)| (name == key).then_some((key, intrinsic)))
+fn console_module() -> &'static Builtin {
+    static MODULE: OnceLock<Builtin> = OnceLock::new();
+    MODULE.get_or_init(|| Builtin {
+        exports: REGISTRY
+            .lines()
+            .filter_map(|line| line.strip_prefix("CONSOLE(")?.strip_suffix(')'))
+            .enumerate()
+            .map(|(id, entry)| {
+                let mut fields = entry.split(", ");
+                let name = fields.next().expect("intrinsic name");
+                let formatter = fields.next().expect("intrinsic formatter");
+                let inspected = fields.next().expect("intrinsic argument policy");
+                (
+                    name,
+                    Intrinsic {
+                        id,
+                        formatter,
+                        inspected,
+                    },
+                )
+            })
+            .collect(),
+        default_is_module_object: true,
+    })
 }
 
-static MODULES: &[(&str, Builtin)] = &[(
-    "node:console",
-    Builtin {
-        exports: CONSOLE_EXPORTS,
-        default_is_module_object: true,
-    },
-)];
+pub(crate) fn console_method(name: &str) -> Option<Intrinsic> {
+    console_module()
+        .exports
+        .iter()
+        .find_map(|&(key, intrinsic)| (name == key).then_some(intrinsic))
+}
+
+pub(crate) fn global_constructor(name: &str) -> Option<usize> {
+    REGISTRY
+        .lines()
+        .filter_map(|line| line.strip_prefix("CONSTRUCTOR(")?.split_once(','))
+        .enumerate()
+        .find_map(|(index, (binding, _))| {
+            (binding == name).then(|| console_module().exports.len() + index)
+        })
+}
 
 pub(super) fn lookup(name: &str) -> Option<&'static Builtin> {
-    MODULES
-        .iter()
-        .find_map(|(key, builtin)| (*key == name).then_some(builtin))
+    (name == "node:console").then(console_module)
 }

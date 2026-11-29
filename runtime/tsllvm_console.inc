@@ -205,13 +205,15 @@ static void put_inspect(console_line *line, tsv v) {
     put_number(line, to_d(v));
   else if (is_str(v))
     put_inspect_string(line, as_str(v));
+  else if (is_symbol(v))
+    put_str(line, symbol_description_string(as_str(v)));
   else
     put_str(line, to_string(v));
 }
 
 /// JSON.stringify for primitives (QuoteJSONString for strings).
 static void put_json(console_line *line, tsv v) {
-  if (is_function(v)) {
+  if (is_function(v) || is_symbol(v)) {
     put_str(line, s_undefined());
     return;
   }
@@ -266,49 +268,6 @@ static void put_json(console_line *line, tsv v) {
   put_unit(line, '"');
 }
 
-/// parseInt(string) without radix: 0x/0X selects 16, otherwise 10.
-static double parse_int(tsstr *s) {
-  const uint16_t *u = s->units;
-  uint32_t i = 0, n = s->len;
-  while (i < n && is_js_ws(u[i]))
-    i++;
-  bool neg = false;
-  if (i < n && (u[i] == '+' || u[i] == '-'))
-    neg = u[i++] == '-';
-  int radix = 10;
-  if (i + 1 < n && u[i] == '0' && (u[i + 1] | 0x20) == 'x') {
-    radix = 16;
-    i += 2;
-  }
-  uint32_t start = i;
-  while (i < n && digit_value(u[i]) < radix)
-    i++;
-  if (i == start)
-    return NAN;
-  double d;
-  if (radix == 10) {
-    d = convert_decimal(u + start, u + i);
-  } else {
-    bool ok;
-    d = parse_pow2_radix(u + start, i - start, radix, &ok);
-  }
-  return neg ? -d : d;
-}
-
-/// parseFloat(string): the longest StrDecimalLiteral prefix.
-static double parse_float(tsstr *s) {
-  const uint16_t *b = s->units, *e = s->units + s->len;
-  while (b < e && is_js_ws(*b))
-    b++;
-  bool inf;
-  const uint16_t *q = scan_decimal(b, e, &inf);
-  if (q == b)
-    return NAN;
-  if (inf)
-    return *b == '-' ? -INFINITY : INFINITY;
-  return convert_decimal(b, q);
-}
-
 static void put_plain(console_line *line, tsv v) {
   if (is_str(v))
     put_str(line, as_str(v));
@@ -354,6 +313,8 @@ static void format_args(console_line *line, const tsv *args, size_t count,
               put_inspect_object(line, arg, 0, 3, 80, false);
             else if (is_num(arg))
               put_number(line, to_d(arg));
+            else if (is_symbol(arg))
+              put_str(line, symbol_description_string(as_str(arg)));
             else {
               tsstr *text = to_string(arg);
               if (!text)
@@ -362,11 +323,13 @@ static void format_args(console_line *line, const tsv *args, size_t count,
             }
           } else if (c == 'd') {
             put_number(line, to_number(arg));
+          } else if ((c == 'i' || c == 'f') && is_symbol(arg)) {
+            put_number(line, NAN);
           } else if (c == 'i' || c == 'f') {
             tsstr *text = to_string(arg);
             if (!text)
               return;
-            put_number(line, c == 'i' ? parse_int(text) : parse_float(text));
+            put_number(line, c == 'i' ? parse_int(text, 0) : parse_float(text));
 #ifndef TSLLVM_CONSOLE_COMPILER
             if (is_num(arg))
               free(text);
@@ -621,14 +584,17 @@ static void queue_count_warning(tsstr *label) {
   warning_tail = warning;
 }
 
-static void count_label(tsv value, bool reset, size_t indent) {
+typedef tsv (*count_writer)(tsv message);
+
+static tsv count_label(tsv value, bool reset, size_t indent,
+                       count_writer writer) {
   // count coerces before lookup. countReset checks the uncoerced key first.
   tsstr *label = value == TSV_UNDEFINED ? s_default_label() : to_string(value);
   if (!label)
-    return;
+    return TSV_EXCEPTION;
   if (reset && value != TSV_UNDEFINED && !is_str(value)) {
     queue_count_warning(label);
-    return;
+    return TSV_UNDEFINED;
   }
   console_count **slot = &console_counts;
   while (*slot && !str_eq((*slot)->label, label))
@@ -644,7 +610,7 @@ static void count_label(tsv value, bool reset, size_t indent) {
     } else {
       queue_count_warning(label);
     }
-    return;
+    return TSV_UNDEFINED;
   }
 
   if (!*slot) {
@@ -658,12 +624,19 @@ static void count_label(tsv value, bool reset, size_t indent) {
   put_str(&line, (*slot)->label);
   put_cstr(&line, ": ");
   put_number(&line, (*slot)->value);
+  if (writer) {
+    tsstr *text = str_alloc((uint32_t)line.len);
+    memcpy(text->units, line.units, line.len * sizeof(uint16_t));
+    dispose_line(&line);
+    return writer(from_str(text));
+  }
   emit_line(&line, STDOUT_FILENO, indent);
   dispose_line(&line);
+  return TSV_UNDEFINED;
 }
 
 void tsllvm_rt_console_count(int32_t reset, tsv label, int32_t grouped) {
-  count_label(label, reset, grouped ? console_indent : 0);
+  count_label(label, reset, grouped ? console_indent : 0, NULL);
 }
 
 void tsllvm_rt_console(int32_t method, const tsv *args, uint64_t count,

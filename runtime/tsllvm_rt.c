@@ -75,12 +75,15 @@ typedef struct {
   uint32_t capacity;
   bool module_namespace;
   bool arguments;
+  bool nonextensible;
 } tsproperties;
 
 typedef struct {
   tsheapheader header;
   tsproperties properties;
   tsprivate *private_elements;
+  tsv wrapped;
+  bool has_wrapped;
 } tsobject;
 
 RT_INLINE bool is_plain_object(tsv v) {
@@ -96,6 +99,14 @@ RT_INLINE bool is_error(tsv v) {
   return is_heap_kind(v, TSV_HEAP_ERROR);
 #else
   return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_ERROR;
+#endif
+}
+
+RT_INLINE bool is_symbol(tsv v) {
+#if TSV_USE_JSC
+  return is_heap_kind(v, TSV_HEAP_SYMBOL);
+#else
+  return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_SYMBOL;
 #endif
 }
 
@@ -222,6 +233,7 @@ typedef union {
 typedef struct {
   tsobject object;
   tscode code;
+  tscode construct;
   tsv name;
   tsv source;
   uint64_t arity;
@@ -252,6 +264,7 @@ tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
   tsfunction *fn = heap_alloc(sizeof *fn + count * sizeof(tscapture));
   fn->object = (tsobject){.header = {0, 0, TSV_HEAP_FUNCTION}};
   fn->code = code;
+  fn->construct = NULL;
   fn->name = name;
   fn->source = source;
   fn->arity = arity;
@@ -320,6 +333,22 @@ RT_INLINE tsv from_str(tsstr *s) {
   return v;
 }
 
+// Property storage accepts string keys and identity keys with UTF-16
+// descriptions.
+static bool symbol_key(const tsstr *key) {
+  return key->header.kind == TSV_HEAP_SYMBOL;
+}
+
+static tsv from_key(tsstr *key) {
+  if (!symbol_key(key))
+    return from_str(key);
+  tsv value = (uintptr_t)key;
+#if !TSV_USE_JSC
+  value |= TSV_NANBOX_SYMBOL;
+#endif
+  return value;
+}
+
 static tsstr *str_from_ascii(const char *p, size_t n) {
   tsstr *s = str_alloc((uint32_t)n);
   for (size_t i = 0; i < n; i++)
@@ -378,7 +407,7 @@ static tsstr *str_concat(tsstr *a, tsstr *b) {
 }
 
 static bool str_eq(const tsstr *a, const tsstr *b) {
-  return a == b || (a->len == b->len &&
+  return a == b || (!symbol_key(a) && !symbol_key(b) && a->len == b->len &&
                     memcmp(a->units, b->units, a->len * sizeof(uint16_t)) == 0);
 }
 
@@ -420,6 +449,7 @@ STATIC_STR(s_string, "string")
 STATIC_STR(s_boolean, "boolean")
 STATIC_STR(s_object, "object")
 STATIC_STR(s_function, "function")
+STATIC_STR(s_symbol, "symbol")
 #ifndef TSLLVM_CONSOLE_COMPILER
 STATIC_STR(s_default_label, "default")
 #endif
@@ -587,7 +617,7 @@ static int digit_value(uint32_t c) {
 /// 16. Keeps the leading bits plus a sticky bit and rounds once.
 static double parse_pow2_radix(const uint16_t *u, uint32_t n, int radix,
                                bool *ok) {
-  int bits = radix == 16 ? 4 : radix == 8 ? 3 : 1;
+  int bits = __builtin_ctz((unsigned)radix);
   unsigned __int128 acc = 0;
   int shift = 0;
   bool sticky = false;
@@ -703,6 +733,80 @@ static double str_to_num(tsstr *s) {
   return convert_decimal(b, e);
 }
 
+/// parseInt: consume the longest prefix in the selected radix.
+static double parse_int(tsstr *s, int radix) {
+  const uint16_t *u = s->units;
+  uint32_t i = 0, n = s->len;
+  while (i < n && is_js_ws(u[i]))
+    i++;
+  bool negative = false;
+  if (i < n && (u[i] == '+' || u[i] == '-'))
+    negative = u[i++] == '-';
+
+  bool allow_hex = !radix || radix == 16;
+  if (!radix)
+    radix = 10;
+  if (radix < 2 || radix > 36)
+    return NAN;
+  if (allow_hex && i + 1 < n && u[i] == '0' && (u[i + 1] | 0x20) == 'x') {
+    radix = 16;
+    i += 2;
+  }
+
+  uint32_t start = i;
+  while (i < n && digit_value(u[i]) < radix)
+    i++;
+  if (i == start)
+    return NAN;
+  while (start < i && u[start] == '0')
+    start++;
+  double result = 0;
+  if (start == i)
+    return negative ? -0.0 : 0;
+  if (radix == 10) {
+    result = convert_decimal(u + start, u + i);
+  } else if ((radix & (radix - 1)) == 0) {
+    bool ok;
+    result = parse_pow2_radix(u + start, i - start, radix, &ok);
+  } else {
+    // Match Node's rounding for non-power-of-two, non-decimal bases by
+    // accumulating radix chunks at the same 32-bit precision boundary.
+    unsigned base = (unsigned)radix;
+    unsigned chunk_base = 1, width = 0;
+    while (chunk_base <= (UINT32_MAX / 36) / base) {
+      chunk_base *= base;
+      width++;
+    }
+    while (start < i) {
+      unsigned available = i - start;
+      unsigned take = available < width ? available : width;
+      unsigned part = 0, scale = 1;
+      for (unsigned j = 0; j < take; j++) {
+        part = part * base + (unsigned)digit_value(u[start++]);
+        scale *= base;
+      }
+      // Round multiplication before the addition, even on FMA targets.
+      volatile double scaled = result * scale;
+      result = scaled + part;
+    }
+  }
+  return negative ? -result : result;
+}
+
+/// parseFloat(string): the longest StrDecimalLiteral prefix.
+static double parse_float(tsstr *s) {
+  const uint16_t *b = s->units, *e = s->units + s->len;
+  while (b < e && is_js_ws(*b))
+    b++;
+  bool inf;
+  const uint16_t *q = scan_decimal(b, e, &inf);
+  if (q == b)
+    return NAN;
+  if (inf)
+    return *b == '-' ? -INFINITY : INFINITY;
+  return convert_decimal(b, q);
+}
+
 //===----------------------------------------------------------------------===//
 // Conversions
 //===----------------------------------------------------------------------===//
@@ -729,13 +833,20 @@ static tsstr *num_to_str(double d) {
   return str_from_ascii(buf, (size_t)n);
 }
 
-static tsv object_to_primitive(tsv v, bool string_first);
+static tsv object_to_primitive(tsv v, bool string_first, bool default_hint);
+tsv tsllvm_rt_unary_plus(tsv value);
+tsv tsllvm_rt_unary_tostring(tsv value);
 
 static tsstr *to_string(tsv v) {
   if (is_object(v)) {
-    v = object_to_primitive(v, true);
+    v = object_to_primitive(v, true, false);
     if (v == TSV_EXCEPTION)
       return NULL;
+  }
+  if (is_symbol(v)) {
+    const char error[] = "Cannot convert a Symbol value to a string";
+    tsllvm_rt_throw_error("TypeError", 9, error, sizeof error - 1);
+    return NULL;
   }
   if (is_str(v))
     return as_str(v);
@@ -760,7 +871,7 @@ RT_INLINE bool truthy(tsv v) {
   }
   if (is_str(v))
     return as_str(v)->len != 0;
-  return v == TSV_TRUE || is_object(v);
+  return v == TSV_TRUE || is_object(v) || is_symbol(v);
 }
 
 static int32_t to_int32(double d) {
@@ -813,24 +924,50 @@ tsv tsllvm_rt_check_init(tsv v, const char *name, int64_t len) {
 }
 
 RT_INLINE tsv to_primitive(tsv v) {
-  return is_object(v) ? object_to_primitive(v, false) : v;
+  return is_object(v) ? object_to_primitive(v, false, true) : v;
 }
 
-static bool primitive_operands(tsv *a, tsv *b) {
-  *a = to_primitive(*a);
+static tsv number_primitive(tsv value) {
+  return is_object(value) ? object_to_primitive(value, false, false) : value;
+}
+
+static bool primitive_operands(tsv *a, tsv *b, bool default_hint) {
+  *a = default_hint ? to_primitive(*a) : number_primitive(*a);
   if (*a == TSV_EXCEPTION)
     return false;
-  *b = to_primitive(*b);
+  *b = default_hint ? to_primitive(*b) : number_primitive(*b);
   return *b != TSV_EXCEPTION;
 }
 
+static bool numeric_primitive(tsv value) {
+  if (value == TSV_EXCEPTION)
+    return false;
+  if (is_symbol(value)) {
+    type_error("Cannot convert a Symbol value to a number");
+    return false;
+  }
+  return true;
+}
+
+static bool numeric_operands(tsv *a, tsv *b) {
+  *a = number_primitive(*a);
+  if (!numeric_primitive(*a))
+    return false;
+  *b = number_primitive(*b);
+  return numeric_primitive(*b);
+}
+
 static RT_COLD tsv add_slow(tsv a, tsv b) {
-  if (!primitive_operands(&a, &b))
+  if (!primitive_operands(&a, &b, true))
     return TSV_EXCEPTION;
   if (is_str(a) || is_str(b)) {
-    tsstr *joined = str_concat(to_string(a), to_string(b));
+    tsstr *left = to_string(a);
+    tsstr *right = left ? to_string(b) : NULL;
+    tsstr *joined = right ? str_concat(left, right) : NULL;
     return joined ? from_str(joined) : TSV_EXCEPTION;
   }
+  if (!numeric_primitive(a) || !numeric_primitive(b))
+    return TSV_EXCEPTION;
   return from_d(to_number(a) + to_number(b));
 }
 
@@ -842,7 +979,7 @@ tsv tsllvm_rt_binary_add(tsv a, tsv b) {
 
 #define NUM_BINOP(name, expr)                                                  \
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
-    if (!primitive_operands(&a, &b))                                           \
+    if (!numeric_operands(&a, &b))                                             \
       return TSV_EXCEPTION;                                                    \
     double x = to_number(a), y = to_number(b);                                 \
     return from_d(expr);                                                       \
@@ -855,7 +992,7 @@ NUM_BINOP(exp, js_pow(x, y))
 
 #define INT_BINOP(name, expr)                                                  \
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
-    if (!primitive_operands(&a, &b))                                           \
+    if (!numeric_operands(&a, &b))                                             \
       return TSV_EXCEPTION;                                                    \
     int32_t x = to_int32(to_number(a));                                        \
     int32_t y = to_int32(to_number(b));                                        \
@@ -880,7 +1017,8 @@ static int less_than(tsv a, tsv b) {
 
 #define REL_BINOP(name, expr)                                                  \
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
-    if (!primitive_operands(&a, &b))                                           \
+    if (!primitive_operands(&a, &b, false) || !numeric_primitive(a) ||         \
+        !numeric_primitive(b))                                                 \
       return TSV_EXCEPTION;                                                    \
     return from_bool(expr);                                                    \
   }
@@ -931,18 +1069,19 @@ tsv tsllvm_rt_binary_ne(tsv a, tsv b) {
 }
 
 tsv tsllvm_rt_unary_neg(tsv a) {
-  a = to_primitive(a);
-  return a == TSV_EXCEPTION ? a : from_d(-to_number(a));
+  a = number_primitive(a);
+  return numeric_primitive(a) ? from_d(-to_number(a)) : TSV_EXCEPTION;
 }
 tsv tsllvm_rt_unary_plus(tsv a) {
-  a = to_primitive(a);
-  return a == TSV_EXCEPTION || is_num(a) ? a : from_d(to_number(a));
+  a = number_primitive(a);
+  return numeric_primitive(a) ? from_d(to_number(a)) : TSV_EXCEPTION;
 }
 tsv tsllvm_rt_unary_tonumeric(tsv a) { return tsllvm_rt_unary_plus(a); }
 tsv tsllvm_rt_unary_not(tsv a) { return from_bool(!truthy(a)); }
 tsv tsllvm_rt_unary_bitnot(tsv a) {
-  a = to_primitive(a);
-  return a == TSV_EXCEPTION ? a : from_d((double)~to_int32(to_number(a)));
+  a = number_primitive(a);
+  return numeric_primitive(a) ? from_d((double)~to_int32(to_number(a)))
+                              : TSV_EXCEPTION;
 }
 tsv tsllvm_rt_unary_tostring(tsv a) {
   tsstr *str = to_string(a);
@@ -952,6 +1091,8 @@ tsv tsllvm_rt_unary_tostring(tsv a) {
 tsv tsllvm_rt_unary_typeof(tsv a) {
   if (is_function(a))
     return from_str(s_function());
+  if (is_symbol(a))
+    return from_str(s_symbol());
   if (is_num(a))
     return from_str(s_number());
   if (is_str(a))
@@ -963,7 +1104,12 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
   return from_str(s_undefined());
 }
 
+#define NATIVE_NEW_TARGET tsv new_target __attribute__((unused))
+#include "tsllvm_core_builtins.inc"
+
 #include "tsllvm_console.inc"
+
+#include "tsllvm_intrinsics.inc"
 
 //===----------------------------------------------------------------------===//
 // Uncaught exceptions
