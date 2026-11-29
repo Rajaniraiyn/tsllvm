@@ -7,12 +7,12 @@ typedef struct {
 
 tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source) {
   init_iterator_intrinsics();
-  tsv method = iterator_method(source, well_known_asyncIterator());
+  tsv method = get_property(source, well_known_asyncIterator());
   if (method == TSV_EXCEPTION)
     return NULL;
   bool synchronous = nullish(method);
   if (synchronous)
-    method = iterator_method(source, well_known_iterator());
+    method = get_property(source, well_known_iterator());
   if (method == TSV_EXCEPTION)
     return NULL;
   if (!is_function(method)) {

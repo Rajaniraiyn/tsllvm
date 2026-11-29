@@ -17,12 +17,15 @@ struct tstimer_group {
   tstimer_group *next;
   tstimer *head, *tail;
   uint64_t expiry, priority;
+  size_t heap_index;
   uint32_t delay;
 };
 
 static tsv timeout_prototype, immediate_prototype;
 static tstimer *immediate_head, *immediate_tail, *known_timers;
 static tstimer_group *timer_groups, *running_group;
+static tstimer_group **deadline_heap;
+static size_t deadline_count, deadline_capacity;
 static uint64_t timer_refs, timer_priority, next_timer_id = 1;
 
 static uint64_t monotonic_ms(void) {
@@ -55,11 +58,55 @@ static void update_timer_ref(tstimer *timer, bool referenced) {
   timer->referenced = referenced;
 }
 
+static bool earlier(const tstimer_group *left, const tstimer_group *right) {
+  return left->expiry < right->expiry ||
+         (left->expiry == right->expiry && left->priority < right->priority);
+}
+
+static void set_deadline(size_t index, tstimer_group *group) {
+  deadline_heap[index] = group;
+  group->heap_index = index;
+}
+
+static void move_deadline(size_t index, tstimer_group *group) {
+  while (index) {
+    size_t parent = (index - 1) / 2;
+    if (!earlier(group, deadline_heap[parent]))
+      break;
+    set_deadline(index, deadline_heap[parent]);
+    index = parent;
+  }
+  while (index < deadline_count / 2) {
+    size_t child = index * 2 + 1;
+    if (child + 1 < deadline_count &&
+        earlier(deadline_heap[child + 1], deadline_heap[child]))
+      ++child;
+    if (!earlier(deadline_heap[child], group))
+      break;
+    set_deadline(index, deadline_heap[child]);
+    index = child;
+  }
+  set_deadline(index, group);
+}
+
+static void add_deadline(tstimer_group *group) {
+  if (deadline_count == deadline_capacity) {
+    deadline_capacity = deadline_capacity ? deadline_capacity * 2 : 8;
+    deadline_heap =
+        xrealloc(deadline_heap, deadline_capacity * sizeof *deadline_heap);
+  }
+  size_t index = deadline_count++;
+  move_deadline(index, group);
+}
+
 static void remove_group(tstimer_group *group) {
   tstimer_group **link = &timer_groups;
   while (*link != group)
     link = &(*link)->next;
   *link = group->next;
+  size_t last = --deadline_count;
+  if (group->heap_index != last)
+    move_deadline(group->heap_index, deadline_heap[last]);
   free(group);
 }
 
@@ -93,6 +140,7 @@ static void insert_timer(tstimer *timer, uint64_t stamp) {
                              .expiry = stamp + timer->delay,
                              .priority = ++timer_priority};
     timer_groups = group;
+    add_deadline(group);
   }
   timer->start = stamp;
   timer->group = group;
@@ -209,15 +257,10 @@ PROMISE_NATIVE(timer_primitive) {
 
 static void timeout_warning(double delay, const char *name,
                             const char *message) {
-  tsv args[] = {make_error(ERROR, from_str(ascii(message)), TSV_UNDEFINED)};
-  define(as_object(args[0]), key_name(), from_str(ascii(name)),
-         WRITABLE | CONFIGURABLE);
-  tsv result = emit_process(from_str(ascii("warning")), args, 1);
-  if (result == TSV_EXCEPTION)
-    host_uncaught(tsllvm_rt_take_exception(), false);
-  if (result == TSV_FALSE)
-    fprintf(stderr, "(node:%ld) %s: %.17g %s\nTimeout duration was set to 1.\n",
-            (long)getpid(), name, delay, message);
+  tsstr *text = str_concat(num_to_str(delay), ascii(" "));
+  text = str_concat(text, ascii(message));
+  text = str_concat(text, ascii("\nTimeout duration was set to 1."));
+  enqueue_warning(name, text);
 }
 
 static tsv register_timer(const tsv *args, uint64_t count, bool immediate,
@@ -229,7 +272,7 @@ static tsv register_timer(const tsv *args, uint64_t count, bool immediate,
   if (!immediate) {
     tsv input = tsllvm_rt_arg(args, count, 1);
     if (input != TSV_UNDEFINED) {
-      tsv number = tsllvm_rt_unary_plus(input);
+      tsv number = tsllvm_rt_binary_mul(input, from_d(1));
       if (number == TSV_EXCEPTION)
         return number;
       double duration = to_d(number);
@@ -312,13 +355,7 @@ static void run_immediates(void) {
 }
 
 static tstimer_group *earliest_group(void) {
-  tstimer_group *earliest = NULL;
-  for (tstimer_group *group = timer_groups; group; group = group->next)
-    if (!earliest || group->expiry < earliest->expiry ||
-        (group->expiry == earliest->expiry &&
-         group->priority < earliest->priority))
-      earliest = group;
-  return earliest;
+  return deadline_count ? deadline_heap[0] : NULL;
 }
 
 static void run_timers(uint64_t now) {
@@ -334,11 +371,12 @@ static void run_timers(uint64_t now) {
       if (due > now) {
         group->expiry = due;
         group->priority = ++timer_priority;
+        move_deadline(group->heap_index, group);
         break;
       }
       if (ran)
         checkpoint(true);
-      if (timer->group != group || timer->start + timer->delay > now)
+      if (timer->group != group)
         continue;
       unlink_timer(timer);
       uint64_t start = timer->repeat ? monotonic_ms() : 0;

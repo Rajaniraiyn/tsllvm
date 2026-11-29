@@ -184,7 +184,28 @@ PROMISE_NATIVE(process_exit) {
   exit(host_exit_code);
 }
 
-static void host_uncaught(tsv error, bool rejection) {
+// The Node default rejection wrapper contains only internal frames. User
+// errors still go through the runtime's uncaught exception reporting.
+static RT_NORETURN void fatal_rejection(tsv error) {
+  CONSOLE_LINE(line);
+  put_cstr(&line, "node:internal/process/promises:322\n"
+                  "      new UnhandledPromiseRejection(reason);\n"
+                  "      ^\n\nUnhandledPromiseRejection: ");
+  put_str(&line, as_str(get_property(error, key_message())));
+  put_cstr(&line, "\n"
+                  "    at throwUnhandledRejectionsMode "
+                  "(node:internal/process/promises:322:7)\n"
+                  "    at processPromiseRejections "
+                  "(node:internal/process/promises:405:17)\n"
+                  "    at process.processTicksAndRejections "
+                  "(node:internal/process/task_queues:106:37) {\n"
+                  "  code: 'ERR_UNHANDLED_REJECTION'\n}\n\nNode.js v26.13.1");
+  emit_line(&line, STDERR_FILENO, 0);
+  dispose_line(&line);
+  _Exit(1);
+}
+
+static void dispatch_uncaught(tsv error, bool rejection, bool synthetic) {
   tsv args[] = {error, from_str(ascii(rejection ? "unhandledRejection"
                                                 : "uncaughtException"))};
   tsv result =
@@ -194,9 +215,15 @@ static void host_uncaught(tsv error, bool rejection) {
   if (result == TSV_EXCEPTION)
     tsllvm_rt_report_exception();
   if (result == TSV_FALSE) {
+    if (synthetic)
+      fatal_rejection(error);
     tsllvm_rt_raise(error);
     tsllvm_rt_report_exception();
   }
+}
+
+static void host_uncaught(tsv error, bool rejection) {
+  dispatch_uncaught(error, rejection, false);
 }
 
 typedef struct {
@@ -224,6 +251,51 @@ static void enqueue_callback(tsjobs *queue, tsv fn, const tsv *args,
   if (count)
     memcpy(callback->args, args, count * sizeof(tsv));
   enqueue_job(queue, &callback->job);
+}
+
+typedef struct {
+  tsjob job;
+  tsv warning;
+  const char *name;
+  tsstr *message;
+} tswarning;
+
+static void run_warning(tsjob *entry) {
+  tswarning *job = (tswarning *)entry;
+  static bool given_hint;
+  CONSOLE_LINE(line);
+  char prefix[64];
+  snprintf(prefix, sizeof prefix, "(node:%ld) ", (long)getpid());
+  put_cstr(&line, prefix);
+  put_cstr(&line, job->name);
+  put_cstr(&line, ": ");
+  put_str(&line, job->message);
+  if (!given_hint) {
+    put_cstr(&line, "\n(Use `node --trace-warnings ...` to show where the "
+                    "warning was created)");
+    given_hint = true;
+  }
+  emit_line(&line, STDERR_FILENO, 0);
+  dispose_line(&line);
+  tsv result = emit_process(from_str(ascii("warning")), &job->warning, 1);
+  free(job);
+  if (result == TSV_EXCEPTION)
+    host_uncaught(tsllvm_rt_take_exception(), false);
+}
+
+static void enqueue_warning(const char *name, tsstr *message) {
+  if (host_exiting)
+    return;
+  tsllvm_rt_error_constructor(ERROR);
+  tsv warning = make_error(ERROR, from_str(message), TSV_UNDEFINED);
+  define(as_object(warning), key_name(), from_str(ascii(name)),
+         WRITABLE | CONFIGURABLE);
+  tswarning *job = xrealloc(NULL, sizeof *job);
+  *job = (tswarning){.job.run = run_warning,
+                     .warning = warning,
+                     .name = name,
+                     .message = message};
+  enqueue_job(&next_ticks, &job->job);
 }
 
 PROMISE_NATIVE(queue_microtask) {
@@ -293,14 +365,13 @@ static void note_rejection(tspromise *promise, bool handled) {
 }
 
 static tsv rejection_error(tsv reason) {
-  if (is_error(reason))
-    return reason;
   CONSOLE_LINE(line);
   put_cstr(&line, "This error originated either by throwing inside of an async "
                   "function without a catch block, or by rejecting a promise "
                   "which was not handled with .catch(). The promise rejected "
                   "with the reason \"");
-  put_plain(&line, reason);
+  put_str(&line, is_array(reason) ? ascii("[object Array]")
+                                  : diagnostic_value(reason));
   put_cstr(&line, "\".");
   tsstr *message = str_alloc((uint32_t)line.len);
   memcpy(message->units, line.units, line.len * sizeof(uint16_t));
@@ -322,11 +393,15 @@ static bool process_rejections(void) {
     tsv result = emit_process(from_str(ascii("rejectionHandled")), &promise, 1);
     if (result == TSV_EXCEPTION)
       host_uncaught(tsllvm_rt_take_exception(), false);
-    if (result == TSV_FALSE)
-      fprintf(stderr,
-              "(node:%ld) PromiseRejectionHandledWarning: Promise rejection "
-              "was handled asynchronously (rejection id: %llu)\n",
-              (long)getpid(), (unsigned long long)entry->id);
+    if (result == TSV_FALSE) {
+      char message[128];
+      snprintf(
+          message, sizeof message,
+          "Promise rejection was handled asynchronously (rejection id: %llu)",
+          (unsigned long long)entry->id);
+      enqueue_warning("PromiseRejectionHandledWarning",
+                      str_from_ascii(message, strlen(message)));
+    }
     free(entry);
     delivered = true;
   }
@@ -341,8 +416,11 @@ static bool process_rejections(void) {
       tsv result = emit_process(from_str(ascii("unhandledRejection")), args, 2);
       if (result == TSV_EXCEPTION)
         host_uncaught(tsllvm_rt_take_exception(), false);
-      else if (result == TSV_FALSE)
-        host_uncaught(rejection_error(args[0]), true);
+      else if (result == TSV_FALSE) {
+        bool synthetic = !is_error(args[0]);
+        dispatch_uncaught(synthetic ? rejection_error(args[0]) : args[0], true,
+                          synthetic);
+      }
       delivered = true;
     }
     free(entry);

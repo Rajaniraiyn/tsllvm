@@ -6,12 +6,14 @@ setImmediate(function (label) {
   queueMicrotask(() => console.log("immediate job"));
   const skip = setTimeout(() => console.log("unreachable timeout"), 1);
   clearTimeout(+skip);
-  let counter = 0;
-  const handle = setInterval(function (value) {
-    console.log(value, ++counter, this === handle);
-    if (counter === 2) clearInterval(handle);
-  }, 5, "interval");
-  setTimeout(() => console.log("same delay timer"), 5);
+  setImmediate(() => {
+    let counter = 0;
+    const handle = setInterval(function (value) {
+      console.log(value, ++counter, this === handle);
+      if (counter === 2) clearInterval(handle);
+    }, 5, "interval");
+    setTimeout(() => console.log("same delay timer"), 5);
+  });
 }, "immediate one");
 clearImmediate(cancelled);
 setImmediate(() => console.log("immediate two"));
