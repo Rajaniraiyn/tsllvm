@@ -26,6 +26,12 @@ same.set(a, 3).set(b, 4);
 console.log(same.size, 1 / same.keys().next().value, same.get(0), same.get(NaN));
 console.log(same.get("ab"), same.get(a), same.has({}), same.delete(b), same.delete(b));
 
+const large = 170141183460469231731687303715884105729n;
+const sameLarge = BigInt("170141183460469231731687303715884105729");
+same.set(large, "bigint").set(1, "number").set(1n, "small bigint");
+console.log(same.get(sameLarge), same.get(-sameLarge), same.get(1), same.get(1n));
+console.log(new Set([large, sameLarge, -large, -sameLarge, 1, 1n]).size);
+
 const sequence = new Set([1, 2, 3]);
 const iterator = sequence.values();
 console.log(iterator.next());

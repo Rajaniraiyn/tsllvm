@@ -34,16 +34,16 @@ CONSTRUCTOR(Symbol, 0, symbol_call, NULL, CoerceOrAllocate)
 CONSTRUCTOR(RegExp, 2, rx_constructor, rx_constructor, CompiledMatcher)
 CONSTRUCTOR(BigInt, 1, bigint_call, NULL, CoerceOrAllocate)
 
-#ifdef NAMESPACE
-NAMESPACE(JSON)
-#endif
-
 CONSTRUCTOR(Map, 0, map_constructor, map_constructor, ReadOrCall)
 CONSTRUCTOR(Set, 0, set_constructor, set_constructor, ReadOrCall)
 CONSTRUCTOR(WeakMap, 0, weak_map_constructor, weak_map_constructor, ReadOrCall)
 CONSTRUCTOR(WeakSet, 0, weak_set_constructor, weak_set_constructor, ReadOrCall)
 CONSTRUCTOR(WeakRef, 1, weak_ref_constructor, weak_ref_constructor, ReadOrAllocate)
 CONSTRUCTOR(FinalizationRegistry, 1, finalization_registry_constructor, finalization_registry_constructor, ReadOrAllocate)
+
+#ifdef NAMESPACE
+NAMESPACE(JSON)
+#endif
 
 // METHOD(owner, name, arity, handler, effects)
 METHOD(Map, groupBy, 2, map_group_by, ReadOrCall)

@@ -64,6 +64,6 @@ const disjoint = {
   },
 };
 try { receiver.isDisjointFrom(disjoint); } catch (e) { console.log("" + e); }
-for (const bad of [null, {}, { size: -1.9 }, { size: 1, has: 3 }, { size: 1, has() {} }]) {
+for (const bad of [null, {}, { size: -1.9 }, { size: 2n }, { size: 1, has: 3 }, { size: 1, has() {} }]) {
   try { receiver.union(bad); } catch (e) { console.log(e.name, e.message); }
 }

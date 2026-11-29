@@ -57,6 +57,13 @@ static tscollection_key collection_key(tsv value) {
     return (tscollection_key){value, collection_hash(hash), (uintptr_t)string,
                               KEY_STRING};
   }
+  if (is_bigint(value) && !is_small_bigint(value)) {
+    const tsbigint *big = as_bigint(value);
+    uint64_t hash = UINT64_C(14695981039346656037) ^ big->negative;
+    for (uint32_t i = 0; i < big->count; i++)
+      hash = (hash ^ big->digits[i]) * UINT64_C(1099511628211);
+    return (tscollection_key){value, collection_hash(hash), value, KEY_BOXED};
+  }
   return (tscollection_key){value, collection_hash(value), value, KEY_BOXED};
 }
 
@@ -79,8 +86,11 @@ static bool collection_key_equal(tskeylayout layout, uint64_t stored,
     return stored == key.bits;
   if (layout == KEY_STRING)
     return str_eq((tsstr *)(uintptr_t)stored, as_str(key.value));
-  return stored == key.value || (key.layout == KEY_STRING && is_str(stored) &&
-                                 str_eq(as_str(stored), as_str(key.value)));
+  return stored == key.value ||
+         (key.layout == KEY_STRING && is_str(stored) &&
+          str_eq(as_str(stored), as_str(key.value))) ||
+         (is_bigint(key.value) && is_bigint(stored) &&
+          bigint_equal(stored, key.value));
 }
 
 static tscollection_entry **collection_bucket(tsordered_table *table,

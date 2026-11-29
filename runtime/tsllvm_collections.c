@@ -536,10 +536,10 @@ static bool get_set_record(tsset_record *record, tsv other,
                    ascii(" argument must be an object"));
     return false;
   }
-  tsv size = number_primitive(get_property(other, collection_size_key()));
-  if (!numeric_primitive(size))
+  tsv size = tsllvm_rt_unary_plus(get_property(other, collection_size_key()));
+  if (size == TSV_EXCEPTION)
     return false;
-  double number = to_number(size);
+  double number = to_d(size);
   if (isnan(number)) {
     type_error("The .size property is NaN");
     return false;
