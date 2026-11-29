@@ -25,9 +25,16 @@ typedef uint64_t tsv;
 #define TSV_HOLE (TSV_SPECIAL_BASE + TSV_IMM_HOLE)
 #define TSV_EXCEPTION (TSV_SPECIAL_BASE + TSV_IMM_EXCEPTION)
 
-typedef enum { TSV_HEAP_STRING, TSV_HEAP_FUNCTION, TSV_HEAP_ERROR } tsheapkind;
+typedef enum {
+  TSV_HEAP_STRING,
+  TSV_HEAP_FUNCTION,
+  TSV_HEAP_ERROR,
+  TSV_HEAP_OBJECT
+} tsheapkind;
 
 typedef struct {
+  int32_t rc;
+  uint32_t shape_id;
   uint32_t kind;
 } tsheapheader;
 

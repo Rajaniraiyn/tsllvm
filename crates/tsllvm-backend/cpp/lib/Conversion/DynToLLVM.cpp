@@ -398,6 +398,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 };
 
 #include "ClosureLowering.inc"
+#include "ObjectLowering.inc"
 
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
   explicit DynToLLVMPass(bool useJscEncoding = false)
@@ -446,8 +447,10 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         PrintLowering, ThrowErrorLowering, RaiseLowering, TakeExceptionLowering,
         ConstLowering<dyn::ExceptionTokenOp, TSV_IMM_EXCEPTION>,
         IsExceptionLowering, ReportExceptionLowering, CellLowering,
-        ClosureLowering, CaptureLowering, CallLowering, ArgLowering>(converter,
-                                                                     ctx, rt);
+        ClosureLowering, CaptureLowering, CallLowering<dyn::CallOp>,
+        CallLowering<dyn::InvokeOp>, CallLowering<dyn::ConstructOp>,
+        ArgLowering>(converter, ctx, rt);
+    addObjectLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

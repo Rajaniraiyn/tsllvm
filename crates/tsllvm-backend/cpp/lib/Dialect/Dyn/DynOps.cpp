@@ -6,6 +6,7 @@
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/OpImplementation.h"
+#include "mlir/IR/PatternMatch.h"
 
 using namespace mlir;
 using namespace tsllvm::dyn;
@@ -191,7 +192,7 @@ LogicalResult ClosureOp::verifySymbolUses(SymbolTableCollection &symbols) {
   Type args = ArgsType::get(getContext());
   Type count = IntegerType::get(getContext(), 64);
   FunctionType expected =
-      FunctionType::get(getContext(), {value, args, count}, {value});
+      FunctionType::get(getContext(), {value, value, args, count}, {value});
   if (entry.getFunctionType() != expected)
     return emitOpError("expected a closure entry of type ") << expected;
   if (getArityAttr().getInt() < 0)
@@ -219,5 +220,38 @@ LogicalResult CaptureOp::verify() {
 LogicalResult ArgOp::verify() {
   if (getIndexAttr().getInt() < 0)
     return emitOpError("argument index must be nonnegative");
+  return success();
+}
+
+LogicalResult ObjectGetOp::canonicalize(ObjectGetOp op,
+                                        PatternRewriter &rewriter) {
+  auto key = op.getRight().getDefiningOp<StringOp>();
+  if (!key)
+    return failure();
+
+  // Follow a fresh literal whose only consumer is this own-property read.
+  // Property initializers stay in their original evaluation order.
+  SmallVector<ObjectDefineOp> definitions;
+  Value object = op.getLeft();
+  Value result;
+  while (object.hasOneUse()) {
+    auto define = object.getDefiningOp<ObjectDefineOp>();
+    if (!define)
+      break;
+    auto name = define.getKey().getDefiningOp<StringOp>();
+    if (!name || define.getMode() != 0)
+      return failure();
+    if (!result && name.getValue() == key.getValue())
+      result = define.getValue();
+    definitions.push_back(define);
+    object = define.getObject();
+  }
+  auto allocation = object.getDefiningOp<ObjectNewOp>();
+  if (!result || !allocation || !object.hasOneUse())
+    return failure();
+  rewriter.replaceOp(op, result);
+  for (ObjectDefineOp define : definitions)
+    rewriter.eraseOp(define);
+  rewriter.eraseOp(allocation);
   return success();
 }

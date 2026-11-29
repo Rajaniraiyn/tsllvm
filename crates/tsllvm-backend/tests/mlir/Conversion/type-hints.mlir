@@ -18,7 +18,7 @@
 // TYPES-LABEL: func.func @tsjs_main
 // TYPES: dyn.type_hint {{.*}} {hint = #dyn.hint<function>}
 // TYPES: dyn.type_hint {{.*}} {hint = #dyn.hint<int_like>}
-// TYPES: dyn.call
+// TYPES: dyn.invoke
 // TYPES: dyn.type_hint {{.*}} {hint = #dyn.hint<number>}
 // TYPES: dyn.type_hint {{.*}} {hint = #dyn.hint<string>}
 // TYPES: dyn.type_hint {{.*}} {hint = #dyn.hint<boolean>}

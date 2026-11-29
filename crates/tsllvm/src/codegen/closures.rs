@@ -39,6 +39,8 @@ pub(super) struct FnInfo<'a> {
     pub(super) declaration: bool,
     pub(super) self_name: Option<SymbolId>,
     pub(super) captures: Vec<SymbolId>,
+    pub(super) uses_this: bool,
+    pub(super) method_source: Option<Span>,
 }
 
 #[derive(Default)]
@@ -69,6 +71,7 @@ struct Collector<'a, 's> {
     var_inits: HashMap<SymbolId, (u32, bool)>,
     erased_scopes: HashSet<ScopeId>,
     error: Result<()>,
+    method_sources: HashMap<u32, Span>,
 }
 
 pub(super) fn analyze<'a, 's>(
@@ -87,6 +90,8 @@ pub(super) fn analyze<'a, 's>(
             declaration: false,
             self_name: None,
             captures: vec![],
+            uses_this: false,
+            method_source: None,
         }],
         closures: Closures::default(),
         owner: 0,
@@ -96,6 +101,7 @@ pub(super) fn analyze<'a, 's>(
         var_inits: HashMap::new(),
         erased_scopes: HashSet::new(),
         error: Ok(()),
+        method_sources: HashMap::new(),
     };
     c.mark_direct(&program.body);
     c.visit_program(program);
@@ -331,6 +337,8 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             declaration,
             self_name,
             captures: vec![],
+            uses_this: false,
+            method_source: self.method_sources.get(&f.span.start).copied(),
         });
         self.mark_direct(&body.statements);
         let outer = std::mem::replace(&mut self.owner, index);
@@ -355,6 +363,8 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             declaration: false,
             self_name: None,
             captures: vec![],
+            uses_this: false,
+            method_source: None,
         });
         if let ArrowFunctionBody::FunctionBody(body) = &f.body {
             self.mark_direct(&body.statements);
@@ -362,6 +372,26 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         let outer = std::mem::replace(&mut self.owner, index);
         walk::walk_arrow_function_expression(self, f);
         self.owner = outer;
+    }
+
+    fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
+        if (property.method || property.kind != PropertyKind::Init)
+            && let Expression::FunctionExpression(f) = &property.value
+        {
+            self.method_sources.insert(f.span.start, property.span);
+        }
+        walk::walk_object_property(self, property);
+    }
+
+    fn visit_this_expression(&mut self, _: &ThisExpression) {
+        let mut owner = self.owner;
+        loop {
+            self.fns[owner].uses_this = true;
+            if !matches!(self.fns[owner].node, FunctionNode::Arrow(_)) {
+                break;
+            }
+            owner = self.fns[owner].parent;
+        }
     }
 
     fn visit_variable_declaration(&mut self, d: &VariableDeclaration<'a>) {
@@ -383,6 +413,17 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             }
         }
         walk::walk_variable_declaration(self, d);
+    }
+
+    fn visit_for_in_statement(&mut self, node: &ForInStatement<'a>) {
+        walk::walk_for_in_statement(self, node);
+        if let ForStatementLeft::VariableDeclaration(declaration) = &node.left
+            && declaration.kind != VariableDeclarationKind::Var
+            && let BindingPattern::BindingIdentifier(id) = &declaration.declarations[0].id
+            && let Some(sym) = id.symbol_id.get()
+        {
+            self.closures.decl_ends.insert(sym, node.right.span().end);
+        }
     }
 
     fn visit_variable_declarator(&mut self, d: &VariableDeclarator<'a>) {

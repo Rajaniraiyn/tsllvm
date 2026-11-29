@@ -303,6 +303,14 @@ fn runtime_bitcode(
     }
     let source = scratch.dir.join("tsllvm_rt.c");
     let bc = scratch.dir.join("tsllvm_rt.bc");
+    write(
+        &scratch.dir.join("tsllvm_objects.h"),
+        include_str!("../../../runtime/tsllvm_objects.h"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_inspect_object.h"),
+        include_str!("../../../runtime/tsllvm_inspect_object.h"),
+    )?;
     write(&source, include_str!("../../../runtime/tsllvm_rt.c"))?;
     write(
         &scratch.dir.join("tsllvm_rt.h"),

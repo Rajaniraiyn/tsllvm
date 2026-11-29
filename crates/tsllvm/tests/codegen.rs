@@ -43,9 +43,9 @@ fn tdz_check_only_when_needed() {
 
 #[test]
 fn unsupported_is_reported_with_location() {
-    let e = compile("let o = {};").unwrap_err();
+    let e = compile("let o = {...other};").unwrap_err();
     assert!(
-        e[0].starts_with("t.js:1:9: not supported yet: object literals"),
+        e[0].starts_with("t.js:1:10: not supported yet: object spread"),
         "{e:?}"
     );
     for (source, construct) in [
@@ -166,4 +166,33 @@ fn implicit_returns_end_the_block_before_exception_exits() {
             .any(|lines| { lines[0].starts_with("    return %") && lines[1].starts_with("  ^") }),
         "{mlir}"
     );
+}
+
+#[test]
+fn object_model_diagnostics_cover_unsupported_observations() {
+    for (source, construct) in [
+        (
+            "function f() { return this; } f();",
+            "implicit globalThis receiver",
+        ),
+        (
+            "const o = { f() { return this; } }; const f = o.f; f();",
+            "implicit globalThis receiver",
+        ),
+        (
+            "console.log(new TypeError('message'));",
+            "Node.js stack formatting",
+        ),
+        (
+            "const e = TypeError(); const outer = { inner: { e } }; console.log(outer);",
+            "Node.js stack formatting",
+        ),
+        (
+            "const e = new Error(); void e.stack;",
+            "reading Error.stack",
+        ),
+    ] {
+        let errors = compile(source).unwrap_err();
+        assert!(errors[0].contains(construct), "{errors:?}");
+    }
 }

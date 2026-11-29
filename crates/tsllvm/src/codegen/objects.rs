@@ -1,0 +1,359 @@
+use super::*;
+
+pub(super) fn error_kind(name: &str) -> Option<usize> {
+    [
+        "Error",
+        "TypeError",
+        "RangeError",
+        "ReferenceError",
+        "SyntaxError",
+    ]
+    .iter()
+    .position(|&kind| kind == name)
+}
+
+impl FnInfo<'_> {
+    pub(super) fn takes_receiver(&self) -> bool {
+        self.uses_this && matches!(self.node, FunctionNode::Ordinary(_))
+    }
+
+    pub(super) fn captures_this(&self) -> bool {
+        self.uses_this && matches!(self.node, FunctionNode::Arrow(_))
+    }
+}
+
+impl FnGen<'_, '_, '_> {
+    pub(super) fn arrow_from_script(&self) -> bool {
+        let mut owner = self.idx;
+        while matches!(self.m.fns[owner].node, FunctionNode::Arrow(_)) {
+            owner = self.m.fns[owner].parent;
+        }
+        owner == 0
+    }
+
+    pub(super) fn checked_object_op(&mut self, op: String) -> String {
+        let result = self.op(op);
+        self.check_builtin_exception(&result);
+        result
+    }
+
+    pub(super) fn error_constructor(&mut self, name: &str) -> String {
+        let kind = error_kind(name).unwrap();
+        let result = self.op(format!("dyn.error.constructor {kind}"));
+        self.flow
+            .seed(self.value_flow(&result), Fact::ErrorConstructor);
+        result
+    }
+
+    pub(super) fn object_literal(&mut self, literal: &ObjectExpression<'_>) -> Result<String> {
+        let mut object = self.op("dyn.object.new".into());
+        self.flow.new_object(self.value_flow(&object));
+        for prop in &literal.properties {
+            let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                return unsupported(prop.span(), "object spread");
+            };
+            let static_name = prop.key.literal_name();
+            if matches!(prop.key, PropertyKey::StaticBigIntLiteral(_)) {
+                return unsupported(prop.key.span(), "BigInt property keys");
+            }
+            let proto = prop.kind == PropertyKind::Init
+                && !prop.shorthand
+                && !prop.method
+                && prop.key.is_specific_literal_name("__proto__");
+            let key = if let Some(name) = &static_name {
+                self.string(name.as_js_str().as_bytes())
+            } else {
+                let raw = self.expr(prop.key.as_expression().ok_or_else(|| CompileError {
+                    span: prop.key.span(),
+                    message: "not supported yet: this property key".into(),
+                })?)?;
+                self.checked_object_op(format!("dyn.property.key {raw}"))
+            };
+            let mode = match prop.kind {
+                PropertyKind::Init => u8::from(proto),
+                PropertyKind::Get => 2,
+                PropertyKind::Set => 3,
+            };
+            let anonymous = match unwrap(&prop.value) {
+                Expression::FunctionExpression(f) => f.id.is_none(),
+                Expression::ArrowFunctionExpression(_) => true,
+                _ => false,
+            };
+            let infer_name = !proto && anonymous;
+            let value = self.expr(&prop.value)?;
+            if mode == 0 {
+                self.record_property_write(&object, &key, &value);
+            } else if mode == 2 {
+                let target = self.m.closures.expressions[&prop.value.span().start];
+                let name = self.constant_strings.get(&key).map(Vec::as_slice);
+                self.flow.write_property(
+                    name,
+                    Some(self.value_flow(&object)),
+                    Flow::Result(target),
+                );
+            }
+            let mode = mode | (u8::from(infer_name) << 2);
+            let op = format!("dyn.object.define {object}, {key}, {value}, {mode}");
+            let defined = if mode >= 6 {
+                self.checked_object_op(op)
+            } else {
+                self.op(op)
+            };
+            self.flow
+                .connect(self.value_flow(&object), self.value_flow(&defined));
+            object = defined;
+        }
+        Ok(object)
+    }
+
+    pub(super) fn member_reference(
+        &mut self,
+        member: &MemberExpression<'_>,
+    ) -> Result<(String, String)> {
+        match member {
+            MemberExpression::StaticMemberExpression(m) if !m.optional => {
+                let receiver = self.expr(&m.object)?;
+                let key = self.string(m.property.name.as_js_str().as_bytes());
+                Ok((receiver, key))
+            }
+            MemberExpression::ComputedMemberExpression(m) if !m.optional => {
+                let receiver = self.expr(&m.object)?;
+                let key = self.expr(&m.expression)?;
+                Ok((receiver, key))
+            }
+            _ => unsupported(member.span(), "optional or private property access"),
+        }
+    }
+
+    pub(super) fn object_get(&mut self, receiver: &str, key: &str, span: Span) -> String {
+        let result = self.checked_object_op(format!("dyn.object.get {receiver}, {key}"));
+        let name = self.constant_strings.get(key).map(Vec::as_slice);
+        self.flow.read_property(
+            name,
+            self.value_flow(receiver),
+            self.value_flow(&result),
+            span,
+        );
+        result
+    }
+
+    fn record_property_write(&mut self, receiver: &str, key: &str, value: &str) {
+        let name = self.constant_strings.get(key).map(Vec::as_slice);
+        self.flow.write_property(
+            name,
+            Some(self.value_flow(receiver)),
+            self.value_flow(value),
+        );
+    }
+
+    fn object_set(&mut self, receiver: &str, key: &str, value: &str) -> String {
+        let strict = u8::from(self.m.is_strict(self.idx));
+        self.record_property_write(receiver, key, value);
+        let result = self.checked_object_op(format!(
+            "dyn.object.set {receiver}, {key}, {value}, {strict}"
+        ));
+        self.flow
+            .connect(self.value_flow(value), self.value_flow(&result));
+        result
+    }
+
+    pub(super) fn assign_property(
+        &mut self,
+        member: &MemberExpression<'_>,
+        op: AssignmentOperator,
+        right: &Expression<'_>,
+    ) -> Result<String> {
+        let (receiver, key) = self.member_reference(member)?;
+        if op == AssignmentOperator::Assign {
+            let value = self.expr(right)?;
+            return Ok(self.object_set(&receiver, &key, &value));
+        }
+        let old = self.object_get(&receiver, &key, member.span());
+        let kind = match op {
+            AssignmentOperator::LogicalAnd => Some(LogicalOperator::And),
+            AssignmentOperator::LogicalOr => Some(LogicalOperator::Or),
+            AssignmentOperator::LogicalNullish => Some(LogicalOperator::Coalesce),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            return self.short_circuit(kind, &old, |g| {
+                let value = g.expr(right)?;
+                Ok(g.object_set(&receiver, &key, &value))
+            });
+        }
+        let kind = match op {
+            AssignmentOperator::Addition => "add",
+            AssignmentOperator::Subtraction => "sub",
+            AssignmentOperator::Multiplication => "mul",
+            AssignmentOperator::Division => "div",
+            AssignmentOperator::Remainder => "mod",
+            AssignmentOperator::Exponential => "exp",
+            AssignmentOperator::BitwiseAnd => "bitand",
+            AssignmentOperator::BitwiseOR => "bitor",
+            AssignmentOperator::BitwiseXOR => "bitxor",
+            AssignmentOperator::ShiftLeft => "shl",
+            AssignmentOperator::ShiftRight => "sar",
+            AssignmentOperator::ShiftRightZeroFill => "shr",
+            _ => unreachable!(),
+        };
+        let rhs = self.expr(right)?;
+        let value = self.binary(kind, &old, &rhs);
+        Ok(self.object_set(&receiver, &key, &value))
+    }
+
+    pub(super) fn update_property(
+        &mut self,
+        member: &MemberExpression<'_>,
+        op: UpdateOperator,
+        prefix: bool,
+    ) -> Result<String> {
+        let (receiver, key) = self.member_reference(member)?;
+        let current = self.object_get(&receiver, &key, member.span());
+        let old = self.unary("tonumeric", &current);
+        let one = self.number(1.0);
+        let kind = if op == UpdateOperator::Increment {
+            "add"
+        } else {
+            "sub"
+        };
+        let new = self.binary(kind, &old, &one);
+        self.object_set(&receiver, &key, &new);
+        Ok(if prefix { new } else { old })
+    }
+
+    pub(super) fn delete(&mut self, operand: &Expression<'_>) -> Result<String> {
+        let operand = unwrap(operand);
+        if let Some(member) = operand.as_member_expression() {
+            let (receiver, key) = self.member_reference(member)?;
+            let strict = u8::from(self.m.is_strict(self.idx));
+            return Ok(
+                self.checked_object_op(format!("dyn.object.delete {receiver}, {key}, {strict}"))
+            );
+        }
+        let deleted = if let Expression::Identifier(id) = operand {
+            if self.symbol(id).is_none() && is_host_global(id.name.as_str()) {
+                return unsupported(id.span, "deleting a global property");
+            }
+            self.symbol(id).is_none()
+                && !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity")
+        } else {
+            self.expr(operand)?;
+            true
+        };
+        Ok(self.bounded(format!("dyn.bool {deleted}"), 5))
+    }
+
+    pub(super) fn observe_console_arguments(&mut self, values: &[String], args: &[Argument<'_>]) {
+        for (value, arg) in values.iter().zip(args) {
+            self.flow.print(self.value_flow(value), arg.span());
+        }
+        let Some(format) = values
+            .first()
+            .and_then(|value| self.constant_strings.get(value))
+        else {
+            return;
+        };
+        let mut position = 1;
+        let mut bytes = format.iter().copied();
+        while let Some(byte) = bytes.next() {
+            if byte != b'%' {
+                continue;
+            }
+            let Some(specifier) = bytes.next() else {
+                break;
+            };
+            if position == values.len() {
+                break;
+            }
+            if matches!(specifier, b'd' | b'i' | b'f' | b'j') {
+                self.flow
+                    .object_format(self.value_flow(&values[position]), args[position].span());
+            }
+            if matches!(
+                specifier,
+                b'd' | b'i' | b'f' | b'j' | b's' | b'o' | b'O' | b'c'
+            ) {
+                position += 1;
+            }
+        }
+    }
+
+    pub(super) fn callee_label(&self, expression: &Expression<'_>) -> String {
+        let span = unwrap(expression).span();
+        mlir_str(&self.m.source.as_bytes()[span.start as usize..span.end as usize])
+    }
+
+    pub(super) fn construct(&mut self, new: &NewExpression<'_>) -> Result<String> {
+        let callee = self.expr(&new.callee)?;
+        let mut args = Vec::new();
+        for arg in &new.arguments {
+            match arg {
+                Argument::SpreadElement(s) => {
+                    return unsupported(s.span, "spread constructor arguments");
+                }
+                arg => args.push(self.expr(arg.to_expression())?),
+            }
+        }
+        let label = self.callee_label(&new.callee);
+        let result = self.op(format!(
+            "dyn.construct {callee}({}) {label}",
+            args.join(", ")
+        ));
+        self.flow.new_object(self.value_flow(&result));
+        self.check_call(&result, None, &callee, &args);
+        self.flow
+            .seed_builtin_exception(self.idx, self.handlers.last().cloned());
+        Ok(result)
+    }
+}
+
+impl FnGen<'_, '_, '_> {
+    pub(super) fn for_in(&mut self, node: &ForInStatement<'_>, labels: Vec<String>) -> Result<()> {
+        let declaration = if let ForStatementLeft::VariableDeclaration(d) = &node.left {
+            let decl = &d.declarations[0];
+            let BindingPattern::BindingIdentifier(id) = &decl.id else {
+                return unsupported(decl.span, "destructured for-in bindings");
+            };
+            if decl.init.is_some() {
+                return unsupported(decl.span, "for-in declarations with an initializer");
+            }
+            let lexical = d.kind != VariableDeclarationKind::Var;
+            if lexical {
+                self.reset_lexical(id);
+            }
+            Some((id, lexical))
+        } else {
+            None
+        };
+        let value = self.expr(&node.right)?;
+        let iter = self.op(format!("dyn.for_in {value}"));
+        let next = self.block();
+        let body = self.block();
+        let exit = self.block();
+        self.start(&next);
+        let key = self.op(format!("dyn.for_in.next {iter}"));
+        self.flow.seed(self.value_flow(&key), Fact::Primitive);
+        let done = self.op(format!("dyn.is_nullish {key}"));
+        self.term(format!("cf.cond_br {done}, {exit}, {body}"));
+        self.start(&body);
+        if let Some((id, lexical)) = declaration {
+            let sym = id.symbol_id.get().expect("semantic ran");
+            if lexical && self.m.closures.cells.contains(&sym) {
+                self.open_cell(sym, &key);
+            } else {
+                self.store_binding(sym, &key);
+            }
+        } else if let ForStatementLeft::AssignmentTargetIdentifier(id) = &node.left {
+            self.write_ident(id, &key)?;
+        } else if let Some(member) = node.left.as_member_expression() {
+            let (receiver, property) = self.member_reference(member)?;
+            self.object_set(&receiver, &property, &key);
+        } else {
+            return unsupported(node.left.span(), "this for-in assignment target");
+        }
+        self.loop_body(labels, &exit, &next, &node.body)?;
+        self.jump(&next);
+        self.start(&exit);
+        Ok(())
+    }
+}

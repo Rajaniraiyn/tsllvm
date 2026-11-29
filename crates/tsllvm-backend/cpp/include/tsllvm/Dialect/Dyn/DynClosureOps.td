@@ -15,7 +15,7 @@ def Dyn_ClosureOp : Dyn_Op<"closure", [
     DeclareOpInterfaceMethods<SymbolUserOpInterface>]> {
   let summary = "Create a function object with a fresh identity";
   let description = [{
-    The entry function takes the function object itself, a borrowed argument
+    The entry function takes the function object itself, the receiver, a borrowed argument
     vector and its length, in that order. Captures are copied into immutable
     environment slots. A reference capture keeps a shared heap cell alive.
   }];

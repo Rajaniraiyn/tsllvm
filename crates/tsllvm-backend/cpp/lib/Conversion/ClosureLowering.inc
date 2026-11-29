@@ -52,9 +52,11 @@ struct CaptureLowering : RtPattern<dyn::CaptureOp> {
   }
 };
 
-struct CallLowering : RtPattern<dyn::CallOp> {
-  using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::CallOp op, OpAdaptor adaptor,
+template <typename Op> struct CallLowering : RtPattern<Op> {
+  using RtPattern<Op>::RtPattern;
+  using RtPattern<Op>::rt;
+  using typename RtPattern<Op>::OpAdaptor;
+  LogicalResult matchAndRewrite(Op op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     ValueRange args = adaptor.getArgs();
@@ -62,8 +64,20 @@ struct CallLowering : RtPattern<dyn::CallOp> {
     Value data = rt.stackArgs(rw, op, args);
     if (!data)
       return rw.notifyMatchFailure(op, "expected a function body");
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_call", rt.i64(),
-                             {adaptor.getCallee(), data, count}));
+    SmallVector<Value> operands{adaptor.getCallee()};
+    StringRef name = "tsllvm_rt_call";
+    if constexpr (std::is_same_v<Op, dyn::InvokeOp>) {
+      name = "tsllvm_rt_invoke";
+      operands.push_back(adaptor.getReceiver());
+    } else if constexpr (std::is_same_v<Op, dyn::ConstructOp>) {
+      name = "tsllvm_rt_construct";
+    }
+    operands.append({data, count});
+    if constexpr (!std::is_same_v<Op, dyn::CallOp>) {
+      operands.push_back(rt.bytesPtr(rw, loc, op.getLabel()));
+      operands.push_back(rt.constI64(rw, loc, op.getLabel().size()));
+    }
+    rw.replaceOp(op, rt.call(rw, loc, name, rt.i64(), operands));
     return success();
   }
 };

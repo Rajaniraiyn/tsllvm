@@ -1,8 +1,8 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
 
 // CHECK-LABEL: llvm.func @entry(
-// CHECK-SAME: %[[SELF:[^:]+]]: i64, %[[ARGS:[^:]+]]: !llvm.ptr, %[[COUNT:[^:]+]]: i64
-func.func @entry(%self: !dyn.value, %args: !dyn.args, %count: i64) -> !dyn.value {
+// CHECK-SAME: %[[SELF:[^:]+]]: i64, %{{[^:]+}}: i64, %[[ARGS:[^:]+]]: !llvm.ptr, %[[COUNT:[^:]+]]: i64
+func.func @entry(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %count: i64) -> !dyn.value {
   // CHECK: %[[REF:.*]] = llvm.call @tsllvm_rt_capture_ref(%[[SELF]], %{{.*}}) : (i64, i64) -> !llvm.ptr
   %ref = dyn.capture %self, 0 : !dyn.ref
   // CHECK: %[[SNAPSHOT:.*]] = llvm.call @tsllvm_rt_capture_value(%[[SELF]], %{{.*}}) : (i64, i64) -> i64

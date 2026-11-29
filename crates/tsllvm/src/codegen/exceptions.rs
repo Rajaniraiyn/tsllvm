@@ -22,6 +22,10 @@ pub(super) struct Finally {
 pub(super) enum Flow {
     Value(usize, String),
     Binding(SymbolId),
+    Property(Vec<u8>),
+    AnyProperty,
+    DynamicProperty,
+    Contents(usize),
     Argument(usize, usize),
     Result(usize),
     Exception(usize, Option<String>),
@@ -31,6 +35,9 @@ pub(super) enum Flow {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Fact {
     Error,
+    ErrorConstructor,
+    Object(usize),
+    NestedError,
     Function(usize),
     Primitive,
 }
@@ -49,6 +56,13 @@ pub(super) struct ErrorFlow {
     facts: HashMap<Flow, HashSet<Fact>>,
     pending: Vec<(Flow, Fact)>,
     prints: Vec<(Flow, Span)>,
+    coercions: HashMap<Flow, Vec<Flow>>,
+    property_writes: HashMap<Flow, Vec<Flow>>,
+    stack_reads: Vec<(Flow, Span)>,
+    object_formats: Vec<(Flow, Span)>,
+    next_object: usize,
+    detached: Vec<(Flow, Span)>,
+    requires_receiver: HashSet<usize>,
 }
 
 impl ErrorFlow {
@@ -60,6 +74,13 @@ impl ErrorFlow {
             facts: HashMap::new(),
             pending: Vec::new(),
             prints: Vec::new(),
+            coercions: HashMap::new(),
+            property_writes: HashMap::new(),
+            stack_reads: Vec::new(),
+            object_formats: Vec::new(),
+            next_object: 0,
+            detached: Vec::new(),
+            requires_receiver: HashSet::new(),
         }
     }
 
@@ -77,6 +98,63 @@ impl ErrorFlow {
 
     pub(super) fn print(&mut self, value: Flow, span: Span) {
         self.prints.push((value, span));
+    }
+
+    pub(super) fn object_format(&mut self, value: Flow, span: Span) {
+        self.object_formats.push((value, span));
+    }
+
+    pub(super) fn new_object(&mut self, value: Flow) {
+        let id = self.next_object;
+        self.next_object += 1;
+        self.seed(value, Fact::Object(id));
+    }
+
+    pub(super) fn write_property(
+        &mut self,
+        name: Option<&[u8]>,
+        receiver: Option<Flow>,
+        value: Flow,
+    ) {
+        self.connect(value.clone(), Flow::AnyProperty);
+        let property = name.map_or(Flow::DynamicProperty, |name| Flow::Property(name.into()));
+        self.connect(value.clone(), property);
+        if let Some(receiver) = receiver {
+            self.property_writes
+                .entry(receiver)
+                .or_default()
+                .push(value);
+        }
+    }
+
+    pub(super) fn read_property(
+        &mut self,
+        name: Option<&[u8]>,
+        receiver: Flow,
+        value: Flow,
+        span: Span,
+    ) {
+        if let Some(name) = name {
+            self.connect(Flow::Property(name.into()), value.clone());
+            self.connect(Flow::DynamicProperty, value);
+            if name == b"stack" {
+                self.stack_reads.push((receiver, span));
+            }
+        } else {
+            self.connect(Flow::AnyProperty, value);
+        }
+    }
+
+    pub(super) fn require_receiver(&mut self, target: usize) {
+        self.requires_receiver.insert(target);
+    }
+
+    pub(super) fn detached_call(&mut self, callee: Flow, span: Span) {
+        self.detached.push((callee, span));
+    }
+
+    pub(super) fn seed_builtin_exception(&mut self, owner: usize, handler: Option<String>) {
+        self.seed(Flow::Exception(owner, handler), Fact::Error);
     }
 
     fn wire_call(&mut self, target: usize, call: &CallFlow) {
@@ -103,22 +181,92 @@ impl ErrorFlow {
                 self.pending
                     .extend(edges.iter().map(|to| (to.clone(), fact)));
             }
+            if !matches!(fact, Fact::Primitive | Fact::NestedError)
+                && let Some(exceptions) = self.coercions.get(&value)
+            {
+                self.pending
+                    .extend(exceptions.iter().map(|e| (e.clone(), Fact::Error)));
+            }
+            if let Fact::Object(id) = fact
+                && let Some(writes) = self.property_writes.get(&value).cloned()
+            {
+                for write in writes {
+                    self.connect(write, Flow::Contents(id));
+                }
+            }
+            if let Flow::Contents(id) = value
+                && matches!(fact, Fact::Error | Fact::NestedError)
+            {
+                // An Error reachable from an inspected object needs stack
+                // formatting too. Walk aliases of this allocation.
+                for (alias, facts) in &self.facts {
+                    if facts.contains(&Fact::Object(id)) {
+                        self.pending.push((alias.clone(), Fact::NestedError));
+                    }
+                }
+            }
+            if let Fact::Object(id) = fact
+                && self.facts.get(&Flow::Contents(id)).is_some_and(|contents| {
+                    contents.contains(&Fact::Error) || contents.contains(&Fact::NestedError)
+                })
+            {
+                self.pending.push((value.clone(), Fact::NestedError));
+            }
             if let Some(calls) = self.calls.get(&value).cloned() {
                 for call in calls {
                     if let Fact::Function(target) = fact {
                         self.wire_call(target, &call);
                     } else {
-                        self.seed(call.exception, Fact::Error);
+                        if fact == Fact::ErrorConstructor {
+                            self.seed(call.result, Fact::Error);
+                        }
+                        if fact != Fact::NestedError {
+                            self.seed(call.exception, Fact::Error);
+                        }
                     }
                 }
             }
         }
-        for (value, span) in self.prints {
+        if !self.requires_receiver.is_empty() {
+            for (callee, span) in self.detached {
+                let may_require_receiver = self.facts.get(&callee).is_none_or(|facts| {
+                    facts.iter().any(|fact| {
+                        matches!(fact, Fact::Function(target) if self.requires_receiver.contains(target))
+                    })
+                });
+                if may_require_receiver {
+                    return unsupported(
+                        span,
+                        "sloppy call with possible implicit globalThis receiver",
+                    );
+                }
+            }
+        }
+        for (receiver, span) in self.stack_reads {
+            if self
+                .facts
+                .get(&receiver)
+                .is_some_and(|facts| facts.contains(&Fact::Error))
+            {
+                return unsupported(span, "reading Error.stack");
+            }
+        }
+        for (value, span) in self.object_formats {
             if self
                 .facts
                 .get(&value)
-                .is_some_and(|facts| facts.contains(&Fact::Error))
+                .is_some_and(|facts| facts.iter().any(|fact| matches!(fact, Fact::Object(_))))
             {
+                return unsupported(
+                    span,
+                    "numeric or JSON console format substitution for an object",
+                );
+            }
+        }
+        for (value, span) in self.prints {
+            if self.facts.get(&value).is_some_and(|facts| {
+                facts.contains(&Fact::Error) || facts.contains(&Fact::NestedError)
+            }) {
                 return unsupported(
                     span,
                     "printing a possible built-in Error object (Node.js stack formatting)",
@@ -174,6 +322,18 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn check_builtin_exception(&mut self, result: &str) {
         self.flow.seed(self.exception_flow(), Fact::Error);
+        self.branch_if_exception(result);
+    }
+
+    pub(super) fn check_coercion_exception(&mut self, result: &str, operands: &[&str]) {
+        let exception = self.exception_flow();
+        for operand in operands {
+            self.flow
+                .coercions
+                .entry(self.value_flow(operand))
+                .or_default()
+                .push(exception.clone());
+        }
         self.branch_if_exception(result);
     }
 
