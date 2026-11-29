@@ -42,3 +42,24 @@
 // RUN: %tsllvm build %e2e/modules-builtins/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SAVED
 // SAVED-LABEL: llvm.func @builtin.console.log.entry
 // SAVED: llvm.call @tsllvm_rt_console_apply
+//
+// RUN: %tsllvm build %e2e/modules-builtin-patch/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=WATCH
+// WATCH-LABEL: func.func @mod{{[0-9]+}}.tsjs_report_
+// WATCH: dyn.global_ref @builtin.console.log.invalidated
+// WATCH: cf.cond_br
+// WATCH: dyn.print
+// WATCH: dyn.invoke
+//
+// RUN: ( ! %tsllvm build %e2e/modules-diagnostics/ambiguous.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=AMBIGUOUS
+// AMBIGUOUS: ResolutionError: SyntaxError:
+// AMBIGUOUS-SAME: conflicting star exports for "clash"
+//
+// RUN: ( ! %tsllvm build %e2e/modules-diagnostics/chain.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=CHAIN
+// CHAIN: missing-extension.mjs:1:8: cannot resolve "./left": ERR_MODULE_NOT_FOUND
+// CHAIN-NEXT: imported from {{.*}}chain.mjs:1:8
+//
+// RUN: ( ! %tsllvm build %e2e/modules-diagnostics/dynamic.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=DYNAMIC
+// DYNAMIC: dynamic import() of "./features/a.mjs", "./features/b.mjs" requires Promise support
+//
+// RUN: ( ! %tsllvm build %e2e/modules-diagnostics/builtin.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=UNKNOWN
+// UNKNOWN: not supported yet: built-in export "impossibleExport" in node:console

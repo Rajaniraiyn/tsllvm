@@ -48,7 +48,6 @@ export function compileResult(out: Outcome, meta: Meta): Result | undefined {
     if (unsupported) return { category: "compile-unsupported", detail: unsupported };
 
     // Resolution must be identified separately from parse, codegen and linker errors.
-    // The single-file driver does not emit a resolution diagnostic yet.
     const resolutionType = /^ResolutionError: (\w+):/m.exec(stderr)?.[1];
     if (meta.negativePhase === "resolution" && resolutionType && resolutionType === meta.negativeType)
       return { category: "pass" };

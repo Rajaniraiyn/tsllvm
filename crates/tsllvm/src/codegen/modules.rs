@@ -157,7 +157,16 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
     );
     out.push_str("  ^error:\n");
     let _ = writeln!(out, "    %errorSlot = dyn.global_ref @mod{id}.error");
-    out.push_str("    %error = dyn.take_exception\n    dyn.store %error, %errorSlot\n    dyn.store %yes, %failed\n    dyn.raise %error\n");
+    out.push_str("    %error = dyn.take_exception\n    dyn.store %error, %errorSlot\n    dyn.store %yes, %failed\n");
+    for peer in linked.graph.esm_peers(id) {
+        // A dependency that finished earlier in the active SCC still shares
+        // the evaluation error. Modules that were never entered remain linked.
+        let _ = writeln!(
+            out,
+            "    %peerStart{peer} = dyn.global_ref @mod{peer}.started\n    %peerStatus{peer} = dyn.load %peerStart{peer}\n    %peerSeen{peer} = dyn.truthy %peerStatus{peer}\n    cf.cond_br %peerSeen{peer}, ^fail{peer}, ^after{peer}\n  ^fail{peer}:\n    %peerFailed{peer} = dyn.global_ref @mod{peer}.failed\n    %peerError{peer} = dyn.global_ref @mod{peer}.error\n    dyn.store %yes, %peerFailed{peer}\n    dyn.store %error, %peerError{peer}\n    cf.br ^after{peer}\n  ^after{peer}:"
+        );
+    }
+    out.push_str("    dyn.raise %error\n");
     out.push_str("    %token = dyn.exception_token\n    return %token : !dyn.value\n");
     out.push_str("  ^cached:\n    %failure = dyn.load %failed\n    %hasError = dyn.truthy %failure\n    cf.cond_br %hasError, ^rethrow, ^done\n  ^rethrow:\n");
     let _ = writeln!(
@@ -389,6 +398,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         &mut self,
         member: &MemberExpression<'_>,
     ) -> Result<Option<String>> {
+        if let Some((name, intrinsic, mutable)) = self.member_intrinsic(member)? {
+            return Ok(Some(self.console_member_value(name, intrinsic, mutable)));
+        }
         match member {
             MemberExpression::StaticMemberExpression(m) if !m.optional => {
                 self.read_module_member(unwrap(&m.object), m.property.name.as_str(), m.span)
@@ -445,17 +457,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 };
             }
         }
-        if let Expression::Identifier(id) = object
-            && id.name == "console"
-            && self.symbol(id).is_none()
-        {
-            let (name, intrinsic) =
-                modules::builtins::console_method(property).ok_or_else(|| CompileError {
-                    span,
-                    message: format!("not supported yet: console.{property}"),
-                })?;
-            return Ok(Some(self.intrinsic_value(name, intrinsic)));
-        }
         if let Some(binding) = self.module_member(object, property, span)? {
             return self.read_module_binding(&binding, span).map(Some);
         }
@@ -467,34 +468,66 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         Ok(None)
     }
 
-    pub(super) fn intrinsic_callee(&self, callee: &Expression<'_>) -> Result<Option<Intrinsic>> {
-        let binding = match callee {
-            Expression::Identifier(id) => self.import_binding(id).cloned(),
-            Expression::StaticMemberExpression(m) if !m.optional => {
-                let property = m.property.name.as_str();
-                if let Expression::Identifier(obj) = unwrap(&m.object)
-                    && obj.name == "console"
-                    && self.symbol(obj).is_none()
-                {
-                    return modules::builtins::console_method(property)
-                        .map(|(_, intrinsic)| Some(intrinsic))
-                        .ok_or_else(|| CompileError {
-                            span: m.span,
-                            message: format!("not supported yet: console.{property}"),
-                        });
-                }
-                self.module_member(&m.object, property, m.span)?
+    pub(super) fn intrinsic_callee(
+        &self,
+        callee: &Expression<'_>,
+    ) -> Result<Option<(&'static str, Intrinsic, bool)>> {
+        if let Expression::Identifier(id) = callee
+            && let Some(LinkedBinding::Intrinsic(_, name, intrinsic)) = self.import_binding(id)
+        {
+            return Ok(Some((name, *intrinsic, false)));
+        }
+        match callee.as_member_expression() {
+            Some(member) => self.member_intrinsic(member),
+            None => Ok(None),
+        }
+    }
+
+    pub(super) fn member_intrinsic(
+        &self,
+        member: &MemberExpression<'_>,
+    ) -> Result<Option<(&'static str, Intrinsic, bool)>> {
+        let key = match member {
+            MemberExpression::StaticMemberExpression(m) if !m.optional => m.property.name.as_str(),
+            MemberExpression::ComputedMemberExpression(m) if !m.optional => {
+                let Expression::StringLiteral(s) = unwrap(&m.expression) else {
+                    return Ok(None);
+                };
+                let Some(key) = s.value.as_str() else {
+                    return Ok(None);
+                };
+                key
             }
-            Expression::ComputedMemberExpression(m) if !m.optional => match unwrap(&m.expression) {
-                Expression::StringLiteral(key) if let Some(name) = key.value.as_str() => {
-                    self.module_member(&m.object, name, m.span)?
-                }
-                _ => None,
-            },
-            _ => None,
+            _ => return Ok(None),
         };
-        Ok(match binding {
-            Some(LinkedBinding::Intrinsic(_, _, intrinsic)) => Some(intrinsic),
+        let object = unwrap(member.object());
+        let mut mutable = false;
+        match object {
+            Expression::Identifier(id) if id.name == "console" && self.symbol(id).is_none() => {
+                return modules::builtins::console_method(key)
+                    .map(|(name, intrinsic)| Some((name, intrinsic, true)))
+                    .ok_or_else(|| CompileError {
+                        span: member.span(),
+                        message: format!("not supported yet: console.{key}"),
+                    });
+            }
+            Expression::Identifier(id) => {
+                mutable = matches!(
+                    self.import_binding(id),
+                    Some(LinkedBinding::BuiltinObject(_))
+                );
+            }
+            Expression::CallExpression(call) => {
+                if let Some(linked) = self.m.linked
+                    && let Some(target) = linked.graph.require_target(linked.id, call.span)
+                {
+                    mutable = linked.graph.builtin(target);
+                }
+            }
+            _ => {}
+        }
+        Ok(match self.module_member(object, key, member.span())? {
+            Some(LinkedBinding::Intrinsic(_, name, intrinsic)) => Some((name, intrinsic, mutable)),
             _ => None,
         })
     }

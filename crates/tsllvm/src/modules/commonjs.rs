@@ -30,6 +30,7 @@ pub(super) fn inspect(program: &Program<'_>, scoping: &Scoping) -> Wrapper {
         scoping,
         wrapper: Wrapper::default(),
         nested: 0,
+        this_depth: 0,
     };
     scan.visit_program(program);
     scan.wrapper
@@ -55,6 +56,7 @@ struct Scan<'s> {
     scoping: &'s Scoping,
     wrapper: Wrapper,
     nested: usize,
+    this_depth: usize,
 }
 
 impl<'a> Visit<'a> for Scan<'_> {
@@ -129,8 +131,10 @@ impl<'a> Visit<'a> for Scan<'_> {
 
     fn visit_function(&mut self, function: &Function<'a>, flags: oxc_syntax::scope::ScopeFlags) {
         self.nested += 1;
+        self.this_depth += 1;
         walk::walk_function(self, function, flags);
         self.nested -= 1;
+        self.this_depth -= 1;
     }
 
     fn visit_arrow_function_expression(&mut self, function: &ArrowFunctionExpression<'a>) {
@@ -140,6 +144,6 @@ impl<'a> Visit<'a> for Scan<'_> {
     }
 
     fn visit_this_expression(&mut self, _: &ThisExpression) {
-        self.wrapper.used |= self.nested == 0;
+        self.wrapper.used |= self.this_depth == 0;
     }
 }

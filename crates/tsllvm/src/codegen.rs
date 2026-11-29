@@ -198,8 +198,11 @@ impl Module<'_, '_> {
             || info.captures_this()
             || (commonjs && idx != 0);
         let takes_receiver = info.takes_receiver();
-        if takes_receiver && !self.is_strict(idx) {
-            g.flow.require_receiver(g.function_id(idx));
+        if takes_receiver {
+            g.flow.uses_receiver(g.function_id(idx));
+            if !self.is_strict(idx) {
+                g.flow.require_receiver(g.function_id(idx));
+            }
         }
         let mut signature = Vec::new();
         if takes_self {
@@ -1330,6 +1333,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn assign(&mut self, a: &AssignmentExpression<'_>) -> Result<String> {
+        if let Some(value) = self.assign_console_member(a)? {
+            return Ok(value);
+        }
         if let Some(member) = a.left.as_member_expression() {
             return self.assign_property(member, a.operator, &a.right);
         }
@@ -1396,7 +1402,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
 
         let callee = unwrap(&c.callee);
-        if let Some(intrinsic) = self.intrinsic_callee(callee)? {
+        if let Some((name, intrinsic, mutable)) = self.intrinsic_callee(callee)? {
+            if mutable && self.console_may_change(name) {
+                return self.guarded_intrinsic_call(name, intrinsic, c, eval_args);
+            }
             eval_args(self, &mut args)?;
             return Ok(self.emit_intrinsic_call(intrinsic, args, c));
         }

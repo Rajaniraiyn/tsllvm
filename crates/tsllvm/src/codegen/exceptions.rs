@@ -72,6 +72,8 @@ pub(super) struct ErrorFlow {
     next_object: usize,
     detached: Vec<(Flow, usize, Span)>,
     requires_receiver: HashSet<usize>,
+    uses_receiver: HashSet<usize>,
+    builtin_receivers: Vec<(Flow, usize, Span)>,
 }
 
 impl ErrorFlow {
@@ -93,6 +95,8 @@ impl ErrorFlow {
             next_object: 0,
             detached: Vec::new(),
             requires_receiver: HashSet::new(),
+            uses_receiver: HashSet::new(),
+            builtin_receivers: Vec::new(),
         }
     }
 
@@ -161,6 +165,14 @@ impl ErrorFlow {
         } else {
             self.connect(Flow::AnyProperty, value);
         }
+    }
+
+    pub(super) fn uses_receiver(&mut self, target: usize) {
+        self.uses_receiver.insert(target);
+    }
+
+    pub(super) fn builtin_receiver(&mut self, value: Flow, span: Span) {
+        self.builtin_receivers.push((value, self.module, span));
     }
 
     pub(super) fn require_receiver(&mut self, target: usize) {
@@ -257,6 +269,19 @@ impl ErrorFlow {
                         _ => self.seed(call.exception, Fact::Error),
                     }
                 }
+            }
+        }
+        for (callee, module, span) in self.builtin_receivers {
+            if self.facts.get(&callee).is_some_and(|facts| {
+                facts.iter().any(|fact| {
+                matches!(fact, Fact::Function(target) if self.uses_receiver.contains(target))
+            })
+            }) {
+                return flow_error(
+                    module,
+                    span,
+                    "a replacement console method observing the built-in object receiver",
+                );
             }
         }
         if !self.requires_receiver.is_empty() {

@@ -195,10 +195,12 @@ pub(super) fn collect(
         scope,
         error: Ok(()),
         requires: HashMap::new(),
+        member_writes: BTreeSet::new(),
     };
     scan.visit_program(program);
     scan.error?;
     record.requires = scan.requires;
+    record.member_writes = scan.member_writes;
     Ok(record)
 }
 
@@ -256,9 +258,29 @@ struct Calls<'g, 's> {
     scope: &'s Scoping,
     error: Result<()>,
     requires: HashMap<(u32, u32), ModuleId>,
+    member_writes: BTreeSet<String>,
 }
 
 impl<'a> Visit<'a> for Calls<'_, '_> {
+    fn visit_assignment_expression(&mut self, expr: &AssignmentExpression<'a>) {
+        let name = match &expr.left {
+            AssignmentTarget::StaticMemberExpression(m) => Some(m.property.name.as_str()),
+            AssignmentTarget::ComputedMemberExpression(m) => {
+                match m.expression.without_parentheses() {
+                    Expression::StringLiteral(s) => s.value.as_str(),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some(name) = name
+            && builtins::console_method(name).is_some()
+        {
+            self.member_writes.insert(name.into());
+        }
+        walk::walk_assignment_expression(self, expr);
+    }
+
     fn visit_import_expression(&mut self, import: &ImportExpression<'a>) {
         if self.error.is_err() {
             return;

@@ -57,6 +57,7 @@ struct Record {
     dependencies: Vec<ModuleId>,
     requires: HashMap<(u32, u32), ModuleId>,
     wrapper: commonjs::Wrapper,
+    member_writes: BTreeSet<String>,
 }
 
 struct Source {
@@ -77,6 +78,9 @@ pub(crate) struct Graph {
     files: HashMap<File, ModuleId>,
     builtins: HashMap<String, ModuleId>,
     resolution: Resolution,
+    console_writes: BTreeSet<String>,
+    esm_components: Vec<Vec<ModuleId>>,
+    esm_component_ids: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -116,8 +120,19 @@ pub(crate) fn compile(path: &Path, text: &str) -> Result<String, Vec<String>> {
         files: HashMap::new(),
         builtins: HashMap::new(),
         resolution: Resolution::new(),
+        console_writes: BTreeSet::new(),
+        esm_components: Vec::new(),
+        esm_component_ids: Vec::new(),
     };
     graph.load(file, text.to_owned(), None)?;
+    for module in &graph.modules {
+        if let Module::Source(source) = module {
+            graph
+                .console_writes
+                .extend(source.record.member_writes.iter().cloned());
+        }
+    }
+    graph.find_esm_components();
     graph.emit()
 }
 
@@ -529,6 +544,10 @@ impl Graph {
         }
     }
 
+    pub(crate) fn console_may_change(&self, name: &str) -> bool {
+        self.console_writes.contains(name)
+    }
+
     pub(crate) fn is_commonjs(&self, id: ModuleId) -> bool {
         matches!(&self.modules[id], Module::Source(source) if source.kind.is_commonjs())
     }
@@ -680,6 +699,64 @@ impl Graph {
                 })
     }
 
+    pub(crate) fn esm_peers(&self, id: ModuleId) -> impl Iterator<Item = ModuleId> + '_ {
+        self.esm_components[self.esm_component_ids[id]]
+            .iter()
+            .copied()
+            .filter(move |&peer| peer != id)
+    }
+
+    fn find_esm_components(&mut self) {
+        fn postorder(
+            edges: &[Vec<ModuleId>],
+            node: ModuleId,
+            seen: &mut [bool],
+            order: &mut Vec<ModuleId>,
+        ) {
+            if std::mem::replace(&mut seen[node], true) {
+                return;
+            }
+            for &next in &edges[node] {
+                postorder(edges, next, seen, order);
+            }
+            order.push(node);
+        }
+
+        let size = self.modules.len();
+        let mut forward = vec![Vec::new(); size];
+        let mut reverse = vec![Vec::new(); size];
+        for (id, next) in forward.iter_mut().enumerate() {
+            if self.builtin(id) || self.is_commonjs(id) {
+                continue;
+            }
+            for dependency in self.dependencies(id).filter(|&id| !self.is_commonjs(id)) {
+                next.push(dependency);
+                reverse[dependency].push(id);
+            }
+        }
+        let mut order = Vec::new();
+        let mut seen = vec![false; size];
+        for id in 0..size {
+            postorder(&forward, id, &mut seen, &mut order);
+        }
+        seen.fill(false);
+        self.esm_component_ids.resize(size, 0);
+        self.esm_components.push(Vec::new());
+        for id in order.into_iter().rev() {
+            if seen[id] {
+                continue;
+            }
+            let mut component = Vec::new();
+            postorder(&reverse, id, &mut seen, &mut component);
+            if component.len() > 1 {
+                for &member in &component {
+                    self.esm_component_ids[member] = self.esm_components.len();
+                }
+                self.esm_components.push(component);
+            }
+        }
+    }
+
     fn reaches(&self, from: ModuleId, to: ModuleId, seen: &mut HashSet<ModuleId>) -> bool {
         if from == to {
             return true;
@@ -714,7 +791,11 @@ impl Graph {
 
     fn emit(&self) -> Result<String, Vec<String>> {
         let entry = self.source(0);
-        if self.modules.len() == 1 && entry.kind.is_commonjs() && !entry.record.wrapper.used {
+        if self.modules.len() == 1
+            && entry.kind.is_commonjs()
+            && !entry.record.wrapper.used
+            && self.console_writes.is_empty()
+        {
             let arena = Allocator::default();
             let parsed = parse_as(&arena, &entry.text, entry.kind);
             let semantic = analyze(&parsed);
