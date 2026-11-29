@@ -9,7 +9,7 @@ use crate::modules::builtins::{Intrinsic, console_method, global_constructor};
 pub(super) fn realm_binding(name: &str) -> bool {
     matches!(
         name,
-        "globalThis" | "global" | "console" | "parseInt" | "parseFloat"
+        "globalThis" | "global" | "console" | "parseInt" | "parseFloat" | "Array"
     ) || global_constructor(name).is_some()
 }
 
@@ -96,13 +96,32 @@ pub(crate) fn observes_realm(
             self.observes |= self.script || self.ordinary_depth != 0;
         }
 
+        fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
+            if expression.operator == UnaryOperator::Delete
+                && matches!(unwrap(&expression.argument), Expression::Identifier(id)
+                    if id.name == "Array" && id.reference_id.get()
+                        .and_then(|id| self.scoping.get_reference(id).symbol_id())
+                        .is_none())
+            {
+                self.observes = true;
+            }
+            walk::walk_unary_expression(self, expression);
+        }
+
         fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {
-            self.observes |= realm_binding(id.name.as_str())
-                && id
-                    .reference_id
-                    .get()
-                    .and_then(|reference| self.scoping.get_reference(reference).symbol_id())
-                    .is_none();
+            let name = id.name.as_str();
+            if let Some(reference) = id
+                .reference_id
+                .get()
+                .map(|id| self.scoping.get_reference(id))
+                && reference.symbol_id().is_none()
+            {
+                self.observes |= if name == "Array" {
+                    reference.is_write()
+                } else {
+                    realm_binding(name)
+                };
+            }
         }
     }
 

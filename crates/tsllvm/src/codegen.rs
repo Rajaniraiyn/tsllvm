@@ -724,6 +724,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 "undefined" => self.undefined(),
                 "NaN" => self.number(f64::NAN),
                 "Infinity" => self.number(f64::INFINITY),
+                "Array" if self.observes_realm => {
+                    let ctor = self.realm_get("Array", false);
+                    self.flow
+                        .seed(self.value_flow(&ctor), Fact::ArrayConstructor);
+                    ctor
+                }
                 "Array" => self.array_constructor(),
                 "arguments" => return self.read_arguments(id.span),
                 name if intrinsics::realm_binding(name) => self.realm_get(name, false),
@@ -1511,7 +1517,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
                 None if id.name == "arguments"
                     && (self.arguments.is_some() || self.m.commonjs_goal) => {}
-                None if id.name.as_str() == "Array" => {
+                None if id.name.as_str() == "Array" && !self.observes_realm => {
                     return Ok(self.string(b"function"));
                 }
                 None if objects::error_kind(id.name.as_str()).is_some() => {

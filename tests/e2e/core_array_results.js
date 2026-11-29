@@ -33,3 +33,9 @@ updates[2] = 8;
 saved(updates[2], Object.getOwnPropertyDescriptor(updates, "length").writable);
 Object.defineProperty(updates, "0", { get() { return 9; } });
 saved(Object.keys(updates).join("|"), Object.values(updates).join("|"));
+
+const canonicalArray = Array;
+saved(globalThis.Array === canonicalArray);
+globalThis.Array = (value) => "new " + value;
+saved(Array(8), canonicalArray.isArray(Object.keys(value)));
+globalThis.Array = canonicalArray;
