@@ -161,12 +161,20 @@ struct StringLowering : RtPattern<dyn::StringOp> {
   }
 };
 
+#include "TypeHintLowering.inc"
+
 struct BinaryLowering : RtPattern<dyn::BinaryOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::BinaryOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     std::string fn =
         ("tsllvm_rt_binary_" + dyn::stringifyBinaryKind(op.getKind())).str();
+    auto hint = op->getAttrOfType<dyn::HintAttr>("hint");
+    if (op.getKind() == dyn::BinaryKind::Sub && hint &&
+        hint.getValue() == dyn::Hint::Number) {
+      lowerHintedSub(op, adaptor.getLhs(), adaptor.getRhs(), fn, rt, rw);
+      return success();
+    }
     rw.replaceOp(op, rt.call(rw, op.getLoc(), fn, rt.i64(),
                              {adaptor.getLhs(), adaptor.getRhs()}));
     return success();
@@ -401,18 +409,18 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
     arith::populateArithToLLVMConversionPatterns(converter, patterns);
-    patterns.add<ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
-                 ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
-                 ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering,
-                 NumberLowering, StringLowering, BinaryLowering, UnaryLowering,
-                 TruthyLowering, IsNullishLowering, LocalLowering,
-                 GlobalLowering, GlobalRefLowering, LoadLowering, StoreLowering,
-                 CheckInitLowering, PrintLowering, ThrowErrorLowering,
-                 RaiseLowering, TakeExceptionLowering,
-                 ConstLowering<dyn::ExceptionTokenOp, TSV_IMM_EXCEPTION>,
-                 IsExceptionLowering, ReportExceptionLowering, CellLowering,
-                 ClosureLowering, CaptureLowering, CallLowering, ArgLowering>(
-        converter, ctx, rt);
+    patterns.add<
+        ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
+        ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
+        ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering, NumberLowering,
+        StringLowering, BinaryLowering, TypeHintLowering, UnaryLowering,
+        TruthyLowering, IsNullishLowering, LocalLowering, GlobalLowering,
+        GlobalRefLowering, LoadLowering, StoreLowering, CheckInitLowering,
+        PrintLowering, ThrowErrorLowering, RaiseLowering, TakeExceptionLowering,
+        ConstLowering<dyn::ExceptionTokenOp, TSV_IMM_EXCEPTION>,
+        IsExceptionLowering, ReportExceptionLowering, CellLowering,
+        ClosureLowering, CaptureLowering, CallLowering, ArgLowering>(converter,
+                                                                     ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

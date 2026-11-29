@@ -82,6 +82,12 @@ url = "https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-x64.tar.gz"
 checksum = "sha256:e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7"
 url = "https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip"
 
+[[tools."npm:tsrs"]]
+version = "7.1.0-beta.tsrs6"
+aube = { path = ".mise/locks/npm-tsrs/7.1.0-beta.tsrs6", digest = "sha256:214fd21e5443ce1c967d4b63f1d087a1ef115d66050653575890be7d72df6a5a" }
+backend = "npm:tsrs"
+specifiers = ["7.1.0-beta.tsrs6"]
+
 [[tools.oxlint]]
 version = "1.95.0"
 backend = "aqua:oxc-project/oxc/oxlint"

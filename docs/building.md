@@ -32,7 +32,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run test` | unit tests, the MLIR FileCheck suite, codegen tests |
 | `mise run test262` | test262 parse-phase conformance (front end only; doesn't need LLVM) |
 | `mise run test262:exec` | compile and run the Test262 execution suite and check the expected-pass baseline |
-| `mise run difftest` | compile `tests/e2e` and compare against Node at -O2 and -O0 |
+| `mise run difftest` | compare `tests/e2e` against Node at -O2 and -O0 with hints off, on and deliberately wrong |
 | `mise run difftest:encodings` | run the differential suite for NaN-box and JSC at both optimization levels |
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format-23, clippy |
@@ -93,6 +93,23 @@ NaN space. Both variants are defined in `runtime/tsllvm_value.h`.
 `mise run bench -- --runs 21` sets the number of fresh-process samples per mode.
 The report includes startup, compile wall time, executable size and checksums.
 The benchmark workflow runs on a weekly schedule and on manual dispatch.
+
+## TypeScript optimization hints
+
+Set `TSLLVM_HINTS=on` for `tsllvm build`, `tsllvm run` or `tsllvm emit-mlir`.
+The optional `npm:tsrs` tool in `mise.toml` provides the TypeScript 7 checker.
+The compiler starts a one-shot Node adapter, and the SDK launches the native
+checker in its own process to isolate its fixed 32 GiB virtual arena.
+The adapter queries the input file with single-file defaults and converts
+SDK offsets to UTF-8 byte spans. TypeScript diagnostics do not gate compilation.
+
+Hints are off by default. A missing or failed provider yields ordinary
+compilation. `TSLLVM_HINTS=lie` forces numeric predictions at eligible sites,
+including untyped and nonnumeric operands. The subtraction specialization
+checks the representation of both operands and calls the generic operation
+on a guard miss. `mise run bench -- --filter hinted-subtraction.js` compares
+the guarded and generic paths in both value encodings and checks their output
+against Node.
 
 ## The oracle
 

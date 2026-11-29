@@ -4,7 +4,7 @@
 // exit status must match, and when Node dies of an uncaught error tsllvm must
 // report the same error class. A timeout on either side is a failure.
 //
-// usage: node scripts/difftest.ts [--opt N] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
+// usage: node scripts/difftest.ts [--opt N] [--hints off|on|lie|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
 
 import { globSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,12 +16,16 @@ const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     opt: { type: "string", default: "2" },
+    hints: { type: "string", default: "off" },
     "value-encoding": { type: "string" },
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     node: { type: "string", default: "node" },
     timeout: { type: "string", default: "30" },
   },
 });
+if (!["off", "on", "lie", "all"].includes(opts.hints!))
+  throw new Error("--hints must be off, on, lie, or all");
+const hintModes = opts.hints === "all" ? ["off", "on", "lie"] : [opts.hints!];
 const encoding = opts["value-encoding"];
 const codegen = encoding === undefined ? [] : ["-C", `value-encoding=${encoding}`];
 const timeoutMs = Number(opts.timeout) * 1000;
@@ -46,9 +50,13 @@ function lineDiff(want: string, got: string): string {
 
 const work = mkdtempSync(join(tmpdir(), "tsllvm-difftest-"));
 const t0 = performance.now();
-const results = await pool(files, CPUS, async (file, i) => {
+const cases = files.flatMap((file) => hintModes.map((hints) => ({ file, hints })));
+const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const exe = join(work, `${i}.out`);
-  const built = await run([opts.tsllvm!, "build", file, "-o", exe, `-O${opts.opt}`, ...codegen], { timeoutMs: 180_000 });
+  const built = await run([opts.tsllvm!, "build", file, "-o", exe, `-O${opts.opt}`, ...codegen], {
+    timeoutMs: 180_000,
+    env: { ...process.env, TSLLVM_HINTS: hints },
+  });
   if (built.code !== 0) return `compile failed:\n${built.stderr}`;
   const [want, got] = await Promise.all([
     run([opts.node!, file], { timeoutMs, env: nodeEnv }),
@@ -64,10 +72,10 @@ const results = await pool(files, CPUS, async (file, i) => {
   return msg.length ? msg.join("\n") : null;
 });
 
-const failed = results.flatMap((m, i) => (m ? [[relative(ROOT, files[i]!), m] as const] : []));
+const failed = results.flatMap((m, i) => (m ? [[`${relative(ROOT, cases[i]!.file)} [hints=${cases[i]!.hints}]`, m] as const] : []));
 for (const [name, msg] of failed) console.log(`FAIL ${name}\n${msg}\n`);
 console.log(
-  `difftest [-O${opts.opt}, ${encoding ?? "default"}]: ${files.length - failed.length}/${files.length} passed in ${((performance.now() - t0) / 1000).toFixed(1)}s`,
+  `difftest [-O${opts.opt}, ${encoding ?? "default"}, hints=${opts.hints}]: ${cases.length - failed.length}/${cases.length} passed in ${((performance.now() - t0) / 1000).toFixed(1)}s`,
 );
 if (failed.length) {
   console.log(`executables kept in ${work}`);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Measure startup-inclusive wall time in fresh processes, one at a time.
-// usage: node scripts/bench.ts [--runs N] [--tsllvm PATH]
+// usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH]
 
 import { globSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
@@ -11,22 +11,25 @@ import { ROOT, run } from "./lib.ts";
 const { values: opts } = parseArgs({
   options: {
     runs: { type: "string", default: "11" },
+    filter: { type: "string", default: "*.js" },
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
   },
 });
 const runs = Number(opts.runs);
 if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
 const compiler = resolve(opts.tsllvm!);
-const files = globSync("bench/*.js", { cwd: ROOT }).sort();
+const files = globSync(`bench/${opts.filter}`, { cwd: ROOT }).sort();
 if (!files.length) throw new Error("no benchmarks found in bench/");
 
 const encodings = ["nanbox", "jsc"] as const;
-const modes = [...encodings, "node", "node --jitless"] as const;
+const hintModes = ["nanbox+hints", "jsc+hints"] as const;
+const allModes = [...encodings, "node", "node --jitless", ...hintModes] as const;
+type Mode = (typeof allModes)[number];
 const env = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
-async function measure(command: string[], timeoutMs: number) {
+async function measure(command: string[], timeoutMs: number, hints = "off") {
   const start = performance.now();
-  const result = await run(command, { timeoutMs, env });
+  const result = await run(command, { timeoutMs, env: { ...env, TSLLVM_HINTS: hints } });
   const ms = performance.now() - start;
   if (result.timedOut || result.code !== 0)
     throw new Error(`${command.join(" ")}: ${result.timedOut ? "timed out" : `exit status ${result.code}`}\n${result.stderr}`);
@@ -49,31 +52,36 @@ async function benchmark(file: string, index: number) {
   const { stdout: expected } = await measure(node, 30_000);
   if (!expected.length) throw new Error(`${file}: Node produced no checksum`);
 
+  const modes = allModes.slice(0, basename(file) === "hinted-subtraction.js" ? allModes.length : 4);
   const builds = [];
+  const commands = new Map<Mode, string[]>([
+    ["node", node],
+    ["node --jitless", [process.execPath, "--jitless", source]],
+  ]);
+
+  const nativeModes = modes.filter((mode) => !mode.startsWith("node"));
   // Alternate build order across workloads to balance startup and cache effects.
-  for (const encoding of index % 2 ? encodings.toReversed() : encodings) {
-    const exe = join(work, `${encoding}.out`);
+  for (const mode of index % 2 ? nativeModes.toReversed() : nativeModes) {
+    const encoding = mode.startsWith("nanbox") ? "nanbox" : "jsc";
+    const hints = mode.endsWith("+hints") ? "on" : "off";
+    const exe = join(work, `${mode}.out`);
+    if (hints === "on" && encoding === "nanbox") {
+      const { stdout: dyn } = await measure([compiler, "build", source, "--emit=dyn", "-o", "-"], 30_000, hints);
+      if (!/dyn\.binary sub [^\n]+hint = #dyn\.hint<number>/.test(dyn.toString()))
+        throw new Error(`${file}: no numeric subtraction hint; install the pinned tsrs package`);
+    }
     const { ms: compileMs } = await measure(
       [compiler, "build", source, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`],
       180_000,
+      hints,
     );
-    builds.push({ encoding, compileMs, binaryBytes: statSync(exe).size });
+    builds.push({ mode, encoding, hints, compileMs, binaryBytes: statSync(exe).size });
+    commands.set(mode, [exe]);
   }
 
-  const commands = {
-    nanbox: [join(work, "nanbox.out")],
-    jsc: [join(work, "jsc.out")],
-    node,
-    "node --jitless": [process.execPath, "--jitless", source],
-  };
-  const samples: Record<(typeof modes)[number], number[]> = {
-    nanbox: [],
-    jsc: [],
-    node: [],
-    "node --jitless": [],
-  };
-  async function checkedSample(mode: (typeof modes)[number]) {
-    const { ms, stdout } = await measure(commands[mode], 30_000);
+  const samples = new Map(modes.map((mode) => [mode, [] as number[]]));
+  async function checkedSample(mode: Mode) {
+    const { ms, stdout } = await measure(commands.get(mode)!, 30_000);
     if (!stdout.equals(expected))
       throw new Error(`${file} (${mode}): expected ${JSON.stringify(expected.toString())}, got ${JSON.stringify(stdout.toString())}`);
     return ms;
@@ -84,14 +92,14 @@ async function benchmark(file: string, index: number) {
     // Rotate order to spread drift across engines. No timed processes overlap.
     for (let i = 0; i < modes.length; i++) {
       const mode = modes[(index + sample + i) % modes.length]!;
-      samples[mode].push(await checkedSample(mode));
+      samples.get(mode)!.push(await checkedSample(mode));
     }
   }
   return {
     name: basename(file, ".js"),
     checksum: expected.toString(),
     builds,
-    timings: modes.map((mode) => ({ mode, ...stats(samples[mode]) })),
+    timings: modes.map((mode) => ({ mode, ...stats(samples.get(mode)!) })),
   };
 }
 
@@ -105,6 +113,10 @@ try {
 const host = { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model };
 const report = { runs, node: process.version, host, revision: process.env.GITHUB_SHA, optimization: "O2", results };
 const fmt = (ms: number) => ms.toFixed(2);
+const formatTiming = ({ medianMs, minMs, stddevMs }: ReturnType<typeof stats>) =>
+  [medianMs, minMs, stddevMs].map(fmt).join(" / ");
+const formatBuild = ({ compileMs, binaryBytes }: { compileMs: number; binaryBytes: number }) =>
+  `${fmt(compileMs)} / ${binaryBytes}`;
 const markdown = [
   `${runs} fresh processes per mode on ${host.platform}/${host.arch} (${host.cpu}), Node ${report.node}, tsllvm -O2.`,
   "Run times are median / min / population standard deviation in ms and include startup. Builds are single samples.",
@@ -112,12 +124,24 @@ const markdown = [
   "| Benchmark | NaN-box (ms) | JSC (ms) | Node (ms) | Node jitless (ms) | NaN-box build (ms / bytes) | JSC build (ms / bytes) |",
   "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
   ...results.map(({ name, timings, builds }) => {
-    const times = timings.map(({ medianMs, minMs, stddevMs }) => [medianMs, minMs, stddevMs].map(fmt).join(" / "));
-    const sizes = encodings.map((encoding) => {
-      const build = builds.find((b) => b.encoding === encoding)!;
-      return `${fmt(build.compileMs)} / ${build.binaryBytes}`;
-    });
+    const times = timings.slice(0, 4).map(formatTiming);
+    const sizes = encodings.map((encoding) => formatBuild(builds.find((build) => build.mode === encoding)!));
     return `| ${[name, ...times, ...sizes].join(" | ")} |`;
+  }),
+  ...results.flatMap(({ name, timings, builds }) => {
+    const hinted = timings.slice(4);
+    return hinted.length ? [
+      "",
+      `| ${name} | Hints off (ms) | Hints on (ms) | Hints off build (ms / bytes) | Hints on build (ms / bytes) |`,
+      "| --- | ---: | ---: | ---: | ---: |",
+      ...hinted.map((timing, i) => {
+        const encoding = encodings[i]!;
+        const baseline = timings.find((t) => t.mode === encoding)!;
+        const offBuild = builds.find((b) => b.mode === encoding)!;
+        const onBuild = builds.find((b) => b.mode === timing.mode)!;
+        return `| ${[encoding, formatTiming(baseline), formatTiming(timing), formatBuild(offBuild), formatBuild(onBuild)].join(" | ")} |`;
+      }),
+    ] : [];
   }),
 ].join("\n") + "\n";
 

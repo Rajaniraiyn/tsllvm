@@ -209,7 +209,7 @@ pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result
     if opts.codegen.verbose {
         eprintln!("tsllvm: compile {} to dyn MLIR", input.display());
     }
-    let mlir = crate::compile_to_mlir(input, &source).map_err(|errs| errs.join("\n"))?;
+    let mlir = crate::compile_file_to_mlir(input, &source).map_err(|errs| errs.join("\n"))?;
     if needed(Emit::Dyn) {
         write(&artifact(Emit::Dyn), &mlir)?;
     }

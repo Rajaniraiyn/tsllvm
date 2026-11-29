@@ -4,6 +4,25 @@
 include "mlir/IR/EnumAttr.td"
 include "tsllvm/Dialect/Dyn/DynDialect.td"
 
+// A checker prediction. Every consumer must prove the runtime representation
+// before using it, and must preserve the original semantics on guard failure.
+def Dyn_Hint : I32EnumAttr<"Hint", "advisory source type", [
+  I32EnumAttrCase<"Any", 0, "any">,
+  I32EnumAttrCase<"Number", 1, "number">,
+  I32EnumAttrCase<"IntLike", 2, "int_like">,
+  I32EnumAttrCase<"String", 3, "string">,
+  I32EnumAttrCase<"Boolean", 4, "boolean">,
+  I32EnumAttrCase<"BigInt", 5, "bigint">,
+  I32EnumAttrCase<"Function", 6, "function">,
+  I32EnumAttrCase<"Object", 7, "object">
+]> {
+  let cppNamespace = "::tsllvm::dyn";
+  let genSpecializedAttr = 0;
+}
+def Dyn_HintAttr : EnumAttr<Dyn_Dialect, Dyn_Hint, "hint"> {
+  let assemblyFormat = "`<` $value `>`";
+}
+
 def Dyn_BinaryKind : I32EnumAttr<"BinaryKind", "binary operator", [
   I32EnumAttrCase<"Add", 0, "add">,
   I32EnumAttrCase<"Sub", 1, "sub">,

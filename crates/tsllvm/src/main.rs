@@ -144,7 +144,7 @@ fn emit_mlir_cmd(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match tsllvm::compile_to_mlir(path, &source) {
+    match tsllvm::compile_file_to_mlir(path, &source) {
         Ok(mlir) => {
             print!("{mlir}");
             ExitCode::SUCCESS
