@@ -1,0 +1,33 @@
+# Project-local toolchain. `mise install` provisions everything except LLVM/MLIR,
+# which comes from apt.llvm.org (CI) or a distro package (see docs/building.md).
+[tools]
+cmake = "4.5.1"
+ninja = "1.13.2"
+ccache = "4.14.3"
+python = "3.15.2"
+uv = "0.13.10"
+node = "26.13.1"
+rust = "1.100.1"
+"pipx:lit" = "23.1.6"
+actionlint = "1.7.12"
+
+[env]
+LLVM_VERSION = "23"
+
+[tasks.configure]
+description = "Configure the C++/MLIR build"
+run = "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMLIR_DIR=${MLIR_DIR:-/usr/lib/llvm-$LLVM_VERSION/lib/cmake/mlir} -DCMAKE_C_COMPILER=clang-$LLVM_VERSION -DCMAKE_CXX_COMPILER=clang++-$LLVM_VERSION -DLLVM_USE_LINKER=lld -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+
+[tasks.build]
+description = "Build compiler tools"
+depends = ["configure"]
+run = "cmake --build build"
+
+[tasks.test]
+description = "Run lit tests"
+depends = ["build"]
+run = "lit -sv build/test"
+
+[tasks.fmt]
+description = "Check C++ formatting"
+run = "git ls-files '*.cpp' '*.h' | xargs -r clang-format-$LLVM_VERSION --dry-run -Werror"

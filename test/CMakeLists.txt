@@ -1,0 +1,19 @@
+set(TSLLVM_SOURCE_DIR ${PROJECT_SOURCE_DIR})
+set(TSLLVM_BINARY_DIR ${PROJECT_BINARY_DIR})
+set(TSLLVM_TOOLS_DIR ${LLVM_RUNTIME_OUTPUT_INTDIR})
+set(LLVM_TOOLS_DIR ${LLVM_TOOLS_BINARY_DIR})
+
+configure_lit_site_cfg(
+  ${CMAKE_CURRENT_SOURCE_DIR}/lit.site.cfg.py.in
+  ${CMAKE_CURRENT_BINARY_DIR}/lit.site.cfg.py
+  MAIN_CONFIG
+  ${CMAKE_CURRENT_SOURCE_DIR}/lit.cfg.py
+)
+
+find_program(TSLLVM_LIT lit)
+if(TSLLVM_LIT)
+  add_custom_target(check-tsllvm
+    COMMAND ${TSLLVM_LIT} -sv ${CMAKE_CURRENT_BINARY_DIR}
+    DEPENDS tsllvm-opt
+    USES_TERMINAL)
+endif()
