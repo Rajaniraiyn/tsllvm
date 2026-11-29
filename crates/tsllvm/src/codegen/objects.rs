@@ -112,11 +112,22 @@ impl FnGen<'_, '_, '_> {
     ) -> Result<(String, String)> {
         match member {
             MemberExpression::StaticMemberExpression(m) if !m.optional => {
+                if let Some(reference) =
+                    self.commonjs_module_member(&m.object, m.property.name.as_str(), m.span)?
+                {
+                    return Ok(reference);
+                }
                 let receiver = self.expr(&m.object)?;
                 let key = self.string(m.property.name.as_js_str().as_bytes());
                 Ok((receiver, key))
             }
             MemberExpression::ComputedMemberExpression(m) if !m.optional => {
+                if let Expression::StringLiteral(key) = unwrap(&m.expression)
+                    && let Some(name) = key.value.as_str()
+                    && let Some(reference) = self.commonjs_module_member(&m.object, name, m.span)?
+                {
+                    return Ok(reference);
+                }
                 let receiver = self.expr(&m.object)?;
                 let key = self.expr(&m.expression)?;
                 Ok((receiver, key))
@@ -137,7 +148,7 @@ impl FnGen<'_, '_, '_> {
         result
     }
 
-    fn record_property_write(&mut self, receiver: &str, key: &str, value: &str) {
+    pub(super) fn record_property_write(&mut self, receiver: &str, key: &str, value: &str) {
         let name = self.constant_strings.get(key).map(Vec::as_slice);
         self.flow.write_property(
             name,
@@ -332,6 +343,9 @@ impl FnGen<'_, '_, '_> {
         let exit = self.block();
         self.start(&next);
         let key = self.op(format!("dyn.for_in.next {iter}"));
+        if self.m.linked.is_some() {
+            self.check_builtin_exception(&key);
+        }
         self.flow.seed(self.value_flow(&key), Fact::Primitive);
         let done = self.op(format!("dyn.is_nullish {key}"));
         self.term(format!("cf.cond_br {done}, {exit}, {body}"));

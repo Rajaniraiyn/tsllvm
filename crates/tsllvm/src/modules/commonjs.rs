@@ -1,10 +1,11 @@
-//! CommonJS wrapper recognition while ordinary object lowering is unavailable.
+//! CommonJS wrapper recognition and static named-export detection.
 
 use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::operator::AssignmentOperator;
 
 use super::*;
+use std::collections::BTreeSet;
 
 pub(crate) const WRAPPER_NAMES: &[&str] =
     &["require", "module", "exports", "__filename", "__dirname"];
@@ -20,46 +21,28 @@ pub(super) fn wrapper_declaration(scoping: &Scoping) -> Option<SymbolId> {
 #[derive(Default)]
 pub(super) struct Wrapper {
     pub used: bool,
-    pub replaces_exports: bool,
+    pub names: BTreeSet<String>,
+    pub reexport: Option<(u32, u32)>,
 }
 
 pub(super) fn inspect(program: &Program<'_>, scoping: &Scoping) -> Wrapper {
     let mut scan = Scan {
         scoping,
-        used: false,
-        returns: false,
+        wrapper: Wrapper::default(),
         nested: 0,
     };
     scan.visit_program(program);
-    // A direct replacement dominates any successful completion of the
-    // wrapper, provided no branch can return before reaching it.
-    let replaces_exports = program.body.iter().any(|stmt| {
-        let Statement::ExpressionStatement(stmt) = stmt else {
-            return false;
-        };
-        let Expression::AssignmentExpression(assign) = stmt.expression.without_parentheses() else {
-            return false;
-        };
-        assign.operator == AssignmentOperator::Assign
-            && assign.left.as_member_expression().is_some_and(|member| {
-                let MemberExpression::StaticMemberExpression(member) = member else {
-                    return false;
-                };
-                is_exports(member, scoping)
-            })
-    }) && !scan.returns;
-    Wrapper {
-        used: scan.used,
-        replaces_exports,
-    }
+    scan.wrapper
 }
 
-pub(crate) fn is_exports(member: &StaticMemberExpression<'_>, scoping: &Scoping) -> bool {
-    if let Expression::Identifier(id) = member.object.without_parentheses() {
-        member.property.name == "exports" && id.name == "module" && unresolved(scoping, id)
-    } else {
-        false
-    }
+fn exports_object(object: &Expression<'_>) -> bool {
+    matches!(object, Expression::Identifier(id) if id.name == "exports")
+        || matches!(object, Expression::StaticMemberExpression(member) if module_exports(member))
+}
+
+fn module_exports(member: &StaticMemberExpression<'_>) -> bool {
+    member.property.name == "exports"
+        && matches!(&member.object, Expression::Identifier(id) if id.name == "module")
 }
 
 fn unresolved(scoping: &Scoping, id: &IdentifierReference<'_>) -> bool {
@@ -70,21 +53,77 @@ fn unresolved(scoping: &Scoping, id: &IdentifierReference<'_>) -> bool {
 
 struct Scan<'s> {
     scoping: &'s Scoping,
-    used: bool,
-    returns: bool,
+    wrapper: Wrapper,
     nested: usize,
 }
 
 impl<'a> Visit<'a> for Scan<'_> {
     fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {
-        self.used |= WRAPPER_NAMES.contains(&id.name.as_str()) && unresolved(self.scoping, id);
+        self.wrapper.used |=
+            WRAPPER_NAMES.contains(&id.name.as_str()) && unresolved(self.scoping, id);
+    }
+
+    fn visit_assignment_expression(&mut self, assign: &AssignmentExpression<'a>) {
+        if assign.operator == AssignmentOperator::Assign {
+            match &assign.left {
+                AssignmentTarget::StaticMemberExpression(member) if module_exports(member) => {
+                    match &assign.right {
+                        Expression::CallExpression(call) if matches!(&call.callee, Expression::Identifier(id) if id.name == "require") =>
+                        {
+                            self.wrapper.reexport = Some((call.span.start, call.span.end));
+                        }
+                        Expression::ObjectExpression(object) => {
+                            for property in &object.properties {
+                                let ObjectPropertyKind::ObjectProperty(prop) = property else {
+                                    continue;
+                                };
+                                if prop.method || prop.kind != PropertyKind::Init {
+                                    break;
+                                }
+                                let key = match &prop.key {
+                                    PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
+                                    PropertyKey::StringLiteral(literal) => literal.value.as_str(),
+                                    _ => None,
+                                };
+                                let Some(key) = key else { break };
+                                if !prop.shorthand
+                                    && !matches!(&prop.value, Expression::Identifier(_))
+                                {
+                                    break;
+                                }
+                                self.wrapper.names.insert(key.into());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                AssignmentTarget::StaticMemberExpression(member)
+                    if exports_object(&member.object) =>
+                {
+                    self.wrapper.names.insert(member.property.name.to_string());
+                }
+                AssignmentTarget::ComputedMemberExpression(member)
+                    if exports_object(&member.object) =>
+                {
+                    if let Expression::StringLiteral(key) = &member.expression
+                        && let Some(name) = key.value.as_str()
+                    {
+                        self.wrapper.names.insert(name.into());
+                    }
+                }
+                AssignmentTarget::AssignmentTargetIdentifier(id)
+                    if WRAPPER_NAMES.contains(&id.name.as_str()) =>
+                {
+                    self.wrapper.used = true;
+                }
+                _ => {}
+            }
+        }
+        walk::walk_assignment_expression(self, assign);
     }
 
     fn visit_return_statement(&mut self, ret: &ReturnStatement<'a>) {
-        if self.nested == 0 {
-            self.used = true;
-            self.returns = true;
-        }
+        self.wrapper.used |= self.nested == 0;
         walk::walk_return_statement(self, ret);
     }
 
@@ -101,6 +140,6 @@ impl<'a> Visit<'a> for Scan<'_> {
     }
 
     fn visit_this_expression(&mut self, _: &ThisExpression) {
-        self.used = true;
+        self.wrapper.used |= self.nested == 0;
     }
 }

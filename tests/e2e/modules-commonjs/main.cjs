@@ -16,3 +16,5 @@ try {
 } catch (e) {
   console.log('caught again', e);
 }
+const namespace = require('./esm.mjs');
+console.log(namespace === require('./esm.mjs'), namespace.answer, namespace.__esModule);

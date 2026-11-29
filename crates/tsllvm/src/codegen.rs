@@ -12,9 +12,11 @@ use oxc_syntax::operator::{
 use oxc_syntax::symbol::SymbolId;
 
 mod closures;
+mod commonjs;
 mod exceptions;
 mod intrinsics;
 mod modules;
+mod namespaces;
 mod objects;
 mod type_hints;
 
@@ -190,8 +192,11 @@ impl Module<'_, '_> {
                 }
             }
         }
-        let takes_self =
-            info.self_name.is_some() || !info.captures.is_empty() || info.captures_this();
+        let commonjs = self.is_commonjs();
+        let takes_self = info.self_name.is_some()
+            || !info.captures.is_empty()
+            || info.captures_this()
+            || (commonjs && idx != 0);
         let takes_receiver = info.takes_receiver();
         if takes_receiver && !self.is_strict(idx) {
             g.flow.require_receiver(g.function_id(idx));
@@ -202,6 +207,12 @@ impl Module<'_, '_> {
         }
         if takes_receiver {
             signature.push("%receiver: !dyn.value".into());
+        }
+        if commonjs && idx == 0 {
+            signature.extend([
+                "%wrapper: !dyn.value".into(),
+                "%receiver: !dyn.value".into(),
+            ]);
         }
         signature.extend((0..params.len()).map(|i| format!("%arg{i}: !dyn.value")));
         let is_main = idx == 0 && self.linked.is_none();
@@ -220,6 +231,13 @@ impl Module<'_, '_> {
         if info.captures_this() {
             let i = info.captures.len();
             g.line(format!("%receiver = dyn.capture %self, {i} : !dyn.value"));
+        }
+        if commonjs && idx != 0 {
+            let i = info.captures.len() + usize::from(info.captures_this());
+            g.line(format!("%wrapper = dyn.capture %self, {i} : !dyn.value"));
+        }
+        if idx == 0 && !commonjs && self.linked.is_some() && info.uses_this {
+            g.line("%receiver = dyn.undefined".into());
         }
         if let Some(sym) = info.self_name {
             g.locals.insert(sym, "%self".into());
@@ -578,9 +596,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn read_ident(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
         if self.symbol(id).is_none()
-            && let Some(value) = self.commonjs_location(id.name.as_str())
+            && self.m.is_commonjs()
+            && commonjs::PARAMS.contains(&id.name.as_str())
         {
-            return Ok(self.string(value.as_bytes()));
+            return Ok(self.wrapper_get(id.name.as_str()));
         }
         if let Some(binding) = self.import_binding(id).cloned() {
             return self.read_module_binding(&binding, id.span);
@@ -610,6 +629,13 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     /// Store into an existing binding (assignment, not declaration).
     fn write_ident(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
+        if self.symbol(id).is_none()
+            && self.m.is_commonjs()
+            && commonjs::PARAMS.contains(&id.name.as_str())
+        {
+            self.wrapper_set(id.name.as_str(), value);
+            return Ok(());
+        }
         if self.import_binding(id).is_some() {
             self.throw_error("TypeError", "Assignment to constant variable.");
             return Ok(());
@@ -688,6 +714,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .collect();
         if f.captures_this() {
             captures.push("%receiver".into());
+            types.push("!dyn.value");
+        }
+        if self.m.is_commonjs() {
+            captures.push("%wrapper".into());
             types.push("!dyn.value");
         }
         let name = if f.name.is_empty() {
@@ -915,7 +945,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(())
             }
             Statement::ReturnStatement(r) => {
-                if self.idx == 0 && !self.is_commonjs() {
+                if self.idx == 0 && !self.m.is_commonjs() {
                     return unsupported(r.span, "top-level return");
                 }
                 let v = match &r.argument {
@@ -1261,8 +1291,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if u.operator == UnaryOperator::Typeof
             && let Expression::Identifier(id) = unwrap(&u.argument)
         {
-            if self.symbol(id).is_none() && self.commonjs_location(id.name.as_str()).is_some() {
-                return Ok(self.string(b"string"));
+            if self.symbol(id).is_none()
+                && self.m.is_commonjs()
+                && commonjs::PARAMS.contains(&id.name.as_str())
+            {
+                let value = self.wrapper_get(id.name.as_str());
+                return Ok(self.unary("typeof", &value));
             }
             match self.symbol(id) {
                 Some(sym) if self.direct_declaration(sym).is_some() => {
@@ -1296,9 +1330,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn assign(&mut self, a: &AssignmentExpression<'_>) -> Result<String> {
-        if let Some(value) = self.assign_commonjs_exports(a)? {
-            return Ok(value);
-        }
         if let Some(member) = a.left.as_member_expression() {
             return self.assign_property(member, a.operator, &a.right);
         }
@@ -1375,7 +1406,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             && let Some(target) = self.direct_declaration(sym)
         {
             let f = &self.m.fns[target];
-            let env = if f.captures.is_empty() {
+            let env = if f.captures.is_empty() && !self.m.is_commonjs() {
                 None
             } else if target == self.idx {
                 Some("%self".into())
@@ -1414,8 +1445,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
         let (value, receiver) = if let Some(member) = callee.as_member_expression() {
             if let Some(value) = self.linked_member(member)? {
-                self.flow.detached_call(self.value_flow(&value), c.span);
-                (value, self.undefined())
+                let receiver = self.linked_receiver(member)?;
+                (value, receiver)
             } else {
                 let (receiver, key) = self.member_reference(member)?;
                 (self.object_get(&receiver, &key, member.span()), receiver)

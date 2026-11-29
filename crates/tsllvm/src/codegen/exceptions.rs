@@ -57,6 +57,7 @@ struct CallFlow {
 
 pub(super) struct ErrorFlow {
     pub(super) intrinsics: IntrinsicValues,
+    pub(super) namespaces: std::collections::BTreeSet<namespaces::Namespace>,
     arities: Vec<usize>,
     edges: HashMap<Flow, Vec<Flow>>,
     calls: HashMap<Flow, Vec<CallFlow>>,
@@ -77,6 +78,7 @@ impl ErrorFlow {
     pub(super) fn new(arities: Vec<usize>) -> Self {
         Self {
             intrinsics: IntrinsicValues::default(),
+            namespaces: Default::default(),
             arities,
             module: 0,
             edges: HashMap::new(),

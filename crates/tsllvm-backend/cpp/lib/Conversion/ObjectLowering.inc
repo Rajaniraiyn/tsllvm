@@ -35,6 +35,10 @@ static void addObjectLowering(RewritePatternSet &patterns,
                               Runtime &rt) {
   patterns.add<ObjectLowering<dyn::ObjectNewOp>>(converter, ctx, rt,
                                                  "tsllvm_rt_object_new");
+  patterns.add<ObjectLowering<dyn::NamespaceNewOp>>(converter, ctx, rt,
+                                                    "tsllvm_rt_namespace_new");
+  patterns.add<ObjectLowering<dyn::ObjectOwnExportOp>>(
+      converter, ctx, rt, "tsllvm_rt_object_own_export");
   patterns.add<ObjectLowering<dyn::ForInOp>>(converter, ctx, rt,
                                              "tsllvm_rt_for_in");
   patterns.add<ObjectLowering<dyn::ForInNextOp>>(converter, ctx, rt,

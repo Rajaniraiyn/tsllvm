@@ -29,5 +29,16 @@
 // REQUIRE-LABEL: func.func @mod0.eval
 // REQUIRE: func.call @mod1.load()
 // REQUIRE: func.call @mod1.load()
-// REQUIRE: dyn.global_ref @mod3.exports
+// REQUIRE: func.call @mod3.load()
 // REQUIRE: dyn.global_ref @mod4.binding0
+//
+// RUN: %tsllvm build %e2e/modules-namespace/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=NAMESPACE
+// NAMESPACE-LABEL: func.func @mod1.namespace.get
+// NAMESPACE: dyn.namespace.new
+// NAMESPACE: dyn.object.define
+// NAMESPACE-LABEL: func.func @mod1.namespace.export0
+// NAMESPACE: dyn.global_ref @mod1.binding
+//
+// RUN: %tsllvm build %e2e/modules-builtins/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SAVED
+// SAVED-LABEL: llvm.func @builtin.console.log.entry
+// SAVED: llvm.call @tsllvm_rt_console_apply

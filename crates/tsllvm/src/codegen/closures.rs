@@ -196,7 +196,10 @@ pub(super) fn analyze<'a, 's>(
                 if !scoping.symbol_is_mutated(sym) {
                     match usage {
                         Use::Typeof => continue,
-                        Use::Call if user == target || m.fns[target].captures.is_empty() => {
+                        Use::Call
+                            if user == target
+                                || (m.fns[target].captures.is_empty() && !m.is_commonjs()) =>
+                        {
                             continue;
                         }
                         _ => {}
@@ -260,6 +263,11 @@ pub(super) fn analyze<'a, 's>(
                 .iter()
                 .filter_map(|sym| m.closures.declarations.get(sym).copied()),
         );
+    }
+    if m.is_commonjs() {
+        m.closures
+            .materialized
+            .extend(m.closures.declarations.values().copied());
     }
     // Unmaterialized declarations need no storage at all.
     m.bindings.retain(|sym, _| {

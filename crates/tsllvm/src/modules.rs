@@ -6,7 +6,7 @@ mod dynamic;
 mod requests;
 mod resolution;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -30,6 +30,7 @@ pub(crate) enum Binding {
         lexical_name: Option<String>,
     },
     Namespace(ModuleId),
+    RequireNamespace(ModuleId),
     BuiltinObject(ModuleId),
     Intrinsic(ModuleId, &'static str, Intrinsic),
 }
@@ -100,8 +101,12 @@ pub(crate) fn default_name(id: ModuleId) -> String {
     format!("mod{id}.default")
 }
 
-pub(crate) fn commonjs_exports(id: ModuleId) -> String {
-    format!("mod{id}.exports")
+pub(crate) fn commonjs_module(id: ModuleId) -> String {
+    format!("mod{id}.module")
+}
+
+pub(crate) fn commonjs_named(id: ModuleId, index: usize) -> String {
+    format!("mod{id}.export{index}")
 }
 
 pub(crate) fn compile(path: &Path, text: &str) -> Result<String, Vec<String>> {
@@ -335,15 +340,19 @@ impl Graph {
                 })
                 .unwrap_or(Resolve::Missing);
         };
-        if source.kind.is_commonjs() && matches!(name, "default" | "module.exports") {
-            return if source.record.wrapper.replaces_exports {
-                Resolve::Binding(Binding::Slot {
-                    name: default_name(id),
-                    lexical_name: None,
-                })
+        if source.kind.is_commonjs() {
+            let slot = if matches!(name, "default" | "module.exports") {
+                default_name(id)
+            } else if let Some(index) = self.cjs_names(id).iter().position(|export| export == name)
+            {
+                commonjs_named(id, index)
             } else {
-                Resolve::Missing
+                return Resolve::Missing;
             };
+            return Resolve::Binding(Binding::Slot {
+                name: slot,
+                lexical_name: None,
+            });
         }
         let record = &source.record;
         if let Some((export, _)) = record.exports.get(name) {
@@ -524,8 +533,30 @@ impl Graph {
         matches!(&self.modules[id], Module::Source(source) if source.kind.is_commonjs())
     }
 
-    pub(crate) fn cjs_replaces_exports(&self, id: ModuleId) -> bool {
-        self.is_commonjs(id) && self.source(id).record.wrapper.replaces_exports
+    pub(crate) fn cjs_names(&self, id: ModuleId) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        let mut next = id;
+        let mut seen = HashSet::new();
+        while self.is_commonjs(next) && seen.insert(next) {
+            let record = &self.source(next).record;
+            names.extend(
+                record
+                    .wrapper
+                    .names
+                    .iter()
+                    .filter(|name| !matches!(name.as_str(), "default" | "module.exports"))
+                    .cloned(),
+            );
+            let Some(target) = record
+                .wrapper
+                .reexport
+                .and_then(|edge| record.requires.get(&edge))
+            else {
+                break;
+            };
+            next = *target;
+        }
+        names
     }
 
     pub(crate) fn dependencies(&self, id: ModuleId) -> impl Iterator<Item = ModuleId> + '_ {
@@ -549,39 +580,104 @@ impl Graph {
             .copied()
     }
 
-    pub(crate) fn require_value(
+    pub(crate) fn esm_require_value(
         &self,
-        id: ModuleId,
         target: ModuleId,
         span: Span,
     ) -> Result<Binding, CompileError> {
-        let unsupported_value = |construct| CompileError {
-            span,
-            message: format!(
-                "not supported yet: {construct} from {}",
-                self.module_name(target)
-            ),
-        };
-        if self.builtin(target) {
-            return Ok(Binding::BuiltinObject(target));
-        }
-        if self.is_commonjs(target) {
-            if !self.cjs_replaces_exports(target) || self.reaches(target, id, &mut HashSet::new()) {
-                return Err(unsupported_value(
-                    "observing the initial or partial CommonJS exports object",
-                ));
+        let facade = matches!(
+            self.resolve_export(target, "default", &mut HashSet::new()),
+            Resolve::Binding(_)
+        ) && !matches!(
+            self.resolve_export(target, "__esModule", &mut HashSet::new()),
+            Resolve::Binding(_)
+        );
+        Ok(self.member(target, "module.exports", span)?.unwrap_or({
+            if facade {
+                Binding::RequireNamespace(target)
+            } else {
+                Binding::Namespace(target)
             }
-            return Ok(Binding::Slot {
-                name: commonjs_exports(target),
-                lexical_name: None,
-            });
+        }))
+    }
+
+    fn export_names(
+        &self,
+        id: ModuleId,
+        include_default: bool,
+        seen: &mut HashSet<ModuleId>,
+        names: &mut HashSet<String>,
+    ) {
+        if !seen.insert(id) {
+            return;
         }
-        match self.member(target, "module.exports", span)? {
-            Some(binding) => Ok(binding),
-            None => Err(unsupported_value(
-                "require(esm) namespace escaping as a value",
-            )),
+        match &self.modules[id] {
+            Module::Builtin(_, builtin) => {
+                names.extend(builtin.exports.iter().map(|(name, _)| (*name).to_owned()));
+                if include_default && builtin.default_is_module_object {
+                    names.insert("default".into());
+                }
+            }
+            Module::Source(source) if source.kind.is_commonjs() => {
+                names.extend(self.cjs_names(id));
+                names.insert("module.exports".into());
+                if include_default {
+                    names.insert("default".into());
+                }
+            }
+            Module::Source(source) => {
+                names.extend(
+                    source
+                        .record
+                        .exports
+                        .keys()
+                        .filter(|&name| include_default || name != "default")
+                        .cloned(),
+                );
+                for &target in &source.record.stars {
+                    self.export_names(target, false, seen, names);
+                }
+            }
         }
+    }
+
+    pub(crate) fn namespace_entries(
+        &self,
+        id: ModuleId,
+        facade: bool,
+    ) -> Vec<(String, Option<Binding>)> {
+        let mut names = HashSet::new();
+        self.export_names(id, true, &mut HashSet::new(), &mut names);
+        let mut entries: Vec<_> = names
+            .into_iter()
+            .filter_map(
+                |name| match self.resolve_export(id, &name, &mut HashSet::new()) {
+                    Resolve::Binding(binding) => Some((name, Some(binding))),
+                    _ => None,
+                },
+            )
+            .collect();
+        if facade {
+            entries.push(("__esModule".into(), None));
+        }
+        entries.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+        entries
+    }
+
+    pub(crate) fn can_materialize_namespace(
+        &self,
+        id: ModuleId,
+        seen: &mut HashSet<ModuleId>,
+    ) -> bool {
+        !seen.insert(id)
+            || self
+                .namespace_entries(id, false)
+                .iter()
+                .all(|(_, binding)| match binding {
+                    Some(Binding::BuiltinObject(_)) => false,
+                    Some(Binding::Namespace(id)) => self.can_materialize_namespace(*id, seen),
+                    _ => true,
+                })
     }
 
     fn reaches(&self, from: ModuleId, to: ModuleId, seen: &mut HashSet<ModuleId>) -> bool {
@@ -653,7 +749,7 @@ impl Graph {
             out.push_str(&emitted);
         }
         emitter
-            .finish(&mut out, &order)
+            .finish(&mut out, self, &order)
             .map_err(|(id, e)| self.error(id, e.span, &e.message))?;
         Ok(out)
     }

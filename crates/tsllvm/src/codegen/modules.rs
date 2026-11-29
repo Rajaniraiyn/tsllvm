@@ -24,17 +24,17 @@ impl GraphEmitter {
         let mut module = closures::analyze(program, scoping, Some(linked))?;
         module.hints = hints;
         self.flow.module = linked.id;
-        module.function_base = self
-            .flow
-            .add_functions(module.arities().chain(std::iter::once(0)));
+        module.function_base = self.flow.add_functions(module.arities().chain([0, 0]));
         module.emit_linked(program, &mut self.flow)
     }
 
     pub(crate) fn finish(
-        self,
+        mut self,
         out: &mut String,
+        graph: &crate::modules::Graph,
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
+        namespaces::emit_namespaces(out, graph, &mut self.flow);
         self.flow.intrinsics.emit(out);
         self.flow.validate()?;
         out.push_str("func.func @tsjs_main() {\n");
@@ -59,9 +59,6 @@ impl Module<'_, '_> {
         self.emit_globals(&mut out, flow);
         let default = modules::default_name(linked.id);
         let commonjs = linked.graph.is_commonjs(linked.id);
-        if commonjs {
-            let _ = writeln!(out, "dyn.global @{}", modules::commonjs_exports(linked.id));
-        }
         let mut init = FnGen::new(self, 0, flow);
         init.body_id = self.function_base + self.fns.len();
         for stmt in &program.body {
@@ -106,7 +103,11 @@ impl Module<'_, '_> {
         for idx in 0..self.fns.len() {
             out.push_str(&self.emit_fn(idx, program, flow)?);
         }
-        emit_loader(&mut out, linked);
+        if commonjs {
+            self.emit_commonjs_loader(&mut out, flow);
+        } else {
+            emit_loader(&mut out, linked);
+        }
         flow.connect(
             Flow::Exception(self.function_base, None),
             Flow::ModuleException(linked.id),
@@ -115,12 +116,6 @@ impl Module<'_, '_> {
             flow.connect(
                 Flow::ModuleException(dependency),
                 Flow::ModuleException(linked.id),
-            );
-        }
-        if linked.graph.cjs_replaces_exports(linked.id) {
-            flow.connect(
-                Flow::Global(modules::commonjs_exports(linked.id)),
-                Flow::Global(default),
             );
         }
         Ok(out)
@@ -133,25 +128,20 @@ impl Module<'_, '_> {
 /// evaluation error is cached and rethrown on later loads.
 fn emit_loader(out: &mut String, linked: &Linked<'_>) {
     let id = linked.id;
-    let commonjs = linked.graph.is_commonjs(id);
-    let _ = writeln!(out, "dyn.global @mod{id}.started");
-    if !commonjs {
-        let _ = writeln!(out, "dyn.global @mod{id}.failed\ndyn.global @mod{id}.error");
-    }
+    let _ = writeln!(
+        out,
+        "dyn.global @mod{id}.started\ndyn.global @mod{id}.failed\ndyn.global @mod{id}.error"
+    );
     let _ = writeln!(out, "func.func @mod{id}.load() -> !dyn.value {{");
     let _ = writeln!(
         out,
         "    %started = dyn.global_ref @mod{id}.started\n    %status = dyn.load %started\n    %seen = dyn.truthy %status"
     );
-    if commonjs {
-        out.push_str("    cf.cond_br %seen, ^done, ^start\n");
-    } else {
-        let _ = writeln!(out, "    %failed = dyn.global_ref @mod{id}.failed");
-        out.push_str("    cf.cond_br %seen, ^cached, ^start\n");
-    }
+    let _ = writeln!(out, "    %failed = dyn.global_ref @mod{id}.failed");
+    out.push_str("    cf.cond_br %seen, ^cached, ^start\n");
     out.push_str("  ^start:\n    %yes = dyn.bool true\n    dyn.store %yes, %started\n");
     for (index, dependency) in linked.graph.dependencies(id).enumerate() {
-        let thunk = if linked.graph.cjs_replaces_exports(dependency) {
+        let thunk = if linked.graph.is_commonjs(dependency) {
             "import"
         } else {
             "load"
@@ -166,50 +156,18 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
         "    %result = func.call @mod{id}.eval() : () -> !dyn.value\n    %bodyError = dyn.is_exception %result\n    cf.cond_br %bodyError, ^error, ^done"
     );
     out.push_str("  ^error:\n");
-    if commonjs {
-        out.push_str("    %no = dyn.bool false\n    dyn.store %no, %started\n");
-    } else {
-        let _ = writeln!(out, "    %errorSlot = dyn.global_ref @mod{id}.error");
-        out.push_str("    %error = dyn.take_exception\n    dyn.store %error, %errorSlot\n    dyn.store %yes, %failed\n    dyn.raise %error\n");
-    }
+    let _ = writeln!(out, "    %errorSlot = dyn.global_ref @mod{id}.error");
+    out.push_str("    %error = dyn.take_exception\n    dyn.store %error, %errorSlot\n    dyn.store %yes, %failed\n    dyn.raise %error\n");
     out.push_str("    %token = dyn.exception_token\n    return %token : !dyn.value\n");
-    if !commonjs {
-        out.push_str("  ^cached:\n    %failure = dyn.load %failed\n    %hasError = dyn.truthy %failure\n    cf.cond_br %hasError, ^rethrow, ^done\n  ^rethrow:\n");
-        let _ = writeln!(
-            out,
-            "    %saved = dyn.global_ref @mod{id}.error\n    %thrown = dyn.load %saved\n    dyn.raise %thrown"
-        );
-        out.push_str(
-            "    %cachedToken = dyn.exception_token\n    return %cachedToken : !dyn.value\n",
-        );
-    }
+    out.push_str("  ^cached:\n    %failure = dyn.load %failed\n    %hasError = dyn.truthy %failure\n    cf.cond_br %hasError, ^rethrow, ^done\n  ^rethrow:\n");
+    let _ = writeln!(
+        out,
+        "    %saved = dyn.global_ref @mod{id}.error\n    %thrown = dyn.load %saved\n    dyn.raise %thrown"
+    );
+    out.push_str("    %cachedToken = dyn.exception_token\n    return %cachedToken : !dyn.value\n");
     out.push_str(
         "  ^done:\n    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n}\n",
     );
-    if linked.graph.cjs_replaces_exports(id) {
-        emit_commonjs_import(out, id);
-    }
-}
-
-fn emit_commonjs_import(out: &mut String, id: ModuleId) {
-    let slot = modules::commonjs_exports(id);
-    let default = modules::default_name(id);
-    let _ = writeln!(out, "dyn.global @{default}\ndyn.global @mod{id}.imported");
-    let _ = writeln!(out, "func.func @mod{id}.import() -> !dyn.value {{");
-    let _ = writeln!(
-        out,
-        "    %seen = dyn.global_ref @mod{id}.imported\n    %status = dyn.load %seen"
-    );
-    out.push_str("    %done = dyn.truthy %status\n    cf.cond_br %done, ^done, ^load\n  ^load:\n");
-    let _ = writeln!(
-        out,
-        "    %result = func.call @mod{id}.load() : () -> !dyn.value\n    %failed = dyn.is_exception %result\n    cf.cond_br %failed, ^error, ^save\n  ^save:"
-    );
-    let _ = writeln!(
-        out,
-        "    %exports = dyn.global_ref @{slot}\n    %current = dyn.load %exports\n    %default = dyn.global_ref @{default}\n    dyn.store %current, %default"
-    );
-    out.push_str("    %yes = dyn.bool true\n    dyn.store %yes, %seen\n    cf.br ^done\n  ^done:\n    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n  ^error:\n    return %result : !dyn.value\n}\n");
 }
 
 pub(super) fn hoistable<'b, 'a>(stmt: &'b Statement<'a>) -> Option<&'b Function<'a>> {
@@ -244,61 +202,21 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     pub(super) fn linked_body(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
-        if self.is_commonjs() {
+        if self.m.is_commonjs() {
             self.function_body(stmts)
         } else {
             self.emit_stmts(stmts)
         }
     }
 
-    pub(super) fn is_commonjs(&self) -> bool {
-        self.m
-            .linked
-            .is_some_and(|linked| linked.graph.is_commonjs(linked.id))
-    }
-
     pub(super) fn module_this(&mut self, span: Span) -> Result<String> {
-        let mut owner = self.idx;
-        while matches!(self.m.fns[owner].node, FunctionNode::Arrow(_)) {
-            owner = self.m.fns[owner].parent;
+        if self.m.is_commonjs() {
+            Ok("%receiver".into())
+        } else if self.m.linked.is_some() {
+            Ok(self.undefined())
+        } else {
+            unsupported(span, "top-level `this`")
         }
-        if owner == 0 && self.m.linked.is_some() {
-            if self.is_commonjs() {
-                return unsupported(span, "CommonJS wrapper `this` as an object");
-            }
-            return Ok(self.undefined());
-        }
-        unsupported(span, "`this`")
-    }
-
-    pub(super) fn commonjs_location(&self, name: &str) -> Option<&'s str> {
-        let linked = self.m.linked.filter(|m| m.graph.is_commonjs(m.id))?;
-        let property = match name {
-            "__filename" => "filename",
-            "__dirname" => "dirname",
-            _ => return None,
-        };
-        linked.graph.metadata(linked.id, property)
-    }
-
-    pub(super) fn assign_commonjs_exports(
-        &mut self,
-        a: &AssignmentExpression<'_>,
-    ) -> Result<Option<String>> {
-        if !self.is_commonjs()
-            || !matches!(&a.left, AssignmentTarget::StaticMemberExpression(m) if crate::modules::commonjs::is_exports(m, self.m.scoping))
-        {
-            return Ok(None);
-        }
-        if a.operator != AssignmentOperator::Assign {
-            return unsupported(
-                a.span,
-                "reading or updating CommonJS module.exports before object lowering",
-            );
-        }
-        let value = self.expr(&a.right)?;
-        self.store_global(&modules::commonjs_exports(self.module_id()), &value);
-        Ok(Some(value))
     }
 
     pub(super) fn require_call(
@@ -312,21 +230,32 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let Some(target) = linked.graph.require_target(linked.id, c.span) else {
             return Ok(None);
         };
-        self.load_required_module(target);
+        let loaded = self.load_required_module(target);
         if !need_value {
             return Ok(Some(self.undefined()));
         }
-        let binding = linked.graph.require_value(linked.id, target, c.span)?;
+        if linked.graph.is_commonjs(target) {
+            let value = loaded.expect("CommonJS loader result");
+            self.flow
+                .connect(Flow::Property(b"exports".to_vec()), self.value_flow(&value));
+            return Ok(Some(value));
+        }
+        let binding = if linked.graph.builtin(target) {
+            LinkedBinding::BuiltinObject(target)
+        } else {
+            linked.graph.esm_require_value(target, c.span)?
+        };
         self.read_module_binding(&binding, c.span).map(Some)
     }
 
-    fn load_required_module(&mut self, target: ModuleId) {
+    fn load_required_module(&mut self, target: ModuleId) -> Option<String> {
         let linked = self.m.linked.expect("linked require");
-        if !linked.graph.builtin(target) {
-            let result = self.op(format!("func.call @mod{target}.load() : () -> !dyn.value"));
-            // The loader can propagate arbitrary values thrown by the graph.
-            self.check_module_exception(&result, target);
+        if linked.graph.builtin(target) {
+            return None;
         }
+        let result = self.op(format!("func.call @mod{target}.load() : () -> !dyn.value"));
+        self.check_module_exception(&result, target);
+        Some(result)
     }
 
     pub(super) fn module_statement(&mut self, stmt: &Statement<'_>) -> Result<()> {
@@ -353,7 +282,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
     }
 
-    fn store_global(&mut self, name: &str, value: &str) {
+    pub(super) fn store_global(&mut self, name: &str, value: &str) {
         let slot = self.op(format!("dyn.global_ref @{name}"));
         self.line(format!("dyn.store {value}, {slot}"));
         self.flow
@@ -414,15 +343,45 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     None => value,
                 })
             }
-            LinkedBinding::Namespace(_) => {
-                unsupported(span, "module namespace escaping as a value")
-            }
+            LinkedBinding::Namespace(id) | LinkedBinding::RequireNamespace(id) => self
+                .namespace_value(
+                    namespaces::Namespace {
+                        id: *id,
+                        require_facade: matches!(binding, LinkedBinding::RequireNamespace(_)),
+                    },
+                    span,
+                ),
             LinkedBinding::BuiltinObject(_) => {
                 unsupported(span, "built-in module object escaping as a value")
             }
             LinkedBinding::Intrinsic(_, name, intrinsic) => {
                 Ok(self.intrinsic_value(name, *intrinsic))
             }
+        }
+    }
+
+    pub(super) fn linked_receiver(&mut self, member: &MemberExpression<'_>) -> Result<String> {
+        let object = unwrap(member.object());
+        let binding = match object {
+            Expression::Identifier(id) => self.import_binding(id).cloned(),
+            Expression::CallExpression(call) => {
+                if let Some(linked) = self.m.linked
+                    && let Some(target) = linked.graph.require_target(linked.id, call.span)
+                    && !linked.graph.builtin(target)
+                    && !linked.graph.is_commonjs(target)
+                {
+                    Some(linked.graph.esm_require_value(target, member.span())?)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        match binding {
+            Some(binding @ (LinkedBinding::Namespace(_) | LinkedBinding::RequireNamespace(_))) => {
+                self.read_module_binding(&binding, member.span())
+            }
+            _ => Ok(self.undefined()),
         }
     }
 
@@ -468,17 +427,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             && let Some(linked) = self.m.linked
             && let Some(target) = linked.graph.require_target(linked.id, call.span)
             && !linked.graph.is_commonjs(target)
+            && !linked.graph.builtin(target)
         {
-            self.load_required_module(target);
-            if linked.graph.builtin(target) {
-                let binding = linked.graph.builtin_member(target, property, span)?;
-                return self.read_module_binding(&binding, span).map(Some);
-            }
-            if linked
-                .graph
-                .member(target, "module.exports", span)?
-                .is_none()
-            {
+            let binding = linked.graph.esm_require_value(target, span)?;
+            if matches!(
+                binding,
+                LinkedBinding::Namespace(_) | LinkedBinding::RequireNamespace(_)
+            ) {
+                self.load_required_module(target);
+                if property == "__esModule" && matches!(binding, LinkedBinding::RequireNamespace(_))
+                {
+                    return Ok(Some(self.bounded("dyn.bool true".into(), 4)));
+                }
                 return match linked.graph.member(target, property, span)? {
                     Some(binding) => self.read_module_binding(&binding, span).map(Some),
                     None => Ok(Some(self.undefined())),

@@ -6,6 +6,11 @@ def Dyn_ObjectNewOp : Dyn_Op<"object.new"> {
   let assemblyFormat = "attr-dict";
 }
 
+def Dyn_NamespaceNewOp : Dyn_Op<"namespace.new"> {
+  let results = (outs Res<Dyn_ValueType, "", [MemAlloc, MemWrite]>:$result);
+  let assemblyFormat = "attr-dict";
+}
+
 class Dyn_ObjectUnary<string mnemonic> : Dyn_Op<mnemonic> {
   let arguments = (ins Dyn_ValueType:$value);
   let results = (outs Dyn_ValueType:$result);
@@ -22,6 +27,7 @@ def Dyn_PropertyKeyOp : Dyn_ObjectUnary<"property.key">;
 def Dyn_ObjectGetOp : Dyn_ObjectBinary<"object.get"> {
   let hasCanonicalizeMethod = 1;
 }
+def Dyn_ObjectOwnExportOp : Dyn_ObjectBinary<"object.own_export">;
 def Dyn_ObjectHasOp : Dyn_ObjectBinary<"object.has">;
 def Dyn_InstanceOfOp : Dyn_ObjectBinary<"instanceof">;
 
