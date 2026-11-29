@@ -1,27 +1,28 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 // A minimal lit: run every `// RUN:` line of crates/tsllvm-backend/tests/mlir/**/*.mlir
 // through bash with pipefail, substituting %s, tsllvm-opt and FileCheck.
 //
-// usage: bun scripts/filecheck.ts [--opt PATH] [--filecheck PATH]
+// usage: node scripts/filecheck.ts [--opt PATH] [--filecheck PATH]
 
+import { globSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, ROOT, decode, pool, run } from "./lib.ts";
+import { CPUS, ROOT, pool, run, which } from "./lib.ts";
 
 const { values: opts } = parseArgs({
   options: {
     opt: { type: "string", default: join(ROOT, "target/ci/tsllvm-opt") },
-    filecheck: { type: "string", default: Bun.which("FileCheck-23") ?? Bun.which("FileCheck") ?? "FileCheck" },
+    filecheck: { type: "string", default: which("FileCheck-23", "FileCheck") ?? "FileCheck" },
   },
 });
 
 const dir = join(ROOT, "crates/tsllvm-backend/tests/mlir");
-const files = [...new Bun.Glob("**/*.mlir").scanSync({ cwd: dir, absolute: true })].sort();
+const files = globSync("**/*.mlir", { cwd: dir }).map((f) => join(dir, f)).sort();
 if (!files.length) throw new Error("no .mlir tests found");
 const runs = (
   await Promise.all(
     files.map(async (file) =>
-      (await Bun.file(file).text())
+      readFileSync(file, "utf8")
         .split("\n")
         .flatMap((l) => /^\s*\/\/ RUN:(.*)$/.exec(l)?.[1] ?? [])
         .map((cmd) => ({
@@ -37,7 +38,7 @@ const failures = (
     const out = await run(["bash", "-o", "pipefail", "-c", cmd]);
     return out.code === 0
       ? null
-      : `FAIL ${relative(dir, file)}\n  $ ${cmd}\n${decode(out.stdout)}${decode(out.stderr)}`;
+      : `FAIL ${relative(dir, file)}\n  $ ${cmd}\n${out.stdout}${out.stderr}`;
   })
 ).filter(Boolean);
 
