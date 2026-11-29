@@ -9,6 +9,7 @@ cargo build --profile ci -p tsllvm        # needs LLVM/MLIR 23, see docs/buildin
 target/ci/tsllvm build hello.js -o hello && ./hello
 ```
 
+- Principles: [`docs/principles.md`](docs/principles.md)
 - Design: [`research/00-synthesis.md`](research/00-synthesis.md). Source-verified research is in [`research/verified/`](research/verified/).
 - Building, testing, CI: [`docs/building.md`](docs/building.md)
 - The end-state CLI, linking and `node:ffi` C-ABI interop: [`docs/product.md`](docs/product.md)
