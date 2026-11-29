@@ -10,8 +10,9 @@ func.func @groups(%label: !dyn.value) {
   %yes = dyn.bool true
   // CHECK-NOT: llvm.call @tsllvm_rt_console{{.*}}(
   dyn.print(%yes) {method = #dyn.console_method<assert>}
-  // CHECK: %[[RESET:.*]] = llvm.mlir.constant(1 : i32)
-  // CHECK: llvm.call @tsllvm_rt_console_count(%[[RESET]],
+  // CHECK: %[[GROUPED:.*]] = llvm.mlir.constant(1 : i32)
+  // CHECK-NEXT: %[[RESET:.*]] = llvm.mlir.constant(1 : i32)
+  // CHECK-NEXT: llvm.call @tsllvm_rt_console_count(%[[RESET]], %arg0, %[[GROUPED]])
   dyn.print(%label) {method = #dyn.console_method<countReset>}
   // CHECK-NEXT: llvm.call @tsllvm_rt_console_group_end()
   dyn.print() {method = #dyn.console_method<groupEnd>}

@@ -1,7 +1,7 @@
 // RUN: tsllvm-opt %s --canonicalize --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=LOWERING
 // RUN: %tsllvm build %e2e/console_hello.js --emit=llvm-ir -o - -O2 | FileCheck %s --check-prefix=HELLO --implicit-check-not=@tsllvm_rt_ --implicit-check-not=@malloc --implicit-check-not=@fflush
-// RUN: %tsllvm build %e2e/console_hello.js --emit=llvm-ir -o - -O0 | FileCheck %s --check-prefix=HELLO-O0 --implicit-check-not=@tsllvm_rt_ --implicit-check-not=@malloc
-// RUN: tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/console_hello.js -o "$tmp/hello" && nm -a "$tmp/hello" | FileCheck %s --check-prefix=SYMBOLS --implicit-check-not=tsllvm_rt --implicit-check-not=malloc
+// RUN: %tsllvm build %e2e/console_hello.js --emit=llvm-ir -o - -O0 | FileCheck %s --check-prefix=HELLO-O0 --implicit-check-not=@malloc --implicit-check-not=@realloc --implicit-check-not=@fflush --implicit-check-not='@tsllvm_rt_console(' --implicit-check-not=@tsllvm_rt_console_one --implicit-check-not=@tsllvm_rt_string_lit
+// RUN: tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/console_hello.js -o "$tmp/hello" && nm -a "$tmp/hello" | FileCheck %s --check-prefix=SYMBOLS --implicit-check-not=tsllvm_rt_ --implicit-check-not=malloc
 // RUN: %tsllvm build %e2e/console_hello.js --emit=mlir-llvm -o - --pipeline='builtin.module(tsllvm-lower-to-llvm{fold-console=false})' | FileCheck %s --check-prefix=UNFOLDED
 
 // HELLO: c"hello world\0A\00"
@@ -10,7 +10,10 @@
 // HELLO-NOT: call {{.*}}@write(
 // HELLO: ret i32 0
 // HELLO-O0: c"hello world\0A\00"
-// HELLO-O0: call {{.*}}@write(i32 {{.*}}, ptr {{.*}}, i64 {{.*}})
+// At -O0 the host write helper can remain out of line. The formatter,
+// boxed argument creation and stream initialization are still dead.
+// HELLO-O0-COUNT-1: call {{.*}}@write(i32 {{.*}}, ptr {{.*}}, i64 {{.*}})
+// HELLO-O0-NOT: call {{.*}}@write(
 // SYMBOLS: U write
 // UNFOLDED-LABEL: llvm.func @tsjs_main
 // UNFOLDED: llvm.call @tsllvm_rt_string_lit
