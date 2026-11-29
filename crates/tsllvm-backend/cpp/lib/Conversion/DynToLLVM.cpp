@@ -346,8 +346,9 @@ struct CheckInitLowering : RtPattern<dyn::CheckInitOp> {
 };
 
 #include "ConsoleLowering.inc"
-#include "IntrinsicLowering.inc"
 #include "MathLowering.inc"
+
+#include "IntrinsicLowering.inc"
 
 struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
   using RtPattern::RtPattern;
