@@ -56,6 +56,16 @@ static uint32_t shape_count, shape_capacity;
 
 static tsv object_prototype, function_prototype;
 static void init_intrinsics(void);
+static void init_core_intrinsics(void);
+static tsv box_primitive(tsv value);
+static void type_error(const char *message);
+static tsv primitive_prototype(tsv value);
+static uint32_t array_index(tsstr *key);
+static tsstr *symbol_description_string(tsstr *symbol);
+static tsstr *well_known_toPrimitive(void);
+static tsstr *well_known_toStringTag(void);
+static tsstr *well_known_hasInstance(void);
+static tsstr *well_known_match(void);
 static void init_function(tsv function);
 
 STATIC_STR(key_name, "name")
@@ -70,7 +80,6 @@ STATIC_STR(key_proto, "__proto__")
 STATIC_STR(key_valueof, "valueOf")
 STATIC_STR(key_tostring, "toString")
 STATIC_STR(empty_string, "")
-STATIC_STR(arguments_string, "[object Arguments]")
 
 struct tswatchpoint {
   tswatchpoint *next;
@@ -214,8 +223,12 @@ static tsv decode_field(tsfield field, uint64_t bits) {
 
 static size_t dictionary_index(const tsproperties *p, const tsstr *key) {
   uint32_t hash = 2166136261u;
-  for (uint32_t i = 0; i < key->len; i++)
-    hash = (hash ^ key->units[i]) * 16777619u;
+  if (symbol_key(key)) {
+    hash = (uintptr_t)key >> 3;
+  } else {
+    for (uint32_t i = 0; i < key->len; i++)
+      hash = (hash ^ key->units[i]) * 16777619u;
+  }
   size_t mask = (size_t)p->capacity * 2 - 1;
   size_t i = hash & mask;
   while (p->dictionary_indices[i] &&
@@ -357,7 +370,26 @@ static void type_error(const char *message) {
   tsllvm_rt_throw_error("TypeError", 9, message, strlen(message));
 }
 
-static tsv object_to_primitive(tsv v, bool string_first) {
+static tsv object_to_primitive(tsv v, bool string_first, bool default_hint) {
+  tsv conversion = get_property(v, well_known_toPrimitive());
+  if (conversion == TSV_EXCEPTION)
+    return conversion;
+  if (conversion != TSV_UNDEFINED && conversion != TSV_NULL) {
+    if (!is_function(conversion)) {
+      type_error("Cannot convert object to primitive value");
+      return TSV_EXCEPTION;
+    }
+    const char *hint = default_hint   ? "default"
+                       : string_first ? "string"
+                                      : "number";
+    tsv arg = from_str(str_from_ascii(hint, strlen(hint)));
+    tsv result =
+        as_function(conversion)->code(conversion, v, &arg, 1, TSV_UNDEFINED);
+    if (!is_object(result))
+      return result;
+    type_error("Cannot convert object to primitive value");
+    return TSV_EXCEPTION;
+  }
   tsstr *methods[] = {key_valueof(), key_tostring()};
   for (unsigned i = 0; i < 2; i++) {
     tsv method = get_property(v, methods[i ^ string_first]);
@@ -378,14 +410,12 @@ static tsv object_valueof(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)self;
   (void)args;
   (void)n;
-  return receiver;
+  return is_object(receiver) ? receiver : box_primitive(receiver);
 }
 
-STATIC_STR(object_string, "[object Object]")
 STATIC_STR(null_string, "[object Null]")
 STATIC_STR(undefined_string, "[object Undefined]")
-STATIC_STR(error_string, "[object Error]")
-STATIC_STR(function_string, "[object Function]")
+STATIC_STR(symbol_tag, "Symbol")
 
 static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
                            tsv new_target __attribute__((unused))) {
@@ -396,15 +426,30 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
     return from_str(undefined_string());
   if (receiver == TSV_NULL)
     return from_str(null_string());
-  if (is_error(receiver))
-    return from_str(error_string());
-  if (is_function(receiver))
-    return from_str(function_string());
-  if (is_object(receiver) && as_object(receiver)->properties.arguments)
-    return from_str(arguments_string());
-  if (is_array(receiver))
-    return from_str(str_from_ascii("[object Array]", 14));
-  return from_str(object_string());
+  tsv raw = is_object(receiver) && as_object(receiver)->has_wrapped
+                ? as_object(receiver)->wrapped
+                : receiver;
+  bool arguments =
+      is_object(receiver) && as_object(receiver)->properties.arguments;
+  const char *fallback = is_array(receiver)                    ? "Array"
+                         : arguments                           ? "Arguments"
+                         : is_error(receiver)                  ? "Error"
+                         : is_function(receiver)               ? "Function"
+                         : is_str(raw)                         ? "String"
+                         : is_num(raw)                         ? "Number"
+                         : raw == TSV_TRUE || raw == TSV_FALSE ? "Boolean"
+                                                               : "Object";
+  tsv base = is_object(receiver) ? receiver : primitive_prototype(receiver);
+  uint64_t slot;
+  tsobject *holder = lookup(base, well_known_toStringTag(), &slot);
+  tsv tag = holder ? get_own(holder, slot, receiver) : TSV_UNDEFINED;
+  if (tag == TSV_EXCEPTION)
+    return tag;
+  tsstr *name =
+      is_str(tag) ? as_str(tag) : str_from_ascii(fallback, strlen(fallback));
+  tsstr *prefix = str_concat(str_from_ascii("[object ", 8), name);
+  tsstr *result = prefix ? str_concat(prefix, str_from_ascii("]", 1)) : NULL;
+  return result ? from_str(result) : TSV_EXCEPTION;
 }
 
 static tsv function_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -472,8 +517,10 @@ static tsv proto_get(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)self;
   (void)args;
   (void)n;
+  if (is_function(receiver))
+    init_function(receiver);
   return is_object(receiver) ? as_object(receiver)->properties.prototype
-                             : TSV_UNDEFINED;
+                             : primitive_prototype(receiver);
 }
 
 static bool set_prototype(tsv receiver, tsv prototype) {
@@ -481,6 +528,13 @@ static bool set_prototype(tsv receiver, tsv prototype) {
     return true;
   if (as_object(receiver)->properties.module_namespace)
     return prototype == TSV_NULL;
+  if (is_function(receiver))
+    init_function(receiver);
+  if (as_object(receiver)->properties.prototype == prototype)
+    return true;
+  if (receiver == object_prototype ||
+      as_object(receiver)->properties.nonextensible)
+    return false;
   for (tsv p = prototype; is_object(p);
        p = as_object(p)->properties.prototype) {
     if (is_function(p))
@@ -551,19 +605,12 @@ static void init_intrinsics(void) {
   define(as_object(function_prototype), key_name(), from_str(empty_string()),
          CONFIGURABLE);
   define(as_object(function_prototype), key_length(), from_d(0), CONFIGURABLE);
-  define(as_object(object_prototype), key_valueof(),
-         native(object_valueof, "valueOf", 0), WRITABLE | CONFIGURABLE);
-  define(as_object(object_prototype), key_tostring(),
-         native(object_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
-  define(as_object(function_prototype), key_tostring(),
-         native(function_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
-  define(as_object(function_prototype), str_from_ascii("call", 4),
-         native(function_call, "call", 1), WRITABLE | CONFIGURABLE);
   tsaccessor *accessor = heap_alloc(sizeof *accessor);
   *accessor = (tsaccessor){native(proto_get, "get __proto__", 0),
                            native(proto_set, "set __proto__", 1)};
   define(as_object(object_prototype), key_proto(), (uintptr_t)accessor,
          ACCESSOR | CONFIGURABLE);
+  init_core_intrinsics();
 }
 
 enum {
@@ -675,10 +722,15 @@ tsv tsllvm_rt_object_new(void) {
 tsv tsllvm_rt_namespace_new(void) {
   tsv value = object_new(TSV_NULL, TSV_HEAP_OBJECT);
   as_object(value)->properties.module_namespace = true;
+  as_object(value)->properties.nonextensible = true;
   return value;
 }
 
 tsv tsllvm_rt_property_key(tsv key) {
+  if (is_object(key))
+    key = object_to_primitive(key, true, false);
+  if (is_symbol(key) || key == TSV_EXCEPTION)
+    return key;
   tsstr *string = to_string(key);
   return string ? from_str(string) : TSV_EXCEPTION;
 }
@@ -687,6 +739,17 @@ static tsv define_method(tsv target, tsstr *key, tsv function, uint64_t kind,
                          uint8_t flags, bool infer_name) {
   if (infer_name) {
     tsstr *name = key;
+    if (symbol_key(key)) {
+      if (name->header.shape_id) {
+        tsstr *prefix = str_from_ascii("[", 1);
+        name = str_concat(prefix, name);
+        if (!name)
+          return TSV_EXCEPTION;
+        name = str_concat(name, str_from_ascii("]", 1));
+      } else {
+        name = empty_string();
+      }
+    }
     if (kind == 2 || kind == 3)
       name = str_concat(kind == 2 ? get_prefix() : set_prefix(), name);
     if (!name)
@@ -750,6 +813,8 @@ static tsstr *ascii(const char *text) {
 }
 
 static tsstr *diagnostic_value(tsv value) {
+  if (is_symbol(value))
+    return symbol_description_string(as_str(value));
   if (is_function(value))
     return as_str(as_function(value)->source);
   if (is_object(value))
@@ -758,9 +823,14 @@ static tsstr *diagnostic_value(tsv value) {
 }
 
 static tsv property_error(const tsstr *const *parts, size_t count) {
+  tsstr *labels[16];
   uint64_t total = 0;
-  for (size_t i = 0; i < count; i++)
-    total += parts[i]->len;
+  for (size_t i = 0; i < count; i++) {
+    labels[i] = symbol_key(parts[i])
+                    ? symbol_description_string((tsstr *)parts[i])
+                    : (tsstr *)parts[i];
+    total += labels[i]->len;
+  }
   if (total > (1u << 29) - 24) {
     tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
     return TSV_EXCEPTION;
@@ -768,9 +838,9 @@ static tsv property_error(const tsstr *const *parts, size_t count) {
   tsstr *message = str_alloc((uint32_t)total);
   uint32_t offset = 0;
   for (size_t i = 0; i < count; i++) {
-    memcpy(message->units + offset, parts[i]->units,
-           parts[i]->len * sizeof *message->units);
-    offset += parts[i]->len;
+    memcpy(message->units + offset, labels[i]->units,
+           labels[i]->len * sizeof *message->units);
+    offset += labels[i]->len;
   }
   tsllvm_rt_error_constructor(TYPE_ERROR);
   tsllvm_rt_raise(make_error(TYPE_ERROR, from_str(message), TSV_UNDEFINED));
@@ -783,13 +853,15 @@ static tsv property_error(const tsstr *const *parts, size_t count) {
 
 tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
   if (nullish(receiver)) {
-    tsstr *property = is_object(key) ? ascii("#<Object>") : to_string(key);
+    tsstr *property =
+        is_object(key) ? ascii("#<Object>") : diagnostic_value(key);
     return property_type_error(receiver, property, "Cannot read properties of ",
                                " (reading '");
   }
-  tsstr *property = to_string(key);
-  if (!property)
-    return TSV_EXCEPTION;
+  key = tsllvm_rt_property_key(key);
+  if (key == TSV_EXCEPTION)
+    return key;
+  tsstr *property = as_str(key);
   if (is_str(receiver)) {
     tsstr *s = as_str(receiver);
     if (str_eq(property, key_length()))
@@ -801,8 +873,11 @@ tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
       return from_str(unit);
     }
   }
-  if (!is_object(receiver))
-    return TSV_UNDEFINED;
+  if (!is_object(receiver)) {
+    uint64_t i;
+    tsobject *holder = lookup(primitive_prototype(receiver), property, &i);
+    return holder ? get_own(holder, i, receiver) : TSV_UNDEFINED;
+  }
   tsobject *obj = as_object(receiver);
   uint32_t shape = obj->header.shape_id;
   uint64_t entry = *cache;
@@ -848,15 +923,17 @@ tsv tsllvm_rt_object_own_export(tsv exports, tsv key) {
 static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
                         uint64_t strict) {
   if (nullish(base)) {
-    tsstr *property = is_object(key) ? NULL : to_string(key);
+    tsstr *property = is_object(key) ? NULL : diagnostic_value(key);
     return property_type_error(base, property, "Cannot set properties of ",
                                " (setting '");
   }
-  tsstr *property = to_string(key);
-  if (!property)
-    return TSV_EXCEPTION;
+  key = tsllvm_rt_property_key(key);
+  if (key == TSV_EXCEPTION)
+    return key;
+  tsstr *property = as_str(key);
   uint64_t i;
-  tsobject *holder = lookup(base, property, &i);
+  tsobject *holder =
+      lookup(is_object(base) ? base : primitive_prototype(base), property, &i);
   uint8_t flags = holder ? slot_flags(holder, i) : DATA_PROPERTY;
   if (is_str(base) && (str_eq(property, key_length()) ||
                        array_index(property) < as_str(base)->len))
@@ -884,6 +961,12 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
     uint64_t existing = own_slot(obj, property);
     uint8_t own_flags =
         existing == MISSING_SLOT ? DATA_PROPERTY : slot_flags(obj, existing);
+    if (existing == MISSING_SLOT && obj->properties.nonextensible) {
+      if (strict)
+        return PROPERTY_ERROR(ascii("Cannot add property "), property,
+                              ascii(", object is not extensible"));
+      return data;
+    }
     if (own_flags & ACCESSOR) {
       if (strict)
         return PROPERTY_ERROR(ascii("Cannot redefine property: "), property);
@@ -892,10 +975,21 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
     if (own_flags & WRITABLE) {
       if (is_array(receiver)) {
         if (str_eq(property, key_length()))
-          return set_array_length((tsarray *)obj, data);
+          return set_array_length((tsarray *)obj, data, strict);
         uint32_t index = array_index(property);
         if (index != UINT32_MAX) {
-          element_define((tsarray *)obj, property, index, data);
+          tsarray *array = (tsarray *)obj;
+          if (index >= array->length && array->length_readonly) {
+            if (strict)
+              return PROPERTY_ERROR(
+                  ascii("Cannot assign to read only property 'length' of "
+                        "object '[object Array]'"));
+            return data;
+          }
+          if (array->sparse && existing != MISSING_SLOT)
+            define(obj, property, data, own_flags & ~NATIVE_PROPERTY);
+          else
+            element_define(array, property, index, data);
           return data;
         }
       }
@@ -943,9 +1037,10 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
     type_error("Cannot convert undefined or null to object");
     return TSV_EXCEPTION;
   }
-  tsstr *property = to_string(key);
-  if (!property)
-    return TSV_EXCEPTION;
+  key = tsllvm_rt_property_key(key);
+  if (key == TSV_EXCEPTION)
+    return key;
+  tsstr *property = as_str(key);
   bool fixed =
       is_str(receiver) && (str_eq(property, key_length()) ||
                            array_index(property) < as_str(receiver)->len);
@@ -993,13 +1088,9 @@ tsv tsllvm_rt_object_has(tsv key, tsv receiver) {
   return from_bool(lookup(receiver, as_str(key), &i) != NULL);
 }
 
-tsv tsllvm_rt_instanceof(tsv value, tsv constructor) {
-  if (!is_function(constructor)) {
-    type_error(is_object(constructor)
-                   ? "Right-hand side of 'instanceof' is not callable"
-                   : "Right-hand side of 'instanceof' is not an object");
-    return TSV_EXCEPTION;
-  }
+static tsv ordinary_has_instance(tsv value, tsv constructor) {
+  if (!is_function(constructor))
+    return TSV_FALSE;
   if (!is_object(value))
     return TSV_FALSE;
   tsv prototype = get_property(constructor, key_prototype());
@@ -1022,6 +1113,32 @@ tsv tsllvm_rt_instanceof(tsv value, tsv constructor) {
   return TSV_FALSE;
 }
 
+tsv tsllvm_rt_instanceof(tsv value, tsv constructor) {
+  if (!is_object(constructor)) {
+    type_error("Right-hand side of 'instanceof' is not an object");
+    return TSV_EXCEPTION;
+  }
+  tsv method = get_property(constructor, well_known_hasInstance());
+  if (method == TSV_EXCEPTION)
+    return method;
+  if (method != TSV_UNDEFINED && method != TSV_NULL) {
+    if (!is_function(method)) {
+      type_error("symbol is not a function");
+      return TSV_EXCEPTION;
+    }
+    tsv result = as_function(method)->code(method, constructor, &value, 1,
+                                           TSV_UNDEFINED);
+    return result == TSV_EXCEPTION ? result : from_bool(truthy(result));
+  }
+  if (!is_function(constructor)) {
+    type_error(is_object(constructor)
+                   ? "Right-hand side of 'instanceof' is not callable"
+                   : "Right-hand side of 'instanceof' is not an object");
+    return TSV_EXCEPTION;
+  }
+  return ordinary_has_instance(value, constructor);
+}
+
 tsv tsllvm_rt_invoke(tsv callee, tsv receiver, const tsv *args, uint64_t count,
                      const uint8_t *label, int64_t length) {
   if (!is_function(callee)) {
@@ -1040,6 +1157,8 @@ typedef struct {
 
 static int key_order(const void *left, const void *right) {
   const tsorderedkey *a = left, *b = right;
+  if (symbol_key(a->key) != symbol_key(b->key))
+    return symbol_key(a->key) ? 1 : -1;
   if (a->index != b->index)
     return a->index < b->index ? -1 : 1;
   // The virtual length property predates all named properties.
@@ -1103,6 +1222,8 @@ tsforin *tsllvm_rt_for_in(tsv receiver) {
     tsorderedkey *own = ordered_keys(obj, false, &length);
     for (uint32_t i = 0; i < length; i++) {
       tsstr *key = own[i].key;
+      if (symbol_key(key))
+        continue;
       uint32_t j = 0;
       while (j < count && !str_eq(seen[j].key, key))
         j++;

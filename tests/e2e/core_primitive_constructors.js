@@ -1,0 +1,21 @@
+console.log(String(), String(undefined), String(null), String({ toString() { return "custom"; } }));
+console.log(Number(), Number(undefined), Number(" 0x10 "), Number({ valueOf() { return -3; } }));
+console.log(Boolean(), Boolean(0), Boolean("0"), Boolean({}));
+const string = new String("a😀z");
+const number = new Number(0);
+const boolean = new Boolean(false);
+console.log(string.length, string[0], string[3], string.valueOf());
+console.log(number.valueOf(), boolean.valueOf(), boolean.toString());
+console.log(string instanceof String, number instanceof Number, boolean instanceof Boolean);
+console.log(Object("abc").valueOf(), Object(15).valueOf(), Object(true).valueOf());
+console.log(Object.prototype.toString.call(number), Object.prototype.toString.call(true));
+console.log(Number.isFinite("3"), Number.isInteger(3), Number.isNaN(NaN));
+console.log(Number.isSafeInteger(Number.MAX_SAFE_INTEGER), Number.isSafeInteger(2 ** 53));
+console.log((14.25).toString(2), (0.1).toString(16), (-365).toString(36));
+console.log(string, number, boolean);
+number.extra = 1;
+console.log(number);
+console.log("%o", string);
+class WrappedNumber extends Number {}
+const subclass = new WrappedNumber("9");
+console.log(subclass instanceof WrappedNumber, subclass instanceof Number, subclass.valueOf());

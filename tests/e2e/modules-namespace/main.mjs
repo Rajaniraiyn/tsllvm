@@ -13,3 +13,9 @@ try {
   console.log(e.name);
 }
 console.log(alias.counter);
+
+const descriptor = Object.getOwnPropertyDescriptor(ns, "counter");
+console.log(descriptor.value, descriptor.writable, descriptor.enumerable, descriptor.configurable);
+console.log(Object.isExtensible(ns), Object.isSealed(ns), Object.isFrozen(ns));
+Object.defineProperty(ns, "counter", { value: ns.counter });
+try { Object.freeze(ns); } catch (error) { console.log(error.name); }

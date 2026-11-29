@@ -1,0 +1,49 @@
+// RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
+// RUN: tsllvm-opt %s --tsllvm-lower-to-llvm="force-intrinsic-miss=true" | FileCheck %s --check-prefix=MISS --implicit-check-not=tsllvm_rt_intrinsic_pristine
+// MISS-LABEL: llvm.func @guarded
+// MISS: llvm.mlir.constant(false)
+// MISS: llvm.call @tsllvm_rt_realm_get
+
+// CHECK-LABEL: llvm.func @guarded
+func.func @guarded(%arg: !dyn.value) {
+  // CHECK: llvm.call @tsllvm_rt_intrinsic_pristine
+  // CHECK: llvm.cond_br
+  %pristine = dyn.intrinsic.pristine 0
+  cf.cond_br %pristine, ^fast, ^generic
+
+^fast:
+  // CHECK: llvm.call @tsllvm_rt_console_one
+  dyn.print(%arg)
+  return
+
+^generic:
+  // CHECK: llvm.call @tsllvm_rt_realm_get
+  // CHECK: llvm.call @tsllvm_rt_object_get
+  // CHECK: llvm.call @tsllvm_rt_invoke
+  %console = dyn.realm.get "console", 0
+  %key = dyn.string "log"
+  %callee = dyn.object.get %console, %key
+  %unused = dyn.invoke %callee, %console(%arg) "console.log"
+  return
+}
+
+// CHECK-LABEL: llvm.func @realm
+func.func @realm() -> !dyn.value {
+  // CHECK: llvm.call @tsllvm_rt_realm_global
+  %global = dyn.realm.global
+  return %global : !dyn.value
+}
+
+// CHECK-LABEL: llvm.func @sloppy_receiver
+func.func @sloppy_receiver(%receiver: !dyn.value) -> !dyn.value {
+  // CHECK: llvm.call @tsllvm_rt_sloppy_receiver
+  %value = dyn.realm.sloppy_receiver %receiver
+  return %value : !dyn.value
+}
+
+// CHECK-LABEL: llvm.func @constructor
+func.func @constructor(%arg: !dyn.value) -> !dyn.value {
+  // CHECK: llvm.call @tsllvm_rt_intrinsic_call
+  %value = dyn.intrinsic.call 12 (%arg)
+  return %value : !dyn.value
+}

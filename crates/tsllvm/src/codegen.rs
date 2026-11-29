@@ -19,7 +19,7 @@ mod closures;
 mod commonjs;
 use classes::{ClassContext, Classes, PropertyReference};
 mod exceptions;
-mod intrinsics;
+pub(crate) mod intrinsics;
 mod modules;
 mod namespaces;
 mod objects;
@@ -101,7 +101,6 @@ pub(crate) fn emit_module_with_hints<'a>(
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
-    module_goal: bool,
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
@@ -178,21 +177,28 @@ impl Module<'_, '_> {
     }
 
     fn emit(&self, program: &Program<'_>) -> Result<String> {
+        let observes_realm = intrinsics::observes_realm(program, self.scoping, |_| false);
         let mut out = String::new();
         let mut flow = ErrorFlow::new(self.arities().collect());
         self.emit_globals(&mut out, &mut flow);
         for idx in 0..self.fns.len() {
-            out.push_str(&self.emit_fn(idx, program, &mut flow)?);
+            out.push_str(&self.emit_fn(idx, program, &mut flow, observes_realm)?);
         }
-        flow.intrinsics.emit(&mut out);
         flow.validate().map_err(|(_, error)| error)?;
         Ok(out)
     }
 
-    fn emit_fn(&self, idx: usize, program: &Program<'_>, flow: &mut ErrorFlow) -> Result<String> {
+    fn emit_fn(
+        &self,
+        idx: usize,
+        program: &Program<'_>,
+        flow: &mut ErrorFlow,
+        observes_realm: bool,
+    ) -> Result<String> {
         let info = &self.fns[idx];
         let mut g = FnGen::new(self, idx, flow);
         let formals = info.node.params();
+        g.observes_realm = observes_realm;
         let mut params = Vec::new();
         if let Some(formals) = formals {
             for p in &formals.items {
@@ -224,18 +230,20 @@ impl Module<'_, '_> {
         let takes_self = info.uses_self() || (commonjs && idx != 0);
         let takes_new_target = info.class.new_target && !info.lexical_function();
         let takes_receiver = info.takes_receiver();
-        if takes_receiver {
-            g.flow.uses_receiver(g.function_id(idx));
-            if !self.is_strict(idx) {
-                g.flow.require_receiver(g.function_id(idx));
-            }
-        }
+        let sloppy_receiver = takes_receiver && !self.is_strict(idx);
         let mut signature = Vec::new();
         if takes_self {
             signature.push("%self: !dyn.value".into());
         }
         if takes_receiver {
-            signature.push("%receiver: !dyn.value".into());
+            signature.push(
+                if sloppy_receiver {
+                    "%receiver_raw: !dyn.value"
+                } else {
+                    "%receiver: !dyn.value"
+                }
+                .into(),
+            );
         }
         if commonjs && idx == 0 {
             signature.extend([
@@ -262,6 +270,20 @@ impl Module<'_, '_> {
             signature.join(", ")
         );
 
+        if sloppy_receiver {
+            g.line("%receiver = dyn.realm.sloppy_receiver %receiver_raw".into());
+        }
+        if idx == 0 && self.linked.is_none() && info.uses_this {
+            let op = if program.source_type.is_commonjs() {
+                "dyn.object.new"
+            } else if program.source_type.is_script() {
+                "dyn.realm.global"
+            } else {
+                "dyn.undefined"
+            };
+            g.line(format!("%receiver = {op}"));
+        }
+
         for (i, &sym) in info.captures.iter().enumerate() {
             let ty = self.capture_type(sym);
             let capture = g.op(format!("dyn.capture %self, {i} : {ty}"));
@@ -280,7 +302,7 @@ impl Module<'_, '_> {
             let i = info.captures.len() + usize::from(info.captures_this());
             g.line(format!("%wrapper = dyn.capture %self, {i} : !dyn.value"));
         }
-        if idx == 0 && !commonjs && (self.linked.is_some() || self.module_goal) && info.uses_this {
+        if idx == 0 && !commonjs && self.linked.is_some() && info.uses_this {
             g.line("%receiver = dyn.undefined".into());
         }
         if info.captures_arguments() {
@@ -429,6 +451,7 @@ struct FnGen<'m, 'a, 's> {
     finalizers: Vec<Finally>,
     exception_exit: Option<String>,
     flow: &'m mut ErrorFlow,
+    observes_realm: bool,
     string_bounds: HashMap<String, u32>,
     constant_strings: HashMap<String, Vec<u8>>,
     locals: HashMap<SymbolId, String>,
@@ -452,6 +475,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             finalizers: Vec::new(),
             exception_exit: None,
             flow,
+            observes_realm: false,
             string_bounds: HashMap::new(),
             constant_strings: HashMap::new(),
             locals: HashMap::new(),
@@ -700,8 +724,15 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 "undefined" => self.undefined(),
                 "NaN" => self.number(f64::NAN),
                 "Infinity" => self.number(f64::INFINITY),
+                "Array" if self.observes_realm => {
+                    let ctor = self.realm_get("Array", false);
+                    self.flow
+                        .seed(self.value_flow(&ctor), Fact::ArrayConstructor);
+                    ctor
+                }
                 "Array" => self.array_constructor(),
                 "arguments" => return self.read_arguments(id.span),
+                name if intrinsics::realm_binding(name) => self.realm_get(name, false),
                 name if objects::error_kind(name).is_some() => self.error_constructor(name),
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
@@ -735,6 +766,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
             if id.name == "arguments" {
                 return self.write_arguments(id.span, value);
+            }
+            if intrinsics::realm_binding(id.name.as_str()) {
+                let global = self.realm_global();
+                let key = self.string(id.name.as_bytes());
+                self.object_set(&global, &key, value);
+                return Ok(());
             }
             let name = id.name.as_str();
             if !self.strict() || is_host_global(name) {
@@ -1480,11 +1517,15 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
                 None if id.name == "arguments"
                     && (self.arguments.is_some() || self.m.commonjs_goal) => {}
-                None if id.name.as_str() == "Array" => {
+                None if id.name.as_str() == "Array" && !self.observes_realm => {
                     return Ok(self.string(b"function"));
                 }
                 None if objects::error_kind(id.name.as_str()).is_some() => {
                     return Ok(self.string(b"function"));
+                }
+                None if intrinsics::realm_binding(id.name.as_str()) => {
+                    let value = self.realm_get(id.name.as_str(), true);
+                    return Ok(self.unary("typeof", &value));
                 }
                 None if is_host_global(id.name.as_str()) => {
                     return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
@@ -1508,9 +1549,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn assign(&mut self, a: &AssignmentExpression<'_>) -> Result<String> {
-        if let Some(value) = self.assign_console_member(a)? {
-            return Ok(value);
-        }
         if let Some(member) = a.left.as_member_expression() {
             return self.assign_property(member, a.operator, &a.right);
         }
@@ -1567,27 +1605,16 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if c.optional {
             return unsupported(c.span, "optional calls");
         }
-        let mut args = Vec::with_capacity(c.arguments.len());
-        let eval_args = |g: &mut Self, args: &mut Vec<String>| -> Result<()> {
-            for a in &c.arguments {
-                match a {
-                    Argument::SpreadElement(s) => return unsupported(s.span, "spread arguments"),
-                    a => args.push(g.expr(a.to_expression())?),
-                }
-            }
-            Ok(())
-        };
-
+        if let Some(result) = self.call_registered(c)? {
+            return Ok(result);
+        }
         let callee = unwrap(&c.callee);
         if matches!(callee, Expression::Super(_)) {
             return self.super_call(c);
         }
-        if let Some((name, intrinsic, mutable)) = self.intrinsic_callee(callee)? {
-            if mutable && self.console_may_change(name) {
-                return self.guarded_intrinsic_call(name, intrinsic, c, eval_args);
-            }
-            eval_args(self, &mut args)?;
-            return Ok(self.emit_intrinsic_call(intrinsic, args, c));
+        if let Some(intrinsic) = self.intrinsic_callee(callee)? {
+            let args = self.call_arguments(&c.arguments)?;
+            return Ok(self.call_console_intrinsic(intrinsic, &args, &c.arguments));
         }
 
         if let Expression::Identifier(id) = callee
@@ -1602,12 +1629,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             } else {
                 Some(self.load_binding(sym))
             };
-            eval_args(self, &mut args)?;
+            let mut args = self.call_arguments(&c.arguments)?;
             args.resize_with(f.node.params().unwrap().items.len(), || self.undefined());
             let takes_receiver = f.takes_receiver();
-            if takes_receiver && !self.m.is_strict(target) {
-                return unsupported(c.span, "sloppy call with implicit globalThis receiver");
-            }
             let takes_new_target = f.class.new_target;
             let prefix_count = usize::from(env.is_some())
                 + usize::from(takes_receiver)
@@ -1649,11 +1673,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 (value, reference.receiver, intrinsic)
             }
         } else {
-            let value = self.expr(callee)?;
-            self.flow.detached_call(self.value_flow(&value), c.span);
-            (value, self.undefined(), None)
+            (self.expr(callee)?, self.undefined(), None)
         };
-        eval_args(self, &mut args)?;
+        let args = self.call_arguments(&c.arguments)?;
         let label = self.callee_label(callee);
         let args_text = args.join(", ");
         let result = self.op(match intrinsic {

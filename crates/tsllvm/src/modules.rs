@@ -57,7 +57,7 @@ struct Record {
     dependencies: Vec<ModuleId>,
     requires: HashMap<(u32, u32), ModuleId>,
     wrapper: commonjs::Wrapper,
-    member_writes: BTreeSet<String>,
+    observes_realm: bool,
 }
 
 struct Source {
@@ -78,7 +78,6 @@ pub(crate) struct Graph {
     files: HashMap<File, ModuleId>,
     builtins: HashMap<String, ModuleId>,
     resolution: Resolution,
-    console_writes: BTreeSet<String>,
     esm_components: Vec<Vec<ModuleId>>,
     esm_component_ids: Vec<usize>,
 }
@@ -120,18 +119,10 @@ pub(crate) fn compile(path: &Path, text: &str) -> Result<String, Vec<String>> {
         files: HashMap::new(),
         builtins: HashMap::new(),
         resolution: Resolution::new(),
-        console_writes: BTreeSet::new(),
         esm_components: Vec::new(),
         esm_component_ids: Vec::new(),
     };
     graph.load(file, text.to_owned(), None)?;
-    for module in &graph.modules {
-        if let Module::Source(source) = module {
-            graph
-                .console_writes
-                .extend(source.record.member_writes.iter().cloned());
-        }
-    }
     graph.find_esm_components();
     graph.emit()
 }
@@ -509,27 +500,6 @@ impl Graph {
         }
     }
 
-    pub(crate) fn builtin_member(
-        &self,
-        id: ModuleId,
-        name: &str,
-        span: Span,
-    ) -> Result<Binding, CompileError> {
-        let Module::Builtin(module, builtin) = &self.modules[id] else {
-            unreachable!()
-        };
-        builtin
-            .exports
-            .iter()
-            .find_map(|&(key, intrinsic)| {
-                (name == key).then_some(Binding::Intrinsic(id, key, intrinsic))
-            })
-            .ok_or_else(|| CompileError {
-                span,
-                message: format!("unsupported built-in export {name:?} in {module}"),
-            })
-    }
-
     pub(crate) fn metadata(&self, id: ModuleId, name: &str) -> Option<&str> {
         let source = self.source(id);
         match name {
@@ -540,8 +510,10 @@ impl Graph {
         }
     }
 
-    pub(crate) fn console_may_change(&self, name: &str) -> bool {
-        self.console_writes.contains(name)
+    pub(crate) fn observes_realm(&self) -> bool {
+        self.modules
+            .iter()
+            .any(|module| matches!(module, Module::Source(source) if source.record.observes_realm))
     }
 
     pub(crate) fn is_commonjs(&self, id: ModuleId) -> bool {
@@ -689,7 +661,6 @@ impl Graph {
                 .namespace_entries(id, false)
                 .iter()
                 .all(|(_, binding)| match binding {
-                    Some(Binding::BuiltinObject(_)) => false,
                     Some(Binding::Namespace(id)) => self.can_materialize_namespace(*id, seen),
                     _ => true,
                 })
@@ -787,11 +758,7 @@ impl Graph {
 
     fn emit(&self) -> Result<String, Vec<String>> {
         let entry = self.source(0);
-        if self.modules.len() == 1
-            && entry.kind.is_commonjs()
-            && !entry.record.wrapper.used
-            && self.console_writes.is_empty()
-        {
+        if self.modules.len() == 1 && entry.kind.is_commonjs() && !entry.record.wrapper.used {
             let arena = Allocator::default();
             let parsed = parse_as(&arena, &entry.text, entry.kind);
             let semantic = analyze(&parsed);

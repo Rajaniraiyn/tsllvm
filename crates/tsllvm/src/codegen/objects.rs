@@ -26,14 +26,6 @@ impl FnInfo<'_> {
 }
 
 impl FnGen<'_, '_, '_> {
-    pub(super) fn arrow_from_script(&self) -> bool {
-        let mut owner = self.idx;
-        while matches!(self.m.fns[owner].node, FunctionNode::Arrow(_)) {
-            owner = self.m.fns[owner].parent;
-        }
-        owner == 0
-    }
-
     pub(super) fn checked_object_op(&mut self, op: String) -> String {
         let result = self.op(op);
         self.check_builtin_exception(&result);
@@ -130,6 +122,7 @@ impl FnGen<'_, '_, '_> {
                 {
                     return Ok(PropertyReference::ordinary(reference.0, reference.1));
                 }
+                self.check_intrinsic_member(m)?;
                 let receiver = self.expr(&m.object)?;
                 let key = self.string(name);
                 Ok(PropertyReference::ordinary(receiver, key))
@@ -269,6 +262,11 @@ impl FnGen<'_, '_, '_> {
             return Ok(self.delete_reference(&reference));
         }
         let deleted = if let Expression::Identifier(id) = operand {
+            if self.symbol(id).is_none() && intrinsics::realm_binding(id.name.as_str()) {
+                let global = self.realm_global();
+                let key = self.string(id.name.as_bytes());
+                return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
+            }
             if self.symbol(id).is_none() && is_host_global(id.name.as_str()) {
                 return unsupported(id.span, "deleting a global property");
             }

@@ -100,10 +100,7 @@ impl FnGen<'_, '_, '_> {
         }
     }
 
-    pub(super) fn this_value(&mut self, span: Span) -> Result<String> {
-        if self.arrow_from_script() {
-            return self.module_this(span);
-        }
+    pub(super) fn this_value(&mut self, _: Span) -> Result<String> {
         if self.m.receiver_is_cell(self.idx) {
             let value = self.op("dyn.load %lexthis".into());
             return Ok(self.checked_object_op(format!("dyn.constructor.this {value}")));

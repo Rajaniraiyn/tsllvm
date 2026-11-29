@@ -1,0 +1,10 @@
+const original = console.log;
+const realm = globalThis;
+original(realm.globalThis === realm, realm.console === console, realm.global === realm);
+original(realm.undefined, realm.NaN, realm.Infinity);
+realm.globalThis = { tag: "replacement" };
+original(globalThis.tag);
+delete realm.globalThis;
+original(typeof globalThis);
+realm.globalThis = realm;
+original(globalThis === realm);

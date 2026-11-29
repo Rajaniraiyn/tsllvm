@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::modules::builtins::Intrinsic;
-use intrinsics::IntrinsicValues;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Completion {
@@ -63,7 +62,6 @@ struct CallFlow {
 }
 
 pub(super) struct ErrorFlow {
-    pub(super) intrinsics: IntrinsicValues,
     pub(super) namespaces: std::collections::BTreeSet<namespaces::Namespace>,
     arities: Vec<usize>,
     edges: HashMap<Flow, Vec<Flow>>,
@@ -82,16 +80,11 @@ pub(super) struct ErrorFlow {
     object_formats: Vec<(Flow, usize, Span)>,
     hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
-    detached: Vec<(Flow, usize, Span)>,
-    requires_receiver: HashSet<usize>,
-    uses_receiver: HashSet<usize>,
-    builtin_receivers: Vec<(Flow, usize, Span)>,
 }
 
 impl ErrorFlow {
     pub(super) fn new(arities: Vec<usize>) -> Self {
         Self {
-            intrinsics: IntrinsicValues::default(),
             namespaces: Default::default(),
             arities,
             module: 0,
@@ -110,10 +103,6 @@ impl ErrorFlow {
             object_formats: Vec::new(),
             hidden_formats: Vec::new(),
             next_object: 0,
-            detached: Vec::new(),
-            requires_receiver: HashSet::new(),
-            uses_receiver: HashSet::new(),
-            builtin_receivers: Vec::new(),
         }
     }
 
@@ -225,22 +214,6 @@ impl ErrorFlow {
         } else {
             self.connect(Flow::AnyProperty, value);
         }
-    }
-
-    pub(super) fn uses_receiver(&mut self, target: usize) {
-        self.uses_receiver.insert(target);
-    }
-
-    pub(super) fn builtin_receiver(&mut self, value: Flow, span: Span) {
-        self.builtin_receivers.push((value, self.module, span));
-    }
-
-    pub(super) fn require_receiver(&mut self, target: usize) {
-        self.requires_receiver.insert(target);
-    }
-
-    pub(super) fn detached_call(&mut self, callee: Flow, span: Span) {
-        self.detached.push((callee, self.module, span));
     }
 
     pub(super) fn seed_builtin_exception(&mut self, owner: usize, handler: Option<String>) {
@@ -366,35 +339,6 @@ impl ErrorFlow {
                         Fact::NestedError => {}
                         _ => self.seed(call.exception, Fact::Error),
                     }
-                }
-            }
-        }
-        for (callee, module, span) in self.builtin_receivers {
-            if self.facts.get(&callee).is_some_and(|facts| {
-                facts.iter().any(|fact| {
-                matches!(fact, Fact::Function(target) if self.uses_receiver.contains(target))
-            })
-            }) {
-                return flow_error(
-                    module,
-                    span,
-                    "a replacement console method observing the built-in object receiver",
-                );
-            }
-        }
-        if !self.requires_receiver.is_empty() {
-            for (callee, module, span) in self.detached {
-                let may_require_receiver = self.facts.get(&callee).is_none_or(|facts| {
-                    facts.iter().any(|fact| {
-                        matches!(fact, Fact::Function(target) if self.requires_receiver.contains(target))
-                    })
-                });
-                if may_require_receiver {
-                    return flow_error(
-                        module,
-                        span,
-                        "sloppy call with possible implicit globalThis receiver",
-                    );
                 }
             }
         }

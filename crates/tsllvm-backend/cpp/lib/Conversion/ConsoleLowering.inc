@@ -27,6 +27,12 @@ static int consoleStream(ts_console_method method) {
 // canonicalization has already propagated and folded primitive expressions.
 static void prepareConsoleCalls(Runtime &rt, bool fold) {
   SmallVector<dyn::PrintOp> prints;
+  // Observed native methods can change console indentation through any call.
+  rt.module.walk([&](Operation *op) {
+    rt.groupedConsole |=
+        isa<dyn::RealmGlobalOp, dyn::RealmGetOp, dyn::IntrinsicValueOp,
+            dyn::RealmConsoleOp, dyn::IntrinsicCallOp>(op);
+  });
   rt.module.walk([&](dyn::PrintOp op) {
     if (fold)
       prints.push_back(op);

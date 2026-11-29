@@ -104,6 +104,7 @@ impl Kind {
 #[derive(Default)]
 pub struct BuildOptions {
     pub kind: Kind,
+    pub script: bool,
     pub emit: Vec<Emit>,
     pub keep_temps: Option<PathBuf>,
     pub target: Option<String>,
@@ -209,7 +210,12 @@ pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result
     if opts.codegen.verbose {
         eprintln!("tsllvm: compile {} to dyn MLIR", input.display());
     }
-    let mlir = crate::compile_file_to_mlir(input, &source).map_err(|errs| errs.join("\n"))?;
+    let mlir = if opts.script {
+        crate::compile_script_to_mlir(input, &source)
+    } else {
+        crate::compile_file_to_mlir(input, &source)
+    }
+    .map_err(|errs| errs.join("\n"))?;
     if needed(Emit::Dyn) {
         write(&artifact(Emit::Dyn), &mlir)?;
     }
@@ -328,10 +334,6 @@ fn runtime_bitcode(
         include_str!("../../../runtime/tsllvm_array_methods.h"),
     )?;
     write(
-        &scratch.dir.join("tsllvm_array_intrinsics.def"),
-        include_str!("../../../runtime/tsllvm_array_intrinsics.def"),
-    )?;
-    write(
         &scratch.dir.join("tsllvm_array_sort.h"),
         include_str!("../../../runtime/tsllvm_array_sort.h"),
     )?;
@@ -352,6 +354,42 @@ fn runtime_bitcode(
     write(
         &scratch.dir.join("tsllvm_console.inc"),
         include_str!("../../../runtime/tsllvm_console.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_intrinsics.inc"),
+        include_str!("../../../runtime/tsllvm_intrinsics.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_intrinsics.def"),
+        include_str!("../../../runtime/tsllvm_intrinsics.def"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_core_builtins.inc"),
+        include_str!("../../../runtime/tsllvm_core_builtins.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_number_builtins.inc"),
+        include_str!("../../../runtime/tsllvm_number_builtins.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_string_builtins.inc"),
+        include_str!("../../../runtime/tsllvm_string_builtins.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_unicode_case.inc"),
+        include_str!("../../../runtime/tsllvm_unicode_case.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_symbol_builtins.inc"),
+        include_str!("../../../runtime/tsllvm_symbol_builtins.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_object_builtins.inc"),
+        include_str!("../../../runtime/tsllvm_object_builtins.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_intrinsic_array_results.inc"),
+        include_str!("../../../runtime/tsllvm_intrinsic_array_results.inc"),
     )?;
     let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
     let mut cmd = Command::new(clang);

@@ -217,5 +217,6 @@ include "tsllvm/Dialect/Dyn/DynObjectOps.td"
 include "tsllvm/Dialect/Dyn/DynClassOps.td"
 include "tsllvm/Dialect/Dyn/DynBindingOps.td"
 include "tsllvm/Dialect/Dyn/DynArrayOps.td"
+include "tsllvm/Dialect/Dyn/DynIntrinsicOps.td"
 
 #endif // TSLLVM_DIALECT_DYN_DYNOPS_TD

@@ -62,7 +62,8 @@ passing variants after checking all existing entries in
 `conformance/test262-exec.txt`. The results count strict and sloppy variants
 separately and show the compiler's first unsupported construct per variant.
 Local builds and unsupported diagnostics are reused from `.cache/test262-exec/`.
-The execution runner covers runtime and resolution negatives. The parse runner
+The execution runner covers runtime and resolution negatives. Script variants use
+`tsllvm build --script` for the ECMAScript script goal. The parse runner
 covers early errors. The execution runner still concatenates harness text with
 the test. Separate harness evaluation and the `$262` host object require
 additional host support. Async tests
