@@ -100,7 +100,9 @@ RT_INLINE bool is_plain_object(tsv v) {
          is_heap_kind(v, TSV_HEAP_COLLECTION_ITERATOR) ||
          is_heap_kind(v, TSV_HEAP_BUFFER) ||
          is_heap_kind(v, TSV_HEAP_DATA_VIEW) ||
-         is_heap_kind(v, TSV_HEAP_TYPED_ARRAY);
+         is_heap_kind(v, TSV_HEAP_TYPED_ARRAY) ||
+         is_heap_kind(v, TSV_HEAP_ASYNC_GENERATOR) ||
+         is_heap_kind(v, TSV_HEAP_PROMISE) || is_heap_kind(v, TSV_HEAP_TIMER);
 #else
   return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_OBJECT;
 #endif
@@ -1199,6 +1201,19 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_json_stringify.c"
 
 #include "tsllvm_intrinsics.inc"
+
+#ifndef TSLLVM_CONSOLE_COMPILER
+RT_NORETURN void tsllvm_rt_report_exception(void);
+// clang-format off
+#include "tsllvm_dispatch.c"
+#include "tsllvm_promises.c"
+#include "tsllvm_async_generators.c"
+#include "tsllvm_async_iterators.c"
+#include "tsllvm_async_frames.c"
+#include "tsllvm_dynamic_import.c"
+#include "tsllvm_async_host.c"
+// clang-format on
+#endif
 
 //===----------------------------------------------------------------------===//
 // Uncaught exceptions

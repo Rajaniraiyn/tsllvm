@@ -16,6 +16,7 @@ pub(super) fn realm_binding(name: &str) -> bool {
     ) || numeric_global(name)
         || global_constructor(name).is_some()
         || global_namespace(name)
+        || async_functions::async_global(name)
 }
 
 fn global_member<'a, 'b>(

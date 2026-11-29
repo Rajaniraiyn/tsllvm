@@ -14,11 +14,13 @@ use oxc_syntax::symbol::SymbolId;
 mod annex_b;
 mod arguments;
 mod arrays;
+mod async_functions;
 mod bigint;
 mod binary_loops;
 mod classes;
 mod closures;
 mod commonjs;
+mod dynamic_import;
 use classes::{ClassContext, Classes, PropertyReference};
 mod exceptions;
 mod generator_fusion;
@@ -270,6 +272,13 @@ impl Module<'_, '_> {
             signature.join(", ")
         );
 
+        let drives_dispatcher = is_main && async_functions::needs_dispatcher(program, self.scoping);
+        if drives_dispatcher {
+            g.line("dyn.async.install".into());
+        }
+        if info.is_async() && !info.is_generator() {
+            g.async_start();
+        }
         if sloppy_receiver {
             g.line("%receiver = dyn.realm.sloppy_receiver %receiver_raw".into());
         }
@@ -382,6 +391,12 @@ impl Module<'_, '_> {
         }
         if !g.terminated {
             if is_main {
+                if drives_dispatcher {
+                    g.line(format!(
+                        "dyn.async.drain {}",
+                        program.source_type.is_module()
+                    ));
+                }
                 g.term("return".into());
             } else {
                 let u = g.undefined();
@@ -943,6 +958,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         });
         let ordinary = matches!(f.node, FunctionNode::Ordinary(_))
             && !f.is_generator()
+            && !f.is_async()
             && f.method_source.is_none();
         let value = self.op(format!(
             "dyn.closure @{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({}) -> !dyn.value",
@@ -952,8 +968,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             captures.join(", "),
             types.join(", ")
         ));
-        let value = if f.is_generator() {
+        let value = if f.is_generator() && f.is_async() {
+            self.op(format!("dyn.async_generator.function {value}"))
+        } else if f.is_generator() {
             self.op(format!("dyn.generator.function {value}"))
+        } else if f.is_async() {
+            self.op(format!("dyn.async.function {value}"))
         } else {
             value
         };
@@ -1195,6 +1215,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let v = match &r.argument {
                     Some(e) => self.expr(e)?,
                     None => self.undefined(),
+                };
+                let function = &self.m.fns[self.idx];
+                let v = if r.argument.is_some() && function.is_async() && function.is_generator() {
+                    self.await_value(&v)
+                } else {
+                    v
                 };
                 self.complete(Completion::Return, Some(&v));
                 Ok(())
@@ -1466,16 +1492,14 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(if u.prefix { new } else { old })
             }
             Expression::AssignmentExpression(a) => self.assign(a),
+            Expression::AwaitExpression(node) => self.await_expression(node),
             Expression::YieldExpression(node) => self.yield_expression(node),
             Expression::CallExpression(c) => {
                 let value = self.call(c)?;
                 Ok(self.hint_value(value, c.span))
             }
             Expression::ImportMeta(_) => unsupported(e.span(), "import.meta escaping as a value"),
-            Expression::ImportExpression(_) => unsupported(
-                e.span(),
-                "dynamic import() requires a disk-backed entry point",
-            ),
+            Expression::ImportExpression(import) => self.dynamic_import(import),
             Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_) => {
                 self.named_expr(e, "")
             }
@@ -1772,7 +1796,6 @@ fn expression_name(e: &Expression<'_>) -> &'static str {
         Expression::ClassExpression(_) => "classes",
         Expression::NewExpression(_) => "`new`",
         Expression::ThisExpression(_) => "`this`",
-        Expression::AwaitExpression(_) => "await",
         Expression::TaggedTemplateExpression(_) => "tagged templates",
         Expression::ChainExpression(_) => "optional chaining",
         Expression::StaticMemberExpression(_)

@@ -1,0 +1,62 @@
+// The same compiled resume ABI drives synchronous generators and async code.
+typedef struct {
+  tsresume resume;
+  tspromise *result;
+  tsresume_frame frame;
+} tsasync_frame;
+
+tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots) {
+  tsasync_frame *owner = heap_alloc(sizeof *owner + slots * sizeof(uint64_t));
+  *owner = (tsasync_frame){.resume = resume};
+  return &owner->frame;
+}
+
+static void async_resume(void *target, bool rejected, tsv value) {
+  tsasync_frame *owner = target;
+  int64_t state = owner->frame.state;
+  if (state < 0)
+    abort();
+  owner->frame.state = FRAME_RUNNING;
+  tsv result = owner->resume(&owner->frame, state,
+                             rejected ? RESUME_THROW : RESUME_NEXT, value);
+  if (owner->frame.state == FRAME_RUNNING) {
+    owner->frame.state = FRAME_COMPLETED;
+    if (result == TSV_EXCEPTION)
+      settle(owner->result, true, tsllvm_rt_take_exception());
+    else
+      resolve_promise(owner->result, result);
+  }
+}
+
+tsv tsllvm_rt_async_run(tsresume_frame *frame) {
+  tsasync_frame *owner =
+      (tsasync_frame *)((char *)frame - offsetof(tsasync_frame, frame));
+  init_promise();
+  owner->result = new_promise(promise_prototype);
+  async_resume(owner, false, TSV_UNDEFINED);
+  return boxed_object(owner->result);
+}
+
+tsv tsllvm_rt_async_park(tsresume_frame *frame, tsv value, uint64_t state) {
+  frame->state = state;
+  if (frame->async_generator) {
+    async_generator_await(frame, value);
+  } else {
+    tsasync_frame *owner =
+        (tsasync_frame *)((char *)frame - offsetof(tsasync_frame, frame));
+    subscribe_await(value, async_resume, owner);
+  }
+  return TSV_UNDEFINED;
+}
+
+tsv tsllvm_rt_async_function(tsv function) {
+  static tsv prototype;
+  init_function(function);
+  if (!prototype) {
+    prototype = object_new(function_prototype, TSV_HEAP_OBJECT);
+    define(as_object(prototype), well_known_toStringTag(),
+           from_str(ascii("AsyncFunction")), CONFIGURABLE);
+  }
+  as_object(function)->properties.prototype = prototype;
+  return function;
+}

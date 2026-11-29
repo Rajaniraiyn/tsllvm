@@ -1,11 +1,13 @@
-/// Separate eager parameter initialization from the stackless generator body.
+/// Split the stackless body from the callable entry.
 /// Cutting each suspend edge creates additional CFG entry points. An SSA use
 /// that loses its dominating definition crosses one of those entries.
-static LogicalResult splitGenerator(dyn::GeneratorStartOp start) {
+static LogicalResult splitActivation(Operation *start, Block *body,
+                                     Value generatorFunction = {}) {
+  const bool asyncGenerator = isa<dyn::AsyncGeneratorStartOp>(start);
   auto factory = start->getParentOfType<func::FuncOp>();
   if (!factory)
-    return start.emitOpError("expected an enclosing generator function");
-  Location loc = start.getLoc();
+    return start->emitOpError("expected an enclosing suspendable function");
+  Location loc = start->getLoc();
   OpBuilder builder(factory);
   auto *context = factory.getContext();
   Type valueType = dyn::ValueType::get(context);
@@ -22,26 +24,32 @@ static LogicalResult splitGenerator(dyn::GeneratorStartOp start) {
   Value state = entry->getArgument(1);
   Value kind = entry->getArgument(2);
   Value input = entry->getArgument(3);
-  Block *body = start.getBody();
   if (body->getParent() != &factory.getBody() || body->getNumArguments())
-    return start.emitOpError(
-        "expected a generator body without block arguments");
+    return start->emitOpError(
+        "expected a suspension body without block arguments");
 
   resume.getBody().getBlocks().splice(
       resume.getBody().end(), factory.getBody().getBlocks(),
       body->getIterator(), factory.getBody().end());
 
-  SmallVector<dyn::SuspendOp> suspensions;
-  resume.walk([&](dyn::SuspendOp suspend) { suspensions.push_back(suspend); });
+  SmallVector<Operation *> suspensions;
+  resume.walk([&](Operation *op) {
+    if (isa<dyn::SuspendOp, dyn::AwaitOp>(op))
+      suspensions.push_back(op);
+  });
   SmallVector<Block *> continuations{body};
-  for (auto suspend : suspensions) {
-    Block *continuation = suspend.getResume();
+  for (Operation *suspend : suspensions) {
+    auto yield = dyn_cast<dyn::SuspendOp>(suspend);
+    if (yield && (!generatorFunction || yield.getTransfer() > 1))
+      return suspend->emitOpError("invalid generator suspension");
+    if (!yield && generatorFunction && !asyncGenerator)
+      return suspend->emitOpError("await requires an async activation");
+    Block *continuation = suspend->getSuccessor(0);
     if (continuation->getParent() != &resume.getBody() ||
         continuation->getNumArguments() != 2 ||
         continuation->getArgument(0).getType() != controlType ||
-        continuation->getArgument(1).getType() != valueType ||
-        suspend.getTransfer() > 1)
-      return suspend.emitOpError(
+        continuation->getArgument(1).getType() != valueType)
+      return suspend->emitOpError(
           "expected an i64 completion kind and boxed payload");
     continuations.push_back(continuation);
   }
@@ -64,11 +72,19 @@ static LogicalResult splitGenerator(dyn::GeneratorStartOp start) {
   }
   for (auto [index, suspend] : llvm::enumerate(suspensions)) {
     builder.setInsertionPoint(suspend);
-    Value result = dyn::FrameSuspendOp::create(
-        builder, suspend.getLoc(), valueType, frame, suspend.getValue(),
-        builder.getI64IntegerAttr(index + 1), suspend.getTransferAttr());
-    func::ReturnOp::create(builder, suspend.getLoc(), result);
-    suspend.erase();
+    Location site = suspend->getLoc();
+    auto nextState = builder.getI64IntegerAttr(index + 1);
+    Value result;
+    if (auto yield = dyn_cast<dyn::SuspendOp>(suspend))
+      result = dyn::FrameSuspendOp::create(builder, site, valueType, frame,
+                                           yield.getValue(), nextState,
+                                           yield.getTransferAttr());
+    else
+      result = dyn::AsyncParkOp::create(builder, site, valueType, frame,
+                                        cast<dyn::AwaitOp>(suspend).getValue(),
+                                        nextState);
+    func::ReturnOp::create(builder, site, result);
+    suspend->erase();
   }
 
   DominanceInfo dominance(resume);
@@ -87,19 +103,35 @@ static LogicalResult splitGenerator(dyn::GeneratorStartOp start) {
     Type type = value.getType();
     auto integer = dyn_cast<IntegerType>(type);
     if (type != refType && type != valueType && !type.isF64() &&
+        !(isa<dyn::ArgsType>(type) && !generatorFunction &&
+          value.getParentRegion() == &factory.getBody()) &&
         (!integer || integer.getWidth() > 64))
-      return start.emitOpError("unsupported value live across suspension: ")
+      return start->emitOpError("unsupported value live across suspension: ")
              << type;
     layout.push_back(TypeAttr::get(type));
   }
 
   builder.setInsertionPoint(start);
-  Value generator =
-      dyn::FrameCreateOp::create(builder, loc, valueType, start.getFunction(),
-                                 FlatSymbolRefAttr::get(context, resumeName),
-                                 builder.getArrayAttr(layout));
-  Value factoryFrame =
-      dyn::FrameRefOp::create(builder, loc, refType, generator);
+  auto entrySymbol = FlatSymbolRefAttr::get(context, resumeName);
+  auto slots = builder.getArrayAttr(layout);
+  Value owner;
+  Value factoryFrame;
+  if (generatorFunction) {
+    if (asyncGenerator)
+      owner = dyn::AsyncGeneratorCreateOp::create(
+          builder, loc, valueType, generatorFunction, entrySymbol, slots);
+    else
+      owner = dyn::FrameCreateOp::create(builder, loc, valueType,
+                                         generatorFunction, entrySymbol, slots);
+    if (asyncGenerator)
+      factoryFrame =
+          dyn::AsyncGeneratorFrameRefOp::create(builder, loc, refType, owner);
+    else
+      factoryFrame = dyn::FrameRefOp::create(builder, loc, refType, owner);
+  } else {
+    factoryFrame =
+        dyn::AsyncFrameOp::create(builder, loc, refType, entrySymbol, slots);
+  }
 
   for (auto [index, spill] : llvm::enumerate(spills)) {
     Value value = spill.first;
@@ -134,8 +166,10 @@ static LogicalResult splitGenerator(dyn::GeneratorStartOp start) {
   }
 
   builder.setInsertionPoint(start);
-  func::ReturnOp::create(builder, loc, generator);
-  start.erase();
+  if (!generatorFunction)
+    owner = dyn::AsyncRunOp::create(builder, loc, valueType, factoryFrame);
+  func::ReturnOp::create(builder, loc, owner);
+  start->erase();
   return success();
 }
 
@@ -144,10 +178,25 @@ static LogicalResult splitSuspensions(ModuleOp module) {
   module.walk(
       [&](dyn::GeneratorStartOp start) { generators.push_back(start); });
   for (auto start : generators)
-    if (failed(splitGenerator(start)))
+    if (failed(splitActivation(start, start.getBody(), start.getFunction())))
       return failure();
-  WalkResult orphaned = module.walk([](dyn::SuspendOp suspend) {
-    suspend.emitOpError("expected an owning generator activation");
+  SmallVector<dyn::AsyncStartOp> asyncFunctions;
+  module.walk(
+      [&](dyn::AsyncStartOp start) { asyncFunctions.push_back(start); });
+  for (auto start : asyncFunctions)
+    if (failed(splitActivation(start, start.getBody())))
+      return failure();
+  SmallVector<dyn::AsyncGeneratorStartOp> asyncGenerators;
+  module.walk([&](dyn::AsyncGeneratorStartOp start) {
+    asyncGenerators.push_back(start);
+  });
+  for (auto start : asyncGenerators)
+    if (failed(splitActivation(start, start.getBody(), start.getFunction())))
+      return failure();
+  WalkResult orphaned = module.walk([](Operation *op) {
+    if (!isa<dyn::SuspendOp, dyn::AwaitOp>(op))
+      return WalkResult::advance();
+    op->emitOpError("expected an owning suspendable activation");
     return WalkResult::interrupt();
   });
   return failure(orphaned.wasInterrupted());

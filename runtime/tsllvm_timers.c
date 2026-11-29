@@ -1,0 +1,413 @@
+// Timer eligibility is grouped by delay. Each sweep uses one clock sample;
+// callback checkpoints may cancel another timer in that same sweep.
+typedef struct tstimer tstimer;
+typedef struct tstimer_group tstimer_group;
+struct tstimer {
+  tsobject object;
+  tstimer *next, *previous, *known_next;
+  tstimer_group *group;
+  tsv callback;
+  uint64_t count, start, id;
+  uint32_t delay;
+  bool active, referenced, immediate, repeat, cancelled, numeric_id;
+  tsv args[];
+};
+
+struct tstimer_group {
+  tstimer_group *next;
+  tstimer *head, *tail;
+  uint64_t expiry, priority;
+  uint32_t delay;
+};
+
+static tsv timeout_prototype, immediate_prototype;
+static tstimer *immediate_head, *immediate_tail, *known_timers;
+static tstimer_group *timer_groups, *running_group;
+static uint64_t timer_refs, timer_priority, next_timer_id = 1;
+
+static uint64_t monotonic_ms(void) {
+  struct timespec stamp;
+  if (clock_gettime(CLOCK_MONOTONIC, &stamp))
+    fatal("cannot read the monotonic timer clock");
+  return (uint64_t)stamp.tv_sec * 1000 + (uint64_t)stamp.tv_nsec / 1000000;
+}
+
+static tstimer *as_timer(tsv value) {
+  return is_plain_object(value) &&
+                 as_object(value)->header.kind == TSV_HEAP_TIMER
+             ? (tstimer *)as_object(value)
+             : NULL;
+}
+
+static void update_timer_active(tstimer *timer, bool active) {
+  if (timer->active == active)
+    return;
+  if (timer->referenced)
+    timer_refs = active ? timer_refs + 1 : timer_refs - 1;
+  timer->active = active;
+}
+
+static void update_timer_ref(tstimer *timer, bool referenced) {
+  if (timer->referenced == referenced)
+    return;
+  if (timer->active)
+    timer_refs = referenced ? timer_refs + 1 : timer_refs - 1;
+  timer->referenced = referenced;
+}
+
+static void remove_group(tstimer_group *group) {
+  tstimer_group **link = &timer_groups;
+  while (*link != group)
+    link = &(*link)->next;
+  *link = group->next;
+  free(group);
+}
+
+static void unlink_timer(tstimer *timer) {
+  tstimer_group *group = timer->group;
+  if (!group)
+    return;
+  if (timer->previous)
+    timer->previous->next = timer->next;
+  else
+    group->head = timer->next;
+  if (timer->next)
+    timer->next->previous = timer->previous;
+  else
+    group->tail = timer->previous;
+  timer->previous = timer->next = NULL;
+  timer->group = NULL;
+  if (!group->head && group != running_group)
+    remove_group(group);
+}
+
+static void insert_timer(tstimer *timer, uint64_t stamp) {
+  unlink_timer(timer);
+  tstimer_group *group = timer_groups;
+  while (group && group->delay != timer->delay)
+    group = group->next;
+  if (!group) {
+    group = xrealloc(NULL, sizeof *group);
+    *group = (tstimer_group){.next = timer_groups,
+                             .delay = timer->delay,
+                             .expiry = stamp + timer->delay,
+                             .priority = ++timer_priority};
+    timer_groups = group;
+  }
+  timer->start = stamp;
+  timer->group = group;
+  timer->previous = group->tail;
+  if (group->tail)
+    group->tail->next = timer;
+  else
+    group->head = timer;
+  group->tail = timer;
+  update_timer_active(timer, true);
+}
+
+static void forget_timer(tstimer *timer) {
+  if (!timer->numeric_id)
+    return;
+  tstimer **link = &known_timers;
+  while (*link != timer)
+    link = &(*link)->known_next;
+  *link = timer->known_next;
+  timer->numeric_id = false;
+  timer->known_next = NULL;
+}
+
+static void cancel_timer(tstimer *timer) {
+  if (!timer)
+    return;
+  timer->cancelled = true;
+  unlink_timer(timer);
+  update_timer_active(timer, false);
+  forget_timer(timer);
+  if (timer->immediate)
+    timer->referenced = false;
+}
+
+static tstimer *timer_from_id(tsv id) {
+  if (!is_num(id) && !is_str(id))
+    return NULL;
+  double wanted = to_number(id);
+  if (is_str(id) &&
+      (!isfinite(wanted) || !str_eq(as_str(id), num_to_str(wanted))))
+    return NULL;
+  for (tstimer *item = known_timers; item; item = item->known_next)
+    if ((double)item->id == wanted)
+      return item;
+  return NULL;
+}
+
+PROMISE_NATIVE(clear_timeout) {
+  tsv value = tsllvm_rt_arg(args, count, 0);
+  tstimer *timer = as_timer(value);
+  if (!timer)
+    timer = timer_from_id(value);
+  if (timer && !timer->immediate)
+    cancel_timer(timer);
+  return TSV_UNDEFINED;
+}
+
+PROMISE_NATIVE(clear_immediate) {
+  tstimer *timer = as_timer(tsllvm_rt_arg(args, count, 0));
+  if (timer && timer->immediate)
+    cancel_timer(timer);
+  return TSV_UNDEFINED;
+}
+
+PROMISE_NATIVE(timer_ref) {
+  tstimer *timer = as_timer(receiver);
+  if (timer && !(timer->immediate && !timer->active))
+    update_timer_ref(timer, true);
+  return receiver;
+}
+
+PROMISE_NATIVE(timer_unref) {
+  tstimer *timer = as_timer(receiver);
+  if (timer)
+    update_timer_ref(timer, false);
+  return receiver;
+}
+
+PROMISE_NATIVE(timer_has_ref) {
+  tstimer *timer = as_timer(receiver);
+  return from_bool(timer && timer->referenced);
+}
+
+PROMISE_NATIVE(timer_refresh) {
+  tstimer *timer = as_timer(receiver);
+  if (timer && !timer->immediate && !timer->cancelled)
+    insert_timer(timer, monotonic_ms());
+  return receiver;
+}
+
+PROMISE_NATIVE(timer_close) {
+  tstimer *timer = as_timer(receiver);
+  if (timer && !timer->immediate)
+    cancel_timer(timer);
+  return receiver;
+}
+
+PROMISE_NATIVE(timer_dispose) {
+  cancel_timer(as_timer(receiver));
+  return TSV_UNDEFINED;
+}
+
+PROMISE_NATIVE(timer_primitive) {
+  tstimer *timer = as_timer(receiver);
+  if (!timer || timer->immediate)
+    return TSV_UNDEFINED;
+  if (!timer->numeric_id) {
+    timer->numeric_id = true;
+    timer->known_next = known_timers;
+    known_timers = timer;
+  }
+  return from_d((double)timer->id);
+}
+
+static void timeout_warning(double delay, const char *name,
+                            const char *message) {
+  tsv args[] = {make_error(ERROR, from_str(ascii(message)), TSV_UNDEFINED)};
+  define(as_object(args[0]), key_name(), from_str(ascii(name)),
+         WRITABLE | CONFIGURABLE);
+  tsv result = emit_process(from_str(ascii("warning")), args, 1);
+  if (result == TSV_EXCEPTION)
+    host_uncaught(tsllvm_rt_take_exception(), false);
+  if (result == TSV_FALSE)
+    fprintf(stderr, "(node:%ld) %s: %.17g %s\nTimeout duration was set to 1.\n",
+            (long)getpid(), name, delay, message);
+}
+
+static tsv register_timer(const tsv *args, uint64_t count, bool immediate,
+                          bool repeat) {
+  tsv callback = tsllvm_rt_arg(args, count, 0);
+  if (!is_function(callback))
+    return invalid_callback(callback, "callback");
+  uint32_t delay = 0;
+  if (!immediate) {
+    tsv input = tsllvm_rt_arg(args, count, 1);
+    if (input != TSV_UNDEFINED) {
+      tsv number = tsllvm_rt_unary_plus(input);
+      if (number == TSV_EXCEPTION)
+        return number;
+      double duration = to_d(number);
+      static bool warned_negative, warned_nan;
+      if (duration > 2147483647)
+        timeout_warning(duration, "TimeoutOverflowWarning",
+                        "does not fit into a 32-bit signed integer.");
+      else if (duration < 0 && !warned_negative) {
+        warned_negative = true;
+        timeout_warning(duration, "TimeoutNegativeWarning",
+                        "is a negative number.");
+      } else if (isnan(duration) && !warned_nan) {
+        warned_nan = true;
+        timeout_warning(duration, "TimeoutNaNWarning", "is not a number.");
+      }
+      if (duration >= 1 && duration <= 2147483647)
+        delay = (uint32_t)duration;
+    }
+    if (!delay)
+      delay = 1;
+  }
+  unsigned skip = immediate ? 1 : 2;
+  uint64_t arguments = count > skip ? count - skip : 0;
+  tstimer *timer = heap_alloc(sizeof *timer + arguments * sizeof(tsv));
+  *timer = (tstimer){
+      .object = {.header = {0, 0, TSV_HEAP_TIMER},
+                 .properties = {.prototype = immediate ? immediate_prototype
+                                                       : timeout_prototype}},
+      .callback = callback,
+      .count = arguments,
+      .id = ++next_timer_id,
+      .delay = delay,
+      .referenced = true,
+      .immediate = immediate,
+      .repeat = repeat};
+  if (arguments)
+    memcpy(timer->args, args + skip, arguments * sizeof(tsv));
+  if (immediate) {
+    if (immediate_tail)
+      immediate_tail->next = timer;
+    else
+      immediate_head = timer;
+    immediate_tail = timer;
+    update_timer_active(timer, true);
+  } else {
+    insert_timer(timer, monotonic_ms());
+  }
+  return boxed_object(timer);
+}
+
+PROMISE_NATIVE(set_timeout) {
+  return register_timer(args, count, false, false);
+}
+PROMISE_NATIVE(set_interval) {
+  return register_timer(args, count, false, true);
+}
+PROMISE_NATIVE(set_immediate) {
+  return register_timer(args, count, true, false);
+}
+
+static void run_immediates(void) {
+  tstimer *batch = immediate_head;
+  if (!batch)
+    return;
+  immediate_head = immediate_tail = NULL;
+  while (batch) {
+    tstimer *timer = batch;
+    batch = timer->next;
+    timer->next = NULL;
+    if (timer->cancelled)
+      continue;
+    update_timer_active(timer, false);
+    timer->referenced = false;
+    tsv result = call_js(timer->callback, boxed_object(timer), timer->args,
+                         timer->count);
+    if (result == TSV_EXCEPTION)
+      host_uncaught(tsllvm_rt_take_exception(), false);
+    checkpoint(batch != NULL);
+  }
+}
+
+static tstimer_group *earliest_group(void) {
+  tstimer_group *earliest = NULL;
+  for (tstimer_group *group = timer_groups; group; group = group->next)
+    if (!earliest || group->expiry < earliest->expiry ||
+        (group->expiry == earliest->expiry &&
+         group->priority < earliest->priority))
+      earliest = group;
+  return earliest;
+}
+
+static void run_timers(uint64_t now) {
+  bool ran = false;
+  for (;;) {
+    tstimer_group *group = earliest_group();
+    if (!group || group->expiry > now)
+      break;
+    running_group = group;
+    while (group->head) {
+      tstimer *timer = group->head;
+      uint64_t due = timer->start + timer->delay;
+      if (due > now) {
+        group->expiry = due;
+        group->priority = ++timer_priority;
+        break;
+      }
+      if (ran)
+        checkpoint(true);
+      if (timer->group != group || timer->start + timer->delay > now)
+        continue;
+      unlink_timer(timer);
+      uint64_t start = timer->repeat ? monotonic_ms() : 0;
+      tsv result = call_js(timer->callback, boxed_object(timer), timer->args,
+                           timer->count);
+      if (timer->repeat && !timer->cancelled)
+        insert_timer(timer, start);
+      if (!timer->group) {
+        update_timer_active(timer, false);
+        forget_timer(timer);
+      }
+      if (result == TSV_EXCEPTION)
+        host_uncaught(tsllvm_rt_take_exception(), false);
+      ran = true;
+    }
+    running_group = NULL;
+    if (!group->head)
+      remove_group(group);
+  }
+  if (ran)
+    checkpoint(false);
+}
+
+static void timer_loop(void) {
+  if (!timer_refs)
+    return;
+  run_timers(monotonic_ms());
+  while (timer_refs) {
+    if (!immediate_head) {
+      tstimer_group *group = earliest_group();
+      uint64_t now = monotonic_ms();
+      if (group && group->expiry > now) {
+        uint64_t delay = group->expiry - now;
+        struct timespec wait = {(time_t)(delay / 1000),
+                                (long)(delay % 1000) * 1000000};
+        while (nanosleep(&wait, &wait) && errno == EINTR) {
+        }
+      }
+    }
+    run_immediates();
+    run_timers(monotonic_ms());
+  }
+}
+
+static void define_host_method(tsv object, const char *name, tscode entry,
+                               unsigned arity);
+
+static void install_timers(tsv global) {
+  timeout_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  immediate_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  const tsv prototypes[] = {timeout_prototype, immediate_prototype};
+  for (size_t i = 0; i < sizeof prototypes / sizeof *prototypes; ++i) {
+    tsv prototype = prototypes[i];
+    define_host_method(prototype, "ref", timer_ref, 0);
+    define_host_method(prototype, "unref", timer_unref, 0);
+    define_host_method(prototype, "hasRef", timer_has_ref, 0);
+    define(as_object(prototype), well_known_dispose(),
+           native(timer_dispose, "[Symbol.dispose]", 0),
+           WRITABLE | CONFIGURABLE);
+  }
+  define_host_method(timeout_prototype, "refresh", timer_refresh, 0);
+  define_host_method(timeout_prototype, "close", timer_close, 0);
+  define(as_object(timeout_prototype), well_known_toPrimitive(),
+         native(timer_primitive, "[Symbol.toPrimitive]", 0),
+         WRITABLE | CONFIGURABLE);
+  define_host_method(global, "setTimeout", set_timeout, 2);
+  define_host_method(global, "setInterval", set_interval, 2);
+  define_host_method(global, "setImmediate", set_immediate, 1);
+  define_host_method(global, "clearTimeout", clear_timeout, 1);
+  define_host_method(global, "clearInterval", clear_timeout, 1);
+  define_host_method(global, "clearImmediate", clear_immediate, 1);
+}

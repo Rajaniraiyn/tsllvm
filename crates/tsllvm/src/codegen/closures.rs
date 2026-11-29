@@ -482,17 +482,6 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             }
             return;
         };
-        if f.r#async {
-            self.error = unsupported(
-                f.span,
-                if f.generator {
-                    "async generators"
-                } else {
-                    "async functions"
-                },
-            );
-            return;
-        }
         let declaration = f.r#type == FunctionType::FunctionDeclaration && f.id.is_some();
         let block_declaration = declaration && !self.direct_decls.contains(&f.span.start);
         if block_declaration
@@ -558,10 +547,6 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
 
     fn visit_arrow_function_expression(&mut self, f: &ArrowFunctionExpression<'a>) {
         let f = self.alloc(f);
-        if f.r#async {
-            self.error = unsupported(f.span, "async arrow functions");
-            return;
-        }
         let index = self.fns.len();
         self.closures.expressions.insert(f.span.start, index);
         self.fns.push(FnInfo {

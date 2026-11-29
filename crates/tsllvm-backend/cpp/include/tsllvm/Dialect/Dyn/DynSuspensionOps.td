@@ -37,7 +37,7 @@ def Dyn_FrameRefOp : Dyn_Op<"frame.ref"> {
   let assemblyFormat = "$owner attr-dict";
 }
 
-def Dyn_FrameSlotType : AnyTypeOf<[Dyn_ValueType, Dyn_RefType, AnyInteger, F64]>;
+def Dyn_FrameSlotType : AnyTypeOf<[Dyn_ValueType, Dyn_RefType, Dyn_ArgsType, AnyInteger, F64]>;
 
 def Dyn_FrameSaveOp : Dyn_Op<"frame.save"> {
   let arguments = (ins Dyn_RefType:$frame, Dyn_FrameSlotType:$value, I64Attr:$slot);

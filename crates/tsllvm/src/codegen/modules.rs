@@ -5,12 +5,14 @@ use crate::modules::{self, Binding as LinkedBinding, Linked, ModuleId, builtins:
 
 pub(crate) struct GraphEmitter {
     flow: ErrorFlow,
+    drives_dispatcher: bool,
 }
 
 impl GraphEmitter {
     pub(crate) fn new() -> Self {
         Self {
             flow: ErrorFlow::new(Vec::new()),
+            drives_dispatcher: false,
         }
     }
 
@@ -21,6 +23,7 @@ impl GraphEmitter {
         hints: Hints,
         linked: &Linked<'_>,
     ) -> Result<String> {
+        self.drives_dispatcher |= async_functions::needs_dispatcher(program, scoping);
         let legacy = annex_b::prepare(program, scoping);
         let mut module = closures::analyze(program, scoping, Some(linked), legacy.as_ref())?;
         module.hints = hints;
@@ -39,6 +42,9 @@ impl GraphEmitter {
         self.flow.regexps.emit(out);
         self.flow.validate()?;
         out.push_str("func.func @tsjs_main() {\n");
+        if self.drives_dispatcher {
+            out.push_str("    dyn.async.install\n");
+        }
         for &id in order {
             let _ = writeln!(out, "    func.call @mod{id}.init() : () -> ()");
         }
@@ -46,9 +52,12 @@ impl GraphEmitter {
             "    %result = func.call @mod0.load() : () -> !dyn.value\n\
              \x20   %failed = dyn.is_exception %result\n\
              \x20   cf.cond_br %failed, ^error, ^done\n\
-             \x20 ^done:\n    return\n\
-             \x20 ^error:\n    dyn.report_exception\n}\n",
+             \x20 ^done:\n",
         );
+        if self.drives_dispatcher {
+            let _ = writeln!(out, "    dyn.async.drain {}", !graph.is_commonjs(0));
+        }
+        out.push_str("    return\n  ^error:\n    dyn.report_exception\n}\n");
         Ok(())
     }
 }

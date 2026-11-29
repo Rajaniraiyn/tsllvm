@@ -1,0 +1,138 @@
+// Async iterator records cache next, while close always looks up return anew.
+typedef struct {
+  tsiterator_record iterator;
+  bool synchronous, close_needed;
+} tsasync_iterator;
+
+tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source) {
+  init_iterator_intrinsics();
+  tsv method = iterator_method(source, well_known_asyncIterator());
+  if (method == TSV_EXCEPTION)
+    return NULL;
+  bool synchronous = nullish(method);
+  if (synchronous)
+    method = iterator_method(source, well_known_iterator());
+  if (method == TSV_EXCEPTION)
+    return NULL;
+  if (!is_function(method)) {
+    type_error("object is not async iterable");
+    return NULL;
+  }
+  tsv iterator = call_js(method, source, NULL, 0);
+  if (iterator == TSV_EXCEPTION)
+    return NULL;
+  if (!is_object(iterator)) {
+    type_error(
+        synchronous
+            ? "Result of the Symbol.iterator method is not an object"
+            : "Result of the Symbol.asyncIterator method is not an object");
+    return NULL;
+  }
+  tsv next = get_property(iterator, key_next());
+  if (next == TSV_EXCEPTION)
+    return NULL;
+  tsasync_iterator *record = heap_alloc(sizeof *record);
+  *record = (tsasync_iterator){.iterator = {.iterator = iterator, .next = next},
+                               .synchronous = synchronous};
+  return record;
+}
+
+tsv tsllvm_rt_async_iterator_result(tsv result) {
+  if (!is_object(result))
+    return PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
+                          ascii(" is not an object"));
+  return result;
+}
+
+static tsv iterator_reject(tspromise *result, tsiterator_record *close) {
+  tsv exception = tsllvm_rt_take_exception();
+  if (close) {
+    iterator_close_throw(close, exception);
+    exception = tsllvm_rt_take_exception();
+  }
+  settle(result, true, exception);
+  return boxed_object(result);
+}
+
+typedef struct {
+  tspromise *result;
+  tsiterator_record *close;
+  bool done;
+} tsasync_iterator_delivery;
+
+static void deliver_iterator_value(void *target, bool rejected, tsv value) {
+  tsasync_iterator_delivery *delivery = target;
+  if (rejected) {
+    tsllvm_rt_raise(value);
+    iterator_reject(delivery->result, delivery->close);
+  } else {
+    resolve_promise(delivery->result, iterator_result(value, delivery->done));
+  }
+  free(delivery);
+}
+
+static tsv async_from_sync(tsasync_iterator *record, tsv inner,
+                           tspromise *result, bool close_on_rejection) {
+  if (inner == TSV_EXCEPTION ||
+      tsllvm_rt_async_iterator_result(inner) == TSV_EXCEPTION)
+    return iterator_reject(result, NULL);
+  tsv done = get_property(inner, key_done());
+  if (done == TSV_EXCEPTION)
+    return iterator_reject(result, NULL);
+  bool finished = truthy(done);
+  tsiterator_record *close =
+      !finished && close_on_rejection ? &record->iterator : NULL;
+  tsv value = get_property(inner, key_value());
+  if (value == TSV_EXCEPTION)
+    return iterator_reject(result, NULL);
+  tsv awaitable = tsllvm_rt_await_prepare(value);
+  if (awaitable == TSV_EXCEPTION)
+    return iterator_reject(result, close);
+  tsasync_iterator_delivery *delivery = xrealloc(NULL, sizeof *delivery);
+  *delivery = (tsasync_iterator_delivery){result, close, finished};
+  subscribe_await(awaitable, deliver_iterator_value, delivery);
+  return boxed_object(result);
+}
+
+static tsv iterator_call(tsv method, tsv receiver, const tsv *args,
+                         uint64_t count) {
+  if (!is_function(method)) {
+    array_callback_error(method);
+    return TSV_EXCEPTION;
+  }
+  return call_js(method, receiver, args, count);
+}
+
+tsv tsllvm_rt_async_iterator_next(tsasync_iterator *record) {
+  tsv result =
+      iterator_call(record->iterator.next, record->iterator.iterator, NULL, 0);
+  if (!record->synchronous)
+    return result;
+  init_promise();
+  return async_from_sync(record, result, new_promise(promise_prototype), true);
+}
+
+tsv tsllvm_rt_async_iterator_close(tsasync_iterator *record) {
+  tsv receiver = record->iterator.iterator;
+  tsv method = get_property(receiver, key_return());
+  record->close_needed = record->synchronous || !nullish(method);
+  if (!record->synchronous) {
+    if (method == TSV_EXCEPTION || !record->close_needed)
+      return method;
+    return iterator_call(method, receiver, NULL, 0);
+  }
+  init_promise();
+  tspromise *promise = new_promise(promise_prototype);
+  if (method == TSV_EXCEPTION)
+    return iterator_reject(promise, NULL);
+  if (nullish(method)) {
+    resolve_promise(promise, iterator_result(TSV_UNDEFINED, true));
+    return boxed_object(promise);
+  }
+  tsv result = iterator_call(method, receiver, NULL, 0);
+  return async_from_sync(record, result, promise, false);
+}
+
+tsv tsllvm_rt_async_iterator_close_needed(tsasync_iterator *record) {
+  return from_bool(record->close_needed);
+}

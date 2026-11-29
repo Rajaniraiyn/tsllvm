@@ -56,6 +56,7 @@ struct Record {
     stars: Vec<ModuleId>,
     dependencies: Vec<ModuleId>,
     requires: HashMap<(u32, u32), ModuleId>,
+    dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
     wrapper: commonjs::Wrapper,
     observes_realm: bool,
 }
@@ -559,6 +560,30 @@ impl Graph {
         matches!(self.modules[id], Module::Builtin(..))
     }
 
+    pub(crate) fn dynamic_targets(&self, id: ModuleId, span: Span) -> &[(String, ModuleId)] {
+        self.source(id)
+            .record
+            .dynamic_imports
+            .get(&(span.start, span.end))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn dynamic_dependency_depth(&self, id: ModuleId) -> usize {
+        fn depth(graph: &Graph, id: ModuleId, visited: &mut HashSet<ModuleId>) -> usize {
+            if graph.builtin(id) || !visited.insert(id) {
+                return 0;
+            }
+            let result = graph
+                .dependencies(id)
+                .map(|dependency| 1 + depth(graph, dependency, visited))
+                .max()
+                .unwrap_or(0);
+            visited.remove(&id);
+            result
+        }
+        depth(self, id, &mut HashSet::new())
+    }
+
     pub(crate) fn require_target(&self, id: ModuleId, span: Span) -> Option<ModuleId> {
         self.source(id)
             .record
@@ -758,7 +783,11 @@ impl Graph {
 
     fn emit(&self) -> Result<String, Vec<String>> {
         let entry = self.source(0);
-        if self.modules.len() == 1 && entry.kind.is_commonjs() && !entry.record.wrapper.used {
+        if self.modules.len() == 1
+            && entry.kind.is_commonjs()
+            && !entry.record.wrapper.used
+            && entry.record.dynamic_imports.is_empty()
+        {
             let arena = Allocator::default();
             let parsed = parse_as(&arena, &entry.text, entry.kind);
             let semantic = analyze(&parsed);

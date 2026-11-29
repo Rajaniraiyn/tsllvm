@@ -342,6 +342,42 @@ fn runtime_bitcode(
         include_str!("../../../runtime/tsllvm_generators.c"),
     )?;
     write(
+        &scratch.dir.join("tsllvm_dispatch.c"),
+        include_str!("../../../runtime/tsllvm_dispatch.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_promises.c"),
+        include_str!("../../../runtime/tsllvm_promises.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_promise_combinators.c"),
+        include_str!("../../../runtime/tsllvm_promise_combinators.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_async_generators.c"),
+        include_str!("../../../runtime/tsllvm_async_generators.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_async_iterators.c"),
+        include_str!("../../../runtime/tsllvm_async_iterators.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_async_frames.c"),
+        include_str!("../../../runtime/tsllvm_async_frames.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_async_host.c"),
+        include_str!("../../../runtime/tsllvm_async_host.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_timers.c"),
+        include_str!("../../../runtime/tsllvm_timers.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_dynamic_import.c"),
+        include_str!("../../../runtime/tsllvm_dynamic_import.c"),
+    )?;
+    write(
         &scratch.dir.join("tsllvm_array_sort.h"),
         include_str!("../../../runtime/tsllvm_array_sort.h"),
     )?;

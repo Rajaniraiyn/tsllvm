@@ -6,6 +6,7 @@ enum { FRAME_RUNNING = -1, FRAME_COMPLETED = -2 };
 typedef struct {
   int64_t state;
   bool forwarded_result;
+  bool async_generator;
 } tsresume_frame;
 
 typedef tsv (*tsresume)(tsresume_frame *, uint64_t, uint64_t, tsv);

@@ -9,7 +9,12 @@ impl FnInfo<'_> {
 impl FnGen<'_, '_, '_> {
     pub(super) fn generator_start(&mut self) {
         let body = self.block();
-        self.term(format!("dyn.generator.start %self, {body}"));
+        let op = if self.m.fns[self.idx].is_async() {
+            "dyn.async_generator.start"
+        } else {
+            "dyn.generator.start"
+        };
+        self.term(format!("{op} %self, {body}"));
         // Parameter initialization executes on call. Its failures return to
         // that caller, before the body has acquired a resumable frame.
         self.emit_exception_exit();
@@ -22,16 +27,30 @@ impl FnGen<'_, '_, '_> {
         } else {
             self.undefined()
         };
+        let asynchronous = self.m.fns[self.idx].is_async();
         if node.delegate {
+            if asynchronous {
+                return unsupported(node.span, "yield* in async generators");
+            }
             return self.yield_delegate(&value, node.span);
         }
+        let value = if asynchronous {
+            self.await_value(&value)
+        } else {
+            value
+        };
         let (kind, input) = self.suspend(&value, false);
         let returned = self.resume_kind(&kind, 1);
         let return_block = self.block();
         let dispatch = self.block();
         self.term(format!("cf.cond_br {returned}, {return_block}, {dispatch}"));
         self.start(&return_block);
-        self.complete(Completion::Return, Some(&input));
+        let returned = if asynchronous {
+            self.await_value(&input)
+        } else {
+            input.clone()
+        };
+        self.complete(Completion::Return, Some(&returned));
 
         self.start(&dispatch);
         let thrown = self.resume_kind(&kind, 2);
@@ -53,14 +72,14 @@ impl FnGen<'_, '_, '_> {
         self.resume_block(&resume)
     }
 
-    fn resume_block(&mut self, block: &str) -> (String, String) {
+    pub(super) fn resume_block(&mut self, block: &str) -> (String, String) {
         let kind = self.val();
         let input = self.val();
         self.start(&format!("{block}({kind}: i64, {input}: !dyn.value)"));
         (kind, input)
     }
 
-    fn resume_kind(&mut self, kind: &str, expected: u8) -> String {
+    pub(super) fn resume_kind(&mut self, kind: &str, expected: u8) -> String {
         let code = self.op(format!("arith.constant {expected} : i64"));
         self.op(format!("arith.cmpi eq, {kind}, {code} : i64"))
     }

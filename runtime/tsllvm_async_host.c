@@ -1,0 +1,428 @@
+// Node's callback and rejection admission rules for the default isolate.
+#include <time.h>
+
+static tsv host_process;
+static bool host_exiting;
+static int host_exit_code;
+static bool host_exit_code_set;
+
+typedef struct tslistener {
+  struct tslistener *next;
+  tsv event, callback;
+  bool once, fired;
+} tslistener;
+
+static tslistener *listeners;
+
+static bool same_event(tsv left, tsv right) {
+  return left == right ||
+         (is_str(left) && is_str(right) && str_eq(as_str(left), as_str(right)));
+}
+
+static void unlink_listener(tslistener *listener) {
+  tslistener **link = &listeners;
+  while (*link && *link != listener)
+    link = &(*link)->next;
+  if (*link)
+    *link = listener->next;
+}
+
+static tsv emit_process(tsv event, const tsv *args, uint64_t count) {
+  size_t size = 0;
+  for (tslistener *item = listeners; item; item = item->next)
+    size += same_event(item->event, event);
+  if (!size)
+    return TSV_FALSE;
+  tslistener **snapshot = xrealloc(NULL, size * sizeof *snapshot);
+  size_t used = 0;
+  for (tslistener *item = listeners; item; item = item->next)
+    if (same_event(item->event, event))
+      snapshot[used++] = item;
+  tsv result = TSV_TRUE;
+  for (size_t i = 0; i < size; ++i) {
+    tslistener *item = snapshot[i];
+    if (item->fired)
+      continue;
+    if (item->once) {
+      unlink_listener(item);
+      item->fired = true;
+    }
+    result = call_js(item->callback, host_process, args, count);
+    if (result == TSV_EXCEPTION)
+      break;
+  }
+  free(snapshot);
+  return result == TSV_EXCEPTION ? result : TSV_TRUE;
+}
+
+static tsv invalid_callback(tsv callback, const char *label) {
+  tsstr *actual;
+  if (callback == TSV_UNDEFINED || callback == TSV_NULL)
+    actual = diagnostic_value(callback);
+  else if (is_num(callback))
+    actual = str_concat(ascii("type number ("), num_to_str(to_d(callback))),
+    actual = str_concat(actual, ascii(")"));
+  else if (callback == TSV_TRUE || callback == TSV_FALSE)
+    actual = ascii(callback == TSV_TRUE ? "type boolean (true)"
+                                        : "type boolean (false)");
+  else if (is_str(callback))
+    actual = str_concat(ascii("type string ('"), as_str(callback)),
+    actual = str_concat(actual, ascii("')"));
+  else
+    actual =
+        ascii(is_object(callback) ? "an instance of Object" : "type symbol");
+  PROPERTY_ERROR(ascii("The \""), ascii(label),
+                 ascii("\" argument must be of type function. Received "),
+                 actual);
+  tsv error = tsllvm_rt_take_exception();
+  define(as_object(error), ascii("code"),
+         from_str(ascii("ERR_INVALID_ARG_TYPE")), DATA_PROPERTY);
+  tsllvm_rt_raise(error);
+  return TSV_EXCEPTION;
+}
+
+static tsv add_listener(tsv receiver, const tsv *args, uint64_t count,
+                        bool once, bool prepend) {
+  tsv callback = tsllvm_rt_arg(args, count, 1);
+  if (!is_function(callback))
+    return invalid_callback(callback, "listener");
+  tsv event = tsllvm_rt_property_key(tsllvm_rt_arg(args, count, 0));
+  if (event == TSV_EXCEPTION)
+    return event;
+  tslistener **tail = &listeners;
+  if (!prepend)
+    while (*tail)
+      tail = &(*tail)->next;
+  tslistener *item = heap_alloc(sizeof *item);
+  *item = (tslistener){
+      .next = *tail, .event = event, .callback = callback, .once = once};
+  *tail = item;
+  return receiver;
+}
+
+PROMISE_NATIVE(process_on) {
+  return add_listener(receiver, args, count, false, false);
+}
+PROMISE_NATIVE(process_once) {
+  return add_listener(receiver, args, count, true, false);
+}
+PROMISE_NATIVE(process_prepend) {
+  return add_listener(receiver, args, count, false, true);
+}
+PROMISE_NATIVE(process_prepend_once) {
+  return add_listener(receiver, args, count, true, true);
+}
+
+PROMISE_NATIVE(process_off) {
+  tsv callback = tsllvm_rt_arg(args, count, 1);
+  if (!is_function(callback))
+    return invalid_callback(callback, "listener");
+  tsv event = tsllvm_rt_property_key(tsllvm_rt_arg(args, count, 0));
+  if (event == TSV_EXCEPTION)
+    return event;
+  tslistener *last = NULL;
+  for (tslistener *item = listeners; item; item = item->next)
+    if (same_event(item->event, event) && item->callback == callback)
+      last = item;
+  if (last)
+    unlink_listener(last);
+  return receiver;
+}
+
+PROMISE_NATIVE(process_remove_all) {
+  tsv event = count ? tsllvm_rt_property_key(args[0]) : TSV_UNDEFINED;
+  if (event == TSV_EXCEPTION)
+    return event;
+  for (tslistener *item = listeners; item; item = item->next)
+    if (!count || same_event(item->event, event))
+      unlink_listener(item);
+  return receiver;
+}
+
+PROMISE_NATIVE(process_emit) {
+  tsv event = tsllvm_rt_property_key(tsllvm_rt_arg(args, count, 0));
+  if (event == TSV_EXCEPTION)
+    return event;
+  return emit_process(event, count ? args + 1 : NULL, count ? count - 1 : 0);
+}
+
+static bool set_exit_code(tsv value) {
+  if (nullish(value)) {
+    host_exit_code = 0;
+    host_exit_code_set = false;
+    return true;
+  }
+  if ((!is_num(value) && (!is_str(value) || !as_str(value)->len)) ||
+      !isfinite(to_number(value)) ||
+      trunc(to_number(value)) != to_number(value)) {
+    type_error("The \"code\" argument must be of type number");
+    return false;
+  }
+  host_exit_code = to_int32(to_number(value));
+  host_exit_code_set = true;
+  return true;
+}
+
+PROMISE_NATIVE(process_set_exit_code) {
+  return set_exit_code(tsllvm_rt_arg(args, count, 0)) ? TSV_UNDEFINED
+                                                      : TSV_EXCEPTION;
+}
+
+PROMISE_NATIVE(process_get_exit_code) {
+  return host_exit_code_set ? from_d(host_exit_code) : TSV_UNDEFINED;
+}
+
+PROMISE_NATIVE(process_exit) {
+  if (count && !set_exit_code(args[0]))
+    return TSV_EXCEPTION;
+  if (!host_exiting) {
+    host_exiting = true;
+    tsv status = from_d(host_exit_code);
+    if (emit_process(from_str(ascii("exit")), &status, 1) == TSV_EXCEPTION)
+      tsllvm_rt_report_exception();
+  }
+  exit(host_exit_code);
+}
+
+static void host_uncaught(tsv error, bool rejection) {
+  tsv args[] = {error, from_str(ascii(rejection ? "unhandledRejection"
+                                                : "uncaughtException"))};
+  tsv result =
+      emit_process(from_str(ascii("uncaughtExceptionMonitor")), args, 2);
+  if (result != TSV_EXCEPTION)
+    result = emit_process(from_str(ascii("uncaughtException")), args, 2);
+  if (result == TSV_EXCEPTION)
+    tsllvm_rt_report_exception();
+  if (result == TSV_FALSE) {
+    tsllvm_rt_raise(error);
+    tsllvm_rt_report_exception();
+  }
+}
+
+typedef struct {
+  tsjob job;
+  tsv callback;
+  uint64_t count;
+  tsv args[];
+} tscallback_job;
+
+static void run_callback_job(tsjob *job) {
+  tscallback_job *callback = (tscallback_job *)job;
+  tsv result = call_js(callback->callback, TSV_UNDEFINED, callback->args,
+                       callback->count);
+  free(callback);
+  if (result == TSV_EXCEPTION)
+    host_uncaught(tsllvm_rt_take_exception(), false);
+}
+
+static void enqueue_callback(tsjobs *queue, tsv fn, const tsv *args,
+                             uint64_t count) {
+  tscallback_job *callback =
+      xrealloc(NULL, sizeof *callback + count * sizeof(tsv));
+  *callback = (tscallback_job){
+      .job.run = run_callback_job, .callback = fn, .count = count};
+  if (count)
+    memcpy(callback->args, args, count * sizeof(tsv));
+  enqueue_job(queue, &callback->job);
+}
+
+PROMISE_NATIVE(queue_microtask) {
+  tsv fn = tsllvm_rt_arg(args, count, 0);
+  if (!is_function(fn))
+    return invalid_callback(fn, "callback");
+  enqueue_callback(&microtasks, fn, NULL, 0);
+  return TSV_UNDEFINED;
+}
+
+PROMISE_NATIVE(process_next_tick) {
+  tsv fn = tsllvm_rt_arg(args, count, 0);
+  if (!is_function(fn))
+    return invalid_callback(fn, "callback");
+  if (!host_exiting)
+    enqueue_callback(&next_ticks, fn, args + 1, count - 1);
+  return TSV_UNDEFINED;
+}
+
+typedef struct tsrejection {
+  struct tsrejection *next;
+  tspromise *promise;
+  uint64_t id;
+  bool cancelled;
+} tsrejection;
+
+typedef struct {
+  tsrejection *first, *last;
+} tsrejections;
+
+static tsrejections unhandled_rejections, handled_rejections;
+static uint64_t rejection_id;
+
+static void append_rejection(tsrejections *list, tspromise *promise,
+                             uint64_t id) {
+  tsrejection *entry = xrealloc(NULL, sizeof *entry);
+  *entry = (tsrejection){.promise = promise, .id = id};
+  if (list->last)
+    list->last->next = entry;
+  else
+    list->first = entry;
+  list->last = entry;
+}
+
+static tsrejection *shift_rejection(tsrejections *list) {
+  tsrejection *entry = list->first;
+  list->first = entry->next;
+  if (!list->first)
+    list->last = NULL;
+  return entry;
+}
+
+static void note_rejection(tspromise *promise, bool handled) {
+  if (!handled) {
+    promise->rejection_id = ++rejection_id;
+    append_rejection(&unhandled_rejections, promise, rejection_id);
+  } else if (promise->reported) {
+    append_rejection(&handled_rejections, promise, promise->rejection_id);
+  } else {
+    for (tsrejection *entry = unhandled_rejections.first; entry;
+         entry = entry->next)
+      if (entry->promise == promise) {
+        entry->cancelled = true;
+        break;
+      }
+  }
+}
+
+static tsv rejection_error(tsv reason) {
+  if (is_error(reason))
+    return reason;
+  CONSOLE_LINE(line);
+  put_cstr(&line, "This error originated either by throwing inside of an async "
+                  "function without a catch block, or by rejecting a promise "
+                  "which was not handled with .catch(). The promise rejected "
+                  "with the reason \"");
+  put_plain(&line, reason);
+  put_cstr(&line, "\".");
+  tsstr *message = str_alloc((uint32_t)line.len);
+  memcpy(message->units, line.units, line.len * sizeof(uint16_t));
+  tsllvm_rt_error_constructor(ERROR);
+  tsv error = make_error(ERROR, from_str(message), TSV_UNDEFINED);
+  dispose_line(&line);
+  define(as_object(error), key_name(),
+         from_str(ascii("UnhandledPromiseRejection")), WRITABLE | CONFIGURABLE);
+  define(as_object(error), ascii("code"),
+         from_str(ascii("ERR_UNHANDLED_REJECTION")), DATA_PROPERTY);
+  return error;
+}
+
+static bool process_rejections(void) {
+  bool delivered = false;
+  while (handled_rejections.first) {
+    tsrejection *entry = shift_rejection(&handled_rejections);
+    tsv promise = boxed_object(entry->promise);
+    tsv result = emit_process(from_str(ascii("rejectionHandled")), &promise, 1);
+    if (result == TSV_EXCEPTION)
+      host_uncaught(tsllvm_rt_take_exception(), false);
+    if (result == TSV_FALSE)
+      fprintf(stderr,
+              "(node:%ld) PromiseRejectionHandledWarning: Promise rejection "
+              "was handled asynchronously (rejection id: %llu)\n",
+              (long)getpid(), (unsigned long long)entry->id);
+    free(entry);
+    delivered = true;
+  }
+  tsrejections batch = unhandled_rejections;
+  unhandled_rejections = (tsrejections){0};
+  while (batch.first) {
+    tsrejection *entry = shift_rejection(&batch);
+    tspromise *promise = entry->promise;
+    if (!entry->cancelled) {
+      promise->reported = true;
+      tsv args[] = {promise->value, boxed_object(promise)};
+      tsv result = emit_process(from_str(ascii("unhandledRejection")), args, 2);
+      if (result == TSV_EXCEPTION)
+        host_uncaught(tsllvm_rt_take_exception(), false);
+      else if (result == TSV_FALSE)
+        host_uncaught(rejection_error(args[0]), true);
+      delivered = true;
+    }
+    free(entry);
+  }
+  return delivered;
+}
+
+static void checkpoint(bool batch) {
+  if (!next_ticks.first &&
+      (!batch || (!unhandled_rejections.first && !handled_rejections.first)))
+    drain_jobs(&microtasks);
+  do {
+    drain_jobs(&next_ticks);
+    drain_jobs(&microtasks);
+  } while (next_ticks.first || process_rejections());
+}
+
+#include "tsllvm_timers.c"
+
+static void define_host_method(tsv object, const char *name, tscode entry,
+                               unsigned arity) {
+  define(as_object(object), ascii(name), native(entry, name, arity),
+         WRITABLE | CONFIGURABLE);
+}
+
+void tsllvm_rt_async_install(void) {
+  tsv global = tsllvm_rt_realm_global();
+  init_promise();
+  init_aggregate_error();
+  define(as_object(global), ascii("Promise"), promise_constructor,
+         WRITABLE | CONFIGURABLE);
+  define(as_object(global), ascii("AggregateError"),
+         aggregate_error_constructor, WRITABLE | CONFIGURABLE);
+  define_host_method(global, "queueMicrotask", queue_microtask, 1);
+  install_timers(global);
+  host_process = tsllvm_rt_object_new();
+  define(as_object(global), ascii("process"), host_process, CONFIGURABLE);
+  define_host_method(host_process, "nextTick", process_next_tick, 1);
+  define_host_method(host_process, "on", process_on, 2);
+  tsv add = get_property(host_process, ascii("on"));
+  define(as_object(host_process), ascii("addListener"), add,
+         WRITABLE | CONFIGURABLE);
+  define_host_method(host_process, "once", process_once, 2);
+  define_host_method(host_process, "prependListener", process_prepend, 2);
+  define_host_method(host_process, "prependOnceListener", process_prepend_once,
+                     2);
+  define_host_method(host_process, "removeListener", process_off, 2);
+  tsv remove = get_property(host_process, ascii("removeListener"));
+  define(as_object(host_process), ascii("off"), remove,
+         WRITABLE | CONFIGURABLE);
+  define_host_method(host_process, "removeAllListeners", process_remove_all, 1);
+  define_host_method(host_process, "emit", process_emit, 1);
+  define_host_method(host_process, "exit", process_exit, 1);
+  tsaccessor *exit_code = heap_alloc(sizeof *exit_code);
+  *exit_code = (tsaccessor){native(process_get_exit_code, "get exitCode", 0),
+                            native(process_set_exit_code, "set exitCode", 1)};
+  define(as_object(host_process), ascii("exitCode"), (uintptr_t)exit_code,
+         ACCESSOR | CONFIGURABLE | ENUMERABLE);
+}
+
+void tsllvm_rt_async_drain(uint64_t module_entry) {
+  if (module_entry)
+    drain_jobs(&microtasks);
+  checkpoint(false);
+  timer_loop();
+  for (;;) {
+    tsv status = from_d(host_exit_code);
+    if (emit_process(from_str(ascii("beforeExit")), &status, 1) ==
+        TSV_EXCEPTION)
+      host_uncaught(tsllvm_rt_take_exception(), false);
+    checkpoint(false);
+    if (!timer_refs)
+      break;
+    timer_loop();
+  }
+  host_exiting = true;
+  tsv status = from_d(host_exit_code);
+  if (emit_process(from_str(ascii("exit")), &status, 1) == TSV_EXCEPTION)
+    host_uncaught(tsllvm_rt_take_exception(), false);
+  checkpoint(false);
+  if (host_exit_code)
+    exit(host_exit_code);
+}
