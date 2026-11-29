@@ -82,6 +82,17 @@ pub(super) fn collect(
                         local.span,
                     );
                 }
+                Declaration::ClassDeclaration(class) => {
+                    let local = class.id.as_ref().expect("named declaration");
+                    local_export(
+                        &mut record,
+                        id,
+                        scope,
+                        local,
+                        local.name.to_string(),
+                        local.span,
+                    );
+                }
                 Declaration::FunctionDeclaration(_)
                 | Declaration::TSInterfaceDeclaration(_)
                 | Declaration::TSTypeAliasDeclaration(_) => {}
@@ -170,12 +181,15 @@ pub(super) fn collect(
                         decl.span,
                     );
                 }
-                ExportDefaultDeclarationKind::ClassDeclaration(_) => {
-                    return Err(graph.error(
+                ExportDefaultDeclarationKind::ClassDeclaration(class) if class.id.is_some() => {
+                    local_export(
+                        &mut record,
                         id,
+                        scope,
+                        class.id.as_ref().unwrap(),
+                        "default".into(),
                         decl.span,
-                        "not supported yet: default class export",
-                    ));
+                    );
                 }
                 ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => {}
                 kind => {

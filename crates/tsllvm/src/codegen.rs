@@ -1305,14 +1305,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let value = self.call(c)?;
                 Ok(self.hint_value(value, c.span))
             }
-            Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_) => {
-                let member = e.as_member_expression().unwrap();
-                if let Some(value) = self.linked_member(member)? {
-                    return Ok(value);
-                }
-                let (receiver, key) = self.member_reference(member)?;
-                Ok(self.object_get(&receiver, &key, member.span()))
-            }
             Expression::ImportMeta(_) => unsupported(e.span(), "import.meta escaping as a value"),
             Expression::ImportExpression(_) => unsupported(
                 e.span(),

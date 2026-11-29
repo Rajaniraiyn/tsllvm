@@ -71,6 +71,8 @@ impl Module<'_, '_> {
                             init.make_closure(self.closures.expressions[&f.span.start], "default");
                         init.store_global(&default, &value);
                     }
+                    ExportDefaultDeclarationKind::ClassDeclaration(class) if class.id.is_some() => {
+                    }
                     ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => {}
                     _ => {
                         let _ = writeln!(out, "dyn.global @{default}");
@@ -290,11 +292,23 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         match stmt {
             Statement::ExportDeclaration(d) => match &d.declaration {
                 Declaration::VariableDeclaration(v) => self.var_decl(v),
+                Declaration::ClassDeclaration(class) => self.class_decl(class),
                 Declaration::FunctionDeclaration(_)
                 | Declaration::TSInterfaceDeclaration(_)
                 | Declaration::TSTypeAliasDeclaration(_) => Ok(()),
                 _ => unsupported(d.span, "this export declaration"),
             },
+            Statement::ExportDefaultDeclaration(d)
+                if let ExportDefaultDeclarationKind::ClassDeclaration(class) = &d.declaration =>
+            {
+                if class.id.is_some() {
+                    self.class_decl(class)
+                } else {
+                    let value = self.class_value(class, "default")?;
+                    self.store_global(&modules::default_name(linked.id), &value);
+                    Ok(())
+                }
+            }
             Statement::ExportDefaultDeclaration(d) if d.declaration.is_expression() => {
                 let value = self.named_expr(d.declaration.to_expression(), "default")?;
                 self.store_global(&modules::default_name(linked.id), &value);

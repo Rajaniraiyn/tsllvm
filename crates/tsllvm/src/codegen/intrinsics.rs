@@ -34,7 +34,7 @@ impl IntrinsicValues {
             out.push_str("    dyn.store %fn, %slot\n    cf.br ^done(%fn : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n}\n");
             let _ = writeln!(
                 out,
-                "func.func @{symbol}.entry(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64) -> !dyn.value {{"
+                "func.func @{symbol}.entry(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {{"
             );
             let _ = writeln!(
                 out,

@@ -58,7 +58,7 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
         let Some(binding) = binding else { continue };
         let _ = writeln!(
             out,
-            "func.func @{symbol}.export{index}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64) -> !dyn.value {{"
+            "func.func @{symbol}.export{index}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {{"
         );
         let (value, value_flow) = match binding {
             LinkedBinding::Slot { name, lexical_name } => {
