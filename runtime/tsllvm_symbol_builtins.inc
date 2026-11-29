@@ -1,11 +1,17 @@
 // Included by tsllvm_core_builtins.inc.
 
+enum { SYMBOL_HAS_DESCRIPTION = 1, SYMBOL_REGISTERED = 2 };
+
+static bool symbol_is_registered(const tsstr *symbol) {
+  return symbol->header.shape_id & SYMBOL_REGISTERED;
+}
+
 static tsstr *new_symbol(tsstr *description) {
   uint32_t length = description ? description->len : 0;
   tsstr *key = str_alloc(length);
   key->header.kind = TSV_HEAP_SYMBOL;
   // This header bit distinguishes undefined from an empty description.
-  key->header.shape_id = description != NULL;
+  key->header.shape_id = description ? SYMBOL_HAS_DESCRIPTION : 0;
   if (description)
     memcpy(key->units, description->units, length * sizeof(uint16_t));
   return key;
@@ -67,7 +73,9 @@ static tsv symbol_for(tsv self, tsv receiver, const tsv *args, uint64_t n,
        entry = entry->next)
     if (str_eq(name, entry->name))
       return entry->symbol;
-  tsv symbol = from_key(new_symbol(name));
+  tsstr *key = new_symbol(name);
+  key->header.shape_id |= SYMBOL_REGISTERED;
+  tsv symbol = from_key(key);
   symbol_registry_entry *entry = heap_alloc(sizeof *entry);
   *entry = (symbol_registry_entry){symbol_registry, name, symbol};
   symbol_registry = entry;
@@ -111,7 +119,7 @@ static tsv symbol_description(tsv self, tsv receiver, const tsv *args,
   if (value == TSV_EXCEPTION)
     return value;
   tsstr *key = as_str(value);
-  if (!key->header.shape_id)
+  if (!(key->header.shape_id & SYMBOL_HAS_DESCRIPTION))
     return TSV_UNDEFINED;
   tsstr *description = str_alloc(key->len);
   memcpy(description->units, key->units, key->len * sizeof(uint16_t));

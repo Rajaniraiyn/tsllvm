@@ -173,14 +173,14 @@ static tsv string_next(tsv self __attribute__((unused)), tsv receiver,
   return iterator_result(value, false);
 }
 
-static bool iterator_from_method(tsiterator_record *record, tsv source,
-                                 tsv method) {
+static bool iterator_from_named_method(tsiterator_record *record, tsv source,
+                                       tsv method, const char *bad_result) {
   tsv iterator =
       as_function(method)->code(method, source, NULL, 0, TSV_UNDEFINED);
   if (iterator == TSV_EXCEPTION)
     return false;
   if (!is_object(iterator)) {
-    type_error("Result of the Symbol.iterator method is not an object");
+    type_error(bad_result);
     return false;
   }
   tsv next = get_property(iterator, key_next());
@@ -188,6 +188,13 @@ static bool iterator_from_method(tsiterator_record *record, tsv source,
     return false;
   *record = (tsiterator_record){.iterator = iterator, .next = next};
   return true;
+}
+
+static bool iterator_from_method(tsiterator_record *record, tsv source,
+                                 tsv method) {
+  return iterator_from_named_method(
+      record, source, method,
+      "Result of the Symbol.iterator method is not an object");
 }
 
 static void iterator_bad_value(tsv value) {

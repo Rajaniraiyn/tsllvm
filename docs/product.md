@@ -115,6 +115,23 @@ the host. `console.trace` requires Node-compatible stack frames, and
 `console.time`, `console.timeLog` and `console.timeEnd` depend on elapsed
 time. The compiler rejects those methods by name.
 
+### Keyed collections
+
+Map and Set use native, open-addressed hash indexes with a separate insertion
+order list. Integer and string tables keep keys in specialized representations
+until mixed keys require boxed storage. Iterators share the compiler's ordinary
+iterator protocol and keep a live position across deletes, clears and appends.
+Constructors and Set operations use the current adder or set-like methods and
+propagate iterator completions. See [ECMA-262 keyed collections](https://tc39.es/ecma262/multipage/keyed-collections.html)
+and [V8's OrderedHashTable](https://chromium.googlesource.com/v8/v8/+/ae8f83fe08f877d769ce8da8271ee49c6bc92e68/src/objects/ordered-hash-table.h)
+for the insertion-order and SameValueZero precedent.
+
+WeakMap, WeakSet, WeakRef and FinalizationRegistry currently retain their targets
+and keys strongly. Weak key and token validation, including the distinction between
+registered and unregistered symbols, is active. A WeakRef therefore continues to
+return its target, and registry cleanup callbacks await a garbage collector.
+Explicit unregister removes every registration for the matching token.
+
 ## C ABI interop through `node:ffi`
 
 Node 26.1 added an experimental `node:ffi` (`dlopen(path, definitions)`, signature objects like `{ arguments: ['int32','int32'], return: 'int32' }`, `ffi.types`, and pointer and memory helpers such as `getInt32` and `toBuffer`). tsllvm treats exactly that API as the source-level FFI, so the same program runs unchanged under Node. When everything is known at build time, the calls become **direct native calls with no libffi**:

@@ -357,6 +357,14 @@ fn runtime_bitcode(
         &scratch.dir.join("tsllvm_regexp_protocol.inc"),
         include_str!("../../../runtime/tsllvm_regexp_protocol.inc"),
     )?;
+    write(
+        &scratch.dir.join("tsllvm_collections.c"),
+        include_str!("../../../runtime/tsllvm_collections.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_ordered_hash.h"),
+        include_str!("../../../runtime/tsllvm_ordered_hash.h"),
+    )?;
     write(&source, include_str!("../../../runtime/tsllvm_rt.c"))?;
     write(
         &scratch.dir.join("tsllvm_bigint.c"),
