@@ -188,6 +188,9 @@ impl Module<'_, '_> {
                 return unsupported(formals.span, "rest parameters");
             }
             for p in &formals.items {
+                if p.accessibility.is_some() || p.readonly || p.r#override {
+                    return unsupported(p.span, "TypeScript constructor parameter properties");
+                }
                 if p.initializer.is_some() {
                     return unsupported(p.span, "default parameter values");
                 }
@@ -224,6 +227,10 @@ impl Module<'_, '_> {
         }
         if takes_new_target {
             signature.push("%new_target: !dyn.value".into());
+        }
+        let field_initializer = matches!(info.node, FunctionNode::Field(_));
+        if field_initializer {
+            signature.push("%field_key: !dyn.value".into());
         }
         signature.extend((0..params.len()).map(|i| format!("%arg{i}: !dyn.value")));
         let is_main = idx == 0 && self.linked.is_none();
@@ -300,7 +307,7 @@ impl Module<'_, '_> {
             FunctionNode::StaticBlock(block) => g.function_body(&block.body)?,
             FunctionNode::Field(field) => {
                 let expression = field.value.as_ref().expect("initializer");
-                let value = g.expr(expression)?;
+                let value = g.field_initializer(expression)?;
                 g.complete(Completion::Return, Some(&value));
             }
             FunctionNode::Ordinary(f) => g.function_body(&f.body.as_ref().unwrap().statements)?,
@@ -337,6 +344,10 @@ impl Module<'_, '_> {
             }
             if takes_new_target {
                 args.push("%new_target".into());
+            }
+            if field_initializer {
+                output.push_str("    %field_key = dyn.arg %args, %argc, 0\n");
+                args.push("%field_key".into());
             }
             for i in 0..params.len() {
                 let _ = writeln!(output, "    %a{i} = dyn.arg %args, %argc, {i}");
@@ -677,7 +688,19 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(());
         }
         let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
-            return unsupported(id.span, "assignment to an undeclared variable");
+            let name = id.name.as_str();
+            if !self.strict() || is_host_global(name) {
+                return unsupported(id.span, "assignment to an undeclared variable");
+            }
+            if matches!(name, "undefined" | "NaN" | "Infinity") {
+                self.throw_error(
+                    "TypeError",
+                    &format!("Cannot assign to read only property '{name}' of object '#<Object>'"),
+                );
+            } else {
+                self.throw_error("ReferenceError", &format!("{name} is not defined"));
+            }
+            return Ok(());
         };
         if self.needs_tdz_check(sym, id.span.start) {
             let cur = self.load_binding(sym);
@@ -1505,7 +1528,14 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             if takes_receiver && !self.m.is_strict(target) {
                 return unsupported(c.span, "sloppy call with implicit globalThis receiver");
             }
-            let prefix_count = usize::from(env.is_some()) + usize::from(takes_receiver);
+            let takes_new_target = f.class.new_target;
+            let prefix_count = usize::from(env.is_some())
+                + usize::from(takes_receiver)
+                + usize::from(takes_new_target);
+            if takes_new_target {
+                let new_target = self.undefined();
+                args.insert(0, new_target);
+            }
             if takes_receiver {
                 let receiver = self.undefined();
                 args.insert(0, receiver);
@@ -1561,9 +1591,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .declarations
             .get(&sym)
             .copied()
-            .filter(|&target| {
-                !self.m.fns[target].class.new_target && !self.m.scoping.symbol_is_mutated(sym)
-            })
+            .filter(|_| !self.m.scoping.symbol_is_mutated(sym))
     }
 }
 

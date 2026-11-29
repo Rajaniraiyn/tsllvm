@@ -4,7 +4,6 @@ use super::*;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct ClassContext {
-    pub(super) constructor: bool,
     pub(super) derived: bool,
     pub(super) home: bool,
     pub(super) new_target: bool,
@@ -50,9 +49,8 @@ impl FnInfo<'_> {
             || !self.captures.is_empty()
             || self.captures_this()
             || self.class.home
-            || self.class.constructor
-            || (matches!(self.node, FunctionNode::Arrow(_))
-                && (self.class.new_target || self.class.super_call))
+            || self.class.super_call
+            || (self.lexical_function() && self.class.new_target)
     }
 
     pub(super) fn lexical_function(&self) -> bool {
@@ -163,16 +161,30 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn class_value(&mut self, class: &Class<'_>, inferred: &str) -> Result<String> {
+        let name = self.string(
+            class
+                .id
+                .as_ref()
+                .map_or(inferred, |id| id.name.as_str())
+                .as_bytes(),
+        );
+        self.named_class_value(class, &name)
+    }
+
+    pub(super) fn named_class_value(&mut self, class: &Class<'_>, name: &str) -> Result<String> {
         if class.declare || !class.decorators.is_empty() {
             return unsupported(class.span, "ambient or decorated classes");
         }
         let (inner, brand) = self.m.closures.classes.scopes[&class.span.start];
-        let hole = self.hole();
-        self.open_cell(inner, &hole);
-        self.open_cell(brand, &hole);
+        for binding in [inner, brand] {
+            if self.m.bindings.contains_key(&binding) {
+                let hole = self.hole();
+                self.open_cell(binding, &hole);
+            }
+        }
 
         self.strict_class += 1;
-        let result = self.class_elements(class, inferred, inner, brand);
+        let result = self.class_elements(class, name, inner, brand);
         self.strict_class -= 1;
         result
     }
@@ -180,7 +192,7 @@ impl FnGen<'_, '_, '_> {
     fn class_elements(
         &mut self,
         class: &Class<'_>,
-        inferred: &str,
+        name: &str,
         inner: SymbolId,
         brand: SymbolId,
     ) -> Result<String> {
@@ -202,19 +214,14 @@ impl FnGen<'_, '_, '_> {
             Some(target) => self.make_closure(target, ""),
             None => self.undefined(),
         };
-        let name = self.string(
-            class
-                .id
-                .as_ref()
-                .map_or(inferred, |id| id.name.as_str())
-                .as_bytes(),
-        );
         let source = self
             .string(&self.m.source.as_bytes()[class.span.start as usize..class.span.end as usize]);
         let value = self.op(format!(
             "dyn.class.create {entry}, {name}, {source}, {heritage}, {parent}"
         ));
-        self.store_binding(brand, &value);
+        if self.m.bindings.contains_key(&brand) {
+            self.store_binding(brand, &value);
+        }
         if let Some(target) = body {
             self.flow.seed(
                 self.value_flow(&value),
@@ -309,11 +316,35 @@ impl FnGen<'_, '_, '_> {
                 }
             }
         }
-        self.store_binding(inner, &value);
+        if self.m.bindings.contains_key(&inner) {
+            self.store_binding(inner, &value);
+        }
         for (key, init, mode) in static_initializers {
             self.checked_object_op(format!("dyn.class.static {value}, {key}, {init}, {mode}"));
         }
         Ok(value)
+    }
+
+    pub(super) fn field_initializer(&mut self, expression: &Expression<'_>) -> Result<String> {
+        match unwrap(expression) {
+            Expression::ClassExpression(class) if class.id.is_none() => {
+                self.named_class_value(class, "%field_key")
+            }
+            e @ Expression::ArrowFunctionExpression(_) => Ok(self.named_field_function(e)),
+            e @ Expression::FunctionExpression(function) if function.id.is_none() => {
+                Ok(self.named_field_function(e))
+            }
+            _ => self.expr(expression),
+        }
+    }
+
+    fn named_field_function(&mut self, expression: &Expression<'_>) -> String {
+        let target = self.m.closures.expressions[&expression.span().start];
+        let closure = self.make_closure(target, "");
+        let value = self.op(format!("dyn.function.set_name {closure}, %field_key"));
+        self.flow
+            .connect(self.value_flow(&closure), self.value_flow(&value));
+        value
     }
 
     pub(super) fn super_reference(

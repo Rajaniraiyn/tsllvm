@@ -83,7 +83,14 @@ impl FnGen<'_, '_, '_> {
                 _ => false,
             };
             let infer_name = !proto && anonymous;
-            let value = self.expr(&prop.value)?;
+            let value = if !proto
+                && let Expression::ClassExpression(class) = unwrap(&prop.value)
+                && class.id.is_none()
+            {
+                self.named_class_value(class, &key)?
+            } else {
+                self.expr(&prop.value)?
+            };
             if (prop.method || prop.kind != PropertyKind::Init)
                 && let Some(&target) = self.m.closures.expressions.get(&prop.value.span().start)
                 && self.m.fns[target].class.home

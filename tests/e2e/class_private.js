@@ -32,3 +32,17 @@ console.log(A.check(a), A.check(b), A.check(c), A.check({}), A.count(), B.count(
 try { a.proxy(b); } catch (error) { console.log(error.name, error.message); }
 try { Child.count(); } catch (error) { console.log(error.name, error.message); }
 try { A.check(1); } catch (error) { console.log(error.name, error.message); }
+
+class Replace {
+  constructor(object) { return object; }
+}
+class Stamp extends Replace {
+  #stamp = 42;
+  static #reveal(object) { return object.#stamp; }
+  static reveal(object) { return this.#reveal(object); }
+  static extract(object) { return object.#reveal; }
+}
+const replacement = {};
+console.log(new Stamp(replacement) === replacement, Stamp.reveal(replacement));
+try { new Stamp(replacement); } catch (error) { console.log(error.name, error.message); }
+try { Stamp.extract(replacement); } catch (error) { console.log(error.name, error.message); }

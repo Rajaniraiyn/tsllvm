@@ -48,3 +48,12 @@ console.log(borrowed.read());
 const alternate = { get report() { return this.own + '!'; } };
 Sub.prototype.__proto__ = alternate;
 console.log(item.read(), attached.read());
+
+try {
+  class BadStatic {
+    static [mark('prototype')] = mark('unreachable initializer');
+    static [mark('unreachable key')]() {}
+  }
+} catch (error) {
+  console.log(error.name, error.message, order);
+}

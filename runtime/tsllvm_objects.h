@@ -444,8 +444,8 @@ static void init_function(tsv function) {
     return;
   init_intrinsics();
   fn->object.properties.prototype = function_prototype;
-  define(&fn->object, key_name(), fn->name, CONFIGURABLE);
   define(&fn->object, key_length(), from_d((double)fn->arity), CONFIGURABLE);
+  define(&fn->object, key_name(), fn->name, CONFIGURABLE);
   if (fn->ordinary) {
     tsv proto = object_new(object_prototype, TSV_HEAP_OBJECT);
     define(as_object(proto), key_constructor(), function,
@@ -822,11 +822,16 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
     uint32_t existing = own_index(obj, property);
     uint8_t own_flags =
         existing == UINT32_MAX ? DATA_PROPERTY : fields_of(obj)[existing].flags;
-    if (!(own_flags & ACCESSOR) && (own_flags & WRITABLE)) {
+    if (own_flags & ACCESSOR) {
+      if (strict)
+        return PROPERTY_ERROR(ascii("Cannot redefine property: "), property);
+      return data;
+    }
+    if (own_flags & WRITABLE) {
       define(obj, property, data, own_flags);
       return data;
     }
-    flags = own_flags & ~(WRITABLE | ACCESSOR);
+    flags = own_flags;
   }
 
   if (strict) {

@@ -75,7 +75,8 @@ static tsstr *constructor_label(tsv value) {
 
 static void put_class_label(console_line *line, tsv value) {
   tsv name = get_property(value, key_name());
-  tsstr *label = name == TSV_EXCEPTION ? NULL : to_string(name);
+  tsstr *label =
+      name == TSV_EXCEPTION || name == TSV_UNDEFINED ? NULL : to_string(name);
   put_cstr(line, "[class ");
   if (label && label->len)
     put_str(line, label);
@@ -92,6 +93,8 @@ static void put_class_label(console_line *line, tsv value) {
       put_str(line, text);
     else
       put_cstr(line, "(anonymous)");
+  } else if (is_object(base) && base != function_prototype) {
+    put_cstr(line, " [Object]");
   }
   put_unit(line, ']');
 }

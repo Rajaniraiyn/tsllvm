@@ -96,6 +96,11 @@ tsv tsllvm_rt_class_prototype(tsv value) {
   return as_function(value)->class->prototype;
 }
 
+tsv tsllvm_rt_function_set_name(tsv function, tsv name) {
+  as_function(function)->name = name;
+  return function;
+}
+
 void tsllvm_rt_home_set(tsv function, tsv home) {
   as_function(function)->home = home;
 }
@@ -197,9 +202,11 @@ tsv tsllvm_rt_class_field(tsv brand, tsv key, tsv initializer, uint64_t mode) {
 static tsv define_field(tsv receiver, tsv brand, tsstr *key, tsv initializer,
                         bool private) {
   tsv value = TSV_UNDEFINED;
-  if (initializer != TSV_UNDEFINED)
+  if (initializer != TSV_UNDEFINED) {
+    tsv name = from_str(key);
     value = as_function(initializer)
-                ->code(initializer, receiver, NULL, 0, TSV_UNDEFINED);
+                ->code(initializer, receiver, &name, 1, TSV_UNDEFINED);
+  }
   if (value == TSV_EXCEPTION)
     return value;
   if (private) {
@@ -253,18 +260,23 @@ tsv tsllvm_rt_private_has(tsv receiver, tsv brand, tsv key) {
                                 as_str(key)) != NULL);
 }
 
-static bool private_is_method(tsv brand, tsstr *key) {
-  tsprivate *method =
+static tsv missing_private(tsv brand, tsstr *key, bool write) {
+  const tsprivate *method =
       find_private(as_function(brand)->class->methods, brand, key);
-  if (!method)
+  const char *prefix = "Receiver must be an instance of class ";
+  if (!method) {
     method = find_private(as_object(brand)->private_elements, brand, key);
-  return method && method->kind != PRIVATE_FIELD;
-}
-
-static tsv private_brand_error(tsv brand) {
-  tsstr *name = as_str(as_function(brand)->name);
-  return PROPERTY_ERROR(ascii("Receiver must be an instance of class"),
-                        name->len ? ascii(" ") : empty_string(), name);
+    prefix = "Receiver must be class ";
+  }
+  if (method && method->kind != PRIVATE_FIELD) {
+    tsstr *name = as_str(as_function(brand)->name);
+    return PROPERTY_ERROR(ascii(prefix), name->len ? name : ascii("anonymous"));
+  }
+  const char *operation =
+      write ? "Cannot write private member " : "Cannot read private member ";
+  const char *reason = write ? " to an object whose class did not declare it"
+                             : " from an object whose class did not declare it";
+  return PROPERTY_ERROR(ascii(operation), key, ascii(reason));
 }
 
 tsv tsllvm_rt_private_get(tsv receiver, tsv brand, tsv key) {
@@ -275,13 +287,8 @@ tsv tsllvm_rt_private_get(tsv receiver, tsv brand, tsv key) {
                            ? find_private(as_object(receiver)->private_elements,
                                           brand, as_str(key))
                            : NULL;
-  if (!element) {
-    if (private_is_method(brand, as_str(key)))
-      return private_brand_error(brand);
-    return PROPERTY_ERROR(
-        ascii("Cannot read private member "), as_str(key),
-        ascii(" from an object whose class did not declare it"));
-  }
+  if (!element)
+    return missing_private(brand, as_str(key), false);
   if (element->kind != PRIVATE_ACCESSOR)
     return element->value;
   tsv getter = element->accessor.get;
@@ -299,13 +306,8 @@ tsv tsllvm_rt_private_set(tsv receiver, tsv brand, tsv key, tsv value) {
                            ? find_private(as_object(receiver)->private_elements,
                                           brand, as_str(key))
                            : NULL;
-  if (!element) {
-    if (private_is_method(brand, as_str(key)))
-      return private_brand_error(brand);
-    return PROPERTY_ERROR(
-        ascii("Cannot write private member "), as_str(key),
-        ascii(" to an object whose class did not declare it"));
-  }
+  if (!element)
+    return missing_private(brand, as_str(key), true);
   if (element->kind == PRIVATE_METHOD)
     return PROPERTY_ERROR(ascii("Private method '"), as_str(key),
                           ascii("' is not writable"));

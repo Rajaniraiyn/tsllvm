@@ -5,6 +5,10 @@ use oxc_syntax::scope::{ScopeFlags, ScopeId};
 
 use super::*;
 
+#[path = "classes/collect.rs"]
+mod class_collect;
+use class_collect::ClassScope;
+
 #[derive(Clone, Copy)]
 pub(super) enum FunctionNode<'a> {
     Script,
@@ -139,9 +143,19 @@ pub(super) fn analyze<'a, 's>(
         function_base: 0,
     };
 
+    let used_class_bindings: HashSet<_> = m
+        .closures
+        .classes
+        .names
+        .values()
+        .chain(m.closures.classes.private.values())
+        .copied()
+        .collect();
     for &(sym, owner) in &m.closures.classes.bindings {
-        m.bindings.insert(sym, Binding::ClassName { owner });
-        m.closures.cells.insert(sym);
+        if used_class_bindings.contains(&sym) {
+            m.bindings.insert(sym, Binding::ClassName { owner });
+            m.closures.cells.insert(sym);
+        }
     }
     for sym in scoping.symbol_ids() {
         let flags = scoping.symbol_flags(sym);
@@ -455,97 +469,11 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
     }
 
     fn visit_class(&mut self, class: &Class<'a>) {
-        let class = self.alloc(class);
-        let source_name = class.id.as_ref().and_then(|id| id.symbol_id.get());
-        if let Some(sym) = source_name {
-            if class.is_declaration() {
-                self.closures.decl_ends.insert(sym, class.span.end);
-            } else {
-                self.class_expression_names.insert(sym);
-            }
-        }
-        let name = self.class_binding();
-        let brand = self.class_binding();
-        self.closures
-            .classes
-            .scopes
-            .insert(class.span.start, (name, brand));
-        self.class_stack.push(ClassScope {
-            source_name,
-            name,
-            brand,
-            private_names: HashSet::new(),
-        });
-        if let Some(heritage) = &class.heritage {
-            self.visit_expression(&heritage.expression);
-        }
-        let scope = self.class_stack.last_mut().unwrap();
-        for element in &class.body.body {
-            let key = match element {
-                ClassElement::MethodDefinition(m) => Some(&m.key),
-                ClassElement::PropertyDefinition(p) => Some(&p.key),
-                _ => None,
-            };
-            if let Some(PropertyKey::PrivateIdentifier(id)) = key {
-                scope.private_names.insert(id.name.as_str());
-            }
-        }
-        for element in &class.body.body {
-            match element {
-                ClassElement::MethodDefinition(m) if m.value.body.is_some() => {
-                    self.visit_property_key(&m.key);
-                    self.method_sources.insert(m.value.span.start, m.span);
-                    if m.kind == MethodDefinitionKind::Constructor {
-                        self.class_methods.insert(
-                            m.value.span.start,
-                            ClassContext {
-                                constructor: true,
-                                derived: class.heritage.is_some(),
-                                ..Default::default()
-                            },
-                        );
-                    }
-                    self.visit_function(&m.value, m.kind.scope_flags());
-                }
-                ClassElement::PropertyDefinition(p) if !p.declare && !p.r#type.is_abstract() => {
-                    self.visit_property_key(&p.key);
-                    if let Some(value) = &p.value {
-                        let parent = self.push_initializer(
-                            FunctionNode::Field(p),
-                            class.scope_id.get().unwrap(),
-                        );
-                        self.visit_expression(value);
-                        self.owner = parent;
-                    }
-                }
-                ClassElement::StaticBlock(block) => {
-                    let parent = self.push_initializer(
-                        FunctionNode::StaticBlock(block),
-                        block.scope_id.get().unwrap(),
-                    );
-                    self.mark_direct(&block.body);
-                    self.visit_statements(&block.body);
-                    self.owner = parent;
-                }
-                _ => {}
-            }
-        }
-        self.class_stack.pop();
+        self.collect_class(class);
     }
 
     fn visit_private_identifier(&mut self, id: &PrivateIdentifier<'a>) {
-        if let Some(scope) = self
-            .class_stack
-            .iter()
-            .rev()
-            .find(|scope| scope.private_names.contains(id.name.as_str()))
-        {
-            self.closures
-                .classes
-                .private
-                .insert(id.span.start, scope.brand);
-            self.uses.push((self.owner, scope.brand, Use::Value));
-        }
+        self.record_private_identifier(id);
     }
 
     fn visit_this_expression(&mut self, _: &ThisExpression) {
@@ -635,40 +563,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
     }
 }
 
-struct ClassScope<'a> {
-    source_name: Option<SymbolId>,
-    name: SymbolId,
-    brand: SymbolId,
-    private_names: HashSet<&'a str>,
-}
-
 impl<'a> Collector<'a, '_> {
-    fn class_binding(&mut self) -> SymbolId {
-        let binding =
-            SymbolId::new(self.scoping.symbols_len() + self.closures.classes.bindings.len());
-        self.closures.classes.bindings.push((binding, self.owner));
-        binding
-    }
-
-    fn push_initializer(&mut self, node: FunctionNode<'a>, scope: ScopeId) -> usize {
-        let index = self.fns.len();
-        self.closures.expressions.insert(node.span().start, index);
-        self.fns.push(FnInfo {
-            node,
-            scope,
-            parent: self.owner,
-            symbol: format!("tsjs_class_init.{index}"),
-            name: "",
-            declaration: false,
-            self_name: None,
-            captures: vec![],
-            uses_this: false,
-            method_source: None,
-            class: ClassContext::default(),
-        });
-        std::mem::replace(&mut self.owner, index)
-    }
-
     fn mark_lexical_context(&mut self, mark: impl Fn(&mut FnInfo<'a>)) {
         let mut owner = self.owner;
         loop {

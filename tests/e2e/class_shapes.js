@@ -23,3 +23,20 @@ const third = new Layout(true);
 const fourth = new Layout(false);
 console.log(first, second, third, fourth);
 console.log(read(first), read(second), read(third), read(fourth));
+
+class VariableLayout extends Layout {
+  constructor(extra) {
+    super(false);
+    if (extra) {
+      this.j = 10;
+      this.k = 11;
+      this.l = 12;
+      this.m = 13;
+      this.n = 14;
+      this.o = 15;
+      this.p = 16;
+      this.q = 17;
+    }
+  }
+}
+console.log(new VariableLayout(false).q, new VariableLayout(true).q, new VariableLayout(false).q);

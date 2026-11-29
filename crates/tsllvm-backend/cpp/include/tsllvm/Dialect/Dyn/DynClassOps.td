@@ -13,6 +13,8 @@ def Dyn_ClassCreateOp : Dyn_Op<"class.create"> {
   let assemblyFormat = "$body `,` $name `,` $source `,` $heritage `,` $parent attr-dict";
 }
 
+def Dyn_FunctionSetNameOp : Dyn_ObjectBinary<"function.set_name">;
+
 def Dyn_ClassStaticKeyOp : Dyn_ObjectUnary<"class.static_key">;
 
 def Dyn_ClassPrototypeOp : Dyn_ObjectUnary<"class.prototype">;

@@ -45,3 +45,13 @@ Original = 0;
 console.log(Saved.original() === Saved, new Saved().original() === Saved);
 const Inferred = class {};
 console.log(Inferred, Inferred.name, Inferred.toString());
+
+class FieldNames {
+  ['callback'] = () => {};
+  publicClass = class { static inferred = this.name; };
+  #privateClass = class { static inferred = this.name; };
+  read() { return this.#privateClass.inferred; }
+}
+const names = new FieldNames();
+const holder = { ['objectKey']: class { static inferred = this.name; } };
+console.log(names.callback.name, names.publicClass.inferred, names.read(), holder.objectKey.inferred);

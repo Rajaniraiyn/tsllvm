@@ -42,3 +42,11 @@ try { class Name { static { Name = null; } } } catch (error) { console.log(error
 
 function ordinary() { return () => new.target; }
 console.log(ordinary()(), new ordinary()() === ordinary);
+
+class Strict {
+  who() { return this; }
+  cannotCreateGlobal() { unresolvedClassAssignment = 1; }
+}
+const who = Strict.prototype.who;
+console.log(who() === undefined);
+try { new Strict().cannotCreateGlobal(); } catch (error) { console.log(error.name, error.message); }

@@ -48,6 +48,8 @@ static void addClassLowering(RewritePatternSet &patterns,
                                                   "tsllvm_rt_class_create");
   patterns.add<ClassLowering<dyn::ClassPrototypeOp>>(
       converter, ctx, rt, "tsllvm_rt_class_prototype");
+  patterns.add<ClassLowering<dyn::FunctionSetNameOp>>(
+      converter, ctx, rt, "tsllvm_rt_function_set_name");
   patterns.add<ClassLowering<dyn::ClassStaticKeyOp>>(
       converter, ctx, rt, "tsllvm_rt_class_static_key");
   patterns.add<ClassLowering<dyn::ClassMethodOp>>(converter, ctx, rt,

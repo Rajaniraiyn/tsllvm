@@ -53,3 +53,8 @@
 // SHAPE: Layout
 // SHAPE: extra: true
 // SHAPE: 2 2 changed 2
+
+// RUN: %tsllvm build %e2e/class_objects.js --emit=dyn -o - | FileCheck %s --check-prefix=NAMED
+// NAMED: dyn.function.set_name {{.*}}, %field_key
+// NAMED: dyn.class.create {{[^,]+}}, %field_key,
+// SHAPE: undefined 17 undefined
