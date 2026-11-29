@@ -15,6 +15,7 @@ Three reports in `research/verified/` checked the earlier claims against code, g
 | D10: LXR as a benchmark | LXR's counts are deferred, so it can never know a count is 1 at run time, which rules it out as the core. It's a good model for the tracing backstop. Cycles are handled ORC-style with trial deletion first (Nim's per-object `maybeCycle` shortcut is disabled upstream as incorrect). | 12 |
 | D12: an ORC ReOptimizeLayer JIT tier | It redirects only functions that ORC itself compiled, profiles the first version only, has no on-stack replacement, and has one unit test. orc-rt is experimental and has no reoptimize support. Treat it as a starting point that we'll extend, not as a finished tier. | 11 §4 |
 | D13: coroutines with `coro_elide_safe` | MLIR can't express it: call attributes become string attributes, and the pass checks the enum. Add a small **translation hook** that emits the attributes MLIR can't express yet (`coro_elide_safe`, `preserve_none`, which is main-only). | 11 §5–6 |
+| D13, §3.3 host layer and async design §2/§5: LLVM switched resume and a libuv-backed host scheduler | Use a common typed one-shot suspension IR with custom MLIR frame splitting, direct CFG or fused execution under closed-world proof, and one native ready dispatcher per isolate with observable Node admission rules and direct OS adapters. | [Unified native execution substrate](design/execution-substrate.md) |
 | 3.1: JSIR as the base `js` dialect | **Not a fit.** It has a single `any` type, string-named variables and no TypeScript, depends on Babel and QuickJS, and its RFC got no maintainer reply. Keep our own dialect. | 11 §8 |
 | Ownership-based buffer deallocation as the model | It handles memrefs only, and its header says explicit-CFG loops produce invalid code. Instead, **implement upstream mem2reg/SROA interfaces** on `dyn.local`/`dyn.load`/`dyn.store`. | 11 §7 |
 | TypeScript types from the TS 7 checker | **tsrs** (oxc-project's Rust port of the TS 7 checker) has its own parser and AST and doesn't use oxc. It allocates everything in a never-freed arena with a fixed 32 GiB reservation and has no stable embedding API. Run it as a **pinned child process** that emits a table of (file, span) → hint, used only for guarded speculation. CI runs every test with hints on, off, and deliberately wrong. Plain JS gets little from it (`any`), so our own inference carries untyped code. | 10 |
@@ -87,7 +88,7 @@ Per package: MLIR bytecode + generic native code + summary (exports, call target
 ### 3.3 Runtime (written in the same pipeline where possible)
 
 - Object model: shapes with per-field representation, elements kinds, data-cell ICs, dictionary-mode fallback (compiled).
-- Builtins and Node stdlib: native runtime bitcode and compiler intrinsics over a host layer (libuv-equivalent event loop, Buffer stores, fs/net/crypto bindings).
+- Builtins and Node stdlib: native runtime bitcode and compiler intrinsics over a native dispatcher and direct OS adapters (Buffer stores, fs/net/crypto bindings).
 - Strings: UTF-16 semantics required; use rope + Latin-1/UTF-16 dual representation internally.
 
 ### 3.4 Assumption invalidation
