@@ -3,7 +3,7 @@
 // Semantics follow ECMA-262 for the abstract operations used here
 // (ToNumber, ToString, ToBoolean, ToInt32, IsLessThan, IsLooselyEqual, ...)
 // restricted to primitive values; objects arrive in a later milestone.
-// console.log follows Node.js util.format for primitive arguments.
+// console.log follows Node.js util.format / util.inspect for primitives.
 //
 // Memory: strings are never freed yet. Reference counting lands in M3.
 
@@ -18,6 +18,9 @@
 
 #define RT_INLINE static inline __attribute__((always_inline))
 #define RT_NORETURN __attribute__((noreturn))
+#define RT_COLD __attribute__((cold, noinline))
+
+_Static_assert(sizeof(void *) == 8, "tsllvm requires a 64-bit target");
 
 //===----------------------------------------------------------------------===//
 // Encoding
@@ -43,84 +46,30 @@ RT_INLINE tsv from_d(double d) {
 RT_INLINE tsstr *as_str(tsv v) {
   return (tsstr *)(uintptr_t)(v & TSV_PAYLOAD_MASK);
 }
-RT_INLINE tsv from_str(tsstr *s) {
-  return TSV_TAG_STRING | (uint64_t)(uintptr_t)s;
-}
 RT_INLINE tsv from_bool(bool b) { return b ? TSV_TRUE : TSV_FALSE; }
 
 //===----------------------------------------------------------------------===//
-// Output (buffered stdout) and fatal errors
+// Fatal errors
 //===----------------------------------------------------------------------===//
 
-static char out_buf[1 << 16];
-static size_t out_len;
-
-static void out_flush(void) {
-  if (out_len) {
-    fwrite(out_buf, 1, out_len, stdout);
-    out_len = 0;
-  }
+RT_NORETURN RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
+                                               const char *msg, int64_t mlen) {
   fflush(stdout);
-}
-
-static void out_bytes(const char *p, size_t n) {
-  if (n > sizeof out_buf - out_len) {
-    out_flush();
-    if (n > sizeof out_buf) {
-      fwrite(p, 1, n, stdout);
-      return;
-    }
-  }
-  memcpy(out_buf + out_len, p, n);
-  out_len += n;
-}
-
-static void out_cstr(const char *s) { out_bytes(s, strlen(s)); }
-
-static void out_utf16(const uint16_t *u, uint32_t n) {
-  char tmp[4];
-  for (uint32_t i = 0; i < n; i++) {
-    uint32_t c = u[i];
-    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < n && u[i + 1] >= 0xDC00 &&
-        u[i + 1] <= 0xDFFF) {
-      c = 0x10000 + ((c - 0xD800) << 10) + (u[i + 1] - 0xDC00);
-      i++;
-    } else if (c >= 0xD800 && c <= 0xDFFF) {
-      c = 0xFFFD; // lone surrogate
-    }
-    if (c < 0x80) {
-      tmp[0] = (char)c;
-      out_bytes(tmp, 1);
-    } else if (c < 0x800) {
-      tmp[0] = (char)(0xC0 | (c >> 6));
-      tmp[1] = (char)(0x80 | (c & 0x3F));
-      out_bytes(tmp, 2);
-    } else if (c < 0x10000) {
-      tmp[0] = (char)(0xE0 | (c >> 12));
-      tmp[1] = (char)(0x80 | ((c >> 6) & 0x3F));
-      tmp[2] = (char)(0x80 | (c & 0x3F));
-      out_bytes(tmp, 3);
-    } else {
-      tmp[0] = (char)(0xF0 | (c >> 18));
-      tmp[1] = (char)(0x80 | ((c >> 12) & 0x3F));
-      tmp[2] = (char)(0x80 | ((c >> 6) & 0x3F));
-      tmp[3] = (char)(0x80 | (c & 0x3F));
-      out_bytes(tmp, 4);
-    }
-  }
-}
-
-RT_NORETURN void tsllvm_rt_throw_error(const char *kind, int64_t klen,
-                                       const char *msg, int64_t mlen) {
-  out_flush();
   fprintf(stderr, "Uncaught %.*s: %.*s\n", (int)klen, kind, (int)mlen, msg);
   exit(1);
 }
 
-static RT_NORETURN void fatal_oom(void) {
-  out_flush();
-  fputs("FATAL: out of memory\n", stderr);
+static RT_NORETURN RT_COLD void fatal(const char *what) {
+  fflush(stdout);
+  fprintf(stderr, "FATAL: %s\n", what);
   abort();
+}
+
+static void *xrealloc(void *p, size_t n) {
+  p = realloc(p, n);
+  if (!p)
+    fatal("out of memory");
+  return p;
 }
 
 //===----------------------------------------------------------------------===//
@@ -130,10 +79,16 @@ static RT_NORETURN void fatal_oom(void) {
 static tsstr *str_alloc(uint32_t len) {
   tsstr *s = malloc(sizeof(tsstr) + (size_t)len * sizeof(uint16_t));
   if (!s)
-    fatal_oom();
+    fatal("out of memory");
+  if ((uintptr_t)s & ~TSV_PAYLOAD_MASK)
+    fatal("heap pointer outside the 48-bit value payload");
   s->len = len;
   s->hash = 0;
   return s;
+}
+
+RT_INLINE tsv from_str(tsstr *s) {
+  return TSV_TAG_STRING | (uint64_t)(uintptr_t)s;
 }
 
 static tsstr *str_from_ascii(const char *p, size_t n) {
@@ -183,7 +138,7 @@ static tsstr *str_concat(tsstr *a, tsstr *b) {
   if (b->len == 0)
     return a;
   uint64_t len = (uint64_t)a->len + b->len;
-  if (len > (1u << 30) - 1) // V8's max string length is ~2^29..2^30
+  if (len > (1u << 29) - 24) // V8's String::kMaxLength on 64-bit
     tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
   tsstr *s = str_alloc((uint32_t)len);
   memcpy(s->units, a->units, a->len * sizeof(uint16_t));
@@ -230,11 +185,92 @@ STATIC_STR(s_boolean, "boolean")
 STATIC_STR(s_object, "object")
 
 //===----------------------------------------------------------------------===//
-// Numbers
+// Number -> string
 //===----------------------------------------------------------------------===//
 
-/// Number::toString(10) (ECMA-262 6.1.6.1.20). Writes ASCII to out (>= 32
-/// bytes).
+/// Decimal significand digits and exponent: value = 0.d1d2...dk * 10^n.
+typedef struct {
+  char d[20];
+  int k, n;
+} decimal;
+
+static void decimal_parse(const char *e_fmt, decimal *out) {
+  // e_fmt is "d.ddde±X" or "de±X" as printed by %.*e.
+  const char *c = e_fmt;
+  out->k = 0;
+  out->d[out->k++] = *c++;
+  if (*c == '.') {
+    c++;
+    while (*c != 'e')
+      out->d[out->k++] = *c++;
+  }
+  out->n = atoi(c + 1) + 1;
+}
+
+static double decimal_value(const decimal *x) {
+  char buf[48];
+  snprintf(buf, sizeof buf, "0.%.*se%d", x->k, x->d, x->n);
+  return strtod(buf, NULL);
+}
+
+/// Adjust the last digit by +1/-1 with carry/borrow, keeping k digits.
+static void decimal_step(decimal *x, int dir) {
+  int i = x->k - 1;
+  if (dir > 0) {
+    while (i >= 0 && x->d[i] == '9')
+      x->d[i--] = '0';
+    if (i < 0) { // 99..9 -> 100..0, one more decimal place
+      x->d[0] = '1';
+      x->n++;
+    } else {
+      x->d[i]++;
+    }
+  } else {
+    while (i >= 0 && x->d[i] == '0')
+      x->d[i--] = '9';
+    x->d[i]--;
+    if (x->d[0] == '0') { // 100..0 -> 099..9: renormalize to 99..9
+      memmove(x->d, x->d + 1, (size_t)x->k - 1);
+      x->d[x->k - 1] = '9';
+      x->n--;
+    }
+  }
+}
+
+/// Shortest digits that round-trip, choosing the closest when several do.
+/// The nearest k-digit decimal can fall outside the rounding interval of d
+/// (asymmetric at powers of two) while a neighbor falls inside, so both
+/// neighbors are checked before increasing k.
+static void shortest_decimal(double d, decimal *out) {
+  char tmp[40];
+  for (int p = 1; p <= 17; p++) {
+    snprintf(tmp, sizeof tmp, "%.*e", p - 1, d);
+    decimal x;
+    decimal_parse(tmp, &x);
+    if (decimal_value(&x) == d) {
+      *out = x;
+      break;
+    }
+    decimal up = x, down = x;
+    decimal_step(&up, +1);
+    decimal_step(&down, -1);
+    bool u = decimal_value(&up) == d, w = decimal_value(&down) == d;
+    if (u || w) {
+      if (u && w)
+        *out = fabs(decimal_value(&up) - d) <= fabs(d - decimal_value(&down))
+                   ? up
+                   : down;
+      else
+        *out = u ? up : down;
+      break;
+    }
+    *out = x;
+  }
+  while (out->k > 1 && out->d[out->k - 1] == '0')
+    out->k--;
+}
+
+/// Number::toString(10) (ECMA-262 6.1.6.1.20). out must hold >= 32 bytes.
 static int num_format(double d, char *out) {
   if (d != d) {
     memcpy(out, "NaN", 3);
@@ -253,27 +289,10 @@ static int num_format(double d, char *out) {
     memcpy(out + pos, "Infinity", 8);
     return pos + 8;
   }
-  // Shortest round-tripping digits. The correctly rounded p-digit decimal is
-  // the closest one, so the first p that round-trips gives the spec's s.
-  char tmp[40];
-  for (int p = 1; p <= 17; p++) {
-    snprintf(tmp, sizeof tmp, "%.*e", p - 1, d);
-    if (strtod(tmp, NULL) == d)
-      break;
-  }
-  char digits[24];
-  int k = 0;
-  const char *c = tmp;
-  digits[k++] = *c++;
-  if (*c == '.') {
-    c++;
-    while (*c != 'e')
-      digits[k++] = *c++;
-  }
-  int e = atoi(c + 1);
-  while (k > 1 && digits[k - 1] == '0')
-    k--;
-  int n = e + 1;
+  decimal x;
+  shortest_decimal(d, &x);
+  int k = x.k, n = x.n;
+  const char *digits = x.d;
   if (k <= n && n <= 21) {
     memcpy(out + pos, digits, k);
     pos += k;
@@ -304,6 +323,10 @@ static int num_format(double d, char *out) {
   return pos;
 }
 
+//===----------------------------------------------------------------------===//
+// String -> number
+//===----------------------------------------------------------------------===//
+
 static bool is_js_ws(uint32_t c) {
   return c == 0x9 || c == 0xA || c == 0xB || c == 0xC || c == 0xD ||
          c == 0x20 || c == 0xA0 || c == 0x1680 ||
@@ -320,114 +343,129 @@ static int digit_value(uint32_t c) {
   return 99;
 }
 
-/// Parse digits in `radix` exactly (via 128-bit accumulation, then rounding
-/// through strtod for decimal-free cases is not needed: binary radices are
-/// exact up to 2^64, beyond that we fall back to repeated multiply).
-static double parse_radix(const uint16_t *u, uint32_t n, int radix, bool *ok) {
-  *ok = n > 0;
+/// Exact, correctly rounded (ties-to-even) parse of digits in radix 2, 8 or
+/// 16. Keeps the leading bits plus a sticky bit and rounds once.
+static double parse_pow2_radix(const uint16_t *u, uint32_t n, int radix,
+                               bool *ok) {
+  int bits = radix == 16 ? 4 : radix == 8 ? 3 : 1;
   unsigned __int128 acc = 0;
-  bool big = false;
-  double dacc = 0;
+  int shift = 0;
+  bool sticky = false;
+  *ok = n > 0;
   for (uint32_t i = 0; i < n; i++) {
     int dv = digit_value(u[i]);
     if (dv >= radix) {
       *ok = false;
       return NAN;
     }
-    if (!big) {
-      acc = acc * (unsigned)radix + (unsigned)dv;
-      if (acc >> 100) {
-        big = true;
-        dacc = (double)acc;
-      }
+    if (!(acc >> 120)) {
+      acc = (acc << bits) | (unsigned)dv;
     } else {
-      dacc = dacc * radix + dv;
+      shift += bits;
+      sticky |= dv != 0;
     }
   }
-  return big ? dacc : (double)acc;
+  if (acc == 0)
+    return 0;
+  int len = 128 - (acc >> 64 ? __builtin_clzll((uint64_t)(acc >> 64))
+                             : 64 + __builtin_clzll((uint64_t)acc));
+  if (len <= 53)
+    return ldexp((double)(uint64_t)acc, shift);
+  int drop = len - 53;
+  uint64_t mant = (uint64_t)(acc >> drop);
+  unsigned __int128 rem = acc & (((unsigned __int128)1 << drop) - 1);
+  unsigned __int128 half = (unsigned __int128)1 << (drop - 1);
+  if (rem > half || (rem == half && (sticky || (mant & 1))))
+    mant++;
+  return ldexp((double)mant, drop + shift); // mant == 2^53 is still exact
+}
+
+/// Validate a StrDecimalLiteral over [p, end) without relying on NUL
+/// termination. Returns the end of the longest valid prefix, or p if none.
+/// `*inf` reports an "Infinity" token.
+static const uint16_t *scan_decimal(const uint16_t *p, const uint16_t *end,
+                                    bool *inf) {
+  const uint16_t *q = p;
+  *inf = false;
+  if (q < end && (*q == '+' || *q == '-'))
+    q++;
+  static const char infinity[] = "Infinity";
+  if (end - q >= 8) {
+    bool m = true;
+    for (int i = 0; i < 8; i++)
+      m &= q[i] == (uint16_t)infinity[i];
+    if (m) {
+      *inf = true;
+      return q + 8;
+    }
+  }
+  size_t digits = 0;
+  while (q < end && *q >= '0' && *q <= '9')
+    q++, digits++;
+  if (q < end && *q == '.') {
+    q++;
+    while (q < end && *q >= '0' && *q <= '9')
+      q++, digits++;
+  }
+  if (digits == 0)
+    return p;
+  if (q < end && (*q == 'e' || *q == 'E')) {
+    const uint16_t *r = q + 1;
+    if (r < end && (*r == '+' || *r == '-'))
+      r++;
+    if (r < end && *r >= '0' && *r <= '9') {
+      while (r < end && *r >= '0' && *r <= '9')
+        r++;
+      q = r;
+    }
+  }
+  return q;
+}
+
+/// Convert a validated ASCII decimal span with strtod.
+static double convert_decimal(const uint16_t *p, const uint16_t *end) {
+  size_t n = (size_t)(end - p);
+  char stack[256];
+  char *buf = n < sizeof stack ? stack : xrealloc(NULL, n + 1);
+  for (size_t i = 0; i < n; i++)
+    buf[i] = (char)p[i];
+  buf[n] = 0;
+  double d = strtod(buf, NULL);
+  if (buf != stack)
+    free(buf);
+  return d;
 }
 
 /// StringToNumber (ECMA-262 7.1.4.1.1).
 static double str_to_num(tsstr *s) {
-  const uint16_t *u = s->units;
-  uint32_t b = 0, e = s->len;
-  while (b < e && is_js_ws(u[b]))
+  const uint16_t *b = s->units, *e = s->units + s->len;
+  while (b < e && is_js_ws(*b))
     b++;
-  while (e > b && is_js_ws(u[e - 1]))
+  while (e > b && is_js_ws(e[-1]))
     e--;
   if (b == e)
     return 0;
-  uint32_t n = e - b;
-  u += b;
-  if (n > 2 && u[0] == '0') {
-    int radix = (u[1] | 0x20) == 'x'   ? 16
-                : (u[1] | 0x20) == 'o' ? 8
-                : (u[1] | 0x20) == 'b' ? 2
-                                       : 0;
+  if (e - b > 2 && b[0] == '0') {
+    uint16_t x = b[1] | 0x20;
+    int radix = x == 'x' ? 16 : x == 'o' ? 8 : x == 'b' ? 2 : 0;
     if (radix) {
       bool ok;
-      double d = parse_radix(u + 2, n - 2, radix, &ok);
+      double d = parse_pow2_radix(b + 2, (uint32_t)(e - b - 2), radix, &ok);
       return ok ? d : NAN;
     }
   }
-  // StrDecimalLiteral: [+-] (Infinity | digits [. digits] [exp] | . digits
-  // [exp])
-  char buf[512];
-  if (n >= sizeof buf) {
-    // Very long numerals: validate and copy into a heap buffer.
-    char *heap = malloc(n + 1);
-    if (!heap)
-      fatal_oom();
-    for (uint32_t i = 0; i < n; i++) {
-      if (u[i] > 0x7F) {
-        free(heap);
-        return NAN;
-      }
-      heap[i] = (char)u[i];
-    }
-    heap[n] = 0;
-    char *end;
-    double d = strtod(heap, &end);
-    bool full = *end == 0 && strpbrk(heap, "xXnNiI") == NULL;
-    free(heap);
-    return full ? d : NAN;
-  }
-  for (uint32_t i = 0; i < n; i++) {
-    if (u[i] > 0x7F)
-      return NAN;
-    buf[i] = (char)u[i];
-  }
-  buf[n] = 0;
-  const char *p = buf;
-  bool neg = false;
-  if (*p == '+' || *p == '-')
-    neg = *p++ == '-';
-  if (strcmp(p, "Infinity") == 0)
-    return neg ? -INFINITY : INFINITY;
-  const char *q = p;
-  size_t int_digits = 0, frac_digits = 0;
-  while (*q >= '0' && *q <= '9')
-    q++, int_digits++;
-  if (*q == '.') {
-    q++;
-    while (*q >= '0' && *q <= '9')
-      q++, frac_digits++;
-  }
-  if (int_digits + frac_digits == 0)
+  bool inf;
+  const uint16_t *q = scan_decimal(b, e, &inf);
+  if (q != e)
     return NAN;
-  if (*q == 'e' || *q == 'E') {
-    q++;
-    if (*q == '+' || *q == '-')
-      q++;
-    if (!(*q >= '0' && *q <= '9'))
-      return NAN;
-    while (*q >= '0' && *q <= '9')
-      q++;
-  }
-  if (*q != 0)
-    return NAN;
-  return strtod(buf, NULL);
+  if (inf)
+    return *b == '-' ? -INFINITY : INFINITY;
+  return convert_decimal(b, e);
 }
+
+//===----------------------------------------------------------------------===//
+// Conversions
+//===----------------------------------------------------------------------===//
 
 RT_INLINE double to_number(tsv v) {
   if (is_num(v))
@@ -435,8 +473,6 @@ RT_INLINE double to_number(tsv v) {
   if (is_str(v))
     return str_to_num(as_str(v));
   switch (v) {
-  case TSV_UNDEFINED:
-    return NAN;
   case TSV_NULL:
   case TSV_FALSE:
     return 0;
@@ -481,10 +517,10 @@ RT_INLINE bool truthy(tsv v) {
 }
 
 static int32_t to_int32(double d) {
-  if (!isfinite(d) || d == 0)
-    return 0;
   if (d >= -2147483648.0 && d <= 2147483647.0)
-    return (int32_t)d;
+    return (int32_t)d; // NaN fails both comparisons and falls through
+  if (!isfinite(d))
+    return 0;
   double t = fmod(trunc(d), 4294967296.0);
   if (t < 0)
     t += 4294967296.0;
@@ -518,12 +554,16 @@ tsv tsllvm_rt_check_init(tsv v, const char *name, int64_t len) {
   return v;
 }
 
-tsv tsllvm_rt_binary_add(tsv a, tsv b) {
-  if (__builtin_expect(is_num(a) && is_num(b), 1))
-    return from_d(to_d(a) + to_d(b));
+static RT_COLD tsv add_slow(tsv a, tsv b) {
   if (is_str(a) || is_str(b))
     return from_str(str_concat(to_string(a), to_string(b)));
   return from_d(to_number(a) + to_number(b));
+}
+
+tsv tsllvm_rt_binary_add(tsv a, tsv b) {
+  if (__builtin_expect(is_num(a) && is_num(b), 1))
+    return from_d(to_d(a) + to_d(b));
+  return add_slow(a, b);
 }
 
 #define NUM_BINOP(name, expr)                                                  \
@@ -625,149 +665,181 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 }
 
 //===----------------------------------------------------------------------===//
-// console.log (Node.js util.format for primitives)
+// console.log
+//
+// Each call formats one line into a UTF-16 buffer (so surrogate pairs split
+// across format segments rejoin), encodes it once, and writes it immediately,
+// like Node.js.
 //===----------------------------------------------------------------------===//
 
 static tsv *log_args;
 static uint32_t log_len, log_cap;
+static uint16_t *line;
+static size_t line_len, line_cap;
 
-void tsllvm_rt_print_begin(void) { log_len = 0; }
-
-void tsllvm_rt_print_arg(tsv v) {
-  if (log_len == log_cap) {
-    log_cap = log_cap ? log_cap * 2 : 16;
-    log_args = realloc(log_args, log_cap * sizeof(tsv));
-    if (!log_args)
-      fatal_oom();
+static void put_units(const uint16_t *u, size_t n) {
+  if (line_len + n > line_cap) {
+    line_cap = (line_len + n) * 2 + 64;
+    line = xrealloc(line, line_cap * sizeof(uint16_t));
   }
-  log_args[log_len++] = v;
+  memcpy(line + line_len, u, n * sizeof(uint16_t));
+  line_len += n;
+}
+
+static void put_unit(uint16_t c) { put_units(&c, 1); }
+
+static void put_ascii(const char *s, size_t n) {
+  for (size_t i = 0; i < n; i++)
+    put_unit((uint8_t)s[i]);
+}
+
+static void put_cstr(const char *s) { put_ascii(s, strlen(s)); }
+static void put_str(tsstr *s) { put_units(s->units, s->len); }
+
+static void put_number_raw(double d) {
+  char buf[40];
+  put_ascii(buf, (size_t)num_format(d, buf));
 }
 
 /// util.inspect's formatNumber: like ToString but keeps the sign of -0.
-static void out_number(double d) {
-  if (d == 0 && signbit(d)) {
-    out_cstr("-0");
-    return;
-  }
-  char buf[40];
-  out_bytes(buf, (size_t)num_format(d, buf));
+static void put_number(double d) {
+  if (d == 0 && signbit(d))
+    put_cstr("-0");
+  else
+    put_number_raw(d);
 }
 
-/// util.inspect for a string: quoted, with escapes for control characters.
-static void out_inspect_string(tsstr *s) {
-  bool has_single = false, has_double = false, has_backtick = false;
-  for (uint32_t i = 0; i < s->len; i++) {
-    has_single |= s->units[i] == '\'';
-    has_double |= s->units[i] == '"';
-    has_backtick |= s->units[i] == '`';
+static bool is_lone_surrogate(const uint16_t *u, uint32_t n, uint32_t i) {
+  uint16_t c = u[i];
+  if (c >= 0xD800 && c <= 0xDBFF)
+    return !(i + 1 < n && u[i + 1] >= 0xDC00 && u[i + 1] <= 0xDFFF);
+  if (c >= 0xDC00 && c <= 0xDFFF)
+    return !(i > 0 && u[i - 1] >= 0xD800 && u[i - 1] <= 0xDBFF);
+  return false;
+}
+
+static bool contains_ascii(tsstr *s, const char *needle) {
+  size_t m = strlen(needle);
+  for (uint32_t i = 0; i + m <= s->len; i++) {
+    size_t j = 0;
+    while (j < m && s->units[i + j] == (uint8_t)needle[j])
+      j++;
+    if (j == m)
+      return true;
   }
-  char q = '\'';
-  if (has_single) {
-    if (!has_double)
-      q = '"';
-    else if (!has_backtick)
-      q = '`';
+  return false;
+}
+
+/// util.inspect for a string (Node's strEscape).
+static void put_inspect_string(tsstr *s) {
+  uint16_t quote = '\'';
+  if (contains_ascii(s, "'")) {
+    if (!contains_ascii(s, "\""))
+      quote = '"';
+    else if (!contains_ascii(s, "`") && !contains_ascii(s, "${"))
+      quote = '`';
   }
-  out_bytes(&q, 1);
+  put_unit(quote);
   for (uint32_t i = 0; i < s->len; i++) {
     uint16_t c = s->units[i];
-    char esc[8];
-    if (c == (uint16_t)q || c == '\\') {
-      esc[0] = '\\';
-      esc[1] = (char)c;
-      out_bytes(esc, 2);
-    } else if (c == '\n') {
-      out_cstr("\\n");
-    } else if (c == '\t') {
-      out_cstr("\\t");
-    } else if (c == '\r') {
-      out_cstr("\\r");
-    } else if (c == '\b') {
-      out_cstr("\\b");
-    } else if (c == '\f') {
-      out_cstr("\\f");
-    } else if (c == '\v') {
-      out_cstr("\\v");
-    } else if (c < 0x20 || c == 0x7F) {
-      snprintf(esc, sizeof esc, "\\x%02X", c);
-      out_cstr(esc);
+    char esc[12];
+    if (c == quote || c == '\\') {
+      put_unit('\\');
+      put_unit(c);
+    } else if (c < 0x20 || (c >= 0x7F && c <= 0x9F)) {
+      switch (c) {
+      case '\b':
+        put_cstr("\\b");
+        break;
+      case '\t':
+        put_cstr("\\t");
+        break;
+      case '\n':
+        put_cstr("\\n");
+        break;
+      case '\f':
+        put_cstr("\\f");
+        break;
+      case '\r':
+        put_cstr("\\r");
+        break;
+      default:
+        snprintf(esc, sizeof esc, "\\x%02X", c);
+        put_cstr(esc);
+      }
+    } else if (is_lone_surrogate(s->units, s->len, i)) {
+      snprintf(esc, sizeof esc, "\\u%04x", c);
+      put_cstr(esc);
     } else {
-      out_utf16(&c, 1);
+      put_unit(c);
     }
   }
-  out_bytes(&q, 1);
+  put_unit(quote);
 }
 
-static void out_inspect(tsv v) {
-  if (is_num(v)) {
-    out_number(to_d(v));
-  } else if (is_str(v)) {
-    out_inspect_string(as_str(v));
-  } else {
-    tsstr *s = to_string(v);
-    out_utf16(s->units, s->len);
-  }
+static void put_inspect(tsv v) {
+  if (is_num(v))
+    put_number(to_d(v));
+  else if (is_str(v))
+    put_inspect_string(as_str(v));
+  else
+    put_str(to_string(v));
 }
 
-static void out_json(tsv v) {
+/// JSON.stringify for primitives (QuoteJSONString for strings).
+static void put_json(tsv v) {
   if (is_num(v)) {
     double d = to_d(v);
     if (!isfinite(d))
-      out_cstr("null");
-    else {
-      char buf[40];
-      out_bytes(buf, (size_t)num_format(d, buf));
-    }
-  } else if (is_str(v)) {
-    tsstr *s = as_str(v);
-    out_cstr("\"");
-    for (uint32_t i = 0; i < s->len; i++) {
-      uint16_t c = s->units[i];
-      char esc[8];
-      switch (c) {
-      case '"':
-        out_cstr("\\\"");
-        break;
-      case '\\':
-        out_cstr("\\\\");
-        break;
-      case '\b':
-        out_cstr("\\b");
-        break;
-      case '\f':
-        out_cstr("\\f");
-        break;
-      case '\n':
-        out_cstr("\\n");
-        break;
-      case '\r':
-        out_cstr("\\r");
-        break;
-      case '\t':
-        out_cstr("\\t");
-        break;
-      default:
-        if (c < 0x20 ||
-            (c >= 0xD800 && c <= 0xDFFF &&
-             !(c <= 0xDBFF && i + 1 < s->len && s->units[i + 1] >= 0xDC00 &&
-               s->units[i + 1] <= 0xDFFF) &&
-             !(c >= 0xDC00 && i > 0 && s->units[i - 1] >= 0xD800 &&
-               s->units[i - 1] <= 0xDBFF))) {
-          snprintf(esc, sizeof esc, "\\u%04x", c);
-          out_cstr(esc);
-        } else {
-          out_utf16(&c, 1);
-        }
+      put_cstr("null");
+    else
+      put_number_raw(d);
+    return;
+  }
+  if (!is_str(v)) {
+    put_str(to_string(v));
+    return;
+  }
+  tsstr *s = as_str(v);
+  put_unit('"');
+  for (uint32_t i = 0; i < s->len; i++) {
+    uint16_t c = s->units[i];
+    char esc[8];
+    switch (c) {
+    case '"':
+      put_cstr("\\\"");
+      break;
+    case '\\':
+      put_cstr("\\\\");
+      break;
+    case '\b':
+      put_cstr("\\b");
+      break;
+    case '\f':
+      put_cstr("\\f");
+      break;
+    case '\n':
+      put_cstr("\\n");
+      break;
+    case '\r':
+      put_cstr("\\r");
+      break;
+    case '\t':
+      put_cstr("\\t");
+      break;
+    default:
+      if (c < 0x20 || is_lone_surrogate(s->units, s->len, i)) {
+        snprintf(esc, sizeof esc, "\\u%04x", c);
+        put_cstr(esc);
+      } else {
+        put_unit(c);
       }
     }
-    out_cstr("\"");
-  } else {
-    tsstr *s = to_string(v);
-    out_utf16(s->units, s->len);
   }
+  put_unit('"');
 }
 
-/// parseInt(string) with radix detection (only 0x/0X prefix).
+/// parseInt(string) without radix: 0x/0X selects 16, otherwise 10.
 static double parse_int(tsstr *s) {
   const uint16_t *u = s->units;
   uint32_t i = 0, n = s->len;
@@ -788,77 +860,86 @@ static double parse_int(tsstr *s) {
     return NAN;
   double d;
   if (radix == 10) {
-    // Decimal digits: round correctly via strtod.
-    char *buf = malloc(i - start + 1);
-    if (!buf)
-      fatal_oom();
-    for (uint32_t j = start; j < i; j++)
-      buf[j - start] = (char)u[j];
-    buf[i - start] = 0;
-    d = strtod(buf, NULL);
-    free(buf);
+    d = convert_decimal(u + start, u + i);
   } else {
     bool ok;
-    d = parse_radix(u + start, i - start, radix, &ok);
+    d = parse_pow2_radix(u + start, i - start, radix, &ok);
   }
   return neg ? -d : d;
 }
 
-/// parseFloat(string): longest StrDecimalLiteral prefix.
+/// parseFloat(string): the longest StrDecimalLiteral prefix.
 static double parse_float(tsstr *s) {
-  const uint16_t *u = s->units;
-  uint32_t i = 0, n = s->len;
-  while (i < n && is_js_ws(u[i]))
-    i++;
-  char buf[512];
-  uint32_t k = 0;
-  while (i < n && k + 1 < sizeof buf && u[i] < 0x80)
-    buf[k++] = (char)u[i++];
-  buf[k] = 0;
-  const char *p = buf;
-  bool neg = false;
-  if (*p == '+' || *p == '-')
-    neg = *p++ == '-';
-  if (strncmp(p, "Infinity", 8) == 0)
-    return neg ? -INFINITY : INFINITY;
-  const char *q = p;
-  bool digits = false;
-  while (*q >= '0' && *q <= '9')
-    q++, digits = true;
-  if (*q == '.') {
-    q++;
-    while (*q >= '0' && *q <= '9')
-      q++, digits = true;
-  }
-  if (!digits)
+  const uint16_t *b = s->units, *e = s->units + s->len;
+  while (b < e && is_js_ws(*b))
+    b++;
+  bool inf;
+  const uint16_t *q = scan_decimal(b, e, &inf);
+  if (q == b)
     return NAN;
-  if (*q == 'e' || *q == 'E') {
-    const char *r = q + 1;
-    if (*r == '+' || *r == '-')
-      r++;
-    if (*r >= '0' && *r <= '9') {
-      while (*r >= '0' && *r <= '9')
-        r++;
-      q = r;
+  if (inf)
+    return *b == '-' ? -INFINITY : INFINITY;
+  return convert_decimal(b, q);
+}
+
+static void put_plain(tsv v) {
+  if (is_str(v))
+    put_str(as_str(v));
+  else
+    put_inspect(v);
+}
+
+static void emit_line(void) {
+  // UTF-16 -> UTF-8; lone surrogates become U+FFFD like Node's encoder.
+  static char *bytes;
+  static size_t cap;
+  if (line_len * 3 + 1 > cap) {
+    cap = line_len * 3 + 64;
+    bytes = xrealloc(bytes, cap);
+  }
+  size_t k = 0;
+  for (size_t i = 0; i < line_len; i++) {
+    uint32_t c = line[i];
+    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < line_len &&
+        line[i + 1] >= 0xDC00 && line[i + 1] <= 0xDFFF) {
+      c = 0x10000 + ((c - 0xD800) << 10) + (line[i + 1] - 0xDC00);
+      i++;
+    } else if (c >= 0xD800 && c <= 0xDFFF) {
+      c = 0xFFFD;
+    }
+    if (c < 0x80) {
+      bytes[k++] = (char)c;
+    } else if (c < 0x800) {
+      bytes[k++] = (char)(0xC0 | (c >> 6));
+      bytes[k++] = (char)(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+      bytes[k++] = (char)(0xE0 | (c >> 12));
+      bytes[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+      bytes[k++] = (char)(0x80 | (c & 0x3F));
+    } else {
+      bytes[k++] = (char)(0xF0 | (c >> 18));
+      bytes[k++] = (char)(0x80 | ((c >> 12) & 0x3F));
+      bytes[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+      bytes[k++] = (char)(0x80 | (c & 0x3F));
     }
   }
-  char saved = *q;
-  *(char *)q = 0;
-  double d = strtod(buf, NULL);
-  *(char *)q = saved;
-  return d;
+  fwrite(bytes, 1, k, stdout);
+  fflush(stdout);
 }
 
-static void out_value_plain(tsv v) {
-  if (is_str(v)) {
-    tsstr *s = as_str(v);
-    out_utf16(s->units, s->len);
-  } else {
-    out_inspect(v);
+void tsllvm_rt_print_begin(void) { log_len = 0; }
+
+void tsllvm_rt_print_arg(tsv v) {
+  if (log_len == log_cap) {
+    log_cap = log_cap ? log_cap * 2 : 16;
+    log_args = xrealloc(log_args, log_cap * sizeof(tsv));
   }
+  log_args[log_len++] = v;
 }
 
+/// Node.js util.formatWithOptions for primitive arguments.
 void tsllvm_rt_print_end(void) {
+  line_len = 0;
   uint32_t a = 0;
   if (log_len > 1 && is_str(log_args[0])) {
     tsstr *f = as_str(log_args[0]);
@@ -879,53 +960,52 @@ void tsllvm_rt_print_end(void) {
         case 'o':
         case 'O':
         case 'c':
-          out_utf16(f->units + last, i - 1 - last);
+          put_units(f->units + last, i - 1 - last);
           arg = log_args[a++];
           if (c == 's') {
             if (is_num(arg))
-              out_number(to_d(arg));
-            else {
-              tsstr *s = to_string(arg);
-              out_utf16(s->units, s->len);
-            }
+              put_number(to_d(arg));
+            else
+              put_str(to_string(arg));
           } else if (c == 'd') {
-            out_number(to_number(arg));
+            put_number(to_number(arg));
           } else if (c == 'i') {
-            out_number(parse_int(to_string(arg)));
+            put_number(parse_int(to_string(arg)));
           } else if (c == 'f') {
-            out_number(parse_float(to_string(arg)));
+            put_number(parse_float(to_string(arg)));
           } else if (c == 'j') {
-            out_json(arg);
+            put_json(arg);
           } else if (c == 'o' || c == 'O') {
-            out_inspect(arg);
+            put_inspect(arg);
           }
           last = i + 1;
           break;
         case '%':
-          out_utf16(f->units + last, i - last);
+          put_units(f->units + last, i - last);
           last = i + 1;
           break;
         default:
           break;
         }
       } else if (c == '%') {
-        out_utf16(f->units + last, i - last);
+        put_units(f->units + last, i - last);
         last = i + 1;
       }
     }
-    out_utf16(f->units + last, f->len - last);
+    put_units(f->units + last, f->len - last);
     for (; a < log_len; a++) {
-      out_cstr(" ");
-      out_value_plain(log_args[a]);
+      put_unit(' ');
+      put_plain(log_args[a]);
     }
   } else {
     for (; a < log_len; a++) {
       if (a)
-        out_cstr(" ");
-      out_value_plain(log_args[a]);
+        put_unit(' ');
+      put_plain(log_args[a]);
     }
   }
-  out_cstr("\n");
+  put_unit('\n');
+  emit_line();
 }
 
 //===----------------------------------------------------------------------===//
@@ -936,6 +1016,6 @@ extern void tsjs_main(void);
 
 int main(void) {
   tsjs_main();
-  out_flush();
+  fflush(stdout);
   return 0;
 }

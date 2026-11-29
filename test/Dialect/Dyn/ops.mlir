@@ -41,7 +41,11 @@ func.func @ops(%a: !dyn.value) -> !dyn.value {
   dyn.print()
   // CHECK-NEXT: dyn.undefined
   %after = dyn.undefined
+  return %r : !dyn.value
+}
+
+// CHECK-LABEL: func.func @throws
+func.func @throws() {
   // CHECK: dyn.throw_error "TypeError", "boom"
   dyn.throw_error "TypeError", "boom"
-  return %r : !dyn.value
 }

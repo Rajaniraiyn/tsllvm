@@ -41,3 +41,10 @@ func.func @tsjs_main() {
 ^no:
   return
 }
+
+// CHECK-LABEL: llvm.func @throws()
+func.func @throws() {
+  // CHECK: llvm.call @tsllvm_rt_throw_error
+  // CHECK-NEXT: llvm.unreachable
+  dyn.throw_error "ReferenceError", "x is not defined"
+}

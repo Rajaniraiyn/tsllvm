@@ -293,6 +293,7 @@ struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
     Value mlen = rt.constI64(rw, loc, op.getMessage().size());
     rt.call(rw, loc, "tsllvm_rt_throw_error", rt.voidTy(),
             {kind, klen, msg, mlen});
+    LLVM::UnreachableOp::create(rw, loc);
     rw.eraseOp(op);
     return success();
   }

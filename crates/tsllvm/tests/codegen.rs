@@ -50,3 +50,34 @@ fn unsupported_is_reported_with_location() {
 fn syntax_errors_fail() {
     assert!(compile("let = ;").is_err());
 }
+
+#[test]
+fn host_globals_are_not_reported_missing() {
+    let e = compile("console.log(typeof Object);").unwrap_err();
+    assert!(e[0].contains("the global `Object`"), "{e:?}");
+    let e = compile("console.log(Math);").unwrap_err();
+    assert!(e[0].contains("the global `Math`"), "{e:?}");
+    assert!(
+        compile("console.log(typeof (notAGlobal));")
+            .unwrap()
+            .contains("\"undefined\"")
+    );
+}
+
+#[test]
+fn overloads_and_redeclarations() {
+    let m = tsllvm::compile_to_mlir(
+        Path::new("t.ts"),
+        "function f(x: number): number;\nfunction f(x: any) { return x; }\nconsole.log(f(1));",
+    )
+    .unwrap();
+    assert_eq!(m.matches("func.func @tsjs_f_").count(), 1, "{m}");
+    let m = compile("function g() { return 1; } function g() { return 2; } g();").unwrap();
+    assert_eq!(m.matches("func.func @tsjs_g_0(").count(), 1, "{m}");
+    assert!(m.contains("_shadowed"), "{m}");
+}
+
+#[test]
+fn labeled_if_is_a_break_target() {
+    assert!(compile("done: if (true) { break done; } console.log(1);").is_ok());
+}
