@@ -43,7 +43,7 @@ pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
     } else if mode.module {
         SourceType::mjs()
     } else {
-        SourceType::cjs()
+        SourceType::script()
     };
     let source_type = if is_ts {
         source_type.with_module(mode.module || source_type.is_module())
@@ -53,15 +53,15 @@ pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
 
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, text, source_type).parse();
-    let mut errors: Vec<String> = parsed.errors.iter().map(|e| e.to_string()).collect();
-    if !parsed.panicked {
+    let mut errors: Vec<String> = parsed.diagnostics.iter().map(|e| e.to_string()).collect();
+    if !parsed.fatal_error {
         let semantic = SemanticBuilder::new()
             .with_check_syntax_error(true)
             .build(&parsed.program);
-        errors.extend(semantic.errors.iter().map(|e| e.to_string()));
+        errors.extend(semantic.diagnostics.iter().map(|e| e.to_string()));
     }
     ParseOutcome {
-        ok: errors.is_empty() && !parsed.panicked,
+        ok: errors.is_empty() && !parsed.fatal_error,
         errors,
     }
 }
