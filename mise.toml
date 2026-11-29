@@ -14,6 +14,7 @@ rust = { version = "1.100.1", components = "clippy,rustfmt" }
 node = "26.13.1" # conformance oracle, and runs scripts/*.ts directly (type stripping)
 oxlint = "1.95.0"
 actionlint = "1.7.12"
+"npm:tsrs" = "7.1.0-beta.tsrs6" # optional TypeScript hint provider
 
 [tasks.build]
 description = "Build the compiler and tsllvm-opt (`ci` profile) into target/ci/"
@@ -65,7 +66,7 @@ run = "node scripts/test262-exec.ts"
 [tasks.difftest]
 description = "Compile tests/e2e natively and compare against Node.js at -O2 and -O0"
 depends = ["build"]
-run = ["node scripts/difftest.ts", "node scripts/difftest.ts --opt 0"]
+run = ["node scripts/difftest.ts --hints all", "node scripts/difftest.ts --hints all --opt 0"]
 
 [tasks.ci]
 description = "Everything CI runs"
@@ -75,8 +76,8 @@ depends = ["lint", "test", "test262", "test262:exec", "difftest:encodings"]
 description = "Compare both value encodings against Node.js at -O2 and -O0"
 depends = ["difftest"]
 run = [
-  "node scripts/difftest.ts --value-encoding jsc",
-  "node scripts/difftest.ts --value-encoding jsc --opt 0",
+  "node scripts/difftest.ts --hints all --value-encoding jsc",
+  "node scripts/difftest.ts --hints all --value-encoding jsc --opt 0",
 ]
 
 [tasks.bench]

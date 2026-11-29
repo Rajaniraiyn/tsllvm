@@ -38,6 +38,8 @@ jobs:
               - .cargo/**
               - mise.toml
               - mise.lock
+              - .mise/**
+              - bench/**
               - .clang-format
               - crates/**
               - runtime/**
@@ -97,7 +99,7 @@ jobs:
         run: sudo apt-get install -y -qq --no-install-recommends libc6-dev-arm64-cross
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          install_args: rust node
+          install_args: rust node npm:tsrs
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: compiler
@@ -112,6 +114,10 @@ jobs:
       - name: Differential tests vs Node.js
         if: ${{ !cancelled() }}
         run: mise run difftest:encodings
+      - name: Benchmark guarded subtraction
+        run: |
+          mise run bench -- --runs 7 --filter hinted-subtraction.js
+          cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
 
   test262-exec:
     needs: changes

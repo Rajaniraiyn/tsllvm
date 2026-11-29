@@ -113,6 +113,7 @@ pub(super) fn analyze<'a, 's>(
         bindings: HashMap::new(),
         globals: vec![],
         closures: c.closures,
+        hints: Default::default(),
     };
 
     for sym in scoping.symbol_ids() {

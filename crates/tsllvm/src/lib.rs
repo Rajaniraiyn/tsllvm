@@ -3,6 +3,7 @@
 pub mod codegen;
 #[cfg(feature = "backend")]
 pub mod driver;
+mod hints;
 
 use oxc_allocator::Allocator;
 use oxc_parser::{ParseOptions, Parser, ParserReturn};
@@ -97,6 +98,15 @@ pub fn line_col(source: &str, offset: u32) -> (usize, usize) {
 /// Compile a source file to `dyn` dialect MLIR text. Errors are rendered as
 /// `path:line:col: message`.
 pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
+    compile_to_mlir_impl(path, source, false)
+}
+
+/// Compile a disk-backed input, using the optional checker requested by TSLLVM_HINTS.
+pub fn compile_file_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
+    compile_to_mlir_impl(path, source, true)
+}
+
+fn compile_to_mlir_impl(path: &Path, source: &str, use_hints: bool) -> Result<String, Vec<String>> {
     let allocator = Allocator::default();
     let parsed = parse(&allocator, path, source, false);
     let at = |offset: u32, msg: &str| {
@@ -122,5 +132,11 @@ pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>>
         return Err(errors);
     }
     let scoping = semantic.semantic.scoping();
-    codegen::emit_module(&parsed.program, scoping).map_err(|e| vec![at(e.span.start, &e.message)])
+    let hints = if use_hints {
+        hints::Hints::for_file(path, source)
+    } else {
+        hints::Hints::Off
+    };
+    codegen::emit_module_with_hints(&parsed.program, scoping, hints)
+        .map_err(|e| vec![at(e.span.start, &e.message)])
 }

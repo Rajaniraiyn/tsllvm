@@ -64,9 +64,16 @@ def Dyn_BinaryOp : Dyn_Op<"binary"> {
   let summary = "A binary operator with full source-language semantics";
   // Coercions can run user code, so memory effects are unknown.
   let arguments = (ins Dyn_BinaryKindAttr:$kind, Dyn_ValueType:$lhs,
-                       Dyn_ValueType:$rhs);
+                       Dyn_ValueType:$rhs, OptionalAttr<Dyn_HintAttr>:$hint);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$kind $lhs `,` $rhs attr-dict";
+}
+
+def Dyn_TypeHintOp : Dyn_Op<"type_hint", [Pure]> {
+  let summary = "Identity carrying a source type prediction";
+  let arguments = (ins Dyn_ValueType:$value, Dyn_HintAttr:$hint);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$value attr-dict";
 }
 
 def Dyn_UnaryOp : Dyn_Op<"unary"> {
@@ -130,7 +137,8 @@ def Dyn_LoadOp : Dyn_Op<"load", [DeclareOpInterfaceMethods<PromotableMemOpInterf
 def Dyn_StoreOp : Dyn_Op<"store", [DeclareOpInterfaceMethods<PromotableMemOpInterface>]> {
   let summary = "Write a binding";
   let arguments = (ins Dyn_ValueType:$value,
-                       Arg<Dyn_RefType, "", [MemWrite<Dyn_BindingResource>]>:$ref);
+                       Arg<Dyn_RefType, "", [MemWrite<Dyn_BindingResource>]>:$ref,
+                       OptionalAttr<Dyn_HintAttr>:$hint);
   let assemblyFormat = "$value `,` $ref attr-dict";
 }
 

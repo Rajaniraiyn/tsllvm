@@ -13,7 +13,9 @@ use oxc_syntax::symbol::SymbolId;
 
 mod closures;
 mod exceptions;
+mod type_hints;
 
+use crate::hints::Hints;
 use closures::{Closures, FnInfo, FunctionNode};
 use exceptions::{Completion, ErrorFlow, Fact, Finally, Flow};
 
@@ -61,7 +63,17 @@ impl Binding {
 }
 
 pub fn emit_module<'a>(program: &'a Program<'a>, scoping: &Scoping) -> Result<String> {
-    closures::analyze(program, scoping)?.emit(program)
+    emit_module_with_hints(program, scoping, Hints::Off)
+}
+
+pub(crate) fn emit_module_with_hints<'a>(
+    program: &'a Program<'a>,
+    scoping: &Scoping,
+    hints: Hints,
+) -> Result<String> {
+    let mut module = closures::analyze(program, scoping)?;
+    module.hints = hints;
+    module.emit(program)
 }
 
 struct Module<'a, 's> {
@@ -71,6 +83,7 @@ struct Module<'a, 's> {
     bindings: HashMap<SymbolId, Binding>,
     globals: Vec<String>,
     closures: Closures,
+    hints: Hints,
 }
 
 fn sanitize(name: &str) -> String {
@@ -148,7 +161,7 @@ impl Module<'_, '_> {
                 }
                 match &p.pattern {
                     BindingPattern::BindingIdentifier(id) => {
-                        params.push(id.symbol_id.get().expect("semantic ran"));
+                        params.push((id.symbol_id.get().expect("semantic ran"), id.span));
                     }
                     _ => return unsupported(p.span, "destructuring parameters"),
                 }
@@ -197,9 +210,10 @@ impl Module<'_, '_> {
                 g.open_cell(sym, &u);
             }
             // With duplicate parameter names the last one wins.
-            if let Some(i) = params.iter().rposition(|p| *p == sym) {
+            if let Some(i) = params.iter().rposition(|&(param, _)| param == sym) {
+                let hint = g.hint_attr(params[i].1);
                 let slot = &g.locals[&sym];
-                g.line(format!("dyn.store %arg{i}, {slot}"));
+                g.line(format!("dyn.store %arg{i}, {slot}{hint}"));
                 g.flow.connect(Flow::Argument(idx, i), Flow::Binding(sym));
             } else if !lexical && !self.closures.declarations.contains_key(&sym) {
                 g.flow.seed(Flow::Binding(sym), Fact::Primitive);
@@ -380,7 +394,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         )
     }
     fn binary(&mut self, kind: &str, a: &str, b: &str) -> String {
-        let op = format!("dyn.binary {kind} {a}, {b}");
+        self.binary_with_hint(kind, a, b, "")
+    }
+
+    fn binary_with_hint(&mut self, kind: &str, a: &str, b: &str, hint: &str) -> String {
+        let op = format!("dyn.binary {kind} {a}, {b}{hint}");
         if kind != "add" {
             return self.bounded(op, 40);
         }
@@ -952,7 +970,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             Expression::StringLiteral(s) => Ok(self.string(s.value.as_bytes())),
             Expression::BooleanLiteral(b) => Ok(self.bounded(format!("dyn.bool {}", b.value), 5)),
             Expression::NullLiteral(_) => Ok(self.bounded("dyn.null".into(), 4)),
-            Expression::Identifier(id) => self.read_ident(id),
+            Expression::Identifier(id) => {
+                let value = self.read_ident(id)?;
+                Ok(self.hint_value(value, id.span))
+            }
             Expression::ParenthesizedExpression(p) => self.expr(&p.expression),
             Expression::TSAsExpression(t) => self.expr(&t.expression),
             Expression::TSSatisfiesExpression(t) => self.expr(&t.expression),
@@ -995,7 +1016,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 };
                 let l = self.expr(&b.left)?;
                 let r = self.expr(&b.right)?;
-                Ok(self.binary(kind, &l, &r))
+                let hint = self.binary_hint(kind, &b.left, &b.right);
+                Ok(self.binary_with_hint(kind, &l, &r, hint))
             }
             Expression::LogicalExpression(l) => {
                 let lhs = self.expr(&l.left)?;
@@ -1039,7 +1061,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(if u.prefix { new } else { old })
             }
             Expression::AssignmentExpression(a) => self.assign(a),
-            Expression::CallExpression(c) => self.call(c),
+            Expression::CallExpression(c) => {
+                let value = self.call(c)?;
+                Ok(self.hint_value(value, c.span))
+            }
             Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_) => {
                 self.named_expr(e, "")
             }
