@@ -31,6 +31,7 @@ tsllvm run script.js                                  # (now) build to a temp ex
 | `-Xmlir <flag>` | MLIR options, e.g. `--mlir-print-ir-after-all`, `--mlir-timing` |
 | `-Xllvm <flag>` | LLVM `cl::opt`s, e.g. `-inline-threshold=500` |
 | `-C target-cpu=…`, `-C target-feature=+avx2,…`, `--target <triple>` | code generation |
+| `-C value-encoding=nanbox\|jsc` | (now) boxed value layout. Defaults to `nanbox` |
 | `-C relocation-model=pic\|static`, `-C code-model=…` | object format |
 | `--print=passes\|ir-stats\|layout` | introspection |
 | `--time-passes`, `--remarks=inline,…` | profiling the compiler and optimizer remarks |
