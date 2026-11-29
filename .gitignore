@@ -1,10 +1,5 @@
-/build*/
 /target/
 /out/
-__pycache__/
-*.pyc
-.venv/
 /third_party/test262/
 .cache/
-compile_commands.json
 .DS_Store

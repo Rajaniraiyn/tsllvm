@@ -1,0 +1,16 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+description = "tsllvm conformance and differential test runners"
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Front end only: test262's parse phase needs no LLVM.
+tsllvm = { path = "../tsllvm", default-features = false }
+serde_json.workspace = true
+
+[lints]
+workspace = true

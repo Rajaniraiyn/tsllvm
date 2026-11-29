@@ -1,5 +1,5 @@
 name: Setup LLVM/MLIR
-description: Install LLVM, MLIR, clang and lld from apt.llvm.org, caching the .deb files.
+description: Install LLVM/MLIR 23 development packages from apt.llvm.org, caching the .deb files.
 inputs:
   version:
     description: LLVM major version
@@ -12,7 +12,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/llvm-debs
-        key: llvm-debs-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-v1
+        key: llvm-debs-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-v2
     - name: Install packages
       shell: bash
       env:
@@ -23,11 +23,10 @@ runs:
         curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
         echo "deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-$V main" | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
         mkdir -p ~/llvm-debs/partial
-        sudo apt-get update -qq
+        sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/llvm.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
         sudo apt-get install -y -qq --no-install-recommends \
           -o Dir::Cache::archives="$HOME/llvm-debs" -o APT::Keep-Downloaded-Packages=true \
-          "llvm-$V-dev" "llvm-$V-tools" "libmlir-$V-dev" "mlir-$V-tools" \
-          "clang-$V" "lld-$V" "clang-format-$V"
+          "llvm-$V-dev" "llvm-$V-tools" "libmlir-$V-dev" "mlir-$V-tools" "clang-$V" "clang-format-$V"
         sudo chown -R "$USER" ~/llvm-debs
         echo "/usr/lib/llvm-$V/bin" >> "$GITHUB_PATH"
-        echo "MLIR_DIR=/usr/lib/llvm-$V/lib/cmake/mlir" >> "$GITHUB_ENV"
+        echo "LLVM_CONFIG=/usr/lib/llvm-$V/bin/llvm-config" >> "$GITHUB_ENV"

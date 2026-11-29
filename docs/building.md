@@ -1,34 +1,60 @@
 # Building
 
-Toolchains are pinned in `mise.toml` and installed per project. Nothing is installed globally.
+There's one build system (Cargo) and one external dependency (LLVM/MLIR 23).
+
+| Piece | Language | Built by |
+|---|---|---|
+| Front end, driver, test runners (`crates/tsllvm`, `crates/xtask`) | Rust | Cargo |
+| MLIR dialect, lowering, LLVM codegen (`crates/tsllvm-backend/cpp`) | C++ | `crates/tsllvm-backend/build.rs` (mlir-tblgen + `cc`), links `libMLIR.so`/`libLLVM.so` |
+| Runtime (`runtime/`) | C | the same build script compiles it to LLVM bitcode with clang and embeds it in the binary |
+
+Compiling a JS program runs entirely in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the runtime bitcode → internalize → `-O2` → object. The only external tool is the system C compiler driver (`cc`, or `TSLLVM_CC`), used as the linker.
+
+## Setup
 
 ```sh
-mise install          # cmake, ninja, ccache, python, uv, node, rust, lit, actionlint
-mise run build        # configure + build
-mise run test         # lit tests
+# LLVM/MLIR 23 (Debian/Ubuntu; CI does exactly this, see .github/actions/setup-llvm)
+sudo apt install llvm-23-dev llvm-23-tools libmlir-23-dev mlir-23-tools clang-23 clang-format-23
+mise install            # Rust 1.100.1, Node 26 (the oracle), actionlint; checksums pinned in mise.lock
 ```
 
-mise doesn't package LLVM/MLIR, so install LLVM 23+ with MLIR development files separately:
+On other systems, set `LLVM_CONFIG` to an LLVM 23+ `llvm-config` built with MLIR (`libMLIR.so`).
 
-- Debian/Ubuntu: `apt.llvm.org` packages `llvm-23-dev llvm-23-tools libmlir-23-dev mlir-23-tools clang-23 lld-23` (this is what CI uses, see `.github/actions/setup-llvm`).
-- Elsewhere: point `MLIR_DIR` at an LLVM 23+ install's `lib/cmake/mlir`.
+## Tasks
+
+CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
+
+| | |
+|---|---|
+| `mise run ci` | everything CI runs |
+| `mise run build` | build the compiler (`target/ci/tsllvm`) |
+| `mise run test` | unit tests, the MLIR FileCheck suite, codegen tests |
+| `mise run test262` | test262 parse-phase conformance (front end only; doesn't need LLVM) |
+| `mise run difftest` | compile `tests/e2e` and compare against Node at -O2 and -O0 |
+| `mise run lint` / `mise run fmt` | rustfmt, clang-format-23, clippy |
+
+`cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
 
 ## CI
 
-Day-to-day building and testing happen in GitHub Actions on pull requests. `.github/workflows/ci.yml`:
+`.github/workflows/ci.yml` runs three jobs in parallel. `ci-ok` is the single required check.
 
-- A `changes` job filters by path, and only the affected component jobs run.
-- `ci-ok` is the only required status check, and it passes when every job it depends on succeeded or was skipped.
-- Pushing to a PR cancels its in-flight runs. ccache and the LLVM `.deb` files are cached. Only `main` writes the ccache, and PRs restore from it.
-- Every third-party action is pinned to a commit SHA.
-- Target: under 5 minutes per PR job, under 1 minute when it's a cache hit or the job is skipped.
+- `frontend`: no LLVM. Runs fmt, clippy, unit tests and test262.
+- `compiler`: installs LLVM 23 from apt.llvm.org (the .debs are cached). Runs clang-format, clippy, the FileCheck suite and the difftests against Node.
+- `workflows`: runs actionlint when `.github/` changes.
 
-## Cross-compilation
+Only `main` writes the build caches, and every third-party action is pinned to a commit SHA. Changes that touch only docs or research skip everything except `ci-ok`.
 
-`tsllvm build x.js -o x --target <zig-triple>` builds for another OS or architecture, for example `aarch64-linux-musl`, `riscv64-linux-musl`, `x86_64-macos`, `aarch64-macos` or `x86_64-windows-gnu`.
+## Why Node and not Bun as the oracle
 
-LLVM 23 does all the code generation. The program and the runtime are merged into one module, internalized and optimized together, then emitted as a single object. Zig (pinned in `mise.toml`) is used for just two things: it provides the target's libc headers through its preprocessor, and it links the final executable against the target's libc. CI compiles every e2e program for musl x86-64, aarch64 and riscv64, runs them under qemu, and checks the output against Node. It also cross-links for macOS and Windows.
+The difftests compare against **Node.js**, because Node is the behavior tsllvm promises to match. On our own fixtures, Bun 1.4.5 departs from both ECMA-262 and Node:
 
-### Why the MLIR plugin still builds with CMake
+- It rejects `function f(a, a) {}` in sloppy mode at parse time. The spec allows it.
+- It reports `const c = 1; c = 2;` as an early error. Per the spec and in Node it's a runtime TypeError, so `console.log` output before that line never appears.
+- Its `util.format` differs for `%i`, `%f`, `%o` and `%d` with `-0`.
 
-The `tsllvm-opt` C++ code links against prebuilt LLVM/MLIR 23 libraries, which are built against libstdc++. `zig c++` always uses its bundled libc++, and the two C++ ABIs can't be mixed in one binary. Building the MLIR code with Zig would mean building all of LLVM/MLIR from source with Zig, which takes hours per cold CI run. MLIR's TableGen integration also ships as CMake modules (`AddMLIR`). The C++ surface is deliberately tiny (dialect definitions and passes), so CMake stays at that one boundary, and everything else (the Rust driver, runtime and cross toolchain) avoids it.
+Bun would make a good second target to diff against later, as a compatibility report. It can't be the source of truth.
+
+## Toolchain policy
+
+The toolchain is frozen at Rust 1.100.1, LLVM/MLIR 23 and Node 26. Upgrades are deliberate PRs that change one pin at a time.
