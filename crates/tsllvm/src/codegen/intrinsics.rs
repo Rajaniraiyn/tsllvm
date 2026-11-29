@@ -6,7 +6,7 @@ use super::math::{MathMethod, math_method, numeric_global};
 use super::*;
 
 use crate::modules::builtins::{
-    Constructor, Intrinsic, console_method, global_constructor, global_namespace,
+    Constructor, Intrinsic, console_method, global_constructor, global_method, global_namespace,
 };
 
 pub(super) fn realm_binding(name: &str) -> bool {
@@ -18,25 +18,24 @@ pub(super) fn realm_binding(name: &str) -> bool {
         || global_namespace(name)
 }
 
-fn console_member<'a, 'b>(
+fn global_member<'a, 'b>(
     call: &'b CallExpression<'a>,
     scoping: &Scoping,
-) -> Option<&'b StaticMemberExpression<'a>> {
+) -> Option<(&'b str, &'b str)> {
     let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
         return None;
     };
     let Expression::Identifier(object) = unwrap(&member.object) else {
         return None;
     };
-    (object.name == "console"
-        && object
-            .reference_id
-            .get()
-            .and_then(|reference| scoping.get_reference(reference).symbol_id())
-            .is_none()
+    (object
+        .reference_id
+        .get()
+        .and_then(|reference| scoping.get_reference(reference).symbol_id())
+        .is_none()
         && !member.optional
         && !call.optional)
-        .then_some(member)
+        .then_some((object.name.as_str(), member.property.name.as_str()))
 }
 
 fn constructor_callee<'a>(
@@ -62,6 +61,7 @@ enum RegisteredCall<'a> {
     Console(&'a str, Intrinsic),
     Math(MathMethod<'static>),
     Constructor(&'a str, Constructor),
+    Namespace(&'a str, &'a str, usize),
 }
 
 /// Unobserved console identities cannot be reached through a property store.
@@ -95,8 +95,10 @@ pub(crate) fn observes_realm(
                 && matches!(unwrap(&member.object), Expression::CallExpression(require)
                     if (self.is_console_require)(require.span)));
             if direct_console_require
-                || console_member(call, self.scoping).is_some()
                 || math_method(call, self.scoping).is_some()
+                || global_member(call, self.scoping).is_some_and(|(owner, name)| {
+                    owner == "console" || global_method(owner, name).is_some()
+                })
                 || (!call.optional && constructor_callee(&call.callee, self.scoping).is_some())
             {
                 self.visit_arguments(&call.arguments);
@@ -190,7 +192,6 @@ impl FnGen<'_, '_, '_> {
         ));
         let fact = match name {
             "BigInt" => Fact::BigIntConstructor,
-            "JSON" => Fact::Json,
             "globalThis" | "global" => Fact::RealmGlobal,
             _ => return value,
         };
@@ -205,14 +206,19 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn call_registered(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
-        let target = if let Some(member) = console_member(call, self.m.scoping) {
-            let name = member.property.name.as_str();
-            let Some(intrinsic) = console_method(name) else {
-                return unsupported(call.span, &format!("console.{name}"));
-            };
-            RegisteredCall::Console(name, intrinsic)
-        } else if let Some(method) = math_method(call, self.m.scoping) {
+        let target = if let Some(method) = math_method(call, self.m.scoping) {
             RegisteredCall::Math(method)
+        } else if let Some((owner, name)) = global_member(call, self.m.scoping) {
+            if owner == "console" {
+                let Some(intrinsic) = console_method(name) else {
+                    return unsupported(call.span, &format!("console.{name}"));
+                };
+                RegisteredCall::Console(name, intrinsic)
+            } else if let Some(id) = global_method(owner, name) {
+                RegisteredCall::Namespace(owner, name, id)
+            } else {
+                return Ok(None);
+            }
         } else if let Some((name, constructor)) = constructor_callee(&call.callee, self.m.scoping) {
             RegisteredCall::Constructor(name, constructor)
         } else {
@@ -254,6 +260,7 @@ impl FnGen<'_, '_, '_> {
             RegisteredCall::Console(name, console) => ("console", Some(name), console.id),
             RegisteredCall::Math(method) => ("Math", Some(method.name), method.id),
             RegisteredCall::Constructor(name, constructor) => (name, None, constructor.id),
+            RegisteredCall::Namespace(owner, name, id) => (owner, Some(name), id),
         };
         let fast_call = |g: &mut Self, args: &[String]| match target {
             RegisteredCall::Console(_, method) => {
@@ -276,9 +283,15 @@ impl FnGen<'_, '_, '_> {
                 }
                 Ok(value)
             }
+            RegisteredCall::Namespace(_, _, _) => Ok(g.native_intrinsic_call(id, args)),
         };
 
         if !self.observes_realm {
+            if let RegisteredCall::Namespace("JSON", name, _) = target
+                && let Some(result) = self.specialize_json(name, arguments)?
+            {
+                return Ok(result);
+            }
             let args = self.call_arguments(arguments)?;
             return fast_call(self, &args);
         }

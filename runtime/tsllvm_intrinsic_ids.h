@@ -7,6 +7,9 @@ enum intrinsic_id {
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   INTR_##name,
 #define MATH_METHOD(name, arity, policy, entry, llvm) INTR_Math_##name,
+#define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
+  INTR_##owner##_##name,
+#define INTERNAL(name, handler) INTR_##name,
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
@@ -14,6 +17,8 @@ enum intrinsic_id {
 #undef WELL_KNOWN
 #undef ALIAS
 #undef METHOD
+#undef INTERNAL
+#undef GLOBAL_METHOD
 #undef MATH_METHOD
 #undef CONSTRUCTOR
 #undef CONSOLE

@@ -365,6 +365,14 @@ fn runtime_bitcode(
         &scratch.dir.join("tsllvm_ordered_hash.h"),
         include_str!("../../../runtime/tsllvm_ordered_hash.h"),
     )?;
+    write(
+        &scratch.dir.join("tsllvm_json.c"),
+        include_str!("../../../runtime/tsllvm_json.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_json_stringify.c"),
+        include_str!("../../../runtime/tsllvm_json_stringify.c"),
+    )?;
     write(&source, include_str!("../../../runtime/tsllvm_rt.c"))?;
     write(
         &scratch.dir.join("tsllvm_bigint.c"),
@@ -373,10 +381,6 @@ fn runtime_bitcode(
     write(
         &scratch.dir.join("tsllvm_bigint_builtins.c"),
         include_str!("../../../runtime/tsllvm_bigint_builtins.c"),
-    )?;
-    write(
-        &scratch.dir.join("tsllvm_json.c"),
-        include_str!("../../../runtime/tsllvm_json.c"),
     )?;
     write(
         &scratch.dir.join("tsllvm_binary.h"),

@@ -67,7 +67,6 @@ fn unsupported_is_reported_with_location() {
             "Object(1n).toLocaleString();",
             "BigInt.prototype.toLocaleString (Intl)",
         ),
-        ("const ns = globalThis.JSON; ns.parse('[]');", "JSON.parse"),
         ("console.trace('message');", "console.trace"),
         ("console.time();", "console.time"),
         ("console.timeLog();", "console.timeLog"),
@@ -260,4 +259,17 @@ fn regexp_reports_unbounded_constructor_patterns() {
         let error = compile(source).unwrap_err();
         assert!(error[0].contains(construct), "{error:?}");
     }
+}
+
+#[test]
+fn json_specialization_preserves_allocations_on_mutable_escape() {
+    let mlir = compile(
+        r#"const x = [1]; console.log(JSON.stringify({z: x, 3: false}), JSON.parse("1.25"), JSON.parse('[1,2]')[0]);"#,
+    )
+    .unwrap();
+    assert_eq!(mlir.matches("dyn.intrinsic.call ").count(), 1, "{mlir}");
+    assert!(!mlir.contains("dyn.object.new"), "{mlir}");
+    assert!(mlir.contains("dyn.number 0x3FF4000000000000"), "{mlir}");
+    let mlir = compile(r#"let x = JSON.parse('{"x":1}'); x.x = 2; console.log(x.x);"#).unwrap();
+    assert!(mlir.contains("dyn.intrinsic.call "), "{mlir}");
 }

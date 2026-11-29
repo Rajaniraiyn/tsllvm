@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use crate::modules::builtins::REGISTRY;
+use crate::modules::builtins::{REGISTRY, dispatch_entries};
 
 use super::*;
 
@@ -28,28 +28,15 @@ impl MathMethod<'_> {
 fn math_methods() -> &'static HashMap<&'static str, MathMethod<'static>> {
     static METHODS: OnceLock<HashMap<&str, MathMethod<'_>>> = OnceLock::new();
     METHODS.get_or_init(|| {
-        let base = REGISTRY
-            .lines()
-            .filter(|line| line.starts_with("CONSOLE(") || line.starts_with("CONSTRUCTOR("))
-            .count();
-        REGISTRY
-            .lines()
-            .filter_map(|line| line.strip_prefix("MATH_METHOD(")?.strip_suffix(')'))
-            .enumerate()
-            .map(|(index, entry)| {
+        dispatch_entries()
+            .filter_map(|(id, line)| {
+                let entry = line.strip_prefix("MATH_METHOD(")?.strip_suffix(')')?;
                 let mut fields = entry.split(", ");
                 let name = fields.next().expect("Math method name");
                 let length = fields.next().expect("Math method length");
                 let policy = fields.next().expect("Math argument policy");
                 let arity = (policy != "Variadic").then(|| length.parse().expect("Math arity"));
-                (
-                    name,
-                    MathMethod {
-                        name,
-                        id: base + index,
-                        arity,
-                    },
-                )
+                Some((name, MathMethod { name, id, arity }))
             })
             .collect()
     })

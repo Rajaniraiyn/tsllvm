@@ -78,6 +78,7 @@ typedef struct {
   bool module_namespace;
   bool arguments;
   bool nonextensible;
+  bool raw_json;
 } tsproperties;
 
 typedef struct {
@@ -1192,7 +1193,10 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_math.c"
 
 #include "tsllvm_console.inc"
+
+#ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_json.c"
+#include "tsllvm_json_stringify.c"
 
 #include "tsllvm_intrinsics.inc"
 
@@ -1200,7 +1204,6 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 // Uncaught exceptions
 //===----------------------------------------------------------------------===//
 
-#ifndef TSLLVM_CONSOLE_COMPILER
 RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
   tsv value = tsllvm_rt_take_exception();
   CONSOLE_LINE(line);

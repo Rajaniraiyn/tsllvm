@@ -58,10 +58,8 @@ pub(crate) struct Builtin {
 fn console_module() -> &'static Builtin {
     static MODULE: OnceLock<Builtin> = OnceLock::new();
     MODULE.get_or_init(|| Builtin {
-        exports: REGISTRY
-            .lines()
-            .filter_map(|line| line.strip_prefix("CONSOLE(")?.strip_suffix(')'))
-            .enumerate()
+        exports: dispatch_entries()
+            .filter_map(|(id, line)| Some((id, line.strip_prefix("CONSOLE(")?.strip_suffix(')')?)))
             .map(|(id, entry)| {
                 let mut fields = entry.split(", ");
                 let name = fields.next().expect("intrinsic name");
@@ -95,17 +93,14 @@ pub(crate) struct Constructor {
 }
 
 pub(crate) fn global_constructor(name: &str) -> Option<Constructor> {
-    REGISTRY
-        .lines()
-        .filter_map(|line| line.strip_prefix("CONSTRUCTOR(")?.strip_suffix(')'))
-        .enumerate()
-        .find_map(|(index, entry)| {
-            let (binding, _) = entry.split_once(',')?;
-            (binding == name).then(|| Constructor {
-                id: console_module().exports.len() + index,
-                needs_compiled_matcher: entry.ends_with(", CompiledMatcher"),
-            })
+    dispatch_entries().find_map(|(id, line)| {
+        let entry = line.strip_prefix("CONSTRUCTOR(")?.strip_suffix(')')?;
+        let (binding, _) = entry.split_once(',')?;
+        (binding == name).then(|| Constructor {
+            id,
+            needs_compiled_matcher: entry.ends_with(", CompiledMatcher"),
         })
+    })
 }
 
 pub(crate) fn global_namespace(name: &str) -> bool {
@@ -113,6 +108,39 @@ pub(crate) fn global_namespace(name: &str) -> bool {
         .lines()
         .filter_map(|line| line.strip_prefix("NAMESPACE(")?.strip_suffix(')'))
         .any(|binding| binding == name)
+}
+
+pub(crate) fn dispatch_entries() -> impl Iterator<Item = (usize, &'static str)> {
+    REGISTRY
+        .lines()
+        .filter(|line| {
+            [
+                "CONSOLE(",
+                "CONSTRUCTOR(",
+                "MATH_METHOD(",
+                "GLOBAL_METHOD(",
+                "INTERNAL(",
+            ]
+            .iter()
+            .any(|prefix| line.starts_with(prefix))
+        })
+        .enumerate()
+}
+
+pub(crate) fn global_method(owner: &str, name: &str) -> Option<usize> {
+    dispatch_entries().find_map(|(id, line)| {
+        let mut fields = line.strip_prefix("GLOBAL_METHOD(")?.split(", ");
+        (fields.next()? == owner && fields.next()? == name).then_some(id)
+    })
+}
+
+pub(crate) fn internal_intrinsic(name: &str) -> usize {
+    dispatch_entries()
+        .find_map(|(id, line)| {
+            let (entry, _) = line.strip_prefix("INTERNAL(")?.split_once(',')?;
+            (entry == name).then_some(id)
+        })
+        .expect("internal intrinsic is registered")
 }
 
 pub(super) fn lookup(name: &str) -> Option<&'static Builtin> {
