@@ -134,7 +134,7 @@ fn uncaught_primitive_reports_value_on_stderr() {
     use std::process::Command;
     use tsllvm::driver::{BuildOptions, Scratch, build};
 
-    let scratch = Scratch::new(None).unwrap();
+    let scratch = Scratch::new().unwrap();
     let input = scratch.dir.join("uncaught.js");
     let output = scratch.dir.join("uncaught");
     std::fs::write(
