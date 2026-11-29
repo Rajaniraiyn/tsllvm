@@ -453,7 +453,7 @@ static tsv array_from(tsv self __attribute__((unused)), tsv receiver,
   uint64_t index = 0;
   for (; iterable || index < length; index++) {
     if (index == MAX_SAFE_LENGTH) {
-      type_error("Invalid array length");
+      type_error("Array.from iterator exceeded the maximum safe integer");
       return iterator_close_throw(&record, tsllvm_rt_take_exception());
     }
     tsv value = iterable ? iterator_step(&record, true)

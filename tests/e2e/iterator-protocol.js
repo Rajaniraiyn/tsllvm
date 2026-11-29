@@ -90,3 +90,8 @@ function iterateArguments(first) {
   return [...arguments];
 }
 console.log(iterateArguments(1, 2));
+
+const matches = "aba".matchAll(/a/g);
+const commonIteratorPrototype = iterator => Object.getPrototypeOf(Object.getPrototypeOf(iterator));
+console.log("shared prototype", commonIteratorPrototype(matches) === commonIteratorPrototype([].values()));
+console.log([...matches].map(match => match.index));
