@@ -14,7 +14,10 @@ pub(super) fn error_kind(name: &str) -> Option<usize> {
 
 impl FnInfo<'_> {
     pub(super) fn takes_receiver(&self) -> bool {
-        self.uses_this && matches!(self.node, FunctionNode::Ordinary(_))
+        self.uses_this
+            && !self.lexical_function()
+            && !self.class.derived
+            && !matches!(self.node, FunctionNode::Script)
     }
 
     pub(super) fn captures_this(&self) -> bool {
@@ -81,6 +84,12 @@ impl FnGen<'_, '_, '_> {
             };
             let infer_name = !proto && anonymous;
             let value = self.expr(&prop.value)?;
+            if (prop.method || prop.kind != PropertyKind::Init)
+                && let Some(&target) = self.m.closures.expressions.get(&prop.value.span().start)
+                && self.m.fns[target].class.home
+            {
+                self.line(format!("dyn.home.set {value}, {object}"));
+            }
             if mode == 0 {
                 self.record_property_write(&object, &key, &value);
             } else if mode == 2 {
@@ -109,30 +118,38 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn member_reference(
         &mut self,
         member: &MemberExpression<'_>,
-    ) -> Result<(String, String)> {
+    ) -> Result<PropertyReference> {
         match member {
             MemberExpression::StaticMemberExpression(m) if !m.optional => {
+                let name = m.property.name.as_js_str().as_bytes();
+                if matches!(m.object, Expression::Super(_)) {
+                    return self.super_reference(m.span, None, name);
+                }
                 if let Some(reference) =
                     self.commonjs_module_member(&m.object, m.property.name.as_str(), m.span)?
                 {
-                    return Ok(reference);
+                    return Ok(PropertyReference::ordinary(reference.0, reference.1));
                 }
                 let receiver = self.expr(&m.object)?;
-                let key = self.string(m.property.name.as_js_str().as_bytes());
-                Ok((receiver, key))
+                let key = self.string(name);
+                Ok(PropertyReference::ordinary(receiver, key))
             }
             MemberExpression::ComputedMemberExpression(m) if !m.optional => {
+                if matches!(m.object, Expression::Super(_)) {
+                    return self.super_reference(m.span, Some(&m.expression), b"");
+                }
                 if let Expression::StringLiteral(key) = unwrap(&m.expression)
                     && let Some(name) = key.value.as_str()
                     && let Some(reference) = self.commonjs_module_member(&m.object, name, m.span)?
                 {
-                    return Ok(reference);
+                    return Ok(PropertyReference::ordinary(reference.0, reference.1));
                 }
                 let receiver = self.expr(&m.object)?;
                 let key = self.expr(&m.expression)?;
-                Ok((receiver, key))
+                Ok(PropertyReference::ordinary(receiver, key))
             }
-            _ => unsupported(member.span(), "optional or private property access"),
+            MemberExpression::PrivateFieldExpression(m) if !m.optional => self.private_reference(m),
+            _ => unsupported(member.span(), "optional property access"),
         }
     }
 
@@ -157,8 +174,8 @@ impl FnGen<'_, '_, '_> {
         );
     }
 
-    fn object_set(&mut self, receiver: &str, key: &str, value: &str) -> String {
-        let strict = u8::from(self.m.is_strict(self.idx));
+    pub(super) fn object_set(&mut self, receiver: &str, key: &str, value: &str) -> String {
+        let strict = u8::from(self.strict());
         self.record_property_write(receiver, key, value);
         let result = self.checked_object_op(format!(
             "dyn.object.set {receiver}, {key}, {value}, {strict}"
@@ -174,12 +191,12 @@ impl FnGen<'_, '_, '_> {
         op: AssignmentOperator,
         right: &Expression<'_>,
     ) -> Result<String> {
-        let (receiver, key) = self.member_reference(member)?;
+        let reference = self.member_reference(member)?;
         if op == AssignmentOperator::Assign {
             let value = self.expr(right)?;
-            return Ok(self.object_set(&receiver, &key, &value));
+            return Ok(self.set_reference(&reference, &value));
         }
-        let old = self.object_get(&receiver, &key, member.span());
+        let old = self.get_reference(&reference, member.span());
         let kind = match op {
             AssignmentOperator::LogicalAnd => Some(LogicalOperator::And),
             AssignmentOperator::LogicalOr => Some(LogicalOperator::Or),
@@ -189,7 +206,7 @@ impl FnGen<'_, '_, '_> {
         if let Some(kind) = kind {
             return self.short_circuit(kind, &old, |g| {
                 let value = g.expr(right)?;
-                Ok(g.object_set(&receiver, &key, &value))
+                Ok(g.set_reference(&reference, &value))
             });
         }
         let kind = match op {
@@ -209,7 +226,7 @@ impl FnGen<'_, '_, '_> {
         };
         let rhs = self.expr(right)?;
         let value = self.binary(kind, &old, &rhs);
-        Ok(self.object_set(&receiver, &key, &value))
+        Ok(self.set_reference(&reference, &value))
     }
 
     pub(super) fn update_property(
@@ -218,8 +235,8 @@ impl FnGen<'_, '_, '_> {
         op: UpdateOperator,
         prefix: bool,
     ) -> Result<String> {
-        let (receiver, key) = self.member_reference(member)?;
-        let current = self.object_get(&receiver, &key, member.span());
+        let reference = self.member_reference(member)?;
+        let current = self.get_reference(&reference, member.span());
         let old = self.unary("tonumeric", &current);
         let one = self.number(1.0);
         let kind = if op == UpdateOperator::Increment {
@@ -228,18 +245,15 @@ impl FnGen<'_, '_, '_> {
             "sub"
         };
         let new = self.binary(kind, &old, &one);
-        self.object_set(&receiver, &key, &new);
+        self.set_reference(&reference, &new);
         Ok(if prefix { new } else { old })
     }
 
     pub(super) fn delete(&mut self, operand: &Expression<'_>) -> Result<String> {
         let operand = unwrap(operand);
         if let Some(member) = operand.as_member_expression() {
-            let (receiver, key) = self.member_reference(member)?;
-            let strict = u8::from(self.m.is_strict(self.idx));
-            return Ok(
-                self.checked_object_op(format!("dyn.object.delete {receiver}, {key}, {strict}"))
-            );
+            let reference = self.member_reference(member)?;
+            return Ok(self.delete_reference(&reference));
         }
         let deleted = if let Expression::Identifier(id) = operand {
             if self.symbol(id).is_none() && is_host_global(id.name.as_str()) {
@@ -360,8 +374,8 @@ impl FnGen<'_, '_, '_> {
         } else if let ForStatementLeft::AssignmentTargetIdentifier(id) = &node.left {
             self.write_ident(id, &key)?;
         } else if let Some(member) = node.left.as_member_expression() {
-            let (receiver, property) = self.member_reference(member)?;
-            self.object_set(&receiver, &property, &key);
+            let reference = self.member_reference(member)?;
+            self.set_reference(&reference, &key);
         } else {
             return unsupported(node.left.span(), "this for-in assignment target");
         }

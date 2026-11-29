@@ -61,6 +61,8 @@ RT_INLINE bool is_function(tsv v) {
 }
 
 typedef struct tsproperty tsproperty;
+typedef struct tsprivate tsprivate;
+typedef struct tsclass tsclass;
 typedef struct {
   tsv prototype;
   uint64_t *slots;
@@ -75,6 +77,7 @@ typedef struct {
 typedef struct {
   tsheapheader header;
   tsproperties properties;
+  tsprivate *private_elements;
 } tsobject;
 
 RT_INLINE bool is_plain_object(tsv v) {
@@ -201,7 +204,8 @@ static void *heap_alloc(size_t size) {
 // Functions
 //===----------------------------------------------------------------------===//
 
-typedef tsv (*tscode)(tsv self, tsv receiver, const tsv *args, uint64_t count);
+typedef tsv (*tscode)(tsv self, tsv receiver, const tsv *args, uint64_t count,
+                      tsv new_target);
 
 typedef union {
   tsv value;
@@ -215,6 +219,8 @@ typedef struct {
   tsv source;
   uint64_t arity;
   bool ordinary;
+  tsv home;
+  tsclass *class;
   uint64_t count;
   tscapture captures[];
 } tsfunction;
@@ -237,12 +243,14 @@ tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
   if (count > (SIZE_MAX - sizeof(tsfunction)) / sizeof(tscapture))
     fatal("closure environment too large");
   tsfunction *fn = heap_alloc(sizeof *fn + count * sizeof(tscapture));
-  fn->object = (tsobject){{0, 0, TSV_HEAP_FUNCTION}, {0}};
+  fn->object = (tsobject){.header = {0, 0, TSV_HEAP_FUNCTION}};
   fn->code = code;
   fn->name = name;
   fn->source = source;
   fn->arity = arity;
   fn->ordinary = ordinary != 0;
+  fn->home = TSV_UNDEFINED;
+  fn->class = NULL;
   fn->count = count;
   tsv v = (uintptr_t)fn;
 #if !TSV_USE_JSC
@@ -278,7 +286,8 @@ tsv tsllvm_rt_call(tsv callee, const tsv *args, uint64_t count) {
     tsllvm_rt_throw_error("TypeError", 9, "Value is not a function", 23);
     return TSV_EXCEPTION;
   }
-  return as_function(callee)->code(callee, TSV_UNDEFINED, args, count);
+  return as_function(callee)->code(callee, TSV_UNDEFINED, args, count,
+                                   TSV_UNDEFINED);
 }
 
 tsv tsllvm_rt_arg(const tsv *args, uint64_t count, uint64_t index) {
@@ -769,6 +778,8 @@ static double js_pow(double b, double e) {
 }
 
 #include "tsllvm_objects.h"
+// Class operations use the preceding shared object primitives.
+#include "tsllvm_classes.c"
 
 //===----------------------------------------------------------------------===//
 // Operators (compiler ABI)

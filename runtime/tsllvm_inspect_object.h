@@ -73,6 +73,29 @@ static tsstr *constructor_label(tsv value) {
   return NULL;
 }
 
+static void put_class_label(console_line *line, tsv value) {
+  tsv name = get_property(value, key_name());
+  tsstr *label = name == TSV_EXCEPTION ? NULL : to_string(name);
+  put_cstr(line, "[class ");
+  if (label && label->len)
+    put_str(line, label);
+  else
+    put_cstr(line, "(anonymous)");
+  tsv base = tsllvm_rt_home_base(value);
+  if (base == TSV_NULL) {
+    put_cstr(line, " extends [null prototype]");
+  } else if (base != function_prototype && is_function(base)) {
+    tsv base_name = get_property(base, key_name());
+    tsstr *text = base_name == TSV_EXCEPTION ? NULL : to_string(base_name);
+    put_cstr(line, " extends ");
+    if (text && text->len)
+      put_str(line, text);
+    else
+      put_cstr(line, "(anonymous)");
+  }
+  put_unit(line, ']');
+}
+
 static unsigned inspect_object(console_line *line, tsv value,
                                tsinspect_options *options,
                                tsinspect_frame *parent, unsigned depth) {
@@ -88,18 +111,23 @@ static unsigned inspect_object(console_line *line, tsv value,
   }
   tsinspect_frame frame = {parent, value, 0};
   tsobject *obj = as_object(value);
+  bool class = is_function(value) && as_function(value)->class;
   bool null_proto =
       obj->properties.prototype == TSV_NULL && value != object_prototype;
-  tsstr *label = null_proto ? NULL : constructor_label(value);
+  tsstr *label = class || null_proto ? NULL : constructor_label(value);
   unsigned indent = depth * 2;
   size_t start = line->len;
-  if (obj->properties.module_namespace)
+  if (class)
+    put_class_label(line, value);
+  else if (obj->properties.module_namespace)
     put_cstr(line, "[Module: null prototype]");
   else if (null_proto)
     put_cstr(line, "[Object: null prototype]");
   else if (label && label->len)
     put_str(line, label);
   if (depth > options->depth_limit) {
+    if (class)
+      return depth - 1;
     if (line->len == start)
       put_cstr(line, "[Object]");
     else if (!null_proto) {
@@ -111,13 +139,17 @@ static unsigned inspect_object(console_line *line, tsv value,
     }
     return depth - 1;
   }
+  uint32_t count;
+  tsorderedkey *keys = ordered_keys(obj, !options->show_hidden, &count);
+  if (class && !count) {
+    free(keys);
+    return depth;
+  }
   if (line->len != start)
     put_unit(line, ' ');
   put_unit(line, '{');
   size_t opening = line->len - start;
   size_t content = line->len;
-  uint32_t count;
-  tsorderedkey *keys = ordered_keys(obj, !options->show_hidden, &count);
   size_t *ends = count ? xrealloc(NULL, count * sizeof *ends) : NULL;
   bool child_multiline = false;
   size_t flat = opening + indent + 10 + 2 * (size_t)count;
@@ -141,7 +173,8 @@ static unsigned inspect_object(console_line *line, tsv value,
       if (child == TSV_EXCEPTION && obj->properties.module_namespace) {
         tsllvm_rt_take_exception();
         put_cstr(line, "<uninitialized>");
-      } else if (is_plain_object(child)) {
+      } else if (is_plain_object(child) ||
+                 (is_function(child) && as_function(child)->class)) {
         unsigned child_depth =
             inspect_object(line, child, options, &frame, depth + 1);
         if (child_depth > max_depth)

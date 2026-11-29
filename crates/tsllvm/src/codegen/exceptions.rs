@@ -476,7 +476,15 @@ impl FnGen<'_, '_, '_> {
             Completion::Return => {
                 let (value, flow) = payload.expect("return value");
                 self.flow.connect(flow, Flow::Result(self.body_id));
-                self.term(format!("return {value} : !dyn.value"));
+                if self.m.fns[self.idx].class.derived {
+                    // Constructor return validation occurs outside the constructor's
+                    // own handlers, after its pending finally regions have run.
+                    let receiver = self.op("dyn.load %lexthis".into());
+                    let result = self.op(format!("dyn.constructor.return {receiver}, {value}"));
+                    self.term(format!("return {result} : !dyn.value"));
+                } else {
+                    self.term(format!("return {value} : !dyn.value"));
+                }
             }
             Completion::Throw => {
                 let (value, flow) = payload.expect("thrown value");

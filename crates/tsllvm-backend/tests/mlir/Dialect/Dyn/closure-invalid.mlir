@@ -8,7 +8,7 @@ func.func @bad_entry(%v: !dyn.value) -> !dyn.value {
 
 // -----
 
-func.func @entry(%s: !dyn.value, %receiver: !dyn.value, %a: !dyn.args, %n: i64) -> !dyn.value {
+func.func @entry(%s: !dyn.value, %receiver: !dyn.value, %a: !dyn.args, %n: i64, %new_target: !dyn.value) -> !dyn.value {
   return %s : !dyn.value
 }
 
@@ -21,7 +21,7 @@ func.func @stack_capture() -> !dyn.value {
 
 // -----
 
-func.func @entry(%s: !dyn.value, %receiver: !dyn.value, %a: !dyn.args, %n: i64) -> !dyn.value {
+func.func @entry(%s: !dyn.value, %receiver: !dyn.value, %a: !dyn.args, %n: i64, %new_target: !dyn.value) -> !dyn.value {
   return %s : !dyn.value
 }
 

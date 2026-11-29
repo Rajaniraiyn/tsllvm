@@ -11,8 +11,10 @@ use oxc_syntax::operator::{
 };
 use oxc_syntax::symbol::SymbolId;
 
+mod classes;
 mod closures;
 mod commonjs;
+use classes::{ClassContext, Classes, PropertyReference};
 mod exceptions;
 mod intrinsics;
 mod modules;
@@ -55,6 +57,9 @@ enum Binding {
         konst: bool,
         decl_end: u32,
     },
+    ClassName {
+        owner: usize,
+    },
     SelfName {
         owner: usize,
     },
@@ -63,7 +68,9 @@ enum Binding {
 impl Binding {
     fn owner(&self) -> Option<usize> {
         match self {
-            Self::Local { owner, .. } | Self::SelfName { owner } => Some(*owner),
+            Self::Local { owner, .. } | Self::SelfName { owner } | Self::ClassName { owner } => {
+                Some(*owner)
+            }
             Self::Global { .. } => None,
         }
     }
@@ -193,10 +200,8 @@ impl Module<'_, '_> {
             }
         }
         let commonjs = self.is_commonjs();
-        let takes_self = info.self_name.is_some()
-            || !info.captures.is_empty()
-            || info.captures_this()
-            || (commonjs && idx != 0);
+        let takes_self = info.uses_self() || (commonjs && idx != 0);
+        let takes_new_target = info.class.new_target && !info.lexical_function();
         let takes_receiver = info.takes_receiver();
         if takes_receiver {
             g.flow.uses_receiver(g.function_id(idx));
@@ -217,6 +222,9 @@ impl Module<'_, '_> {
                 "%receiver: !dyn.value".into(),
             ]);
         }
+        if takes_new_target {
+            signature.push("%new_target: !dyn.value".into());
+        }
         signature.extend((0..params.len()).map(|i| format!("%arg{i}: !dyn.value")));
         let is_main = idx == 0 && self.linked.is_none();
         let result = if is_main { "" } else { " -> !dyn.value" };
@@ -233,7 +241,12 @@ impl Module<'_, '_> {
         }
         if info.captures_this() {
             let i = info.captures.len();
-            g.line(format!("%receiver = dyn.capture %self, {i} : !dyn.value"));
+            let (variable, ty) = if self.receiver_is_cell(idx) {
+                ("%lexthis", "!dyn.ref")
+            } else {
+                ("%receiver", "!dyn.value")
+            };
+            g.line(format!("{variable} = dyn.capture %self, {i} : {ty}"));
         }
         if commonjs && idx != 0 {
             let i = info.captures.len() + usize::from(info.captures_this());
@@ -247,6 +260,8 @@ impl Module<'_, '_> {
             g.flow
                 .seed(g.binding_flow(sym), Fact::Function(g.function_id(idx)));
         }
+
+        g.emit_class_context();
 
         // Stack slots can be reused across block entries. Escaping lexical
         // bindings instead receive a fresh cell whenever their scope opens.
@@ -282,6 +297,12 @@ impl Module<'_, '_> {
         match info.node {
             FunctionNode::Script if self.linked.is_some() => g.linked_body(&program.body)?,
             FunctionNode::Script => g.function_body(&program.body)?,
+            FunctionNode::StaticBlock(block) => g.function_body(&block.body)?,
+            FunctionNode::Field(field) => {
+                let expression = field.value.as_ref().expect("initializer");
+                let value = g.expr(expression)?;
+                g.complete(Completion::Return, Some(&value));
+            }
             FunctionNode::Ordinary(f) => g.function_body(&f.body.as_ref().unwrap().statements)?,
             FunctionNode::Arrow(f) => match &f.body {
                 ArrowFunctionBody::FunctionBody(b) => g.function_body(&b.statements)?,
@@ -305,7 +326,7 @@ impl Module<'_, '_> {
             let wrapper = format!("{}.entry", info.symbol);
             let _ = writeln!(
                 output,
-                "func.func @{wrapper}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64) -> !dyn.value {{"
+                "func.func @{wrapper}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {{"
             );
             let mut args = Vec::new();
             if takes_self {
@@ -313,6 +334,9 @@ impl Module<'_, '_> {
             }
             if takes_receiver {
                 args.push("%receiver".into());
+            }
+            if takes_new_target {
+                args.push("%new_target".into());
             }
             for i in 0..params.len() {
                 let _ = writeln!(output, "    %a{i} = dyn.arg %args, %argc, {i}");
@@ -355,6 +379,7 @@ struct FnGen<'m, 'a, 's> {
     string_bounds: HashMap<String, u32>,
     constant_strings: HashMap<String, Vec<u8>>,
     locals: HashMap<SymbolId, String>,
+    strict_class: usize,
 }
 
 impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
@@ -376,6 +401,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             string_bounds: HashMap::new(),
             constant_strings: HashMap::new(),
             locals: HashMap::new(),
+            strict_class: 0,
         }
     }
 
@@ -519,6 +545,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     // ---------------------------------------------------------------------
 
     fn symbol(&self, id: &IdentifierReference<'_>) -> Option<SymbolId> {
+        if let Some(&name) = self.m.closures.classes.names.get(&id.span.start) {
+            return Some(name);
+        }
         self.m
             .scoping
             .get_reference(id.reference_id.get()?)
@@ -562,6 +591,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn needs_tdz_check(&self, sym: SymbolId, use_start: u32) -> bool {
+        if matches!(self.m.bindings[&sym], Binding::ClassName { .. }) {
+            return true;
+        }
         if self.m.scoping.symbol_flags(sym).is_catch_variable() {
             return false;
         }
@@ -583,6 +615,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 lexical, decl_end, ..
             } => lexical && (self.idx != 0 || use_start < decl_end),
             Binding::SelfName { .. } => false,
+            Binding::ClassName { .. } => unreachable!(),
         }
     }
 
@@ -651,18 +684,23 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             self.check_init(&cur, id.name.as_str());
         }
         match self.m.bindings[&sym] {
-            Binding::Local { konst: true, .. } | Binding::Global { konst: true, .. } => {
+            Binding::ClassName { .. }
+            | Binding::Local { konst: true, .. }
+            | Binding::Global { konst: true, .. } => {
                 self.throw_error("TypeError", "Assignment to constant variable.");
             }
             Binding::SelfName { .. } => {
-                let scope = self.m.fns[self.idx].scope;
-                if self.m.scoping.scope_flags(scope).is_strict_mode() {
+                if self.strict() {
                     self.throw_error("TypeError", "Assignment to constant variable.");
                 }
             }
             _ => self.store_binding(sym, value),
         }
         Ok(())
+    }
+
+    fn strict(&self) -> bool {
+        self.strict_class != 0 || self.m.is_strict(self.idx)
     }
 
     fn reset_lexical(&mut self, id: &BindingIdentifier<'_>) {
@@ -716,12 +754,29 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .map(|&sym| self.m.capture_type(sym))
             .collect();
         if f.captures_this() {
-            captures.push("%receiver".into());
-            types.push("!dyn.value");
+            if self.m.receiver_is_cell(self.idx) {
+                captures.push("%lexthis".into());
+                types.push("!dyn.ref");
+            } else {
+                captures.push("%receiver".into());
+                types.push("!dyn.value");
+            }
         }
         if self.m.is_commonjs() {
             captures.push("%wrapper".into());
             types.push("!dyn.value");
+        }
+        if f.lexical_function() {
+            for (used, value) in [
+                (f.class.home, "%home"),
+                (f.class.new_target, "%new_target"),
+                (f.class.super_call, self.constructor_value()),
+            ] {
+                if used {
+                    captures.push(value.into());
+                    types.push("!dyn.value");
+                }
+            }
         }
         let name = if f.name.is_empty() {
             inferred_name
@@ -730,7 +785,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
         let span = f.method_source.unwrap_or_else(|| f.node.span());
         let source = &self.m.source.as_bytes()[span.start as usize..span.end as usize];
-        let arity = f.node.params().unwrap().items.len();
+        let arity = f.node.params().map_or(0, |p| p.items.len());
         let ordinary = matches!(f.node, FunctionNode::Ordinary(_)) && f.method_source.is_none();
         let value = self.op(format!(
             "dyn.closure @{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({}) -> !dyn.value",
@@ -752,6 +807,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             e @ (Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)) => {
                 Ok(self.make_closure(self.m.closures.expressions[&e.span().start], name))
             }
+            Expression::ClassExpression(class) => self.class_value(class, name),
             _ => self.expr(e),
         }
     }
@@ -767,6 +823,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn enter_lexicals(&mut self, stmts: &[Statement<'_>]) {
         for s in stmts {
+            if let Statement::ClassDeclaration(class) = s
+                && let Some(id) = &class.id
+            {
+                self.reset_lexical(id);
+            }
             if let Statement::VariableDeclaration(d) = s
                 && matches!(
                     d.kind,
@@ -819,6 +880,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(());
         }
         match s {
+            Statement::ClassDeclaration(class) => self.class_decl(class),
             Statement::EmptyStatement(_) | Statement::DebuggerStatement(_) => Ok(()),
             Statement::FunctionDeclaration(_) => Ok(()), // hoisted, emitted separately
             Statement::ImportDeclaration(_)
@@ -1108,9 +1170,21 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let value = self.read_ident(id)?;
                 Ok(self.hint_value(value, id.span))
             }
-            Expression::ThisExpression(t) if self.arrow_from_script() => self.module_this(t.span),
-            Expression::ThisExpression(_) => Ok("%receiver".into()),
+            Expression::ThisExpression(t) => self.this_value(t.span),
+            Expression::NewTarget(_) => Ok("%new_target".into()),
+            Expression::ClassExpression(class) => self.class_value(class, ""),
+            Expression::PrivateInExpression(expr) => self.private_in(expr),
             Expression::ObjectExpression(o) => self.object_literal(o),
+            Expression::StaticMemberExpression(_)
+            | Expression::ComputedMemberExpression(_)
+            | Expression::PrivateFieldExpression(_) => {
+                let member = e.as_member_expression().unwrap();
+                if let Some(value) = self.linked_member(member)? {
+                    return Ok(value);
+                }
+                let reference = self.member_reference(member)?;
+                Ok(self.get_reference(&reference, member.span()))
+            }
             Expression::NewExpression(n) => self.construct(n),
             Expression::ParenthesizedExpression(p) => self.expr(&p.expression),
             Expression::TSAsExpression(t) => self.expr(&t.expression),
@@ -1402,6 +1476,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
 
         let callee = unwrap(&c.callee);
+        if matches!(callee, Expression::Super(_)) {
+            return self.super_call(c);
+        }
         if let Some((name, intrinsic, mutable)) = self.intrinsic_callee(callee)? {
             if mutable && self.console_may_change(name) {
                 return self.guarded_intrinsic_call(name, intrinsic, c, eval_args);
@@ -1457,8 +1534,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let receiver = self.linked_receiver(member)?;
                 (value, receiver)
             } else {
-                let (receiver, key) = self.member_reference(member)?;
-                (self.object_get(&receiver, &key, member.span()), receiver)
+                let reference = self.member_reference(member)?;
+                (
+                    self.get_reference(&reference, member.span()),
+                    reference.receiver,
+                )
             }
         } else {
             let value = self.expr(callee)?;
@@ -1481,7 +1561,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .declarations
             .get(&sym)
             .copied()
-            .filter(|_| !self.m.scoping.symbol_is_mutated(sym))
+            .filter(|&target| {
+                !self.m.fns[target].class.new_target && !self.m.scoping.symbol_is_mutated(sym)
+            })
     }
 }
 

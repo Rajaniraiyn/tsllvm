@@ -1,0 +1,468 @@
+// Included by tsllvm_rt.c after the shared object and property operations.
+
+enum { PRIVATE_FIELD, PRIVATE_METHOD, PRIVATE_ACCESSOR };
+
+typedef struct {
+  tsstr *key;
+  tsv initializer;
+  bool private;
+} tsclassfield;
+
+struct tsprivate {
+  tsprivate *next;
+  tsv brand;
+  tsstr *key;
+  uint8_t kind;
+  tsv value;
+  tsaccessor accessor;
+};
+
+struct tsclass {
+  tscode body;
+  tsv prototype;
+  bool derived;
+  tsprivate *methods;
+  tsclassfield *fields;
+  size_t field_count, field_capacity;
+  tsv predicted_prototype;
+  tsshape *predicted_layout;
+};
+
+static bool is_constructor(tsv value) {
+  if (!is_function(value))
+    return false;
+  tsfunction *fn = as_function(value);
+  return fn->ordinary || fn->class || fn->code == error_call;
+}
+
+tsv tsllvm_rt_class_parent(tsv heritage) {
+  init_intrinsics();
+  if (heritage == TSV_HOLE)
+    return object_prototype;
+  if (heritage == TSV_NULL)
+    return TSV_NULL;
+  if (!is_constructor(heritage))
+    return PROPERTY_ERROR(ascii("Class extends value "),
+                          diagnostic_value(heritage),
+                          ascii(" is not a constructor or null"));
+  tsv proto = get_property(heritage, key_prototype());
+  if (proto == TSV_EXCEPTION || proto == TSV_NULL || is_object(proto))
+    return proto;
+  return PROPERTY_ERROR(
+      ascii("Class extends value does not have valid prototype property "),
+      diagnostic_value(proto));
+}
+
+static tsv reject_class_call(tsv self, tsv receiver, const tsv *args,
+                             uint64_t count, tsv new_target) {
+  (void)receiver;
+  (void)args;
+  (void)count;
+  (void)new_target;
+  tsstr *name = as_str(as_function(self)->name);
+  if (!name->len) {
+    type_error("Class constructors cannot be invoked without 'new'");
+    return TSV_EXCEPTION;
+  }
+  return PROPERTY_ERROR(ascii("Class constructor "), name,
+                        ascii(" cannot be invoked without 'new'"));
+}
+
+tsv tsllvm_rt_class_create(tsv body, tsv name, tsv source, tsv heritage,
+                           tsv parent) {
+  tsv value = body == TSV_UNDEFINED
+                  ? tsllvm_rt_closure(reject_class_call, name, source, 0, 0, 0)
+                  : body;
+  tsfunction *fn = as_function(value);
+  tsclass *class = heap_alloc(sizeof *class);
+  tsv proto = object_new(parent, TSV_HEAP_OBJECT);
+  *class = (tsclass){.body = body == TSV_UNDEFINED ? NULL : fn->code,
+                     .prototype = proto,
+                     .derived = heritage != TSV_HOLE};
+  fn->class = class;
+  fn->home = proto;
+  fn->name = name;
+  fn->source = source;
+  fn->code = reject_class_call;
+  init_function(value);
+  if (is_function(heritage))
+    fn->object.properties.prototype = heritage;
+  define(&fn->object, key_prototype(), proto, 0);
+  define(as_object(proto), key_constructor(), value, WRITABLE | CONFIGURABLE);
+  return value;
+}
+
+tsv tsllvm_rt_class_prototype(tsv value) {
+  return as_function(value)->class->prototype;
+}
+
+void tsllvm_rt_home_set(tsv function, tsv home) {
+  as_function(function)->home = home;
+}
+
+tsv tsllvm_rt_home_get(tsv function) { return as_function(function)->home; }
+
+tsv tsllvm_rt_home_base(tsv home) {
+  if (is_function(home))
+    init_function(home);
+  return as_object(home)->properties.prototype;
+}
+
+static tsprivate *find_private(tsprivate *list, tsv brand, tsstr *key) {
+  for (; list; list = list->next)
+    if (list->brand == brand && str_eq(list->key, key))
+      return list;
+  return NULL;
+}
+
+static tsprivate *add_private(tsprivate **list, tsv brand, tsstr *key,
+                              uint8_t kind, tsv value) {
+  tsprivate *element = heap_alloc(sizeof *element);
+  *element = (tsprivate){.next = *list,
+                         .brand = brand,
+                         .key = key,
+                         .kind = kind,
+                         .value = value,
+                         .accessor = {TSV_UNDEFINED, TSV_UNDEFINED}};
+  *list = element;
+  return element;
+}
+
+static tsv install_private(tsv receiver, const tsprivate *element) {
+  tsprivate **list = &as_object(receiver)->private_elements;
+  if (find_private(*list, element->brand, element->key))
+    return PROPERTY_ERROR(ascii("Cannot initialize "), element->key,
+                          ascii(" twice on the same object"));
+  tsprivate *copy = add_private(list, element->brand, element->key,
+                                element->kind, element->value);
+  copy->accessor = element->accessor;
+  return receiver;
+}
+
+tsv tsllvm_rt_class_static_key(tsv key) {
+  if (str_eq(as_str(key), key_prototype())) {
+    type_error("Classes may not have a static property named 'prototype'");
+    return TSV_EXCEPTION;
+  }
+  return key;
+}
+
+tsv tsllvm_rt_class_method(tsv brand, tsv home, tsv key, tsv function,
+                           uint64_t mode) {
+  uint64_t kind = mode & 3;
+  tsfunction *fn = as_function(function);
+  fn->home = home;
+  if (!(mode & 4)) {
+    if ((mode & 8) && tsllvm_rt_class_static_key(key) == TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+    return define_method(home, as_str(key), function, kind,
+                         WRITABLE | CONFIGURABLE, true);
+  }
+
+  tsprivate **list = mode & 8 ? &as_object(brand)->private_elements
+                              : &as_function(brand)->class->methods;
+  tsstr *name = as_str(key);
+  tsprivate *element = find_private(*list, brand, name);
+  if (kind) {
+    fn->name =
+        from_str(str_concat(kind == 2 ? get_prefix() : set_prefix(), name));
+    if (!element)
+      element = add_private(list, brand, name, PRIVATE_ACCESSOR, TSV_UNDEFINED);
+    if (kind == 2)
+      element->accessor.get = function;
+    else
+      element->accessor.set = function;
+  } else {
+    fn->name = key;
+    add_private(list, brand, name, PRIVATE_METHOD, function);
+  }
+  return home;
+}
+
+tsv tsllvm_rt_class_field(tsv brand, tsv key, tsv initializer, uint64_t mode) {
+  tsclass *class = as_function(brand)->class;
+  if (class->field_count == class->field_capacity) {
+    class->field_capacity =
+        class->field_capacity ? class->field_capacity * 2 : 4;
+    class->fields =
+        xrealloc(class->fields, class->field_capacity * sizeof *class->fields);
+  }
+  if (initializer != TSV_UNDEFINED)
+    tsllvm_rt_home_set(initializer, class->prototype);
+  class->fields[class->field_count++] =
+      (tsclassfield){as_str(key), initializer, mode != 0};
+  return brand;
+}
+
+static tsv define_field(tsv receiver, tsv brand, tsstr *key, tsv initializer,
+                        bool private) {
+  tsv value = TSV_UNDEFINED;
+  if (initializer != TSV_UNDEFINED)
+    value = as_function(initializer)
+                ->code(initializer, receiver, NULL, 0, TSV_UNDEFINED);
+  if (value == TSV_EXCEPTION)
+    return value;
+  if (private) {
+    tsprivate element = {.brand = brand,
+                         .key = key,
+                         .kind = PRIVATE_FIELD,
+                         .value = value,
+                         .accessor = {TSV_UNDEFINED, TSV_UNDEFINED}};
+    return install_private(receiver, &element);
+  }
+  if (is_function(receiver))
+    init_function(receiver);
+  tsobject *obj = as_object(receiver);
+  uint32_t index = own_index(obj, key);
+  if (index != UINT32_MAX && !(fields_of(obj)[index].flags & CONFIGURABLE))
+    return PROPERTY_ERROR(ascii("Cannot redefine property: "), key);
+  define(obj, key, value, DATA_PROPERTY);
+  return receiver;
+}
+
+tsv tsllvm_rt_class_static(tsv brand, tsv key, tsv initializer, uint64_t mode) {
+  if (initializer != TSV_UNDEFINED)
+    tsllvm_rt_home_set(initializer, brand);
+  if (mode == 2)
+    return as_function(initializer)
+        ->code(initializer, brand, NULL, 0, TSV_UNDEFINED);
+  return define_field(brand, brand, as_str(key), initializer, mode == 1);
+}
+
+static tsv initialize_instance(tsv receiver, tsv brand) {
+  tsclass *class = as_function(brand)->class;
+  for (const tsprivate *m = class->methods; m; m = m->next)
+    if (install_private(receiver, m) == TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+  for (size_t i = 0; i < class->field_count; ++i) {
+    const tsclassfield *field = &class->fields[i];
+    tsv result = define_field(receiver, brand, field->key, field->initializer,
+                              field->private);
+    if (result == TSV_EXCEPTION)
+      return result;
+  }
+  return receiver;
+}
+
+tsv tsllvm_rt_private_has(tsv receiver, tsv brand, tsv key) {
+  if (!is_object(receiver))
+    return PROPERTY_ERROR(ascii("Cannot use 'in' operator to search for '"),
+                          as_str(key), ascii("' in "),
+                          diagnostic_value(receiver));
+  return from_bool(find_private(as_object(receiver)->private_elements, brand,
+                                as_str(key)) != NULL);
+}
+
+static bool private_is_method(tsv brand, tsstr *key) {
+  tsprivate *method =
+      find_private(as_function(brand)->class->methods, brand, key);
+  if (!method)
+    method = find_private(as_object(brand)->private_elements, brand, key);
+  return method && method->kind != PRIVATE_FIELD;
+}
+
+static tsv private_brand_error(tsv brand) {
+  tsstr *name = as_str(as_function(brand)->name);
+  return PROPERTY_ERROR(ascii("Receiver must be an instance of class"),
+                        name->len ? ascii(" ") : empty_string(), name);
+}
+
+tsv tsllvm_rt_private_get(tsv receiver, tsv brand, tsv key) {
+  if (nullish(receiver))
+    return property_type_error(receiver, as_str(key),
+                               "Cannot read properties of ", " (reading '");
+  tsprivate *element = is_object(receiver)
+                           ? find_private(as_object(receiver)->private_elements,
+                                          brand, as_str(key))
+                           : NULL;
+  if (!element) {
+    if (private_is_method(brand, as_str(key)))
+      return private_brand_error(brand);
+    return PROPERTY_ERROR(
+        ascii("Cannot read private member "), as_str(key),
+        ascii(" from an object whose class did not declare it"));
+  }
+  if (element->kind != PRIVATE_ACCESSOR)
+    return element->value;
+  tsv getter = element->accessor.get;
+  if (getter == TSV_UNDEFINED)
+    return PROPERTY_ERROR(ascii("'"), as_str(key),
+                          ascii("' was defined without a getter"));
+  return as_function(getter)->code(getter, receiver, NULL, 0, TSV_UNDEFINED);
+}
+
+tsv tsllvm_rt_private_set(tsv receiver, tsv brand, tsv key, tsv value) {
+  if (nullish(receiver))
+    return property_type_error(receiver, as_str(key),
+                               "Cannot set properties of ", " (setting '");
+  tsprivate *element = is_object(receiver)
+                           ? find_private(as_object(receiver)->private_elements,
+                                          brand, as_str(key))
+                           : NULL;
+  if (!element) {
+    if (private_is_method(brand, as_str(key)))
+      return private_brand_error(brand);
+    return PROPERTY_ERROR(
+        ascii("Cannot write private member "), as_str(key),
+        ascii(" to an object whose class did not declare it"));
+  }
+  if (element->kind == PRIVATE_METHOD)
+    return PROPERTY_ERROR(ascii("Private method '"), as_str(key),
+                          ascii("' is not writable"));
+  if (element->kind == PRIVATE_FIELD) {
+    element->value = value;
+  } else {
+    tsv setter = element->accessor.set;
+    if (setter == TSV_UNDEFINED)
+      return PROPERTY_ERROR(ascii("'"), as_str(key),
+                            ascii("' was defined without a setter"));
+    if (as_function(setter)->code(setter, receiver, &value, 1, TSV_UNDEFINED) ==
+        TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+  }
+  return value;
+}
+
+tsv tsllvm_rt_super_get(tsv receiver, tsv base, tsv key) {
+  if (base == TSV_NULL)
+    return property_type_error(
+        base, is_object(key) ? ascii("#<Object>") : to_string(key),
+        "Cannot read properties of ", " (reading '");
+  tsstr *property = to_string(key);
+  if (!property)
+    return TSV_EXCEPTION;
+  uint32_t index;
+  tsobject *holder = lookup(base, property, &index);
+  return holder ? get_own(holder, index, receiver) : TSV_UNDEFINED;
+}
+
+tsv tsllvm_rt_super_set(tsv receiver, tsv base, tsv key, tsv value,
+                        uint64_t strict) {
+  return set_property(base, receiver, key, value, strict);
+}
+
+tsv tsllvm_rt_super_delete(tsv key) {
+  (void)key;
+  tsllvm_rt_throw_error("ReferenceError", 14,
+                        "Unsupported reference to 'super'", 32);
+  return TSV_EXCEPTION;
+}
+
+tsv tsllvm_rt_constructor_this(tsv value) {
+  if (value != TSV_HOLE)
+    return value;
+  static const char message[] =
+      "Must call super constructor in derived class before accessing 'this' or "
+      "returning from derived constructor";
+  tsllvm_rt_throw_error("ReferenceError", 14, message, sizeof message - 1);
+  return TSV_EXCEPTION;
+}
+
+tsv tsllvm_rt_constructor_return(tsv receiver, tsv value) {
+  if (is_object(value))
+    return value;
+  if (value == TSV_UNDEFINED)
+    return tsllvm_rt_constructor_this(receiver);
+  type_error("Derived constructors may only return object or undefined");
+  return TSV_EXCEPTION;
+}
+
+static tsv construct(tsv callee, tsv new_target, const tsv *args,
+                     uint64_t count);
+
+static tsv construct_super(tsv base, tsv constructor, tsv new_target,
+                           const tsv *args, uint64_t count) {
+  if (is_constructor(base))
+    return construct(base, new_target, args, count);
+  tsstr *name = as_str(as_function(constructor)->name);
+  tsstr *base_name =
+      base == function_prototype ? ascii("null") : diagnostic_value(base);
+  return PROPERTY_ERROR(ascii("Super constructor "), base_name,
+                        name->len ? ascii(" of ")
+                                  : ascii(" of anonymous class"),
+                        name, ascii(" is not a constructor"));
+}
+
+tsv tsllvm_rt_super_call(tsv base, tsv constructor, tsv new_target,
+                         tsv *receiver, const tsv *args, uint64_t count) {
+  tsv value = construct_super(base, constructor, new_target, args, count);
+  if (value == TSV_EXCEPTION)
+    return value;
+  if (*receiver != TSV_HOLE) {
+    static const char message[] = "Super constructor may only be called once";
+    tsllvm_rt_throw_error("ReferenceError", 14, message, sizeof message - 1);
+    return TSV_EXCEPTION;
+  }
+  *receiver = value;
+  return initialize_instance(value, constructor);
+}
+
+static bool predict_class_layout(void) {
+  static int enabled;
+  if (!enabled)
+    enabled = getenv("TSLLVM_DISABLE_CLASS_LAYOUT_PREDICTION") ? -1 : 1;
+  return enabled > 0;
+}
+
+static tsv construct(tsv callee, tsv new_target, const tsv *args,
+                     uint64_t count) {
+  tsfunction *fn = as_function(callee);
+  if (fn->code == error_call)
+    return error_call(callee, TSV_UNDEFINED, args, count, new_target);
+
+  tsclass *class = fn->class;
+  if (class && class->derived) {
+    if (class->body)
+      return class->body(callee, TSV_HOLE, args, count, new_target);
+    tsv value = construct_super(tsllvm_rt_home_base(callee), callee, new_target,
+                                args, count);
+    return value == TSV_EXCEPTION ? value : initialize_instance(value, callee);
+  }
+
+  tsv proto = get_property(new_target, key_prototype());
+  if (proto == TSV_EXCEPTION)
+    return proto;
+  if (!is_object(proto))
+    proto = object_prototype;
+  tsv receiver = object_new(proto, TSV_HEAP_OBJECT);
+  tsclass *allocation = as_function(new_target)->class;
+  tsproperties *properties = &as_object(receiver)->properties;
+  // Predict storage capacity from the previous construction of this newTarget.
+  // The receiver still starts empty: field visibility, order and layout changes
+  // must follow the actual constructor execution.
+  if (allocation && predict_class_layout() &&
+      allocation->predicted_prototype == proto &&
+      allocation->predicted_layout) {
+    uint32_t slots = allocation->predicted_layout->count;
+    if (slots >
+        sizeof properties->inline_slots / sizeof *properties->inline_slots) {
+      // Keep a power-of-two capacity for the dictionary's index table.
+      uint32_t capacity = 8;
+      while (capacity < slots)
+        capacity *= 2;
+      properties->slots = heap_alloc(capacity * sizeof *properties->slots);
+      properties->capacity = capacity;
+    }
+  }
+  if (class && initialize_instance(receiver, callee) == TSV_EXCEPTION)
+    return TSV_EXCEPTION;
+  tscode body = class ? class->body : fn->code;
+  tsv result =
+      body ? body(callee, receiver, args, count, new_target) : TSV_UNDEFINED;
+  return result == TSV_EXCEPTION || is_object(result) ? result : receiver;
+}
+
+tsv tsllvm_rt_construct(tsv callee, const tsv *args, uint64_t count,
+                        const uint8_t *label, int64_t length) {
+  if (!is_constructor(callee))
+    return PROPERTY_ERROR(str_from_wtf8(label, (size_t)length),
+                          ascii(" is not a constructor"));
+  tsv result = construct(callee, callee, args, count);
+  tsclass *class = as_function(callee)->class;
+  if (class && is_plain_object(result) &&
+      as_object(result)->header.shape_id != DICTIONARY_SHAPE) {
+    class->predicted_prototype = as_object(result)->properties.prototype;
+    class->predicted_layout = shape_of(as_object(result));
+  }
+  return result;
+}

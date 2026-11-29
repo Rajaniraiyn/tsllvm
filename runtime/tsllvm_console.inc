@@ -195,7 +195,7 @@ static void put_inspect_function(console_line *line, tsfunction *fn,
 #include "tsllvm_inspect_object.h"
 
 static void put_inspect(console_line *line, tsv v) {
-  if (is_plain_object(v))
+  if (is_plain_object(v) || (is_function(v) && as_function(v)->class))
     put_inspect_object(line, v, 2, 3, 80, false);
   else if (is_error(v))
     fatal("printing Error objects requires Node.js stack formatting");
@@ -368,10 +368,11 @@ static void format_args(console_line *line, const tsv *args, size_t count,
           } else if (c == 'j') {
             put_json(line, arg);
           } else if (c == 'o' || c == 'O') {
-            if (is_function(arg))
-              put_inspect_function(line, as_function(arg), c == 'o');
-            else if (is_plain_object(arg))
+            if (is_plain_object(arg) ||
+                (is_function(arg) && as_function(arg)->class))
               put_inspect_object(line, arg, c == 'o' ? 4 : 2, 3, 80, c == 'o');
+            else if (is_function(arg))
+              put_inspect_function(line, as_function(arg), c == 'o');
             else
               put_inspect(line, arg);
           }
