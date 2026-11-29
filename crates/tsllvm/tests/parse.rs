@@ -26,13 +26,19 @@ fn early_error_duplicate_lexical() {
 #[test]
 fn strict_mode_rejects_with() {
     assert!(script("with ({}) {}"));
-    let strict = ParseMode { strict: true, ..Default::default() };
+    let strict = ParseMode {
+        strict: true,
+        ..Default::default()
+    };
     assert!(!check(Path::new("t.js"), "with ({}) {}", strict).ok);
 }
 
 #[test]
 fn module_goal() {
-    let module = ParseMode { module: true, ..Default::default() };
+    let module = ParseMode {
+        module: true,
+        ..Default::default()
+    };
     assert!(check(Path::new("t.mjs"), "export const a = await 1;", module).ok);
     assert!(!script("export const a = 1;"));
 }
@@ -42,7 +48,10 @@ fn typescript_parses() {
     let o = check(
         Path::new("t.ts"),
         "interface P { x: number }\nconst p: P = { x: 1 };\nexport function f<T>(v: T): T { return v; }",
-        ParseMode { module: true, ..Default::default() },
+        ParseMode {
+            module: true,
+            ..Default::default()
+        },
     );
     assert!(o.ok, "{:?}", o.errors);
 }

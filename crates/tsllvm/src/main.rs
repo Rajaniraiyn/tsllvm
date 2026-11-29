@@ -42,7 +42,11 @@ fn parse_cmd(args: &[String]) -> ExitCode {
             s => files.push(PathBuf::from(s)),
         }
     }
-    if batch { run_batch() } else { run_files(&files, mode) }
+    if batch {
+        run_batch()
+    } else {
+        run_files(&files, mode)
+    }
 }
 
 fn run_files(files: &[PathBuf], mode: ParseMode) -> ExitCode {
@@ -65,7 +69,11 @@ fn run_files(files: &[PathBuf], mode: ParseMode) -> ExitCode {
         }
         failed |= !outcome.ok;
     }
-    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 #[derive(Deserialize)]
@@ -80,14 +88,20 @@ fn run_batch() -> ExitCode {
     let stdin = io::stdin();
     let mut out = BufWriter::new(io::stdout().lock());
     for line in stdin.lock().lines() {
-        let Ok(line) = line else { return ExitCode::from(2) };
+        let Ok(line) = line else {
+            return ExitCode::from(2);
+        };
         if line.trim().is_empty() {
             continue;
         }
         let result = match serde_json::from_str::<BatchItem>(&line) {
-            Err(e) => serde_json::json!({ "path": null, "ok": false, "errors": [format!("bad request: {e}")] }),
+            Err(e) => {
+                serde_json::json!({ "path": null, "ok": false, "errors": [format!("bad request: {e}")] })
+            }
             Ok(item) => match std::fs::read_to_string(&item.path) {
-                Err(e) => serde_json::json!({ "path": item.path, "ok": false, "io_error": e.to_string(), "errors": [] }),
+                Err(e) => {
+                    serde_json::json!({ "path": item.path, "ok": false, "io_error": e.to_string(), "errors": [] })
+                }
                 Ok(src) => {
                     let o = check(Path::new(&item.path), &src, item.mode);
                     serde_json::json!({ "path": item.path, "ok": o.ok, "errors": o.errors })
