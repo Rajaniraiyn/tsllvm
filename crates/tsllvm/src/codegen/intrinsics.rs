@@ -254,7 +254,7 @@ impl FnGen<'_, '_, '_> {
         let resolved = self.block();
         let unused = self.undefined();
         self.term(format!(
-            "cf.cond_br {pristine}, {resolved}({unused}, {unused} : !dyn.value, !dyn.value), {miss}"
+            "cf.cond_br {pristine}, {resolved}({unused}, {unused}, {pristine} : !dyn.value, !dyn.value, i1), {miss}"
         ));
         self.start(&miss);
         let binding_value = self.realm_get(binding, false);
@@ -267,13 +267,24 @@ impl FnGen<'_, '_, '_> {
         } else {
             (binding_value, unused)
         };
+        // A write invalidates the binding watchpoint permanently. If lookup
+        // recovered the original constructor, this site still owns its matcher.
+        let native_callee = match target {
+            RegisteredCall::Constructor(_, constructor) if constructor.needs_compiled_matcher => {
+                let original = self.op(format!("dyn.intrinsic.value {id}"));
+                let same = self.binary("seq", &callee, &original);
+                self.truthy(&same)
+            }
+            _ => pristine,
+        };
         self.term(format!(
-            "cf.br {resolved}({callee}, {receiver} : !dyn.value, !dyn.value)"
+            "cf.br {resolved}({callee}, {receiver}, {native_callee} : !dyn.value, !dyn.value, i1)"
         ));
         let snapshot = self.val();
         let this = self.val();
+        let use_native = self.val();
         self.start(&format!(
-            "{resolved}({snapshot}: !dyn.value, {this}: !dyn.value)"
+            "{resolved}({snapshot}: !dyn.value, {this}: !dyn.value, {use_native}: i1)"
         ));
         self.flow
             .connect(self.value_flow(&callee), self.value_flow(&snapshot));
@@ -282,7 +293,7 @@ impl FnGen<'_, '_, '_> {
         let fast = self.block();
         let generic = self.block();
         let done = self.block();
-        self.term(format!("cf.cond_br {pristine}, {fast}, {generic}"));
+        self.term(format!("cf.cond_br {use_native}, {fast}, {generic}"));
         self.start(&fast);
         let native = fast_call(self, &args)?;
         self.term(format!("cf.br {done}({native} : !dyn.value)"));
