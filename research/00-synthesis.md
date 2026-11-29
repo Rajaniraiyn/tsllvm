@@ -2,6 +2,25 @@
 
 Sources: `01-llvm-mlir-features.md`, `02-papers-2020-2026.md`, `03-projects-landscape.md`, `04-open-questions-fable.md`, `04-open-questions-codex.md`. Claims here inherit those files' citations and UNVERIFIED marks. Date: 2026-11-29.
 
+## 0. Revisions after source-verified research (2026-11-29)
+
+Three reports in `research/verified/` checked the earlier claims against code, git history, PR diffs, issues, Discourse threads and the full text of papers. The decisions below replace the matching ones in section 2.
+
+| Was | Now | Evidence |
+|---|---|---|
+| D6: put boxed values in LLVM 23's `b64` byte type to fix NaN-boxing provenance | The byte type is in 23 (`80f2ef7`) and in the MLIR LLVM dialect as `!llvm.byte<N>` (`e559d43`), but it has no masking operation, and a bitcast to `ptr` keeps provenance only when every bit came from that pointer. Use it for **value memory slots** and with a **JSC-style encoding that stores pointers as raw bits** (doubles are offset). Keep arithmetic and tag tests in integer SSA. Classic NaN-boxing and self-tagging stay as alternatives in the same data-table definition, to be measured. | 11 §1, 12 |
+| D6: Float Self-Tagging looks fastest | The paper has no JavaScript evaluation, and NaN-boxing was fastest on floats there. Hopc measured NaN-boxing and rejected it. Benchmark before deciding. | 12 |
+| D9: a non-integral `u` address space for GC refs | RS4GC selects GC pointers through `GCStrategy::isGCManagedPointer`, not the DataLayout. Use an **integral `addrspace(1)` with our own GC strategy**; marking it non-integral only loses optimizations. Statepoints have about 10 unfixed crash bugs (Oct 2026) and run only on x86-64 and AArch64. Start with conservative native-stack scanning plus a shadow stack, and switch to Julia-style late lowering if precise roots become necessary. | 11 §2–3, 12 |
+| D8: Perceus RC with borrow inference | Koka *doesn't* infer borrows (its `--binference` flag is never read); Lean does. Use **Lean's pass order** (insert RC, then rewrite for reuse, as the frame-limited reuse paper requires). Counts saturate to sticky, as both Koka and Lean ended up doing after overflow bugs. The header is `{i32 rc, u32 shape_id}`, and each shape carries a may-be-cyclic flag. | 12 |
+| D10: LXR as a benchmark | LXR's counts are deferred, so it can never know a count is 1 at run time, which rules it out as the core. It's a good model for the tracing backstop. Cycles are handled ORC-style with trial deletion first (Nim's per-object `maybeCycle` shortcut is disabled upstream as incorrect). | 12 |
+| D12: an ORC ReOptimizeLayer JIT tier | It redirects only functions that ORC itself compiled, profiles the first version only, has no on-stack replacement, and has one unit test. orc-rt is experimental and has no reoptimize support. Treat it as a starting point that we'll extend, not as a finished tier. | 11 §4 |
+| D13: coroutines with `coro_elide_safe` | MLIR can't express it: call attributes become string attributes, and the pass checks the enum. Add a small **translation hook** that emits the attributes MLIR can't express yet (`coro_elide_safe`, `preserve_none`, which is main-only). | 11 §5–6 |
+| 3.1: JSIR as the base `js` dialect | **Not a fit.** It has a single `any` type, string-named variables and no TypeScript, depends on Babel and QuickJS, and its RFC got no maintainer reply. Keep our own dialect. | 11 §8 |
+| Ownership-based buffer deallocation as the model | It handles memrefs only, and its header says explicit-CFG loops produce invalid code. Instead, **implement upstream mem2reg/SROA interfaces** on `dyn.local`/`dyn.load`/`dyn.store`. | 11 §7 |
+| TypeScript types from the TS 7 checker | **tsrs** (oxc-project's Rust port of the TS 7 checker) has its own parser and AST and doesn't use oxc. It allocates everything in a never-freed arena with a fixed 32 GiB reservation and has no stable embedding API. Run it as a **pinned child process** that emits a table of (file, span) → hint, used only for guarded speculation. CI runs every test with hints on, off, and deliberately wrong. Plain JS gets little from it (`any`), so our own inference carries untyped code. | 10 |
+| Field landscape (§1) | Bun AOT merged in PR #45631 (not yet stable). scriptc now loads Node/V8 in-process for packages it can't compile. Porffor reports 96% on test262, partly by compiling literal eval strings ahead of time. None of the seven projects handles runtime `eval` without an interpreter, an embedded engine or a throw. | 10 |
+| Deopt (D4) | Deoptless and weval both *keep* interpreter fallbacks. We take only the exit shape: Deoptless-style exits into **precompiled generic resume entries** with exit counters, plus ZJIT-style recompilation after N exits. | 12 |
+
 ## 1. Where the field is (Nov 2026)
 
 No existing system is both spec-faithful and interpreter-free:

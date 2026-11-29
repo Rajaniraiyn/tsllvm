@@ -1,3 +1,5 @@
+> **Superseded in part.** This file was compiled from web search and documentation. Where it conflicts with `research/verified/`, which was checked against code, commits, PR diffs and the full text of papers, the verified file wins. See "Corrections" in each verified report.
+
 # 01 — LLVM & MLIR features relevant to tsllvm (2020 → Nov 2026)
 
 Scope: the parts of upstream LLVM/MLIR a dynamic-language AOT+JIT compiler would build on. This covers GC support, deoptimization, calling conventions, coroutines, ORC/JITLink, profile-driven AOT, MLIR infrastructure, and new IR semantics.

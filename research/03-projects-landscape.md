@@ -1,3 +1,5 @@
+> **Superseded in part.** This file was compiled from web search and documentation. Where it conflicts with `research/verified/`, which was checked against code, commits, PR diffs and the full text of papers, the verified file wins. See "Corrections" in each verified report.
+
 # 03 — Projects Landscape: AOT / Novel-JIT Compilers for Dynamic & Gradually-Typed Languages (2020 – Nov 2026)
 
 Research date: 2026-11-29. Scope: open-source and industrial projects that compile JS/TS, Python, Lua, Ruby (plus reference designs from other languages) ahead of time, or with JITs that are not classic bytecode-interpreter-plus-tiers.
