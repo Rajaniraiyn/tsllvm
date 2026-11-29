@@ -348,7 +348,13 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     LLVMConversionTarget target(*ctx);
     target.addLegalOp<ModuleOp>();
 
-    Runtime rt{module, useJscEncoding};
+    bool useJsc = useJscEncoding;
+    if (auto attr =
+            module->getAttrOfType<BoolAttr>(tsllvm::ValueEncodingAttr)) {
+      useJsc = attr.getValue();
+      module->removeAttr(tsllvm::ValueEncodingAttr);
+    }
+    Runtime rt{module, useJsc};
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);

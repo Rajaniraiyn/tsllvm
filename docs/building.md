@@ -9,7 +9,7 @@ There's one build system (Cargo) and one external dependency (LLVM/MLIR 23).
 | Runtime (`runtime/`) | C | the same build script compiles it to LLVM bitcode with clang and embeds a bitcode variant for each value encoding in the compiler |
 | Dev scripts (`scripts/`: test262, difftest, FileCheck runner) | TypeScript | nothing. Node 26 runs them directly via type stripping, so there's no compile step and editing a runner is instant |
 
-Compiling a JS program runs entirely in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the runtime bitcode → internalize → `-O2` → object. The only external tool is the system C compiler driver (`cc`, or `TSLLVM_CC`), used as the linker.
+Host code generation runs in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the embedded runtime bitcode → internalize → optimize → object. Executables link through a C compiler driver (`cc`, `TSLLVM_CC`, or `--linker`). For foreign targets, Clang compiles the bundled C runtime with target headers before the in-process LLVM pipeline. See [product.md](product.md) for driver flags and sysroot setup.
 
 ## Setup
 
@@ -37,6 +37,10 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format-23, clippy |
 
 `cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
+
+Set `TSLLVM_TEST_AARCH64_SYSROOT` to an AArch64 Linux sysroot to include
+cross-target object emission in `mise run test`. CI uses the Ubuntu
+`libc6-dev-arm64-cross` package.
 
 ## CI
 
