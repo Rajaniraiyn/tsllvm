@@ -10,6 +10,8 @@ namespace tsllvm {
 #define GEN_PASS_DECL
 #include "tsllvm/Conversion/Passes.h.inc"
 
+std::unique_ptr<mlir::Pass> createDynToLLVM(bool useJscEncoding);
+
 #define GEN_PASS_REGISTRATION
 #include "tsllvm/Conversion/Passes.h.inc"
 

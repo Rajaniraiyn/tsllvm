@@ -107,7 +107,7 @@ jobs:
         run: mise run test
       - name: Differential tests vs Node.js
         if: ${{ !cancelled() }}
-        run: mise run difftest
+        run: mise run difftest:encodings
 
   workflows:
     needs: changes

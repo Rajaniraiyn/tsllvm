@@ -1,0 +1,31 @@
+// Boxed value layout shared by the runtime and LLVM lowering.
+#ifndef TSLLVM_VALUE_H
+#define TSLLVM_VALUE_H
+
+#include <stdint.h>
+
+#define TSV_CANONICAL_NAN 0x7FF8000000000000ULL
+#define TSV_POINTER_MASK 0x0000FFFFFFFFFFFFULL
+
+#define TSV_NANBOX_SPECIAL 0xFFFA000000000000ULL
+#define TSV_NANBOX_STRING 0xFFFB000000000000ULL
+
+// All canonical IEEE-754 values, including negative infinity, fit in the
+// unsigned range starting at this offset after encoding.
+#define TSV_JSC_DOUBLE_OFFSET (1ULL << 49)
+#define TSV_JSC_SPECIAL 0x2ULL
+#define TSV_JSC_HEAP_START 0x1000ULL
+
+enum tsv_immediate {
+  TSV_IMM_UNDEFINED,
+  TSV_IMM_NULL,
+  TSV_IMM_FALSE,
+  TSV_IMM_TRUE,
+  TSV_IMM_HOLE,
+};
+
+static inline uint64_t tsv_encode_double_bits(uint64_t bits, uint64_t offset) {
+  return bits + offset;
+}
+
+#endif // TSLLVM_VALUE_H

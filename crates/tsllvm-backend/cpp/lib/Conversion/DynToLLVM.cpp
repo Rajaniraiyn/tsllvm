@@ -1,13 +1,10 @@
 // Lowering of the dyn dialect (plus func/cf/arith) to the LLVM dialect.
-//
-// Value encoding (must match runtime/tsllvm_rt.h): a !dyn.value is an i64.
-// Bit patterns below 0xFFFA'0000'0000'0000 are IEEE-754 doubles (all NaNs
-// canonicalized below that bound). Above it, the top 16 bits are a tag.
 
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
 #include "tsllvm/Dialect/Dyn/DynOps.h"
 #include "tsllvm/Dialect/Dyn/DynTypes.h"
+#include "tsllvm_value.h"
 
 #include "mlir/Conversion/ArithToLLVM/ArithToLLVM.h"
 #include "mlir/Conversion/ControlFlowToLLVM/ControlFlowToLLVM.h"
@@ -28,21 +25,18 @@ namespace dyn = tsllvm::dyn;
 
 namespace {
 
-constexpr uint64_t kTagSpecial = 0xFFFA000000000000ULL;
-constexpr uint64_t kUndefined = kTagSpecial | 0;
-constexpr uint64_t kNull = kTagSpecial | 1;
-constexpr uint64_t kFalse = kTagSpecial | 2;
-constexpr uint64_t kTrue = kTagSpecial | 3;
-constexpr uint64_t kHole = kTagSpecial | 4;
-constexpr uint64_t kCanonicalNaN = 0x7FF8000000000000ULL;
-
 std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
 /// Shared state for patterns: runtime declarations and interned strings.
 struct Runtime {
   ModuleOp module;
+  bool useJscEncoding;
   llvm::StringMap<LLVM::GlobalOp> strings;
   unsigned counter = 0;
+
+  uint64_t immediate(tsv_immediate kind) const {
+    return (useJscEncoding ? TSV_JSC_SPECIAL : TSV_NANBOX_SPECIAL) + kind;
+  }
 
   Type i64() { return IntegerType::get(module.getContext(), 64); }
   Type i32() { return IntegerType::get(module.getContext(), 32); }
@@ -114,11 +108,13 @@ template <typename OpTy> struct RtPattern : OpConversionPattern<OpTy> {
   Runtime &rt;
 };
 
-template <typename OpTy, uint64_t Bits> struct ConstLowering : RtPattern<OpTy> {
+template <typename OpTy, tsv_immediate Kind>
+struct ConstLowering : RtPattern<OpTy> {
   using RtPattern<OpTy>::RtPattern;
   LogicalResult matchAndRewrite(OpTy op, typename OpTy::Adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, this->rt.constI64(rw, op.getLoc(), Bits));
+    rw.replaceOp(op,
+                 this->rt.constI64(rw, op.getLoc(), this->rt.immediate(Kind)));
     return success();
   }
 };
@@ -127,8 +123,9 @@ struct BoolLowering : RtPattern<dyn::BoolOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::BoolOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op,
-                 rt.constI64(rw, op.getLoc(), op.getValue() ? kTrue : kFalse));
+    rw.replaceOp(op, rt.constI64(rw, op.getLoc(),
+                                 rt.immediate(op.getValue() ? TSV_IMM_TRUE
+                                                            : TSV_IMM_FALSE)));
     return success();
   }
 };
@@ -139,8 +136,10 @@ struct NumberLowering : RtPattern<dyn::NumberOp> {
                                 ConversionPatternRewriter &rw) const override {
     llvm::APFloat v = op.getValueAttr().getValue();
     uint64_t bits =
-        v.isNaN() ? kCanonicalNaN : v.bitcastToAPInt().getZExtValue();
-    rw.replaceOp(op, rt.constI64(rw, op.getLoc(), bits));
+        v.isNaN() ? TSV_CANONICAL_NAN : v.bitcastToAPInt().getZExtValue();
+    uint64_t offset = rt.useJscEncoding ? TSV_JSC_DOUBLE_OFFSET : 0;
+    rw.replaceOp(
+        op, rt.constI64(rw, op.getLoc(), tsv_encode_double_bits(bits, offset)));
     return success();
   }
 };
@@ -204,12 +203,12 @@ struct IsNullishLowering : RtPattern<dyn::IsNullishOp> {
   LogicalResult matchAndRewrite(dyn::IsNullishOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    Value isNull =
-        LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq,
-                             adaptor.getValue(), rt.constI64(rw, loc, kNull));
-    Value isUndefined = LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq,
-                                             adaptor.getValue(),
-                                             rt.constI64(rw, loc, kUndefined));
+    Value isNull = LLVM::ICmpOp::create(
+        rw, loc, LLVM::ICmpPredicate::eq, adaptor.getValue(),
+        rt.constI64(rw, loc, rt.immediate(TSV_IMM_NULL)));
+    Value isUndefined = LLVM::ICmpOp::create(
+        rw, loc, LLVM::ICmpPredicate::eq, adaptor.getValue(),
+        rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED)));
     rw.replaceOp(op, LLVM::OrOp::create(rw, loc, isNull, isUndefined));
     return success();
   }
@@ -223,7 +222,8 @@ struct LocalLowering : RtPattern<dyn::LocalOp> {
     Value one = rt.constI64(rw, loc, 1);
     Value slot = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.i64(), one,
                                         /*alignment=*/8);
-    LLVM::StoreOp::create(rw, loc, rt.constI64(rw, loc, kUndefined), slot);
+    LLVM::StoreOp::create(
+        rw, loc, rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED)), slot);
     rw.replaceOp(op, slot);
     return success();
   }
@@ -233,11 +233,12 @@ struct GlobalLowering : RtPattern<dyn::GlobalOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::GlobalOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    LLVM::GlobalOp::create(
-        rw, op.getLoc(), rt.i64(), /*isConstant=*/false,
-        LLVM::Linkage::Internal, globalSlotName(op.getSymName()),
-        rw.getI64IntegerAttr(static_cast<int64_t>(kUndefined)),
-        /*alignment=*/8);
+    LLVM::GlobalOp::create(rw, op.getLoc(), rt.i64(), /*isConstant=*/false,
+                           LLVM::Linkage::Internal,
+                           globalSlotName(op.getSymName()),
+                           rw.getI64IntegerAttr(static_cast<int64_t>(
+                               rt.immediate(TSV_IMM_UNDEFINED))),
+                           /*alignment=*/8);
     rw.eraseOp(op);
     return success();
   }
@@ -321,6 +322,9 @@ struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
 };
 
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
+  explicit DynToLLVMPass(bool useJscEncoding = false)
+      : useJscEncoding(useJscEncoding) {}
+
   void runOnOperation() override {
     ModuleOp module = getOperation();
     MLIRContext *ctx = &getContext();
@@ -336,14 +340,14 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     LLVMConversionTarget target(*ctx);
     target.addLegalOp<ModuleOp>();
 
-    Runtime rt{module};
+    Runtime rt{module, useJscEncoding};
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
     arith::populateArithToLLVMConversionPatterns(converter, patterns);
-    patterns.add<ConstLowering<dyn::UndefinedOp, kUndefined>,
-                 ConstLowering<dyn::NullOp, kNull>,
-                 ConstLowering<dyn::HoleOp, kHole>, BoolLowering,
+    patterns.add<ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
+                 ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
+                 ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering,
                  NumberLowering, StringLowering, BinaryLowering, UnaryLowering,
                  TruthyLowering, IsNullishLowering, LocalLowering,
                  GlobalLowering, GlobalRefLowering, LoadLowering, StoreLowering,
@@ -353,6 +357,13 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();
   }
+
+private:
+  bool useJscEncoding;
 };
 
 } // namespace
+
+std::unique_ptr<Pass> tsllvm::createDynToLLVM(bool useJscEncoding) {
+  return std::make_unique<DynToLLVMPass>(useJscEncoding);
+}

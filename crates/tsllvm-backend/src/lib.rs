@@ -5,7 +5,16 @@ use std::ffi::{CStr, CString, c_char, c_int};
 use std::path::Path;
 
 /// The runtime (runtime/tsllvm_rt.c) as LLVM bitcode for the host target.
-pub static RUNTIME_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt.bc"));
+pub static RUNTIME_BITCODE: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_nanbox.bc"));
+static JSC_RUNTIME_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_jsc.bc"));
+
+#[derive(Clone, Copy, Debug, Default)]
+pub enum ValueEncoding {
+    #[default]
+    Nanbox,
+    Jsc,
+}
 
 unsafe extern "C" {
     fn tsllvm_compile(
@@ -14,6 +23,7 @@ unsafe extern "C" {
         runtime: *const c_char,
         runtime_len: usize,
         opt_level: c_int,
+        use_jsc_encoding: c_int,
         out_object: *const c_char,
         dump_llvm: *const c_char,
         error: *mut *mut c_char,
@@ -33,6 +43,27 @@ pub fn compile_to_object(
     out_object: &Path,
     dump_llvm: Option<&Path>,
 ) -> Result<(), String> {
+    compile_to_object_with_encoding(
+        mlir,
+        opt_level,
+        ValueEncoding::default(),
+        out_object,
+        dump_llvm,
+    )
+}
+
+/// Lower MLIR and link the runtime matching the selected value encoding.
+pub fn compile_to_object_with_encoding(
+    mlir: &str,
+    opt_level: u8,
+    encoding: ValueEncoding,
+    out_object: &Path,
+    dump_llvm: Option<&Path>,
+) -> Result<(), String> {
+    let runtime = match encoding {
+        ValueEncoding::Nanbox => RUNTIME_BITCODE,
+        ValueEncoding::Jsc => JSC_RUNTIME_BITCODE,
+    };
     let out = cpath(out_object);
     let dump = dump_llvm.map(cpath);
     let mut error: *mut c_char = std::ptr::null_mut();
@@ -42,9 +73,10 @@ pub fn compile_to_object(
         tsllvm_compile(
             mlir.as_ptr().cast(),
             mlir.len(),
-            RUNTIME_BITCODE.as_ptr().cast(),
-            RUNTIME_BITCODE.len(),
+            runtime.as_ptr().cast(),
+            runtime.len(),
             c_int::from(opt_level),
+            c_int::from(matches!(encoding, ValueEncoding::Jsc)),
             out.as_ptr(),
             dump.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
             &mut error,

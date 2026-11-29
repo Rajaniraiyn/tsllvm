@@ -6,7 +6,8 @@ use tsllvm::{ParseMode, check};
 
 const USAGE: &str = "\
 usage: tsllvm build <file> -o <output> [-O0|-O1|-O2|-O3] [--keep-temps <dir>]
-       tsllvm run <file>          compile to a temporary executable and run it
+                         [-C value-encoding=nanbox|jsc]
+       tsllvm run [-C value-encoding=nanbox|jsc] <file> [args...]
        tsllvm emit-mlir <file>    print the dyn-dialect MLIR
        tsllvm parse [--module] [--strict] <file>...
        tsllvm parse --batch       (JSON lines on stdin: {\"path\", \"module\", \"strict\"})
@@ -156,6 +157,23 @@ fn emit_mlir_cmd(args: &[String]) -> ExitCode {
 }
 
 #[cfg(feature = "backend")]
+fn parse_codegen_option(arg: Option<&String>) -> Result<tsllvm::driver::ValueEncoding, ExitCode> {
+    use tsllvm::driver::ValueEncoding;
+    match arg.map(String::as_str) {
+        Some("value-encoding=nanbox") => Ok(ValueEncoding::Nanbox),
+        Some("value-encoding=jsc") => Ok(ValueEncoding::Jsc),
+        Some(s) => {
+            eprintln!("invalid codegen option: {s} (expected value-encoding=nanbox or jsc)");
+            Err(ExitCode::from(2))
+        }
+        None => {
+            eprintln!("-C requires a codegen option\n{USAGE}");
+            Err(ExitCode::from(2))
+        }
+    }
+}
+
+#[cfg(feature = "backend")]
 fn build_cmd(args: &[String]) -> ExitCode {
     let mut input = None;
     let mut output = None;
@@ -166,6 +184,10 @@ fn build_cmd(args: &[String]) -> ExitCode {
         match a.as_str() {
             "-o" => output = it.next().map(PathBuf::from),
             "--keep-temps" => keep = it.next().map(PathBuf::from),
+            "-C" => match parse_codegen_option(it.next()) {
+                Ok(encoding) => opts.value_encoding = encoding,
+                Err(status) => return status,
+            },
             "-O0" | "-O1" | "-O2" | "-O3" => opts.opt_level = a.as_bytes()[2] - b'0',
             s if s.starts_with('-') => {
                 eprintln!("unknown flag: {s}\n{USAGE}");
@@ -189,7 +211,15 @@ fn build_cmd(args: &[String]) -> ExitCode {
 }
 
 #[cfg(feature = "backend")]
-fn run_cmd(args: &[String]) -> ExitCode {
+fn run_cmd(mut args: &[String]) -> ExitCode {
+    let mut opts = tsllvm::driver::BuildOptions::default();
+    while args.first().is_some_and(|arg| arg == "-C") {
+        match parse_codegen_option(args.get(1)) {
+            Ok(encoding) => opts.value_encoding = encoding,
+            Err(status) => return status,
+        }
+        args = &args[2..];
+    }
     let Some((file, rest)) = args.split_first() else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
@@ -202,7 +232,7 @@ fn run_cmd(args: &[String]) -> ExitCode {
         }
     };
     let exe = scratch.dir.join("a.out");
-    if let Err(e) = tsllvm::driver::build(Path::new(file), &exe, &Default::default()) {
+    if let Err(e) = tsllvm::driver::build(Path::new(file), &exe, &opts) {
         eprintln!("{e}");
         return ExitCode::FAILURE;
     }
