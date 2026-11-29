@@ -4,6 +4,7 @@
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
 #include "tsllvm/Dialect/Dyn/DynOps.h"
 #include "tsllvm/Dialect/Dyn/DynTypes.h"
+#include "tsllvm/Dialect/Dyn/PrimitiveConstant.h"
 #include "tsllvm_value.h"
 
 #include "mlir/Conversion/ArithToLLVM/ArithToLLVM.h"
@@ -12,9 +13,14 @@
 #include "mlir/Conversion/LLVMCommon/ConversionTarget.h"
 #include "mlir/Conversion/LLVMCommon/TypeConverter.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
+#include "mlir/IR/Matchers.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
+#include "llvm/ADT/SmallPtrSet.h"
+
 #include "mlir/Transforms/DialectConversion.h"
 #include "llvm/ADT/StringMap.h"
+#include <cstdlib>
+#include <memory>
 
 namespace tsllvm {
 #define GEN_PASS_DEF_DYNTOLLVM
@@ -32,6 +38,7 @@ std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 struct Runtime {
   ModuleOp module;
   bool useJscEncoding;
+  bool groupedConsole = false;
   llvm::StringMap<LLVM::GlobalOp> strings;
   unsigned counter = 0;
 
@@ -67,6 +74,35 @@ struct Runtime {
   Value constI64(OpBuilder &b, Location loc, uint64_t v) {
     return LLVM::ConstantOp::create(
         b, loc, i64(), b.getI64IntegerAttr(static_cast<int64_t>(v)));
+  }
+
+  Value constI32(OpBuilder &b, Location loc, int32_t v) {
+    return LLVM::ConstantOp::create(b, loc, i32(), b.getI32IntegerAttr(v));
+  }
+
+  // A fixed-size buffer per site and activation. Placing the alloca at the
+  // use would grow the stack on every loop iteration at -O0.
+  Value stackArgs(OpBuilder &b, Operation *op, ValueRange args) {
+    Location loc = op->getLoc();
+    if (args.empty())
+      return LLVM::ZeroOp::create(b, loc, ptr());
+    auto parent = op->getParentOfType<FunctionOpInterface>();
+    if (!parent)
+      return {};
+    Value data;
+    {
+      OpBuilder::InsertionGuard guard(b);
+      b.setInsertionPointToStart(&parent.getFunctionBody().front());
+      Value size = constI64(b, loc, args.size());
+      data = LLVM::AllocaOp::create(b, loc, ptr(), i64(), size, 8);
+    }
+    for (auto [i, arg] : llvm::enumerate(args)) {
+      Value index = constI64(b, loc, i);
+      Value slot =
+          LLVM::GEPOp::create(b, loc, ptr(), i64(), data, ValueRange{index});
+      LLVM::StoreOp::create(b, loc, arg, slot);
+    }
+    return data;
   }
 
   /// Pointer to a private, NUL-terminated constant holding `bytes`.
@@ -299,19 +335,7 @@ struct CheckInitLowering : RtPattern<dyn::CheckInitOp> {
   }
 };
 
-struct PrintLowering : RtPattern<dyn::PrintOp> {
-  using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::PrintOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    Location loc = op.getLoc();
-    rt.call(rw, loc, "tsllvm_rt_print_begin", rt.voidTy(), {});
-    for (Value arg : adaptor.getArgs())
-      rt.call(rw, loc, "tsllvm_rt_print_arg", rt.voidTy(), {arg});
-    rt.call(rw, loc, "tsllvm_rt_print_end", rt.voidTy(), {});
-    rw.eraseOp(op);
-    return success();
-  }
-};
+#include "ConsoleLowering.inc"
 
 struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
   using RtPattern::RtPattern;
@@ -405,6 +429,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       module->removeAttr(tsllvm::ValueEncodingAttr);
     }
     Runtime rt{module, useJsc};
+    foldConsoleCalls(rt);
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);

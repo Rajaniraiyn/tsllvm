@@ -311,6 +311,14 @@ fn runtime_bitcode(
         &scratch.dir.join("tsllvm_value.h"),
         include_str!("../../../runtime/tsllvm_value.h"),
     )?;
+    write(
+        &scratch.dir.join("tsllvm_console.h"),
+        include_str!("../../../runtime/tsllvm_console.h"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_console.inc"),
+        include_str!("../../../runtime/tsllvm_console.inc"),
+    )?;
     let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
     let mut cmd = Command::new(clang);
     cmd.arg(format!("--target={target}"));

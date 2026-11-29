@@ -5,7 +5,7 @@
 // DYN: func.func @tsjs_main
 // DYN: dyn.print
 // LOWERED: llvm.func @tsjs_main
-// LOWERED: llvm.call @tsllvm_rt_print_begin
+// LOWERED: llvm.call @tsllvm_rt_console(
 // LLVM: target triple =
 // LLVM: define{{.*}} @main(
 // LLVM: ret i32 0

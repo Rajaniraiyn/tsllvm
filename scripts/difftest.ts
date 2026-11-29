@@ -2,11 +2,12 @@
 // Differential tests: compile each tests/e2e program with tsllvm and compare
 // against Node.js (the conformance oracle). Stdout must match byte for byte,
 // exit status must match, and when Node dies of an uncaught error tsllvm must
-// report the same error class. A timeout on either side is a failure.
+// report the same error class. Fixtures with a compare-stderr header also
+// compare raw stderr. A timeout on either side is a failure.
 //
 // usage: node scripts/difftest.ts [--opt N] [--hints off|on|lie|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
 
-import { globSync, mkdtempSync, rmSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
@@ -38,14 +39,14 @@ if (!files.length) throw new Error("difftest: no tests found");
 const errorClass = (o: Outcome) => /\b([A-Z][A-Za-z]*Error):/.exec(o.stderr.toString("utf8"))?.[1];
 const nodeEnv = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
-function lineDiff(want: string, got: string): string {
+function lineDiff(stream: "stdout" | "stderr", want: string, got: string): string {
   const w = want.split("\n");
   const g = got.split("\n");
   let i = 0;
   while (i < w.length && i < g.length && w[i] === g[i]) i++;
   const show = (tag: string, ls: string[]) =>
     ls.slice(Math.max(0, i - 1), i + 3).map((l) => `  ${tag} ${JSON.stringify(l)}`).join("\n");
-  return `stdout differs at line ${i + 1}:\n${show("- node  ", w)}\n${show("+ tsllvm", g)}`;
+  return `${stream} differs at line ${i + 1}:\n${show("- node  ", w)}\n${show("+ tsllvm", g)}`;
 }
 
 const work = mkdtempSync(join(tmpdir(), "tsllvm-difftest-"));
@@ -65,7 +66,10 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const msg: string[] = [];
   if (want.timedOut || got.timedOut) msg.push(`timeout: node=${want.timedOut} tsllvm=${got.timedOut}`);
   if (want.code !== got.code) msg.push(`exit status: node=${want.code} tsllvm=${got.code}`);
-  if (!want.stdout.equals(got.stdout)) msg.push(lineDiff(want.stdout.toString("utf8"), got.stdout.toString("utf8")));
+  if (!want.stdout.equals(got.stdout)) msg.push(lineDiff("stdout", want.stdout.toString("utf8"), got.stdout.toString("utf8")));
+  const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(readFileSync(file, "utf8"));
+  if (compareStderr && !want.stderr.equals(got.stderr))
+    msg.push(lineDiff("stderr", want.stderr.toString("utf8"), got.stderr.toString("utf8")));
   if (want.code !== 0 && errorClass(want) !== errorClass(got))
     msg.push(`error class: node=${errorClass(want)} tsllvm=${errorClass(got)}`);
   if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${got.stderr.toString("utf8").slice(-2000)}`);

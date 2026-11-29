@@ -1,4 +1,7 @@
 #include "tsllvm/Dialect/Dyn/DynOps.h"
+#include "tsllvm/Dialect/Dyn/PrimitiveConstant.h"
+
+#include <cstdlib>
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/Builders.h"
@@ -40,6 +43,43 @@ OpFoldResult BoolOp::fold(FoldAdaptor) { return getValueAttr(); }
 OpFoldResult NumberOp::fold(FoldAdaptor) { return getValueAttr(); }
 
 OpFoldResult StringOp::fold(FoldAdaptor) { return getValueAttr(); }
+
+static Attribute foldPrimitive(MLIRContext *ctx, StringRef op, ts_constant lhs,
+                               ts_constant rhs = {}) {
+  if (lhs.kind == TS_CONSTANT_INVALID)
+    return {};
+  ts_constant result = tsllvm_const_eval(op.data(), lhs, rhs);
+  switch (result.kind) {
+  case TS_CONSTANT_STRING: {
+    auto str = StringAttr::get(ctx, StringRef(result.bytes, result.len));
+    std::free(const_cast<char *>(result.bytes));
+    return str;
+  }
+  case TS_CONSTANT_NUMBER:
+    return FloatAttr::get(Float64Type::get(ctx), result.number);
+  case TS_CONSTANT_BOOLEAN:
+    return BoolAttr::get(ctx, result.number != 0);
+  case TS_CONSTANT_UNDEFINED:
+    return SentinelKindAttr::get(ctx, SentinelKind::Undefined);
+  case TS_CONSTANT_NULL:
+    return SentinelKindAttr::get(ctx, SentinelKind::Null);
+  default:
+    return {};
+  }
+}
+
+OpFoldResult BinaryOp::fold(FoldAdaptor adaptor) {
+  ts_constant rhs = primitiveConstant(adaptor.getRhs());
+  if (rhs.kind == TS_CONSTANT_INVALID)
+    return {};
+  return foldPrimitive(getContext(), stringifyBinaryKind(getKind()),
+                       primitiveConstant(adaptor.getLhs()), rhs);
+}
+
+OpFoldResult UnaryOp::fold(FoldAdaptor adaptor) {
+  return foldPrimitive(getContext(), stringifyUnaryKind(getKind()),
+                       primitiveConstant(adaptor.getOperand()));
+}
 
 OpFoldResult TruthyOp::fold(FoldAdaptor adaptor) {
   Attribute value = adaptor.getValue();

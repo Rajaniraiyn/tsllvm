@@ -84,6 +84,35 @@ Dead-code elimination is layered:
 
 The runtime is linked as bitcode, so the parts a program doesn't use vanish **(now)**.
 
+## Native built-ins
+
+Built-ins such as console, Math, String methods, JSON and Node modules use
+native implementations. Compiler intrinsics carry the semantic knowledge
+needed to fold constants, specialize for known values and eliminate dead code.
+C runtime implementations compile to bitcode with Clang 23 and can inline
+into the caller. The host layer owns I/O and other platform interactions.
+
+Choose C, C++ or Rust based on how the component integrates and optimizes.
+Use C for the bitcode runtime and C++ for MLIR and LLVM passes. Native C++
+can also participate in program LTO when built with Clang 23 and an
+appropriate ABI. Rust works well in the frontend. Bitcode produced by Rust
+or another LLVM version cannot share the program's LLVM 23 LTO pipeline.
+
+Direct calls to the global console support `log`, `info`, `debug`, `error`,
+`warn`, `assert`, `count`, `countReset`, `group`, `groupCollapsed` and
+`groupEnd` for primitive arguments. The compiler uses the runtime's formatter
+for constant lines. Runtime calls use caller-owned arguments and write
+complete records to stdout or stderr in call order. Group indentation is two
+spaces per level, including after embedded newlines. Counters and group
+indentation belong to the running console. A missing count label queues a
+process warning whose prefix includes the process ID.
+
+Console formatting targets the default uncolored output on blocking streams.
+TTY colors, Node warning stack traces and warning redirection require more of
+the host. `console.trace` requires Node-compatible stack frames, and
+`console.time`, `console.timeLog` and `console.timeEnd` depend on elapsed
+time. The compiler rejects those methods by name.
+
 ## C ABI interop through `node:ffi`
 
 Node 26.1 added an experimental `node:ffi` (`dlopen(path, definitions)`, signature objects like `{ arguments: ['int32','int32'], return: 'int32' }`, `ffi.types`, and pointer and memory helpers such as `getInt32` and `toBuffer`). tsllvm treats exactly that API as the source-level FFI, so the same program runs unchanged under Node. When everything is known at build time, the calls become **direct native calls with no libffi**:

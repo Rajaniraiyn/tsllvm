@@ -45,6 +45,7 @@
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
+#include "llvm/Transforms/IPO/GlobalDCE.h"
 #include "llvm/Transforms/IPO/Internalize.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 
@@ -271,6 +272,8 @@ void optimize(llvm::Module &mod, llvm::TargetMachine &tm,
   llvm::ModulePassManager mpm = level == llvm::OptimizationLevel::O0
                                     ? pb.buildO0DefaultPipeline(level)
                                     : pb.buildPerModuleDefaultPipeline(level);
+  if (level == llvm::OptimizationLevel::O0)
+    mpm.addPass(llvm::GlobalDCEPass());
   if (opts.flags & TsllvmPrintPasses) {
     llvm::errs() << "LLVM pipeline: ";
     mpm.printPipeline(llvm::errs(), [&](llvm::StringRef name) {

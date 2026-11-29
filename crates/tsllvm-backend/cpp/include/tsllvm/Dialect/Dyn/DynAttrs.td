@@ -64,6 +64,20 @@ def Dyn_UnaryKind : I32EnumAttr<"UnaryKind", "unary operator", [
 }
 def Dyn_UnaryKindAttr : EnumAttr<Dyn_Dialect, Dyn_UnaryKind, "unary_kind">;
 
+def Dyn_ConsoleMethod : I32EnumAttr<"ConsoleMethod", "native console method", [
+  I32EnumAttrCase<"Log", 0, "log">,
+  I32EnumAttrCase<"Error", 1, "error">,
+  I32EnumAttrCase<"Assert", 2, "assert">,
+  I32EnumAttrCase<"Group", 3, "group">,
+  I32EnumAttrCase<"GroupEnd", 4, "groupEnd">,
+  I32EnumAttrCase<"Count", 5, "count">,
+  I32EnumAttrCase<"CountReset", 6, "countReset">
+]> {
+  let cppNamespace = "::tsllvm::dyn";
+  let genSpecializedAttr = 0;
+}
+def Dyn_ConsoleMethodAttr : EnumAttr<Dyn_Dialect, Dyn_ConsoleMethod, "console_method">;
+
 def Dyn_ErrorKind : I32EnumAttr<"ErrorKind", "built-in error kind", [
   I32EnumAttrCase<"Error", 0, "Error">,
   I32EnumAttrCase<"EvalError", 1, "EvalError">,

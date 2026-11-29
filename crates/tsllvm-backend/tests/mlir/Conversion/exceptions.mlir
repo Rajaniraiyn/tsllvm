@@ -34,7 +34,7 @@ func.func @handle(%x: !dyn.value, %y: !dyn.value) -> !dyn.value {
   // CHECK: llvm.br ^{{.*}}(%[[PAYLOAD]] : i64)
   cf.br ^finally(%payload : !dyn.value)
 ^finally(%saved: !dyn.value):
-  // CHECK: llvm.call @tsllvm_rt_print_begin()
+  // CHECK: llvm.call @tsllvm_rt_console_write(
   dyn.print()
   // CHECK: llvm.return
   return %saved : !dyn.value
