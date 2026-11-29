@@ -98,12 +98,10 @@ impl Resolution {
         }
         let import = matches!(mode, Mode::Import);
         if import
-            && (name.starts_with(['.', '/'])
-                && !name.starts_with(".#")
-                && (name.starts_with("./")
-                    || name.starts_with("../")
-                    || name.starts_with('/')
-                    || matches!(name, "." | ".."))
+            && (name.starts_with("./")
+                || name.starts_with("../")
+                || name.starts_with('/')
+                || matches!(name, "." | "..")
                 || Url::parse(name).is_ok())
         {
             let url = parent

@@ -13,6 +13,7 @@ use oxc_syntax::symbol::SymbolId;
 
 mod closures;
 mod exceptions;
+mod intrinsics;
 mod modules;
 mod objects;
 mod type_hints;
@@ -164,6 +165,7 @@ impl Module<'_, '_> {
         for idx in 0..self.fns.len() {
             out.push_str(&self.emit_fn(idx, program, &mut flow)?);
         }
+        flow.intrinsics.emit(&mut out);
         flow.validate().map_err(|(_, error)| error)?;
         Ok(out)
     }
@@ -578,7 +580,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if self.symbol(id).is_none()
             && let Some(value) = self.commonjs_location(id.name.as_str())
         {
-            return Ok(value);
+            return Ok(self.string(value.as_bytes()));
         }
         if let Some(binding) = self.import_binding(id).cloned() {
             return self.read_module_binding(&binding, id.span);
@@ -1073,9 +1075,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let value = self.read_ident(id)?;
                 Ok(self.hint_value(value, id.span))
             }
-            Expression::ThisExpression(t) if self.arrow_from_script() => {
-                unsupported(t.span, "top-level `this`")
-            }
+            Expression::ThisExpression(t) if self.arrow_from_script() => self.module_this(t.span),
             Expression::ThisExpression(_) => Ok("%receiver".into()),
             Expression::ObjectExpression(o) => self.object_literal(o),
             Expression::NewExpression(n) => self.construct(n),
@@ -1365,29 +1365,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
 
         let callee = unwrap(&c.callee);
-        if let Some(crate::modules::builtins::Intrinsic::Console(method)) =
-            self.intrinsic_callee(callee)?
-        {
+        if let Some(intrinsic) = self.intrinsic_callee(callee)? {
             eval_args(self, &mut args)?;
-            let inspected = match method {
-                "assert" => args.len().min(1)..args.len(),
-                "count" | "countReset" => 0..args.len().min(1),
-                "groupEnd" => 0..0,
-                _ => 0..args.len(),
-            };
-            self.observe_console_arguments(&args[inspected.clone()], &c.arguments[inspected]);
-            match method {
-                "count" | "countReset" => args.truncate(1),
-                "groupEnd" => args.clear(),
-                _ => {}
-            }
-            let method_attr = if method == "log" {
-                String::new()
-            } else {
-                format!(" {{method = #dyn.console_method<{method}>}}")
-            };
-            self.line(format!("dyn.print({}){method_attr}", args.join(", ")));
-            return Ok(self.undefined());
+            return Ok(self.emit_intrinsic_call(intrinsic, args, c));
         }
 
         if let Expression::Identifier(id) = callee
@@ -1427,6 +1407,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Some(self.function_id(target)),
                 "",
                 &args[prefix_count..],
+                c.span,
             );
             return Ok(result);
         }
@@ -1445,7 +1426,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             "dyn.invoke {value}, {receiver}({}) {label}",
             args.join(", ")
         ));
-        self.check_call(&result, None, &value, &args);
+        self.check_call(&result, None, &value, &args, c.span);
         Ok(result)
     }
 

@@ -2,6 +2,7 @@
 
 pub(crate) mod builtins;
 pub(crate) mod commonjs;
+mod dynamic;
 mod requests;
 mod resolution;
 
@@ -53,7 +54,7 @@ struct Record {
     exports: HashMap<String, (Export, Span)>,
     stars: Vec<ModuleId>,
     dependencies: Vec<ModuleId>,
-    requires: HashMap<u32, ModuleId>,
+    requires: HashMap<(u32, u32), ModuleId>,
     wrapper: commonjs::Wrapper,
 }
 
@@ -172,12 +173,33 @@ impl Graph {
             kind.with_commonjs(true)
         } else {
             let arena = Allocator::default();
-            let parsed = parse_as(&arena, text, kind.with_unambiguous(true));
-            if parsed.program.source_type.is_module() {
-                kind.with_module(true)
+            let commonjs = parse_as(&arena, text, kind.with_commonjs(true));
+            let reparsed = if commonjs.diagnostics.is_empty() {
+                let semantic = analyze(&commonjs);
+                !semantic.diagnostics.is_empty()
+                    || commonjs::wrapper_declaration(semantic.semantic.scoping()).is_some_and(
+                        |sym| {
+                            semantic
+                                .semantic
+                                .scoping()
+                                .symbol_flags(sym)
+                                .is_block_scoped()
+                        },
+                    )
             } else {
-                kind.with_commonjs(true)
+                true
+            };
+            if reparsed {
+                let module = parse_as(&arena, text, kind.with_module(true));
+                if module.diagnostics.is_empty() && analyze(&module).diagnostics.is_empty() {
+                    return Ok(kind.with_module(true));
+                }
+                let detected = parse_as(&arena, text, kind.with_unambiguous(true));
+                if detected.program.source_type.is_module() {
+                    return Ok(kind.with_module(true));
+                }
             }
+            kind.with_commonjs(true)
         })
     }
 
@@ -198,6 +220,16 @@ impl Graph {
             parent,
         })));
         let kind = kind.map_err(|e| self.error(id, Span::default(), &e))?;
+        if kind.is_commonjs() {
+            let url = &self.source(id).file.url;
+            if url.query().is_some() || url.fragment().is_some() {
+                return Err(self.error(
+                    id,
+                    Span::default(),
+                    "not supported yet: CommonJS file URL queries or fragments",
+                ));
+            }
+        }
         let arena = Allocator::default();
         let text = self.source(id).text.clone();
         let parsed = parse_as(&arena, &text, kind);
@@ -209,6 +241,20 @@ impl Graph {
         if let Some(e) = semantic.diagnostics.first() {
             let start = e.labels.first().map_or(0, |l| l.offset());
             return Err(self.error(id, Span::new(start, start), &e.to_string()));
+        }
+        let scoping = semantic.semantic.scoping();
+        if kind.is_commonjs()
+            && let Some(sym) = commonjs::wrapper_declaration(scoping)
+        {
+            let name = scoping.symbol_name(sym);
+            let message = if scoping.symbol_flags(sym).is_block_scoped() {
+                format!(
+                    "SyntaxError: Identifier {name:?} has already been declared in the CommonJS wrapper"
+                )
+            } else {
+                format!("not supported yet: redeclaring CommonJS wrapper parameter {name:?}")
+            };
+            return Err(self.error(id, scoping.symbol_span(sym), &message));
         }
         let record = requests::collect(self, id, &parsed.program, semantic.semantic.scoping())?;
         let Module::Source(source) = &mut self.modules[id] else {
@@ -396,15 +442,18 @@ impl Graph {
         import: &Import,
         resolution: Resolve,
     ) -> Result<Binding, Vec<String>> {
-        let reason = match resolution {
+        let (reason, missing_runtime) = match resolution {
             Resolve::Binding(binding) => return Ok(binding),
-            Resolve::Missing if matches!(self.modules[import.module], Module::Builtin(..)) => {
-                "unsupported built-in export"
+            Resolve::Missing if self.builtin(import.module) => {
+                ("not supported yet: built-in export", true)
             }
-            Resolve::Missing => "module does not provide an export named",
-            Resolve::Ambiguous => "conflicting star exports for",
+            Resolve::Missing if self.is_commonjs(import.module) => {
+                ("not supported yet: CommonJS export", true)
+            }
+            Resolve::Missing => ("module does not provide an export named", false),
+            Resolve::Ambiguous => ("conflicting star exports for", false),
         };
-        Err(self.error(
+        let mut error = self.error(
             id,
             import.span,
             &format!(
@@ -412,7 +461,11 @@ impl Graph {
                 import.name.as_deref().unwrap_or_default(),
                 self.module_name(import.module),
             ),
-        ))
+        );
+        if !missing_runtime {
+            error[0].insert_str(0, "ResolutionError: SyntaxError: ");
+        }
+        Err(error)
     }
 
     pub(crate) fn member(
@@ -489,7 +542,11 @@ impl Graph {
     }
 
     pub(crate) fn require_target(&self, id: ModuleId, span: Span) -> Option<ModuleId> {
-        self.source(id).record.requires.get(&span.start).copied()
+        self.source(id)
+            .record
+            .requires
+            .get(&(span.start, span.end))
+            .copied()
     }
 
     pub(crate) fn require_value(
@@ -546,11 +603,11 @@ impl Graph {
             };
             let mut requires: Vec<_> = source.record.requires.iter().collect();
             requires.sort_unstable();
-            for (&offset, &target) in requires {
+            for (&(start, end), &target) in requires {
                 if !self.is_commonjs(target) && self.reaches(target, id, &mut HashSet::new()) {
                     return Err(self.error(
                         id,
-                        Span::new(offset, offset),
+                        Span::new(start, end),
                         "ERR_REQUIRE_CYCLE_MODULE: require() of an ES module in a cycle",
                     ));
                 }

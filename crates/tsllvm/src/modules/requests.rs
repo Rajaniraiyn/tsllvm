@@ -3,7 +3,6 @@
 use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
-use oxc_syntax::operator::BinaryOperator;
 
 use super::*;
 
@@ -256,7 +255,7 @@ struct Calls<'g, 's> {
     id: ModuleId,
     scope: &'s Scoping,
     error: Result<()>,
-    requires: HashMap<u32, ModuleId>,
+    requires: HashMap<(u32, u32), ModuleId>,
 }
 
 impl<'a> Visit<'a> for Calls<'_, '_> {
@@ -264,14 +263,14 @@ impl<'a> Visit<'a> for Calls<'_, '_> {
         if self.error.is_err() {
             return;
         }
-        let Some(specifiers) = static_strings(&import.source) else {
-            self.error = Err(self.graph.error(
-                self.id,
-                import.span,
-                "dynamic import() has no statically resolvable specifier (closed-world build, D11)",
-            ));
-            return;
-        };
+        let specifiers =
+            match dynamic::candidates(&import.source, &self.graph.source(self.id).file.path) {
+                Ok(specifiers) => specifiers,
+                Err(e) => {
+                    self.error = Err(self.graph.error(self.id, import.span, &e));
+                    return;
+                }
+            };
         for specifier in &specifiers {
             if let Err(e) = self
                 .graph
@@ -330,52 +329,13 @@ impl<'a> Visit<'a> for Calls<'_, '_> {
             };
             match self.graph.request(self.id, name, call.span, Mode::Require) {
                 Ok(target) => {
-                    self.requires.insert(call.span.start, target);
+                    self.requires
+                        .insert((call.span.start, call.span.end), target);
                 }
                 Err(e) => self.error = Err(e),
             }
         } else {
             walk::walk_call_expression(self, call);
         }
-    }
-}
-
-/// Finite alternatives can be propagated through templates and concatenation.
-fn static_strings(expr: &Expression<'_>) -> Option<Vec<String>> {
-    let concat = |prefix: Vec<String>, suffix: Vec<String>| {
-        let count = prefix.len().checked_mul(suffix.len())?;
-        if count > 4096 {
-            return None;
-        }
-        Some(
-            prefix
-                .iter()
-                .flat_map(|a| suffix.iter().map(move |b| format!("{a}{b}")))
-                .collect(),
-        )
-    };
-    match expr.without_parentheses() {
-        Expression::StringLiteral(s) => Some(vec![s.value.as_str()?.to_owned()]),
-        Expression::ConditionalExpression(c) => {
-            let mut result = static_strings(&c.consequent)?;
-            result.extend(static_strings(&c.alternate)?);
-            result.sort_unstable();
-            result.dedup();
-            Some(result)
-        }
-        Expression::BinaryExpression(b) if b.operator == BinaryOperator::Addition => {
-            concat(static_strings(&b.left)?, static_strings(&b.right)?)
-        }
-        Expression::TemplateLiteral(t) => {
-            let mut result = vec![String::new()];
-            for (i, quasi) in t.quasis.iter().enumerate() {
-                result = concat(result, vec![quasi.value.cooked?.as_str()?.to_owned()])?;
-                if let Some(expr) = t.expressions.get(i) {
-                    result = concat(result, static_strings(expr)?)?;
-                }
-            }
-            Some(result)
-        }
-        _ => None,
     }
 }

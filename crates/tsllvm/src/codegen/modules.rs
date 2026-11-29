@@ -35,6 +35,7 @@ impl GraphEmitter {
         out: &mut String,
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
+        self.flow.intrinsics.emit(out);
         self.flow.validate()?;
         out.push_str("func.func @tsjs_main() {\n");
         for &id in order {
@@ -226,7 +227,7 @@ pub(super) fn hoistable<'b, 'a>(stmt: &'b Statement<'a>) -> Option<&'b Function<
     }
 }
 
-impl FnGen<'_, '_, '_> {
+impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     pub(super) fn binding_flow(&self, sym: SymbolId) -> Flow {
         match &self.m.bindings[&sym] {
             Binding::Global { name, .. } => Flow::Global(name.clone()),
@@ -256,14 +257,28 @@ impl FnGen<'_, '_, '_> {
             .is_some_and(|linked| linked.graph.is_commonjs(linked.id))
     }
 
-    pub(super) fn commonjs_location(&mut self, name: &str) -> Option<String> {
+    pub(super) fn module_this(&mut self, span: Span) -> Result<String> {
+        let mut owner = self.idx;
+        while matches!(self.m.fns[owner].node, FunctionNode::Arrow(_)) {
+            owner = self.m.fns[owner].parent;
+        }
+        if owner == 0 && self.m.linked.is_some() {
+            if self.is_commonjs() {
+                return unsupported(span, "CommonJS wrapper `this` as an object");
+            }
+            return Ok(self.undefined());
+        }
+        unsupported(span, "`this`")
+    }
+
+    pub(super) fn commonjs_location(&self, name: &str) -> Option<&'s str> {
         let linked = self.m.linked.filter(|m| m.graph.is_commonjs(m.id))?;
         let property = match name {
             "__filename" => "filename",
             "__dirname" => "dirname",
             _ => return None,
         };
-        Some(self.string(linked.graph.metadata(linked.id, property)?.as_bytes()))
+        linked.graph.metadata(linked.id, property)
     }
 
     pub(super) fn assign_commonjs_exports(
@@ -405,10 +420,9 @@ impl FnGen<'_, '_, '_> {
             LinkedBinding::BuiltinObject(_) => {
                 unsupported(span, "built-in module object escaping as a value")
             }
-            LinkedBinding::Intrinsic(_, name, _) => unsupported(
-                span,
-                &format!("taking the value of built-in export {name:?}"),
-            ),
+            LinkedBinding::Intrinsic(_, name, intrinsic) => {
+                Ok(self.intrinsic_value(name, *intrinsic))
+            }
         }
     }
 
@@ -471,6 +485,17 @@ impl FnGen<'_, '_, '_> {
                 };
             }
         }
+        if let Expression::Identifier(id) = object
+            && id.name == "console"
+            && self.symbol(id).is_none()
+        {
+            let (name, intrinsic) =
+                modules::builtins::console_method(property).ok_or_else(|| CompileError {
+                    span,
+                    message: format!("not supported yet: console.{property}"),
+                })?;
+            return Ok(Some(self.intrinsic_value(name, intrinsic)));
+        }
         if let Some(binding) = self.module_member(object, property, span)? {
             return self.read_module_binding(&binding, span).map(Some);
         }
@@ -492,7 +517,7 @@ impl FnGen<'_, '_, '_> {
                     && self.symbol(obj).is_none()
                 {
                     return modules::builtins::console_method(property)
-                        .map(Some)
+                        .map(|(_, intrinsic)| Some(intrinsic))
                         .ok_or_else(|| CompileError {
                             span: m.span,
                             message: format!("not supported yet: console.{property}"),

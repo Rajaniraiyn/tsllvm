@@ -9,6 +9,14 @@ use super::*;
 pub(crate) const WRAPPER_NAMES: &[&str] =
     &["require", "module", "exports", "__filename", "__dirname"];
 
+pub(super) fn wrapper_declaration(scoping: &Scoping) -> Option<SymbolId> {
+    scoping.symbol_ids().find(|&sym| {
+        scoping.symbol_scope_id(sym) == scoping.root_scope_id()
+            && scoping.symbol_flags(sym).is_value()
+            && WRAPPER_NAMES.contains(&scoping.symbol_name(sym))
+    })
+}
+
 #[derive(Default)]
 pub(super) struct Wrapper {
     pub used: bool,

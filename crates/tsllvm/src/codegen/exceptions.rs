@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::*;
+use crate::modules::builtins::Intrinsic;
+use intrinsics::IntrinsicValues;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Completion {
@@ -41,6 +43,7 @@ pub(super) enum Fact {
     Object(usize),
     NestedError,
     Function(usize),
+    Intrinsic(Intrinsic),
     Primitive,
 }
 
@@ -49,9 +52,11 @@ struct CallFlow {
     args: Vec<Flow>,
     result: Flow,
     exception: Flow,
+    site: (usize, Span),
 }
 
 pub(super) struct ErrorFlow {
+    pub(super) intrinsics: IntrinsicValues,
     arities: Vec<usize>,
     edges: HashMap<Flow, Vec<Flow>>,
     calls: HashMap<Flow, Vec<CallFlow>>,
@@ -71,6 +76,7 @@ pub(super) struct ErrorFlow {
 impl ErrorFlow {
     pub(super) fn new(arities: Vec<usize>) -> Self {
         Self {
+            intrinsics: IntrinsicValues::default(),
             arities,
             module: 0,
             edges: HashMap::new(),
@@ -224,15 +230,29 @@ impl ErrorFlow {
             }
             if let Some(calls) = self.calls.get(&value).cloned() {
                 for call in calls {
-                    if let Fact::Function(target) = fact {
-                        self.wire_call(target, &call);
-                    } else {
-                        if fact == Fact::ErrorConstructor {
-                            self.seed(call.result, Fact::Error);
+                    match fact {
+                        Fact::Function(target) => self.wire_call(target, &call),
+                        Fact::Intrinsic(intrinsic) => {
+                            let (module, span) = call.site;
+                            let inspected = intrinsic.inspected(call.args.len());
+                            for index in inspected.clone() {
+                                self.prints.push((call.args[index].clone(), module, span));
+                                if index > inspected.start {
+                                    self.object_formats.push((
+                                        call.args[index].clone(),
+                                        module,
+                                        span,
+                                    ));
+                                }
+                            }
+                            self.seed(call.result, Fact::Primitive);
                         }
-                        if fact != Fact::NestedError {
+                        Fact::ErrorConstructor => {
+                            self.seed(call.result, Fact::Error);
                             self.seed(call.exception, Fact::Error);
                         }
+                        Fact::NestedError => {}
+                        _ => self.seed(call.exception, Fact::Error),
                     }
                 }
             }
@@ -313,11 +333,13 @@ impl FnGen<'_, '_, '_> {
         direct: Option<usize>,
         callee: &str,
         args: &[String],
+        span: Span,
     ) {
         let call = CallFlow {
             args: args.iter().map(|arg| self.value_flow(arg)).collect(),
             result: self.value_flow(result),
             exception: self.exception_flow(),
+            site: (self.module_id(), span),
         };
         if let Some(target) = direct {
             self.flow.wire_call(target, &call);

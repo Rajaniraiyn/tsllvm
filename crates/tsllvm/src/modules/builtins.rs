@@ -1,8 +1,30 @@
 //! Native module exports link through the same export resolution as source modules.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Intrinsic {
     Console(&'static str),
+}
+
+impl Intrinsic {
+    pub(crate) fn attribute(self) -> String {
+        match self {
+            Self::Console("log") => String::new(),
+            Self::Console(method) => format!(" {{method = #dyn.console_method<{method}>}}"),
+        }
+    }
+
+    pub(crate) fn inspected(self, count: usize) -> std::ops::Range<usize> {
+        let start = usize::from(matches!(self, Self::Console("assert"))).min(count);
+        start..self.consumed(count)
+    }
+
+    pub(crate) fn consumed(self, count: usize) -> usize {
+        match self {
+            Self::Console("count" | "countReset") => count.min(1),
+            Self::Console("groupEnd") => 0,
+            _ => count,
+        }
+    }
 }
 
 pub(crate) struct Builtin {
@@ -24,10 +46,10 @@ const CONSOLE_EXPORTS: &[(&str, Intrinsic)] = &[
     ("countReset", Intrinsic::Console("countReset")),
 ];
 
-pub(crate) fn console_method(name: &str) -> Option<Intrinsic> {
+pub(crate) fn console_method(name: &str) -> Option<(&'static str, Intrinsic)> {
     CONSOLE_EXPORTS
         .iter()
-        .find_map(|&(key, intrinsic)| (name == key).then_some(intrinsic))
+        .find_map(|&(key, intrinsic)| (name == key).then_some((key, intrinsic)))
 }
 
 static MODULES: &[(&str, Builtin)] = &[(
