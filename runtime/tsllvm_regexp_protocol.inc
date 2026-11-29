@@ -554,9 +554,11 @@ static bool rx_replacement(rx_string_builder *out, tsv replacer,
       return false;
     count -= count != 0;
     matched = rx_match_string(match);
+    if (!matched)
+      return false;
+    tsv index = get_property(match, rx_index_key());
     double number;
-    if (!matched ||
-        !numeric_argument(get_property(match, rx_index_key()), &number))
+    if (index == TSV_EXCEPTION || !numeric_argument(index, &number))
       return false;
     position = clamp_index(integer_or_zero(number), input->len);
   }

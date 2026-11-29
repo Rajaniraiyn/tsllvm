@@ -48,14 +48,27 @@ case table supports case-insensitive backreferences and word boundaries.
 Offsets and captures use UTF-16 code units. In Unicode modes input reads
 combine valid surrogate pairs in either direction.
 
-Bounded constructor arguments are dispatched to precompiled pattern/flag
-pairs after evaluating the arguments. Unbounded dynamic patterns and flags
-need a native generic matcher with an ECMAScript parser or runtime code
-generation. String match protocols need well-known symbol properties and
-shared String intrinsic registration. Test262 variants that first hit
-RegExp literals, basic constant construction, and the supported matching
-methods can now proceed. Constructor identity, unbounded dynamic construction, legacy
-RegExp statics, symbol protocols and String matching remain gated.
+RegExp, its prototype methods and accessors, and the String entry points
+share the intrinsic registry. The constructor snapshots the realm binding
+before argument evaluation and uses a compiled matcher on a pristine binding.
+On a watchpoint miss, it invokes or constructs the observed replacement.
+String methods resolve well-known symbols through ordinary property lookup.
+Getters and overrides therefore run before fallback string coercion.
+
+Match and replace advance empty global matches in UTF-16 code units or
+Unicode code points as specified. Search saves and restores the exact
+`lastIndex` value. MatchAll and split use species construction. The default
+species shares the existing native matcher when only wrapper flags change.
+MatchAll returns a lazy iterator with independent matching state. Array.from
+consumes it through the same iterator protocol it uses for user objects.
+[ECMA-262 RegExp prototype methods](https://tc39.es/ecma262/multipage/text-processing.html#sec-properties-of-the-regexp-prototype-object)
+
+Unbounded direct constructor patterns and flags still require a native
+runtime compiler or matcher with an ECMAScript parser and are diagnosed at
+compile time. Indirect construction and String match/search fallback can
+reuse existing matchers or build an empty one. Requests that need a new
+matcher at those dynamic boundaries raise an explicit error. Legacy RegExp
+statics and syntax-level iterator consumers remain outside this work.
 
 ## Regular subsets and string classes
 

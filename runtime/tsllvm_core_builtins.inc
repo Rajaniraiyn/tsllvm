@@ -222,6 +222,9 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
 
+static tsv string_symbol_method(tsv value, tsstr *key,
+                                bool property_error_style);
+
 #include "tsllvm_intrinsic_array_results.inc"
 #include "tsllvm_regexp_protocol.inc"
 

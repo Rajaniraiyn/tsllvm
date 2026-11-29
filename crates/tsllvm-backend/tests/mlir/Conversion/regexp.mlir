@@ -46,7 +46,7 @@ func.func private @match_a(%state: !llvm.ptr) -> i32 {
 // PROTOCOL: dyn.realm.get "Symbol"
 // PROTOCOL: dyn.string "next"
 // PROTOCOL: dyn.invoke
-// PROTOCOL: dyn.intrinsic.pristine [[REGEXP:[0-9]+]]
+// PROTOCOL: dyn.intrinsic.pristine [[REGEXP:[1-9][0-9]*]]
 // PROTOCOL: dyn.realm.get "RegExp"
 // PROTOCOL: dyn.intrinsic.call [[REGEXP]]
 // PROTOCOL: dyn.intrinsic.pristine [[REGEXP]]
