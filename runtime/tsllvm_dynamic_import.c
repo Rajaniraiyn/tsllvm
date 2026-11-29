@@ -30,6 +30,8 @@ static void import_namespace_delivery(void *target, bool rejected, tsv value) {
   tsimport_job *job = target;
   job->value = value;
   job->rejected = rejected;
+  // Delivering the inner Promise has already consumed the adoption job.
+  job->stage = IMPORT_FORWARD;
   enqueue_import(job);
 }
 

@@ -207,7 +207,7 @@ PROMISE_NATIVE(promise_construct) {
   tsv executor = tsllvm_rt_arg(args, count, 0);
   if (!is_function(executor))
     return PROPERTY_ERROR(ascii("Promise resolver "),
-                          diagnostic_value(executor),
+                          promise_receiver_description(executor),
                           ascii(" is not a function"));
   tsv prototype = get_property(new_target, key_prototype());
   if (prototype == TSV_EXCEPTION)
