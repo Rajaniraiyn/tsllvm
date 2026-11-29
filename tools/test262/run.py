@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import metadata  # noqa: E402
+import metadata
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,7 +32,7 @@ def discover(test262: Path, prefixes: list[str]) -> list[Path]:
     tests = sorted((test262 / "test").rglob("*.js"))
     tests = [t for t in tests if "_FIXTURE" not in t.name]
     if prefixes:
-        rel = lambda t: t.relative_to(test262 / "test").as_posix()  # noqa: E731
+        rel = lambda t: t.relative_to(test262 / "test").as_posix()
         tests = [t for t in tests if any(rel(t).startswith(p) for p in prefixes)]
     return tests
 
@@ -56,22 +56,34 @@ def in_shard(test_id: str, index: int, count: int) -> bool:
 
 
 def run_batch(binary: str, items: list[dict]) -> list[dict]:
-    payload = "".join(json.dumps(i) + "\n" for i in items)
-    proc = subprocess.run(
-        [binary, "parse", "--batch"], input=payload, capture_output=True, text=True
-    )
-    results = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
-    if proc.returncode != 0 or len(results) != len(items):
-        # The engine crashed partway. Bisect so one bad input can't sink the batch.
-        if len(items) == 1:
-            return [{"path": items[0]["path"], "ok": False, "crash": proc.stderr[-2000:]}]
-        mid = len(items) // 2
-        return run_batch(binary, items[:mid]) + run_batch(binary, items[mid:])
+    """Run items through one batch process, resuming after any input that crashes it."""
+    results: list[dict] = []
+    while len(results) < len(items):
+        rest = items[len(results) :]
+        payload = "".join(json.dumps(i) + "\n" for i in rest)
+        proc = subprocess.run(
+            [binary, "parse", "--batch"], input=payload, capture_output=True, text=True, check=False
+        )
+        for line in proc.stdout.splitlines():
+            try:
+                results.append(json.loads(line))
+            except json.JSONDecodeError:
+                break  # truncated final line from a crash
+            if len(results) == len(items):
+                break
+        if len(results) < len(items) and proc.returncode != 0:
+            # Results are in input order, so the next item is the one that crashed.
+            crashed = items[len(results)]
+            results.append({"path": crashed["path"], "ok": False, "crash": proc.stderr[-2000:]})
+        elif len(results) < len(items):
+            raise RuntimeError(f"engine exited 0 after {len(results)}/{len(items)} results")
     return results
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--mode", default="parse", choices=["parse"])
     ap.add_argument("--tsllvm", default=str(ROOT / "target/ci/tsllvm"))
     ap.add_argument("--test262", default=str(ROOT / "third_party/test262"))
@@ -80,7 +92,11 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--out", default=str(ROOT / "out"))
-    ap.add_argument("prefix", nargs="*", help="only run tests under these paths, e.g. language/expressions")
+    ap.add_argument(
+        "prefix",
+        nargs="*",
+        help="only run tests under these paths, e.g. language/expressions",
+    )
     args = ap.parse_args()
 
     shard_i, shard_n = (int(x) for x in args.shard.split("/"))
@@ -108,13 +124,19 @@ def main() -> int:
         for item, res in zip(chunk, results):
             parsed_ok = res.get("ok", False) and "crash" not in res
             if parsed_ok == expected_fail[item["id"]] or "crash" in res:
-                why = "crash" if "crash" in res else ("accepted invalid" if parsed_ok else "rejected valid")
+                why = (
+                    "crash"
+                    if "crash" in res
+                    else ("accepted invalid" if parsed_ok else "rejected valid")
+                )
                 failures[item["id"]] = why
 
     total = len(items)
     passed = total - len(failures)
-    print(f"test262 {args.mode} shard {args.shard}: {passed}/{total} passed "
-          f"({100 * passed / max(total, 1):.2f}%) in {time.monotonic() - t0:.1f}s")
+    print(
+        f"test262 {args.mode} shard {args.shard}: {passed}/{total} passed "
+        f"({100 * passed / max(total, 1):.2f}%) in {time.monotonic() - t0:.1f}s"
+    )
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -122,7 +144,11 @@ def main() -> int:
         "".join(f"{k}\n" for k in sorted(failures))
     )
     (out / f"test262-{args.mode}-{shard_i}of{shard_n}.json").write_text(
-        json.dumps({"total": total, "passed": passed, "failures": failures}, indent=1, sort_keys=True)
+        json.dumps(
+            {"total": total, "passed": passed, "failures": failures},
+            indent=1,
+            sort_keys=True,
+        )
     )
 
     if args.prefix and args.update_baseline:
@@ -148,8 +174,11 @@ def main() -> int:
     for t in fixed[:200]:
         print(f"NOW PASSING (remove from baseline): {t}")
     if regressions or fixed:
-        print(f"{len(regressions)} new failures, {len(fixed)} newly passing. "
-              f"If intended, rerun with --update-baseline.", file=sys.stderr)
+        print(
+            f"{len(regressions)} new failures, {len(fixed)} newly passing. "
+            f"If intended, rerun with --update-baseline.",
+            file=sys.stderr,
+        )
         return 1
     return 0
 
