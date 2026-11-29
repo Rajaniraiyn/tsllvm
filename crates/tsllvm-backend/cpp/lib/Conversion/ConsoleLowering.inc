@@ -133,3 +133,13 @@ struct PrintArgsLowering : RtPattern<dyn::PrintArgsOp> {
     return success();
   }
 };
+
+struct ConsoleStatusLowering : RtPattern<dyn::ConsoleStatusOp> {
+  using RtPattern::RtPattern;
+  LogicalResult matchAndRewrite(dyn::ConsoleStatusOp op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rw.replaceOp(
+        op, rt.call(rw, op.getLoc(), "tsllvm_rt_console_status", rt.i64(), {}));
+    return success();
+  }
+};

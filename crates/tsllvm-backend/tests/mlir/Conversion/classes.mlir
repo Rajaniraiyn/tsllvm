@@ -63,3 +63,9 @@
 // LINK: dyn.check_init {{.*}}, "Cyclic"
 // LINK: dyn.closure {{.*}}, "initialize", "() => super()", 0, false (%lexthis, %wrapper, %new_target, %self)
 // LINK: dyn.closure {{.*}}, "() => super.read()", 0, false (%receiver, %wrapper, %home)
+
+// RUN: %tsllvm build %e2e/class_objects.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=INSPECT
+// INSPECT: llvm.call @tsllvm_rt_console(
+// INSPECT: %[[STATUS:[^ ]+]] = llvm.call @tsllvm_rt_console_status()
+// INSPECT: llvm.icmp "eq" %[[STATUS]],
+// INSPECT: llvm.cond_br

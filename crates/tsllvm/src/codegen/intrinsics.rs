@@ -41,7 +41,7 @@ impl IntrinsicValues {
                 "    dyn.print_args %args, %argc{}",
                 intrinsic.attribute()
             );
-            out.push_str("    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n}\n");
+            out.push_str("    %status = dyn.console.status\n    return %status : !dyn.value\n}\n");
         }
     }
 }
@@ -188,6 +188,11 @@ impl FnGen<'_, '_, '_> {
             args.join(", "),
             intrinsic.attribute()
         ));
-        self.undefined()
+        if args.iter().all(|arg| self.string_bounds.contains_key(arg)) {
+            return self.undefined();
+        }
+        let status = self.op("dyn.console.status".into());
+        self.check_console_exception(&status);
+        status
     }
 }

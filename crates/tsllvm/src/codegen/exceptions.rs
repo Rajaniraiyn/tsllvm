@@ -26,6 +26,7 @@ pub(super) enum Flow {
     Binding(usize, SymbolId),
     Global(String),
     ModuleException(usize),
+    ClassInspection,
     Property(Vec<u8>),
     AnyProperty,
     DynamicProperty,
@@ -247,6 +248,7 @@ impl ErrorFlow {
                     match fact {
                         Fact::Function(target) => self.wire_call(target, &call),
                         Fact::Intrinsic(intrinsic) => {
+                            self.connect(Flow::ClassInspection, call.exception.clone());
                             let (module, span) = call.site;
                             let inspected = intrinsic.inspected(call.args.len());
                             for index in inspected.clone() {
@@ -393,6 +395,12 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn check_module_exception(&mut self, result: &str, target: usize) {
         self.flow
             .connect(Flow::ModuleException(target), self.exception_flow());
+        self.branch_if_exception(result);
+    }
+
+    pub(super) fn check_console_exception(&mut self, result: &str) {
+        self.flow
+            .connect(Flow::ClassInspection, self.exception_flow());
         self.branch_if_exception(result);
     }
 

@@ -155,7 +155,7 @@ def Dyn_CheckInitOp : Dyn_Op<"check_init"> {
 // Effects
 //===----------------------------------------------------------------------===//
 
-def Dyn_PrintOp : Dyn_Op<"print", [MemoryEffects<[Dyn_IOWrite]>]> {
+def Dyn_PrintOp : Dyn_Op<"print"> {
   let summary = "Native console operation with Node.js util.format semantics";
   let arguments = (ins Variadic<Dyn_ValueType>:$args,
                        OptionalAttr<Dyn_ConsoleMethodAttr>:$method);
@@ -163,11 +163,17 @@ def Dyn_PrintOp : Dyn_Op<"print", [MemoryEffects<[Dyn_IOWrite]>]> {
   let assemblyFormat = "`(` $args `)` attr-dict";
 }
 
-def Dyn_PrintArgsOp : Dyn_Op<"print_args", [MemoryEffects<[Dyn_IOWrite]>]> {
+def Dyn_PrintArgsOp : Dyn_Op<"print_args"> {
   let summary = "Invoke a native console function with a borrowed argument vector";
   let arguments = (ins Dyn_ArgsType:$args, I64:$count,
                        OptionalAttr<Dyn_ConsoleMethodAttr>:$method);
   let assemblyFormat = "$args `,` $count attr-dict";
+}
+
+def Dyn_ConsoleStatusOp : Dyn_Op<"console.status"> {
+  let summary = "Return the completion status of a console operation";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
 }
 
 def Dyn_ThrowErrorOp : Dyn_Op<"throw_error"> {

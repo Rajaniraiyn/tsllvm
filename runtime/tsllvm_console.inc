@@ -354,12 +354,18 @@ static void format_args(console_line *line, const tsv *args, size_t count,
               put_inspect_object(line, arg, 0, 3, 80, false);
             else if (is_num(arg))
               put_number(line, to_d(arg));
-            else
-              put_str(line, to_string(arg));
+            else {
+              tsstr *text = to_string(arg);
+              if (!text)
+                return;
+              put_str(line, text);
+            }
           } else if (c == 'd') {
             put_number(line, to_number(arg));
           } else if (c == 'i' || c == 'f') {
             tsstr *text = to_string(arg);
+            if (!text)
+              return;
             put_number(line, c == 'i' ? parse_int(text) : parse_float(text));
 #ifndef TSLLVM_CONSOLE_COMPILER
             if (is_num(arg))
@@ -376,6 +382,8 @@ static void format_args(console_line *line, const tsv *args, size_t count,
             else
               put_inspect(line, arg);
           }
+          if (pending_exception != TSV_HOLE)
+            return;
           last = i + 1;
           break;
         case '%':
@@ -394,6 +402,8 @@ static void format_args(console_line *line, const tsv *args, size_t count,
     for (; a < count; a++) {
       put_unit(line, ' ');
       put_plain(line, args[a]);
+      if (pending_exception != TSV_HOLE)
+        return;
     }
   } else {
     if (prefix)
@@ -402,6 +412,8 @@ static void format_args(console_line *line, const tsv *args, size_t count,
       if (a || prefix)
         put_unit(line, ' ');
       put_plain(line, args[a]);
+      if (pending_exception != TSV_HOLE)
+        return;
     }
   }
 }
@@ -544,7 +556,8 @@ static void print_one(int32_t fd, tsv value, size_t indent) {
   } else {
     CONSOLE_LINE(line);
     put_plain(&line, value);
-    emit_line(&line, fd, indent);
+    if (pending_exception == TSV_HOLE)
+      emit_line(&line, fd, indent);
     dispose_line(&line);
   }
 }
@@ -611,6 +624,8 @@ static void queue_count_warning(tsstr *label) {
 static void count_label(tsv value, bool reset, size_t indent) {
   // count coerces before lookup. countReset checks the uncoerced key first.
   tsstr *label = value == TSV_UNDEFINED ? s_default_label() : to_string(value);
+  if (!label)
+    return;
   if (reset && value != TSV_UNDEFINED && !is_str(value)) {
     queue_count_warning(label);
     return;
@@ -659,10 +674,11 @@ void tsllvm_rt_console(int32_t method, const tsv *args, uint64_t count,
     int fd = (method == TS_CONSOLE_ERROR || method == TS_CONSOLE_ASSERT)
                  ? STDERR_FILENO
                  : STDOUT_FILENO;
-    emit_line(&line, fd, grouped ? console_indent : 0);
+    if (pending_exception == TSV_HOLE)
+      emit_line(&line, fd, grouped ? console_indent : 0);
     dispose_line(&line);
   }
-  if (method == TS_CONSOLE_GROUP)
+  if (method == TS_CONSOLE_GROUP && pending_exception == TSV_HOLE)
     tsllvm_rt_console_group();
 }
 

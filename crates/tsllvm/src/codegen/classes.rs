@@ -254,6 +254,16 @@ impl FnGen<'_, '_, '_> {
                     };
                     if kind != 3 {
                         let name = self.constant_strings.get(&key).map(Vec::as_slice);
+                        if kind == 2
+                            && method.r#static
+                            && !private
+                            && name.is_none_or(|name| name == b"name")
+                        {
+                            self.flow.connect(
+                                Flow::Exception(self.function_id(target), None),
+                                Flow::ClassInspection,
+                            );
+                        }
                         let flow = if kind == 2 {
                             Flow::Result(self.function_id(target))
                         } else {

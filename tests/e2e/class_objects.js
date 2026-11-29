@@ -55,3 +55,21 @@ class FieldNames {
 const names = new FieldNames();
 const holder = { ['objectKey']: class { static inferred = this.name; } };
 console.log(names.callback.name, names.publicClass.inferred, names.read(), holder.objectKey.inferred);
+
+class Display {
+  static get name() {
+    console.log('name read');
+    return 'Visible';
+  }
+}
+console.log(Display, new Display());
+class NoDisplay {
+  static get name() { throw undefined; }
+}
+try { console.log('discard entire line', NoDisplay, Display); }
+catch (error) { console.log('caught class inspection', error === undefined); }
+
+class FalseName {
+  static name = false;
+}
+console.log(FalseName, new FalseName());
