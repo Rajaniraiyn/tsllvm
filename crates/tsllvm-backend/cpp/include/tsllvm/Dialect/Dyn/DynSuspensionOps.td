@@ -54,3 +54,22 @@ def Dyn_FrameSuspendOp : Dyn_Op<"frame.suspend"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$frame `,` $value `,` $state `,` $transfer attr-dict";
 }
+
+def Dyn_GeneratorFoldGuardOp : Dyn_Op<"generator.fold_guard"> {
+  let arguments = (ins Dyn_ValueType:$function, Dyn_ValueType:$accumulator,
+                       Dyn_ValueType:$limit);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$function `,` $accumulator `,` $limit attr-dict";
+}
+
+def Dyn_NumberUnboxOp : Dyn_Op<"number.unbox", [Pure]> {
+  let arguments = (ins Dyn_ValueType:$number);
+  let results = (outs F64:$result);
+  let assemblyFormat = "$number attr-dict";
+}
+
+def Dyn_NumberBoxOp : Dyn_Op<"number.box", [Pure]> {
+  let arguments = (ins F64:$number);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$number attr-dict";
+}

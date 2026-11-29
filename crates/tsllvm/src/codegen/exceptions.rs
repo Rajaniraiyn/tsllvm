@@ -632,12 +632,7 @@ impl FnGen<'_, '_, '_> {
             let value = self.take_exception(&catch);
             if let Some(param) = &handler.param {
                 self.reset_pattern(&param.pattern);
-                self.bind_pattern(
-                    &param.pattern,
-                    &value,
-                    "destructuring catch bindings",
-                    PatternOrigin::Catch,
-                )?;
+                self.bind_pattern(&param.pattern, &value, PatternOrigin::Catch)?;
             }
             self.stmts(&handler.body.body)?;
             if !self.terminated {

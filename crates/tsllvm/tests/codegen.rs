@@ -43,13 +43,9 @@ fn tdz_check_only_when_needed() {
 
 #[test]
 fn unsupported_is_reported_with_location() {
-    let e = compile("let [o] = other;").unwrap_err();
-    assert!(
-        e[0].starts_with("t.js:1:5: not supported yet: array destructuring declarations"),
-        "{e:?}"
-    );
+    let errors = compile("const f = async () => 1;").unwrap_err();
+    assert!(errors[0].starts_with("t.js:1:"), "{errors:?}");
     for (source, construct) in [
-        ("const f = (...xs) => xs;", "rest parameters"),
         ("const f = async () => 1;", "async arrow functions"),
         (
             "function f() { console.log('%o', arguments); } f();",
@@ -126,9 +122,10 @@ fn builtin_error_console_diagnostic_follows_value_flow() {
 }
 
 #[test]
-fn array_destructuring_catch_reports_unsupported_construct() {
-    let err = compile("try { throw 1; } catch ([x]) {}").unwrap_err();
-    assert!(err[0].contains("destructuring catch bindings"), "{err:?}");
+fn array_destructuring_catch_emits_iterator_cleanup() {
+    let ir = compile("try { throw [1]; } catch ([x]) {}").unwrap();
+    assert!(ir.contains("dyn.iterator.open"), "{ir}");
+    assert!(ir.contains("dyn.iterator.close"), "{ir}");
 }
 
 #[cfg(feature = "backend")]
@@ -189,21 +186,15 @@ fn object_model_diagnostics_cover_unsupported_observations() {
 }
 
 #[test]
-fn array_iterator_methods_report_the_missing_protocol() {
-    for (source, method) in [
-        ("const a = [1]; a.keys();", "keys"),
-        ("Array.prototype.values;", "values"),
-        ("const A = Array; new A(2).entries();", "entries"),
+fn array_iterator_methods_use_replaceable_builtin_values() {
+    for source in [
+        "const a = [1]; a.keys();",
+        "Array.prototype.values;",
+        "const A = Array; new A(2).entries();",
+        "const a = []; a.values = () => 1; console.log(a.values());",
     ] {
-        let errors = compile(source).unwrap_err();
-        assert!(
-            errors[0].contains(&format!(
-                "Array.prototype.{method} (array iterator protocol)"
-            )),
-            "{errors:?}"
-        );
+        compile(source).unwrap();
     }
-    compile("const a = []; a.values = () => 1; console.log(a.values());").unwrap();
 }
 
 #[test]

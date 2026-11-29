@@ -35,7 +35,9 @@ static LogicalResult splitGenerator(dyn::GeneratorStartOp start) {
   for (auto suspend : suspensions) {
     Block *continuation = suspend.getResume();
     if (continuation->getParent() != &resume.getBody() ||
-        continuation->getArgTypes() != TypeRange{controlType, valueType} ||
+        continuation->getNumArguments() != 2 ||
+        continuation->getArgument(0).getType() != controlType ||
+        continuation->getArgument(1).getType() != valueType ||
         suspend.getTransfer() > 1)
       return suspend.emitOpError(
           "expected an i64 completion kind and boxed payload");

@@ -17,6 +17,7 @@ typedef struct {
 } tsgenerator;
 
 static tsv generator_prototype, generator_function_prototype;
+static tswatchpoint generator_next_cell;
 
 static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
                             uint64_t kind) {
@@ -85,6 +86,8 @@ static void init_generator_intrinsics(void) {
          from_str(ascii("Generator")), CONFIGURABLE);
   define(as_object(generator_prototype), key_next(),
          native(generator_next, "next", 1), WRITABLE | CONFIGURABLE);
+  watch_property(as_object(generator_prototype), key_next(),
+                 &generator_next_cell);
   define(as_object(generator_prototype), key_return(),
          native(generator_return, "return", 1), WRITABLE | CONFIGURABLE);
   define(as_object(generator_prototype), ascii("throw"),
@@ -175,3 +178,22 @@ tsv tsllvm_rt_delegate_step(tsiterator_record *record, uint64_t kind,
   record->done = truthy(done);
   return result;
 }
+
+tsv tsllvm_rt_generator_fold_guard(tsv function, tsv accumulator, tsv limit) {
+  if (!is_num(accumulator) || !is_num(limit) || !generator_next_cell.valid ||
+      !iterator_identity_cell.valid)
+    return TSV_FALSE;
+  // Generator functions have a non-configurable own data property named
+  // "prototype". The known-callee proof makes reading it here nonobservable.
+  tsv prototype = get_property(function, key_prototype());
+  if (!is_object(prototype))
+    prototype = generator_prototype;
+  uint64_t slot;
+  return from_bool(lookup(prototype, key_next(), &slot) ==
+                       as_object(generator_prototype) &&
+                   lookup(prototype, well_known_iterator(), &slot) ==
+                       as_object(builtin_IteratorPrototype));
+}
+
+double tsllvm_rt_number_unbox(tsv value) { return to_d(value); }
+tsv tsllvm_rt_number_box(double value) { return from_d(value); }

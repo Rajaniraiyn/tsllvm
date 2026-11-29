@@ -71,7 +71,6 @@ impl FnGen<'_, '_, '_> {
             self.bind_pattern(
                 &param.pattern,
                 &value,
-                "destructuring parameters",
                 PatternOrigin::Parameter {
                     has_default: param.initializer.is_some(),
                 },
@@ -86,12 +85,7 @@ impl FnGen<'_, '_, '_> {
                 self.value_flow(&array),
                 Flow::AllArguments(self.function_id(self.idx)),
             );
-            self.bind_pattern(
-                &rest.rest.argument,
-                &array,
-                "destructuring rest parameters",
-                PatternOrigin::Nested,
-            )?;
+            self.bind_pattern(&rest.rest.argument, &array, PatternOrigin::Nested)?;
         }
         Ok(())
     }
@@ -143,7 +137,6 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         pattern: &BindingPattern<'_>,
         value: &str,
-        context: &str,
         origin: PatternOrigin<'_, '_>,
     ) -> Result<()> {
         match pattern {
@@ -157,7 +150,7 @@ impl FnGen<'_, '_, '_> {
                     .map(|name| name.as_str())
                     .unwrap_or("");
                 let value = self.default_value(value, Some(&p.right), name)?;
-                self.bind_pattern(&p.left, &value, context, origin)?;
+                self.bind_pattern(&p.left, &value, origin)?;
             }
             BindingPattern::ObjectPattern(p) => {
                 let first = p.properties.first();
@@ -177,12 +170,12 @@ impl FnGen<'_, '_, '_> {
                 for prop in &p.properties {
                     let key = self.static_or_computed_key(&prop.key)?;
                     let item = self.object_get(value, &key, prop.span);
-                    self.bind_pattern(&prop.value, &item, context, PatternOrigin::Nested)?;
+                    self.bind_pattern(&prop.value, &item, PatternOrigin::Nested)?;
                     excluded.push(key);
                 }
                 if let Some(rest) = &p.rest {
                     let copy = self.copy_data_properties(None, value, &excluded);
-                    self.bind_pattern(&rest.argument, &copy, context, PatternOrigin::Nested)?;
+                    self.bind_pattern(&rest.argument, &copy, PatternOrigin::Nested)?;
                 }
             }
             BindingPattern::ArrayPattern(p) => {
@@ -190,22 +183,12 @@ impl FnGen<'_, '_, '_> {
                     for element in &p.elements {
                         let item = compiler.iterator_step(record, element.is_some());
                         if let Some(element) = element {
-                            compiler.bind_pattern(
-                                element,
-                                &item,
-                                context,
-                                PatternOrigin::Nested,
-                            )?;
+                            compiler.bind_pattern(element, &item, PatternOrigin::Nested)?;
                         }
                     }
                     if let Some(rest) = &p.rest {
                         let array = compiler.iterator_collect(record);
-                        compiler.bind_pattern(
-                            &rest.argument,
-                            &array,
-                            context,
-                            PatternOrigin::Nested,
-                        )?;
+                        compiler.bind_pattern(&rest.argument, &array, PatternOrigin::Nested)?;
                     }
                     Ok(())
                 })?;

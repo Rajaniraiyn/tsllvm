@@ -98,12 +98,15 @@ impl FnGen<'_, '_, '_> {
         } else {
             None
         };
-        let source = self.expr(&node.right)?;
+        let exit = self.block();
+        let source = match self.fuse_for_of(node, &exit)? {
+            Some(source) => source,
+            None => self.expr(&node.right)?,
+        };
         let message = self.iterator_message(unwrap(&node.right).span());
         let record = self.iterator_open(&source, &message);
         let next = self.block();
         let body = self.block();
-        let exit = self.block();
         self.start(&next);
         let value = self.iterator_step(&record, true);
         let done = self.op(format!("dyn.iterator.done {record}"));
@@ -125,12 +128,7 @@ impl FnGen<'_, '_, '_> {
             if lexical {
                 self.reset_pattern(pattern);
             }
-            self.bind_pattern(
-                pattern,
-                &value,
-                "destructuring for-of bindings",
-                PatternOrigin::Iteration,
-            )?;
+            self.bind_pattern(pattern, &value, PatternOrigin::Iteration)?;
         } else {
             self.assign_target(
                 node.left.to_assignment_target(),

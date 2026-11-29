@@ -388,12 +388,7 @@ impl FnGen<'_, '_, '_> {
             if lexical {
                 self.reset_pattern(pattern);
             }
-            self.bind_pattern(
-                pattern,
-                &key,
-                "destructuring for-in bindings",
-                PatternOrigin::Iteration,
-            )?;
+            self.bind_pattern(pattern, &key, PatternOrigin::Iteration)?;
         } else {
             self.assign_target(
                 node.left.to_assignment_target(),

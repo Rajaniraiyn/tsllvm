@@ -26,7 +26,7 @@ tsv tsllvm_rt_array_append(tsv array, tsv value);
 
 static tsv builtin_IteratorPrototype, array_iterator_prototype,
     string_iterator_prototype;
-static tswatchpoint array_iterable, array_iterator_next;
+static tswatchpoint array_iterable, array_iterator_next, iterator_identity_cell;
 static tsstr *well_known_iterator(void);
 
 STATIC_STR(key_next, "next")

@@ -19,6 +19,7 @@ mod closures;
 mod commonjs;
 use classes::{ClassContext, Classes, PropertyReference};
 mod exceptions;
+mod generator_fusion;
 mod generators;
 pub(crate) mod intrinsics;
 mod iterators;
@@ -1291,21 +1292,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     } else {
                         self.expr(init)?
                     };
-                    self.bind_pattern(
-                        &decl.id,
-                        &v,
-                        "destructuring declarations",
-                        PatternOrigin::Expression(init),
-                    )?;
+                    self.bind_pattern(&decl.id, &v, PatternOrigin::Expression(init))?;
                 }
                 None if d.kind == VariableDeclarationKind::Let => {
                     let u = self.undefined();
-                    self.bind_pattern(
-                        &decl.id,
-                        &u,
-                        "destructuring declarations",
-                        PatternOrigin::Nested,
-                    )?;
+                    self.bind_pattern(&decl.id, &u, PatternOrigin::Nested)?;
                 }
                 None => {}
             }

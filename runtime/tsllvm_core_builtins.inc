@@ -307,4 +307,6 @@ static void init_core_intrinsics(void) {
   install_string_iterator(builtin_StringPrototype);
   define(as_object(function_prototype), well_known_hasInstance(),
          native(function_has_instance, "[Symbol.hasInstance]", 1), 0);
+  watch_property(as_object(builtin_IteratorPrototype), well_known_iterator(),
+                 &iterator_identity_cell);
 }
