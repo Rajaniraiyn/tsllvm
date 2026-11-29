@@ -89,7 +89,7 @@ impl FnGen<'_, '_, '_> {
                 self.flow.write_property(
                     name,
                     Some(self.value_flow(&object)),
-                    Flow::Result(target),
+                    Flow::Result(self.function_id(target)),
                 );
             }
             let mode = mode | (u8::from(infer_name) << 2);

@@ -1,0 +1,160 @@
+//! Node's file identities and resolution profiles for import and require.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use oxc_resolver::{ResolveError, ResolveOptions, Resolver};
+use url::Url;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct File {
+    pub path: PathBuf,
+    pub url: Url,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Target {
+    File(File),
+    Builtin(String),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Mode {
+    Import,
+    Require,
+}
+
+pub(super) struct Resolution {
+    import: Resolver,
+    require: Resolver,
+}
+
+impl File {
+    pub fn from_path(path: &Path) -> Result<Self, String> {
+        let path = path
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let url = Url::from_file_path(&path)
+            .map_err(|()| format!("could not represent {} as a file URL", path.display()))?;
+        Ok(Self { path, url })
+    }
+
+    pub fn package_type(&self) -> Result<Option<bool>, String> {
+        for dir in self.path.ancestors().skip(1) {
+            if dir.file_name().is_some_and(|name| name == "node_modules") {
+                break;
+            }
+            let package = dir.join("package.json");
+            let text = match fs::read_to_string(&package) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(format!("{}: {e}", package.display())),
+            };
+            let value: serde_json::Value =
+                serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| {
+                    format!("ERR_INVALID_PACKAGE_CONFIG ({}): {e}", package.display())
+                })?;
+            return Ok(
+                match value.get("type").and_then(serde_json::Value::as_str) {
+                    Some("module") => Some(true),
+                    Some("commonjs") => Some(false),
+                    _ => None,
+                },
+            );
+        }
+        Ok(None)
+    }
+}
+
+impl Resolution {
+    pub fn new() -> Self {
+        fn options(mode: Mode) -> ResolveOptions {
+            let import = matches!(mode, Mode::Import);
+            ResolveOptions {
+                builtin_modules: true,
+                fully_specified: import,
+                node_path: !import,
+                condition_names: [
+                    "node",
+                    if import { "import" } else { "require" },
+                    "module-sync",
+                    "node-addons",
+                ]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+                ..ResolveOptions::default()
+            }
+        }
+        Self {
+            import: Resolver::new(options(Mode::Import)),
+            require: Resolver::new(options(Mode::Require)),
+        }
+    }
+
+    pub fn resolve(&self, parent: &File, name: &str, mode: Mode) -> Result<Target, String> {
+        if name.starts_with("node:") {
+            return Ok(Target::Builtin(name.into()));
+        }
+        let import = matches!(mode, Mode::Import);
+        if import
+            && (name.starts_with(['.', '/'])
+                && !name.starts_with(".#")
+                && (name.starts_with("./")
+                    || name.starts_with("../")
+                    || name.starts_with('/')
+                    || matches!(name, "." | ".."))
+                || Url::parse(name).is_ok())
+        {
+            let url = parent
+                .url
+                .join(name)
+                .map_err(|e| format!("ERR_INVALID_MODULE_SPECIFIER: {e}"))?;
+            return Self::file_url(url);
+        }
+        let resolver = if import { &self.import } else { &self.require };
+        match resolver.resolve(parent.path.parent().expect("absolute input path"), name) {
+            Ok(resolved) => {
+                let mut file = File::from_path(resolved.path())?;
+                if import {
+                    if let Some(query) = resolved.query() {
+                        file.url.set_query(Some(query.trim_start_matches('?')));
+                    }
+                    if let Some(fragment) = resolved.fragment() {
+                        file.url
+                            .set_fragment(Some(fragment.trim_start_matches('#')));
+                    }
+                }
+                Ok(Target::File(file))
+            }
+            Err(ResolveError::Builtin { resolved, .. }) => Ok(Target::Builtin(resolved)),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn file_url(url: Url) -> Result<Target, String> {
+        if url.scheme() != "file" {
+            return Err(format!(
+                "not supported yet: module URL scheme `{}`",
+                url.scheme()
+            ));
+        }
+        let lower = url.path().to_ascii_lowercase();
+        if lower.contains("%2f") || lower.contains("%5c") {
+            return Err("ERR_INVALID_MODULE_SPECIFIER: encoded path separator".into());
+        }
+        let path = url
+            .to_file_path()
+            .map_err(|()| "ERR_INVALID_FILE_URL_PATH".to_owned())?;
+        if path.is_dir() {
+            return Err(format!("ERR_UNSUPPORTED_DIR_IMPORT: {}", path.display()));
+        }
+        if !path.is_file() {
+            return Err(format!("ERR_MODULE_NOT_FOUND: {}", path.display()));
+        }
+        let mut file = File::from_path(&path)?;
+        file.url.set_query(url.query());
+        file.url.set_fragment(url.fragment());
+        Ok(Target::File(file))
+    }
+}

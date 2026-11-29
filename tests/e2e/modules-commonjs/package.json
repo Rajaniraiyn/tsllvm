@@ -1,0 +1,9 @@
+{
+  "type": "commonjs",
+  "imports": {
+    "#condition": {
+      "import": "./missing.mjs",
+      "require": "./dir/value.js"
+    }
+  }
+}

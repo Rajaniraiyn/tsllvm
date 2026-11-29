@@ -1,0 +1,18 @@
+console.log('start', typeof __filename, __dirname);
+require('./cycle-a');
+require('./cycle-a');
+console.log(require('./dir'));
+console.log(require('./esm.mjs').answer);
+console.log(require('./interop.mjs'));
+console.log(require('./condition.cjs'));
+require('node:console').log('built-in');
+try {
+  require('./retry.cjs');
+} catch (e) {
+  console.log('caught', e);
+}
+try {
+  require('./retry.cjs');
+} catch (e) {
+  console.log('caught again', e);
+}
