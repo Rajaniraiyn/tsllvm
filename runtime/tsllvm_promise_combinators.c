@@ -188,14 +188,18 @@ static tsv promise_combine(tsv constructor, tsv iterable, tscombine_mode mode) {
   return cap.promise;
 }
 
-#define COMBINE_METHOD(name, kind)                                             \
+#define COMBINE_METHOD(name, display, kind)                                    \
   PROMISE_NATIVE(name) {                                                       \
+    if (!is_object(receiver)) {                                                \
+      type_error("Promise." display " called on non-object");                  \
+      return TSV_EXCEPTION;                                                    \
+    }                                                                          \
     return promise_combine(receiver, tsllvm_rt_arg(args, count, 0), kind);     \
   }
-COMBINE_METHOD(promise_all, COMBINE_ALL)
-COMBINE_METHOD(promise_all_settled, COMBINE_SETTLED)
-COMBINE_METHOD(promise_any, COMBINE_ANY)
-COMBINE_METHOD(promise_race, COMBINE_RACE)
+COMBINE_METHOD(promise_all, "all", COMBINE_ALL)
+COMBINE_METHOD(promise_all_settled, "allSettled", COMBINE_SETTLED)
+COMBINE_METHOD(promise_any, "any", COMBINE_ANY)
+COMBINE_METHOD(promise_race, "race", COMBINE_RACE)
 #undef COMBINE_METHOD
 
 static void define_promise_static_methods(void) {

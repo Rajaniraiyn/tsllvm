@@ -51,3 +51,19 @@ globalThis.Promise = function replacement(value) { return "custom " + value; };
 console.log(Promise(2));
 (async () => console.log("intrinsic Promise", await executor))();
 globalThis.Promise = saved;
+
+try {
+  saved.all.call(null, []);
+} catch (error) {
+  console.log(error.message);
+}
+try {
+  saved.prototype.then.call([]);
+} catch (error) {
+  console.log(error.message);
+}
+try {
+  new saved([]);
+} catch (error) {
+  console.log(error.message);
+}

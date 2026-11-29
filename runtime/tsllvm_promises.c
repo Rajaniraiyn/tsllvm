@@ -40,6 +40,10 @@ static tsv boxed_object(const void *pointer) {
   return result;
 }
 
+static tsstr *promise_receiver_description(tsv value) {
+  return is_array(value) ? ascii("[object Array]") : diagnostic_value(value);
+}
+
 static tspromise *as_promise(tsv value) {
   return is_plain_object(value) &&
                  as_object(value)->header.kind == TSV_HEAP_PROMISE
@@ -239,7 +243,8 @@ PROMISE_NATIVE(capability_executor) {
 
 static bool new_capability(tsv constructor, tscapability *result) {
   if (!is_constructor(constructor)) {
-    type_error("Promise constructor is not a constructor");
+    PROPERTY_ERROR(promise_receiver_description(constructor),
+                   ascii(" is not a constructor"));
     return false;
   }
   if (constructor == promise_constructor) {
@@ -308,6 +313,10 @@ PROMISE_NATIVE(promise_static_resolve) {
 }
 
 PROMISE_NATIVE(promise_static_reject) {
+  if (!is_object(receiver)) {
+    type_error("PromiseReject called on non-object");
+    return TSV_EXCEPTION;
+  }
   tscapability cap;
   if (!new_capability(receiver, &cap))
     return TSV_EXCEPTION;
@@ -318,6 +327,10 @@ PROMISE_NATIVE(promise_static_reject) {
 }
 
 PROMISE_NATIVE(promise_with_resolvers) {
+  if (!is_object(receiver)) {
+    type_error("Promise.withResolvers called on non-object");
+    return TSV_EXCEPTION;
+  }
   tscapability cap;
   if (!new_capability(receiver, &cap))
     return TSV_EXCEPTION;
@@ -353,7 +366,7 @@ PROMISE_NATIVE(promise_then) {
   if (!promise)
     return PROPERTY_ERROR(
         ascii("Method Promise.prototype.then called on incompatible receiver "),
-        diagnostic_value(receiver));
+        promise_receiver_description(receiver));
   tsv ctor = species_constructor(receiver);
   tscapability capability;
   if (ctor == TSV_EXCEPTION || !new_capability(ctor, &capability))
@@ -372,7 +385,7 @@ static tsv invoke_then(tsv value, const tsv *args, uint64_t count) {
   if (then == TSV_EXCEPTION)
     return then;
   if (!is_function(then)) {
-    type_error("undefined is not a function");
+    array_callback_error(then);
     return TSV_EXCEPTION;
   }
   return call_js(then, value, args, count);
