@@ -59,6 +59,44 @@ struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
   }
 };
 
+struct IntlResolveNumberLocaleLowering
+    : RtPattern<dyn::IntlResolveNumberLocaleOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlResolveNumberLocaleOp op,
+                                OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
+                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto resolve = rt.declare(rw, "tsllvm_icu_resolve_number_locale", rt.ptr(),
+                              {rt.ptr(), rt.i64()});
+    Value canonicalizer =
+        LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
+    Value resolver = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
+    rw.replaceOp(op, rt.call(rw, op.getLoc(),
+                             "tsllvm_rt_intl_resolve_number_locale", rt.i64(),
+                             {canonicalizer, resolver, adaptor.getLocales()}));
+    return success();
+  }
+};
+
+struct IntlNumberAtLocaleLowering : RtPattern<dyn::IntlNumberAtLocaleOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlNumberAtLocaleOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto format =
+        rt.declare(rw, "tsllvm_icu_number_at_locale", rt.ptr(),
+                   {rt.ptr(), rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+    rw.replaceOp(op,
+                 rt.call(rw, op.getLoc(), "tsllvm_rt_intl_number_at_locale",
+                         rt.i64(),
+                         {provider, adaptor.getLocale(), adaptor.getValue()}));
+    return success();
+  }
+};
+
 struct IntlCollatorEnUSLowering : RtPattern<dyn::IntlCollatorEnUSOp> {
   using RtPattern::RtPattern;
 

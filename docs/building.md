@@ -120,6 +120,12 @@ multiple services uses their comma-separated directory in the order
 `number,date,collator,segmenter,display`. Pass the same service list to `intl:service-data`
 to prepare the union data object.
 
+NumberFormat calls with dynamic locales or a host-default locale choose
+`all` by default. The number data object includes its advertised locale
+set. Use `-C intl-locales=...` with a prepared object to select a restricted
+set. Its fallback uses a supported host locale, then en-US if present,
+then the first advertised locale in byte order.
+
 Differential fixtures can set `// difftest: locale en_US.UTF-8 ja_JP.UTF-8`
 to run Node and the generated executable under each listed `LC_ALL` value.
 When a fixture also lists `// difftest: tz` values, difftest exercises each

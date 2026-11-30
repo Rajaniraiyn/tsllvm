@@ -61,6 +61,8 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_date_method_en_us", 16},
       {"tsllvm_icu_plural_en_us", 32},
       {"tsllvm_icu_relative_en_us", 64},
+      {"tsllvm_icu_resolve_number_locale", 128},
+      {"tsllvm_icu_number_at_locale", 128},
       {"tsllvm_icu_segment_containing_en_us", 256},
       {"tsllvm_icu_list_en_us", 512},
       {"tsllvm_icu_display_name_en_us", 1024},

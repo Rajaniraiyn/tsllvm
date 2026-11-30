@@ -77,33 +77,52 @@ tsv tsllvm_rt_intl_locale_to_string(intl_canonicalizer canonicalize, tsv tag) {
   return canonical_locale_name(canonicalize, tag, true);
 }
 
-static tsv append_locale(intl_canonicalizer canonicalize, tsv array,
-                         tsv value) {
+typedef struct {
+  tsstr **tags;
+  size_t count, capacity;
+} intl_locale_list;
+
+static bool append_locale(intl_canonicalizer canonicalize,
+                          intl_locale_list *list, tsv value) {
   tsv name = canonical_locale_name(canonicalize, value, false);
   if (name == TSV_EXCEPTION)
-    return TSV_EXCEPTION;
-  tsarray *seen = (tsarray *)as_object(array);
-  for (uint32_t i = 0; i < seen->length; ++i)
-    if (str_eq(as_str(dense_get(seen, i)), as_str(name)))
-      return array;
-  return tsllvm_rt_array_append(array, name);
+    return false;
+  tsstr *tag = as_str(name);
+  for (size_t i = 0; i < list->count; ++i)
+    if (str_eq(list->tags[i], tag))
+      return true;
+  if (list->count == list->capacity) {
+    if (list->capacity > SIZE_MAX / (2 * sizeof *list->tags)) {
+      range_error("Invalid array length");
+      return false;
+    }
+    size_t capacity = list->capacity ? list->capacity * 2 : 8;
+    tsstr **tags = realloc(list->tags, capacity * sizeof *tags);
+    if (!tags) {
+      range_error("Invalid array length");
+      return false;
+    }
+    list->tags = tags;
+    list->capacity = capacity;
+  }
+  list->tags[list->count++] = tag;
+  return true;
 }
 
-tsv tsllvm_rt_intl_canonicalize_locales(intl_canonicalizer canonicalize,
-                                        tsv locales) {
-  tsv result = tsllvm_rt_array_new();
+static bool gather_locales(intl_canonicalizer canonicalize, tsv locales,
+                           intl_locale_list *list) {
   if (locales == TSV_UNDEFINED)
-    return result;
+    return true;
   if (is_str(locales))
-    return append_locale(canonicalize, result, locales);
+    return append_locale(canonicalize, list, locales);
   if (locales == TSV_NULL) {
     type_error("Cannot convert undefined or null to object");
-    return TSV_EXCEPTION;
+    return false;
   }
   tsv object = to_object(locales);
   uint64_t length;
   if (!array_length_of(object, &length, NULL))
-    return TSV_EXCEPTION;
+    return false;
   // The pinned Node profile uses a saturating uint32 length for locale lists.
   if (length > UINT32_MAX)
     length = UINT32_MAX;
@@ -111,13 +130,82 @@ tsv tsllvm_rt_intl_canonicalize_locales(intl_canonicalizer canonicalize,
     tsstr *key = num_to_str((double)i);
     tsv present = has_property(object, key);
     if (present == TSV_EXCEPTION)
-      return present;
+      return false;
     if (present == TSV_TRUE &&
-        append_locale(canonicalize, result, get_property(object, key)) ==
-            TSV_EXCEPTION)
-      return TSV_EXCEPTION;
+        !append_locale(canonicalize, list, get_property(object, key)))
+      return false;
   }
+  return true;
+}
+
+tsv tsllvm_rt_intl_canonicalize_locales(intl_canonicalizer canonicalize,
+                                        tsv locales) {
+  intl_locale_list list = {0};
+  if (!gather_locales(canonicalize, locales, &list)) {
+    free(list.tags);
+    return TSV_EXCEPTION;
+  }
+  tsv result = tsllvm_rt_array_new();
+  for (size_t i = 0; i < list.count; ++i) {
+    if (tsllvm_rt_array_append(result, from_str(list.tags[i])) ==
+        TSV_EXCEPTION) {
+      result = TSV_EXCEPTION;
+      break;
+    }
+  }
+  free(list.tags);
   return result;
+}
+
+typedef char *(*intl_number_locale_fn)(const char *const *, size_t);
+
+static char *resolve_number_locale(intl_number_locale_fn resolve,
+                                   const intl_locale_list *list) {
+  if (!list->count)
+    return resolve(NULL, 0);
+  size_t size = 0;
+  for (size_t i = 0; i < list->count; ++i) {
+    size_t bytes = (size_t)list->tags[i]->len + 1;
+    if (size > SIZE_MAX - bytes)
+      return NULL;
+    size += bytes;
+  }
+  char *data = malloc(size);
+  const char **requests = malloc(list->count * sizeof(*requests));
+  if (!data || !requests) {
+    free(data);
+    free(requests);
+    return NULL;
+  }
+  char *write = data;
+  for (size_t i = 0; i < list->count; ++i) {
+    tsstr *tag = list->tags[i];
+    requests[i] = write;
+    for (uint32_t j = 0; j < tag->len; ++j)
+      *write++ = (char)tag->units[j];
+    *write++ = 0;
+  }
+  char *selected = resolve(requests, list->count);
+  free(data);
+  free(requests);
+  return selected;
+}
+
+tsv tsllvm_rt_intl_resolve_number_locale(intl_canonicalizer canonicalize,
+                                         intl_number_locale_fn resolve,
+                                         tsv locales) {
+  intl_locale_list list = {0};
+  if (!gather_locales(canonicalize, locales, &list)) {
+    free(list.tags);
+    return TSV_EXCEPTION;
+  }
+  char *selected = resolve_number_locale(resolve, &list);
+  free(list.tags);
+  if (!selected)
+    return range_error("ICU error");
+  tsstr *result = str_from_ascii(selected, strlen(selected));
+  free(selected);
+  return from_str(result);
 }
 
 typedef struct intl_canonical_function {
