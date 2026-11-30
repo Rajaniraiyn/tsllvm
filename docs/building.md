@@ -331,7 +331,10 @@ including untyped and nonnumeric operands. The subtraction specialization
 checks the representation of both operands and calls the generic operation
 on a guard miss. `mise run bench -- --filter hinted-subtraction.js` compares
 the guarded and generic paths in both value encodings and checks their output
-against Node.
+against Node. A bounded leaf with numeric parameter and return
+predictions can also use a guarded f64 entry. Run
+`mise run bench -- --filter 'annotated-arithmetic.{js,ts}'` to compare the same
+workload with and without annotations, including AST-only hint mode.
 
 ## Module builds
 

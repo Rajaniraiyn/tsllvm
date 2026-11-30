@@ -11,7 +11,7 @@ import { ROOT, run } from "./lib.ts";
 const { values: opts } = parseArgs({
   options: {
     runs: { type: "string", default: "11" },
-    filter: { type: "string", default: "*.js" },
+    filter: { type: "string", default: "*.{js,ts}" },
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     cc: { type: "string", default: process.env.CC || "cc" },
     "baseline-pipeline": { type: "string" },
@@ -64,10 +64,12 @@ async function benchmark(file: string, index: number) {
 
   const layout = basename(file) === "class-layout.js";
   const projection = basename(file).startsWith("integrity-");
-  const cSource = source.replace(/\.js$/, ".c");
+  const cSource = source.replace(/\.[jt]s$/, ".c");
   const modes: Mode[] = [...baseModes];
   const nativeModes: NativeMode[] = [...encodings];
-  if (basename(file) === "hinted-subtraction.js") {
+  const checkerHints = basename(file) === "hinted-subtraction.js";
+  const annotationHints = basename(file) === "annotated-arithmetic.ts";
+  if (checkerHints || annotationHints) {
     modes.push(...hintModes);
     nativeModes.push(...hintModes);
   }
@@ -95,11 +97,13 @@ async function benchmark(file: string, index: number) {
   // Alternate build order across workloads to balance startup and cache effects.
   for (const mode of index % 2 ? nativeModes.toReversed() : nativeModes) {
     const encoding = mode.startsWith("nanbox") ? "nanbox" : "jsc";
-    const hints = mode.endsWith("+hints") ? "on" : "off";
+    const hints = mode.endsWith("+hints") ? (annotationHints ? "ast" : "on") : "off";
     const exe = join(work, `${mode}.out`);
-    if (hints === "on" && encoding === "nanbox") {
+    if (hints !== "off" && encoding === "nanbox") {
       const { stdout: dyn } = await measure([compiler, "build", source, "--emit=dyn", "-o", "-"], 30_000, hints);
-      if (!dyn.includes(" = dyn.number_sub "))
+      if (annotationHints && !dyn.includes(".number("))
+        throw new Error(`${file}: no guarded native Number entry`);
+      if (checkerHints && !dyn.includes(" = dyn.number_sub "))
         throw new Error(`${file}: no guarded numeric subtraction; install the pinned tsrs package`);
     }
     const cmd = [compiler, "build", source, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`];

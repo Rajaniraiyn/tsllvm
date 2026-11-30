@@ -8,7 +8,11 @@ Attach facts to the shared core's SSA values, logical slots, allocation identiti
 promotion. Current consumers include lexical reads, capture-copy selection,
 native bool/Number/String storage and counted Number loops. The int32 loop
 version transfers the pre-iteration state to compiled f64 on overflow.
-TypeScript predictions still need representation checks.
+TypeScript predictions still need representation checks. A bounded synchronous leaf with a
+Number return prediction can dispatch at entry to a private f64 function
+for a pure arithmetic expression over Number-predicted parameters. The
+compiled boxed body handles guard misses. The native function uses ordinary
+IEEE-754 operations and boxes its result at the JS ABI boundary.
 [#46](https://github.com/Rajaniraiyn/tsllvm/pull/46),
 [#54](https://github.com/Rajaniraiyn/tsllvm/pull/54),
 [#59](https://github.com/Rajaniraiyn/tsllvm/pull/59),

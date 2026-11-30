@@ -86,6 +86,12 @@ struct Uses<'s> {
 }
 
 impl Uses<'_> {
+    fn record(&mut self, span: Span, annotation: Option<&TSType<'_>>) {
+        if let Some(hint) = annotation.and_then(classify) {
+            self.table.insert(span, hint);
+        }
+    }
+
     fn symbol(&self, id: &IdentifierReference<'_>) -> Option<SymbolId> {
         self.scoping
             .get_reference(id.reference_id.get()?)
@@ -94,6 +100,22 @@ impl Uses<'_> {
 }
 
 impl<'a> Visit<'a> for Uses<'_> {
+    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+        self.record(
+            function.span,
+            function.return_type.as_deref().map(|a| &a.type_annotation),
+        );
+        walk::walk_function(self, function, flags);
+    }
+
+    fn visit_arrow_function_expression(&mut self, function: &ArrowFunctionExpression<'a>) {
+        self.record(
+            function.span,
+            function.return_type.as_deref().map(|a| &a.type_annotation),
+        );
+        walk::walk_arrow_function_expression(self, function);
+    }
+
     fn visit_binding_identifier(&mut self, name: &BindingIdentifier<'a>) {
         if let Some(hint) = name
             .symbol_id
@@ -130,9 +152,7 @@ impl<'a> Visit<'a> for Uses<'_> {
             Expression::TSTypeAssertion(node) => Some(&node.type_annotation),
             _ => None,
         };
-        if let Some(hint) = annotation.and_then(classify) {
-            self.table.insert(expr.span(), hint);
-        }
+        self.record(expr.span(), annotation);
         walk::walk_expression(self, expr);
     }
 }
