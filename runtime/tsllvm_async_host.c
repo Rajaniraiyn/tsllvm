@@ -477,13 +477,18 @@ static bool process_rejections(void) {
   return delivered;
 }
 
+static void microtask_checkpoint(void) {
+  drain_jobs(&microtasks);
+  weak_clear_kept();
+}
+
 static void checkpoint(bool batch) {
   if (!next_ticks.first &&
       (!batch || (!unhandled_rejections.first && !handled_rejections.first)))
-    drain_jobs(&microtasks);
+    microtask_checkpoint();
   do {
     drain_jobs(&next_ticks);
-    drain_jobs(&microtasks);
+    microtask_checkpoint();
   } while (next_ticks.first || process_rejections());
 }
 
@@ -505,7 +510,7 @@ void tsllvm_rt_module_entry(uint64_t id) {
 
 void tsllvm_rt_async_drain(uint64_t module_entry) {
   if (module_entry)
-    drain_jobs(&microtasks);
+    microtask_checkpoint();
   checkpoint(false);
   timer_loop();
   for (;;) {
