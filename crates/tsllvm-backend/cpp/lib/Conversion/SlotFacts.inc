@@ -83,6 +83,20 @@ bool nativeNumberArithmetic(BinaryKind kind) {
          kind == BinaryKind::Mul || kind == BinaryKind::Div;
 }
 
+bool numberBitwise(BinaryKind kind) {
+  switch (kind) {
+  case BinaryKind::Bitand:
+  case BinaryKind::Bitor:
+  case BinaryKind::Bitxor:
+  case BinaryKind::Shl:
+  case BinaryKind::Sar:
+  case BinaryKind::Shr:
+    return true;
+  default:
+    return false;
+  }
+}
+
 bool equalityComparison(BinaryKind kind) {
   return kind == BinaryKind::Eq || kind == BinaryKind::Seq ||
          kind == BinaryKind::Ne || kind == BinaryKind::Sne;
@@ -209,7 +223,8 @@ private:
 
     if (auto binary = dyn_cast<dyn::BinaryOp>(op)) {
       auto comparison = numberComparison(binary.getKind());
-      if (comparison || nativeNumberArithmetic(binary.getKind())) {
+      if (comparison || nativeNumberArithmetic(binary.getKind()) ||
+          numberBitwise(binary.getKind())) {
         const auto &left = operands[0]->getValue();
         const auto &right = operands[1]->getValue();
         if (!left.states || !right.states)
@@ -246,6 +261,7 @@ struct LoweringFacts {
     values.clear();
     operands.clear();
     stringOperands.clear();
+    numberKeys.clear();
     DataFlowSolver solver(DataFlowConfig().setInterprocedural(false));
     solver.load<dataflow::DeadCodeAnalysis>();
     solver.load<dataflow::SparseConstantPropagation>();
@@ -276,6 +292,11 @@ struct LoweringFacts {
             break;
           }
       }
+      if (isa<dyn::ObjectGetOp, dyn::ObjectSetOp>(op))
+        if (const auto *state =
+                solver.lookupState<SlotLattice>(op->getOperand(1));
+            state && state->getValue().is(ValueFacts::Kind::Number))
+          numberKeys.insert(op);
       if (isa<dyn::NumberPairOp>(op)) {
         auto &facts = operands[op];
         for (Value operand : op->getOperands()) {
@@ -293,6 +314,8 @@ struct LoweringFacts {
     return stringOperands.contains(op);
   }
 
+  bool hasNumberKey(Operation *op) const { return numberKeys.contains(op); }
+
   ValueFacts get(Operation *op, unsigned operand) const {
     auto it = operands.find(op);
     return it == operands.end() ? ValueFacts{} : it->second[operand];
@@ -302,4 +325,5 @@ private:
   llvm::DenseMap<Value, ValueFacts> values;
   llvm::DenseMap<Operation *, SmallVector<ValueFacts, 2>> operands;
   llvm::DenseSet<Operation *> stringOperands;
+  llvm::DenseSet<Operation *> numberKeys;
 };
