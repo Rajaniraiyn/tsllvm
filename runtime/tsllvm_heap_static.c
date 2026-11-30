@@ -58,10 +58,8 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
                       realm->array_methods);
 
   static const tsv *const host_slots[] = {
-      &timeout_prototype,
-      &immediate_prototype,
-      &host_process,
-      &ffi_library_proto,
+      &timeout_prototype, &immediate_prototype,   &host_process,
+      &ffi_library_proto, &cjs_warning_prototype,
 #define CONSTRUCTOR(name, arity, call, construct, effects)
 #define TIMER_FUNCTION(name, arity, entry) &original_##name,
 #include "tsllvm_intrinsics.def"
@@ -79,6 +77,7 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
   for (size_t i = 0; i < module_record_count; ++i) {
     const tsesm *module = &module_records[i];
     heap_mark_boxed(marker, module->error);
+    heap_mark_boxed(marker, module->require_origin);
     heap_mark_raw(marker, module->evaluation);
     heap_mark_raw(marker, module->body_promise);
   }

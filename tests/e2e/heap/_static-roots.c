@@ -35,6 +35,13 @@ int main(void) {
   find_realm_lexical(binding)->value = binding_value;
   active_realm = &primary_realm;
 
+  tsllvm_rt_module_allocate(1);
+  tsllvm_rt_module_define(0, NULL, NULL, 0, 1, 0);
+  tsv origin = object_new(object_prototype, TSV_HEAP_OBJECT);
+  tsllvm_rt_cjs_install_parent(origin);
+  module_records[0].require_origin = origin;
+  tsv warning_prototype = cjs_cycle_prototype();
+
   assert(tsllvm_rt_heap_collect_explicit());
   tsheap_index index = heap_index();
   assert(heap_lookup(&index, heap_unbox_root(global)).page);
@@ -48,10 +55,16 @@ int main(void) {
   assert(heap_lookup(&index, heap_unbox_root(module)).page);
   assert(!heap_lookup(&index, (uintptr_t)iterator).page);
   assert(well_known_iterator() == iterator);
+  assert(heap_lookup(&index, heap_unbox_root(origin)).page);
+  assert(heap_lookup(&index, heap_unbox_root(warning_prototype)).page);
   free(index.pages);
 
   tsv reused =
       symbol_for(TSV_UNDEFINED, TSV_UNDEFINED, &name, 1, TSV_UNDEFINED);
   assert(reused == symbol && tsllvm_rt_builtin_module(0) == module);
   puts("realm, symbol registry, and built-in module identities survive");
+  assert(tsllvm_rt_module_require_origin(0) == origin);
+  assert(get_property(origin, ascii("parent")) == TSV_UNDEFINED);
+  assert(cjs_cycle_prototype() == warning_prototype);
+  puts("native modules retain CommonJS origins and warning prototypes");
 }
