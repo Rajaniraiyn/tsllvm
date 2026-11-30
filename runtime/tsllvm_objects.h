@@ -1321,20 +1321,25 @@ RT_COLD tsv tsllvm_rt_invoke_not_callable(const uint8_t *label,
                         ascii(" is not a function"));
 }
 
-__attribute__((always_inline)) tsv tsllvm_rt_invoke(tsv callee, tsv receiver,
-                                                    const tsv *args,
-                                                    uint64_t count,
-                                                    const uint8_t *label,
-                                                    int64_t length) {
+RT_INLINE tsv invoke_checked(tsv callee, tsv receiver, const tsv *args,
+                             uint64_t count, const uint8_t *label,
+                             int64_t length) {
   if (!is_function(callee))
     return tsllvm_rt_invoke_not_callable(label, length);
   return call_js(callee, receiver, args, count);
 }
 
-__attribute__((noinline)) tsv tsllvm_rt_invoke_outlined(
-    tsv callee, tsv receiver, const tsv *args, uint64_t count,
-    const uint8_t *label, int64_t length) {
-  return tsllvm_rt_invoke(callee, receiver, args, count, label, length);
+__attribute__((noinline)) tsv tsllvm_rt_invoke(tsv callee, tsv receiver,
+                                               const tsv *args, uint64_t count,
+                                               const uint8_t *label,
+                                               int64_t length) {
+  return invoke_checked(callee, receiver, args, count, label, length);
+}
+
+extern inline __attribute__((always_inline)) tsv
+tsllvm_rt_invoke_inline(tsv callee, tsv receiver, const tsv *args,
+                        uint64_t count, const uint8_t *label, int64_t length) {
+  return invoke_checked(callee, receiver, args, count, label, length);
 }
 
 typedef struct {
