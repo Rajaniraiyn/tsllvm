@@ -41,6 +41,7 @@ static tsintrinsic intrinsics[INTRINSIC_COUNT] = {
 };
 
 static tsv realm_global, realm_console;
+#include "tsllvm_eval.inc"
 
 STATIC_STR(console_key, "console")
 STATIC_STR(native_source, "function () { [native code] }")
