@@ -7,9 +7,11 @@ const checks = [
   "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
   "compatibility", "test262-exec", "workflows", "bench",
 ] as const;
-type Check = typeof checks[number] | "compiler" | "test262-regexp";
+type Check = typeof checks[number] | "compiler" | "test262-regexp" | "intl-provider";
 
 const regexpPath = /^(?:runtime\/tsllvm_regexp|tests\/e2e\/regexp\/|crates\/tsllvm\/src\/(?:codegen|driver)\/regexp[./]|crates\/tsllvm-backend\/.*regexp)/i;
+
+const intlProviderPath = /^(?:runtime\/tsllvm_(?:icu|intl)_|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
 
 type Ref = { ref: string; sha: string; repo: { full_name: string } | null };
 type Pull = { number: number; head: Ref; base: Ref; labels: { name: string }[] };
@@ -92,6 +94,9 @@ export function planCI({
     }
   }
 
+  if (forced || paths === undefined || paths.some((path) => intlProviderPath.test(path))) {
+    selected.add("intl-provider");
+  }
   if (paths?.some((path) => regexpPath.test(path))) selected.add("test262-regexp");
   if (has("bench")) selected.add("bench");
   if (has("test262-wide")) selected.add("test262-exec");
