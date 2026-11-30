@@ -1,5 +1,22 @@
 use super::*;
 
+pub(super) fn literal_member_key<'a>(
+    member: &'a MemberExpression<'a>,
+) -> Option<(&'a Expression<'a>, &'a str)> {
+    match member {
+        MemberExpression::StaticMemberExpression(member) if !member.optional => {
+            Some((&member.object, member.property.name.as_str()))
+        }
+        MemberExpression::ComputedMemberExpression(member) if !member.optional => {
+            let Expression::StringLiteral(key) = unwrap(&member.expression) else {
+                return None;
+            };
+            Some((&member.object, key.value.as_str()?))
+        }
+        _ => None,
+    }
+}
+
 impl FnInfo<'_> {
     pub(super) fn takes_receiver(&self) -> bool {
         self.uses_this
@@ -111,8 +128,7 @@ impl FnGen<'_, '_, '_> {
                 if matches!(m.object, Expression::Super(_)) {
                     return self.super_reference(m.span, Some(&m.expression), b"");
                 }
-                if let Expression::StringLiteral(key) = unwrap(&m.expression)
-                    && let Some(name) = key.value.as_str()
+                if let Some((_, name)) = literal_member_key(member)
                     && let Some(reference) = self.commonjs_module_member(&m.object, name, m.span)?
                 {
                     return Ok(PropertyReference::ordinary(reference.0, reference.1));

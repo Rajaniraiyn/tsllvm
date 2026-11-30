@@ -466,20 +466,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         &mut self,
         member: &MemberExpression<'_>,
     ) -> Result<Option<String>> {
-        match member {
-            MemberExpression::StaticMemberExpression(m) if !m.optional => {
-                self.read_module_member(unwrap(&m.object), m.property.name.as_str(), m.span)
-            }
-            MemberExpression::ComputedMemberExpression(m) if !m.optional => {
-                if let Expression::StringLiteral(key) = unwrap(&m.expression)
-                    && let Some(name) = key.value.as_str()
-                {
-                    return self.read_module_member(unwrap(&m.object), name, m.span);
-                }
-                Ok(None)
-            }
-            _ => Ok(None),
-        }
+        let Some((object, name)) = objects::literal_member_key(member) else {
+            return Ok(None);
+        };
+        self.read_module_member(unwrap(object), name, member.span())
     }
 
     pub(super) fn read_module_member(
