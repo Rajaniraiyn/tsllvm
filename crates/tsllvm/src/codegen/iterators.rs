@@ -46,12 +46,41 @@ impl FnGen<'_, '_, '_> {
             (self.expr(callee)?, self.undefined())
         };
         let list = self.spread_arguments(&call.arguments)?;
+        if let Some(value) = self.call_dynamic_spread(
+            callee,
+            &function,
+            Some(&receiver),
+            &call.arguments,
+            &list,
+            call.span,
+        )? {
+            return Ok(value);
+        }
+        Ok(self.invoke_spread(callee, &function, Some(&receiver), &list, call.span))
+    }
+
+    pub(super) fn invoke_spread(
+        &mut self,
+        callee: &Expression<'_>,
+        value: &str,
+        receiver: Option<&str>,
+        list: &str,
+        span: Span,
+    ) -> String {
         let label = self.callee_label(callee);
-        let result = self.op(format!(
-            "dyn.invoke_spread {function}, {receiver}, {list}, {label}"
-        ));
-        self.check_spread_call(&result, &function, call.span);
-        Ok(result)
+        let result = if let Some(receiver) = receiver {
+            self.op(format!(
+                "dyn.invoke_spread {value}, {receiver}, {list}, {label}"
+            ))
+        } else {
+            let result = self.op(format!("dyn.construct_spread {value}, {list}, {label}"));
+            self.flow.new_object(self.value_flow(&result));
+            self.flow
+                .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
+            result
+        };
+        self.check_spread_call(&result, value, span);
+        result
     }
 
     pub(super) fn iterator_open(&mut self, source: &str, message: &str) -> String {

@@ -83,3 +83,17 @@ static tsv eval_define_global(const tsv *args, uint64_t count) {
   }
   return TSV_UNDEFINED;
 }
+
+// The caller owns this dense array. Its values are the completed spread
+// arguments, after any user iterator returned or threw.
+static tsv matches_dynamic_arguments(const tsv *args, uint64_t count) {
+  tsarray *arguments = (tsarray *)as_object(args[0]);
+  uint64_t expected = count - 2;
+  if (arguments->length < expected ||
+      (args[1] == TSV_TRUE && arguments->length != expected))
+    return TSV_FALSE;
+  for (uint32_t i = 0; i < expected; i++)
+    if (!strict_eq(dense_get(arguments, i), args[i + 2]))
+      return TSV_FALSE;
+  return TSV_TRUE;
+}

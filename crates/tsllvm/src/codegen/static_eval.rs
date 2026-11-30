@@ -89,6 +89,9 @@ impl Module<'_, '_> {
         if depth >= 64 {
             return None;
         }
+        if let Expression::SequenceExpression(sequence) = unwrap(callee) {
+            return self.dynamic_constructor_kind(sequence.expressions.last()?, depth + 1);
+        }
         if let Expression::Identifier(id) = unwrap(callee) {
             if let Some(symbol) = self.symbol(id) {
                 let initializer = self.initializers.get(&symbol)?;
@@ -408,11 +411,19 @@ impl FnGen<'_, '_, '_> {
         ast: &[Argument<'_>],
         span: Span,
     ) -> Result<Option<(String, String)>> {
-        let mut strings = Vec::with_capacity(ast.len());
-        for arg in ast {
-            let Some(units) = self.static_string(arg.to_expression(), 0) else {
-                return Ok(None);
-            };
+        let Some(values) = self.m.static_argument_values(ast, None) else {
+            return Ok(None);
+        };
+        self.constructor_parts(values, span)
+    }
+
+    fn constructor_parts(
+        &self,
+        values: Vec<Option<Vec<u16>>>,
+        span: Span,
+    ) -> Result<Option<(String, String)>> {
+        let mut strings = Vec::with_capacity(values.len());
+        for units in values {
             let text = units.map_or_else(|| Ok("undefined".into()), |s| String::from_utf16(&s));
             let Ok(text) = text else {
                 return unsupported(
@@ -465,6 +476,78 @@ impl FnGen<'_, '_, '_> {
                 g.check_call(&result, None, value, args, span);
                 Ok(result)
             },
+        )
+        .map(Some)
+    }
+
+    pub(super) fn call_dynamic_spread(
+        &mut self,
+        callee: &Expression<'_>,
+        value: &str,
+        receiver: Option<&str>,
+        ast: &[Argument<'_>],
+        list: &str,
+        span: Span,
+    ) -> Result<Option<String>> {
+        let eval = receiver.is_some() && self.m.eval_reference(callee, 0);
+        let constructor = self.m.dynamic_constructor_kind(callee, 0);
+        if !eval && constructor.is_none() {
+            return Ok(None);
+        }
+        let Some(values) = self
+            .m
+            .static_argument_values(ast, eval.then_some(1))
+            .filter(|values| !values.is_empty())
+        else {
+            return Ok(None);
+        };
+        let parts = if eval {
+            values
+                .first()
+                .cloned()
+                .flatten()
+                .map(|source| String::from_utf16(&source).map(|source| (String::new(), source)))
+                .transpose()
+                .map_err(|_| CompileError {
+                    span,
+                    message: "not supported yet: eval source containing lone surrogates".into(),
+                })?
+        } else {
+            self.constructor_parts(values.clone(), span)?
+        };
+        let Some((params, body)) = parts else {
+            return Ok(None);
+        };
+        let exact = self.bounded(format!("dyn.bool {}", !eval), 5);
+        let mut expected = vec![list.to_owned(), exact];
+        for units in &values {
+            if let Some(units) = units {
+                let Ok(text) = String::from_utf16(units) else {
+                    return Ok(None);
+                };
+                expected.push(self.string(text.as_bytes()));
+            } else {
+                expected.push(self.undefined());
+            }
+        }
+        let same_callee = if let Some(kind) = constructor {
+            kind.matches_callee(self, value)
+        } else {
+            self.matches_eval(value)
+        };
+        let same_args =
+            self.native_intrinsic_call(internal_intrinsic("matches_dynamic_arguments"), &expected);
+        let same_callee = self.truthy(&same_callee);
+        let same_args = self.truthy(&same_args);
+        let same = self.op(format!("arith.andi {same_callee}, {same_args} : i1"));
+        let direct = self.m.direct_eval_sites.get(&span.start);
+        self.guarded_value(
+            &same,
+            |g| match constructor {
+                Some(kind) => g.compile_dynamic_function(kind, &params, &body, span),
+                None => g.compile_eval_script(&body, span, direct),
+            },
+            |g| Ok(g.invoke_spread(callee, value, receiver, list, span)),
         )
         .map(Some)
     }
@@ -633,6 +716,59 @@ impl FnGen<'_, '_, '_> {
 }
 
 impl Module<'_, '_> {
+    pub(super) fn static_argument_values(
+        &self,
+        arguments: &[Argument<'_>],
+        limit: Option<usize>,
+    ) -> Option<Vec<Option<Vec<u16>>>> {
+        let mut values = Vec::new();
+        for argument in arguments {
+            if let Argument::SpreadElement(spread) = argument {
+                self.static_array_values(&spread.argument, &mut values, limit, 0)?;
+            } else {
+                values.push(self.static_source_string(argument.to_expression(), 0)?);
+            }
+            if limit == Some(values.len()) {
+                break;
+            }
+        }
+        Some(values)
+    }
+
+    fn static_array_values(
+        &self,
+        expression: &Expression<'_>,
+        values: &mut Vec<Option<Vec<u16>>>,
+        limit: Option<usize>,
+        depth: usize,
+    ) -> Option<()> {
+        if depth >= 64 || values.len() >= 128 {
+            return None;
+        }
+        match unwrap(expression) {
+            Expression::ArrayExpression(array) => {
+                for element in &array.elements {
+                    match element {
+                        ArrayExpressionElement::Elision(_) => values.push(None),
+                        ArrayExpressionElement::SpreadElement(spread) => {
+                            self.static_array_values(&spread.argument, values, limit, depth + 1)?;
+                        }
+                        item => values.push(self.static_source_string(item.to_expression(), 0)?),
+                    }
+                    if limit == Some(values.len()) {
+                        break;
+                    }
+                }
+            }
+            Expression::Identifier(id) => {
+                let initializer = self.constant_initializer(self.symbol(id)?)?;
+                self.static_array_values(initializer, values, limit, depth + 1)?;
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
     pub(super) fn static_source_string(
         &self,
         expression: &Expression<'_>,

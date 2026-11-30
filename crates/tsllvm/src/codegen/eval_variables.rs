@@ -58,10 +58,14 @@ impl Module<'_, '_> {
             {
                 continue;
             }
-            let Some(argument) = call.arguments.first().and_then(Argument::as_expression) else {
-                continue;
-            };
-            let Some(Some(units)) = self.static_source_string(argument, 0) else {
+            let source =
+                if let Some(argument) = call.arguments.first().and_then(Argument::as_expression) {
+                    self.static_source_string(argument, 0)
+                } else {
+                    self.static_argument_values(&call.arguments, Some(1))
+                        .and_then(|values| values.into_iter().next())
+                };
+            let Some(Some(units)) = source else {
                 continue;
             };
             let Ok(source) = String::from_utf16(&units) else {
