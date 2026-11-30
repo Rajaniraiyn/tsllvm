@@ -230,31 +230,27 @@ static void release_constants(void) {
     free(allocation);
   }
 }
-#endif
 
 static __attribute__((alloc_size(1))) void *heap_alloc(size_t size) {
-#ifdef TSLLVM_CONSOLE_COMPILER
+  if (size > SIZE_MAX - sizeof(const_allocation))
+    fatal("out of memory");
   const_allocation *allocation = malloc(sizeof *allocation + size);
   if (!allocation)
     fatal("out of memory");
   allocation->next = const_allocations;
   const_allocations = allocation;
-  void *p = allocation + 1;
-#else
-  void *p = malloc(size);
-  if (!p)
-    fatal("out of memory");
-#endif
-  bool fits = (uintptr_t)p <= TSV_POINTER_MASK;
-  assert(fits && "heap pointer outside the 48-bit value payload");
-  if (!fits)
+  void *result = allocation + 1;
+  if ((uintptr_t)result > TSV_POINTER_MASK)
     fatal("heap pointer outside the 48-bit value payload");
 #if TSV_USE_JSC
-  if ((uintptr_t)p < TSV_JSC_HEAP_START)
+  if ((uintptr_t)result < TSV_JSC_HEAP_START)
     fatal("heap pointer in the immediate value range");
 #endif
-  return p;
+  return result;
 }
+#else
+#include "tsllvm_heap.c"
+#endif
 
 //===----------------------------------------------------------------------===//
 // Functions
