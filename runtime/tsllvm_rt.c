@@ -513,18 +513,15 @@ __attribute__((pure)) int32_t tsllvm_rt_string_ref_equal(const tsstr *a,
   return str_eq(a, b);
 }
 
-#ifdef TSLLVM_CONSOLE_COMPILER
-#define STATIC_STR(fn, text)                                                   \
-  static tsstr *fn(void) { return str_from_ascii(text, sizeof(text) - 1); }
-#else
-#define STATIC_STR(fn, text)                                                   \
+#define STATIC_STRING_VALUE(fn, kind, flags, text)                             \
   static tsstr *fn(void) {                                                     \
-    static tsstr *s;                                                           \
-    if (!s)                                                                    \
-      s = str_from_ascii(text, sizeof(text) - 1);                              \
-    return s;                                                                  \
+    static uint16_t units[] = u##text;                                         \
+    static tsstr value = {.header = {0, flags, kind},                          \
+                          .len = sizeof units / sizeof *units - 1,             \
+                          .units = units};                                     \
+    return &value;                                                             \
   }
-#endif
+#define STATIC_STR(fn, text) STATIC_STRING_VALUE(fn, TSV_HEAP_STRING, 0, text)
 STATIC_STR(s_undefined, "undefined")
 STATIC_STR(s_null, "null")
 STATIC_STR(s_true, "true")
