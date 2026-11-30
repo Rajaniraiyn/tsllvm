@@ -1,0 +1,139 @@
+# Native internationalization
+
+Use ICU4C behind C runtime adapters and pin its code and data to the Node
+oracle. The current mise pin, Node 26.13.1, reports ICU 78.3, CLDR 48.0,
+Unicode 17.0 and tzdata 2026e. Version the provider artifacts with those
+inputs and verify the versions when building them. On an oracle upgrade,
+run the Intl differential fixtures before advancing the provider pin.
+[Node Intl build modes](https://github.com/nodejs/node/blob/v26.13.1/BUILDING.md#intl-ecma-402-support) ·
+[ECMA-402](https://tc39.es/ecma402/)
+
+## Data and startup
+
+The Linux x86-64 Node binary installed by mise exports a 33,107,952-byte
+`icudt78_dat`. Extracting the symbol's bytes from its ELF section and listing
+the bundle with ICU's `icupkg -l` yielded 4,305 resources. The table sums
+the uncompressed sizes from `icupkg -x '*'`, in KiB rounded to the nearest
+integer. It keeps shared root, pool and index bundles in each selected tree
+and matches locale filenames by language prefix. The figures overlap.
+They model resource families before key-level filtering and dependency
+closure and exclude code, package headers and object alignment. The English
+column includes all English variants, so it also gives an initial budget for
+the smaller en-US profile.
+
+| Service | Resources counted | English | English, German, French, Japanese | All locales |
+| --- | --- | ---: | ---: | ---: |
+| NumberFormat | Main locale, currency, unit, and rule-based number trees, numbering and plural data | 1,131 | 1,407 | 10,543 |
+| DateTimeFormat | Main locale and zone trees, calendars, periods, and time-zone data | 1,004 | 1,145 | 7,074 |
+| Collator | Collation tree and compatibility normalization | 990 | 1,163 | 3,343 |
+| PluralRules | Shared plural rules and ranges | 39 | 39 | 39 |
+| RelativeTimeFormat | Main locale tree, numbering and supplemental data | 593 | 675 | 3,750 |
+| ListFormat | Main locale tree | 350 | 432 | 3,750 |
+| Segmenter | Break rules and all dictionaries | 3,717 | 3,723 | 3,730 |
+| Locale | Aliases, likely subtags, extension keys and supplemental data | 281 | 281 | 281 |
+| DisplayNames | Main locale, language, region, currency and zone trees | 1,288 | 1,586 | 14,377 |
+| String normalization | External compatibility normalization data | 55 | 55 | 55 |
+
+Some ICU data lives in the code libraries. Canonical normalization is one
+example. Keep the break dictionaries available when segmenting arbitrary
+input, even if the selected formatting locale is English. For exact
+en-US and other profiles, generate packages from ICU source with locale,
+feature and resource-key filters and preserve fallback dependencies. Measure
+the linked result before treating any row above as a release size.
+[ICU data filters](https://unicode-org.github.io/icu/userguide/icu_data/buildtool.html) ·
+[ICU4C packaging](https://unicode-org.github.io/icu/userguide/icu4c/packaging.html)
+
+As a shared-library baseline, Arch Linux's ICU 78.3 libraries measure
+2,144,304 bytes for common code, 3,721,776 for internationalization code
+and about 32 MiB for data. A small C probe timed `dlopen(RTLD_NOW)`
+and the first ICU service initialization separately, after process entry.
+Medians across 25 fresh processes per service with a warm filesystem cache
+were 1.83 ms + 0.34 ms for en-US decimal, 1.99 ms + 4.86 ms for en-US
+short date and time, 1.80 ms + 0.26 ms for en-US collation and
+1.24 ms + 0.06 ms for NFKC. The probe used the system provider, whose
+tzdata can differ from Node's. Static link sizes and cold-start timings
+remain to be measured on the pinned provider and actual binaries. Record
+those measurements for a baseline executable and each first-use fixture
+before making the provider the default for that fixture.
+
+## Provider and link contract
+
+A default build that can observe an Intl service selects that service's
+full locale data for Node compatibility. An explicit
+`-C intl-locales=en-US,de-DE` selects a smaller available-locale profile.
+`-C intl-locales=all` selects full data. Resolve requests against the
+selected service's available locales using ECMA-402 negotiation. Preserve
+required parents and internal resources independently of advertised public
+locales. An explicit profile can change the supported set and fallback
+relative to full Node. It is a deployment choice. Host-dependent default
+locale and default time zone are runtime inputs. Share the host time-zone
+policy with Date and test Node's handling of `TZ` changes.
+
+Use static ICU4C code archives with function and data sections and an ICU
+common-data object assembled for the union of reachable services. Cache the
+archive and data products by provider version, target, profile and service
+set. Release toolchain builds should supply target provider artifacts.
+Ordinary builds with no reachable Intl must link with neither the provider
+archives nor a data object and run no ICU initialization. Cross compilation
+uses artifacts for the selected target. Report a missing required provider
+at compile or link time, with the service and target in the diagnostic.
+
+Use the intrinsic registry and the program's link view to propagate
+service demand. Include prototype property lookup, aliases, escape,
+compiled eval and computed keys. A static key can restrict the set only
+when the receiver and possible reentry support that conclusion. Unknown
+lookups that can observe Intl retain the possible services. Apply the same
+demand to the whole-runtime bitcode and precompiled-runtime paths, removing
+materializers and handlers for excluded services before those handlers
+can root provider symbols. Fold a formatter only after proving the
+intrinsic identity, effect-free inputs, the provider profile, and the
+absence or irrelevance of host defaults.
+[Shared core](unified-core.md) · [Value facts](value-facts.md)
+
+Shared-library ICU can serve as a development probe. A consumer's installed
+ICU can have different names, collation and time-zone rules even when its
+API is compatible. ICU4X offers finer-grained baked data, but adopting it
+would require a separate audit of every output and locale-selection rule
+against the ICU4C-backed oracle. Start with the provider Node uses and
+test the ECMA-402 adaptation separately. ICU's raw defaults are not a
+substitute for that adaptation.
+[ICU4X provider model](https://icu4x.unicode.org/2_2/tutorials/data-management/) ·
+[Node ICU maintenance](https://github.com/nodejs/node/blob/v26.13.1/doc/contributing/maintaining/maintaining-icu.md)
+
+## Runtime and implementation order
+
+Keep service adapters in runtime C. Use the shared object layout, brand
+checks, descriptor installation, intrinsics and completion handling. The
+realm's Intl binding and method properties are replaceable. Guard direct
+calls with the ordinary dependency mechanism and use compiled generic
+dispatch on a miss. Keep formatter state native when it cannot escape.
+Materialized formatter objects carry native state and participate in
+ordinary prototype and lifetime rules. Use length-delimited UTF-16 to
+preserve NULs and unpaired surrogates. Run option reads and coercions in
+specification order, including reentrant or throwing operations. Model
+bound format and compare functions with their specified identity, name,
+length and receiver behavior.
+
+1. Implement shared locale canonicalization and negotiation, and the
+   NumberFormat decimal path used by Number and BigInt locale methods.
+   Pass mathematical values through without losing signed zero or precision
+   for exact decimal strings and BigInts. Extend the same service to styles,
+   parts, ranges, rounding and resolved options.
+2. Implement DateTimeFormat and Date locale methods together. Match Node's
+   skeleton selection, hour cycles, calendars, time-zone canonicalization,
+   range and part output. Replace the provisional Date locale formatting.
+3. Implement Collator and localeCompare together. Share locale resolution,
+   handle usage, sensitivity and Unicode extensions, and keep only the
+   comparison sign observable. Implement all four forms of Unicode string
+   normalization using the same pinned Unicode version.
+4. Add PluralRules, RelativeTimeFormat, ListFormat, Segmenter, Locale and
+   DisplayNames. Reuse locale/options code and the same materialized
+   intrinsic and lifetime mechanisms.
+
+Use Node differential fixtures for locale fallback and explicit host
+defaults, formatting options, coercion order, mutable and saved built-ins,
+and UTF-16 edge cases. Use FileCheck for native entries and service
+retention. Check both runtime-link modes and value encodings in CI. Check an
+unrelated executable for an absent ICU dependency and measure incremental
+linked size for each service and profile. Report the affected Test262
+directories and corpus blockers per implementation PR.
