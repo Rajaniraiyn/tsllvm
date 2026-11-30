@@ -347,6 +347,7 @@ impl FnGen<'_, '_, '_> {
             ))));
         }
         let mut prime_default_zone = service == "DateTimeFormat";
+        let mut zone_operand = String::new();
         let attributes = match arguments.as_slice() {
             _ if default_en_us(arguments) => String::new(),
             [locale, Argument::ObjectExpression(options)]
@@ -374,17 +375,29 @@ impl FnGen<'_, '_, '_> {
                     && default_en_us(std::slice::from_ref(locale))
                     && !self.intl_prototype_observable() =>
             {
-                let Some((pattern, utc)) = intl_date::date_options(options) else {
+                let Some((pattern, zone)) = intl_date::date_options(options) else {
                     return unsupported(factory.span, "Intl.DateTimeFormat constructor options");
                 };
-                prime_default_zone = !utc;
-                let zone = if utc { ", utc" } else { "" };
+                prime_default_zone = matches!(zone, intl_date::DateZone::Host);
+                let attributes = match zone {
+                    intl_date::DateZone::Utc => ", utc",
+                    intl_date::DateZone::Named(text) => {
+                        let zone = self.string(text);
+                        let resolved = self.checked_object_op(format!("dyn.intl.date_zone {zone}"));
+                        zone_operand = format!(" zone {resolved}");
+                        ""
+                    }
+                    intl_date::DateZone::Host => "",
+                };
                 match pattern {
                     intl_date::DatePattern::Fields(skeleton) => {
-                        format!(" {{skeleton = {}{zone}}}", mlir_str(skeleton.as_bytes()))
+                        format!(
+                            " {{skeleton = {}{attributes}}}",
+                            mlir_str(skeleton.as_bytes())
+                        )
                     }
                     intl_date::DatePattern::Styles(styles) => {
-                        format!(" {{styles = {styles} : i32{zone}}}")
+                        format!(" {{styles = {styles} : i32{attributes}}}")
                     }
                 }
             }
@@ -431,7 +444,7 @@ impl FnGen<'_, '_, '_> {
             left
         };
         Ok(Some(self.checked_object_op(format!(
-            "{operation} {operands}{attributes}"
+            "{operation} {operands}{zone_operand}{attributes}"
         ))))
     }
 
