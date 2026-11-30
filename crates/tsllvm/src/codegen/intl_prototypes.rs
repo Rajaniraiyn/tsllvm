@@ -1,6 +1,5 @@
 //! Conservative source checks for eliding primitive-prototype method reads.
 
-use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
 
 use super::*;
