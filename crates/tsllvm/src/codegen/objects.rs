@@ -357,6 +357,9 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn construct(&mut self, new: &NewExpression<'_>) -> Result<String> {
+        if let Some(value) = self.private_number_constructor(new)? {
+            return Ok(value);
+        }
         if let Some(value) = self.construct_registered(new)? {
             return Ok(value);
         }

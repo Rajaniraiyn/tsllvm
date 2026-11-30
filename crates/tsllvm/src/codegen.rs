@@ -40,6 +40,7 @@ mod guards;
 mod hinted_entries;
 mod intl;
 mod intl_number;
+mod intl_private;
 pub(crate) mod intl_prototypes;
 pub(crate) mod intrinsics;
 mod iterators;
@@ -154,6 +155,7 @@ struct Module<'a, 's> {
     has_dynamic_constructor: bool,
     has_eval: bool,
     observes_primitive_prototypes: bool,
+    private_number_formatters: intl_private::PrivateFormatters,
     direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
     eval_variables: eval_variables::EvalVariables,
     eval_entry: Option<eval_script::EvalEntry>,

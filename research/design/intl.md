@@ -221,6 +221,13 @@ arguments. The full profile follows Node's ICU host fallback and validates
 only the NumberFormat numbering-system extension. Restricted profiles
 match against the advertised set and choose a supported default.
 The full advertised set adds a 5,656-byte ELF section.
+
+An optionless NumberFormat may live in a private `const` binding if every
+reference is the receiver of an immediate `format` call and the binding is
+unexported. Resolve the locale once at the declaration and keep it in the
+existing slot or captured cell. Each invocation reads the binding before
+its arguments, preserving the TDZ, and dispatches with the resolved locale.
+An observed formatter requires the ordinary materialized-object path.
 [Node NumberFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-number-format.cc) ·
 [Node locale matching](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/intl-objects.cc)
 
