@@ -68,6 +68,7 @@ pub(super) struct Closures {
     pub(super) capture_tdz_diagnostics: HashSet<SymbolId>,
     parameter_tdz: HashSet<SymbolId>,
     pub(super) var_initializers: HashSet<SymbolId>,
+    pub(super) using_bindings: HashSet<SymbolId>,
     pub(super) decl_ends: HashMap<SymbolId, u32>,
     pub(super) self_names: HashMap<SymbolId, usize>,
     pub(super) classes: Classes,
@@ -773,6 +774,13 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             let item = self.alloc(item);
             if let Some(init) = &item.init {
                 dynamic_calls::record_initializers(&item.id, init, &mut self.initializers);
+            }
+            if d.kind == VariableDeclarationKind::Using {
+                for id in item.id.get_binding_identifiers() {
+                    self.closures
+                        .using_bindings
+                        .insert(id.symbol_id.get().unwrap());
+                }
             }
         }
         if d.kind == VariableDeclarationKind::Var {

@@ -180,7 +180,7 @@ impl FnGen<'_, '_, '_> {
         };
 
         let depth = self.finalizers.len();
-        let unwind = self.begin_iterator_cleanup();
+        let unwind = self.begin_cleanup();
         self.targets.push(LoopTarget {
             labels,
             brk: exit.clone(),
@@ -217,7 +217,7 @@ impl FnGen<'_, '_, '_> {
     ) -> Result<()> {
         let message = origin.iterator_message();
         let record = self.iterator_open(source, &message);
-        let unwind = self.begin_iterator_cleanup();
+        let unwind = self.begin_cleanup();
         visit(self, &record)?;
         let exit = self.block();
         self.complete(

@@ -47,9 +47,21 @@ static void add_disposable_resource(tsdisposable_resource **resources,
   *resources = resource;
 }
 
+static tsv sync_dispose_method(tsv value) {
+  if (nullish(value))
+    return TSV_UNDEFINED;
+  if (!is_object(value))
+    return type_error("An object is expected with `using` declarations");
+  tsv method = get_property(value, well_known_dispose());
+  if (method == TSV_EXCEPTION || is_function(method))
+    return method;
+  return type_error("Symbol(Symbol.dispose) is not a function");
+}
+
 // A hole represents the absence of a throw completion. A JS throw can carry
 // undefined and must still combine with errors from earlier registrations.
 static tsv dispose_resources_sync(tsdisposable_resource *resource, tsv error) {
+  bool failed = false;
   while (resource) {
     tsdisposable_resource next = *resource;
     free(resource);
@@ -59,6 +71,7 @@ static tsv dispose_resources_sync(tsdisposable_resource *resource, tsv error) {
                      : call_js(next.method, next.value, NULL, 0);
     if (result != TSV_EXCEPTION)
       continue;
+    failed = true;
     tsv current = tsllvm_rt_take_exception();
     if (error == TSV_HOLE) {
       error = current;
@@ -68,10 +81,35 @@ static tsv dispose_resources_sync(tsdisposable_resource *resource, tsv error) {
       error = make_suppressed_error(args, 3);
     }
   }
-  if (error == TSV_HOLE)
+  if (!failed)
     return TSV_UNDEFINED;
   tsllvm_rt_raise(error);
   return TSV_EXCEPTION;
+}
+
+tsdisposable_resource **
+tsllvm_rt_disposal_scope_open(tsdisposable_resource **storage) {
+  if (!storage)
+    storage = xrealloc(NULL, sizeof *storage);
+  *storage = NULL;
+  return storage;
+}
+
+tsv tsllvm_rt_disposal_scope_add(tsdisposable_resource **storage, tsv value) {
+  tsv method = sync_dispose_method(value);
+  if (method == TSV_EXCEPTION)
+    return method;
+  if (method != TSV_UNDEFINED)
+    add_disposable_resource(storage, value, method, false);
+  return TSV_UNDEFINED;
+}
+
+tsv tsllvm_rt_disposal_scope_close(tsdisposable_resource **storage, tsv error,
+                                   uint64_t has_error, uint64_t persistent) {
+  tsdisposable_resource *resources = *storage;
+  if (persistent)
+    free(storage);
+  return dispose_resources_sync(resources, has_error ? error : TSV_HOLE);
 }
 
 #define DISPOSABLE_NATIVE(name)                                                \
@@ -98,17 +136,11 @@ DISPOSABLE_NATIVE(use) {
   if (!stack)
     return TSV_EXCEPTION;
   tsv value = tsllvm_rt_arg(args, count, 0);
-  if (nullish(value))
-    return value;
-  if (!is_object(value))
-    return type_error("An object is expected with `using` declarations");
-  tsv method = get_property(value, well_known_dispose());
+  tsv method = sync_dispose_method(value);
   if (method == TSV_EXCEPTION)
     return method;
-  if (!is_function(method))
-    return type_error("Symbol(Symbol.dispose) is not a function");
   // A getter can dispose or move the stack during method lookup.
-  if (!stack->disposed)
+  if (method != TSV_UNDEFINED && !stack->disposed)
     add_disposable_resource(&stack->resources, value, method, false);
   return value;
 }

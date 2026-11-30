@@ -317,7 +317,7 @@ impl FnGen<'_, '_, '_> {
         self.enter_lexicals(statements);
         self.hoist_functions(statements);
         self.instantiate_global_vars(&declarations);
-        self.emit_stmts(statements)
+        self.emit_resource_scoped_statements(statements)
     }
 
     pub(super) fn save_eval_result(&mut self, value: &str) {
@@ -370,7 +370,7 @@ impl FnGen<'_, '_, '_> {
         self.enter_lexicals(&program.body);
         self.hoist_functions(&program.body);
         self.instantiate_global_vars(&entry.globals);
-        self.emit_stmts(&program.body)?;
+        self.emit_resource_scoped_statements(&program.body)?;
         if !self.terminated {
             let value = self.load_eval_result().unwrap();
             self.complete(Completion::Return, Some(&value));
