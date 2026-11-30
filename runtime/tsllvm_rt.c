@@ -333,11 +333,15 @@ tscell *tsllvm_rt_capture_ref(tsv fn, uint64_t index) {
   return capture_slot(fn, index)->ref;
 }
 
-static tsv enter_callable(tsv fn, tsv receiver, const tsv *args, uint64_t count,
-                          tsv new_target) {
+// The precompiled runtime owns the realm pointer. Keep the common callable
+// path importable without referencing that private state.
+bool tsllvm_rt_multiple_realms;
+
+__attribute__((noinline)) tsv tsllvm_rt_call_in_realm(tsv fn, tsv receiver,
+                                                      const tsv *args,
+                                                      uint64_t count,
+                                                      tsv new_target) {
   tsfunction *function = as_function(fn);
-  if (!RT_LINKED(TSLLVM_LINK_REALMS))
-    return function->code(fn, receiver, args, count, new_target);
   // Proxy and bound function wrappers perform their exotic checks in the
   // caller's execution context before entering the actual target.
   tsrealm *saved = enter_realm(function->realm);
@@ -346,7 +350,14 @@ static tsv enter_callable(tsv fn, tsv receiver, const tsv *args, uint64_t count,
   return result;
 }
 
-static tsv call_js(tsv fn, tsv receiver, const tsv *args, uint64_t count) {
+RT_INLINE tsv enter_callable(tsv fn, tsv receiver, const tsv *args,
+                             uint64_t count, tsv new_target) {
+  if (RT_LINKED(TSLLVM_LINK_REALMS) && tsllvm_rt_multiple_realms)
+    return tsllvm_rt_call_in_realm(fn, receiver, args, count, new_target);
+  return as_function(fn)->code(fn, receiver, args, count, new_target);
+}
+
+RT_INLINE tsv call_js(tsv fn, tsv receiver, const tsv *args, uint64_t count) {
   return enter_callable(fn, receiver, args, count, TSV_UNDEFINED);
 }
 

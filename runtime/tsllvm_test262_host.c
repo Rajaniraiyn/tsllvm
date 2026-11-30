@@ -87,10 +87,10 @@ static tsv test262_create_realm(tsv self, tsv receiver, const tsv *args,
   tsrealm *realm = calloc(1, sizeof *realm);
   if (!realm)
     abort();
-  tsrealm *saved = active_realm;
-  active_realm = realm;
+  tsllvm_rt_multiple_realms = true;
+  tsrealm *saved = enter_realm(realm);
   tsv host = install_test262();
-  active_realm = saved;
+  leave_realm(saved);
   return host;
 }
 
