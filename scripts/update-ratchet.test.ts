@@ -1,13 +1,25 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { programs } from "./corpus-manifest.ts";
+import { ROOT } from "./lib.ts";
 import { inShard } from "./test262-suite.ts";
 import { baselineUpdate, corpusPasses, test262Passes } from "./update-ratchet.ts";
 
 const group = (id: string) => id.split("/")[0]!;
+
+function writePartition(directory: string, index: number, revision: string, id: string, overrides = {}) {
+  const folder = join(directory, `test262-exec-full-${index}`);
+  const passes = inShard(`partition:${id}`, index, 32) ? [id] : [];
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, `test262-exec-1of1-part${index}of32.json`), JSON.stringify({
+    revision, scope: `Shard 1/1 · Partition ${index}/32 · -O2`,
+    totals: { pass: passes.length }, passes, regressions: [], ...overrides,
+  }));
+}
 
 test("baseline gains are sorted and grouped against the previous pass set", () => {
   const baseline = "# passing IDs\r\nbuilt-ins/base.js:strict\r\n";
@@ -28,15 +40,7 @@ test("Test262 refresh requires all full, fresh, regression-free reports", (t) =>
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const revision = "expected revision";
   const id = "language/example.js:strict";
-  const writeReport = (index: number, overrides = {}) => {
-    const folder = join(directory, `test262-exec-full-${index}`);
-    const passes = inShard(`partition:${id}`, index, 32) ? [id] : [];
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, `test262-exec-1of1-part${index}of32.json`), JSON.stringify({
-      revision, scope: `Shard 1/1 · Partition ${index}/32 · -O2`,
-      totals: { pass: passes.length }, passes, regressions: [], ...overrides,
-    }));
-  };
+  const writeReport = (index: number, overrides = {}) => writePartition(directory, index, revision, id, overrides);
   for (let index = 1; index < 32; index++) writeReport(index);
   assert.throws(() => test262Passes(directory, revision), { code: "ENOENT" });
   writeReport(32, { scope: "Shard 1/64 · Partition 32/32 · -O2" });
@@ -61,4 +65,76 @@ test("corpus refresh requires a full comparison against Node for known programs"
   assert.throws(() => corpusPasses({ ...report, oracleIssues: ["cli-options"] }), /Node oracle failures/);
   assert.throws(() => corpusPasses({ ...report, passes: ["unknown-program"] }), /invalid or duplicate passing ID/);
   assert.throws(() => corpusPasses({ ...report, regressions: ["console-wrapper"] }), /regressed report/);
+});
+
+test("refresh publishes the tested commit once and skips changed suite inputs", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "tsllvm-publish-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const checkout = join(directory, "checkout");
+  const reports = join(directory, "reports");
+  const remote = join(directory, "origin.git");
+  const ghLog = join(directory, "gh.log");
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" }).trim();
+  mkdirSync(join(checkout, "conformance"), { recursive: true });
+  cpSync(join(ROOT, "scripts"), join(checkout, "scripts"), { recursive: true });
+  git("init", "--quiet", "--initial-branch=main");
+  git("init", "--quiet", "--bare", remote);
+  git("config", "user.name", "Ratchet test");
+  git("config", "user.email", "ratchet@example.invalid");
+  git("remote", "add", "origin", remote);
+  const revision = "pinned-revision";
+  const id = "language/example.js:strict";
+  const testBaseline = "conformance/test262-exec.txt";
+  writeFileSync(join(checkout, testBaseline), "# Test262 passes\n");
+  writeFileSync(join(checkout, "conformance/corpus.txt"), "# Corpus passes\n");
+  writeFileSync(join(checkout, "conformance/test262.revision"), revision + "\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "Tested commit");
+  const tested = git("rev-parse", "HEAD");
+  writeFileSync(join(checkout, "README.md"), "Docs only\n");
+  git("add", "README.md");
+  git("commit", "--quiet", "-m", "Advance main");
+  git("push", "--quiet", "origin", "main");
+  git("checkout", "--quiet", "--detach", tested);
+
+  for (let index = 1; index <= 32; index++) writePartition(reports, index, revision, id);
+  mkdirSync(join(reports, "corpus"));
+  writeFileSync(join(reports, "corpus", "corpus.json"), JSON.stringify({
+    total: programs.length, passes: ["euclid"], totals: { pass: 1 }, oracleIssues: [], regressions: [],
+  }));
+  writeFileSync(ghLog, "");
+  writeFileSync(join(directory, "gh"), `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const log = process.env.RATCHET_GH_LOG;
+const existing = fs.readFileSync(log, "utf8").includes('"POST"');
+fs.appendFileSync(log, JSON.stringify(args) + "\\n");
+if (args[2] === "GET" && existing) console.log(17);
+`, { mode: 0o755 });
+  const refresh = () => execFileSync(process.execPath, ["scripts/update-ratchet.ts", reports], {
+    cwd: checkout, encoding: "utf8", env: {
+      ...process.env, PATH: `${directory}:${process.env.PATH}`, RATCHET_GH_LOG: ghLog,
+      GITHUB_REPOSITORY: "example/tsllvm", GITHUB_SERVER_URL: "https://github.example", GITHUB_RUN_ID: "42",
+    },
+  });
+  refresh();
+  const branch = "refs/heads/infra/test262-baseline";
+  const proposal = git("ls-remote", "origin", branch).split("\t")[0]!;
+  assert.equal(git("rev-parse", `${proposal}^`), tested);
+  assert.match(git("show", `${proposal}:${testBaseline}`), /language\/example\.js:strict/);
+  assert.match(git("show", `${proposal}:conformance/corpus.txt`), /euclid/);
+  refresh();
+  assert.equal(git("ls-remote", "origin", branch).split("\t")[0], proposal);
+  const published = readFileSync(ghLog, "utf8");
+  assert.match(published, /"POST"/);
+  assert.match(published, /"PATCH","repos\/example\/tsllvm\/pulls\/17"/);
+  assert.match(published, /"workflow","run","ci.yml"/);
+
+  git("checkout", "--quiet", "--force", "main");
+  writeFileSync(join(checkout, "conformance/test262.revision"), "new-revision\n");
+  git("commit", "--quiet", "-am", "Change suite inputs");
+  git("push", "--quiet", "origin", "main");
+  git("checkout", "--quiet", "--detach", tested);
+  assert.match(refresh(), /Ratchet inputs changed on main/);
+  assert.equal(readFileSync(ghLog, "utf8"), published);
 });

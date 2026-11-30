@@ -8,6 +8,19 @@ import { inShard } from "./test262-suite.ts";
 const partitions = 32;
 const branch = "infra/test262-baseline";
 const base = "main";
+const ratchetInputs = [
+  "conformance/test262-exec.txt",
+  "conformance/test262.revision",
+  "conformance/corpus.txt",
+  "conformance/corpus/",
+  ":(glob)scripts/corpus*.ts",
+  ":(glob)scripts/test262*.ts",
+  "scripts/lib.ts",
+  "mise.toml",
+  "mise.lock",
+  ".github/workflows/test262-exec.yml",
+  ".github/workflows/run-test262-exec.yml",
+];
 
 interface PassReport {
   passes: string[];
@@ -80,7 +93,9 @@ export function baselineUpdate(baseline: string, passes: Set<string>, group: (id
 }
 
 function command(exe: string, ...args: string[]) {
-  return execFileSync(exe, args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
+  return execFileSync(exe, args, {
+    cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 * 1024 * 1024,
+  }).trim();
 }
 
 const git = (...args: string[]) => command("git", ...args);
@@ -95,10 +110,6 @@ function main(directory: string) {
   if (!directory || !repository || !server || !run) throw new Error("Expected a CI run and a report directory");
 
   const tested = git("rev-parse", "HEAD");
-  if (tested !== remoteHead(`refs/heads/${base}`)) {
-    console.log(`${base} advanced during the run. The next full run will check its new head.`);
-    return;
-  }
   const revision = readFileSync(join(ROOT, "conformance/test262.revision"), "utf8").trim();
   const corpusReport: CorpusReport = JSON.parse(readFileSync(join(directory, "corpus", "corpus.json"), "utf8"));
   const baselines = [
@@ -116,27 +127,35 @@ function main(directory: string) {
     },
   ];
   const updates = baselines.flatMap(({ name, path, passes, group }) => {
-    const update = baselineUpdate(readFileSync(join(ROOT, path), "utf8"), passes, group);
+    const update = baselineUpdate(git("show", `${tested}:${path}`), passes, group);
     return update ? [{ name, path, ...update }] : [];
   });
   if (!updates.length) {
     console.log("No new passes");
     return;
   }
+  git("fetch", "--no-tags", "origin", `refs/heads/${base}`);
+  const latest = git("rev-parse", "FETCH_HEAD");
+  if (git("merge-base", tested, latest) !== tested) {
+    console.log(`Tested commit ${tested} is no longer on ${base}.`);
+    return;
+  }
+  const changedInputs = git("diff", "--name-only", tested, latest, "--", ...ratchetInputs);
+  if (changedInputs) {
+    console.log(`Ratchet inputs changed on ${base}. The next full run will use them.\n${changedInputs}`);
+    return;
+  }
+
   for (const { path, contents } of updates) writeFileSync(join(ROOT, path), contents);
   git("add", "--", ...updates.map(({ path }) => path));
 
   const ref = `refs/heads/${branch}`;
   const oldHead = remoteHead(ref);
   const tree = git("write-tree");
-  if (oldHead) git("fetch", "--no-tags", "--depth=2", "origin", ref);
+  if (oldHead) git("fetch", "--no-tags", "origin", ref);
   const sameProposal = oldHead && git("rev-list", "--parents", "-1", oldHead) === `${oldHead} ${tested}` &&
     git("rev-parse", `${oldHead}^{tree}`) === tree;
   const title = "Refresh conformance baselines";
-  if (tested !== remoteHead(`refs/heads/${base}`)) {
-    console.log(`${base} advanced while preparing the baseline update.`);
-    return;
-  }
   if (!sameProposal) {
     const head = git("-c", "user.name=github-actions[bot]",
       "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
@@ -145,9 +164,10 @@ function main(directory: string) {
   }
 
   const body = [
-    `[Full conformance run](${server}/${repository}/actions/runs/${run}). Test262 partitions ran at -O2.`,
+    `[Full conformance run](${server}/${repository}/actions/runs/${run}) on \`${tested}\`. Test262 partitions ran at -O2.`,
     "",
     ...updates.flatMap(({ name, summary }) => [`### ${name}`, "", summary, ""]),
+    "Design check: records measured gains under the conformance strategy in `research/00-synthesis.md`.",
   ].join("\n");
   const pulls = `repos/${repository}/pulls`;
   const owner = repository.split("/")[0];
@@ -157,7 +177,8 @@ function main(directory: string) {
   console.log(existing
     ? gh("api", "-X", "PATCH", `${pulls}/${existing}`, ...fields)
     : gh("api", "-X", "POST", pulls, "-f", `head=${branch}`, "-f", `base=${base}`, ...fields));
-  gh("workflow", "run", "ci.yml", "--repo", repository, "--ref", branch);
+  const dispatch = gh("workflow", "run", "ci.yml", "--repo", repository, "--ref", branch);
+  if (dispatch) console.log(dispatch);
 }
 
 if (import.meta.main) main(process.argv[2]!);

@@ -157,12 +157,15 @@ and either has new passes, the updater opens or updates one pull request
 from `infra/test262-baseline`. The body shows each changed baseline's
 count before and after the run, along with gains by Test262 directory or
 corpus group. The updater requires all 32 reports for the pinned Test262
-revision and a complete corpus report with no Node oracle failures. It
-skips publication if `main` advanced during the run. To request a refresh,
-use `gh workflow run test262-exec.yml --ref main`.
+revision and a complete corpus report with no Node oracle failures. The
+proposal is based on the commit that the full run tested. If `main`
+advances, publication can continue while that commit is in its history
+and the baselines and suite inputs match. A retry reuses the proposed commit
+when the tested commit and passing sets are identical. To request a refresh, use
+`gh workflow run test262-exec.yml --ref main`.
 
 The updater uses the built-in Actions token and requires the repository
-setting that allows GitHub Actions to create pull requests. It dispatches
+setting **Allow GitHub Actions to create and approve pull requests**. It dispatches
 `CI` on the proposed commit, and CI publishes its `ci-ok` result as a
 commit status on the PR head. The baseline PR follows the usual review
 and merge process.
@@ -172,6 +175,10 @@ suite with `--update-baseline` to record newly passing variants after checking
 all existing entries in `conformance/test262-exec.txt`. Local builds and
 unsupported diagnostics are reused from `.cache/test262-exec/` and keyed by
 the compiler, source and optimization level.
+
+The parse baseline lists expected failures. Front-end CI fails when a known
+parse failure starts passing, so the PR that fixes it also removes it from
+`conformance/test262-parse.txt`.
 
 The execution runner covers runtime and resolution negatives. Script variants
 use `tsllvm build --script` for the ECMAScript script goal. The parse runner
