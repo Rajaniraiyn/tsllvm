@@ -40,68 +40,16 @@ typedef struct tsrealm_lexical {
 
 typedef struct tsrealm {
   tsrealm_lexical *lexicals;
-  tsv state_object_prototype, state_function_prototype;
-  tsv state_error_constructors[ERROR_COUNT],
-      state_error_prototypes[ERROR_COUNT];
-  tsv state_array_prototype, state_array_constructor;
-  tsv state_array_buffer_proto, state_shared_buffer_proto,
-      state_data_view_proto, state_typed_array_proto,
-      state_typed_array_constructor;
-  tsv state_binary_array_prototypes[BIN_TYPE_COUNT];
-  tsv state_binary_array_constructors[BIN_TYPE_COUNT];
-  tsv state_binary_buffer_constructors[2];
-  tsv state_builtin_BooleanPrototype, state_builtin_NumberPrototype;
-  tsv state_builtin_StringPrototype, state_builtin_SymbolPrototype;
-  tsv state_builtin_BigIntPrototype;
-  tsv state_builtin_ObjectPrototype, state_builtin_FunctionPrototype;
-  tsv state_builtin_TypedArray, state_builtin_TypedArrayPrototype;
-  tsv state_builtin_ArrayBufferPrototype,
-      state_builtin_SharedArrayBufferPrototype, state_builtin_DataViewPrototype;
-  tsv state_builtin_Int8ArrayPrototype, state_builtin_Uint8ArrayPrototype,
-      state_builtin_Uint8ClampedArrayPrototype,
-      state_builtin_Int16ArrayPrototype, state_builtin_Uint16ArrayPrototype,
-      state_builtin_Int32ArrayPrototype, state_builtin_Uint32ArrayPrototype,
-      state_builtin_Float16ArrayPrototype, state_builtin_Float32ArrayPrototype,
-      state_builtin_Float64ArrayPrototype, state_builtin_BigInt64ArrayPrototype,
-      state_builtin_BigUint64ArrayPrototype;
-  tsv state_builtin_MapPrototype, state_builtin_SetPrototype,
-      state_builtin_WeakMapPrototype, state_builtin_WeakSetPrototype,
-      state_builtin_WeakRefPrototype,
-      state_builtin_FinalizationRegistryPrototype,
-      state_builtin_MapIteratorPrototype, state_builtin_SetIteratorPrototype;
-  tswatchpoint state_map_iterator_next_cell, state_set_iterator_next_cell;
-  tswatchpoint state_map_iterator_absent_return,
-      state_set_iterator_absent_return;
-  tsv state_builtin_DatePrototype;
-  tsv state_builtin_RegExpPrototype;
-  tsv state_builtin_RegExpStringIteratorPrototype;
-  tsv state_builtin_IteratorPrototype, state_array_iterator_prototype,
-      state_string_iterator_prototype;
-  tswatchpoint state_array_iterable, state_array_iterator_next,
-      state_iterator_identity_cell;
-  tswatchpoint state_array_iterator_absent_return;
-  tsv state_builtin_Iterator, state_builtin_WrappedIteratorPrototype,
-      state_builtin_IteratorHelperPrototype;
-  tsv state_generator_prototype, state_generator_function_prototype;
-  tsv state_generator_function_constructor;
-  tswatchpoint state_generator_next_cell;
-  tsv state_async_iterator_prototype;
-  tsv state_async_generator_prototype, state_async_generator_function_prototype,
-      state_async_generator_function_constructor;
-  tsv state_async_function_prototype, state_async_function_constructor;
-  tsv state_promise_constructor, state_promise_prototype;
-  tswatchpoint state_promise_then_cell, state_promise_constructor_cell;
-  tsv state_aggregate_error_constructor, state_aggregate_error_prototype;
-  tsv state_realm_eval;
-  tsv state_realm_global, state_realm_console;
-  tswatchpoint state_console_binding, state_math_binding;
-  tswatchpoint state_json_record_to_json;
-  tsv constructors[INTRINSIC_COUNT];
-  tswatchpoint state_namespace_binding_JSON;
-  tswatchpoint state_namespace_binding_Reflect;
+#define REALM_FIELD(type, name, suffix) type state_##name suffix;
+#include "tsllvm_realm_state.def"
+#undef REALM_FIELD
   struct tsintrinsic *state_intrinsics;
   struct tsarray_intrinsic *array_methods;
 } tsrealm;
+
+#define REALM_FIELD(type, name, suffix) static type primary_##name suffix;
+#include "tsllvm_realm_state.def"
+#undef REALM_FIELD
 
 static tsrealm primary_realm;
 static tsrealm *active_realm = &primary_realm;
@@ -126,173 +74,138 @@ static inline void leave_realm(tsrealm *saved) {
     active_realm = saved;
 }
 
-#define object_prototype (current_realm()->state_object_prototype)
-#define function_prototype (current_realm()->state_function_prototype)
-#define error_constructors (current_realm()->state_error_constructors)
-#define error_prototypes (current_realm()->state_error_prototypes)
-#define array_prototype (current_realm()->state_array_prototype)
-#define array_constructor (current_realm()->state_array_constructor)
-#define array_buffer_proto (current_realm()->state_array_buffer_proto)
-#define shared_buffer_proto (current_realm()->state_shared_buffer_proto)
-#define data_view_proto (current_realm()->state_data_view_proto)
-#define typed_array_proto (current_realm()->state_typed_array_proto)
-#define typed_array_constructor (current_realm()->state_typed_array_constructor)
-#define binary_array_prototypes (current_realm()->state_binary_array_prototypes)
-#define binary_array_constructors                                              \
-  (current_realm()->state_binary_array_constructors)
-#define binary_buffer_constructors                                             \
-  (current_realm()->state_binary_buffer_constructors)
-#define builtin_BooleanPrototype                                               \
-  (current_realm()->state_builtin_BooleanPrototype)
-#define builtin_NumberPrototype (current_realm()->state_builtin_NumberPrototype)
-#define builtin_StringPrototype (current_realm()->state_builtin_StringPrototype)
-#define builtin_SymbolPrototype (current_realm()->state_builtin_SymbolPrototype)
-#define builtin_BigIntPrototype (current_realm()->state_builtin_BigIntPrototype)
-#define builtin_ObjectPrototype (current_realm()->state_builtin_ObjectPrototype)
-#define builtin_FunctionPrototype                                              \
-  (current_realm()->state_builtin_FunctionPrototype)
-#define builtin_TypedArray (current_realm()->state_builtin_TypedArray)
-#define builtin_TypedArrayPrototype                                            \
-  (current_realm()->state_builtin_TypedArrayPrototype)
-#define builtin_ArrayBufferPrototype                                           \
-  (current_realm()->state_builtin_ArrayBufferPrototype)
+// Keep primary fields as independent globals so the linker can drop families
+// and specialize their addresses before optimizing ordinary executables.
+#define REALM_STORAGE(realm, name)                                             \
+  (*((realm) == &primary_realm ? &primary_##name : &(realm)->state_##name))
+#define REALM_STATE(name) REALM_STORAGE(current_realm(), name)
+
+#define object_prototype REALM_STATE(object_prototype)
+#define function_prototype REALM_STATE(function_prototype)
+#define error_constructors REALM_STATE(error_constructors)
+#define error_prototypes REALM_STATE(error_prototypes)
+#define array_prototype REALM_STATE(array_prototype)
+#define array_constructor REALM_STATE(array_constructor)
+#define array_buffer_proto REALM_STATE(array_buffer_proto)
+#define shared_buffer_proto REALM_STATE(shared_buffer_proto)
+#define data_view_proto REALM_STATE(data_view_proto)
+#define typed_array_proto REALM_STATE(typed_array_proto)
+#define typed_array_constructor REALM_STATE(typed_array_constructor)
+#define binary_array_prototypes REALM_STATE(binary_array_prototypes)
+#define binary_array_constructors REALM_STATE(binary_array_constructors)
+#define binary_buffer_constructors REALM_STATE(binary_buffer_constructors)
+#define builtin_BooleanPrototype REALM_STATE(builtin_BooleanPrototype)
+#define builtin_NumberPrototype REALM_STATE(builtin_NumberPrototype)
+#define builtin_StringPrototype REALM_STATE(builtin_StringPrototype)
+#define builtin_SymbolPrototype REALM_STATE(builtin_SymbolPrototype)
+#define builtin_BigIntPrototype REALM_STATE(builtin_BigIntPrototype)
+#define builtin_ObjectPrototype REALM_STATE(builtin_ObjectPrototype)
+#define builtin_FunctionPrototype REALM_STATE(builtin_FunctionPrototype)
+#define builtin_TypedArray REALM_STATE(builtin_TypedArray)
+#define builtin_TypedArrayPrototype REALM_STATE(builtin_TypedArrayPrototype)
+#define builtin_ArrayBufferPrototype REALM_STATE(builtin_ArrayBufferPrototype)
 #define builtin_SharedArrayBufferPrototype                                     \
-  (current_realm()->state_builtin_SharedArrayBufferPrototype)
-#define builtin_DataViewPrototype                                              \
-  (current_realm()->state_builtin_DataViewPrototype)
-#define builtin_Int8ArrayPrototype                                             \
-  (current_realm()->state_builtin_Int8ArrayPrototype)
-#define builtin_Uint8ArrayPrototype                                            \
-  (current_realm()->state_builtin_Uint8ArrayPrototype)
+  REALM_STATE(builtin_SharedArrayBufferPrototype)
+#define builtin_DataViewPrototype REALM_STATE(builtin_DataViewPrototype)
+#define builtin_Int8ArrayPrototype REALM_STATE(builtin_Int8ArrayPrototype)
+#define builtin_Uint8ArrayPrototype REALM_STATE(builtin_Uint8ArrayPrototype)
 #define builtin_Uint8ClampedArrayPrototype                                     \
-  (current_realm()->state_builtin_Uint8ClampedArrayPrototype)
-#define builtin_Int16ArrayPrototype                                            \
-  (current_realm()->state_builtin_Int16ArrayPrototype)
-#define builtin_Uint16ArrayPrototype                                           \
-  (current_realm()->state_builtin_Uint16ArrayPrototype)
-#define builtin_Int32ArrayPrototype                                            \
-  (current_realm()->state_builtin_Int32ArrayPrototype)
-#define builtin_Uint32ArrayPrototype                                           \
-  (current_realm()->state_builtin_Uint32ArrayPrototype)
-#define builtin_Float16ArrayPrototype                                          \
-  (current_realm()->state_builtin_Float16ArrayPrototype)
-#define builtin_Float32ArrayPrototype                                          \
-  (current_realm()->state_builtin_Float32ArrayPrototype)
-#define builtin_Float64ArrayPrototype                                          \
-  (current_realm()->state_builtin_Float64ArrayPrototype)
+  REALM_STATE(builtin_Uint8ClampedArrayPrototype)
+#define builtin_Int16ArrayPrototype REALM_STATE(builtin_Int16ArrayPrototype)
+#define builtin_Uint16ArrayPrototype REALM_STATE(builtin_Uint16ArrayPrototype)
+#define builtin_Int32ArrayPrototype REALM_STATE(builtin_Int32ArrayPrototype)
+#define builtin_Uint32ArrayPrototype REALM_STATE(builtin_Uint32ArrayPrototype)
+#define builtin_Float16ArrayPrototype REALM_STATE(builtin_Float16ArrayPrototype)
+#define builtin_Float32ArrayPrototype REALM_STATE(builtin_Float32ArrayPrototype)
+#define builtin_Float64ArrayPrototype REALM_STATE(builtin_Float64ArrayPrototype)
 #define builtin_BigInt64ArrayPrototype                                         \
-  (current_realm()->state_builtin_BigInt64ArrayPrototype)
+  REALM_STATE(builtin_BigInt64ArrayPrototype)
 #define builtin_BigUint64ArrayPrototype                                        \
-  (current_realm()->state_builtin_BigUint64ArrayPrototype)
-#define builtin_MapPrototype (current_realm()->state_builtin_MapPrototype)
-#define builtin_SetPrototype (current_realm()->state_builtin_SetPrototype)
-#define builtin_WeakMapPrototype                                               \
-  (current_realm()->state_builtin_WeakMapPrototype)
-#define builtin_WeakSetPrototype                                               \
-  (current_realm()->state_builtin_WeakSetPrototype)
-#define builtin_WeakRefPrototype                                               \
-  (current_realm()->state_builtin_WeakRefPrototype)
+  REALM_STATE(builtin_BigUint64ArrayPrototype)
+#define builtin_MapPrototype REALM_STATE(builtin_MapPrototype)
+#define builtin_SetPrototype REALM_STATE(builtin_SetPrototype)
+#define builtin_WeakMapPrototype REALM_STATE(builtin_WeakMapPrototype)
+#define builtin_WeakSetPrototype REALM_STATE(builtin_WeakSetPrototype)
+#define builtin_WeakRefPrototype REALM_STATE(builtin_WeakRefPrototype)
 #define builtin_FinalizationRegistryPrototype                                  \
-  (current_realm()->state_builtin_FinalizationRegistryPrototype)
-#define builtin_MapIteratorPrototype                                           \
-  (current_realm()->state_builtin_MapIteratorPrototype)
-#define builtin_SetIteratorPrototype                                           \
-  (current_realm()->state_builtin_SetIteratorPrototype)
-#define map_iterator_next_cell (current_realm()->state_map_iterator_next_cell)
-#define set_iterator_next_cell (current_realm()->state_set_iterator_next_cell)
-#define map_iterator_absent_return                                             \
-  (current_realm()->state_map_iterator_absent_return)
-#define set_iterator_absent_return                                             \
-  (current_realm()->state_set_iterator_absent_return)
-#define builtin_DatePrototype (current_realm()->state_builtin_DatePrototype)
-#define builtin_RegExpPrototype (current_realm()->state_builtin_RegExpPrototype)
+  REALM_STATE(builtin_FinalizationRegistryPrototype)
+#define builtin_MapIteratorPrototype REALM_STATE(builtin_MapIteratorPrototype)
+#define builtin_SetIteratorPrototype REALM_STATE(builtin_SetIteratorPrototype)
+#define map_iterator_next_cell REALM_STATE(map_iterator_next_cell)
+#define set_iterator_next_cell REALM_STATE(set_iterator_next_cell)
+#define map_iterator_absent_return REALM_STATE(map_iterator_absent_return)
+#define set_iterator_absent_return REALM_STATE(set_iterator_absent_return)
+#define builtin_DatePrototype REALM_STATE(builtin_DatePrototype)
+#define builtin_RegExpPrototype REALM_STATE(builtin_RegExpPrototype)
 #define builtin_RegExpStringIteratorPrototype                                  \
-  (current_realm()->state_builtin_RegExpStringIteratorPrototype)
-#define builtin_IteratorPrototype                                              \
-  (current_realm()->state_builtin_IteratorPrototype)
-#define array_iterator_prototype                                               \
-  (current_realm()->state_array_iterator_prototype)
-#define string_iterator_prototype                                              \
-  (current_realm()->state_string_iterator_prototype)
-#define array_iterable (current_realm()->state_array_iterable)
-#define array_iterator_next (current_realm()->state_array_iterator_next)
-#define iterator_identity_cell (current_realm()->state_iterator_identity_cell)
-#define array_iterator_absent_return                                           \
-  (current_realm()->state_array_iterator_absent_return)
-#define builtin_Iterator (current_realm()->state_builtin_Iterator)
+  REALM_STATE(builtin_RegExpStringIteratorPrototype)
+#define builtin_IteratorPrototype REALM_STATE(builtin_IteratorPrototype)
+#define array_iterator_prototype REALM_STATE(array_iterator_prototype)
+#define string_iterator_prototype REALM_STATE(string_iterator_prototype)
+#define array_iterable REALM_STATE(array_iterable)
+#define array_iterator_next REALM_STATE(array_iterator_next)
+#define iterator_identity_cell REALM_STATE(iterator_identity_cell)
+#define array_iterator_absent_return REALM_STATE(array_iterator_absent_return)
+#define builtin_Iterator REALM_STATE(builtin_Iterator)
 #define builtin_WrappedIteratorPrototype                                       \
-  (current_realm()->state_builtin_WrappedIteratorPrototype)
+  REALM_STATE(builtin_WrappedIteratorPrototype)
 #define builtin_IteratorHelperPrototype                                        \
-  (current_realm()->state_builtin_IteratorHelperPrototype)
-#define generator_prototype (current_realm()->state_generator_prototype)
-#define generator_function_prototype                                           \
-  (current_realm()->state_generator_function_prototype)
+  REALM_STATE(builtin_IteratorHelperPrototype)
+#define generator_prototype REALM_STATE(generator_prototype)
+#define generator_function_prototype REALM_STATE(generator_function_prototype)
 #define generator_function_constructor                                         \
-  (current_realm()->state_generator_function_constructor)
-#define generator_next_cell (current_realm()->state_generator_next_cell)
-#define async_iterator_prototype                                               \
-  (current_realm()->state_async_iterator_prototype)
-#define async_generator_prototype                                              \
-  (current_realm()->state_async_generator_prototype)
+  REALM_STATE(generator_function_constructor)
+#define generator_next_cell REALM_STATE(generator_next_cell)
+#define async_iterator_prototype REALM_STATE(async_iterator_prototype)
+#define async_generator_prototype REALM_STATE(async_generator_prototype)
 #define async_generator_function_prototype                                     \
-  (current_realm()->state_async_generator_function_prototype)
+  REALM_STATE(async_generator_function_prototype)
 #define async_generator_function_constructor                                   \
-  (current_realm()->state_async_generator_function_constructor)
-#define async_function_prototype                                               \
-  (current_realm()->state_async_function_prototype)
-#define async_function_constructor                                             \
-  (current_realm()->state_async_function_constructor)
-#define promise_constructor (current_realm()->state_promise_constructor)
-#define promise_prototype (current_realm()->state_promise_prototype)
-#define promise_then_cell (current_realm()->state_promise_then_cell)
-#define promise_constructor_cell                                               \
-  (current_realm()->state_promise_constructor_cell)
-#define aggregate_error_constructor                                            \
-  (current_realm()->state_aggregate_error_constructor)
-#define aggregate_error_prototype                                              \
-  (current_realm()->state_aggregate_error_prototype)
-#define realm_eval (current_realm()->state_realm_eval)
-#define realm_global (current_realm()->state_realm_global)
-#define realm_console (current_realm()->state_realm_console)
-#define console_binding (current_realm()->state_console_binding)
-#define math_binding (current_realm()->state_math_binding)
-#define json_record_to_json (current_realm()->state_json_record_to_json)
-#define namespace_binding_JSON (current_realm()->state_namespace_binding_JSON)
-#define namespace_binding_Reflect                                              \
-  (current_realm()->state_namespace_binding_Reflect)
-#define builtin_Object (current_realm()->constructors[INTR_Object])
-#define builtin_Boolean (current_realm()->constructors[INTR_Boolean])
-#define builtin_Number (current_realm()->constructors[INTR_Number])
-#define builtin_String (current_realm()->constructors[INTR_String])
-#define builtin_Symbol (current_realm()->constructors[INTR_Symbol])
-#define builtin_RegExp (current_realm()->constructors[INTR_RegExp])
-#define builtin_BigInt (current_realm()->constructors[INTR_BigInt])
-#define builtin_Map (current_realm()->constructors[INTR_Map])
-#define builtin_Set (current_realm()->constructors[INTR_Set])
-#define builtin_WeakMap (current_realm()->constructors[INTR_WeakMap])
-#define builtin_WeakSet (current_realm()->constructors[INTR_WeakSet])
-#define builtin_WeakRef (current_realm()->constructors[INTR_WeakRef])
-#define builtin_FinalizationRegistry                                           \
-  (current_realm()->constructors[INTR_FinalizationRegistry])
-#define builtin_ArrayBuffer (current_realm()->constructors[INTR_ArrayBuffer])
-#define builtin_SharedArrayBuffer                                              \
-  (current_realm()->constructors[INTR_SharedArrayBuffer])
-#define builtin_DataView (current_realm()->constructors[INTR_DataView])
-#define builtin_Int8Array (current_realm()->constructors[INTR_Int8Array])
-#define builtin_Uint8Array (current_realm()->constructors[INTR_Uint8Array])
-#define builtin_Uint8ClampedArray                                              \
-  (current_realm()->constructors[INTR_Uint8ClampedArray])
-#define builtin_Int16Array (current_realm()->constructors[INTR_Int16Array])
-#define builtin_Uint16Array (current_realm()->constructors[INTR_Uint16Array])
-#define builtin_Int32Array (current_realm()->constructors[INTR_Int32Array])
-#define builtin_Uint32Array (current_realm()->constructors[INTR_Uint32Array])
-#define builtin_Float16Array (current_realm()->constructors[INTR_Float16Array])
-#define builtin_Float32Array (current_realm()->constructors[INTR_Float32Array])
-#define builtin_Float64Array (current_realm()->constructors[INTR_Float64Array])
-#define builtin_BigInt64Array                                                  \
-  (current_realm()->constructors[INTR_BigInt64Array])
-#define builtin_BigUint64Array                                                 \
-  (current_realm()->constructors[INTR_BigUint64Array])
-#define builtin_Function (current_realm()->constructors[INTR_Function])
-#define builtin_Date (current_realm()->constructors[INTR_Date])
-#define builtin_Proxy (current_realm()->constructors[INTR_Proxy])
+  REALM_STATE(async_generator_function_constructor)
+#define async_function_prototype REALM_STATE(async_function_prototype)
+#define async_function_constructor REALM_STATE(async_function_constructor)
+#define promise_constructor REALM_STATE(promise_constructor)
+#define promise_prototype REALM_STATE(promise_prototype)
+#define promise_then_cell REALM_STATE(promise_then_cell)
+#define promise_constructor_cell REALM_STATE(promise_constructor_cell)
+#define aggregate_error_constructor REALM_STATE(aggregate_error_constructor)
+#define aggregate_error_prototype REALM_STATE(aggregate_error_prototype)
+#define realm_eval REALM_STATE(realm_eval)
+#define realm_global REALM_STATE(realm_global)
+#define realm_console REALM_STATE(realm_console)
+#define console_binding REALM_STATE(console_binding)
+#define math_binding REALM_STATE(math_binding)
+#define json_record_to_json REALM_STATE(json_record_to_json)
+#define namespace_binding_JSON REALM_STATE(namespace_binding_JSON)
+#define namespace_binding_Reflect REALM_STATE(namespace_binding_Reflect)
+#define builtin_Object REALM_STATE(builtin_Object)
+#define builtin_Boolean REALM_STATE(builtin_Boolean)
+#define builtin_Number REALM_STATE(builtin_Number)
+#define builtin_String REALM_STATE(builtin_String)
+#define builtin_Symbol REALM_STATE(builtin_Symbol)
+#define builtin_RegExp REALM_STATE(builtin_RegExp)
+#define builtin_BigInt REALM_STATE(builtin_BigInt)
+#define builtin_Map REALM_STATE(builtin_Map)
+#define builtin_Set REALM_STATE(builtin_Set)
+#define builtin_WeakMap REALM_STATE(builtin_WeakMap)
+#define builtin_WeakSet REALM_STATE(builtin_WeakSet)
+#define builtin_WeakRef REALM_STATE(builtin_WeakRef)
+#define builtin_ArrayBuffer REALM_STATE(builtin_ArrayBuffer)
+#define builtin_DataView REALM_STATE(builtin_DataView)
+#define builtin_Int8Array REALM_STATE(builtin_Int8Array)
+#define builtin_Uint8Array REALM_STATE(builtin_Uint8Array)
+#define builtin_Int16Array REALM_STATE(builtin_Int16Array)
+#define builtin_Uint16Array REALM_STATE(builtin_Uint16Array)
+#define builtin_Int32Array REALM_STATE(builtin_Int32Array)
+#define builtin_Uint32Array REALM_STATE(builtin_Uint32Array)
+#define builtin_Float16Array REALM_STATE(builtin_Float16Array)
+#define builtin_Float32Array REALM_STATE(builtin_Float32Array)
+#define builtin_Float64Array REALM_STATE(builtin_Float64Array)
+#define builtin_Function REALM_STATE(builtin_Function)
+#define builtin_Date REALM_STATE(builtin_Date)
+#define builtin_Proxy REALM_STATE(builtin_Proxy)
+#define builtin_FinalizationRegistry REALM_STATE(builtin_FinalizationRegistry)
+#define builtin_SharedArrayBuffer REALM_STATE(builtin_SharedArrayBuffer)
+#define builtin_Uint8ClampedArray REALM_STATE(builtin_Uint8ClampedArray)
+#define builtin_BigInt64Array REALM_STATE(builtin_BigInt64Array)
+#define builtin_BigUint64Array REALM_STATE(builtin_BigUint64Array)

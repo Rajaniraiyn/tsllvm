@@ -26,7 +26,8 @@ static tsv empty_resume(tsresume_frame *frame, uint64_t state, uint64_t kind,
     if (count)                                                                 \
       return reject_dynamic_function(args, count);                             \
     tsv prototype = dynamic_function_prototype(                                \
-        self, new_target, offsetof(tsrealm, state_##kind##_prototype), init);  \
+        self, new_target, offsetof(tsrealm, state_##kind##_prototype),         \
+        &primary_##kind##_prototype, init);                                    \
     if (prototype == TSV_EXCEPTION)                                            \
       return prototype;                                                        \
     tsv source = from_str(ascii(prefix " anonymous(\n) {\n\n}"));              \

@@ -5,9 +5,8 @@ static tsv make_aggregate_error(tsv errors, tsv message, tsv options,
   tsv prototype = aggregate_error_prototype;
   if (new_target != TSV_UNDEFINED &&
       new_target != aggregate_error_constructor) {
-    prototype = prototype_from_constructor(
-        new_target, offsetof(tsrealm, state_aggregate_error_prototype),
-        init_aggregate_error);
+    prototype = LAZY_CONSTRUCTOR_PROTOTYPE(
+        new_target, aggregate_error_prototype, init_aggregate_error);
     if (prototype == TSV_EXCEPTION)
       return prototype;
   }

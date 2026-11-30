@@ -122,8 +122,8 @@ static tsv species_array(tsv original, uint64_t length) {
       tsrealm *realm = get_function_realm(constructor);
       if (!realm)
         return TSV_EXCEPTION;
-      if (realm != active_realm &&
-          constructor == realm->state_array_constructor)
+      if (realm != current_realm() &&
+          constructor == REALM_STORAGE(realm, array_constructor))
         constructor = TSV_UNDEFINED;
     }
     if (is_object(constructor)) {
