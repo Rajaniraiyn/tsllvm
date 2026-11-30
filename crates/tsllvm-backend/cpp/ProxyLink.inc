@@ -20,6 +20,9 @@ static bool mayAccessProxy(mlir::ModuleOp module) {
         if (auto value = llvm::dyn_cast<IntrinsicValueOp>(op);
             value && usesProxy(value.getId()))
           return mlir::WalkResult::interrupt();
+        if (auto pristine = llvm::dyn_cast<IntrinsicPristineOp>(op);
+            pristine && usesProxy(pristine.getId()))
+          return mlir::WalkResult::interrupt();
         return mlir::WalkResult::advance();
       })
       .wasInterrupted();
