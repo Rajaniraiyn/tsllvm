@@ -105,6 +105,10 @@ static tsv load_node_fs(void) {
   return module;
 }
 
+static tsv load_node_fs_promises(void) {
+  return new_builtin_module(BUILTIN_MODULE_fs_promises);
+}
+
 #define BUILTIN_EXPORTS(owner, ...)                                            \
   static const char *const owner##_exports[] = {__VA_ARGS__};
 #include "tsllvm_intrinsics.def"

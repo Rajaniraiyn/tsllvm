@@ -70,6 +70,7 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
       return keep(TSLLVM_REALM_Buffer);
     case BUILTIN_MODULE_buffer:
       return keep(TSLLVM_REALM_Buffer);
+    case BUILTIN_MODULE_fs_promises:
     case BUILTIN_MODULE_ffi:
       return keep(TSLLVM_REALM_ArrayBuffer);
     default:
