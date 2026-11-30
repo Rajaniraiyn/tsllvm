@@ -1,0 +1,54 @@
+// Included after the native host entries. Keep installation behind dispatcher
+// startup so synchronous programs can discard the host and its entry points.
+void tsllvm_rt_async_install(void) {
+  tsv global = tsllvm_rt_realm_global();
+  timeout_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  immediate_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  host_process = tsllvm_rt_object_new();
+
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#define ASYNC_VALUE(name, value)                                               \
+  define(as_object(global), ascii(#name), value, WRITABLE | CONFIGURABLE);
+#define ASYNC_CONSTRUCTOR(name, arity, call, construct, init, holder)          \
+  init();                                                                      \
+  ASYNC_VALUE(name, holder)
+#define ASYNC_FUNCTION(name, arity, entry)                                     \
+  define(as_object(global), ascii(#name), native(entry, #name, arity),         \
+         DATA_PROPERTY);
+#define HOST_METHOD(owner, name, arity, entry)                                 \
+  define(as_object(owner), ascii(#name), native(entry, #name, arity),          \
+         WRITABLE | CONFIGURABLE);
+#define HOST_SYMBOL_METHOD(owner, name, arity, entry)                          \
+  define(as_object(owner), well_known_##name(),                                \
+         native(entry, "[Symbol." #name "]", arity), WRITABLE | CONFIGURABLE);
+#define HOST_ALIAS(owner, name, target)                                        \
+  define(as_object(owner), ascii(#name), get_property(owner, ascii(#target)),  \
+         WRITABLE | CONFIGURABLE);
+#define HOST_ACCESSOR(owner, name, get, set)                                   \
+  do {                                                                         \
+    tsaccessor *accessor = heap_alloc(sizeof *accessor);                       \
+    *accessor = (tsaccessor){native(get, "get " #name, 0),                     \
+                             native(set, "set " #name, 1)};                    \
+    define(as_object(owner), ascii(#name), (uintptr_t)accessor,                \
+           ACCESSOR | CONFIGURABLE | ENUMERABLE);                              \
+  } while (0);
+#include "tsllvm_intrinsics.def"
+#undef HOST_ACCESSOR
+#undef HOST_ALIAS
+#undef HOST_SYMBOL_METHOD
+#undef HOST_METHOD
+#undef ASYNC_FUNCTION
+#undef ASYNC_CONSTRUCTOR
+#undef ASYNC_VALUE
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
+
+  watch_property(as_object(host_process), ascii("emit"), &process_emit_cell);
+}

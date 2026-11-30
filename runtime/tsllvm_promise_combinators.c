@@ -43,27 +43,6 @@ PROMISE_NATIVE(aggregate_error_call) {
   return error;
 }
 
-static void init_aggregate_error(void) {
-  if (aggregate_error_constructor)
-    return;
-  tsv error = tsllvm_rt_error_constructor(ERROR);
-  aggregate_error_constructor =
-      native(aggregate_error_call, "AggregateError", 2);
-  as_function(aggregate_error_constructor)->construct = aggregate_error_call;
-  init_function(aggregate_error_constructor);
-  as_object(aggregate_error_constructor)->properties.prototype = error;
-  aggregate_error_prototype =
-      object_new(error_prototypes[ERROR], TSV_HEAP_OBJECT);
-  define(as_object(aggregate_error_constructor), key_prototype(),
-         aggregate_error_prototype, 0);
-  define(as_object(aggregate_error_prototype), key_constructor(),
-         aggregate_error_constructor, WRITABLE | CONFIGURABLE);
-  define(as_object(aggregate_error_prototype), key_name(),
-         from_str(ascii("AggregateError")), WRITABLE | CONFIGURABLE);
-  define(as_object(aggregate_error_prototype), key_message(),
-         from_str(empty_string()), WRITABLE | CONFIGURABLE);
-}
-
 typedef enum {
   COMBINE_ALL,
   COMBINE_SETTLED,
@@ -201,21 +180,3 @@ COMBINE_METHOD(promise_all_settled, "allSettled", COMBINE_SETTLED)
 COMBINE_METHOD(promise_any, "any", COMBINE_ANY)
 COMBINE_METHOD(promise_race, "race", COMBINE_RACE)
 #undef COMBINE_METHOD
-
-static void define_promise_static_methods(void) {
-  static const struct {
-    const char *name;
-    tscode entry;
-    unsigned arity;
-  } methods[] = {{"resolve", promise_static_resolve, 1},
-                 {"reject", promise_static_reject, 1},
-                 {"all", promise_all, 1},
-                 {"allSettled", promise_all_settled, 1},
-                 {"any", promise_any, 1},
-                 {"race", promise_race, 1},
-                 {"withResolvers", promise_with_resolvers, 0}};
-  for (size_t i = 0; i < sizeof methods / sizeof *methods; ++i)
-    define(as_object(promise_constructor), ascii(methods[i].name),
-           native(methods[i].entry, methods[i].name, methods[i].arity),
-           WRITABLE | CONFIGURABLE);
-}

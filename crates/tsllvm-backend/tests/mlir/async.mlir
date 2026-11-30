@@ -48,3 +48,12 @@
 // BLOCK-DECL: dyn.invoke {{.*}} "work"
 // BLOCK-DECL-LABEL: func.func @tsjs_work_{{[0-9]+}}(
 // BLOCK-DECL: dyn.await
+
+// RUN: %tsllvm emit-mlir %e2e/async/async-registry-replacement.js | FileCheck %s --check-prefix=REGISTRY
+// REGISTRY-LABEL: func.func @tsjs_main()
+// REGISTRY: dyn.async.install
+// REGISTRY: dyn.realm.get "Promise", 0
+// REGISTRY: dyn.realm.get "AggregateError", 0
+// REGISTRY: dyn.realm.get "process", 0
+// REGISTRY: dyn.realm.get "setImmediate", 0
+// REGISTRY: dyn.async.drain

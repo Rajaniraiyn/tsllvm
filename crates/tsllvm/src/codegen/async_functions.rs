@@ -2,6 +2,7 @@
 use oxc_ast_visit::{Visit, walk};
 
 use super::*;
+use crate::intrinsic_registry::async_global;
 
 impl FnInfo<'_> {
     pub(super) fn is_async(&self) -> bool {
@@ -11,22 +12,6 @@ impl FnInfo<'_> {
             _ => false,
         }
     }
-}
-
-pub(super) fn async_global(name: &str) -> bool {
-    matches!(
-        name,
-        "Promise"
-            | "AggregateError"
-            | "queueMicrotask"
-            | "setTimeout"
-            | "setInterval"
-            | "setImmediate"
-            | "clearTimeout"
-            | "clearInterval"
-            | "clearImmediate"
-            | "process"
-    )
 }
 
 pub(super) fn needs_dispatcher(program: &Program<'_>, scoping: &Scoping) -> bool {
