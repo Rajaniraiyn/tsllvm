@@ -47,16 +47,19 @@ resource dependencies. Their on-disk data sizes are measured in bytes.
 
 | Profile | en-US | en-US, de-DE, fr-FR, ja-JP | All locales |
 | --- | ---: | ---: | ---: |
-| NumberFormat | 1,198,496 | 1,424,592 | 10,576,432 |
-| DateTimeFormat | 1,095,312 | 1,214,368 | 7,207,664 |
+| NumberFormat | 1,226,096 | 1,452,192 | 10,604,048 |
+| DateTimeFormat | 1,378,464 | 1,581,072 | 10,960,560 |
 | Collator | 1,358,368 | 1,525,856 | 3,789,120 |
 
 A data object combining all three services for en-US, de-DE, en-IN,
-ar-EG, en-GB and sv-SE contains 3,012,608 bytes of common data. Its
+ar-EG, en-GB and sv-SE contains 3,040,224 bytes of common data. Its
 static C probe matched Node for the measured formats, comparison,
 canonicalization and time-zone data. Output sizes exclude the code
 archives. A restricted package still needs an explicit available-locale
 set in the compiled service. Dependency resources can include other locales.
+ DateTimeFormat also loads currency and rule-based
+numeric resources through ICU's number formatting internals. The provider
+probe checks a DateTimeFormat-only package to catch this dependency.
 
 A stripped Linux x86-64 C experiment linked the NumberFormat data from
 an earlier profile without the likely-subtag resource. The three complete
@@ -65,6 +68,12 @@ section GC. From process entry through opening an en-US formatter and
 formatting the first value, the medians across 25 fresh processes with
 a warm filesystem cache were 281, 294 and 357 microseconds. The timings
 exclude process loader time, canonicalization and tsllvm's runtime.
+
+Using the measured packages above and the same first-use method for the
+other services, DateTimeFormat took 5.63, 5.18 and 5.40 ms. The stripped
+probe executables occupied 4,226,440, 4,427,144 and 13,806,984 bytes.
+Collator took 188, 202 and 209 microseconds, with executables of
+2,116,208, 2,280,048 and 4,545,136 bytes.
 
 As a shared-library baseline, Arch Linux's ICU 78.3 libraries measure
 2,144,304 bytes for common code, 3,721,776 for internationalization code

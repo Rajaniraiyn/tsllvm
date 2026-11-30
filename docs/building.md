@@ -72,6 +72,9 @@ prepare native link inputs. Compiler service selection is separate.
 `mise run intl:service-data -- /path/to/icudt78.o en-US,de-DE number,date,collator`
 builds a native data object for the union of the selected services.
 Use `icudt78l.dat` as the output basename to generate the raw data package.
+The provider check accepts `--date-only` for a date profile containing
+en-US and en-GB and `--collator-only` for a profile containing sv-SE.
+Use `--all-adapters` for the combined profile.
 
 Differential fixtures can set `// difftest: locale en_US.UTF-8 ja_JP.UTF-8`
 to run Node and the generated executable under each listed `LC_ALL` value.

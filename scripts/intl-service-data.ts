@@ -16,7 +16,7 @@ const services = {
     available: (tag: string) => Intl.NumberFormat.supportedLocalesOf(tag, { localeMatcher: "lookup" }),
   },
   date: {
-    trees: [".", "zone"],
+    trees: [".", "zone", "curr", "rbnf"],
     common: [...formatDefaults, "dayPeriods", "metaZones", "timezoneTypes", "zoneinfo64", "windowsZones"],
     available: (tag: string) => Intl.DateTimeFormat.supportedLocalesOf(tag, { localeMatcher: "lookup" }),
   },
@@ -60,7 +60,7 @@ function included(name: string, common: Set<string>, trees: Set<string>, bases: 
   const file = basename(name, ".res");
   if (tree === "." && common.has(file)) return true;
   if (!trees.has(tree)) return false;
-  if (sharedTreeData.has(file)) return true;
+  if (sharedTreeData.has(file) || (tree === "curr" && file === "supplementalData")) return true;
   if (!bases) return localeName.test(file);
   // Legacy double-underscore tailoring IDs can be loaded by ICU when a
   // Unicode extension selects a non-default collation for this language.
