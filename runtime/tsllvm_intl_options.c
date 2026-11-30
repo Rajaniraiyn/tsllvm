@@ -145,3 +145,18 @@ static int32_t intl_append_utf16_part(void *result, const char *type,
                                source ? from_str(ascii(source))
                                       : TSV_UNDEFINED);
 }
+
+static int32_t intl_copy_utf16_result(void *out, const char *type,
+                                      const uint16_t *units, int32_t length,
+                                      const char *source) {
+  (void)type;
+  (void)source;
+  if ((uint32_t)length > TSLLVM_MAX_STRING_LENGTH) {
+    range_error("Invalid string length");
+    return 0;
+  }
+  tsstr *text = str_alloc((uint32_t)length);
+  memcpy(text->units, units, (size_t)length * sizeof *units);
+  *(tsv *)out = from_str(text);
+  return 1;
+}

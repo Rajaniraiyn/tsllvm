@@ -671,7 +671,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<IntlLocaleConfigureLowering, IntlLocaleInfoLowering>(converter,
                                                                       ctx, rt);
     patterns.add<IntlDateConfigureLowering, IntlDateConfiguredLowering,
-                 IntlDateMethodOptionsLowering>(converter, ctx, rt);
+                 IntlDateMethodOptionsLowering, IntlDateRangeLowering>(
+        converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

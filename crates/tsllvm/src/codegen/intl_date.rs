@@ -70,6 +70,19 @@ impl FnGen<'_, '_, '_> {
         arguments: &[Argument<'_>],
         parts: bool,
     ) -> Result<Option<String>> {
+        let (locale, fields, zone, flags) = self.configure_intl_date(arguments)?;
+        let mut values = self.call_arguments(&call.arguments)?.into_iter();
+        let value = values.next().unwrap_or_else(|| self.undefined());
+        let attributes = if parts { " {parts}" } else { "" };
+        Ok(Some(self.checked_object_op(format!(
+            "dyn.intl.date_configured {locale}, {fields}, {zone}, {flags}, {value}{attributes}"
+        ))))
+    }
+
+    fn configure_intl_date(
+        &mut self,
+        arguments: &[Argument<'_>],
+    ) -> Result<(String, String, String, String)> {
         let mut constructor_args = self.call_arguments(arguments)?.into_iter();
         let locales = constructor_args.next().unwrap_or_else(|| self.undefined());
         let options = constructor_args.next().unwrap_or_else(|| self.undefined());
@@ -81,11 +94,22 @@ impl FnGen<'_, '_, '_> {
             "{locale}, {fields}, {zone}, {flags} = dyn.intl.date_configure {locales}, {options}"
         ));
         self.check_builtin_exception(&locale);
+        Ok((locale, fields, zone, flags))
+    }
+
+    pub(super) fn intl_date_range_runtime(
+        &mut self,
+        call: &CallExpression<'_>,
+        arguments: &[Argument<'_>],
+        parts: bool,
+    ) -> Result<Option<String>> {
+        let (locale, fields, zone, flags) = self.configure_intl_date(arguments)?;
         let mut values = self.call_arguments(&call.arguments)?.into_iter();
-        let value = values.next().unwrap_or_else(|| self.undefined());
+        let start = values.next().unwrap_or_else(|| self.undefined());
+        let end = values.next().unwrap_or_else(|| self.undefined());
         let attributes = if parts { " {parts}" } else { "" };
         Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.date_configured {locale}, {fields}, {zone}, {flags}, {value}{attributes}"
+            "dyn.intl.date_range {locale}, {fields}, {zone}, {flags}, {start}, {end}{attributes}"
         ))))
     }
 

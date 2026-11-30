@@ -5,8 +5,10 @@
 #include <unicode/udat.h>
 #include <unicode/ufieldpositer.h>
 
-static const char *date_field_name(int32_t field) {
+const char *tsllvm_icu_date_field_name(int32_t field) {
   switch (field) {
+  case -1:
+    return "literal";
   case UDAT_YEAR_FIELD:
   case UDAT_EXTENDED_YEAR_FIELD:
     return "year";
@@ -56,21 +58,49 @@ static const char *date_field_name(int32_t field) {
 static bool emit_date_fields(const UChar *text, int32_t length,
                              UFieldPositionIterator *fields,
                              tsllvm_icu_date_part_callback append,
-                             void *context) {
+                             void *context, const char *source) {
   int32_t offset = 0, begin, end, field;
   while ((field = ufieldpositer_next(fields, &begin, &end)) >= 0) {
     if (begin < 0 || end < begin || end > length)
       return false;
     if (offset < begin &&
-        !append(context, "literal", text + offset, begin - offset, NULL))
+        !append(context, "literal", text + offset, begin - offset, source))
       return false;
-    const char *type = date_field_name(field);
-    if (!type || !append(context, type, text + begin, end - begin, NULL))
+    const char *type = tsllvm_icu_date_field_name(field);
+    if (!type || !append(context, type, text + begin, end - begin, source))
       return false;
     offset = end;
   }
   return offset == length ||
-         append(context, "literal", text + offset, length - offset, NULL);
+         append(context, "literal", text + offset, length - offset, source);
+}
+
+int32_t tsllvm_icu_date_emit_parts(tsllvm_icu_date_format *format,
+                                   double milliseconds,
+                                   tsllvm_icu_date_part_callback append,
+                                   void *context, const char *source) {
+  UDateFormat *raw = (UDateFormat *)format;
+  UErrorCode status = U_ZERO_ERROR;
+  int32_t size = udat_format(raw, milliseconds, NULL, 0, NULL, &status);
+  if (status != U_BUFFER_OVERFLOW_ERROR || size <= 0 || size == INT32_MAX) {
+    return 0;
+  }
+  UChar *text = malloc(((size_t)size + 1) * sizeof *text);
+  if (!text) {
+    return 0;
+  }
+  status = U_ZERO_ERROR;
+  UFieldPositionIterator *positions = ufieldpositer_open(&status);
+  int32_t length = udat_formatForFields(raw, milliseconds, text, size + 1,
+                                        positions, &status);
+  bool valid = false;
+  if (U_SUCCESS(status) && length >= 0 && length <= size) {
+    tsllvm_icu_date_normalize_spaces(text, length);
+    valid = emit_date_fields(text, length, positions, append, context, source);
+  }
+  ufieldpositer_close(positions);
+  free(text);
+  return valid;
 }
 
 int32_t tsllvm_icu_date_parts(const char *locale, const char *fields,
@@ -82,29 +112,8 @@ int32_t tsllvm_icu_date_parts(const char *locale, const char *fields,
       tsllvm_icu_date_open_options(locale, fields, flags, zone, zone_length);
   if (!format)
     return 0;
-  UDateFormat *raw = (UDateFormat *)format;
-  UErrorCode status = U_ZERO_ERROR;
-  int32_t size = udat_format(raw, milliseconds, NULL, 0, NULL, &status);
-  if (status != U_BUFFER_OVERFLOW_ERROR || size <= 0 || size == INT32_MAX) {
-    tsllvm_icu_date_close(format);
-    return 0;
-  }
-  UChar *text = malloc(((size_t)size + 1) * sizeof *text);
-  if (!text) {
-    tsllvm_icu_date_close(format);
-    return 0;
-  }
-  status = U_ZERO_ERROR;
-  UFieldPositionIterator *positions = ufieldpositer_open(&status);
-  int32_t length = udat_formatForFields(raw, milliseconds, text, size + 1,
-                                        positions, &status);
-  bool valid = false;
-  if (U_SUCCESS(status) && length >= 0 && length <= size) {
-    tsllvm_icu_date_normalize_spaces(text, length);
-    valid = emit_date_fields(text, length, positions, append, context);
-  }
-  ufieldpositer_close(positions);
+  int32_t valid =
+      tsllvm_icu_date_emit_parts(format, milliseconds, append, context, NULL);
   tsllvm_icu_date_close(format);
-  free(text);
   return valid;
 }

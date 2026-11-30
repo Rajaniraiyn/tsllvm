@@ -1,6 +1,7 @@
 // Included after the shared locale, Date, and numeric option conversions.
 #include "tsllvm_icu_date_locale.h"
 #include "tsllvm_icu_date_parts.h"
+#include "tsllvm_icu_date_range.h"
 
 typedef char *(*intl_date_locale_config)(const char *const *, size_t,
                                          const char *, const char *, int32_t *);
@@ -278,6 +279,40 @@ tsv tsllvm_rt_intl_date_parts_configured(tsllvm_icu_date_parts_fn format,
   free(pattern);
   if (ok)
     return parts;
+  if (pending_exception == TSV_HOLE)
+    type_error("ICU error");
+  return TSV_EXCEPTION;
+}
+
+tsv tsllvm_rt_intl_date_range(tsllvm_icu_date_range_fn format, tsv locale,
+                              tsv fields, tsv zone, tsv flags, tsv start,
+                              tsv end, int32_t parts) {
+  if (start == TSV_UNDEFINED || end == TSV_UNDEFINED)
+    return type_error("Invalid time value");
+  tsv first = tsllvm_rt_unary_plus(start);
+  if (first == TSV_EXCEPTION)
+    return first;
+  tsv second = tsllvm_rt_unary_plus(end);
+  if (second == TSV_EXCEPTION)
+    return second;
+  double start_time = date_clip(to_d(first)),
+         end_time = date_clip(to_d(second));
+  if (isnan(start_time) || isnan(end_time))
+    return range_error("Invalid time value");
+  char *tag = copy_intl_locale(locale);
+  char *pattern = copy_intl_locale(fields);
+  int32_t zone_length;
+  const uint16_t *id = date_zone_units(zone, 0, &zone_length);
+  tsv result = parts ? tsllvm_rt_array_new() : TSV_UNDEFINED;
+  bool ok =
+      tag && pattern &&
+      format(tag, pattern, (int32_t)to_d(flags), id, zone_length, start_time,
+             end_time, parts,
+             parts ? intl_append_utf16_part : intl_copy_utf16_result, &result);
+  free(tag);
+  free(pattern);
+  if (ok)
+    return result;
   if (pending_exception == TSV_HOLE)
     type_error("ICU error");
   return TSV_EXCEPTION;
