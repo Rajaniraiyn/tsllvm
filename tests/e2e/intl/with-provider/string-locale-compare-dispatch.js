@@ -25,6 +25,12 @@ function call(value) {
   return value.localeCompare(argument());
 }
 console.log(call(custom), call(custom));
+method = (value) => { throw value; };
+try {
+  call(custom);
+} catch (error) {
+  console.log("caught", error);
+}
 try {
   call(null);
 } catch (error) {

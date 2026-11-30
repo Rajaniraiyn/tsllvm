@@ -33,7 +33,7 @@ impl FnGen<'_, '_, '_> {
             "dyn.intl.locale_compare_invoke {function}, {receiver}({}) {label}",
             args.join(", ")
         ));
-        self.check_call(&result, None, &function, &args, call.span);
+        self.check_call(&result, None, &function, Some(&args), call.span);
         Ok(Some(result))
     }
 }
