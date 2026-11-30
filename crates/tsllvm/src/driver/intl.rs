@@ -12,11 +12,18 @@ pub(super) fn link(
         (requirements.intl_date, "date", "Intl.DateTimeFormat"),
         (requirements.intl_collator, "collator", "Intl.Collator"),
     ];
-    let (services, names): (Vec<_>, Vec<_>) = services
+    let (mut services, mut names): (Vec<_>, Vec<_>) = services
         .into_iter()
         .filter(|(required, _, _)| *required)
         .map(|(_, service, name)| (service, name))
         .unzip();
+    // PluralRules compares rounded decimal operands from the number profile.
+    if requirements.intl_plural {
+        names.push("Intl.PluralRules");
+        if !requirements.intl_number {
+            services.insert(0, "number");
+        }
+    }
     if services.is_empty() && !requirements.intl_locale {
         return Ok(());
     }

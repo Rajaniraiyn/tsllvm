@@ -213,6 +213,13 @@ The driver selects one data object containing every needed service's
 resources for the requested locale profile. A single-service program uses
 its standalone object. Canonicalization uses locale aliases in these bundles.
 
+The immediate default en-US PluralRules `select` path uses the numeric
+data profile for rounding and CLDR plural rules. The adapter compares ICU's
+formatted decimal operands so V8's default digit and rounding options apply
+to the category. The service body links independently of the NumberFormat
+adapter.
+[Node PluralRules](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-plural-rules.cc)
+
 ## Runtime and implementation order
 
 Keep service adapters in runtime C. Use the shared object layout, brand

@@ -1,0 +1,16 @@
+// Included by tsllvm_rt.c.
+typedef int32_t (*intl_plural_select_fn)(double, uint16_t *);
+
+tsv tsllvm_rt_intl_plural_en_us(intl_plural_select_fn select, tsv value) {
+  tsv numeric = tsllvm_rt_unary_plus(value);
+  if (numeric == TSV_EXCEPTION)
+    return TSV_EXCEPTION;
+
+  uint16_t category[8];
+  int32_t length = select(to_d(numeric), category);
+  if (length < 0 || length > 8)
+    return string_range_error("ICU error");
+  tsstr *result = str_alloc((uint32_t)length);
+  memcpy(result->units, category, (size_t)length * sizeof *category);
+  return from_str(result);
+}

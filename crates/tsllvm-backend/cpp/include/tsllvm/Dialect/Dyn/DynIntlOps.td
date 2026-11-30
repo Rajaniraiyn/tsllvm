@@ -31,3 +31,10 @@ def Dyn_IntlDateEnUSOp : Dyn_Op<"intl.date_en_us"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value attr-dict";
 }
+
+def Dyn_IntlPluralEnUSOp : Dyn_Op<"intl.plural_en_us"> {
+  let summary = "Select a default en-US cardinal plural category";
+  let arguments = (ins Dyn_ValueType:$value);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$value attr-dict";
+}

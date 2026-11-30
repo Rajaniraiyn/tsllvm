@@ -431,10 +431,14 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                  ? mlir::WalkResult::interrupt()
                  : mlir::WalkResult::advance();
     });
+    auto plural = module->walk([](tsllvm::dyn::IntlPluralEnUSOp) {
+      return mlir::WalkResult::interrupt();
+    });
     *requirements =
         (needsNormalization ? 1 : 0) | (locale.wasInterrupted() ? 2 : 0) |
         (number.wasInterrupted() ? 4 : 0) |
-        (collator.wasInterrupted() ? 8 : 0) | (date.wasInterrupted() ? 16 : 0);
+        (collator.wasInterrupted() ? 8 : 0) | (date.wasInterrupted() ? 16 : 0) |
+        (plural.wasInterrupted() ? 32 : 0);
   }
   if (needsNormalization)
     linkFeatures |= TSLLVM_LINK_NORMALIZATION;
