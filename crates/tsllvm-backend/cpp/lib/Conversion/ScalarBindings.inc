@@ -62,18 +62,8 @@ public:
     for (Operation *op : obsolete)
       op->dropAllReferences();
 
-    // All remaining users of the original values are boxed ABI boundaries.
-    for (auto [original, scalar] : native) {
-      if (!original.use_empty() && !isa_and_nonnull<dyn::NumberOp, dyn::BoolOp>(
-                                       original.getDefiningOp())) {
-        builder.setInsertionPointAfterValue(scalar);
-        auto nonNaN =
-            finite.contains(original) ? builder.getUnitAttr() : UnitAttr{};
-        Value boxed = dyn::BoxScalarOp::create(
-            builder, original.getLoc(), original.getType(), scalar, nonNaN);
-        original.replaceAllUsesWith(boxed);
-      }
-    }
+    for (auto [original, scalar] : native)
+      boxAtUses(original, scalar);
     for (auto [arg, placeholder] : arguments) {
       arg.setType(placeholder.getResult().getType());
       placeholder.getResult().replaceAllUsesWith(arg);
@@ -88,6 +78,31 @@ public:
 
 private:
   using Kind = ValueFacts::Kind;
+
+  void boxAtUses(Value original, Value scalar) {
+    if (isa_and_nonnull<dyn::NumberOp, dyn::BoolOp>(original.getDefiningOp()))
+      return;
+    // Share one box per consuming block. In particular, an escaping use
+    // after a loop must not normalize the loop-carried value on every trip.
+    llvm::MapVector<Block *, SmallVector<OpOperand *, 2>> users;
+    for (OpOperand &use : original.getUses())
+      users[use.getOwner()->getBlock()].push_back(&use);
+
+    auto nonNaN =
+        finite.contains(original) ? builder.getUnitAttr() : UnitAttr{};
+    for (auto &entry : users) {
+      auto &uses = entry.second;
+      auto first = std::min_element(
+          uses.begin(), uses.end(), [](OpOperand *a, OpOperand *b) {
+            return a->getOwner()->isBeforeInBlock(b->getOwner());
+          });
+      builder.setInsertionPoint((*first)->getOwner());
+      Value boxed = dyn::BoxScalarOp::create(
+          builder, original.getLoc(), original.getType(), scalar, nonNaN);
+      for (OpOperand *use : uses)
+        use->set(boxed);
+    }
+  }
 
   Type scalarType(ValueFacts proof) {
     if (proof.is(Kind::Number))
