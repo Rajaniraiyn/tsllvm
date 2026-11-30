@@ -3,12 +3,12 @@
 
 // LLVM: define{{.*}}@tsllvm_rt_invoke_not_callable(
 // LLVM-LABEL: define{{.*}}@main(
-// LLVM-NOT: call{{.*}}@tsllvm_rt_invoke(
+// LLVM-NOT: call{{.*}}@tsllvm_rt_invoke_inline(
 // LLVM-DAG: call{{.*}}@tsllvm_rt_invoke_not_callable(
 // LLVM-DAG: call{{.*}}i64 %{{[A-Za-z0-9_.]+}}(
-// LLVM-NOT: call{{.*}}@tsllvm_rt_invoke(
+// LLVM-NOT: call{{.*}}@tsllvm_rt_invoke_inline(
 // LLVM: }
 
-// OUTLINED: define{{.*}}@tsllvm_rt_invoke_outlined(
+// OUTLINED: define{{.*}}@tsllvm_rt_invoke(
 // OUTLINED: define{{.*}}@main(
-// OUTLINED: call{{.*}}@tsllvm_rt_invoke_outlined(
+// OUTLINED: call{{.*}}@tsllvm_rt_invoke(
