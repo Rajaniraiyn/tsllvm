@@ -226,7 +226,7 @@ std::string makeTargetMachine(const TsllvmCompileOptionsV1 &opts,
 
   llvm::TargetOptions targetOpts;
   targetOpts.FunctionSections = targetOpts.DataSections =
-      opts.flags & TsllvmSections;
+      (opts.flags & TsllvmSections) != 0;
   if (auto *abi = llvm::dyn_cast_or_null<llvm::MDString>(
           mod.getModuleFlag("target-abi")))
     targetOpts.MCOptions.ABIName = abi->getString().str();
