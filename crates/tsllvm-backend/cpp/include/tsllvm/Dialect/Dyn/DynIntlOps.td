@@ -94,11 +94,18 @@ def Dyn_IntlSegmentContainingEnUSOp : Dyn_Op<"intl.segment_containing_en_us"> {
   let assemblyFormat = "$text `,` $index attr-dict";
 }
 
-def Dyn_IntlListEnUSOp : Dyn_Op<"intl.list_en_us"> {
-  let summary = "Format a synchronous iterable of strings with default en-US list patterns";
-  let arguments = (ins Dyn_ValueType:$iterable);
+def Dyn_IntlListOptionsOp : Dyn_Op<"intl.list_options"> {
+  let summary = "Read and validate Intl.ListFormat constructor options";
+  let arguments = (ins Dyn_ValueType:$options);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$iterable attr-dict";
+  let assemblyFormat = "$options attr-dict";
+}
+
+def Dyn_IntlListEnUSOp : Dyn_Op<"intl.list_en_us"> {
+  let summary = "Format a synchronous iterable of strings with en-US list patterns";
+  let arguments = (ins Dyn_ValueType:$options, Dyn_ValueType:$iterable);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$options `,` $iterable attr-dict";
 }
 
 def Dyn_IntlDisplayOptionsOp : Dyn_Op<"intl.display_options"> {

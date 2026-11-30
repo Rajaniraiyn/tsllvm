@@ -639,16 +639,17 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::IntrinsicValueOp>,
                  IntrinsicLowering<dyn::IntrinsicCallOp>,
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
-    patterns.add<IntlCanonicalizeLocalesLowering, IntlCanonicalizerValueLowering,
-                 IntlNumberEnUSLowering,
-                 IntlResolveNumberLocaleLowering, IntlNumberAtLocaleLowering,
-                 IntlCollatorEnUSLowering, IntlDatePrepareLowering,
-                 IntlDateEnUSLowering, IntlDateMethodEnUSLowering,
-                 IntlPluralEnUSLowering, IntlRelativeEnUSLowering,
-                 IntlLocaleToStringLowering, IntlSegmentTextLowering,
-                 IntlSegmentContainingLowering, IntlListEnUSLowering,
-                 IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(
-        converter, ctx, rt);
+    patterns
+        .add<IntlCanonicalizeLocalesLowering, IntlCanonicalizerValueLowering,
+             IntlNumberEnUSLowering, IntlResolveNumberLocaleLowering,
+             IntlNumberAtLocaleLowering, IntlCollatorEnUSLowering,
+             IntlDatePrepareLowering, IntlDateEnUSLowering,
+             IntlDateMethodEnUSLowering, IntlPluralEnUSLowering,
+             IntlRelativeEnUSLowering, IntlLocaleToStringLowering,
+             IntlSegmentTextLowering, IntlSegmentContainingLowering,
+             IntlListOptionsLowering, IntlListEnUSLowering,
+             IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(converter,
+                                                                      ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
