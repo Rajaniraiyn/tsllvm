@@ -739,6 +739,22 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         self.mark_lexical_context(|f| f.class.new_target = true);
     }
 
+    fn visit_ts_enum_declaration(&mut self, declaration: &TSEnumDeclaration<'a>) {
+        if !declaration.declare {
+            self.error = unsupported(declaration.span, "TypeScript runtime enum declarations");
+        } else if let Some(symbol) = declaration.id.symbol_id.get()
+            && self
+                .scoping
+                .get_resolved_references(symbol)
+                .any(|r| r.is_value())
+        {
+            self.error = unsupported(
+                declaration.span,
+                "runtime references to an ambient TypeScript enum",
+            );
+        }
+    }
+
     fn visit_variable_declaration(&mut self, d: &VariableDeclaration<'a>) {
         if d.declare {
             self.error = unsupported(d.span, "ambient (`declare`) variables");

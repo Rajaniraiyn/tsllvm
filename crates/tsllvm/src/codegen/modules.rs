@@ -310,6 +310,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     pub(super) fn module_statement(&mut self, stmt: &Statement<'_>) -> Result<()> {
+        if let Statement::ExportDeclaration(export) = stmt
+            && let Declaration::TSEnumDeclaration(decl) = &export.declaration
+            && decl.declare
+        {
+            return Ok(());
+        }
         let Some(linked) = self.m.linked else {
             return unsupported(
                 stmt.span(),

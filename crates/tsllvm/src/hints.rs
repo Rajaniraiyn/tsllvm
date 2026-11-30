@@ -1,6 +1,7 @@
 //! Advisory types from source annotations and the optional one-shot checker.
 mod annotations;
 mod elements;
+mod enums;
 use elements::ElementHint;
 mod properties;
 use std::collections::HashMap;
