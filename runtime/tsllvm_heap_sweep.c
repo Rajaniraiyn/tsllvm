@@ -20,6 +20,14 @@ static void heap_drop_pending_reactions(tsreaction *reaction) {
   }
 }
 
+static void heap_drop_disposal_resources(tsdisposable_resource *entry) {
+  while (entry) {
+    tsdisposable_resource *previous = entry->previous;
+    free(entry);
+    entry = previous;
+  }
+}
+
 static void heap_detach_record(tsiterator_record *record) {
   if (record->cursor.anchor)
     collection_cursor_detach(&record->cursor);
@@ -60,6 +68,14 @@ static void heap_detach_dead_iterators(void) {
 
 static void heap_drop_slot(tsheap_slot slot) {
   switch (*heap_slot_layout(slot)) {
+  case HEAP_DISPOSABLE_STACK:
+    heap_drop_disposal_resources(
+        ((tsdisposable_stack *)heap_slot_base(slot))->resources);
+    break;
+  case HEAP_DISPOSAL_SCOPE:
+    heap_drop_disposal_resources(
+        *(tsdisposable_resource **)heap_slot_base(slot));
+    break;
   case HEAP_ARRAY: {
     tsarray *array = heap_slot_base(slot);
     free(array->present);

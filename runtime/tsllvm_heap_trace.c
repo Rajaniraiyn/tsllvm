@@ -3,7 +3,7 @@
 #include "tsllvm_heap_trace.h"
 
 enum { HEAP_MARKED = 0x80 };
-_Static_assert((unsigned)HEAP_COMBINE_ELEMENT < HEAP_MARKED,
+_Static_assert((unsigned)HEAP_DISPOSAL_SCOPE < HEAP_MARKED,
                "heap layout must fit the side byte");
 
 typedef struct {
@@ -122,6 +122,15 @@ static void heap_mark_frame_slots(tsheap_marker *marker,
 
 #include "tsllvm_heap_promise.c"
 
+static void heap_mark_disposal_resources(tsheap_marker *marker,
+                                         const tsdisposable_resource *entry) {
+  for (; entry; entry = entry->previous) {
+    heap_mark_external(marker, sizeof *entry);
+    heap_mark_boxed(marker, entry->value);
+    heap_mark_boxed(marker, entry->method);
+  }
+}
+
 static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   void *base = heap_slot_base(slot);
   switch ((tsheap_layout)(*heap_slot_layout(slot) & ~HEAP_MARKED)) {
@@ -140,6 +149,15 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     break;
   case HEAP_OBJECT:
     heap_mark_properties(marker, base);
+    break;
+  case HEAP_DISPOSABLE_STACK: {
+    const tsdisposable_stack *stack = base;
+    heap_mark_properties(marker, &stack->object);
+    heap_mark_disposal_resources(marker, stack->resources);
+    break;
+  }
+  case HEAP_DISPOSAL_SCOPE:
+    heap_mark_disposal_resources(marker, *(tsdisposable_resource **)base);
     break;
   case HEAP_ARRAY: {
     const tsarray *array = base;

@@ -13,7 +13,8 @@ typedef struct {
 } tsdisposable_stack;
 
 static tsdisposable_stack *disposable_stack_new(tsv prototype) {
-  tsdisposable_stack *stack = heap_alloc(sizeof *stack);
+  tsdisposable_stack *stack =
+      heap_alloc_layout(sizeof *stack, HEAP_DISPOSABLE_STACK);
   *stack = (tsdisposable_stack){
       .object = {.header = {0, 0, TSV_HEAP_DISPOSABLE_STACK},
                  .properties = {.prototype = prototype}}};
@@ -43,6 +44,7 @@ require_disposable_stack(tsv value, const char *method, bool pending) {
 static void add_disposable_resource(tsdisposable_resource **resources,
                                     tsv value, tsv method, bool pass_value) {
   tsdisposable_resource *resource = xrealloc(NULL, sizeof *resource);
+  heap_charge_allocation(sizeof *resource);
   *resource = (tsdisposable_resource){*resources, value, method, pass_value};
   *resources = resource;
 }
@@ -90,7 +92,7 @@ static tsv dispose_resources_sync(tsdisposable_resource *resource, tsv error) {
 tsdisposable_resource **
 tsllvm_rt_disposal_scope_open(tsdisposable_resource **storage) {
   if (!storage)
-    storage = xrealloc(NULL, sizeof *storage);
+    storage = heap_alloc_layout(sizeof *storage, HEAP_DISPOSAL_SCOPE);
   *storage = NULL;
   return storage;
 }
@@ -108,7 +110,7 @@ tsv tsllvm_rt_disposal_scope_close(tsdisposable_resource **storage, tsv error,
                                    uint64_t has_error, uint64_t persistent) {
   tsdisposable_resource *resources = *storage;
   if (persistent)
-    free(storage);
+    *storage = NULL;
   return dispose_resources_sync(resources, has_error ? error : TSV_HOLE);
 }
 
