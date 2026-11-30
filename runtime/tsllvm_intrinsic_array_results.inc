@@ -114,7 +114,7 @@ static tsv string_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
   uint32_t maximum = UINT32_MAX;
   if (limit != TSV_UNDEFINED) {
     double numeric;
-    if (!numeric_argument(limit, &numeric))
+    if (!numeric_value(limit, &numeric))
       return TSV_EXCEPTION;
     maximum = (uint32_t)to_int32(numeric);
   }

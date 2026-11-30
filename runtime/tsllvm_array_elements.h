@@ -184,23 +184,6 @@ static tsv invalid_array_length(void) {
   return TSV_EXCEPTION;
 }
 
-static bool numeric_value(tsv value, double *result) {
-  if (is_object(value))
-    value = object_to_primitive(value, false, false);
-  if (value == TSV_EXCEPTION)
-    return false;
-  if (is_bigint(value)) {
-    big_number_error();
-    return false;
-  }
-  if (is_symbol(value)) {
-    type_error("Cannot convert a Symbol value to a number");
-    return false;
-  }
-  *result = to_number(value);
-  return true;
-}
-
 static void array_truncate(tsarray *array, uint32_t length) {
   if (array->sparse) {
     tsproperties *p = &array->object.properties;

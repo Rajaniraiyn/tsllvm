@@ -893,7 +893,7 @@ static tsstr *num_to_str(double d) {
 #include "tsllvm_bigint.c"
 
 static tsv object_to_primitive(tsv v, bool string_first, bool default_hint);
-tsv tsllvm_rt_unary_plus(tsv value);
+#include "tsllvm_number_coercion.inc"
 tsv tsllvm_rt_unary_tostring(tsv value);
 
 static tsstr *to_string(tsv v) {
@@ -1016,26 +1016,12 @@ RT_INLINE tsv to_primitive(tsv v) {
   return is_object(v) ? object_to_primitive(v, false, true) : v;
 }
 
-static tsv number_primitive(tsv value) {
-  return is_object(value) ? object_to_primitive(value, false, false) : value;
-}
-
 static bool primitive_operands(tsv *a, tsv *b, bool default_hint) {
   *a = default_hint ? to_primitive(*a) : number_primitive(*a);
   if (*a == TSV_EXCEPTION)
     return false;
   *b = default_hint ? to_primitive(*b) : number_primitive(*b);
   return *b != TSV_EXCEPTION;
-}
-
-static bool numeric_primitive(tsv value) {
-  if (value == TSV_EXCEPTION)
-    return false;
-  if (is_symbol(value)) {
-    type_error("Cannot convert a Symbol value to a number");
-    return false;
-  }
-  return true;
 }
 
 static bool numeric_operands(tsv *a, tsv *b) {
@@ -1198,12 +1184,6 @@ tsv tsllvm_rt_unary_neg(tsv a) {
   if (is_bigint(a))
     return bigint_neg(a);
   return numeric_primitive(a) ? from_d(-to_number(a)) : TSV_EXCEPTION;
-}
-tsv tsllvm_rt_unary_plus(tsv a) {
-  a = number_primitive(a);
-  if (is_bigint(a))
-    return big_number_error();
-  return numeric_primitive(a) ? from_d(to_number(a)) : TSV_EXCEPTION;
 }
 tsv tsllvm_rt_unary_tonumeric(tsv a) {
   a = number_primitive(a);

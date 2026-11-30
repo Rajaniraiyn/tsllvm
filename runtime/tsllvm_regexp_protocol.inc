@@ -29,15 +29,6 @@ static uint64_t rx_advance(const tsstr *input, uint64_t index, bool unicode) {
   return index + 1;
 }
 
-static bool rx_length(tsv value, uint64_t *result) {
-  double number;
-  if (value == TSV_EXCEPTION || !numeric_argument(value, &number))
-    return false;
-  *result =
-      (uint64_t)fmin(fmax(integer_or_zero(number), 0), 9007199254740991.0);
-  return true;
-}
-
 static bool rx_set_index(tsv receiver, tsv value) {
   return tsllvm_rt_object_set(receiver, from_str(rx_last_index()), value, 1) !=
          TSV_EXCEPTION;
@@ -45,7 +36,7 @@ static bool rx_set_index(tsv receiver, tsv value) {
 
 static bool rx_advance_index(tsv receiver, tsstr *input, bool unicode) {
   uint64_t index;
-  return rx_length(get_property(receiver, rx_last_index()), &index) &&
+  return to_length(get_property(receiver, rx_last_index()), &index) &&
          rx_set_index(receiver, from_d(rx_advance(input, index, unicode)));
 }
 
@@ -315,7 +306,7 @@ static tsv rx_match_all(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tsv matcher = construct(species, species, arguments, 2);
   uint64_t index;
   if (matcher == TSV_EXCEPTION ||
-      !rx_length(get_property(receiver, rx_last_index()), &index) ||
+      !to_length(get_property(receiver, rx_last_index()), &index) ||
       !rx_set_index(matcher, from_d(index)))
     return TSV_EXCEPTION;
   tsregexp_iterator *iterator = heap_alloc(sizeof *iterator);
@@ -359,7 +350,7 @@ static tsv rx_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
   uint32_t maximum = UINT32_MAX;
   if (limit != TSV_UNDEFINED) {
     double number;
-    if (!numeric_argument(limit, &number))
+    if (!numeric_value(limit, &number))
       return TSV_EXCEPTION;
     maximum = (uint32_t)to_int32(number);
   }
@@ -383,7 +374,7 @@ static tsv rx_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
       return result;
     uint64_t next = end;
     if (result != TSV_NULL) {
-      if (!rx_length(get_property(splitter, rx_last_index()), &next))
+      if (!to_length(get_property(splitter, rx_last_index()), &next))
         return TSV_EXCEPTION;
       if (next > input->len)
         next = input->len;
@@ -399,7 +390,7 @@ static tsv rx_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
       return array;
     end = next;
     uint64_t length;
-    if (!rx_length(get_property(result, key_length()), &length))
+    if (!to_length(get_property(result, key_length()), &length))
       return TSV_EXCEPTION;
     for (uint64_t i = 1; i < length; i++) {
       tsv capture = rx_element(result, i);
@@ -499,7 +490,7 @@ static bool rx_replacement(tsstr_builder *out, tsv replacer, tsstr *replacement,
   uint64_t count = 0;
   tsstr *matched = literal;
   if (!literal) {
-    if (!rx_length(get_property(match, key_length()), &count))
+    if (!to_length(get_property(match, key_length()), &count))
       return false;
     count -= count != 0;
     matched = rx_match_string(match);
@@ -507,7 +498,7 @@ static bool rx_replacement(tsstr_builder *out, tsv replacer, tsstr *replacement,
       return false;
     tsv index = get_property(match, rx_index_key());
     double number;
-    if (index == TSV_EXCEPTION || !numeric_argument(index, &number))
+    if (index == TSV_EXCEPTION || !numeric_value(index, &number))
       return false;
     position = clamp_index(integer_or_zero(number), input->len);
   }

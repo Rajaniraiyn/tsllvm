@@ -82,7 +82,7 @@ BINARY_NATIVE(ta_set) {
   double offset;
   if (!numeric_value(array_argument(args, n, 1), &offset))
     return TSV_EXCEPTION;
-  offset = isnan(offset) ? 0 : trunc(offset);
+  offset = integer_or_zero(offset);
   const char *range = "offset is out of bounds";
   if (offset < 0)
     return range_error(range);
@@ -136,7 +136,7 @@ BINARY_NATIVE(ta_at) {
   if (!typed_array_validate(receiver, &length, "at") ||
       !numeric_value(array_argument(args, n, 0), &index))
     return TSV_EXCEPTION;
-  index = isnan(index) ? 0 : trunc(index);
+  index = integer_or_zero(index);
   if (index < 0)
     index += length;
   if (index < 0 || index >= (double)length)
@@ -225,7 +225,7 @@ BINARY_NATIVE(ta_with) {
   if (!typed_array_validate(receiver, &length, "with") ||
       !numeric_value(array_argument(args, n, 0), &index))
     return TSV_EXCEPTION;
-  index = isnan(index) ? 0 : trunc(index);
+  index = integer_or_zero(index);
   if (index < 0)
     index += (double)length;
   tsview *view = (tsview *)as_object(receiver);
@@ -266,7 +266,7 @@ static tsv typed_array_search(tsv receiver, const tsv *args, uint64_t n,
   double position = mode == TA_LAST_INDEX_OF && n < 2 ? (double)length - 1 : 0;
   if (n >= 2 && !numeric_value(args[1], &position))
     return TSV_EXCEPTION;
-  position = isnan(position) ? 0 : trunc(position);
+  position = integer_or_zero(position);
   if (position < 0)
     position += (double)length;
   int64_t step = mode == TA_LAST_INDEX_OF ? -1 : 1;
