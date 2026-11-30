@@ -41,8 +41,8 @@ TSLLVM_REGEXP_ARCHIVE="$PWD/target/aarch64-unknown-linux-gnu/ci/libtsllvm_regexp
   --linker=aarch64-linux-gnu-gcc --static -o pattern
 ```
 
-A musl link likewise needs the corresponding Rust musl target archive and
-musl C toolchain. Pass `-C target-feature=-crt-static` after `--` to
+For x86-64 musl, install the Rust `x86_64-unknown-linux-musl` target, run
+`mise run build:regexp:musl` and use a musl C toolchain and sysroot. Pass `-C target-feature=-crt-static` after `--` to
 `cargo rustc -p tsllvm-regexp --features native --crate-type staticlib --target …`
 when packaging a musl archive so the system linker supplies the target libc.
 For `--kind=obj`, supply the archive when linking an object that references

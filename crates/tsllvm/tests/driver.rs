@@ -594,6 +594,41 @@ fn cross_compiles_and_runs_a_static_aarch64_regexp() {
 }
 
 #[test]
+fn builds_and_runs_a_static_musl_regexp() {
+    let (Ok(root), Ok(archive)) = (
+        std::env::var("TSLLVM_TEST_MUSL_SYSROOT"),
+        std::env::var("TSLLVM_TEST_MUSL_REGEXP_ARCHIVE"),
+    ) else {
+        return;
+    };
+    let mut test = Test::new();
+    test.input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/regexp/regexp-computed.js");
+    checked(
+        test.command()
+            .env("TSLLVM_REGEXP_ARCHIVE", archive)
+            .arg("build")
+            .arg(&test.input)
+            .args([
+                "--target=x86_64-unknown-linux-musl",
+                "--sysroot",
+                &root,
+                "--linker=musl-gcc",
+                "--static",
+                "-O2",
+                "-o",
+                "musl",
+            ])
+            .output()
+            .unwrap(),
+    );
+    let headers = test.tool("readelf", &["-l", "-d", "musl"]).stdout;
+    let headers = String::from_utf8(headers).unwrap();
+    assert!(!headers.contains("INTERP") && !headers.contains("NEEDED"));
+    assert_eq!(test.run("musl"), test.oracle());
+}
+
+#[test]
 fn console_writes_in_order_and_defers_count_reset_warnings() {
     let mut test = Test::new();
     test.input = test.path("console-order.js");
