@@ -517,9 +517,6 @@ typedef enum {
   DATE_LOCAL,
   DATE_LOCAL_DATE,
   DATE_LOCAL_TIME,
-  DATE_LOCALE,
-  DATE_LOCALE_DATE,
-  DATE_LOCALE_TIME,
 } tsdate_format;
 
 static const char *const date_weekdays[] = {"Sun", "Mon", "Tue", "Wed",
@@ -598,16 +595,6 @@ static tsstr *date_format(double value, tsdate_format mode) {
     snprintf(buf, sizeof buf, "%s, %02d %s %s %02d:%02d:%02d GMT",
              date_weekdays[f[DATE_WEEKDAY]], day, date_months[month], year_text,
              hour, minute, second);
-  } else if (mode >= DATE_LOCALE) {
-    char date[40], clock[40];
-    snprintf(date, sizeof date, "%d/%d/%d", month + 1, day,
-             year <= 0 ? 1 - year : year);
-    snprintf(clock, sizeof clock, "%d:%02d:%02d %s", (hour + 11) % 12 + 1,
-             minute, second, hour < 12 ? "AM" : "PM");
-    if (mode == DATE_LOCALE)
-      snprintf(buf, sizeof buf, "%s, %s", date, clock);
-    else
-      snprintf(buf, sizeof buf, "%s", mode == DATE_LOCALE_DATE ? date : clock);
   } else {
     char date[40], clock[16];
     int offset = local.tm_gmtoff / 60;
@@ -624,24 +611,14 @@ static tsstr *date_format(double value, tsdate_format mode) {
   return str_from_ascii(buf, strlen(buf));
 }
 
-static tsv date_format_method(tsv receiver, const tsv *args, uint64_t n,
-                              tsdate_format mode, const char *method,
-                              const char *intl_error) {
+static tsv date_format_method(tsv receiver, tsdate_format mode,
+                              const char *method) {
   tsdate *date = date_require(receiver, method);
   if (!date)
     return TSV_EXCEPTION;
   if (mode == DATE_ISO && isnan(date->value)) {
     tsllvm_rt_throw_error("RangeError", 10, "Invalid time value", 18);
     return TSV_EXCEPTION;
-  }
-  if (mode >= DATE_LOCALE && !isnan(date->value)) {
-    tsv locale = tsllvm_rt_arg(args, n, 0);
-    if ((locale != TSV_UNDEFINED &&
-         (!is_str(locale) || !str_eq(as_str(locale), ascii("en-US")))) ||
-        tsllvm_rt_arg(args, n, 1) != TSV_UNDEFINED) {
-      type_error(intl_error);
-      return TSV_EXCEPTION;
-    }
   }
   return from_str(date_format(date->value, mode));
 }
@@ -650,19 +627,42 @@ static tsv date_format_method(tsv receiver, const tsv *args, uint64_t n,
   static tsv date_##name(tsv self, tsv receiver, const tsv *args, uint64_t n,  \
                          NATIVE_NEW_TARGET) {                                  \
     (void)self;                                                                \
-    return date_format_method(receiver, args, n, mode, "." #name,              \
-                              "Date.prototype." #name                          \
-                              " requires Intl for locales or options");        \
+    (void)args;                                                                \
+    (void)n;                                                                   \
+    return date_format_method(receiver, mode, "." #name);                      \
   }
 DATE_FORMATTER(toISOString, DATE_ISO)
 DATE_FORMATTER(toUTCString, DATE_UTC)
 DATE_FORMATTER(toString, DATE_LOCAL)
 DATE_FORMATTER(toDateString, DATE_LOCAL_DATE)
 DATE_FORMATTER(toTimeString, DATE_LOCAL_TIME)
-DATE_FORMATTER(toLocaleString, DATE_LOCALE)
-DATE_FORMATTER(toLocaleDateString, DATE_LOCALE_DATE)
-DATE_FORMATTER(toLocaleTimeString, DATE_LOCALE_TIME)
 #undef DATE_FORMATTER
+
+#ifndef TSLLVM_CONSOLE_COMPILER
+static tsv date_locale_builtin(tsv receiver, const tsv *args, uint64_t count,
+                               int32_t mode, const char *name);
+
+#define DATE_LOCALE_FORMATTER(name, mode)                                      \
+  static tsv date_##name(tsv self, tsv receiver, const tsv *args, uint64_t n,  \
+                         NATIVE_NEW_TARGET) {                                  \
+    (void)self;                                                                \
+    return date_locale_builtin(receiver, args, n, mode, #name);                \
+  }
+#else
+#define DATE_LOCALE_FORMATTER(name, mode)                                      \
+  static tsv date_##name(tsv self, tsv receiver, const tsv *args, uint64_t n,  \
+                         NATIVE_NEW_TARGET) {                                  \
+    (void)self;                                                                \
+    (void)receiver;                                                            \
+    (void)args;                                                                \
+    (void)n;                                                                   \
+    return type_error("Date.prototype." #name " requires Intl");               \
+  }
+#endif
+DATE_LOCALE_FORMATTER(toLocaleString, 0)
+DATE_LOCALE_FORMATTER(toLocaleDateString, 1)
+DATE_LOCALE_FORMATTER(toLocaleTimeString, 2)
+#undef DATE_LOCALE_FORMATTER
 
 static tsv date_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
                      NATIVE_NEW_TARGET) {

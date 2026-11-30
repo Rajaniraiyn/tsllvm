@@ -295,7 +295,7 @@ jobs:
             out/corpus.md
 
   test262-exec:
-    needs: [plan, compiler]
+    needs: [plan, compiler, intl-provider]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'test262-exec')
     strategy:
       fail-fast: false
@@ -308,6 +308,7 @@ jobs:
       partition: ${{ matrix.partition }}
       opt: 0
       optimized-sample: 1/5
+      intl-provider: true
       base-sha: ${{ strategy.job-index == 0 && needs.plan.outputs.base || '' }}
       weak-collections: ${{ strategy.job-index == 0 && needs.plan.outputs.weak-collections == 'true' }}
 
