@@ -156,6 +156,8 @@ export interface Program {
   group: string;
   entry: string;
   source?: SourceId;
+  // Stage the pinned source under this name in the driver's node_modules.
+  package?: string;
   args?: string[];
   hints?: "on";
   // Prefix upstream classic scripts to a local driver in their original load order.
@@ -183,6 +185,13 @@ export const programs: Program[] = [
   },
   { id: "lodash-orders", group: "Packages", source: "lodash", entry: "lodash-orders.cjs" },
   { id: "stable-stringify", group: "Packages", source: "stableStringify", entry: "stable-stringify.cjs" },
+  {
+    id: "stable-stringify-package",
+    group: "Packages",
+    source: "stableStringify",
+    package: "fast-json-stable-stringify",
+    entry: "stable-stringify-package.cjs",
+  },
   { id: "gitignore-rules", group: "Packages", source: "ignore", entry: "gitignore-rules.cjs" },
   { id: "jsesc-format", group: "Packages", source: "jsesc", entry: "jsesc-format.cjs" },
   {

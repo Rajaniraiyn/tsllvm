@@ -230,7 +230,7 @@ impl Graph {
     fn goal(file: &File, text: &str) -> Result<SourceType, String> {
         let module = match file.path.extension().and_then(|ext| ext.to_str()) {
             Some("mjs" | "mts") => Some(true),
-            Some("cjs" | "cts") => Some(false),
+            Some("cjs" | "cts" | "json") => Some(false),
             Some("js" | "ts") | None => file.package_type()?,
             Some(ext) => return Err(format!("not supported yet: module extension `.{ext}`")),
         };
@@ -307,6 +307,9 @@ impl Graph {
             parent,
         })));
         let kind = kind.map_err(|e| self.error(id, Span::default(), &e))?;
+        if self.json_source(id).is_some() {
+            return Ok(id);
+        }
         if kind.is_commonjs() {
             let url = &self.source(id).file.url;
             if url.query().is_some() || url.fragment().is_some() {
@@ -376,11 +379,29 @@ impl Graph {
             .map_err(|e| self.error(id, span, &format!("cannot resolve {specifier:?}: {e}")))?;
         match target {
             Target::File(file) => {
+                let json = file
+                    .path
+                    .extension()
+                    .is_some_and(|extension| extension == "json");
+                if json && matches!(mode, Mode::Import) {
+                    return Err(self.error(
+                        id,
+                        span,
+                        "not supported yet: importing a JSON module with ESM",
+                    ));
+                }
                 if let Some(&target) = self.files.get(&file) {
                     return Ok(target);
                 }
-                let text = fs::read_to_string(&file.path)
+                let contents = fs::read(&file.path)
                     .map_err(|e| self.error(id, span, &format!("{}: {e}", file.path.display())))?;
+                let text = if json {
+                    String::from_utf8_lossy(&contents).into_owned()
+                } else {
+                    String::from_utf8(contents).map_err(|e| {
+                        self.error(id, span, &format!("{}: {e}", file.path.display()))
+                    })?
+                };
                 self.load(file, text, Some((id, span)))
             }
             Target::Builtin(name) => {
@@ -609,6 +630,16 @@ impl Graph {
             "dirname" => source.file.path.parent()?.to_str(),
             _ => None,
         }
+    }
+
+    pub(crate) fn json_source(&self, id: ModuleId) -> Option<&str> {
+        let source = self.source(id);
+        source
+            .file
+            .path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+            .then_some(source.text.as_str())
     }
 
     pub(crate) fn observes_realm(&self) -> bool {
@@ -1016,6 +1047,7 @@ impl Graph {
         let entry = self.source(0);
         if self.modules.len() == 1
             && entry.kind.is_commonjs()
+            && self.json_source(0).is_none()
             && !entry.record.wrapper.used
             && entry.record.dynamic_imports.is_empty()
         {
@@ -1063,7 +1095,12 @@ impl Graph {
             let id = linked.id;
             let source = self.source(id);
             let arena = Allocator::default();
-            let parsed = parse_as(&arena, &source.text, source.kind);
+            let text = if self.json_source(id).is_some() {
+                ""
+            } else {
+                &source.text
+            };
+            let parsed = parse_as(&arena, text, source.kind);
             let semantic = analyze(&parsed);
             let hints = Hints::for_file(
                 &source.file.path,

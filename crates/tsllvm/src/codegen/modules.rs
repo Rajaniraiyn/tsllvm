@@ -133,8 +133,12 @@ impl Module<'_, '_> {
             linked.id, init.body
         );
         let observes_realm = self.test262_host || linked.graph.observes_realm();
-        for idx in 0..self.fns.len() {
-            out.push_str(&self.emit_fn(idx, program, flow, observes_realm)?);
+        if let Some(json) = linked.graph.json_source(linked.id) {
+            self.emit_json_module(&mut out, flow, json);
+        } else {
+            for idx in 0..self.fns.len() {
+                out.push_str(&self.emit_fn(idx, program, flow, observes_realm)?);
+            }
         }
         if commonjs {
             self.emit_commonjs_loader(&mut out, flow)?;
