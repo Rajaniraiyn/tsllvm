@@ -50,6 +50,12 @@ try {
       expected.push(String(Math.sign(collator.compare(left!, right!))));
     }
   }
+  if (!bundle) {
+    expected.push(
+      new Intl.NumberFormat(["zz", "en-Latn-XY-u-nu-arab"]).resolvedOptions().locale,
+      new Intl.NumberFormat("en-US-x-u-nu-arab").resolvedOptions().locale,
+    );
+  }
   const tags = [
     "en", "fr-Latn-FR", "es-419", "de-de-t-en-us", "en-u-ca-ca", "az-u-kf-upper-ca-islamicc",
     "en-0-an", "en-1234", "en-x-a-u-ca", "en-t-m0-ungegn-m0-foo",

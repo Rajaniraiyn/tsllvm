@@ -119,8 +119,13 @@ ICU 78.3's public C language-tag builder and legacy
 canonicalizer returns `sr-Latn-RS` and `hy-AM`, respectively. Use
 structural validation separately and apply the pinned CLDR alias
 rules before enabling JavaScript entry points. Locale matching also
-needs the service's advertised locale set, with separate lookup and
-best-fit behavior.
+needs the service's advertised locale set. The pinned Node profile
+uses prefix lookup for both accepted `localeMatcher` values. Its ICU
+best-fit matcher is behind the disabled experimental flag
+`harmony_intl_best_fit_matcher`. Keep this gate with the oracle
+version and review it on upgrades.
+[Node locale resolution](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/intl-objects.cc) ·
+[Node V8 flag defaults](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/flags/flag-definitions.h)
 
 The pinned Linux x86-64 provider calls ICU's locale canonicalization
 member through a provider-private C declaration of the Itanium symbol.

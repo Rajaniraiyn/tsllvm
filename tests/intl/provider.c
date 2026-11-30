@@ -3,6 +3,7 @@
 #include "tsllvm_icu_locale.h"
 #include "tsllvm_icu_number.h"
 #include "tsllvm_icu_provider.h"
+#include "tsllvm_intl_lookup.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -123,6 +124,19 @@ int main(int argc, char **argv) {
   }
   if (number_only)
     return 0;
+  const char *available[] = {"en", "en-US", "fr", "fr-FR"};
+  const char *with_unicode[] = {"zz", "en-Latn-XY-u-nu-arab"};
+  const char *with_private_use[] = {"en-US-x-u-nu-arab"};
+  tsllvm_intl_locale_match match;
+  if (!tsllvm_intl_lookup(available, 4, with_unicode, 2, &match) ||
+      !match.locale || !match.extension)
+    return 1;
+  printf("%s%.*s\n", match.locale, (int)match.extension_length,
+         match.extension);
+  if (!tsllvm_intl_lookup(available, 4, with_private_use, 1, &match) ||
+      !match.locale || match.extension)
+    return 1;
+  puts(match.locale);
   for (int i = 1; i < argc; ++i) {
     status = U_ZERO_ERROR;
     UChar tag[256];
