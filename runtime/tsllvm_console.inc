@@ -195,12 +195,12 @@ static void put_inspect_function(console_line *line, tsfunction *fn,
 #include "tsllvm_inspect_object.h"
 
 static void put_bigint(console_line *line, tsv value) {
-  tsstr *text = bigint_string(value, 10);
+  tsstr *text = bigint_string_flat(value, 10, true);
+  if (!text)
+    return;
   put_str(line, text);
   put_unit(line, 'n');
-#ifndef TSLLVM_CONSOLE_COMPILER
   free(text);
-#endif
 }
 
 static void put_inspect(console_line *line, tsv v) {
@@ -345,14 +345,15 @@ static void format_args(console_line *line, const tsv *args, size_t count,
           } else if ((c == 'i' || c == 'f') && is_symbol(arg)) {
             put_number(line, NAN);
           } else if (c == 'i' || c == 'f') {
-            tsstr *text = to_string(arg);
+            bool number = is_num(arg), bigint = is_bigint(arg);
+            tsstr *text = number   ? num_to_str_flat(to_d(arg), true)
+                          : bigint ? bigint_string_flat(arg, 10, true)
+                                   : to_string(arg);
             if (!text)
               return;
             put_number(line, c == 'i' ? parse_int(text, 0) : parse_float(text));
-#ifndef TSLLVM_CONSOLE_COMPILER
-            if (is_num(arg) || is_bigint(arg))
+            if (number || bigint)
               free(text);
-#endif
           } else if (c == 'j') {
             put_json(line, arg);
           } else if (c == 'o' || c == 'O') {
@@ -561,6 +562,7 @@ static console_count *console_counts;
 typedef struct count_warning {
   struct count_warning *next;
   tsstr *label;
+  bool owns_label;
 } count_warning;
 
 static count_warning *warning_head, *warning_tail;
@@ -588,13 +590,15 @@ static void flush_count_warnings(void) {
     // Node sends deferred warnings through console.error at delivery time.
     emit_line(&line, STDERR_FILENO, console_indent);
     dispose_line(&line);
+    if (warning->owns_label)
+      free(warning->label);
     free(warning);
   }
 }
 
-static void queue_count_warning(tsstr *label) {
+static void queue_count_warning(tsstr *label, bool owns_label) {
   count_warning *warning = xrealloc(NULL, sizeof *warning);
-  *warning = (count_warning){.label = label};
+  *warning = (count_warning){.label = label, .owns_label = owns_label};
   if (warning_tail) {
     warning_tail->next = warning;
   } else {
@@ -609,11 +613,16 @@ typedef tsv (*count_writer)(tsv message);
 static tsv count_label(tsv value, bool reset, size_t indent,
                        count_writer writer) {
   // count coerces before lookup. countReset checks the uncoerced key first.
-  tsstr *label = value == TSV_UNDEFINED ? s_default_label() : to_string(value);
+  bool numeric = is_num(value);
+  tsstr *label;
+  if (numeric)
+    label = num_to_str_flat(to_d(value), true);
+  else
+    label = value == TSV_UNDEFINED ? s_default_label() : to_string(value);
   if (!label)
     return TSV_EXCEPTION;
   if (reset && value != TSV_UNDEFINED && !is_str(value)) {
-    queue_count_warning(label);
+    queue_count_warning(label, numeric);
     return TSV_UNDEFINED;
   }
   console_count **slot = &console_counts;
@@ -628,15 +637,15 @@ static tsv count_label(tsv value, bool reset, size_t indent,
         free(entry->label);
       free(entry);
     } else {
-      queue_count_warning(label);
+      queue_count_warning(label, false);
     }
     return TSV_UNDEFINED;
   }
 
   if (!*slot) {
     *slot = xrealloc(NULL, sizeof **slot);
-    **slot = (console_count){.label = label, .owns_label = is_num(value)};
-  } else if (is_num(value)) {
+    **slot = (console_count){.label = label, .owns_label = numeric};
+  } else if (numeric) {
     free(label);
   }
   (*slot)->value++;

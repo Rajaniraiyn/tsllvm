@@ -1,0 +1,61 @@
+# Native heap and collection
+
+The runtime currently releases temporary native storage where it has an explicit owner. Most JavaScript values have process lifetime. Introduce a per-isolate, stop-the-mutator, non-moving mark-sweep collector for the allocations that escape. This preserves the boxed ABI and the addresses of captured cells, iterator records, and frame interiors. It also lets the compiler continue promoting local slots to SSA and fusing private generator frames. [Shared core](../research/design/unified-core.md) · [Execution substrate](../research/design/execution-substrate.md)
+
+## Allocation audit
+
+| Storage | Allocation and release before the heap milestone |
+| --- | --- |
+| Ordinary objects and arrays | Boxed headers have process lifetime. Objects keep four slots inline. Growing out-of-line slots and dictionary storage leaves the replaced block allocated. Arrays release replaced element storage and release their dense storage when switching to sparse representation. |
+| Strings | Flat strings allocate the header and UTF-16 units together. Concatenation can allocate a shared backing buffer and separate immutable prefix headers. Literal and native key caches retain their strings. Dynamic strings and their buffers have no last-use release. |
+| Closures and cells | A function has a trailing copy or reference capture array. Mutable captures point to separately allocated address-stable cells. Neither has a general release path. |
+| Generators and async frames | Synchronous and async generator objects contain their frame and trailing spill words. Completion leaves the owner allocated. A standalone async function frame is explicitly freed after settlement. Pending work and reactions can own a frame and need tracing through the dispatcher and Promise objects. |
+| Shapes | A shape transition allocates a fixed record and inserts it in the process-wide shape table. Shape IDs stay stable for inline caches. Shape keys, including dynamic keys, remain reachable through these records. |
+| Typed arrays | Views retain their buffer. Resizing replaces the buffer through realloc and transfer changes the owner of the bytes. The final backing store is never released. |
+| BigInt | Small BigInts are immediate. A large BigInt embeds its limbs in one allocation. Arithmetic and conversion release scratch buffers, but large result values have process lifetime. |
+| Map and Set | An ordered/hash table owns its buckets and entries. Rehash releases old buckets, deletion and clear release entries, and iterators track mutations. Abandoning the collection leaves its remaining storage allocated. The weak collection paths currently store targets and tokens without reclamation. |
+
+### Native baseline
+
+The NaN-box figures below are from [CI build 46438108526](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46438108526) at `203d660`, run at `-O2` on x86-64 Linux with Node 26.13.1 as the output oracle. A glibc interposer counted successful `malloc`, `calloc`, and `realloc` requests, and sampled `mallinfo2().uordblks + mallinfo2().hblkhd` on normal exit. Exit bytes are allocator bytes still in use, including allocator overhead and permanent caches. They do not represent the size of the reachable JS graph. Timing and file size come from uninstrumented executables, with seven fresh processes for each timing median.
+
+| Workload | Allocation requests | Explicit frees | Exit bytes | Executable bytes | Median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| bench/int32-loop | 0 | 0 | 0 | 48,792 | 19.5 |
+| bench/class-layout | 200,800 | 0 | 28,923,072 | 360,544 | 109.7 |
+| bench/generator-fused | 795 | 0 | 122,384 | 365,096 | 3.3 |
+| bench/generator-resumed | 250,805 | 0 | 36,124,144 | 365,096 | 58.8 |
+| bench/string-builder | 12,761 | 0 | 760,256 | 363,984 | 4.3 |
+| bench/string-concat | 500,004 | 0 | 27,200,208 | 44,576 | 43.1 |
+| bench/typed-array-counted | 1,310 | 0 | 8,588,800 | 457,952 | 7.9 |
+| bench/bigint | 14,010 | 8,007 | 417,024 | 65,936 | 8.9 |
+| bench/json | 181,765 | 40,000 | 14,664,096 | 581,416 | 28.9 |
+| corpus/euclid | 13 | 0 | 656 | 49,264 | 2.9 |
+| corpus/stream-checksum | 758 | 0 | 115,536 | 364,800 | 3.1 |
+| corpus/octane-deltablue | 26,965 | 36 | 1,950,848 | 841,112 | 20.9 |
+| corpus/console-wrapper | 921 | 2 | 141,312 | 380,744 | 3.1 |
+| corpus/mini-test | 1,030 | 0 | 156,288 | 416,904 | 3.1 |
+
+The measured JSC benchmarks issued the same allocation and free counts as NaN-box. The resumed versus fused generator pair shows why eliminating storage matters before tuning collection. The allocation-free integer loop is a link-time and startup control. Corpus compilation still stops on `process.argv` (options and minimist), `node:fs` (JSON5), dynamic RegExp patterns (Lodash), undeclared assignment (Richards), and `node:events` (event-listeners).
+
+## Collector
+
+Small allocations use lazy size-class pages. Larger allocations have individual spans. The allocator keeps the allocation frontiers and the collector will add allocation and mark metadata outside the JS payload. Collection will reuse dead slots and release empty pages and dead large spans. Keep ordinary native scratch allocations on libc with explicit release. Account for owned auxiliary storage such as ArrayBuffer bytes in the collection budget, and release it with the owning object. Keep shape IDs stable in the first collector. Bound or reclaim shape metadata separately if dynamic-key workloads show that it dominates retention.
+
+Heap edges come from the shared slot and layout contract. In particular, a shape or dictionary describes named slots, an array contributes its present elements only in the tagged representation, and frames contribute initialized live spills. Distinguish boxed values, raw managed and interior pointers, and non-pointer scalars. An opaque native code pointer and a double never provide heap edges. Audit pointer-bearing buffers and callbacks that can reenter JS before enabling reclamation. Use an explicit mark worklist so a long chain or a cycle cannot exhaust the C stack. [Layout ABI PR](https://github.com/Rajaniraiyn/tsllvm/pull/95)
+
+| Native roots | Cost and constraints |
+| --- | --- |
+| Conservative stack and saved registers | No per-frame bookkeeping on supported ABIs. Requires a bounded stack walk, a register-spill contract, and validation against actual heap allocations. Interior addresses must resolve to their owner. Stale words may retain objects. |
+| Explicit shadow stack | Portable and exact for published slots, including boxed values. Useful at native reentry and for values the optimizer can otherwise hide from a conservative scan. Generated stores at allocation safepoints have a cost proportional to live roots. |
+| LLVM stack maps and statepoints | Require target-specific stack-map decoding and late liveness integration. Statepoints also need real managed pointer operands and derived-pointer bookkeeping. The non-moving heap needs reachability only. Revisit late precise maps if conservative retention or explicit root stores dominate. |
+
+Start with conservative native frames on verified platform ABIs and explicit root ranges for compiler or runtime values whose representation would otherwise hide them. Keep module storage, installed intrinsics, the pending exception, queued work, and host-owned callbacks as explicit roots. A suspended frame is reached through its owner. Treat any helper that can allocate or reenter as a safepoint and verify liveness through optimized native code before enabling sweep. Keep eligibility and collection entry cold. Retain no heap or collector code in executables that provably never allocate. [Verified LLVM findings](../research/verified/11-llvm-mlir.md#3-statepoints--rs4gc-gcroot-and-shadow-stack)
+
+NaN-box scanning has to accept the heap tags and decode the low 48 bits while excluding small BigInts and immediates. Both encodings also use raw pointers in specialized slots. JSC's boxed references are raw addresses in the pointer range. Its low immediates, small BigInts, and offset doubles are excluded by the layout. For conservative words, heap membership is the authority after decoding. Never dereference a candidate based on tag bits or address range alone.
+
+Use a threshold proportional to bytes that survive collection, with a minimum interval to amortize initialization. Stress mode should request collection before every managed allocation. Track requested and live bytes, collection count and pause time, and compare a long-running allocation loop against a memory ceiling. Measure allocator throughput and binary size in both encodings, including the allocation-free control. Use layout and escape proofs to omit private allocations and root stores whenever identity, aliasing, suspension, and reentry cannot expose them.
+
+## Weak references
+
+Use a fixed point for ephemerons. A reachable WeakMap contributes a value only after its key is marked. WeakSet members, WeakRef targets, and registry targets and unregister tokens add no strong edges. A reachable registry keeps its holdings and callback alive. Clear dead weak entries before reclaiming storage. WeakRef construction and successful dereference retain the target until the existing host checkpoint clears kept objects. Submit finalization work to the same dispatcher as the rest of the runtime, under a cleanup admission class. Cleanup runs outside collection, takes the applicable registry cells before invoking JS, and follows the host's callback failure and process-liveness rules. Test deterministic observations against Node and test collection-driven observations with controlled GC and the spec's allowed outcomes. [ECMAScript weak-reference processing](https://tc39.es/ecma262/2026/multipage/executable-code-and-execution-contexts.html)
