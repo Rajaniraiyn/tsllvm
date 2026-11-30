@@ -295,7 +295,8 @@ static tsv iterator_step(tsiterator_record *record, bool read_value) {
     array_callback_error(record->next);
     return TSV_EXCEPTION;
   }
-  tsv result = enter_callable(record->next, record->iterator, NULL, 0, TSV_UNDEFINED);
+  tsv result =
+      enter_callable(record->next, record->iterator, NULL, 0, TSV_UNDEFINED);
   if (result != TSV_EXCEPTION)
     result = iterator_require_result(result);
   tsv done =
