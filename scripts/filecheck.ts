@@ -5,7 +5,7 @@
 // usage: node scripts/filecheck.ts [--opt PATH] [--compiler PATH] [--filecheck PATH]
 
 import { globSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, ROOT, pool, run, which } from "./lib.ts";
 
@@ -23,6 +23,7 @@ if (!files.length) throw new Error("no .mlir tests found");
 const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 const substitutions: Record<string, string> = {
   "%e2e": join(ROOT, "tests/e2e"),
+  "%regexp-archive": join(dirname(opts.compiler!), "libtsllvm_regexp.a"),
   "%tsllvm": opts.compiler!,
   "tsllvm-opt": opts.opt!,
   FileCheck: opts.filecheck!,
@@ -35,7 +36,7 @@ const runs = (
         .flatMap((l) => /^\s*\/\/ RUN:(.*)$/.exec(l)?.[1] ?? [])
         .map((cmd) => ({
           file,
-          cmd: cmd.replace(/%s|%e2e|%tsllvm|tsllvm-opt|FileCheck/g, (token) =>
+          cmd: cmd.replace(/%s|%e2e|%regexp-archive|%tsllvm|tsllvm-opt|FileCheck/g, (token) =>
             quote(token === "%s" ? file : substitutions[token]!),
           ),
         })),
