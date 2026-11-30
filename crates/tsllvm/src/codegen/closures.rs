@@ -80,6 +80,13 @@ impl Closures {
     }
 }
 
+impl FnGen<'_, '_, '_> {
+    pub(super) fn capture_op(&self, index: usize, ty: &str) -> String {
+        let entry = &self.m.fns[self.idx].symbol;
+        format!("dyn.capture %self, {index} {{environment = @{entry}.entry}} : {ty}")
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Use {
     Value,
@@ -94,8 +101,7 @@ struct Collector<'a, 's> {
     owner: usize,
     uses: Vec<(usize, SymbolId, Use)>,
     direct_decls: HashSet<u32>,
-    direct_vars: HashSet<u32>,
-    var_inits: HashMap<SymbolId, (u32, bool)>,
+    var_inits: HashSet<SymbolId>,
     initializers: HashMap<SymbolId, &'a Expression<'a>>,
     erased_scopes: HashSet<ScopeId>,
     error: Result<()>,
@@ -149,8 +155,7 @@ pub(super) fn analyze_program<'a, 's>(
         owner: 0,
         uses: vec![],
         direct_decls: HashSet::new(),
-        direct_vars: HashSet::new(),
-        var_inits: HashMap::new(),
+        var_inits: HashSet::new(),
         initializers: HashMap::new(),
         erased_scopes: HashSet::new(),
         error: Ok(()),
@@ -164,7 +169,7 @@ pub(super) fn analyze_program<'a, 's>(
     c.error?;
     for &(_, alias) in c.closures.legacy.values() {
         if let Some(alias) = alias {
-            c.var_inits.insert(alias, (u32::MAX, false));
+            c.var_inits.insert(alias);
         }
     }
     let owners: HashMap<_, _> = c
@@ -295,9 +300,7 @@ pub(super) fn analyze_program<'a, 's>(
         }
     }
 
-    m.closures
-        .var_initializers
-        .extend(c.var_inits.keys().copied());
+    m.closures.var_initializers = c.var_inits;
 
     // A direct call to a capturing declaration passes its function object as
     // the hidden environment argument. Such a call can itself make its caller
@@ -335,36 +338,10 @@ pub(super) fn analyze_program<'a, 's>(
                     m.fns[child].captures.push(sym);
                     changed = true;
                 }
-                let creator = &m.fns[child];
-                if creator.parent == owner
-                    && !m.closures.self_names.contains_key(&sym)
-                    && !matches!(m.bindings[&sym], Binding::ClassName { .. })
-                {
-                    let start = if creator.declaration {
-                        0
-                    } else {
-                        creator.node.span().start
-                    };
-                    let uninitialized = match &m.bindings[&sym] {
-                        Binding::Local {
-                            lexical: true,
-                            decl_end,
-                            ..
-                        } => start < *decl_end,
-                        _ => c
-                            .var_inits
-                            .get(&sym)
-                            .is_some_and(|&(end, direct)| !direct || start < end),
-                    };
-                    if scoping.symbol_is_mutated(sym)
-                        || m.closures.control_flow_tdz.contains(&sym)
-                        || uninitialized
-                        || (creator.declaration && m.closures.declarations.contains_key(&sym))
-                    {
-                        m.closures.cells.insert(sym);
-                    }
+                if !m.closures.self_names.contains_key(&sym) {
+                    m.closures.cells.insert(sym);
                 }
-                child = creator.parent;
+                child = m.fns[child].parent;
             }
         }
         if !changed {
@@ -419,14 +396,6 @@ impl Collector<'_, '_> {
             if let Some(f) = modules::hoistable(s) {
                 self.direct_decls.insert(f.span.start);
             }
-            match s {
-                Statement::VariableDeclaration(d) if d.kind == VariableDeclarationKind::Var => {
-                    for item in &d.declarations {
-                        self.direct_vars.insert(item.span.start);
-                    }
-                }
-                _ => {}
-            }
         }
     }
 
@@ -466,7 +435,7 @@ impl Collector<'_, '_> {
             {
                 f.uses_arguments = true;
                 f.arguments_var = Some(sym);
-                self.var_inits.entry(sym).or_insert((u32::MAX, false));
+                self.var_inits.insert(sym);
             }
         } else if id.name == "arguments" {
             let mut owner = self.owner;
@@ -638,13 +607,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             for item in &d.declarations {
                 if item.init.is_some() {
                     for id in item.id.get_binding_identifiers() {
-                        self.var_inits
-                            .entry(id.symbol_id.get().unwrap())
-                            .and_modify(|init| init.1 = false)
-                            .or_insert((
-                                item.span.end,
-                                self.direct_vars.contains(&item.span.start),
-                            ));
+                        self.var_inits.insert(id.symbol_id.get().unwrap());
                     }
                 }
             }
@@ -730,7 +693,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
                     {
                         self.fns[self.owner].separate_parameters.push(sym);
                         self.closures.cells.insert(sym);
-                        self.var_inits.entry(sym).or_insert((u32::MAX, false));
+                        self.var_inits.insert(sym);
                     }
                 }
             }

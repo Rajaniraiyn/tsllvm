@@ -31,7 +31,12 @@ def Dyn_ClosureOp : Dyn_Op<"closure", [
 
 def Dyn_CaptureOp : Dyn_Op<"capture", [MemoryEffects<[MemRead]>]> {
   let summary = "Read an immutable environment slot from a function object";
-  let arguments = (ins Dyn_ValueType:$function, I64Attr:$index);
+  let description = [{
+    If environment is present, the function was constructed with that entry
+    symbol. The symbol and index together identify the field layout.
+  }];
+  let arguments = (ins Dyn_ValueType:$function, I64Attr:$index,
+                       OptionalAttr<FlatSymbolRefAttr>:$environment);
   let results = (outs Dyn_CaptureType:$result);
   let assemblyFormat = "$function `,` $index attr-dict `:` type($result)";
   let hasVerifier = 1;

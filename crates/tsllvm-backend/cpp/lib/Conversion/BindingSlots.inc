@@ -9,10 +9,12 @@ public:
     Value initial;
     bool startsInTDZ = false;
     bool opaque = false;
+    bool published = false;
     SmallVector<Value, 2> writes;
+    Slot *storage = nullptr;
   };
 
-  explicit BindingSlots(ModuleOp module) {
+  explicit BindingSlots(ModuleOp module) : fields(module) {
     SymbolTableCollection symbols;
     module.walk([&](Operation *op) {
       if (auto global = dyn_cast<dyn::GlobalOp>(op))
@@ -35,22 +37,34 @@ public:
           addresses.try_emplace(ref.getRef(), &slots.find(global)->second);
     });
     for (auto [address, slot] : addresses) {
+      if (Value cell = fields.origin(address); cell && cell != address) {
+        slot->storage = addresses.lookup(cell);
+        slot->storage->published = true;
+      }
+    }
+    for (auto [address, slot] : addresses) {
+      Slot *storage = slot->storage ? slot->storage : slot;
       for (OpOperand &use : address.getUses()) {
         Operation *user = use.getOwner();
         if (isa<dyn::LoadOp>(user))
           continue;
         if (auto store = dyn_cast<dyn::StoreOp>(user))
-          slot->writes.push_back(store.getValue());
+          storage->writes.push_back(store.getValue());
+        else if (auto *field = fields.lookup(use); field && field->cell)
+          storage->published = true;
         else
-          slot->opaque = true;
+          storage->opaque = true;
       }
     }
 
     module.walk([&](Block *block) {
       llvm::SmallDenseMap<const Slot *, Value, 4> locals, exposed;
       auto latest = [&](const Slot *slot) -> auto & {
-        return slot->opaque || slot->owner == Slot::Owner::Global ? exposed
-                                                                  : locals;
+        const auto *storage = slot->storage ? slot->storage : slot;
+        return storage->opaque || storage->published ||
+                       storage->owner == Slot::Owner::Global
+                   ? exposed
+                   : locals;
       };
       for (Operation &op : *block) {
         if (auto load = dyn_cast<dyn::LoadOp>(op)) {
@@ -83,9 +97,15 @@ public:
   }
 
   const Slot *lookup(Value ref) const { return addresses.lookup(ref); }
+  const Slot *storage(Value ref) const {
+    const auto *slot = lookup(ref);
+    return slot && slot->storage ? slot->storage : slot;
+  }
   Value reachingValue(dyn::LoadOp load) const { return reaching.lookup(load); }
+  const ClosureFields &getFields() const { return fields; }
 
 private:
+  ClosureFields fields;
   llvm::DenseMap<Operation *, Slot> slots;
   llvm::DenseMap<Value, Slot *> addresses;
   llvm::DenseMap<Operation *, Value> reaching;

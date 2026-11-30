@@ -21,11 +21,7 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn binding_may_have_tdz(&self, sym: SymbolId) -> bool {
         match self.m.bindings[&sym] {
-            Binding::Local { owner, lexical, .. } => {
-                // A by-value capture is a snapshot taken after initialization.
-                lexical && (owner == self.idx || self.m.closures.cells.contains(&sym))
-            }
-            Binding::Global { lexical, .. } => lexical,
+            Binding::Local { lexical, .. } | Binding::Global { lexical, .. } => lexical,
             Binding::ClassName { .. } => true,
             Binding::SelfName { .. } => false,
         }
