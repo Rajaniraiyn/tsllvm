@@ -52,6 +52,15 @@ toolchain preparation step. Ordinary compiler builds do not use this task.
 See the [Intl design](../research/design/intl.md) for version and packaging
 details.
 
+To prepare and check the full Linux x64 provider, run
+`mise run intl:static-provider -- /path/to/new/provider` followed by
+`mise run intl:check-provider -- /path/to/new/provider`. These tasks require
+GNU make, binutils, and a native C and C++ toolchain. The build uses two jobs
+by default. Pass a job count from one through four as the second argument
+and, optionally, a local copy of the checksum-verified ICU source archive
+as the third argument. The provider directory contains the sectioned code
+archives, common-data object, public headers and ICU license.
+
 ## Tasks
 
 CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
