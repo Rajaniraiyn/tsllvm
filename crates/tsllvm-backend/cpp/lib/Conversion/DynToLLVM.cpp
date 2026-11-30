@@ -450,7 +450,9 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::ReportExceptionOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto report = rt.declare(rw, "tsllvm_rt_report_exception", rt.voidTy(), {});
+    auto name = op.getEsmStartup() ? "tsllvm_rt_report_esm_exception"
+                                   : "tsllvm_rt_report_exception";
+    auto report = rt.declare(rw, name, rt.voidTy(), {});
     report.setNoreturnAttr(rw.getUnitAttr());
     report.setColdAttr(rw.getUnitAttr());
     LLVM::CallOp::create(rw, op.getLoc(), report, ValueRange{});

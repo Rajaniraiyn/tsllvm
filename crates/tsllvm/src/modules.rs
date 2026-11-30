@@ -561,6 +561,10 @@ impl Graph {
         matches!(&self.modules[id], Module::Source(source) if source.kind.is_commonjs())
     }
 
+    pub(crate) fn is_module(&self, id: ModuleId) -> bool {
+        self.source(id).kind.is_module()
+    }
+
     pub(crate) fn cjs_names(&self, id: ModuleId) -> BTreeSet<String> {
         let mut names = BTreeSet::new();
         let mut next = id;

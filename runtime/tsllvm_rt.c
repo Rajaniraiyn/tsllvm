@@ -1270,23 +1270,7 @@ RT_NORETURN void tsllvm_rt_report_exception(void);
 // Uncaught exceptions
 //===----------------------------------------------------------------------===//
 
-RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
-  tsv value = tsllvm_rt_take_exception();
-  CONSOLE_LINE(line);
-  put_cstr(&line, "Uncaught ");
-  if (is_error(value)) {
-    tsstr *display = to_string(value);
-    if (display)
-      put_str(&line, display);
-    else
-      put_cstr(&line, "Error");
-  } else {
-    put_plain(&line, value);
-  }
-  emit_line(&line, STDERR_FILENO, 0);
-  dispose_line(&line);
-  _Exit(1);
-}
+#include "tsllvm_fatal_exception.c"
 
 //===----------------------------------------------------------------------===//
 // Entry point
