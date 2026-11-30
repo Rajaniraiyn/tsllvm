@@ -599,8 +599,8 @@ typedef enum {
 static bool flatten_into(tsv target, uint64_t *out, tsv source, uint64_t length,
                          double depth, unsigned nesting);
 
-static tsv array_visit(tsv receiver, const tsv *args, uint64_t n,
-                       tsvisit_kind kind, const char *method) {
+static tsv array_visit_object(tsv receiver, const tsv *args, uint64_t n,
+                              tsvisit_kind kind, const char *method) {
   uint64_t length;
   if (!array_length_of(receiver, &length,
                        kind == VISIT_FLAT_MAP ? NULL : method))
@@ -631,12 +631,11 @@ static tsv array_visit(tsv receiver, const tsv *args, uint64_t n,
       return value;
     if (value == TSV_HOLE)
       continue;
-    tscode entry = as_function(callback)->code;
     tsv index = from_d((double)i);
     if (reduce) {
       if (initialized) {
         tsv inputs[] = {accumulator, value, index, receiver};
-        accumulator = entry(callback, TSV_UNDEFINED, inputs, 4, TSV_UNDEFINED);
+        accumulator = call_js(callback, TSV_UNDEFINED, inputs, 4);
         if (accumulator == TSV_EXCEPTION)
           return accumulator;
       } else {
@@ -646,7 +645,7 @@ static tsv array_visit(tsv receiver, const tsv *args, uint64_t n,
       continue;
     }
     tsv inputs[] = {value, index, receiver};
-    tsv mapped = entry(callback, second, inputs, 3, TSV_UNDEFINED);
+    tsv mapped = call_js(callback, second, inputs, 3);
     if (mapped == TSV_EXCEPTION)
       return mapped;
     switch (kind) {
@@ -712,6 +711,25 @@ static tsv array_visit(tsv receiver, const tsv *args, uint64_t n,
   default:
     return target;
   }
+}
+
+static tsv array_visit(tsv receiver, const tsv *args, uint64_t n,
+                       tsvisit_kind kind, const char *method) {
+  if (is_object(receiver) || nullish(receiver))
+    return array_visit_object(receiver, args, n, kind, method);
+
+  tsv object = box_primitive(receiver);
+  if (object == TSV_EXCEPTION)
+    return object;
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, &object, 1, HEAP_ROOT_BOXED);
+#endif
+  tsv result = array_visit_object(object, args, n, kind, method);
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsllvm_rt_heap_pop_roots(&roots);
+#endif
+  return result;
 }
 
 #define ARRAY_VISIT(native_name, js_name, kind)                                \
