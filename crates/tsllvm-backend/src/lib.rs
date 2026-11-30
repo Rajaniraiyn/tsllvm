@@ -82,9 +82,18 @@ impl std::str::FromStr for ValueEncoding {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub enum DebugInfo {
+    #[default]
+    None,
+    LineTables,
+    Full,
+}
+
 #[derive(Clone, Default)]
 pub struct CompileOptions {
     pub optimization: OptLevel,
+    pub debug_info: DebugInfo,
     pub value_encoding: ValueEncoding,
     pub pipeline: Option<String>,
     pub target: Option<String>,
@@ -281,7 +290,12 @@ pub fn compile_timed(
             | (u32::from(opts.keep_builtins) << 6)
             | (u32::from(opts.separate_runtime) << 7)
             | (u32::from(opts.disable_stable_own_data) << 8)
-            | (u32::from(opts.library) << 9),
+            | (u32::from(opts.library) << 9)
+            | match opts.debug_info {
+                DebugInfo::None => 0,
+                DebugInfo::LineTables => 1 << 10,
+                DebugInfo::Full => 1 << 11,
+            },
         opt_level: opts.optimization as u32,
         pipeline: ptr(&pipeline),
         target: ptr(&target),

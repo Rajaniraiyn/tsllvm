@@ -1,0 +1,49 @@
+// Prepare the LLVM dialect's debug scopes. Its exporter translates the
+// existing operation locations along with these scopes to LLVM debug info.
+void addDebugScopes(mlir::PassManager &pm, mlir::ModuleOp module,
+                    const TsllvmCompileOptionsV1 &opts) {
+  auto *context = module.getContext();
+  // The parser assigns its input-buffer location to IR with no explicit
+  // source location. Such synthetic instructions do not have a JS line.
+  module.walk([&](mlir::Operation *op) {
+    auto loc = llvm::dyn_cast<mlir::FileLineColLoc>(op->getLoc());
+    if (loc && loc.getFilename().getValue() == "program.mlir")
+      op->setLoc(mlir::UnknownLoc::get(context));
+  });
+
+  mlir::LLVM::DIScopeForLLVMFuncOpPassOptions passOptions;
+  passOptions.emissionKind = opts.flags & TsllvmDebugFull
+                                 ? mlir::LLVM::DIEmissionKind::Full
+                                 : mlir::LLVM::DIEmissionKind::LineTablesOnly;
+  auto *entry = module.lookupSymbol("mod0.eval");
+  if (!entry)
+    entry = module.lookupSymbol("tsjs_main");
+  if (entry) {
+    if (auto loc = entry->getLoc()->findInstanceOf<mlir::FileLineColLoc>()) {
+      auto path = loc.getFilename().getValue();
+      auto file =
+          mlir::LLVM::DIFileAttr::get(context, llvm::sys::path::filename(path),
+                                      llvm::sys::path::parent_path(path));
+      auto unit = mlir::LLVM::DICompileUnitAttr::get(
+          mlir::DistinctAttr::create(mlir::UnitAttr::get(context)),
+          llvm::dwarf::DW_LANG_C, file,
+          mlir::StringAttr::get(context, "tsllvm"), opts.optLevel != 0,
+          passOptions.emissionKind);
+      module->setLoc(mlir::FusedLoc::get(context, {loc}, unit));
+    }
+  }
+  pm.addPass(mlir::LLVM::createDIScopeForLLVMFuncOpPass(passOptions));
+}
+
+// Internal calls with debug scopes on both ends must have a location for
+// inlining. A zero line leaves synthetic calls unmapped in the line table.
+void locateSyntheticCalls(mlir::ModuleOp module) {
+  module.walk([](mlir::LLVM::CallOp call) {
+    if (call.getLoc()->findInstanceOf<mlir::FileLineColLoc>())
+      return;
+    auto parent = call->getParentOfType<mlir::LLVM::LLVMFuncOp>();
+    auto loc = parent.getLoc()->findInstanceOf<mlir::FileLineColLoc>();
+    auto file = loc ? loc.getFilename().getValue() : "<compiler-generated>";
+    call->setLoc(mlir::FileLineColLoc::get(call.getContext(), file, 0, 0));
+  });
+}

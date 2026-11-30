@@ -1,6 +1,16 @@
 // RUN: %tsllvm build %e2e/tooling/locations/main.mjs --emit=dyn -o - | tsllvm-opt --canonicalize --cse --mlir-print-debuginfo | FileCheck %s --check-prefix=DYN
 // RUN: %tsllvm build %e2e/tooling/locations/main.mjs --emit=dyn -o - | tsllvm-opt --canonicalize --cse --tsllvm-lower-to-llvm --mlir-print-debuginfo | FileCheck %s --check-prefix=LLVM
 
+// RUN: %tsllvm build %e2e/tooling/locations/main.mjs --emit=llvm-ir -o - -O0 -C debuginfo=1 | FileCheck %s --check-prefix=LINE
+// RUN: %tsllvm build %e2e/tooling/locations/main.mjs --emit=llvm-ir -o - -O0 -g | FileCheck %s --check-prefix=FULL
+// RUN: %tsllvm build %e2e/tooling/locations/main.mjs --emit=llvm-ir -o - -O0 -C debuginfo=0 | FileCheck %s --check-prefix=OFF --implicit-check-not='!DICompileUnit'
+
+// LINE: !DICompileUnit({{.*}}emissionKind: LineTablesOnly
+// LINE-DAG: !DIFile(filename: "report.mjs"
+// LINE-DAG: !DILocation(line: 2, column: 3,
+// FULL: !DICompileUnit({{.*}}emissionKind: FullDebug
+// OFF: define{{.*}} @main(
+
 // The call in the dependency keeps its position after canonicalization and
 // lowering, alongside the distinct call site in the importing source.
 // DYN-DAG: dyn.print{{.*}}loc(#[[PRINT:loc[0-9]+]])

@@ -2,7 +2,7 @@ use crate::cli::{Args, Codegen, Flag};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use tsllvm::driver::{BuildOptions, BuildTimings, Emit, Kind, RuntimeLink, build_timed};
-use tsllvm_backend::OptLevel;
+use tsllvm_backend::{DebugInfo, OptLevel};
 
 pub fn run(args: Args<'_>, command: super::cli::Command) -> ExitCode {
     let invocation = match parse(args) {
@@ -137,6 +137,7 @@ fn parse(args: Args<'_>) -> Result<Invocation<'_>, String> {
             Flag::Target => opts.target = Some(value.into()),
             Flag::Sysroot => opts.sysroot = Some(PathBuf::from(value)),
             Flag::Pipeline => opts.codegen.pipeline = Some(value.into()),
+            Flag::Debug => opts.codegen.debug_info = DebugInfo::Full,
             Flag::Codegen => codegen_option(&mut opts, value)?,
             Flag::Mlir | Flag::Llvm => opts.codegen.arguments.push(value.into()),
             Flag::Archiver => opts.link.archiver = Some(PathBuf::from(value)),
@@ -183,6 +184,14 @@ fn codegen_option(opts: &mut BuildOptions, option: &str) -> Result<(), String> {
     let (key, value) = Codegen::parse(option)?;
     let codegen = &mut opts.codegen;
     match key {
+        Codegen::DebugInfo => {
+            codegen.debug_info = match value {
+                "0" => DebugInfo::None,
+                "1" => DebugInfo::LineTables,
+                "2" => DebugInfo::Full,
+                _ => return Err("-C debuginfo expects 0, 1, or 2".into()),
+            };
+        }
         Codegen::ValueEncoding => codegen.value_encoding = value.parse()?,
         Codegen::IntlLocales => {
             if value != "all"

@@ -18,6 +18,7 @@
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
+#include "mlir/Dialect/LLVMIR/Transforms/Passes.h"
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
@@ -35,6 +36,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/Attributes.h"
@@ -58,6 +60,7 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Path.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
@@ -82,6 +85,7 @@
 
 namespace {
 
+#include "DebugInfo.inc"
 #include "IntrinsicABI.inc"
 #include "ProgramHeapRoots.inc"
 #include "ProgramReachability.inc"
@@ -519,6 +523,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
           tsllvm::createDynToLLVM(opts.flags & TsllvmJscEncoding,
                                   !(opts.flags & TsllvmDisableStableOwnData)));
     }
+    if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
+      addDebugScopes(pm, *module, opts);
     if (mlir::failed(mlir::applyPassManagerCLOptions(pm)))
       return fail(error, "invalid MLIR pass manager options:\n" + diags);
     auto timer = std::make_unique<mlir::DefaultTimingManager>();
@@ -561,6 +567,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
 
   stage(opts, "translate LLVM IR");
   timer.begin(timings ? &timings->llvmTranslate : nullptr);
+  if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
+    locateSyntheticCalls(*module);
   auto program = mlir::translateModuleToLLVMIR(*module, llctx, "program");
   if (!program)
     return fail(error, "translation to LLVM IR failed:\n" + diags);
