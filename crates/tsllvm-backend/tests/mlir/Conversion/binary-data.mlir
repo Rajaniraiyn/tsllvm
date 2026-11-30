@@ -3,6 +3,7 @@
 // RUN: %tsllvm emit-mlir %e2e/binary/typed-array-methods.js | FileCheck %s --check-prefix=ITER
 // DYN-DAG: dyn.construct {{.*}} "ArrayBuffer"
 // DYN-DAG: dyn.construct {{.*}} "DataView"
+// DYN-DAG: dyn.realm.get "Float64Array", 0
 // DYN-DAG: dyn.construct {{.*}} "Float64Array"
 // DYN-DAG: dyn.object.get
 // DYN-DAG: dyn.object.set

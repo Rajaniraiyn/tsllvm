@@ -2,9 +2,9 @@
 #define TSLLVM_BINARY_H
 
 typedef enum {
-#define TYPED_ARRAY_KIND(kind, name, shift) BIN_##kind,
-#include "tsllvm_typed_array_kinds.def"
-#undef TYPED_ARRAY_KIND
+#define TYPED_ARRAY_INTRINSIC(name, kind, shift) kind,
+#include "tsllvm_typed_array_intrinsics.def"
+#undef TYPED_ARRAY_INTRINSIC
   BIN_TYPE_COUNT
 } tselement_type;
 

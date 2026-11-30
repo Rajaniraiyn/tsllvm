@@ -24,6 +24,8 @@ const integerKinds = [Int8Array, Uint8Array, Int16Array, Uint16Array, Int32Array
 for (const C of integerKinds) {
   const a = new C([-1, 128, 65535, 4294967297, NaN]);
   console.log(C.name, C.BYTES_PER_ELEMENT, a.join(","));
+  const width = Object.getOwnPropertyDescriptor(C.prototype, "BYTES_PER_ELEMENT");
+  console.log(a.constructor === C, width.value, width.writable, width.enumerable, width.configurable);
 }
 console.log(new Uint8ClampedArray([-1, 1.5, 2.5, 300, NaN]).join());
 console.log(new Float16Array([1.00048828125, 1.0004882812500002, 0.000000059604644775390625]));
