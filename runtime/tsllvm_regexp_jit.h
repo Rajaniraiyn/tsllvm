@@ -8,8 +8,9 @@
 #define TSLLVM_REGEXP_HELPERS(X)                                               \
   X(get)                                                                       \
   X(set)                                                                       \
-  X(clear) X(depth) X(truncate) X(push) X(pop) X(visit) X(read) X(character)   \
-      X(assert) X(reference)
+  X(clear)                                                                     \
+  X(depth) X(truncate) X(push) X(pop) X(visit) X(read) X(character) X(assert)  \
+      X(reference)
 
 typedef struct {
   uintptr_t matcher;

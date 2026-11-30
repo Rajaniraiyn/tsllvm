@@ -270,19 +270,14 @@ fn script_and_module_emit_distinct_top_level_receivers() {
 }
 
 #[test]
-fn regexp_reports_unbounded_constructor_patterns() {
-    for (source, construct) in [
-        (
-            "function pattern(x) { return new RegExp(x); }",
-            "dynamic RegExp constructor pattern",
-        ),
-        (
-            "function flag(x) { return RegExp('a', x); }",
-            "dynamic RegExp constructor flags",
-        ),
+fn regexp_requests_native_compilation_for_unbounded_arguments() {
+    for source in [
+        "function pattern(x) { return new RegExp(x); }",
+        "function flags(x) { return RegExp('a', x); }",
     ] {
-        let error = compile(source).unwrap_err();
-        assert!(error[0].contains(construct), "{error:?}");
+        let mlir = compile(source).unwrap();
+        assert!(mlir.contains("dyn.regexp.dynamic"), "{mlir}");
+        assert!(!mlir.contains("dyn.regexp.new"), "{mlir}");
     }
 }
 
