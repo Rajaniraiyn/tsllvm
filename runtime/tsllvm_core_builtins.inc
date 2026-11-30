@@ -268,10 +268,12 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 
 #include "tsllvm_dynamic_code.inc"
 
-static tsv builtin_constructor_with_attrs(tscode call, tscode construct,
-                                          const char *name, uint64_t arity,
-                                          tsv prototype,
-                                          unsigned constructor_attrs) {
+// Each realm materializes these constructors once. Share the setup code across
+// the registry so adding a constructor does not duplicate it at another site.
+static RT_COLD tsv builtin_constructor_with_attrs(tscode call, tscode construct,
+                                                  const char *name,
+                                                  uint64_t arity, tsv prototype,
+                                                  unsigned constructor_attrs) {
   tsv fn = native(call, name, arity);
   as_function(fn)->construct = construct;
   init_function(fn);
