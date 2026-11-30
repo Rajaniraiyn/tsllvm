@@ -52,12 +52,13 @@ function display(outcome: Outcome) {
 }
 
 export async function stage(c: Program, cwd: string, upstream: Map<string, Buffer>): Promise<void> {
+  const sourceRoot = c.package ? join(cwd, "node_modules", c.package) : cwd;
   for (const [path, contents] of upstream) {
-    const dest = join(cwd, path);
+    const dest = join(sourceRoot, path);
     await mkdir(dirname(dest), { recursive: true });
     await writeFile(dest, contents);
   }
-  if (!upstream.has(c.entry)) {
+  if (c.package || !upstream.has(c.entry)) {
     const contents = await readFile(join(ROOT, "conformance/corpus", c.entry));
     const parts = (c.scripts ?? []).flatMap((path) => {
       const bytes = upstream.get(path);
