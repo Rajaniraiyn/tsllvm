@@ -142,6 +142,8 @@ static tsv uri_decode(tsstr *input, bool preserve) {
 #define URI_FUNCTION(name, transform, preserve)                                \
   static tsv name(tsv self, tsv receiver, const tsv *args, uint64_t count,     \
                   NATIVE_NEW_TARGET) {                                         \
+    (void)self;                                                                \
+    (void)receiver;                                                            \
     tsstr *input = to_string(tsllvm_rt_arg(args, count, 0));                   \
     return input ? transform(input, preserve) : TSV_EXCEPTION;                 \
   }
