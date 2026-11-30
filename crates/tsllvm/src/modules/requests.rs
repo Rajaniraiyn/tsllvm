@@ -267,7 +267,7 @@ pub(super) fn collect(
                     request
                         .targets
                         .iter()
-                        .filter_map(|target| target.1)
+                        .filter_map(|(_, target)| target.target().copied())
                         .any(|target| graph.builtin(target))
                 })
         });
@@ -332,7 +332,7 @@ struct Calls<'g, 's, 'a> {
     aliases: Option<require_analysis::Aliases<'a>>,
     error: Result<()>,
     requires: HashMap<(u32, u32), commonjs::Require>,
-    require_resolutions: BTreeMap<String, Option<String>>,
+    require_resolutions: BTreeMap<String, RequireResolution<String>>,
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
 }
 
@@ -423,7 +423,7 @@ impl<'a> Visit<'a> for Calls<'_, '_, 'a> {
                 }
             }
             if operation == require_analysis::Operation::Load {
-                let direct = direct && targets.iter().all(|target| target.1.is_some());
+                let direct = direct && targets.iter().all(|(_, target)| target.target().is_some());
                 self.requires.insert(
                     (call.span.start, call.span.end),
                     commonjs::Require { targets, direct },

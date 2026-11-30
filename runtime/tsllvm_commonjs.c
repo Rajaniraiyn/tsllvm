@@ -128,6 +128,11 @@ tsv tsllvm_rt_cjs_cycle(tsv message) {
                    0);
 }
 
+tsv tsllvm_rt_cjs_path_not_exported(tsv message) {
+  return cjs_raise(ERROR, "ERR_PACKAGE_PATH_NOT_EXPORTED", message,
+                   TSV_UNDEFINED, 0);
+}
+
 static bool cjs_describe_value(console_line *text, tsv value) {
   if (is_function(value)) {
     tsv name = get_property(value, key_name());

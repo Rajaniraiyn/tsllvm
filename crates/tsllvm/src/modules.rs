@@ -22,6 +22,7 @@ use oxc_syntax::symbol::SymbolId;
 use crate::codegen::{self, CompileError};
 use crate::intrinsic_registry::{self, Builtin};
 use crate::{analyze, diagnostics::LineIndex, hints::Hints, parse_as, source_type};
+pub(crate) use resolution::RequireResolution;
 use resolution::{File, Mode, Resolution, Target};
 
 pub(crate) type ModuleId = usize;
@@ -59,7 +60,7 @@ struct Record {
     stars: Vec<ModuleId>,
     dependencies: Vec<StaticDependency>,
     requires: HashMap<(u32, u32), commonjs::Require>,
-    require_resolutions: BTreeMap<String, Option<String>>,
+    require_resolutions: BTreeMap<String, RequireResolution<String>>,
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
     wrapper: commonjs::Wrapper,
     commonjs_exports: commonjs_exports::Exports,
@@ -406,13 +407,15 @@ impl Graph {
         id: ModuleId,
         specifier: &str,
         span: Span,
-    ) -> Result<Option<ModuleId>, Vec<String>> {
-        match self
-            .resolution
-            .resolve(&self.source(id).file, specifier, Mode::Require)
-        {
-            Ok(target) => self.link_target(id, target, span, Mode::Require).map(Some),
-            Err(error) if error.starts_with("MODULE_NOT_FOUND:") => Ok(None),
+    ) -> Result<RequireResolution<ModuleId>, Vec<String>> {
+        match self.resolution.require(&self.source(id).file, specifier) {
+            Ok(RequireResolution::Found(target)) => self
+                .link_target(id, target, span, Mode::Require)
+                .map(RequireResolution::Found),
+            Ok(RequireResolution::Missing) => Ok(RequireResolution::Missing),
+            Ok(RequireResolution::PathNotExported(message)) => {
+                Ok(RequireResolution::PathNotExported(message))
+            }
             Err(error) => {
                 Err(self.error(id, span, &format!("cannot resolve {specifier:?}: {error}")))
             }
@@ -753,7 +756,7 @@ impl Graph {
                             let [(_, target)] = request.targets.as_slice() else {
                                 return None;
                             };
-                            *target
+                            target.target().copied()
                         }),
                 );
             }
@@ -770,8 +773,11 @@ impl Graph {
     }
 
     pub(crate) fn uses_module_evaluation_table(&self) -> bool {
-        self.has_mixed_require_cycles()
-            || (0..self.modules.len()).any(|id| self.has_top_level_await(id))
+        self.has_mixed_require_cycles() || self.uses_async_module_evaluation()
+    }
+
+    fn uses_async_module_evaluation(&self) -> bool {
+        (0..self.modules.len()).any(|id| self.has_top_level_await(id))
     }
 
     pub(crate) fn reaches_top_level_await(&self, id: ModuleId) -> bool {
@@ -880,13 +886,13 @@ impl Graph {
             .requires
             .get(&(span.start, span.end))
             .filter(|request| request.direct)
-            .and_then(|request| request.targets.first().and_then(|target| target.1))
+            .and_then(|request| request.targets.first()?.1.target().copied())
     }
 
     pub(crate) fn module_require_requests(
         &self,
         id: ModuleId,
-    ) -> impl Iterator<Item = (&str, Option<ModuleId>, Span)> {
+    ) -> impl Iterator<Item = (&str, &RequireResolution<ModuleId>, Span)> {
         let mut requests: Vec<_> = self.source(id).record.requires.iter().collect();
         requests.sort_unstable_by_key(|(span, _)| **span);
         requests
@@ -896,7 +902,7 @@ impl Graph {
                 request
                     .targets
                     .iter()
-                    .map(move |(name, target)| (name.as_str(), *target, Span::new(start, end)))
+                    .map(move |(name, target)| (name.as_str(), target, Span::new(start, end)))
             })
     }
 
@@ -1073,7 +1079,12 @@ impl Graph {
                     .record
                     .requires
                     .values()
-                    .flat_map(|request| request.targets.iter().filter_map(|target| target.1)),
+                    .flat_map(|request| {
+                        request
+                            .targets
+                            .iter()
+                            .filter_map(|(_, target)| target.target().copied())
+                    }),
             )
             .any(|next| self.reaches(next, to, seen))
     }

@@ -18,6 +18,47 @@ pub(super) enum Target {
     Builtin(String),
 }
 
+pub(crate) enum RequireResolution<T> {
+    Found(T),
+    Missing,
+    PathNotExported(String),
+}
+
+impl<T> RequireResolution<T> {
+    pub(super) fn target(&self) -> Option<&T> {
+        match self {
+            Self::Found(target) => Some(target),
+            Self::Missing | Self::PathNotExported(_) => None,
+        }
+    }
+}
+
+pub(super) enum Failure {
+    Diagnostic(String),
+    PathNotExported { subpath: String, package: PathBuf },
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self::Diagnostic(message)
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Diagnostic(message) => f.write_str(message),
+            Self::PathNotExported { subpath, package } => {
+                write!(
+                    f,
+                    "ERR_PACKAGE_PATH_NOT_EXPORTED: {subpath:?} in {}",
+                    package.display()
+                )
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
     Import,
@@ -92,7 +133,36 @@ impl Resolution {
         }
     }
 
-    pub fn resolve(&self, parent: &File, name: &str, mode: Mode) -> Result<Target, String> {
+    pub fn require(&self, parent: &File, name: &str) -> Result<RequireResolution<Target>, Failure> {
+        if name.is_empty() {
+            return Ok(RequireResolution::Missing);
+        }
+        match self.resolve(parent, name, Mode::Require) {
+            Ok(target) => Ok(RequireResolution::Found(target)),
+            Err(Failure::Diagnostic(error)) if error.starts_with("MODULE_NOT_FOUND:") => {
+                Ok(RequireResolution::Missing)
+            }
+            Err(Failure::PathNotExported { subpath, package }) => {
+                let path = package.display();
+                let mut message = if subpath == "." {
+                    format!("No \"exports\" main defined in {path}")
+                } else {
+                    format!("Package subpath '{subpath}' is not defined by \"exports\" in {path}")
+                };
+                if package
+                    .parent()
+                    .is_some_and(|directory| parent.path.starts_with(directory))
+                {
+                    use std::fmt::Write;
+                    let _ = write!(message, " imported from {}", parent.path.display());
+                }
+                Ok(RequireResolution::PathNotExported(message))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn resolve(&self, parent: &File, name: &str, mode: Mode) -> Result<Target, Failure> {
         if let Some(builtin) = crate::intrinsic_registry::builtin_module(name) {
             return Ok(Target::Builtin(builtin.name.into()));
         }
@@ -109,7 +179,7 @@ impl Resolution {
                 .url
                 .join(name)
                 .map_err(|e| format!("ERR_INVALID_MODULE_SPECIFIER: {e}"))?;
-            return Self::file_url(url);
+            return Self::file_url(url).map_err(Into::into);
         }
         if import && !name.starts_with('#') {
             let mut parts = name.split('/');
@@ -123,16 +193,17 @@ impl Resolution {
                 || package.contains(['%', '\\'])
                 || scope.is_none_or(|scope| scope.is_empty() || scope.contains(['%', '\\']))
             {
-                return Err(format!(
-                    "ERR_INVALID_MODULE_SPECIFIER: invalid package name {name:?}"
-                ));
+                return Err(
+                    format!("ERR_INVALID_MODULE_SPECIFIER: invalid package name {name:?}").into(),
+                );
             }
         }
         if !import && relative && name.contains(['?', '#']) {
             // CommonJS paths are filesystem names. The package resolver
             // normally interprets these characters as URL suffixes.
             let path = parent.path.parent().unwrap().join(name);
-            return Self::require_file(&path).ok_or_else(|| format!("MODULE_NOT_FOUND: {name:?}"));
+            return Self::require_file(&path)
+                .ok_or_else(|| format!("MODULE_NOT_FOUND: {name:?}").into());
         }
         let resolver = if import { &self.import } else { &self.require };
         match resolver.resolve(parent.path.parent().expect("absolute input path"), name) {
@@ -150,11 +221,18 @@ impl Resolution {
                 Ok(Target::File(file))
             }
             Err(ResolveError::Builtin { resolved, .. }) => Ok(Target::Builtin(resolved)),
+            Err(ResolveError::PackagePathNotExported {
+                subpath,
+                package_json_path,
+                ..
+            }) => Err(Failure::PathNotExported {
+                subpath,
+                package: package_json_path,
+            }),
             Err(error) => {
                 let code = match &error {
                     ResolveError::NotFound(_) if import => "ERR_MODULE_NOT_FOUND",
                     ResolveError::NotFound(_) => "MODULE_NOT_FOUND",
-                    ResolveError::PackagePathNotExported { .. } => "ERR_PACKAGE_PATH_NOT_EXPORTED",
                     ResolveError::PackageImportNotDefined(..) => "ERR_PACKAGE_IMPORT_NOT_DEFINED",
                     ResolveError::InvalidModuleSpecifier(..) | ResolveError::Specifier(_) => {
                         "ERR_INVALID_MODULE_SPECIFIER"
@@ -163,9 +241,9 @@ impl Resolution {
                     ResolveError::Json(_) | ResolveError::InvalidPackageConfig(_) => {
                         "ERR_INVALID_PACKAGE_CONFIG"
                     }
-                    _ => return Err(error.to_string()),
+                    _ => return Err(error.to_string().into()),
                 };
-                Err(format!("{code}: {error}"))
+                Err(format!("{code}: {error}").into())
             }
         }
     }

@@ -1,7 +1,7 @@
 //! A native require.resolve value over build-time filename results.
 
 use super::*;
-use crate::modules::{Graph, ModuleId};
+use crate::modules::{Graph, ModuleId, RequireResolution};
 
 pub(super) fn emit(out: &mut String, graph: &Graph, order: &[ModuleId], flow: &mut ErrorFlow) {
     let function = flow.add_functions(std::iter::once(2));
@@ -92,15 +92,25 @@ fn emit_paths(out: &mut String, graph: &Graph, id: ModuleId) {
     cf.cond_br %matches{index}, ^path{index}, ^next{index}
   ^path{index}:"#
         );
-        if let Some(path) = path {
-            let path = mlir_str(path.as_bytes());
-            let _ = writeln!(out, "    %value{index} = dyn.string {path}");
-        } else {
-            let _ = writeln!(
-                out,
-                "    %value{index} = dyn.cjs.missing %module, %specifier"
-            );
-        }
+        let _ = match path {
+            RequireResolution::Found(path) => {
+                let path = mlir_str(path.as_bytes());
+                writeln!(out, "    %value{index} = dyn.string {path}")
+            }
+            RequireResolution::Missing => {
+                writeln!(
+                    out,
+                    "    %value{index} = dyn.cjs.missing %module, %specifier"
+                )
+            }
+            RequireResolution::PathNotExported(message) => {
+                let message = mlir_str(message.as_bytes());
+                writeln!(
+                    out,
+                    "    %message{index} = dyn.string {message}\n    %value{index} = dyn.cjs.path_not_exported %message{index}"
+                )
+            }
+        };
         let _ = writeln!(
             out,
             "    return %value{index} : !dyn.value\n  ^next{index}:"
