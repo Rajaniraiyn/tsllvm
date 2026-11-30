@@ -173,6 +173,7 @@ export const programs: Program[] = [
   { id: "fs-async-report", group: "Application patterns", entry: "fs-async-report.mjs" },
   { id: "path-manifest", group: "Application patterns", entry: "path-manifest.cjs" },
   { id: "host-defaults", group: "Application patterns", entry: "host-defaults.cjs" },
+  { id: "cli-diagnostics", group: "Application patterns", entry: "cli-diagnostics.cjs" },
   { id: "cli-options", group: "CLI", entry: "options.js", args: ["--format=json", "one.txt", "two.txt"] },
   {
     id: "minimist-example",

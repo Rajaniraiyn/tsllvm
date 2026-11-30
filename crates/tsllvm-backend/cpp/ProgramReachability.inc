@@ -71,6 +71,11 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
     case BUILTIN_MODULE_fs:
       keep(TSLLVM_REALM_Date);
       return keep(TSLLVM_REALM_Buffer);
+    case BUILTIN_MODULE_util:
+      keep(TSLLVM_REALM_Date);
+      keep(TSLLVM_REALM_Map);
+      keep(TSLLVM_REALM_Proxy);
+      return keep(TSLLVM_REALM_ArrayBuffer);
     case BUILTIN_MODULE_os:
     case BUILTIN_MODULE_buffer:
       return keep(TSLLVM_REALM_Buffer);

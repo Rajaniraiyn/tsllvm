@@ -23,22 +23,6 @@ static tsstr *node_path_slice(const tsstr *text, uint32_t start, uint32_t end) {
   return result;
 }
 
-static tsstr *node_path_text(console_line *line) {
-  if (line->len > UINT32_C(0x1FFFFFE8)) {
-    dispose_line(line);
-    range_error("Invalid string length");
-    return NULL;
-  }
-  tsstr *result = str_alloc((uint32_t)line->len);
-  memcpy(result->units, line->units, line->len * sizeof(uint16_t));
-  dispose_line(line);
-  return result;
-}
-
-static tsv node_path_value(tsstr *text) {
-  return text ? from_str(text) : TSV_EXCEPTION;
-}
-
 static tsnode_root node_path_root(tsstr *path, bool windows) {
   tsnode_root root = {.volume = empty_string()};
   if (!path->len)
@@ -67,7 +51,7 @@ static tsnode_root node_path_root(tsstr *path, bool windows) {
     put_units(&device, units + server, server_end - server);
     put_unit(&device, '\\');
     put_units(&device, units + share, end - share);
-    root.volume = node_path_text(&device);
+    root.volume = node_text_from_units(&device);
     root.end = end + (end < path->len);
   } else if (windows && path->len >= 2 && node_drive_letter(units[0]) &&
              units[1] == ':') {
@@ -158,7 +142,7 @@ static tsstr *node_path_clean(tsstr *path, tsnode_root root, bool windows,
       (parts.count || !root.absolute))
     put_unit(&output, sep);
   free(parts.entries);
-  return node_path_text(&output);
+  return node_text_from_units(&output);
 }
 
 static bool node_path_string(tsv value, const char *label) {
@@ -251,11 +235,11 @@ static tsv node_path_resolve(const tsv *args, uint64_t count, bool windows) {
       put_unit(&joined, '/');
   }
   free(segments);
-  tsstr *tail = node_path_text(&joined);
+  tsstr *tail = node_text_from_units(&joined);
   if (!tail)
     return TSV_EXCEPTION;
   tsnode_root root = {.volume = volume, .absolute = absolute};
-  return node_path_value(node_path_clean(tail, root, windows, false));
+  return node_string_or_exception(node_path_clean(tail, root, windows, false));
 }
 
 static tsv node_path_join(const tsv *args, uint64_t count, bool windows) {
@@ -275,7 +259,7 @@ static tsv node_path_join(const tsv *args, uint64_t count, bool windows) {
       first = part;
     put_str(&joined, part);
   }
-  tsstr *path = node_path_text(&joined);
+  tsstr *path = node_text_from_units(&joined);
   if (!path)
     return TSV_EXCEPTION;
   if (windows && first && path->len >= 2 &&
@@ -336,7 +320,7 @@ static tsv node_path_relative(tsv from, tsv to, bool windows) {
   }
   free(lp.entries);
   free(rp.entries);
-  return node_path_value(node_path_text(&output));
+  return node_string_or_exception(node_text_from_units(&output));
 }
 
 static tsnode_path_part node_path_tail(tsstr *text, uint32_t floor,
@@ -443,7 +427,7 @@ static tsv node_path_format(tsv input, bool windows) {
         tsstr *text = to_string(ext);
         if (!text)
           return TSV_EXCEPTION;
-        ext = node_path_value(str_concat(ascii("."), text));
+        ext = node_string_or_exception(str_concat(ascii("."), text));
         if (ext == TSV_EXCEPTION)
           return ext;
       }
@@ -452,7 +436,7 @@ static tsv node_path_format(tsv input, bool windows) {
     tsstr *ext_text = to_string(ext);
     if (!name_text || !ext_text)
       return TSV_EXCEPTION;
-    base = node_path_value(str_concat(name_text, ext_text));
+    base = node_string_or_exception(str_concat(name_text, ext_text));
     if (base == TSV_EXCEPTION)
       return base;
   }
@@ -474,7 +458,7 @@ static tsv node_path_format(tsv input, bool windows) {
     return TSV_EXCEPTION;
   }
   put_str(&output, filename);
-  return node_path_value(node_path_text(&output));
+  return node_string_or_exception(node_text_from_units(&output));
 }
 
 static tsv node_path_namespace(tsv input, bool windows) {
@@ -499,7 +483,7 @@ static tsv node_path_namespace(tsv input, bool windows) {
   } else {
     return normalized;
   }
-  return node_path_value(node_path_text(&output));
+  return node_string_or_exception(node_text_from_units(&output));
 }
 
 typedef enum {
@@ -541,7 +525,7 @@ static tsv node_path_call(tsnode_path_op op, const tsv *args, uint64_t n,
   tsnode_root root = node_path_root(path, windows);
   switch (op) {
   case PATH_NORMALIZE:
-    return node_path_value(node_path_clean(path, root, windows, true));
+    return node_string_or_exception(node_path_clean(path, root, windows, true));
   case PATH_IS_ABSOLUTE:
     return from_bool(root.absolute);
   case PATH_DIRNAME: {

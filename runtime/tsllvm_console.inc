@@ -293,8 +293,9 @@ static void put_plain(console_line *line, tsv v) {
 }
 
 /// Node.js util.formatWithOptions for primitive arguments.
-static void format_args(console_line *line, const tsv *args, size_t count,
-                        const char *prefix) {
+static void format_args_with_json(console_line *line, const tsv *args,
+                                  size_t count, const char *prefix,
+                                  void (*object_json)(console_line *, tsv)) {
   size_t a = 0;
   if (count > 1 && is_str(args[0])) {
     tsstr *f = as_str(args[0]);
@@ -321,10 +322,6 @@ static void format_args(console_line *line, const tsv *args, size_t count,
         case 'c':
           put_units(line, f->units + last, i - 1 - last);
           arg = args[a++];
-          if (RT_LINKED(TSLLVM_LINK_OBJECTS) && is_plain_object(arg) &&
-              (c == 'd' || c == 'i' || c == 'f' || c == 'j'))
-            fatal("numeric or JSON console format substitution for an object "
-                  "is unsupported");
           if (is_bigint(arg) && (c == 's' || c == 'd' || c == 'i')) {
             put_bigint(line, arg);
           } else if (c == 's') {
@@ -341,7 +338,15 @@ static void format_args(console_line *line, const tsv *args, size_t count,
               put_str(line, text);
             }
           } else if (c == 'd') {
-            put_number(line, to_number(arg));
+            if (is_symbol(arg)) {
+              put_number(line, NAN);
+            } else {
+              tsv number = number_call(TSV_UNDEFINED, TSV_UNDEFINED, &arg, 1,
+                                       TSV_UNDEFINED);
+              if (number == TSV_EXCEPTION)
+                return;
+              put_number(line, to_d(number));
+            }
           } else if ((c == 'i' || c == 'f') && is_symbol(arg)) {
             put_number(line, NAN);
           } else if (c == 'i' || c == 'f') {
@@ -355,7 +360,13 @@ static void format_args(console_line *line, const tsv *args, size_t count,
             if (number || bigint)
               free(text);
           } else if (c == 'j') {
-            put_json(line, arg);
+            if (is_object(arg)) {
+              if (!object_json)
+                fatal("JSON console format substitution for an object is unsupported");
+              object_json(line, arg);
+            } else {
+              put_json(line, arg);
+            }
           } else if (c == 'o' || c == 'O') {
             if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
                 (is_proxy(arg) || is_plain_object(arg) ||
@@ -400,6 +411,11 @@ static void format_args(console_line *line, const tsv *args, size_t count,
         return;
     }
   }
+}
+
+static void format_args(console_line *line, const tsv *args, size_t count,
+                        const char *prefix) {
+  format_args_with_json(line, args, count, prefix, NULL);
 }
 
 static void format_console(console_line *line, enum ts_console_method method,

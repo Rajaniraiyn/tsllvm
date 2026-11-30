@@ -148,6 +148,12 @@ Implement Node ordering as eligibility transitions at the few boundaries where J
 
 Use one monotonic deadline heap inside the dispatcher, keyed by delay-group expiry and the oracle's group tie-break ID. Entries within a group retain their insertion order and start timestamps. Match delay conversion and warnings, sample one time per due batch, update group expiry and ID on deferral, and sample the interval callback's start for repeat scheduling. Admit one next callback at a time, carrying the timer list/batch cursor across the between-callback checkpoint. Match when the oracle picks the next candidate relative to that checkpoint. Retain a reference if cancellation can remove the selected timer, then test its live callback state before invocation. Do not precompute a flat FIFO of all callbacks that were initially due. Preserve handle refresh, clear, disposal, primitive conversion, and receiver semantics. An unobserved handle can share the registration's native storage. A timing wheel can replace the deadline index if it preserves group ordering and sampling and wins at measured cardinalities. Sleep to the earliest eligible deadline when there is no ready work and a liveness token remains. [Node lib/internal/timers.js:215–368, 426–447, 507–722](https://github.com/nodejs/node/blob/e9c277643b0249c50f6e6de5413be8a88ea11b6a/lib/internal/timers.js#L215-L722)
 
+Native functions can create Promise work through an ordinary exported or
+aliased value. A native call that does so may activate the existing dispatcher
+on first use. The executable entry drains that dispatcher after synchronous
+module evaluation if compiled code has not already drained it. Formatting and
+other synchronous utility entries do not activate the loop.
+
 ### Completion providers
 
 Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain and cancellation acknowledgement. The portable record carries operation identity and generation, result or error, and an owned resource or buffer association. No adapter invokes JS on a kernel or pool thread. The isolate stamps admission order during harvest. Global arrival order across unrelated requests is an input. Same-resource dependency and ordering required by the JS API belong in that adapter and survive batched syscalls. Never use wall-clock sorting to infer causality. Backpressure can pause submissions or stream demand. It cannot discard a Promise job or alter which JS callback ran.

@@ -146,6 +146,61 @@ static tsv load_node_os(void) {
   return module;
 }
 
+static tsv load_node_util(void) {
+  tsv module = new_builtin_module(BUILTIN_MODULE_util);
+  tsv inspect = get_property(module, ascii("inspect"));
+  tsv promisify = get_property(module, ascii("promisify"));
+  define(as_object(inspect), ascii("custom"), node_inspect_symbol(),
+         DATA_PROPERTY);
+  define(as_object(promisify), ascii("custom"), node_promisify_symbol(),
+         DATA_PROPERTY);
+  tsv types = tsllvm_rt_object_new();
+#define UTIL_TYPE(name)                                                        \
+  define(as_object(types), ascii(#name), native(node_util_##name, #name, 1),   \
+         DATA_PROPERTY);
+  UTIL_TYPE(isArgumentsObject)
+  UTIL_TYPE(isArrayBuffer)
+  UTIL_TYPE(isBigIntObject)
+  UTIL_TYPE(isBooleanObject)
+  UTIL_TYPE(isDate)
+  UTIL_TYPE(isGeneratorObject)
+  UTIL_TYPE(isMap)
+  UTIL_TYPE(isMapIterator)
+  UTIL_TYPE(isModuleNamespaceObject)
+  UTIL_TYPE(isNativeError)
+  UTIL_TYPE(isNumberObject)
+  UTIL_TYPE(isPromise)
+  UTIL_TYPE(isProxy)
+  UTIL_TYPE(isRegExp)
+  UTIL_TYPE(isSet)
+  UTIL_TYPE(isSetIterator)
+  UTIL_TYPE(isSharedArrayBuffer)
+  UTIL_TYPE(isStringObject)
+  UTIL_TYPE(isSymbolObject)
+  UTIL_TYPE(isWeakMap)
+  UTIL_TYPE(isWeakSet)
+  UTIL_TYPE(isAnyArrayBuffer)
+  UTIL_TYPE(isBoxedPrimitive)
+  UTIL_TYPE(isArrayBufferView)
+  UTIL_TYPE(isDataView)
+  UTIL_TYPE(isTypedArray)
+  UTIL_TYPE(isUint8Array)
+  UTIL_TYPE(isUint8ClampedArray)
+  UTIL_TYPE(isUint16Array)
+  UTIL_TYPE(isUint32Array)
+  UTIL_TYPE(isInt8Array)
+  UTIL_TYPE(isInt16Array)
+  UTIL_TYPE(isInt32Array)
+  UTIL_TYPE(isFloat16Array)
+  UTIL_TYPE(isFloat32Array)
+  UTIL_TYPE(isFloat64Array)
+  UTIL_TYPE(isBigInt64Array)
+  UTIL_TYPE(isBigUint64Array)
+#undef UTIL_TYPE
+  define(as_object(module), ascii("types"), types, DATA_PROPERTY);
+  return module;
+}
+
 #define BUILTIN_EXPORTS(owner, ...)                                            \
   static const char *const owner##_exports[] = {__VA_ARGS__};
 #include "tsllvm_intrinsics.def"
