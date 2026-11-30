@@ -53,6 +53,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
     unsigned requirement;
   } providers[] = {
       {"tsllvm_icu_locale_canonicalize", 2},
+      {"tsllvm_icu_locale_property", 2},
       {"tsllvm_icu_number_en_us", 4},
       {"tsllvm_icu_number_with_skeleton_en_us", 4},
       {"tsllvm_icu_collator_en_us", 8},

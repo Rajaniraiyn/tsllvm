@@ -217,6 +217,21 @@ struct IntlLocaleToStringLowering : RtPattern<dyn::IntlLocaleToStringOp> {
   }
 };
 
+struct IntlLocalePropertyLowering : RtPattern<dyn::IntlLocalePropertyOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlLocalePropertyOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto inspect = rt.declare(rw, "tsllvm_icu_locale_property", rt.i32(),
+                              {rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), inspect);
+    Value property = rt.constI32(rw, op.getLoc(), op.getProperty());
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_locale_property",
+                             rt.i64(), {provider, adaptor.getTag(), property}));
+    return success();
+  }
+};
+
 struct IntlSegmentOptionsLowering : RtPattern<dyn::IntlSegmentOptionsOp> {
   using RtPattern::RtPattern;
 

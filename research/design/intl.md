@@ -191,6 +191,13 @@ An immediate `new Intl.Locale(tag).toString()` shares that provider and
 keeps the Locale constructor's distinct errors. The tag is converted and
 validated before any arguments to `toString` run. The result is the
 canonical tag and no JavaScript Locale object needs to be allocated.
+Immediate reads of the Locale base name, subtags, and Unicode-keyword
+properties share the constructor validation and use ICU's parsed locale.
+The locale-only bundle is 382,240 bytes. Its shared timezone-type table
+adds 21,296 bytes, including alignment. ICU loads it while initializing
+all Unicode-keyword aliases, including calendars and numeric collation.
+The original service sizes above precede this requirement. Their profiles
+without DateTimeFormat also retain the table.
 [Node Locale constructor](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/builtins/builtins-intl.cc)
 
 ## Direct default NumberFormat expressions
@@ -290,7 +297,7 @@ the segment input expression, and input coercion precedes any `containing`
 arguments. Only the result record is materialized. Word granularity adds
 `isWordLike` based on the ICU rule status at the end boundary. The
 provider keeps break rules and dictionaries in a separate service profile.
-The en-US package occupies 4,226,320 bytes of data. It includes NFKC data
+The en-US package occupies 4,247,616 bytes of data. It includes NFKC data
 and Japanese phrase parameters because ICU's CJK dictionary initializes
 both even for an en-US word iterator.
 [Node Segments](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-segments.cc) ·

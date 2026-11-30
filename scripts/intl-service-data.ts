@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 
 import { assembleIcuData, dataFile, extractOracleData } from "./intl-oracle-data.ts";
 
-const commonAliases = ["metadata", "langInfo", "keyTypeData", "supplementalData"];
+const commonAliases = ["metadata", "langInfo", "keyTypeData", "supplementalData", "timezoneTypes"];
 const formatDefaults = ["numberingSystems"];
 const services = {
   number: {
@@ -17,7 +17,7 @@ const services = {
   },
   date: {
     trees: [".", "zone", "curr", "rbnf"],
-    common: [...formatDefaults, "dayPeriods", "metaZones", "timezoneTypes", "zoneinfo64", "windowsZones"],
+    common: [...formatDefaults, "dayPeriods", "metaZones", "zoneinfo64", "windowsZones"],
     available: (tag: string) => Intl.DateTimeFormat.supportedLocalesOf(tag, { localeMatcher: "lookup" }),
   },
   locale: {

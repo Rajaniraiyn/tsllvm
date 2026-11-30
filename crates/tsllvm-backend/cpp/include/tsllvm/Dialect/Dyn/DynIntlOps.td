@@ -80,6 +80,13 @@ def Dyn_IntlLocaleToStringOp : Dyn_Op<"intl.locale_to_string"> {
   let assemblyFormat = "$tag attr-dict";
 }
 
+def Dyn_IntlLocalePropertyOp : Dyn_Op<"intl.locale_property"> {
+  let summary = "Read a property of a fresh Intl.Locale with default options";
+  let arguments = (ins Dyn_ValueType:$tag, I32Attr:$property);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$tag `,` $property attr-dict";
+}
+
 def Dyn_IntlSegmentOptionsOp : Dyn_Op<"intl.segment_options"> {
   let summary = "Read and validate Intl.Segmenter constructor options";
   let arguments = (ins Dyn_ValueType:$options);

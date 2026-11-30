@@ -3,6 +3,9 @@
 
 typedef enum tsllvm_icu_locale_status (*intl_canonicalizer)(const uint16_t *,
                                                             uint32_t, char **);
+typedef enum tsllvm_icu_locale_status (*intl_locale_getter)(const uint16_t *,
+                                                            uint32_t, int32_t,
+                                                            char **);
 
 static bool unpaired_locale_unit(const tsstr *tag, uint32_t index) {
   uint16_t unit = tag->units[index];
@@ -39,22 +42,31 @@ static tsv invalid_locale_tag(tsstr *tag) {
   return TSV_EXCEPTION;
 }
 
-static tsv canonical_locale_name(intl_canonicalizer canonicalize, tsv value,
-                                 bool constructor) {
+static tsstr *locale_input(tsv value, bool constructor) {
   if (value == TSV_EXCEPTION)
-    return TSV_EXCEPTION;
+    return NULL;
   if (!is_str(value) && !is_object(value)) {
     type_error(constructor ? "First argument to Intl.Locale constructor can't "
                              "be empty or missing"
                            : "Language ID should be string or object.");
-    return TSV_EXCEPTION;
+    return NULL;
   }
   tsstr *tag = to_string(value);
   if (!tag)
-    return TSV_EXCEPTION;
-  if (constructor && tag->len == 0)
-    return range_error(
+    return NULL;
+  if (constructor && tag->len == 0) {
+    range_error(
         "First argument to Intl.Locale constructor can't be empty or missing");
+    return NULL;
+  }
+  return tag;
+}
+
+static tsv canonical_locale_name(intl_canonicalizer canonicalize, tsv value,
+                                 bool constructor) {
+  tsstr *tag = locale_input(value, constructor);
+  if (!tag)
+    return TSV_EXCEPTION;
 
   char *canonical = NULL;
   switch (canonicalize(tag->units, tag->len, &canonical)) {
@@ -75,6 +87,29 @@ static tsv canonical_locale_name(intl_canonicalizer canonicalize, tsv value,
 
 tsv tsllvm_rt_intl_locale_to_string(intl_canonicalizer canonicalize, tsv tag) {
   return canonical_locale_name(canonicalize, tag, true);
+}
+
+tsv tsllvm_rt_intl_locale_property(intl_locale_getter inspect, tsv value,
+                                   int32_t property) {
+  tsstr *tag = locale_input(value, true);
+  if (!tag)
+    return TSV_EXCEPTION;
+  char *text = NULL;
+  switch (inspect(tag->units, tag->len, property, &text)) {
+  case TSLLVM_ICU_LOCALE_INVALID:
+    return range_error("Incorrect locale information provided");
+  case TSLLVM_ICU_LOCALE_ERROR:
+    return range_error("ICU error");
+  case TSLLVM_ICU_LOCALE_OK:
+    break;
+  }
+  tsv result = TSV_UNDEFINED;
+  if (property == TSLLVM_LOCALE_NUMERIC)
+    result = text && strcmp(text, "true") == 0 ? TSV_TRUE : TSV_FALSE;
+  else if (text)
+    result = from_str(str_from_ascii(text, strlen(text)));
+  free(text);
+  return result;
 }
 
 typedef struct {
