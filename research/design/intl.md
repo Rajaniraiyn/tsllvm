@@ -334,6 +334,13 @@ Collator advertises the locales for its own service and negotiates `co`,
 unless an explicit prepared locale profile is selected. The pinned full
 profile contains 3,810,416 bytes of ICU data and 670 bytes of advertised
 locale metadata.
+Runtime Collator options are read in Node order after the locale list is
+canonicalized. Supported explicit options override the selected locale
+keywords. Search chooses the locale's ICU search tailoring. The provider
+represents the comparison configuration as an ICU locale ID with its
+effective settings. Collator's `compare` coerces both strings after
+construction. The `localeCompare` coercion precedes locale resolution.
+[Node Collator options](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-collator.cc#L292)
 [Node DateTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-date-time-format.cc) ·
 [Node environment updates](https://github.com/nodejs/node/blob/v26.13.1/src/node_env_var.cc)
 

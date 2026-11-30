@@ -409,6 +409,23 @@ impl FnGen<'_, '_, '_> {
                 "dyn.intl.number_at_locale {resolved}, {value}{attributes}"
             ))));
         }
+        if service == "Collator"
+            && arguments.len() > 1
+            && !iterators::has_spread(arguments)
+            && !(matches!(arguments.as_slice(), [locale, Argument::ObjectExpression(options)]
+                if default_en_us(std::slice::from_ref(locale))
+                    && intl_collator::collator_attributes(options).is_some())
+                && !self.intl_prototype_observable())
+        {
+            let args = self.call_arguments(arguments)?;
+            let resolved = self.resolve_collator_options(&args[0], &args[1], false);
+            let mut args = self.call_arguments(&call.arguments)?.into_iter();
+            let left = args.next().unwrap_or_else(|| self.undefined());
+            let right = args.next().unwrap_or_else(|| self.undefined());
+            return Ok(Some(self.checked_object_op(format!(
+                "dyn.intl.collator_at_locale {resolved}, {left}, {right}"
+            ))));
+        }
         if matches!(service, "NumberFormat" | "Collator" | "DateTimeFormat")
             && arguments.len() <= 1
             && !default_en_us(arguments)

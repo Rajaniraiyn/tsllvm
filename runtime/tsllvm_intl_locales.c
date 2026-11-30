@@ -246,18 +246,10 @@ tsv tsllvm_rt_intl_resolve_locale(intl_canonicalizer canonicalize,
 typedef int32_t (*intl_locale_support)(const char *);
 
 static bool supported_locale_options(tsv options, const char *method) {
-  if (options == TSV_UNDEFINED)
-    return true;
-  if (options == TSV_NULL) {
-    tsstr *message =
-        str_concat(ascii(method), ascii(" called on null or undefined"));
-    if (message)
-      throw_boxed_error(TYPE_ERROR, from_str(message));
-    return false;
-  }
-  tsv object = to_object(options);
-  return object != TSV_EXCEPTION &&
-         intl_validate_locale_matcher(object, method);
+  tsv object = intl_coerce_options(options, method);
+  return object == TSV_UNDEFINED ||
+         (object != TSV_EXCEPTION &&
+          intl_validate_locale_matcher(object, method));
 }
 
 static tsv supported_locales(intl_locale_support supports,

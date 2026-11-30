@@ -56,6 +56,14 @@ def Dyn_IntlCollatorAtLocaleOp : Dyn_Op<"intl.collator_at_locale"> {
   let assemblyFormat = "$locale `,` $left `,` $right attr-dict";
 }
 
+def Dyn_IntlCollatorOptionsOp : Dyn_Op<"intl.collator_options"> {
+  let summary = "Read options and resolve a native Collator configuration";
+  let arguments = (ins Dyn_ValueType:$locales, Dyn_ValueType:$options,
+                       UnitAttr:$locale_compare);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$locales `,` $options attr-dict";
+}
+
 def Dyn_IntlDatePrepareOp : Dyn_Op<"intl.date_prepare"> {
   let summary = "Initialize the host zone at a fresh DateTimeFormat constructor";
   let results = (outs Dyn_ValueType:$result);
