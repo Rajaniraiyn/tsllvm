@@ -27,8 +27,7 @@ static int32_t display_option(tsv object, const char *property,
   if (message)
     message = str_concat(message, ascii(property));
   if (message) {
-    tsllvm_rt_error_constructor(RANGE_ERROR);
-    tsllvm_rt_raise(make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED));
+    throw_boxed_error(RANGE_ERROR, from_str(message));
   }
   return -1;
 }
@@ -81,7 +80,7 @@ tsv tsllvm_rt_intl_display_name_en_us(intl_display_lookup_fn lookup_name,
   switch (lookup_name((int32_t)to_d(options), text->units, text->len, &units,
                       &length)) {
   case TSLLVM_DISPLAY_INVALID:
-    return string_range_error("invalid_argument");
+    return range_error("invalid_argument");
   case TSLLVM_DISPLAY_MISSING:
     return TSV_UNDEFINED;
   case TSLLVM_DISPLAY_ERROR:
