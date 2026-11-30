@@ -779,6 +779,7 @@ static const char *const error_names[ERROR_COUNT] = {
 #undef METHOD
 #undef CONSTRUCTOR
 #undef CONSOLE
+static tsv make_error_prepare_stack_trace(void);
 
 static tsv make_error(unsigned kind, tsv message, tsv options) {
   tsv value = object_new(error_prototypes[kind], TSV_HEAP_ERROR);
@@ -860,9 +861,25 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
     define(as_object(proto), key_constructor(), constructor,
            WRITABLE | CONFIGURABLE);
     define(as_object(constructor), key_prototype(), proto, 0);
-    if (!base)
+    if (!base) {
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#define ERROR_STATIC_METHOD(name, factory)                                     \
+  define(as_object(constructor), str_from_ascii(#name, sizeof(#name) - 1),     \
+         factory(), WRITABLE | CONFIGURABLE);
+#include "tsllvm_intrinsics.def"
+#undef ERROR_STATIC_METHOD
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
       define(as_object(constructor), key_stack_trace_limit(), from_d(10),
              WRITABLE | ENUMERABLE | CONFIGURABLE);
+    }
     error_prototypes[kind] = proto;
     error_constructors[kind] = constructor;
   }
