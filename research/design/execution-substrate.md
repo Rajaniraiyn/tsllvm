@@ -24,6 +24,12 @@ providers and worker ingress remain designs.
 [Host scheduler](../../runtime/tsllvm_async_host.c),
 [Timers](../../runtime/tsllvm_timers.c)
 
+`AsyncIterator.prototype[Symbol.asyncDispose]` looks up and calls `return`
+synchronously. It delivers the outcome through the shared Promise reaction
+dispatcher. Node v26.13.1 supplies a single explicit `undefined` argument.
+Preserve that call shape for the pinned oracle because `arguments.length`
+can observe it. [V8 iterator builtin](https://github.com/nodejs/node/blob/e9c277643b0249c50f6e6de5413be8a88ea11b6a/deps/v8/src/builtins/iterator.tq) · [ECMA-262 async disposal](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-%asynciteratorprototype%-%symbol.asyncdispose%)
+
 ## 1. What is observable
 
 Define the observable trace for a fixed program, host configuration, and external input history. It includes values and identities returned to JS, mutations visible to later JS, calls to user code (including getters, proxies, hooks and synchronous reentry), I/O and other effects outside the process, errors and diagnostics, and exit status. Reading a clock or other host state is an input observation at a particular point in the trace. Async identities, resource types, context, and logical stacks are observable where APIs expose them. Native addresses, allocator traffic, queue layout, and the number of indirect branches are implementation choices unless surfaced by such an API. Node's elapsed-time and OS races admit multiple traces. Preserve defined ordering and the pinned oracle's reproducible choices conditional on readiness, clock samples, and module mode. A faster executable can reach a deadline or external event at a different time. Compare those races against their constraints, with controlled inputs wherever possible.

@@ -15,7 +15,7 @@ typedef struct {
 } tsasync_generator;
 
 static tsv async_generator_prototype, async_generator_function_prototype,
-    async_iterator_prototype, async_generator_function_constructor;
+    async_generator_function_constructor;
 static tsv make_async_generator_function_constructor(tsv prototype);
 
 static tsasync_generator *generator_from_frame(tsresume_frame *frame) {
@@ -156,16 +156,10 @@ PROMISE_NATIVE(async_generator_throw) {
   return request_async_generator(receiver, RESUME_THROW,
                                  tsllvm_rt_arg(args, count, 0));
 }
-PROMISE_NATIVE(async_iterator_identity) { return receiver; }
-
 static void init_async_generator(void) {
   if (async_generator_prototype)
     return;
-  init_promise();
-  async_iterator_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
-  define(as_object(async_iterator_prototype), well_known_asyncIterator(),
-         native(async_iterator_identity, "[Symbol.asyncIterator]", 0),
-         WRITABLE | CONFIGURABLE);
+  init_async_iterator_prototype();
   async_generator_prototype =
       object_new(async_iterator_prototype, TSV_HEAP_OBJECT);
   async_generator_function_prototype =
