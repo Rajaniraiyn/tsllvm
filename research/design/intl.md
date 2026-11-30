@@ -313,7 +313,9 @@ until ICU formats them. Its patterns are in the common locale resources of
 the numeric package and the ListFormat body links separately. The frontend
 evaluates the constructor arguments and then reads localeMatcher, type and
 style in order before it evaluates the format arguments. DisplayNames uses
-the same native string-option reader.
+the same native string-option reader. `formatToParts` reads ICU's ordered
+list field positions and materializes the result array and part objects.
+Empty elements make no part and stay included in the surrounding literals.
 [ECMA-402 StringListFromIterable](https://tc39.es/ecma402/#sec-stringlistfromiterable) ·
 [Node ListFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-list-format.cc)
 
