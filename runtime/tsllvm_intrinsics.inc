@@ -239,7 +239,8 @@ tsv tsllvm_rt_realm_global(void) {
   if (!realm_global) {
     init_intrinsics();
     if (current_realm() != &primary_realm) {
-      active_realm->state_intrinsics = heap_alloc(sizeof primary_intrinsics);
+      active_realm->state_intrinsics =
+          heap_alloc_layout(sizeof primary_intrinsics, HEAP_LEAF);
       memset(active_realm->state_intrinsics, 0, sizeof primary_intrinsics);
     }
     tsv console = realm_keeps(TSLLVM_REALM_console) ? materialize_console() : 0;

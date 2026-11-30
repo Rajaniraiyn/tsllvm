@@ -3,7 +3,7 @@
 #include "tsllvm_heap_trace.h"
 
 enum { HEAP_MARKED = 0x80 };
-_Static_assert((unsigned)HEAP_PROXY < HEAP_MARKED,
+_Static_assert((unsigned)HEAP_SYMBOL_REGISTRY < HEAP_MARKED,
                "heap layout must fit the side byte");
 
 typedef struct {
@@ -55,7 +55,10 @@ static void heap_mark_properties(tsheap_marker *marker, const tsobject *obj) {
   if (obj->has_wrapped)
     heap_mark_boxed(marker, obj->wrapped);
   heap_mark_raw(marker, obj->private_elements);
-  heap_mark_raw(marker, p->watchpoints);
+  for (const tswatchlink *link = p->watchpoints; link; link = link->next) {
+    heap_mark_raw(marker, link);
+    heap_mark_raw(marker, link->point->key);
+  }
   heap_mark_raw(marker, p->slots);
   heap_mark_raw(marker, p->dictionary);
   heap_mark_raw(marker, p->dictionary_indices);
@@ -92,6 +95,7 @@ static void heap_mark_accessor(tsheap_marker *marker, const tsaccessor *pair) {
   heap_mark_boxed(marker, pair->set);
 }
 
+#include "tsllvm_heap_static.c"
 #include "tsllvm_heap_weak.c"
 
 static void heap_mark_iterator_record(tsheap_marker *marker,
@@ -276,10 +280,19 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_boxed(marker, proxy->handler);
     break;
   }
+  case HEAP_SYMBOL_REGISTRY: {
+    const symbol_registry_entry *entry = base;
+    heap_mark_raw(marker, entry->next);
+    heap_mark_raw(marker, entry->name);
+    heap_mark_boxed(marker, entry->symbol);
+    break;
+  }
   }
 }
 
 static void heap_mark_closure(tsheap_marker *marker) {
+  heap_mark_static_roots(marker);
+  heap_mark_builtin_modules(marker);
   // Inline caches refer to stable shape IDs even after their last receiver
   // dies. The transition tree owns the descriptors and their keys.
   heap_mark_raw(marker, empty_shape.transitions);

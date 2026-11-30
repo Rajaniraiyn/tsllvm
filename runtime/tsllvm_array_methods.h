@@ -907,7 +907,8 @@ static tsarray_intrinsic *realm_array_intrinsics(void) {
 
 static void install_array_intrinsics(void) {
   if (current_realm() != &primary_realm) {
-    active_realm->array_methods = heap_alloc(sizeof primary_array_intrinsics);
+    active_realm->array_methods =
+        heap_alloc_layout(sizeof primary_array_intrinsics, HEAP_LEAF);
     for (unsigned i = 0; i < ARRAY_INTR_COUNT; ++i) {
       const tsarray_intrinsic *original = &primary_array_intrinsics[i];
       active_realm->array_methods[i] = (tsarray_intrinsic){
@@ -983,8 +984,9 @@ tsv tsllvm_rt_array_invoke(tsv callee, tsv receiver, const tsv *args,
 }
 
 tsv tsllvm_rt_array_constructor(void) {
-  if (!array_constructor) {
+  if (!array_constructor)
     init_intrinsics();
+  if (!array_constructor) {
     array_prototype = array_new(object_prototype, 0);
     array_constructor = native(array_call, "Array", 1);
     init_function(array_constructor);

@@ -40,7 +40,9 @@ static tsv link_builtin_exports(tsbuiltin_module *module) {
   }
   if (module->cells)
     return TSV_UNDEFINED;
-  module->cells = heap_alloc(module->count * sizeof *module->cells);
+  module->cells =
+      heap_alloc_layout(module->count * sizeof *module->cells, HEAP_LEAF);
+  memset(module->cells, 0, module->count * sizeof *module->cells);
   for (size_t i = 0; i < module->count; ++i)
     module->cells[i] =
         (tsbuiltin_export){ascii(module->names[i]), TSV_UNDEFINED};
@@ -99,19 +101,21 @@ static tsv load_node_module(void) {
 // Zero returns the original CommonJS value, UINT64_MAX instantiates the ESM
 // facade and positive indices read its live cells.
 #define BUILTIN_MODULE(name, load, mode)                                       \
+  static tsbuiltin_module builtin_module_##name = {                            \
+      .id = BUILTIN_MODULE_##name,                                             \
+      .names = name##_exports,                                                 \
+      .count = sizeof name##_exports / sizeof *name##_exports};                \
   tsv tsllvm_rt_builtin_##name(uint64_t slot) {                                \
-    static tsbuiltin_module module = {.id = BUILTIN_MODULE_##name,             \
-                                      .names = name##_exports,                 \
-                                      .count = sizeof name##_exports /         \
-                                               sizeof *name##_exports};        \
-    if (!module.object)                                                        \
-      module.object = load();                                                  \
+    tsbuiltin_module *module = &builtin_module_##name;                         \
+    if (!module->object)                                                       \
+      module->object = load();                                                 \
     if (!slot)                                                                 \
-      return module.object;                                                    \
+      return module->object;                                                   \
     if (slot == UINT64_MAX)                                                    \
-      return link_builtin_exports(&module);                                    \
-    return module.cells && slot <= module.count ? module.cells[slot - 1].value \
-                                                : TSV_UNDEFINED;               \
+      return link_builtin_exports(module);                                     \
+    return module->cells && slot <= module->count                              \
+               ? module->cells[slot - 1].value                                 \
+               : TSV_UNDEFINED;                                                \
   }
 #include "tsllvm_intrinsics.def"
 #undef BUILTIN_MODULE

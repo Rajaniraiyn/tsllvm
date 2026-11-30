@@ -26,12 +26,8 @@ static tsstr *symbol_description_string(tsstr *symbol) {
 }
 
 #define WELL_KNOWN(name)                                                       \
-  static tsstr *well_known_##name(void) {                                      \
-    static tsstr *symbol;                                                      \
-    if (!symbol)                                                               \
-      symbol = new_symbol(ascii("Symbol." #name));                             \
-    return symbol;                                                             \
-  }
+  STATIC_STRING_VALUE(well_known_##name, TSV_HEAP_SYMBOL,                       \
+                      SYMBOL_HAS_DESCRIPTION, "Symbol." #name)
 #define CONSOLE(js_name, method, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
 #define METHOD(owner, name, arity, handler, effects)
@@ -76,7 +72,8 @@ static tsv symbol_for(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tsstr *key = new_symbol(name);
   key->header.shape_id |= SYMBOL_REGISTERED;
   tsv symbol = from_key(key);
-  symbol_registry_entry *entry = heap_alloc(sizeof *entry);
+  symbol_registry_entry *entry =
+      heap_alloc_layout(sizeof *entry, HEAP_SYMBOL_REGISTRY);
   *entry = (symbol_registry_entry){symbol_registry, name, symbol};
   symbol_registry = entry;
   return symbol;

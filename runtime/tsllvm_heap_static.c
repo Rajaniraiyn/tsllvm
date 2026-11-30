@@ -1,0 +1,112 @@
+// The realm keeps these identities even if the corresponding property is
+// replaced or deleted. Their storage is independent of the active JS frames.
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+
+static void heap_mark_realm_tsv(tsheap_marker *marker, const void *storage,
+                                size_t bytes) {
+  const tsv *values = storage;
+  for (size_t i = 0; i < bytes / sizeof *values; ++i)
+    heap_mark_boxed(marker, values[i]);
+}
+
+static void heap_mark_realm_tswatchpoint(tsheap_marker *marker,
+                                         const void *storage, size_t bytes) {
+  const tswatchpoint *points = storage;
+  for (size_t i = 0; i < bytes / sizeof *points; ++i)
+    heap_mark_raw(marker, points[i].key);
+}
+
+static void heap_mark_realm(tsheap_marker *marker, const tsrealm *realm,
+                            const tsintrinsic *methods,
+                            const tsarray_intrinsic *array_methods) {
+#define REALM_FIELD(type, name, suffix)                                        \
+  heap_mark_realm_##type(marker,                                               \
+                         realm == &primary_realm ? &primary_##name             \
+                                                 : &realm->state_##name,       \
+                         sizeof primary_##name);
+#include "tsllvm_realm_state.def"
+#undef REALM_FIELD
+  if (methods)
+    for (size_t i = 0; i < INTRINSIC_COUNT; ++i) {
+      heap_mark_boxed(marker, methods[i].function);
+      heap_mark_raw(marker, methods[i].slot.key);
+    }
+  if (array_methods)
+    for (size_t i = 0; i < ARRAY_INTR_COUNT; ++i) {
+      heap_mark_boxed(marker, array_methods[i].method.value);
+      heap_mark_raw(marker, array_methods[i].lookup.key);
+    }
+  heap_mark_raw(marker, realm->state_intrinsics);
+  heap_mark_raw(marker, realm->array_methods);
+  for (const tsrealm_lexical *lexical = realm->lexicals; lexical;
+       lexical = lexical->next) {
+    heap_mark_raw(marker, lexical);
+    heap_mark_raw(marker, lexical->name);
+    heap_mark_boxed(marker, lexical->value);
+  }
+}
+
+static void heap_mark_static_roots(tsheap_marker *marker) {
+  heap_mark_realm(marker, &primary_realm, primary_intrinsics,
+                  primary_array_intrinsics);
+  if (RT_LINKED(TSLLVM_LINK_REALMS))
+    for (const tsrealm *realm = primary_realm.next; realm; realm = realm->next)
+      heap_mark_realm(marker, realm, realm->state_intrinsics,
+                      realm->array_methods);
+
+  static const tsv *const host_slots[] = {
+      &timeout_prototype,
+      &immediate_prototype,
+      &host_process,
+      &ffi_library_proto,
+#define CONSTRUCTOR(name, arity, call, construct, effects)
+#define TIMER_FUNCTION(name, arity, entry) &original_##name,
+#include "tsllvm_intrinsics.def"
+#undef TIMER_FUNCTION
+#undef CONSTRUCTOR
+  };
+  for (size_t i = 0; i < sizeof host_slots / sizeof *host_slots; ++i)
+    heap_mark_boxed(marker, *host_slots[i]);
+  heap_mark_raw(marker, node_error_brand_symbol);
+  for (const tscompiled_script *script = test262_scripts; script;
+       script = script->next) {
+    heap_mark_raw(marker, script);
+    heap_mark_raw(marker, script->source);
+  }
+  heap_mark_raw(marker, symbol_registry);
+  for (const console_count *count = console_counts; count; count = count->next)
+    heap_mark_raw(marker, count->label);
+  for (const count_warning *warning = warning_head; warning;
+       warning = warning->next)
+    heap_mark_raw(marker, warning->label);
+}
+
+static void heap_mark_builtin_module(tsheap_marker *marker,
+                                     const tsbuiltin_module *module) {
+  heap_mark_boxed(marker, module->object);
+  heap_mark_boxed(marker, module->error);
+  if (module->cells) {
+    heap_mark_raw(marker, module->cells);
+    for (size_t i = 0; i < module->count; ++i) {
+      heap_mark_raw(marker, module->cells[i].key);
+      heap_mark_boxed(marker, module->cells[i].value);
+    }
+  }
+}
+
+static void heap_mark_builtin_modules(tsheap_marker *marker) {
+#define CONSTRUCTOR(name, arity, call, construct, effects)
+#define BUILTIN_MODULE(name, load, mode)                                       \
+  heap_mark_builtin_module(marker, &builtin_module_##name);
+#include "tsllvm_intrinsics.def"
+#undef BUILTIN_MODULE
+#undef CONSTRUCTOR
+}
+
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSOLE
