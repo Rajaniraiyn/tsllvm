@@ -1,6 +1,6 @@
 # Design drift audit
 
-This audit compares main at `a6e5679` with the design files reintroduced in
+This audit compares main at `6771cd5` with the design files reintroduced in
 [#78](https://github.com/Rajaniraiyn/tsllvm/pull/78). The [synthesis](00-synthesis.md#implementation-on-main) records current
 implementation contracts. The [measurement record](measurements.md) links
 the conformance and performance results.
@@ -44,6 +44,14 @@ the conformance and performance results.
   [#87](https://github.com/Rajaniraiyn/tsllvm/pull/87),
   [#102](https://github.com/Rajaniraiyn/tsllvm/pull/102),
   [#104](https://github.com/Rajaniraiyn/tsllvm/pull/104)
+- Path and stack selection now govern which CI jobs run. The compiler cache
+  independently keys packages on build-input blobs and runner identity.
+  The planner follows declared PR bases, so the coordinator still checks
+  that the tested top contains every lower head, especially after a lower
+  branch is pushed.
+  [#118](https://github.com/Rajaniraiyn/tsllvm/pull/118),
+  [stack ancestry review](https://github.com/Rajaniraiyn/tsllvm/pull/118#issuecomment-7283063521),
+  [#128](https://github.com/Rajaniraiyn/tsllvm/pull/128)
 
 ## Mistakes to fix
 
@@ -95,16 +103,10 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   install mechanism and reachability boundary.
   [#112 review](https://github.com/Rajaniraiyn/tsllvm/pull/112#issuecomment-7282217096),
   [#139](https://github.com/Rajaniraiyn/tsllvm/pull/139)
-- CI job selection governs what runs. Artifact caching governs how a
-  selected job obtains a compiler. The full-run ratchet uses the tested
-  revision's reports. Selecting jobs against the stack base and verifying
-  that the tested top contains all current lower heads are distinct checks.
-  The proposed planner follows declared PR bases. The coordinator must
-  still verify ancestry before relying on the top's check, especially after
-  a lower branch is pushed. [#106](https://github.com/Rajaniraiyn/tsllvm/pull/106),
-  [#115](https://github.com/Rajaniraiyn/tsllvm/pull/115),
-  [#118 review](https://github.com/Rajaniraiyn/tsllvm/pull/118#issuecomment-7283063521),
-  [#128](https://github.com/Rajaniraiyn/tsllvm/pull/128)
+- The full-run ratchet uses the tested revision's reports and can build on
+  the merged CI planner and compiler cache.
+  [#106](https://github.com/Rajaniraiyn/tsllvm/pull/106),
+  [#115](https://github.com/Rajaniraiyn/tsllvm/pull/115)
 
 - The hot-path stack uses guarded dense elements, ordinary own data slots,
   and checked argument loads. The GC stack reads the same object and
