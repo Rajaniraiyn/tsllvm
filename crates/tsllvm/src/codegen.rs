@@ -286,7 +286,7 @@ impl Module<'_, '_> {
         let commonjs = self.is_commonjs();
         let takes_self = direct.is_none() && (info.uses_self() || (commonjs && idx != 0));
         let takes_new_target =
-            direct.is_none() && info.class.new_target && !info.lexical_function();
+            idx != 0 && direct.is_none() && info.class.new_target && !info.lexical_function();
         let takes_receiver = info.takes_receiver();
         let sloppy_receiver = takes_receiver && !self.is_strict(idx);
         let mut signature = Vec::new();
@@ -347,6 +347,9 @@ impl Module<'_, '_> {
         }
         if sloppy_receiver {
             g.line("%receiver = dyn.realm.sloppy_receiver %receiver_raw".into());
+        }
+        if idx == 0 && direct.is_none() && info.class.new_target {
+            g.line("%new_target = dyn.undefined".into());
         }
         if idx == 0
             && self.linked.is_none()
@@ -965,6 +968,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn write_named_binding(&mut self, sym: SymbolId, id: &IdentifierReference<'_>, value: &str) {
+        if !self.strict() && self.borrowed_self_name(sym) {
+            return;
+        }
         if self.binding_may_have_tdz(sym) {
             let cur = self.load_binding(sym);
             self.check_init(
@@ -1026,10 +1032,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 && self.m.fns[target].node.span() == function.span
             {
                 let v = self.make_closure(target, "");
-                if let Some(name) = self.eval_global_name(sym) {
+                let storage = self
+                    .m
+                    .eval_entry
+                    .as_ref()
+                    .and_then(|entry| entry.direct.as_ref())
+                    .and_then(|direct| direct.hoist_targets.get(&sym))
+                    .copied()
+                    .unwrap_or(sym);
+                if let Some(name) = self.eval_global_name(storage) {
                     self.define_eval_global(&name, Some(&v));
                 } else {
-                    self.store_binding(sym, &v);
+                    self.store_binding(storage, &v);
                 }
             }
         }

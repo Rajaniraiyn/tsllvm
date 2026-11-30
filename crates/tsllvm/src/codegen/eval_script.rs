@@ -13,6 +13,7 @@ pub(super) struct EvalEntry {
     pub(super) realm_variables: bool,
     pub(super) direct: Option<direct_eval::DirectEntry>,
     inherited_directive: bool,
+    commonjs_environment: bool,
 }
 
 pub(crate) fn references_eval(program: &Program<'_>, scoping: &Scoping) -> bool {
@@ -88,6 +89,24 @@ fn duplicate_parameters<'a>(program: &'a Program<'a>, offsets: [u32; 2]) -> bool
     formals.found
 }
 
+fn contains_direct_eval<'a>(program: &'a Program<'a>) -> bool {
+    struct Calls(bool);
+
+    impl<'a> Visit<'a> for Calls {
+        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+            self.0 |= !call.optional
+                && matches!(unwrap(&call.callee), Expression::Identifier(id) if id.name == "eval");
+            if !self.0 {
+                walk::walk_call_expression(self, call);
+            }
+        }
+    }
+
+    let mut calls = Calls(false);
+    calls.visit_program(program);
+    calls.0
+}
+
 impl Module<'_, '_> {
     pub(super) fn is_realm_variable(&self, symbol: SymbolId) -> bool {
         (self.eval_entry.is_some() || self.exposes_script_bindings())
@@ -98,25 +117,41 @@ impl Module<'_, '_> {
     }
 
     fn realm_declarations(&self) -> Vec<(SymbolId, bool)> {
+        let catch_functions: HashMap<_, _> = self
+            .eval_entry
+            .as_ref()
+            .and_then(|entry| entry.direct.as_ref())
+            .into_iter()
+            .flat_map(|direct| &direct.hoist_targets)
+            .filter_map(|(symbol, &slot)| {
+                self.closures
+                    .declarations
+                    .get(symbol)
+                    .map(|&function| (slot, function))
+            })
+            .collect();
         let mut declarations: Vec<_> = self
             .bindings
             .keys()
             .copied()
             .filter(|&symbol| self.is_realm_variable(symbol))
-            .map(|symbol| (symbol, self.closures.declarations.contains_key(&symbol)))
+            .map(|symbol| {
+                let function = self
+                    .closures
+                    .declarations
+                    .get(&symbol)
+                    .or_else(|| catch_functions.get(&symbol));
+                let position = function.map_or(symbol.index(), |&function| {
+                    self.fns[function].node.span().start as usize
+                });
+                (symbol, function.is_some(), position)
+            })
             .collect();
-        declarations.sort_unstable_by_key(|&(symbol, function)| {
-            let position = if function {
-                self.fns[self.closures.declarations[&symbol]]
-                    .node
-                    .span()
-                    .start as usize
-            } else {
-                symbol.index()
-            };
-            (!function, position)
-        });
+        declarations.sort_unstable_by_key(|&(_, function, position)| (!function, position));
         declarations
+            .into_iter()
+            .map(|(symbol, function, _)| (symbol, function))
+            .collect()
     }
 
     pub(super) fn eval_reference(&self, expression: &Expression<'_>, depth: usize) -> bool {
@@ -322,7 +357,7 @@ impl FnGen<'_, '_, '_> {
         if !self.m.eval_reference(&call.callee, 0) {
             return Ok(None);
         }
-        let Some(Some(units)) = self.static_string(argument, 0) else {
+        let Some(Some(units)) = self.m.string_candidate(argument, 0) else {
             return Ok(None);
         };
         let direct = self.m.direct_eval_sites.get(&call.span.start);
@@ -331,6 +366,7 @@ impl FnGen<'_, '_, '_> {
         };
         let same = self.matches_eval(value);
         let same = self.truthy(&same);
+        let same = self.guard_static_values(same, &[Some(units)], args);
         self.guarded_value(
             &same,
             |g| g.compile_eval_script(&source, call.span, direct),
@@ -414,12 +450,47 @@ impl FnGen<'_, '_, '_> {
                 return self.eval_syntax_error(&message, source, token, context, span);
             }
         }
+        let unresolved = semantic.semantic.scoping().root_unresolved_references();
+        if syntax
+            .as_ref()
+            .is_some_and(direct_eval::EvalSyntax::uses_wrapper_arguments)
+            && unresolved.contains_key("arguments")
+            && !direct.is_some_and(|site| site.has_lexical_binding("arguments"))
+        {
+            return unsupported(span, "CommonJS wrapper arguments in direct eval");
+        }
+        let commonjs_environment = direct.is_some()
+            && (self.m.is_commonjs()
+                || self.m.commonjs_goal
+                || self
+                    .m
+                    .eval_entry
+                    .as_ref()
+                    .is_some_and(|entry| entry.commonjs_environment));
+        if let Some(site) = direct.filter(|_| commonjs_environment) {
+            for &name in commonjs::PARAMS.iter().chain(&["require", "module"]) {
+                if unresolved.contains_key(name) && !site.has_lexical_binding(name) {
+                    return unsupported(
+                        span,
+                        &format!("CommonJS wrapper binding `{name}` in direct eval"),
+                    );
+                }
+            }
+        }
         let mut scoping = semantic.semantic.into_scoping();
         let mut legacy = annex_b::prepare(&parsed.program, &scoping);
-        let realm_variables = direct.is_none() || (self.idx == 0 && self.m.script_goal);
+        let realm_variables = direct.is_none()
+            || (self.idx == 0
+                && (self.m.script_goal
+                    || self
+                        .m
+                        .eval_entry
+                        .as_ref()
+                        .is_some_and(|entry| entry.realm_variables)));
         let mut entry = EvalEntry {
             realm_variables,
             inherited_directive,
+            commonjs_environment,
             ..EvalEntry::default()
         };
         if let Some(direct) = direct {
@@ -433,6 +504,7 @@ impl FnGen<'_, '_, '_> {
                 span,
                 realm_variables,
                 &syntax.as_ref().unwrap().private_names,
+                contains_direct_eval(&parsed.program),
             )?
             else {
                 return Ok(self.undefined());
@@ -487,19 +559,12 @@ impl FnGen<'_, '_, '_> {
         })?;
 
         let symbol = &module.fns[0].symbol;
-        let (operands, types) = module
-            .eval_entry
-            .as_ref()
-            .unwrap()
-            .direct
-            .as_ref()
-            .map_or_else(
-                || (vec![], vec![]),
-                |direct| direct.operands(&module.fns[0], self),
-            );
-        if let Some(direct) = module.eval_entry.as_ref().unwrap().direct.as_ref() {
-            direct.connect_bindings(module.function_base, self);
-        }
+        let (operands, types) =
+            if let Some(direct) = module.eval_entry.as_ref().unwrap().direct.as_ref() {
+                direct.operands(&module.fns[0], self, module.function_base, site)?
+            } else {
+                (vec![], vec![])
+            };
         let value = self.op(format!(
             "func.call @{symbol}({}) : ({}) -> !dyn.value",
             operands.join(", "),

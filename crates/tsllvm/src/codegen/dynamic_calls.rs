@@ -133,7 +133,7 @@ impl Target {
                 }
                 _ => None,
             },
-            Self::Constructor(_) => g.constructor_parts(values.to_vec(), span)?,
+            Self::Constructor(_) => g.constructor_parts(values, span)?,
         };
         Ok(parts.map(|(parameters, body)| CompiledSource {
             target: self,
@@ -171,6 +171,48 @@ impl Module<'_, '_> {
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn matches_static_values(
+        &mut self,
+        values: &[Option<Vec<u16>>],
+        arguments: &[String],
+    ) -> Option<String> {
+        let mut condition = None;
+        for (units, actual) in values.iter().zip(arguments) {
+            let expected = if let Some(units) = units {
+                let text = String::from_utf16(units).expect("dynamic source is already decoded");
+                if self
+                    .constant_strings
+                    .get(actual)
+                    .is_some_and(|value| *value == text.as_bytes())
+                {
+                    continue;
+                }
+                self.string(text.as_bytes())
+            } else {
+                self.undefined()
+            };
+            let same = self.binary("seq", actual, &expected);
+            let same = self.truthy(&same);
+            condition = Some(condition.map_or(same.clone(), |previous| {
+                self.op(format!("arith.andi {previous}, {same} : i1"))
+            }));
+        }
+        condition
+    }
+
+    pub(super) fn guard_static_values(
+        &mut self,
+        callee: String,
+        values: &[Option<Vec<u16>>],
+        arguments: &[String],
+    ) -> String {
+        if let Some(arguments) = self.matches_static_values(values, arguments) {
+            self.op(format!("arith.andi {callee}, {arguments} : i1"))
+        } else {
+            callee
+        }
+    }
+
     fn matches_static_arguments(
         &mut self,
         values: &[Option<Vec<u16>>],
@@ -265,7 +307,10 @@ impl FnGen<'_, '_, '_> {
         );
         let same_method = self.truthy(&same_method);
         let same_target = target.identity(self, receiver);
-        let same = self.op(format!("arith.andi {same_method}, {same_target} : i1"));
+        let mut same = self.op(format!("arith.andi {same_method}, {same_target} : i1"));
+        if !is_apply {
+            same = self.guard_static_values(same, &values, &arguments[1..]);
+        }
         self.guarded_value(
             &same,
             |g| {
