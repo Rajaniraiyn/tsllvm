@@ -92,3 +92,17 @@ tsv tsllvm_rt_intl_number_with_skeleton_en_us(
     intl_number_skeleton_format format, const char *skeleton, tsv input) {
   return format_intl_number(NULL, format, skeleton, input);
 }
+
+tsv tsllvm_rt_intl_number_at_locale(intl_number_skeleton_format format,
+                                    tsv locale, tsv input) {
+  tsstr *tag = as_str(locale);
+  char *ascii_tag = malloc((size_t)tag->len + 1);
+  if (!ascii_tag)
+    return range_error("ICU error");
+  for (uint32_t i = 0; i < tag->len; ++i)
+    ascii_tag[i] = (char)tag->units[i];
+  ascii_tag[tag->len] = 0;
+  tsv result = format_intl_number(NULL, format, ascii_tag, input);
+  free(ascii_tag);
+  return result;
+}

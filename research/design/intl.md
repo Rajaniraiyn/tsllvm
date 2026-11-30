@@ -212,6 +212,18 @@ paths compute the ICU skeleton from the selected style, currency,
 display and accounting options. The C runtime shares the exact
 mathematical-value coercion with the default decimal path.
 
+The optionless direct NumberFormat path also accepts dynamic locale lists.
+The number data object advertises its exact locale set separately from
+ICU fallback resources. The full set is generated against the pinned Node
+oracle. The constructor canonicalizes the entire request list and selects a
+locale with the shared prefix lookup before it evaluates any format
+arguments. The full profile follows Node's ICU host fallback and validates
+only the NumberFormat numbering-system extension. Restricted profiles
+match against the advertised set and choose a supported default.
+The full advertised set adds a 5,656-byte ELF section.
+[Node NumberFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-number-format.cc) ·
+[Node locale matching](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/intl-objects.cc)
+
 The Number and Collator adapters also serve explicit en-US locale methods
 on primitive literals. This path requires a linked source graph in which
 the respective prototype cannot be obtained or replaced. The proof treats

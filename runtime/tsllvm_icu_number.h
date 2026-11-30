@@ -25,4 +25,8 @@ uint16_t *tsllvm_icu_number_with_skeleton_en_us(const char *skeleton,
                                                 const char *decimal,
                                                 int32_t size, int32_t *length);
 
+uint16_t *tsllvm_icu_number_at_locale(const char *locale, double value,
+                                      const char *decimal, int32_t size,
+                                      int32_t *length);
+
 #endif

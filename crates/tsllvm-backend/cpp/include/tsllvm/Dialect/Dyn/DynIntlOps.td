@@ -18,6 +18,20 @@ def Dyn_IntlNumberEnUSOp : Dyn_Op<"intl.number_en_us"> {
   let assemblyFormat = "$value attr-dict";
 }
 
+def Dyn_IntlResolveNumberLocaleOp : Dyn_Op<"intl.resolve_number_locale"> {
+  let summary = "Canonicalize and resolve locales for a default NumberFormat";
+  let arguments = (ins Dyn_ValueType:$locales);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$locales attr-dict";
+}
+
+def Dyn_IntlNumberAtLocaleOp : Dyn_Op<"intl.number_at_locale"> {
+  let summary = "Format a mathematical value using a resolved native locale";
+  let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$value);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$locale `,` $value attr-dict";
+}
+
 def Dyn_IntlCollatorEnUSOp : Dyn_Op<"intl.collator_en_us"> {
   let summary = "Compare string coercions with default en-US Collator";
   let arguments = (ins Dyn_ValueType:$left, Dyn_ValueType:$right);
