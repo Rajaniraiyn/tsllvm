@@ -292,6 +292,18 @@ fn syntax_message(
         "A rest parameter must be last in a parameter list" => {
             "Rest parameter must be last formal parameter"
         }
+        "Cannot use `yield` as an identifier in a generator context"
+            if context == SyntaxContext::Parameters =>
+        {
+            "Unexpected identifier 'yield'"
+        }
+        "Cannot use `await` as an identifier in an async context" => "Unexpected reserved word",
+        "yield expression not allowed in formal parameter" => {
+            "Yield expression not allowed in formal parameter"
+        }
+        "await expression not allowed in formal parameter" => {
+            "Illegal await-expression in formal parameters of async function"
+        }
         "'with' statements are not allowed" => "Strict mode code may not include a with statement",
         "'import statement' declaration can only be used at the top level of a module" => {
             "Cannot use import statement outside a module"

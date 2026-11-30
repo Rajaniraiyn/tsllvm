@@ -56,6 +56,26 @@ try {
 } catch (error) {
   console.log(error.name, error.message);
 }
+try {
+  Generator("yield", "");
+} catch (error) {
+  console.log(error.name, error.message);
+}
+try {
+  Generator("a = yield 1", "");
+} catch (error) {
+  console.log(error.name, error.message);
+}
+try {
+  AsyncGenerator("await", "");
+} catch (error) {
+  console.log(error.name, error.message);
+}
+try {
+  Async("a = await 1", "");
+} catch (error) {
+  console.log(error.name, error.message);
+}
 
 async function verifyAsync() {
   console.log(await run(40), await Async()());

@@ -15,6 +15,10 @@
 // CHECK: %[[AG:[^ ]+]] = dyn.closure @[[AG_BODY:tsjs_dynamic\.[0-9]+\.tsjs_closure\.1]].entry, "anonymous", "async function* anonymous(a\0A) {\0Ayield await a; return a + 3\0A}", 1, false
 // CHECK-NEXT: dyn.async_generator.function %[[AG]]
 // CHECK: dyn.throw_error SyntaxError, "Unexpected token ')'"
+// CHECK: dyn.throw_error SyntaxError, "Unexpected identifier 'yield'"
+// CHECK: dyn.throw_error SyntaxError, "Yield expression not allowed in formal parameter"
+// CHECK: dyn.throw_error SyntaxError, "Unexpected reserved word"
+// CHECK: dyn.throw_error SyntaxError, "Illegal await-expression in formal parameters of async function"
 // CHECK: func.func @[[GEN_BODY]](
 // CHECK: dyn.generator.start
 // CHECK: dyn.suspend
