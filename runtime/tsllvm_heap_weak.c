@@ -123,16 +123,3 @@ static void heap_clear_weak_entries(const tsheap_marker *marker) {
     }
   }
 }
-
-// Cursors are intrusive into their table. Retire dead iterators before any
-// table or iterator storage can be reclaimed, regardless of sweep order.
-static void heap_detach_dead_collection_iterators(void) {
-  for (tsheap_page *page = heap_pages; page; page = page->next)
-    for (size_t i = 0; i < page->used; ++i)
-      if (page->layouts[i] == HEAP_COLLECTION_ITERATOR) {
-        tsheap_slot slot = {page, i};
-        tscollection_iterator *iterator = heap_slot_base(slot);
-        if (iterator->cursor.anchor)
-          collection_cursor_detach(&iterator->cursor);
-      }
-}

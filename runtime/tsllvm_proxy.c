@@ -524,7 +524,7 @@ static tsv proxy_create(tsv target, tsv handler) {
     fn->realm = NULL;
     fn->construct = is_constructor(target) ? proxy_invoke : NULL;
   } else {
-    tsproxy *object = heap_alloc(sizeof *object);
+    tsproxy *object = heap_alloc_layout(sizeof *object, HEAP_PROXY);
     *object = (tsproxy){.object.header.kind = TSV_HEAP_PROXY};
     proxy = (uintptr_t)object;
 #if !TSV_USE_JSC

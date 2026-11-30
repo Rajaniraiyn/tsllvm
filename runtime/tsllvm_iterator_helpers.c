@@ -102,7 +102,8 @@ ITER_NATIVE(iterator_class_from) {
   if (instance != TSV_FALSE)
     return instance == TSV_EXCEPTION ? instance : record.iterator;
 
-  tswrapped_iterator *wrapper = heap_alloc(sizeof *wrapper);
+  tswrapped_iterator *wrapper =
+      heap_alloc_layout(sizeof *wrapper, HEAP_WRAPPED_ITERATOR);
   *wrapper = (tswrapped_iterator){
       .object = {.header = {0, 0, TSV_HEAP_WRAPPED_ITERATOR},
                  .properties = {.prototype = builtin_WrappedIteratorPrototype}},
@@ -155,13 +156,19 @@ ITER_NATIVE(iterator_dispose) {
 
 static tsiterator_helper *new_iterator_helper(tsiterator_helper_mode mode,
                                               uint64_t concat_count) {
+  if (concat_count >
+      (SIZE_MAX - sizeof(tsiterator_helper)) / sizeof(tsiterable))
+    fatal("too many iterator inputs");
+  size_t bytes = concat_count * sizeof(tsiterable);
   tsiterator_helper *helper =
-      heap_alloc(sizeof *helper + concat_count * sizeof *helper->concat);
+      heap_alloc_layout(sizeof *helper + bytes, HEAP_ITERATOR_HELPER);
   *helper = (tsiterator_helper){
       .object = {.header = {0, 0, TSV_HEAP_ITERATOR_HELPER},
                  .properties = {.prototype = builtin_IteratorHelperPrototype}},
       .concat_count = concat_count,
       .mode = mode};
+  // Resolving each input can run JS before the later slots are populated.
+  memset(helper->concat, 0, bytes);
   return helper;
 }
 

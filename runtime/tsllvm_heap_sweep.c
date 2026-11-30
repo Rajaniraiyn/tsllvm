@@ -8,6 +8,44 @@ static void heap_drop_registry_cells(tsfinalization_cell *cell) {
   }
 }
 
+static void heap_detach_record(tsiterator_record *record) {
+  if (record->cursor.anchor)
+    collection_cursor_detach(&record->cursor);
+}
+
+// Cursor links refer to both the iterator and its collection's storage.
+// Unlink all dead cursors before releasing either side.
+static void heap_detach_dead_iterators(void) {
+  for (tsheap_page *page = heap_pages; page; page = page->next)
+    for (size_t i = 0; i < page->used; ++i) {
+      tsheap_slot slot = {page, i};
+      void *base = heap_slot_base(slot);
+      switch (page->layouts[i]) {
+      case HEAP_COLLECTION_ITERATOR: {
+        tscollection_iterator *iterator = base;
+        if (iterator->cursor.anchor)
+          collection_cursor_detach(&iterator->cursor);
+        break;
+      }
+      case HEAP_ITERATOR_RECORD:
+        heap_detach_record(base);
+        break;
+      case HEAP_WRAPPED_ITERATOR:
+        heap_detach_record(&((tswrapped_iterator *)base)->source);
+        break;
+      case HEAP_ITERATOR_HELPER: {
+        tsiterator_helper *helper = base;
+        heap_detach_record(&helper->source);
+        heap_detach_record(&helper->inner);
+        break;
+      }
+      case HEAP_ASYNC_ITERATOR:
+        heap_detach_record(&((tsasync_iterator *)base)->iterator);
+        break;
+      }
+    }
+}
+
 static void heap_drop_slot(tsheap_slot slot) {
   switch (*heap_slot_layout(slot)) {
   case HEAP_ARRAY: {
@@ -96,7 +134,7 @@ RT_COLD bool tsllvm_rt_heap_collect_explicit(void) {
   heap_visit_explicit_roots(&marker.index, heap_mark_root, &marker);
   heap_mark_closure(&marker);
   heap_clear_weak_entries(&marker);
-  heap_detach_dead_collection_iterators();
+  heap_detach_dead_iterators();
   heap_sweep();
   heap_mark_dispose(&marker, false);
   return true;

@@ -57,7 +57,8 @@ static tsv iterator_result(tsv value, bool done) {
 }
 
 static tsv native_iterator(tsv source, uint64_t index, tsiteration kind) {
-  tsnative_iterator *iterator = heap_alloc(sizeof *iterator);
+  tsnative_iterator *iterator =
+      heap_alloc_layout(sizeof *iterator, HEAP_NATIVE_ITERATOR);
   *iterator = (tsnative_iterator){
       .object = {.header = {0, 0, TSV_HEAP_NATIVE_ITERATOR},
                  .properties = {.prototype = kind == ITER_STRING
@@ -364,7 +365,7 @@ tsiterator_record *tsllvm_rt_iterator_open(tsv source, const char *message,
   if (!iterator_open(&record, source, message, length))
     return NULL;
   if (!storage)
-    storage = heap_alloc(sizeof *storage);
+    storage = heap_alloc_layout(sizeof *storage, HEAP_ITERATOR_RECORD);
   *storage = record;
   return storage;
 }

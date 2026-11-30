@@ -148,7 +148,7 @@ static tsv rx_constructor(tsv self, tsv receiver, const tsv *args, uint64_t n,
   // other flags and can share its entry across wrapper-only changes.
   uint8_t matcher_flags = ~(RX_INDICES | RX_GLOBAL | RX_STICKY);
   if (original && ((original->flags ^ flags) & matcher_flags) == 0) {
-    tsregexp *copy = heap_alloc(sizeof *copy);
+    tsregexp *copy = heap_alloc_layout(sizeof *copy, HEAP_REGEXP);
     *copy = *original;
     copy->object = (tsobject){.header = {0, 0, TSV_HEAP_REGEXP},
                               .properties = {.prototype = proto}};
@@ -309,7 +309,8 @@ static tsv rx_match_all(tsv self, tsv receiver, const tsv *args, uint64_t n,
       !to_length(get_property(receiver, rx_last_index()), &index) ||
       !rx_set_index(matcher, from_d(index)))
     return TSV_EXCEPTION;
-  tsregexp_iterator *iterator = heap_alloc(sizeof *iterator);
+  tsregexp_iterator *iterator =
+      heap_alloc_layout(sizeof *iterator, HEAP_REGEXP_ITERATOR);
   *iterator = (tsregexp_iterator){
       .object = {.header = {0, 0, TSV_HEAP_REGEXP_ITERATOR},
                  .properties = {.prototype =
