@@ -13,7 +13,7 @@ static tsv typed_array_species(tsv receiver, const tsv *args, uint64_t n,
       !binary_same_content(view->type, ((tsview *)as_object(result))->type))
     return TSV_EXCEPTION;
   if (length < minimum)
-    return binary_type_error(
+    return type_error(
         "Derived TypedArray constructor created an array which was too small");
   return result;
 }
@@ -31,7 +31,7 @@ static bool typed_array_span(const tsv *args, uint64_t n, uint64_t length,
 
 BINARY_NATIVE(ta_subarray) {
   if (!binary_brand(receiver, TSV_HEAP_TYPED_ARRAY))
-    return binary_type_error("this is not a typed array.");
+    return type_error("this is not a typed array.");
   tsview *view = (tsview *)as_object(receiver);
   uint64_t length = typed_array_length(view), start, count;
   if (!typed_array_span(args, n, length, &start, &count))
@@ -78,14 +78,14 @@ BINARY_NATIVE(ta_slice) {
 
 BINARY_NATIVE(ta_set) {
   if (!binary_brand(receiver, TSV_HEAP_TYPED_ARRAY))
-    return binary_type_error("this is not a typed array.");
+    return type_error("this is not a typed array.");
   double offset;
   if (!numeric_value(array_argument(args, n, 1), &offset))
     return TSV_EXCEPTION;
   offset = isnan(offset) ? 0 : trunc(offset);
   const char *range = "offset is out of bounds";
   if (offset < 0)
-    return binary_range_error(range);
+    return range_error(range);
   uint64_t length, count;
   if (!typed_array_validate(receiver, &length, "set"))
     return TSV_EXCEPTION;
@@ -95,7 +95,7 @@ BINARY_NATIVE(ta_set) {
     if (!typed_array_validate(source, &count, "set"))
       return TSV_EXCEPTION;
     if (offset > (double)length || count > length - (uint64_t)offset)
-      return binary_range_error(range);
+      return range_error(range);
     tsview *from = (tsview *)as_object(source);
     if (!binary_same_content(target->type, from->type))
       return TSV_EXCEPTION;
@@ -122,7 +122,7 @@ BINARY_NATIVE(ta_set) {
   if (!array_length_of(source, &count, NULL))
     return TSV_EXCEPTION;
   if (offset > (double)length || count > length - (uint64_t)offset)
-    return binary_range_error(range);
+    return range_error(range);
   for (uint64_t i = 0; i < count; i++)
     if (!typed_array_write(target, offset + (double)i,
                            indexed_get(source, i, false)))
@@ -233,7 +233,7 @@ BINARY_NATIVE(ta_with) {
   if (value == TSV_EXCEPTION)
     return value;
   if (!binary_valid_index(view, index + 0.0))
-    return binary_range_error("Invalid typed array index");
+    return range_error("Invalid typed array index");
   tsv result = typed_array_allocate(binary_array_prototypes[view->type],
                                     view->type, length);
   if (result == TSV_EXCEPTION)
@@ -377,7 +377,7 @@ static tsv typed_array_callback(tsv receiver, const tsv *args, uint64_t n,
     list = fresh_array(0);
   } else if (reduce) {
     if (!length && n < 2)
-      return binary_type_error("Reduce of empty array with no initial value");
+      return type_error("Reduce of empty array with no initial value");
     result = array_argument(args, n, 1);
   }
   tsview *view = (tsview *)as_object(receiver);
@@ -576,8 +576,7 @@ BINARY_NATIVE(ta_to_sorted) {
 }
 
 BINARY_NATIVE(ta_abstract_call) {
-  return binary_type_error(
-      "Abstract class TypedArray not directly constructable");
+  return type_error("Abstract class TypedArray not directly constructable");
 }
 
 static tsv typed_array_create(tsv ctor, uint64_t length, const char *name) {
@@ -592,7 +591,7 @@ static tsv typed_array_create(tsv ctor, uint64_t length, const char *name) {
   if (!typed_array_validate(result, &capacity, name))
     return TSV_EXCEPTION;
   if (capacity < length)
-    return binary_type_error(
+    return type_error(
         "Derived TypedArray constructor created an array which was too small");
   return result;
 }
@@ -618,14 +617,14 @@ BINARY_NATIVE(ta_from) {
   }
   tsv source = array_argument(args, n, 0);
   if (nullish(source))
-    return binary_type_error("undefined is not iterable (cannot read property "
-                             "Symbol(Symbol.iterator))");
+    return type_error("undefined is not iterable (cannot read property "
+                      "Symbol(Symbol.iterator))");
   tsv method = get_property(source, well_known_iterator());
   if (method == TSV_EXCEPTION)
     return TSV_EXCEPTION;
   if (!nullish(method)) {
     if (!is_function(method))
-      return binary_type_error("Found non-callable @@iterator");
+      return type_error("Found non-callable @@iterator");
     source = binary_collect(source, method);
     if (source == TSV_EXCEPTION)
       return source;

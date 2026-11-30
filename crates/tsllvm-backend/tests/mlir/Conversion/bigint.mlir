@@ -44,3 +44,7 @@ func.func @operands(%object: !dyn.value) -> !dyn.value {
 // ITERATION-DAG: dyn.unary tonumeric
 // ITERATION-DAG: dyn.iterator.open
 // ITERATION-DAG: dyn.invoke_spread {{.*}} "BigInt.asUintN"
+
+// RUN: %tsllvm build %e2e/bigint/bigint-errors.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=CAUGHT
+// CAUGHT-DAG: llvm.call @tsllvm_rt_invoke
+// CAUGHT-DAG: llvm.call @tsllvm_rt_take_exception() : () -> i64

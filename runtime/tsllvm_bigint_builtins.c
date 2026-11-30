@@ -52,8 +52,7 @@ static tsv bigint_nbits(const tsv *args, uint64_t n, bool signed_result) {
     return TSV_EXCEPTION;
   number = isnan(number) ? 0 : trunc(number);
   if (number < 0 || number > MAX_SAFE_LENGTH)
-    return big_error("RangeError",
-                     "Invalid value: not (convertible to) a safe integer");
+    return range_error("Invalid value: not (convertible to) a safe integer");
   uint64_t bits = (uint64_t)number;
   tsv value = bigint_convert(tsllvm_rt_arg(args, n, 1), false);
   if (value == TSV_EXCEPTION)
@@ -103,8 +102,7 @@ static tsv bigint_to_string(tsv self __attribute__((unused)), tsv receiver,
                             tsv new_target __attribute__((unused))) {
   receiver = unbox(receiver);
   if (!is_bigint(receiver))
-    return big_error(
-        "TypeError",
+    return type_error(
         "BigInt.prototype.toString requires that 'this' be a BigInt");
   double radix = 10;
   tsv option = tsllvm_rt_arg(args, n, 0);
@@ -113,8 +111,7 @@ static tsv bigint_to_string(tsv self __attribute__((unused)), tsv receiver,
       return TSV_EXCEPTION;
     radix = trunc(radix);
     if (!(radix >= 2 && radix <= 36))
-      return big_error("RangeError",
-                       "toString() radix argument must be between 2 and 36");
+      return range_error("toString() radix argument must be between 2 and 36");
   }
   tsstr *text = bigint_string(receiver, (uint32_t)radix);
   return text ? from_str(text) : TSV_EXCEPTION;
@@ -126,8 +123,7 @@ static tsv bigint_value_of(tsv self __attribute__((unused)), tsv receiver,
                            tsv new_target __attribute__((unused))) {
   receiver = unbox(receiver);
   if (!is_bigint(receiver))
-    return big_error(
-        "TypeError",
+    return type_error(
         "BigInt.prototype.valueOf requires that 'this' be a BigInt");
   return receiver;
 }

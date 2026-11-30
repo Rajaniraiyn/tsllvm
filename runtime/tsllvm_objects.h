@@ -39,7 +39,6 @@ static uint32_t shape_count, shape_capacity;
 static void init_intrinsics(void);
 static void init_core_intrinsics(void);
 static tsv box_primitive(tsv value);
-static void type_error(const char *message);
 static tsv primitive_prototype(tsv value);
 static uint32_t array_index(tsstr *key);
 static tsstr *symbol_description_string(tsstr *symbol);
@@ -426,10 +425,6 @@ static tsv has_property(tsv object, tsstr *key) {
   if (RT_LINKED(TSLLVM_LINK_PROXY) && exotic != TSV_UNDEFINED)
     return PROXY_DISPATCH(exotic, HAS, .key = key);
   return from_bool(holder != NULL);
-}
-
-static void type_error(const char *message) {
-  tsllvm_rt_throw_error("TypeError", 9, message, strlen(message));
 }
 
 static tsv ordinary_to_primitive(tsv v, bool string_first);

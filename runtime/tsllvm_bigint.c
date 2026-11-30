@@ -85,17 +85,12 @@ static uint32_t *big_buffer(uint32_t count) {
   return digits;
 }
 
-static tsv big_error(const char *kind, const char *message) {
-  tsllvm_rt_throw_error(kind, strlen(kind), message, strlen(message));
-  return TSV_EXCEPTION;
-}
-
 static RT_COLD tsv big_number_error(void) {
-  return big_error("TypeError", "Cannot convert a BigInt value to a number");
+  return type_error("Cannot convert a BigInt value to a number");
 }
 
 static RT_COLD tsv big_too_large(void) {
-  return big_error("RangeError", "Maximum BigInt size exceeded");
+  return range_error("Maximum BigInt size exceeded");
 }
 
 static tsv big_box(const uint32_t *digits, uint32_t count, bool negative) {
@@ -323,7 +318,7 @@ static void big_unshift_digits(uint32_t *out, const uint32_t *in,
 // approaches in V8 src/bigint/div-schoolbook.cc and GMP mini-gmp's mpn_div_qr.
 static tsv big_div(bigview a, bigview b, bool remainder) {
   if (!b.count)
-    return big_error("RangeError", "Division by zero");
+    return range_error("Division by zero");
   if (big_cmp_mag(a, b) < 0)
     return remainder ? big_box(a.digits, a.count, a.negative)
                      : bigint_immediate(0);
@@ -479,7 +474,7 @@ static tsv big_shift(bigview a, bigview b, bool left) {
 
 static tsv big_power(tsv base, bigview a, bigview exponent) {
   if (exponent.negative)
-    return big_error("RangeError", "Exponent must be positive");
+    return range_error("Exponent must be positive");
   if (!exponent.count)
     return bigint_immediate(1);
   uint64_t bits = big_bits(a);
@@ -510,8 +505,7 @@ static tsv big_power(tsv base, bigview a, bigview exponent) {
 }
 
 static RT_COLD tsv big_mixed(void) {
-  return big_error(
-      "TypeError",
+  return type_error(
       "Cannot mix BigInt and other types, use explicit conversions");
 }
 
@@ -519,8 +513,7 @@ RT_INLINE tsv bigint_binary(bigop op, tsv a, tsv b) {
   if (!is_bigint(a) || !is_bigint(b))
     return big_mixed();
   if (op == BIG_shr)
-    return big_error("TypeError",
-                     "BigInts have no unsigned right shift, use >> instead");
+    return type_error("BigInts have no unsigned right shift, use >> instead");
   if (is_small_bigint(a) && is_small_bigint(b)) {
     int64_t x = bigint_small(a), y = bigint_small(b), product;
     switch (op) {
@@ -535,7 +528,7 @@ RT_INLINE tsv bigint_binary(bigop op, tsv a, tsv b) {
     case BIG_div:
     case BIG_mod:
       if (!y)
-        return big_error("RangeError", "Division by zero");
+        return range_error("Division by zero");
       return big_from_i64(op == BIG_div ? x / y : x % y);
     case BIG_bitand:
       return bigint_immediate(x & y);
@@ -715,7 +708,7 @@ static tsstr *bigint_string_binary(bigview big, unsigned width) {
   uint32_t count = (big_bits(big) + width - 1) / width;
   uint32_t length = count + big.negative;
   if (length > (1u << 29) - 24) {
-    big_error("RangeError", "Invalid string length");
+    range_error("Invalid string length");
     return NULL;
   }
   tsstr *text = str_alloc(length);
@@ -770,7 +763,7 @@ static tsstr *bigint_string(tsv value, uint32_t radix) {
   size_t length = capacity - index;
   tsstr *result = NULL;
   if (length > (1u << 29) - 24)
-    big_error("RangeError", "Invalid string length");
+    range_error("Invalid string length");
   else
     result = str_from_ascii(buffer + index, length);
   free(buffer);

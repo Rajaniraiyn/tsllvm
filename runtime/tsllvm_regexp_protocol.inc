@@ -428,7 +428,7 @@ static bool rx_append_range(rx_string_builder *out, const tsstr *source,
   if (!count)
     return true;
   if (count > MAX_STRING_LENGTH - out->length) {
-    string_range_error("Invalid string length");
+    range_error("Invalid string length");
     return false;
   }
   uint32_t need = out->length + count;

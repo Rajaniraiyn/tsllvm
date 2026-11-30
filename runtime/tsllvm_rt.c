@@ -179,6 +179,19 @@ tsv tsllvm_rt_take_exception(void) {
 RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
                                    const char *msg, int64_t mlen);
 
+static inline tsv throw_cstring_error(const char *kind, const char *message) {
+  tsllvm_rt_throw_error(kind, strlen(kind), message, strlen(message));
+  return TSV_EXCEPTION;
+}
+
+static inline tsv type_error(const char *message) {
+  return throw_cstring_error("TypeError", message);
+}
+
+static inline tsv range_error(const char *message) {
+  return throw_cstring_error("RangeError", message);
+}
+
 static RT_NORETURN RT_COLD void fatal(const char *what) {
   fflush(stdout);
   fprintf(stderr, "FATAL: %s\n", what);
