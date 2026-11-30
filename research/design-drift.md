@@ -1,7 +1,9 @@
 # Design drift audit
 
 This audit compares main at `a6e5679` with the design files reintroduced in
-[#78](https://github.com/Rajaniraiyn/tsllvm/pull/78). The [synthesis](00-synthesis.md) records the design decisions behind this audit.
+[#78](https://github.com/Rajaniraiyn/tsllvm/pull/78). The [synthesis](00-synthesis.md#implementation-on-main) records current
+implementation contracts. The [measurement record](measurements.md) links
+the conformance and performance results.
 
 ## Where main follows the design
 
@@ -50,6 +52,13 @@ This audit compares main at `a6e5679` with the design files reintroduced in
   lowering and diagnose unresolved native fallback paths at build time.
   Keep symbol-protocol overrides and coercion order. [#143](https://github.com/Rajaniraiyn/tsllvm/issues/143)
 
+- An opaque call to the original eval or Function-family constructor can
+  reach a runtime EvalError that represents a compiler limitation. Extend
+  the existing target and source proofs through finite uses and reject
+  unresolved dynamic-source calls at build time. Preserve actual host policy
+  errors and eval's non-string identity path.
+  [#146](https://github.com/Rajaniraiyn/tsllvm/issues/146)
+
 ## Open PR review
 
 At this snapshot, the non-draft PRs form complementary stacks for native
@@ -67,7 +76,10 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
 - Async disposal uses the existing Promise reaction dispatcher, while
   generator registration moves the existing resume methods under the shared
   manifest. Both touch async generator code and preserve its request queue
-  as the execution owner. [#112](https://github.com/Rajaniraiyn/tsllvm/pull/112),
+  as the execution owner. The disposal review recommends a scoped manifest
+  entry inside lazy async iterator initialization so disposal keeps the same
+  install mechanism and reachability boundary.
+  [#112 review](https://github.com/Rajaniraiyn/tsllvm/pull/112#issuecomment-7282217096),
   [#139](https://github.com/Rajaniraiyn/tsllvm/pull/139)
 - CI job selection governs what runs. Artifact caching governs how a
   selected job obtains a compiler. The full-run ratchet uses the tested

@@ -32,6 +32,8 @@ intrinsics and a host layer. See [the product architecture](../docs/product.md#n
 The records below describe main at `a6e5679`. The decisions and milestones
 in later sections describe the architecture the project is building toward.
 The [design drift audit](design-drift.md) records missing pieces and fixes.
+The [measurement record](measurements.md) links conformance, executable
+size, runtime performance and CI throughput to their tested revisions.
 
 | Contract | Current implementation |
 |---|---|
