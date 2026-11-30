@@ -601,6 +601,16 @@ METHOD(DatePrototype, toLocaleDateString, 0, date_toLocaleDateString, ReadOrThro
 METHOD(DatePrototype, toLocaleTimeString, 0, date_toLocaleTimeString, ReadOrThrow)
 SYMBOL_METHOD(DatePrototype, toPrimitive, 1, date_toPrimitive, ReadOrCall, CONFIGURABLE)
 
+CONSTRUCTOR(DisposableStack, 0, disposable_stack_call, disposable_stack_construct, ReadWriteOrCall)
+METHOD(DisposableStackPrototype, use, 1, disposable_stack_use, ReadWriteOrCall)
+METHOD(DisposableStackPrototype, dispose, 0, disposable_stack_dispose, ReadWriteOrCall)
+METHOD(DisposableStackPrototype, adopt, 2, disposable_stack_adopt, ReadWriteOrCall)
+METHOD(DisposableStackPrototype, defer, 1, disposable_stack_defer, ReadWriteOrCall)
+METHOD(DisposableStackPrototype, move, 0, disposable_stack_move, ReadWriteOrCall)
+GETTER(DisposableStackPrototype, disposed, disposable_stack_disposed, ReadOrThrow)
+SYMBOL_ALIAS(DisposableStackPrototype, dispose, dispose)
+INTRINSIC_TAG(DisposableStackPrototype, "DisposableStack")
+
 #ifdef NAMESPACE
 NAMESPACE(Reflect)
 #endif

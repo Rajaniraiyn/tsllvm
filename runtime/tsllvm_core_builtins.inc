@@ -246,6 +246,7 @@ static const tsv builtin_ProxyPrototype = 0;
 
 #include "tsllvm_collections.c"
 #include "tsllvm_date.c"
+#include "tsllvm_disposable_stack.c"
 
 #include "tsllvm_intrinsic_array_results.inc"
 
@@ -312,6 +313,9 @@ static void init_core_intrinsics(void) {
   builtin_BigIntPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   if (RT_LINKED(TSLLVM_LINK_DATE))
     builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_DISPOSAL))
+    builtin_DisposableStackPrototype =
+        object_new(object_prototype, TSV_HEAP_OBJECT);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   if (constructor_available(INTR_##name))                                      \
