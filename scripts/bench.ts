@@ -73,8 +73,8 @@ async function benchmark(file: string, index: number) {
     const exe = join(work, `${mode}.out`);
     if (hints === "on" && encoding === "nanbox") {
       const { stdout: dyn } = await measure([compiler, "build", source, "--emit=dyn", "-o", "-"], 30_000, hints);
-      if (!/dyn\.binary sub [^\n]+hint = #dyn\.hint<number>/.test(dyn.toString()))
-        throw new Error(`${file}: no numeric subtraction hint; install the pinned tsrs package`);
+      if (!dyn.includes(" = dyn.number_sub "))
+        throw new Error(`${file}: no guarded numeric subtraction; install the pinned tsrs package`);
     }
     const { ms: compileMs } = await measure(
       [compiler, "build", source, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`],
