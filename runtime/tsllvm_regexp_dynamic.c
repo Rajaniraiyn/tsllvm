@@ -35,8 +35,13 @@ static tsllvm_regexp_compiler *rx_get_compiler(void) {
   return compiler;
 }
 
-static tsv rx_compile(tsllvm_regexp_compiler *compiler, tsstr *pattern,
-                      uint8_t flags, tsv prototype) {
+static tsv rx_compile(tsstr *pattern, uint8_t flags, tsv prototype,
+                      const char *unavailable) {
+  tsllvm_regexp_compiler *compiler = rx_get_compiler();
+  if (!compiler) {
+    type_error(unavailable);
+    return TSV_EXCEPTION;
+  }
   static const uintptr_t helpers[] = {
 #define RX_HELPER(name) (uintptr_t)tsllvm_rt_regexp_##name
       TSLLVM_REGEXP_HELPERS(RX_HELPER)

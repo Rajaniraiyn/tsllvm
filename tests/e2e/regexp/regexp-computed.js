@@ -12,3 +12,14 @@ console.log(rx.exec("xAAA").indices.groups.word.join("|"));
 
 const Native = /./.constructor;
 console.log(Native("b+", "i").test("BB"));
+
+for (const operation of [
+  () => matchWith("match", "["),
+  () => fromGlobal("RegExp", "[", ""),
+]) {
+  try {
+    operation();
+  } catch (error) {
+    console.log(error.name, error.message);
+  }
+}
