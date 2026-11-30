@@ -1,6 +1,8 @@
 #include "tsllvm_icu_date.h"
+#include "tsllvm_icu_date_locale.h"
 #include "tsllvm_icu_provider.h"
 
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unicode/ucal.h>
@@ -59,10 +61,32 @@ static tsllvm_icu_date_format *proleptic_calendar(UDateFormat *format,
   return (tsllvm_icu_date_format *)format;
 }
 
-tsllvm_icu_date_format *
-tsllvm_icu_date_open(const char *locale, const char *pattern_locale,
-                     const uint16_t *zone, int32_t zone_length,
-                     const uint16_t *skeleton, int32_t skeleton_length) {
+static bool date_hour_field(UChar field) {
+  return field == 'h' || field == 'K' || field == 'H' || field == 'k';
+}
+
+static UChar date_pattern_hour(UChar *pattern, int32_t length,
+                               UChar replacement) {
+  bool quoted = false;
+  UChar found = 0;
+  for (int32_t i = 0; i < length; ++i) {
+    if (pattern[i] == '\'')
+      quoted = !quoted;
+    else if (!quoted && date_hour_field(pattern[i])) {
+      if (!found)
+        found = pattern[i];
+      if (replacement)
+        pattern[i] = replacement;
+    }
+  }
+  return found;
+}
+
+static tsllvm_icu_date_format *
+open_date_skeleton(const char *locale, const char *pattern_locale,
+                   const uint16_t *zone, int32_t zone_length,
+                   const uint16_t *skeleton, int32_t skeleton_length,
+                   UChar hour) {
   if (!tsllvm_icu_init())
     return NULL;
   int32_t length;
@@ -70,12 +94,22 @@ tsllvm_icu_date_open(const char *locale, const char *pattern_locale,
       match_pattern(pattern_locale, skeleton, skeleton_length, &length);
   if (!pattern)
     return NULL;
+  if (hour)
+    date_pattern_hour(pattern, length, hour);
 
   UErrorCode status = U_ZERO_ERROR;
   UDateFormat *format = udat_open(UDAT_PATTERN, UDAT_PATTERN, locale, zone,
                                   zone_length, pattern, length, &status);
   free(pattern);
   return proleptic_calendar(format, status);
+}
+
+tsllvm_icu_date_format *
+tsllvm_icu_date_open(const char *locale, const char *pattern_locale,
+                     const uint16_t *zone, int32_t zone_length,
+                     const uint16_t *skeleton, int32_t skeleton_length) {
+  return open_date_skeleton(locale, pattern_locale, zone, zone_length, skeleton,
+                            skeleton_length, 0);
 }
 
 void tsllvm_icu_date_close(tsllvm_icu_date_format *format) {
@@ -152,16 +186,96 @@ uint16_t *tsllvm_icu_date_with_styles_en_us(int32_t styles,
                                             int32_t zone_length,
                                             double milliseconds,
                                             int32_t *length) {
+  return tsllvm_icu_date_with_options("en_US", "", styles, zone, zone_length,
+                                      milliseconds, length);
+}
+
+static tsllvm_icu_date_format *
+open_date_style(const char *locale, unsigned date, unsigned time,
+                const UChar *zone, int32_t zone_length, UChar hour) {
   static const UDateFormatStyle widths[] = {UDAT_NONE, UDAT_FULL, UDAT_LONG,
                                             UDAT_MEDIUM, UDAT_SHORT};
-  unsigned date = styles & 7, time = (styles >> 3) & 7;
-  if (date >= sizeof widths / sizeof *widths ||
-      time >= sizeof widths / sizeof *widths || !tsllvm_icu_init())
+  if (date > 4 || time > 4)
     return NULL;
   UErrorCode status = U_ZERO_ERROR;
-  UDateFormat *raw = udat_open(widths[time], widths[date], "en_US", zone,
+  UDateFormat *raw = udat_open(widths[time], widths[date], locale, zone,
                                zone_length, NULL, 0, &status);
-  tsllvm_icu_date_format *format = proleptic_calendar(raw, status);
+  if (!time || !hour || U_FAILURE(status))
+    return proleptic_calendar(raw, status);
+
+  int32_t size = udat_toPattern(raw, false, NULL, 0, &status);
+  if (status != U_BUFFER_OVERFLOW_ERROR || size <= 0 || size == INT32_MAX) {
+    udat_close(raw);
+    return NULL;
+  }
+  UChar *pattern = malloc(((size_t)size + 1) * sizeof *pattern);
+  if (!pattern) {
+    udat_close(raw);
+    return NULL;
+  }
+  status = U_ZERO_ERROR;
+  int32_t length = udat_toPattern(raw, false, pattern, size + 1, &status);
+  if (U_SUCCESS(status) && date_pattern_hour(pattern, length, 0) == hour) {
+    free(pattern);
+    return proleptic_calendar(raw, status);
+  }
+  udat_close(raw);
+  int32_t needed = udatpg_getSkeleton(NULL, pattern, length, NULL, 0, &status);
+  if (status != U_BUFFER_OVERFLOW_ERROR || needed <= 0 || needed == INT32_MAX) {
+    free(pattern);
+    return NULL;
+  }
+  UChar *fields = malloc(((size_t)needed + 1) * sizeof *fields);
+  if (!fields) {
+    free(pattern);
+    return NULL;
+  }
+  status = U_ZERO_ERROR;
+  length =
+      udatpg_getSkeleton(NULL, pattern, length, fields, needed + 1, &status);
+  free(pattern);
+  int32_t count = 0;
+  for (int32_t i = 0; i < length; ++i) {
+    UChar field = fields[i];
+    if (field != 'a' && field != 'b' && field != 'B')
+      fields[count++] = date_hour_field(field) ? hour : field;
+  }
+  tsllvm_icu_date_format *result =
+      U_SUCCESS(status) ? open_date_skeleton(locale, locale, zone, zone_length,
+                                             fields, count, hour)
+                        : NULL;
+  free(fields);
+  return result;
+}
+
+uint16_t *tsllvm_icu_date_with_options(const char *locale, const char *fields,
+                                       int32_t flags, const uint16_t *zone,
+                                       int32_t zone_length, double milliseconds,
+                                       int32_t *length) {
+  static const UChar hours[] = {[TSLLVM_DATE_H11] = 'K',
+                                [TSLLVM_DATE_H12] = 'h',
+                                [TSLLVM_DATE_H23] = 'H',
+                                [TSLLVM_DATE_H24] = 'k'};
+  if (!tsllvm_icu_init())
+    return NULL;
+  unsigned cycle = (unsigned)flags >> 6;
+  if (cycle >= sizeof hours / sizeof *hours)
+    return NULL;
+  UChar hour = hours[cycle];
+  tsllvm_icu_date_format *format;
+  if (flags & 63) {
+    format = open_date_style(locale, flags & 7, (flags >> 3) & 7, zone,
+                             zone_length, hour);
+  } else {
+    UChar skeleton[48];
+    size_t count = strlen(fields);
+    if (count > sizeof skeleton / sizeof *skeleton)
+      return NULL;
+    for (size_t i = 0; i < count; ++i)
+      skeleton[i] = (unsigned char)fields[i];
+    format = open_date_skeleton(locale, locale, zone, zone_length, skeleton,
+                                (int32_t)count, hour);
+  }
   if (!format)
     return NULL;
   uint16_t *result = tsllvm_icu_date_format_value(format, milliseconds, length);

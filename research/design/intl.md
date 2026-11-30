@@ -377,6 +377,13 @@ for literal options. They supply defaults from their required date, time
 or combined field groups. The receiver's internal time is checked after
 argument expressions run and before an explicit zone is validated. An
 invalid receiver time returns `Invalid Date` without consulting the zone.
+Immediate DateTimeFormat calls and fresh Date locale methods also accept
+runtime options. Locale matching, calendar, numbering system and hour
+cycle resolve before the time-zone lookup. Component getters precede
+style validation and format-argument evaluation. The native pattern
+generator selects the effective hour cycle and rebuilds style patterns
+whose hour fields differ. These calls share the Date provider and keep
+the resolved locale, pattern, zone and flags in native values.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,

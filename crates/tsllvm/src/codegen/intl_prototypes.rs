@@ -205,7 +205,15 @@ impl FnGen<'_, '_, '_> {
                 _ => unreachable!("only Date locale methods assign a defaults mode"),
             };
             return self
-                .intl_date_method_with_options(call, &member.object, options, defaults, construct)
+                .intl_date_method_with_options(call, &member.object, options, defaults)
+                .map(Some);
+        }
+        if let Some(mode) = date_mode
+            && call.arguments.len() >= 2
+            && !iterators::has_spread(&call.arguments)
+        {
+            return self
+                .intl_date_method_runtime(call, &member.object, mode)
                 .map(Some);
         }
         if let Some(mode) = date_mode

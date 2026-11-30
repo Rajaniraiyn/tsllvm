@@ -500,6 +500,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "Test262Lowering.inc"
 
 #include "ArrayLowering.inc"
+#include "IntlDateLowering.inc"
 #include "IntlListLowering.inc"
 #include "IntlLocaleLowering.inc"
 #include "IntlLowering.inc"
@@ -669,6 +670,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                                                                    ctx, rt);
     patterns.add<IntlLocaleConfigureLowering, IntlLocaleInfoLowering>(converter,
                                                                       ctx, rt);
+    patterns.add<IntlDateConfigureLowering, IntlDateConfiguredLowering,
+                 IntlDateMethodOptionsLowering>(converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();
