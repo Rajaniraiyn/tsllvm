@@ -1234,6 +1234,7 @@ RT_NORETURN void tsllvm_rt_report_exception(void);
 #include "tsllvm_suspendable_constructors.c"
 #include "tsllvm_dynamic_import.c"
 #include "tsllvm_async_host.c"
+#include "tsllvm_ffi_memory.c"
 #include "tsllvm_builtin_modules.c"
 // clang-format on
 #endif

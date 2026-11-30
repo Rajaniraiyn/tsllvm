@@ -152,6 +152,12 @@ Explicit unregister removes every registration for the matching token.
 
 ## C ABI interop through `node:ffi`
 
+Named imports of `getRawPointer`, the numeric `get*` and `set*` helpers, and
+`suffix` are available now. The memory helpers borrow the backing store of an
+ArrayBuffer or view, including its byte offset, and read and write unaligned
+values in native byte order. Addresses and 64-bit integer results are BigInts.
+The caller controls the lifetime of any address it keeps.
+
 Node 26.1 added an experimental `node:ffi` (`dlopen(path, definitions)`, signature objects like `{ arguments: ['int32','int32'], return: 'int32' }`, `ffi.types`, and pointer and memory helpers such as `getInt32` and `toBuffer`). tsllvm treats exactly that API as the source-level FFI, so the same program runs unchanged under Node. When everything is known at build time, the calls become **direct native calls with no libffi**:
 
 ```ts

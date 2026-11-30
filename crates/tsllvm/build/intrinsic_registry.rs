@@ -92,12 +92,24 @@ pub(super) fn generate(source: &str) -> String {
                 array_id += 1;
                 continue;
             }
-            ("BUILTIN_MODULE", [name, _, mode @ ("Default" | "NamedOnly" | "Dispatcher")]) => {
+            (
+                "BUILTIN_MODULE",
+                [
+                    name,
+                    _,
+                    mode @ ("Default" | "NamedOnly" | "Dispatcher" | "PrefixedNamedOnly"),
+                ],
+            ) => {
                 let canonical = format!("node:{name}");
-                let has_default = *mode != "NamedOnly";
+                let has_default = matches!(*mode, "Default" | "Dispatcher");
                 let dispatcher = *mode == "Dispatcher";
                 let exports = name.to_ascii_uppercase();
-                writeln!(modules, "    {name:?} | {canonical:?} => Some(&Builtin {{ name: {canonical:?}, id: {builtin_id}, has_default: {has_default}, dispatcher: {dispatcher}, exports: BUILTIN_{exports}_EXPORTS }}),").unwrap();
+                let pattern = if *mode == "PrefixedNamedOnly" {
+                    format!("{canonical:?}")
+                } else {
+                    format!("{name:?} | {canonical:?}")
+                };
+                writeln!(modules, "    {pattern} => Some(&Builtin {{ name: {canonical:?}, id: {builtin_id}, has_default: {has_default}, dispatcher: {dispatcher}, exports: BUILTIN_{exports}_EXPORTS }}),").unwrap();
                 builtin_id += 1;
                 continue;
             }
