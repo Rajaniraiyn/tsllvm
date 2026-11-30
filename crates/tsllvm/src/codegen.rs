@@ -22,6 +22,7 @@ mod builtin_modules;
 mod classes;
 mod closures;
 mod commonjs;
+mod direct_eval;
 mod dynamic_import;
 use classes::{ClassContext, Classes, PropertyReference};
 mod eval_script;
@@ -127,6 +128,7 @@ struct Module<'a, 's> {
     script_goal: bool,
     has_dynamic_constructor: bool,
     has_eval: bool,
+    direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
     eval_entry: Option<eval_script::EvalEntry>,
     dynamic_scope: Option<static_eval::DynamicScope>,
 }
@@ -254,6 +256,9 @@ impl Module<'_, '_> {
         let info = &self.fns[idx];
         let mut g = FnGen::new(self, idx, flow);
         let formals = info.node.params();
+        let direct = (idx == 0)
+            .then(|| self.eval_entry.as_ref()?.direct.as_ref())
+            .flatten();
         g.observes_realm = observes_realm;
         let mut params = Vec::new();
         if let Some(formals) = formals {
@@ -273,11 +278,18 @@ impl Module<'_, '_> {
         }
         let arg_count = formals.map_or(0, |p| p.items.len());
         let commonjs = self.is_commonjs();
-        let takes_self = info.uses_self() || (commonjs && idx != 0);
-        let takes_new_target = info.class.new_target && !info.lexical_function();
+        let takes_self = direct.is_none() && (info.uses_self() || (commonjs && idx != 0));
+        let takes_new_target =
+            direct.is_none() && info.class.new_target && !info.lexical_function();
         let takes_receiver = info.takes_receiver();
         let sloppy_receiver = takes_receiver && !self.is_strict(idx);
         let mut signature = Vec::new();
+        if let Some(direct) = direct {
+            direct.signature(info, &mut signature);
+            for (index, symbol) in direct.bindings.iter().enumerate() {
+                g.locals.insert(*symbol, format!("%eval_slot{index}"));
+            }
+        }
         if takes_self {
             signature.push("%self: !dyn.value".into());
         }
@@ -330,7 +342,14 @@ impl Module<'_, '_> {
         if sloppy_receiver {
             g.line("%receiver = dyn.realm.sloppy_receiver %receiver_raw".into());
         }
-        if idx == 0 && self.linked.is_none() && info.uses_this {
+        if idx == 0
+            && self.linked.is_none()
+            && info.uses_this
+            && self
+                .eval_entry
+                .as_ref()
+                .is_none_or(|entry| entry.direct.is_none())
+        {
             let op = if program.source_type.is_commonjs() {
                 "dyn.object.new"
             } else if program.source_type.is_script() {
@@ -383,6 +402,9 @@ impl Module<'_, '_> {
             .collect();
         owned.sort_by_key(|(sym, _)| sym.index());
         for (&sym, b) in owned {
+            if g.locals.contains_key(&sym) {
+                continue;
+            }
             let Binding::Local { lexical, .. } = b else {
                 unreachable!()
             };

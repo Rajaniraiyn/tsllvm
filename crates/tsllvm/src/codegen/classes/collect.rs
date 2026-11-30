@@ -5,8 +5,8 @@ use super::*;
 pub(super) struct ClassScope<'a> {
     pub(super) source_name: Option<SymbolId>,
     pub(super) name: SymbolId,
-    brand: SymbolId,
-    private_names: HashSet<&'a str>,
+    pub(super) brand: SymbolId,
+    pub(super) private_names: HashSet<&'a str>,
 }
 
 impl<'a> Collector<'a, '_> {
@@ -62,6 +62,7 @@ impl<'a> Collector<'a, '_> {
             brand,
             private_names: HashSet::new(),
         });
+        self.scopes.push(class.scope_id.get().unwrap());
         if let Some(heritage) = &class.heritage {
             self.visit_expression(&heritage.expression);
         }
@@ -108,6 +109,7 @@ impl<'a> Collector<'a, '_> {
                     }
                 }
                 ClassElement::StaticBlock(block) => {
+                    self.scopes.push(block.scope_id.get().unwrap());
                     let parent = self.push_initializer(
                         FunctionNode::StaticBlock(block),
                         block.scope_id.get().unwrap(),
@@ -115,25 +117,26 @@ impl<'a> Collector<'a, '_> {
                     self.mark_direct(&block.body);
                     self.visit_statements(&block.body);
                     self.owner = parent;
+                    self.scopes.pop();
                 }
                 _ => {}
             }
         }
         self.class_stack.pop();
+        self.scopes.pop();
     }
 
     pub(super) fn record_private_identifier(&mut self, id: &PrivateIdentifier<'a>) {
-        if let Some(scope) = self
+        let brand = self
             .class_stack
             .iter()
             .rev()
             .find(|scope| scope.private_names.contains(id.name.as_str()))
-        {
-            self.closures
-                .classes
-                .private
-                .insert(id.span.start, scope.brand);
-            self.uses.push((self.owner, scope.brand, Use::Value));
+            .map(|scope| scope.brand)
+            .or_else(|| self.external_privates.get(id.name.as_str()).copied());
+        if let Some(brand) = brand {
+            self.closures.classes.private.insert(id.span.start, brand);
+            self.uses.push((self.owner, brand, Use::Value));
         }
     }
 }

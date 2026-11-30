@@ -72,6 +72,15 @@ impl Module<'_, '_> {
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn emit_class_context(&mut self) {
+        if self.idx == 0
+            && self
+                .m
+                .eval_entry
+                .as_ref()
+                .is_some_and(|entry| entry.direct.is_some())
+        {
+            return;
+        }
         let f = &self.m.fns[self.idx];
         let mut capture = f.captures.len()
             + usize::from(f.captures_this())
@@ -110,7 +119,14 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn constructor_value(&self) -> &'static str {
-        if self.m.fns[self.idx].lexical_function() {
+        if self.m.fns[self.idx].lexical_function()
+            || self.idx == 0
+                && self
+                    .m
+                    .eval_entry
+                    .as_ref()
+                    .is_some_and(|entry| entry.direct.is_some())
+        {
             "%ctor"
         } else {
             "%self"

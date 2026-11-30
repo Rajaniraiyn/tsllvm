@@ -54,7 +54,7 @@ impl FnGen<'_, '_, '_> {
         }
     }
 
-    fn arguments_owner(&self) -> usize {
+    pub(super) fn arguments_owner(&self) -> usize {
         let mut owner = self.idx;
         while self.m.fns[owner].captures_arguments() {
             owner = self.m.fns[owner].parent;

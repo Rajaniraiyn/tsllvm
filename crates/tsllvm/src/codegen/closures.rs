@@ -95,7 +95,7 @@ enum Use {
     Typeof,
 }
 
-struct Collector<'a, 's> {
+pub(super) struct Collector<'a, 's> {
     scoping: &'s Scoping,
     fns: Vec<FnInfo<'a>>,
     closures: Closures,
@@ -110,6 +110,10 @@ struct Collector<'a, 's> {
     class_stack: Vec<ClassScope<'a>>,
     class_methods: HashMap<u32, ClassContext>,
     class_expression_names: HashSet<SymbolId>,
+    scopes: Vec<ScopeId>,
+    direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
+    commonjs_goal: bool,
+    external_privates: HashMap<String, SymbolId>,
 }
 
 pub(super) fn analyze<'a, 's>(
@@ -118,7 +122,7 @@ pub(super) fn analyze<'a, 's>(
     linked: Option<&'s Linked<'s>>,
     legacy: Option<&'s annex_b::AnnexB>,
 ) -> Result<Module<'a, 's>> {
-    analyze_program(program, scoping, linked, legacy, false)
+    analyze_program(program, scoping, linked, legacy, None)
 }
 
 pub(super) fn analyze_program<'a, 's>(
@@ -126,7 +130,7 @@ pub(super) fn analyze_program<'a, 's>(
     scoping: &'s Scoping,
     linked: Option<&'s Linked<'s>>,
     legacy: Option<&'s annex_b::AnnexB>,
-    eval: bool,
+    eval: Option<&eval_script::EvalEntry>,
 ) -> Result<Module<'a, 's>> {
     let scoping = legacy.map_or(scoping, |legacy| &legacy.scoping);
     let root = program.scope_id.get().expect("semantic ran");
@@ -164,6 +168,12 @@ pub(super) fn analyze_program<'a, 's>(
         class_stack: vec![],
         class_methods: HashMap::new(),
         class_expression_names: HashSet::new(),
+        scopes: vec![],
+        direct_eval_sites: HashMap::new(),
+        commonjs_goal: program.source_type.is_commonjs(),
+        external_privates: eval
+            .and_then(|entry| entry.direct.as_ref())
+            .map_or_else(HashMap::new, |direct| direct.private_brands.clone()),
     };
     c.mark_direct(&program.body);
     c.visit_program(program);
@@ -196,6 +206,7 @@ pub(super) fn analyze_program<'a, 's>(
         has_dynamic_constructor: false,
         has_eval: scoping.root_unresolved_references().contains_key("eval"),
         eval_entry: None,
+        direct_eval_sites: c.direct_eval_sites,
     };
 
     let used_class_bindings: HashSet<_> = m
@@ -205,6 +216,11 @@ pub(super) fn analyze_program<'a, 's>(
         .values()
         .chain(m.closures.classes.private.values())
         .copied()
+        .chain(
+            m.direct_eval_sites
+                .values()
+                .flat_map(direct_eval::DirectSite::symbols),
+        )
         .collect();
     for &(sym, owner) in &m.closures.classes.bindings {
         if used_class_bindings.contains(&sym) {
@@ -252,8 +268,15 @@ pub(super) fn analyze_program<'a, 's>(
         let b = if owner == 0
             && scoping.symbol_scope_id(sym) == root
             && linked.is_none_or(|m| !m.graph.is_commonjs(m.id))
-            && (!eval || (!lexical && !m.is_strict(0)))
-        {
+            && eval.is_none_or(|eval| {
+                eval.realm_variables
+                    && !lexical
+                    && !m.is_strict(0)
+                    && eval
+                        .direct
+                        .as_ref()
+                        .is_none_or(|direct| !direct.bindings.contains(&sym))
+            }) {
             Binding::Global {
                 name: linked.map_or_else(
                     || format!("g_{}_{}", sanitize(scoping.symbol_name(sym)), sym.index()),
@@ -272,6 +295,22 @@ pub(super) fn analyze_program<'a, 's>(
             }
         };
         m.bindings.insert(sym, b);
+    }
+
+    if let Some(direct) = eval.and_then(|entry| entry.direct.as_ref()) {
+        m.closures.cells.extend(direct.bindings.iter().copied());
+        m.closures
+            .control_flow_tdz
+            .extend(direct.bindings.iter().copied());
+    }
+    for sym in m
+        .direct_eval_sites
+        .values()
+        .flat_map(direct_eval::DirectSite::symbols)
+    {
+        if matches!(m.bindings.get(&sym), Some(Binding::Local { .. })) {
+            m.closures.cells.insert(sym);
+        }
     }
 
     for (index, f) in m.fns.iter().enumerate() {
@@ -394,7 +433,7 @@ pub(super) fn analyze_program<'a, 's>(
             .root_unresolved_references()
             .contains_key("Function");
     m.has_eval = m.references_eval(program);
-    if m.exposes_script_bindings() || eval {
+    if m.exposes_script_bindings() || eval.is_some() {
         m.closures
             .materialized
             .extend(m.closures.declarations.iter().filter_map(|(sym, &target)| {
@@ -483,6 +522,14 @@ impl Collector<'_, '_> {
 }
 
 impl<'a> Visit<'a> for Collector<'a, '_> {
+    fn enter_scope(&mut self, _: ScopeFlags, id: &std::cell::Cell<Option<ScopeId>>) {
+        self.scopes.push(id.get().expect("semantic scope"));
+    }
+
+    fn leave_scope(&mut self) {
+        self.scopes.pop();
+    }
+
     fn visit_function(&mut self, f: &Function<'a>, flags: ScopeFlags) {
         let f = self.alloc(f);
         let Some(body) = &f.body else {
@@ -749,6 +796,9 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             });
             self.visit_arguments(&c.arguments);
         } else if let Expression::Identifier(id) = unwrap(&c.callee) {
+            if id.name == "eval" && !c.optional && !c.arguments.is_empty() {
+                self.record_eval_call(c.span);
+            }
             self.record(
                 id,
                 if iterators::has_spread(&c.arguments) {
@@ -775,6 +825,49 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
 }
 
 impl<'a> Collector<'a, '_> {
+    fn record_eval_call(&mut self, span: Span) {
+        let owner = self.owner;
+        let scope = self
+            .scopes
+            .last()
+            .copied()
+            .filter(|scope| {
+                self.scoping
+                    .scope_ancestors(*scope)
+                    .any(|s| s == self.fns[owner].scope)
+            })
+            .unwrap_or(self.fns[owner].scope);
+        let mut site = direct_eval::DirectSite::new(
+            self.scoping,
+            &self.fns,
+            owner,
+            scope,
+            self.commonjs_goal && owner == 0,
+        );
+        for class in self.class_stack.iter().rev() {
+            if let Some(symbol) = class.source_name {
+                site.remap(self.scoping.symbol_name(symbol), symbol, class.name);
+            }
+            for name in &class.private_names {
+                site.add_private(name, class.brand);
+            }
+        }
+        for (name, &brand) in &self.external_privates {
+            site.add_private(name, brand);
+        }
+        self.uses
+            .extend(site.symbols().map(|sym| (owner, sym, Use::Value)));
+        self.mark_lexical_context(|function| {
+            function.uses_this = true;
+            function.class.new_target |=
+                site.context.new_target && !matches!(function.node, FunctionNode::Script);
+            function.class.home |= site.context.super_property;
+            function.class.super_call |= site.context.super_call;
+            function.uses_arguments |= site.context.ordinary;
+        });
+        self.direct_eval_sites.insert(span.start, site);
+    }
+
     fn mark_lexical_context(&mut self, mark: impl Fn(&mut FnInfo<'a>)) {
         let mut owner = self.owner;
         loop {
