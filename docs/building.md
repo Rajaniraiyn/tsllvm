@@ -159,8 +159,23 @@ Separate harness evaluation and the `$262` host object require additional
 host support. Async tests use a JavaScript `print` hook that forwards the
 completion marker to stdout.
 
-Only `main` writes CI build and tool caches, and every third-party action is
-pinned to a commit SHA.
+Only `main` writes shared CI build and tool caches. Every third-party action
+is pinned to a commit SHA.
+
+The compiler job checks for an exact package cache hit before installing LLVM.
+The key covers the runner OS, architecture and image version, the build
+configuration and inputs, and the versioned toolchain setup. Fixture and
+documentation changes keep the key stable. A matching tarball includes the
+compiler and its LLVM libraries, and is uploaded as the current run's artifact
+so all consumers use the same package. A miss builds from source. In-repository
+PR runs can also save the package to their own merge-ref cache for reruns.
+
+In a representative full [PR run], the compiler job took 161 seconds,
+including 113 seconds building the compiler and 18 seconds setting up LLVM.
+A package hit skips those steps, the Rust toolchain and dependency cache
+restores, and packaging. It still transfers the approximately 97 MB artifact.
+
+[PR run]: https://github.com/Rajaniraiyn/tsllvm/actions/runs/46439465903
 
 ## Which language for what
 
