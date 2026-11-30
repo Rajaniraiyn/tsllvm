@@ -265,6 +265,13 @@ static bool iterator_open(tsiterator_record *record, tsv source,
          iterator_from_method(record, source, method);
 }
 
+static tsv iterator_require_result(tsv result) {
+  if (!is_object(result))
+    return PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
+                          ascii(" is not an object"));
+  return result;
+}
+
 static tsv iterator_step(tsiterator_record *record, bool read_value) {
   if (record->done)
     return TSV_UNDEFINED;
@@ -290,11 +297,8 @@ static tsv iterator_step(tsiterator_record *record, bool read_value) {
   }
   tsv result =
       enter_callable(record->next, record->iterator, NULL, 0, TSV_UNDEFINED);
-  if (result != TSV_EXCEPTION && !is_object(result)) {
-    PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
-                   ascii(" is not an object"));
-    result = TSV_EXCEPTION;
-  }
+  if (result != TSV_EXCEPTION)
+    result = iterator_require_result(result);
   tsv done =
       result == TSV_EXCEPTION ? result : get_property(result, key_done());
   if (done == TSV_EXCEPTION || truthy(done)) {
@@ -330,19 +334,21 @@ static tsv iterator_close(tsiterator_record *record) {
     return TSV_EXCEPTION;
   }
   tsv result = enter_callable(method, record->iterator, NULL, 0, TSV_UNDEFINED);
-  if (result == TSV_EXCEPTION)
-    return result;
-  if (!is_object(result)) {
-    PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
-                   ascii(" is not an object"));
+  if (result == TSV_EXCEPTION ||
+      iterator_require_result(result) == TSV_EXCEPTION)
     return TSV_EXCEPTION;
-  }
   return TSV_UNDEFINED;
 }
 
-static tsv iterator_close_throw(tsiterator_record *record, tsv exception) {
+// The caller saves the incoming throw before invoking return, which may reenter
+// JS and set the exception slot. The incoming throw takes precedence.
+static void iterator_close_ignoring_error(tsiterator_record *record) {
   if (iterator_close(record) == TSV_EXCEPTION)
     tsllvm_rt_take_exception();
+}
+
+static tsv iterator_close_throw(tsiterator_record *record, tsv exception) {
+  iterator_close_ignoring_error(record);
   tsllvm_rt_raise(exception);
   return TSV_EXCEPTION;
 }
@@ -376,8 +382,7 @@ tsv tsllvm_rt_iterator_close(tsiterator_record *record) {
 }
 
 tsv tsllvm_rt_iterator_close_abrupt(tsiterator_record *record) {
-  if (iterator_close(record) == TSV_EXCEPTION)
-    tsllvm_rt_take_exception();
+  iterator_close_ignoring_error(record);
   return TSV_UNDEFINED;
 }
 
