@@ -80,6 +80,13 @@ def Dyn_IntlLocaleToStringOp : Dyn_Op<"intl.locale_to_string"> {
   let assemblyFormat = "$tag attr-dict";
 }
 
+def Dyn_IntlSegmentOptionsOp : Dyn_Op<"intl.segment_options"> {
+  let summary = "Read and validate Intl.Segmenter constructor options";
+  let arguments = (ins Dyn_ValueType:$options);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$options attr-dict";
+}
+
 def Dyn_IntlSegmentTextOp : Dyn_Op<"intl.segment_text"> {
   let summary = "Coerce the input to an Intl.Segmenter segment call";
   let arguments = (ins Dyn_ValueType:$input);
@@ -88,10 +95,10 @@ def Dyn_IntlSegmentTextOp : Dyn_Op<"intl.segment_text"> {
 }
 
 def Dyn_IntlSegmentContainingEnUSOp : Dyn_Op<"intl.segment_containing_en_us"> {
-  let summary = "Find the default en-US grapheme containing a UTF-16 index";
-  let arguments = (ins Dyn_ValueType:$text, Dyn_ValueType:$index);
+  let summary = "Find the en-US segment containing a UTF-16 index";
+  let arguments = (ins Dyn_ValueType:$granularity, Dyn_ValueType:$text, Dyn_ValueType:$index);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$text `,` $index attr-dict";
+  let assemblyFormat = "$granularity `,` $text `,` $index attr-dict";
 }
 
 def Dyn_IntlListOptionsOp : Dyn_Op<"intl.list_options"> {

@@ -90,9 +90,11 @@ function localeBases(locales: string[], selected: Service[]): Set<string> {
 
 function included(name: string, common: Set<string>, trees: Set<string>, bases: Set<string> | undefined): boolean {
   const tree = dirname(name);
-  if (trees.has("coll") && (name === "nfkc.nrm" || name === "coll/ucadata.icu")) return true;
+  if ((trees.has("coll") || trees.has("brkitr")) && name === "nfkc.nrm") return true;
+  if (trees.has("coll") && name === "coll/ucadata.icu") return true;
+  // ICU's CJK dictionary engine loads Japanese phrase parameters for all locales.
   if (trees.has("brkitr") && tree === "brkitr" &&
-      (name.endsWith(".brk") || name.endsWith(".dict"))) return true;
+      (name.endsWith(".brk") || name.endsWith(".dict") || name === "brkitr/ja.res")) return true;
   if (!name.endsWith(".res")) return false;
   const file = basename(name, ".res");
   if (tree === "." && common.has(file)) return true;
