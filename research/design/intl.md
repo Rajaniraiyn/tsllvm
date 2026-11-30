@@ -100,6 +100,19 @@ substitute for that adaptation.
 [ICU4X provider model](https://icu4x.unicode.org/2_2/tutorials/data-management/) ·
 [Node ICU maintenance](https://github.com/nodejs/node/blob/v26.13.1/doc/contributing/maintaining/maintaining-icu.md)
 
+## Unicode string normalization
+
+`String.prototype.normalize` is locale independent. Use generated Unicode
+17.0 decomposition, combining class and composition tables in a small C
+kernel. This gives the four ECMA-262 normalization forms without linking
+ICU code or locale data for this method alone. The method is installed by
+the shared registry when the link view can observe it. Whole-runtime
+bitcode drops the unreachable kernel. The precompiled runtime resolves a
+weak native reference only when the driver includes the kernel object. A
+computed lookup or reflection that could expose the method keeps it.
+[Unicode normalization](https://www.unicode.org/reports/tr15/tr15-57.html) ·
+[ECMA-262 String.prototype.normalize](https://tc39.es/ecma262/#sec-string.prototype.normalize)
+
 ## Runtime and implementation order
 
 Keep service adapters in runtime C. Use the shared object layout, brand

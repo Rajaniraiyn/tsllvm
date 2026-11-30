@@ -213,6 +213,7 @@ fn main() {
         if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
             run(compile_runtime()
                 .args([
+                    "-DTSLLVM_PRECOMPILED_RUNTIME",
                     "-fvisibility=hidden",
                     "-ffunction-sections",
                     "-fdata-sections",
@@ -220,6 +221,20 @@ fn main() {
                 .arg("-o")
                 .arg(out.join(format!("tsllvm_rt_{encoding}.o"))));
         }
+    }
+
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        run(Command::new(&clang)
+            .args(runtime_clang::FLAGS)
+            .args([
+                "-c",
+                "-fvisibility=hidden",
+                "-ffunction-sections",
+                "-fdata-sections",
+            ])
+            .arg(runtime.join("tsllvm_normalize.c"))
+            .arg("-o")
+            .arg(out.join("tsllvm_normalize.o")));
     }
 
     // Bundle the runtime for foreign builds from the same directory Cargo

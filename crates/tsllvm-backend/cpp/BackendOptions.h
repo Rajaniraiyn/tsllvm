@@ -54,7 +54,8 @@ extern "C" {
 int tsllvm_compile(const char *mlirText, size_t mlirLen,
                    const char *runtimeBitcode, size_t runtimeLen,
                    const TsllvmCompileOptionsV1 *options,
-                   TsllvmPhaseTimings *timings, char **error);
+                   TsllvmPhaseTimings *timings, uint8_t *normalization,
+                   char **error);
 void tsllvm_free(char *error);
 
 #ifdef __cplusplus

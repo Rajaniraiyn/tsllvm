@@ -327,6 +327,11 @@ static void init_core_intrinsics(void) {
 #define METHOD(owner, name, arity, handler, effects)                           \
   if (builtin_##owner)                                                        \
     install_builtin_method(builtin_##owner, #name, handler, arity);
+#ifndef TSLLVM_CONSOLE_COMPILER
+#define OPTIONAL_METHOD(owner, name, arity, handler, effects, available)       \
+  if (available())                                                            \
+    install_builtin_method(builtin_##owner, #name, handler, arity);
+#endif
 #define ALIAS(owner, name, target)                                             \
   if (builtin_##owner)                                                         \
     define(as_object(builtin_##owner), ascii(#name),                           \
@@ -358,6 +363,7 @@ static void init_core_intrinsics(void) {
   define(as_object(builtin_Symbol), ascii(#name),                              \
          from_key(well_known_##name()), 0);
 #include "tsllvm_intrinsics.def"
+#undef OPTIONAL_METHOD
 #undef NUMBER_CONSTANT
 #undef INTRINSIC_TAG
 #undef SYMBOL_ALIAS
