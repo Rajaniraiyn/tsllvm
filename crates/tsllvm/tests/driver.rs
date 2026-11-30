@@ -73,6 +73,34 @@ fn checked(output: Output) -> Output {
 }
 
 #[test]
+fn rejects_incompatible_lowered_intrinsic_abi() {
+    use tsllvm_backend::{CompileOptions, Outputs, ValueEncoding, compile};
+
+    let test = Test::new();
+    let path = test.path("artifact.ll");
+    for value_encoding in [ValueEncoding::Nanbox, ValueEncoding::Jsc] {
+        let error = compile(
+            "module { llvm.func @tsllvm_rt_math_abs(i64, i64) -> i64 }",
+            value_encoding.runtime(),
+            &CompileOptions {
+                value_encoding,
+                ..Default::default()
+            },
+            Outputs {
+                llvm_ir: Some(&path),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "incompatible lowered intrinsic ABI symbol: tsllvm_rt_math_abs"
+        );
+        assert!(!path.exists());
+    }
+}
+
+#[test]
 fn multiple_artifacts_share_one_build_and_execute_like_node() {
     let test = Test::new();
     let result = checked(test.build(&[
