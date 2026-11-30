@@ -3,3 +3,4 @@
 
 // CHECK: a held target clears after the host checkpoint
 // CHECK-NEXT: stress collection reclaims backing buffers between host turns
+// CHECK-NEXT: entry polls preserve published boxed values and raw aliases
