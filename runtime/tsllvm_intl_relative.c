@@ -33,19 +33,17 @@ tsv tsllvm_rt_intl_relative_en_us(intl_relative_format_fn format, tsv value,
     return TSV_EXCEPTION;
   double time = to_d(numeric);
   if (!isfinite(time))
-    return string_range_error("Value need to be finite number for "
-                              "Intl.RelativeTimeFormat.prototype.format()");
+    return range_error("Value need to be finite number for "
+                       "Intl.RelativeTimeFormat.prototype.format()");
 
   int32_t kind = relative_unit(unit_name);
   if (kind < 0) {
     tsstr *prefix = ascii("Invalid unit argument for "
                           "Intl.RelativeTimeFormat.prototype.format() '");
     if (unit_name->len >= MAX_STRING_LENGTH - prefix->len)
-      return string_range_error("Invalid string length");
+      return range_error("Invalid string length");
     tsstr *message = str_concat(str_concat(prefix, unit_name), ascii("'"));
-    tsllvm_rt_error_constructor(RANGE_ERROR);
-    tsllvm_rt_raise(make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED));
-    return TSV_EXCEPTION;
+    return throw_boxed_error(RANGE_ERROR, from_str(message));
   }
 
   int32_t length = 0;

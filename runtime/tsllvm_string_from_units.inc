@@ -41,7 +41,7 @@ static tsv string_from_units(const tsv *args, uint64_t count,
   }
 
   if (length > MAX_STRING_LENGTH) {
-    result = string_range_error("Invalid string length");
+    result = range_error("Invalid string length");
   } else {
     tsstr *string = str_alloc((uint32_t)length);
     memcpy(string->units, units, length * sizeof *units);
