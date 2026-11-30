@@ -172,7 +172,7 @@ impl Module<'_, '_> {
                 .last()
                 .is_some_and(|last| self.eval_reference(last, depth + 1)),
             _ => static_eval::member_key(expression)
-                .is_some_and(|(base, key)| self.eval_property(base, key)),
+                .is_some_and(|(base, key)| self.eval_property(base, key, depth + 1)),
         }
     }
 
@@ -188,13 +188,18 @@ impl Module<'_, '_> {
                 dynamic_calls::Initializer::Expression(expression)
                 | dynamic_calls::Initializer::IteratorElement(expression),
             ) => self.eval_reference(expression, depth + 1),
-            Some(dynamic_calls::Initializer::Property(base, key)) => self.eval_property(base, key),
+            Some(dynamic_calls::Initializer::Property(base, key)) => {
+                self.eval_property(base, key, depth + 1)
+            }
             None => false,
         }
     }
 
-    fn eval_property(&self, base: &Expression<'_>, key: &str) -> bool {
-        key == "eval" && matches!(self.unbound_name(base), Some("globalThis" | "global"))
+    fn eval_property(&self, base: &Expression<'_>, key: &str, depth: usize) -> bool {
+        (key == "eval" && matches!(self.unbound_name(base), Some("globalThis" | "global")))
+            || self
+                .object_property_initializer(base, key, depth)
+                .is_some_and(|initializer| self.eval_reference(initializer, depth + 1))
     }
 }
 

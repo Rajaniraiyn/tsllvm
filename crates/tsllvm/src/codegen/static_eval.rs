@@ -139,6 +139,9 @@ impl Module<'_, '_> {
         {
             return Some(FunctionKind::Ordinary);
         }
+        if let Some(initializer) = self.object_property_initializer(base, property, depth) {
+            return self.dynamic_constructor_kind(initializer, depth + 1);
+        }
         if property != "constructor" {
             return None;
         }

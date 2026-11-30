@@ -13,6 +13,41 @@ pub(super) enum Candidate {
 }
 
 impl Module<'_, '_> {
+    pub(super) fn object_property_initializer<'a>(
+        &'a self,
+        base: &'a Expression<'a>,
+        key: &str,
+        depth: usize,
+    ) -> Option<&'a Expression<'a>> {
+        if depth >= 64 {
+            return None;
+        }
+        match unwrap(base) {
+            Expression::Identifier(id) => {
+                let initializer = self.initializers.get(&self.symbol(id)?)?.expression()?;
+                self.object_property_initializer(initializer, key, depth + 1)
+            }
+            Expression::ObjectExpression(object) => {
+                for property in object.properties.iter().rev() {
+                    let ObjectPropertyKind::ObjectProperty(property) = property else {
+                        // A later spread can replace the property.
+                        return None;
+                    };
+                    if property_name(&property.key)? != key {
+                        continue;
+                    }
+                    let sets_prototype = !property.shorthand
+                        && !property.method
+                        && property.key.is_specific_literal_name("__proto__");
+                    return (property.kind == PropertyKind::Init && !sets_prototype)
+                        .then_some(&property.value);
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn dynamic_binding_candidate(&self, symbol: SymbolId) -> Option<Candidate> {
         self.borrowed_sources.get(&symbol).cloned().or_else(|| {
             self.binding_source_candidate(symbol)
@@ -55,7 +90,9 @@ impl<'a> Initializer<'a> {
 pub(super) fn property_name<'a>(key: &'a PropertyKey<'a>) -> Option<&'a str> {
     match key {
         PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
-        PropertyKey::StringLiteral(string) => string.value.as_str(),
+        PropertyKey::StaticStringLiteral(string) | PropertyKey::StringLiteral(string) => {
+            string.value.as_str()
+        }
         _ => None,
     }
 }
