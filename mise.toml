@@ -89,6 +89,11 @@ description = "Run the MLIR FileCheck suite"
 depends = ["build"]
 run = "node scripts/filecheck.ts"
 
+[tasks."test:gc"]
+description = "Verify heap ceilings and measure collection on a small Linux sample"
+depends = ["build"]
+run = "node scripts/gc-check.ts"
+
 [tasks.test262]
 description = "test262 parse-phase conformance (front end only, no LLVM)"
 depends = ["build:frontend"]

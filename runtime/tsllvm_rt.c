@@ -253,6 +253,7 @@ static __attribute__((alloc_size(1))) void *heap_alloc(size_t size) {
   return result;
 }
 #define heap_alloc_layout(size, layout) heap_alloc(size)
+#define heap_charge_allocation(bytes) ((void)(bytes))
 #else
 #include "tsllvm_heap.c"
 #include "tsllvm_heap_roots.c"
@@ -1327,6 +1328,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "tsllvm_builtin_modules.c"
 #include "tsllvm_heap_trace.c"
 #include "tsllvm_heap_sweep.c"
+#include "tsllvm_heap_checkpoint.c"
 // clang-format on
 #endif
 

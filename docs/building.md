@@ -162,6 +162,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run difftest` | compare `tests/e2e` against Node at -O2 and -O0 with hints off, on and deliberately wrong |
 | `mise run difftest:encodings` | run the differential suite for NaN-box and JSC at both optimization levels |
 | `mise run difftest:async` | compare seeded Promise, tick, microtask, and timer schedules against Node |
+| `mise run test:gc` | compare a bounded heap workload against Node and report heap statistics, wall time, and executable bytes on Linux |
 | `mise run fuzz` | compare generated programs against Node and reduce divergences to replayable JS fixtures |
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
 | `mise run corpus` | compare real-world programs against Node and report the first unsupported construct per program |
