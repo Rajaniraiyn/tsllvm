@@ -1422,7 +1422,7 @@ extern void tsjs_main(void);
 
 int main(void) {
   tsjs_main();
-  if (dynamic_dispatcher)
+  if (RT_LINKED(TSLLVM_LINK_NATIVE_DISPATCH) && dynamic_dispatcher)
     dynamic_dispatcher(0);
   heap_report_host_collection();
   return 0;

@@ -189,6 +189,21 @@ static unsigned programLinkFeatures(mlir::ModuleOp module) {
   return result.wasInterrupted() ? TSLLVM_LINK_ALL : features;
 }
 
+static bool programNeedsNativeDispatch(mlir::ModuleOp module) {
+  using namespace tsllvm::dyn;
+  bool builtin = false;
+  bool drain = false;
+  auto needsDispatch = [](uint64_t id) { return id == BUILTIN_MODULE_util; };
+  module.walk([&](mlir::Operation *op) {
+    if (auto load = mlir::dyn_cast<BuiltinGetOp>(op))
+      builtin |= needsDispatch(load.getModuleId());
+    if (auto link = mlir::dyn_cast<BuiltinLinkOp>(op))
+      builtin |= needsDispatch(link.getModuleId());
+    drain |= mlir::isa<AsyncDrainOp>(op);
+  });
+  return builtin && !drain;
+}
+
 static void specializeLinkFeatureLoads(llvm::Module &module,
                                        llvm::GlobalVariable &flag,
                                        unsigned features) {
