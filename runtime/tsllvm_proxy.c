@@ -1,6 +1,4 @@
 // Proxy exotic internal methods (ECMA-262 §10.5).
-bool tsllvm_rt_proxy_enabled = true;
-
 static const char *const proxy_operations[] = {
     [PROXY_GET_PROTO] = "getPrototypeOf",
     [PROXY_SET_PROTO] = "setPrototypeOf",

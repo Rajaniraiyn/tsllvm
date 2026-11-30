@@ -402,7 +402,7 @@ static bool may_have_property(tsv receiver, tsstr *key) {
   uint64_t slot;
   tsv exotic = TSV_UNDEFINED;
   return lookup_property(receiver, key, &slot, &exotic) ||
-         (tsllvm_rt_proxy_enabled && exotic != TSV_UNDEFINED);
+         (RT_LINKED(TSLLVM_LINK_PROXY) && exotic != TSV_UNDEFINED);
 }
 
 static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
@@ -417,7 +417,7 @@ static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
   uint64_t slot;
   tsv exotic = TSV_UNDEFINED;
   tsobject *holder = lookup_property(base, key, &slot, &exotic);
-  if (tsllvm_rt_proxy_enabled && exotic != TSV_UNDEFINED) {
+  if (RT_LINKED(TSLLVM_LINK_PROXY) && exotic != TSV_UNDEFINED) {
     if (observable)
       *observable = true;
     if (skip_missing) {
@@ -453,7 +453,7 @@ static tsv has_property(tsv object, tsstr *key) {
   uint64_t slot;
   tsv exotic = TSV_UNDEFINED;
   tsobject *holder = lookup_property(object, key, &slot, &exotic);
-  if (tsllvm_rt_proxy_enabled && exotic != TSV_UNDEFINED)
+  if (RT_LINKED(TSLLVM_LINK_PROXY) && exotic != TSV_UNDEFINED)
     return PROXY_DISPATCH(exotic, HAS, .key = key);
   return from_bool(holder != NULL);
 }
@@ -662,7 +662,7 @@ static tsv proto_set(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (result == TSV_EXCEPTION)
     return result;
   if (result == TSV_FALSE) {
-    if (tsllvm_rt_proxy_enabled && ordinary == TSV_UNDEFINED)
+    if (RT_LINKED(TSLLVM_LINK_PROXY) && ordinary == TSV_UNDEFINED)
       return proxy_falsish(PROXY_SET_PROTO, NULL);
     type_error("Cyclic __proto__ value");
     return TSV_EXCEPTION;
@@ -1086,7 +1086,7 @@ static tsv set_property(tsv base, tsv receiver, tsstr *property, tsv data,
   tsobject *holder =
       lookup_property(is_object(base) ? base : primitive_prototype(base),
                       property, &i, &exotic);
-  if (tsllvm_rt_proxy_enabled && exotic != TSV_UNDEFINED)
+  if (RT_LINKED(TSLLVM_LINK_PROXY) && exotic != TSV_UNDEFINED)
     return PROXY_DISPATCH(exotic, SET, .key = property, .receiver = receiver,
                           .data = data, .strict = strict);
   if (!holder && i == INTEGER_INDEX_BARRIER)

@@ -38,7 +38,7 @@ static tsv object_set_prototype(tsv self, tsv receiver, const tsv *args,
   if (result == TSV_EXCEPTION)
     return result;
   if (result == TSV_FALSE) {
-    if (tsllvm_rt_proxy_enabled && ordinary == TSV_UNDEFINED)
+    if (RT_LINKED(TSLLVM_LINK_PROXY) && ordinary == TSV_UNDEFINED)
       return proxy_falsish(PROXY_SET_PROTO, ascii("undefined"));
     if (ordinary == object_prototype)
       type_error("Immutable prototype object '#<Object>' cannot have their "

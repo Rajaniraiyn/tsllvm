@@ -359,9 +359,13 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   const bool emitsLLVM =
       opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
   unsigned linkFeatures = TSLLVM_LINK_ALL;
-  if (emitsLLVM && opts.optLevel && !opts.pipeline &&
-      !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio)))
-    linkFeatures = programLinkFeatures(*module);
+  if (emitsLLVM && !opts.pipeline &&
+      !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio))) {
+    if (opts.optLevel)
+      linkFeatures = programLinkFeatures(*module);
+    if (!mayAccessProxy(*module))
+      linkFeatures &= ~TSLLVM_LINK_PROXY;
+  }
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
   const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();
   llvm::LLVMContext llctx;
@@ -407,7 +411,6 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                   "input MLIR target attributes disagree with the runtime");
   }
 
-  const bool usesProxy = opts.pipeline || mayAccessProxy(*module);
   {
     mlir::PassManager pm(&ctx);
     if (opts.pipeline) {
@@ -510,7 +513,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   features->setConstant(true);
   llvm::internalizeModule(
       *mod, [](const llvm::GlobalValue &gv) { return gv.getName() == "main"; });
-  specializeProxy(*mod, usesProxy);
+  specializeLinkFeatureLoads(*mod, *features, linkFeatures);
 
   std::string verify;
   llvm::raw_string_ostream verifyStream(verify);
