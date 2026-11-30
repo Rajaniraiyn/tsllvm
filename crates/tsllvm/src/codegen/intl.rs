@@ -140,6 +140,7 @@ impl FnGen<'_, '_, '_> {
             ("PluralRules", "select") if construct => ("dyn.intl.plural_en_us", false),
             ("RelativeTimeFormat", "format") if construct => ("dyn.intl.relative_en_us", true),
             ("Locale", "toString") if construct => ("dyn.intl.locale_to_string", false),
+            ("ListFormat", "format") if construct => ("dyn.intl.list_en_us", false),
             _ => return Ok(None),
         };
         if self.intl_lookup_observable()

@@ -66,3 +66,10 @@ def Dyn_IntlSegmentContainingEnUSOp : Dyn_Op<"intl.segment_containing_en_us"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$text `,` $index attr-dict";
 }
+
+def Dyn_IntlListEnUSOp : Dyn_Op<"intl.list_en_us"> {
+  let summary = "Format a synchronous iterable of strings with default en-US list patterns";
+  let arguments = (ins Dyn_ValueType:$iterable);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$iterable attr-dict";
+}
