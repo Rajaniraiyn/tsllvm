@@ -5,8 +5,8 @@ use oxc_syntax::scope::ScopeFlags;
 use super::*;
 
 use crate::intrinsic_registry::{
-    Constructor, Intrinsic, Member, console_method, global_constructor, global_member,
-    realm_namespace,
+    Constructor, ConstructorInput, Intrinsic, Member, console_method, global_constructor,
+    global_member, realm_namespace,
 };
 
 pub(super) fn realm_binding(name: &str) -> bool {
@@ -96,7 +96,9 @@ pub(crate) fn observes_realm(
                 || member_path(call, self.scoping).is_some_and(|(owner, name)| {
                     owner == "console" || global_member(owner, name).is_some()
                 })
-                || (!call.optional && constructor_callee(&call.callee, self.scoping).is_some())
+                || (!call.optional
+                    && constructor_callee(&call.callee, self.scoping)
+                        .is_some_and(|(_, ctor)| ctor.input != ConstructorInput::CompiledSource))
             {
                 self.visit_arguments(&call.arguments);
             } else {
@@ -106,9 +108,9 @@ pub(crate) fn observes_realm(
         }
 
         fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
-            if constructor_callee(&new.callee, self.scoping)
-                .is_some_and(|(_, constructor)| constructor.needs_compiled_matcher)
-            {
+            if constructor_callee(&new.callee, self.scoping).is_some_and(|(_, constructor)| {
+                constructor.input == ConstructorInput::CompiledMatcher
+            }) {
                 self.visit_arguments(&new.arguments);
             } else {
                 walk::walk_new_expression(self, new);
@@ -170,6 +172,7 @@ impl FnGen<'_, '_, '_> {
         }
         if let Expression::Identifier(owner) = unwrap(&member.object)
             && self.symbol(owner).is_none()
+            && self.script_global(owner).is_none()
         {
             match (owner.name.as_str(), name) {
                 ("console", _) if console_method(name).is_none() => {
@@ -206,6 +209,13 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn call_registered(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
+        let callee = unwrap(&call.callee);
+        let base = callee
+            .as_member_expression()
+            .map_or(callee, |member| unwrap(member.object()));
+        if matches!(base, Expression::Identifier(id) if self.script_global(id).is_some()) {
+            return Ok(None);
+        }
         let target = if let Some((owner, name)) = member_path(call, self.m.scoping) {
             let Some(member) = global_member(owner, name) else {
                 if owner == "console" {
@@ -227,10 +237,17 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         new: &NewExpression<'_>,
     ) -> Result<Option<String>> {
+        if matches!(unwrap(&new.callee), Expression::Identifier(id) if self.script_global(id).is_some())
+        {
+            return Ok(None);
+        }
         let Some((name, constructor)) = constructor_callee(&new.callee, self.m.scoping) else {
             return Ok(None);
         };
-        if !constructor.needs_compiled_matcher {
+        if constructor.input == ConstructorInput::Runtime
+            || (constructor.input == ConstructorInput::CompiledSource
+                && iterators::has_spread(&new.arguments))
+        {
             return Ok(None);
         }
         self.dispatch_registered(
@@ -269,8 +286,15 @@ impl FnGen<'_, '_, '_> {
                 let consumed = limit.unwrap_or(args.len()).min(args.len());
                 Ok(g.native_intrinsic_call(id, &args[..consumed]))
             }
-            RegisteredCall::Constructor(_, constructor) if constructor.needs_compiled_matcher => {
+            RegisteredCall::Constructor(_, constructor)
+                if constructor.input == ConstructorInput::CompiledMatcher =>
+            {
                 g.regexp_construct(id, arguments, args, span, construct)
+            }
+            RegisteredCall::Constructor(_, constructor)
+                if constructor.input == ConstructorInput::CompiledSource =>
+            {
+                g.compile_dynamic_function(id, arguments, args, span)
             }
             RegisteredCall::Constructor(name, _) => {
                 let value = g.native_intrinsic_call(id, args);
@@ -321,7 +345,9 @@ impl FnGen<'_, '_, '_> {
         // A write invalidates the binding watchpoint permanently. If lookup
         // recovered the original constructor, this site still owns its matcher.
         let native_callee = match target {
-            RegisteredCall::Constructor(_, constructor) if constructor.needs_compiled_matcher => {
+            RegisteredCall::Constructor(_, constructor)
+                if constructor.input != ConstructorInput::Runtime =>
+            {
                 let original = self.op(format!("dyn.intrinsic.value {id}"));
                 let same = self.binary("seq", &callee, &original);
                 self.truthy(&same)

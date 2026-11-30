@@ -505,3 +505,60 @@ console.group();
         want,
     );
 }
+
+#[test]
+fn function_constructor_host_policy_preserves_argument_coercion() {
+    let mut test = Test::new();
+    test.input = test.path("host-policy.js");
+    fs::write(
+        &test.input,
+        r#"
+function code() {
+  return { toString() { console.log("coerced"); return "return 1"; } };
+}
+try {
+  new Function(code());
+} catch (error) {
+  console.log(error instanceof EvalError, error.name, error.message);
+}"#,
+    )
+    .unwrap();
+
+    let oracle = checked(
+        Command::new("node")
+            .arg("--disallow-code-generation-from-strings")
+            .arg(&test.input)
+            .output()
+            .unwrap(),
+    );
+    checked(test.build(&["-O0", "-o", "host-policy"]));
+    assert_eq!(test.run("host-policy"), oracle.stdout);
+}
+
+#[test]
+fn dynamic_functions_share_script_slots() {
+    let mut test = Test::new();
+    test.input = test.path("script-slots.js");
+    fs::write(
+        &test.input,
+        r#"
+var count = 10;
+let lexical = 20;
+function replaceable() { return 1; }
+const update = Function("count += 1; lexical += 1; replaceable = () => 2");
+update();
+console.log(count, lexical, replaceable(), Function("return lexical")());
+"#,
+    )
+    .unwrap();
+
+    let oracle = checked(
+        Command::new("node")
+            .args(["--input-type=commonjs", "-e"])
+            .arg(fs::read_to_string(&test.input).unwrap())
+            .output()
+            .unwrap(),
+    );
+    checked(test.build(&["--script", "-O0", "-o", "script-slots"]));
+    assert_eq!(test.run("script-slots"), oracle.stdout);
+}

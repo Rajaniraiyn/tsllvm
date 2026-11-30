@@ -72,7 +72,14 @@ impl Intrinsic {
 #[derive(Clone, Copy)]
 pub(crate) struct Constructor {
     pub id: usize,
-    pub needs_compiled_matcher: bool,
+    pub input: ConstructorInput,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ConstructorInput {
+    Runtime,
+    CompiledMatcher,
+    CompiledSource,
 }
 
 #[derive(Clone, Copy)]

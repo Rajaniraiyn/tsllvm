@@ -657,6 +657,7 @@ enum {
   RANGE_ERROR,
   REFERENCE_ERROR,
   SYNTAX_ERROR,
+  EVAL_ERROR,
   ERROR_COUNT
 };
 static tsv error_constructors[ERROR_COUNT], error_prototypes[ERROR_COUNT];
@@ -710,8 +711,8 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
   if (kind >= ERROR_COUNT)
     abort();
   if (!error_constructors[kind]) {
-    static const char *names[] = {"Error", "TypeError", "RangeError",
-                                  "ReferenceError", "SyntaxError"};
+    static const char *names[] = {"Error",          "TypeError",   "RangeError",
+                                  "ReferenceError", "SyntaxError", "EvalError"};
     tsv base = kind == ERROR ? 0 : tsllvm_rt_error_constructor(ERROR);
     init_intrinsics();
     tsv constructor = native(error_call, names[kind], 1);
@@ -747,6 +748,8 @@ RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
     index = REFERENCE_ERROR;
   else if (klen == 11 && !memcmp(kind, "SyntaxError", 11))
     index = SYNTAX_ERROR;
+  else if (klen == 9 && !memcmp(kind, "EvalError", 9))
+    index = EVAL_ERROR;
   tsllvm_rt_error_constructor(index);
   tsstr *message = str_from_wtf8((const uint8_t *)msg, (size_t)mlen);
   tsllvm_rt_raise(make_error(index, from_str(message), TSV_UNDEFINED));

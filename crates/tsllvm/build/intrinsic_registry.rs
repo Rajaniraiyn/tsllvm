@@ -36,8 +36,12 @@ pub(super) fn generate(source: &str) -> String {
                 writeln!(console, "    ({name:?}, Intrinsic {{ id: {id}, formatter: ConsoleFormatter::{formatter}, inspected: ConsoleArgs::{args} }}),").unwrap();
             }
             ("CONSTRUCTOR", [name, _, _, _, policy]) => {
-                let matcher = *policy == "CompiledMatcher";
-                writeln!(constructors, "    {name:?} => Some(Constructor {{ id: {id}, needs_compiled_matcher: {matcher} }}),").unwrap();
+                let input = match *policy {
+                    "CompiledMatcher" => "CompiledMatcher",
+                    "CompiledSource" => "CompiledSource",
+                    _ => "Runtime",
+                };
+                writeln!(constructors, "    {name:?} => Some(Constructor {{ id: {id}, input: ConstructorInput::{input} }}),").unwrap();
             }
             ("MATH_METHOD", [name, length, policy, _, _]) => {
                 let limit = match *policy {
