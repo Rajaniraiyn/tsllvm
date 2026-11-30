@@ -68,6 +68,22 @@ static RT_COLD tsv set_literal_miss(tsv receiver, tsv key, tsv data,
   return result;
 }
 
+static bool literal_field_accepts(tsfield field, tsv value) {
+  switch (field) {
+  case FIELD_I32:
+    return field_for(value) == FIELD_I32;
+  case FIELD_F64:
+    return is_num(value);
+  case FIELD_ACYCLIC:
+    return is_str(value);
+  case FIELD_HEAP:
+    return is_str(value) || is_object(value);
+  case FIELD_TAGGED:
+    return true;
+  }
+  return false;
+}
+
 tsv tsllvm_rt_object_set_literal(tsv receiver, tsv key, tsv data,
                                  uint64_t strict, uint64_t *cache) {
   tsobject *obj = literal_cache_object(receiver);
@@ -75,8 +91,7 @@ tsv tsllvm_rt_object_set_literal(tsv receiver, tsv key, tsv data,
   const tsproperty *field = literal_cache_field(obj, plan);
   if (field && (field->flags & (WRITABLE | RAW_PROPERTY)) == WRITABLE &&
       !obj->properties.watchpoints &&
-      (field->field == FIELD_TAGGED ||
-       widen(field->field, field_for(data)) == field->field)) {
+      literal_field_accepts(field->field, data)) {
     obj->properties.slots[(uint32_t)plan] = encode_field(field->field, data);
     return data;
   }
