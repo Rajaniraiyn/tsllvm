@@ -55,7 +55,9 @@ impl GraphEmitter {
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
         let async_modules = graph.uses_module_evaluation_table();
-        self.drives_dispatcher |= graph.uses_dispatcher_builtin() || async_modules;
+        self.drives_dispatcher |= graph.uses_dispatcher_builtin()
+            || async_modules
+            || graph.uses_commonjs_circular_exports();
         commonjs::emit_module_prototype(out, graph, order, &mut self.flow);
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);

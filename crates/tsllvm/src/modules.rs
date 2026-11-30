@@ -100,6 +100,7 @@ pub(crate) struct Graph {
     commonjs_loader_observable: bool,
     mixed_require_targets: HashSet<ModuleId>,
     esm_require_records: HashSet<ModuleId>,
+    commonjs_circular_exports: bool,
 }
 
 #[derive(Debug)]
@@ -195,6 +196,7 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
         commonjs_loader_observable: false,
         mixed_require_targets: HashSet::new(),
         esm_require_records: HashSet::new(),
+        commonjs_circular_exports: false,
     };
     graph.load(file, text.to_owned(), None)?;
     graph.commonjs_loader_observable = graph.modules.iter().any(|module| {
@@ -204,6 +206,7 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
     graph.find_esm_components();
     graph.mixed_require_targets = graph.find_mixed_require_targets();
     graph.esm_require_records = graph.observable_esm_require_records();
+    graph.commonjs_circular_exports = graph.find_commonjs_circular_exports();
     Ok(graph)
 }
 

@@ -343,7 +343,17 @@ impl FnGen<'_, '_, '_> {
         self.start(&cached);
         self.checked_object_op(format!("dyn.cjs.child %parent, {record}, 1"));
         let loaded = self.string(b"loaded");
-        self.object_get(&record, &loaded, span);
+        let loaded = self.object_get(&record, &loaded, span);
+        let loaded = self.truthy(&loaded);
+        let ready = self.block();
+        let partial = self.block();
+        self.term(format!("cf.cond_br {loaded}, {ready}, {partial}"));
+        self.start(&partial);
+        let partial = self.op(format!("dyn.cjs.partial_exports {record}"));
+        self.check_builtin_exception(&partial);
+        self.term(format!("cf.br {result}({partial} : !dyn.value)"));
+
+        self.start(&ready);
         let exports = self.string(b"exports");
         let value = self.object_get(&record, &exports, span);
         self.term(format!("cf.br {result}({value} : !dyn.value)"));
@@ -352,7 +362,7 @@ impl FnGen<'_, '_, '_> {
         let original = self.require_value(target, span, true, None)?;
         self.term(format!("cf.br {result}({original} : !dyn.value)"));
         let merged = self.start_with_arg(&result);
-        for source in [&value, &original] {
+        for source in [&value, &original, &partial] {
             self.flow
                 .connect(self.value_flow(source), self.value_flow(&merged));
         }

@@ -131,6 +131,9 @@ static unsigned programRealmFamilies(mlir::ModuleOp module,
   module.walk([&](tsllvm::dyn::IntrinsicCallOp call) {
     families |= realmFamily(realmBindingForIntrinsic(call.getId()));
   });
+  module.walk([&](tsllvm::dyn::CommonJSPartialExportsOp) {
+    families |= TSLLVM_LINK_PROXY;
+  });
   return families;
 }
 
