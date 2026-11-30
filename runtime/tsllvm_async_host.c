@@ -308,7 +308,7 @@ static void run_warning(tsjob *entry) {
 static void enqueue_warning(const char *name, tsstr *message) {
   if (host_exiting)
     return;
-  tsllvm_rt_error_constructor(ERROR);
+  error_constructor(ERROR);
   tsv warning = make_error(ERROR, from_str(message), TSV_UNDEFINED);
   define(as_object(warning), key_name(), from_str(ascii(name)),
          WRITABLE | CONFIGURABLE);
@@ -397,7 +397,7 @@ static tsv rejection_error(tsv reason) {
   put_cstr(&line, "\".");
   tsstr *message = str_alloc((uint32_t)line.len);
   memcpy(message->units, line.units, line.len * sizeof(uint16_t));
-  tsllvm_rt_error_constructor(ERROR);
+  error_constructor(ERROR);
   tsv error = make_error(ERROR, from_str(message), TSV_UNDEFINED);
   dispose_line(&line);
   define(as_object(error), key_name(),

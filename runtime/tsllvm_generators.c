@@ -207,5 +207,7 @@ tsv tsllvm_rt_generator_fold_guard(tsv function, tsv accumulator, tsv limit) {
                        as_object(builtin_IteratorPrototype));
 }
 
-double tsllvm_rt_number_unbox(tsv value) { return to_d(value); }
+__attribute__((const)) double tsllvm_rt_number_unbox(tsv value) {
+  return to_d(value);
+}
 tsv tsllvm_rt_number_box(double value) { return from_d(value); }

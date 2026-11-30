@@ -850,11 +850,11 @@ static tsv error_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
   abort();
 }
 
-tsv tsllvm_rt_error_constructor(uint64_t kind) {
+static tsv error_constructor(unsigned kind) {
   if (kind >= ERROR_COUNT)
     abort();
   if (!error_constructors[kind]) {
-    tsv base = kind == ERROR ? 0 : tsllvm_rt_error_constructor(ERROR);
+    tsv base = kind == ERROR ? 0 : error_constructor(ERROR);
     init_intrinsics();
     tsv constructor =
         native(error_call, error_names[kind], kind == SUPPRESSED_ERROR ? 3 : 1);
@@ -905,13 +905,13 @@ static tsv throw_error_string(unsigned kind, tsv message) {
 
 static RT_COLD tsv throw_error_wtf8(unsigned kind, const char *message,
                                     size_t length) {
-  tsllvm_rt_error_constructor(kind);
+  error_constructor(kind);
   tsstr *text = str_from_wtf8((const uint8_t *)message, length);
   return throw_error_string(kind, from_str(text));
 }
 
 static RT_COLD tsv throw_boxed_error(unsigned kind, tsv message) {
-  tsllvm_rt_error_constructor(kind);
+  error_constructor(kind);
   return throw_error_string(kind, message);
 }
 

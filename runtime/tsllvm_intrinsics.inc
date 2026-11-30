@@ -1,7 +1,7 @@
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_realm_bindings.h"
 
-uint8_t tsllvm_rt_realm_roots[TSLLVM_REALM_BINDING_COUNT] = {
+RT_HIDDEN uint8_t tsllvm_rt_realm_roots[TSLLVM_REALM_BINDING_COUNT] = {
 #define REALM_BINDING(name) [TSLLVM_REALM_##name] = 1,
 #include "tsllvm_realm_bindings.def"
 #undef REALM_BINDING
@@ -283,7 +283,7 @@ tsv tsllvm_rt_realm_global(void) {
   if (entry)                                                                   \
   REALM_VALUE(name, entry, WRITABLE | CONFIGURABLE)
 #define ERROR_CONSTRUCTOR(name, kind)                                          \
-  REALM_VALUE(name, tsllvm_rt_error_constructor(kind), WRITABLE | CONFIGURABLE)
+  REALM_VALUE(name, error_constructor(kind), WRITABLE | CONFIGURABLE)
 #define REALM_VALUE(name, entry, flags)                                        \
   if (realm_keeps(TSLLVM_REALM_##name) &&                                      \
       (TSLLVM_REALM_##name != TSLLVM_REALM_global ||                            \

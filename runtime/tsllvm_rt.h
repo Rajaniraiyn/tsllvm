@@ -23,16 +23,4 @@
 #define TSV_HOLE (TSV_SPECIAL_BASE + TSV_IMM_HOLE)
 #define TSV_EXCEPTION (TSV_SPECIAL_BASE + TSV_IMM_EXCEPTION)
 
-typedef struct tsstr_buffer tsstr_buffer;
-
-/// An immutable view of a contiguous UTF-16 prefix.
-struct tsstr {
-  tsheapheader header;
-  uint32_t len;
-  uint16_t *units;
-  tsstr_buffer *buffer;
-};
-
-uint8_t *tsllvm_rt_f64_span(tsv receiver, tsv initial, uint64_t count);
-
 #endif // TSLLVM_RT_H

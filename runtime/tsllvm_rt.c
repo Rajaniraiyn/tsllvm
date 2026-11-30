@@ -25,9 +25,14 @@
 #define RT_INLINE static inline __attribute__((always_inline))
 #define RT_NORETURN __attribute__((noreturn))
 #define RT_COLD __attribute__((cold, noinline))
+#if defined(__ELF__) || defined(__MACH__)
+#define RT_HIDDEN __attribute__((visibility("hidden")))
+#else
+#define RT_HIDDEN
+#endif
 
 #ifndef TSLLVM_CONSOLE_COMPILER
-uint32_t tsllvm_rt_link_features = TSLLVM_LINK_ALL;
+RT_HIDDEN uint32_t tsllvm_rt_link_features = TSLLVM_LINK_ALL;
 #define RT_LINKED(feature) ((tsllvm_rt_link_features & (feature)) != 0)
 #else
 #define RT_LINKED(feature) true
@@ -160,7 +165,7 @@ RT_INLINE tsv from_bool(bool b) { return b ? TSV_TRUE : TSV_FALSE; }
 static _Thread_local tsv pending_exception = TSV_HOLE;
 static _Thread_local const uint8_t *pending_throw_site;
 
-void tsllvm_rt_raise(tsv value) {
+RT_COLD void tsllvm_rt_raise(tsv value) {
   pending_throw_site = NULL;
   pending_exception = value;
 }
@@ -353,7 +358,8 @@ tsv tsllvm_rt_call(tsv callee, const tsv *args, uint64_t count) {
   return call_js(callee, TSV_UNDEFINED, args, count);
 }
 
-tsv tsllvm_rt_arg(const tsv *args, uint64_t count, uint64_t index) {
+__attribute__((pure)) tsv tsllvm_rt_arg(const tsv *args, uint64_t count,
+                                        uint64_t index) {
   return index < count ? args[index] : TSV_UNDEFINED;
 }
 
@@ -462,9 +468,12 @@ tsv tsllvm_rt_string_lit(uint64_t *cache, const char *bytes, int64_t len) {
   return from_str(tsllvm_rt_string_ref_lit(cache, bytes, len));
 }
 
-int32_t tsllvm_rt_string_ref_truthy(const tsstr *str) { return str->len != 0; }
+__attribute__((pure)) int32_t tsllvm_rt_string_ref_truthy(const tsstr *str) {
+  return str->len != 0;
+}
 
-int32_t tsllvm_rt_string_ref_equal(const tsstr *a, const tsstr *b) {
+__attribute__((pure)) int32_t tsllvm_rt_string_ref_equal(const tsstr *a,
+                                                         const tsstr *b) {
   return str_eq(a, b);
 }
 
