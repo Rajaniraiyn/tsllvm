@@ -73,3 +73,17 @@ def Dyn_IntlListEnUSOp : Dyn_Op<"intl.list_en_us"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$iterable attr-dict";
 }
+
+def Dyn_IntlDisplayOptionsOp : Dyn_Op<"intl.display_options"> {
+  let summary = "Read and validate Intl.DisplayNames constructor options";
+  let arguments = (ins Dyn_ValueType:$options);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$options attr-dict";
+}
+
+def Dyn_IntlDisplayNameEnUSOp : Dyn_Op<"intl.display_name_en_us"> {
+  let summary = "Look up a code with resolved en-US Intl.DisplayNames options";
+  let arguments = (ins Dyn_ValueType:$options, Dyn_ValueType:$code);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$options `,` $code attr-dict";
+}

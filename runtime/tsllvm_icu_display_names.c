@@ -1,0 +1,236 @@
+#include "tsllvm_icu_display_names.h"
+#include "tsllvm_icu_locale.h"
+#include "tsllvm_icu_provider.h"
+
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unicode/udatpg.h>
+#include <unicode/uldnames.h>
+
+static bool ascii_letters(const char *s) {
+  for (; *s; ++s)
+    if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z')))
+      return false;
+  return true;
+}
+
+static bool calendar_type(const char *code) {
+  size_t width = 0;
+  for (const char *p = code;; ++p) {
+    char c = *p;
+    if (!c || c == '-') {
+      if (width < 3 || width > 8)
+        return false;
+      if (!c)
+        return true;
+      width = 0;
+    } else {
+      if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9')))
+        return false;
+      ++width;
+    }
+  }
+}
+
+static bool validate_small_code(int32_t type, const char *code, uint32_t len) {
+  switch (type) {
+  case TSLLVM_DISPLAY_REGION:
+    if (len == 2)
+      return ascii_letters(code);
+    return len == 3 && strspn(code, "0123456789") == 3;
+  case TSLLVM_DISPLAY_SCRIPT:
+    // The pinned LocaleBuilder permits an empty script to clear its value.
+    return len == 0 || (len == 4 && ascii_letters(code));
+  case TSLLVM_DISPLAY_CURRENCY:
+    return len == 3 && ascii_letters(code);
+  case TSLLVM_DISPLAY_CALENDAR:
+    return calendar_type(code);
+  default:
+    return true;
+  }
+}
+
+static UDateTimePatternField field_name(const char *code) {
+  static const struct {
+    const char *name;
+    UDateTimePatternField field;
+  } fields[] = {
+      {"era", UDATPG_ERA_FIELD},
+      {"year", UDATPG_YEAR_FIELD},
+      {"quarter", UDATPG_QUARTER_FIELD},
+      {"month", UDATPG_MONTH_FIELD},
+      {"weekOfYear", UDATPG_WEEK_OF_YEAR_FIELD},
+      {"weekday", UDATPG_WEEKDAY_FIELD},
+      {"day", UDATPG_DAY_FIELD},
+      {"dayPeriod", UDATPG_DAYPERIOD_FIELD},
+      {"hour", UDATPG_HOUR_FIELD},
+      {"minute", UDATPG_MINUTE_FIELD},
+      {"second", UDATPG_SECOND_FIELD},
+      {"timeZoneName", UDATPG_ZONE_FIELD},
+  };
+  for (size_t i = 0; i < sizeof fields / sizeof *fields; ++i)
+    if (strcmp(code, fields[i].name) == 0)
+      return fields[i].field;
+  return UDATPG_FIELD_COUNT;
+}
+
+static int32_t lookup_name(const ULocaleDisplayNames *display, int32_t type,
+                           const char *code, UChar *buffer, int32_t capacity,
+                           UErrorCode *status) {
+  switch (type) {
+  case TSLLVM_DISPLAY_LANGUAGE:
+    return uldn_localeDisplayName(display, code, buffer, capacity, status);
+  case TSLLVM_DISPLAY_REGION:
+    return uldn_regionDisplayName(display, code, buffer, capacity, status);
+  case TSLLVM_DISPLAY_SCRIPT:
+    return uldn_scriptDisplayName(display, code, buffer, capacity, status);
+  case TSLLVM_DISPLAY_CURRENCY:
+    return uldn_keyValueDisplayName(display, "currency", code, buffer, capacity,
+                                    status);
+  case TSLLVM_DISPLAY_CALENDAR:
+    return uldn_keyValueDisplayName(display, "calendar", code, buffer, capacity,
+                                    status);
+  default:
+    return 0;
+  }
+}
+
+static enum tsllvm_display_status lookup_field(const char *code, int32_t style,
+                                               uint16_t **result,
+                                               int32_t *length) {
+  UDateTimePatternField field = field_name(code);
+  if (field == UDATPG_FIELD_COUNT)
+    return TSLLVM_DISPLAY_INVALID;
+  const UDateTimePGDisplayWidth widths[] = {UDATPG_WIDE, UDATPG_ABBREVIATED,
+                                            UDATPG_NARROW};
+  UErrorCode status = U_ZERO_ERROR;
+  UDateTimePatternGenerator *generator = udatpg_open("en_US", &status);
+  int32_t needed = udatpg_getFieldDisplayName(generator, field, widths[style],
+                                              NULL, 0, &status);
+  if ((U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR) || needed < 1 ||
+      needed == INT32_MAX) {
+    udatpg_close(generator);
+    return TSLLVM_DISPLAY_ERROR;
+  }
+  uint16_t *buffer = malloc(((size_t)needed + 1) * sizeof *buffer);
+  status = U_ZERO_ERROR;
+  if (buffer)
+    *length = udatpg_getFieldDisplayName(generator, field, widths[style],
+                                         buffer, needed + 1, &status);
+  udatpg_close(generator);
+  if (!buffer || U_FAILURE(status)) {
+    free(buffer);
+    return TSLLVM_DISPLAY_ERROR;
+  }
+  *result = buffer;
+  return TSLLVM_DISPLAY_OK;
+}
+
+static enum tsllvm_display_status localized_name(const char *code, int32_t type,
+                                                 int32_t options, int32_t style,
+                                                 uint16_t **result,
+                                                 int32_t *length) {
+  if (type == TSLLVM_DISPLAY_DATE_TIME_FIELD)
+    return lookup_field(code, style, result, length);
+  if (type == TSLLVM_DISPLAY_CALENDAR) {
+    if (strcmp(code, "gregory") == 0)
+      code = "gregorian";
+    else if (strcmp(code, "ethioaa") == 0)
+      code = "ethiopic-amete-alem";
+  }
+  const bool fallback = !(options & TSLLVM_DISPLAY_NO_FALLBACK);
+  const bool dialect =
+      type == TSLLVM_DISPLAY_LANGUAGE && !(options & TSLLVM_DISPLAY_STANDARD);
+  UDisplayContext contexts[] = {
+      style == 0 ? UDISPCTX_LENGTH_FULL : UDISPCTX_LENGTH_SHORT,
+      dialect ? UDISPCTX_DIALECT_NAMES : UDISPCTX_STANDARD_NAMES,
+      UDISPCTX_CAPITALIZATION_NONE,
+      fallback ? UDISPCTX_SUBSTITUTE : UDISPCTX_NO_SUBSTITUTE,
+  };
+  UErrorCode status = U_ZERO_ERROR;
+  ULocaleDisplayNames *display =
+      uldn_openForContext("en_US", contexts, 4, &status);
+  if (U_FAILURE(status) || !display) {
+    uldn_close(display);
+    return TSLLVM_DISPLAY_ERROR;
+  }
+  int32_t needed = lookup_name(display, type, code, NULL, 0, &status);
+  if (!fallback && (status == U_ILLEGAL_ARGUMENT_ERROR ||
+                    (U_SUCCESS(status) && needed == 0))) {
+    uldn_close(display);
+    return TSLLVM_DISPLAY_MISSING;
+  }
+  if ((U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR) || needed < 0 ||
+      needed == INT32_MAX) {
+    uldn_close(display);
+    return TSLLVM_DISPLAY_ERROR;
+  }
+  uint16_t *buffer = malloc(((size_t)needed + 1) * sizeof *buffer);
+  status = U_ZERO_ERROR;
+  if (buffer)
+    *length = lookup_name(display, type, code, buffer, needed + 1, &status);
+  uldn_close(display);
+  if (!buffer || U_FAILURE(status)) {
+    free(buffer);
+    return TSLLVM_DISPLAY_ERROR;
+  }
+  if (type == TSLLVM_DISPLAY_CURRENCY && !fallback && *length == 3 &&
+      buffer[0] == (uint8_t)code[0] && buffer[1] == (uint8_t)code[1] &&
+      buffer[2] == (uint8_t)code[2]) {
+    free(buffer);
+    return TSLLVM_DISPLAY_MISSING;
+  }
+  *result = buffer;
+  return TSLLVM_DISPLAY_OK;
+}
+
+enum tsllvm_display_status
+tsllvm_icu_display_name_en_us(int32_t options, const uint16_t *code,
+                              uint32_t code_length, uint16_t **result,
+                              int32_t *result_length) {
+  *result = NULL;
+  *result_length = 0;
+  const int32_t type = options & TSLLVM_DISPLAY_TYPE_MASK;
+  const int32_t style =
+      (options >> TSLLVM_DISPLAY_STYLE_SHIFT) & TSLLVM_DISPLAY_STYLE_MASK;
+  if (type < TSLLVM_DISPLAY_LANGUAGE || type > TSLLVM_DISPLAY_DATE_TIME_FIELD ||
+      style > 2)
+    return TSLLVM_DISPLAY_ERROR;
+  if (!tsllvm_icu_init())
+    return TSLLVM_DISPLAY_ERROR;
+  char *tag = malloc((size_t)code_length + 1);
+  if (!tag)
+    return TSLLVM_DISPLAY_ERROR;
+  for (uint32_t i = 0; i < code_length; ++i) {
+    if (code[i] == 0 || code[i] > 127) {
+      free(tag);
+      return TSLLVM_DISPLAY_INVALID;
+    }
+    tag[i] = (char)code[i];
+  }
+  tag[code_length] = 0;
+  if (type == TSLLVM_DISPLAY_LANGUAGE) {
+    // A language identifier has no extension singleton.
+    for (uint32_t i = 1; i + 2 <= code_length; ++i) {
+      if (tag[i - 1] == '-' && (tag[i + 1] == '-' || tag[i + 1] == 0)) {
+        free(tag);
+        return TSLLVM_DISPLAY_INVALID;
+      }
+    }
+    free(tag);
+    enum tsllvm_icu_locale_status canonical =
+        tsllvm_icu_locale_canonicalize(code, code_length, &tag);
+    if (canonical != TSLLVM_ICU_LOCALE_OK)
+      return canonical == TSLLVM_ICU_LOCALE_INVALID ? TSLLVM_DISPLAY_INVALID
+                                                    : TSLLVM_DISPLAY_ERROR;
+  } else if (!validate_small_code(type, tag, code_length)) {
+    free(tag);
+    return TSLLVM_DISPLAY_INVALID;
+  }
+  enum tsllvm_display_status status =
+      localized_name(tag, type, options, style, result, result_length);
+  free(tag);
+  return status;
+}

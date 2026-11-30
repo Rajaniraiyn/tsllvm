@@ -623,7 +623,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntlDateEnUSLowering, IntlPluralEnUSLowering,
                  IntlRelativeEnUSLowering, IntlLocaleToStringLowering,
                  IntlSegmentTextLowering, IntlSegmentContainingLowering,
-                 IntlListEnUSLowering>(
+                 IntlListEnUSLowering, IntlDisplayOptionsLowering,
+                 IntlDisplayNameEnUSLowering>(
         converter, ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
 
