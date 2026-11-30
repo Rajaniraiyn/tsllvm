@@ -1,4 +1,5 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
+// RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s --check-prefix=BOXED
 
 dyn.global @lexical {lexical}
 dyn.global @callback_slot {lexical}
@@ -15,6 +16,9 @@ func.func private @callback() {
 // CHECK: llvm.fsub
 // CHECK-NOT: llvm.call @tsllvm_rt_check_init
 // CHECK: llvm.return
+// BOXED-LABEL: llvm.func @global_alias
+// BOXED: llvm.call @tsllvm_rt_check_init
+// BOXED: llvm.call @tsllvm_rt_binary_sub
 func.func @global_alias() -> !dyn.value {
   %writer = dyn.global_ref @lexical
   %initial = dyn.number 23.0

@@ -12,8 +12,9 @@
 // LIVE-NEXT: %[[CURRENT:.*]] = dyn.load %[[NSREF]]
 // LIVE-NEXT: dyn.check_init %[[CURRENT]], "value"
 //
+// CYCLE: dyn.global @mod0.binding{{[0-9]+}} {lexical}
 // CYCLE-LABEL: func.func @mod0.init
-// CYCLE: dyn.hole
+// CYCLE-NOT: dyn.hole
 // CYCLE: dyn.closure @mod0.tsjs_early_
 // CYCLE-LABEL: func.func @mod1.eval
 // CYCLE: dyn.global_ref @mod0.binding
