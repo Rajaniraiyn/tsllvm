@@ -23,6 +23,7 @@ mod bindings;
 mod builtin_modules;
 #[cfg(any(feature = "backend", test))]
 pub(crate) mod c_exports;
+mod calls;
 mod classes;
 mod closures;
 mod commonjs;
@@ -2062,13 +2063,15 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         {
             return Ok(result);
         }
+        let Some(id) = intrinsic else {
+            return Ok(self.checked_value_call(callee, value, Some(receiver), &args, c.span));
+        };
         let label = self.callee_label(callee);
         let args_text = args.join(", ");
-        let result = self.op(match intrinsic {
-            Some(id) => format!("dyn.array.invoke {value}, {receiver}({args_text}) {label}, {id}"),
-            None => format!("dyn.invoke {value}, {receiver}({args_text}) {label}"),
-        });
-        self.check_call(&result, None, value, &args, c.span);
+        let result = self.op(format!(
+            "dyn.array.invoke {value}, {receiver}({args_text}) {label}, {id}"
+        ));
+        self.check_call(&result, None, value, Some(&args), c.span);
         Ok(result)
     }
 }

@@ -413,15 +413,7 @@ impl FnGen<'_, '_, '_> {
         self.guarded_value(
             &same,
             |g| g.compile_eval_script(&source, call.span, direct),
-            |g| {
-                let operands = args.join(", ");
-                let label = g.callee_label(&call.callee);
-                let result = g.op(format!(
-                    "dyn.invoke {value}, {receiver}({operands}) {label}"
-                ));
-                g.check_call(&result, None, value, args, call.span);
-                Ok(result)
-            },
+            |g| Ok(g.checked_value_call(&call.callee, value, Some(receiver), args, call.span)),
         )
         .map(Some)
     }
@@ -640,7 +632,7 @@ impl FnGen<'_, '_, '_> {
             operands.join(", "),
             types.join(", ")
         ));
-        self.check_call(&value, Some(module.function_base), "", &[], span);
+        self.check_call(&value, Some(module.function_base), "", Some(&[]), span);
         Ok(value)
     }
 

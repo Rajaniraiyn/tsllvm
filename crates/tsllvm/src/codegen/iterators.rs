@@ -91,7 +91,7 @@ impl FnGen<'_, '_, '_> {
                 .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
             result
         };
-        self.check_spread_call(&result, value, span);
+        self.check_call(&result, None, value, None, span);
         result
     }
 

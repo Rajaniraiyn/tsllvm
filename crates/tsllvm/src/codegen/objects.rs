@@ -373,7 +373,6 @@ impl FnGen<'_, '_, '_> {
             return Ok(value);
         }
         let callee = self.expr(&new.callee)?;
-        let label = self.callee_label(&new.callee);
         if iterators::has_spread(&new.arguments) {
             let list = self.spread_arguments(&new.arguments)?;
             if let Some(value) = self.call_dynamic_spread(
@@ -394,15 +393,7 @@ impl FnGen<'_, '_, '_> {
         {
             return Ok(result);
         }
-        let result = self.op(format!(
-            "dyn.construct {callee}({}) {label}",
-            args.join(", ")
-        ));
-        self.flow.new_object(self.value_flow(&result));
-        self.check_call(&result, None, &callee, &args, new.span);
-        self.flow
-            .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
-        Ok(result)
+        Ok(self.checked_value_call(&new.callee, &callee, None, &args, new.span))
     }
 }
 

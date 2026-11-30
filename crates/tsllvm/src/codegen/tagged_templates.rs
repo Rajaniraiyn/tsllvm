@@ -49,12 +49,6 @@ impl FnGen<'_, '_, '_> {
         for expression in &tagged.quasi.expressions {
             args.push(self.expr(expression)?);
         }
-        let label = self.callee_label(tag);
-        let result = self.op(format!(
-            "dyn.invoke {callee}, {receiver}({}) {label}",
-            args.join(", ")
-        ));
-        self.check_call(&result, None, &callee, &args, tagged.span);
-        Ok(result)
+        Ok(self.checked_value_call(tag, &callee, Some(&receiver), &args, tagged.span))
     }
 }
