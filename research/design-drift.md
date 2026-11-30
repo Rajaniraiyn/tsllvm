@@ -1,0 +1,77 @@
+# Design drift audit
+
+This audit compares main at `a6e5679` with the design files reintroduced in
+[#78](https://github.com/Rajaniraiyn/tsllvm/pull/78). The [synthesis](00-synthesis.md) records the design decisions behind this audit.
+
+## Where main follows the design
+
+| Area | Evidence on main | Remaining design work |
+|---|---|---|
+| Built-ins and mutation | The manifest generates stable intrinsic IDs and compiler/runtime entries. Static calls use native entries. Materialized functions and objects retain identity, and property and prototype mutation invalidate the original-state assumptions they affect. Iterator-close dependencies now follow the prototype chain. [#47](https://github.com/Rajaniraiyn/tsllvm/pull/47), [#58](https://github.com/Rajaniraiyn/tsllvm/pull/58), [#60](https://github.com/Rajaniraiyn/tsllvm/pull/60), [#78](https://github.com/Rajaniraiyn/tsllvm/pull/78) | Extend registration to remaining built-in families and share effect and escape summaries across guard consumers. |
+| Slot and value facts | Locals promote to SSA, with native scalar or String-reference storage where proven. Capture copies and shared cells use binding proofs. Exact int32 loops have checked arithmetic and a compiled f64 path. [#46](https://github.com/Rajaniraiyn/tsllvm/pull/46), [#54](https://github.com/Rajaniraiyn/tsllvm/pull/54), [#59](https://github.com/Rajaniraiyn/tsllvm/pull/59), [#82](https://github.com/Rajaniraiyn/tsllvm/pull/82), [#91](https://github.com/Rajaniraiyn/tsllvm/pull/91), [#94](https://github.com/Rajaniraiyn/tsllvm/pull/94) | Extend facts across calls, module cells and suspension. General ownership inference, scalar replacement and scoped LLVM memory contracts remain design work. |
+| Layout and link view | Cells, captures and suspension frames have shared C/C++ layout contracts. Module namespaces read module-owned slots through native readers. Timer and process exports use live built-in cells. [#90](https://github.com/Rajaniraiyn/tsllvm/pull/90), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#95](https://github.com/Rajaniraiyn/tsllvm/pull/95) | Package-level cached summaries, general layout-based tracing, mapped arguments integration and dependency-backed prototype ICs remain separate work. Weak collections still retain their targets. |
+| Execution | The splitter lowers typed suspension to custom native frames and resume entries. Promise reactions and microtasks share their FIFO. Ordinary async await now selects its own native park adapter, so it can link without async generator delivery. [#40](https://github.com/Rajaniraiyn/tsllvm/pull/40), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108) | General private-frame embedding, provider-backed I/O, workers, top-level await, and logical stack capture remain open. |
+| Dynamic source | AOT emits native code for supported static eval and dynamic constructors. Caller slots, strictness and sloppy declaration instantiation now span nested direct eval. Static indirect eval uses Script semantics. [#48](https://github.com/Rajaniraiyn/tsllvm/pull/48), [#69](https://github.com/Rajaniraiyn/tsllvm/pull/69), [#73](https://github.com/Rajaniraiyn/tsllvm/pull/73), [#77](https://github.com/Rajaniraiyn/tsllvm/pull/77), [#83](https://github.com/Rajaniraiyn/tsllvm/pull/83), [#84](https://github.com/Rajaniraiyn/tsllvm/pull/84), [#89](https://github.com/Rajaniraiyn/tsllvm/pull/89), [#93](https://github.com/Rajaniraiyn/tsllvm/pull/93), [#96](https://github.com/Rajaniraiyn/tsllvm/pull/96), [#99](https://github.com/Rajaniraiyn/tsllvm/pull/99) | Unbounded source needs a native runtime compiler with an environment and realm contract. Current runtime rejection on an unresolved intrinsic path is a coverage limit. |
+
+## Design decisions to carry forward
+
+- A nonextensible ordinary receiver's own nonconfigurable, nonwritable data
+  property admits a monotonic value proof. One dominating snapshot can feed
+  later reads through reentry without a versioned IC. Generic reads still run
+  at each site on a miss. This is a better fit than a watchpoint for a fact
+  that JS cannot reverse. [#45](https://github.com/Rajaniraiyn/tsllvm/pull/45),
+  [#98](https://github.com/Rajaniraiyn/tsllvm/pull/98)
+- Shared dispatch can use distinct physical queues to preserve Node
+  admission rules. Native frame adapters select the delivery path at lowering
+  time, with reactions shared below that choice. This removes unused code
+  without changing queue placement. [#40](https://github.com/Rajaniraiyn/tsllvm/pull/40),
+  [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108)
+- Whole-program pruning starts from generated program roots before LLVM
+  internalization. It has separate controls for dispatch entries, realm
+  bindings and prototype families. Iterator branding depends on iterator
+  support even when binary data is pruned. [#78](https://github.com/Rajaniraiyn/tsllvm/pull/78),
+  [#88](https://github.com/Rajaniraiyn/tsllvm/pull/88),
+  [#97](https://github.com/Rajaniraiyn/tsllvm/pull/97)
+- The precompiled Linux runtime and selective inlining make broad compare
+  runs cheaper while default optimized applications still get whole-runtime
+  bitcode. The fixed PR sample and daily full ratchet separate feedback
+  latency from coverage. [#64](https://github.com/Rajaniraiyn/tsllvm/pull/64),
+  [#65](https://github.com/Rajaniraiyn/tsllvm/pull/65),
+  [#75](https://github.com/Rajaniraiyn/tsllvm/pull/75),
+  [#87](https://github.com/Rajaniraiyn/tsllvm/pull/87),
+  [#102](https://github.com/Rajaniraiyn/tsllvm/pull/102),
+  [#104](https://github.com/Rajaniraiyn/tsllvm/pull/104)
+
+## Mistakes to fix
+
+- String `match`, `search` and `matchAll` can reach an unsupported matcher
+  through an accepted build and throw a TypeError for a valid string
+  pattern. Compile finite matcher alternatives through the existing RegExp
+  lowering and diagnose unresolved native fallback paths at build time.
+  Keep symbol-protocol overrides and coercion order. [#143](https://github.com/Rajaniraiyn/tsllvm/issues/143)
+
+## Open PR review
+
+At this snapshot, the non-draft PRs form complementary stacks for native
+heap roots, source locations, static source recognition, async behavior,
+shared runtime helpers, and CI. The adjacent designs use these boundaries.
+
+- Literal member access and object-literal property definitions are separate
+  syntax queries. The alias work uses the same member access query that the
+  consolidation stack is extracting. There is a shared-file integration
+  edge in `static_eval.rs`. [#136](https://github.com/Rajaniraiyn/tsllvm/pull/136),
+  [#137](https://github.com/Rajaniraiyn/tsllvm/pull/137)
+- Native roots follow the layout contract. Logical stack records carry source
+  positions and have no ownership role in the heap. [#122](https://github.com/Rajaniraiyn/tsllvm/pull/122),
+  [#125](https://github.com/Rajaniraiyn/tsllvm/pull/125)
+- Async disposal uses the existing Promise reaction dispatcher, while
+  generator registration moves the existing resume methods under the shared
+  manifest. Both touch async generator code and preserve its request queue
+  as the execution owner. [#112](https://github.com/Rajaniraiyn/tsllvm/pull/112),
+  [#139](https://github.com/Rajaniraiyn/tsllvm/pull/139)
+- CI job selection governs what runs. Artifact caching governs how a
+  selected job obtains a compiler. The full-run ratchet uses the tested
+  revision's reports. [#106](https://github.com/Rajaniraiyn/tsllvm/pull/106),
+  [#115](https://github.com/Rajaniraiyn/tsllvm/pull/115),
+  [#118](https://github.com/Rajaniraiyn/tsllvm/pull/118),
+  [#128](https://github.com/Rajaniraiyn/tsllvm/pull/128)
