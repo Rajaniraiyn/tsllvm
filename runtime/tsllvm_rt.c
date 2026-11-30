@@ -1236,6 +1236,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 
 #define NATIVE_NEW_TARGET tsv new_target __attribute__((unused))
 #include "tsllvm_core_builtins.inc"
+#include "tsllvm_error_stack.c"
 #include "tsllvm_math.c"
 
 #include "tsllvm_console.inc"
