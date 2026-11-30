@@ -1,12 +1,13 @@
+#include "tsllvm_icu_collator.h"
 #include "tsllvm_icu_date.h"
 #include "tsllvm_icu_number.h"
+#include "tsllvm_icu_provider.h"
 #include "tsllvm_intl_locale_tag.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unicode/ucal.h>
-#include <unicode/udata.h>
 #include <unicode/ulocdata.h>
 #include <unicode/ustring.h>
 #include <unicode/uversion.h>
@@ -27,8 +28,9 @@ static int print_formatted(uint16_t *formatted, int32_t length) {
 }
 
 int main(int argc, char **argv) {
+  if (!tsllvm_icu_init())
+    return 1;
   UErrorCode status = U_ZERO_ERROR;
-  udata_setFileAccess(UDATA_NO_FILES, &status);
   UVersionInfo version;
   char text[U_MAX_VERSION_STRING_LENGTH];
   u_getVersion(version);
@@ -101,6 +103,23 @@ int main(int argc, char **argv) {
     int right_status = print_formatted(right, right_length);
     if (left_status || right_status)
       return 1;
+  }
+  if (!number_only) {
+    tsllvm_icu_collation_options options = {
+        .sensitivity = TSLLVM_ICU_SENSITIVITY_BASE,
+        .numeric = TSLLVM_ICU_SWITCH_ON,
+        .ignore_punctuation = TSLLVM_ICU_SWITCH_ON,
+    };
+    tsllvm_icu_collator *collator = tsllvm_icu_collator_open("sv-SE", options);
+    if (!collator)
+      return 1;
+    printf("%d\n", tsllvm_icu_collator_compare(collator, u"ä", 1, u"z", 1));
+    printf("%d\n",
+           tsllvm_icu_collator_compare(collator, u"fil-2", 5, u"fil 10", 6));
+    printf("%d\n", tsllvm_icu_collator_compare(collator, u"Ä", 1, u"ä", 2));
+    printf("%d\n",
+           tsllvm_icu_collator_compare(collator, u"abc\0x", 5, u"abc\0y", 5));
+    tsllvm_icu_collator_close(collator);
   }
   if (number_only)
     return 0;

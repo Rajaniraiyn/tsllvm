@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, write
 import { dirname, join, resolve } from "node:path";
 
 import { assembleIcuData, dataFile, extractOracleData } from "./intl-oracle-data.ts";
+import { buildAdapterArchive } from "./intl-provider-adapters.ts";
 
 // Keep in sync with Node's tools/icu/current_ver.dep.
 const sourceDigest = "3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0";
@@ -57,6 +58,7 @@ async function buildProvider(destination: string, jobs: number, source: string |
     }
     cpSync(join(scratch, "icu", "LICENSE"), join(result, "LICENSE"));
 
+    buildAdapterArchive(result);
     assembleIcuData(join(library, dataFile), join(library, "icudt78.o"));
     rmSync(join(library, dataFile));
     renameSync(result, destination);

@@ -93,17 +93,21 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const nodeFlags = seed === undefined ? [] : [`--random-seed=${seed}`];
   if (test262Host) nodeFlags.push("--import", join(ROOT, "tests/e2e/test262-host/_oracle/host.mjs"));
   const zones = /^\/\/ difftest: tz ([A-Za-z0-9_+/ -]+)\r?$/m.exec(fixture)?.[1]?.split(/ +/) ?? [undefined];
+  const locales = /^\/\/ difftest: locale ([A-Za-z0-9_.@+ -]+)\r?$/m.exec(fixture)?.[1]?.trim().split(/ +/) ?? [undefined];
   const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(fixture);
   const failures: string[] = [];
-  for (const zone of zones) {
-    const timezone = zone === undefined ? {} : { TZ: zone };
+  const hosts = locales.flatMap((locale) => zones.map((zone) => ({
+    ...(locale === undefined ? {} : { LC_ALL: locale }),
+    ...(zone === undefined ? {} : { TZ: zone }),
+  })));
+  for (const host of hosts) {
     const env = {
       ...process.env,
-      ...timezone,
+      ...host,
       ...(seed === undefined ? {} : { TSLLVM_RANDOM_SEED: seed }),
     };
     const [want, ...outputs] = await Promise.all([
-      run([opts.node!, ...nodeFlags, file], { cwd, timeoutMs, env: { ...nodeEnv, ...timezone } }),
+      run([opts.node!, ...nodeFlags, file], { cwd, timeoutMs, env: { ...nodeEnv, ...host } }),
       ...executables.map(({ path }) => run([path], { cwd, timeoutMs, env })),
     ]);
     for (const [index, got] of outputs.entries()) {
@@ -115,7 +119,10 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
       if (compareStderr && !want.stderr.equals(got.stderr))
         msg.push(lineDiff("stderr", want.stderr.toString("utf8"), got.stderr.toString("utf8")));
       if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${got.stderr.toString("utf8").slice(-2000)}`);
-      if (msg.length) failures.push(`${library ? `${name}\n` : ""}${zone === undefined ? "" : `TZ=${zone}\n`}${msg.join("\n")}`);
+      if (msg.length) {
+        const label = Object.entries(host).map(([key, value]) => `${key}=${value}`).join(" ");
+        failures.push([library ? name : "", label, ...msg].filter(Boolean).join("\n"));
+      }
     }
   }
   return failures.length ? failures.join("\n") : null;

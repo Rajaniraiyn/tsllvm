@@ -1,4 +1,5 @@
 #include "tsllvm_icu_date.h"
+#include "tsllvm_icu_provider.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,8 @@ tsllvm_icu_date_format *
 tsllvm_icu_date_open(const char *locale, const char *pattern_locale,
                      const uint16_t *zone, int32_t zone_length,
                      const uint16_t *skeleton, int32_t skeleton_length) {
+  if (!tsllvm_icu_init())
+    return NULL;
   int32_t length;
   UChar *pattern =
       match_pattern(pattern_locale, skeleton, skeleton_length, &length);

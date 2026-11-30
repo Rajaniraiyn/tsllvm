@@ -1,0 +1,79 @@
+#include "tsllvm_icu_collator.h"
+#include "tsllvm_icu_provider.h"
+
+#include <stddef.h>
+#include <unicode/ucol.h>
+
+tsllvm_icu_collator *
+tsllvm_icu_collator_open(const char *locale,
+                         tsllvm_icu_collation_options options) {
+  if (!tsllvm_icu_init())
+    return NULL;
+  UErrorCode status = U_ZERO_ERROR;
+  UCollator *collator = ucol_open(locale, &status);
+  if (U_FAILURE(status)) {
+    ucol_close(collator);
+    return NULL;
+  }
+  ucol_setAttribute(collator, UCOL_NORMALIZATION_MODE, UCOL_ON, &status);
+
+  switch (options.sensitivity) {
+  case TSLLVM_ICU_SENSITIVITY_DEFAULT:
+    break;
+  case TSLLVM_ICU_SENSITIVITY_BASE:
+    ucol_setStrength(collator, UCOL_PRIMARY);
+    break;
+  case TSLLVM_ICU_SENSITIVITY_ACCENT:
+    ucol_setStrength(collator, UCOL_SECONDARY);
+    break;
+  case TSLLVM_ICU_SENSITIVITY_CASE:
+    ucol_setStrength(collator, UCOL_PRIMARY);
+    ucol_setAttribute(collator, UCOL_CASE_LEVEL, UCOL_ON, &status);
+    break;
+  case TSLLVM_ICU_SENSITIVITY_VARIANT:
+    ucol_setStrength(collator, UCOL_TERTIARY);
+    break;
+  }
+  switch (options.case_first) {
+  case TSLLVM_ICU_CASE_FIRST_DEFAULT:
+    break;
+  case TSLLVM_ICU_CASE_FIRST_OFF:
+    ucol_setAttribute(collator, UCOL_CASE_FIRST, UCOL_OFF, &status);
+    break;
+  case TSLLVM_ICU_CASE_FIRST_UPPER:
+    ucol_setAttribute(collator, UCOL_CASE_FIRST, UCOL_UPPER_FIRST, &status);
+    break;
+  case TSLLVM_ICU_CASE_FIRST_LOWER:
+    ucol_setAttribute(collator, UCOL_CASE_FIRST, UCOL_LOWER_FIRST, &status);
+    break;
+  }
+  if (options.numeric != TSLLVM_ICU_SWITCH_DEFAULT) {
+    ucol_setAttribute(
+        collator, UCOL_NUMERIC_COLLATION,
+        options.numeric == TSLLVM_ICU_SWITCH_ON ? UCOL_ON : UCOL_OFF, &status);
+  }
+  if (options.ignore_punctuation != TSLLVM_ICU_SWITCH_DEFAULT) {
+    ucol_setAttribute(collator, UCOL_ALTERNATE_HANDLING,
+                      options.ignore_punctuation == TSLLVM_ICU_SWITCH_ON
+                          ? UCOL_SHIFTED
+                          : UCOL_NON_IGNORABLE,
+                      &status);
+  }
+  if (U_FAILURE(status)) {
+    ucol_close(collator);
+    return NULL;
+  }
+  return (tsllvm_icu_collator *)collator;
+}
+
+void tsllvm_icu_collator_close(tsllvm_icu_collator *collator) {
+  ucol_close((UCollator *)collator);
+}
+
+int32_t tsllvm_icu_collator_compare(const tsllvm_icu_collator *collator,
+                                    const uint16_t *left, int32_t left_length,
+                                    const uint16_t *right,
+                                    int32_t right_length) {
+  return ucol_strcoll((const UCollator *)collator, left, left_length, right,
+                      right_length);
+}

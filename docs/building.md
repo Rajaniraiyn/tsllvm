@@ -59,7 +59,8 @@ GNU make, binutils, and a native C and C++ toolchain. The build uses two jobs
 by default. Pass a job count from one through four as the second argument
 and, optionally, a local copy of the checksum-verified ICU source archive
 as the third argument. The provider directory contains the sectioned code
-archives, common-data object, public headers and ICU license.
+archives, a separate archive of C adapters by service, the common-data
+object, public headers and ICU license.
 
 Use `mise run intl:number-data -- /path/to/icudt78l.dat en-US,de-DE`
 with `icupkg` installed to prepare a NumberFormat-only data object input.
@@ -67,6 +68,11 @@ The locale argument accepts a comma-separated base locale list or `all`.
 Run `mise run intl:check-provider -- /path/to/provider /path/to/icudt78l.dat en-US,de-DE`
 to link and check the selected data against Node. The provider tools
 prepare native link inputs. Compiler service selection is separate.
+
+Differential fixtures can set `// difftest: locale en_US.UTF-8 ja_JP.UTF-8`
+to run Node and the generated executable under each listed `LC_ALL` value.
+When a fixture also lists `// difftest: tz` values, difftest exercises each
+locale and time-zone combination.
 
 ## Tasks
 
