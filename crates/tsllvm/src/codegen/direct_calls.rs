@@ -1,12 +1,25 @@
 use super::*;
 
+impl Module<'_, '_> {
+    pub(super) fn is_direct_literal(&self, target: usize) -> bool {
+        let info = &self.fns[target];
+        target != 0
+            && !info.declaration
+            && self.closures.immediate.contains(&info.node.span().start)
+            && !self.is_commonjs()
+            && !info.needs_function_object()
+            && !info.takes_argument_vector(self.scoping)
+            && !info.is_async()
+    }
+}
+
 impl FnGen<'_, '_, '_> {
     pub(super) fn direct_call(
         &mut self,
         call: &CallExpression<'_>,
         callee: &Expression<'_>,
     ) -> Result<Option<String>> {
-        let (target, environment) = match callee {
+        let (target, mut operands, mut types) = match callee {
             Expression::Identifier(id) if !self.has_eval_reference(id) => {
                 let Some((symbol, target)) = self
                     .symbol(id)
@@ -22,20 +35,19 @@ impl FnGen<'_, '_, '_> {
                 } else {
                     Some(self.load_binding(symbol))
                 };
-                (target, environment)
+                let types = vec!["!dyn.value"; usize::from(environment.is_some())];
+                (target, environment.into_iter().collect::<Vec<_>>(), types)
             }
-            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
-                if !self.m.is_commonjs() =>
-            {
+            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
                 let target = self.m.closures.expressions[&callee.span().start];
-                let info = &self.m.fns[target];
-                // The callee value is consumed here. Its body can bypass the
-                // object only if it requires neither identity nor an environment.
-                if info.uses_self() || info.takes_argument_vector(self.m.scoping) || info.is_async()
-                {
+                if !self.m.is_direct_literal(target) {
                     return Ok(None);
                 }
-                (target, None)
+                let info = &self.m.fns[target];
+                let captures = info.captures.iter().map(|&sym| self.capture_operand(sym));
+                let operands = captures.collect();
+                let types = info.captures.iter().map(|&sym| self.m.capture_type(sym));
+                (target, operands, types.collect())
             }
             _ => return Ok(None),
         };
@@ -43,16 +55,18 @@ impl FnGen<'_, '_, '_> {
         let info = &self.m.fns[target];
         let mut args = self.call_arguments(&call.arguments)?;
         args.resize_with(info.node.params().unwrap().items.len(), || self.undefined());
-        let mut operands: Vec<_> = environment.into_iter().collect();
         if info.takes_receiver() {
             operands.push(self.undefined());
+            types.push("!dyn.value");
         }
         if info.class.new_target {
             operands.push(self.undefined());
+            types.push("!dyn.value");
         }
         operands.extend(args.iter().cloned());
+        types.resize(operands.len(), "!dyn.value");
 
-        let types = vec!["!dyn.value"; operands.len()].join(", ");
+        let types = types.join(", ");
         let result = self.op(format!(
             "func.call @{}({}) : ({types}) -> !dyn.value",
             info.symbol,
