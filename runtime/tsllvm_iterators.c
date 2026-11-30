@@ -44,6 +44,7 @@ tsv tsllvm_rt_array_append(tsv array, tsv value);
 static tsv builtin_IteratorPrototype, array_iterator_prototype,
     string_iterator_prototype;
 static tswatchpoint array_iterable, array_iterator_next, iterator_identity_cell;
+static tswatchpoint array_iterator_absent_return;
 static tsstr *well_known_iterator(void);
 static void init_iterator_intrinsics(void);
 
@@ -321,7 +322,8 @@ static tsv iterator_close(tsiterator_record *record) {
     if (record->iterator == TSV_UNDEFINED)
       return TSV_UNDEFINED;
   } else if (record->array) {
-    if (!may_have_property(array_iterator_prototype, key_return()))
+    if (array_iterator_absent_return.valid ||
+        !may_have_property(array_iterator_prototype, key_return()))
       return TSV_UNDEFINED;
     record->iterator =
         native_iterator(record->array, record->index, ITER_ARRAY_VALUE);
@@ -422,6 +424,8 @@ static void init_iterator_intrinsics(void) {
 #undef CONSOLE
   watch_property(as_object(array_iterator_prototype), key_next(),
                  &array_iterator_next);
+  watch_absent_property(array_iterator_prototype, key_return(),
+                        &array_iterator_absent_return);
 }
 
 tsv tsllvm_rt_array_spread(tsv target, tsv source, const char *message,

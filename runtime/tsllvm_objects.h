@@ -84,24 +84,6 @@ STATIC_STR(key_valueof, "valueOf")
 STATIC_STR(key_tostring, "toString")
 STATIC_STR(empty_string, "")
 
-struct tswatchpoint {
-  tswatchpoint *next;
-  tsstr *key;
-  bool valid;
-};
-
-static void watch_property(tsobject *holder, tsstr *key, tswatchpoint *point) {
-  *point = (tswatchpoint){holder->properties.watchpoints, key, true};
-  holder->properties.watchpoints = point;
-}
-
-static void invalidate_property(tsobject *holder, tsstr *key) {
-  for (tswatchpoint *point = holder->properties.watchpoints; point;
-       point = point->next)
-    if (!key || str_eq(point->key, key))
-      point->valid = false;
-}
-
 static tsv boxed_object(const void *pointer) {
   tsv result = (uintptr_t)pointer;
 #if !TSV_USE_JSC
@@ -314,6 +296,8 @@ static void use_dictionary(tsobject *obj) {
   index_dictionary(p);
   obj->header.shape_id = DICTIONARY_SHAPE;
 }
+
+#include "tsllvm_watchpoints.inc"
 
 static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
   tsproperties *p = &obj->properties;
