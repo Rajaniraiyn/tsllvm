@@ -18,3 +18,16 @@ def Dyn_IntlCollatorEnUSOp : Dyn_Op<"intl.collator_en_us"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$left `,` $right attr-dict";
 }
+
+def Dyn_IntlDatePrepareOp : Dyn_Op<"intl.date_prepare"> {
+  let summary = "Initialize the host zone at a fresh DateTimeFormat constructor";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
+
+def Dyn_IntlDateEnUSOp : Dyn_Op<"intl.date_en_us"> {
+  let summary = "TimeClip and format a value with the default en-US date pattern";
+  let arguments = (ins Dyn_ValueType:$value);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$value attr-dict";
+}

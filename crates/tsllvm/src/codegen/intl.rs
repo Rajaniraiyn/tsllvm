@@ -78,6 +78,7 @@ impl FnGen<'_, '_, '_> {
         let operation = match (service, method.property.name.as_str()) {
             ("NumberFormat", "format") => "dyn.intl.number_en_us",
             ("Collator", "compare") => "dyn.intl.collator_en_us",
+            ("DateTimeFormat", "format") => "dyn.intl.date_en_us",
             _ => return Ok(None),
         };
         if self.intl_lookup_observable()
@@ -97,6 +98,9 @@ impl FnGen<'_, '_, '_> {
                 factory.span,
                 &format!("Intl.{service} except the immediate default en-US method call"),
             );
+        }
+        if service == "DateTimeFormat" {
+            self.checked_object_op("dyn.intl.date_prepare".to_owned());
         }
         let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
         let left = arguments.next().unwrap_or_else(|| self.undefined());

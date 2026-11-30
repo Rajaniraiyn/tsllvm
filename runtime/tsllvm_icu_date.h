@@ -17,4 +17,7 @@ void tsllvm_icu_date_close(tsllvm_icu_date_format *format);
 uint16_t *tsllvm_icu_date_format_value(const tsllvm_icu_date_format *format,
                                        double milliseconds, int32_t *length);
 
+int32_t tsllvm_icu_date_prime_default_zone(void);
+uint16_t *tsllvm_icu_date_en_us(double milliseconds, int32_t *length);
+
 #endif
