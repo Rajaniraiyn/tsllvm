@@ -1,3 +1,4 @@
+#include "tsllvm_icu_date.h"
 #include "tsllvm_icu_number.h"
 #include "tsllvm_intl_locale_tag.h"
 #include <math.h>
@@ -73,6 +74,32 @@ int main(int argc, char **argv) {
         formatter, precise, sizeof precise - 1, &length);
     tsllvm_icu_number_close(formatter);
     if (print_formatted(formatted, length) != 0)
+      return 1;
+  }
+  if (!number_only) {
+    const UChar utc[] = u"UTC";
+    const UChar new_york[] = u"America/New_York";
+    const UChar time_fields[] = u"yMdHms";
+    const UChar date_fields[] = u"yMd";
+    tsllvm_icu_date_format *historical =
+        tsllvm_icu_date_open("en-US", "en-US", utc, -1, date_fields, -1);
+    tsllvm_icu_date_format *dst =
+        tsllvm_icu_date_open("en-GB", "en-GB", new_york, -1, time_fields, -1);
+    if (!historical || !dst) {
+      tsllvm_icu_date_close(historical);
+      tsllvm_icu_date_close(dst);
+      return 1;
+    }
+    int32_t left_length, right_length;
+    uint16_t *left = tsllvm_icu_date_format_value(historical, -14830992000000.0,
+                                                  &left_length);
+    uint16_t *right =
+        tsllvm_icu_date_format_value(dst, 1710055800000.0, &right_length);
+    tsllvm_icu_date_close(historical);
+    tsllvm_icu_date_close(dst);
+    int left_status = print_formatted(left, left_length);
+    int right_status = print_formatted(right, right_length);
+    if (left_status || right_status)
       return 1;
   }
   if (number_only)
