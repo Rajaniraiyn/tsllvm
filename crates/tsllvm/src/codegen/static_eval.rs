@@ -290,6 +290,15 @@ pub(super) fn syntax_message(
     {
         return Some("'super' keyword unexpected here".into());
     }
+    if context == SyntaxContext::Eval
+        && let Some(name) = diagnostic
+            .strip_prefix("Private identifier '")
+            .and_then(|message| message.strip_suffix("' is not allowed outside class bodies"))
+    {
+        return Some(format!(
+            "Private field '{name}' must be declared in an enclosing class"
+        ));
+    }
     let message = match diagnostic {
         "Illegal 'use strict' directive in function with non-simple parameter list"
         | "Missing initializer in const declaration" => diagnostic,
@@ -319,6 +328,7 @@ pub(super) fn syntax_message(
             "Illegal return statement"
         }
         "new.target is only allowed in constructors, functions, and class field initializers"
+        | "Unexpected new.target expression"
             if context == SyntaxContext::Eval =>
         {
             "new.target expression is not allowed here"

@@ -10,6 +10,9 @@ use crate::intrinsic_registry::internal_intrinsic;
 #[derive(Default)]
 pub(super) struct EvalEntry {
     globals: Vec<(SymbolId, bool)>,
+    pub(super) realm_variables: bool,
+    pub(super) direct: Option<direct_eval::DirectEntry>,
+    inherited_directive: bool,
 }
 
 impl Module<'_, '_> {
@@ -133,14 +136,16 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn eval_body(&mut self, program: &Program<'_>) -> Result<()> {
         self.eval_result = Some(self.op("dyn.local".into()));
-        if let Some(directive) = program.directives.last() {
+        let entry = self.m.eval_entry.as_ref().unwrap();
+        if program.directives.len() > usize::from(entry.inherited_directive)
+            && let Some(directive) = program.directives.last()
+        {
             let value = self.string(directive.expression.value.as_bytes());
             self.save_eval_result(&value);
         } else {
             self.reset_eval_result();
         }
 
-        let entry = self.m.eval_entry.as_ref().unwrap();
         for &(symbol, function) in &entry.globals {
             let key = self.string(self.m.scoping.symbol_name(symbol).as_bytes());
             let function = self.bounded(format!("dyn.bool {function}"), 5);
@@ -178,9 +183,7 @@ impl FnGen<'_, '_, '_> {
         let Some(Some(units)) = self.static_string(argument, 0) else {
             return Ok(None);
         };
-        if matches!(unwrap(&call.callee), Expression::Identifier(id) if id.name == "eval") {
-            return unsupported(call.span, "direct eval of statically known source");
-        }
+        let direct = self.m.direct_eval_sites.get(&call.span.start);
         let Ok(source) = String::from_utf16(&units) else {
             return unsupported(call.span, "eval source containing lone surrogates");
         };
@@ -189,7 +192,7 @@ impl FnGen<'_, '_, '_> {
         let same = self.truthy(&same);
         self.guarded_value(
             &same,
-            |g| g.compile_eval_script(&source, call.span),
+            |g| g.compile_eval_script(&source, call.span, direct),
             |g| {
                 let operands = args.join(", ");
                 let label = g.callee_label(&call.callee);
@@ -203,32 +206,92 @@ impl FnGen<'_, '_, '_> {
         .map(Some)
     }
 
-    fn compile_eval_script(&mut self, source: &str, span: Span) -> Result<String> {
+    fn compile_eval_script(
+        &mut self,
+        source: &str,
+        span: Span,
+        direct: Option<&direct_eval::DirectSite>,
+    ) -> Result<String> {
+        let inherited_directive = direct.is_some_and(|site| site.strict || self.strict());
+        let strict_source;
+        let source = if inherited_directive {
+            strict_source = format!("\"use strict\";\n{source}");
+            strict_source.as_str()
+        } else {
+            source
+        };
         let allocator = Allocator::default();
         let parsed = crate::parse_as(&allocator, source, SourceType::script());
-        if let Some(diagnostic) = parsed.diagnostics.first() {
+        let syntax = direct.map(|site| site.syntax(&parsed.program));
+        let allowed = |message: &str, start| {
+            syntax
+                .as_ref()
+                .is_some_and(|syntax| syntax.allows(message, start))
+        };
+        for diagnostic in &parsed.diagnostics {
             let token = diagnostic.labels.first().map_or(Span::default(), |label| {
                 Span::new(label.offset(), label.offset() + label.len())
             });
-            return self.eval_syntax_error(&diagnostic.to_string(), source, token, span);
+            let message = diagnostic.to_string();
+            if !allowed(&message, token.start) {
+                return self.eval_syntax_error(&message, source, token, span);
+            }
+        }
+        if syntax
+            .as_ref()
+            .is_some_and(direct_eval::EvalSyntax::forbidden_arguments)
+        {
+            self.throw_error("SyntaxError", "'arguments' is not allowed in class field initializer or static initialization block");
+            return Ok(self.undefined());
         }
         let semantic = crate::analyze(&parsed);
-        if let Some(diagnostic) = semantic.diagnostics.first() {
+        for diagnostic in &semantic.diagnostics {
             let token = diagnostic.labels.first().map_or(Span::default(), |label| {
                 Span::new(label.offset(), label.offset() + label.len())
             });
-            return self.eval_syntax_error(&diagnostic.to_string(), source, token, span);
+            let message = diagnostic.to_string();
+            if !allowed(&message, token.start) {
+                return self.eval_syntax_error(&message, source, token, span);
+            }
         }
-        let scoping = semantic.semantic.scoping();
-        let legacy = annex_b::prepare(&parsed.program, scoping);
+        let mut scoping = semantic.semantic.into_scoping();
+        let mut legacy = annex_b::prepare(&parsed.program, &scoping);
+        let realm_variables = direct.is_none() || (self.idx == 0 && self.m.script_goal);
+        let mut entry = EvalEntry {
+            realm_variables,
+            inherited_directive,
+            ..EvalEntry::default()
+        };
+        if let Some(direct) = direct {
+            let eval_scoping = legacy
+                .as_mut()
+                .map_or(&mut scoping, |legacy| &mut legacy.scoping);
+            let Some(prepared) = direct_eval::DirectEntry::prepare(
+                self,
+                direct,
+                eval_scoping,
+                span,
+                realm_variables,
+                &syntax.as_ref().unwrap().private_names,
+            )?
+            else {
+                return Ok(self.undefined());
+            };
+            entry.direct = Some(prepared);
+        }
         let site = self.flow.dynamic_site.unwrap_or(span);
         let scope = self.m.dynamic_scope();
-        let mut module =
-            closures::analyze_program(&parsed.program, scoping, None, legacy.as_ref(), true)
-                .map_err(|error| CompileError {
-                    span: site,
-                    ..error
-                })?;
+        let mut module = closures::analyze_program(
+            &parsed.program,
+            &scoping,
+            None,
+            legacy.as_ref(),
+            Some(&entry),
+        )
+        .map_err(|error| CompileError {
+            span: site,
+            ..error
+        })?;
         let mut globals: Vec<_> = module
             .bindings
             .iter()
@@ -254,7 +317,11 @@ impl FnGen<'_, '_, '_> {
                 return Ok(self.undefined());
             }
         }
-        module.eval_entry = Some(EvalEntry { globals });
+        entry.globals = globals;
+        if let Some(direct) = &entry.direct {
+            direct.prepare_module(&mut module);
+        }
+        module.eval_entry = Some(entry);
         module.dynamic_scope = Some(scope);
         module.script_goal = false;
         module.function_base = self.flow.add_functions(module.arities());
@@ -274,7 +341,24 @@ impl FnGen<'_, '_, '_> {
         })?;
 
         let symbol = &module.fns[0].symbol;
-        let value = self.op(format!("func.call @{symbol}() : () -> !dyn.value"));
+        let (operands, types) = module
+            .eval_entry
+            .as_ref()
+            .unwrap()
+            .direct
+            .as_ref()
+            .map_or_else(
+                || (vec![], vec![]),
+                |direct| direct.operands(&module.fns[0], self),
+            );
+        if let Some(direct) = module.eval_entry.as_ref().unwrap().direct.as_ref() {
+            direct.connect_bindings(module.function_base, self);
+        }
+        let value = self.op(format!(
+            "func.call @{symbol}({}) : ({}) -> !dyn.value",
+            operands.join(", "),
+            types.join(", ")
+        ));
         self.check_call(&value, Some(module.function_base), "", &[], span);
         Ok(value)
     }
