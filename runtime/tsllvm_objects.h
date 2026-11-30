@@ -55,6 +55,8 @@ static void init_function(tsv function);
 STATIC_STR(key_name, "name")
 STATIC_STR(key_message, "message")
 STATIC_STR(key_cause, "cause")
+STATIC_STR(key_error, "error")
+STATIC_STR(key_suppressed, "suppressed")
 STATIC_STR(key_stack_trace_limit, "stackTraceLimit")
 STATIC_STR(get_prefix, "get ")
 STATIC_STR(set_prefix, "set ")
@@ -811,9 +813,9 @@ static tsv make_suppressed_error(const tsv *args, uint64_t count) {
                          TSV_UNDEFINED);
   if (value == TSV_EXCEPTION)
     return value;
-  define(as_object(value), ascii("error"), tsllvm_rt_arg(args, count, 0),
+  define(as_object(value), key_error(), tsllvm_rt_arg(args, count, 0),
          WRITABLE | CONFIGURABLE);
-  define(as_object(value), ascii("suppressed"), tsllvm_rt_arg(args, count, 1),
+  define(as_object(value), key_suppressed(), tsllvm_rt_arg(args, count, 1),
          WRITABLE | CONFIGURABLE);
   return value;
 }
