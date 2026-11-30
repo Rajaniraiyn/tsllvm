@@ -101,6 +101,12 @@ Mutable and TDZ-sensitive captures keep stable cells. Existing immutable capture
 
 ## 4. Residual dispatcher and OS adapters
 
+FFI callback registration is synchronous and owned by its library handle.
+The native closure binds one compiled JS callable to an address. The callback
+enters the ordinary call ABI on its registering thread without enqueuing a
+job. Unregistering the callback or closing the handle retires the address.
+Foreign callers hold a borrowed address and must end its use before retirement.
+
 ### One dispatcher, policy-defined eligibility
 
 Use a single owner-thread dispatcher. The queues may share backing storage when that improves locality. A ready record contains a native entry and owned payload (or frame), an admission class, and any batch or resource generation needed for validation. Attach context and hook data only when reachable. Implement constant-time append and selection from the eligible class using head/tail indexes per class. Within a class, insertion defines order. Batch markers or admission generations constrain how much is visible. Prefer embedded records or a chunked slab for locality. Start with an empty or singleton fast path and spill only as occupancy grows. Use neither a global ordered heap of ready work nor a scan over ineligible entries. Pending frames wait on their producer and do not get polled. A callback becomes runnable because a producer publishes it, because its consumer requests it, or because its deadline becomes eligible.

@@ -3,6 +3,8 @@
 #include <dlfcn.h>
 #include <inttypes.h>
 
+typedef struct tsffi_callback tsffi_callback;
+
 typedef struct {
   tsobject object;
   void *handle;
@@ -10,6 +12,7 @@ typedef struct {
   tsv path;
   tsv functions;
   tsv symbols;
+  tsffi_callback *callbacks;
 } tsffi_library;
 
 typedef struct {
@@ -52,7 +55,11 @@ static tsffi_library *ffi_library(tsv value) {
   return NULL;
 }
 
+static void ffi_destroy_callbacks(tsffi_library *library);
+static void ffi_install_callback_methods(tsobject *proto);
+
 static void ffi_close_handle(tsffi_library *library) {
+  ffi_destroy_callbacks(library);
   if (library->handle)
     dlclose(library->handle);
   library->handle = NULL;
@@ -187,6 +194,7 @@ static tsv ffi_new_library(tsv path, bool linked) {
            DATA_PROPERTY);
     ffi_accessor(ffi_library_proto, "functions", ffi_functions, "get",
                  ENUMERABLE | CONFIGURABLE);
+    ffi_install_callback_methods(proto);
   }
 
   tsffi_library *library = heap_alloc(sizeof *library);
@@ -197,6 +205,7 @@ static tsv ffi_new_library(tsv path, bool linked) {
   library->path = path == TSV_NULL ? from_str(empty_string()) : path;
   library->functions = object_new(TSV_NULL, TSV_HEAP_OBJECT);
   library->symbols = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+  library->callbacks = NULL;
   ffi_accessor(value, "path", ffi_path, "", ENUMERABLE);
   ffi_accessor(value, "symbols", ffi_symbols, "", ENUMERABLE);
   return value;
@@ -260,8 +269,6 @@ static void ffi_install_calls(tsv value) {
          DATA_PROPERTY);
   define(object, ascii("dlsym"), native(ffi_dlsym, "dlsym", 2), DATA_PROPERTY);
 }
-
-#undef FFI_METHOD
 
 void *tsllvm_rt_ffi_open_begin(tsv callee, const tsv *args, uint64_t count,
                                int32_t linked) {
@@ -471,3 +478,7 @@ void tsllvm_rt_ffi_free_strings(char **strings, uint64_t count) {
   for (uint64_t i = 0; i < count; ++i)
     free(strings[i]);
 }
+
+#include "tsllvm_ffi_callbacks.c"
+
+#undef FFI_METHOD

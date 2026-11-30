@@ -10,3 +10,10 @@ int32_t point_translate(Point *point, int32_t dx, int32_t dy) {
   point->y += dy;
   return point->x + point->y;
 }
+
+double invoke_callback(double (*callback)(void *, int32_t, double), void *data,
+                       int32_t code, double number) {
+  return callback(data, code, number);
+}
+
+void invoke_void_callback(void (*callback)(void)) { callback(); }
