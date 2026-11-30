@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::intrinsic_registry::internal_intrinsic;
+use source_arguments::StaticArgument;
 use static_eval::FunctionKind;
 
 #[derive(Clone)]
@@ -144,12 +145,12 @@ impl Target {
     fn prepare(
         self,
         g: &FnGen<'_, '_, '_>,
-        values: &[Option<Vec<u16>>],
+        values: &[StaticArgument],
         span: Span,
     ) -> Result<Option<CompiledSource>> {
         let parts = match self {
             Self::Eval => match values.first() {
-                Some(Some(units)) => {
+                Some(StaticArgument::String(units)) => {
                     let Ok(source) = String::from_utf16(units) else {
                         return unsupported(span, "eval source containing lone surrogates");
                     };
@@ -197,13 +198,13 @@ impl Module<'_, '_> {
 impl FnGen<'_, '_, '_> {
     pub(super) fn matches_static_values(
         &mut self,
-        values: &[Option<Vec<u16>>],
+        values: &[StaticArgument],
         arguments: &[String],
     ) -> Option<String> {
         let mut condition = None;
-        for (units, actual) in values.iter().zip(arguments) {
-            let expected = if let Some(units) = units {
-                let text = String::from_utf16(units).expect("dynamic source is already decoded");
+        for (value, actual) in values.iter().zip(arguments) {
+            if let StaticArgument::String(units) = value {
+                let text = String::from_utf16(units).expect("validated dynamic source");
                 if self
                     .constant_strings
                     .get(actual)
@@ -211,10 +212,8 @@ impl FnGen<'_, '_, '_> {
                 {
                     continue;
                 }
-                self.string(text.as_bytes())
-            } else {
-                self.undefined()
-            };
+            }
+            let expected = value.constant(self);
             let same = self.binary("seq", actual, &expected);
             let same = self.truthy(&same);
             condition = Some(condition.map_or(same.clone(), |previous| {
@@ -227,7 +226,7 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn guard_static_values(
         &mut self,
         callee: String,
-        values: &[Option<Vec<u16>>],
+        values: &[StaticArgument],
         arguments: &[String],
     ) -> String {
         if let Some(arguments) = self.matches_static_values(values, arguments) {
@@ -239,19 +238,14 @@ impl FnGen<'_, '_, '_> {
 
     fn matches_static_arguments(
         &mut self,
-        values: &[Option<Vec<u16>>],
+        values: &[StaticArgument],
         list: &str,
         exact: bool,
     ) -> String {
         let exact = self.bounded(format!("dyn.bool {exact}"), 5);
         let mut expected = vec![list.to_owned(), exact];
-        for units in values {
-            expected.push(if let Some(units) = units {
-                let text = String::from_utf16(units).expect("dynamic source is already decoded");
-                self.string(text.as_bytes())
-            } else {
-                self.undefined()
-            });
+        for value in values {
+            expected.push(value.constant(self));
         }
         let same =
             self.native_intrinsic_call(internal_intrinsic("matches_dynamic_arguments"), &expected);

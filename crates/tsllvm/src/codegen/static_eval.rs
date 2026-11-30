@@ -5,6 +5,7 @@ use oxc_span::SourceType;
 
 use super::*;
 use crate::intrinsic_registry::{global_constructor, internal_intrinsic};
+use source_arguments::StaticArgument;
 
 #[derive(Clone)]
 pub(super) struct ScriptGlobal {
@@ -528,15 +529,12 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn constructor_parts(
         &self,
-        values: &[Option<Vec<u16>>],
+        values: &[StaticArgument],
         span: Span,
     ) -> Result<Option<(String, String)>> {
         let mut strings = Vec::with_capacity(values.len());
-        for units in values {
-            let text = units
-                .as_deref()
-                .map_or_else(|| Ok("undefined".into()), String::from_utf16);
-            let Ok(text) = text else {
+        for value in values {
+            let Some(text) = value.source_text() else {
                 return unsupported(
                     span,
                     "Function constructor source containing lone surrogates",
@@ -763,14 +761,14 @@ impl Module<'_, '_> {
         &'a self,
         arguments: &'a [Argument<'a>],
         limit: Option<usize>,
-    ) -> Option<Vec<Option<Vec<u16>>>> {
+    ) -> Option<Vec<StaticArgument>> {
         infer_argument_values(arguments, limit, &|id| self.source_initializer(id, true))
     }
 
     pub(super) fn static_array_values<'a>(
         &'a self,
         expression: &'a Expression<'a>,
-        values: &mut Vec<Option<Vec<u16>>>,
+        values: &mut Vec<StaticArgument>,
         limit: Option<usize>,
         depth: usize,
     ) -> Option<()> {
@@ -845,13 +843,13 @@ pub(super) fn infer_argument_values<'a>(
     arguments: &'a [Argument<'a>],
     limit: Option<usize>,
     resolve: &impl Fn(&IdentifierReference<'a>) -> Option<SourceCandidate<'a>>,
-) -> Option<Vec<Option<Vec<u16>>>> {
+) -> Option<Vec<StaticArgument>> {
     let mut values = Vec::new();
     for argument in arguments {
         if let Argument::SpreadElement(spread) = argument {
             infer_array_values(&spread.argument, &mut values, limit, 0, resolve)?;
         } else {
-            values.push(infer_string(argument.to_expression(), 0, resolve)?);
+            values.push(StaticArgument::infer(argument.to_expression(), 0, resolve)?);
         }
         if limit == Some(values.len()) {
             break;
@@ -862,7 +860,7 @@ pub(super) fn infer_argument_values<'a>(
 
 fn infer_array_values<'a>(
     expression: &'a Expression<'a>,
-    values: &mut Vec<Option<Vec<u16>>>,
+    values: &mut Vec<StaticArgument>,
     limit: Option<usize>,
     depth: usize,
     resolve: &impl Fn(&IdentifierReference<'a>) -> Option<SourceCandidate<'a>>,
@@ -874,11 +872,11 @@ fn infer_array_values<'a>(
         Expression::ArrayExpression(array) => {
             for element in &array.elements {
                 match element {
-                    ArrayExpressionElement::Elision(_) => values.push(None),
+                    ArrayExpressionElement::Elision(_) => values.push(StaticArgument::Undefined),
                     ArrayExpressionElement::SpreadElement(spread) => {
                         infer_array_values(&spread.argument, values, limit, depth + 1, resolve)?;
                     }
-                    item => values.push(infer_string(item.to_expression(), 0, resolve)?),
+                    item => values.push(StaticArgument::infer(item.to_expression(), 0, resolve)?),
                 }
                 if limit == Some(values.len()) {
                     break;

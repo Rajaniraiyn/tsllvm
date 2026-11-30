@@ -2,9 +2,13 @@ use super::*;
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn bigint_literal(&mut self, literal: &BigIntLiteral<'_>) -> String {
-        let value = self.op(format!("dyn.bigint {}", mlir_str(literal.value.as_bytes())));
+        self.bigint_decimal(literal.value.as_str())
+    }
+
+    pub(super) fn bigint_decimal(&mut self, decimal: &str) -> String {
+        let value = self.op(format!("dyn.bigint {}", mlir_str(decimal.as_bytes())));
         self.flow.seed(self.value_flow(&value), Fact::BigInt);
-        if literal.value.len() > 15 {
+        if decimal.len() > 15 {
             self.check_builtin_exception(&value);
         }
         value

@@ -8,6 +8,7 @@ use oxc_span::SourceType;
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
 
 use super::*;
+use source_arguments::StaticArgument;
 
 #[derive(Default)]
 pub(super) struct EvalVariables {
@@ -110,8 +111,8 @@ pub(super) fn nested_var_names<'a>(
     };
     for (call, scope) in sites.calls {
         let candidate = static_eval::infer_argument_values(&call.arguments, Some(1), &resolve)
-            .and_then(|values| values.into_iter().next().flatten());
-        let Some(text) = candidate else {
+            .and_then(|values| values.into_iter().next());
+        let Some(StaticArgument::String(text)) = candidate else {
             continue;
         };
         let Ok(source) = String::from_utf16(&text) else {
@@ -179,7 +180,10 @@ impl Module<'_, '_> {
                     self.string_candidate(argument, 0)
                 } else {
                     self.static_argument_values(&call.arguments, Some(1))
-                        .and_then(|values| values.into_iter().next())
+                        .and_then(|values| match values.into_iter().next()? {
+                            StaticArgument::String(units) => Some(Some(units)),
+                            _ => None,
+                        })
                 };
             let Some(Some(units)) = source else {
                 continue;
