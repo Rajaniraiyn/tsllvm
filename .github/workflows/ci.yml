@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
     branches: [main]
   merge_group:
@@ -20,40 +21,39 @@ env:
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
 
 jobs:
-  changes:
+  plan:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:run')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      code: ${{ steps.filter.outputs.code }}
-      workflows: ${{ steps.filter.outputs.workflows }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+      wide: ${{ steps.plan.outputs.wide }}
+      reason: ${{ steps.plan.outputs.reason }}
+      base: ${{ steps.plan.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: filter
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          filters: |
-            code:
-              - Cargo.toml
-              - Cargo.lock
-              - .cargo/**
-              - mise.toml
-              - mise.lock
-              - .mise/**
-              - bench/**
-              - .clang-format
-              - crates/**
-              - runtime/**
-              - tests/**
-              - conformance/**
-              - scripts/**
-              - .github/**
-            workflows:
-              - .github/**
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: node
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - run: node --test scripts/ci-plan.test.ts
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-plan.ts
+      - name: Test Test262 script helpers
+        if: contains(fromJSON(steps.plan.outputs.jobs), 'test262-parse') || contains(fromJSON(steps.plan.outputs.jobs), 'test262-exec')
+        run: node --test scripts/test262*.test.ts
 
-  # Pure-Rust front end: lints, unit tests, test262 parse conformance. No LLVM.
+  # Pure-Rust front end and developer scripts. No LLVM.
   frontend:
-    needs: changes
-    if: needs.changes.outputs.code == 'true' || github.event_name != 'pull_request'
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'frontend')
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -71,6 +71,23 @@ jobs:
       - name: Unit tests
         if: ${{ !cancelled() }}
         run: mise run test:frontend
+
+  test262-parse:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'test262-parse')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: rust node
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: test262-parse
+          workspaces: . -> target/frontend
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Restore Test262
         id: test262
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -95,13 +112,13 @@ jobs:
           retention-days: 14
 
   compiler:
-    needs: changes
-    if: needs.changes.outputs.code == 'true' || github.event_name != 'pull_request'
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'compiler')
     uses: ./.github/workflows/build-compiler.yml
 
   native-tests:
-    needs: changes
-    if: needs.changes.outputs.code == 'true' || github.event_name != 'pull_request'
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'native-tests')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -126,7 +143,8 @@ jobs:
         run: mise run test:native
 
   filecheck:
-    needs: compiler
+    needs: [plan, compiler]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'filecheck')
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
@@ -139,7 +157,8 @@ jobs:
       - run: mise run --skip-deps test:filecheck
 
   difftest:
-    needs: compiler
+    needs: [plan, compiler]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'difftest')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     strategy:
@@ -166,7 +185,8 @@ jobs:
         run: mise run --skip-deps difftest:case -- --hints all --opt "$OPT" --value-encoding "$ENCODING" --shard "$SHARD"
 
   compatibility:
-    needs: compiler
+    needs: [plan, compiler]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'compatibility')
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     steps:
@@ -190,9 +210,9 @@ jobs:
           mise run --skip-deps bench -- --runs 7 --filter '{hinted-subtraction,bigint}.js'
           cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
       - name: Check the corpus baseline only grows
-        if: github.event_name == 'pull_request'
+        if: needs.plan.outputs.base
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ needs.plan.outputs.base }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           baseline=conformance/corpus.txt
@@ -224,23 +244,24 @@ jobs:
             out/corpus.md
 
   test262-exec:
-    needs: compiler
+    needs: [plan, compiler]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'test262-exec')
     strategy:
       fail-fast: false
       matrix:
         partition: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     uses: ./.github/workflows/run-test262-exec.yml
     with:
-      shard: 1/16
+      shard: ${{ needs.plan.outputs.wide == 'true' && '1/8' || '1/16' }}
       report: pr-${{ strategy.job-index }}
       partition: ${{ matrix.partition }}
       opt: 0
       optimized-sample: 1/5
-      base-sha: ${{ strategy.job-index == 0 && github.event.pull_request.base.sha || '' }}
+      base-sha: ${{ strategy.job-index == 0 && needs.plan.outputs.base || '' }}
 
   workflows:
-    needs: changes
-    if: needs.changes.outputs.workflows == 'true' || github.event_name != 'pull_request'
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'workflows')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -251,21 +272,67 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - run: actionlint
 
-  # Single required status check. Skipped jobs count as success.
+  bench:
+    needs: [plan, compiler]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'bench')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/use-compiler
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: node npm:tsrs
+          cache_save: false
+      - name: Benchmark both value encodings
+        run: |
+          mise run --skip-deps bench
+          cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: value-encoding-benchmarks
+          path: |
+            out/bench.md
+            out/bench.json
+          if-no-files-found: error
+
   ci-ok:
-    if: always()
-    needs: [changes, frontend, compiler, native-tests, filecheck, difftest, compatibility, test262-exec, workflows]
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:run'))
+    needs: [plan, frontend, test262-parse, compiler, native-tests, filecheck, difftest, compatibility, test262-exec, workflows, bench]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:
-      - name: Check results
+      - name: Check results against the plan
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS"
-          for r in $RESULTS; do
-            case "$r" in success|skipped) ;; *) exit 1 ;; esac
-          done
+          set -euo pipefail
+          jq -er '
+            . as $needs |
+            (if .plan.result == "success" then
+              {reason: .plan.outputs.reason, jobs: (.plan.outputs.jobs | fromjson)}
+            else
+              error("plan ended with " + .plan.result)
+            end) as $plan |
+            ($needs | del(.plan)) as $checks |
+            if ($plan.jobs - ($checks | keys) | length) > 0 then
+              error("plan selected an unknown job")
+            else
+              $plan.reason,
+              "",
+              "| Job | Plan | Result |",
+              "| --- | --- | --- |",
+              ($checks | to_entries[] |
+                (.key as $job | $plan.jobs | index($job) != null) as $selected |
+                "| \(.key) | \(if $selected then "selected" else "skipped by plan" end) | \(.value.result) |"),
+              (if all($checks | to_entries[];
+                if (.key as $job | $plan.jobs | index($job) != null)
+                then .value.result == "success"
+                else .value.result == "skipped"
+                end)
+              then empty else error("job results disagree with plan") end)
+            end
+          ' <<< "$NEEDS" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Dispatch runs attach job checks to their own suite. Mirror the result as a
   # commit status so GitHub evaluates it for the bot's pull request.

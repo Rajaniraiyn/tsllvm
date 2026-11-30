@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { planCI, stackPosition } from "./ci-plan.ts";
+
+test("selects checks by changed path and FileCheck fixture dependency", () => {
+  const jobs = (paths: string[], filecheckRuns?: string[]) => planCI({ paths, filecheckRuns }).jobs;
+  assert.deepEqual(jobs(["docs/building.md", "research/design/unified-core.md"]), []);
+  assert.deepEqual(jobs(["scripts/test262-exec-case.ts"]), ["test262-exec", "compiler"]);
+  assert.deepEqual(jobs(["scripts/test262.ts"]), ["test262-parse"]);
+  assert.deepEqual(jobs(["bench/new.js"]), ["bench", "compiler"]);
+  const runs = ["%tsllvm build %e2e/modules/example/main.mjs | FileCheck %s"];
+  assert.deepEqual(jobs(["tests/e2e/modules/standalone.mjs"], runs), ["difftest", "compiler"]);
+  assert.deepEqual(jobs(["tests/e2e/modules/example/dep.mjs"], runs), ["difftest", "filecheck", "compiler"]);
+  assert.deepEqual(jobs(["tests/e2e/pkg/dep.mjs"], ["%tsllvm build %e2e/pkg/main.mjs"]),
+    ["difftest", "filecheck", "compiler"]);
+  const all = planCI({ full: true }).jobs;
+  assert.deepEqual(jobs(["runtime/core.c"]), all);
+  assert.deepEqual(jobs(["new-tool.cfg"]), all);
+  assert.deepEqual(jobs([".github/workflows/ci.yml"]), all);
+});
+
+test("selects across a stack and applies explicit overrides", () => {
+  const ref = (name: string, repo = "owner/tsllvm") => ({ ref: name, sha: name, repo: { full_name: repo } });
+  const bottom = { number: 1, head: ref("bottom"), base: ref("main"), labels: [] };
+  const top = { number: 2, head: ref("top"), base: ref("bottom"), labels: [] };
+  const fork = { number: 3, head: ref("bottom", "fork/tsllvm"), base: ref("main"), labels: [] };
+  const open = [fork, bottom, top];
+  assert.deepEqual(stackPosition(top, open), { child: undefined, base: "main" });
+  assert.deepEqual(stackPosition(bottom, open), { child: 2, base: "main" });
+  assert.deepEqual(stackPosition(fork, open), { child: undefined, base: "main" });
+
+  const paths = ["tests/e2e/sample.js"];
+  assert.deepEqual(planCI({ paths, child: 2 }).jobs, []);
+  assert.deepEqual(planCI({ paths, child: 2, dispatch: true }).jobs, ["difftest", "compiler"]);
+  assert.deepEqual(planCI({ paths, child: 2, labels: ["ci:run"] }).jobs, ["difftest", "compiler"]);
+  const wide = planCI({ paths: ["README.md"], labels: ["ci:test262-wide"] });
+  assert.deepEqual(wide.jobs, ["test262-exec", "compiler"]);
+  assert.equal(wide.wide, true);
+  assert.deepEqual(planCI({ paths, labels: ["ci:test262-wide", "ci:skip-test262", "ci:bench"] }).jobs,
+    ["difftest", "bench", "compiler"]);
+  assert.deepEqual(planCI({ paths, child: 2, labels: ["ci:full", "ci:skip-test262"] }).jobs,
+    planCI({ full: true }).jobs);
+});

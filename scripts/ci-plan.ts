@@ -1,0 +1,160 @@
+// Select PR checks and publish the plan for GitHub Actions.
+import { execFileSync } from "node:child_process";
+import { appendFileSync, globSync, readFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
+
+const checks = [
+  "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
+  "compatibility", "test262-exec", "workflows", "bench",
+] as const;
+type Check = typeof checks[number] | "compiler";
+
+type Ref = { ref: string; sha: string; repo: { full_name: string } | null };
+type Pull = { number: number; head: Ref; base: Ref; labels: { name: string }[] };
+
+export function stackPosition(pull: Pull, open: Pull[]) {
+  function sameBranch(a: Ref, b: Ref) {
+    return a.ref === b.ref && a.repo !== null && a.repo.full_name === b.repo?.full_name;
+  }
+  const child = open.find((candidate) => sameBranch(candidate.base, pull.head));
+  let root = pull;
+  const seen = new Set([root.number]);
+  for (;;) {
+    const parent = open.find((candidate) => sameBranch(candidate.head, root.base));
+    if (!parent) return { child: child?.number, base: root.base.sha };
+    if (seen.has(parent.number)) throw new Error("Cyclic pull request bases");
+    seen.add(parent.number);
+    root = parent;
+  }
+}
+
+export function filecheckUsesFixture(fixture: string, runs: string[]) {
+  // Keep fixture package siblings together, including inputs imported by the entry.
+  return runs.some((run) => {
+    const paths = [...run.matchAll(/(?:%e2e\/|tests\/e2e\/)([\w./-]+(?=[\s"'`|;)]|$))/g)];
+    const mentions = run.match(/%e2e|tests\/e2e/g)?.length ?? 0;
+    return paths.length !== mentions || paths.some(([, path]) => {
+      const directory = dirname(path);
+      const packageEntry = /^main\.[cm]?[jt]s$/.test(basename(path));
+      return path === fixture || path.includes("..") ||
+        fixture.startsWith(path.replace(/\/$/, "") + "/") ||
+        ((directory.includes("/") || packageEntry) && fixture.startsWith(directory + "/"));
+    });
+  });
+}
+
+export function planCI({
+  paths, labels = [], child, dispatch = false, full = false, filecheckRuns = [],
+}: {
+  paths?: string[];
+  labels?: string[];
+  child?: number;
+  dispatch?: boolean;
+  full?: boolean;
+  filecheckRuns?: string[];
+}) {
+  const selected = new Set<Check>();
+  const has = (name: string) => labels.includes("ci:" + name);
+  const forced = full || has("full");
+  if (child && !dispatch && !["run", "full", "bench", "test262-wide"].some(has)) {
+    return { jobs: [], wide: false, reason: `covered by stack child #${child}` };
+  }
+
+  let reason = "changed paths";
+  if (forced || paths === undefined) {
+    checks.forEach((job) => selected.add(job));
+    reason = forced ? "full CI" : "change detection unavailable";
+  } else {
+    for (const path of paths) {
+      if (/^(?:(?:docs|research)\/.*|README)\.md$/.test(path)) continue;
+      if (/^scripts\/test262-exec(?:[.-]|$)/.test(path) || path === "conformance/test262-exec.txt") {
+        selected.add("test262-exec");
+      } else if (path === "scripts/test262.ts" || path === "conformance/test262-parse.txt") {
+        selected.add("test262-parse");
+      } else if (path.startsWith("scripts/test262") || path === "conformance/test262.revision") {
+        selected.add("test262-parse");
+        selected.add("test262-exec");
+      } else if (path.startsWith("tests/e2e/")) {
+        selected.add("difftest");
+        if (filecheckUsesFixture(path.slice("tests/e2e/".length), filecheckRuns)) selected.add("filecheck");
+        if (/^tests\/e2e\/console\/(?:console_hello|console_native|realm-console-link)\.js$/.test(path)) {
+          selected.add("compatibility");
+        }
+      } else if (path.startsWith("bench/") || path === "scripts/bench.ts") {
+        selected.add("bench");
+      } else {
+        checks.forEach((job) => selected.add(job));
+        reason = "paths require full CI";
+        break;
+      }
+    }
+  }
+
+  if (has("bench")) selected.add("bench");
+  if (has("test262-wide")) selected.add("test262-exec");
+  if (!forced && has("skip-test262")) {
+    selected.delete("test262-parse");
+    selected.delete("test262-exec");
+  }
+  const compilerChecks = ["filecheck", "difftest", "compatibility", "test262-exec", "bench"] as const;
+  if (compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
+  return { jobs: [...selected], wide: has("test262-wide") && selected.has("test262-exec"), reason };
+}
+
+function command(program: string, ...args: string[]) {
+  return execFileSync(program, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+}
+
+function filecheckCommands() {
+  const dir = "crates/tsllvm-backend/tests/mlir";
+  return globSync("**/*.mlir", { cwd: dir }).flatMap((file) =>
+    readFileSync(`${dir}/${file}`, "utf8").split("\n").flatMap((line) =>
+      /^\s*\/\/ RUN:(.*)$/.exec(line)?.[1] ?? []),
+  );
+}
+
+function main() {
+  const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REF, GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_OUTPUT } =
+    process.env;
+  const dispatch = GITHUB_EVENT_NAME === "workflow_dispatch";
+  const full = GITHUB_EVENT_NAME === "push" || GITHUB_EVENT_NAME === "merge_group" ||
+    (dispatch && GITHUB_REF === "refs/heads/main");
+  let paths: string[] | undefined;
+  let child: number | undefined;
+  let base = "";
+  let filecheckRuns: string[] = [];
+  let pull: Pull | undefined;
+  if (!full) {
+    pull = JSON.parse(readFileSync(GITHUB_EVENT_PATH!, "utf8")).pull_request;
+    base = pull?.base.sha ?? "";
+    try {
+      const open = (JSON.parse(command("gh", "api", "--paginate", "--slurp",
+        `repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100`)) as Pull[][]).flat();
+      if (dispatch && GITHUB_REF?.startsWith("refs/heads/")) {
+        pull = open.find(({ head }) => head.ref === GITHUB_REF_NAME && head.repo?.full_name === GITHUB_REPOSITORY);
+      }
+      if (pull) {
+        base = pull.base.sha;
+        ({ child, base } = stackPosition(pull, open));
+        // Compare the checked-out tree (the tested merge result on PR runs)
+        // against the stack base. --no-renames keeps both sides of a rename.
+        command("git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", base);
+        paths = command("git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--")
+          .split("\0").filter(Boolean);
+        if (paths.some((path) => path.startsWith("tests/e2e/"))) filecheckRuns = filecheckCommands();
+      }
+    } catch (error) {
+      console.warn("Unable to determine changed paths; using full path selection", error);
+      child = undefined;
+      paths = undefined;
+    }
+  }
+
+  const { jobs, wide, reason } = planCI({
+    paths, labels: pull?.labels.map(({ name }) => name), child, dispatch, full, filecheckRuns,
+  });
+  console.log(reason, jobs);
+  appendFileSync(GITHUB_OUTPUT!, `jobs=${JSON.stringify(jobs)}\nwide=${wide}\nreason=${reason}\nbase=${base}\n`);
+}
+
+if (import.meta.main) main();
