@@ -101,6 +101,57 @@ fn rejects_incompatible_lowered_intrinsic_abi() {
 }
 
 #[test]
+fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
+    use tsllvm_backend::{CompileOptions, OptLevel, Outputs, ValueEncoding, compile};
+
+    let test = Test::new();
+    let path = test.path("watchpoint.ll");
+    compile(
+        r#"module {
+          llvm.func @tsllvm_rt_intrinsic_pristine(i64) -> i32
+          llvm.func @mutate()
+          llvm.func @output(i32)
+          llvm.func @tsjs_main() {
+            %id = llvm.mlir.constant(0 : i64) : i64
+            %before = llvm.call @tsllvm_rt_intrinsic_pristine(%id) : (i64) -> i32
+            %same = llvm.call @tsllvm_rt_intrinsic_pristine(%id) : (i64) -> i32
+            llvm.call @mutate() : () -> ()
+            %after = llvm.call @tsllvm_rt_intrinsic_pristine(%id) : (i64) -> i32
+            %twice = llvm.add %before, %same : i32
+            %sum = llvm.add %twice, %after : i32
+            llvm.call @output(%sum) : (i32) -> ()
+            llvm.return
+          }
+        }"#,
+        ValueEncoding::Nanbox.runtime(),
+        &CompileOptions {
+            optimization: OptLevel::O2,
+            separate_runtime: true,
+            ..Default::default()
+        },
+        Outputs {
+            llvm_ir: Some(&path),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let ir = std::fs::read_to_string(path).unwrap();
+    let reads: Vec<_> = ir
+        .lines()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            (line.contains("call") && line.contains("@tsllvm_rt_intrinsic_pristine(")).then_some(i)
+        })
+        .collect();
+    assert_eq!(reads.len(), 2, "{ir}");
+    let mutation = ir
+        .lines()
+        .position(|line| line.contains("call void @mutate("))
+        .unwrap();
+    assert!(reads[0] < mutation && mutation < reads[1], "{ir}");
+}
+
+#[test]
 fn multiple_artifacts_share_one_build_and_execute_like_node() {
     let test = Test::new();
     let result = checked(test.build(&[

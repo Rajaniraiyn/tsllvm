@@ -65,6 +65,7 @@ std::string globalSlotName(StringRef name) {
 
 #include "BindingSlots.inc"
 #include "CellEscape.inc"
+#include "PrivateSlotTbaa.inc"
 #include "SlotFacts.inc"
 
 #include "CaptureCopies.inc"
@@ -93,6 +94,7 @@ struct Runtime {
   llvm::StringMap<StringGlobals> strings;
   unsigned counter = 0;
   LoweringFacts bindingFacts;
+  llvm::DenseSet<Value> privateSlots;
 
   uint64_t immediate(tsv_immediate kind) const {
     return (useJscEncoding ? TSV_JSC_SPECIAL : TSV_NANBOX_SPECIAL) + kind;
@@ -352,9 +354,11 @@ struct LoadLowering : RtPattern<dyn::LoadOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::LoadOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op,
-                 LLVM::LoadOp::create(rw, op.getLoc(), layoutType<tscell>(rt),
-                                      adaptor.getRef()));
+    auto load = LLVM::LoadOp::create(rw, op.getLoc(), layoutType<tscell>(rt),
+                                     adaptor.getRef());
+    if (rt.privateSlots.contains(op.getRef()))
+      load.setTbaaAttr(privateSlotTbaa(rw));
+    rw.replaceOp(op, load);
     return success();
   }
 };
@@ -363,8 +367,10 @@ struct StoreLowering : RtPattern<dyn::StoreOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::StoreOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    LLVM::StoreOp::create(rw, op.getLoc(), adaptor.getValue(),
-                          adaptor.getRef());
+    auto store = LLVM::StoreOp::create(rw, op.getLoc(), adaptor.getValue(),
+                                       adaptor.getRef());
+    if (rt.privateSlots.contains(op.getRef()))
+      store.setTbaaAttr(privateSlotTbaa(rw));
     rw.eraseOp(op);
     return success();
   }
@@ -545,7 +551,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
       fuseCellInitialization(module);
-      stackAllocateBorrowedCells(module);
+      stackAllocateBorrowedCells(module, rt.privateSlots);
       std::optional<BindingSlots> slots(std::in_place, module);
       if (failed(rt.bindingFacts.analyze(module, *slots))) {
         signalPassFailure();
