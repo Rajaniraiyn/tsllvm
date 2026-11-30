@@ -665,7 +665,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<IntlRelativeConfigureLowering, IntlRelativeAtLocaleLowering,
                  IntlRelativeValueLowering>(converter, ctx, rt);
     patterns.add<IntlNumberConfigureLowering, IntlNumberConfiguredLowering,
-                 IntlNumberRangeLowering>(converter, ctx, rt);
+                 IntlNumberRangeLowering, IntlNumberValueLowering>(converter,
+                                                                   ctx, rt);
     patterns.add<IntlLocaleConfigureLowering, IntlLocaleInfoLowering>(converter,
                                                                       ctx, rt);
 

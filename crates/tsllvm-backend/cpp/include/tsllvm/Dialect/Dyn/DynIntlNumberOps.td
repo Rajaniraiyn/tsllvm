@@ -23,3 +23,9 @@ def Dyn_IntlNumberConfiguredOp : Dyn_Op<"intl.number_configured"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$locale `,` $skeleton `,` $value attr-dict";
 }
+
+def Dyn_IntlNumberValueOp : Dyn_Op<"intl.number_value"> {
+  let summary = "Materialize the realm's original Intl.NumberFormat constructor";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}

@@ -3,7 +3,9 @@
 #include "tsllvm_icu_provider.h"
 
 #include <pthread.h>
+#include <string.h>
 #include <unicode/ucurr.h>
+#include <unicode/unumsys.h>
 
 extern const unsigned char tsllvm_icu_number_locale_profile[];
 
@@ -40,4 +42,22 @@ int32_t tsllvm_icu_currency_digits(const uint16_t *currency) {
   UErrorCode status = U_ZERO_ERROR;
   int32_t digits = ucurr_getDefaultFractionDigits(currency, &status);
   return U_SUCCESS(status) ? digits : 2;
+}
+
+int32_t tsllvm_icu_numbering_system(const char *locale, char out[9]) {
+  if (!tsllvm_icu_init())
+    return 0;
+  UErrorCode status = U_ZERO_ERROR;
+  UNumberingSystem *system = unumsys_open(locale, &status);
+  int32_t length = 0;
+  if (U_SUCCESS(status) && system) {
+    const char *name = unumsys_getName(system);
+    size_t size = strlen(name);
+    if (size < 9) {
+      memcpy(out, name, size + 1);
+      length = (int32_t)size;
+    }
+  }
+  unumsys_close(system);
+  return length;
 }
