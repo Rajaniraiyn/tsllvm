@@ -120,3 +120,10 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   module cells and uses existing binary backing storage. Typed calls,
   callbacks, native-backed views and link modes remain separate slices.
   [#150](https://github.com/Rajaniraiyn/tsllvm/pull/150)
+- The RegExp stack reuses its native matcher compiler for direct and indirect
+  constructors and String protocols. The lazy loader also adds a RegExp
+  compiler search path to unrelated Linux executables. The review proposes
+  using the same reachability contract for both link modes and for deciding
+  when to omit the loader path.
+  [#171](https://github.com/Rajaniraiyn/tsllvm/pull/171),
+  [#178 review](https://github.com/Rajaniraiyn/tsllvm/pull/178#issuecomment-7283113053)
