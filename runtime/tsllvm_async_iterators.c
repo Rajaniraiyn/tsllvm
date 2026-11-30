@@ -73,8 +73,7 @@ static void deliver_iterator_value(void *target, bool rejected, tsv value) {
 
 static tsv async_from_sync(tsasync_iterator *record, tsv inner,
                            tspromise *result, bool close_on_rejection) {
-  if (inner == TSV_EXCEPTION ||
-      tsllvm_rt_async_iterator_result(inner) == TSV_EXCEPTION)
+  if (iterator_require_result(inner) == TSV_EXCEPTION)
     return iterator_reject(result, NULL);
   tsv done = get_property(inner, key_done());
   if (done == TSV_EXCEPTION)
@@ -93,15 +92,6 @@ static tsv async_from_sync(tsasync_iterator *record, tsv inner,
   subscribe_await(awaitable, DELIVER_ITERATOR, deliver_iterator_value,
                   delivery);
   return boxed_object(result);
-}
-
-static tsv iterator_call(tsv method, tsv receiver, const tsv *args,
-                         uint64_t count) {
-  if (!is_function(method)) {
-    array_callback_error(method);
-    return TSV_EXCEPTION;
-  }
-  return call_js(method, receiver, args, count);
 }
 
 tsv tsllvm_rt_async_iterator_next(tsasync_iterator *record) {

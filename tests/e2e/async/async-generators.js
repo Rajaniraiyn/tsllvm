@@ -28,7 +28,12 @@ async function loops() {
   }
   const custom = {
     [Symbol.asyncIterator]() { return this; },
-    next() { return Promise.resolve({ value: 8, done: false }); },
+    get next() {
+      console.log("get next");
+      return function () {
+        return Promise.resolve({ value: this === custom ? 8 : 0, done: false });
+      };
+    },
     return() { console.log("return called"); return Promise.reject("cleanup"); },
   };
   try {
@@ -72,5 +77,14 @@ async function* outer() {
     for await (const item of null) console.log(item);
   } catch (error) {
     console.log(error.message);
+  }
+  const invalid = {
+    [Symbol.asyncIterator]() { return this; },
+    next() { return Promise.resolve(7); },
+  };
+  try {
+    for await (const item of invalid) console.log(item);
+  } catch (error) {
+    console.log("invalid result", error.name, error.message);
   }
 })();

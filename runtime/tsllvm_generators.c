@@ -190,14 +190,10 @@ tsv tsllvm_rt_delegate_step(tsiterator_record *record, uint64_t kind,
       return TSV_EXCEPTION;
     }
   }
-  if (!is_function(method)) {
-    array_callback_error(method);
-    return TSV_EXCEPTION;
-  }
-  tsv result = enter_callable(method, iterator, &value, 1, TSV_UNDEFINED);
-  if (result == TSV_EXCEPTION ||
-      iterator_require_result(result) == TSV_EXCEPTION)
-    return TSV_EXCEPTION;
+  tsv result =
+      iterator_require_result(iterator_call(method, iterator, &value, 1));
+  if (result == TSV_EXCEPTION)
+    return result;
   tsv done = get_property(result, key_done());
   if (done == TSV_EXCEPTION)
     return done;
