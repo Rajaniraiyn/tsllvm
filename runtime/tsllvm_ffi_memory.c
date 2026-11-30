@@ -259,10 +259,24 @@ FFI_ENTRY(getRawPointer) {
 
 static void ffi_install_calls(tsv value);
 
+static tsv ffi_type_constants(void) {
+  tsv value = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+  tsobject *types = as_object(value);
+#define FFI_TYPE(name, constant, kind)                                         \
+  define(types, ascii(#constant), from_str(ascii(name)), ENUMERABLE);
+#define FFI_ALIAS(name, kind)
+#include "tsllvm_ffi_types.def"
+#undef FFI_ALIAS
+#undef FFI_TYPE
+  types->properties.nonextensible = true;
+  return value;
+}
+
 static tsv load_node_ffi(void) {
   tsv value = tsllvm_rt_object_new();
   tsobject *object = as_object(value);
   ffi_install_calls(value);
+  define(object, ascii("types"), ffi_type_constants(), DATA_PROPERTY);
 #define FFI_INSTALL(name)                                                      \
   define(object, ascii(#name), native(ffi_##name, #name, 0), DATA_PROPERTY);
 #define FFI_INSTALL_PAIR(name) FFI_INSTALL(get##name) FFI_INSTALL(set##name)

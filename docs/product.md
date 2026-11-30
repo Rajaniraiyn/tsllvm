@@ -165,7 +165,8 @@ a writable ArrayBuffer over the original bytes. Typed arrays over that buffer
 share the same storage, which the caller must keep alive.
 
 Direct ESM calls to the named `dlopen` export support literal definitions with
-explicit `arguments` and `return` fields **(now)**. The library path can be a
+explicit `arguments` and `return` fields **(now)**. Spell types as strings or
+read them directly from the named, frozen `types` export. The library path can be a
 runtime string or `null`. The compiler emits one typed C ABI wrapper per
 signature. Library loading and symbol resolution happen when JavaScript calls
 `dlopen`. Wrappers remain ordinary callable values and become invalid when

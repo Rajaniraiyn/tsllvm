@@ -85,27 +85,17 @@ static char ffi_callback_kind(tsv value, const char *label) {
     const char *name;
     char kind;
   } types[] = {
-      {"void", 'v'},        {"char", CHAR_MIN < 0 ? 'b' : 'B'},
-      {"int8", 'b'},        {"i8", 'b'},
-      {"uint8", 'B'},       {"u8", 'B'},
-      {"bool", 'B'},        {"int16", 's'},
-      {"i16", 's'},         {"uint16", 'S'},
-      {"u16", 'S'},         {"int32", 'i'},
-      {"i32", 'i'},         {"uint32", 'I'},
-      {"u32", 'I'},         {"int64", 'l'},
-      {"i64", 'l'},         {"uint64", 'L'},
-      {"u64", 'L'},         {"float32", 'f'},
-      {"f32", 'f'},         {"float", 'f'},
-      {"float64", 'd'},     {"f64", 'd'},
-      {"double", 'd'},      {"pointer", 'p'},
-      {"ptr", 'p'},         {"string", 'p'},
-      {"str", 'p'},         {"buffer", 'p'},
-      {"arraybuffer", 'p'}, {"function", 'p'},
+#define FFI_TYPE(name, constant, kind) {name, kind},
+#define FFI_ALIAS(name, kind) {name, kind},
+#include "tsllvm_ffi_types.def"
+#undef FFI_ALIAS
+#undef FFI_TYPE
   };
   for (size_t i = 0; i < sizeof types / sizeof *types; ++i) {
     if (strcmp(name, types[i].name) == 0) {
       free(name);
-      return types[i].kind;
+      char kind = types[i].kind;
+      return kind == 'c' ? (CHAR_MIN < 0 ? 'b' : 'B') : kind;
     }
   }
   size_t length = strlen(name) + sizeof "Unsupported FFI type: ";
