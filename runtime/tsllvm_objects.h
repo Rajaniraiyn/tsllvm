@@ -898,7 +898,7 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
   return error_constructors[kind];
 }
 
-static RT_COLD tsv raise_error_message(unsigned kind, tsv message) {
+RT_INLINE tsv raise_error_message(unsigned kind, tsv message) {
   tsllvm_rt_error_constructor(kind);
   tsllvm_rt_raise(make_error(kind, message, TSV_UNDEFINED));
   return TSV_EXCEPTION;
@@ -914,8 +914,9 @@ RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
       break;
     }
   }
+  tsllvm_rt_error_constructor(index);
   tsstr *message = str_from_wtf8((const uint8_t *)msg, (size_t)mlen);
-  raise_error_message(index, from_str(message));
+  tsllvm_rt_raise(make_error(index, from_str(message), TSV_UNDEFINED));
 }
 
 tsv tsllvm_rt_object_new(void) {
