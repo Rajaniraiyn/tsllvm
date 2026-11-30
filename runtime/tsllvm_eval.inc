@@ -33,7 +33,7 @@ static tsrealm_lexical *find_realm_lexical(tsstr *key) {
 static tsv script_declare_lexical(const tsv *args, uint64_t count) {
   (void)count;
   tsrealm *realm = current_realm();
-  tsrealm_lexical *lexical = heap_alloc(sizeof *lexical);
+  tsrealm_lexical *lexical = heap_alloc_layout(sizeof *lexical, HEAP_LEAF);
   *lexical = (tsrealm_lexical){.next = realm->lexicals,
                               .name = as_str(args[0]),
                               .value = TSV_HOLE,

@@ -5,104 +5,76 @@
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
 
+static void heap_mark_realm_tsv(tsheap_marker *marker, const void *storage,
+                                size_t bytes) {
+  const tsv *values = storage;
+  for (size_t i = 0; i < bytes / sizeof *values; ++i)
+    heap_mark_boxed(marker, values[i]);
+}
+
+static void heap_mark_realm_tswatchpoint(tsheap_marker *marker,
+                                         const void *storage, size_t bytes) {
+  const tswatchpoint *points = storage;
+  for (size_t i = 0; i < bytes / sizeof *points; ++i)
+    heap_mark_raw(marker, points[i].key);
+}
+
+static void heap_mark_realm(tsheap_marker *marker, const tsrealm *realm,
+                            const tsintrinsic *methods,
+                            const tsarray_intrinsic *array_methods) {
+#define REALM_FIELD(type, name, suffix)                                        \
+  heap_mark_realm_##type(marker,                                               \
+                         realm == &primary_realm ? &primary_##name             \
+                                                 : &realm->state_##name,       \
+                         sizeof primary_##name);
+#include "tsllvm_realm_state.def"
+#undef REALM_FIELD
+  if (methods)
+    for (size_t i = 0; i < INTRINSIC_COUNT; ++i) {
+      heap_mark_boxed(marker, methods[i].function);
+      heap_mark_raw(marker, methods[i].slot.key);
+    }
+  if (array_methods)
+    for (size_t i = 0; i < ARRAY_INTR_COUNT; ++i) {
+      heap_mark_boxed(marker, array_methods[i].method.value);
+      heap_mark_raw(marker, array_methods[i].lookup.key);
+    }
+  heap_mark_raw(marker, realm->state_intrinsics);
+  heap_mark_raw(marker, realm->array_methods);
+  for (const tsrealm_lexical *lexical = realm->lexicals; lexical;
+       lexical = lexical->next) {
+    heap_mark_raw(marker, lexical);
+    heap_mark_raw(marker, lexical->name);
+    heap_mark_boxed(marker, lexical->value);
+  }
+}
+
 static void heap_mark_static_roots(tsheap_marker *marker) {
-  static const tsv *const slots[] = {
-      &realm_global,
-      &realm_console,
-      &realm_eval,
-      &object_prototype,
-      &function_prototype,
-      &array_prototype,
-      &array_constructor,
-      &builtin_ObjectPrototype,
-      &builtin_FunctionPrototype,
-      &builtin_BooleanPrototype,
-      &builtin_NumberPrototype,
-      &builtin_StringPrototype,
-      &builtin_SymbolPrototype,
-      &builtin_BigIntPrototype,
-      &builtin_DatePrototype,
-      &builtin_RegExpPrototype,
-      &builtin_RegExpStringIteratorPrototype,
-      &builtin_Iterator,
-      &builtin_IteratorPrototype,
-      &builtin_WrappedIteratorPrototype,
-      &builtin_IteratorHelperPrototype,
-      &array_iterator_prototype,
-      &string_iterator_prototype,
-      &builtin_MapPrototype,
-      &builtin_SetPrototype,
-      &builtin_WeakMapPrototype,
-      &builtin_WeakSetPrototype,
-      &builtin_WeakRefPrototype,
-      &builtin_FinalizationRegistryPrototype,
-      &builtin_MapIteratorPrototype,
-      &builtin_SetIteratorPrototype,
-      &generator_prototype,
-      &generator_function_prototype,
-      &generator_function_constructor,
-      &async_generator_prototype,
-      &async_generator_function_prototype,
-      &async_generator_function_constructor,
-      &async_iterator_prototype,
-      &async_function_prototype,
-      &async_function_constructor,
-      &promise_constructor,
-      &promise_prototype,
-      &aggregate_error_constructor,
-      &aggregate_error_prototype,
-      &builtin_TypedArray,
-      &builtin_TypedArrayPrototype,
-      &builtin_ArrayBufferPrototype,
-      &builtin_SharedArrayBufferPrototype,
-      &builtin_DataViewPrototype,
-      &builtin_Int8ArrayPrototype,
-      &builtin_Uint8ArrayPrototype,
-      &builtin_Uint8ClampedArrayPrototype,
-      &builtin_Int16ArrayPrototype,
-      &builtin_Uint16ArrayPrototype,
-      &builtin_Int32ArrayPrototype,
-      &builtin_Uint32ArrayPrototype,
-      &builtin_Float16ArrayPrototype,
-      &builtin_Float32ArrayPrototype,
-      &builtin_Float64ArrayPrototype,
-      &builtin_BigInt64ArrayPrototype,
-      &builtin_BigUint64ArrayPrototype,
-      &array_buffer_proto,
-      &shared_buffer_proto,
-      &data_view_proto,
-      &typed_array_proto,
-      &typed_array_constructor,
+  heap_mark_realm(marker, &primary_realm, primary_intrinsics,
+                  primary_array_intrinsics);
+  if (RT_LINKED(TSLLVM_LINK_REALMS))
+    for (const tsrealm *realm = primary_realm.next; realm; realm = realm->next)
+      heap_mark_realm(marker, realm, realm->state_intrinsics,
+                      realm->array_methods);
+
+  static const tsv *const host_slots[] = {
       &timeout_prototype,
       &immediate_prototype,
       &host_process,
-#define CONSTRUCTOR(name, arity, call, construct, effects) &builtin_##name,
+      &ffi_library_proto,
+#define CONSTRUCTOR(name, arity, call, construct, effects)
 #define TIMER_FUNCTION(name, arity, entry) &original_##name,
 #include "tsllvm_intrinsics.def"
 #undef TIMER_FUNCTION
 #undef CONSTRUCTOR
   };
-  for (size_t i = 0; i < sizeof slots / sizeof *slots; ++i)
-    heap_mark_boxed(marker, *slots[i]);
-  for (size_t i = 0; i < ERROR_COUNT; ++i) {
-    heap_mark_boxed(marker, error_constructors[i]);
-    heap_mark_boxed(marker, error_prototypes[i]);
-  }
-  for (size_t i = 0; i < BIN_TYPE_COUNT; ++i) {
-    heap_mark_boxed(marker, binary_array_prototypes[i]);
-    heap_mark_boxed(marker, binary_array_constructors[i]);
-  }
-  for (size_t i = 0; i < sizeof binary_buffer_constructors /
-                             sizeof *binary_buffer_constructors;
-       ++i)
-    heap_mark_boxed(marker, binary_buffer_constructors[i]);
-  for (size_t i = 0; i < INTRINSIC_COUNT; ++i) {
-    heap_mark_boxed(marker, intrinsics[i].function);
-    heap_mark_raw(marker, intrinsics[i].slot.key);
-  }
-  for (size_t i = 0; i < ARRAY_INTR_COUNT; ++i) {
-    heap_mark_boxed(marker, array_intrinsics[i].method.value);
-    heap_mark_raw(marker, array_intrinsics[i].lookup.key);
+  for (size_t i = 0; i < sizeof host_slots / sizeof *host_slots; ++i)
+    heap_mark_boxed(marker, *host_slots[i]);
+  heap_mark_raw(marker, node_error_brand_symbol);
+  for (const tscompiled_script *script = test262_scripts; script;
+       script = script->next) {
+    heap_mark_raw(marker, script);
+    heap_mark_raw(marker, script->source);
   }
   heap_mark_raw(marker, symbol_registry);
   for (const console_count *count = console_counts; count; count = count->next)

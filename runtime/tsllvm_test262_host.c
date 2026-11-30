@@ -51,7 +51,7 @@ tsv *tsllvm_rt_test262_lexical_ref(const uint8_t *name, uint64_t length) {
 
 void tsllvm_rt_test262_register(const uint8_t *source, uint64_t length,
                                 tsmodule_entry run) {
-  tscompiled_script *script = heap_alloc(sizeof *script);
+  tscompiled_script *script = heap_alloc_layout(sizeof *script, HEAP_LEAF);
   *script = (tscompiled_script){.next = test262_scripts,
                                 .source = str_from_wtf8(source, length),
                                 .run = run};
@@ -87,6 +87,8 @@ static tsv test262_create_realm(tsv self, tsv receiver, const tsv *args,
   tsrealm *realm = calloc(1, sizeof *realm);
   if (!realm)
     abort();
+  realm->next = primary_realm.next;
+  primary_realm.next = realm;
   tsllvm_rt_multiple_realms = true;
   tsrealm *saved = enter_realm(realm);
   tsv host = install_test262();

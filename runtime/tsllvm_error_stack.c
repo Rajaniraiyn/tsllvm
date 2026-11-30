@@ -7,11 +7,12 @@ STATIC_STR(stack_prepare_source,
            "}")
 STATIC_STR(stack_frame_separator, "\n    at ")
 
+static tsstr *node_error_brand_symbol;
+
 static tsstr *node_error_brand(void) {
-  static tsstr *brand;
-  if (!brand)
-    brand = new_symbol(ascii("kIsNodeError"));
-  return brand;
+  if (!node_error_brand_symbol)
+    node_error_brand_symbol = new_symbol(ascii("kIsNodeError"));
+  return node_error_brand_symbol;
 }
 
 static tsstr *stack_property_string(tsv error, tsstr *key) {

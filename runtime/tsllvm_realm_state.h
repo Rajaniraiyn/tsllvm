@@ -39,6 +39,7 @@ typedef struct tsrealm_lexical {
 } tsrealm_lexical;
 
 typedef struct tsrealm {
+  struct tsrealm *next;
   tsrealm_lexical *lexicals;
 #define REALM_FIELD(type, name, suffix) type state_##name suffix;
 #include "tsllvm_realm_state.def"

@@ -55,7 +55,10 @@ static void heap_mark_properties(tsheap_marker *marker, const tsobject *obj) {
   if (obj->has_wrapped)
     heap_mark_boxed(marker, obj->wrapped);
   heap_mark_raw(marker, obj->private_elements);
-  heap_mark_raw(marker, p->watchpoints);
+  for (const tswatchlink *link = p->watchpoints; link; link = link->next) {
+    heap_mark_raw(marker, link);
+    heap_mark_raw(marker, link->point->key);
+  }
   heap_mark_raw(marker, p->slots);
   heap_mark_raw(marker, p->dictionary);
   heap_mark_raw(marker, p->dictionary_indices);

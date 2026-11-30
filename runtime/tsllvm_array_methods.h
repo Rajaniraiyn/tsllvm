@@ -907,7 +907,8 @@ static tsarray_intrinsic *realm_array_intrinsics(void) {
 
 static void install_array_intrinsics(void) {
   if (current_realm() != &primary_realm) {
-    active_realm->array_methods = heap_alloc(sizeof primary_array_intrinsics);
+    active_realm->array_methods =
+        heap_alloc_layout(sizeof primary_array_intrinsics, HEAP_LEAF);
     for (unsigned i = 0; i < ARRAY_INTR_COUNT; ++i) {
       const tsarray_intrinsic *original = &primary_array_intrinsics[i];
       active_realm->array_methods[i] = (tsarray_intrinsic){
