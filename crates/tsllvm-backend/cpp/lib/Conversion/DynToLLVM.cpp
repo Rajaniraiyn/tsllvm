@@ -23,6 +23,7 @@
 #include "mlir/IR/Matchers.h"
 #include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
+#include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -46,6 +47,7 @@ namespace {
 
 std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
+#include "BindingSlots.inc"
 #include "SlotFacts.inc"
 
 #include "ScalarBindings.inc"
@@ -301,12 +303,12 @@ struct GlobalLowering : RtPattern<dyn::GlobalOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::GlobalOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    LLVM::GlobalOp::create(rw, op.getLoc(), rt.i64(), /*isConstant=*/false,
-                           LLVM::Linkage::Internal,
-                           globalSlotName(op.getSymName()),
-                           rw.getI64IntegerAttr(static_cast<int64_t>(
-                               rt.immediate(TSV_IMM_UNDEFINED))),
-                           /*alignment=*/8);
+    LLVM::GlobalOp::create(
+        rw, op.getLoc(), rt.i64(), /*isConstant=*/false,
+        LLVM::Linkage::Internal, globalSlotName(op.getSymName()),
+        rw.getI64IntegerAttr(static_cast<int64_t>(
+            rt.immediate(op.getLexical() ? TSV_IMM_HOLE : TSV_IMM_UNDEFINED))),
+        /*alignment=*/8);
     rw.eraseOp(op);
     return success();
   }

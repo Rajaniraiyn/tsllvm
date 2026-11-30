@@ -118,7 +118,6 @@ struct Module<'a, 's> {
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
-    globals: Vec<String>,
     closures: Closures,
     hints: Hints,
     linked: Option<&'s Linked<'s>>,
@@ -187,17 +186,19 @@ impl Module<'_, '_> {
     }
 
     fn emit_globals(&self, out: &mut String, flow: &mut ErrorFlow) {
-        for g in &self.globals {
-            let _ = writeln!(out, "dyn.global @{g}");
-        }
-        for (&sym, binding) in &self.bindings {
-            if let Binding::Global {
-                name,
-                lexical: false,
-                ..
-            } = binding
-                && !self.closures.declarations.contains_key(&sym)
-            {
+        let mut globals: Vec<_> = self
+            .bindings
+            .iter()
+            .filter_map(|(&sym, binding)| match binding {
+                Binding::Global { name, lexical, .. } => Some((sym, name, *lexical)),
+                _ => None,
+            })
+            .collect();
+        globals.sort_unstable_by_key(|(sym, _, _)| sym.index());
+        for (sym, name, lexical) in globals {
+            let initial = if lexical { " {lexical}" } else { "" };
+            let _ = writeln!(out, "dyn.global @{name}{initial}");
+            if !lexical && !self.closures.declarations.contains_key(&sym) {
                 flow.seed(Flow::Global(name.clone()), Fact::Primitive);
             }
         }
@@ -887,6 +888,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn reset_binding(&mut self, sym: SymbolId) {
+        if matches!(self.m.bindings[&sym], Binding::Global { .. }) {
+            return;
+        }
         let h = self.hole();
         if self.m.closures.cells.contains(&sym) {
             self.open_cell(sym, &h);

@@ -87,24 +87,10 @@ impl Module<'_, '_> {
                     }
                     ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => {}
                     _ => {
-                        let _ = writeln!(out, "dyn.global @{default}");
-                        let hole = init.hole();
-                        init.store_global(&default, &hole);
+                        let _ = writeln!(out, "dyn.global @{default} {{lexical}}");
                     }
                 }
             }
-        }
-        let mut lexicals: Vec<_> = self
-            .bindings
-            .iter()
-            .filter_map(|(&sym, b)| {
-                matches!(b, Binding::Global { lexical: true, .. }).then_some(sym)
-            })
-            .collect();
-        lexicals.sort_unstable();
-        for sym in lexicals {
-            let hole = init.hole();
-            init.store_binding(sym, &hole);
         }
         if !commonjs {
             init.hoist_functions(&program.body);

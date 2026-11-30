@@ -171,7 +171,6 @@ pub(super) fn analyze<'a, 's>(
         commonjs_goal: program.source_type.is_commonjs(),
         fns: c.fns,
         bindings: HashMap::new(),
-        globals: vec![],
         closures: c.closures,
         hints: Default::default(),
         linked,
@@ -392,19 +391,6 @@ pub(super) fn analyze<'a, 's>(
             .get(sym)
             .is_none_or(|f| m.closures.materialized.contains(f))
     });
-    let mut globals: Vec<_> = m
-        .bindings
-        .iter()
-        .filter_map(|(sym, b)| {
-            if let Binding::Global { name, .. } = b {
-                Some((sym.index(), name.clone()))
-            } else {
-                None
-            }
-        })
-        .collect();
-    globals.sort_by_key(|(sym, _)| *sym);
-    m.globals = globals.into_iter().map(|(_, name)| name).collect();
     Ok(m)
 }
 
