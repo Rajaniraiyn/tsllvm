@@ -256,6 +256,7 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 
 #include "tsllvm_regexp_protocol.inc"
 #include "tsllvm_collections.c"
+#include "tsllvm_iterator_helpers.c"
 #include "tsllvm_date.c"
 
 #include "tsllvm_intrinsic_array_results.inc"
@@ -289,6 +290,10 @@ static void init_core_intrinsics(void) {
   builtin_RegExpPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_IteratorPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   init_collection_prototypes();
+  builtin_WrappedIteratorPrototype =
+      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
+  builtin_IteratorHelperPrototype =
+      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
   builtin_RegExpStringIteratorPrototype =
       object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
   builtin_ArrayBufferPrototype = array_buffer_proto =
@@ -371,6 +376,7 @@ static void init_core_intrinsics(void) {
 #undef CONSOLE
 #undef CONSTRUCTOR
 #undef METHOD
+  install_iterator_prototype_accessors();
   watch_collection_iterators();
   binary_buffer_constructors[false] = builtin_ArrayBuffer;
   binary_buffer_constructors[true] = builtin_SharedArrayBuffer;

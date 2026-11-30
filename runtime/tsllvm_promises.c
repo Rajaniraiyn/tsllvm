@@ -33,14 +33,6 @@ static void init_promise(void);
 static void init_aggregate_error(void);
 static void note_rejection(tspromise *, bool handled);
 
-static tsv boxed_object(const void *pointer) {
-  tsv result = (uintptr_t)pointer;
-#if !TSV_USE_JSC
-  result |= TSV_NANBOX_OBJECT;
-#endif
-  return result;
-}
-
 static tsstr *promise_receiver_description(tsv value) {
   return is_array(value) ? ascii("[object Array]") : diagnostic_value(value);
 }

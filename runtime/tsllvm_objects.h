@@ -102,6 +102,14 @@ static void invalidate_property(tsobject *holder, tsstr *key) {
       point->valid = false;
 }
 
+static tsv boxed_object(const void *pointer) {
+  tsv result = (uintptr_t)pointer;
+#if !TSV_USE_JSC
+  result |= TSV_NANBOX_OBJECT;
+#endif
+  return result;
+}
+
 static tsv object_new(tsv prototype, tsheapkind kind) {
   tsobject *obj = heap_alloc(sizeof *obj);
   *obj = (tsobject){.header = {0, 0, kind},

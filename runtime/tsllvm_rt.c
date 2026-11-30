@@ -94,6 +94,8 @@ RT_INLINE bool is_plain_object(tsv v) {
          is_heap_kind(v, TSV_HEAP_REGEXP) ||
          is_heap_kind(v, TSV_HEAP_REGEXP_ITERATOR) ||
          is_heap_kind(v, TSV_HEAP_NATIVE_ITERATOR) ||
+         is_heap_kind(v, TSV_HEAP_WRAPPED_ITERATOR) ||
+         is_heap_kind(v, TSV_HEAP_ITERATOR_HELPER) ||
          is_heap_kind(v, TSV_HEAP_GENERATOR) ||
          is_heap_kind(v, TSV_HEAP_COLLECTION) ||
          is_heap_kind(v, TSV_HEAP_COLLECTION_ITERATOR) ||
