@@ -250,5 +250,6 @@ include "tsllvm/Dialect/Dyn/DynRegExpOps.td"
 include "tsllvm/Dialect/Dyn/DynBigIntOps.td"
 include "tsllvm/Dialect/Dyn/DynBinaryOps.td"
 include "tsllvm/Dialect/Dyn/DynFfiOps.td"
+include "tsllvm/Dialect/Dyn/DynStackOps.td"
 
 #endif // TSLLVM_DIALECT_DYN_DYNOPS_TD

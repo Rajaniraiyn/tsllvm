@@ -1,0 +1,44 @@
+struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::StackSiteOp op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto origin = dyn_cast<LocationAttr>(op.getSource());
+    auto source =
+        origin ? origin.findInstanceOf<FileLineColLoc>() : FileLineColLoc{};
+    if (!source || source.getLine() == 0 || source.getColumn() == 0)
+      return op.emitOpError("requires a source line and column");
+
+    auto name = op.getDisplayName();
+    auto file = source.getFilename().getValue();
+    uint32_t column = op.getUtf16Column().value_or(source.getColumn());
+    // At most 32 bytes of punctuation and decimal coordinates are added.
+    if (file.empty() || file.contains('\0') || column == 0 ||
+        name.size() + file.size() > UINT32_MAX - 32)
+      return op.emitOpError("invalid stack frame coordinates or display text");
+
+    // Each used record has a private address that identifies the logical PC.
+    // Interning gives equal frames the same address and allows LLVM to drop
+    // individual rows when their uses disappear.
+    std::string row;
+    for (uint32_t field :
+         {static_cast<uint32_t>(name.size()), source.getLine(), column})
+      for (unsigned shift = 0; shift != 32; shift += 8)
+        row.push_back(static_cast<char>(field >> shift));
+    row.append(name.data(), name.size());
+    row.append(file.data(), file.size());
+    rw.replaceOp(op, rt.bytesPtr(rw, source, row));
+    return success();
+  }
+};
+
+struct StackFormatFrameLowering : RtPattern<dyn::StackFormatFrameOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::StackFormatFrameOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_stack_format_frame",
+                             rt.i64(), {adaptor.getSite()}));
+    return success();
+  }
+};
