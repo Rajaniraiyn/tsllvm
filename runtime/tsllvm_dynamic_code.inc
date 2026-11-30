@@ -1,13 +1,17 @@
+static tsv reject_dynamic_source(void) {
+  static const char message[] =
+      "Code generation from strings disallowed for this context";
+  tsllvm_rt_throw_error("EvalError", 9, message, sizeof message - 1);
+  return TSV_EXCEPTION;
+}
+
 // CreateDynamicFunction coerces each argument before consulting host policy.
 static tsv reject_dynamic_function(const tsv *args, uint64_t count) {
   for (uint64_t i = 0; i < count; ++i) {
     if (!to_string(args[i]))
       return TSV_EXCEPTION;
   }
-  static const char message[] =
-      "Code generation from strings disallowed for this context";
-  tsllvm_rt_throw_error("EvalError", 9, message, sizeof message - 1);
-  return TSV_EXCEPTION;
+  return reject_dynamic_source();
 }
 
 static tsv dynamic_function_prototype(tsv self, tsv new_target, tsv fallback) {

@@ -15,12 +15,12 @@ pub(super) struct ScriptGlobal {
 
 #[derive(Clone, Default)]
 pub(super) struct DynamicScope {
-    globals: HashMap<String, ScriptGlobal>,
+    pub(super) globals: HashMap<String, ScriptGlobal>,
 }
 
 impl Module<'_, '_> {
     pub(super) fn exposes_script_bindings(&self) -> bool {
-        self.script_goal && self.has_dynamic_constructor
+        self.script_goal && (self.has_dynamic_constructor || self.has_eval)
     }
 
     // Dynamic Function bodies can observe Script declarations that would
@@ -65,7 +65,7 @@ impl Module<'_, '_> {
         calls.found
     }
 
-    fn unbound_name<'id>(&self, expression: &'id Expression<'_>) -> Option<&'id str> {
+    pub(super) fn unbound_name<'id>(&self, expression: &'id Expression<'_>) -> Option<&'id str> {
         match unwrap(expression) {
             Expression::Identifier(id)
                 if self.symbol(id).is_none()
@@ -147,7 +147,7 @@ impl Module<'_, '_> {
         }
     }
 
-    fn dynamic_scope(&self) -> DynamicScope {
+    pub(super) fn dynamic_scope(&self) -> DynamicScope {
         self.dynamic_scope.clone().unwrap_or_else(|| {
             let mut scope = DynamicScope::default();
             if self.script_goal {
@@ -217,7 +217,9 @@ impl FunctionKind {
     }
 }
 
-fn member_key<'a>(expression: &'a Expression<'_>) -> Option<(&'a Expression<'a>, &'a str)> {
+pub(super) fn member_key<'a>(
+    expression: &'a Expression<'_>,
+) -> Option<(&'a Expression<'a>, &'a str)> {
     match unwrap(expression) {
         Expression::StaticMemberExpression(member) if !member.optional => {
             Some((&member.object, member.property.name.as_str()))
@@ -259,14 +261,15 @@ fn parts_are_delimited(program: &Program<'_>, head: &str, params: &str, body: &s
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum SyntaxContext {
+pub(super) enum SyntaxContext {
     Parameters,
     Body,
     DuplicateParameter,
+    Eval,
 }
 
 // Translate diagnostics whose wording is observable through SyntaxError.message.
-fn syntax_message(
+pub(super) fn syntax_message(
     diagnostic: &str,
     source: &str,
     token: Span,
@@ -310,6 +313,16 @@ fn syntax_message(
             "Cannot use import statement outside a module"
         }
         "Missing catch or finally clause" => "Missing catch or finally after try",
+        "A 'return' statement can only be used within a function body."
+            if context == SyntaxContext::Eval =>
+        {
+            "Illegal return statement"
+        }
+        "new.target is only allowed in constructors, functions, and class field initializers"
+            if context == SyntaxContext::Eval =>
+        {
+            "new.target expression is not allowed here"
+        }
         "Unterminated multiline comment" if context == SyntaxContext::Parameters => {
             "Arg string terminates parameters early"
         }

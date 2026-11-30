@@ -12,7 +12,7 @@ use crate::intrinsic_registry::{
 pub(super) fn realm_binding(name: &str) -> bool {
     matches!(
         name,
-        "globalThis" | "global" | "parseInt" | "parseFloat" | "Array" | "EvalError"
+        "globalThis" | "global" | "parseInt" | "parseFloat" | "Array" | "EvalError" | "eval"
     ) || realm_namespace(name)
         || global_constructor(name).is_some()
         || async_global(name)

@@ -27,8 +27,9 @@ impl GraphEmitter {
         let legacy = annex_b::prepare(program, scoping);
         let mut module = closures::analyze(program, scoping, Some(linked), legacy.as_ref())?;
         module.hints = hints;
-        self.drives_dispatcher |=
-            module.has_dynamic_constructor || async_functions::needs_dispatcher(program, scoping);
+        self.drives_dispatcher |= module.has_dynamic_constructor
+            || module.has_eval
+            || async_functions::needs_dispatcher(program, scoping);
         self.flow.module = linked.id;
         module.function_base = self.flow.add_functions(module.arities().chain([0, 0]));
         module.emit_linked(program, &mut self.flow)

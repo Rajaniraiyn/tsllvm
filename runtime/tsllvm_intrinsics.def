@@ -528,6 +528,10 @@ GLOBAL_METHOD(Reflect, setPrototypeOf, 2, reflect_setPrototypeOf, WritePrototype
 INTERNAL(is_generator_function_constructor, is_generator_function_constructor)
 INTERNAL(is_async_function_constructor, is_async_function_constructor)
 INTERNAL(is_async_generator_function_constructor, is_async_generator_function_constructor)
+INTERNAL(eval_original, eval_original)
+INTERNAL(eval_assign_global, eval_assign_global)
+INTERNAL(eval_check_global, eval_check_global)
+INTERNAL(eval_define_global, eval_define_global)
 
 WELL_KNOWN(asyncIterator)
 WELL_KNOWN(hasInstance)

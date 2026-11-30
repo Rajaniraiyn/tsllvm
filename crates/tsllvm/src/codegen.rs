@@ -23,6 +23,7 @@ mod closures;
 mod commonjs;
 mod dynamic_import;
 use classes::{ClassContext, Classes, PropertyReference};
+mod eval_script;
 mod exceptions;
 mod generator_fusion;
 mod generators;
@@ -125,6 +126,8 @@ struct Module<'a, 's> {
     function_base: usize,
     script_goal: bool,
     has_dynamic_constructor: bool,
+    has_eval: bool,
+    eval_entry: Option<eval_script::EvalEntry>,
     dynamic_scope: Option<static_eval::DynamicScope>,
 }
 
@@ -303,7 +306,7 @@ impl Module<'_, '_> {
         if info.takes_argument_vector(self.scoping) {
             signature.extend(["%args: !dyn.args".into(), "%argc: i64".into()]);
         }
-        let is_main = idx == 0 && self.linked.is_none();
+        let is_main = idx == 0 && self.linked.is_none() && self.eval_entry.is_none();
         let result = if is_main { "" } else { " -> !dyn.value" };
         let header = format!(
             "func.func @{}({}){result} {{\n",
@@ -313,6 +316,7 @@ impl Module<'_, '_> {
 
         let drives_dispatcher = is_main
             && (self.has_dynamic_constructor
+                || self.has_eval
                 || async_functions::needs_dispatcher(program, self.scoping));
         if drives_dispatcher {
             g.line("dyn.async.install".into());
@@ -413,6 +417,7 @@ impl Module<'_, '_> {
             g.generator_start();
         }
         match info.node {
+            FunctionNode::Script if self.eval_entry.is_some() => g.eval_body(program)?,
             FunctionNode::Script if self.linked.is_some() => g.linked_body(&program.body)?,
             FunctionNode::Script => g.function_body(&program.body)?,
             FunctionNode::StaticBlock(block) => g.function_body(&block.body)?,
@@ -517,6 +522,7 @@ struct FnGen<'m, 'a, 's> {
     locals: HashMap<SymbolId, String>,
     strict_class: usize,
     arguments: Option<String>,
+    eval_result: Option<String>,
 }
 
 impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
@@ -541,6 +547,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             locals: HashMap::new(),
             strict_class: 0,
             arguments: None,
+            eval_result: None,
         }
     }
 
@@ -729,6 +736,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn load_binding(&mut self, sym: SymbolId) -> String {
+        if let Some(name) = self.eval_global_name(sym) {
+            return self.read_eval_global(&name, false);
+        }
         let slot = self.slot(sym);
         let by_value = self.m.bindings[&sym]
             .owner()
@@ -744,6 +754,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn store_binding(&mut self, sym: SymbolId, value: &str) {
+        if let Some(name) = self.eval_global_name(sym) {
+            self.assign_eval_global(&name, value);
+            return;
+        }
         let slot = self.slot(sym);
         self.line(format!("dyn.store {value}, {slot}"));
         self.flow
@@ -801,7 +815,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
                 }
-                name if self.m.dynamic_scope.is_some() => self.realm_get(name, false),
+                name if self.resolves_realm_globals() => self.read_eval_global(name, false),
                 name => {
                     self.throw_error("ReferenceError", &format!("{name} is not defined"));
                     self.undefined()
@@ -851,7 +865,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             if self.m.dynamic_scope.is_some() && !matches!(name, "undefined" | "NaN" | "Infinity") {
                 return unsupported(
                     id.span,
-                    "assignment to a dynamically resolved global in a Function constructor",
+                    "assignment to a dynamically resolved global in compiled dynamic source",
                 );
             }
             if !self.strict() || is_host_global(name) {
@@ -926,7 +940,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 && self.m.fns[target].node.span() == function.span
             {
                 let v = self.make_closure(target, "");
-                self.store_binding(sym, &v);
+                if let Some(name) = self.eval_global_name(sym) {
+                    self.define_eval_global(&name, &v);
+                } else {
+                    self.store_binding(sym, &v);
+                }
             }
         }
     }
@@ -1121,7 +1139,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 {
                     return Ok(());
                 }
-                self.expr(&e.expression).map(|_| ())
+                let value = self.expr(&e.expression)?;
+                self.save_eval_result(&value);
+                Ok(())
             }
             Statement::VariableDeclaration(d) => self.var_decl(d),
             Statement::BlockStatement(b) => {
@@ -1144,6 +1164,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             Statement::IfStatement(i) => {
                 let t = self.expr(&i.test)?;
+                self.reset_eval_result();
                 let c = self.truthy(&t);
                 let then_b = self.block();
                 let else_b = self.block();
@@ -1165,6 +1186,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(())
             }
             Statement::WhileStatement(w) => {
+                self.reset_eval_result();
                 let cond = self.block();
                 let body = self.block();
                 let exit = self.block();
@@ -1179,6 +1201,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(())
             }
             Statement::DoWhileStatement(w) => {
+                self.reset_eval_result();
                 let body = self.block();
                 let cond = self.block();
                 let exit = self.block();
@@ -1191,9 +1214,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 self.start(&exit);
                 Ok(())
             }
-            Statement::ForStatement(f) => self.for_loop(f, labels),
-            Statement::ForInStatement(f) => self.for_in(f, labels),
-            Statement::ForOfStatement(f) => self.for_of(f, labels),
+            Statement::ForStatement(f) => {
+                self.reset_eval_result();
+                self.for_loop(f, labels)
+            }
+            Statement::ForInStatement(f) => {
+                self.reset_eval_result();
+                self.for_in(f, labels)
+            }
+            Statement::ForOfStatement(f) => {
+                self.reset_eval_result();
+                self.for_of(f, labels)
+            }
             Statement::LabeledStatement(l) => {
                 let mut labels = labels;
                 labels.push(l.label.name.as_str().to_string());
@@ -1264,7 +1296,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(())
             }
             Statement::TryStatement(t) => self.try_stmt(t),
-            Statement::SwitchStatement(s) => self.switch_stmt(s, labels),
+            Statement::SwitchStatement(s) => {
+                self.reset_eval_result();
+                self.switch_stmt(s, labels)
+            }
             other => unsupported(other.span(), statement_name(other)),
         }
     }
@@ -1624,6 +1659,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Some(sym) if self.direct_declaration(sym).is_some() => {
                     return Ok(self.string(b"function"));
                 }
+                Some(sym) if let Some(name) = self.eval_global_name(sym) => {
+                    let value = self.read_eval_global(&name, true);
+                    return Ok(self.unary("typeof", &value));
+                }
                 None if id.name == "arguments"
                     && (self.arguments.is_some() || self.m.commonjs_goal) => {}
                 None if id.name.as_str() == "Array" && !self.observes_realm => {
@@ -1639,8 +1678,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 None if is_host_global(id.name.as_str()) => {
                     return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
                 }
-                None if self.m.dynamic_scope.is_some() && id.name != "arguments" => {
-                    let value = self.realm_get(id.name.as_str(), true);
+                None if self.resolves_realm_globals() && id.name != "arguments" => {
+                    let value = self.read_eval_global(id.name.as_str(), true);
                     return Ok(self.unary("typeof", &value));
                 }
                 None if !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity") => {
@@ -1792,6 +1831,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             (self.expr(callee)?, self.undefined(), None)
         };
         let args = self.call_arguments(&c.arguments)?;
+        if let Some(result) = self.call_eval(c, &value, &receiver, &args)? {
+            return Ok(result);
+        }
         if let Some(result) =
             self.call_dynamic_alias(callee, &value, Some(&receiver), &c.arguments, &args, c.span)?
         {
@@ -1808,7 +1850,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn direct_declaration(&self, sym: SymbolId) -> Option<usize> {
-        if self.m.exposes_script_bindings()
+        if (self.m.exposes_script_bindings() || self.m.eval_entry.is_some())
             && matches!(self.m.bindings.get(&sym), Some(Binding::Global { .. }))
         {
             return None;

@@ -41,6 +41,7 @@ static tsintrinsic intrinsics[INTRINSIC_COUNT] = {
 };
 
 static tsv realm_global, realm_console;
+#include "tsllvm_eval.inc"
 
 STATIC_STR(console_key, "console")
 STATIC_STR(global_this_key, "globalThis")
@@ -258,6 +259,9 @@ tsv tsllvm_rt_realm_global(void) {
     define(as_object(global), ascii("undefined"), TSV_UNDEFINED, 0);
     define(as_object(global), ascii("Infinity"), from_d(INFINITY), 0);
     define(as_object(global), ascii("NaN"), from_d(NAN), 0);
+    realm_eval = native(eval_call, "eval", 1);
+    define(as_object(global), ascii("eval"), realm_eval,
+           WRITABLE | CONFIGURABLE);
 #define CONSOLE(js_name, method, args, effects, specialization)
 #define NAMESPACE(name)                                                        \
   const tswatchpoint *binding_##name = &namespace_binding_##name;              \
@@ -270,8 +274,8 @@ tsv tsllvm_rt_realm_global(void) {
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   const tswatchpoint *binding_##name __attribute__((unused)) =                 \
       &intrinsics[INTR_##name].slot;                                           \
-  tsv holder_##name __attribute__((unused)) = builtin_##name;                   \
-  intrinsics[INTR_##name].function = holder_##name;                           \
+  tsv holder_##name __attribute__((unused)) = builtin_##name;                  \
+  intrinsics[INTR_##name].function = holder_##name;                            \
   define(as_object(global), ascii(#name), builtin_##name,                      \
          WRITABLE | CONFIGURABLE);                                             \
   watch_property(as_object(global), ascii(#name),                              \
@@ -284,7 +288,7 @@ tsv tsllvm_rt_realm_global(void) {
     tsstr *key = ascii(#name);                                                 \
     tsintrinsic *entry = &intrinsics[INTR_##owner##_##name];                   \
     entry->function = native(handler, #name, arity);                           \
-    entry->binding = binding_##owner;                               \
+    entry->binding = binding_##owner;                                          \
     define(as_object(holder_##owner), key, entry->function,                    \
            WRITABLE | CONFIGURABLE);                                           \
     watch_property(as_object(holder_##owner), key, &entry->slot);              \

@@ -267,8 +267,10 @@ impl FnGen<'_, '_, '_> {
             if self.symbol(id).is_none() && is_host_global(id.name.as_str()) {
                 return unsupported(id.span, "deleting a global property");
             }
-            if self.m.dynamic_scope.is_some()
-                && self.symbol(id).is_none()
+            if (self.symbol(id).is_none() && self.resolves_realm_globals()
+                || self
+                    .symbol(id)
+                    .is_some_and(|sym| self.eval_global_name(sym).is_some()))
                 && !(id.name == "arguments" && self.arguments.is_some())
                 && error_kind(id.name.as_str()).is_none()
             {
