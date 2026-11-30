@@ -159,7 +159,7 @@ unsafe extern "C" {
         runtime_len: usize,
         options: *const CompileOptionsV1,
         timings: *mut PhaseTimings,
-        requirements: *mut u8,
+        requirements: *mut u32,
         error: *mut *mut c_char,
     ) -> c_int;
     fn tsllvm_free(p: *mut c_char);

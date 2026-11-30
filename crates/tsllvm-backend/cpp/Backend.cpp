@@ -358,7 +358,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
                               const TsllvmCompileOptionsV1 *options,
                               TsllvmPhaseTimings *timings,
-                              uint8_t *requirements, char **error) {
+                              uint32_t *requirements, char **error) {
   if (!options || options->version != 1 || options->optLevel > 5)
     return fail(error, "invalid backend options version or optimization level");
   const auto &opts = *options;
