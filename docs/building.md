@@ -68,13 +68,13 @@ test jobs.
 - `workflows` runs actionlint when workflow files change, and on main and
   merge queue runs.
 
-PR Test262 execution divides the fixed `1/64` sample into five partitions.
-A deterministic fifth of the sample runs at `-O2`, spread across all five
+PR Test262 execution divides the fixed `1/64` sample into eight partitions.
+A deterministic fifth of the sample runs at `-O2`, spread across all eight
 runners. The rest runs at `-O0`. Expected-pass variants inside the sample
 always run at `-O2`; entries outside it are left to the daily full run, so PR
 cost stays flat as the baseline grows. Pull requests also check that baseline
 entries have not been removed. To reproduce a partition, run
-`mise run test262:exec -- --shard 1/64 --partition 2/5 --opt 0 --optimized-sample 1/5`.
+`mise run test262:exec -- --shard 1/64 --partition 2/8 --opt 0 --optimized-sample 1/5`.
 
 The daily and manually triggered **Test262 execution** workflow covers every
 variant at `-O2` across 32 partitions, with at most eight runners active at
