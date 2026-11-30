@@ -7,6 +7,14 @@
 #include "tsllvm_intrinsics.def"
 #undef TIMER_FUNCTION
 
+static void install_async_constructors(tsv global) {
+#define ASYNC_CONSTRUCTOR(name, arity, call, construct, init, holder)          \
+  init();                                                                     \
+  define(as_object(global), ascii(#name), holder, WRITABLE | CONFIGURABLE);
+#include "tsllvm_intrinsics.def"
+#undef ASYNC_CONSTRUCTOR
+}
+
 // Included after the native host entries. Keep installation behind dispatcher
 // startup so synchronous programs can discard the host and its entry points.
 void tsllvm_rt_async_install(void) {
@@ -14,12 +22,10 @@ void tsllvm_rt_async_install(void) {
   timeout_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   immediate_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   host_process = tsllvm_rt_object_new();
+  install_async_constructors(global);
 
 #define ASYNC_VALUE(name, value)                                               \
   define(as_object(global), ascii(#name), value, WRITABLE | CONFIGURABLE);
-#define ASYNC_CONSTRUCTOR(name, arity, call, construct, init, holder)          \
-  init();                                                                      \
-  ASYNC_VALUE(name, holder)
 #define ASYNC_FUNCTION(name, arity, entry)                                     \
   define(as_object(global), ascii(#name), native(entry, #name, arity),         \
          DATA_PROPERTY);

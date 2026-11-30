@@ -1,5 +1,4 @@
 // Included with the Promise capability and reaction implementation.
-static tsv aggregate_error_constructor, aggregate_error_prototype;
 
 static tsv make_aggregate_error(tsv errors, tsv message, tsv options,
                                 tsv new_target) {

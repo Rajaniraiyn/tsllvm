@@ -21,8 +21,6 @@ static bool is_array(tsv value) {
          as_object(value)->header.kind == TSV_HEAP_ARRAY;
 }
 
-static tsv array_prototype, array_constructor;
-
 static tsv array_new(tsv prototype, uint32_t length) {
   tsarray *array = heap_alloc(sizeof *array);
   *array = (tsarray){.object = {.header = {0, 0, TSV_HEAP_ARRAY},

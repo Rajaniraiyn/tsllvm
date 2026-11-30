@@ -4,23 +4,28 @@ enum { RESUME_NEXT, RESUME_RETURN, RESUME_THROW };
 enum { FRAME_RUNNING = -1, FRAME_COMPLETED = -2 };
 
 typedef struct {
+  tsrealm *realm;
   int64_t state;
   bool forwarded_result;
 } tsresume_frame;
 
 typedef tsv (*tsresume)(tsresume_frame *, uint64_t, uint64_t, tsv);
 
+static tsv resume_in_realm(tsresume resume, tsresume_frame *frame,
+                           uint64_t state, uint64_t kind, tsv input) {
+  tsrealm *saved = active_realm;
+  if (RT_LINKED(TSLLVM_LINK_REALMS))
+    active_realm = frame->realm;
+  tsv result = resume(frame, state, kind, input);
+  active_realm = saved;
+  return result;
+}
+
 typedef struct {
   tsobject object;
   tsresume resume;
   tsresume_frame frame;
 } tsgenerator;
-
-static tsv generator_prototype, generator_function_prototype;
-#ifndef TSLLVM_CONSOLE_COMPILER
-static tsv generator_function_constructor;
-#endif
-static tswatchpoint generator_next_cell;
 
 static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
                             uint64_t kind) {
@@ -53,7 +58,8 @@ static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
 
   // A negative token represents an activation with no parked successor.
   frame->state = FRAME_RUNNING;
-  tsv result = generator->resume(frame, (uint64_t)previous, kind, input);
+  tsv result = resume_in_realm(generator->resume, frame, (uint64_t)previous,
+                               kind, input);
   if (frame->state == FRAME_RUNNING) {
     frame->state = FRAME_COMPLETED;
     return result == TSV_EXCEPTION ? result : iterator_result(result, true);
@@ -120,7 +126,8 @@ tsv tsllvm_rt_frame_create(tsv function, tsresume resume, uint64_t slots) {
       heap_alloc(sizeof *generator + slots * sizeof(uint64_t));
   *generator = (tsgenerator){.object = {.header = {0, 0, TSV_HEAP_GENERATOR},
                                         .properties = {.prototype = prototype}},
-                             .resume = resume};
+                             .resume = resume,
+                             .frame.realm = current_realm()};
   tsv result = (uintptr_t)generator;
 #if !TSV_USE_JSC
   result |= TSV_NANBOX_OBJECT;
@@ -173,8 +180,7 @@ tsv tsllvm_rt_delegate_step(tsiterator_record *record, uint64_t kind,
     array_callback_error(method);
     return TSV_EXCEPTION;
   }
-  tsv result =
-      as_function(method)->code(method, iterator, &value, 1, TSV_UNDEFINED);
+  tsv result = enter_callable(method, iterator, &value, 1, TSV_UNDEFINED);
   if (result == TSV_EXCEPTION)
     return result;
   if (!is_object(result))

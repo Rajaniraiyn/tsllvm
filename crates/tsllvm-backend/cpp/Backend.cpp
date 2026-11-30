@@ -400,6 +400,13 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     realmBindings = programRealmBindings(*module);
     linkFeatures = (linkFeatures & ~TSLLVM_LINK_REALM_FAMILIES) |
                    programRealmFamilies(*module, realmBindings);
+    bool createsRealms = module
+                             ->walk([](tsllvm::dyn::Test262InstallOp) {
+                               return mlir::WalkResult::interrupt();
+                             })
+                             .wasInterrupted();
+    if (!createsRealms)
+      linkFeatures &= ~TSLLVM_LINK_REALMS;
   }
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
   const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();

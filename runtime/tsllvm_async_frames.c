@@ -7,7 +7,7 @@ typedef struct {
 
 tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots) {
   tsasync_frame *owner = heap_alloc(sizeof *owner + slots * sizeof(uint64_t));
-  *owner = (tsasync_frame){.resume = resume};
+  *owner = (tsasync_frame){.resume = resume, .frame.realm = current_realm()};
   return &owner->frame;
 }
 
@@ -17,8 +17,8 @@ static void async_resume(void *target, bool rejected, tsv value) {
   if (state < 0)
     abort();
   owner->frame.state = FRAME_RUNNING;
-  tsv result = owner->resume(&owner->frame, state,
-                             rejected ? RESUME_THROW : RESUME_NEXT, value);
+  tsv result = resume_in_realm(owner->resume, &owner->frame, state,
+                               rejected ? RESUME_THROW : RESUME_NEXT, value);
   if (owner->frame.state == FRAME_RUNNING) {
     owner->frame.state = FRAME_COMPLETED;
     if (result == TSV_EXCEPTION)
@@ -47,7 +47,6 @@ tsv tsllvm_rt_async_park(tsresume_frame *frame, tsv value, uint64_t state) {
   return TSV_UNDEFINED;
 }
 
-static tsv async_function_prototype, async_function_constructor;
 static tsv make_async_function_constructor(tsv prototype);
 
 static void init_async_function(void) {

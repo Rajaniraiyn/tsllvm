@@ -140,8 +140,7 @@ static tsv json_transform(json_writer *writer, tsv holder, tsstr *key,
     if (is_function(method)) {
       writer->stack_limited = true;
       tsv argument = from_str(key);
-      value =
-          as_function(method)->code(method, value, &argument, 1, TSV_UNDEFINED);
+      value = enter_callable(method, value, &argument, 1, TSV_UNDEFINED);
       if (value == TSV_EXCEPTION)
         return value;
     }
@@ -149,7 +148,7 @@ static tsv json_transform(json_writer *writer, tsv holder, tsstr *key,
   if (writer->replacer) {
     tsv args[] = {from_str(key), value};
     tsv fn = writer->replacer;
-    value = as_function(fn)->code(fn, holder, args, 2, TSV_UNDEFINED);
+    value = enter_callable(fn, holder, args, 2, TSV_UNDEFINED);
     if (value == TSV_EXCEPTION)
       return value;
   }
@@ -440,7 +439,6 @@ static tsv json_stringify(tsv self, tsv receiver, const tsv *args, uint64_t n,
 // order. The only lookup that can observe the record is an inherited toJSON,
 // so that case materializes it on demand. Each field still runs the shared
 // serialization steps, including toJSON on nested values.
-static tswatchpoint json_record_to_json;
 
 static tsv json_stringify_record(const tsv *fields, uint64_t count) {
   init_intrinsics();

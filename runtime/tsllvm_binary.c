@@ -437,11 +437,6 @@ static tsv binary_prototype(tsv self, tsv new_target) {
   return get_property(self, key_prototype());
 }
 
-static tsv array_buffer_proto, shared_buffer_proto, data_view_proto,
-    typed_array_proto, typed_array_constructor;
-static tsv binary_array_prototypes[BIN_TYPE_COUNT];
-static tsv binary_array_constructors[BIN_TYPE_COUNT];
-
 #define BINARY_NATIVE(name)                                                    \
   static tsv name(tsv self __attribute__((unused)),                            \
                   tsv receiver __attribute__((unused)),                        \
@@ -843,8 +838,6 @@ static tsv binary_species(tsv value, tsv fallback) {
 }
 
 BINARY_NATIVE(binary_species_get) { return receiver; }
-
-static tsv binary_buffer_constructors[2];
 
 static tsv buffer_slice(tsv receiver, const tsv *args, uint64_t n,
                         bool shared) {

@@ -122,6 +122,14 @@ static tsv species_array(tsv original, uint64_t length) {
     tsv constructor = get_property(original, key_constructor());
     if (constructor == TSV_EXCEPTION)
       return constructor;
+    if (is_constructor(constructor)) {
+      tsrealm *realm = get_function_realm(constructor);
+      if (!realm)
+        return TSV_EXCEPTION;
+      if (realm != active_realm &&
+          constructor == realm->state_array_constructor)
+        constructor = TSV_UNDEFINED;
+    }
     if (is_object(constructor)) {
       constructor = get_property(constructor, well_known_species());
       if (constructor == TSV_EXCEPTION)
@@ -149,8 +157,11 @@ static tsv array_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
     tsv candidate = get_property(new_target, key_prototype());
     if (candidate == TSV_EXCEPTION)
       return candidate;
-    if (is_object(candidate))
-      prototype = candidate;
+    prototype = is_object(candidate)
+                    ? candidate
+                    : REALM_PROTOTYPE(new_target, array_prototype);
+    if (prototype == TSV_EXCEPTION)
+      return prototype;
   }
   if (n == 1 && is_num(args[0])) {
     double length = to_d(args[0]);
@@ -474,7 +485,7 @@ static tsv array_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (join == TSV_EXCEPTION)
     return join;
   if (is_function(join))
-    return as_function(join)->code(join, receiver, NULL, 0, TSV_UNDEFINED);
+    return enter_callable(join, receiver, NULL, 0, TSV_UNDEFINED);
   return object_tostring(self, receiver, args, n, TSV_UNDEFINED);
 }
 
@@ -854,7 +865,7 @@ done:
   return result;
 }
 
-typedef struct {
+typedef struct tsarray_intrinsic {
   tsnative_method method;
   tswatchpoint lookup;
   bool on_prototype;
@@ -867,7 +878,7 @@ enum {
   ARRAY_INTR_COUNT
 };
 
-static tsarray_intrinsic array_intrinsics[] = {
+static tsarray_intrinsic primary_array_intrinsics[] = {
 #define ARRAY_OWNER_Prototype true
 #define ARRAY_OWNER_Static false
 #define ARRAY_METHOD(owner, js_name, js_arity, handler, effects)               \
@@ -879,9 +890,28 @@ static tsarray_intrinsic array_intrinsics[] = {
 #undef ARRAY_OWNER_Static
 };
 
+static tsarray_intrinsic *realm_array_intrinsics(void) {
+  return active_realm == &primary_realm ? primary_array_intrinsics
+                                        : active_realm->array_methods;
+}
+
 static void install_array_intrinsics(void) {
+  if (active_realm != &primary_realm) {
+    active_realm->array_methods = heap_alloc(sizeof primary_array_intrinsics);
+    for (unsigned i = 0; i < ARRAY_INTR_COUNT; ++i) {
+      const tsarray_intrinsic *original = &primary_array_intrinsics[i];
+      active_realm->array_methods[i] = (tsarray_intrinsic){
+          .method = {.name = original->method.name,
+                     .arity = original->method.arity,
+                     .entry = original->method.entry,
+                     .value =
+                         native(original->method.entry, original->method.name,
+                                original->method.arity)},
+          .on_prototype = original->on_prototype};
+    }
+  }
   for (unsigned i = 0; i < ARRAY_INTR_COUNT; i++) {
-    tsarray_intrinsic *method = &array_intrinsics[i];
+    tsarray_intrinsic *method = &realm_array_intrinsics()[i];
     tsv holder = method->on_prototype ? array_prototype : array_constructor;
     tsstr *key = ascii(method->method.name);
     define(as_object(holder), key, (uintptr_t)&method->method,
@@ -893,7 +923,7 @@ static void install_array_intrinsics(void) {
 tsv tsllvm_rt_array_method(tsv receiver, tsv key, uint64_t id,
                            uint64_t *cache) {
   if (id < ARRAY_INTR_COUNT && is_object(receiver)) {
-    tsarray_intrinsic *method = &array_intrinsics[id];
+    tsarray_intrinsic *method = &realm_array_intrinsics()[id];
     tsv holder = method->on_prototype ? array_prototype : array_constructor;
     tsobject *obj = as_object(receiver);
     if (method->lookup.valid && is_str(key) &&
@@ -924,7 +954,7 @@ tsv tsllvm_rt_array_invoke(tsv callee, tsv receiver, const tsv *args,
   // Lookup already ran before evaluating the arguments. They may change the
   // property, but the call must still use the captured callable.
   if (id < ARRAY_INTR_COUNT && is_function(callee) &&
-      callee == array_intrinsics[id].method.value)
+      callee == realm_array_intrinsics()[id].method.value)
     return tsllvm_rt_array_direct(receiver, args, n, id);
   return tsllvm_rt_invoke(callee, receiver, args, n, label, length);
 }
@@ -942,7 +972,7 @@ tsv tsllvm_rt_array_constructor(void) {
 #define ARRAY_METHOD(owner, name, arity, entry, effects)
 #define ARRAY_PROTOTYPE_ALIAS(symbol, target, watchpoint)                      \
   define(as_object(array_prototype), well_known_##symbol(),                    \
-         (uintptr_t)&array_intrinsics[ARRAY_INTR_##target].method,             \
+         (uintptr_t)&realm_array_intrinsics()[ARRAY_INTR_##target].method,     \
          WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);                           \
   watch_property(as_object(array_prototype), well_known_##symbol(),            \
                  &watchpoint);
@@ -960,7 +990,7 @@ tsv tsllvm_rt_array_constructor(void) {
 static void install_arguments_iterator(tsobject *arguments) {
   tsllvm_rt_array_constructor();
   define(arguments, well_known_iterator(),
-         (uintptr_t)&array_intrinsics[ARRAY_INTR_values].method,
+         (uintptr_t)&realm_array_intrinsics()[ARRAY_INTR_values].method,
          WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
 }
 

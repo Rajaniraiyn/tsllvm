@@ -10,7 +10,7 @@ uint8_t tsllvm_rt_realm_roots[TSLLVM_REALM_BINDING_COUNT] = {
 static bool realm_keeps(enum tsllvm_realm_binding binding) {
   return tsllvm_rt_realm_roots[binding] != 0;
 }
-typedef struct {
+typedef struct tsintrinsic {
   const char *name;
   enum ts_console_method formatter;
   tsv function;
@@ -18,27 +18,11 @@ typedef struct {
   const tswatchpoint *binding;
 } tsintrinsic;
 
-static tswatchpoint console_binding, math_binding;
 
-#define NAMESPACE(name) static tswatchpoint namespace_binding_##name;
-#define CONSOLE(js_name, method, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
-#include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-#undef NAMESPACE
-
-static tsintrinsic intrinsics[INTRINSIC_COUNT] = {
+static tsintrinsic primary_intrinsics[INTRINSIC_COUNT] = {
 #define CONSOLE(js_name, method, args, effects, specialization)                \
   [INTR_##js_name] = {.name = #js_name,                                        \
-                      .formatter = TS_CONSOLE_##method,                        \
-                      .binding = &console_binding},
+                      .formatter = TS_CONSOLE_##method},
 #define CONSTRUCTOR(js_name, arity, handler, construct_handler, effects)
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
@@ -51,7 +35,13 @@ static tsintrinsic intrinsics[INTRINSIC_COUNT] = {
 #undef CONSOLE
 };
 
-static tsv realm_global, realm_console;
+static tsintrinsic *realm_intrinsics(void) {
+  return active_realm == &primary_realm ? primary_intrinsics
+                                       : active_realm->state_intrinsics;
+}
+
+#define intrinsics (realm_intrinsics())
+
 #include "tsllvm_eval.inc"
 
 STATIC_STR(console_key, "console")
@@ -82,7 +72,7 @@ static tsv forward_console(unsigned dependency, const tsv *args, uint64_t n,
     return TSV_EXCEPTION;
   }
   tsv result =
-      as_function(method)->code(method, realm_console, args, n, TSV_UNDEFINED);
+      enter_callable(method, realm_console, args, n, TSV_UNDEFINED);
   return result == TSV_EXCEPTION ? result : TSV_UNDEFINED;
 }
 
@@ -231,8 +221,9 @@ static tsv materialize_console(void) {
                            TSV_HEAP_OBJECT);
   for (unsigned i = 0; i < INTRINSIC_COUNT; i++) {
     tsintrinsic *intrinsic = &intrinsics[i];
-    if (intrinsic->binding != &console_binding)
+    if (!intrinsic->name)
       continue;
+    intrinsic->binding = &console_binding;
     tsstr *name = ascii(intrinsic->name);
     intrinsic->function = tsllvm_rt_closure(native_console_call, from_str(name),
                                             from_str(native_source()), 0, 0, 1);
@@ -246,6 +237,13 @@ static tsv materialize_console(void) {
 tsv tsllvm_rt_realm_global(void) {
   if (!realm_global) {
     init_intrinsics();
+    if (active_realm != &primary_realm) {
+      active_realm->state_intrinsics = heap_alloc(sizeof primary_intrinsics);
+      for (unsigned i = 0; i < INTRINSIC_COUNT; ++i)
+        active_realm->state_intrinsics[i] = (tsintrinsic){
+            .name = primary_intrinsics[i].name,
+            .formatter = primary_intrinsics[i].formatter};
+    }
     tsv console = realm_keeps(TSLLVM_REALM_console) ? materialize_console() : 0;
     tsv global = object_new(object_new(object_prototype, TSV_HEAP_OBJECT),
                             TSV_HEAP_OBJECT);
@@ -288,7 +286,9 @@ tsv tsllvm_rt_realm_global(void) {
 #define ERROR_CONSTRUCTOR(name, kind)                                          \
   REALM_VALUE(name, tsllvm_rt_error_constructor(kind), WRITABLE | CONFIGURABLE)
 #define REALM_VALUE(name, entry, flags)                                        \
-  if (realm_keeps(TSLLVM_REALM_##name))                                        \
+  if (realm_keeps(TSLLVM_REALM_##name) &&                                      \
+      (TSLLVM_REALM_##name != TSLLVM_REALM_global ||                            \
+       active_realm == &primary_realm))                                        \
     define(as_object(global), ascii(#name), entry, flags);
 #define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
   if (holder_##owner && realm_keeps(TSLLVM_REALM_##owner)) {                   \

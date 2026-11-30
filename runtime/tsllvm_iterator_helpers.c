@@ -1,7 +1,5 @@
 // The iterator helper objects share the ordinary synchronous iterator record
 // and completion operations. A suspended helper owns its input records.
-static tsv builtin_Iterator, builtin_WrappedIteratorPrototype,
-    builtin_IteratorHelperPrototype;
 
 typedef struct {
   tsobject object;
@@ -444,8 +442,11 @@ static void init_iterator_helpers(void) {
 #define LAZY_METHOD(owner, name, arity, handler, effects)                      \
   do {                                                                         \
     static tsnative_method method = {#name, arity, handler, 0};                \
-    define(as_object(builtin_##owner), ascii(#name), (uintptr_t)&method,       \
-           WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);                         \
+    if (active_realm == &primary_realm)                                        \
+      define(as_object(builtin_##owner), ascii(#name), (uintptr_t)&method,     \
+             WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);                       \
+    else                                                                       \
+      install_builtin_method(builtin_##owner, #name, handler, arity);          \
   } while (0);
 #define ACCESSOR(owner, name, get, set, effects)                               \
   builtin_accessor(builtin_##owner, ascii(#name),                              \

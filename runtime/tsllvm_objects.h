@@ -36,7 +36,6 @@ static tsshape empty_shape;
 static tsshape **shapes;
 static uint32_t shape_count, shape_capacity;
 
-static tsv object_prototype, function_prototype;
 static void init_intrinsics(void);
 static void init_core_intrinsics(void);
 static tsv box_primitive(tsv value);
@@ -445,8 +444,7 @@ static tsv object_to_primitive(tsv v, bool string_first, bool default_hint) {
                        : string_first ? "string"
                                       : "number";
     tsv arg = from_str(str_from_ascii(hint, strlen(hint)));
-    tsv result =
-        as_function(conversion)->code(conversion, v, &arg, 1, TSV_UNDEFINED);
+    tsv result = enter_callable(conversion, v, &arg, 1, TSV_UNDEFINED);
     if (!is_object(result))
       return result;
     type_error("Cannot convert object to primitive value");
@@ -463,7 +461,7 @@ static tsv ordinary_to_primitive(tsv v, bool string_first) {
       return method;
     if (!is_function(method))
       continue;
-    tsv result = as_function(method)->code(method, v, NULL, 0, TSV_UNDEFINED);
+    tsv result = enter_callable(method, v, NULL, 0, TSV_UNDEFINED);
     if (!is_object(result))
       return result;
   }
@@ -520,6 +518,38 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
 }
 
 static tsv bound_target(tsv function);
+
+static tsrealm *get_function_realm(tsv function) {
+  while (is_function(function)) {
+    if (is_proxy(function)) {
+      function = *proxy_target_slot(function);
+      if (function == TSV_NULL) {
+        proxy_revoked_error("getPrototypeOf");
+        return NULL;
+      }
+      continue;
+    }
+    tsv bound = bound_target(function);
+    if (bound == TSV_UNDEFINED)
+      return as_function(function)->realm;
+    function = bound;
+  }
+  return active_realm;
+}
+
+static tsv realm_prototype(tsv constructor, size_t offset) {
+  tsrealm *realm = get_function_realm(constructor);
+  if (!realm)
+    return TSV_EXCEPTION;
+  tsrealm *saved = active_realm;
+  active_realm = realm;
+  init_intrinsics();
+  active_realm = saved;
+  return *(tsv *)((char *)realm + offset);
+}
+
+#define REALM_PROTOTYPE(constructor, prototype)                                \
+  realm_prototype(constructor, offsetof(tsrealm, state_##prototype))
 
 static tsv function_tostring(tsv self, tsv receiver, const tsv *args,
                              uint64_t n,
@@ -600,7 +630,7 @@ static tsv set_prototype_impl(tsv receiver, tsv prototype, tsv *ordinary) {
     init_function(receiver);
   if (as_object(receiver)->properties.prototype == prototype)
     return TSV_TRUE;
-  if (receiver == object_prototype ||
+  if (as_object(receiver)->properties.immutable_prototype ||
       as_object(receiver)->properties.nonextensible)
     return TSV_FALSE;
   for (tsv p = prototype; is_object(p);
@@ -642,6 +672,9 @@ static void init_function(tsv function) {
   tsfunction *fn = as_function(function);
   if (fn->object.properties.prototype)
     return;
+  tsrealm *saved = active_realm;
+  if (fn->realm)
+    active_realm = fn->realm;
   init_intrinsics();
   fn->object.properties.prototype = function_prototype;
   define(&fn->object, key_length(), from_d((double)fn->arity), CONFIGURABLE);
@@ -652,6 +685,7 @@ static void init_function(tsv function) {
            WRITABLE | CONFIGURABLE);
     define(&fn->object, key_prototype(), proto, WRITABLE);
   }
+  active_realm = saved;
 }
 
 // Assign the inferred name before the function is exposed to JS.
@@ -681,8 +715,13 @@ static void builtin_getter(tsv owner, tsstr *key, tscode code,
 }
 
 static tsv materialize_native(tsnative_method *method) {
-  if (!method->value)
+  if (!method->value) {
+    // Only primary-realm slots use shared lazy descriptors.
+    tsrealm *saved = active_realm;
+    active_realm = &primary_realm;
     method->value = native(method->entry, method->name, method->arity);
+    active_realm = saved;
+  }
   return method->value;
 }
 
@@ -699,6 +738,7 @@ static void init_intrinsics(void) {
   if (object_prototype)
     return;
   object_prototype = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+  as_object(object_prototype)->properties.immutable_prototype = true;
   function_prototype = native(empty_function, "", 0);
   as_object(function_prototype)->properties.prototype = object_prototype;
   define(as_object(function_prototype), key_name(), from_str(empty_string()),
@@ -718,13 +758,6 @@ static void init_intrinsics(void) {
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
-enum {
-#define ERROR_CONSTRUCTOR(name, kind) kind,
-#include "tsllvm_intrinsics.def"
-#undef ERROR_CONSTRUCTOR
-  ERROR_COUNT
-};
-
 static const char *const error_names[ERROR_COUNT] = {
 #define ERROR_CONSTRUCTOR(name, kind) [kind] = #name,
 #include "tsllvm_intrinsics.def"
@@ -735,7 +768,6 @@ static const char *const error_names[ERROR_COUNT] = {
 #undef METHOD
 #undef CONSTRUCTOR
 #undef CONSOLE
-static tsv error_constructors[ERROR_COUNT], error_prototypes[ERROR_COUNT];
 
 static tsv make_error(unsigned kind, tsv message, tsv options) {
   tsv value = object_new(error_prototypes[kind], TSV_HEAP_ERROR);
@@ -760,6 +792,8 @@ static tsv make_error(unsigned kind, tsv message, tsv options) {
   return value;
 }
 
+tsv tsllvm_rt_error_constructor(uint64_t kind);
+
 static tsv error_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
   (void)receiver;
@@ -771,8 +805,18 @@ static tsv error_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
       tsv candidate = get_property(new_target, key_prototype());
       if (candidate == TSV_EXCEPTION)
         return candidate;
-      if (is_object(candidate))
+      if (is_object(candidate)) {
         proto = candidate;
+      } else {
+        tsrealm *realm = get_function_realm(new_target);
+        if (!realm)
+          return TSV_EXCEPTION;
+        tsrealm *saved = active_realm;
+        active_realm = realm;
+        tsllvm_rt_error_constructor(kind);
+        proto = error_prototypes[kind];
+        active_realm = saved;
+      }
     }
     tsv result =
         make_error(kind, tsllvm_rt_arg(args, n, 0), tsllvm_rt_arg(args, n, 1));

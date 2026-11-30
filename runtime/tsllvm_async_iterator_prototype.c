@@ -1,4 +1,3 @@
-static tsv async_iterator_prototype;
 
 PROMISE_NATIVE(async_iterator_identity) { return receiver; }
 

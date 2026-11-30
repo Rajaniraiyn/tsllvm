@@ -50,10 +50,6 @@ STATIC_STR(collection_size_key, "size")
 
 static const char *const collection_names[] = {
     "Map", "Set", "WeakMap", "WeakSet", "WeakRef", "FinalizationRegistry"};
-static tsv builtin_MapPrototype, builtin_SetPrototype, builtin_WeakMapPrototype,
-    builtin_WeakSetPrototype, builtin_WeakRefPrototype,
-    builtin_FinalizationRegistryPrototype, builtin_MapIteratorPrototype,
-    builtin_SetIteratorPrototype;
 
 static tsv collection_prototype(tscollection_kind kind) {
   switch (kind) {
@@ -214,8 +210,8 @@ static tsv collection_constructor(tscollection_kind kind, tsv self,
       if (inputs[1] == TSV_EXCEPTION)
         return iterator_close_throw(&record, tsllvm_rt_take_exception());
     }
-    if (as_function(adder)->code(adder, result, inputs, map ? 2 : 1,
-                                 TSV_UNDEFINED) == TSV_EXCEPTION)
+    if (enter_callable(adder, result, inputs, map ? 2 : 1, TSV_UNDEFINED) ==
+        TSV_EXCEPTION)
       return iterator_close_throw(&record, tsllvm_rt_take_exception());
   }
 }
@@ -320,8 +316,8 @@ static tsv collection_for_each(tscollection *source, tsv receiver, tsv callback,
     tsv key = collection_entry_key(table, entry);
     tsv inputs[] = {source->kind == COLLECTION_MAP ? entry->value : key, key,
                     receiver};
-    if (as_function(callback)->code(callback, this_arg, inputs, 3,
-                                    TSV_UNDEFINED) == TSV_EXCEPTION) {
+    if (enter_callable(callback, this_arg, inputs, 3, TSV_UNDEFINED) ==
+        TSV_EXCEPTION) {
       collection_cursor_detach(&cursor);
       return TSV_EXCEPTION;
     }
@@ -404,8 +400,7 @@ static tsv collection_method(tsv receiver, tscollection_kind kind,
     if (op == OP_GET_OR_INSERT_COMPUTED) {
       if (is_num(key) && to_d(key) == 0)
         key = from_d(0);
-      value = as_function(value)->code(value, TSV_UNDEFINED, &key, 1,
-                                       TSV_UNDEFINED);
+      value = enter_callable(value, TSV_UNDEFINED, &key, 1, TSV_UNDEFINED);
       if (value == TSV_EXCEPTION)
         return value;
     }
@@ -456,9 +451,6 @@ COLLECTION_METHOD(weak_set_has, COLLECTION_WEAK_SET, "has", OP_HAS)
 COLLECTION_METHOD(weak_set_add, COLLECTION_WEAK_SET, "add", OP_ADD)
 COLLECTION_METHOD(weak_set_delete, COLLECTION_WEAK_SET, "delete", OP_DELETE)
 #undef COLLECTION_METHOD
-
-static tswatchpoint map_iterator_next_cell, set_iterator_next_cell;
-static tswatchpoint map_iterator_absent_return, set_iterator_absent_return;
 
 static bool open_collection_iterator(tsiterator_record *record, tsv source,
                                      tsv method) {
@@ -601,8 +593,8 @@ static tsv set_with_has(tsset_operation op, tsordered_table *source,
   tscollection_entry *entry;
   while ((entry = collection_cursor_step(&cursor))) {
     tsv key = collection_entry_key(visited, entry);
-    tsv found = as_function(other->has)
-                    ->code(other->has, other->receiver, &key, 1, TSV_UNDEFINED);
+    tsv found =
+        enter_callable(other->has, other->receiver, &key, 1, TSV_UNDEFINED);
     if (found == TSV_EXCEPTION || (op == SET_IS_SUBSET && !truthy(found)) ||
         (op == SET_IS_DISJOINT && truthy(found))) {
       collection_cursor_detach(&cursor);
@@ -763,8 +755,7 @@ static tsv group_by(bool map, const tsv *args, uint64_t n) {
       return result;
 
     tsv inputs[] = {item, from_d((double)index)};
-    tsv key = as_function(callback)->code(callback, TSV_UNDEFINED, inputs, 2,
-                                          TSV_UNDEFINED);
+    tsv key = enter_callable(callback, TSV_UNDEFINED, inputs, 2, TSV_UNDEFINED);
     if (!map && key != TSV_EXCEPTION)
       key = tsllvm_rt_property_key(key);
     if (key == TSV_EXCEPTION)

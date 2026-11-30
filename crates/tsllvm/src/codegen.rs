@@ -242,7 +242,8 @@ impl Module<'_, '_> {
     }
 
     fn emit(&self, program: &Program<'_>) -> Result<String> {
-        let observes_realm = intrinsics::observes_realm(program, self.scoping, |_| false);
+        let observes_realm =
+            self.test262_host || intrinsics::observes_realm(program, self.scoping, |_| false);
         let mut out = String::new();
         let mut flow = ErrorFlow::new(self.arities().collect());
         if let Some(out) = self.emit_private_async_entry(program, &mut flow)? {

@@ -116,7 +116,7 @@ impl Module<'_, '_> {
             "func.func @mod{}.init() {{\n{}    return\n}}",
             linked.id, init.body
         );
-        let observes_realm = linked.graph.observes_realm();
+        let observes_realm = self.test262_host || linked.graph.observes_realm();
         for idx in 0..self.fns.len() {
             out.push_str(&self.emit_fn(idx, program, flow, observes_realm)?);
         }

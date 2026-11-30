@@ -575,7 +575,7 @@ static tsv json_revive(const json_parser *parser, tsv reviver, tsv holder,
            DATA_PROPERTY);
   }
   tsv args[] = {from_str(key), value, context};
-  return as_function(reviver)->code(reviver, holder, args, 3, TSV_UNDEFINED);
+  return enter_callable(reviver, holder, args, 3, TSV_UNDEFINED);
 }
 
 static tsv json_parse(tsv self, tsv receiver, const tsv *args, uint64_t n,
