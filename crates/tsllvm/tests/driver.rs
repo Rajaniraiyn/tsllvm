@@ -24,12 +24,13 @@ impl Test {
     }
 
     fn build(&self, args: &[&str]) -> Output {
-        self.command()
-            .arg("build")
-            .arg(&self.input)
-            .args(args)
-            .output()
-            .unwrap()
+        self.build_command(args).output().unwrap()
+    }
+
+    fn build_command(&self, args: &[&str]) -> Command {
+        let mut command = self.command();
+        command.arg("build").arg(&self.input).args(args);
+        command
     }
 
     fn command(&self) -> Command {
@@ -522,7 +523,7 @@ fn cross_compiles_an_aarch64_object_with_target_libc_headers() {
     ]));
     let header = test.tool("readelf", &["-h", "aarch64.o"]).stdout;
     assert!(String::from_utf8(header).unwrap().contains("AArch64"));
-    checked(test.build(&[
+    let mut command = test.build_command(&[
         "--target=aarch64-linux-gnu",
         "--sysroot",
         &root,
@@ -533,7 +534,11 @@ fn cross_compiles_an_aarch64_object_with_target_libc_headers() {
         "-O0",
         "-o",
         "aarch64-exe",
-    ]));
+    ]);
+    if let Some(archive) = std::env::var_os("TSLLVM_TEST_AARCH64_REGEXP_ARCHIVE") {
+        command.env("TSLLVM_REGEXP_ARCHIVE", archive);
+    }
+    checked(command.output().unwrap());
     let header = test.tool("readelf", &["-h", "aarch64-exe"]).stdout;
     assert!(String::from_utf8_lossy(&header).contains("AArch64"));
     let header = test.tool("readelf", &["-l", "aarch64-exe"]).stdout;
