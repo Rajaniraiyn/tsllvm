@@ -65,6 +65,7 @@ std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
 #include "CaptureCopies.inc"
 #include "Int32Loops.inc"
+#include "NativeCallSignatures.inc"
 #include "NativeStorage.inc"
 
 #include "ScalarBindings.inc"
@@ -545,8 +546,17 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
           return;
         }
       }
+      auto nativeCalls = specializeNativeCalls(module, rt.bindingFacts);
+      if (!nativeCalls.empty()) {
+        slots.emplace(module);
+        if (failed(rt.bindingFacts.analyze(module, *slots))) {
+          signalPassFailure();
+          return;
+        }
+      }
       NativeStorage storage(module, *slots, rt.bindingFacts);
-      ScalarBindings(ctx, rt.bindingFacts, storage).rewrite(module);
+      ScalarBindings(ctx, rt.bindingFacts, storage)
+          .rewrite(module, nativeCalls);
       Int32Loops(rt.bindingFacts).rewrite(module);
     }
     module.walk([](func::FuncOp fn) {
