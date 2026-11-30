@@ -463,13 +463,22 @@ struct IntlRelativeEnUSLowering : RtPattern<dyn::IntlRelativeEnUSOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlRelativeEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto format = rt.declare(rw, "tsllvm_icu_relative_en_us", rt.ptr(),
-                             {rw.getF64Type(), rt.i32(), rt.i32(), rt.ptr()});
-    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+    Location loc = op.getLoc();
+    bool parts = op.getParts();
+    auto format =
+        parts ? rt.declare(
+                    rw, "tsllvm_icu_relative_parts_en_us", rt.i32(),
+                    {rw.getF64Type(), rt.i32(), rt.i32(), rt.ptr(), rt.ptr()})
+              : rt.declare(rw, "tsllvm_icu_relative_en_us", rt.ptr(),
+                           {rw.getF64Type(), rt.i32(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, loc, format);
     auto options = op.getOptionsAttr();
-    Value flags = rt.constI32(rw, op.getLoc(), options ? options.getInt() : 0);
+    Value flags = rt.constI32(rw, loc, options ? options.getInt() : 0);
     rw.replaceOp(
-        op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_relative_en_us", rt.i64(),
+        op, rt.call(rw, loc,
+                    parts ? "tsllvm_rt_intl_relative_parts_en_us"
+                          : "tsllvm_rt_intl_relative_en_us",
+                    rt.i64(),
                     {provider, flags, adaptor.getValue(), adaptor.getUnit()}));
     return success();
   }

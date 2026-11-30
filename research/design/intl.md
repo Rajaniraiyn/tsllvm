@@ -415,6 +415,10 @@ the date profile table, which matches the pinned V8 constructor. The
 constructor reads localeMatcher and numberingSystem before resolution,
 and style and numeric before the format arguments. The compiler keeps
 the resolved locale and style flags as separate native values.
+`formatToParts` uses the same ICU formatter and visits its number fields
+in order. It splits integer spans at group marks and publishes the text
+between number fields as literals. The runtime creates each part's
+ordinary data properties and only adds the singular unit to number parts.
 
 Immediate en-US Segmenter `segment(input).containing(index)` uses ICU
 grapheme, word, or sentence boundaries and explicitly moves a trailing

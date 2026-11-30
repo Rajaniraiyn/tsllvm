@@ -356,7 +356,9 @@ impl FnGen<'_, '_, '_> {
             ("Collator", "compare") => ("dyn.intl.collator_en_us", true),
             ("DateTimeFormat", "format") => ("dyn.intl.date_en_us", false),
             ("PluralRules", "select") if construct => ("dyn.intl.plural_en_us", false),
-            ("RelativeTimeFormat", "format") if construct => ("dyn.intl.relative_en_us", true),
+            ("RelativeTimeFormat", "format" | "formatToParts") if construct => {
+                ("dyn.intl.relative_en_us", true)
+            }
             ("Locale", "toString") if construct => ("dyn.intl.locale_to_string", false),
             ("ListFormat", "format" | "formatToParts") if construct => {
                 ("dyn.intl.list_en_us", false)
@@ -386,7 +388,12 @@ impl FnGen<'_, '_, '_> {
             return self.intl_list_format(call, factory.span, arguments, method);
         }
         if service == "RelativeTimeFormat" {
-            return self.intl_relative_format(call, factory.span, arguments);
+            return self.intl_relative_format(
+                call,
+                factory.span,
+                arguments,
+                method.property.name == "formatToParts",
+            );
         }
         if service == "DisplayNames" {
             if !arguments

@@ -66,6 +66,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_date_method_en_us", 16},
       {"tsllvm_icu_plural_en_us", 32},
       {"tsllvm_icu_relative_en_us", 64},
+      {"tsllvm_icu_relative_parts_en_us", 64},
       {"tsllvm_icu_resolve_number_locale", 128},
       {"tsllvm_icu_number_at_locale", 128},
       {"tsllvm_icu_number_supports_locale", 128},
@@ -90,6 +91,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_resolve_relative_locale", 32768},
       {"tsllvm_icu_relative_supports_locale", 32768},
       {"tsllvm_icu_relative_at_locale", 32768},
+      {"tsllvm_icu_relative_parts_at_locale", 32768},
   };
   unsigned requirements = 0;
   for (const auto &provider : providers)
