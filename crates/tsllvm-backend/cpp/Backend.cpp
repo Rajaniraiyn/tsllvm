@@ -433,7 +433,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     });
     auto date = module->walk([](mlir::Operation *op) {
       return llvm::isa<tsllvm::dyn::IntlDatePrepareOp,
-                       tsllvm::dyn::IntlDateEnUSOp>(op)
+                       tsllvm::dyn::IntlDateEnUSOp,
+                       tsllvm::dyn::IntlDateMethodEnUSOp>(op)
                  ? mlir::WalkResult::interrupt()
                  : mlir::WalkResult::advance();
     });

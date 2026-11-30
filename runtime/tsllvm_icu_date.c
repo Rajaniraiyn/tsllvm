@@ -114,13 +114,24 @@ int32_t tsllvm_icu_date_prime_default_zone(void) {
   return U_SUCCESS(status) || status == U_BUFFER_OVERFLOW_ERROR;
 }
 
-uint16_t *tsllvm_icu_date_en_us(double milliseconds, int32_t *length) {
-  const uint16_t skeleton[] = {'y', 'M', 'd'};
+uint16_t *tsllvm_icu_date_method_en_us(double milliseconds, int32_t mode,
+                                       int32_t *length) {
+  static const struct {
+    const UChar *skeleton;
+    int32_t length;
+  } patterns[] = {{u"yMdjms", 6}, {u"yMd", 3}, {u"jms", 3}};
+  if (mode < 0 || mode >= (int32_t)(sizeof patterns / sizeof *patterns))
+    return NULL;
   tsllvm_icu_date_format *format =
-      tsllvm_icu_date_open("en_US", "en_US", NULL, 0, skeleton, 3);
+      tsllvm_icu_date_open("en_US", "en_US", NULL, 0, patterns[mode].skeleton,
+                           patterns[mode].length);
   if (!format)
     return NULL;
   uint16_t *result = tsllvm_icu_date_format_value(format, milliseconds, length);
   tsllvm_icu_date_close(format);
   return result;
+}
+
+uint16_t *tsllvm_icu_date_en_us(double milliseconds, int32_t *length) {
+  return tsllvm_icu_date_method_en_us(milliseconds, 1, length);
 }
