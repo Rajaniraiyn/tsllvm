@@ -64,6 +64,7 @@ pub(super) struct Closures {
     pub(super) materialized: HashSet<usize>,
     pub(super) cells: HashSet<SymbolId>,
     pub(super) control_flow_tdz: HashSet<SymbolId>,
+    pub(super) capture_tdz_diagnostics: HashSet<SymbolId>,
     parameter_tdz: HashSet<SymbolId>,
     pub(super) var_initializers: HashSet<SymbolId>,
     pub(super) decl_ends: HashMap<SymbolId, u32>,
@@ -346,6 +347,31 @@ pub(super) fn analyze_program<'a, 's>(
         }
         if !changed {
             break;
+        }
+    }
+
+    // Preserve the source-level Error.stack diagnostics until that flow
+    // can consume the backend's TDZ proofs. Storage selection never reads
+    // this set.
+    for creator in &m.fns {
+        for &sym in &creator.captures {
+            let Binding::Local {
+                owner,
+                lexical: true,
+                decl_end,
+                ..
+            } = m.bindings[&sym]
+            else {
+                continue;
+            };
+            if creator.parent == owner
+                && (creator.declaration
+                    || creator.node.span().start < decl_end
+                    || scoping.symbol_is_mutated(sym)
+                    || m.fns[owner].separate_parameters.contains(&sym))
+            {
+                m.closures.capture_tdz_diagnostics.insert(sym);
+            }
         }
     }
 
