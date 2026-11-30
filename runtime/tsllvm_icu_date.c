@@ -119,11 +119,12 @@ int32_t tsllvm_icu_date_prime_default_zone(void) {
   return U_SUCCESS(status) || status == U_BUFFER_OVERFLOW_ERROR;
 }
 
-static uint16_t *format_en_us(double milliseconds, const UChar *fields,
-                              int32_t field_count, const UChar *zone,
-                              int32_t zone_length, int32_t *length) {
+static uint16_t *format_fields(const char *locale, double milliseconds,
+                               const UChar *fields, int32_t field_count,
+                               const UChar *zone, int32_t zone_length,
+                               int32_t *length) {
   tsllvm_icu_date_format *format = tsllvm_icu_date_open(
-      "en_US", "en_US", zone, zone_length, fields, field_count);
+      locale, locale, zone, zone_length, fields, field_count);
   if (!format)
     return NULL;
   uint16_t *result = tsllvm_icu_date_format_value(format, milliseconds, length);
@@ -142,8 +143,8 @@ uint16_t *tsllvm_icu_date_with_skeleton_en_us(const char *fields,
     return NULL;
   for (size_t i = 0; i < count; ++i)
     skeleton[i] = (unsigned char)fields[i];
-  return format_en_us(milliseconds, skeleton, (int32_t)count, zone, zone_length,
-                      length);
+  return format_fields("en_US", milliseconds, skeleton, (int32_t)count, zone,
+                       zone_length, length);
 }
 
 uint16_t *tsllvm_icu_date_with_styles_en_us(int32_t styles,
@@ -168,16 +169,22 @@ uint16_t *tsllvm_icu_date_with_styles_en_us(int32_t styles,
   return result;
 }
 
-uint16_t *tsllvm_icu_date_method_en_us(double milliseconds, int32_t mode,
-                                       int32_t *length) {
+uint16_t *tsllvm_icu_date_method_at_locale(const char *locale,
+                                           double milliseconds, int32_t mode,
+                                           int32_t *length) {
   static const struct {
     const UChar *skeleton;
     int32_t length;
   } patterns[] = {{u"yMdjms", 6}, {u"yMd", 3}, {u"jms", 3}};
   if (mode < 0 || mode >= (int32_t)(sizeof patterns / sizeof *patterns))
     return NULL;
-  return format_en_us(milliseconds, patterns[mode].skeleton,
-                      patterns[mode].length, NULL, 0, length);
+  return format_fields(locale, milliseconds, patterns[mode].skeleton,
+                       patterns[mode].length, NULL, 0, length);
+}
+
+uint16_t *tsllvm_icu_date_method_en_us(double milliseconds, int32_t mode,
+                                       int32_t *length) {
+  return tsllvm_icu_date_method_at_locale("en_US", milliseconds, mode, length);
 }
 
 uint16_t *tsllvm_icu_date_en_us(double milliseconds, int32_t *length) {

@@ -31,5 +31,8 @@ uint16_t *tsllvm_icu_date_with_styles_en_us(int32_t styles,
                                             int32_t *length);
 uint16_t *tsllvm_icu_date_method_en_us(double milliseconds, int32_t mode,
                                        int32_t *length);
+uint16_t *tsllvm_icu_date_method_at_locale(const char *locale,
+                                           double milliseconds, int32_t mode,
+                                           int32_t *length);
 
 #endif

@@ -5,6 +5,8 @@ typedef int32_t (*intl_date_prepare_fn)(void);
 typedef uint16_t *(*intl_date_format_fn)(double, int32_t *);
 typedef uint16_t *(*intl_date_locale_format_fn)(const char *, double,
                                                 int32_t *);
+typedef uint16_t *(*intl_date_locale_method_fn)(const char *, double, int32_t,
+                                                int32_t *);
 typedef uint16_t *(*intl_date_method_fn)(double, int32_t, int32_t *);
 typedef int32_t (*intl_date_zone_fn)(const uint16_t *, uint32_t, uint16_t *);
 typedef uint16_t *(*intl_date_skeleton_fn)(const char *, const uint16_t *,
@@ -124,5 +126,29 @@ tsv tsllvm_rt_intl_date_method_en_us(intl_date_method_fn format, tsv receiver,
 
   int32_t length = 0;
   uint16_t *units = format(date->value, mode, &length);
+  return intl_date_string(units, length);
+}
+
+tsv tsllvm_rt_intl_date_method_at_locale(intl_canonicalizer canonicalize,
+                                         intl_locale_resolver resolve,
+                                         intl_date_locale_method_fn format,
+                                         tsv receiver, tsv locales,
+                                         int32_t mode) {
+  tsdate *date = date_require(receiver, NULL);
+  if (!date)
+    return TSV_EXCEPTION;
+  double time = date->value;
+  if (isnan(time))
+    return from_str(date_invalid());
+
+  tsv locale = tsllvm_rt_intl_resolve_locale(canonicalize, resolve, locales);
+  if (locale == TSV_EXCEPTION)
+    return locale;
+  char *tag = copy_intl_locale(locale);
+  if (!tag)
+    return range_error("ICU error");
+  int32_t length = 0;
+  uint16_t *units = format(tag, time, mode, &length);
+  free(tag);
   return intl_date_string(units, length);
 }
