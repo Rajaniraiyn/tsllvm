@@ -26,7 +26,7 @@ static tsstr *node_path_slice(const tsstr *text, uint32_t start, uint32_t end) {
 static tsstr *node_path_text(console_line *line) {
   if (line->len > UINT32_C(0x1FFFFFE8)) {
     dispose_line(line);
-    binary_range_error("Invalid string length");
+    range_error("Invalid string length");
     return NULL;
   }
   tsstr *result = str_alloc((uint32_t)line->len);
