@@ -45,7 +45,7 @@ void tsllvm_rt_async_install(void) {
          WRITABLE | CONFIGURABLE);
 #define HOST_ACCESSOR(owner, name, get, set)                                   \
   do {                                                                         \
-    tsaccessor *accessor = heap_alloc(sizeof *accessor);                       \
+    tsaccessor *accessor = heap_alloc_layout(sizeof *accessor, HEAP_ACCESSOR); \
     *accessor = (tsaccessor){native(get, "get " #name, 0),                     \
                              native(set, "set " #name, 1)};                    \
     define(as_object(owner), ascii(#name), (uintptr_t)accessor,                \

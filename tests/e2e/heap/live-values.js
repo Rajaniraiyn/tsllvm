@@ -9,7 +9,10 @@ function run(seed) {
   const buffer = new ArrayBuffer(32);
   const view = new Uint16Array(buffer, 8, 4);
   view[1] = 41000 + seed;
-  return inspect(read, view, () => {
+  const dictionary = {};
+  for (let index = 0; index < 32; index++) dictionary[index] = index;
+  dictionary.view = view;
+  return inspect(read, dictionary.view, () => {
     let scratch = [];
     for (let index = 0; index < 1024; index++) {
       scratch.push("temporary " + index);

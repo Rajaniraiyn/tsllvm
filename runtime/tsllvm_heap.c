@@ -26,6 +26,9 @@ typedef enum {
   HEAP_SHAPE,
   HEAP_COLLECTION,
   HEAP_COLLECTION_ITERATOR,
+  HEAP_BUFFER,
+  HEAP_VIEW,
+  HEAP_FOR_IN,
 } tsheap_layout;
 
 typedef struct tsheap_page {
