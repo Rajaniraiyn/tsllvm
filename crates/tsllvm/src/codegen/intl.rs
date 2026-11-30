@@ -81,6 +81,7 @@ impl FnGen<'_, '_, '_> {
             ("DateTimeFormat", "format") => ("dyn.intl.date_en_us", false),
             ("PluralRules", "select") if construct => ("dyn.intl.plural_en_us", false),
             ("RelativeTimeFormat", "format") if construct => ("dyn.intl.relative_en_us", true),
+            ("Locale", "toString") if construct => ("dyn.intl.locale_to_string", false),
             _ => return Ok(None),
         };
         if self.intl_lookup_observable()
@@ -92,6 +93,16 @@ impl FnGen<'_, '_, '_> {
                 call.span,
                 &format!("Intl.{service} with an observable Intl lookup"),
             );
+        }
+        if service == "Locale" {
+            if arguments.len() > 1 || iterators::has_spread(arguments) {
+                return unsupported(factory.span, "Intl.Locale constructor options or spread");
+            }
+            let mut tags = self.call_arguments(arguments)?.into_iter();
+            let tag = tags.next().unwrap_or_else(|| self.undefined());
+            let result = self.checked_object_op(format!("{operation} {tag}"));
+            self.call_arguments(&call.arguments)?;
+            return Ok(Some(result));
         }
         if !matches!(arguments.as_slice(), [Argument::StringLiteral(locale)]
             if locale.value.as_str().is_some_and(|tag| tag.eq_ignore_ascii_case("en-US")))
