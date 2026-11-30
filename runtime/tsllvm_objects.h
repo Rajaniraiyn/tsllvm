@@ -387,6 +387,8 @@ static void type_error(const char *message) {
   tsllvm_rt_throw_error("TypeError", 9, message, strlen(message));
 }
 
+static tsv ordinary_to_primitive(tsv v, bool string_first);
+
 static tsv object_to_primitive(tsv v, bool string_first, bool default_hint) {
   tsv conversion = get_property(v, well_known_toPrimitive());
   if (conversion == TSV_EXCEPTION)
@@ -407,6 +409,10 @@ static tsv object_to_primitive(tsv v, bool string_first, bool default_hint) {
     type_error("Cannot convert object to primitive value");
     return TSV_EXCEPTION;
   }
+  return ordinary_to_primitive(v, string_first);
+}
+
+static tsv ordinary_to_primitive(tsv v, bool string_first) {
   tsstr *methods[] = {key_valueof(), key_tostring()};
   for (unsigned i = 0; i < 2; i++) {
     tsv method = get_property(v, methods[i ^ string_first]);
@@ -451,6 +457,7 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
   const char *fallback = is_array(receiver)                    ? "Array"
                          : arguments                           ? "Arguments"
                          : is_regexp(receiver)                 ? "RegExp"
+                         : is_date(receiver)                   ? "Date"
                          : is_error(receiver)                  ? "Error"
                          : is_function(receiver)               ? "Function"
                          : is_str(raw)                         ? "String"

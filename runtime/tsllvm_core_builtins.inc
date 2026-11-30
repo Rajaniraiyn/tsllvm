@@ -254,6 +254,7 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 
 #include "tsllvm_regexp_protocol.inc"
 #include "tsllvm_collections.c"
+#include "tsllvm_date.c"
 
 #include "tsllvm_intrinsic_array_results.inc"
 
@@ -325,6 +326,7 @@ static void init_core_intrinsics(void) {
   builtin_BigUint64ArrayPrototype = binary_array_prototypes[BIN_BIGUINT64] =
       object_new(typed_array_proto, TSV_HEAP_OBJECT);
   builtin_BigIntPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   builtin_##name = builtin_constructor(handler, construct_handler, #name,      \
@@ -355,6 +357,10 @@ static void init_core_intrinsics(void) {
 #undef CONSOLE
 #undef CONSTRUCTOR
 #undef METHOD
+  // Date.prototype has a non-writable @@toPrimitive method.
+  tsstr *date_primitive = well_known_toPrimitive();
+  define(as_object(builtin_DatePrototype), date_primitive,
+         get_property(builtin_DatePrototype, date_primitive), CONFIGURABLE);
   install_collection_symbols();
   binary_buffer_constructors[false] = builtin_ArrayBuffer;
   binary_buffer_constructors[true] = builtin_SharedArrayBuffer;

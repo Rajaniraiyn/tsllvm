@@ -100,6 +100,7 @@ RT_INLINE bool is_plain_object(tsv v) {
          is_heap_kind(v, TSV_HEAP_BUFFER) ||
          is_heap_kind(v, TSV_HEAP_DATA_VIEW) ||
          is_heap_kind(v, TSV_HEAP_TYPED_ARRAY) ||
+         is_heap_kind(v, TSV_HEAP_DATE) ||
          is_heap_kind(v, TSV_HEAP_ASYNC_GENERATOR) ||
          is_heap_kind(v, TSV_HEAP_PROMISE) || is_heap_kind(v, TSV_HEAP_TIMER);
 #else
@@ -129,6 +130,10 @@ RT_INLINE bool is_object(tsv v) {
 
 RT_INLINE tsobject *as_object(tsv v) {
   return (tsobject *)(uintptr_t)(v & TSV_POINTER_MASK);
+}
+
+RT_INLINE bool is_date(tsv v) {
+  return is_plain_object(v) && as_object(v)->header.kind == TSV_HEAP_DATE;
 }
 
 RT_INLINE bool is_regexp(tsv v) {
