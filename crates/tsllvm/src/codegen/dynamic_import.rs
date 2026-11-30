@@ -12,6 +12,14 @@ impl FnGen<'_, '_, '_> {
         };
         let graph = linked.graph;
         let targets = graph.dynamic_targets(linked.id, node.span);
+        for (_, id) in targets {
+            if graph.builtin(*id) && !graph.builtin_descriptor(*id).has_default {
+                return unsupported(
+                    node.span,
+                    &format!("namespace of {}", graph.builtin_descriptor(*id).name),
+                );
+            }
+        }
         let source = self.expr(&node.source)?;
         let specifier = self.op(format!("dyn.async.import_string {source}"));
         let failed = self.op(format!("dyn.is_exception {specifier}"));

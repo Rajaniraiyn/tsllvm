@@ -5,6 +5,7 @@
 #include "tsllvm/Dialect/Dyn/DynOps.h"
 #include "tsllvm/Dialect/Dyn/DynTypes.h"
 #include "tsllvm/Dialect/Dyn/PrimitiveConstant.h"
+#include "tsllvm_builtin_module_ids.h"
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_value.h"
 
@@ -538,7 +539,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<IntrinsicLowering<dyn::IntrinsicPristineOp>,
                  IntrinsicLowering<dyn::RealmGlobalOp>,
                  IntrinsicLowering<dyn::RealmGetOp>,
-                 IntrinsicLowering<dyn::RealmConsoleOp>,
+                 IntrinsicLowering<dyn::BuiltinLinkOp>,
+                 IntrinsicLowering<dyn::BuiltinGetOp>,
                  IntrinsicLowering<dyn::IntrinsicValueOp>,
                  IntrinsicLowering<dyn::IntrinsicCallOp>,
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);

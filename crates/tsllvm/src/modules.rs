@@ -17,7 +17,7 @@ use oxc_span::{SourceType, Span};
 use oxc_syntax::symbol::SymbolId;
 
 use crate::codegen::{self, CompileError};
-use crate::intrinsic_registry::{self, Builtin, BuiltinObject, Intrinsic};
+use crate::intrinsic_registry::{self, Builtin};
 use crate::{analyze, diagnostics::LineIndex, hints::Hints, parse_as, source_type};
 use resolution::{File, Mode, Resolution, Target};
 
@@ -32,7 +32,7 @@ pub(crate) enum Binding {
     Namespace(ModuleId),
     RequireNamespace(ModuleId),
     BuiltinObject(ModuleId),
-    Intrinsic(ModuleId, &'static str, Intrinsic),
+    BuiltinExport(ModuleId, usize),
 }
 
 #[derive(Clone)]
@@ -348,17 +348,16 @@ impl Graph {
             let Module::Builtin(builtin) = &self.modules[id] else {
                 unreachable!()
             };
-            if name == "default" {
+            if name == "default" && builtin.has_default {
                 return Resolve::Binding(Binding::BuiltinObject(id));
             }
             return builtin
                 .exports
                 .iter()
-                .find_map(|&(key, intrinsic)| {
-                    (name == key)
-                        .then_some(Resolve::Binding(Binding::Intrinsic(id, key, intrinsic)))
-                })
-                .unwrap_or(Resolve::Missing);
+                .position(|&key| name == key)
+                .map_or(Resolve::Missing, |index| {
+                    Resolve::Binding(Binding::BuiltinExport(id, index + 1))
+                });
         };
         if source.kind.is_commonjs() {
             let slot = if matches!(name, "default" | "module.exports") {
@@ -575,11 +574,34 @@ impl Graph {
             .filter(|id| matches!(self.modules[*id], Module::Source(_)))
     }
 
-    pub(crate) fn builtin_object(&self, id: ModuleId) -> BuiltinObject {
+    pub(crate) fn builtin_descriptor(&self, id: ModuleId) -> &'static Builtin {
         let Module::Builtin(builtin) = self.modules[id] else {
             unreachable!("expected built-in module");
         };
-        builtin.object
+        builtin
+    }
+
+    pub(crate) fn static_builtins(&self, id: ModuleId) -> Vec<ModuleId> {
+        fn visit(
+            graph: &Graph,
+            id: ModuleId,
+            seen: &mut HashSet<ModuleId>,
+            order: &mut Vec<ModuleId>,
+        ) {
+            if !seen.insert(id) {
+                return;
+            }
+            if graph.builtin(id) {
+                order.push(id);
+            } else if !graph.is_commonjs(id) {
+                for &dependency in &graph.source(id).record.dependencies {
+                    visit(graph, dependency, seen, order);
+                }
+            }
+        }
+        let mut builtins = Vec::new();
+        visit(self, id, &mut HashSet::new(), &mut builtins);
+        builtins
     }
 
     pub(crate) fn builtin(&self, id: ModuleId) -> bool {
@@ -662,8 +684,8 @@ impl Graph {
         }
         match &self.modules[id] {
             Module::Builtin(builtin) => {
-                names.extend(builtin.exports.iter().map(|(name, _)| (*name).to_owned()));
-                if include_default {
+                names.extend(builtin.exports.iter().map(|name| (*name).to_owned()));
+                if include_default && builtin.has_default {
                     names.insert("default".into());
                 }
             }
@@ -718,6 +740,9 @@ impl Graph {
         id: ModuleId,
         seen: &mut HashSet<ModuleId>,
     ) -> bool {
+        if self.builtin(id) {
+            return self.builtin_descriptor(id).has_default;
+        }
         !seen.insert(id)
             || self
                 .namespace_entries(id, false)

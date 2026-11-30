@@ -37,7 +37,15 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
     let _ = writeln!(out, "dyn.global @{symbol}.slot");
     let _ = writeln!(out, "func.func @{symbol}.get() -> !dyn.value {{");
     let _ = writeln!(out, "    %slot = dyn.global_ref @{symbol}.slot");
-    out.push_str("    %old = dyn.load %slot\n    %exists = dyn.truthy %old\n    cf.cond_br %exists, ^done(%old : !dyn.value), ^create\n  ^create:\n    %namespace = dyn.namespace.new\n");
+    out.push_str("    %old = dyn.load %slot\n    %exists = dyn.truthy %old\n    cf.cond_br %exists, ^done(%old : !dyn.value), ^create\n  ^create:\n");
+    if graph.builtin(ns.id) {
+        let link = graph.builtin_descriptor(ns.id).link();
+        let _ = writeln!(
+            out,
+            "    %linked = {link}\n    %failed = dyn.is_exception %linked\n    cf.cond_br %failed, ^error, ^linked\n  ^error:\n    dyn.return_exception\n  ^linked:"
+        );
+    }
+    out.push_str("    %namespace = dyn.namespace.new\n");
     for (index, (key, binding)) in entries.iter().enumerate() {
         let attr = mlir_str(key.as_bytes());
         let _ = writeln!(out, "    %key{index} = dyn.string {attr}");
@@ -91,16 +99,17 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
                 );
                 ("%value", Flow::Global(nested))
             }
-            LinkedBinding::Intrinsic(_, _, intrinsic) => {
-                let _ = writeln!(out, "    %value = dyn.intrinsic.value {}", intrinsic.id);
-                let value = Flow::Global(format!("{symbol}.export{index}"));
-                flow.seed(value.clone(), Fact::Intrinsic(*intrinsic));
-                ("%value", value)
-            }
-            LinkedBinding::BuiltinObject(id) => {
-                let op = graph.builtin_object(*id).materialize();
+            LinkedBinding::BuiltinExport(id, _) | LinkedBinding::BuiltinObject(id) => {
+                let slot = match binding {
+                    LinkedBinding::BuiltinExport(_, slot) => *slot,
+                    _ => 0,
+                };
+                let builtin = graph.builtin_descriptor(*id);
+                let op = builtin.access(slot);
                 let _ = writeln!(out, "    %value = {op}");
-                ("%value", Flow::Global(format!("{symbol}.export{index}")))
+                let value = Flow::Global(format!("{symbol}.export{index}"));
+                builtin_modules::connect_export(flow, builtin, slot, value.clone());
+                ("%value", value)
             }
         };
         flow.write_property(

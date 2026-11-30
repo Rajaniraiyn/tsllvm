@@ -416,13 +416,6 @@ impl FnGen<'_, '_, '_> {
         self.checked_object_op(format!("dyn.intrinsic.call {id} ({})", args.join(", ")))
     }
 
-    pub(super) fn intrinsic_value(&mut self, intrinsic: Intrinsic) -> String {
-        let value = self.op(format!("dyn.intrinsic.value {}", intrinsic.id));
-        self.flow
-            .seed(self.value_flow(&value), Fact::Intrinsic(intrinsic));
-        value
-    }
-
     pub(super) fn call_arguments(&mut self, arguments: &[Argument<'_>]) -> Result<Vec<String>> {
         arguments
             .iter()

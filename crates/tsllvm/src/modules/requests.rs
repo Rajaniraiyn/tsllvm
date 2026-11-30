@@ -214,6 +214,11 @@ pub(super) fn collect(
         .dependencies
         .iter()
         .any(|&target| graph.builtin(target))
+        || record
+            .dynamic_imports
+            .values()
+            .flatten()
+            .any(|(_, target)| graph.builtin(*target))
         || codegen::intrinsics::observes_realm(program, scope, |span| {
             record
                 .requires

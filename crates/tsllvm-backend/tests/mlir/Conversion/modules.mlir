@@ -25,7 +25,10 @@
 // CYCLE: func.call @mod0.load()
 //
 // BUILTIN-LABEL: func.func @mod0.eval
-// BUILTIN-COUNT-4: dyn.print
+// BUILTIN: dyn.builtin.get 0, 1
+// BUILTIN: dyn.invoke
+// BUILTIN-LABEL: func.func @mod0.load
+// BUILTIN: dyn.builtin.link 0
 //
 // REQUIRE-LABEL: func.func @mod0.eval
 // REQUIRE: func.call @mod1.load()
@@ -42,8 +45,8 @@
 //
 // RUN: %tsllvm build %e2e/modules/modules-builtins/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SAVED
 // SAVED-LABEL: llvm.func @mod0.eval
-// SAVED: llvm.call @tsllvm_rt_realm_console
-// SAVED: llvm.call @tsllvm_rt_intrinsic_value
+// SAVED: llvm.call @tsllvm_rt_builtin_console
+// SAVED: llvm.call @tsllvm_rt_builtin_console
 //
 // RUN: %tsllvm build %e2e/modules/modules-builtin-patch/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=WATCH
 // WATCH-LABEL: func.func @mod{{[0-9]+}}.tsjs_report_

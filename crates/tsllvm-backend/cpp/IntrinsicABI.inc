@@ -19,8 +19,8 @@ static std::string verifyIntrinsicABI(const llvm::Module &runtime,
       {"tsllvm_rt_sloppy_receiver", i64, {i64}},
 #define BUILTIN_ENTRY(id, symbol, call) {#symbol, i64, {ptr, i64}},
 #define MATH_ENTRY(id, symbol, scalar) {#symbol, i64, {ptr, i64}},
-#define BUILTIN_MODULE(name, object, aliases, exports)                         \
-  {"tsllvm_rt_" #object, i64, {}},
+#define BUILTIN_MODULE(name, load, mode)                         \
+  {"tsllvm_rt_builtin_" #name, i64, {i64}},
 #include "tsllvm_intrinsic_entries.def"
 #undef BUILTIN_MODULE
 #undef MATH_ENTRY

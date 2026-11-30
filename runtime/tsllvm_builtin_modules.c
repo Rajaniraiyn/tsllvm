@@ -1,0 +1,122 @@
+// Built-in ESM facades keep boxed export cells alongside their CommonJS
+// identity. Only facades reached by the loader participate in synchronization.
+#include "tsllvm_builtin_module_ids.h"
+
+typedef struct {
+  tsstr *key;
+  tsv value;
+} tsbuiltin_export;
+
+typedef struct tsbuiltin_module {
+  struct tsbuiltin_module *next;
+  unsigned id;
+  tsv object;
+  const char *const *names;
+  size_t count;
+  tsbuiltin_export *cells;
+  bool failed;
+  tsv error;
+} tsbuiltin_module;
+
+static tsbuiltin_module *linked_builtins;
+
+static tsv refresh_builtin_exports(tsbuiltin_module *module) {
+  tsobject *object = as_object(module->object);
+  for (size_t i = 0; i < module->count; ++i) {
+    uint64_t index = own_slot(object, module->cells[i].key);
+    tsv value = index == MISSING_SLOT ? TSV_UNDEFINED
+                                      : get_own(object, index, module->object);
+    if (value == TSV_EXCEPTION)
+      return value;
+    module->cells[i].value = value;
+  }
+  return TSV_UNDEFINED;
+}
+
+static tsv link_builtin_exports(tsbuiltin_module *module) {
+  if (module->failed) {
+    tsllvm_rt_raise(module->error);
+    return TSV_EXCEPTION;
+  }
+  if (module->cells)
+    return TSV_UNDEFINED;
+  module->cells = heap_alloc(module->count * sizeof *module->cells);
+  for (size_t i = 0; i < module->count; ++i)
+    module->cells[i] =
+        (tsbuiltin_export){ascii(module->names[i]), TSV_UNDEFINED};
+  tsbuiltin_module **position = &linked_builtins;
+  while (*position && (*position)->id < module->id)
+    position = &(*position)->next;
+  module->next = *position;
+  *position = module;
+  if (refresh_builtin_exports(module) == TSV_EXCEPTION) {
+    module->error = tsllvm_rt_take_exception();
+    module->failed = true;
+    tsllvm_rt_raise(module->error);
+    return TSV_EXCEPTION;
+  }
+  return TSV_UNDEFINED;
+}
+
+static tsv sync_builtin_esm_exports(tsv self, tsv receiver, const tsv *args,
+                                    uint64_t count, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  (void)args;
+  (void)count;
+  for (tsbuiltin_module *module = linked_builtins; module;
+       module = module->next)
+    if (refresh_builtin_exports(module) == TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+  return TSV_UNDEFINED;
+}
+
+static tsv load_node_console(void) {
+  tsllvm_rt_realm_global();
+  return realm_console;
+}
+
+static tsv load_node_module(void) {
+  tsv object = tsllvm_rt_object_new();
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#define BUILTIN_METHOD(owner, name, arity, entry)                              \
+  define(as_object(object), ascii(#name), native(entry, #name, arity),         \
+         DATA_PROPERTY);
+#include "tsllvm_intrinsics.def"
+#undef BUILTIN_METHOD
+  return object;
+}
+
+#define BUILTIN_EXPORTS(owner, ...)                                            \
+  static const char *const owner##_exports[] = {__VA_ARGS__};
+#include "tsllvm_intrinsics.def"
+#undef BUILTIN_EXPORTS
+
+// Zero returns the original CommonJS value, UINT64_MAX instantiates the ESM
+// facade and positive indices read its live cells.
+#define BUILTIN_MODULE(name, load, mode)                                       \
+  tsv tsllvm_rt_builtin_##name(uint64_t slot) {                                \
+    static tsbuiltin_module module = {.id = BUILTIN_MODULE_##name,             \
+                                      .names = name##_exports,                 \
+                                      .count = sizeof name##_exports /         \
+                                               sizeof *name##_exports};        \
+    if (!module.object)                                                        \
+      module.object = load();                                                  \
+    if (!slot)                                                                 \
+      return module.object;                                                    \
+    if (slot == UINT64_MAX)                                                    \
+      return link_builtin_exports(&module);                                    \
+    return module.cells && slot <= module.count ? module.cells[slot - 1].value \
+                                                : TSV_UNDEFINED;               \
+  }
+#include "tsllvm_intrinsics.def"
+#undef BUILTIN_MODULE
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
