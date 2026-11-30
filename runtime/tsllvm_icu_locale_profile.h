@@ -2,6 +2,7 @@
 #define TSLLVM_ICU_LOCALE_PROFILE_H
 
 #include "tsllvm_intl_lookup.h"
+#include <stdint.h>
 #include <unicode/uloc.h>
 
 typedef struct {
@@ -16,5 +17,7 @@ const char *tsllvm_icu_host_locale(char tag[ULOC_FULLNAME_CAPACITY]);
 const char *tsllvm_icu_profile_default(const tsllvm_icu_locale_profile *profile,
                                        const char *host);
 bool tsllvm_icu_valid_numbering_system(const char *name);
+int32_t tsllvm_icu_profile_supports(const tsllvm_icu_locale_profile *profile,
+                                    const char *tag);
 
 #endif

@@ -15,6 +15,11 @@ static void read_locale_profile(void) {
   tsllvm_icu_load_locale_profile(&profile, tsllvm_icu_collator_locale_profile);
 }
 
+int32_t tsllvm_icu_collator_supports_locale(const char *tag) {
+  pthread_once(&locale_profile_once, read_locale_profile);
+  return tsllvm_icu_profile_supports(&profile, tag);
+}
+
 static bool same_value(const char *value, size_t length, const char *expected) {
   return value && strlen(expected) == length &&
          memcmp(value, expected, length) == 0;
