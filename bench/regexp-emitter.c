@@ -2,6 +2,7 @@
 #include "tsllvm_rt.c"
 #undef main
 #include "tsllvm_regexp_native.h"
+#include <dlfcn.h>
 #include <time.h>
 
 static uint64_t ns(void) {
@@ -23,9 +24,11 @@ int main(int argc, char **argv) {
       return 1;
   }
   static const uintptr_t helpers[] = {
-#define RX_HELPER(name) (uintptr_t)tsllvm_rt_regexp_##name
-      TSLLVM_REGEXP_HELPERS(RX_HELPER)
-#undef RX_HELPER
+#define REGEXP_STEP(name) (uintptr_t)tsllvm_rt_regexp_##name,
+#define REGEXP_CHARACTER REGEXP_STEP
+#include "tsllvm_regexp_helpers.def"
+#undef REGEXP_CHARACTER
+#undef REGEXP_STEP
   };
   tsllvm_regexp_jit_result result;
   uint64_t start = ns();

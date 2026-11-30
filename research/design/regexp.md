@@ -11,9 +11,8 @@ fetches instructions from a pattern at runtime.
 The Rust `tsllvm-regexp` crate owns parsing, character-set construction
 and the typed matcher graph. A matcher block contains local helper results,
 unsigned comparisons and counter operations, followed by a native control
-transfer. The compiler renders the graph as MLIR for both literal matchers
-and the current ORC backend. A standalone backend can consume the same
-graph directly.
+transfer. The AOT compiler renders the graph as MLIR. Dynamic compilation lowers
+the same graph directly to native code.
 
 The continuation order, Unicode domains and capture initialization follow
 [ECMA-262 RegExp pattern semantics](https://tc39.es/ecma262/multipage/text-processing.html#sec-pattern-semantics).
@@ -80,29 +79,22 @@ An unbounded direct constructor invokes the ordinary RegExp initialization
 path with a native compiler entry. It performs IsRegExp, source and flags
 lookup, coercion and flag validation in the runtime. The compiler receives
 UTF-16 code units and the validated flag bits. It uses the same oxc parser,
-character-set compiler, and matcher CFG as constant constructors. LLVM ORC
-LLJIT lowers that CFG to a callable native entry. It resolves only the
-explicit matcher helper ABI and holds the generated code for the lifetime
-of the executable. It never resolves runtime helpers by searching exported
-program symbols.
+character-set compiler and matcher CFG as constant constructors. The
+target-native emitter resolves calls from the existing matcher helper
+table and keeps the generated code for the process lifetime.
 
-The process caches immutable matcher entries and capture metadata by source
+The cache stores immutable matcher entries and capture metadata by source
 and flags. Each construction still gets its own RegExp object and lastIndex.
 Cloning a RegExp can share the matcher whenever the changed flags affect
-only the wrapper. The Rust compiler returns syntax errors to the synchronous
+only the wrapper. The compiler reports syntax errors through the synchronous
 runtime exception boundary before publishing an object.
 
-Unbounded direct constructor sites take an address of the optional
-compiler entry. The ELF driver supplies the compiler with as-needed
-linking so discarded sites leave no shared library dependency. Calls
-through aliases, computed keys or String protocol fallback use the same
-runtime compiler entry and can resolve it on the first pattern that
-needs compilation. The loader holds the compiler for the lifetime of
-its generated matchers. Both paths initialize ORC on their first cache miss.
-
-Static linking and foreign executables require a target-native compiler
-deployment strategy. Legacy RegExp statics and syntax-level iterator
-consumers remain outside this work.
+Direct constructors, aliases, computed keys and String protocol fallbacks
+use the same linked compiler entry. The driver supplies a target-matched
+static frontend archive. Section pruning and runtime bitcode internalization
+remove the compiler when all references from the program are eliminated.
+Cross linking uses the target's libc and archive. Legacy RegExp statics and
+syntax-level iterator consumers remain outside this work.
 
 ## Standalone backends
 
@@ -145,7 +137,7 @@ matching LLVM/MLIR directory on the library search path.
 ```sh
 cargo rustc --release -p tsllvm-regexp --features native --crate-type staticlib
 clang -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -Iruntime \
-  bench/regexp-emitter.c runtime/tsllvm_regexp_native.c \
+  bench/regexp-emitter.c \
   target/release/libtsllvm_regexp.a -lm -ldl -lpthread -o /tmp/regexp-emitter
 /tmp/regexp-emitter
 ```

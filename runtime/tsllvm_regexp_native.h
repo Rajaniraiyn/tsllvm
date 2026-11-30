@@ -3,6 +3,13 @@
 
 #include "tsllvm_regexp_jit.h"
 
+#if !defined(TSLLVM_CONSOLE_COMPILER) && defined(__linux__) &&                 \
+    (defined(__x86_64__) || defined(__aarch64__))
+#define TSLLVM_REGEXP_NATIVE_SUPPORTED 1
+#else
+#define TSLLVM_REGEXP_NATIVE_SUPPORTED 0
+#endif
+
 // Private ABI between the pattern compiler and the target-native emitter.
 // Operands address earlier results in the same block or carry an immediate.
 typedef struct {

@@ -5,11 +5,11 @@
 // FRONTEND: dyn.construct
 // FRONTEND-NEXT: {{.*}}dyn.is_exception
 
-// CHECK: llvm.func @tsllvm_regexp_compile_v1
+// CHECK-NOT: tsllvm_regexp_compile_v1
 // CHECK-LABEL: llvm.func @require_compiler
 func.func @require_compiler() {
-  // CHECK: llvm.mlir.addressof @tsllvm_regexp_compile_v1
-  // CHECK: llvm.call @tsllvm_rt_regexp_require
+  // CHECK-NOT: regexp
+  // CHECK: llvm.return
   dyn.regexp.require
   return
 }

@@ -176,9 +176,7 @@ static tsv rx_constructor(tsv self, tsv receiver, const tsv *args, uint64_t n,
     as_object(value)->properties.prototype = proto;
     return value;
   }
-  return rx_compile(original ? original->pattern : source, flags, proto,
-                    "Dynamic RegExp constructor pattern or matcher flags "
-                    "require a compiled matcher");
+  return rx_compile(original ? original->pattern : source, flags, proto);
 }
 
 static tsv rx_species(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -744,12 +742,9 @@ static tsv string_pattern(tsv self, tsv receiver, tsv value, tsstr *key,
   if (!pattern)
     return TSV_EXCEPTION;
   uint8_t flags = all ? RX_GLOBAL : 0;
-  tsv regexp =
-      pattern->len
-          ? rx_compile(
-                pattern, flags, builtin_RegExpPrototype,
-                "Dynamic String RegExp pattern requires a compiled matcher")
-          : rx_new_empty(flags);
+  tsv regexp = pattern->len
+                   ? rx_compile(pattern, flags, builtin_RegExpPrototype)
+                   : rx_new_empty(flags);
   if (regexp == TSV_EXCEPTION)
     return regexp;
   tsv argument = from_str(text);

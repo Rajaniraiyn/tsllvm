@@ -8,9 +8,6 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
-[lib]
-crate-type = ["rlib", "cdylib"]
-
 [[bin]]
 name = "tsllvm"
 path = "src/main.rs"

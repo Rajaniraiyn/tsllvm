@@ -24,6 +24,6 @@ def Dyn_RegExpCharacterOp : Dyn_Op<"regexp.character"> {
 }
 
 def Dyn_RegExpRequireOp : Dyn_Op<"regexp.require"> {
-  let summary = "Make native RegExp compilation available to a generic dispatch path";
+  let summary = "Mark an explicit site that needs target-native RegExp compilation";
   let assemblyFormat = "attr-dict";
 }

@@ -506,14 +506,91 @@ __attribute__((constructor)) static void init(void) {
 }
 
 #[test]
-fn regexp_library_is_optional_for_computed_calls() {
+fn standalone_regexp_runs_direct_and_computed_calls_without_shared_libraries() {
     let mut test = Test::new();
-    test.input =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/regexp/regexp-computed.js");
-    checked(test.build(&["-O2", "--strip", "-o", "computed"]));
-    let dynamic = test.tool("readelf", &["-d", "computed"]).stdout;
-    assert!(!String::from_utf8(dynamic).unwrap().contains("libtsllvm.so"));
-    assert_eq!(test.run("computed"), test.oracle());
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/regexp");
+    for (fixture, mode) in [
+        ("regexp-shared-matcher.js", "--static"),
+        ("regexp-computed.js", "--no-pie"),
+    ] {
+        test.input = fixtures.join(fixture);
+        checked(test.build(&["-O2", mode, "--strip", "-o", "standalone"]));
+        let dynamic = test.tool("readelf", &["-d", "standalone"]).stdout;
+        let dynamic = String::from_utf8(dynamic).unwrap();
+        assert!(
+            !dynamic.contains("libtsllvm")
+                && !dynamic.contains("libLLVM")
+                && !dynamic.contains("libMLIR")
+                && !dynamic.contains("RUNPATH"),
+            "{dynamic}"
+        );
+        if mode == "--static" {
+            assert!(!dynamic.contains("NEEDED"), "{dynamic}");
+        }
+        assert_eq!(test.run("standalone"), test.oracle());
+    }
+}
+
+#[test]
+fn standalone_regexp_archive_is_pruned_without_reachable_regexps() {
+    let mut test = Test::new();
+    test.input = test.path("dead-regexp.js");
+    fs::write(
+        &test.input,
+        "if (false) new RegExp(process.argv[2]); console.log(42);",
+    )
+    .unwrap();
+    for opt in ["-O0", "-O2"] {
+        checked(test.build(&[opt, "-o", "dead"]));
+        let symbols = test.tool("nm", &["dead"]).stdout;
+        assert!(
+            !String::from_utf8(symbols)
+                .unwrap()
+                .contains("tsllvm_regexp_compile_native")
+        );
+        assert_eq!(test.run("dead"), b"42\n");
+    }
+}
+
+#[test]
+fn cross_compiles_and_runs_a_static_aarch64_regexp() {
+    let (Ok(root), Ok(archive)) = (
+        std::env::var("TSLLVM_TEST_AARCH64_SYSROOT"),
+        std::env::var("TSLLVM_TEST_AARCH64_REGEXP_ARCHIVE"),
+    ) else {
+        return;
+    };
+    let mut test = Test::new();
+    test.input = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/e2e/regexp/regexp-shared-matcher.js");
+    checked(
+        test.command()
+            .env("TSLLVM_REGEXP_ARCHIVE", archive)
+            .arg("build")
+            .arg(&test.input)
+            .args([
+                "--target=aarch64-linux-gnu",
+                "--sysroot",
+                &root,
+                "--linker=aarch64-linux-gnu-gcc",
+                "--static",
+                "-O2",
+                "-Cvalue-encoding=jsc",
+                "-o",
+                "aarch64",
+            ])
+            .output()
+            .unwrap(),
+    );
+    let headers = test.tool("readelf", &["-h", "-l", "-d", "aarch64"]).stdout;
+    let headers = String::from_utf8(headers).unwrap();
+    assert!(
+        headers.contains("AArch64") && !headers.contains("INTERP") && !headers.contains("NEEDED")
+    );
+    assert_eq!(
+        test.tool("qemu-aarch64", &["./aarch64"]).stdout,
+        test.oracle()
+    );
 }
 
 #[test]

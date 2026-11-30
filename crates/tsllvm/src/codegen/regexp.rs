@@ -2,8 +2,6 @@
 use super::*;
 
 mod mlir;
-#[cfg(all(feature = "backend", target_os = "linux"))]
-mod orc;
 
 use tsllvm_regexp::{CompiledMatcher, ConstructorError, compile_constructor, wtf8};
 

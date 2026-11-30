@@ -57,12 +57,8 @@ struct RegExpRequireLowering : RtPattern<dyn::RegExpRequireOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::RegExpRequireOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    Location loc = op.getLoc();
-    auto compiler = rt.declare(
-        rw, "tsllvm_regexp_compile_v1", rt.i32(),
-        {rt.ptr(), rt.i64(), rw.getI8Type(), rt.ptr(), rt.i64(), rt.ptr()});
-    Value entry = LLVM::AddressOfOp::create(rw, loc, compiler);
-    rt.call(rw, loc, "tsllvm_rt_regexp_require", rt.voidTy(), {entry});
+    // The driver uses the marker for target diagnostics. The runtime
+    // constructor has an ordinary static reference to the pattern compiler.
     rw.eraseOp(op);
     return success();
   }
