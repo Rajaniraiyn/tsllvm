@@ -535,6 +535,7 @@ static void subscribe_await(tsv value, tsdelivery_kind kind, tsdelivery deliver,
 }
 
 #include "tsllvm_promise_combinators.c"
+#include "tsllvm_async_disposable_stack.c"
 
 #define ASYNC_CONSTRUCTOR(name, arity, call, construct, init, holder)          \
   static tsv make_##name(tsv prototype) {                                      \

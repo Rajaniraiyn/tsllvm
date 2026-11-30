@@ -168,6 +168,10 @@ static inline void leave_realm(tsrealm *saved) {
 #define async_function_prototype REALM_STATE(async_function_prototype)
 #define async_function_constructor REALM_STATE(async_function_constructor)
 #define promise_constructor REALM_STATE(promise_constructor)
+#define async_disposable_stack_constructor                                     \
+  REALM_STATE(async_disposable_stack_constructor)
+#define async_disposable_stack_prototype                                       \
+  REALM_STATE(async_disposable_stack_prototype)
 #define promise_prototype REALM_STATE(promise_prototype)
 #define promise_then_cell REALM_STATE(promise_then_cell)
 #define promise_constructor_cell REALM_STATE(promise_constructor_cell)

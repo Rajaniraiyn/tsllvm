@@ -51,6 +51,8 @@ typedef enum {
   HEAP_COMBINE_ELEMENT,
   HEAP_DISPOSABLE_STACK,
   HEAP_DISPOSAL_SCOPE,
+  HEAP_DISPOSABLE_RESOURCE,
+  HEAP_ASYNC_DISPOSAL,
 } tsheap_layout;
 
 typedef struct tsheap_page {

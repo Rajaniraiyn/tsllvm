@@ -83,6 +83,7 @@ BUILTIN_METHOD(module, syncBuiltinESMExports, 0, sync_builtin_esm_exports)
 #ifdef ASYNC_CONSTRUCTOR
 ASYNC_CONSTRUCTOR(Promise, 1, promise_call, promise_construct, init_promise, promise_constructor)
 ASYNC_CONSTRUCTOR(AggregateError, 2, aggregate_error_call, aggregate_error_call, init_aggregate_error, aggregate_error_constructor)
+ASYNC_CONSTRUCTOR(AsyncDisposableStack, 0, async_disposable_stack_call, async_disposable_stack_construct, init_async_disposable_stack, async_disposable_stack_constructor)
 #endif
 #ifdef ASYNC_FUNCTION
 ASYNC_FUNCTION(queueMicrotask, 1, queue_microtask)
@@ -114,6 +115,14 @@ PROMISE_METHOD(promise_constructor, withResolvers, 0, promise_with_resolvers)
 #endif
 #ifdef PROMISE_SYMBOL_GETTER
 PROMISE_SYMBOL_GETTER(promise_constructor, species, promise_species)
+#endif
+
+#ifdef ASYNC_DISPOSABLE_METHOD
+ASYNC_DISPOSABLE_METHOD(use, 1, async_disposable_stack_use)
+ASYNC_DISPOSABLE_METHOD(disposeAsync, 0, async_disposable_stack_dispose)
+ASYNC_DISPOSABLE_METHOD(adopt, 2, async_disposable_stack_adopt)
+ASYNC_DISPOSABLE_METHOD(defer, 1, async_disposable_stack_defer)
+ASYNC_DISPOSABLE_METHOD(move, 0, async_disposable_stack_move)
 #endif
 
 #ifdef HOST_METHOD
