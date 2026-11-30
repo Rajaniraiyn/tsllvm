@@ -6,6 +6,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - '.github/workflows/release.yml'
+      - 'crates/tsllvm-backend/build.rs'
       - 'crates/tsllvm-backend/link_llvm.rs'
       - 'scripts/package-release.ts'
   push:
@@ -16,7 +17,11 @@ permissions:
 
 jobs:
   package:
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'labeled') || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action != 'labeled' &&
+        (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:run'))) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
     strategy:
       fail-fast: false
       matrix:
