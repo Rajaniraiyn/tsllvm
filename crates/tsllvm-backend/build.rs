@@ -43,6 +43,31 @@ fn run(cmd: &mut Command) {
     assert!(status.success(), "{cmd:?} failed");
 }
 
+fn bundle_runtime(runtime: &Path, output: &Path) {
+    use std::fmt::Write as _;
+
+    let mut directories = vec![runtime.to_path_buf()];
+    let mut files = Vec::new();
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                directories.push(entry.path());
+            } else {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    let mut sources = String::from("&[\n");
+    for path in files {
+        let relative = path.strip_prefix(runtime).unwrap().to_str().unwrap();
+        writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
+    }
+    sources.push_str("]\n");
+    std::fs::write(output, sources).unwrap();
+}
+
 fn main() {
     let cfg = llvm_config();
     let version = query(&cfg, &["--version"]);
@@ -181,30 +206,7 @@ fn main() {
 
     // Bundle the runtime for foreign builds from the same directory Cargo
     // tracks for the embedded host bitcode.
-    let mut entries: Vec<_> = std::fs::read_dir(&runtime)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| {
-            matches!(
-                path.extension().and_then(|ext| ext.to_str()),
-                Some("c" | "h" | "inc" | "def")
-            )
-        })
-        .collect();
-    entries.sort();
-    let mut sources = String::from("&[\n");
-    for path in entries {
-        use std::fmt::Write;
-        writeln!(
-            sources,
-            "    ({:?}, include_bytes!({:?})),",
-            path.file_name().unwrap(),
-            path
-        )
-        .unwrap();
-    }
-    sources.push_str("]\n");
-    std::fs::write(out.join("runtime_sources.rs"), sources).unwrap();
+    bundle_runtime(&runtime, &out.join("runtime_sources.rs"));
     println!("cargo:rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
     let target = Command::new(&clang)

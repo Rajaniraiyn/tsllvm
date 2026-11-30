@@ -25,8 +25,11 @@ pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, String>
     };
     let version = runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)?;
     let scratch = Scratch::new()?;
-    for (name, contents) in RUNTIME_SOURCES {
-        fs::write(scratch.dir.join(name), contents).map_err(|e| format!("{name}: {e}"))?;
+    for (relative, contents) in RUNTIME_SOURCES {
+        let path = scratch.dir.join(relative);
+        let parent = path.parent().unwrap();
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        fs::write(&path, contents).map_err(|e| format!("{}: {e}", path.display()))?;
     }
 
     let mut target_flags = vec![std::ffi::OsString::from(format!("--target={target}"))];
