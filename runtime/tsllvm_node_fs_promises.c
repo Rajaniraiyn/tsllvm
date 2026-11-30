@@ -14,7 +14,7 @@ typedef enum {
 
 typedef struct {
   tsworker_request worker;
-  tspromise *promise;
+  tsv promise;
   char *path, *dest;
   tsfs_promise_op operation;
   int mode, error;
@@ -48,7 +48,7 @@ static void complete_fs_operation(tsjob *job) {
                          request->path, request->dest);
     result = tsllvm_rt_take_exception();
   }
-  settle(request->promise, request->error != 0, result);
+  settle(as_promise(request->promise), request->error != 0, result);
   free(request->path);
   free(request->dest);
   free(request);
@@ -78,13 +78,13 @@ static tsv submit_fs_operation(tsfs_promise_op operation, const tsv *args,
   *request = (tsfs_operation){
       .worker = {.completion.run = complete_fs_operation,
                  .execute = execute_fs_operation},
-      .promise = promise,
+      .promise = boxed_object(promise),
       .path = path,
       .dest = dest,
       .operation = operation,
       .mode = mode,
   };
-  int submission_error = host_submit(&request->worker, boxed_object(promise));
+  int submission_error = host_submit(&request->worker, &request->promise, 1);
   if (submission_error) {
     request->error = submission_error;
     request->worker.completion.realm = active_realm;
@@ -108,5 +108,7 @@ NODE_FS_PROMISE(unlink) {
 NODE_FS_PROMISE(rename) {
   return submit_fs_operation(FS_PROMISE_RENAME, args, n);
 }
+
+#include "tsllvm_node_fs_async_files.c"
 
 #undef NODE_FS_PROMISE
