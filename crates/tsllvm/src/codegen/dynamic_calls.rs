@@ -514,13 +514,15 @@ impl FnGen<'_, '_, '_> {
                 g.call_apply_snapshot(snapshot, &source, &values, call.span)
             },
             |g| {
-                let operands = arguments.join(", ");
-                let label = g.callee_label(&call.callee);
-                let result = g.op(format!(
-                    "dyn.invoke {method}, {receiver}({operands}) {label}"
-                ));
-                g.check_call(&result, None, method, arguments, call.span);
-                Ok(result)
+                Ok(
+                    g.checked_value_call(
+                        &call.callee,
+                        method,
+                        Some(receiver),
+                        arguments,
+                        call.span,
+                    ),
+                )
             },
         )
         .map(Some)
