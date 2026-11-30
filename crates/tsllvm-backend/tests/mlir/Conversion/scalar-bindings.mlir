@@ -71,6 +71,8 @@ func.func @loop() -> !dyn.value {
 // JSC-NOT: llvm.bitcast
 // JSC-NOT: llvm.call
 // JSC: llvm.fadd
-// JSC: llvm.br ^[[HEAD]]({{.*}} : f64, f64)
+// JSC-NOT: llvm.bitcast
+// JSC-NOT: llvm.call
+// JSC: llvm.{{(cond_)?br}} {{.*}}^[[HEAD]]({{.*}} : f64, f64)
 // JSC: llvm.bitcast {{.*}} : f64 to i64
 // JSC: llvm.return
