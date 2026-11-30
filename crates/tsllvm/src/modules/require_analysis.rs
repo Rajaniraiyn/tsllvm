@@ -11,8 +11,15 @@ const MAX_DEPTH: usize = 32;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Value {
     Require,
+    Resolve,
     Module,
     Method,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Operation {
+    Load,
+    Resolve,
 }
 
 pub(super) struct Aliases<'a> {
@@ -56,6 +63,14 @@ impl<'a> Aliases<'a> {
                 (self.value(&member.object, scope, depth + 1) == Some(Value::Module))
                     .then_some(Value::Method)
             }
+            Expression::StaticMemberExpression(member) if member.property.name == "resolve" => {
+                (self.value(&member.object, scope, depth + 1) == Some(Value::Require))
+                    .then_some(Value::Resolve)
+            }
+            Expression::ComputedMemberExpression(member) if matches!(member.expression.without_parentheses(), Expression::StringLiteral(name) if name.value == "resolve") => {
+                (self.value(&member.object, scope, depth + 1) == Some(Value::Require))
+                    .then_some(Value::Resolve)
+            }
             Expression::ComputedMemberExpression(member) if matches!(member.expression.without_parentheses(), Expression::StringLiteral(name) if name.value == "require") => {
                 (self.value(&member.object, scope, depth + 1) == Some(Value::Module))
                     .then_some(Value::Method)
@@ -68,24 +83,28 @@ impl<'a> Aliases<'a> {
         &self,
         call: &'b CallExpression<'a>,
         scope: &Scoping,
-    ) -> Option<&'b [Argument<'a>]> {
+    ) -> Option<(Operation, &'b [Argument<'a>])> {
         let callee = call.callee.without_parentheses();
+        if self.value(callee, scope, 0) == Some(Value::Resolve) {
+            return Some((Operation::Resolve, call.arguments.as_slice()));
+        }
         if let Some(value @ (Value::Require | Value::Method)) = self.value(callee, scope, 0) {
             // A detached Module.prototype.require has no importer. Its .call
             // form below can provide the original module as the receiver.
             return (value == Value::Require || callee.as_member_expression().is_some())
-                .then_some(call.arguments.as_slice());
+                .then_some((Operation::Load, call.arguments.as_slice()));
         }
         if let Expression::StaticMemberExpression(member) = callee
             && member.property.name == "call"
         {
             let (receiver, arguments) = call.arguments.split_first()?;
             match self.value(&member.object, scope, 0)? {
-                Value::Require => return Some(arguments),
+                Value::Require => return Some((Operation::Load, arguments)),
+                Value::Resolve => return Some((Operation::Resolve, arguments)),
                 Value::Method
                     if self.value(receiver.as_expression()?, scope, 0) == Some(Value::Module) =>
                 {
-                    return Some(arguments);
+                    return Some((Operation::Load, arguments));
                 }
                 _ => {}
             }

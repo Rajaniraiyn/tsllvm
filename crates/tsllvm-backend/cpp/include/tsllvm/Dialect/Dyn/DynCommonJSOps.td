@@ -16,6 +16,10 @@ def Dyn_CommonJSValidateOp : Dyn_ObjectUnary<"cjs.validate"> {
   let summary = "Validate the Node CommonJS require id argument";
 }
 
+def Dyn_CommonJSValidateResolveOp : Dyn_ObjectUnary<"cjs.validate_resolve"> {
+  let summary = "Validate the Node CommonJS require.resolve request argument";
+}
+
 def Dyn_CommonJSMissingOp : Dyn_ObjectBinary<"cjs.missing"> {
   let summary = "Throw MODULE_NOT_FOUND with the importing record's require stack";
 }

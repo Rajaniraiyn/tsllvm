@@ -238,12 +238,14 @@ pub(super) fn collect(
         scope,
         error: Ok(()),
         requires: HashMap::new(),
+        require_resolutions: BTreeMap::new(),
         dynamic_imports: HashMap::new(),
     };
     scan.visit_program(program);
     scan.error?;
     record.wrapper.loader_observable |= scan.requires.values().any(|request| !request.direct);
     record.requires = scan.requires;
+    record.require_resolutions = scan.require_resolutions;
     record.dynamic_imports = scan.dynamic_imports;
     record.references_eval = codegen::eval_script::references_eval(program, scope);
     record.observes_primitive_prototypes =
@@ -330,6 +332,7 @@ struct Calls<'g, 's, 'a> {
     aliases: Option<require_analysis::Aliases<'a>>,
     error: Result<()>,
     requires: HashMap<(u32, u32), commonjs::Require>,
+    require_resolutions: BTreeMap<String, Option<String>>,
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
 }
 
@@ -377,7 +380,7 @@ impl<'a> Visit<'a> for Calls<'_, '_, 'a> {
             return;
         }
         if let Some(aliases) = &self.aliases
-            && let Some(arguments) = aliases.arguments(call, self.scope)
+            && let Some((operation, arguments)) = aliases.arguments(call, self.scope)
         {
             let argument = arguments.first().and_then(Argument::as_expression);
             let direct = commonjs::is_wrapper_require(&call.callee, self.scope)
@@ -391,21 +394,41 @@ impl<'a> Visit<'a> for Calls<'_, '_, 'a> {
                 .and_then(|expression| aliases.candidates(expression, self.scope, 0))
                 .into_iter()
                 .flatten()
-                .filter(|name| !name.is_empty())
             {
-                match self.graph.require_request(self.id, &name, call.span) {
-                    Ok(target) => targets.push((name, target)),
-                    Err(error) => {
-                        self.error = Err(error);
-                        return;
+                match operation {
+                    require_analysis::Operation::Load if name.is_empty() => {}
+                    require_analysis::Operation::Load => {
+                        match self.graph.require_request(self.id, &name, call.span) {
+                            Ok(target) => targets.push((name, target)),
+                            Err(error) => {
+                                self.error = Err(error);
+                                return;
+                            }
+                        }
+                    }
+                    require_analysis::Operation::Resolve => {
+                        match self
+                            .graph
+                            .resolve_require_filename(self.id, &name, call.span)
+                        {
+                            Ok(path) => {
+                                self.require_resolutions.insert(name, path);
+                            }
+                            Err(error) => {
+                                self.error = Err(error);
+                                return;
+                            }
+                        }
                     }
                 }
             }
-            let direct = direct && targets.iter().all(|target| target.1.is_some());
-            self.requires.insert(
-                (call.span.start, call.span.end),
-                commonjs::Require { targets, direct },
-            );
+            if operation == require_analysis::Operation::Load {
+                let direct = direct && targets.iter().all(|target| target.1.is_some());
+                self.requires.insert(
+                    (call.span.start, call.span.end),
+                    commonjs::Require { targets, direct },
+                );
+            }
         }
         walk::walk_call_expression(self, call);
     }

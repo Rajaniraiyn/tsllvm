@@ -10,6 +10,39 @@ pub(crate) struct CommonJSImport<'a> {
 }
 
 impl Graph {
+    pub(super) fn resolve_require_filename(
+        &self,
+        id: ModuleId,
+        specifier: &str,
+        span: Span,
+    ) -> Result<Option<String>, Vec<String>> {
+        if specifier.is_empty() {
+            return Ok(None);
+        }
+        match self
+            .resolution
+            .resolve(&self.source(id).file, specifier, Mode::Require)
+        {
+            Ok(Target::Builtin(_)) => Ok(Some(specifier.to_owned())),
+            Ok(Target::File(file)) => Ok(Some(file.path.to_string_lossy().into_owned())),
+            Err(error) if error.starts_with("MODULE_NOT_FOUND:") => Ok(None),
+            Err(error) => {
+                Err(self.error(id, span, &format!("cannot resolve {specifier:?}: {error}")))
+            }
+        }
+    }
+
+    pub(crate) fn require_resolutions(
+        &self,
+        id: ModuleId,
+    ) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.source(id)
+            .record
+            .require_resolutions
+            .iter()
+            .map(|(name, path)| (name.as_str(), path.as_deref()))
+    }
+
     pub(super) fn find_mixed_require_targets(&self) -> HashSet<ModuleId> {
         let mut targets = HashSet::new();
         for (id, module) in self.modules.iter().enumerate() {

@@ -9,7 +9,7 @@ mod require_analysis;
 mod resolution;
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -59,6 +59,7 @@ struct Record {
     stars: Vec<ModuleId>,
     dependencies: Vec<StaticDependency>,
     requires: HashMap<(u32, u32), commonjs::Require>,
+    require_resolutions: BTreeMap<String, Option<String>>,
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
     wrapper: commonjs::Wrapper,
     commonjs_exports: commonjs_exports::Exports,
