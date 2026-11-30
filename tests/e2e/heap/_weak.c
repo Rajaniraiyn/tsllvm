@@ -27,6 +27,12 @@ int main(void) {
   tscollection *source = as_collection(map);
   collection_make_iterator(source, COLLECTION_KEYS, NULL);
   assert(source->data.table.order.cursors);
+  collection_put(&source->data.table, from_d(1), from_d(2));
+  tsiterator_record *record =
+      heap_alloc_layout(sizeof *record, HEAP_ITERATOR_RECORD);
+  *record = (tsiterator_record){.collection = map};
+  tscollection_entry *anchor = advance_collection_iterator(record);
+  assert(anchor && anchor->cursors == &record->cursor);
 
   tsv roots[] = {key, second, first, set, weak, map};
   tsheap_roots range;
@@ -35,6 +41,8 @@ int main(void) {
   assert(a->count == 1 && b->count == 1 && members->count == 0);
   assert(collection_find(b, middle)->value == payload);
   assert(!source->data.table.order.cursors);
+  assert(!anchor->cursors);
+  puts("parked iterator record detached before sweep");
   assert(weak_ref_deref(TSV_UNDEFINED, weak, NULL, 0, TSV_UNDEFINED) == target);
   puts("ephemeron fixed point, weak entries, and retired cursor");
 

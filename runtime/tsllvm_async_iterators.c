@@ -35,7 +35,8 @@ tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source, const char *message,
               ? "Result of the Symbol.iterator method is not an object"
               : "Result of the Symbol.asyncIterator method is not an object"))
     return NULL;
-  tsasync_iterator *record = heap_alloc(sizeof *record);
+  tsasync_iterator *record =
+      heap_alloc_layout(sizeof *record, HEAP_ASYNC_ITERATOR);
   *record =
       (tsasync_iterator){.iterator = iterator, .synchronous = synchronous};
   return record;

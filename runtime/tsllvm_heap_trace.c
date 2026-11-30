@@ -3,7 +3,7 @@
 #include "tsllvm_heap_trace.h"
 
 enum { HEAP_MARKED = 0x80 };
-_Static_assert((unsigned)HEAP_FOR_IN < HEAP_MARKED,
+_Static_assert((unsigned)HEAP_PROXY < HEAP_MARKED,
                "heap layout must fit the side byte");
 
 typedef struct {
@@ -93,6 +93,14 @@ static void heap_mark_accessor(tsheap_marker *marker, const tsaccessor *pair) {
 }
 
 #include "tsllvm_heap_weak.c"
+
+static void heap_mark_iterator_record(tsheap_marker *marker,
+                                      const tsiterator_record *record) {
+  heap_mark_boxed(marker, record->iterator);
+  heap_mark_boxed(marker, record->next);
+  heap_mark_boxed(marker, record->array);
+  heap_mark_boxed(marker, record->collection);
+}
 
 static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   void *base = heap_slot_base(slot);
@@ -213,6 +221,59 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     if (iterator->keys)
       for (uint32_t i = iterator->pos; i < iterator->count; ++i)
         heap_mark_raw(marker, iterator->keys[i]);
+    break;
+  }
+  case HEAP_NATIVE_ITERATOR: {
+    const tsnative_iterator *iterator = base;
+    heap_mark_properties(marker, &iterator->object);
+    heap_mark_boxed(marker, iterator->source);
+    break;
+  }
+  case HEAP_ITERATOR_RECORD:
+    heap_mark_iterator_record(marker, base);
+    break;
+  case HEAP_WRAPPED_ITERATOR: {
+    const tswrapped_iterator *iterator = base;
+    heap_mark_properties(marker, &iterator->object);
+    heap_mark_iterator_record(marker, &iterator->source);
+    break;
+  }
+  case HEAP_ITERATOR_HELPER: {
+    const tsiterator_helper *helper = base;
+    heap_mark_properties(marker, &helper->object);
+    heap_mark_boxed(marker, helper->callback);
+    heap_mark_iterator_record(marker, &helper->source);
+    if (helper->inner_open)
+      heap_mark_iterator_record(marker, &helper->inner);
+    for (uint64_t i = helper->concat_index; i < helper->concat_count; ++i) {
+      heap_mark_boxed(marker, helper->concat[i].object);
+      heap_mark_boxed(marker, helper->concat[i].method);
+    }
+    break;
+  }
+  case HEAP_ASYNC_ITERATOR:
+    heap_mark_iterator_record(marker,
+                              &((const tsasync_iterator *)base)->iterator);
+    break;
+  case HEAP_REGEXP: {
+    const tsregexp *regexp = base;
+    heap_mark_properties(marker, &regexp->object);
+    heap_mark_raw(marker, regexp->pattern);
+    heap_mark_raw(marker, regexp->source);
+    break;
+  }
+  case HEAP_REGEXP_ITERATOR: {
+    const tsregexp_iterator *iterator = base;
+    heap_mark_properties(marker, &iterator->object);
+    heap_mark_boxed(marker, iterator->matcher);
+    heap_mark_raw(marker, iterator->input);
+    break;
+  }
+  case HEAP_PROXY: {
+    const tsproxy *proxy = base;
+    heap_mark_properties(marker, &proxy->object);
+    heap_mark_boxed(marker, proxy->target);
+    heap_mark_boxed(marker, proxy->handler);
     break;
   }
   }

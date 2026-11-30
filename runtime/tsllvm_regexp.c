@@ -614,13 +614,14 @@ static tsv rx_test(tsv self, tsv receiver, const tsv *args, uint64_t n,
 static tsv rx_new(rx_matcher matcher, tsstr *pattern, uint8_t flags,
                   size_t registers, size_t captures, size_t states,
                   const char *names, tsv prototype) {
-  tsregexp *regexp = heap_alloc(sizeof *regexp);
+  tsstr *source = rx_escape_source(pattern);
+  tsregexp *regexp = heap_alloc_layout(sizeof *regexp, HEAP_REGEXP);
   *regexp = (tsregexp){
       .object = {.header = {0, 0, TSV_HEAP_REGEXP},
                  .properties = {.prototype = prototype}},
       .matcher = matcher,
       .pattern = pattern,
-      .source = rx_escape_source(pattern),
+      .source = source,
       .names = names,
       .registers = registers,
       .captures = captures,
