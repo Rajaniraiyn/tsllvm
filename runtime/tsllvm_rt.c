@@ -1227,6 +1227,7 @@ RT_NORETURN void tsllvm_rt_report_exception(void);
 // clang-format off
 #include "tsllvm_dispatch.c"
 #include "tsllvm_promises.c"
+#include "tsllvm_async_iterator_prototype.c"
 #include "tsllvm_async_generators.c"
 #include "tsllvm_async_iterators.c"
 #include "tsllvm_async_frames.c"
