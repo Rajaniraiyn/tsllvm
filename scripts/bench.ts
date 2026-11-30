@@ -89,9 +89,11 @@ async function benchmark(file: string, index: number) {
     nativeModes.push(...baselineModes, ...comparisonModes);
   }
   const builds = [];
+  // Node's type stripper requires WebAssembly, which --jitless disables.
+  const jitlessSource = annotationHints ? source.replace(/\.ts$/, ".js") : source;
   const commands = new Map<Mode, string[]>([
     ["node", node],
-    ["node --jitless", [process.execPath, "--jitless", source]],
+    ["node --jitless", [process.execPath, "--jitless", jitlessSource]],
   ]);
 
   // Alternate build order across workloads to balance startup and cache effects.
