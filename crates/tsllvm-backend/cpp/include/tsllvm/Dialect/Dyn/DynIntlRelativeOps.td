@@ -8,7 +8,7 @@ def Dyn_IntlRelativeConfigureOp : Dyn_Op<"intl.relative_configure"> {
 def Dyn_IntlRelativeAtLocaleOp : Dyn_Op<"intl.relative_at_locale"> {
   let summary = "Format a relative unit using resolved native locale and style";
   let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$flags,
-                       Dyn_ValueType:$value, Dyn_ValueType:$unit);
+                       Dyn_ValueType:$value, Dyn_ValueType:$unit, UnitAttr:$parts);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$locale `,` $flags `,` $value `,` $unit attr-dict";
 }

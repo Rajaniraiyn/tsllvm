@@ -32,14 +32,21 @@ struct IntlRelativeAtLocaleLowering : RtPattern<dyn::IntlRelativeAtLocaleOp> {
                                 OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
+    bool parts = op.getParts();
     auto format =
-        rt.declare(rw, "tsllvm_icu_relative_at_locale", rt.ptr(),
-                   {rt.ptr(), rw.getF64Type(), rt.i32(), rt.i32(), rt.ptr()});
+        parts ? rt.declare(rw, "tsllvm_icu_relative_parts_at_locale", rt.i32(),
+                           {rt.ptr(), rw.getF64Type(), rt.i32(), rt.i32(),
+                            rt.ptr(), rt.ptr()})
+              : rt.declare(
+                    rw, "tsllvm_icu_relative_at_locale", rt.ptr(),
+                    {rt.ptr(), rw.getF64Type(), rt.i32(), rt.i32(), rt.ptr()});
     Value provider = LLVM::AddressOfOp::create(rw, loc, format);
-    rw.replaceOp(op,
-                 rt.call(rw, loc, "tsllvm_rt_intl_relative_at_locale", rt.i64(),
-                         {provider, adaptor.getLocale(), adaptor.getFlags(),
-                          adaptor.getValue(), adaptor.getUnit()}));
+    rw.replaceOp(op, rt.call(rw, loc,
+                             parts ? "tsllvm_rt_intl_relative_parts_at_locale"
+                                   : "tsllvm_rt_intl_relative_at_locale",
+                             rt.i64(),
+                             {provider, adaptor.getLocale(), adaptor.getFlags(),
+                              adaptor.getValue(), adaptor.getUnit()}));
     return success();
   }
 };

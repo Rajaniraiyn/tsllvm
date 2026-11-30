@@ -7,6 +7,7 @@ impl FnGen<'_, '_, '_> {
         call: &CallExpression<'_>,
         constructor: Span,
         arguments: &[Argument<'_>],
+        parts: bool,
     ) -> Result<Option<String>> {
         if iterators::has_spread(arguments) {
             return unsupported(constructor, "Intl.RelativeTimeFormat constructor spread");
@@ -39,10 +40,14 @@ impl FnGen<'_, '_, '_> {
         let value = values.next().unwrap_or_else(|| self.undefined());
         let unit = values.next().unwrap_or_else(|| self.undefined());
         let operation = if let Some((locale, flags)) = configured {
-            format!("dyn.intl.relative_at_locale {locale}, {flags}, {value}, {unit}")
+            let attributes = if parts { " {parts}" } else { "" };
+            format!("dyn.intl.relative_at_locale {locale}, {flags}, {value}, {unit}{attributes}")
         } else {
             let flags = fixed.expect("static options already selected");
-            format!("dyn.intl.relative_en_us {value}, {unit} {{options = {flags} : i32}}")
+            let attributes = if parts { ", parts" } else { "" };
+            format!(
+                "dyn.intl.relative_en_us {value}, {unit} {{options = {flags} : i32{attributes}}}"
+            )
         };
         Ok(Some(self.checked_object_op(operation)))
     }
