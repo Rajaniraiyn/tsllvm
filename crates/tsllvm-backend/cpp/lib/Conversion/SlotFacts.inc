@@ -1,50 +1,82 @@
-// Facts about promoted slots are facts about their reaching SSA values.
+// Definite initialization and semantic kind are independent facts. A join
+// with a TDZ or exception edge retains the kind on its ordinary-value edges.
 struct ValueFacts {
-  enum class Kind {
-    Bottom,
-    Hole,
-    Undefined,
-    Null,
-    Boolean,
-    String,
-    Number,
-    Initialized,
-    Unknown
-  };
-  Kind kind = Kind::Bottom;
+  enum State : unsigned { Ordinary = 1, Hole = 2, Exception = 4 };
+  enum class Kind { Any, Undefined, Null, Boolean, String, Number };
+
+  unsigned states = 0;
+  Kind kind = Kind::Any;
   // A range excludes NaN, infinities, fractional numbers and negative zero.
   std::optional<std::pair<int32_t, int32_t>> range;
 
-  bool operator==(const ValueFacts &other) const {
-    return kind == other.kind && range == other.range;
-  }
+  bool operator==(const ValueFacts &) const = default;
 
-  bool isInitialized() const {
-    return kind != Kind::Bottom && kind != Kind::Hole && kind != Kind::Unknown;
-  }
+  bool isOrdinary() const { return states == Ordinary; }
+  bool is(Kind expected) const { return isOrdinary() && kind == expected; }
+
+  static ValueFacts unknown() { return {Ordinary | Hole | Exception}; }
 
   static ValueFacts join(const ValueFacts &a, const ValueFacts &b) {
-    if (a.kind == Kind::Bottom)
-      return b;
-    if (b.kind == Kind::Bottom)
-      return a;
-    if (a.kind != b.kind)
-      return {a.isInitialized() && b.isInitialized() ? Kind::Initialized
-                                                     : Kind::Unknown,
-              {}};
-    if (a.range && b.range)
-      return {a.kind,
-              {{std::min(a.range->first, b.range->first),
-                std::max(a.range->second, b.range->second)}}};
-    return {a.kind, {}};
+    ValueFacts result{a.states | b.states};
+    if (!(a.states & Ordinary)) {
+      result.kind = b.kind;
+      result.range = b.range;
+    } else if (!(b.states & Ordinary)) {
+      result.kind = a.kind;
+      result.range = a.range;
+    } else if (a.kind == b.kind) {
+      result.kind = a.kind;
+      if (a.range && b.range)
+        result.range = {{std::min(a.range->first, b.range->first),
+                         std::max(a.range->second, b.range->second)}};
+    }
+    return result;
   }
 
   void print(raw_ostream &os) const {
-    os << static_cast<unsigned>(kind);
+    os << states << ':' << static_cast<unsigned>(kind);
     if (range)
       os << " [" << range->first << ", " << range->second << ']';
   }
 };
+
+// A single classification controls the transfer and emission of native
+// operations. These forms require Number inputs and have no coercion effects.
+using BinaryKind = dyn::BinaryKind;
+using UnaryKind = dyn::UnaryKind;
+
+std::optional<arith::CmpFPredicate> numberComparison(BinaryKind kind) {
+  using Predicate = arith::CmpFPredicate;
+  switch (kind) {
+  case BinaryKind::Lt:
+    return Predicate::OLT;
+  case BinaryKind::Le:
+    return Predicate::OLE;
+  case BinaryKind::Gt:
+    return Predicate::OGT;
+  case BinaryKind::Ge:
+    return Predicate::OGE;
+  case BinaryKind::Eq:
+  case BinaryKind::Seq:
+    return Predicate::OEQ;
+  case BinaryKind::Ne:
+  case BinaryKind::Sne:
+    return Predicate::UNE;
+  default:
+    return std::nullopt;
+  }
+}
+
+bool nativeNumberArithmetic(BinaryKind kind) {
+  return kind == BinaryKind::Add || kind == BinaryKind::Sub ||
+         kind == BinaryKind::Mul || kind == BinaryKind::Div;
+}
+
+bool nativeNumberUnary(UnaryKind kind) {
+  return kind == UnaryKind::Inc || kind == UnaryKind::Dec ||
+         kind == UnaryKind::Neg || kind == UnaryKind::Plus ||
+         kind == UnaryKind::Tonumeric;
+}
 
 class SlotLattice : public dataflow::Lattice<ValueFacts> {
 public:
@@ -60,7 +92,7 @@ public:
   using SparseForwardDataFlowAnalysis::SparseForwardDataFlowAnalysis;
 
   void setToEntryState(SlotLattice *lattice) override {
-    propagateIfChanged(lattice, lattice->join(ValueFacts{Kind::Unknown, {}}));
+    propagateIfChanged(lattice, lattice->join(ValueFacts::unknown()));
   }
 
   LogicalResult visitOperation(Operation *op,
@@ -79,83 +111,70 @@ public:
 private:
   static ValueFacts transfer(Operation *op,
                              ArrayRef<const SlotLattice *> operands) {
+    constexpr unsigned ordinary = ValueFacts::Ordinary;
     if (auto number = dyn_cast<dyn::NumberOp>(op)) {
       double value = number.getValueAttr().getValueAsDouble();
       if (value >= INT32_MIN && value <= INT32_MAX &&
           std::trunc(value) == value && !(value == 0 && std::signbit(value))) {
         auto integer = static_cast<int32_t>(value);
-        return {Kind::Number, {{integer, integer}}};
+        return {ordinary, Kind::Number, {{integer, integer}}};
       }
-      return {Kind::Number, {}};
+      return {ordinary, Kind::Number};
     }
     if (isa<dyn::HoleOp>(op))
-      return {Kind::Hole, {}};
+      return {ValueFacts::Hole};
     if (isa<dyn::UndefinedOp>(op))
-      return {Kind::Undefined, {}};
+      return {ordinary, Kind::Undefined};
     if (isa<dyn::NullOp>(op))
-      return {Kind::Null, {}};
+      return {ordinary, Kind::Null};
     if (isa<dyn::BoolOp>(op))
-      return {Kind::Boolean, {}};
+      return {ordinary, Kind::Boolean};
     if (isa<dyn::StringOp>(op))
-      return {Kind::String, {}};
+      return {ordinary, Kind::String};
     if (isa<dyn::TypeHintOp>(op))
       return operands.front()->getValue();
     if (isa<dyn::CheckInitOp>(op)) {
       ValueFacts input = operands.front()->getValue();
-      return input.kind == Kind::Bottom || input.isInitialized()
-                 ? input
-                 : ValueFacts{Kind::Unknown, {}};
+      if (input.states & ValueFacts::Hole)
+        input.states =
+            (input.states & ~ValueFacts::Hole) | ValueFacts::Exception;
+      return input;
     }
 
     if (isa<dyn::NumberSubOp>(op))
-      return {Kind::Number, {}};
+      return {ordinary, Kind::Number};
 
-    // Number operations cannot throw or return a non-Number on these inputs.
-    // Keep ranges on literals and CFG merges only so loop induction never
-    // grows a range one iteration at a time.
-    if (auto binary = dyn_cast<dyn::BinaryOp>(op);
-        binary && (binary.getKind() == dyn::BinaryKind::Sub ||
-                   binary.getKind() == dyn::BinaryKind::Add)) {
-      const auto &left = operands[0]->getValue();
-      const auto &right = operands[1]->getValue();
-      if (left.kind == Kind::Bottom || right.kind == Kind::Bottom)
-        return {};
-      if (left.kind == Kind::Number && right.kind == Kind::Number)
-        return {Kind::Number, {}};
+    if (auto binary = dyn_cast<dyn::BinaryOp>(op)) {
+      auto comparison = numberComparison(binary.getKind());
+      if (comparison || nativeNumberArithmetic(binary.getKind())) {
+        const auto &left = operands[0]->getValue();
+        const auto &right = operands[1]->getValue();
+        if (!left.states || !right.states)
+          return {};
+        // Arithmetic drops ranges so that loop-carried ranges never grow
+        // one iteration at a time.
+        if (left.is(Kind::Number) && right.is(Kind::Number))
+          return {ordinary, comparison ? Kind::Boolean : Kind::Number};
+      }
     }
     if (auto unary = dyn_cast<dyn::UnaryOp>(op);
-        unary && (unary.getKind() == dyn::UnaryKind::Inc ||
-                  unary.getKind() == dyn::UnaryKind::Dec)) {
-      Kind input = operands.front()->getValue().kind;
-      if (input == Kind::Bottom || input == Kind::Number)
-        return {input, {}};
+        unary && nativeNumberUnary(unary.getKind())) {
+      const auto &input = operands.front()->getValue();
+      if (!input.states || input.is(Kind::Number)) {
+        if (unary.getKind() == UnaryKind::Plus ||
+            unary.getKind() == UnaryKind::Tonumeric)
+          return input;
+        return {input.states, input.kind};
+      }
     }
-    return {Kind::Unknown, {}};
+    return ValueFacts::unknown();
   }
 };
 
-struct SubtractionFacts {
-  unsigned numericOperands = 0;
-  bool bounded = false;
-};
-
-// Take the snapshot before dialect conversion starts rewriting the SSA graph.
+// Snapshot operand proofs before rewriting. Later consumers query the fact
+// at the original use, even if its operand has since been reboxed.
 struct LoweringFacts {
   LogicalResult analyze(ModuleOp module) {
-    SmallVector<Operation *> checks;
-    SmallVector<Operation *> numericSites;
-    module.walk([&](Operation *op) {
-      if (isa<dyn::CheckInitOp, dyn::IsExceptionOp>(op))
-        checks.push_back(op);
-      if (isa<dyn::NumberPairOp, dyn::NumberSubOp>(op))
-        numericSites.push_back(op);
-      if (auto binary = dyn_cast<dyn::BinaryOp>(op);
-          binary && binary.getKind() == dyn::BinaryKind::Sub)
-        numericSites.push_back(op);
-    });
-    if (checks.empty() && numericSites.empty())
-      return success();
-
     DataFlowSolver solver(DataFlowConfig().setInterprocedural(false));
     solver.load<dataflow::DeadCodeAnalysis>();
     solver.load<dataflow::SparseConstantPropagation>();
@@ -163,30 +182,40 @@ struct LoweringFacts {
     if (failed(solver.initializeAndRun(module)))
       return failure();
 
-    auto lookup = [&](Value value) {
-      const auto *state = solver.lookupState<SlotLattice>(value);
-      return state ? state->getValue() : ValueFacts{};
+    auto record = [&](Value value) {
+      if (const auto *state = solver.lookupState<SlotLattice>(value);
+          state && state->getValue().isOrdinary())
+        values.try_emplace(value, state->getValue());
     };
-    for (Operation *check : checks) {
-      if (lookup(check->getOperand(0)).isInitialized())
-        initialized.insert(check);
-    }
-    for (Operation *op : numericSites) {
-      ValueFacts lhs = lookup(op->getOperand(0));
-      ValueFacts rhs = lookup(op->getOperand(1));
-      SubtractionFacts proof;
-      if (lhs.kind == ValueFacts::Kind::Number)
-        proof.numericOperands |= 1;
-      if (rhs.kind == ValueFacts::Kind::Number)
-        proof.numericOperands |= 2;
-      // The difference of two int32 values is always a finite Number.
-      proof.bounded = lhs.range && rhs.range;
-      if (proof.numericOperands)
-        subtraction.try_emplace(op, proof);
-    }
+    module.walk([&](Operation *op) {
+      for (Value result : op->getResults())
+        if (isa<dyn::ValueType>(result.getType()))
+          record(result);
+      for (Region &region : op->getRegions())
+        for (Block &block : region)
+          for (BlockArgument argument : block.getArguments())
+            if (isa<dyn::ValueType>(argument.getType()))
+              record(argument);
+
+      if (isa<dyn::NumberPairOp>(op)) {
+        auto &facts = operands[op];
+        for (Value operand : op->getOperands()) {
+          const auto *state = solver.lookupState<SlotLattice>(operand);
+          facts.push_back(state ? state->getValue() : ValueFacts{});
+        }
+      }
+    });
     return success();
   }
 
-  llvm::DenseSet<Operation *> initialized;
-  llvm::DenseMap<Operation *, SubtractionFacts> subtraction;
+  ValueFacts get(Value value) const { return values.lookup(value); }
+
+  ValueFacts get(Operation *op, unsigned operand) const {
+    auto it = operands.find(op);
+    return it == operands.end() ? ValueFacts{} : it->second[operand];
+  }
+
+private:
+  llvm::DenseMap<Value, ValueFacts> values;
+  llvm::DenseMap<Operation *, SmallVector<ValueFacts, 2>> operands;
 };
