@@ -1,20 +1,18 @@
-//! Source excerpts for explicit throws that reach the CommonJS host boundary.
-
-use std::cell::OnceCell;
-use std::path::{Path, PathBuf};
+//! Source excerpts for explicit throws that reach the Node host boundary.
 
 use super::*;
 use crate::diagnostics::LineIndex;
+use std::cell::OnceCell;
 
 pub(super) struct ThrowSites {
-    path: PathBuf,
+    path: String,
     lines: OnceCell<LineIndex>,
 }
 
 impl ThrowSites {
-    pub(super) fn new(path: &Path) -> Self {
+    pub(super) fn new(path: String) -> Self {
         Self {
-            path: path.into(),
+            path,
             lines: OnceCell::new(),
         }
     }
@@ -31,7 +29,7 @@ impl ThrowSites {
         if text.contains("node-do-not-add-exception-line") {
             return String::new();
         }
-        let mut excerpt = format!("\n{}:{line}\n{text}\n", self.path.display());
+        let mut excerpt = format!("\n{}:{line}\n{text}\n", self.path);
         // Node takes V8's UTF-16 column but scans the encoded bytes for
         // tabs, then caps the underline at 1020 bytes.
         let caret = source[start..offset].encode_utf16().count();

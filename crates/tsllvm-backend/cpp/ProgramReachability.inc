@@ -161,7 +161,8 @@ static unsigned programLinkFeatures(mlir::ModuleOp module) {
             LocalOp, GlobalOp, GlobalRefOp, LoadOp, StoreOp, NumberPairOp,
             NumberSubOp, BoxScalarOp, UnboxScalarOp, arith::ConstantOp,
             arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp,
-            PrintOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp>(op))
+            PrintOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp,
+            RaiseAtOp, ExceptionSiteOp, ResumeRaiseOp>(op))
       return WalkResult::advance();
     return WalkResult::interrupt();
   });

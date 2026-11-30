@@ -349,7 +349,7 @@ static void run_immediates(void) {
     tsv result = call_js(timer->callback, boxed_object(timer), timer->args,
                          timer->count);
     if (result == TSV_EXCEPTION)
-      host_uncaught(tsllvm_rt_take_exception(), false);
+      host_uncaught(UNCAUGHT_CALLBACK);
     checkpoint(batch != NULL);
   }
 }
@@ -389,7 +389,7 @@ static void run_timers(uint64_t now) {
         forget_timer(timer);
       }
       if (result == TSV_EXCEPTION)
-        host_uncaught(tsllvm_rt_take_exception(), false);
+        host_uncaught(UNCAUGHT_CALLBACK);
       ran = true;
     }
     running_group = NULL;

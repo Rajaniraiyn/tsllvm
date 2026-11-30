@@ -29,11 +29,12 @@ impl GraphEmitter {
         let mut module = closures::analyze(program, scoping, Some(linked), legacy.as_ref())?;
         module.hints = hints;
         module.test262_host = self.test262_host;
-        if linked.graph.is_commonjs(linked.id) {
-            module.throw_sites = Some(throw_sites::ThrowSites::new(
-                linked.graph.source_path(linked.id),
-            ));
-        }
+        let display_path = if linked.graph.is_commonjs(linked.id) {
+            Some(linked.graph.source_path(linked.id).display().to_string())
+        } else {
+            linked.graph.metadata(linked.id, "url").map(str::to_owned)
+        };
+        module.throw_sites = display_path.map(throw_sites::ThrowSites::new);
         self.drives_dispatcher |= module.has_dynamic_constructor
             || module.has_eval
             || async_functions::needs_dispatcher(program, scoping);
