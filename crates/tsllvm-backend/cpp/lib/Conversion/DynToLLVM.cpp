@@ -490,9 +490,9 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "FrameLayoutLowering.inc"
 
 #include "AsyncLowering.inc"
+#include "DisposalLowering.inc"
 #include "HeapSafepoints.inc"
 #include "IteratorLowering.inc"
-#include "DisposalLowering.inc"
 #include "ModuleEvaluationLowering.inc"
 #include "SplitSuspensions.inc"
 #include "SuspensionLowering.inc"
@@ -641,11 +641,10 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<IntlCanonicalizeLocalesLowering, IntlNumberEnUSLowering,
                  IntlCollatorEnUSLowering, IntlDatePrepareLowering,
                  IntlDateEnUSLowering, IntlDateMethodEnUSLowering,
-                 IntlPluralEnUSLowering,
-                 IntlRelativeEnUSLowering, IntlLocaleToStringLowering,
-                 IntlSegmentTextLowering, IntlSegmentContainingLowering,
-                 IntlListEnUSLowering, IntlDisplayOptionsLowering,
-                 IntlDisplayNameEnUSLowering>(
+                 IntlPluralEnUSLowering, IntlRelativeEnUSLowering,
+                 IntlLocaleToStringLowering, IntlSegmentTextLowering,
+                 IntlSegmentContainingLowering, IntlListEnUSLowering,
+                 IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(
         converter, ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
 
