@@ -12,25 +12,16 @@ impl FnGen<'_, '_, '_> {
         if let Some(result) = self.intl_fresh_service_call(call)? {
             return Ok(Some(result));
         }
-        let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
+        let Some(member) = unwrap(&call.callee).as_member_expression() else {
             return Ok(None);
         };
-        let Expression::Identifier(owner) = unwrap(&member.object) else {
+        let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
-        if owner.name != "Intl"
-            || self.symbol(owner).is_some()
-            || self.script_global(owner).is_some()
-        {
-            return Ok(None);
+        if name != "getCanonicalLocales" {
+            return unsupported(member.span(), &format!("Intl.{name}"));
         }
-        if member.property.name != "getCanonicalLocales" {
-            return unsupported(member.span, &format!("Intl.{}", member.property.name));
-        }
-        if self.intl_lookup_observable()
-            || member.optional
-            || iterators::has_spread(&call.arguments)
-        {
+        if self.intl_lookup_observable() || optional || iterators::has_spread(&call.arguments) {
             return unsupported(
                 call.span,
                 "Intl.getCanonicalLocales with an observable Intl lookup",
@@ -44,6 +35,52 @@ impl FnGen<'_, '_, '_> {
         Ok(Some(self.checked_object_op(format!(
             "dyn.intl.canonicalize_locales {locales}"
         ))))
+    }
+
+    fn intl_named_member<'a>(&self, member: &'a MemberExpression<'_>) -> Option<(&'a str, bool)> {
+        let (object, name, optional) = match member {
+            MemberExpression::StaticMemberExpression(member) => (
+                &member.object,
+                member.property.name.as_str(),
+                member.optional,
+            ),
+            MemberExpression::ComputedMemberExpression(member) => {
+                let Expression::StringLiteral(name) = unwrap(&member.expression) else {
+                    return None;
+                };
+                (&member.object, name.value.as_str()?, member.optional)
+            }
+            MemberExpression::PrivateFieldExpression(_) => return None,
+        };
+        let Expression::Identifier(owner) = unwrap(object) else {
+            return None;
+        };
+        if owner.name != "Intl"
+            || self.symbol(owner).is_some()
+            || self.script_global(owner).is_some()
+        {
+            return None;
+        }
+        Some((name, optional))
+    }
+
+    pub(super) fn intl_function_value(
+        &mut self,
+        member: &MemberExpression<'_>,
+    ) -> Result<Option<String>> {
+        let Some((name, optional)) = self.intl_named_member(member) else {
+            return Ok(None);
+        };
+        if name != "getCanonicalLocales" {
+            return unsupported(member.span(), &format!("Intl.{name}"));
+        }
+        if optional || self.intl_lookup_observable() {
+            return unsupported(
+                member.span(),
+                "Intl.getCanonicalLocales with an observable Intl lookup",
+            );
+        }
+        Ok(Some(self.op("dyn.intl.canonicalizer_value".to_owned())))
     }
 
     fn intl_lookup_observable(&self) -> bool {
