@@ -165,8 +165,8 @@ static bool cjs_describe_value(console_line *text, tsv value) {
   return true;
 }
 
-tsv tsllvm_rt_cjs_validate(tsv argument) {
-  if (is_str(argument) && as_str(argument)->len)
+static tsv cjs_validate_argument(tsv argument, bool resolve) {
+  if (is_str(argument) && (resolve || as_str(argument)->len))
     return argument;
   CONSOLE_LINE(message);
   if (is_str(argument)) {
@@ -175,12 +175,23 @@ tsv tsllvm_rt_cjs_validate(tsv argument) {
     return cjs_throw(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", &message,
                      TSV_UNDEFINED);
   }
-  put_cstr(&message, "The \"id\" argument must be of type string. Received ");
+  put_cstr(&message,
+           resolve
+               ? "The \"request\" argument must be of type string. Received "
+               : "The \"id\" argument must be of type string. Received ");
   if (!cjs_describe_value(&message, argument)) {
     dispose_line(&message);
     return TSV_EXCEPTION;
   }
   return cjs_throw(TYPE_ERROR, "ERR_INVALID_ARG_TYPE", &message, TSV_UNDEFINED);
+}
+
+tsv tsllvm_rt_cjs_validate(tsv argument) {
+  return cjs_validate_argument(argument, false);
+}
+
+tsv tsllvm_rt_cjs_validate_resolve(tsv argument) {
+  return cjs_validate_argument(argument, true);
 }
 
 tsv tsllvm_rt_cjs_missing(tsv parent, tsv request) {

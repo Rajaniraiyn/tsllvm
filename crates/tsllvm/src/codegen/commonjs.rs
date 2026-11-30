@@ -20,6 +20,7 @@ pub(super) fn emit_module_prototype(
     if !observable {
         return;
     }
+    commonjs_resolve::emit(out, graph, order, flow);
     let method = flow.add_functions(std::iter::once(1));
     flow.seed(Flow::Property(b"require".to_vec()), Fact::Function(method));
     flow.seed(Flow::Exception(method, None), Fact::Error);
@@ -157,6 +158,14 @@ impl Module<'_, '_> {
                 Flow::Global("cjs.require".into()),
                 open.value_flow(&require),
             );
+            let resolve = open.op(format!(
+                "dyn.closure @cjs.resolve, \"resolve\", \"function resolve() {{ [native code] }}\", 2, true ({module}) : (!dyn.value) -> !dyn.value"
+            ));
+            open.flow.connect(
+                Flow::Global("cjs.resolve".into()),
+                open.value_flow(&resolve),
+            );
+            open.define_data(&require, "resolve", &resolve);
             let cache = open.op("func.call @cjs.cache.get() : () -> !dyn.value".into());
             let main = open.op("dyn.global_ref @cjs.main".into());
             let main = open.op(format!("dyn.load {main}"));

@@ -29,6 +29,7 @@ mod commonjs;
 mod commonjs_cache;
 mod commonjs_interop;
 mod commonjs_json;
+mod commonjs_resolve;
 mod direct_calls;
 mod direct_eval;
 mod disposal;

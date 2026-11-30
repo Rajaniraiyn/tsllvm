@@ -177,6 +177,13 @@ export const programs: Program[] = [
     args: ["-x", "3", "-y", "4", "-n5", "-abc", "--beep=boop", "--no-ding", "foo", "bar", "baz"],
   },
   {
+    id: "minimist-package",
+    group: "Packages",
+    source: "minimist",
+    package: "minimist",
+    entry: "minimist-package.cjs",
+  },
+  {
     id: "json5-cli",
     group: "Packages",
     source: "json5",
