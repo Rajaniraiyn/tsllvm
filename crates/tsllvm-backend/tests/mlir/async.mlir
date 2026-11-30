@@ -11,12 +11,12 @@
 // SPLIT-DAG: dyn.frame.save
 // SPLIT-DAG: dyn.frame.restore
 // SPLIT-DAG: func.func private @{{.*}}.resume(
-// ABI-DAG: llvm.call @tsllvm_rt_async_install
+// ABI-DAG: llvm.call @tsllvm_rt_async_install({{.*}}) : () -> ()
 // ABI-DAG: llvm.call @tsllvm_rt_async_frame
-// ABI-DAG: llvm.call @tsllvm_rt_async_park
-// ABI-DAG: llvm.call @tsllvm_rt_async_drain
+// ABI-DAG: llvm.call @tsllvm_rt_async_park({{.*}}) : (!llvm.ptr, i64, i64) -> i64
+// ABI-DAG: llvm.call @tsllvm_rt_async_drain({{.*}}) : (i64) -> ()
 // GEN-DAG: llvm.call @tsllvm_rt_async_generator_create
-// GEN-DAG: llvm.call @tsllvm_rt_async_generator_frame_ref
+// GEN-DAG: llvm.call @tsllvm_rt_async_generator_frame_ref({{.*}}) : (i64) -> !llvm.ptr
 // GEN-DAG: llvm.call @tsllvm_rt_async_iterator_open
 // GEN-DAG: llvm.call @tsllvm_rt_async_iterator_next
 // GEN-DAG: llvm.call @tsllvm_rt_async_delegate
@@ -39,7 +39,7 @@
 // PRIVATE-NOT: tsllvm_rt_async_park
 // GUARD-DAG: llvm.call @tsllvm_rt_await_pristine
 // GUARD-DAG: llvm.call @tsllvm_rt_await_prepare
-// GUARD-DAG: llvm.call @tsllvm_rt_async_park
+// GUARD-DAG: llvm.call @tsllvm_rt_async_park({{.*}}) : (!llvm.ptr, i64, i64) -> i64
 
 // RUN: %tsllvm emit-mlir %e2e/async/async-block-declaration.js | FileCheck %s --check-prefix=BLOCK-DECL
 // BLOCK-DECL-LABEL: func.func @tsjs_main()

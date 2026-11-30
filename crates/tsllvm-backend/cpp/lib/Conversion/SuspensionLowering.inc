@@ -17,17 +17,6 @@ struct FrameCreateLowering : RtPattern<dyn::FrameCreateOp> {
   }
 };
 
-struct FrameRefLowering : RtPattern<dyn::FrameRefOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::FrameRefOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_frame_ref", rt.ptr(),
-                             {adaptor.getOwner()}));
-    return success();
-  }
-};
-
 struct FrameSaveLowering : RtPattern<dyn::FrameSaveOp> {
   using RtPattern::RtPattern;
 
@@ -72,17 +61,6 @@ struct FrameSuspendLowering : RtPattern<dyn::FrameSuspendOp> {
   }
 };
 
-struct NumberUnboxLowering : RtPattern<dyn::NumberUnboxOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::NumberUnboxOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_number_unbox",
-                             rw.getF64Type(), {adaptor.getNumber()}));
-    return success();
-  }
-};
-
 struct GeneratorFoldGuardLowering : RtPattern<dyn::GeneratorFoldGuardOp> {
   using RtPattern::RtPattern;
 
@@ -101,13 +79,17 @@ struct GeneratorFoldGuardLowering : RtPattern<dyn::GeneratorFoldGuardOp> {
 static void addSuspensionLowering(RewritePatternSet &patterns,
                                   const TypeConverter &converter,
                                   MLIRContext *ctx, Runtime &rt) {
-  patterns.add<FrameCreateLowering, FrameRefLowering, FrameSaveLowering,
-               FrameRestoreLowering, FrameSuspendLowering, NumberUnboxLowering,
-               GeneratorFoldGuardLowering>(converter, ctx, rt);
-  patterns.add<ObjectLowering<dyn::NumberBoxOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_number_box");
-  patterns.add<ObjectLowering<dyn::GeneratorFunctionOp>>(
+  patterns.add<FrameCreateLowering, FrameSaveLowering, FrameRestoreLowering,
+               FrameSuspendLowering, GeneratorFoldGuardLowering>(converter, ctx,
+                                                                 rt);
+  patterns.add<RuntimeCallLowering<dyn::FrameRefOp>>(converter, ctx, rt,
+                                                     "tsllvm_rt_frame_ref");
+  patterns.add<RuntimeCallLowering<dyn::NumberUnboxOp>>(
+      converter, ctx, rt, "tsllvm_rt_number_unbox");
+  patterns.add<RuntimeCallLowering<dyn::NumberBoxOp>>(converter, ctx, rt,
+                                                      "tsllvm_rt_number_box");
+  patterns.add<RuntimeCallLowering<dyn::GeneratorFunctionOp>>(
       converter, ctx, rt, "tsllvm_rt_generator_function");
-  patterns.add<ObjectLowering<dyn::DelegateStepOp>>(converter, ctx, rt,
-                                                    "tsllvm_rt_delegate_step");
+  patterns.add<RuntimeCallLowering<dyn::DelegateStepOp>>(
+      converter, ctx, rt, "tsllvm_rt_delegate_step");
 }

@@ -90,13 +90,13 @@ static void addArrayLowering(RewritePatternSet &patterns,
                              Runtime &rt) {
   patterns.add<ArrayMethodLowering, CallLowering<dyn::ArrayInvokeOp>>(converter,
                                                                       ctx, rt);
-  patterns.add<ObjectLowering<dyn::ArrayNewOp>>(converter, ctx, rt,
-                                                "tsllvm_rt_array_new");
-  patterns.add<ObjectLowering<dyn::ArrayConstructorOp>>(
+  patterns.add<RuntimeCallLowering<dyn::ArrayNewOp>>(converter, ctx, rt,
+                                                     "tsllvm_rt_array_new");
+  patterns.add<RuntimeCallLowering<dyn::ArrayConstructorOp>>(
       converter, ctx, rt, "tsllvm_rt_array_constructor");
-  patterns.add<ObjectLowering<dyn::ArrayAppendOp>>(converter, ctx, rt,
-                                                   "tsllvm_rt_array_append");
-  patterns.add<ObjectLowering<dyn::ArrayElideOp>>(converter, ctx, rt,
-                                                  "tsllvm_rt_array_elide");
+  patterns.add<RuntimeCallLowering<dyn::ArrayAppendOp>>(
+      converter, ctx, rt, "tsllvm_rt_array_append");
+  patterns.add<RuntimeCallLowering<dyn::ArrayElideOp>>(converter, ctx, rt,
+                                                       "tsllvm_rt_array_elide");
   patterns.add<ArraySpreadLowering>(converter, ctx, rt);
 }

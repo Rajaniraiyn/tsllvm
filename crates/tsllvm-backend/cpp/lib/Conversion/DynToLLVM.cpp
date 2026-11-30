@@ -473,6 +473,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
   }
 };
 
+#include "RuntimeCallLowering.inc"
 #include "ThrowSiteLowering.inc"
 
 #include "BigIntLowering.inc"
