@@ -86,6 +86,7 @@ pub(crate) struct Graph {
     resolution: Resolution,
     esm_components: Vec<Vec<ModuleId>>,
     esm_component_ids: Vec<usize>,
+    commonjs_loader_observable: bool,
 }
 
 #[derive(Debug)]
@@ -108,10 +109,6 @@ pub(crate) fn global_name(id: ModuleId, sym: SymbolId) -> String {
 
 pub(crate) fn default_name(id: ModuleId) -> String {
     format!("mod{id}.default")
-}
-
-pub(crate) fn commonjs_module(id: ModuleId) -> String {
-    format!("mod{id}.module")
 }
 
 pub(crate) fn commonjs_named(id: ModuleId, index: usize) -> String {
@@ -182,8 +179,13 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
         resolution: Resolution::new(),
         esm_components: Vec::new(),
         esm_component_ids: Vec::new(),
+        commonjs_loader_observable: false,
     };
     graph.load(file, text.to_owned(), None)?;
+    graph.commonjs_loader_observable = graph.modules.iter().any(|module| {
+        matches!(module, Module::Source(source) if source.kind.is_commonjs()
+            && (source.record.wrapper.loader_observable || source.record.references_eval))
+    });
     graph.find_esm_components();
     Ok(graph)
 }
@@ -639,6 +641,10 @@ impl Graph {
         &self.source(id).file.path
     }
 
+    pub(crate) fn commonjs_loader_observable(&self) -> bool {
+        self.commonjs_loader_observable
+    }
+
     pub(crate) fn cjs_names(&self, id: ModuleId) -> BTreeSet<String> {
         let mut names = BTreeSet::new();
         let mut next = id;
@@ -775,6 +781,9 @@ impl Graph {
     }
 
     pub(crate) fn require_target(&self, id: ModuleId, span: Span) -> Option<ModuleId> {
+        if self.commonjs_loader_observable {
+            return None;
+        }
         self.source(id)
             .record
             .requires
@@ -790,7 +799,7 @@ impl Graph {
         let mut requests: Vec<_> = self.source(id).record.requires.iter().collect();
         requests.sort_unstable_by_key(|(span, _)| **span);
         requests.into_iter().filter_map(|(&(start, end), request)| {
-            request.method.then_some((
+            (self.commonjs_loader_observable || request.method).then_some((
                 request.specifier.as_str(),
                 request.target,
                 Span::new(start, end),
