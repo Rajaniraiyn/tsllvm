@@ -1,5 +1,6 @@
 // RUN: tsllvm-opt %s --mem2reg --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=INT
 // RUN: tsllvm-opt %s --mem2reg '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s --check-prefix=BOXED
+// RUN: %tsllvm build %e2e/bindings/int32-loop-overflow.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SOURCE
 
 // INT-LABEL: llvm.func @overflow(
 // INT: llvm.br ^[[FAST:bb[0-9]+]]({{.*}} : i32, i32)
@@ -46,3 +47,14 @@ func.func @overflow() -> !dyn.value {
 ^exit:
   return %sum : !dyn.value
 }
+
+// SOURCE-LABEL: llvm.func @tsjs_positive_
+// SOURCE: llvm.intr.sadd.with.overflow
+// SOURCE: llvm.sitofp
+// SOURCE: llvm.fadd
+// SOURCE-LABEL: llvm.func @tsjs_negative_
+// SOURCE: llvm.intr.ssub.with.overflow
+// SOURCE-LABEL: llvm.func @tsjs_signedZero_
+// SOURCE-NOT: llvm.intr.sadd.with.overflow
+// SOURCE: llvm.fsub
+// SOURCE: llvm.fdiv
