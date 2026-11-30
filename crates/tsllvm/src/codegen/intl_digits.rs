@@ -48,6 +48,14 @@ impl IntlDigits {
     }
 
     pub(super) fn skeleton(&self, default_maximum: usize) -> Option<String> {
+        self.skeleton_with_default(Some(default_maximum))
+    }
+
+    pub(super) fn currency_skeleton(&self) -> Option<String> {
+        self.skeleton_with_default(None)
+    }
+
+    fn skeleton_with_default(&self, default_maximum: Option<usize>) -> Option<String> {
         let mut precision =
             if self.minimum_significant.is_some() || self.maximum_significant.is_some() {
                 let minimum = self.minimum_significant.unwrap_or(1);
@@ -57,20 +65,17 @@ impl IntlDigits {
                     "@".repeat(minimum),
                     "#".repeat(maximum.checked_sub(minimum)?)
                 )
+            } else if default_maximum.is_none()
+                && self.minimum_fraction.is_none()
+                && self.maximum_fraction.is_none()
+            {
+                "precision-currency-standard".to_owned()
             } else {
-                let minimum = self.minimum_fraction.unwrap_or(0);
+                let minimum = self.minimum_fraction.or(default_maximum.map(|_| 0))?;
                 let maximum = self
                     .maximum_fraction
-                    .unwrap_or(default_maximum.max(minimum));
-                if maximum == 0 && minimum == 0 {
-                    "precision-integer".to_owned()
-                } else {
-                    format!(
-                        ".{}{}",
-                        "0".repeat(minimum),
-                        "#".repeat(maximum.checked_sub(minimum)?)
-                    )
-                }
+                    .or_else(|| default_maximum.map(|d| d.max(minimum)))?;
+                fraction_skeleton(minimum, maximum)?
             };
         if self.hide_whole_fraction {
             precision.push_str("/w");
@@ -82,6 +87,17 @@ impl IntlDigits {
         }
         Some(precision)
     }
+}
+
+fn fraction_skeleton(minimum: usize, maximum: usize) -> Option<String> {
+    if maximum == 0 && minimum == 0 {
+        return Some("precision-integer".to_owned());
+    }
+    Some(format!(
+        ".{}{}",
+        "0".repeat(minimum),
+        "#".repeat(maximum.checked_sub(minimum)?)
+    ))
 }
 
 fn digit(value: &Expression<'_>, min: u8, max: u8) -> Option<usize> {
