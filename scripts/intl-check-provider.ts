@@ -22,6 +22,7 @@ try {
     "-DU_STATIC_IMPLEMENTATION", "-I", join(provider, "include"),
     "-I", join(ROOT, "runtime"), join(ROOT, "tests/intl/provider.c"),
     join(ROOT, "runtime/tsllvm_icu_number.c"), join(ROOT, "runtime/tsllvm_icu_date.c"),
+    join(ROOT, "runtime/tsllvm_icu_collator.c"),
     join(ROOT, "runtime/tsllvm_intl_locale_tag.c"), "-Wl,--gc-sections",
     join(library, "libicui18n.a"), join(library, "libicuuc.a"), data,
     "-lstdc++", "-lm", "-pthread", "-o", executable,
@@ -43,6 +44,14 @@ try {
       new Intl.DateTimeFormat("en-US", { ...date, timeZone: "UTC" }).format(-14830992000000),
       new Intl.DateTimeFormat("en-GB", { ...date, ...time, timeZone: "America/New_York" }).format(1710055800000),
     );
+  }
+  if (!bundle) {
+    const collator = new Intl.Collator("sv-SE", {
+      sensitivity: "base", numeric: true, ignorePunctuation: true,
+    });
+    for (const [left, right] of [["ä", "z"], ["fil-2", "fil 10"], ["Ä", "ä"], ["abc\0x", "abc\0y"]]) {
+      expected.push(String(Math.sign(collator.compare(left!, right!))));
+    }
   }
   const tags = [
     "en", "fr-Latn-FR", "es-419", "de-de-t-en-us", "en-u-ca-ca", "az-u-kf-upper-ca-islamicc",
