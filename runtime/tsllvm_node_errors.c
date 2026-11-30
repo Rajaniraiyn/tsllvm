@@ -64,6 +64,40 @@ static RT_COLD tsv node_invalid_type(const char *expected, tsv value) {
   return result;
 }
 
+static void node_group_digits(console_line *line, tsstr *text) {
+  uint32_t non_digits = text->units[0] == '-' ? 1 : 0;
+  for (uint32_t i = 0; i < text->len; ++i) {
+    if (i > non_digits && (text->len - i) % 3 == 0)
+      put_unit(line, '_');
+    put_unit(line, text->units[i]);
+  }
+}
+
+static void node_format_out_of_range(console_line *line, tsv value) {
+  if (is_num(value)) {
+    double number = to_d(value);
+    if (isfinite(number) && trunc(number) == number &&
+        fabs(number) > 4294967296.0)
+      node_group_digits(line, to_string(value));
+    else
+      put_number(line, number);
+    return;
+  }
+  if (is_bigint(value)) {
+    tsstr *digits = bigint_string(value, 10);
+    tsstr *limit =
+        ascii(digits->units[0] == '-' ? "-4294967296" : "4294967296");
+    if (digits->len > limit->len ||
+        (digits->len == limit->len && str_cmp(digits, limit) > 0))
+      node_group_digits(line, digits);
+    else
+      put_str(line, digits);
+    put_unit(line, 'n');
+    return;
+  }
+  put_inspect(line, value);
+}
+
 static RT_COLD tsv node_out_of_range(const char *name, const char *range,
                                      tsv value) {
   CONSOLE_LINE(line);
@@ -72,10 +106,7 @@ static RT_COLD tsv node_out_of_range(const char *name, const char *range,
   put_cstr(&line, "\" is out of range. It must be ");
   put_cstr(&line, range);
   put_cstr(&line, ". Received ");
-  if (is_num(value))
-    put_number(&line, to_d(value));
-  else
-    put_str(&line, diagnostic_value(value));
+  node_format_out_of_range(&line, value);
   tsv result = node_error("RangeError", "ERR_OUT_OF_RANGE", &line);
   dispose_line(&line);
   return result;
