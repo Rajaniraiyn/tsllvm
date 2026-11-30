@@ -196,15 +196,11 @@ static int32_t append_relative_part(void *opaque, int32_t part,
     return 0;
   }
   relative_parts_result *result = opaque;
-  tsv object = tsllvm_rt_object_new();
   tsstr *text = str_alloc((uint32_t)length);
   memcpy(text->units, units, (size_t)length * sizeof *units);
-  define(as_object(object), ascii("type"), from_str(ascii(names[part])),
-         DATA_PROPERTY);
-  define(as_object(object), ascii("value"), from_str(text), DATA_PROPERTY);
-  if (part != TSLLVM_REL_PART_LITERAL)
-    define(as_object(object), ascii("unit"), result->unit, DATA_PROPERTY);
-  return tsllvm_rt_array_append(result->array, object) != TSV_EXCEPTION;
+  return intl_append_part(result->array, names[part], from_str(text),
+                          part == TSLLVM_REL_PART_LITERAL ? TSV_UNDEFINED
+                                                          : result->unit);
 }
 
 static tsv relative_parts(intl_relative_parts_fn fixed,

@@ -257,6 +257,11 @@ Compound units need `grammaticalFeatures.res`, which adds 5,040 bytes to
 the full number profile. The full profile contains 10,630,384 bytes and the
 `en-US,de-DE` profile contains 1,336,976 bytes of ICU data.
 The C runtime shares mathematical-value coercion with the default decimal path.
+Immediate and private `formatToParts` calls pass the same mathematical
+value and formatter settings to ICU. A native span sweep partitions
+overlapping fields into ordered parts, including grouping inside integer
+fields and literal gaps. The runtime allocates only the returned array
+and its part objects.
 
 The optionless direct NumberFormat path also accepts dynamic locale lists.
 The number data object advertises its exact locale set separately from

@@ -8,6 +8,8 @@
 #include <unicode/uloc.h>
 #include <unicode/unumberformatter.h>
 
+static const char default_number_skeleton[] = ".### rounding-mode-half-up";
+
 tsllvm_icu_number_format *tsllvm_icu_number_open(const char *locale,
                                                  const char *skeleton) {
   if (!tsllvm_icu_init())
@@ -78,15 +80,13 @@ uint16_t *tsllvm_icu_number_decimal(const tsllvm_icu_number_format *format,
 
 uint16_t *tsllvm_icu_number_en_us(double value, const char *decimal,
                                   int32_t size, int32_t *length) {
-  return tsllvm_icu_number_with_skeleton_en_us(".### rounding-mode-half-up",
-                                               value, decimal, size, length);
+  return tsllvm_icu_number_with_skeleton_en_us(NULL, value, decimal, size,
+                                               length);
 }
 
-static uint16_t *format_at_locale(const char *locale, const char *skeleton,
-                                  double value, const char *decimal,
-                                  int32_t size, int32_t *length) {
-  tsllvm_icu_number_format *formatter =
-      tsllvm_icu_number_open(locale, skeleton);
+static uint16_t *format_number(tsllvm_icu_number_format *formatter,
+                               double value, const char *decimal, int32_t size,
+                               int32_t *length) {
   if (!formatter)
     return NULL;
   uint16_t *result =
@@ -96,16 +96,21 @@ static uint16_t *format_at_locale(const char *locale, const char *skeleton,
   return result;
 }
 
+tsllvm_icu_number_format *tsllvm_icu_number_open_en_us(const char *skeleton) {
+  return tsllvm_icu_number_open("en-US",
+                                skeleton ? skeleton : default_number_skeleton);
+}
+
 uint16_t *tsllvm_icu_number_with_skeleton_en_us(const char *skeleton,
                                                 double value,
                                                 const char *decimal,
                                                 int32_t size, int32_t *length) {
-  return format_at_locale("en-US", skeleton, value, decimal, size, length);
+  return format_number(tsllvm_icu_number_open_en_us(skeleton), value, decimal,
+                       size, length);
 }
 
-uint16_t *tsllvm_icu_number_at_locale(const char *locale, const char *skeleton,
-                                      double value, const char *decimal,
-                                      int32_t size, int32_t *length) {
+tsllvm_icu_number_format *
+tsllvm_icu_number_open_at_locale(const char *locale, const char *skeleton) {
   UErrorCode status = U_ZERO_ERROR;
   char id[ULOC_FULLNAME_CAPACITY];
   int32_t parsed = 0;
@@ -113,7 +118,7 @@ uint16_t *tsllvm_icu_number_at_locale(const char *locale, const char *skeleton,
   if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING ||
       (size_t)parsed != strlen(locale))
     return NULL;
-  const char *digits = skeleton ? skeleton : ".### rounding-mode-half-up";
+  const char *digits = skeleton ? skeleton : default_number_skeleton;
   char numbering_system[9];
   status = U_ZERO_ERROR;
   int32_t width = uloc_getKeywordValue(id, "numbers", numbering_system,
@@ -124,15 +129,22 @@ uint16_t *tsllvm_icu_number_at_locale(const char *locale, const char *skeleton,
   if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING)
     return NULL;
   if (width == 0)
-    return format_at_locale(id, digits, value, decimal, size, length);
+    return tsllvm_icu_number_open(id, digits);
   size_t capacity = strlen(digits) + sizeof " numbering-system/" + width;
   char *with_numbering_system = malloc(capacity);
   if (!with_numbering_system)
     return NULL;
   snprintf(with_numbering_system, capacity, "%s numbering-system/%s", digits,
            numbering_system);
-  uint16_t *result =
-      format_at_locale(id, with_numbering_system, value, decimal, size, length);
+  tsllvm_icu_number_format *result =
+      tsllvm_icu_number_open(id, with_numbering_system);
   free(with_numbering_system);
   return result;
+}
+
+uint16_t *tsllvm_icu_number_at_locale(const char *locale, const char *skeleton,
+                                      double value, const char *decimal,
+                                      int32_t size, int32_t *length) {
+  return format_number(tsllvm_icu_number_open_at_locale(locale, skeleton),
+                       value, decimal, size, length);
 }
