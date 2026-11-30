@@ -111,6 +111,23 @@ fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
           llvm.func @tsllvm_rt_intrinsic_pristine(i64) -> i32
           llvm.func @mutate()
           llvm.func @output(i32)
+          llvm.func @iterations() -> i32
+          llvm.func internal @invariant_loop(%limit: i32) -> i32
+              attributes {passthrough = ["noinline"]} {
+            %zero = llvm.mlir.constant(0 : i32) : i32
+            %one = llvm.mlir.constant(1 : i32) : i32
+            %id = llvm.mlir.constant(0 : i64) : i64
+            %run = llvm.icmp "ne" %limit, %zero : i32
+            llvm.cond_br %run, ^loop(%zero, %zero : i32, i32), ^exit(%zero : i32)
+          ^loop(%index: i32, %total: i32):
+            %guard = llvm.call @tsllvm_rt_intrinsic_pristine(%id) : (i64) -> i32
+            %sum = llvm.add %total, %guard : i32
+            %next = llvm.add %index, %one : i32
+            %again = llvm.icmp "ult" %next, %limit : i32
+            llvm.cond_br %again, ^loop(%next, %sum : i32, i32), ^exit(%sum : i32)
+          ^exit(%answer: i32):
+            llvm.return %answer : i32
+          }
           llvm.func @tsjs_main() {
             %id = llvm.mlir.constant(0 : i64) : i64
             %before = llvm.call @tsllvm_rt_intrinsic_pristine(%id) : (i64) -> i32
@@ -120,6 +137,9 @@ fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
             %twice = llvm.add %before, %same : i32
             %sum = llvm.add %twice, %after : i32
             llvm.call @output(%sum) : (i32) -> ()
+            %count = llvm.call @iterations() : () -> i32
+            %total = llvm.call @invariant_loop(%count) : (i32) -> i32
+            llvm.call @output(%total) : (i32) -> ()
             llvm.return
           }
         }"#,
@@ -136,7 +156,16 @@ fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
     )
     .unwrap();
     let ir = std::fs::read_to_string(path).unwrap();
-    let reads: Vec<_> = ir
+    let function = |name: &str| {
+        ir.split("define ")
+            .find(|part| part.lines().next().is_some_and(|line| line.contains(name)))
+            .unwrap_or_else(|| panic!("missing {name} in {ir}"))
+            .split("\n}")
+            .next()
+            .unwrap()
+    };
+    let main = function("@tsjs_main(");
+    let reads: Vec<_> = main
         .lines()
         .enumerate()
         .filter_map(|(i, line)| {
@@ -144,11 +173,16 @@ fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
         })
         .collect();
     assert_eq!(reads.len(), 2, "{ir}");
-    let mutation = ir
+    let mutation = main
         .lines()
         .position(|line| line.contains("call void @mutate("))
         .unwrap();
     assert!(reads[0] < mutation && mutation < reads[1], "{ir}");
+    let loop_body = function("@invariant_loop(");
+    let guard = loop_body.find("@tsllvm_rt_intrinsic_pristine(").unwrap();
+    if let Some(first_phi) = loop_body.find("phi i32") {
+        assert!(guard < first_phi, "{loop_body}");
+    }
 }
 
 #[test]
