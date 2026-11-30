@@ -44,6 +44,18 @@ struct ValueFacts {
   }
 };
 
+static Type nativeStorageType(MLIRContext *ctx, const ValueFacts &proof) {
+  using Kind = ValueFacts::Kind;
+  if (proof.is(Kind::Number))
+    return proof.range ? Type(IntegerType::get(ctx, 32))
+                       : Type(Float64Type::get(ctx));
+  if (proof.is(Kind::Boolean))
+    return IntegerType::get(ctx, 1);
+  if (proof.is(Kind::String))
+    return LLVM::LLVMPointerType::get(ctx);
+  return {};
+}
+
 std::optional<int32_t> exactInt32(double value) {
   if (value >= INT32_MIN && value <= INT32_MAX && std::trunc(value) == value &&
       !(value == 0 && std::signbit(value)))
@@ -195,6 +207,16 @@ private:
       if (auto value = exactInt32(number.getValueAttr().getValueAsDouble()))
         return {ordinary, Kind::Number, {{*value, *value}}};
       return {ordinary, Kind::Number};
+    }
+    if (auto box = dyn_cast<dyn::BoxScalarOp>(op)) {
+      Type type = box.getValue().getType();
+      if (type.isInteger(32))
+        return {ordinary, Kind::Number, {{INT32_MIN, INT32_MAX}}};
+      if (type.isF64())
+        return {ordinary, Kind::Number};
+      if (type.isInteger(1))
+        return {ordinary, Kind::Boolean};
+      return {ordinary, Kind::String};
     }
     if (isa<dyn::HoleOp>(op))
       return {ValueFacts::Hole};

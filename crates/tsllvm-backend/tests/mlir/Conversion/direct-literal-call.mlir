@@ -12,4 +12,4 @@
 // CHECK-LABEL: func.func @tsjs_closureWithCapture_{{[0-9]+}}(
 // CHECK-NOT: dyn.closure
 // CHECK: func.call @tsjs_closure.5({{.*}}) : (!dyn.ref) -> !dyn.value
-// CHECK-LABEL: func.func @tsjs_closure.5(%capture0: !dyn.ref)
+// CHECK-LABEL: func.func private @tsjs_closure.5(%capture0: !dyn.ref)

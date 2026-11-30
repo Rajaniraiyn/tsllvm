@@ -44,17 +44,7 @@ public:
           return {};
         joined = ValueFacts::join(joined, value);
       }
-      using Kind = ValueFacts::Kind;
-      if (joined.is(Kind::Number)) {
-        if (joined.range)
-          return IntegerType::get(ctx, 32);
-        return Float64Type::get(ctx);
-      }
-      if (joined.is(Kind::Boolean))
-        return IntegerType::get(ctx, 1);
-      if (joined.is(Kind::String))
-        return LLVM::LLVMPointerType::get(ctx);
-      return {};
+      return nativeStorageType(ctx, joined);
     };
 
     llvm::DenseMap<const BindingSlots::Slot *, Type> cellTypes;

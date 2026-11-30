@@ -6,7 +6,7 @@
 // CHECK-NOT: dyn.closure @tsjs_closure.3.entry
 // CHECK: dyn.store {{.*}}, %[[CELL]]
 // CHECK: func.call @tsjs_closure.3(%[[CELL]], {{.*}}) : (!dyn.ref, !dyn.value) -> !dyn.value
-// CHECK-LABEL: func.func @tsjs_closure.3(%capture0: !dyn.ref,
+// CHECK-LABEL: func.func private @tsjs_closure.3(%capture0: !dyn.ref,
 // CHECK-NOT: dyn.capture
 // CHECK: dyn.closure @tsjs_closure.4.entry{{.*}}(%capture0)
 // CHECK-LABEL: func.func @tsjs_closure.4(%self: !dyn.value)

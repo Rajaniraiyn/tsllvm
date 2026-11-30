@@ -6,7 +6,8 @@ public:
                  const NativeStorage &storage)
       : builder(ctx), facts(facts), storage(storage) {}
 
-  void rewrite(ModuleOp module) {
+  void rewrite(ModuleOp module, ArrayRef<dyn::UnboxScalarOp> nativeCalls) {
+    llvm::append_range(pendingUnboxes, nativeCalls);
     module.walk([&](func::FuncOp fn) {
       for (Block &block : fn.getBody()) {
         if (block.isEntryBlock() ||
@@ -130,6 +131,8 @@ private:
   Value unbox(Value value, Type type) {
     if (Value scalar = native.lookup(value))
       return convertScalar(scalar, type);
+    if (auto box = value.getDefiningOp<dyn::BoxScalarOp>())
+      return convertScalar(box.getValue(), type);
     OpBuilder::InsertionGuard guard(builder);
     Operation *op = value.getDefiningOp();
     if (auto number = dyn_cast_or_null<dyn::NumberOp>(op);
@@ -208,6 +211,10 @@ private:
   void rewriteOperation(Operation *op) {
     builder.setInsertionPoint(op);
     Location loc = op->getLoc();
+    if (isa<dyn::BoxScalarOp>(op)) {
+      constants.push_back(op);
+      return;
+    }
     if (Type type = storage.get(op)) {
       if (auto cell = dyn_cast<dyn::CellOp>(op)) {
         Value initial = unbox(cell.getInitial(), type);

@@ -372,7 +372,11 @@ impl Module<'_, '_> {
         } else {
             &info.symbol
         };
-        let header = format!("func.func @{symbol}({}){result} {{\n", signature.join(", "));
+        let visibility = if direct_literal { "private " } else { "" };
+        let header = format!(
+            "func.func {visibility}@{symbol}({}){result} {{\n",
+            signature.join(", ")
+        );
 
         let number_entry = g.emit_hinted_number_entry(&params);
         let drives_dispatcher = is_main
