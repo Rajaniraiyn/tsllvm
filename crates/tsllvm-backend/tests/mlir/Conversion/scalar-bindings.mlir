@@ -1,6 +1,6 @@
 // RUN: tsllvm-opt %s --mem2reg --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=TYPED
 // RUN: tsllvm-opt %s --mem2reg '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s --check-prefix=BOXED
-// RUN: %tsllvm build %e2e/scalar-bindings.js --emit=mlir-llvm -o - -C value-encoding=jsc | FileCheck %s --check-prefix=JSC
+// RUN: %tsllvm build %e2e/bindings/scalar-bindings.js --emit=mlir-llvm -o - -C value-encoding=jsc | FileCheck %s --check-prefix=JSC
 
 // TYPED-LABEL: llvm.func @loop(
 // TYPED-NOT: llvm.bitcast
