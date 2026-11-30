@@ -103,3 +103,24 @@ uint16_t *tsllvm_icu_date_format_value(const tsllvm_icu_date_format *format,
   *length = written;
   return output;
 }
+
+int32_t tsllvm_icu_date_prime_default_zone(void) {
+  if (!tsllvm_icu_init())
+    return 0;
+  UErrorCode status = U_ZERO_ERROR;
+  // Prime ICU's cached default TimeZone. Its ID alone cannot recreate custom
+  // POSIX zones, so the formatter must use the actual cached zone.
+  ucal_getDefaultTimeZone(NULL, 0, &status);
+  return U_SUCCESS(status) || status == U_BUFFER_OVERFLOW_ERROR;
+}
+
+uint16_t *tsllvm_icu_date_en_us(double milliseconds, int32_t *length) {
+  const uint16_t skeleton[] = {'y', 'M', 'd'};
+  tsllvm_icu_date_format *format =
+      tsllvm_icu_date_open("en_US", "en_US", NULL, 0, skeleton, 3);
+  if (!format)
+    return NULL;
+  uint16_t *result = tsllvm_icu_date_format_value(format, milliseconds, length);
+  tsllvm_icu_date_close(format);
+  return result;
+}

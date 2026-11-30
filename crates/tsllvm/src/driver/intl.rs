@@ -7,12 +7,23 @@ pub(super) fn link(
     opts: &BuildOptions,
     requirements: NativeRequirements,
 ) -> Result<(), String> {
-    let (construct, service) = match (requirements.intl_number, requirements.intl_collator) {
-        (true, true) => ("Intl.NumberFormat and Intl.Collator", "number,collator"),
-        (true, false) => ("Intl.NumberFormat", "number"),
-        (false, true) => ("Intl.Collator", "collator"),
-        (false, false) if requirements.intl_locale => ("Intl.getCanonicalLocales", "locale"),
-        (false, false) => return Ok(()),
+    let services = [
+        (requirements.intl_number, "number", "Intl.NumberFormat"),
+        (requirements.intl_date, "date", "Intl.DateTimeFormat"),
+        (requirements.intl_collator, "collator", "Intl.Collator"),
+    ];
+    let (services, names): (Vec<_>, Vec<_>) = services
+        .into_iter()
+        .filter(|(required, _, _)| *required)
+        .map(|(_, service, name)| (service, name))
+        .unzip();
+    if services.is_empty() && !requirements.intl_locale {
+        return Ok(());
+    }
+    let construct = if names.is_empty() {
+        "Intl.getCanonicalLocales".to_owned()
+    } else {
+        names.join(", ")
     };
     if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
         || opts
@@ -35,7 +46,7 @@ pub(super) fn link(
         }
     };
     let mut inputs = vec![provider.join("lib/libtsllvmicu.a")];
-    if service != "locale" {
+    if !services.is_empty() {
         let profile = opts.intl_locales.as_deref().unwrap_or("en-US");
         if profile != "all"
             && !profile
@@ -51,7 +62,7 @@ pub(super) fn link(
         inputs.push(
             provider
                 .join("lib")
-                .join(service)
+                .join(services.join(","))
                 .join(profile)
                 .join("icudt78.o"),
         );

@@ -113,7 +113,11 @@ Direct default NumberFormat expressions such as
 after creating its parent directory. Pass `-C intl-locales=all` to use
 the full NumberFormat package at `lib/number/all/icudt78.o`, or supply a
 prepared profile named by the comma-separated locale list. The direct
-en-US path requires en-US in a restricted profile.
+en-US path requires en-US in a restricted profile. DateTimeFormat and
+Collator use analogous `date` and `collator` directories. A program with
+multiple services uses their comma-separated directory in the order
+`number,date,collator`. Pass the same service list to `intl:service-data`
+to prepare the union data object.
 
 Differential fixtures can set `// difftest: locale en_US.UTF-8 ja_JP.UTF-8`
 to run Node and the generated executable under each listed `LC_ALL` value.

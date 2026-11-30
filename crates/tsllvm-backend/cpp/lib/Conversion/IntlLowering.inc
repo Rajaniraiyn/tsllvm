@@ -43,3 +43,31 @@ struct IntlCollatorEnUSLowering : RtPattern<dyn::IntlCollatorEnUSOp> {
     return success();
   }
 };
+
+struct IntlDatePrepareLowering : RtPattern<dyn::IntlDatePrepareOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDatePrepareOp op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto prepare =
+        rt.declare(rw, "tsllvm_icu_date_prime_default_zone", rt.i32(), {});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), prepare);
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_prepare",
+                             rt.i64(), {provider}));
+    return success();
+  }
+};
+
+struct IntlDateEnUSLowering : RtPattern<dyn::IntlDateEnUSOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDateEnUSOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto format = rt.declare(rw, "tsllvm_icu_date_en_us", rt.ptr(),
+                             {rw.getF64Type(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_en_us",
+                             rt.i64(), {provider, adaptor.getValue()}));
+    return success();
+  }
+};

@@ -194,6 +194,25 @@ default because this expression cannot observe other available locales.
 profile. The number data includes canonicalization resources, so a
 program calling both direct entries links one common-data object.
 
+## Direct default DateTimeFormat and Collator expressions
+
+The fresh-service lookup proof also covers immediate default en-US
+DateTimeFormat and Collator calls. DateTimeFormat initializes the cached ICU
+host zone at the constructor's position, before the format arguments run.
+The formatter uses the ICU default TimeZone directly so ICU retains the raw
+offset for custom POSIX zones. JavaScript currently has no compiled
+`process.env` access. Supporting Node's `TZ` mutation also requires exposing
+its zone redetection and retaining the captured zone on each formatter.
+Date formatting reuses TimeClip and the realtime clock from the Date runtime.
+Collator converts its two arguments to strings in order and compares
+length-delimited UTF-16.
+[Node DateTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-date-time-format.cc) ·
+[Node environment updates](https://github.com/nodejs/node/blob/v26.13.1/src/node_env_var.cc)
+
+The driver selects one data object containing every needed service's
+resources for the requested locale profile. A single-service program uses
+its standalone object. Canonicalization uses locale aliases in these bundles.
+
 ## Runtime and implementation order
 
 Keep service adapters in runtime C. Use the shared object layout, brand
@@ -231,9 +250,3 @@ retention. Check both runtime-link modes and value encodings in CI. Check an
 unrelated executable for an absent ICU dependency and measure incremental
 linked size for each service and profile. Report the affected Test262
 directories and corpus blockers per implementation PR.
-The same fresh-service lookup proof covers immediate default en-US Collator
-comparison. Both arguments follow JavaScript string coercion in order.
-NumberFormat and Collator share one data object when both survive reachability.
-That object contains the union of the two services' resources for the requested
-profile. The compiler selects the standalone service object for single-service
-programs.
