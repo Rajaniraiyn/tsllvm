@@ -179,7 +179,7 @@ impl Module<'_, '_> {
 
     pub(super) fn eval_binding_candidate(&self, symbol: SymbolId, depth: usize) -> bool {
         if matches!(
-            self.borrowed_sources.get(&symbol),
+            self.dynamic_sources.get(&symbol),
             Some(dynamic_calls::Candidate::Eval)
         ) {
             return true;
