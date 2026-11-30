@@ -1,88 +1,78 @@
 # Test262 execution gaps
 
-[Full Test262 execution run 46450690458](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458)
-tested compiler `cd6525652258` at `-O2` against Test262 `4e4505c343d6`.
-All 32 JSON partitions are represented. The newer
-[run 46457477700](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46457477700)
-was canceled before uploading any execution reports.
+[Full Test262 execution run 46479523138](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46479523138)
+tested compiler `5f3402799621` at `-O2` against Test262 `4e4505c343d6`.
+All 32 JSON partitions are represented.
+The preceding [full run 46450690458](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458)
+recorded 67,053 passes. The same execution variants recorded 3,260
+new passes and 4 lost passes. This change includes all intervening
+merges.
 
-| Outcome | Variants |
-| --- | ---: |
-| Pass | 67,053 |
-| Compile unsupported | 21,656 |
-| Other failures | 5,982 |
-| Crash | 1 |
-| Timeout | 11 |
-| **Total** | **94,703** |
+| Outcome | Previous | Current |
+| --- | ---: | ---: |
+| Pass | 67,053 | 70,309 |
+| Compile unsupported | 21,656 | 20,795 |
+| Other failures | 5,982 | 3,584 |
+| Crash | 1 | 1 |
+| Timeout | 11 | 14 |
+| **Total** | **94,703** | **94,703** |
 
-Counts describe the **first blocker** for each execution variant.
-A repair can expose a later one. The archived reports preserve exact
-unsupported message totals and identify the unsupported variants in their
-timing records. They lack the mapping from individual variants to messages
-and truncate other failure details at 500 characters. Runtime classifications
-use the first observed
-failure and source evidence where available. Generic assertion, exception
-and exit buckets require more evidence to name a root cause. They remain
-in the accounting.
+Counts describe the first reported blocker for each variant. Unsupported
+diagnostics include exact messages and variant IDs. Runtime failure
+details are capped at 500 characters. Generic runtime rows record the first
+reported behavior and require source tracing to establish their root cause.
+A fix can expose a later blocker.
 
-## Highest-count shared fixes
+## What changed
 
-| First blocker | Variants | Shared implementation seam |
-| --- | ---: | --- |
-| Temporal global unsupported | 13,402 | Native Temporal calendar, time-zone and object contracts |
-| String code point and code unit construction | 994 | Native String static methods and checked UTF-16 construction |
-| Explicit resource management syntax and globals | 812 | Dispose stacks and completion handling |
-| Atomics global unsupported | 782 | Integer-indexed access and native memory ordering |
-| Legacy block function declaration rejected | 476 | Annex B declaration instantiation and lexical/var slots |
-| URI globals unsupported | 342 | Shared UTF-16 validation and percent-encoded UTF-8 conversion |
-| `with` unsupported | 340 | Object environment lookup and receiver selection |
-| Tagged templates unsupported | 225 | Per-site template object identity and normal call lowering |
+The missing String construction, URI globals, and SuppressedError blockers
+from the previous report disappeared. The `$262` detachment harness and
+private method-name blockers also cleared after independent changes.
+All 906 previously identified Unicode RegExp fixture failures now pass.
+[String construction](https://github.com/Rajaniraiyn/tsllvm/pull/288),
+[URI globals](https://github.com/Rajaniraiyn/tsllvm/pull/296),
+[SuppressedError](https://github.com/Rajaniraiyn/tsllvm/pull/291),
+[detachment hook](https://github.com/Rajaniraiyn/tsllvm/pull/230),
+[private method names](https://github.com/Rajaniraiyn/tsllvm/pull/123).
 
-Native String construction has 906 failures observed as an undefined
-`.apply` receiver while building Unicode RegExp fixtures and 88 explicitly
-reporting missing `String.fromCharCode`. The pinned harness calls
-`String.fromCodePoint.apply` before the matcher runs.
-[Fixture](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/RegExp/property-escapes/generated/General_Category_-_Currency_Symbol.js),
-[harness](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/harness/regExpUtils.js).
+The four lost passes are Date daylight-saving offset cache cases. The
+`1-of-8:strict`, `2-of-8:strict`, `5-of-8:sloppy`, and `8-of-8:sloppy`
+variants hit the five-second execution timeout. The reports contain no
+semantic mismatch for them.
 
-The runtime count also includes 540 failures with a missing `$262`
-binding in detach or transfer tests. [PR #230](https://github.com/Rajaniraiyn/tsllvm/pull/230)
-added the detachment hook after this snapshot. Re-measure this group before
-assigning it to runtime work.
+The resizable-buffer exemplar fails in fixture setup. The pinned harness
+catches a failure while constructing subclasses from dynamically assembled
+Function bodies, then appends the returned values to its constructor list.
+Treat this as the strongest lead for the `BYTES_PER_ELEMENT` signature while
+checking other paths before changing binary-data semantics.
+[Pinned resizable-buffer harness](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/harness/resizableArrayBufferUtils.js).
 
-The resizable-buffer exemplar reads `BYTES_PER_ELEMENT` from an undefined
-constructor. Its harness catches a failure while creating subclasses with a
-dynamically assembled Function body, then adds the returned values to the
-constructor list. Check this path against the current dynamic-source profile
-before changing binary-data semantics.
-[Pinned harness](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/harness/resizableArrayBufferUtils.js).
+The SpiderMonkey TypedArray harness publishes constructor lists through
+script `this`. The front end compiles the subsequent free identifier as an
+unbound name even though the script can observe the realm.
+[Pinned TypedArray harness](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/harness/sm/non262-TypedArray-shell.js),
+[global lookup change](https://github.com/Rajaniraiyn/tsllvm/pull/357).
 
-The compound-assignment tests expect object keys to be coerced once. The
-pinned Node v26.13.1 oracle coerces an object key twice in a direct
-`target[key] += 1` probe. These 30 variants expose a difference between the
-oracle and the pinned Test262 expectation.
+The compound-assignment tests expect a single object-key coercion. The
+pinned Node v26.13.1 oracle coerces the key twice in a direct
+`target[key] += 1` probe. Fixing this bucket requires an oracle decision.
 [Pinned Test262 example](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/expressions/compound-assignment/left-hand-side-property-reference-topropertykey-once-mod.js).
 
 ## Compile blockers by diagnostic
 
-| Diagnostic | Variants |
+| First reported blocker | Variants |
 | --- | ---: |
 | the global `Temporal` | 13,402 |
 | the global `Atomics` | 782 |
-| function declarations inside blocks | 476 |
+| function declarations inside blocks | 486 |
 | with | 340 |
-| `using` declarations | 249 |
-| the global `AsyncDisposableStack` | 236 |
+| `using` declarations | 261 |
+| the global `AsyncDisposableStack` | 238 |
 | tagged templates | 225 |
-| assignment to an undeclared variable | 201 |
-| the global `DisposableStack` | 196 |
+| assignment to an undeclared variable | 200 |
+| the global `DisposableStack` | 198 |
 | import attributes or phased imports | 131 |
-| the global `decodeURI` | 116 |
-| the global `SuppressedError` | 114 |
-| the global `decodeURIComponent` | 110 |
 | optional chaining | 106 |
-| the global `encodeURI` | 58 |
-| the global `encodeURIComponent` | 58 |
 | the global `unescape` | 36 |
 | the global `escape` | 30 |
 | ambient or decorated classes | 26 |
@@ -98,75 +88,76 @@ oracle and the pinned Test262 expectation.
 
 ## Runtime and other failures by first reported behavior
 
-| First behavior or confirmed blocker | Variants |
+| First reported blocker | Variants |
 | --- | ---: |
-| Missing String.fromCodePoint in Unicode string fixture construction | 906 |
-| Snapshot predates the Test262 ArrayBuffer detachment hook | 540 |
-| Other assertion at first observable difference | 529 |
-| Unexpected nullish property access or object coercion | 326 |
-| Resizable typed-array fixture reads BYTES_PER_ELEMENT from undefined | 278 |
-| Wrong thrown value or error type | 276 |
-| Test262 host binding missing, requested hook unconfirmed | 223 |
-| Expected exception absent | 210 |
-| Missing Array.fromAsync | 160 |
-| Unexpected non-callable or non-constructable value | 151 |
-| Missing Annex B HTML String methods | 138 |
-| Unexpected unbound identifier | 106 |
-| Missing String.fromCharCode | 88 |
-| Missing immutable ArrayBuffer creation methods | 72 |
-| Missing Promise.allKeyed | 72 |
-| Missing Iterator.zipKeyed | 70 |
-| Missing Promise.allSettledKeyed | 68 |
-| Missing Iterator.prototype.windows | 58 |
-| Missing Iterator.prototype.chunks | 56 |
-| Missing Iterator.zip | 54 |
-| Missing Array.prototype.toSpliced | 52 |
-| Other first observable runtime difference | 49 |
-| Missing Iterator.prototype.includes | 48 |
+| Other assertion at first observable difference | 421 |
+| Resizable typed-array fixture reads BYTES_PER_ELEMENT from undefined | 344 |
+| Wrong thrown value or error type | 167 |
+| Missing Annex B HTML String methods | 164 |
+| Missing Array.fromAsync | 164 |
+| Expected exception absent | 142 |
+| Unexpected non-callable or non-constructable value | 99 |
+| Unexpected nullish property access or object coercion | 90 |
+| Other first observable runtime difference | 86 |
+| Unexpected unbound identifier | 64 |
+| SpiderMonkey TypedArray harness globals published through script this | 60 |
+| Missing Array.prototype.copyWithin | 50 |
 | Unhandled Promise rejection before test completion | 48 |
-| Missing Array.prototype.copyWithin | 46 |
-| Missing Object.fromEntries | 36 |
-| Private method name missing its private identifier | 36 |
-| Missing RegExp.escape | 32 |
+| Missing Object.fromEntries | 40 |
+| Missing RegExp.escape | 40 |
+| Missing String.raw | 32 |
 | Compound assignment key coercion differs between Test262 and Node | 30 |
-| Missing Array.prototype.with | 30 |
-| Missing String.raw | 28 |
-| Missing Array.prototype.toReversed | 26 |
 | Other compiler diagnostic | 26 |
 | Runner misses thrown Test262Error instances formatted as objects | 26 |
-| Missing Iterator.prototype.join | 20 |
-| Missing Object.prototype.__lookupGetter__ | 18 |
-| Missing Object.prototype.__lookupSetter__ | 18 |
-| Missing Math.sumPrecise | 14 |
-| Missing Object.prototype.__defineGetter__ | 14 |
-| Missing Object.prototype.__defineSetter__ | 14 |
-| Missing Error.isError | 10 |
-| Missing String.prototype.isWellFormed | 10 |
-| Missing String.prototype.toWellFormed | 10 |
-| Unresolved runtime timeout | 9 |
-| Synchronous throw where an asynchronous rejection is expected | 8 |
+| Missing Promise.try | 24 |
+| Missing Object.prototype.__lookupGetter__ | 22 |
+| Missing Object.prototype.__lookupSetter__ | 22 |
+| Missing Error.isError | 20 |
+| Missing Math.sumPrecise | 18 |
+| Missing Object.prototype.__defineGetter__ | 18 |
+| Missing Object.prototype.__defineSetter__ | 18 |
+| Missing Date.prototype.toTemporalInstant | 16 |
+| Missing String.prototype.isWellFormed | 14 |
+| Missing String.prototype.toWellFormed | 14 |
+| Unresolved runtime timeout | 12 |
 | Harness async flag handshake | 6 |
 | Runtime negative returns the wrong completion | 3 |
+| Missing AsyncDisposableStack | 2 |
+| Missing DisposableStack | 2 |
 | Unresolved compile timeout | 2 |
 | Module resolution negative reaches execution | 1 |
 | Unresolved runtime crash | 1 |
 
+## Features absent in Node v26.13.1
+
+These Test262 cases exercise APIs the pinned differential oracle does not
+expose. The rows still count toward the suite totals.
+
+| First reported blocker | Variants |
+| --- | ---: |
+| Missing immutable ArrayBuffer creation methods | 106 |
+| Missing Promise.allKeyed | 80 |
+| Missing Iterator.zipKeyed | 76 |
+| Missing Promise.allSettledKeyed | 76 |
+| Missing Iterator.prototype.windows | 64 |
+| Missing Iterator.prototype.chunks | 62 |
+| Missing Iterator.zip | 60 |
+| Missing Iterator.prototype.includes | 54 |
+| Missing Iterator.prototype.join | 24 |
+
 ## Excluded ownership areas
 
-Counts use the diagnostic or first observed behavior. They cover exclusions
-that can be identified from the report. A generic failure may need a source
-trace to establish ownership.
-
-| Area | Variants |
+| First reported blocker | Variants |
 | --- | ---: |
 | Intl | 2,840 |
-| Async modules | 1,389 |
-| Dynamic RegExp and constructor diagnostics | 554 |
-| Realm host and ShadowRealm | 479 |
-| Dynamic Function and eval | 316 |
-| Error.stack | 64 |
+| Async modules | 1,140 |
+| Dynamic Function and eval | 477 |
+| Dynamic RegExp | 284 |
+| Realm host and ShadowRealm | 118 |
+| Error.stack | 100 |
 | CommonJS | 5 |
 
-The tables account for 22,003 in-scope or unassigned variants and
-5,647 identifiable exclusions. Refresh from all 32 shards after each
-merge batch and compare first-blocker counts before attributing pass gains.
+The tables account for 18,828 in-scope or unassigned variants, 602 variants
+covering features absent in the oracle, and 4,964 identifiable ownership
+exclusions. The next full run should use the same pinned Test262 revision
+to compare variant IDs and first blockers after the next merge batch.
