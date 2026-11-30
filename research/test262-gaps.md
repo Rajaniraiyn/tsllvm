@@ -16,10 +16,11 @@ was canceled before uploading any execution reports.
 | **Total** | **94,703** |
 
 Counts describe the **first blocker** for each execution variant.
-A repair can expose a later one. The runner preserves exact unsupported
-message totals and per-variant details for other failures. It omits
-the variant IDs behind unsupported messages and truncates other failure
-details at 500 characters. Runtime classifications use the first observed
+A repair can expose a later one. The archived reports preserve exact
+unsupported message totals and identify the unsupported variants in their
+timing records. They lack the mapping from individual variants to messages
+and truncate other failure details at 500 characters. Runtime classifications
+use the first observed
 failure and source evidence where available. Generic assertion, exception
 and exit buckets require more evidence to name a root cause. They remain
 in the accounting.
@@ -159,16 +160,12 @@ trace to establish ownership.
 | Area | Variants |
 | --- | ---: |
 | Intl | 2,840 |
-| Async modules | 1,388 |
-| realm host and ShadowRealm | 479 |
-| RegExp constructor | 448 |
-| dynamic Function/eval | 224 |
-| Dynamic source | 92 |
-| dynamic RegExp | 82 |
+| Async modules | 1,389 |
+| Dynamic RegExp and constructor diagnostics | 554 |
+| Realm host and ShadowRealm | 479 |
+| Dynamic Function and eval | 316 |
 | Error.stack | 64 |
-| Dynamic RegExp | 24 |
 | CommonJS | 5 |
-| async modules | 1 |
 
 The tables account for 22,003 in-scope or unassigned variants and
 5,647 identifiable exclusions. Refresh from all 32 shards after each
