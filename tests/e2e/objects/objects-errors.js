@@ -52,3 +52,6 @@ try { readOnly(); } catch (e) { console.log(e.name, e.message); }
 try { noMethod(); } catch (e) { console.log(e.name, e.message); }
 try { noConstructor(); } catch (e) { console.log(e.name, e.message); }
 try { 'test' in 3; } catch (e) { console.log(e.name, e.message); }
+try { null["\ud800"]; } catch (e) {
+  console.log(e instanceof TypeError, e.message.charCodeAt(e.message.length - 3));
+}

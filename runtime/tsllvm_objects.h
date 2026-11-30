@@ -898,6 +898,12 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
   return error_constructors[kind];
 }
 
+static RT_COLD tsv raise_error_message(unsigned kind, tsv message) {
+  tsllvm_rt_error_constructor(kind);
+  tsllvm_rt_raise(make_error(kind, message, TSV_UNDEFINED));
+  return TSV_EXCEPTION;
+}
+
 RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
                                    const char *msg, int64_t mlen) {
   unsigned index = ERROR;
@@ -1017,11 +1023,7 @@ static tsv property_type_error(tsv value, tsstr *key, const char *before,
     text = str_concat(text, key);
   if (text && key)
     text = str_concat(text, str_from_ascii("')", 2));
-  if (text) {
-    tsllvm_rt_error_constructor(TYPE_ERROR);
-    tsllvm_rt_raise(make_error(TYPE_ERROR, from_str(text), TSV_UNDEFINED));
-  }
-  return TSV_EXCEPTION;
+  return text ? raise_error_message(TYPE_ERROR, from_str(text)) : TSV_EXCEPTION;
 }
 
 static tsstr *ascii(const char *text) {
@@ -1064,9 +1066,7 @@ static tsv property_error(const tsstr *const *parts, size_t count) {
            labels[i]->len * sizeof *message->units);
     offset += labels[i]->len;
   }
-  tsllvm_rt_error_constructor(TYPE_ERROR);
-  tsllvm_rt_raise(make_error(TYPE_ERROR, from_str(message), TSV_UNDEFINED));
-  return TSV_EXCEPTION;
+  return raise_error_message(TYPE_ERROR, from_str(message));
 }
 
 #define PROPERTY_ERROR(...)                                                    \

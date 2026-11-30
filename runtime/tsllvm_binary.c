@@ -22,11 +22,8 @@ static tsv binary_range_value(const char *prefix, tsv value,
   tsstr *message = str_concat(ascii(prefix), diagnostic_value(value));
   if (message && suffix)
     message = str_concat(message, ascii(suffix));
-  if (message) {
-    tsllvm_rt_error_constructor(RANGE_ERROR);
-    tsllvm_rt_raise(make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED));
-  }
-  return TSV_EXCEPTION;
+  return message ? raise_error_message(RANGE_ERROR, from_str(message))
+                 : TSV_EXCEPTION;
 }
 
 static bool binary_index_valid(double integer) {

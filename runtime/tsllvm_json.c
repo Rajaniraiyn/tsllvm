@@ -31,10 +31,8 @@ static tsv json_finish(tsstr_builder *buffer) {
 
 static void json_error(unsigned kind, tsstr_builder *buffer) {
   tsv message = json_finish(buffer);
-  if (message != TSV_EXCEPTION) {
-    tsllvm_rt_error_constructor(kind);
-    tsllvm_rt_raise(make_error(kind, message, TSV_UNDEFINED));
-  }
+  if (message != TSV_EXCEPTION)
+    raise_error_message(kind, message);
 }
 
 typedef struct {

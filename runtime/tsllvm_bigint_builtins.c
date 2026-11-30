@@ -9,11 +9,8 @@ static tsv bigint_conversion_error(unsigned error, tsv value) {
              : " to a BigInt";
   tsstr *start = str_concat(ascii(prefix), text);
   tsstr *message = start ? str_concat(start, ascii(suffix)) : NULL;
-  if (!message)
-    return TSV_EXCEPTION;
-  tsllvm_rt_error_constructor(error);
-  tsllvm_rt_raise(make_error(error, from_str(message), TSV_UNDEFINED));
-  return TSV_EXCEPTION;
+  return message ? raise_error_message(error, from_str(message))
+                 : TSV_EXCEPTION;
 }
 
 static tsv bigint_convert(tsv value, bool allow_number) {

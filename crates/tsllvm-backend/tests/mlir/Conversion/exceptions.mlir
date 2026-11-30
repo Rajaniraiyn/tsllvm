@@ -1,4 +1,7 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
+// RUN: %tsllvm build %e2e/objects/objects-errors.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=BUILTIN
+// BUILTIN-DAG: llvm.call @tsllvm_rt_object_get({{.*}}) : (i64, i64, !llvm.ptr) -> i64
+// BUILTIN-DAG: llvm.call @tsllvm_rt_take_exception() : () -> i64
 
 // CHECK-LABEL: llvm.func @raise(
 // CHECK-SAME: %[[VALUE:.*]]: i64) -> i64
