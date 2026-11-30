@@ -1,15 +1,34 @@
 //! Collator attributes for unobservable literal constructor options.
 use super::*;
 
-pub(super) fn collator_options(options: &ObjectExpression<'_>) -> Option<u32> {
+pub(super) fn collator_options(options: &ObjectExpression<'_>) -> Option<(u32, Option<String>)> {
     let mut sensitivity = 0;
     let mut case_first = 0;
     let mut numeric = 0;
     let mut punctuation = 0;
+    let mut search = false;
+    let mut collation = None;
     for property in &options.properties {
         let (key, value) = super::intl::literal_option(property)?;
         match (key, value) {
-            ("usage", Expression::StringLiteral(value)) if value.value.as_str() == Some("sort") => {
+            ("usage", Expression::StringLiteral(value)) => {
+                search = match value.value.as_str()? {
+                    "sort" => false,
+                    "search" => true,
+                    _ => return None,
+                };
+            }
+            ("localeMatcher", Expression::StringLiteral(value))
+                if matches!(value.value.as_str()?, "lookup" | "best fit") => {}
+            ("collation", Expression::StringLiteral(value)) => {
+                let name = value.value.as_str()?;
+                if !name.split('-').all(|part| {
+                    (3..=8).contains(&part.len())
+                        && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                }) {
+                    return None;
+                }
+                collation = Some(name.to_ascii_lowercase());
             }
             ("sensitivity", Expression::StringLiteral(value)) => {
                 sensitivity = match value.value.as_str()? {
@@ -36,5 +55,6 @@ pub(super) fn collator_options(options: &ObjectExpression<'_>) -> Option<u32> {
         }
     }
     // Match the native provider's sensitivity, case-first, and switch fields.
-    Some(sensitivity | (case_first << 3) | (numeric << 5) | (punctuation << 7))
+    let flags = sensitivity | (case_first << 3) | (numeric << 5) | (punctuation << 7);
+    Some((flags | (u32::from(search) << 9), collation))
 }
