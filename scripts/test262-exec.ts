@@ -6,7 +6,7 @@ import { createReadStream, existsSync, globSync, mkdirSync, mkdtempSync, readFil
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, parseShard, pool, ROOT, run } from "./lib.ts";
+import { CPUS, parseShard, pool, ROOT, run, testRuntimeLink } from "./lib.ts";
 import { compileResult, programFor, runtimeResult, takeCompileTimings } from "./test262-exec-case.ts";
 import { type CaseResult, markdown, summarize } from "./test262-exec-report.ts";
 import { type Meta, parseMeta } from "./test262-meta.ts";
@@ -35,6 +35,7 @@ if (opts["update-baseline"] && (count !== 1 || partitions !== 1 || prefixes.leng
 
 const t0 = performance.now();
 const compiler = resolve(opts.tsllvm!);
+const runtimeLink = testRuntimeLink();
 const baselinePath = join(ROOT, "conformance/test262-exec.txt");
 const baseline = new Set(readFileSync(baselinePath, "utf8").split(/\r?\n/).filter((line) => line && !line.startsWith("#")));
 const outDir = join(ROOT, "out");
@@ -43,7 +44,7 @@ const revision = readFileSync(join(test262, ".revision"), "utf8").trim();
 const testDir = join(test262, "test");
 const allFiles = globSync("**/*", { cwd: testDir, withFileTypes: true }).filter((entry) => entry.isFile());
 const anchor = createHash("sha256").update(JSON.stringify([
-  "test262-exec-v2", revision, compiler, process.platform, process.arch,
+  "test262-exec-v2", revision, compiler, process.platform, process.arch, runtimeLink,
   process.env.TSLLVM_CC, process.env.PATH, process.env.LD_LIBRARY_PATH,
 ]));
 for await (const chunk of createReadStream(compiler)) anchor.update(chunk);
@@ -140,7 +141,11 @@ try {
         const goal = c.module ? [] : ["--script"];
         const start = process.hrtime.bigint();
         const flags = timing ? ["--time-phases"] : [];
-        const outcome = await run([compiler, "build", input, ...goal, opt, ...flags, "-o", built], { ...runOptions, timeoutMs: 30_000 });
+        const outcome = await run([compiler, "build", input, ...goal, opt, ...flags, "-o", built], {
+          ...runOptions,
+          timeoutMs: 30_000,
+          env: { ...process.env, TSLLVM_RUNTIME_LINK: runtimeLink },
+        });
         const compileNs = elapsedNs(start);
         compileMs = Math.round(compileNs / 1_000_000);
         if (timing) {

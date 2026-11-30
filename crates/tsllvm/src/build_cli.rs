@@ -1,12 +1,13 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
-use tsllvm::driver::{BuildOptions, BuildTimings, Emit, Kind, build_timed};
+use tsllvm::driver::{BuildOptions, BuildTimings, Emit, Kind, RuntimeLink, build_timed};
 use tsllvm_backend::OptLevel;
 
 const HELP: &str = "\
 usage: tsllvm build <file> [options]
   -o <path>              Output file, or base path for multiple artifacts
                          Use - for one non-executable artifact on stdout
+  --runtime-link <mode>  Runtime link mode: auto, bitcode, precompiled
   --script               Parse an ECMAScript script outside the Node module wrapper
   --kind exe|obj         Default output kind (exe)
   --emit=<kinds>         dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe
@@ -154,6 +155,10 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
     let mut input = None;
     let mut output = None;
     let mut opts = BuildOptions::default();
+    if let Some(mode) = std::env::var_os("TSLLVM_RUNTIME_LINK") {
+        opts.runtime_link =
+            runtime_link(mode.to_str().ok_or("TSLLVM_RUNTIME_LINK must be UTF-8")?)?;
+    }
     let mut time_phases = false;
     let mut iter = args.iter().enumerate();
     let mut program_args = &args[args.len()..];
@@ -225,6 +230,7 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
                 }
             }
             "--keep-temps" => opts.keep_temps = Some(PathBuf::from(value()?)),
+            "--runtime-link" => opts.runtime_link = runtime_link(value()?)?,
             "--script" if attached.is_none() => opts.script = true,
             "--target" => opts.target = Some(value()?.into()),
             "--sysroot" => opts.sysroot = Some(PathBuf::from(value()?)),
@@ -263,6 +269,15 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
         program_args,
         time_phases,
     })
+}
+
+fn runtime_link(mode: &str) -> Result<RuntimeLink, String> {
+    match mode {
+        "auto" => Ok(RuntimeLink::Auto),
+        "bitcode" => Ok(RuntimeLink::Bitcode),
+        "precompiled" => Ok(RuntimeLink::Precompiled),
+        other => Err(format!("unknown runtime link mode: {other}")),
+    }
 }
 
 fn codegen_option(opts: &mut BuildOptions, option: &str) -> Result<(), String> {

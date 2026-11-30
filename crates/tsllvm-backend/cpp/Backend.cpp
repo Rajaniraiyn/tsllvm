@@ -2,6 +2,7 @@
 // internalize everything except main, then optimize the program as one module.
 
 #include "BackendOptions.h"
+#include "RuntimeImport.h"
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
 #include "tsllvm/Dialect/Dyn/DynOps.h"
@@ -536,6 +537,14 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   timer.begin(timings ? &timings->runtimeLink : nullptr);
   llvm::GlobalVariable *featureFlag = nullptr;
   if (separateRuntime) {
+    if (opts.optLevel == 2) {
+      auto imported = tsllvm::importRuntime(*program, std::move(mod));
+      if (!imported)
+        return fail(error, "importing runtime bitcode failed: " +
+                               llvm::toString(imported.takeError()));
+      stage(opts,
+            std::to_string(*imported) + " runtime definitions for inlining");
+    }
     // The bitcode supplies the target ABI. The system linker resolves the
     // runtime declarations against the native object built for that ABI.
     mod = std::move(program);

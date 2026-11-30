@@ -4,7 +4,7 @@ import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { compare, nodeEnv, termination } from "./differential.ts";
 import { fuzzTimezone, generate, generateNegative, reduce, render, type Program } from "./fuzz-program.ts";
-import { ROOT, run } from "./lib.ts";
+import { ROOT, run, testRuntimeLink } from "./lib.ts";
 
 const { values } = parseArgs({
   options: {
@@ -43,6 +43,7 @@ const source = join(dir, "input.js");
 const executable = join(dir, "input");
 const env = { ...nodeEnv, TZ: fuzzTimezone, TSLLVM_HINTS: "off" };
 const compiler = resolve(values.tsllvm!);
+const runtimeLink = testRuntimeLink();
 const maxOutputBytes = 64 * 1024;
 const compileMs = 15_000;
 const runMs = 3_000;
@@ -71,7 +72,9 @@ async function check(program: Program, flags: string[], negative: boolean, initi
   }
 
   rmSync(executable, { force: true });
-  const built = await run([compiler, "build", source, "-o", executable, ...flags], commandOptions(compileMs));
+  const built = await run([compiler, "build", source, "-o", executable, ...flags], {
+    ...commandOptions(compileMs), env: { ...env, TSLLVM_RUNTIME_LINK: runtimeLink },
+  });
   if (remaining() <= 0) throw new BudgetExceeded();
   if (built.code !== 0 || built.truncated) {
     const diagnostic = built.stderr.toString().replaceAll(source, "<input>").replace(/:\d+:\d+:/g, ":");

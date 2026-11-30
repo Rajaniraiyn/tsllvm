@@ -159,6 +159,7 @@ fn main() {
             cpp.join("lib/Conversion/DynToLLVM.cpp"),
             cpp.join("OptMain.cpp"),
             cpp.join("Backend.cpp"),
+            cpp.join("RuntimeImport.cpp"),
         ]);
     for flag in cxxflags.split_whitespace() {
         // Keep language, ABI and macro flags; cc chooses optimization and

@@ -113,9 +113,18 @@ impl Kind {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum RuntimeLink {
+    #[default]
+    Auto,
+    Bitcode,
+    Precompiled,
+}
+
 #[derive(Default)]
 pub struct BuildOptions {
     pub kind: Kind,
+    pub runtime_link: RuntimeLink,
     pub script: bool,
     pub emit: Vec<Emit>,
     pub keep_temps: Option<PathBuf>,
@@ -140,7 +149,13 @@ pub struct LinkOptions {
 fn separate_runtime(opts: &BuildOptions, emit: &[Emit]) -> Option<&'static [u8]> {
     #[cfg(target_os = "linux")]
     if emit == [Emit::Exe]
-        && matches!(opts.codegen.optimization, tsllvm_backend::OptLevel::O0)
+        && matches!(
+            (opts.runtime_link, opts.codegen.optimization),
+            (
+                RuntimeLink::Auto | RuntimeLink::Precompiled,
+                tsllvm_backend::OptLevel::O0
+            ) | (RuntimeLink::Precompiled, tsllvm_backend::OptLevel::O2)
+        )
         && opts.target.is_none()
         && opts.sysroot.is_none()
         && opts.keep_temps.is_none()
@@ -252,6 +267,11 @@ pub fn build_timed(
         &opts.emit
     };
     let runtime_object = separate_runtime(opts, emit);
+    if opts.runtime_link == RuntimeLink::Precompiled && runtime_object.is_none() {
+        return Err(BuildError::usage(
+            "--runtime-link=precompiled requires an ordinary Linux host executable build at -O0 or -O2",
+        ));
+    }
     let last = *emit.iter().max().expect("at least one artifact");
     let base = output
         .map(Path::as_os_str)
