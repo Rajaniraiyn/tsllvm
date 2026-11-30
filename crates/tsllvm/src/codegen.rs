@@ -52,6 +52,7 @@ mod regexp;
 mod source_arguments;
 mod static_eval;
 mod switch;
+mod tagged_templates;
 mod test262;
 mod throw_sites;
 mod type_hints;
@@ -1659,6 +1660,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(last.expect("non-empty"))
             }
             Expression::TemplateLiteral(t) => self.template(t),
+            Expression::TaggedTemplateExpression(t) => self.tagged_template(t),
             Expression::BinaryExpression(b) => {
                 let kind = match b.operator {
                     BinaryOperator::Equality => "eq",
@@ -2027,7 +2029,6 @@ fn expression_name(e: &Expression<'_>) -> &'static str {
         Expression::ClassExpression(_) => "classes",
         Expression::NewExpression(_) => "`new`",
         Expression::ThisExpression(_) => "`this`",
-        Expression::TaggedTemplateExpression(_) => "tagged templates",
         Expression::ChainExpression(_) => "optional chaining",
         Expression::StaticMemberExpression(_)
         | Expression::ComputedMemberExpression(_)
