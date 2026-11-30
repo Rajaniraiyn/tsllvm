@@ -46,8 +46,9 @@ namespace {
 
 std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
-#include "ScalarBindings.inc"
 #include "SlotFacts.inc"
+
+#include "ScalarBindings.inc"
 
 /// Shared state for patterns: runtime declarations and interned strings.
 struct Runtime {
@@ -222,8 +223,9 @@ struct StringLowering : RtPattern<dyn::StringOp> {
   }
 };
 
-#include "GuardLowering.inc"
 #include "ScalarLowering.inc"
+
+#include "GuardLowering.inc"
 
 struct BinaryLowering : RtPattern<dyn::BinaryOp> {
   using RtPattern::RtPattern;
