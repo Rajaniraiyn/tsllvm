@@ -64,6 +64,34 @@ export const sources = {
       "package.json": "882cd27e0d01327bcbcbdfa32b6c443e86aa445639a4e085fddf9cecd4843feb",
     },
   },
+  jsesc: {
+    repo: "mathiasbynens/jsesc",
+    version: "3.1.0",
+    revision: "819f534875fd87c9033bb72148ab6a6ad1219ca0",
+    license: "MIT",
+    licenseFile: "LICENSE-MIT.txt",
+    files: {
+      "LICENSE-MIT.txt": "483acb265f182907d1caf6cff9c16c96f31325ed23792832cc5d8b12d5f88c8a",
+      "jsesc.js": "03c367cbd13dc753bb8fc6c8ec3a01078c3ee142ee3f747c0490d311bc80a3b3",
+      "package.json": "6127ab2ccfbf576671dcfedcf2a8d97c9bbb3e5e4cff1274b3210b86a97a287c",
+    },
+  },
+  d3Array: {
+    repo: "d3/d3-array",
+    version: "3.2.4",
+    revision: "94d4541626ae3ac6c847e3d4c6e31aca1a8879b4",
+    license: "ISC",
+    licenseFile: "LICENSE",
+    files: {
+      "LICENSE": "3e6849627f74ff73c257a3ae1efb574015d94fc1035c05ec3c15805165efcbc4",
+      "package.json": "f9e9dc28e2a9bfe32a0a80dda5c9f8bb49758ee112f4418e2b5662787f1bf500",
+      "src/ascending.js": "cb830a957d172fa6f6f52c67ef09a264986c3e795156930d342ed74edcea5e6b",
+      "src/bisect.js": "e813696664f50e7c6599a241cebf4ba97eb0426ce55c587b4e93d1c7355423b0",
+      "src/bisector.js": "b5d06d6c78777d4baea8c25e0e63afc7bbb70bb3bffd2144f65367d06ad9ac85",
+      "src/descending.js": "466438976a2e5691b654df12de794cbd76520461da7dd83377eafc742cc4ef2c",
+      "src/number.js": "f7e6cf00cd1b760fd18db3236a51cd174fc1c7667e9929abcfe48a1850884800",
+    },
+  },
   commander: {
     repo: "tj/commander.js",
     version: "14.0.3",
@@ -137,6 +165,7 @@ export interface Program {
 export const programs: Program[] = [
   { id: "euclid", group: "Algorithms", entry: "euclid.js" },
   { id: "stream-checksum", group: "Algorithms", entry: "stream-checksum.js" },
+  { id: "d3-bisect", group: "Algorithms", source: "d3Array", entry: "d3-bisect.mjs" },
   { id: "cli-options", group: "CLI", entry: "options.js", args: ["--format=json", "one.txt", "two.txt"] },
   {
     id: "minimist-example",
@@ -155,6 +184,7 @@ export const programs: Program[] = [
   { id: "lodash-orders", group: "Packages", source: "lodash", entry: "lodash-orders.cjs" },
   { id: "stable-stringify", group: "Packages", source: "stableStringify", entry: "stable-stringify.cjs" },
   { id: "gitignore-rules", group: "Packages", source: "ignore", entry: "gitignore-rules.cjs" },
+  { id: "jsesc-format", group: "Packages", source: "jsesc", entry: "jsesc-format.cjs" },
   {
     id: "commander-variadic",
     group: "CLI",
