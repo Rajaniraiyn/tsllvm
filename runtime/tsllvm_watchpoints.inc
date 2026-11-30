@@ -36,7 +36,7 @@ static void watch_absent_property(tsv root, tsstr *key, tswatchpoint *point) {
   watch_property(holder, key, point);
   for (tsv current = holder->properties.prototype; current != TSV_NULL;) {
     tsobject *obj = as_object(current);
-    tswatchlink *link = heap_alloc(sizeof *link);
+    tswatchlink *link = heap_alloc_layout(sizeof *link, HEAP_WATCH_LINK);
     link_watchpoint(obj, point, link);
     current = obj->properties.prototype;
   }

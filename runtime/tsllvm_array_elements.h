@@ -22,7 +22,7 @@ static bool is_array(tsv value) {
 }
 
 static tsv array_new(tsv prototype, uint32_t length) {
-  tsarray *array = heap_alloc(sizeof *array);
+  tsarray *array = heap_alloc_layout(sizeof *array, HEAP_ARRAY);
   *array = (tsarray){.object = {.header = {0, 0, TSV_HEAP_ARRAY},
                                 .properties = {.prototype = prototype}},
                      .length = length};
