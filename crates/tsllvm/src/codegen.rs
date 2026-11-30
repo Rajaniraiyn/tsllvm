@@ -23,6 +23,7 @@ mod builtin_modules;
 mod classes;
 mod closures;
 mod commonjs;
+mod direct_calls;
 mod direct_eval;
 mod dynamic_calls;
 mod dynamic_import;
@@ -1949,50 +1950,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(result);
         }
 
-        if let Expression::Identifier(id) = callee
-            && !self.has_eval_reference(id)
-            && let Some(sym) = self.symbol(id)
-            && let Some(target) = self.direct_declaration(sym)
-        {
-            let f = &self.m.fns[target];
-            let env = if f.captures.is_empty() && !self.m.is_commonjs() {
-                None
-            } else if target == self.idx {
-                Some("%self".into())
-            } else {
-                Some(self.load_binding(sym))
-            };
-            let mut args = self.call_arguments(&c.arguments)?;
-            args.resize_with(f.node.params().unwrap().items.len(), || self.undefined());
-            let takes_receiver = f.takes_receiver();
-            let takes_new_target = f.class.new_target;
-            let prefix_count = usize::from(env.is_some())
-                + usize::from(takes_receiver)
-                + usize::from(takes_new_target);
-            if takes_new_target {
-                let new_target = self.undefined();
-                args.insert(0, new_target);
-            }
-            if takes_receiver {
-                let receiver = self.undefined();
-                args.insert(0, receiver);
-            }
-            if let Some(env) = env {
-                args.insert(0, env);
-            }
-            let types = vec!["!dyn.value"; args.len()].join(", ");
-            let result = self.op(format!(
-                "func.call @{}({}) : ({types}) -> !dyn.value",
-                f.symbol,
-                args.join(", ")
-            ));
-            self.check_call(
-                &result,
-                Some(self.function_id(target)),
-                "",
-                &args[prefix_count..],
-                c.span,
-            );
+        if let Some(result) = self.direct_call(c, callee)? {
             return Ok(result);
         }
 
@@ -2028,26 +1986,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         });
         self.check_call(&result, None, &value, &args, c.span);
         Ok(result)
-    }
-
-    fn direct_declaration(&self, sym: SymbolId) -> Option<usize> {
-        if (self.m.exposes_script_bindings() || self.m.eval_entry.is_some())
-            && matches!(self.m.bindings.get(&sym), Some(Binding::Global { .. }))
-        {
-            return None;
-        }
-        self.m
-            .closures
-            .declarations
-            .get(&sym)
-            .copied()
-            .filter(|target| {
-                !self.m.fns[*target].block_declaration
-                    && !self.m.fns[*target].takes_argument_vector(self.m.scoping)
-                    && !self.m.fns[*target].is_generator()
-            })
-            .filter(|_| !self.m.closures.var_initializers.contains(&sym))
-            .filter(|_| !self.m.scoping.symbol_is_mutated(sym))
     }
 }
 
