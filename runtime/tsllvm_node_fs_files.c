@@ -132,7 +132,7 @@ static tsv node_fs_read_result(tsv encoding, tsv buffer, uint64_t length) {
   if (method == TSV_EXCEPTION)
     return method;
   if (!is_function(method))
-    return binary_type_error("buffer.toString is not a function");
+    return type_error("buffer.toString is not a function");
   return call_js(method, result, &encoding, 1);
 }
 
