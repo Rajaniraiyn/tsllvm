@@ -1923,7 +1923,7 @@ fn is_host_global(name: &str) -> bool {
         name,
         // ECMA-262 global object properties and intrinsics
         "globalThis" | "Object" | "Function" | "Array" | "Number" | "parseFloat" | "parseInt"
-            | "Boolean" | "String" | "Symbol" | "Date" | "Promise" | "RegExp" | "Error"
+            | "Boolean" | "String" | "Symbol" | "Date" | "Temporal" | "Promise" | "RegExp" | "Error"
             | "AggregateError" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError"
             | "TypeError" | "URIError" | "JSON" | "Intl" | "ArrayBuffer" | "Atomics"
             | "Uint8Array" | "Int8Array" | "Uint16Array" | "Int16Array" | "Uint32Array"

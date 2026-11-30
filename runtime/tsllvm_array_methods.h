@@ -65,11 +65,8 @@ static tsv indexed_get(tsv receiver, uint64_t index, bool skip_missing) {
     return from_str(unit);
   }
   tsstr *key = num_to_str((double)index);
-  uint64_t slot;
-  tsobject *holder = lookup(receiver, key, &slot);
-  return holder         ? get_own(holder, slot, receiver)
-         : skip_missing ? TSV_HOLE
-                        : TSV_UNDEFINED;
+  tsv base = is_object(receiver) ? receiver : primitive_prototype(receiver);
+  return get_property_impl(base, key, receiver, NULL, skip_missing, NULL);
 }
 
 static bool indexed_set(tsv receiver, uint64_t index, tsv value) {
@@ -100,12 +97,10 @@ static bool create_element(tsv receiver, uint64_t index, tsv value) {
     element_define((tsarray *)object, NULL, (uint32_t)index, value);
   } else {
     tsstr *key = num_to_str((double)index);
-    uint64_t slot = own_slot(object, key);
-    if (slot != MISSING_SLOT && !(slot_flags(object, slot) & CONFIGURABLE)) {
-      PROPERTY_ERROR(ascii("Cannot redefine property: "), key);
-      return false;
-    }
-    define(object, key, value, DATA_PROPERTY);
+    requested_descriptor desc = {.present = HAS_VALUE | DATA_PROPERTY,
+                                 .flags = DATA_PROPERTY,
+                                 .value = value};
+    return define_own_or_throw(receiver, key, desc) != TSV_EXCEPTION;
   }
   return true;
 }
@@ -116,8 +111,14 @@ static tsv fresh_array(uint64_t length) {
   return array_new(array_prototype, (uint32_t)length);
 }
 
+static tsstr *well_known_species(void);
+static tsstr *well_known_isConcatSpreadable(void);
+
 static tsv species_array(tsv original, uint64_t length) {
-  if (is_array(original)) {
+  tsv array = is_array_exotic(original, "IsArray");
+  if (array == TSV_EXCEPTION)
+    return array;
+  if (array == TSV_TRUE) {
     tsv constructor = get_property(original, key_constructor());
     if (constructor == TSV_EXCEPTION)
       return constructor;
@@ -169,7 +170,7 @@ static tsv array_is_array(tsv self, tsv receiver, const tsv *args, uint64_t n,
                           tsv new_target __attribute__((unused))) {
   (void)self;
   (void)receiver;
-  return from_bool(is_array(array_argument(args, n, 0)));
+  return is_array_exotic(array_argument(args, n, 0), "IsArray");
 }
 
 static tsv array_form_result(tsv receiver, uint64_t length, bool iterable) {
@@ -371,8 +372,17 @@ static tsv array_concat(tsv self, tsv receiver, const tsv *args, uint64_t n,
   uint64_t offset = 0;
   for (uint64_t i = 0; i <= n; i++) {
     tsv value = i ? args[i - 1] : receiver;
-    if (is_array(value)) {
-      uint64_t length = ((tsarray *)as_object(value))->length;
+    tsv spread = is_object(value)
+                     ? get_property(value, well_known_isConcatSpreadable())
+                     : TSV_FALSE;
+    if (spread == TSV_UNDEFINED)
+      spread = is_array_exotic(value, "IsArray");
+    if (spread == TSV_EXCEPTION)
+      return spread;
+    if (truthy(spread)) {
+      uint64_t length;
+      if (!array_length_of(value, &length, NULL))
+        return TSV_EXCEPTION;
       if (length > MAX_SAFE_LENGTH - offset) {
         type_error("Invalid array length");
         return TSV_EXCEPTION;
@@ -680,15 +690,20 @@ static tsv array_visit(tsv receiver, const tsv *args, uint64_t n,
       if (truthy(mapped))
         return index;
       break;
-    case VISIT_FLAT_MAP:
-      if (is_array(mapped)) {
-        if (!flatten_into(target, &out, mapped,
-                          ((tsarray *)as_object(mapped))->length, 0, 0))
+    case VISIT_FLAT_MAP: {
+      tsv array = is_array_exotic(mapped, "IsArray");
+      if (array == TSV_EXCEPTION)
+        return array;
+      if (array == TSV_TRUE) {
+        uint64_t length;
+        if (!array_length_of(mapped, &length, NULL) ||
+            !flatten_into(target, &out, mapped, length, 0, 0))
           return TSV_EXCEPTION;
       } else if (!create_element(target, out++, mapped)) {
         return TSV_EXCEPTION;
       }
       break;
+    }
     default:
       break;
     }
@@ -748,10 +763,13 @@ static bool flatten_into(tsv target, uint64_t *out, tsv source, uint64_t length,
       return false;
     if (value == TSV_HOLE)
       continue;
-    if (depth > 0 && is_array(value)) {
-      if (!flatten_into(target, out, value,
-                        ((tsarray *)as_object(value))->length, depth - 1,
-                        nesting + 1))
+    tsv array = depth > 0 ? is_array_exotic(value, "IsArray") : TSV_FALSE;
+    if (array == TSV_EXCEPTION)
+      return false;
+    if (array == TSV_TRUE) {
+      uint64_t length;
+      if (!array_length_of(value, &length, NULL) ||
+          !flatten_into(target, out, value, length, depth - 1, nesting + 1))
         return false;
     } else {
       if (*out >= MAX_SAFE_LENGTH) {

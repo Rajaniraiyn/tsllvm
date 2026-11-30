@@ -13,6 +13,7 @@ typedef struct {
   unsigned compact;
   unsigned break_length;
   bool show_hidden;
+  bool show_proxy;
 } tsinspect_options;
 
 static void put_inspect(console_line *line, tsv value);
@@ -445,7 +446,7 @@ static unsigned inspect_object(console_line *line, tsv value,
 static void inspect_child(console_line *line, tsv child,
                           tsinspect_options *options, tsinspect_frame *frame,
                           unsigned depth, unsigned *max_depth) {
-  if (is_plain_object(child) ||
+  if (is_proxy(child) || is_plain_object(child) ||
       (is_function(child) && as_function(child)->class)) {
     unsigned child_depth =
         inspect_object(line, child, options, frame, depth + 1);
@@ -516,6 +517,69 @@ static tsv inspect_binary_slot(console_line *line, tsobject *obj,
           : (double)length);
 }
 
+static unsigned inspect_proxy(console_line *line, tsv proxy,
+                              tsinspect_options *options,
+                              tsinspect_frame *parent, unsigned depth) {
+  tsv target = *proxy_target_slot(proxy);
+  if (target == TSV_NULL) {
+    put_cstr(line, "<Revoked Proxy>");
+    return depth;
+  }
+  unsigned max_depth = depth;
+  if (!options->show_proxy) {
+    unsigned wrappers = 1;
+    while (is_proxy(target)) {
+      target = *proxy_target_slot(target);
+      if (target == TSV_NULL)
+        break;
+      ++wrappers;
+    }
+    for (tsinspect_frame *frame = parent; frame; frame = frame->parent)
+      if (frame->value == target)
+        return inspect_object(line, target, options, parent, depth);
+    for (unsigned i = 0; i < wrappers; ++i)
+      put_cstr(line, "Proxy(");
+    if (target == TSV_NULL)
+      put_cstr(line, "<Revoked Proxy>");
+    else
+      inspect_child(line, target, options, parent, depth - 1, &max_depth);
+    for (unsigned i = 0; i < wrappers; ++i)
+      put_unit(line, ')');
+    return max_depth;
+  }
+  if (depth > options->depth_limit) {
+    put_cstr(line, "Proxy [Array]");
+    return depth;
+  }
+  CONSOLE_LINE(details);
+  inspect_child(&details, target, options, parent, depth, &max_depth);
+  size_t target_end = details.len;
+  inspect_child(&details, *proxy_handler_slot(proxy), options, parent, depth,
+                &max_depth);
+  bool multiline = details.len + depth * 2 + 12 > options->break_length;
+  for (size_t i = 0; !multiline && i < details.len; ++i)
+    multiline = details.units[i] == '\n';
+  put_cstr(line, "Proxy [");
+  if (multiline)
+    put_indent(line, depth * 2 + 2);
+  else
+    put_unit(line, ' ');
+  put_units(line, details.units, target_end);
+  put_unit(line, ',');
+  if (multiline)
+    put_indent(line, depth * 2 + 2);
+  else
+    put_unit(line, ' ');
+  put_units(line, details.units + target_end, details.len - target_end);
+  if (multiline)
+    put_indent(line, depth * 2);
+  else
+    put_unit(line, ' ');
+  put_unit(line, ']');
+  dispose_line(&details);
+  return max_depth;
+}
+
 static unsigned inspect_object(console_line *line, tsv value,
                                tsinspect_options *options,
                                tsinspect_frame *parent, unsigned depth) {
@@ -529,6 +593,8 @@ static unsigned inspect_object(console_line *line, tsv value,
       return depth;
     }
   }
+  if (is_proxy(value))
+    return inspect_proxy(line, value, options, parent, depth);
   tsinspect_frame frame = {parent, value, 0};
   tsobject *obj = as_object(value);
   bool class = is_function(value) && as_function(value)->class;
@@ -858,6 +924,7 @@ static unsigned inspect_object(console_line *line, tsv value,
 static void put_inspect_object(console_line *line, tsv value, unsigned depth,
                                unsigned compact, unsigned break_length,
                                bool show_hidden) {
-  tsinspect_options options = {0, depth, compact, break_length, show_hidden};
+  tsinspect_options options = {0,           depth,      compact, break_length,
+                               show_hidden, show_hidden};
   inspect_object(line, value, &options, NULL, 0);
 }

@@ -23,28 +23,26 @@ tsv tsllvm_rt_copy_data_properties(tsv target, tsv source, const tsv *excluded,
       }
     }
   } else if (is_object(source)) {
-    if (is_function(source))
-      init_function(source);
-    tsobject *from = as_object(source);
-    uint32_t length;
-    tsorderedkey *keys = ordered_keys(from, false, &length);
-    for (uint32_t i = 0; i < length; i++) {
-      tsstr *key = keys[i].key;
+    tskeylist list;
+    if (!own_property_keys(source, &list))
+      return TSV_EXCEPTION;
+    for (uint32_t i = 0; i < list.count; ++i) {
+      tsstr *key = list.keys[i].key;
       if (is_excluded_key(key, excluded, count))
         continue;
-      // A getter can remove, replace, or reorder a later property. Keys are
-      // snapshotted once, but each own descriptor is checked just before Get.
-      uint64_t index = own_slot(from, key);
-      if (index == MISSING_SLOT || !(slot_flags(from, index) & ENUMERABLE))
+      // Keys are snapshotted, but each descriptor is checked before Get.
+      unsigned flags;
+      tsv found = own_descriptor(source, key, &flags, NULL);
+      if (found == TSV_FALSE || (found == TSV_TRUE && !(flags & ENUMERABLE)))
         continue;
-      tsv value = get_own(from, index, source);
+      tsv value = found == TSV_EXCEPTION ? found : get_property(source, key);
       if (value == TSV_EXCEPTION) {
-        free(keys);
+        free(list.keys);
         return value;
       }
       define(to, key, value, DATA_PROPERTY);
     }
-    free(keys);
+    free(list.keys);
   }
   return target;
 }

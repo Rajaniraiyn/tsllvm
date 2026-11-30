@@ -230,7 +230,11 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_symbol_builtins.inc"
 
 #include "tsllvm_function_builtins.inc"
+#include "tsllvm_proxy.c"
 #include "tsllvm_reflect.inc"
+
+// Proxy has no prototype property of its own.
+static const tsv builtin_ProxyPrototype = 0;
 
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 static tsv builtin_TypedArray, builtin_TypedArrayPrototype;
@@ -264,15 +268,19 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 
 #include "tsllvm_dynamic_code.inc"
 
-static tsv builtin_constructor_with_attrs(tscode call, tscode construct,
-                                          const char *name, uint64_t arity,
-                                          tsv prototype,
-                                          unsigned constructor_attrs) {
+// Each realm materializes these constructors once. Share the setup code across
+// the registry so adding a constructor does not duplicate it at another site.
+static RT_COLD tsv builtin_constructor_with_attrs(tscode call, tscode construct,
+                                                  const char *name,
+                                                  uint64_t arity, tsv prototype,
+                                                  unsigned constructor_attrs) {
   tsv fn = native(call, name, arity);
   as_function(fn)->construct = construct;
   init_function(fn);
-  define(as_object(fn), key_prototype(), prototype, 0);
-  define(as_object(prototype), key_constructor(), fn, constructor_attrs);
+  if (prototype) {
+    define(as_object(fn), key_prototype(), prototype, 0);
+    define(as_object(prototype), key_constructor(), fn, constructor_attrs);
+  }
   return fn;
 }
 
@@ -285,6 +293,12 @@ static tsv builtin_constructor(tscode call, tscode construct, const char *name,
 #ifndef TSLLVM_CONSOLE_COMPILER
 static void init_iterator_helpers(void);
 #endif
+
+static RT_COLD void install_builtin_method(tsv owner, const char *name,
+                                           tscode code, uint64_t arity) {
+  define(as_object(owner), ascii(name), native(code, name, arity),
+         WRITABLE | CONFIGURABLE);
+}
 
 static void init_core_intrinsics(void) {
   builtin_ObjectPrototype = object_prototype;
@@ -337,11 +351,11 @@ static void init_core_intrinsics(void) {
   builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  builtin_##name = builtin_constructor(handler, construct_handler, #name,      \
-                                       arity, builtin_##name##Prototype);
+  if (intrinsic_available(INTR_##name))                                        \
+    builtin_##name = builtin_constructor(handler, construct_handler, #name,    \
+                                         arity, builtin_##name##Prototype);
 #define METHOD(owner, name, arity, handler, effects)                           \
-  define(as_object(builtin_##owner), ascii(#name),                             \
-         native(handler, #name, arity), WRITABLE | CONFIGURABLE);
+  install_builtin_method(builtin_##owner, #name, handler, arity);
 #define ALIAS(owner, name, target)                                             \
   define(as_object(builtin_##owner), ascii(#name),                             \
          get_property(builtin_##owner, ascii(#target)),                        \

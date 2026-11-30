@@ -508,33 +508,10 @@ static const json_record *json_child_record(const json_parser *parser,
 }
 
 static bool json_create_data(tsv value, tsstr *key, tsv data) {
-  tsobject *obj = object_storage(value);
-  double numeric;
-  if (is_typed_array(obj) && binary_numeric_key(key, &numeric)) {
-    tsview *view = (tsview *)obj;
-    return !binary_valid_index(view, numeric) ||
-           typed_array_write(view, numeric, data);
-  }
-  uint64_t slot = own_slot(obj, key);
-  if (slot == MISSING_SLOT ? obj->properties.nonextensible
-                           : !(slot_flags(obj, slot) & CONFIGURABLE))
-    return true;
-  if (is_array(value)) {
-    uint32_t index = array_index(key);
-    if (index != UINT32_MAX) {
-      tsarray *array = (tsarray *)obj;
-      if (index < array->length || !array->length_readonly)
-        element_define(array, key, index, data);
-      return true;
-    }
-  }
-  if (slot != MISSING_SLOT && slot_flags(obj, slot) & MAPPED) {
-    tsv *mapped = (tsv *)(uintptr_t)obj->properties.slots[slot];
-    *mapped = data;
-    return true;
-  }
-  define(obj, key, data, DATA_PROPERTY);
-  return true;
+  requested_descriptor desc = {.present = HAS_VALUE | DATA_PROPERTY,
+                               .flags = DATA_PROPERTY,
+                               .value = data};
+  return define_own_property(value, key, desc) != DEFINE_ABRUPT;
 }
 
 static bool json_check_depth(uint32_t depth) {
@@ -555,33 +532,39 @@ static tsv json_revive(const json_parser *parser, tsv reviver, tsv holder,
   if (record && !same_value(record->value, value))
     record = NULL;
   if (is_object(value)) {
-    bool array = is_array(value);
-    uint32_t count;
-    tsorderedkey *keys = NULL;
-    if (array)
-      count = ((tsarray *)as_object(value))->length;
-    else
-      keys = ordered_keys(object_storage(value), true, &count);
-    for (uint32_t i = 0; i < count; i++) {
-      tsstr *child = array ? num_to_str(i) : keys[i].key;
+    tsv array = is_array_exotic(value, "IsArray");
+    if (array == TSV_EXCEPTION)
+      return array;
+    uint64_t count;
+    tskeylist list = {0};
+    if (array == TSV_TRUE) {
+      if (!array_length_of(value, &count, NULL))
+        return TSV_EXCEPTION;
+    } else {
+      if (!enumerable_string_keys(value, &list))
+        return TSV_EXCEPTION;
+      count = list.count;
+    }
+    for (uint64_t i = 0; i < count; i++) {
+      tsstr *child = array == TSV_TRUE ? num_to_str(i) : list.keys[i].key;
       if (symbol_key(child))
         continue;
-      const json_record *original =
-          json_child_record(parser, record, array ? NULL : child, i);
+      const json_record *original = json_child_record(
+          parser, record, array == TSV_TRUE ? NULL : child, i);
       tsv replacement =
           json_revive(parser, reviver, value, child, original, depth + 1);
       if (replacement == TSV_EXCEPTION) {
-        free(keys);
+        free(list.keys);
         return replacement;
       }
-      if (replacement == TSV_UNDEFINED)
-        tsllvm_rt_object_delete(value, from_str(child), false);
-      else if (!json_create_data(value, child, replacement)) {
-        free(keys);
+      if (replacement == TSV_UNDEFINED
+              ? delete_property(value, child) == TSV_EXCEPTION
+              : !json_create_data(value, child, replacement)) {
+        free(list.keys);
         return TSV_EXCEPTION;
       }
     }
-    free(keys);
+    free(list.keys);
   }
 
   tsv context = object_new(object_prototype, TSV_HEAP_OBJECT);

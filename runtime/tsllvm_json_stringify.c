@@ -78,11 +78,14 @@ static bool json_read_replacer(json_writer *writer, tsv replacer) {
     writer->replacer = replacer;
     return true;
   }
-  if (!is_array(replacer))
-    return true;
+  tsv array = is_array_exotic(replacer, "IsArray");
+  if (array != TSV_TRUE)
+    return array == TSV_FALSE;
   writer->has_property_list = true;
-  uint32_t count = ((tsarray *)as_object(replacer))->length;
-  for (uint32_t i = 0; i < count; i++) {
+  uint64_t count;
+  if (!array_length_of(replacer, &count, NULL))
+    return false;
+  for (uint64_t i = 0; i < count; i++) {
     tsv value = get_property(replacer, num_to_str(i));
     if (value == TSV_EXCEPTION)
       return false;
@@ -280,14 +283,31 @@ static bool json_push_container(json_writer *writer, tsv value, tsstr *key,
     writer->ancestors = json_grow(writer->ancestors, &writer->ancestor_capacity,
                                   sizeof *writer->ancestors);
   json_ancestor *frame = &writer->ancestors[writer->depth];
-  *frame = (json_ancestor){
-      .value = value, .key = key, .element = element, .array = is_array(value)};
-  if (frame->array)
-    frame->count = ((tsarray *)as_object(value))->length;
-  else if (writer->has_property_list)
+  tsv array = is_array_exotic(value, "IsArray");
+  if (array == TSV_EXCEPTION)
+    return false;
+  *frame = (json_ancestor){.value = value,
+                           .key = key,
+                           .element = element,
+                           .array = array == TSV_TRUE};
+  if (frame->array) {
+    uint64_t length;
+    if (!array_length_of(value, &length, NULL))
+      return false;
+    if (length > UINT32_MAX) {
+      invalid_array_length();
+      return false;
+    }
+    frame->count = (uint32_t)length;
+  } else if (writer->has_property_list) {
     frame->count = writer->property_count;
-  else
-    frame->keys = ordered_keys(object_storage(value), true, &frame->count);
+  } else {
+    tskeylist list;
+    if (!enumerable_string_keys(value, &list))
+      return false;
+    frame->keys = list.keys;
+    frame->count = list.count;
+  }
   json_index_ancestor(writer, writer->depth++);
   json_unit(&writer->out, frame->array ? '[' : '{');
   return true;
@@ -351,11 +371,8 @@ static bool json_serialize(json_writer *writer, tsv value, tsstr *key) {
                                  : writer->properties[i];
     if (symbol_key(child))
       continue;
-    uint64_t slot;
-    tsobject *holder = lookup(frame->value, child, &slot);
-    if (holder && (slot_flags(holder, slot) & ACCESSOR))
-      writer->stack_limited = true;
-    tsv original = holder ? get_own(holder, slot, frame->value) : TSV_UNDEFINED;
+    tsv original = get_property_impl(frame->value, child, frame->value, NULL,
+                                     false, &writer->stack_limited);
     tsv transformed = json_transform(writer, frame->value, child, original);
     if (transformed == TSV_EXCEPTION)
       return false;

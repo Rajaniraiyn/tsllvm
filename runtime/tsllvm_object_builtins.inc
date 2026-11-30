@@ -33,11 +33,17 @@ static tsv object_set_prototype(tsv self, tsv receiver, const tsv *args,
         ascii("Object prototype may only be an Object or null: "),
         diagnostic_value(prototype));
   }
-  if (!set_prototype(value, prototype)) {
-    if (value == object_prototype)
+  tsv ordinary = TSV_UNDEFINED;
+  tsv result = set_prototype_impl(value, prototype, &ordinary);
+  if (result == TSV_EXCEPTION)
+    return result;
+  if (result == TSV_FALSE) {
+    if (RT_LINKED(TSLLVM_LINK_PROXY) && ordinary == TSV_UNDEFINED)
+      return proxy_falsish(PROXY_SET_PROTO, ascii("undefined"));
+    if (ordinary == object_prototype)
       type_error("Immutable prototype object '#<Object>' cannot have their "
                  "prototype set");
-    else if (object_storage(value)->properties.nonextensible)
+    else if (object_storage(ordinary)->properties.nonextensible)
       type_error("#<Object> is not extensible");
     else
       type_error("Cyclic __proto__ value");
@@ -49,10 +55,9 @@ static tsv object_set_prototype(tsv self, tsv receiver, const tsv *args,
 static tsv own_matches(tsv receiver, tsv key, unsigned flags) {
   if (receiver == TSV_EXCEPTION || key == TSV_EXCEPTION)
     return TSV_EXCEPTION;
-  tsobject *obj = object_storage(receiver);
-  uint64_t slot = own_slot(obj, as_str(key));
-  return from_bool(slot != MISSING_SLOT &&
-                   (slot_flags(obj, slot) & flags) == flags);
+  unsigned attributes;
+  tsv found = own_descriptor(receiver, as_str(key), &attributes, NULL);
+  return found == TSV_TRUE ? from_bool((attributes & flags) == flags) : found;
 }
 
 static tsv object_has_own(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -91,23 +96,29 @@ static tsv object_is_prototype(tsv self, tsv receiver, const tsv *args,
   receiver = to_object(receiver);
   if (receiver == TSV_EXCEPTION)
     return receiver;
-  for (tsv p = object_storage(value)->properties.prototype; is_object(p);
-       p = object_storage(p)->properties.prototype)
+  tsv p = get_prototype(value);
+  for (; is_object(p); p = get_prototype(p))
     if (p == receiver)
       return TSV_TRUE;
-  return TSV_FALSE;
+  return p == TSV_EXCEPTION ? p : TSV_FALSE;
 }
 
-static bool prevent_extensions(tsv value) {
+static tsv prevent_extensions_impl(tsv value, bool strict) {
+  if (proxy_kind(as_object(value)->header.kind))
+    return PROXY_DISPATCH(value, PREVENT_EXTENSIONS, .strict = strict);
   tsobject *obj = object_storage(value);
   if (is_typed_array(obj)) {
     tsview *view = (tsview *)obj;
     tsbuffer *buffer = view_buffer(view);
     if (buffer->variable && (!buffer->shared || view->length == UINT64_MAX))
-      return false;
+      return TSV_FALSE;
   }
   obj->properties.nonextensible = true;
-  return true;
+  return TSV_TRUE;
+}
+
+static tsv prevent_extensions(tsv value) {
+  return prevent_extensions_impl(value, false);
 }
 
 static tsv object_prevent_extensions(tsv self, tsv receiver, const tsv *args,
@@ -115,15 +126,22 @@ static tsv object_prevent_extensions(tsv self, tsv receiver, const tsv *args,
   (void)self;
   (void)receiver;
   tsv value = tsllvm_rt_arg(args, n, 0);
-  if (is_object(value) && !prevent_extensions(value)) {
+  tsv result = is_object(value) ? prevent_extensions_impl(value, true) : TSV_TRUE;
+  if (result == TSV_EXCEPTION)
+    return result;
+  if (result == TSV_FALSE) {
     type_error("Cannot prevent extensions");
     return TSV_EXCEPTION;
   }
   return value;
 }
 
-static bool is_extensible(tsv value) {
-  return is_object(value) && !object_storage(value)->properties.nonextensible;
+static tsv is_extensible(tsv value) {
+  if (!is_object(value))
+    return TSV_FALSE;
+  if (proxy_kind(as_object(value)->header.kind))
+    return PROXY_DISPATCH(value, IS_EXTENSIBLE, 0);
+  return from_bool(!object_storage(value)->properties.nonextensible);
 }
 
 static tsv object_is_extensible(tsv self, tsv receiver, const tsv *args,
@@ -131,76 +149,92 @@ static tsv object_is_extensible(tsv self, tsv receiver, const tsv *args,
   (void)self;
   (void)receiver;
   tsv value = tsllvm_rt_arg(args, n, 0);
-  return from_bool(is_extensible(value));
+  return is_extensible(value);
 }
 
 static unsigned integrity_mask(unsigned flags, bool frozen) {
   return CONFIGURABLE | (frozen && !(flags & ACCESSOR) ? WRITABLE : 0);
 }
 
-static unsigned descriptor_flags(tsobject *obj, uint64_t slot) {
-  unsigned flags = slot_flags(obj, slot);
-  if (obj->properties.module_namespace && (flags & ACCESSOR))
-    return (flags & ENUMERABLE) | WRITABLE;
-  return flags;
-}
-
 static tsv set_integrity(tsv value, bool frozen) {
   if (!is_object(value))
     return value;
-  tsobject *obj = object_storage(value);
-  if (!prevent_extensions(value)) {
+  tsv locked = prevent_extensions_impl(value, true);
+  if (locked == TSV_EXCEPTION)
+    return locked;
+  if (locked == TSV_FALSE) {
     type_error("Cannot prevent extensions");
     return TSV_EXCEPTION;
   }
-  uint32_t count;
+  tsobject *obj = as_object(value);
+  bool typed = is_typed_array(obj);
+  tskeylist list;
   // Node updates named descriptors on a TypedArray before rejecting a
   // nonempty view. Its indexed descriptors remain unchanged.
-  tsorderedkey *keys = ordered_keys_limited(obj, false, &count, 0);
-  for (uint32_t i = 0; i < count; i++) {
-    tsstr *key = keys[i].key;
-    uint64_t slot = own_slot(obj, key);
-    unsigned flags = descriptor_flags(obj, slot);
-    unsigned mask = integrity_mask(flags, frozen);
-    if ((flags & mask) &&
-        define_own_or_throw(value, key,
+  if (typed)
+    list.keys = ordered_keys_limited(obj, false, &list.count, 0);
+  else if (!own_property_keys(value, &list))
+    return TSV_EXCEPTION;
+  tsv result = value;
+  for (uint32_t i = 0; i < list.count; i++) {
+    tsstr *key = list.keys[i].key;
+    unsigned mask = CONFIGURABLE;
+    if (frozen) {
+      unsigned flags;
+      requested_descriptor desc;
+      tsv found = own_descriptor(value, key, &flags, &desc);
+      if (found == TSV_EXCEPTION) {
+        result = found;
+        break;
+      }
+      if (found == TSV_FALSE)
+        continue;
+      mask = integrity_mask(flags, true);
+    }
+    if (define_own_or_throw(value, key,
                             (requested_descriptor){.present = mask}) ==
-            TSV_EXCEPTION) {
-      free(keys);
-      return TSV_EXCEPTION;
+        TSV_EXCEPTION) {
+      result = TSV_EXCEPTION;
+      break;
     }
   }
-  free(keys);
-  if (is_typed_array(obj) && typed_array_length((tsview *)obj)) {
+  free(list.keys);
+  if (result != TSV_EXCEPTION && typed && typed_array_length((tsview *)obj)) {
     type_error(frozen ? "Cannot freeze array buffer views with elements"
                       : "Cannot seal array buffer views with elements");
     return TSV_EXCEPTION;
   }
-  return value;
+  return result;
 }
 
 static tsv test_integrity(tsv value, bool frozen) {
   if (!is_object(value))
     return TSV_TRUE;
-  tsobject *obj = object_storage(value);
-  if (!obj->properties.nonextensible)
-    return TSV_FALSE;
-  if (frozen && is_typed_array(obj) && typed_array_length((tsview *)obj))
-    return TSV_FALSE;
-  if (is_array(value)) {
-    const tsarray *array = (tsarray *)obj;
-    if (frozen && !array->length_readonly)
+  tsv extensible = is_extensible(value);
+  if (extensible != TSV_FALSE)
+    return extensible == TSV_EXCEPTION ? extensible : TSV_FALSE;
+  tskeylist list;
+  tsobject *obj = as_object(value);
+  if (is_typed_array(obj)) {
+    if (frozen && typed_array_length((tsview *)obj))
       return TSV_FALSE;
-    for (uint32_t i = 0; i < array->extent; i++)
-      if (dense_has(array, i))
-        return TSV_FALSE;
+    list.keys = ordered_keys_limited(obj, false, &list.count, 0);
+  } else if (!own_property_keys(value, &list)) {
+    return TSV_EXCEPTION;
   }
-  for (uint32_t i = 0; i < obj->properties.count; i++) {
-    unsigned flags = descriptor_flags(obj, i);
-    if (flags & integrity_mask(flags, frozen))
-      return TSV_FALSE;
+  tsv result = TSV_TRUE;
+  for (uint32_t i = 0; i < list.count; i++) {
+    unsigned flags;
+    requested_descriptor desc;
+    tsv found = own_descriptor(value, list.keys[i].key, &flags, &desc);
+    if (found == TSV_EXCEPTION ||
+        (found == TSV_TRUE && (flags & integrity_mask(flags, frozen)))) {
+      result = found == TSV_EXCEPTION ? found : TSV_FALSE;
+      break;
+    }
   }
-  return TSV_TRUE;
+  free(list.keys);
+  return result;
 }
 
 #define INTEGRITY_METHOD(name, operation, frozen)                              \
@@ -284,34 +318,33 @@ static tsv object_define_property(tsv self, tsv receiver, const tsv *args,
   return define_own_or_throw(value, as_str(key), desc);
 }
 
-static tsv from_own_descriptor(tsobject *obj, uint64_t slot, tsv value) {
-  unsigned flags = descriptor_flags(obj, slot);
+static tsv from_descriptor(requested_descriptor desc) {
   tsv descriptor = tsllvm_rt_object_new();
   tsobject *out = as_object(descriptor);
-  if (flags & ACCESSOR) {
-    tsaccessor acc = own_accessors(obj, slot);
-    define(out, ascii("get"), acc.get, DATA_PROPERTY);
-    define(out, ascii("set"), acc.set, DATA_PROPERTY);
-  } else {
-    tsv current = get_own(obj, slot, value);
-    if (current == TSV_EXCEPTION)
-      return current;
-    define(out, ascii("value"), current, DATA_PROPERTY);
-    define(out, ascii("writable"), from_bool(flags & WRITABLE), DATA_PROPERTY);
-  }
-  define(out, ascii("enumerable"), from_bool(flags & ENUMERABLE),
-         DATA_PROPERTY);
-  define(out, ascii("configurable"), from_bool(flags & CONFIGURABLE),
-         DATA_PROPERTY);
+  if (desc.present & HAS_VALUE)
+    define(out, ascii("value"), desc.value, DATA_PROPERTY);
+  if (desc.present & WRITABLE)
+    define(out, ascii("writable"), from_bool(desc.flags & WRITABLE),
+           DATA_PROPERTY);
+  if (desc.present & HAS_GET)
+    define(out, ascii("get"), desc.get, DATA_PROPERTY);
+  if (desc.present & HAS_SET)
+    define(out, ascii("set"), desc.set, DATA_PROPERTY);
+  if (desc.present & ENUMERABLE)
+    define(out, ascii("enumerable"), from_bool(desc.flags & ENUMERABLE),
+           DATA_PROPERTY);
+  if (desc.present & CONFIGURABLE)
+    define(out, ascii("configurable"), from_bool(desc.flags & CONFIGURABLE),
+           DATA_PROPERTY);
   return descriptor;
 }
 
 static tsv get_own_property_descriptor(tsv value, tsstr *key) {
-  tsobject *obj = object_storage(value);
-  uint64_t slot = own_slot(obj, key);
-  if (slot == MISSING_SLOT)
-    return TSV_UNDEFINED;
-  return from_own_descriptor(obj, slot, value);
+  requested_descriptor desc;
+  tsv found = own_descriptor(value, key, NULL, &desc);
+  if (found == TSV_TRUE)
+    return from_descriptor(desc);
+  return found == TSV_FALSE ? TSV_UNDEFINED : found;
 }
 
 static tsv object_descriptor(tsv self, tsv receiver, const tsv *args,
@@ -334,19 +367,21 @@ static tsv object_descriptors(tsv self, tsv receiver, const tsv *args,
   tsv value = to_object(tsllvm_rt_arg(args, n, 0));
   if (value == TSV_EXCEPTION)
     return value;
-  tsobject *obj = object_storage(value);
+  tskeylist list;
+  if (!own_property_keys(value, &list))
+    return TSV_EXCEPTION;
   tsv result = tsllvm_rt_object_new();
-  uint32_t count;
-  tsorderedkey *keys = ordered_keys(obj, false, &count);
-  for (uint32_t i = 0; i < count; i++) {
-    tsv descriptor = from_own_descriptor(obj, keys[i].slot, value);
+  for (uint32_t i = 0; i < list.count; i++) {
+    tsstr *key = list.keys[i].key;
+    tsv descriptor = get_own_property_descriptor(value, key);
     if (descriptor == TSV_EXCEPTION) {
       result = TSV_EXCEPTION;
       break;
     }
-    define(as_object(result), keys[i].key, descriptor, DATA_PROPERTY);
+    if (descriptor != TSV_UNDEFINED)
+      define(as_object(result), key, descriptor, DATA_PROPERTY);
   }
-  free(keys);
+  free(list.keys);
   return result;
 }
 
@@ -354,33 +389,35 @@ static tsv define_properties(tsv out, tsv properties) {
   properties = to_object(properties);
   if (properties == TSV_EXCEPTION)
     return properties;
-  tsobject *source = object_storage(properties);
-  uint32_t count;
-  tsorderedkey *keys = ordered_keys(source, false, &count);
+  tskeylist list;
+  if (!own_property_keys(properties, &list))
+    return TSV_EXCEPTION;
   requested_descriptor *requests =
-      count ? xrealloc(NULL, count * sizeof *requests) : NULL;
+      list.count ? xrealloc(NULL, list.count * sizeof *requests) : NULL;
   uint32_t used = 0;
-  for (uint32_t i = 0; i < count; i++) {
-    tsstr *key = keys[i].key;
-    uint64_t slot = own_slot(source, key);
-    if (slot == MISSING_SLOT || !(slot_flags(source, slot) & ENUMERABLE))
+  for (uint32_t i = 0; i < list.count; i++) {
+    tsstr *key = list.keys[i].key;
+    unsigned flags;
+    tsv found = own_descriptor(properties, key, &flags, NULL);
+    if (found == TSV_FALSE || (found == TSV_TRUE && !(flags & ENUMERABLE)))
       continue;
-    tsv descriptor = get_own(source, slot, properties);
+    tsv descriptor = found == TSV_EXCEPTION ? found : get_property(properties, key);
     if (descriptor == TSV_EXCEPTION ||
         !read_descriptor(descriptor, &requests[used])) {
       out = TSV_EXCEPTION;
       break;
     }
-    keys[used++].key = key;
+    list.keys[used++].key = key;
   }
   if (out != TSV_EXCEPTION) {
     for (uint32_t i = 0; i < used; i++)
-      if (define_own_or_throw(out, keys[i].key, requests[i]) == TSV_EXCEPTION) {
+      if (define_own_or_throw(out, list.keys[i].key, requests[i]) ==
+          TSV_EXCEPTION) {
         out = TSV_EXCEPTION;
         break;
       }
   }
-  free(keys);
+  free(list.keys);
   free(requests);
   return out;
 }
@@ -425,23 +462,24 @@ static tsv object_assign(tsv self, tsv receiver, const tsv *args, uint64_t n,
     if (nullish(args[i]))
       continue;
     tsv value = to_object(args[i]);
-    tsobject *obj = object_storage(value);
-    uint32_t count;
-    tsorderedkey *keys = ordered_keys(obj, false, &count);
-    for (uint32_t j = 0; j < count; j++) {
-      tsstr *key = keys[j].key;
-      uint64_t slot = own_slot(obj, key);
-      if (slot == MISSING_SLOT || !(slot_flags(obj, slot) & ENUMERABLE))
+    tskeylist list;
+    if (!own_property_keys(value, &list))
+      return TSV_EXCEPTION;
+    for (uint32_t j = 0; j < list.count; j++) {
+      tsstr *key = list.keys[j].key;
+      unsigned flags;
+      tsv found = own_descriptor(value, key, &flags, NULL);
+      if (found == TSV_FALSE || (found == TSV_TRUE && !(flags & ENUMERABLE)))
         continue;
-      tsv data = get_own(obj, slot, value);
+      tsv data = found == TSV_EXCEPTION ? found : get_property(value, key);
       if (data == TSV_EXCEPTION ||
           tsllvm_rt_object_set(out, from_key(key), data, true) ==
               TSV_EXCEPTION) {
-        free(keys);
+        free(list.keys);
         return TSV_EXCEPTION;
       }
     }
-    free(keys);
+    free(list.keys);
   }
   return out;
 }
