@@ -90,7 +90,11 @@ run = '''"$(mise which node)" scripts/intl-check-provider.ts'''
 
 [tasks."intl:number-data"]
 description = "Prepare a Node-pinned ICU NumberFormat data bundle for selected locales"
-run = '''"$(mise which node)" scripts/intl-number-data.ts'''
+run = '''"$(mise which node)" scripts/intl-service-data.ts'''
+
+[tasks."intl:service-data"]
+description = "Prepare a Node-pinned data bundle for selected Intl services and locales"
+run = '''"$(mise which node)" scripts/intl-service-data.ts'''
 
 [tasks."normalize:unicode"]
 description = "Regenerate the native Unicode normalization tables from pinned UCD data"

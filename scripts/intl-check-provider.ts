@@ -7,17 +7,26 @@ import { assembleIcuData, dataFile } from "./intl-oracle-data.ts";
 import { ROOT } from "./lib.ts";
 
 const [, , directory, bundle, locales, ...extra] = process.argv;
-if (!directory || (bundle && (basename(bundle) !== dataFile || !locales)) || extra.length > 0) {
-  throw new Error("usage: mise run intl:check-provider -- <provider-directory> [<number-data.dat> <locale-list>]");
+if (!directory || (bundle && (![dataFile, "icudt78.o"].includes(basename(bundle)) || !locales)) || extra.length > 0) {
+  throw new Error("usage: mise run intl:check-provider -- <provider-directory> [<profile-data> <locale-list|--all-adapters|--date-only|--collator-only>]");
 }
 
+const dateOnly = locales === "--date-only";
+const collatorOnly = locales === "--collator-only";
+const numberOnly = Boolean(bundle && locales !== "--all-adapters" && !dateOnly && !collatorOnly);
+const allServices = !numberOnly && !dateOnly && !collatorOnly;
 const provider = resolve(directory);
 const work = mkdtempSync(join(provider, ".check-"));
 try {
   const executable = join(work, "provider-check");
   const library = join(provider, "lib");
-  const data = bundle ? join(work, "icudt78.o") : join(library, "icudt78.o");
-  if (bundle) assembleIcuData(resolve(bundle), data);
+  let data = join(library, "icudt78.o");
+  if (bundle && basename(bundle) === dataFile) {
+    data = join(work, "icudt78.o");
+    assembleIcuData(resolve(bundle), data);
+  } else if (bundle) {
+    data = resolve(bundle);
+  }
   execFileSync(process.env.CC ?? "cc", [
     "-DU_STATIC_IMPLEMENTATION", "-I", join(provider, "include"),
     join(ROOT, "tests/intl/provider.c"), "-Wl,--gc-sections",
@@ -26,15 +35,17 @@ try {
   ], { stdio: "inherit" });
 
   const { icu, cldr, unicode, tz } = process.versions;
-  const expected = bundle ? [icu, cldr, unicode] : [icu, cldr, unicode, tz];
-  const localesToCheck = locales ? Intl.getCanonicalLocales(locales.split(",")) : ["en-US", "de-DE", "en-IN", "ar-EG"];
+  const expected = [icu, cldr, unicode];
+  if (allServices || dateOnly) expected.push(tz);
+  const localesToCheck = numberOnly && locales ? Intl.getCanonicalLocales(locales.split(","))
+    : allServices ? ["en-US", "de-DE", "en-IN", "ar-EG"] : [];
   for (const locale of localesToCheck) {
     const formatter = new Intl.NumberFormat(locale);
     for (const number of [1234567.8915, -0, NaN, Infinity, "900719925474099312345.1295"]) {
       expected.push(formatter.format(number));
     }
   }
-  if (!bundle) {
+  if (allServices || dateOnly) {
     const date = { year: "numeric", month: "numeric", day: "numeric" } as const;
     const time = { hour: "numeric", minute: "numeric", second: "numeric", hour12: false } as const;
     expected.push(
@@ -42,7 +53,7 @@ try {
       new Intl.DateTimeFormat("en-GB", { ...date, ...time, timeZone: "America/New_York" }).format(1710055800000),
     );
   }
-  if (!bundle) {
+  if (allServices || collatorOnly) {
     const collator = new Intl.Collator("sv-SE", {
       sensitivity: "base", numeric: true, ignorePunctuation: true,
     });
@@ -50,7 +61,7 @@ try {
       expected.push(String(Math.sign(collator.compare(left!, right!))));
     }
   }
-  if (!bundle) {
+  if (allServices) {
     expected.push(
       new Intl.NumberFormat(["zz", "en-Latn-XY-u-nu-arab"]).resolvedOptions().locale,
       new Intl.NumberFormat("en-US-x-u-nu-arab").resolvedOptions().locale,
@@ -63,7 +74,7 @@ try {
     "en-aaaaaa-AAAAAA", "en-u-12", "en-GB-oed", "i-klingon", "zh-cmn", "root",
     "en--US", "en-", "en-u", "en-x", "en-u-aa-u-ab", "en-𝒰𝒮", "en-t-en-US-US", "en-t-m0",
   ];
-  for (const tag of bundle ? [] : tags) {
+  for (const tag of allServices ? tags : []) {
     try {
       expected.push(Intl.getCanonicalLocales(tag)[0]!);
     } catch (error) {
@@ -71,11 +82,12 @@ try {
       expected.push("invalid");
     }
   }
-  const args = bundle ? ["--number-data", ...localesToCheck] : tags;
+  const args = numberOnly ? ["--number-data", ...localesToCheck]
+    : dateOnly ? ["--date-only"]
+    : collatorOnly ? ["--collator-only"]
+    : tags;
   assert.deepEqual(execFileSync(executable, args), Buffer.from(expected.join("\n") + "\n"));
-  console.log(bundle
-    ? "Static ICU version and NumberFormat profile output match Node"
-    : "Static ICU version, tzdata, formatting and locale canonicalization match Node");
+  console.log("Static ICU provider output matches Node for the selected probes");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

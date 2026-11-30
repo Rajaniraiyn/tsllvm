@@ -44,7 +44,11 @@ int main(int argc, char **argv) {
   u_versionToString(version, text);
   puts(text);
   bool number_only = argc > 1 && strcmp(argv[1], "--number-data") == 0;
-  const char *tz = number_only ? NULL : ucal_getTZDataVersion(&status);
+  bool date_only = argc > 1 && strcmp(argv[1], "--date-only") == 0;
+  bool collation_only = argc > 1 && strcmp(argv[1], "--collator-only") == 0;
+  bool all_services = !number_only && !date_only && !collation_only;
+  const char *tz =
+      all_services || date_only ? ucal_getTZDataVersion(&status) : NULL;
   if (U_FAILURE(status)) {
     fprintf(stderr, "%s\n", u_errorName(status));
     return 1;
@@ -54,8 +58,9 @@ int main(int argc, char **argv) {
 
   const char *locales[] = {"en-US", "de-DE", "en-IN", "ar-EG"};
   const double values[] = {1234567.8915, -0.0, NAN, INFINITY};
-  size_t locale_count =
-      number_only ? (size_t)(argc - 2) : sizeof locales / sizeof *locales;
+  size_t locale_count = number_only    ? (size_t)(argc - 2)
+                        : all_services ? sizeof locales / sizeof *locales
+                                       : 0;
   for (size_t locale = 0; locale < locale_count; ++locale) {
     const char *tag = number_only ? argv[locale + 2] : locales[locale];
     tsllvm_icu_number_format *formatter =
@@ -79,7 +84,7 @@ int main(int argc, char **argv) {
     if (print_formatted(formatted, length) != 0)
       return 1;
   }
-  if (!number_only) {
+  if (all_services || date_only) {
     const UChar utc[] = u"UTC";
     const UChar new_york[] = u"America/New_York";
     const UChar time_fields[] = u"yMdHms";
@@ -105,7 +110,7 @@ int main(int argc, char **argv) {
     if (left_status || right_status)
       return 1;
   }
-  if (!number_only) {
+  if (all_services || collation_only) {
     tsllvm_icu_collation_options options = {
         .sensitivity = TSLLVM_ICU_SENSITIVITY_BASE,
         .numeric = TSLLVM_ICU_SWITCH_ON,
@@ -122,7 +127,7 @@ int main(int argc, char **argv) {
            tsllvm_icu_collator_compare(collator, u"abc\0x", 5, u"abc\0y", 5));
     tsllvm_icu_collator_close(collator);
   }
-  if (number_only)
+  if (!all_services)
     return 0;
   const char *available[] = {"en", "en-US", "fr", "fr-FR"};
   const char *with_unicode[] = {"zz", "en-Latn-XY-u-nu-arab"};
