@@ -1521,10 +1521,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn for_loop(&mut self, f: &ForStatement<'_>, labels: Vec<String>) -> Result<()> {
         if let Some(ForStatementInit::VariableDeclaration(d)) = &f.init
-            && d.kind == VariableDeclarationKind::Using
+            && d.kind.is_using()
         {
-            return self
-                .with_disposal_scope(vec![d.span.start], None, |g| g.emit_for_loop(f, labels));
+            let asynchronous = d.kind.is_await_using().then_some(d.span);
+            return self.with_disposal_scope(vec![d.span.start], asynchronous, |g| {
+                g.emit_for_loop(f, labels)
+            });
         }
         self.emit_for_loop(f, labels)
     }
