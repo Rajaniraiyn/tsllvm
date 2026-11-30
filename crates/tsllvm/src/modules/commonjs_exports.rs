@@ -1,7 +1,9 @@
 //! Syntactic export discovery for the CommonJS ESM facade. Node's lexer
 //! recognizes source patterns independently of symbol binding.
 
-use std::collections::HashSet;
+mod babel;
+
+use std::collections::{HashMap, HashSet};
 
 use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
@@ -20,6 +22,7 @@ pub(super) fn scan(program: &Program<'_>) -> Exports {
         seen: HashSet::new(),
         brace_depth: 0,
         text: program.source_text,
+        require_bindings: HashMap::new(),
     };
     scan.visit_program(program);
     scan.exports
@@ -59,27 +62,29 @@ fn require_span(expression: &Expression<'_>) -> Option<Span> {
     Some(call.span)
 }
 
-fn getter_exports(value: &Expression<'_>) -> bool {
+fn returned_expression<'s, 'a>(value: &'s Expression<'a>) -> Option<&'s Expression<'a>> {
     let Expression::FunctionExpression(function) = value else {
-        return false;
+        return None;
     };
     if function.r#async
         || function.generator
         || !function.params.items.is_empty()
         || function.params.rest.is_some()
     {
-        return false;
+        return None;
     }
-    let Some(body) = &function.body else {
-        return false;
-    };
+    let body = function.body.as_ref()?;
     if !body.directives.is_empty() {
-        return false;
+        return None;
     }
     let [Statement::ReturnStatement(statement)] = body.statements.as_slice() else {
-        return false;
+        return None;
     };
-    match &statement.argument {
+    statement.argument.as_ref()
+}
+
+fn getter_exports(value: &Expression<'_>) -> bool {
+    match returned_expression(value) {
         Some(Expression::Identifier(_)) => true,
         Some(Expression::StaticMemberExpression(member)) => {
             !member.optional && matches!(member.object, Expression::Identifier(_))
@@ -139,6 +144,7 @@ struct Scan<'s> {
     seen: HashSet<String>,
     brace_depth: usize,
     text: &'s str,
+    require_bindings: HashMap<String, Span>,
 }
 
 impl Scan<'_> {
@@ -269,13 +275,44 @@ impl<'a> Visit<'a> for Scan<'_> {
             Expression::StaticMemberExpression(member) => Some(member.property.name.as_str()),
             _ => None,
         };
-        if self.brace_depth == 0
-            && matches!(name, Some("__export" | "__exportStar"))
-            && let Some(first) = call.arguments.first().and_then(Argument::as_expression)
-        {
-            self.exports.reexports.extend(require_span(first));
+        if self.brace_depth == 0 {
+            if matches!(name, Some("__export" | "__exportStar"))
+                && let Some(first) = call.arguments.first().and_then(Argument::as_expression)
+            {
+                self.exports.reexports.extend(require_span(first));
+            }
+            if let Some(name) = babel::binding(call)
+                && let Some(&span) = self.require_bindings.get(name)
+            {
+                self.exports.reexports.push(span);
+            }
         }
         walk::walk_call_expression(self, call);
+    }
+
+    fn visit_variable_declarator(&mut self, declaration: &VariableDeclarator<'a>) {
+        if self.brace_depth == 0
+            && let BindingPattern::BindingIdentifier(binding) = &declaration.id
+            && let Some(initializer) = &declaration.init
+        {
+            let require = require_span(initializer).or_else(|| {
+                let Expression::CallExpression(call) = initializer else {
+                    return None;
+                };
+                if call.optional || !identifier(&call.callee, "_interopRequireWildcard") {
+                    return None;
+                }
+                let [argument] = call.arguments.as_slice() else {
+                    return None;
+                };
+                require_span(argument.as_expression()?)
+            });
+            if let Some(require) = require {
+                self.require_bindings
+                    .insert(binding.name.to_string(), require);
+            }
+        }
+        walk::walk_variable_declarator(self, declaration);
     }
 
     fn visit_block_statement(&mut self, block: &BlockStatement<'a>) {

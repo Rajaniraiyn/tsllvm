@@ -11,3 +11,9 @@
 // CHECK-LABEL: func.func @mod2.import
 // CHECK: dyn.string "left"
 // CHECK: dyn.string "right"
+// CHECK-LABEL: func.func @mod7.import
+// CHECK: %[[BABEL:[a-z0-9]+]] = dyn.string "left"
+// CHECK-NEXT: dyn.object.own_export %result, %[[BABEL]]
+// CHECK-LABEL: func.func @mod8.import
+// CHECK-NOT: dyn.object.own_export
+// CHECK: dyn.global @cjs.cache
