@@ -81,10 +81,20 @@ test("reports count unsupported diagnostics by variant and directory", () => {
     { id: "language/foo.js:sloppy", ...result, compileMs: 12, opt: "-O0" },
     { id: "language/foo.js:strict", ...result },
     { id: "built-ins/bar.js:sloppy", category: "pass" },
+    { id: "built-ins/bar.js:strict", category: "fail", phase: "runtime", detail: "Uncaught TypeError: bad value" },
+    { id: "language/baz.js:strict", category: "crash", phase: "compile" },
   ], [], "rev", "Shard 1/1");
   assert.equal(report.byDirectory.language!["compile-unsupported"], 2);
   assert.equal(report.totals.pass, 1);
-  assert.deepEqual(report.unsupportedConstructs, [{ construct: "object literals", count: 2 }]);
+  assert.deepEqual(report.unsupportedConstructs, [{
+    construct: "object literals",
+    count: 2,
+    variants: ["language/foo.js:sloppy", "language/foo.js:strict"],
+  }]);
+  assert.deepEqual(report.issues, [
+    { id: "built-ins/bar.js:strict", category: "fail", phase: "runtime", detail: "Uncaught TypeError: bad value" },
+    { id: "language/baz.js:strict", category: "crash", phase: "compile", detail: undefined },
+  ]);
   assert.deepEqual(report.compileTimings, [{ id: "language/foo.js:sloppy", compileMs: 12, opt: "-O0" }]);
 });
 
