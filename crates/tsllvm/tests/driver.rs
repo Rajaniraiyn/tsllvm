@@ -156,6 +156,9 @@ fn pass_pipeline_and_passthrough_options() {
         "--mlir-print-ir-after-all",
         "-Xllvm",
         "-print-after-all",
+        // Check pass instrumentation on the program without dumping the
+        // entire linked runtime after each pass.
+        "-Xllvm=-filter-print-funcs=main",
         "-Xllvm=-inline-threshold=500",
         "--print=passes",
         "--time-passes",
