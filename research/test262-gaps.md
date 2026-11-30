@@ -47,10 +47,11 @@ The post-snapshot Annex B change fixes that missing-slot panic.
 The runner reports two expected-pass regressions in partition 28. Both are
 five-second execution timeouts in the Date offset stress harness. The harness
 repeats an exhaustive sequence of dates and compares each returned offset
-against a previously computed value. A focused native offset-cache change
-is awaiting wide CI.
+against a previously computed value. All eight wide shards passed on the
+native offset-cache change. The `6-of-8:strict` variant ran in 2.32 seconds.
 [Pinned Date harness](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/harness/sm/non262-Date-shell.js),
-[Date cache change](https://github.com/Rajaniraiyn/tsllvm/pull/387).
+[Date cache change](https://github.com/Rajaniraiyn/tsllvm/pull/387),
+[wide run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46501099481).
 
 ## Root-cause evidence
 
@@ -97,6 +98,7 @@ is awaiting wide CI.
 | assignment to an undeclared variable | 200 |
 | `await using` declarations | 167 |
 | optional chaining | 106 |
+| import attributes or phased imports, excluding deferred imports | 35 |
 | ambient or decorated classes | 26 |
 | `using` declarations in for-of | 17 |
 | assignment to an unmodeled `arguments` binding | 12 |
@@ -152,12 +154,14 @@ is awaiting wide CI.
 
 These Test262 cases exercise APIs that are disabled or absent by default in
 the pinned differential oracle. The rows still count toward the suite totals.
-Node v26.13.1 reports `--no-js-sum-precise` as the default for
-`Math.sumPrecise`.
+Node v26.13.1 reports `--no-js-sum-precise` and `--no-js-defer-import-eval`
+as defaults. Deferred imports account for 96 of the 131 variants with the
+compiler diagnostic `import attributes or phased imports`.
 
 | First reported blocker | Variants |
 | --- | ---: |
 | Missing immutable ArrayBuffer creation methods | 108 |
+| Import defer declarations | 96 |
 | Missing Promise.allKeyed | 80 |
 | Missing Iterator.zipKeyed | 76 |
 | Missing Promise.allSettledKeyed | 76 |
@@ -173,11 +177,13 @@ Node v26.13.1 reports `--no-js-sum-precise` as the default for
 | First reported blocker | Variants |
 | --- | ---: |
 | Intl | 2,872 |
-| Async modules | 1,273 |
+| Async modules | 1,142 |
 | Dynamic Function and eval | 496 |
 | Dynamic RegExp | 302 |
 | Realm host and ShadowRealm | 118 |
 | Error.stack | 100 |
 | CommonJS | 5 |
 
-The tables account for 17,860 in-scope or unassigned variants, 622 variants covering features absent in the oracle, and 5,166 identifiable ownership exclusions.
+The tables account for 17,895 in-scope or unassigned variants, 718 variants
+covering features absent in the oracle, and 5,035 identifiable ownership
+exclusions.
