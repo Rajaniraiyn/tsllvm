@@ -100,14 +100,4 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
   }
 };
 
-struct ArgLowering : RtPattern<dyn::ArgOp> {
-  using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::ArgOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    Location loc = op.getLoc();
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_arg", rt.i64(),
-                             {adaptor.getArgs(), adaptor.getCount(),
-                              rt.constI64(rw, loc, op.getIndex())}));
-    return success();
-  }
-};
+#include "ArgumentLowering.inc"

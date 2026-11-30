@@ -72,6 +72,7 @@ struct Runtime {
   bool guardArrayMethods = true;
   bool elideArrayGuards = false;
   bool forceIntrinsicMiss = false;
+  bool inlineArgumentLoads = true;
   struct StringGlobals {
     LLVM::GlobalOp bytes;
     LLVM::GlobalOp cache;
@@ -510,6 +511,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.guardArrayMethods = guardArrayMethods.getValue();
     rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
+    rt.inlineArgumentLoads = inlineArgumentLoads.getValue();
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
       fuseCellInitialization(module);
