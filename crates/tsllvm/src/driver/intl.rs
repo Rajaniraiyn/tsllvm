@@ -11,6 +11,7 @@ pub(super) fn link(
         (requirements.intl_number, "number", "Intl.NumberFormat"),
         (requirements.intl_date, "date", "Intl.DateTimeFormat"),
         (requirements.intl_collator, "collator", "Intl.Collator"),
+        (requirements.intl_segmenter, "segmenter", "Intl.Segmenter"),
     ];
     let (mut services, mut names): (Vec<_>, Vec<_>) = services
         .into_iter()

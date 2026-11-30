@@ -232,6 +232,14 @@ patterns. The runtime preserves coercion order and validates the complete
 UTF-16 unit string before dispatching to ICU.
 [Node RelativeTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-relative-time-format.cc)
 
+Immediate default en-US Segmenter `segment(input).containing(index)`
+uses ICU grapheme boundaries and explicitly moves a trailing-surrogate
+index to its code point's start. JavaScript input coercion precedes any
+`containing` arguments. Only the result record is materialized. The
+provider keeps break rules and dictionaries in a separate service profile.
+The en-US package occupies 4,167,360 bytes of data.
+[Node Segments](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-segments.cc)
+
 ## Runtime and implementation order
 
 Keep service adapters in runtime C. Use the shared object layout, brand
