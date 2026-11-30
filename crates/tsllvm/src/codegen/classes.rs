@@ -169,14 +169,7 @@ impl FnGen<'_, '_, '_> {
         if let PropertyKey::PrivateIdentifier(id) = key {
             return Ok(self.string(format!("#{}", id.name).as_bytes()));
         }
-        if matches!(key, PropertyKey::StaticBigIntLiteral(_)) {
-            return unsupported(key.span(), "BigInt class property keys");
-        }
-        if let Some(name) = key.literal_name() {
-            return Ok(self.string(name.as_js_str().as_bytes()));
-        }
-        let raw = self.expr(key.as_expression().expect("computed class key"))?;
-        Ok(self.checked_object_op(format!("dyn.property.key {raw}")))
+        self.static_or_computed_key(key)
     }
 
     pub(super) fn class_value(&mut self, class: &Class<'_>, inferred: &str) -> Result<String> {

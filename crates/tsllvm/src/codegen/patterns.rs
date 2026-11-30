@@ -134,9 +134,6 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn static_or_computed_key(&mut self, key: &PropertyKey<'_>) -> Result<String> {
-        if matches!(key, PropertyKey::StaticBigIntLiteral(_)) {
-            return unsupported(key.span(), "BigInt property keys");
-        }
         if let Some(name) = key.literal_name() {
             return Ok(self.string(name.as_js_str().as_bytes()));
         }
