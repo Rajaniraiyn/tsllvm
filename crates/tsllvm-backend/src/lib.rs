@@ -211,7 +211,6 @@ pub struct NativeRequirements {
     pub intl_number_locale: bool,
     pub intl_collator: bool,
     pub intl_collator_locale: bool,
-    pub regexp: bool,
     pub intl_date: bool,
     pub intl_date_locale: bool,
     pub intl_plural: bool,
