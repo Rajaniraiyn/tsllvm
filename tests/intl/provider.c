@@ -1,4 +1,5 @@
 #include "tsllvm_icu_number.h"
+#include "tsllvm_intl_locale_tag.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +25,7 @@ static int print_formatted(uint16_t *formatted, int32_t length) {
   return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
   UErrorCode status = U_ZERO_ERROR;
   udata_setFileAccess(UDATA_NO_FILES, &status);
   UVersionInfo version;
@@ -68,6 +69,16 @@ int main(void) {
     tsllvm_icu_number_close(formatter);
     if (print_formatted(formatted, length) != 0)
       return 1;
+  }
+  for (int i = 1; i < argc; ++i) {
+    status = U_ZERO_ERROR;
+    UChar tag[256];
+    int32_t length = 0;
+    u_strFromUTF8(tag, 256, &length, argv[i], -1, &status);
+    if (U_FAILURE(status))
+      return 1;
+    puts(tsllvm_intl_is_locale_tag(tag, (uint32_t)length) ? "valid"
+                                                          : "invalid");
   }
   return 0;
 }
