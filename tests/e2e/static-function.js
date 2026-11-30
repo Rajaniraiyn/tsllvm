@@ -74,3 +74,9 @@ try {
 } catch (error) {
   console.log(error.name, error.message);
 }
+
+const fromPrototype = Object.getPrototypeOf(() => {}).constructor;
+const empty = Object.seal(new fromPrototype());
+console.log(fromPrototype === Function, empty(), empty.name, empty.length, Object.isSealed(empty));
+console.log(JSON.stringify(empty.toString()), new empty() instanceof empty);
+console.log(Function() !== Function());

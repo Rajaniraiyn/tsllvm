@@ -12,6 +12,8 @@
 // CHECK: dyn.throw_error SyntaxError, "Rest parameter must be last formal parameter"
 // CHECK: dyn.throw_error SyntaxError, "Strict mode code may not include a with statement"
 // CHECK: dyn.intrinsic.call [[ID]]
+// CHECK: dyn.construct {{.*}} "fromPrototype"
+// CHECK: dyn.intrinsic.call [[ID]] ()
 // CHECK: func.func @[[ENTRY]](
 // CHECK: func.call @tsjs_dynamic.
 // CHECK: dyn.realm.get "dynamicFunctionGlobal", 0

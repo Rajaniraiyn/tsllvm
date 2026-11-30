@@ -184,6 +184,9 @@ impl FnGen<'_, '_, '_> {
         args: &[String],
         span: Span,
     ) -> Result<String> {
+        if ast.is_empty() {
+            return Ok(self.native_intrinsic_call(intrinsic, args));
+        }
         let mut strings = Vec::with_capacity(ast.len());
         for arg in ast {
             let Some(units) = self.static_string(arg.to_expression(), 0) else {
