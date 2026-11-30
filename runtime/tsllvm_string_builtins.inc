@@ -350,23 +350,26 @@ static bool follows_cased_letter(tsstr *str, uint32_t position) {
   return false;
 }
 
-static void emit_case_point(tsstr *out, uint64_t *length, uint32_t value) {
+static void emit_utf16_point(uint16_t *units, uint64_t *length, uint32_t value) {
   if (value > 0xffff) {
     value -= 0x10000;
-    if (out) {
-      out->units[*length] = (uint16_t)(0xd800 + (value >> 10));
-      out->units[*length + 1] = (uint16_t)(0xdc00 + (value & 0x3ff));
+    if (units) {
+      units[*length] = (uint16_t)(0xd800 + (value >> 10));
+      units[*length + 1] = (uint16_t)(0xdc00 + (value & 0x3ff));
     }
     *length += 2;
   } else {
-    if (out)
-      out->units[*length] = (uint16_t)value;
+    if (units)
+      units[*length] = (uint16_t)value;
     (*length)++;
   }
 }
 
+#include "tsllvm_string_from_units.inc"
+
 static uint64_t map_string_case(tsstr *str, tsstr *out, bool upper) {
   uint64_t length = 0;
+  uint16_t *units = out ? out->units : NULL;
   bool before_cased = false;
   for (uint32_t position = 0; position < str->len;) {
     uint32_t value = string_code_point(str, &position);
@@ -377,12 +380,12 @@ static uint64_t map_string_case(tsstr *str, tsstr *out, bool upper) {
                                   sizeof lower_case / sizeof *lower_case);
     if (!upper && value == 0x3a3 && before_cased &&
         !follows_cased_letter(str, position)) {
-      emit_case_point(out, &length, 0x3c2);
+      emit_utf16_point(units, &length, 0x3c2);
     } else if (entry) {
       for (uint32_t i = 0; i < entry->count; i++)
-        emit_case_point(out, &length, entry->result[i]);
+        emit_utf16_point(units, &length, entry->result[i]);
     } else {
-      emit_case_point(out, &length, value);
+      emit_utf16_point(units, &length, value);
     }
     if (!upper && !IN_CASE_RANGES(value, case_ignorable))
       before_cased = IN_CASE_RANGES(value, cased);
