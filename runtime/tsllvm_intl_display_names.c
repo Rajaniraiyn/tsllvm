@@ -4,36 +4,8 @@
 typedef enum tsllvm_display_status (*intl_display_lookup_fn)(
     int32_t, const uint16_t *, uint32_t, uint16_t **, int32_t *);
 
-static int32_t display_option(tsv object, const char *property,
-                              const char *const *choices, size_t count,
-                              int32_t default_value) {
-  tsv value = get_property(object, ascii(property));
-  if (value == TSV_EXCEPTION)
-    return -1;
-  if (value == TSV_UNDEFINED)
-    return default_value;
-  tsstr *text = to_string(value);
-  if (!text)
-    return -1;
-  for (size_t i = 0; i < count; ++i)
-    if (str_eq(text, ascii(choices[i])))
-      return (int32_t)i;
-
-  tsstr *message = str_concat(ascii("Value "), text);
-  if (message)
-    message = str_concat(
-        message,
-        ascii(" out of range for Intl.DisplayNames options property "));
-  if (message)
-    message = str_concat(message, ascii(property));
-  if (message) {
-    throw_boxed_error(RANGE_ERROR, from_str(message));
-  }
-  return -1;
-}
-
 tsv tsllvm_rt_intl_display_options(tsv options) {
-  static const char *const matchers[] = {"lookup", "best fit"};
+  const char *service = "Intl.DisplayNames";
   static const char *const styles[] = {"long", "short", "narrow"};
   static const char *const types[] = {"language", "region",   "script",
                                       "currency", "calendar", "dateTimeField"};
@@ -43,23 +15,24 @@ tsv tsllvm_rt_intl_display_options(tsv options) {
     type_error("invalid_argument");
     return TSV_EXCEPTION;
   }
-  if (display_option(options, "localeMatcher", matchers, 2, 1) < 0)
+  if (!intl_validate_locale_matcher(options, service))
     return TSV_EXCEPTION;
-  int32_t style = display_option(options, "style", styles, 3, 0);
+  int32_t style = intl_string_option(options, service, "style", styles, 3, 0);
   if (style < 0)
     return TSV_EXCEPTION;
-  int32_t type = display_option(options, "type", types, 6, 6);
+  int32_t type = intl_string_option(options, service, "type", types, 6, 6);
   if (type < 0)
     return TSV_EXCEPTION;
   if (type == 6) {
     type_error("invalid_argument");
     return TSV_EXCEPTION;
   }
-  int32_t fallback = display_option(options, "fallback", fallbacks, 2, 0);
+  int32_t fallback =
+      intl_string_option(options, service, "fallback", fallbacks, 2, 0);
   if (fallback < 0)
     return TSV_EXCEPTION;
-  int32_t language =
-      display_option(options, "languageDisplay", language_styles, 2, 0);
+  int32_t language = intl_string_option(options, service, "languageDisplay",
+                                        language_styles, 2, 0);
   if (language < 0)
     return TSV_EXCEPTION;
 

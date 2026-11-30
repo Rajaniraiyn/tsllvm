@@ -2,7 +2,28 @@
 #include "tsllvm_icu_list.h"
 
 typedef uint16_t *(*intl_list_format_fn)(const tsllvm_intl_list_item *, int32_t,
-                                         int32_t *);
+                                         int32_t, int32_t *);
+
+tsv tsllvm_rt_intl_list_options(tsv options) {
+  const char *service = "Intl.ListFormat";
+  static const char *const types[] = {"conjunction", "disjunction", "unit"};
+  static const char *const styles[] = {"long", "short", "narrow"};
+  if (options == TSV_UNDEFINED)
+    return from_d(0);
+  if (!is_object(options)) {
+    type_error("invalid_argument");
+    return TSV_EXCEPTION;
+  }
+  if (!intl_validate_locale_matcher(options, service))
+    return TSV_EXCEPTION;
+  int32_t type = intl_string_option(options, service, "type", types, 3, 0);
+  if (type < 0)
+    return TSV_EXCEPTION;
+  int32_t style = intl_string_option(options, service, "style", styles, 3, 0);
+  if (style < 0)
+    return TSV_EXCEPTION;
+  return from_d(type | (style << 2));
+}
 
 static tsv list_diagnostic_data(tsv receiver, tsstr *key) {
   uint64_t slot;
@@ -79,7 +100,8 @@ static tsstr *list_value_description(tsv value) {
   return bracket_value(ascii("[object "), name, ascii("]"));
 }
 
-tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv iterable) {
+tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv options,
+                              tsv iterable) {
   if (iterable == TSV_UNDEFINED)
     return from_str(empty_string());
   tsiterator_record record;
@@ -129,7 +151,7 @@ tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv iterable) {
     return size == 1 ? first : from_str(empty_string());
   }
   int32_t length = 0;
-  uint16_t *units = format(items, size, &length);
+  uint16_t *units = format(items, size, (int32_t)to_d(options), &length);
   free(items);
   if (!units) {
     type_error("ICU error");

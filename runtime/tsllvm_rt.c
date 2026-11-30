@@ -1286,6 +1286,8 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_console.inc"
 
 #ifndef TSLLVM_CONSOLE_COMPILER
+#include "tsllvm_intl_options.c"
+
 #include "tsllvm_intl_collator.c"
 #include "tsllvm_intl_date.c"
 #include "tsllvm_intl_display_names.c"
