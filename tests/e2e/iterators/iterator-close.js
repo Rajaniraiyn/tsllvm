@@ -35,6 +35,11 @@ try {
 } catch (error) {
   console.log("value getter threw");
 }
+function rest(input) { const [...values] = input; return values; }
+for (const collect of [rest, input => [...input], input => Uint8Array.from(input)]) {
+  try { collect(badValue); }
+  catch (error) { console.log("collection value getter threw", error === 8); }
+}
 const empty = source(() => ({ done: true, get value() { throw 8; } }), badClose);
 for (const value of empty) console.log("unexpected value");
 function early() {
