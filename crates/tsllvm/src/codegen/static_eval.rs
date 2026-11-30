@@ -901,6 +901,15 @@ fn infer_array_values<'a>(
         return None;
     }
     match unwrap(expression) {
+        Expression::SequenceExpression(sequence) => {
+            infer_array_values(
+                sequence.expressions.last()?,
+                values,
+                limit,
+                depth + 1,
+                resolve,
+            )?;
+        }
         Expression::ArrayExpression(array) => {
             for element in &array.elements {
                 match element {
@@ -936,6 +945,9 @@ pub(super) fn infer_string<'a>(
         return None;
     }
     match unwrap(expression) {
+        Expression::SequenceExpression(sequence) => {
+            infer_string(sequence.expressions.last()?, depth + 1, resolve)
+        }
         Expression::StringLiteral(string) => Some(Some(string.value.encode_utf16().collect())),
         Expression::TemplateLiteral(template) => {
             let mut result = Vec::new();

@@ -24,6 +24,9 @@ impl StaticArgument {
             return None;
         }
         Some(match unwrap(expression) {
+            Expression::SequenceExpression(sequence) => {
+                return Self::infer(sequence.expressions.last()?, depth + 1, resolve);
+            }
             Expression::Identifier(id) => match resolve(id)? {
                 SourceCandidate::Expression(init) => return Self::infer(init, depth + 1, resolve),
                 SourceCandidate::String(units) => Self::String(units),
