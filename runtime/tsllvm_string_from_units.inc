@@ -25,7 +25,7 @@ static tsv string_from_units(const tsv *args, uint64_t count,
   tsv result = TSV_EXCEPTION;
   for (uint64_t index = 0; index < count; index++) {
     double number;
-    if (!numeric_argument(args[index], &number))
+    if (!numeric_value(args[index], &number))
       goto finish;
     uint32_t point;
     if (code_points) {

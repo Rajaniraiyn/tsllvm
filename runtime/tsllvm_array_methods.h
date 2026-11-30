@@ -1,6 +1,5 @@
 // Included after the shared object dispatch. Native methods use the same
 // [[Get]], [[Set]], [[HasProperty]] and [[Delete]] paths as compiled code.
-#define MAX_SAFE_LENGTH UINT64_C(9007199254740991)
 
 static bool strict_eq(tsv a, tsv b);
 
@@ -35,18 +34,14 @@ static bool array_length_of(tsv value, uint64_t *length, const char *method) {
   }
   tsv raw = is_str(value) ? from_d(as_str(value)->len)
                           : get_property(value, key_length());
-  double number;
-  if (!numeric_value(raw, &number))
-    return false;
-  *length = number > 0 ? (uint64_t)fmin(number, MAX_SAFE_LENGTH) : 0;
-  return true;
+  return to_length(raw, length);
 }
 
 static bool array_position(tsv value, uint64_t length, uint64_t *index) {
   double number;
   if (!numeric_value(value, &number))
     return false;
-  number = isnan(number) ? 0 : trunc(number);
+  number = integer_or_zero(number);
   if (number < 0)
     number += (double)length;
   *index = (uint64_t)fmin(fmax(number, 0), (double)length);
@@ -491,7 +486,7 @@ static tsv array_search(tsv receiver, const tsv *args, uint64_t n,
   if (n > 1) {
     if (!numeric_value(args[1], &position))
       return TSV_EXCEPTION;
-    position = isnan(position) ? 0 : trunc(position);
+    position = integer_or_zero(position);
     if (position < 0)
       position += (double)length;
   }
@@ -581,7 +576,7 @@ static tsv array_at(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (!array_length_of(receiver, &length, NULL) ||
       !numeric_value(array_argument(args, n, 0), &index))
     return TSV_EXCEPTION;
-  index = isnan(index) ? 0 : trunc(index);
+  index = integer_or_zero(index);
   if (index < 0)
     index += (double)length;
   return index < 0 || index >= (double)length
