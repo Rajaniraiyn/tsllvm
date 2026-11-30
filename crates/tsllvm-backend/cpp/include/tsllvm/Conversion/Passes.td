@@ -22,6 +22,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
            "Use SSA facts from promoted binding slots">,
     Option<"inlineArgumentLoads", "inline-argument-loads", "bool", "true",
            "Lower native call argument reads directly">,
+    Option<"wideBitwise", "wide-bitwise", "bool", "true",
+           "Use a single checked conversion for Number bitwise operands">,
     Option<"foldConsole", "fold-console", "bool", "true",
            "Preformat constant console lines">,
     Option<"guardArrayMethods", "guard-array-methods", "bool", "true",
