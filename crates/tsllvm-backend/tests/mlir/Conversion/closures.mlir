@@ -1,4 +1,8 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
+// RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=inline-argument-loads=false' | FileCheck %s --check-prefix=OUTLINED
+
+// OUTLINED-LABEL: llvm.func @entry(
+// OUTLINED: llvm.call @tsllvm_rt_arg(
 
 // CHECK-LABEL: llvm.func @entry(
 // CHECK-SAME: %[[SELF:[^:]+]]: i64, %{{[^:]+}}: i64, %[[ARGS:[^:]+]]: !llvm.ptr, %[[COUNT:[^:]+]]: i64
@@ -7,7 +11,13 @@ func.func @entry(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %co
   %ref = dyn.capture %self, 0 : !dyn.ref
   // CHECK: %[[SNAPSHOT:.*]] = llvm.call @tsllvm_rt_capture_value(%[[SELF]], %{{.*}}) : (i64, i64) -> i64
   %snapshot = dyn.capture %self, 1 : !dyn.value
-  // CHECK: %[[ARG:.*]] = llvm.call @tsllvm_rt_arg(%[[ARGS]], %[[COUNT]], %{{.*}}) : (!llvm.ptr, i64, i64) -> i64
+  // CHECK: %[[PRESENT:.*]] = llvm.icmp "ult" %{{[^,]+}}, %[[COUNT]]
+  // CHECK: llvm.cond_br %[[PRESENT]], ^[[LOAD:bb[0-9]+]], ^[[JOIN:bb[0-9]+]](%{{[^:]+}} : i64)
+  // CHECK: ^[[LOAD]]:
+  // CHECK: %[[ARG_SLOT:.*]] = llvm.getelementptr %[[ARGS]]
+  // CHECK: %[[LOADED:.*]] = llvm.load %[[ARG_SLOT]]
+  // CHECK: llvm.br ^[[JOIN]](%[[LOADED]] : i64)
+  // CHECK: ^[[JOIN]](%[[ARG:[^:]+]]: i64):
   %arg = dyn.arg %args, %count, 0
   // CHECK: llvm.store %[[ARG]], %[[REF]] : i64, !llvm.ptr
   dyn.store %arg, %ref
