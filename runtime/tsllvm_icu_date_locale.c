@@ -23,14 +23,15 @@ int32_t tsllvm_icu_date_supports_locale(const char *tag) {
   return tsllvm_icu_profile_supports(&profile, tag);
 }
 
-static void calendar_keyword(char locale[ULOC_FULLNAME_CAPACITY],
+static bool calendar_keyword(char locale[ULOC_FULLNAME_CAPACITY],
                              const char *type, UErrorCode *status) {
   if (!*type)
-    return;
+    return false;
   const char *legacy = uloc_toLegacyType("calendar", type);
   UErrorCode enumeration_status = U_ZERO_ERROR;
   UEnumeration *values = ucal_getKeywordValuesForLocale(
       "calendar", locale, false, &enumeration_status);
+  bool recognized = false;
   if (values && legacy) {
     const char *value;
     while ((value = uenum_next(values, NULL, &enumeration_status))) {
@@ -38,10 +39,12 @@ static void calendar_keyword(char locale[ULOC_FULLNAME_CAPACITY],
         continue;
       uloc_setKeywordValue("calendar", legacy, locale, ULOC_FULLNAME_CAPACITY,
                            status);
+      recognized = true;
       break;
     }
   }
   uenum_close(values);
+  return recognized;
 }
 
 static void locale_keyword(const tsllvm_intl_locale_match *match,
@@ -54,7 +57,8 @@ static void locale_keyword(const tsllvm_intl_locale_match *match,
 
 static char *resolve_date_locale(const char *const *requests,
                                  size_t request_count, const char *calendar_opt,
-                                 const char *numbering_opt, int32_t *cycle) {
+                                 const char *numbering_opt, int32_t *cycle,
+                                 char **public_locale) {
   if (!tsllvm_icu_init())
     return NULL;
   pthread_once(&locale_profile_once, read_locale_profile);
@@ -86,11 +90,20 @@ static char *resolve_date_locale(const char *const *requests,
   if (strcmp(hours, "h11") == 0 || strcmp(hours, "h12") == 0 ||
       strcmp(hours, "h23") == 0 || strcmp(hours, "h24") == 0)
     uloc_setKeywordValue("hours", hours, locale, sizeof locale, &status);
-  if (calendar_opt)
-    calendar_keyword(locale, calendar_opt, &status);
-  if (numbering_opt && tsllvm_icu_valid_numbering_system(numbering_opt))
+  if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING)
+    return NULL;
+  char visible[ULOC_FULLNAME_CAPACITY];
+  if (public_locale)
+    strcpy(visible, locale);
+  if (calendar_opt && calendar_keyword(locale, calendar_opt, &status) &&
+      public_locale && strcmp(calendar_opt, calendar) != 0)
+    uloc_setKeywordValue("calendar", NULL, visible, sizeof visible, &status);
+  if (numbering_opt && tsllvm_icu_valid_numbering_system(numbering_opt)) {
     uloc_setKeywordValue("numbers", numbering_opt, locale, sizeof locale,
                          &status);
+    if (public_locale && strcmp(numbering_opt, numbers) != 0)
+      uloc_setKeywordValue("numbers", NULL, visible, sizeof visible, &status);
+  }
   if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING)
     return NULL;
   if (cycle) {
@@ -123,24 +136,36 @@ static char *resolve_date_locale(const char *const *requests,
   }
   size_t size = strlen(locale) + 1;
   char *result = malloc(size);
-  if (result)
-    memcpy(result, locale, size);
+  if (!result)
+    return NULL;
+  memcpy(result, locale, size);
+  if (public_locale) {
+    size = strlen(visible) + 1;
+    *public_locale = malloc(size);
+    if (!*public_locale) {
+      free(result);
+      return NULL;
+    }
+    memcpy(*public_locale, visible, size);
+  }
   return result;
 }
 
 char *tsllvm_icu_resolve_date_locale(const char *const *requests,
                                      size_t request_count) {
   return tsllvm_icu_date_prime_default_zone()
-             ? resolve_date_locale(requests, request_count, NULL, NULL, NULL)
+             ? resolve_date_locale(requests, request_count, NULL, NULL, NULL,
+                                   NULL)
              : NULL;
 }
 
 char *tsllvm_icu_configure_date_locale(const char *const *requests,
                                        size_t count, const char *calendar,
                                        const char *numbering_system,
-                                       int32_t *hour_cycle) {
+                                       int32_t *hour_cycle,
+                                       char **public_locale) {
   return resolve_date_locale(requests, count, calendar, numbering_system,
-                             hour_cycle);
+                             hour_cycle, public_locale);
 }
 
 uint16_t *tsllvm_icu_date_at_locale(const char *locale, double milliseconds,

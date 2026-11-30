@@ -393,6 +393,12 @@ resolved pattern. Both endpoints use proleptic clones of the same
 calendar, zone and hour cycle. ICU interval spans label start, end and
 shared parts. If ICU finds no range at the selected precision, the
 scalar formatter supplies the text and shared parts.
+Observable DateTimeFormat constructors, prototypes and instances use the
+realm's private formatter slots. The format getter caches its bound
+function. NumberFormat and DateTimeFormat share legacy wrapper storage.
+DateTimeFormat retains the public locale separately from the effective
+ICU locale. Resolved options read the concrete ICU calendar, zone and
+pattern and return a fresh options object.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,

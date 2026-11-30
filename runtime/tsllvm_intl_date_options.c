@@ -4,7 +4,8 @@
 #include "tsllvm_icu_date_range.h"
 
 typedef char *(*intl_date_locale_config)(const char *const *, size_t,
-                                         const char *, const char *, int32_t *);
+                                         const char *, const char *, int32_t *,
+                                         char **);
 typedef uint16_t *(*intl_date_configured_format)(const char *, const char *,
                                                  int32_t, const uint16_t *,
                                                  int32_t, double, int32_t *);
@@ -13,6 +14,8 @@ enum { INTL_DATE_ALL, INTL_DATE_DATE, INTL_DATE_TIME, INTL_DATE_FORMAT };
 
 typedef struct {
   tsv fields, zone, flags;
+  tsv public_locale;
+  bool hour_override;
 } intl_date_configuration;
 
 static tsv date_calendar_option(tsv options) {
@@ -165,6 +168,7 @@ static tsv configure_intl_date(intl_canonicalizer canonicalize,
                                intl_date_zone_fn zone_resolver,
                                intl_date_prepare_fn prime, tsv locales,
                                tsv input, const char *service, int32_t mode,
+                               bool retain_public,
                                intl_date_configuration *out) {
   intl_locale_list list = {0};
   if (!gather_locales(canonicalize, locales, &list)) {
@@ -191,10 +195,13 @@ static tsv configure_intl_date(intl_canonicalizer canonicalize,
   char *numbering_name =
       numbering == TSV_UNDEFINED ? NULL : copy_intl_locale(numbering);
   char *locale = NULL;
+  char *public_locale = NULL;
+  out->hour_override = cycle != 0;
   if ((calendar_name || calendar == TSV_UNDEFINED) &&
       (numbering_name || numbering == TSV_UNDEFINED)) {
-    locale = resolve((const char *const *)list.tags, list.count, calendar_name,
-                     numbering_name, &cycle);
+    locale =
+        resolve((const char *const *)list.tags, list.count, calendar_name,
+                numbering_name, &cycle, retain_public ? &public_locale : NULL);
   }
   free_locale_list(&list);
   free(calendar_name);
@@ -203,6 +210,11 @@ static tsv configure_intl_date(intl_canonicalizer canonicalize,
     return range_error("ICU error");
   tsv tag = from_str(str_from_ascii(locale, strlen(locale)));
   free(locale);
+  if (public_locale) {
+    out->public_locale =
+        from_str(str_from_ascii(public_locale, strlen(public_locale)));
+    free(public_locale);
+  }
   tsv zone = intl_get_option(options, "timeZone");
   if (zone == TSV_EXCEPTION)
     return zone;
@@ -232,7 +244,7 @@ tsv tsllvm_rt_intl_date_configure(intl_canonicalizer canonicalize,
   intl_date_configuration configuration;
   tsv locale = configure_intl_date(canonicalize, resolve, zone_resolver, prime,
                                    locales, options, "Intl.DateTimeFormat",
-                                   INTL_DATE_FORMAT, &configuration);
+                                   INTL_DATE_FORMAT, false, &configuration);
   if (locale != TSV_EXCEPTION) {
     *fields = configuration.fields;
     *zone = configuration.zone;
@@ -337,7 +349,7 @@ tsv tsllvm_rt_intl_date_method_options(intl_canonicalizer canonicalize,
   intl_date_configuration configuration;
   tsv locale =
       configure_intl_date(canonicalize, resolve, zone_resolver, prime, locales,
-                          options, services[mode], mode, &configuration);
+                          options, services[mode], mode, false, &configuration);
   if (locale == TSV_EXCEPTION)
     return locale;
   return tsllvm_rt_intl_date_configured(format, locale, configuration.fields,

@@ -12,9 +12,6 @@ static struct {
   intl_locale_support supports;
 } intl_number_provider;
 
-STATIC_STRING_VALUE(intl_fallback_symbol, TSV_HEAP_SYMBOL,
-                    SYMBOL_HAS_DESCRIPTION, "IntlLegacyConstructedSymbol")
-
 static void init_intl_number(void);
 
 static tsv number_private(tsv formatter, const char *key) {
@@ -25,13 +22,9 @@ static tsv number_private(tsv formatter, const char *key) {
 static tsv require_number_format(tsv receiver, const char *method,
                                  bool legacy) {
   if (legacy && is_object(receiver)) {
-    tsv instance =
-        ordinary_has_instance(receiver, REALM_STATE(intl_number_constructor));
-    if (instance == TSV_EXCEPTION)
-      return instance;
-    if (instance == TSV_TRUE &&
-        !intl_private_slot(receiver, "Intl.NumberFormat.skeleton"))
-      receiver = get_property(receiver, intl_fallback_symbol());
+    receiver =
+        intl_legacy_receiver(receiver, REALM_STATE(intl_number_constructor),
+                             "Intl.NumberFormat.skeleton");
     if (receiver == TSV_EXCEPTION ||
         intl_private_slot(receiver, "Intl.NumberFormat.skeleton"))
       return receiver;
@@ -267,22 +260,7 @@ static tsv number_format_construct(tsv self, tsv receiver, const tsv *args,
   set_intl_private_slot(formatter, "Intl.NumberFormat.effectiveLocale",
                         effective);
   save_number_format_options(formatter, &options);
-  if (called) {
-    tsv instance = ordinary_has_instance(receiver, self);
-    if (instance == TSV_EXCEPTION)
-      return instance;
-    if (instance == TSV_TRUE) {
-      requested_descriptor fallback = {
-          .present = HAS_VALUE | WRITABLE | ENUMERABLE | CONFIGURABLE,
-          .value = formatter,
-      };
-      if (define_own_or_throw(receiver, intl_fallback_symbol(), fallback) ==
-          TSV_EXCEPTION)
-        return TSV_EXCEPTION;
-      return receiver;
-    }
-  }
-  return formatter;
+  return called ? intl_legacy_wrap(receiver, self, formatter) : formatter;
 }
 
 static void init_intl_number(void) {

@@ -3,8 +3,9 @@ date_configuration_providers(Runtime &rt, ConversionPatternRewriter &rw,
                              Location loc) {
   auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize", rt.i32(),
                                  {rt.ptr(), rt.i32(), rt.ptr()});
-  auto locale = rt.declare(rw, "tsllvm_icu_configure_date_locale", rt.ptr(),
-                           {rt.ptr(), rt.i64(), rt.ptr(), rt.ptr(), rt.ptr()});
+  auto locale =
+      rt.declare(rw, "tsllvm_icu_configure_date_locale", rt.ptr(),
+                 {rt.ptr(), rt.i64(), rt.ptr(), rt.ptr(), rt.ptr(), rt.ptr()});
   auto zone = rt.declare(rw, "tsllvm_icu_resolve_date_zone", rt.i32(),
                          {rt.ptr(), rt.i32(), rt.ptr()});
   auto prime =
@@ -21,6 +22,23 @@ static Value date_options_provider(Runtime &rt, ConversionPatternRewriter &rw,
                            {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
                             rw.getF64Type(), rt.ptr()});
   return LLVM::AddressOfOp::create(rw, loc, format);
+}
+
+static Value date_parts_provider(Runtime &rt, ConversionPatternRewriter &rw,
+                                 Location loc) {
+  auto parts = rt.declare(rw, "tsllvm_icu_date_parts", rt.i32(),
+                          {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
+                           rw.getF64Type(), rt.ptr(), rt.ptr()});
+  return LLVM::AddressOfOp::create(rw, loc, parts);
+}
+
+static Value date_range_provider(Runtime &rt, ConversionPatternRewriter &rw,
+                                 Location loc) {
+  auto range = rt.declare(rw, "tsllvm_icu_date_range", rt.i32(),
+                          {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
+                           rw.getF64Type(), rw.getF64Type(), rt.i32(), rt.ptr(),
+                           rt.ptr()});
+  return LLVM::AddressOfOp::create(rw, loc, range);
 }
 
 struct IntlDateConfigureLowering : RtPattern<dyn::IntlDateConfigureOp> {
@@ -57,10 +75,7 @@ struct IntlDateConfiguredLowering : RtPattern<dyn::IntlDateConfiguredOp> {
     Value format;
     const char *runtime;
     if (op.getParts()) {
-      auto parts = rt.declare(rw, "tsllvm_icu_date_parts", rt.i32(),
-                              {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
-                               rw.getF64Type(), rt.ptr(), rt.ptr()});
-      format = LLVM::AddressOfOp::create(rw, loc, parts);
+      format = date_parts_provider(rt, rw, loc);
       runtime = "tsllvm_rt_intl_date_parts_configured";
     } else {
       format = date_options_provider(rt, rw, loc);
@@ -97,17 +112,38 @@ struct IntlDateRangeLowering : RtPattern<dyn::IntlDateRangeOp> {
   LogicalResult matchAndRewrite(dyn::IntlDateRangeOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    auto format = rt.declare(rw, "tsllvm_icu_date_range", rt.i32(),
-                             {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
-                              rw.getF64Type(), rw.getF64Type(), rt.i32(),
-                              rt.ptr(), rt.ptr()});
-    Value provider = LLVM::AddressOfOp::create(rw, loc, format);
+    Value provider = date_range_provider(rt, rw, loc);
     Value parts = rt.constI32(rw, loc, op.getParts());
     rw.replaceOp(op,
                  rt.call(rw, loc, "tsllvm_rt_intl_date_range", rt.i64(),
                          {provider, adaptor.getLocale(), adaptor.getFields(),
                           adaptor.getZone(), adaptor.getFlags(),
                           adaptor.getStart(), adaptor.getEnd(), parts}));
+    return success();
+  }
+};
+
+struct IntlDateValueLowering : RtPattern<dyn::IntlDateValueOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDateValueOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    (void)adaptor;
+    Location loc = op.getLoc();
+    auto describe =
+        rt.declare(rw, "tsllvm_icu_date_describe", rt.i32(),
+                   {rt.ptr(), rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
+                    rt.i32(), rt.ptr(), rt.ptr()});
+    auto supports =
+        rt.declare(rw, "tsllvm_icu_date_supports_locale", rt.i32(), {rt.ptr()});
+    SmallVector<Value> providers = date_configuration_providers(rt, rw, loc);
+    providers.append({date_options_provider(rt, rw, loc),
+                      date_parts_provider(rt, rw, loc),
+                      date_range_provider(rt, rw, loc),
+                      LLVM::AddressOfOp::create(rw, loc, describe),
+                      LLVM::AddressOfOp::create(rw, loc, supports)});
+    rw.replaceOp(
+        op, rt.call(rw, loc, "tsllvm_rt_intl_date_value", rt.i64(), providers));
     return success();
   }
 };

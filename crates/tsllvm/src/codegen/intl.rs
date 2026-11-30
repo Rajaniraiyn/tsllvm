@@ -35,7 +35,7 @@ impl FnGen<'_, '_, '_> {
         };
         if matches!(
             name,
-            "Collator" | "ListFormat" | "NumberFormat" | "RelativeTimeFormat"
+            "Collator" | "DateTimeFormat" | "ListFormat" | "NumberFormat" | "RelativeTimeFormat"
         ) {
             if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
                 return unsupported(
@@ -98,6 +98,7 @@ impl FnGen<'_, '_, '_> {
             "NumberFormat" if self.intl_lookup_observable() => return Ok(None),
             "NumberFormat" => "number",
             "Collator" | "ListFormat" | "RelativeTimeFormat" => return Ok(None),
+            "DateTimeFormat" if self.intl_lookup_observable() => return Ok(None),
             "DateTimeFormat" => "date",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
@@ -162,7 +163,7 @@ impl FnGen<'_, '_, '_> {
         };
         if matches!(
             name,
-            "Collator" | "ListFormat" | "NumberFormat" | "RelativeTimeFormat"
+            "Collator" | "DateTimeFormat" | "ListFormat" | "NumberFormat" | "RelativeTimeFormat"
         ) {
             if optional || self.intl_global_observable() {
                 return unsupported(
@@ -187,6 +188,7 @@ impl FnGen<'_, '_, '_> {
     fn intl_formatter_value(&mut self, service: &str) -> String {
         let operation = match service {
             "Collator" => "dyn.intl.collator_value",
+            "DateTimeFormat" => "dyn.intl.date_value",
             "ListFormat" => "dyn.intl.list_value",
             "NumberFormat" => "dyn.intl.number_value",
             "RelativeTimeFormat" => "dyn.intl.relative_value",
@@ -353,6 +355,11 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let service = factory.property.name.as_str();
+        if service == "DateTimeFormat"
+            && (self.intl_global_observable() || self.intl_prototype_observable())
+        {
+            return Ok(None);
+        }
         if matches!(
             service,
             "Collator" | "ListFormat" | "NumberFormat" | "RelativeTimeFormat"
@@ -381,11 +388,7 @@ impl FnGen<'_, '_, '_> {
             ("DisplayNames", "of") if construct => ("dyn.intl.display_name_en_us", false),
             _ => return Ok(None),
         };
-        let observes_lookup = if service == "DateTimeFormat" {
-            self.intl_global_observable() || self.intl_prototype_observable()
-        } else {
-            self.intl_lookup_observable()
-        };
+        let observes_lookup = service != "DateTimeFormat" && self.intl_lookup_observable();
         if observes_lookup
             || method.optional
             || factory.optional
