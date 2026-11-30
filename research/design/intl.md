@@ -291,10 +291,13 @@ provider keeps break rules and dictionaries in a separate service profile.
 The en-US package occupies 4,167,360 bytes of data.
 [Node Segments](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-segments.cc)
 
-Immediate default en-US ListFormat reuses the ordinary synchronous iterator
+Immediate en-US ListFormat reuses the ordinary synchronous iterator
 and abrupt-close helpers. The collected strings remain in a native vector
-until ICU formats them. Its conjunction patterns are in the common locale
-resources of the numeric package and the ListFormat body links separately.
+until ICU formats them. Its patterns are in the common locale resources of
+the numeric package and the ListFormat body links separately. The frontend
+evaluates the constructor arguments and then reads localeMatcher, type and
+style in order before it evaluates the format arguments. DisplayNames uses
+the same native string-option reader.
 [ECMA-402 StringListFromIterable](https://tc39.es/ecma402/#sec-stringlistfromiterable) ·
 [Node ListFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-list-format.cc)
 

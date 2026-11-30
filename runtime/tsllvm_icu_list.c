@@ -6,8 +6,15 @@
 #include <unicode/ulistformatter.h>
 
 uint16_t *tsllvm_icu_list_en_us(const tsllvm_intl_list_item *items,
-                                int32_t count, int32_t *length) {
-  if (!tsllvm_icu_init())
+                                int32_t count, int32_t options,
+                                int32_t *length) {
+  static const UListFormatterType types[] = {
+      ULISTFMT_TYPE_AND, ULISTFMT_TYPE_OR, ULISTFMT_TYPE_UNITS};
+  static const UListFormatterWidth widths[] = {
+      ULISTFMT_WIDTH_WIDE, ULISTFMT_WIDTH_SHORT, ULISTFMT_WIDTH_NARROW};
+  unsigned type = options & 3, style = (options >> 2) & 3;
+  if (type >= sizeof types / sizeof *types ||
+      style >= sizeof widths / sizeof *widths || !tsllvm_icu_init())
     return NULL;
   const UChar **strings = malloc((size_t)count * sizeof *strings);
   int32_t *lengths = malloc((size_t)count * sizeof *lengths);
@@ -22,8 +29,8 @@ uint16_t *tsllvm_icu_list_en_us(const tsllvm_intl_list_item *items,
   }
 
   UErrorCode status = U_ZERO_ERROR;
-  UListFormatter *formatter = ulistfmt_openForType(
-      "en_US", ULISTFMT_TYPE_AND, ULISTFMT_WIDTH_WIDE, &status);
+  UListFormatter *formatter =
+      ulistfmt_openForType("en_US", types[type], widths[style], &status);
   UFormattedList *list = ulistfmt_openResult(&status);
   ulistfmt_formatStringsToResult(formatter, strings, lengths, count, list,
                                  &status);
