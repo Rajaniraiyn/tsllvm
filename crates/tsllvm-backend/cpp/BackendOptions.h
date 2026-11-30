@@ -31,6 +31,7 @@ enum TsllvmCompileFlags {
   TsllvmSections = 8,
   TsllvmJscEncoding = 16,
   TsllvmFlushNativeStdio = 32,
+  TsllvmKeepBuiltins = 64,
 };
 
 #ifdef __cplusplus

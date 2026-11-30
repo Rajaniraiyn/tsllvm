@@ -1,5 +1,28 @@
 // Included by DynToLLVM.cpp after the shared runtime ABI helpers.
 
+struct IntrinsicTarget {
+  StringRef runtime;
+  StringRef scalar;
+};
+
+// The ID is verified and static in dyn.intrinsic.call. Resolve it here so a
+// compiled call retains only its native entry, even when LLVM inlining is off.
+static IntrinsicTarget intrinsicTarget(uint64_t id) {
+  switch (id) {
+#define BUILTIN_ENTRY(id, symbol, call)                                        \
+  case id:                                                                     \
+    return {#symbol, {}};
+#define MATH_ENTRY(id, symbol, scalar)                                         \
+  case id:                                                                     \
+    return {#symbol, scalar};
+#include "tsllvm_intrinsic_entries.def"
+#undef MATH_ENTRY
+#undef BUILTIN_ENTRY
+  default:
+    llvm_unreachable("invalid intrinsic ID");
+  }
+}
+
 template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
   using RtPattern<Op>::rt;
   using RtPattern<Op>::RtPattern;
@@ -25,20 +48,16 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
       result = rt.call(rw, loc, "tsllvm_rt_realm_console", rt.i64(), {});
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicCallOp>) {
       ValueRange args = adaptor.getArgs();
-      MathTarget math = mathTarget(op.getId());
-      if (!math.intrinsic.empty() && args.size() == 1) {
-        lowerMathUnary(op, args.front(), math.intrinsic, rt, rw);
+      IntrinsicTarget target = intrinsicTarget(op.getId());
+      if (!target.scalar.empty() && args.size() == 1) {
+        lowerMathUnary(op, args.front(), target.scalar, rt, rw);
         return success();
       }
       Value data = rt.stackArgs(rw, op, args);
       if (!data)
         return rw.notifyMatchFailure(op, "expected a function body");
       Value count = rt.constI64(rw, loc, args.size());
-      if (!math.runtime.empty())
-        result = rt.call(rw, loc, math.runtime, rt.i64(), {data, count});
-      else
-        result = rt.call(rw, loc, "tsllvm_rt_intrinsic_call", rt.i64(),
-                         {rt.constI64(rw, loc, op.getId()), data, count});
+      result = rt.call(rw, loc, target.runtime, rt.i64(), {data, count});
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicValueOp>) {
       result = rt.call(rw, loc, "tsllvm_rt_intrinsic_value", rt.i64(),
                        {rt.constI64(rw, loc, op.getId())});

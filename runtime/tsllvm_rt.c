@@ -9,6 +9,7 @@
 #include "tsllvm_rt.h"
 #include "tsllvm_console.h"
 #include "tsllvm_intrinsic_ids.h"
+#include "tsllvm_link_features.h"
 #include "tsllvm_math.h"
 
 #include <assert.h>
@@ -24,6 +25,13 @@
 #define RT_INLINE static inline __attribute__((always_inline))
 #define RT_NORETURN __attribute__((noreturn))
 #define RT_COLD __attribute__((cold, noinline))
+
+#ifndef TSLLVM_CONSOLE_COMPILER
+uint32_t tsllvm_rt_link_features = TSLLVM_LINK_ALL;
+#define RT_LINKED(feature) ((tsllvm_rt_link_features & (feature)) != 0)
+#else
+#define RT_LINKED(feature) true
+#endif
 
 //===----------------------------------------------------------------------===//
 // Encoding

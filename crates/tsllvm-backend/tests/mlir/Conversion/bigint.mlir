@@ -33,7 +33,7 @@ func.func @operands(%object: !dyn.value) -> !dyn.value {
 // REALM: llvm.call @tsllvm_rt_realm_get
 // REALM: llvm.call @tsllvm_rt_intrinsic_pristine
 // REALM: llvm.cond_br
-// REALM: llvm.call @tsllvm_rt_intrinsic_call
+// REALM: llvm.call @tsllvm_rt_builtin_BigInt
 // REALM: llvm.call @tsllvm_rt_invoke
 // MISS-LABEL: llvm.func @tsjs_main
 // MISS: llvm.call @tsllvm_rt_realm_get

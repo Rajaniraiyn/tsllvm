@@ -12,29 +12,19 @@ static std::string verifyIntrinsicABI(const llvm::Module &runtime,
     llvm::SmallVector<llvm::Type *, 3> parameters;
   };
   const Entry entries[] = {
-      {"tsllvm_rt_intrinsic_call", i64, {i64, ptr, i64}},
       {"tsllvm_rt_intrinsic_value", i64, {i64}},
       {"tsllvm_rt_intrinsic_pristine", i32, {i64}},
       {"tsllvm_rt_realm_get", i64, {ptr, i64, i64}},
       {"tsllvm_rt_realm_global", i64, {}},
       {"tsllvm_rt_sloppy_receiver", i64, {i64}},
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
-#define MATH_METHOD(name, arity, policy, entry, llvm)                          \
-  {"tsllvm_rt_math_" #name, i64, {ptr, i64}},
+#define BUILTIN_ENTRY(id, symbol, call) {#symbol, i64, {ptr, i64}},
+#define MATH_ENTRY(id, symbol, scalar) {#symbol, i64, {ptr, i64}},
 #define BUILTIN_MODULE(name, object, aliases, exports)                         \
   {"tsllvm_rt_" #object, i64, {}},
-#include "tsllvm_intrinsics.def"
+#include "tsllvm_intrinsic_entries.def"
 #undef BUILTIN_MODULE
-#undef MATH_METHOD
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
+#undef MATH_ENTRY
+#undef BUILTIN_ENTRY
   };
   for (const Entry &entry : entries) {
     auto *expected =
