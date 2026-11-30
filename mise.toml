@@ -75,6 +75,10 @@ description = "Run native Test262 execution conformance and check the expected-p
 depends = ["build"]
 run = "node scripts/test262-exec.ts"
 
+[tasks."ratchet:update"]
+description = "Propose baseline gains from a successful full CI run and dispatch CI on the proposal"
+run = "node scripts/update-ratchet.ts"
+
 [tasks.difftest]
 description = "Compile tests/e2e natively and compare against Node.js at -O2 and -O0"
 depends = ["build"]
