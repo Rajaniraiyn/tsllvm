@@ -218,18 +218,11 @@ static tsv define_field(tsv receiver, tsv brand, tsstr *key, tsv initializer,
                          .accessor = {TSV_UNDEFINED, TSV_UNDEFINED}};
     return install_private(receiver, &element);
   }
-  if (is_function(receiver))
-    init_function(receiver);
-  tsobject *obj = as_object(receiver);
-  uint64_t slot = own_slot(obj, key);
-  if (slot != MISSING_SLOT && !(slot_flags(obj, slot) & CONFIGURABLE))
-    return PROPERTY_ERROR(ascii("Cannot redefine property: "), key);
-  uint32_t index = array_index(key);
-  if (is_array(receiver) && index != UINT32_MAX)
-    element_define((tsarray *)obj, key, index, value);
-  else
-    define(obj, key, value, DATA_PROPERTY);
-  return receiver;
+  return define_own_or_throw(
+      receiver, key,
+      (requested_descriptor){.present = HAS_VALUE | DATA_PROPERTY,
+                             .flags = DATA_PROPERTY,
+                             .value = value});
 }
 
 tsv tsllvm_rt_class_static(tsv brand, tsv key, tsv initializer, uint64_t mode) {

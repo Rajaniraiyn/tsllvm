@@ -255,15 +255,6 @@ static tsv blocked_array_length(uint32_t length) {
   return TSV_EXCEPTION;
 }
 
-static tsv set_array_length(tsarray *array, tsv value, bool strict) {
-  uint32_t length;
-  if (!array_length_value(value, &length))
-    return TSV_EXCEPTION;
-  if (!update_array_length(array, length) && strict)
-    return blocked_array_length(array->length);
-  return value;
-}
-
 #define ELEMENT_SLOT (UINT64_C(1) << 32)
 #define LENGTH_SLOT (UINT64_C(1) << 33)
 #define TYPED_ELEMENT_SLOT (UINT64_C(1) << 63)
