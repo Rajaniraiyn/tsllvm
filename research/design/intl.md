@@ -121,6 +121,15 @@ structural validation separately and apply the pinned CLDR alias
 rules before enabling JavaScript entry points. Locale matching also
 needs the service's advertised locale set, with separate lookup and
 best-fit behavior.
+
+The pinned Linux x86-64 provider calls ICU's locale canonicalization
+member through a provider-private C declaration of the Itanium symbol.
+The public `ULocale` wrapper in the pinned source owns the same ICU
+object type. The provider verifies this binding by comparing canonical
+tags with Node. The C ABI exposed to tsllvm carries UTF-16 input, an
+owned canonical tag and an error status. A public ICU C entry point can
+replace the private binding on an ICU upgrade and is needed for other
+provider ABI targets.
 [ICU4X provider model](https://icu4x.unicode.org/2_2/tutorials/data-management/) ·
 [Node ICU maintenance](https://github.com/nodejs/node/blob/v26.13.1/doc/contributing/maintaining/maintaining-icu.md)
 
