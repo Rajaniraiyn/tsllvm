@@ -171,11 +171,11 @@ use the current adder or set-like methods and propagate iterator completions. Se
 and [V8's OrderedHashTable](https://chromium.googlesource.com/v8/v8/+/ae8f83fe08f877d769ce8da8271ee49c6bc92e68/src/objects/ordered-hash-table.h)
 for the insertion-order and SameValueZero precedent.
 
-WeakMap, WeakSet, WeakRef and FinalizationRegistry currently retain their targets
-and keys strongly. Weak key and token validation, including the distinction between
-registered and unregistered symbols, is active. A WeakRef therefore continues to
-return its target, and registry cleanup callbacks await a garbage collector.
-Explicit unregister removes every registration for the matching token.
+WeakMap, WeakSet, WeakRef and FinalizationRegistry use weak heap edges.
+WeakMap values follow key reachability, and WeakRef keeps returned targets
+alive through the host checkpoint. The existing dispatcher admits registry
+cleanup after collection. Explicit unregister removes every registration for
+the matching token. [Native heap design](gc.md)
 
 ## C ABI interop through `node:ffi`
 

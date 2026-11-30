@@ -68,6 +68,8 @@ Sweep releases empty pages and dead large spans, and links reclaimed small slots
 
 On supported Linux targets, ordinary executables collect between host turns after native callbacks and their checkpoints have returned. The program's root table certifies the generated root ABI. These boundaries have no active JS continuation on the native stack. An allocating natural loop in the generated program entry can also poll at its header. MLIR liveness supplies boxed SSA values, binding contents and known raw owners on the cold edge. A loop with an unclassified live address remains outside this policy. Calls in other native functions and allocating C helpers need active frame publication before they can collect.
 
+Opening a native FFI library still creates opaque records. Collection stops when it encounters one. FFI layout and external ownership need a separate lifecycle contract before those programs can resume reclamation.
+
 Page growth and owned binary, array and class storage contribute to the next collection interval, which starts at 2 MiB and grows with retained bytes. Set `TSLLVM_GC_STRESS=1` to collect at every eligible boundary, `TSLLVM_DISABLE_GC=1` to disable this scheduling, and `TSLLVM_GC_STATS=1` to report collections, arena and live bytes, pause time and peak RSS.
 
 NaN-box scanning has to accept the heap tags and decode the low 48 bits while excluding small BigInts and immediates. Both encodings also use raw pointers in specialized slots. JSC's boxed references are raw addresses in the pointer range. Its low immediates, small BigInts, and offset doubles are excluded by the layout. For conservative words, heap membership is the authority after decoding. Never dereference a candidate based on tag bits or address range alone.
