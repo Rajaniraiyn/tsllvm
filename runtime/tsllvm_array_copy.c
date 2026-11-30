@@ -3,6 +3,7 @@
 static tsv array_copy_within(tsv self, tsv receiver, const tsv *args,
                              uint64_t n,
                              tsv new_target __attribute__((unused))) {
+  (void)self;
   if (!is_object(receiver))
     receiver = box_primitive(receiver);
   uint64_t length, to, from;
