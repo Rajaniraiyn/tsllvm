@@ -53,6 +53,13 @@ def Dyn_IntlDatePrepareOp : Dyn_Op<"intl.date_prepare"> {
   let assemblyFormat = "attr-dict";
 }
 
+def Dyn_IntlDateAtLocaleOp : Dyn_Op<"intl.date_at_locale"> {
+  let summary = "TimeClip and format the default date fields at a resolved locale";
+  let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$value);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$locale `,` $value attr-dict";
+}
+
 def Dyn_IntlDateZoneOp : Dyn_Op<"intl.date_zone"> {
   let summary = "Validate and resolve a DateTimeFormat time zone";
   let arguments = (ins Dyn_ValueType:$name);

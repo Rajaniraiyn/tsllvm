@@ -332,25 +332,27 @@ impl FnGen<'_, '_, '_> {
                 self.checked_object_op(format!("{operation} {resolved}, {code}")),
             ));
         }
-        if matches!(service, "NumberFormat" | "Collator")
+        if matches!(service, "NumberFormat" | "Collator" | "DateTimeFormat")
             && arguments.len() <= 1
             && !default_en_us(arguments)
             && !iterators::has_spread(arguments)
         {
             let mut locales = self.call_arguments(arguments)?.into_iter();
             let locales = locales.next().unwrap_or_else(|| self.undefined());
-            let resolved = if service == "NumberFormat" {
-                self.resolve_number_locale(&locales)
-            } else {
-                self.resolve_collator_locale(&locales)
+            let resolved = match service {
+                "NumberFormat" => self.resolve_number_locale(&locales),
+                "Collator" => self.resolve_collator_locale(&locales),
+                _ => self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"date\"")),
             };
             let mut values = self.call_arguments(&call.arguments)?.into_iter();
             let value = values.next().unwrap_or_else(|| self.undefined());
-            let op = if service == "NumberFormat" {
-                format!("dyn.intl.number_at_locale {resolved}, {value}")
-            } else {
-                let right = values.next().unwrap_or_else(|| self.undefined());
-                format!("dyn.intl.collator_at_locale {resolved}, {value}, {right}")
+            let op = match service {
+                "NumberFormat" => format!("dyn.intl.number_at_locale {resolved}, {value}"),
+                "Collator" => {
+                    let right = values.next().unwrap_or_else(|| self.undefined());
+                    format!("dyn.intl.collator_at_locale {resolved}, {value}, {right}")
+                }
+                _ => format!("dyn.intl.date_at_locale {resolved}, {value}"),
             };
             return Ok(Some(self.checked_object_op(op)));
         }

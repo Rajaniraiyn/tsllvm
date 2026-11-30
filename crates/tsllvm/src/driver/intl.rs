@@ -10,7 +10,11 @@ pub(super) fn link(
     let number = requirements.intl_number || requirements.intl_number_locale;
     let services = [
         (number, "number", "Intl.NumberFormat"),
-        (requirements.intl_date, "date", "Intl.DateTimeFormat"),
+        (
+            requirements.intl_date || requirements.intl_date_locale,
+            "date",
+            "Intl.DateTimeFormat",
+        ),
         (
             requirements.intl_collator || requirements.intl_collator_locale,
             "collator",
@@ -67,12 +71,14 @@ pub(super) fn link(
     };
     let mut inputs = vec![provider.join("lib/libtsllvmicu.a")];
     if !services.is_empty() {
-        let default_profile =
-            if requirements.intl_number_locale || requirements.intl_collator_locale {
-                "all"
-            } else {
-                "en-US"
-            };
+        let default_profile = if requirements.intl_number_locale
+            || requirements.intl_collator_locale
+            || requirements.intl_date_locale
+        {
+            "all"
+        } else {
+            "en-US"
+        };
         let profile = opts.intl_locales.as_deref().unwrap_or(default_profile);
         let needs_en_us = requirements.intl_number
             || requirements.intl_date

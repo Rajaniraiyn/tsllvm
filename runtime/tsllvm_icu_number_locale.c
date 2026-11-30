@@ -8,7 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unicode/uloc.h>
-#include <unicode/unumsys.h>
 
 extern const unsigned char tsllvm_icu_number_locale_profile[];
 
@@ -27,20 +26,9 @@ static void numbering_keyword(const tsllvm_intl_locale_match *match,
     memcpy(number_system, value, length);
 }
 
-static int valid_numbering_system(const char *name) {
-  if (!*name || strcmp(name, "native") == 0 || strcmp(name, "finance") == 0 ||
-      strcmp(name, "traditio") == 0)
-    return 0;
-  UErrorCode status = U_ZERO_ERROR;
-  UNumberingSystem *system = unumsys_openByName(name, &status);
-  int valid = U_SUCCESS(status) && system && !unumsys_isAlgorithmic(system);
-  unumsys_close(system);
-  return valid;
-}
-
 static char *with_numbering_system(const char *base,
                                    const char *number_system) {
-  int use_extension = valid_numbering_system(number_system);
+  bool use_extension = tsllvm_icu_valid_numbering_system(number_system);
   size_t size = strlen(base) + 1;
   if (use_extension)
     size += strlen("-u-nu-") + strlen(number_system);
