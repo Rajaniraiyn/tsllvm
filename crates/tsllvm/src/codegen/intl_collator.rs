@@ -1,7 +1,7 @@
 //! Collator attributes for unobservable literal constructor options.
 use super::*;
 
-pub(super) fn collator_options(options: &ObjectExpression<'_>) -> Option<(u32, Option<String>)> {
+pub(super) fn collator_attributes(options: &ObjectExpression<'_>) -> Option<String> {
     let mut sensitivity = 0;
     let mut case_first = 0;
     let mut numeric = 0;
@@ -56,5 +56,9 @@ pub(super) fn collator_options(options: &ObjectExpression<'_>) -> Option<(u32, O
     }
     // Match the native provider's sensitivity, case-first, and switch fields.
     let flags = sensitivity | (case_first << 3) | (numeric << 5) | (punctuation << 7);
-    Some((flags | (u32::from(search) << 9), collation))
+    let flags = flags | (u32::from(search) << 9);
+    let collation = collation
+        .map(|value| format!(", collation = {}", mlir_str(value.as_bytes())))
+        .unwrap_or_default();
+    Some(format!(" {{options = {flags} : i32{collation}}}"))
 }

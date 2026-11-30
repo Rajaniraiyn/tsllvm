@@ -218,7 +218,7 @@ impl FnGen<'_, '_, '_> {
         };
         let mut arguments = self.call_arguments(&segment_call.arguments)?.into_iter();
         let input = arguments.next().unwrap_or_else(|| self.undefined());
-        let text = self.checked_object_op(format!("dyn.intl.segment_text {input}"));
+        let text = self.checked_object_op(format!("dyn.intl.to_string {input}"));
         let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
         let index = arguments.next().unwrap_or_else(|| self.undefined());
         let result = self.checked_object_op(format!(
@@ -342,7 +342,7 @@ impl FnGen<'_, '_, '_> {
             let resolved = if service == "NumberFormat" {
                 self.resolve_number_locale(&locales)
             } else {
-                self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"collator\""))
+                self.resolve_collator_locale(&locales)
             };
             let mut values = self.call_arguments(&call.arguments)?.into_iter();
             let value = values.next().unwrap_or_else(|| self.undefined());
@@ -373,13 +373,10 @@ impl FnGen<'_, '_, '_> {
                     && default_en_us(std::slice::from_ref(locale))
                     && !self.intl_prototype_observable() =>
             {
-                let Some((flags, collation)) = intl_collator::collator_options(options) else {
+                let Some(attributes) = intl_collator::collator_attributes(options) else {
                     return unsupported(factory.span, "Intl.Collator constructor options");
                 };
-                let collation = collation
-                    .map(|value| format!(", collation = {}", mlir_str(value.as_bytes())))
-                    .unwrap_or_default();
-                format!(" {{options = {flags} : i32{collation}}}")
+                attributes
             }
             [locale, Argument::ObjectExpression(options)]
                 if service == "DateTimeFormat"
@@ -461,6 +458,10 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn resolve_number_locale(&mut self, locales: &str) -> String {
         self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"number\""))
+    }
+
+    pub(super) fn resolve_collator_locale(&mut self, locales: &str) -> String {
+        self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"collator\""))
     }
 }
 

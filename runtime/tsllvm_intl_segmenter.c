@@ -25,11 +25,6 @@ tsv tsllvm_rt_intl_segment_options(tsv options) {
   return granularity < 0 ? TSV_EXCEPTION : from_d(granularity);
 }
 
-tsv tsllvm_rt_intl_segment_text(tsv value) {
-  tsstr *text = to_string(value);
-  return text ? from_str(text) : TSV_EXCEPTION;
-}
-
 tsv tsllvm_rt_intl_segment_containing_en_us(intl_segment_find_fn find,
                                             tsv granularity, tsv input,
                                             tsv index) {
