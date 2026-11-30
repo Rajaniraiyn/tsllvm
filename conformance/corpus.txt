@@ -5,7 +5,9 @@ euclid
 gitignore-rules
 jetstream-nbody
 mini-test
+minimist-package
 octane-deltablue
 stable-stringify
+stable-stringify-package
 stream-checksum
 vscode-linked-list
