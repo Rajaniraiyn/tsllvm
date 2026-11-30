@@ -193,6 +193,9 @@ A read may also materialize the original `getCanonicalLocales` function
 when the graph proves the namespace lookup. It has ordinary function
 properties, one stable native callable per realm, and the same provider as
 the direct call. Static computed property reads share the same identity.
+The function lives in the traced realm state. Locale lists keep the owned
+canonical ASCII tags across calls into JavaScript, and result arrays create
+JavaScript strings when they publish those tags.
 
 An immediate `new Intl.Locale(tag).toString()` shares that provider and
 keeps the Locale constructor's distinct errors. The tag is converted and
