@@ -236,6 +236,7 @@ static const tsv builtin_ProxyPrototype = 0;
 
 // clang-format off
 #include "tsllvm_regexp_protocol.inc"
+#include "tsllvm_regexp_escape.c"
 
 #include "tsllvm_collections.c"
 #include "tsllvm_date.c"
