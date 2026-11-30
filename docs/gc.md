@@ -76,6 +76,17 @@ NaN-box scanning has to accept the heap tags and decode the low 48 bits while ex
 
 Use a threshold proportional to bytes that survive collection, with a minimum interval to amortize initialization. Stress mode should request collection before every managed allocation. Track requested and live bytes, collection count and pause time, and compare a long-running allocation loop against a memory ceiling. Measure allocator throughput and binary size in both encodings, including the allocation-free control. Use layout and escape proofs to omit private allocations and root stores whenever identity, aliasing, suspension, and reentry cannot expose them.
 
+### Collection measurements
+
+The O2 Linux measurements below come from stack head `36ec9207` before rebasing onto the native FFI merge. Each timing is the median of three fresh processes on one runner. The switch changes collection scheduling in the same executable. Both workloads matched Node byte for byte. [CI compatibility job](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46455698692/job/141981428716)
+
+| Encoding | Host workload bytes | Allocation-free executable bytes | Median host ms, GC enabled | Median host ms, GC disabled |
+| --- | ---: | ---: | ---: | ---: |
+| NaN-box | 751,360 | 46,688 | 71.99 | 81.52 |
+| JSC | 730,952 | 46,656 | 71.68 | 81.62 |
+
+The host workload collected 43 times with its normal threshold and 129 times under host stress. The synchronous loop collected 72 times. Both encodings reported peak RSS of 16,996 KiB on both workloads. The default host run reserved at most 932,123 arena bytes, and the synchronous loop reserved at most 550,596 arena bytes. A separate local run of the pre-collector compiler used 149,024 KiB peak RSS for that synchronous loop.
+
 ## Weak references
 
 Use a fixed point for ephemerons. A reachable WeakMap contributes a value only after its key is marked. WeakSet members, WeakRef targets, and registry targets and unregister tokens add no strong edges. A reachable registry keeps its holdings and callback alive. Clear dead weak entries before reclaiming storage. WeakRef construction and successful dereference retain the target until the existing host checkpoint clears kept objects. Submit finalization work to the same dispatcher as the rest of the runtime, under a cleanup admission class. Cleanup runs outside collection, takes the applicable registry cells before invoking JS, and follows the host's callback failure and process-liveness rules. Test deterministic observations against Node and test collection-driven observations with controlled GC and the spec's allowed outcomes. [ECMAScript weak-reference processing](https://tc39.es/ecma262/2026/multipage/executable-code-and-execution-contexts.html)
