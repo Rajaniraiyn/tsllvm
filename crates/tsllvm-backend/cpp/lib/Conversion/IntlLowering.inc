@@ -100,3 +100,17 @@ struct IntlRelativeEnUSLowering : RtPattern<dyn::IntlRelativeEnUSOp> {
     return success();
   }
 };
+
+struct IntlLocaleToStringLowering : RtPattern<dyn::IntlLocaleToStringOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlLocaleToStringOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto locale = rt.declare(rw, "tsllvm_icu_locale_canonicalize", rt.i32(),
+                             {rt.ptr(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), locale);
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_locale_to_string",
+                             rt.i64(), {provider, adaptor.getTag()}));
+    return success();
+  }
+};

@@ -27,14 +27,16 @@ pub(super) fn link(
     if !requirements.intl_number && (requirements.intl_plural || requirements.intl_relative) {
         services.insert(0, "number");
     }
-    if services.is_empty() && !requirements.intl_locale {
+    if services.is_empty() && !requirements.intl_locale && !requirements.intl_locale_object {
         return Ok(());
     }
-    let construct = if names.is_empty() {
-        "Intl.getCanonicalLocales".to_owned()
-    } else {
-        names.join(", ")
-    };
+    if requirements.intl_locale {
+        names.push("Intl.getCanonicalLocales");
+    }
+    if requirements.intl_locale_object {
+        names.push("Intl.Locale");
+    }
+    let construct = names.join(", ");
     if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
         || opts
             .target

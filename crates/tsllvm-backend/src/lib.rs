@@ -159,7 +159,7 @@ unsafe extern "C" {
         runtime_len: usize,
         options: *const CompileOptionsV1,
         timings: *mut PhaseTimings,
-        link_requirements: *mut u8,
+        requirements: *mut u32,
         error: *mut *mut c_char,
     ) -> c_int;
     fn tsllvm_free(p: *mut c_char);
@@ -204,6 +204,7 @@ pub struct NativeRequirements {
     pub intl_plural: bool,
     pub intl_relative: bool,
     pub regexp_compiler: bool,
+    pub intl_locale_object: bool,
 }
 
 pub fn compile_timed(
@@ -289,7 +290,7 @@ pub fn compile_timed(
         return Err("tsllvm-opt already used LLVM command-line options in this process".into());
     }
     *mode = BackendMode::Compile;
-    let mut link_requirements = 0;
+    let mut requirements = 0;
     let mut error: *mut c_char = std::ptr::null_mut();
     // SAFETY: pointers remain live through the call. The lock also keeps
     // tsllvm-opt and other compilations from mutating LLVM globals concurrently.
@@ -301,20 +302,21 @@ pub fn compile_timed(
             runtime.len(),
             &options,
             timings.map_or(std::ptr::null_mut(), std::ptr::from_mut),
-            &mut link_requirements,
+            &mut requirements,
             &mut error,
         )
     };
     if rc == 0 {
         return Ok(NativeRequirements {
-            normalization: link_requirements & 1 != 0,
-            intl_locale: link_requirements & 2 != 0,
-            intl_number: link_requirements & 4 != 0,
-            intl_collator: link_requirements & 8 != 0,
-            intl_date: link_requirements & 16 != 0,
-            intl_plural: link_requirements & 32 != 0,
-            intl_relative: link_requirements & 64 != 0,
-            regexp_compiler: link_requirements & 128 != 0,
+            regexp_compiler: requirements & (1 << 31) != 0,
+            normalization: requirements & 1 != 0,
+            intl_locale: requirements & 2 != 0,
+            intl_number: requirements & 4 != 0,
+            intl_collator: requirements & 8 != 0,
+            intl_date: requirements & 16 != 0,
+            intl_plural: requirements & 32 != 0,
+            intl_relative: requirements & 64 != 0,
+            intl_locale_object: requirements & 128 != 0,
         });
     }
     if error.is_null() {

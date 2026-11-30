@@ -45,3 +45,10 @@ def Dyn_IntlRelativeEnUSOp : Dyn_Op<"intl.relative_en_us"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value `,` $unit attr-dict";
 }
+
+def Dyn_IntlLocaleToStringOp : Dyn_Op<"intl.locale_to_string"> {
+  let summary = "Validate and serialize a fresh default Intl.Locale";
+  let arguments = (ins Dyn_ValueType:$tag);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$tag attr-dict";
+}
