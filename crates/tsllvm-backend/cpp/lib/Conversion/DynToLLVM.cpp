@@ -50,6 +50,7 @@ std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 #include "BindingSlots.inc"
 #include "SlotFacts.inc"
 
+#include "Int32Loops.inc"
 #include "ScalarBindings.inc"
 
 /// Shared state for patterns: runtime declarations and interned strings.
@@ -506,6 +507,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         return;
       }
       ScalarBindings(ctx, rt.bindingFacts).rewrite(module);
+      Int32Loops(rt.bindingFacts).rewrite(module);
     }
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
