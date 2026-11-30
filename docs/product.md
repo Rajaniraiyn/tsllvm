@@ -9,8 +9,8 @@ One release compiler binary, `tsllvm`, turns JS/TS into native machine code with
 ```sh
 tsllvm build src/main.ts -o app                       # (now) native executable, -O2
 tsllvm build src/main.ts -O3 --target aarch64-unknown-linux-gnu -C target-cpu=neoverse-v2
-tsllvm build lib.ts --kind staticlib -o libfoo.a      # JS/TS exported with the C ABI
-tsllvm build lib.ts --kind cdylib -o libfoo.so
+tsllvm build lib.mts --kind staticlib -o libfoo.a     # (now) archive and libfoo.h
+tsllvm build lib.mts --kind dylib -o libfoo.so        # (now) shared library and libfoo.h
 tsllvm run script.js                                  # (now) build to a temp exe and run it
 tsllvm check src/main.ts                              # (now) resolve modules and check front-end compilation
 ```
@@ -20,8 +20,8 @@ tsllvm check src/main.ts                              # (now) resolve modules an
 | Flag | Meaning |
 |---|---|
 | `--kind exe\|object` | **(now)** default artifact when `--emit` is omitted. The default kind is `exe`. `obj` is an alias for `object`. |
-| `--kind staticlib\|cdylib` | requires C exports (see FFI) |
-| `--emit=tokens,ast,dyn,mlir-llvm,llvm-ir,bc,asm,obj,exe` | **(now)** write any combination of stages. `llvm-bc` and `object` are aliases for `bc` and `obj`. |
+| `--kind staticlib\|dylib` | **(now)** native C library with generated header. `cdylib` is an alias for `dylib`. See [C exports](#c-exports). |
+| `--emit=tokens,ast,dyn,mlir-llvm,llvm-ir,bc,asm,obj,exe` | **(now)** write any combination of stages. `llvm-bc` and `object` are aliases for `bc` and `obj`. Library kinds also support `--emit=h` and an emission matching the kind. |
 | `--keep-temps DIR` | **(now)** save completed stages under a private directory created inside `DIR`. The driver prints the path and retains it after failure. |
 | `-v` | **(now)** show build stages, runtime compilation and the link command on stderr |
 
@@ -31,7 +31,7 @@ directory. The suffixes are `.tokens.json`, `.ast.json`, `.mlir`, `.llvm.mlir`,
 `.ll`, `.bc`, `.s`, `.o` and `.exe`, respectively. The source views include
 UTF-8 byte offsets. The AST uses ESTree with TypeScript extensions when applicable.
 A build that requests only source views checks the entry file and stops before
-module resolution or code generation. `-o -` writes a single non-executable artifact to stdout.
+module resolution or code generation. `-o -` writes a single non-linked artifact to stdout.
 For example, `tsllvm build hello.js --emit=llvm-ir,exe -o app` writes `app.ll` and
 `app.exe`. LLVM IR and bitcode include the linked, optimized runtime. Request
 `--emit=mlir-llvm` for the result of MLIR lowering alone.
@@ -238,7 +238,27 @@ hosts built with the libffi headers and loads libffi when registering the
 first callback. Outbound calls use their compiled signatures. Weak callback
 references are pending the shared weak-reference runtime.
 
-Exporting goes the other way. In a `staticlib`/`cdylib`, exported functions with C-representable TypeScript signatures (`number` as f64 or an explicit `int32` via an annotation, pointers, buffers) get C symbols plus a generated header (`--emit=h`). The TypeScript types are checked at that boundary, which is the one place they are contracts rather than hints.
+### C exports
+
+In a library build, the entry ES module can expose local synchronous function
+declarations as C symbols. Each parameter must have an explicit TypeScript
+`number` annotation and the result must be annotated `number` or `void`.
+For example, `export function twice(x: number): number { return 2 * x; }`
+generates `double tsllvm_c_twice(double);`. JS numbers use the native C
+`double` ABI. The wrapper checks a numeric result before unboxing. Uncaught
+exceptions and return-type failures use the program's fatal exception boundary.
+
+The first call evaluates the module graph. Later calls read the current export
+binding and preserve module state. Call from one host thread without concurrent
+or reentrant entry. Choose `--kind=staticlib` for an archive or `--kind=dylib`
+for an ELF shared library or Mach-O dylib. The native archiver comes from
+`TSLLVM_AR` or defaults to `ar`. Static consumers link the archive and the
+system math library. The driver writes a sibling `.h` file with every library.
+Use `--emit=h -o -` to inspect the header alone.
+
+Default, nonfunction and re-exported values, async and generator signatures,
+generic functions, and native pointer or narrow integer signatures require
+additional ABI support. Library builds also require AOT RegExp matchers.
 
 ## Building tsllvm itself
 

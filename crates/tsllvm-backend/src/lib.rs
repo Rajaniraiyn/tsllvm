@@ -104,6 +104,8 @@ pub struct CompileOptions {
     pub flush_native_stdio: bool,
     /// Emit an object to be linked against a matching precompiled runtime.
     pub separate_runtime: bool,
+    /// Root C exports instead of the executable entry point.
+    pub library: bool,
 }
 
 #[derive(Default)]
@@ -262,7 +264,8 @@ pub fn compile_timed(
             | (u32::from(opts.flush_native_stdio) << 5)
             | (u32::from(opts.keep_builtins) << 6)
             | (u32::from(opts.separate_runtime) << 7)
-            | (u32::from(opts.disable_stable_own_data) << 8),
+            | (u32::from(opts.disable_stable_own_data) << 8)
+            | (u32::from(opts.library) << 9),
         opt_level: opts.optimization as u32,
         pipeline: ptr(&pipeline),
         target: ptr(&target),

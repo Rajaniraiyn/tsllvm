@@ -34,6 +34,7 @@ enum TsllvmCompileFlags {
   TsllvmKeepBuiltins = 64,
   TsllvmSeparateRuntime = 128,
   TsllvmDisableStableOwnData = 256,
+  TsllvmLibrary = 512,
 };
 
 // Match PhaseTimings in src/lib.rs. All fields are in nanoseconds.

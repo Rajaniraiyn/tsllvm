@@ -1,6 +1,7 @@
 //! Build stages and the native linker driver.
 
 mod intl;
+mod library;
 mod regexp;
 mod runtime;
 
@@ -60,12 +61,15 @@ pub enum Emit {
     Tokens,
     Ast,
     Dyn,
+    Header,
     MlirLlvm,
     LlvmIr,
     LlvmBc,
     Asm,
     Obj,
     Exe,
+    Staticlib,
+    Dylib,
 }
 
 impl Emit {
@@ -74,42 +78,51 @@ impl Emit {
             "tokens" => Ok(Self::Tokens),
             "ast" => Ok(Self::Ast),
             "dyn" => Ok(Self::Dyn),
+            "h" => Ok(Self::Header),
             "mlir-llvm" => Ok(Self::MlirLlvm),
             "llvm-ir" => Ok(Self::LlvmIr),
             "llvm-bc" | "bc" => Ok(Self::LlvmBc),
             "asm" => Ok(Self::Asm),
             "obj" | "object" => Ok(Self::Obj),
             "exe" => Ok(Self::Exe),
+            "staticlib" => Ok(Self::Staticlib),
+            "dylib" | "cdylib" => Ok(Self::Dylib),
             _ => Err(format!("unknown emission kind: {name}")),
         }
     }
 
-    fn suffix(self) -> &'static str {
+    fn suffix(self, macho: bool) -> &'static str {
         match self {
             Self::Tokens => ".tokens.json",
             Self::Ast => ".ast.json",
             Self::Dyn => ".mlir",
+            Self::Header => ".h",
             Self::MlirLlvm => ".llvm.mlir",
             Self::LlvmIr => ".ll",
             Self::LlvmBc => ".bc",
             Self::Asm => ".s",
             Self::Obj => ".o",
             Self::Exe => ".exe",
+            Self::Staticlib => ".a",
+            Self::Dylib if macho => ".dylib",
+            Self::Dylib => ".so",
         }
     }
 
-    fn filename(self, base: &OsStr) -> PathBuf {
+    fn filename(self, base: &OsStr, macho: bool) -> PathBuf {
         let mut name = OsString::from(base);
-        name.push(self.suffix());
+        name.push(self.suffix(macho));
         name.into()
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Kind {
     #[default]
     Exe,
     Obj,
+    Staticlib,
+    Dylib,
 }
 
 impl Kind {
@@ -117,7 +130,13 @@ impl Kind {
         match self {
             Self::Exe => Emit::Exe,
             Self::Obj => Emit::Obj,
+            Self::Staticlib => Emit::Staticlib,
+            Self::Dylib => Emit::Dylib,
         }
+    }
+
+    fn is_library(self) -> bool {
+        matches!(self, Self::Staticlib | Self::Dylib)
     }
 }
 
@@ -283,12 +302,27 @@ pub fn build_timed(
     opts: &BuildOptions,
     mut timings: Option<&mut BuildTimings>,
 ) -> Result<(), BuildError> {
-    let default = [opts.kind.artifact()];
+    let primary = opts.kind.artifact();
+    let default = [primary];
+    let is_library = opts.kind.is_library();
     let emit = if opts.emit.is_empty() {
         &default[..]
     } else {
         &opts.emit
     };
+    if is_library {
+        library::validate(opts)?;
+    }
+    if emit.iter().any(|kind| match kind {
+        Emit::Header => !is_library,
+        Emit::Exe => is_library,
+        Emit::Staticlib | Emit::Dylib => *kind != primary,
+        _ => false,
+    }) {
+        return Err(BuildError::usage(
+            "requested --emit is incompatible with --kind",
+        ));
+    }
     let runtime_object = separate_runtime(opts, emit);
     if opts.runtime_link == RuntimeLink::Precompiled && runtime_object.is_none() {
         return Err(BuildError::usage(
@@ -296,24 +330,43 @@ pub fn build_timed(
         ));
     }
     let last = *emit.iter().max().expect("at least one artifact");
+    let macho = library::is_macho(opts);
+    let stem = input
+        .file_stem()
+        .ok_or_else(|| BuildError::usage("the input has no filename"))?;
+    let mut lib_base = OsString::from("lib");
+    lib_base.push(stem);
     let base = output
         .map(Path::as_os_str)
-        .or_else(|| input.file_stem())
-        .ok_or_else(|| BuildError::usage("the input has no filename"))?;
-    let destinations: Vec<_> = emit
+        .unwrap_or(if is_library { &lib_base } else { stem });
+    let mut destinations: Vec<_> = emit
         .iter()
         .map(|&kind| {
             let dest = match output {
                 Some(path) if emit.len() == 1 => path.to_path_buf(),
-                _ => kind.filename(base),
+                _ => kind.filename(base, macho),
             };
             (kind, dest)
         })
         .collect();
-    if output == Some(Path::new("-")) && (emit.len() != 1 || last == Emit::Exe) {
+    if output == Some(Path::new("-")) && (emit.len() != 1 || last >= Emit::Exe) {
         return Err(BuildError::usage(
-            "-o - requires a single non-executable artifact",
+            "-o - requires a single non-linked artifact",
         ));
+    }
+    if is_library && emit.contains(&primary) && !emit.contains(&Emit::Header) {
+        let library_path = &destinations
+            .iter()
+            .find(|(kind, _)| *kind == primary)
+            .unwrap()
+            .1;
+        let header = library_path.with_extension("h");
+        if header == *library_path {
+            return Err(BuildError::usage(
+                "library and header output paths would collide",
+            ));
+        }
+        destinations.push((Emit::Header, header));
     }
 
     let source_path =
@@ -335,7 +388,11 @@ pub fn build_timed(
     } else {
         Scratch::new()?
     };
-    let artifact = |kind: Emit| scratch.dir.join(kind.filename(OsStr::new("program")));
+    let artifact = |kind: Emit| {
+        scratch
+            .dir
+            .join(kind.filename(OsStr::new("program"), macho))
+    };
     let needed = |kind| {
         emit.contains(&kind)
             || (scratch.keep
@@ -363,6 +420,15 @@ pub fn build_timed(
         }
         if opts.codegen.verbose {
             eprintln!("tsllvm: compile {} to dyn MLIR", input.display());
+        }
+        if is_library {
+            let (mlir, header) =
+                crate::modules::compile_library(input, &source, &opts.link.ffi_paths)
+                    .map_err(|errors| frontend_error(input, errors))?;
+            if destinations.iter().any(|(kind, _)| *kind == Emit::Header) {
+                write(&artifact(Emit::Header), &header)?;
+            }
+            return Ok(mlir);
         }
         if opts.script {
             crate::compile_script_to_mlir(input, &source, opts.test262_host)
@@ -399,6 +465,7 @@ pub fn build_timed(
         codegen.target = Some(opts.target.as_deref().unwrap_or(RUNTIME_TARGET).into());
         codegen.flush_native_stdio |= !opts.link.inputs.is_empty();
         codegen.separate_runtime = runtime_object.is_some();
+        codegen.library = is_library;
         codegen.sections |= codegen.separate_runtime;
         requirements = Some(
             tsllvm_backend::compile_timed(
@@ -417,7 +484,35 @@ pub fn build_timed(
             .map_err(|e| BuildError::failed("TSL2003", "native code generation", e))?,
         );
     }
-    if last == Emit::Exe {
+    let requirements = requirements.unwrap_or_default();
+    if last == Emit::Staticlib {
+        if requirements.intl_number || requirements.intl_locale {
+            let construct = if requirements.intl_number {
+                "Intl.NumberFormat"
+            } else {
+                "Intl.getCanonicalLocales"
+            };
+            return Err(BuildError::failed(
+                "TSL2004",
+                "archive",
+                format!(
+                    "{construct} requires provider linking, which is unavailable for static libraries"
+                ),
+            ));
+        }
+        timed(timings.map(|t| &mut t.system_link), || {
+            library::archive(opts, &artifact(Emit::Obj), &artifact(last))
+        })
+        .map_err(|e| BuildError::failed("TSL2004", "archive", e))?;
+    } else if matches!(last, Emit::Exe | Emit::Dylib) {
+        let library_name = if last == Emit::Dylib {
+            destinations
+                .iter()
+                .find(|(kind, _)| *kind == last)
+                .and_then(|(_, dest)| dest.file_name())
+        } else {
+            None
+        };
         timed(timings.map(|t| &mut t.system_link), || {
             let runtime = runtime_object
                 .map(|bytes| {
@@ -426,7 +521,6 @@ pub fn build_timed(
                 })
                 .transpose()
                 .map_err(|e| e.to_string())?;
-            let requirements = requirements.unwrap_or_default();
             let normalization = (runtime.is_some() && requirements.normalization)
                 .then(tsllvm_backend::normalization_object)
                 .flatten()
@@ -439,10 +533,10 @@ pub fn build_timed(
             link(
                 opts,
                 &artifact(Emit::Obj),
-                runtime.as_deref(),
-                normalization.as_deref(),
-                &artifact(Emit::Exe),
+                [runtime.as_deref(), normalization.as_deref()],
+                &artifact(last),
                 requirements,
+                library_name,
             )
         })
         .map_err(|e| BuildError::failed("TSL2004", "link", e))?;
@@ -484,10 +578,10 @@ fn run_tool(stage: &str, cmd: &mut Command, verbose: bool) -> Result<(), String>
 fn link(
     opts: &BuildOptions,
     obj: &Path,
-    runtime: Option<&Path>,
-    normalization: Option<&Path>,
+    runtime_objects: [Option<&Path>; 2],
     output: &Path,
     requirements: NativeRequirements,
+    library_name: Option<&OsStr>,
 ) -> Result<(), String> {
     let link = &opts.link;
     let linker = link
@@ -499,8 +593,21 @@ fn link(
         return Err("linking an explicit foreign target requires --linker or TSLLVM_CC".into());
     }
     let mut cmd = Command::new(linker.unwrap_or_else(|| "cc".into()));
+    let macho = library::is_macho(opts);
     if let Some(root) = &opts.sysroot {
-        cmd.arg("--sysroot").arg(root);
+        cmd.arg(if macho { "-isysroot" } else { "--sysroot" })
+            .arg(root);
+    }
+    if let Some(name) = library_name {
+        if macho {
+            let mut install_name = OsString::from("@rpath/");
+            install_name.push(name);
+            cmd.args(["-dynamiclib", "-Xlinker", "-install_name", "-Xlinker"])
+                .arg(install_name);
+        } else {
+            cmd.args(["-shared", "-Xlinker", "-soname", "-Xlinker"])
+                .arg(name);
+        }
     }
     match (link.static_link, link.pie) {
         (true, Some(true)) => {
@@ -517,15 +624,18 @@ fn link(
         }
         (false, None) => {}
     }
-    if opts.codegen.sections || runtime.is_some() {
-        cmd.arg("-Wl,--gc-sections");
+    if opts.codegen.sections || runtime_objects.iter().any(Option::is_some) {
+        cmd.arg(if macho {
+            "-Wl,-dead_strip"
+        } else {
+            "-Wl,--gc-sections"
+        });
     }
     if link.strip {
-        cmd.arg("-s");
+        cmd.arg(if macho { "-Wl,-S,-x" } else { "-s" });
     }
     cmd.arg(obj)
-        .args(runtime)
-        .args(normalization)
+        .args(runtime_objects.into_iter().flatten())
         .args(&link.inputs);
     regexp::link(
         &mut cmd,

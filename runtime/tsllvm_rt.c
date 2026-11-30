@@ -1291,6 +1291,8 @@ void tsllvm_rt_flush_native_stdio(void) { fflush(NULL); }
 
 extern void tsjs_main(void);
 
+#include "tsllvm_library.c"
+
 int main(void) {
   tsjs_main();
   return 0;

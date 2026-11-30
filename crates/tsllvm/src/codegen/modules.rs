@@ -42,6 +42,11 @@ impl GraphEmitter {
         module.emit_linked(program, &mut self.flow)
     }
 
+    #[cfg(any(feature = "backend", test))]
+    pub(crate) fn drives_dispatcher(&self, graph: &crate::modules::Graph) -> bool {
+        self.drives_dispatcher || graph.uses_dispatcher_builtin()
+    }
+
     pub(crate) fn finish(
         mut self,
         out: &mut String,

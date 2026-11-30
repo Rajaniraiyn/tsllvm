@@ -1,0 +1,196 @@
+//! Native entry points over the same live binding slots as ES module imports.
+
+use super::*;
+use crate::modules::global_name;
+
+pub(crate) const PREFIX: &str = "tsllvm_c_";
+
+pub(crate) struct CExports<'a> {
+    functions: Vec<Export<'a>>,
+}
+
+struct Export<'a> {
+    name: &'a str,
+    symbol: SymbolId,
+    arity: usize,
+    returns_number: bool,
+}
+
+impl<'a> CExports<'a> {
+    pub(crate) fn collect(
+        program: &Program<'_>,
+        exports: impl Iterator<Item = (&'a str, Option<SymbolId>, Span)>,
+    ) -> Result<Self> {
+        let functions: HashMap<_, _> = program
+            .body
+            .iter()
+            .filter_map(modules::hoistable)
+            .filter_map(|f| Some((f.id.as_ref()?.symbol_id.get()?, f)))
+            .collect();
+        let mut result = Vec::new();
+        for (name, symbol, span) in exports {
+            let Some((symbol, function)) = symbol.and_then(|id| Some((id, *functions.get(&id)?)))
+            else {
+                return unsupported(
+                    span,
+                    &format!("C export {name:?} requires a local function declaration"),
+                );
+            };
+            if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') || name.is_empty() {
+                return unsupported(span, &format!("C export name {name:?}"));
+            }
+            if function.r#async
+                || function.generator
+                || function.body.is_none()
+                || function.type_parameters.is_some()
+            {
+                return unsupported(
+                    span,
+                    &format!("C export {name:?} requires a synchronous, nongeneric function"),
+                );
+            }
+            if function.params.rest.is_some()
+                || function.params.items.iter().any(|param| {
+                    param.optional
+                        || !matches!(param.pattern, BindingPattern::BindingIdentifier(_))
+                        || !param.type_annotation.as_ref().is_some_and(|annotation| {
+                            matches!(annotation.type_annotation, TSType::TSNumberKeyword(_))
+                        })
+                })
+            {
+                return unsupported(
+                    span,
+                    &format!(
+                        "C export {name:?} requires fixed, explicitly typed number parameters"
+                    ),
+                );
+            }
+            let returns_number = match function.return_type.as_ref().map(|r| &r.type_annotation) {
+                Some(TSType::TSNumberKeyword(_)) => true,
+                Some(TSType::TSVoidKeyword(_)) => false,
+                _ => {
+                    return unsupported(
+                        span,
+                        &format!("C export {name:?} requires an explicit number or void result"),
+                    );
+                }
+            };
+            result.push(Export {
+                name,
+                symbol,
+                arity: function.params.items.len(),
+                returns_number,
+            });
+        }
+        if result.is_empty() {
+            return unsupported(program.span, "library without C exports");
+        }
+        Ok(Self { functions: result })
+    }
+
+    pub(crate) fn emit(&self, out: &mut String, header: &mut String, drives_dispatcher: bool) {
+        out.push_str(
+            "func.func private @tsllvm_rt_library_enter()\n\
+             func.func private @tsllvm_rt_library_leave()\n",
+        );
+        header.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n");
+        for export in &self.functions {
+            export.emit(out, header, drives_dispatcher);
+        }
+        header.push_str("#ifdef __cplusplus\n}\n#endif\n");
+    }
+}
+
+impl Export<'_> {
+    fn emit(&self, out: &mut String, header: &mut String, drives_dispatcher: bool) {
+        let name = format!("{PREFIX}{}", self.name);
+        let args = (0..self.arity)
+            .map(|i| format!("%arg{i}: f64"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let c_args = if self.arity == 0 {
+            "void".into()
+        } else {
+            vec!["double"; self.arity].join(", ")
+        };
+        let (result, c_type) = if self.returns_number {
+            (" -> f64", "double")
+        } else {
+            ("", "void")
+        };
+        let _ = writeln!(header, "{c_type} {name}({c_args});");
+        let slot = global_name(0, self.symbol);
+        let _ = writeln!(out, "func.func @{name}({args}){result} {{");
+        out.push_str("    func.call @tsllvm_rt_library_enter() : () -> ()\n");
+        let _ = writeln!(
+            out,
+            "    %slot = dyn.global_ref @{slot}\n    %callee = dyn.load %slot"
+        );
+        out.push_str("    %this = dyn.undefined\n");
+        for i in 0..self.arity {
+            let _ = writeln!(out, "    %value{i} = dyn.box_scalar %arg{i} : f64");
+        }
+        let values = (0..self.arity)
+            .map(|i| format!("%value{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(
+            out,
+            "    %result = dyn.invoke %callee, %this({values}) \"{name}\""
+        );
+        out.push_str(
+            "    %threw = dyn.is_exception %result\n\x20   cf.cond_br %threw, ^error, ^returned\n\x20 ^returned:\n",
+        );
+        if self.returns_number {
+            out.push_str(
+                "    %type = dyn.unary typeof %result\n\
+                 \x20   %number = dyn.string \"number\"\n\
+                 \x20   %same = dyn.binary seq %type, %number\n\
+                 \x20   %valid = dyn.truthy %same\n\
+                 \x20   cf.cond_br %valid, ^finish, ^mismatch\n\
+                 \x20 ^mismatch:\n",
+            );
+            let _ = writeln!(
+                out,
+                "    dyn.throw_error TypeError, \"{name} returned a non-number\"\n    cf.br ^error\n  ^finish:"
+            );
+        }
+        if drives_dispatcher {
+            out.push_str("    dyn.async.drain true\n");
+        }
+        out.push_str("    func.call @tsllvm_rt_library_leave() : () -> ()\n");
+        if self.returns_number {
+            out.push_str(
+                "    %native = dyn.unbox_scalar %result : f64\n    return %native : f64\n",
+            );
+        } else {
+            out.push_str("    return\n");
+        }
+        out.push_str("  ^error:\n    dyn.report_exception\n}\n");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn export_wrappers_use_live_bindings_and_validate_signatures() {
+        use std::path::Path;
+
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/e2e/tooling/c-library/library.mts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        let (mlir, header) = crate::modules::compile_library(&path, &source, &[]).unwrap();
+        assert!(header.contains("double tsllvm_c_add(double);"));
+        assert!(header.contains("void tsllvm_c_reset(double);"));
+        assert!(mlir.contains("func.func @tsllvm_c_add(%arg0: f64) -> f64"));
+        let (entry, wrapper) = mlir.split_once("func.func @tsllvm_c_add").unwrap();
+        let (_, binding) = wrapper.split_once("dyn.global_ref @").unwrap();
+        let binding = binding.lines().next().unwrap();
+        assert!(entry.contains(&format!("dyn.global @{binding}")));
+        let unsupported = source.replace("value: number", "value: string");
+        assert!(
+            crate::modules::compile_library(&path, &unsupported, &[]).unwrap_err()[0]
+                .contains("requires fixed, explicitly typed number parameters")
+        );
+    }
+}
