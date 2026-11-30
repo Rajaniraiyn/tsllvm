@@ -984,8 +984,9 @@ tsv tsllvm_rt_array_invoke(tsv callee, tsv receiver, const tsv *args,
 }
 
 tsv tsllvm_rt_array_constructor(void) {
-  if (!array_constructor) {
+  if (!array_constructor)
     init_intrinsics();
+  if (!array_constructor) {
     array_prototype = array_new(object_prototype, 0);
     array_constructor = native(array_call, "Array", 1);
     init_function(array_constructor);

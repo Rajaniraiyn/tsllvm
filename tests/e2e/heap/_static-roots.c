@@ -18,6 +18,13 @@ int main(void) {
   assert(is_object(other_global) && other_global != global);
   tsv other_object = get_property(other_global, ascii("Object"));
   assert(is_function(other_object));
+  tsv array = get_property(other_global, ascii("Array"));
+  tsv array_prototype = get_property(array, key_prototype());
+  tsv array_to_string = get_property(array_prototype, key_tostring());
+  tsv i8_array = get_property(other_global, ascii("Int8Array"));
+  tsv i8_prototype = get_property(i8_array, key_prototype());
+  assert(is_function(array_to_string));
+  assert(get_property(i8_prototype, key_tostring()) == array_to_string);
   tsrealm *other_realm = primary_realm.next;
   assert(other_realm && other_realm->state_realm_global == other_global);
   active_realm = other_realm;
