@@ -228,6 +228,9 @@ length-delimited UTF-16.
 The driver selects one data object containing every needed service's
 resources for the requested locale profile. A single-service program uses
 its standalone object. Canonicalization uses locale aliases in these bundles.
+The backend selects provider archives and data from surviving references
+after LLVM internalization and dead-code elimination. A service emitted in
+an unreachable JavaScript function carries no provider dependency.
 
 The immediate default en-US PluralRules `select` path uses the numeric
 data profile for rounding and CLDR plural rules. The adapter compares ICU's

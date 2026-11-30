@@ -415,52 +415,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       opts.pipeline ||
       (opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio)) ||
       programMayObserveNormalization(*module);
-  if (requirements) {
-    auto locale = module->walk([](tsllvm::dyn::IntlCanonicalizeLocalesOp) {
-      return mlir::WalkResult::interrupt();
-    });
-    auto number = module->walk([](tsllvm::dyn::IntlNumberEnUSOp) {
-      return mlir::WalkResult::interrupt();
-    });
-    auto collator = module->walk([](tsllvm::dyn::IntlCollatorEnUSOp) {
-      return mlir::WalkResult::interrupt();
-    });
-    auto date = module->walk([](mlir::Operation *op) {
-      return llvm::isa<tsllvm::dyn::IntlDatePrepareOp,
-                       tsllvm::dyn::IntlDateEnUSOp,
-                       tsllvm::dyn::IntlDateMethodEnUSOp>(op)
-                 ? mlir::WalkResult::interrupt()
-                 : mlir::WalkResult::advance();
-    });
-    auto plural = module->walk([](tsllvm::dyn::IntlPluralEnUSOp) {
-      return mlir::WalkResult::interrupt();
-    });
-    auto relative = module->walk([](tsllvm::dyn::IntlRelativeEnUSOp) {
-      return mlir::WalkResult::interrupt();
-    });
-    auto localeObject = module->walk([](tsllvm::dyn::IntlLocaleToStringOp) {
-      return mlir::WalkResult::interrupt();
-    });
-    auto segmenter = module->walk([](tsllvm::dyn::IntlSegmentContainingEnUSOp) {
-      return mlir::WalkResult::interrupt();
-    });
-    auto list = module->walk([](tsllvm::dyn::IntlListEnUSOp) {
-      return mlir::WalkResult::interrupt();
-    });
-    auto display = module->walk([](tsllvm::dyn::IntlDisplayNameEnUSOp) {
-      return mlir::WalkResult::interrupt();
-    });
-    *requirements =
-        (needsNormalization ? 1 : 0) | (locale.wasInterrupted() ? 2 : 0) |
-        (number.wasInterrupted() ? 4 : 0) |
-        (collator.wasInterrupted() ? 8 : 0) | (date.wasInterrupted() ? 16 : 0) |
-        (plural.wasInterrupted() ? 32 : 0) |
-        (relative.wasInterrupted() ? 64 : 0) |
-        (localeObject.wasInterrupted() ? 128 : 0) |
-        (segmenter.wasInterrupted() ? 256 : 0) |
-        (list.wasInterrupted() ? 512 : 0) |
-        (display.wasInterrupted() ? 1024 : 0);
-  }
+  if (requirements)
+    *requirements = needsNormalization ? 1 : 0;
   if (needsNormalization)
     linkFeatures |= TSLLVM_LINK_NORMALIZATION;
   else
@@ -682,6 +638,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     llvm::TimePassesIsEnabled = previousTiming;
   });
   optimize(*mod, *tm, opts);
+  if (requirements)
+    *requirements |= programIntlRequirements(*mod);
   timer.begin(timings ? &timings->codegen : nullptr);
 
   if (opts.llvmIR) {
