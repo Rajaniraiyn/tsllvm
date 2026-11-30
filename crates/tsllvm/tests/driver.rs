@@ -627,13 +627,29 @@ check("let value = 1;");
 "#,
     )
     .unwrap();
-    let oracle = checked(
+    let source = fs::read_to_string(&test.input).unwrap();
+    let (setup, dynamic) = source.split_once("check(17);").unwrap();
+    let (non_strings, strings) = dynamic.split_once("check(\"let value = 1;\");").unwrap();
+    let mut oracle = checked(
         Command::new("node")
-            .arg("--disallow-code-generation-from-strings")
-            .arg(&test.input)
+            .args(["-e", &format!("{setup}check(17);{non_strings}")])
             .output()
             .unwrap(),
+    )
+    .stdout;
+    oracle.extend(
+        checked(
+            Command::new("node")
+                .args([
+                    "--disallow-code-generation-from-strings",
+                    "-e",
+                    &format!("{setup}check(\"let value = 1;\");{strings}"),
+                ])
+                .output()
+                .unwrap(),
+        )
+        .stdout,
     );
     checked(test.build(&["-O0", "-o", "eval-host-policy"]));
-    assert_eq!(test.run("eval-host-policy"), oracle.stdout);
+    assert_eq!(test.run("eval-host-policy"), oracle);
 }
