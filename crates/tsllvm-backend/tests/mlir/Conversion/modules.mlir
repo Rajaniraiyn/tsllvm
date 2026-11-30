@@ -89,7 +89,7 @@
 //
 // RUN: %tsllvm build %e2e/modules/modules-cjs-import/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=SNAPSHOT
 // SNAPSHOT-LABEL: func.func @mod{{[0-9]+}}.import()
-// SNAPSHOT: func.call @mod{{[0-9]+}}.load()
+// SNAPSHOT: func.call @mod{{[0-9]+}}.load_snapshot()
 // SNAPSHOT: dyn.object.own_export
 
 // RUN: %tsllvm build %e2e/modules/modules-cycle/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=CYCLE-LOWERED

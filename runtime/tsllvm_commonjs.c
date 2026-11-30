@@ -37,6 +37,20 @@ tsv tsllvm_rt_cjs_set_executing(tsv receiver, tsv executing) {
   return TSV_UNDEFINED;
 }
 
+tsv tsllvm_rt_cjs_save_exports(tsv receiver, tsv exports) {
+  cjs_set_slot(receiver, ascii("CommonJS evaluated exports"), exports);
+  return TSV_UNDEFINED;
+}
+
+tsv tsllvm_rt_cjs_take_exports(tsv receiver) {
+  tsprivate *slot = cjs_slot(receiver, ascii("CommonJS evaluated exports"));
+  if (!slot)
+    return TSV_UNDEFINED;
+  tsv exports = slot->value;
+  slot->value = TSV_UNDEFINED;
+  return exports;
+}
+
 static tsv cjs_get_parent(tsv self, tsv receiver, const tsv *args, uint64_t n,
                           NATIVE_NEW_TARGET) {
   (void)self;
