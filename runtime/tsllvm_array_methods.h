@@ -201,17 +201,9 @@ static tsv array_of(tsv self, tsv receiver, const tsv *args, uint64_t n,
 }
 
 static tsv string_iterator_next(tsstr *string, uint32_t *index) {
-  uint32_t start = (*index)++;
-  uint16_t lead = string->units[start];
-  if (lead >= 0xd800 && lead <= 0xdbff && *index < string->len) {
-    uint16_t trail = string->units[*index];
-    if (trail >= 0xdc00 && trail <= 0xdfff)
-      ++*index;
-  }
-  uint32_t size = *index - start;
-  tsstr *part = str_alloc(size);
-  memcpy(part->units, string->units + start, size * sizeof *part->units);
-  return from_str(part);
+  uint32_t start = *index;
+  string_code_point(string, index);
+  return from_str(string_slice(string, start, *index));
 }
 
 #include "tsllvm_iterators.c"

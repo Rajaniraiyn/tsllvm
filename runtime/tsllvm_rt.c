@@ -1030,6 +1030,8 @@ static double js_pow(double base, double exponent) {
 #include "tsllvm_proxy.h"
 // Object operations share the preceding exotic dispatch entry.
 #include "tsllvm_objects.h"
+#include "tsllvm_string_access.inc"
+
 // Class operations use the preceding shared object primitives.
 #include "tsllvm_classes.c"
 

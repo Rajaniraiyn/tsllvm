@@ -28,18 +28,6 @@ static bool is_utf16_surrogate(uint32_t point) {
   return point >= 0xd800 && point <= 0xdfff;
 }
 
-static uint32_t string_code_point(tsstr *str, uint32_t *position) {
-  uint32_t first = str->units[(*position)++];
-  if (first >= 0xd800 && first <= 0xdbff && *position < str->len) {
-    uint32_t second = str->units[*position];
-    if (second >= 0xdc00 && second <= 0xdfff) {
-      (*position)++;
-      return 0x10000 + ((first - 0xd800) << 10) + second - 0xdc00;
-    }
-  }
-  return first;
-}
-
 #include "tsllvm_string_well_formed.c"
 
 static tsv string_character(tsv self, tsv receiver, const tsv *args, uint64_t n,
