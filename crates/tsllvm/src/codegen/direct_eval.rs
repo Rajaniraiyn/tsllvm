@@ -118,6 +118,12 @@ impl DirectSite {
         })
     }
 
+    fn borrowable_name(&self, module: &Module<'_, '_>, name: &str) -> Option<CallerBinding> {
+        self.visible.get(name).copied().filter(|source| {
+            !matches!(*source, CallerBinding::Symbol(symbol) if module.is_realm_variable(symbol))
+        })
+    }
+
     pub(super) fn remap(&mut self, name: &str, source: SymbolId, target: SymbolId) {
         let binding = self
             .visible
@@ -427,9 +433,11 @@ impl DirectEntry {
                 }
             }
             for (name, symbol) in vars {
-                if site.owns_name(g.m.scoping, &name) {
+                if site.owns_name(g.m.scoping, &name)
+                    && let Some(source) = site.borrowable_name(g.m, &name)
+                {
                     entry.bindings.push(symbol);
-                    entry.sources.push(site.visible[&name]);
+                    entry.sources.push(source);
                     continue;
                 }
                 if realm_variables {
@@ -446,9 +454,7 @@ impl DirectEntry {
                     );
                 };
                 let fallback = site
-                    .visible
-                    .get(&name)
-                    .copied()
+                    .borrowable_name(g.m, &name)
                     .map(|source| Ok((source, Self::capture_flags(g, source, span)?)))
                     .transpose()?;
                 entry.borrow_conditional(scoping, symbol, slots, fallback);
@@ -460,13 +466,13 @@ impl DirectEntry {
             .root_unresolved_references()
             .iter()
             .filter(|(name, _)| {
-                site.visible.contains_key(name.as_str())
+                site.borrowable_name(g.m, name.as_str()).is_some()
                     || site.possible_vars.contains_key(name.as_str())
             })
             .map(|(name, refs)| (name.as_str().to_owned(), refs.to_vec()))
             .collect();
         for (name, references) in names {
-            let fallback = site.visible.get(&name).copied();
+            let fallback = site.borrowable_name(g.m, &name);
             let key = name.as_str().into();
             let symbol = if let Some(slots) = site.possible_vars.get(&name) {
                 let fallback = fallback

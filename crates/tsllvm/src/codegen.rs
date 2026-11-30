@@ -25,7 +25,7 @@ mod commonjs;
 mod direct_eval;
 mod dynamic_import;
 use classes::{ClassContext, Classes, PropertyReference};
-mod eval_script;
+pub(crate) mod eval_script;
 mod eval_variables;
 mod exceptions;
 mod generator_fusion;
@@ -217,7 +217,9 @@ impl Module<'_, '_> {
             .bindings
             .iter()
             .filter_map(|(&sym, binding)| match binding {
-                Binding::Global { name, lexical, .. } => Some((sym, name, *lexical)),
+                Binding::Global { name, lexical, .. } if !self.is_realm_variable(sym) => {
+                    Some((sym, name, *lexical))
+                }
                 _ => None,
             })
             .collect();
@@ -450,6 +452,9 @@ impl Module<'_, '_> {
         }
         match info.node {
             FunctionNode::Script if self.eval_entry.is_some() => g.eval_body(program)?,
+            FunctionNode::Script if self.exposes_script_bindings() => {
+                g.global_script_body(&program.body)?;
+            }
             FunctionNode::Script if self.linked.is_some() => g.linked_body(&program.body)?,
             FunctionNode::Script => g.function_body(&program.body)?,
             FunctionNode::StaticBlock(block) => g.function_body(&block.body)?,
@@ -889,16 +894,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     /// Store into an existing binding (assignment, not declaration).
     fn write_ident(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
-        let plan = self.prepare_eval_reference(id);
-        self.write_ident_reference(id, value, &plan)
-    }
-
-    fn write_ident_reference(
-        &mut self,
-        id: &IdentifierReference<'_>,
-        value: &str,
-        plan: &eval_variables::ReferencePlan,
-    ) -> Result<()> {
+        let plan = self.prepare_eval_assignment(id);
         plan.dispatch(
             self,
             |g, symbol, _| {
@@ -909,9 +905,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 match fallback {
                     Fallback::Realm => g.assign_eval_global(id.name.as_str(), value),
                     Fallback::Binding(symbol) => g.write_named_binding(symbol, id, value),
-                    Fallback::Original if plan.is_conditional() && g.symbol(id).is_none() => {
-                        g.assign_eval_global(id.name.as_str(), value);
-                    }
                     Fallback::Original => g.write_ident_base(id, value)?,
                 }
                 Ok(value.into())
@@ -1033,7 +1026,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             {
                 let v = self.make_closure(target, "");
                 if let Some(name) = self.eval_global_name(sym) {
-                    self.define_eval_global(&name, &v);
+                    self.define_eval_global(&name, Some(&v));
                 } else {
                     self.store_binding(sym, &v);
                 }
@@ -1648,11 +1641,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let SimpleAssignmentTarget::AssignmentTargetIdentifier(id) = &u.argument else {
                     return unsupported(u.span, "updating a property");
                 };
-                let plan = self.prepare_eval_reference(id);
-                let old = self.read_ident_reference(id, &plan)?;
+                let old = self.read_ident(id)?;
                 let old = self.unary("tonumeric", &old);
                 let new = self.numeric_update(u.operator, &old);
-                self.write_ident_reference(id, &new, &plan)?;
+                self.write_ident(id, &new)?;
                 Ok(if u.prefix { new } else { old })
             }
             Expression::AssignmentExpression(a) => self.assign(a),
@@ -1818,11 +1810,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             self.assign_target(&a.left, &value, PatternOrigin::Expression(&a.right))?;
             return Ok(value);
         };
-        let plan = self.prepare_eval_reference(id);
         let kind = match a.operator {
             AssignmentOperator::Assign => {
                 let v = self.named_expr(&a.right, id.name.as_str())?;
-                self.write_ident_reference(id, &v, &plan)?;
+                self.write_ident(id, &v)?;
                 return Ok(v);
             }
             AssignmentOperator::LogicalAnd => Some(LogicalOperator::And),
@@ -1831,10 +1822,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             _ => None,
         };
         if let Some(op) = kind {
-            let cur = self.read_ident_reference(id, &plan)?;
+            let cur = self.read_ident(id)?;
             return self.short_circuit(op, &cur, |g| {
                 let v = g.named_expr(&a.right, id.name.as_str())?;
-                g.write_ident_reference(id, &v, &plan)?;
+                g.write_ident(id, &v)?;
                 Ok(v)
             });
         }
@@ -1853,10 +1844,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             AssignmentOperator::BitwiseAnd => "bitand",
             _ => unreachable!(),
         };
-        let cur = self.read_ident_reference(id, &plan)?;
+        let cur = self.read_ident(id)?;
         let rhs = self.expr(&a.right)?;
         let v = self.binary(kind, &cur, &rhs);
-        self.write_ident_reference(id, &v, &plan)?;
+        self.write_ident(id, &v)?;
         Ok(v)
     }
 

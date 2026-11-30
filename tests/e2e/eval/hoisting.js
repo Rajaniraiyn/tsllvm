@@ -52,3 +52,11 @@ function nestedOuter(run) {
   };
 }
 nestedOuter(true)(true);
+
+let reassigned = 1;
+function createDuringAssignment() {
+  reassigned = eval("var reassigned; 2");
+  console.log(reassigned);
+}
+createDuringAssignment();
+console.log(reassigned);

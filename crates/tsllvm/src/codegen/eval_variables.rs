@@ -182,10 +182,6 @@ pub(super) enum Fallback {
 }
 
 impl ReferencePlan {
-    pub(super) fn is_conditional(&self) -> bool {
-        !self.entries.is_empty()
-    }
-
     pub(super) fn dispatch(
         &self,
         g: &mut FnGen<'_, '_, '_>,
@@ -249,6 +245,27 @@ impl FnGen<'_, '_, '_> {
             for outer in outer_slots {
                 plan.entries.push(self.eval_binding_candidate(outer));
             }
+        }
+        plan
+    }
+
+    pub(super) fn prepare_eval_assignment(
+        &mut self,
+        id: &IdentifierReference<'_>,
+    ) -> ReferencePlan {
+        let mut plan = self.prepare_eval_reference(id);
+        let symbol = self.symbol(id);
+        let name = id.name.as_str();
+        if matches!(plan.fallback, Fallback::Original)
+            && (symbol.is_some_and(|symbol| self.m.is_realm_variable(symbol))
+                || (symbol.is_none()
+                    && self.script_global(id).is_none()
+                    && self.resolves_realm_globals()
+                    && name != "arguments"
+                    && !(self.m.is_commonjs() && commonjs::PARAMS.contains(&name))
+                    && (!is_host_global(name) || intrinsics::realm_binding(name))))
+        {
+            plan.fallback = Fallback::Realm;
         }
         plan
     }

@@ -653,3 +653,14 @@ check("let value = 1;");
     checked(test.build(&["-O0", "-o", "eval-host-policy"]));
     assert_eq!(test.run("eval-host-policy"), oracle);
 }
+
+#[test]
+fn eval_reuses_script_global_properties() {
+    let mut test = Test::new();
+    test.input = test.path("eval-script-globals.js");
+    let script = include_str!("../../../tests/e2e/eval/_script/globals.js");
+    fs::write(&test.input, script).unwrap();
+    let oracle = checked(Command::new("node").args(["-e", script]).output().unwrap());
+    checked(test.build(&["--script", "-O0", "-o", "eval-script-globals"]));
+    assert_eq!(test.run("eval-script-globals"), oracle.stdout);
+}

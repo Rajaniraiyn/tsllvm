@@ -468,7 +468,7 @@ pub(super) fn analyze_program<'a, 's>(
         || m.scoping
             .root_unresolved_references()
             .contains_key("Function");
-    m.has_eval = m.references_eval(program);
+    m.has_eval = eval_script::references_eval(program, scoping);
     if m.exposes_script_bindings() || eval.is_some() {
         m.closures
             .materialized

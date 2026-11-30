@@ -9,7 +9,6 @@ use crate::intrinsic_registry::{global_constructor, internal_intrinsic};
 #[derive(Clone)]
 pub(super) struct ScriptGlobal {
     pub(super) slot: String,
-    pub(super) lexical: bool,
     pub(super) konst: bool,
 }
 
@@ -154,7 +153,7 @@ impl Module<'_, '_> {
                 for (&id, binding) in &self.bindings {
                     if let Binding::Global {
                         name,
-                        lexical,
+                        lexical: true,
                         konst,
                         ..
                     } = binding
@@ -163,7 +162,6 @@ impl Module<'_, '_> {
                             self.scoping.symbol_name(id).into(),
                             ScriptGlobal {
                                 slot: name.clone(),
-                                lexical: *lexical,
                                 konst: *konst,
                             },
                         );
@@ -377,17 +375,12 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn read_script_global(&mut self, global: &ScriptGlobal, name: &str) -> String {
         let value = self.load_script_global(global);
-        if global.lexical {
-            return self.check_init(&value, name, true, Some(&format!("{name} is not defined")));
-        }
-        value
+        self.check_init(&value, name, true, Some(&format!("{name} is not defined")))
     }
 
     pub(super) fn write_script_global(&mut self, global: &ScriptGlobal, name: &str, value: &str) {
-        if global.lexical {
-            let current = self.load_script_global(global);
-            self.check_init(&current, name, true, None);
-        }
+        let current = self.load_script_global(global);
+        self.check_init(&current, name, true, None);
         if global.konst {
             self.throw_error("TypeError", "Assignment to constant variable.");
         } else {
