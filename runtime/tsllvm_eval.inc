@@ -173,7 +173,8 @@ static tsv snapshot_apply_arguments(const tsv *args, uint64_t count) {
   (void)count;
   tsv *values = NULL;
   uint64_t length = 0;
-  if (!nullish(args[0]) && !argument_list(args[0], &values, &length))
+  if (!(args[1] == TSV_TRUE && nullish(args[0])) &&
+      !argument_list(args[0], &values, &length))
     return TSV_EXCEPTION;
   tsv snapshot = array_new(array_prototype, 0);
   for (uint64_t i = 0; i < length; ++i) {

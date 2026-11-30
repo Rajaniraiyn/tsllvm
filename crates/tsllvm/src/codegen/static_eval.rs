@@ -41,6 +41,15 @@ impl Module<'_, '_> {
                     || dynamic_calls::forwarder(&call.callee).is_some_and(|(target, _)| {
                         self.module.dynamic_constructor_kind(target, 0).is_some()
                     })
+                    || (member_key(&call.callee).is_some_and(|(owner, name)| {
+                        name == "apply" && self.module.unbound_name(owner) == Some("Reflect")
+                    }) && call
+                        .arguments
+                        .first()
+                        .and_then(Argument::as_expression)
+                        .is_some_and(|target| {
+                            self.module.dynamic_constructor_kind(target, 0).is_some()
+                        }))
                 {
                     self.found = true;
                 } else {

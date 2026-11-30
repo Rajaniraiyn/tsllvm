@@ -353,6 +353,74 @@ impl FnGen<'_, '_, '_> {
         self.truthy(&same)
     }
 
+    pub(super) fn call_reflect_apply(
+        &mut self,
+        intrinsic: usize,
+        ast: &[Argument<'_>],
+        args: &[String],
+        span: Span,
+    ) -> Result<String> {
+        let [callee, _, list, ..] = ast else {
+            return Ok(self.native_intrinsic_call(intrinsic, args));
+        };
+        let callee = callee.to_expression();
+        let Some(target) = self.m.dynamic_target(callee, false) else {
+            return Ok(self.native_intrinsic_call(intrinsic, args));
+        };
+        let mut values = Vec::new();
+        if self
+            .m
+            .static_array_values(list.to_expression(), &mut values, target.limit(), 0)
+            .is_none()
+        {
+            return Ok(self.native_intrinsic_call(intrinsic, args));
+        }
+        let Some(source) = target.prepare(self, &values, span)? else {
+            return Ok(self.native_intrinsic_call(intrinsic, args));
+        };
+        let same = target.identity(self, &args[0]);
+        let snapshot = ApplySnapshot {
+            callee,
+            target: &args[0],
+            receiver: &args[1],
+            list: &args[2],
+            allow_nullish: false,
+        };
+        self.guarded_value(
+            &same,
+            |g| g.call_apply_snapshot(snapshot, &source, &values, span),
+            |g| Ok(g.native_intrinsic_call(intrinsic, args)),
+        )
+    }
+
+    fn call_apply_snapshot(
+        &mut self,
+        apply: ApplySnapshot<'_, '_>,
+        source: &CompiledSource,
+        values: &[StaticArgument],
+        span: Span,
+    ) -> Result<String> {
+        let allow_nullish = self.bounded(format!("dyn.bool {}", apply.allow_nullish), 5);
+        let list = self.native_intrinsic_call(
+            internal_intrinsic("snapshot_apply_arguments"),
+            &[apply.list.to_owned(), allow_nullish],
+        );
+        let same = self.matches_static_arguments(values, &list, source.target.limit().is_none());
+        self.guarded_value(
+            &same,
+            |g| source.compile(g, span, false),
+            |g| {
+                Ok(g.invoke_spread(
+                    apply.callee,
+                    apply.target,
+                    Some(apply.receiver),
+                    &list,
+                    span,
+                ))
+            },
+        )
+    }
+
     pub(super) fn call_dynamic_spread(
         &mut self,
         callee: &Expression<'_>,
@@ -436,16 +504,14 @@ impl FnGen<'_, '_, '_> {
                 if !is_apply {
                     return source.compile(g, call.span, false);
                 }
-                let list = g.native_intrinsic_call(
-                    internal_intrinsic("snapshot_apply_arguments"),
-                    &[arguments[1].clone()],
-                );
-                let same = g.matches_static_arguments(&values, &list, target.limit().is_none());
-                g.guarded_value(
-                    &same,
-                    |g| source.compile(g, call.span, false),
-                    |g| Ok(g.invoke_spread(callee, receiver, Some(this_arg), &list, call.span)),
-                )
+                let snapshot = ApplySnapshot {
+                    callee,
+                    target: receiver,
+                    receiver: this_arg,
+                    list: &arguments[1],
+                    allow_nullish: true,
+                };
+                g.call_apply_snapshot(snapshot, &source, &values, call.span)
             },
             |g| {
                 let operands = arguments.join(", ");
@@ -459,4 +525,12 @@ impl FnGen<'_, '_, '_> {
         )
         .map(Some)
     }
+}
+
+struct ApplySnapshot<'a, 'ast> {
+    callee: &'a Expression<'ast>,
+    target: &'a str,
+    receiver: &'a str,
+    list: &'a str,
+    allow_nullish: bool,
 }

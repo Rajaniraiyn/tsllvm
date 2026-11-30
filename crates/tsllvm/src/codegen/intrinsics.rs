@@ -280,6 +280,9 @@ impl FnGen<'_, '_, '_> {
                 let consumed = limit.unwrap_or(args.len()).min(args.len());
                 Ok(g.native_intrinsic_call(id, &args[..consumed]))
             }
+            RegisteredCall::Member("Reflect", "apply", Member::Namespace(_)) => {
+                g.call_reflect_apply(id, arguments, args, span)
+            }
             RegisteredCall::Constructor(_, constructor)
                 if constructor.input == ConstructorInput::CompiledMatcher =>
             {
@@ -337,16 +340,20 @@ impl FnGen<'_, '_, '_> {
             (binding_value, unused)
         };
         // A write invalidates the binding watchpoint permanently. If lookup
-        // recovered the original constructor, this site can still use its compiled input.
-        let native_callee = match target {
-            RegisteredCall::Constructor(_, constructor)
-                if constructor.input != ConstructorInput::Runtime =>
-            {
-                let original = self.op(format!("dyn.intrinsic.value {id}"));
-                let same = self.binary("seq", &callee, &original);
-                self.truthy(&same)
+        // recovered the original intrinsic, this site can still use its compiled input.
+        let recover_original = match target {
+            RegisteredCall::Member("Reflect", "apply", Member::Namespace(_)) => true,
+            RegisteredCall::Constructor(_, constructor) => {
+                constructor.input != ConstructorInput::Runtime
             }
-            _ => pristine,
+            _ => false,
+        };
+        let native_callee = if recover_original {
+            let original = self.op(format!("dyn.intrinsic.value {id}"));
+            let same = self.binary("seq", &callee, &original);
+            self.truthy(&same)
+        } else {
+            pristine
         };
         self.term(format!(
             "cf.br {resolved}({callee}, {receiver}, {native_callee} : !dyn.value, !dyn.value, i1)"
