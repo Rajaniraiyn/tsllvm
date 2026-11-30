@@ -347,10 +347,8 @@ static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
   if (!(field->flags & ACCESSOR))
     return decode_field(field->field, bits);
   tsv getter = ((tsaccessor *)(uintptr_t)bits)->get;
-  return getter == TSV_UNDEFINED
-             ? TSV_UNDEFINED
-             : as_function(getter)->code(getter, receiver, NULL, 0,
-                                         TSV_UNDEFINED);
+  return getter == TSV_UNDEFINED ? TSV_UNDEFINED
+                                 : call_js(getter, receiver, NULL, 0);
 }
 
 // A canonical numeric key stops prototype lookup at an integer-indexed
@@ -376,11 +374,32 @@ static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
   return NULL;
 }
 
+static tsv get_object_property(tsv base, tsstr *key, tsv receiver,
+                               uint64_t *cache) {
+  tsobject *obj = cache ? as_object(base) : NULL;
+  if (cache && *cache && obj->header.shape_id == *cache >> 32) {
+    uint32_t slot = (uint32_t)*cache;
+    if (str_eq(fields_of(obj)[slot].key, key))
+      return get_own(obj, slot, receiver);
+  }
+  uint64_t slot;
+  tsobject *holder = lookup(base, key, &slot);
+  if (!holder)
+    return TSV_UNDEFINED;
+  if (cache && holder == obj && slot < ELEMENT_SLOT &&
+      obj->header.shape_id != DICTIONARY_SHAPE)
+    *cache = (uint64_t)obj->header.shape_id << 32 | slot;
+  return get_own(holder, slot, receiver);
+}
+
 static tsv get_property(tsv receiver, tsstr *key) {
-  uint64_t i;
   tsv base = is_object(receiver) ? receiver : primitive_prototype(receiver);
-  tsobject *holder = lookup(base, key, &i);
-  return holder ? get_own(holder, i, receiver) : TSV_UNDEFINED;
+  return get_object_property(base, key, receiver, NULL);
+}
+
+static tsv has_property(tsv object, tsstr *key) {
+  uint64_t slot;
+  return from_bool(lookup(object, key, &slot) != NULL);
 }
 
 static void type_error(const char *message) {
@@ -477,17 +496,7 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
   return result ? from_str(result) : TSV_EXCEPTION;
 }
 
-static tsv function_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                         tsv new_target __attribute__((unused))) {
-  (void)self;
-  if (!is_function(receiver)) {
-    type_error("Function.prototype.call was called on a non-function");
-    return TSV_EXCEPTION;
-  }
-  tsv this_arg = tsllvm_rt_arg(args, n, 0);
-  return as_function(receiver)->code(receiver, this_arg, n ? args + 1 : args,
-                                     n ? n - 1 : 0, TSV_UNDEFINED);
-}
+static tsv bound_target(tsv function);
 
 static tsv function_tostring(tsv self, tsv receiver, const tsv *args,
                              uint64_t n,
@@ -537,14 +546,18 @@ static tsv error_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
   return result ? from_str(result) : TSV_EXCEPTION;
 }
 
+static tsv get_prototype(tsv object) {
+  if (is_function(object))
+    init_function(object);
+  return as_object(object)->properties.prototype;
+}
+
 static tsv proto_get(tsv self, tsv receiver, const tsv *args, uint64_t n,
                      tsv new_target __attribute__((unused))) {
   (void)self;
   (void)args;
   (void)n;
-  if (is_function(receiver))
-    init_function(receiver);
-  return is_object(receiver) ? as_object(receiver)->properties.prototype
+  return is_object(receiver) ? get_prototype(receiver)
                              : primitive_prototype(receiver);
 }
 
@@ -932,22 +945,7 @@ tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
   }
   if (!is_object(receiver))
     return get_property(receiver, property);
-  tsobject *obj = as_object(receiver);
-  uint32_t shape = obj->header.shape_id;
-  uint64_t entry = *cache;
-  if (entry && shape == entry >> 32) {
-    uint32_t i = (uint32_t)entry;
-    if (str_eq(fields_of(obj)[i].key, property))
-      return get_own(obj, i, receiver);
-  }
-  uint64_t i;
-  tsobject *holder = lookup(receiver, property, &i);
-  if (!holder)
-    return TSV_UNDEFINED;
-  if (holder == obj && i < ELEMENT_SLOT &&
-      obj->header.shape_id != DICTIONARY_SHAPE)
-    *cache = (uint64_t)obj->header.shape_id << 32 | i;
-  return get_own(holder, i, receiver);
+  return get_object_property(receiver, property, receiver, cache);
 }
 
 // Node snapshots only own CommonJS properties. A throwing getter supplies
@@ -974,39 +972,32 @@ tsv tsllvm_rt_object_own_export(tsv exports, tsv key) {
   return TSV_UNDEFINED;
 }
 
-static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
-                        uint64_t strict) {
-  if (nullish(base)) {
-    tsstr *property = is_object(key) ? NULL : diagnostic_value(key);
-    return property_type_error(base, property, "Cannot set properties of ",
-                               " (setting '");
-  }
-  key = tsllvm_rt_property_key(key);
-  if (key == TSV_EXCEPTION)
-    return key;
-  tsstr *property = as_str(key);
+static tsv set_property(tsv base, tsv receiver, tsstr *property, tsv data,
+                        bool strict) {
   if (is_plain_object(base) && is_typed_array(as_object(base))) {
     double index;
     tsview *view = (tsview *)as_object(base);
     if (binary_numeric_key(property, &index)) {
       if (base == receiver)
-        return typed_array_write(view, index, data) ? data : TSV_EXCEPTION;
+        return typed_array_write(view, index, data) ? TSV_TRUE : TSV_EXCEPTION;
       if (!binary_valid_index(view, index))
-        return data;
+        return TSV_TRUE;
     }
   }
   uint64_t i;
   tsobject *holder =
       lookup(is_object(base) ? base : primitive_prototype(base), property, &i);
   if (!holder && i == INTEGER_INDEX_BARRIER)
-    return data;
+    return TSV_TRUE;
   uint8_t flags = holder ? slot_flags(holder, i) : DATA_PROPERTY;
   if (is_str(base) && (str_eq(property, key_length()) ||
                        array_index(property) < as_str(base)->len))
     flags = 0;
-  if (is_object(receiver) && as_object(receiver)->properties.module_namespace) {
+  if ((is_object(base) && as_object(base)->properties.module_namespace) ||
+      (is_object(receiver) &&
+       as_object(receiver)->properties.module_namespace)) {
     if (!strict)
-      return data;
+      return TSV_FALSE;
     if (!holder)
       return PROPERTY_ERROR(ascii("Cannot add property "), property,
                             ascii(", object is not extensible"));
@@ -1016,9 +1007,8 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
   if (flags & ACCESSOR) {
     tsv setter = ((tsaccessor *)(uintptr_t)holder->properties.slots[i])->set;
     if (setter != TSV_UNDEFINED) {
-      tsv result =
-          as_function(setter)->code(setter, receiver, &data, 1, TSV_UNDEFINED);
-      return result == TSV_EXCEPTION ? result : data;
+      tsv result = call_js(setter, receiver, &data, 1);
+      return result == TSV_EXCEPTION ? result : TSV_TRUE;
     }
   } else if (is_object(receiver) && (flags & WRITABLE)) {
     if (is_typed_array(as_object(receiver))) {
@@ -1026,10 +1016,11 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
       tsview *view = (tsview *)as_object(receiver);
       if (binary_numeric_key(property, &index)) {
         if (binary_valid_index(view, index))
-          return typed_array_write(view, index, data) ? data : TSV_EXCEPTION;
+          return typed_array_write(view, index, data) ? TSV_TRUE
+                                                      : TSV_EXCEPTION;
         if (strict)
           return PROPERTY_ERROR(ascii("Cannot redefine property: "), property);
-        return data;
+        return TSV_FALSE;
       }
     }
     if (is_function(receiver))
@@ -1041,7 +1032,7 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
     if (own_flags & ACCESSOR) {
       if (strict)
         return PROPERTY_ERROR(ascii("Cannot redefine property: "), property);
-      return data;
+      return TSV_FALSE;
     }
     if (own_flags & WRITABLE) {
       requested_descriptor desc = {.present = HAS_VALUE, .value = data};
@@ -1053,8 +1044,10 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
           define_own_at(receiver, obj, property, existing, desc);
       if (result == DEFINE_ABRUPT)
         return TSV_EXCEPTION;
-      if (result == DEFINE_OK || !strict)
-        return data;
+      if (result == DEFINE_OK)
+        return TSV_TRUE;
+      if (!strict)
+        return TSV_FALSE;
       if (result == DEFINE_BLOCKED_LENGTH)
         return blocked_array_length(((tsarray *)obj)->length);
       if (result == DEFINE_NOT_EXTENSIBLE)
@@ -1093,7 +1086,21 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
                           ascii("' on "), ascii(type), ascii(" '"),
                           diagnostic_value(receiver), ascii("'"));
   }
-  return data;
+  return TSV_FALSE;
+}
+
+static tsv assign_property(tsv base, tsv receiver, tsv key, tsv data,
+                           bool strict) {
+  if (nullish(base)) {
+    tsstr *property = is_object(key) ? NULL : diagnostic_value(key);
+    return property_type_error(base, property, "Cannot set properties of ",
+                               " (setting '");
+  }
+  key = tsllvm_rt_property_key(key);
+  if (key == TSV_EXCEPTION)
+    return key;
+  tsv result = set_property(base, receiver, as_str(key), data, strict);
+  return result == TSV_EXCEPTION ? result : data;
 }
 
 tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
@@ -1103,18 +1110,10 @@ tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
                              data)
                ? data
                : TSV_EXCEPTION;
-  return set_property(receiver, receiver, key, data, strict);
+  return assign_property(receiver, receiver, key, data, strict);
 }
 
-tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
-  if (nullish(receiver)) {
-    type_error("Cannot convert undefined or null to object");
-    return TSV_EXCEPTION;
-  }
-  key = tsllvm_rt_property_key(key);
-  if (key == TSV_EXCEPTION)
-    return key;
-  tsstr *property = as_str(key);
+static tsv delete_property(tsv receiver, tsstr *property) {
   bool fixed =
       is_str(receiver) && (str_eq(property, key_length()) ||
                            array_index(property) < as_str(receiver)->len);
@@ -1140,7 +1139,20 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
       }
     }
   }
-  if (fixed && strict) {
+  return from_bool(!fixed);
+}
+
+tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
+  if (nullish(receiver)) {
+    type_error("Cannot convert undefined or null to object");
+    return TSV_EXCEPTION;
+  }
+  key = tsllvm_rt_property_key(key);
+  if (key == TSV_EXCEPTION)
+    return key;
+  tsstr *property = as_str(key);
+  tsv result = delete_property(receiver, property);
+  if (result == TSV_FALSE && strict) {
     if (is_plain_object(receiver) && is_typed_array(as_object(receiver))) {
       const char *name = typed_array_name((tsview *)as_object(receiver));
       return PROPERTY_ERROR(ascii("Cannot delete property '"), property,
@@ -1152,7 +1164,7 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
     return PROPERTY_ERROR(ascii("Cannot delete property '"), property,
                           ascii("' of "), label);
   }
-  return from_bool(!fixed);
+  return result;
 }
 
 tsv tsllvm_rt_object_has(tsv key, tsv receiver) {
@@ -1164,13 +1176,17 @@ tsv tsllvm_rt_object_has(tsv key, tsv receiver) {
   key = tsllvm_rt_property_key(key);
   if (key == TSV_EXCEPTION)
     return key;
-  uint64_t i;
-  return from_bool(lookup(receiver, as_str(key), &i) != NULL);
+  return has_property(receiver, as_str(key));
 }
+
+tsv tsllvm_rt_instanceof(tsv value, tsv constructor);
 
 static tsv ordinary_has_instance(tsv value, tsv constructor) {
   if (!is_function(constructor))
     return TSV_FALSE;
+  tsv target = bound_target(constructor);
+  if (target != TSV_UNDEFINED)
+    return tsllvm_rt_instanceof(value, target);
   if (!is_object(value))
     return TSV_FALSE;
   tsv prototype = get_property(constructor, key_prototype());
@@ -1181,15 +1197,9 @@ static tsv ordinary_has_instance(tsv value, tsv constructor) {
                           diagnostic_value(prototype),
                           ascii("' in instanceof check"));
   }
-  if (is_function(value))
-    init_function(value);
-  for (tsv p = as_object(value)->properties.prototype; is_object(p);
-       p = as_object(p)->properties.prototype) {
+  for (tsv p = get_prototype(value); is_object(p); p = get_prototype(p))
     if (p == prototype)
       return TSV_TRUE;
-    if (is_function(p))
-      init_function(p);
-  }
   return TSV_FALSE;
 }
 
@@ -1206,8 +1216,7 @@ tsv tsllvm_rt_instanceof(tsv value, tsv constructor) {
       type_error("symbol is not a function");
       return TSV_EXCEPTION;
     }
-    tsv result = as_function(method)->code(method, constructor, &value, 1,
-                                           TSV_UNDEFINED);
+    tsv result = call_js(method, constructor, &value, 1);
     return result == TSV_EXCEPTION ? result : from_bool(truthy(result));
   }
   if (!is_function(constructor)) {
@@ -1225,8 +1234,7 @@ tsv tsllvm_rt_invoke(tsv callee, tsv receiver, const tsv *args, uint64_t count,
     return PROPERTY_ERROR(str_from_wtf8(label, (size_t)length),
                           ascii(" is not a function"));
   }
-  return as_function(callee)->code(callee, receiver, args, count,
-                                   TSV_UNDEFINED);
+  return call_js(callee, receiver, args, count);
 }
 
 typedef struct {

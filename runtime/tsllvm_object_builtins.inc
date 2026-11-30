@@ -15,7 +15,7 @@ static tsv object_get_prototype(tsv self, tsv receiver, const tsv *args,
   tsv value = to_object(tsllvm_rt_arg(args, n, 0));
   if (value == TSV_EXCEPTION)
     return value;
-  return object_storage(value)->properties.prototype;
+  return get_prototype(value);
 }
 
 static tsv object_set_prototype(tsv self, tsv receiver, const tsv *args,
@@ -98,14 +98,13 @@ static tsv object_is_prototype(tsv self, tsv receiver, const tsv *args,
   return TSV_FALSE;
 }
 
-static bool prevent_extensions(tsobject *obj) {
+static bool prevent_extensions(tsv value) {
+  tsobject *obj = object_storage(value);
   if (is_typed_array(obj)) {
     tsview *view = (tsview *)obj;
     tsbuffer *buffer = view_buffer(view);
-    if (buffer->variable && (!buffer->shared || view->length == UINT64_MAX)) {
-      type_error("Cannot prevent extensions");
+    if (buffer->variable && (!buffer->shared || view->length == UINT64_MAX))
       return false;
-    }
   }
   obj->properties.nonextensible = true;
   return true;
@@ -116,9 +115,15 @@ static tsv object_prevent_extensions(tsv self, tsv receiver, const tsv *args,
   (void)self;
   (void)receiver;
   tsv value = tsllvm_rt_arg(args, n, 0);
-  return is_object(value) && !prevent_extensions(object_storage(value))
-             ? TSV_EXCEPTION
-             : value;
+  if (is_object(value) && !prevent_extensions(value)) {
+    type_error("Cannot prevent extensions");
+    return TSV_EXCEPTION;
+  }
+  return value;
+}
+
+static bool is_extensible(tsv value) {
+  return is_object(value) && !object_storage(value)->properties.nonextensible;
 }
 
 static tsv object_is_extensible(tsv self, tsv receiver, const tsv *args,
@@ -126,8 +131,7 @@ static tsv object_is_extensible(tsv self, tsv receiver, const tsv *args,
   (void)self;
   (void)receiver;
   tsv value = tsllvm_rt_arg(args, n, 0);
-  return from_bool(is_object(value) &&
-                   !object_storage(value)->properties.nonextensible);
+  return from_bool(is_extensible(value));
 }
 
 static unsigned integrity_mask(unsigned flags, bool frozen) {
@@ -145,8 +149,10 @@ static tsv set_integrity(tsv value, bool frozen) {
   if (!is_object(value))
     return value;
   tsobject *obj = object_storage(value);
-  if (!prevent_extensions(obj))
+  if (!prevent_extensions(value)) {
+    type_error("Cannot prevent extensions");
     return TSV_EXCEPTION;
+  }
   uint32_t count;
   // Node updates named descriptors on a TypedArray before rejecting a
   // nonempty view. Its indexed descriptors remain unchanged.
@@ -223,11 +229,13 @@ static bool read_descriptor(tsv value, requested_descriptor *desc) {
   static const unsigned bits[] = {ENUMERABLE, CONFIGURABLE, HAS_VALUE,
                                   WRITABLE,   HAS_GET,      HAS_SET};
   for (unsigned i = 0; i < sizeof bits / sizeof *bits; i++) {
-    uint64_t slot;
-    tsobject *holder = lookup(value, ascii(keys[i]), &slot);
-    if (!holder)
+    tsstr *key = ascii(keys[i]);
+    tsv exists = has_property(value, key);
+    if (exists == TSV_EXCEPTION)
+      return false;
+    if (exists == TSV_FALSE)
       continue;
-    tsv entry = get_own(holder, slot, value);
+    tsv entry = get_property(value, key);
     if (entry == TSV_EXCEPTION)
       return false;
     unsigned bit = bits[i];
@@ -298,6 +306,14 @@ static tsv from_own_descriptor(tsobject *obj, uint64_t slot, tsv value) {
   return descriptor;
 }
 
+static tsv get_own_property_descriptor(tsv value, tsstr *key) {
+  tsobject *obj = object_storage(value);
+  uint64_t slot = own_slot(obj, key);
+  if (slot == MISSING_SLOT)
+    return TSV_UNDEFINED;
+  return from_own_descriptor(obj, slot, value);
+}
+
 static tsv object_descriptor(tsv self, tsv receiver, const tsv *args,
                              uint64_t n, NATIVE_NEW_TARGET) {
   (void)self;
@@ -308,11 +324,7 @@ static tsv object_descriptor(tsv self, tsv receiver, const tsv *args,
   tsv key = tsllvm_rt_property_key(tsllvm_rt_arg(args, n, 1));
   if (key == TSV_EXCEPTION)
     return key;
-  tsobject *obj = object_storage(value);
-  uint64_t slot = own_slot(obj, as_str(key));
-  if (slot == MISSING_SLOT)
-    return TSV_UNDEFINED;
-  return from_own_descriptor(obj, slot, value);
+  return get_own_property_descriptor(value, as_str(key));
 }
 
 static tsv object_descriptors(tsv self, tsv receiver, const tsv *args,

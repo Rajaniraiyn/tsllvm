@@ -108,11 +108,7 @@ void tsllvm_rt_home_set(tsv function, tsv home) {
 
 tsv tsllvm_rt_home_get(tsv function) { return as_function(function)->home; }
 
-tsv tsllvm_rt_home_base(tsv home) {
-  if (is_function(home))
-    init_function(home);
-  return as_object(home)->properties.prototype;
-}
+tsv tsllvm_rt_home_base(tsv home) { return get_prototype(home); }
 
 static tsprivate *find_private(tsprivate *list, tsv brand, tsstr *key) {
   for (; list; list = list->next)
@@ -328,17 +324,15 @@ tsv tsllvm_rt_super_get(tsv receiver, tsv base, tsv key) {
     return property_type_error(
         base, is_object(key) ? ascii("#<Object>") : to_string(key),
         "Cannot read properties of ", " (reading '");
-  tsstr *property = to_string(key);
-  if (!property)
-    return TSV_EXCEPTION;
-  uint64_t index;
-  tsobject *holder = lookup(base, property, &index);
-  return holder ? get_own(holder, index, receiver) : TSV_UNDEFINED;
+  key = tsllvm_rt_property_key(key);
+  if (key == TSV_EXCEPTION)
+    return key;
+  return get_object_property(base, as_str(key), receiver, NULL);
 }
 
 tsv tsllvm_rt_super_set(tsv receiver, tsv base, tsv key, tsv value,
                         uint64_t strict) {
-  return set_property(base, receiver, key, value, strict);
+  return assign_property(base, receiver, key, value, strict);
 }
 
 tsv tsllvm_rt_super_delete(tsv key) {
