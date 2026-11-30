@@ -1405,21 +1405,31 @@ static bool own_property_keys(tsv value, tskeylist *list) {
 }
 
 static bool enumerable_string_keys(tsv value, tskeylist *list) {
-  if (!own_property_keys(value, list))
-    return false;
+  bool exotic = proxy_kind(as_object(value)->header.kind);
+  if (exotic) {
+    if (!own_property_keys(value, list))
+      return false;
+  } else {
+    tsobject *obj = object_storage(value);
+    list->keys = ordered_keys_limited(obj, true, &list->count,
+                                      UINT32_MAX - obj->properties.count);
+  }
   uint32_t used = 0;
   for (uint32_t i = 0; i < list->count; ++i) {
     tsstr *key = list->keys[i].key;
     if (symbol_key(key))
       continue;
-    unsigned flags;
-    tsv found = own_descriptor(value, key, &flags, NULL);
-    if (found == TSV_EXCEPTION) {
-      free(list->keys);
-      return false;
+    if (exotic) {
+      unsigned flags;
+      tsv found = own_descriptor(value, key, &flags, NULL);
+      if (found == TSV_EXCEPTION) {
+        free(list->keys);
+        return false;
+      }
+      if (found == TSV_FALSE || !(flags & ENUMERABLE))
+        continue;
     }
-    if (found == TSV_TRUE && (flags & ENUMERABLE))
-      list->keys[used++] = list->keys[i];
+    list->keys[used++] = list->keys[i];
   }
   list->count = used;
   return true;

@@ -213,8 +213,14 @@ static tsv test_integrity(tsv value, bool frozen) {
   if (extensible != TSV_FALSE)
     return extensible == TSV_EXCEPTION ? extensible : TSV_FALSE;
   tskeylist list;
-  if (!own_property_keys(value, &list))
+  tsobject *obj = as_object(value);
+  if (is_typed_array(obj)) {
+    if (frozen && typed_array_length((tsview *)obj))
+      return TSV_FALSE;
+    list.keys = ordered_keys_limited(obj, false, &list.count, 0);
+  } else if (!own_property_keys(value, &list)) {
     return TSV_EXCEPTION;
+  }
   tsv result = TSV_TRUE;
   for (uint32_t i = 0; i < list.count; i++) {
     unsigned flags;
