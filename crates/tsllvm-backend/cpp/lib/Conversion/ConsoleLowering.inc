@@ -31,7 +31,7 @@ static void prepareConsoleCalls(Runtime &rt, bool fold) {
   rt.module.walk([&](Operation *op) {
     rt.groupedConsole |=
         isa<dyn::RealmGlobalOp, dyn::RealmGetOp, dyn::IntrinsicValueOp,
-            dyn::RealmConsoleOp, dyn::IntrinsicCallOp>(op);
+            dyn::BuiltinGetOp, dyn::BuiltinLinkOp, dyn::IntrinsicCallOp>(op);
   });
   rt.module.walk([&](dyn::PrintOp op) {
     if (fold)

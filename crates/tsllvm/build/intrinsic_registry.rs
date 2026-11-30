@@ -4,11 +4,13 @@ pub(super) fn generate(source: &str) -> String {
     let mut console = String::new();
     let mut constructors = String::new();
     let mut members = String::new();
-    let mut globals = vec!["Math"];
+    let mut globals = vec!["Math", "console"];
     let mut error_globals = Vec::new();
     let mut internal = String::new();
     let mut array = String::new();
     let mut modules = String::new();
+    let mut builtin_exports = String::new();
+    let mut builtin_id = 0;
     let mut async_globals = Vec::new();
     let mut id = 0;
     let mut array_id = 0;
@@ -90,12 +92,25 @@ pub(super) fn generate(source: &str) -> String {
                 array_id += 1;
                 continue;
             }
-            ("BUILTIN_MODULE", [name, "realm_console", "BareAndPrefixed", "Original"]) => {
-                globals.push(name);
+            ("BUILTIN_MODULE", [name, _, mode @ ("Default" | "NamedOnly")]) => {
                 let canonical = format!("node:{name}");
-                writeln!(modules, "    {name:?} | {canonical:?} => Some(&Builtin {{ name: {canonical:?}, object: BuiltinObject::RealmConsole, exports: CONSOLE_EXPORTS }}),").unwrap();
+                let has_default = *mode == "Default";
+                let exports = name.to_ascii_uppercase();
+                writeln!(modules, "    {name:?} | {canonical:?} => Some(&Builtin {{ name: {canonical:?}, id: {builtin_id}, has_default: {has_default}, exports: BUILTIN_{exports}_EXPORTS }}),").unwrap();
+                builtin_id += 1;
                 continue;
             }
+            ("BUILTIN_EXPORTS", [name, exports @ ..]) => {
+                let name = name.to_ascii_uppercase();
+                let exports = exports.join(", ");
+                writeln!(
+                    builtin_exports,
+                    "const BUILTIN_{name}_EXPORTS: &[&str] = &[{exports}];"
+                )
+                .unwrap();
+                continue;
+            }
+            ("BUILTIN_METHOD", [_, _, _, _]) => continue,
             ("ASYNC_CONSTRUCTOR", [name, _, _, _, _, _])
             | ("ASYNC_FUNCTION", [name, _, _])
             | ("ASYNC_VALUE", [name, _]) => {
@@ -170,6 +185,7 @@ pub(crate) fn array_intrinsic(name: &[u8]) -> Option<usize> {{
     }}
 }}
 
+{builtin_exports}
 pub(crate) fn builtin_module(name: &str) -> Option<&'static Builtin> {{
     match name {{
 {modules}        _ => None,

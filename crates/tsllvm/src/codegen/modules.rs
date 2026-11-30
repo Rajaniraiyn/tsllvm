@@ -1,7 +1,6 @@
 //! Emit module instantiation, evaluation and statically linked accesses.
 
 use super::*;
-use crate::intrinsic_registry::Intrinsic;
 use crate::modules::{self, Binding as LinkedBinding, Linked, ModuleId};
 
 pub(crate) struct GraphEmitter {
@@ -143,6 +142,16 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
     let _ = writeln!(out, "    %failed = dyn.global_ref @mod{id}.failed");
     out.push_str("    cf.cond_br %seen, ^cached, ^start\n");
     out.push_str("  ^start:\n    %yes = dyn.bool true\n    dyn.store %yes, %started\n");
+    for (index, builtin) in linked.graph.static_builtins(id).into_iter().enumerate() {
+        let link = linked.graph.builtin_descriptor(builtin).link();
+        let _ = writeln!(
+            out,
+            "    %builtin{index} = {link}
+    %builtinError{index} = dyn.is_exception %builtin{index}
+    cf.cond_br %builtinError{index}, ^error, ^builtinNext{index}
+  ^builtinNext{index}:"
+        );
+    }
     for (index, dependency) in linked.graph.dependencies(id).enumerate() {
         let thunk = if linked.graph.is_commonjs(dependency) {
             "import"
@@ -366,9 +375,19 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 ),
             LinkedBinding::BuiltinObject(id) => {
                 let linked = self.m.linked.expect("linked built-in binding");
-                Ok(self.op(linked.graph.builtin_object(*id).materialize().into()))
+                let builtin = linked.graph.builtin_descriptor(*id);
+                if !builtin.has_default {
+                    return unsupported(span, &format!("CommonJS value of {}", builtin.name));
+                }
+                Ok(self.op(builtin.access(0)))
             }
-            LinkedBinding::Intrinsic(_, _, intrinsic) => Ok(self.intrinsic_value(*intrinsic)),
+            LinkedBinding::BuiltinExport(id, slot) => {
+                let linked = self.m.linked.expect("linked built-in binding");
+                let builtin = linked.graph.builtin_descriptor(*id);
+                let value = self.op(builtin.access(*slot));
+                builtin_modules::connect_export(self.flow, builtin, *slot, self.value_flow(&value));
+                Ok(value)
+            }
         }
     }
 
@@ -466,36 +485,5 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(Some(self.undefined()));
         }
         Ok(None)
-    }
-
-    pub(super) fn intrinsic_callee(&self, callee: &Expression<'_>) -> Result<Option<Intrinsic>> {
-        if let Expression::Identifier(id) = callee {
-            return Ok(match self.import_binding(id) {
-                Some(LinkedBinding::Intrinsic(_, _, intrinsic)) => Some(*intrinsic),
-                _ => None,
-            });
-        }
-        let Some(member) = callee.as_member_expression() else {
-            return Ok(None);
-        };
-        let key = match member {
-            MemberExpression::StaticMemberExpression(m) if !m.optional => m.property.name.as_str(),
-            MemberExpression::ComputedMemberExpression(m) if !m.optional => {
-                let Expression::StringLiteral(s) = unwrap(&m.expression) else {
-                    return Ok(None);
-                };
-                let Some(key) = s.value.as_str() else {
-                    return Ok(None);
-                };
-                key
-            }
-            _ => return Ok(None),
-        };
-        Ok(
-            match self.module_member(member.object(), key, member.span())? {
-                Some(LinkedBinding::Intrinsic(_, _, intrinsic)) => Some(intrinsic),
-                _ => None,
-            },
-        )
     }
 }

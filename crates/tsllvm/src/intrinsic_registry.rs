@@ -90,21 +90,20 @@ pub(crate) enum Member {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum BuiltinObject {
-    RealmConsole,
-}
-
 pub(crate) struct Builtin {
     pub name: &'static str,
-    pub object: BuiltinObject,
-    pub exports: &'static [(&'static str, Intrinsic)],
+    pub id: usize,
+    pub has_default: bool,
+    pub exports: &'static [&'static str],
 }
 
-impl BuiltinObject {
-    pub(crate) fn materialize(self) -> &'static str {
-        match self {
-            Self::RealmConsole => "dyn.realm.console",
-        }
+impl Builtin {
+    pub(crate) fn access(self, slot: usize) -> String {
+        format!("dyn.builtin.get {}, {slot}", self.id)
+    }
+
+    pub(crate) fn link(self) -> String {
+        format!("dyn.builtin.link {}", self.id)
     }
 }
 

@@ -288,25 +288,6 @@ tsv tsllvm_rt_realm_global(void) {
   return realm_global;
 }
 
-// Expose the original module object independently of the mutable global slot.
-#define BUILTIN_MODULE(name, object, aliases, exports)                         \
-  tsv tsllvm_rt_##object(void) {                                               \
-    tsllvm_rt_realm_global();                                                  \
-    return object;                                                             \
-  }
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
-#include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-#undef BUILTIN_MODULE
-
 tsv tsllvm_rt_intrinsic_value(uint64_t id) {
   tsllvm_rt_realm_global();
   return id < INTRINSIC_COUNT ? intrinsics[id].function : TSV_UNDEFINED;

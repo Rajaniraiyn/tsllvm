@@ -18,6 +18,7 @@ mod async_functions;
 mod bigint;
 mod binary_loops;
 mod bindings;
+mod builtin_modules;
 mod classes;
 mod closures;
 mod commonjs;
@@ -1766,10 +1767,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
         if let Some(result) = self.call_registered(c)? {
             return Ok(result);
-        }
-        if let Some(intrinsic) = self.intrinsic_callee(callee)? {
-            let args = self.call_arguments(&c.arguments)?;
-            return Ok(self.call_console_intrinsic(intrinsic, &args, &c.arguments));
         }
 
         if let Expression::Identifier(id) = callee

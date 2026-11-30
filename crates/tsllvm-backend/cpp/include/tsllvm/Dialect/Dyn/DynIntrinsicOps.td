@@ -28,9 +28,18 @@ def Dyn_SloppyReceiverOp : Dyn_Op<"realm.sloppy_receiver"> {
   let assemblyFormat = "$value attr-dict";
 }
 
-def Dyn_RealmConsoleOp : Dyn_Op<"realm.console"> {
+def Dyn_BuiltinLinkOp : Dyn_Op<"builtin.link"> {
+  let summary = "Instantiate a built-in ESM facade and initialize its live cells";
+  let arguments = (ins I64Attr:$moduleId);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "attr-dict";
+  let assemblyFormat = "$moduleId attr-dict";
+}
+
+def Dyn_BuiltinGetOp : Dyn_Op<"builtin.get"> {
+  let summary = "Read a built-in module object (slot zero) or a live named export";
+  let arguments = (ins I64Attr:$moduleId, I64Attr:$slot);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$moduleId `,` $slot attr-dict";
 }
 
 def Dyn_IntrinsicValueOp : Dyn_Op<"intrinsic.value"> {

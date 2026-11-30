@@ -53,9 +53,18 @@
 #define TSLLVM_UNDEF_REALM_VALUE
 #endif
 
-// BUILTIN_MODULE(specifier suffix, initial object, aliases, named export policy)
+// Built-in module descriptors follow Node's synchronization order. The named
+// export list follows the original own enumerable property order.
 #ifdef BUILTIN_MODULE
-BUILTIN_MODULE(console, realm_console, BareAndPrefixed, Original)
+BUILTIN_MODULE(console, load_node_console, Default)
+BUILTIN_MODULE(module, load_node_module, NamedOnly)
+#endif
+#ifdef BUILTIN_EXPORTS
+BUILTIN_EXPORTS(console, "log", "info", "debug", "warn", "error", "assert", "count", "countReset", "group", "groupEnd", "groupCollapsed")
+BUILTIN_EXPORTS(module, "syncBuiltinESMExports")
+#endif
+#ifdef BUILTIN_METHOD
+BUILTIN_METHOD(module, syncBuiltinESMExports, 0, sync_builtin_esm_exports)
 #endif
 
 // Dispatcher-backed globals and their native members. These records install

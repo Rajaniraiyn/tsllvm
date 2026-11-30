@@ -44,8 +44,33 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
       result = LLVM::TruncOp::create(rw, loc, rw.getI1Type(), pristine);
     } else if constexpr (std::is_same_v<Op, dyn::RealmGlobalOp>) {
       result = rt.call(rw, loc, "tsllvm_rt_realm_global", rt.i64(), {});
-    } else if constexpr (std::is_same_v<Op, dyn::RealmConsoleOp>) {
-      result = rt.call(rw, loc, "tsllvm_rt_realm_console", rt.i64(), {});
+    } else if constexpr (std::is_same_v<Op, dyn::BuiltinLinkOp> ||
+                         std::is_same_v<Op, dyn::BuiltinGetOp>) {
+      StringRef symbol;
+      switch (op.getModuleId()) {
+#define BUILTIN_MODULE(name, load, mode)                                       \
+  case BUILTIN_MODULE_##name:                                                  \
+    symbol = "tsllvm_rt_builtin_" #name;                                       \
+    break;
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#include "tsllvm_intrinsics.def"
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
+#undef BUILTIN_MODULE
+      default:
+        return rw.notifyMatchFailure(op, "unknown built-in module");
+      }
+      uint64_t slot = UINT64_MAX;
+      if constexpr (std::is_same_v<Op, dyn::BuiltinGetOp>)
+        slot = op.getSlot();
+      result = rt.call(rw, loc, symbol, rt.i64(), {rt.constI64(rw, loc, slot)});
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicCallOp>) {
       ValueRange args = adaptor.getArgs();
       IntrinsicTarget target = intrinsicTarget(op.getId());
