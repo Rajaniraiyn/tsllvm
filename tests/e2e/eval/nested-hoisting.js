@@ -78,6 +78,14 @@ function changedSource() {
 }
 console.log(changedSource());
 
+function borrowedAlias() {
+  const run = eval;
+  const Make = Object.getPrototypeOf(function* () {}).constructor;
+  const code = "yield 71";
+  return eval("[run('27'), Make(code)().next().value]");
+}
+console.log(borrowedAlias());
+
 const realm = eval;
 realm("eval('var nestedRealm = 42')");
 console.log(globalThis.nestedRealm, delete globalThis.nestedRealm);

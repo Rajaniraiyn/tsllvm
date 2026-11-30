@@ -19,3 +19,10 @@
 // CHECK-NEXT: dyn.binary seq {{.*}}, %[[SHADOWED_SOURCE]]
 // CHECK: %[[CHANGED_SOURCE:[0-9a-z]+]] = dyn.string "var unobserved = 42"
 // CHECK-NEXT: dyn.binary seq {{.*}}, %[[CHANGED_SOURCE]]
+
+// CHECK: dyn.string "27"
+// CHECK: func.call @tsjs_eval.{{[0-9]+}}.tsjs_main()
+// CHECK: %[[GEN_SOURCE:[0-9a-z]+]] = dyn.string "yield 71"
+// CHECK-NEXT: dyn.binary seq {{.*}}, %[[GEN_SOURCE]]
+// CHECK: dyn.closure @tsjs_dynamic.{{[0-9]+}}.tsjs_closure.1.entry, "anonymous", "function* anonymous(
+// CHECK-NEXT: {{.*}} = dyn.generator.function

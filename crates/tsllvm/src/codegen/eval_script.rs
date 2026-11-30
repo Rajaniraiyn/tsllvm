@@ -161,23 +161,9 @@ impl Module<'_, '_> {
         let expression = unwrap(expression);
         match expression {
             Expression::Identifier(id) => {
-                if id.name == "eval"
-                    && self
-                        .symbol(id)
-                        .is_some_and(|symbol| self.is_realm_variable(symbol))
-                {
-                    return true;
-                }
-                if let Some(initializer) = self.symbol(id).and_then(|s| self.initializers.get(&s)) {
-                    return match initializer {
-                        dynamic_calls::Initializer::Expression(expression)
-                        | dynamic_calls::Initializer::IteratorElement(expression) => {
-                            self.eval_reference(expression, depth + 1)
-                        }
-                        dynamic_calls::Initializer::Property(base, key) => {
-                            self.eval_property(base, key)
-                        }
-                    };
+                if let Some(symbol) = self.symbol(id) {
+                    return (id.name == "eval" && self.is_realm_variable(symbol))
+                        || self.eval_binding_candidate(symbol, depth);
                 }
                 self.unbound_name(expression) == Some("eval")
             }
@@ -187,6 +173,23 @@ impl Module<'_, '_> {
                 .is_some_and(|last| self.eval_reference(last, depth + 1)),
             _ => static_eval::member_key(expression)
                 .is_some_and(|(base, key)| self.eval_property(base, key)),
+        }
+    }
+
+    pub(super) fn eval_binding_candidate(&self, symbol: SymbolId, depth: usize) -> bool {
+        if matches!(
+            self.borrowed_sources.get(&symbol),
+            Some(dynamic_calls::Candidate::Eval)
+        ) {
+            return true;
+        }
+        match self.initializers.get(&symbol) {
+            Some(
+                dynamic_calls::Initializer::Expression(expression)
+                | dynamic_calls::Initializer::IteratorElement(expression),
+            ) => self.eval_reference(expression, depth + 1),
+            Some(dynamic_calls::Initializer::Property(base, key)) => self.eval_property(base, key),
+            None => false,
         }
     }
 

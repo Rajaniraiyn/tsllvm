@@ -4,6 +4,30 @@ use super::*;
 use crate::intrinsic_registry::internal_intrinsic;
 use static_eval::FunctionKind;
 
+#[derive(Clone)]
+pub(super) enum Candidate {
+    String(Vec<u16>),
+    Eval,
+    Constructor(FunctionKind),
+}
+
+impl Module<'_, '_> {
+    pub(super) fn dynamic_binding_candidate(&self, symbol: SymbolId) -> Option<Candidate> {
+        self.borrowed_sources.get(&symbol).cloned().or_else(|| {
+            self.binding_source_candidate(symbol)
+                .map(Candidate::String)
+                .or_else(|| {
+                    self.eval_binding_candidate(symbol, 0)
+                        .then_some(Candidate::Eval)
+                })
+                .or_else(|| {
+                    self.constructor_binding_candidate(symbol, 0)
+                        .map(Candidate::Constructor)
+                })
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Initializer<'a> {
     Expression(&'a Expression<'a>),

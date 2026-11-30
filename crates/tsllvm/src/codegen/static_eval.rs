@@ -97,21 +97,34 @@ impl Module<'_, '_> {
         }
         if let Expression::Identifier(id) = unwrap(callee) {
             if let Some(symbol) = self.symbol(id) {
-                return match self.initializers.get(&symbol)? {
-                    dynamic_calls::Initializer::Expression(expression)
-                    | dynamic_calls::Initializer::IteratorElement(expression) => {
-                        self.dynamic_constructor_kind(expression, depth + 1)
-                    }
-                    dynamic_calls::Initializer::Property(base, property) => {
-                        self.constructor_property(base, property, depth + 1)
-                    }
-                };
+                return self.constructor_binding_candidate(symbol, depth);
             }
             return (self.unbound_name(callee) == Some("Function"))
                 .then_some(FunctionKind::Ordinary);
         }
         let (base, property) = member_key(callee)?;
         self.constructor_property(base, property, depth)
+    }
+
+    pub(super) fn constructor_binding_candidate(
+        &self,
+        symbol: SymbolId,
+        depth: usize,
+    ) -> Option<FunctionKind> {
+        if let Some(dynamic_calls::Candidate::Constructor(kind)) =
+            self.borrowed_sources.get(&symbol)
+        {
+            return Some(*kind);
+        }
+        match self.initializers.get(&symbol)? {
+            dynamic_calls::Initializer::Expression(expression)
+            | dynamic_calls::Initializer::IteratorElement(expression) => {
+                self.dynamic_constructor_kind(expression, depth + 1)
+            }
+            dynamic_calls::Initializer::Property(base, property) => {
+                self.constructor_property(base, property, depth + 1)
+            }
+        }
     }
 
     fn constructor_property(
@@ -783,7 +796,7 @@ impl Module<'_, '_> {
     }
 
     pub(super) fn binding_source_candidate(&self, symbol: SymbolId) -> Option<Vec<u16>> {
-        if let Some(units) = self.borrowed_sources.get(&symbol) {
+        if let Some(dynamic_calls::Candidate::String(units)) = self.borrowed_sources.get(&symbol) {
             return Some(units.clone());
         }
         self.string_candidate(self.initializers.get(&symbol)?.expression()?, 0)?
@@ -809,7 +822,9 @@ impl Module<'_, '_> {
             return (id.name == "undefined").then_some(SourceCandidate::Undefined);
         };
         let initializer = if allow_initializers {
-            if let Some(source) = self.borrowed_sources.get(&binding) {
+            if let Some(dynamic_calls::Candidate::String(source)) =
+                self.borrowed_sources.get(&binding)
+            {
                 return Some(SourceCandidate::String(source.clone()));
             }
             self.initializers.get(&binding)?.expression()?

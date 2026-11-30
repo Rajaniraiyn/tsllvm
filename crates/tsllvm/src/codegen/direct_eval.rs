@@ -376,7 +376,7 @@ pub(super) struct DirectEntry {
     pub(super) declarations: Vec<SymbolId>,
     pub(super) self_names: HashSet<SymbolId>,
     pub(super) hoist_targets: HashMap<SymbolId, SymbolId>,
-    pub(super) source_candidates: HashMap<SymbolId, Vec<u16>>,
+    pub(super) source_candidates: HashMap<SymbolId, dynamic_calls::Candidate>,
     variable_targets: BTreeMap<String, SymbolId>,
     lexical_conflicts: BTreeSet<String>,
     borrowed_presence: HashSet<SymbolId>,
@@ -780,17 +780,17 @@ impl DirectEntry {
             if g.m.closures.self_names.contains_key(&source) || g.borrowed_self_name(source) {
                 entry.self_names.insert(symbol);
             }
-            if let Some(units) = g.m.binding_source_candidate(source) {
-                entry.source_candidates.insert(symbol, units);
+            if let Some(candidate) = g.m.dynamic_binding_candidate(source) {
+                entry.source_candidates.insert(symbol, candidate);
             }
         }
         for (&symbol, binding) in &entry.conditional {
-            if let Some(units) = binding
+            if let Some(candidate) = binding
                 .fallback
                 .and_then(|slot| entry.source_candidates.get(&slot))
                 .cloned()
             {
-                entry.source_candidates.entry(symbol).or_insert(units);
+                entry.source_candidates.entry(symbol).or_insert(candidate);
             }
         }
         Ok(Some(entry))
