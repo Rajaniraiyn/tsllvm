@@ -1,0 +1,48 @@
+#include "tsllvm_icu_relative.h"
+#include "tsllvm_icu_provider.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <unicode/ureldatefmt.h>
+
+uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit,
+                                    int32_t *length) {
+  static const URelativeDateTimeUnit units[TSLLVM_REL_UNIT_COUNT] = {
+      [TSLLVM_REL_SECOND] = UDAT_REL_UNIT_SECOND,
+      [TSLLVM_REL_MINUTE] = UDAT_REL_UNIT_MINUTE,
+      [TSLLVM_REL_HOUR] = UDAT_REL_UNIT_HOUR,
+      [TSLLVM_REL_DAY] = UDAT_REL_UNIT_DAY,
+      [TSLLVM_REL_WEEK] = UDAT_REL_UNIT_WEEK,
+      [TSLLVM_REL_MONTH] = UDAT_REL_UNIT_MONTH,
+      [TSLLVM_REL_QUARTER] = UDAT_REL_UNIT_QUARTER,
+      [TSLLVM_REL_YEAR] = UDAT_REL_UNIT_YEAR,
+  };
+  if (unit < 0 || unit >= TSLLVM_REL_UNIT_COUNT || !tsllvm_icu_init())
+    return NULL;
+  UErrorCode status = U_ZERO_ERROR;
+  UNumberFormat *number =
+      unum_open(UNUM_DECIMAL, NULL, 0, "en_US", NULL, &status);
+  if (U_FAILURE(status))
+    return NULL;
+  unum_setAttribute(number, UNUM_MINIMUM_GROUPING_DIGITS,
+                    UNUM_MINIMUM_GROUPING_DIGITS_AUTO);
+  URelativeDateTimeFormatter *format = ureldatefmt_open(
+      "en_US", number, UDAT_STYLE_LONG, UDISPCTX_CAPITALIZATION_NONE, &status);
+  if (U_FAILURE(status))
+    return NULL;
+  UFormattedRelativeDateTime *result = ureldatefmt_openResult(&status);
+  ureldatefmt_formatNumericToResult(format, value, units[unit], result,
+                                    &status);
+  const UFormattedValue *formatted = ureldatefmt_resultAsValue(result, &status);
+  const UChar *text = ufmtval_getString(formatted, length, &status);
+  uint16_t *copy = NULL;
+  if (U_SUCCESS(status) && *length > 0) {
+    size_t bytes = (size_t)*length * sizeof *copy;
+    copy = malloc(bytes);
+    if (copy)
+      memcpy(copy, text, bytes);
+  }
+  ureldatefmt_closeResult(result);
+  ureldatefmt_close(format);
+  return copy;
+}

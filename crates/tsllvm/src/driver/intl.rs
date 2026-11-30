@@ -17,12 +17,15 @@ pub(super) fn link(
         .filter(|(required, _, _)| *required)
         .map(|(_, service, name)| (service, name))
         .unzip();
-    // PluralRules compares rounded decimal operands from the number profile.
+    // Both services share the number profile's decimal and locale resources.
     if requirements.intl_plural {
         names.push("Intl.PluralRules");
-        if !requirements.intl_number {
-            services.insert(0, "number");
-        }
+    }
+    if requirements.intl_relative {
+        names.push("Intl.RelativeTimeFormat");
+    }
+    if !requirements.intl_number && (requirements.intl_plural || requirements.intl_relative) {
+        services.insert(0, "number");
     }
     if services.is_empty() && !requirements.intl_locale {
         return Ok(());

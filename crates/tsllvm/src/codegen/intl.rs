@@ -75,11 +75,12 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let service = factory.property.name.as_str();
-        let operation = match (service, method.property.name.as_str()) {
-            ("NumberFormat", "format") => "dyn.intl.number_en_us",
-            ("Collator", "compare") => "dyn.intl.collator_en_us",
-            ("DateTimeFormat", "format") => "dyn.intl.date_en_us",
-            ("PluralRules", "select") if construct => "dyn.intl.plural_en_us",
+        let (operation, binary) = match (service, method.property.name.as_str()) {
+            ("NumberFormat", "format") => ("dyn.intl.number_en_us", false),
+            ("Collator", "compare") => ("dyn.intl.collator_en_us", true),
+            ("DateTimeFormat", "format") => ("dyn.intl.date_en_us", false),
+            ("PluralRules", "select") if construct => ("dyn.intl.plural_en_us", false),
+            ("RelativeTimeFormat", "format") if construct => ("dyn.intl.relative_en_us", true),
             _ => return Ok(None),
         };
         if self.intl_lookup_observable()
@@ -105,7 +106,7 @@ impl FnGen<'_, '_, '_> {
         }
         let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
         let left = arguments.next().unwrap_or_else(|| self.undefined());
-        let operands = if service == "Collator" {
+        let operands = if binary {
             let right = arguments.next().unwrap_or_else(|| self.undefined());
             format!("{left}, {right}")
         } else {
