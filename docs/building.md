@@ -285,8 +285,9 @@ The execution runner covers runtime and resolution negatives. Script variants
 use `tsllvm build --script` for the ECMAScript script goal. The parse runner
 covers early errors. Execution still concatenates harness text with the test.
 The runner requests the Test262 host with `--test262-host`. The host supplies
-`$262.global` and `$262.detachArrayBuffer`. Its `gc` hook throws in a build
-without a collector. Separate harness evaluation still requires additional
+`$262.global`, `$262.createRealm`, `$262.detachArrayBuffer`, and
+`$262.evalScript` for statically resolved source. Its `gc` hook throws in a
+build without a collector. Separate harness evaluation still requires additional
 host support. Async tests use a JavaScript `print` hook that forwards the
 completion marker to stdout.
 
