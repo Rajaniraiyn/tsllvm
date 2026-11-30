@@ -49,7 +49,11 @@ struct Runtime {
   bool guardArrayMethods = true;
   bool elideArrayGuards = false;
   bool forceIntrinsicMiss = false;
-  llvm::StringMap<LLVM::GlobalOp> strings;
+  struct StringGlobals {
+    LLVM::GlobalOp bytes;
+    LLVM::GlobalOp cache;
+  };
+  llvm::StringMap<StringGlobals> strings;
   unsigned counter = 0;
 
   uint64_t immediate(tsv_immediate kind) const {
@@ -117,7 +121,7 @@ struct Runtime {
 
   /// Pointer to a private, NUL-terminated constant holding `bytes`.
   Value bytesPtr(OpBuilder &b, Location loc, StringRef bytes) {
-    LLVM::GlobalOp global = strings.lookup(bytes);
+    LLVM::GlobalOp &global = strings[bytes].bytes;
     if (!global) {
       OpBuilder::InsertionGuard guard(b);
       b.setInsertionPointToStart(module.getBody());
@@ -129,27 +133,29 @@ struct Runtime {
           b, module.getLoc(), ty, /*isConstant=*/true, LLVM::Linkage::Private,
           ("tsjs.str." + Twine(counter++)).str(), b.getStringAttr(data),
           /*alignment=*/1);
-      strings[bytes] = global;
     }
     return LLVM::AddressOfOp::create(b, loc, global);
   }
 
-  /// A fresh zero-initialized private i64 global (per-site caches).
+  /// A fresh zero-initialized private i64 global.
+  LLVM::GlobalOp newCacheSlot(OpBuilder &b) {
+    OpBuilder::InsertionGuard guard(b);
+    b.setInsertionPointToStart(module.getBody());
+    return LLVM::GlobalOp::create(
+        b, module.getLoc(), i64(), /*isConstant=*/false, LLVM::Linkage::Private,
+        ("tsjs.cache." + Twine(counter++)).str(), b.getI64IntegerAttr(0),
+        /*alignment=*/8);
+  }
+
   Value cacheSlot(OpBuilder &b, Location loc) {
-    LLVM::GlobalOp global;
-    {
-      OpBuilder::InsertionGuard guard(b);
-      b.setInsertionPointToStart(module.getBody());
-      global = LLVM::GlobalOp::create(
-          b, module.getLoc(), i64(), /*isConstant=*/false,
-          LLVM::Linkage::Private, ("tsjs.cache." + Twine(counter++)).str(),
-          b.getI64IntegerAttr(0), /*alignment=*/8);
-    }
-    return LLVM::AddressOfOp::create(b, loc, global);
+    return LLVM::AddressOfOp::create(b, loc, newCacheSlot(b));
   }
 
   Value stringValue(OpBuilder &b, Location loc, StringRef bytes) {
-    Value cache = cacheSlot(b, loc);
+    auto &global = strings[bytes].cache;
+    if (!global)
+      global = newCacheSlot(b);
+    Value cache = LLVM::AddressOfOp::create(b, loc, global);
     Value data = bytesPtr(b, loc, bytes);
     Value len = constI64(b, loc, bytes.size());
     return call(b, loc, "tsllvm_rt_string_lit", i64(), {cache, data, len});

@@ -229,6 +229,29 @@ fn target_controls_and_foreign_object_use_the_runtime_for_that_triple() {
 }
 
 #[test]
+fn value_abi_rejects_a_32_bit_pointer_target() {
+    let test = Test::new();
+    let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
+    let header = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/tsllvm_value.h");
+    let compile = |target: &str| {
+        Command::new(&clang)
+            .current_dir(&test.scratch.dir)
+            .args(["-ffreestanding", "-fsyntax-only", "-x", "c"])
+            .arg(format!("--target={target}"))
+            .arg(&header)
+            .output()
+            .unwrap()
+    };
+    checked(compile(RUNTIME_TARGET));
+    let incompatible = compile("i386-linux-gnu");
+    assert!(!incompatible.status.success());
+    assert!(
+        String::from_utf8_lossy(&incompatible.stderr)
+            .contains("tsllvm requires a 64-bit integral pointer ABI")
+    );
+}
+
+#[test]
 fn cross_compiles_an_aarch64_object_with_target_libc_headers() {
     let Ok(root) = std::env::var("TSLLVM_TEST_AARCH64_SYSROOT") else {
         return;

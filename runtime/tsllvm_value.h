@@ -8,7 +8,16 @@
 #include <stdint.h>
 
 #define TSV_CANONICAL_NAN 0x7FF8000000000000ULL
-#define TSV_POINTER_MASK 0x0000FFFFFFFFFFFFULL
+#define TSV_POINTER_PAYLOAD_BITS 48
+#define TSV_POINTER_MASK ((1ULL << TSV_POINTER_PAYLOAD_BITS) - 1)
+
+#ifdef __cplusplus
+static_assert(sizeof(void *) == 8 && UINTPTR_MAX == UINT64_MAX,
+              "tsllvm requires a 64-bit integral pointer ABI");
+#else
+_Static_assert(sizeof(void *) == 8 && UINTPTR_MAX == UINT64_MAX,
+               "tsllvm requires a 64-bit integral pointer ABI");
+#endif
 
 // All NaNs are canonicalized to a positive NaN, leaving negative NaN
 // space for tags. Keep the first tag as the shared Number predicate bound.
