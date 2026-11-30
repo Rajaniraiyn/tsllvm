@@ -279,12 +279,6 @@ static tsv builtin_constructor(tscode call, tscode construct, const char *name,
 static void init_iterator_helpers(void);
 #endif
 
-static RT_COLD void install_builtin_method(tsv owner, const char *name,
-                                           tscode code, uint64_t arity) {
-  define(as_object(owner), ascii(name), native(code, name, arity),
-         WRITABLE | CONFIGURABLE);
-}
-
 #include "tsllvm_binary_intrinsics.inc"
 
 RT_INLINE bool constructor_available(enum intrinsic_id id) {

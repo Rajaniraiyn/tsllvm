@@ -143,7 +143,7 @@ static tsv request_async_generator(tsv receiver, unsigned kind, tsv value) {
   return boxed_object(result);
 }
 
-#define GENERATOR_RESUME_METHOD(name, kind, arity, key)                        \
+#define GENERATOR_RESUME_METHOD(name, kind, arity)                             \
   PROMISE_NATIVE(async_generator_##name) {                                     \
     return request_async_generator(receiver, kind,                             \
                                    tsllvm_rt_arg(args, count, 0));             \

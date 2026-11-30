@@ -711,6 +711,12 @@ static tsv native(tscode code, const char *name, uint64_t arity) {
                            from_str(str_from_ascii(text, len)), arity, 0, 0);
 }
 
+static RT_COLD void install_builtin_method(tsv owner, const char *name,
+                                           tscode code, uint64_t arity) {
+  define(as_object(owner), ascii(name), native(code, name, arity),
+         WRITABLE | CONFIGURABLE);
+}
+
 static void builtin_accessor(tsv owner, tsstr *key, tsv get, tsv set) {
   tsaccessor *accessor = heap_alloc(sizeof *accessor);
   *accessor = (tsaccessor){get, set};

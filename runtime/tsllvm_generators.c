@@ -67,7 +67,7 @@ static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
   return frame->forwarded_result ? result : iterator_result(result, false);
 }
 
-#define GENERATOR_RESUME_METHOD(name, kind, arity, key)                        \
+#define GENERATOR_RESUME_METHOD(name, kind, arity)                             \
   static tsv generator_##name(tsv self __attribute__((unused)), tsv receiver,  \
                               const tsv *args, uint64_t count,                 \
                               tsv new_target __attribute__((unused))) {        \
@@ -80,9 +80,8 @@ static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
 static RT_COLD void install_generator_methods(tsv prototype, tscode code_next,
                                               tscode code_return,
                                               tscode code_throw) {
-#define GENERATOR_RESUME_METHOD(name, kind, arity, key)                        \
-  define(as_object(prototype), key, native(code_##name, #name, arity),         \
-         WRITABLE | CONFIGURABLE);
+#define GENERATOR_RESUME_METHOD(name, kind, arity)                             \
+  install_builtin_method(prototype, #name, code_##name, arity);
 #include "tsllvm_intrinsics.def"
 #undef GENERATOR_RESUME_METHOD
 }
