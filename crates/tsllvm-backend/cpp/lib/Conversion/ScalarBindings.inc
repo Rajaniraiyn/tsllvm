@@ -109,6 +109,8 @@ private:
       return builder.getF64Type();
     if (proof.is(Kind::Boolean))
       return builder.getI1Type();
+    if (proof.is(Kind::String))
+      return LLVM::LLVMPointerType::get(builder.getContext());
     return {};
   }
 
@@ -133,6 +135,14 @@ private:
                                                   boolean.getValue(), 1);
       native.insert({value, scalar});
       constants.push_back(op);
+      return scalar;
+    }
+    if (auto string = dyn_cast_or_null<dyn::StringOp>(op);
+        string && isa<LLVM::LLVMPointerType>(type)) {
+      builder.setInsertionPoint(string);
+      Value scalar = dyn::StringRefLiteralOp::create(
+          builder, string.getLoc(), type, string.getValueAttr());
+      replaceScalar(string, scalar);
       return scalar;
     }
     auto unbox =
@@ -198,6 +208,10 @@ private:
       auto proof = facts.get(truthy.getValue());
       if (proof.is(Kind::Boolean))
         replace(op, unbox(truthy.getValue(), builder.getI1Type()));
+      else if (proof.is(Kind::String))
+        replace(op, dyn::StringRefTruthyOp::create(
+                        builder, loc, builder.getI1Type(),
+                        unbox(truthy.getValue(), scalarType(proof))));
       else if (proof.is(Kind::Number)) {
         Value input = number(truthy.getValue());
         Value zero = floatConstant(loc, 0.0);
@@ -242,6 +256,19 @@ private:
     auto comparison = numberComparison(kind);
     Value left = op->getOperand(0), right = op->getOperand(1);
     auto lhs = facts.get(left), rhs = facts.get(right);
+    if (equalityComparison(kind) && lhs.is(Kind::String) &&
+        rhs.is(Kind::String)) {
+      Type type = scalarType(lhs);
+      Value a = unbox(left, type), b = unbox(right, type);
+      Value equal = dyn::StringRefEqualOp::create(builder, loc,
+                                                  builder.getI1Type(), a, b);
+      if (kind == BinaryKind::Ne || kind == BinaryKind::Sne) {
+        Value one = arith::ConstantIntOp::create(builder, loc, 1, 1);
+        equal = arith::XOrIOp::create(builder, loc, equal, one);
+      }
+      replaceScalar(op, equal);
+      return;
+    }
     if ((!comparison && !nativeNumberArithmetic(kind)) ||
         !lhs.is(Kind::Number) || !rhs.is(Kind::Number))
       return;
