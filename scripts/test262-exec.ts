@@ -7,7 +7,7 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, parseShard, pool, ROOT, run } from "./lib.ts";
-import { compileResult, programFor, runtimeResult } from "./test262-exec-case.ts";
+import { compileResult, programFor, runtimeResult, takeCompileTimings } from "./test262-exec-case.ts";
 import { type CaseResult, markdown, summarize } from "./test262-exec-report.ts";
 import { type Meta, parseMeta } from "./test262-meta.ts";
 import { fetchTest262, inShard, variants } from "./test262-suite.ts";
@@ -21,6 +21,7 @@ const { values: opts, positionals: prefixes } = parseArgs({
     opt: { type: "string", default: "2" },
     "optimized-sample": { type: "string" },
     "update-baseline": { type: "boolean" },
+    "time-phases": { type: "boolean" },
   },
 });
 const [index, count] = parseShard(opts.shard!, "--shard");
@@ -83,6 +84,15 @@ mkdirSync(outDir, { recursive: true });
 const work = mkdtempSync(join(cache, "run-"));
 const harnessCache = new Map<string, string>();
 const runOptions = { maxOutputBytes: 256 * 1024, killGroup: true };
+const timePhases = opts["time-phases"];
+interface VariantTiming {
+  opt: string;
+  compileNs?: number;
+  phasesNs?: Record<string, number>;
+  runNs?: number;
+}
+const variantTimings: Record<string, VariantTiming> = {};
+const elapsedNs = (start: bigint) => Number(process.hrtime.bigint() - start);
 let cacheHits = 0;
 let results: CaseResult[];
 try {
@@ -108,6 +118,7 @@ try {
     });
     const optimize = baseline.has(id) || (optimizedSample && inShard(`optimized:${id}`, ...optimizedSample));
     const opt = optimize ? "-O2" : `-O${opts.opt}`;
+    const timing: VariantTiming | undefined = timePhases ? (variantTimings[id] = { opt }) : undefined;
     const key = createHash("sha256").update(context).update(opt).update(c.input).update("\0").update(program).digest("hex");
     const entry = join(cache, key.slice(0, 2), key.slice(2));
     const executable = `${entry}.exe`;
@@ -127,9 +138,16 @@ try {
         await writeFile(input, program);
         if (moduleAlias) symlinkSync(basename(input), moduleAlias);
         const goal = c.module ? [] : ["--script"];
-        const started = performance.now();
-        const outcome = await run([compiler, "build", input, ...goal, opt, "-o", built], { ...runOptions, timeoutMs: 30_000 });
-        compileMs = Math.round(performance.now() - started);
+        const start = process.hrtime.bigint();
+        const flags = timing ? ["--time-phases"] : [];
+        const outcome = await run([compiler, "build", input, ...goal, opt, ...flags, "-o", built], { ...runOptions, timeoutMs: 30_000 });
+        const compileNs = elapsedNs(start);
+        compileMs = Math.round(compileNs / 1_000_000);
+        if (timing) {
+          timing.compileNs = compileNs;
+          const phases = takeCompileTimings(outcome);
+          if (phases) timing.phasesNs = phases;
+        }
         if (process.env.CI && compileMs >= 5000)
           console.log(`Slow compile: ${id} ${opt} ${compileMs}ms`);
         if (outcome.code === 2) throw new Error(`cannot run tsllvm build: ${outcome.stderr}`);
@@ -152,7 +170,10 @@ try {
         ]);
       }
     }
-    return { id, ...runtimeResult(await run([executable], { ...runOptions, cwd: work, timeoutMs: 5_000 }), meta), compileMs, opt };
+    const start = timing && process.hrtime.bigint();
+    const outcome = await run([executable], { ...runOptions, cwd: work, timeoutMs: 5_000 });
+    if (timing && start !== undefined) timing.runNs = elapsedNs(start);
+    return { id, ...runtimeResult(outcome, meta), compileMs, opt };
   }
 } finally {
   rmSync(work, { recursive: true, force: true });
@@ -170,7 +191,10 @@ const scope = [
 const report = summarize(results, regressions, revision, scope);
 const suffix = partitions === 1 ? "" : `-part${partition}of${partitions}`;
 const reportPath = join(outDir, `test262-exec-${index}of${count}${suffix}`);
-await writeFile(`${reportPath}.json`, JSON.stringify(report, null, 2) + "\n");
+const json = timePhases
+  ? { ...report, timings: { wallNs: Math.round((performance.now() - t0) * 1e6), cacheHits, variants: variantTimings } }
+  : report;
+await writeFile(`${reportPath}.json`, JSON.stringify(json, null, 2) + "\n");
 const summary = markdown(report);
 await writeFile(`${reportPath}.md`, summary);
 console.log(summary);

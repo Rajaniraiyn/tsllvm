@@ -70,7 +70,7 @@ jobs:
           OPT: ${{ inputs.opt }}
           OPTIMIZED_SAMPLE: ${{ inputs.optimized-sample }}
         run: |
-          flags=(--shard "$SHARD" --partition "$PARTITION" --opt "$OPT")
+          flags=(--time-phases --shard "$SHARD" --partition "$PARTITION" --opt "$OPT")
           if [[ -n "$OPTIMIZED_SAMPLE" ]]; then
             flags+=(--optimized-sample "$OPTIMIZED_SAMPLE")
           fi

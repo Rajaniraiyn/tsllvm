@@ -80,6 +80,14 @@ entries have not been removed. To reproduce a partition, run
 The daily and manually triggered **Test262 execution** workflow covers every
 variant at `-O2` across 32 partitions, with at most eight runners active at
 once. Each PR and full-run partition uploads its JSON and Markdown reports.
+Test262 CI reports include per-variant phase timings in nanoseconds. Pass
+`--time-phases` to the runner to include these locally. Fresh builds report
+front end, MLIR parsing and passes, runtime bitcode preparation, load and link,
+LLVM translation and optimization, code generation, and system linking. The
+runner records compiler and executable wall times, plus total runner wall
+time and build cache hits. `tsllvm build --time-phases` writes the compiler
+phase record to stderr, including when a compilation returns an error.
+
 Locally, pass test path prefixes to focus an execution run, or run the full
 suite with `--update-baseline` to record newly passing variants after checking
 all existing entries in `conformance/test262-exec.txt`. Local builds and
