@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use oxc_allocator::Allocator;
+use oxc_ast_visit::{Visit, walk};
 use oxc_span::SourceType;
 use oxc_syntax::scope::ScopeId;
 
@@ -33,6 +34,90 @@ pub(super) fn var_names(scoping: &Scoping) -> Vec<(String, SymbolId)> {
         .collect();
     names.sort_unstable_by_key(|(_, symbol)| symbol.index());
     names
+}
+
+pub(super) fn nested_var_names<'a>(
+    program: &'a Program<'a>,
+    names: &mut BTreeSet<String>,
+    scoping: &Scoping,
+    depth: usize,
+) {
+    #[derive(Default)]
+    struct Sites<'a> {
+        calls: Vec<&'a CallExpression<'a>>,
+        initializers: HashMap<SymbolId, &'a Expression<'a>>,
+    }
+
+    impl<'a> Visit<'a> for Sites<'a> {
+        fn visit_function(&mut self, _: &Function<'a>, _: oxc_syntax::scope::ScopeFlags) {}
+
+        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+
+        fn visit_class(&mut self, _: &Class<'a>) {}
+
+        fn visit_variable_declarator(&mut self, decl: &VariableDeclarator<'a>) {
+            let decl = self.alloc(decl);
+            if let BindingPattern::BindingIdentifier(id) = &decl.id
+                && let Some(init) = &decl.init
+                && let Some(symbol) = id.symbol_id.get()
+            {
+                self.initializers.entry(symbol).or_insert(init);
+            }
+            walk::walk_variable_declarator(self, decl);
+        }
+
+        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+            if !call.optional
+                && matches!(unwrap(&call.callee), Expression::Identifier(id) if id.name == "eval")
+            {
+                self.calls.push(self.alloc(call));
+            }
+            walk::walk_call_expression(self, call);
+        }
+    }
+
+    if depth >= 64 {
+        return;
+    }
+    let mut sites = Sites::default();
+    sites.visit_program(program);
+    for call in sites.calls {
+        let candidate = static_eval::infer_argument_values(&call.arguments, Some(1), &|id| {
+            let symbol = scoping.get_reference(id.reference_id.get()?).symbol_id();
+            if let Some(symbol) = symbol {
+                Some(Some(sites.initializers.get(&symbol).copied()?))
+            } else {
+                (id.name == "undefined").then_some(None)
+            }
+        })
+        .and_then(|values| values.into_iter().next().flatten());
+        let Some(text) = candidate else {
+            continue;
+        };
+        let Ok(source) = String::from_utf16(&text) else {
+            continue;
+        };
+        let allocator = Allocator::default();
+        let parsed = crate::parse_as(&allocator, &source, SourceType::script());
+        if parsed.fatal_error {
+            continue;
+        }
+        let semantic = crate::analyze(&parsed);
+        let scoping = semantic.semantic.scoping();
+        if scoping
+            .scope_flags(scoping.root_scope_id())
+            .is_strict_mode()
+        {
+            continue;
+        }
+        let legacy = annex_b::prepare(&parsed.program, scoping);
+        names.extend(
+            var_names(legacy.as_ref().map_or(scoping, |legacy| &legacy.scoping))
+                .into_iter()
+                .map(|(name, _)| name),
+        );
+        nested_var_names(&parsed.program, names, scoping, depth + 1);
+    }
 }
 
 impl Module<'_, '_> {
@@ -85,7 +170,12 @@ impl Module<'_, '_> {
             {
                 continue;
             }
-            for (name, _) in vars {
+            let mut names = vars.into_iter().map(|(name, _)| name).collect();
+            nested_var_names(&parsed.program, &mut names, scoping, 0);
+            for name in names {
+                if site.lexical_conflicts.contains(&name) {
+                    continue;
+                }
                 if site.variable_binding(self.scoping, &name).is_none() {
                     pending.insert((site.variable_scope, site.in_parameters, name), site.owner);
                 }

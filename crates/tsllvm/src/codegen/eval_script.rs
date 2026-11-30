@@ -494,6 +494,11 @@ impl FnGen<'_, '_, '_> {
             ..EvalEntry::default()
         };
         if let Some(direct) = direct {
+            let inherit_names = contains_direct_eval(&parsed.program);
+            let mut nested_vars = Default::default();
+            if inherit_names && !inherited_directive && !realm_variables {
+                eval_variables::nested_var_names(&parsed.program, &mut nested_vars, &scoping, 0);
+            }
             let eval_scoping = legacy
                 .as_mut()
                 .map_or(&mut scoping, |legacy| &mut legacy.scoping);
@@ -504,7 +509,7 @@ impl FnGen<'_, '_, '_> {
                 span,
                 realm_variables,
                 &syntax.as_ref().unwrap().private_names,
-                contains_direct_eval(&parsed.program),
+                (inherit_names, nested_vars),
             )?
             else {
                 return Ok(self.undefined());
