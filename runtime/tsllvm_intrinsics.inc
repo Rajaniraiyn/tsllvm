@@ -243,11 +243,13 @@ tsv tsllvm_rt_realm_global(void) {
   const tswatchpoint *binding_##name __attribute__((unused)) =                 \
       &intrinsics[INTR_##name].slot;                                           \
   tsv holder_##name __attribute__((unused)) = builtin_##name;                  \
-  intrinsics[INTR_##name].function = holder_##name;                            \
-  define(as_object(global), ascii(#name), builtin_##name,                      \
-         WRITABLE | CONFIGURABLE);                                             \
-  watch_property(as_object(global), ascii(#name),                              \
-                 &intrinsics[INTR_##name].slot);
+  if (INTR_##name != INTR_Proxy || tsllvm_rt_proxy_enabled) {                  \
+    intrinsics[INTR_##name].function = holder_##name;                          \
+    define(as_object(global), ascii(#name), holder_##name,                     \
+           WRITABLE | CONFIGURABLE);                                           \
+    watch_property(as_object(global), ascii(#name),                            \
+                   &intrinsics[INTR_##name].slot);                             \
+  }
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
@@ -260,7 +262,8 @@ tsv tsllvm_rt_realm_global(void) {
 #define REALM_VALUE(name, entry, flags)                                        \
   define(as_object(global), ascii(#name), entry, flags);
 #define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
-  do {                                                                         \
+  if (INTR_##owner##_##name != INTR_Proxy_revocable ||                         \
+      tsllvm_rt_proxy_enabled) {                                               \
     tsstr *key = ascii(#name);                                                 \
     tsintrinsic *entry = &intrinsics[INTR_##owner##_##name];                   \
     entry->function = native(handler, #name, arity);                           \
@@ -268,7 +271,7 @@ tsv tsllvm_rt_realm_global(void) {
     define(as_object(holder_##owner), key, entry->function,                    \
            WRITABLE | CONFIGURABLE);                                           \
     watch_property(as_object(holder_##owner), key, &entry->slot);              \
-  } while (0);
+  }
 #include "tsllvm_intrinsics.def"
 #undef WELL_KNOWN
 #undef ALIAS

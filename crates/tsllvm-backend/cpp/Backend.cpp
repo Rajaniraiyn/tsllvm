@@ -26,6 +26,7 @@
 #include "mlir/Transforms/Passes.h"
 
 #include "llvm/ADT/ScopeExit.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Bitcode/BitcodeReader.h"
@@ -57,6 +58,8 @@
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/IPO/GlobalDCE.h"
 #include "llvm/Transforms/IPO/Internalize.h"
+#include "llvm/Transforms/Scalar/SCCP.h"
+#include "llvm/Transforms/Scalar/SimplifyCFG.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 
 #include <climits>
@@ -71,6 +74,7 @@ namespace {
 
 #include "IntrinsicABI.inc"
 #include "ProgramLinkFeatures.inc"
+#include "ProxyLink.inc"
 
 int fail(char **error, llvm::StringRef msg) {
   if (error) {
@@ -402,6 +406,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                   "input MLIR target attributes disagree with the runtime");
   }
 
+  const bool usesProxy = opts.pipeline || mayAccessProxy(*module);
   {
     mlir::PassManager pm(&ctx);
     if (opts.pipeline) {
@@ -504,6 +509,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   features->setConstant(true);
   llvm::internalizeModule(
       *mod, [](const llvm::GlobalValue &gv) { return gv.getName() == "main"; });
+  specializeProxy(*mod, usesProxy);
 
   std::string verify;
   llvm::raw_string_ostream verifyStream(verify);

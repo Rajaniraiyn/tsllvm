@@ -34,8 +34,15 @@ static tsv proxy_dispatch(tsv proxy, tsproxy_operation operation,
 #define PROXY_DISPATCH(value, operation, ...)                                  \
   proxy_dispatch(value, PROXY_##operation, (tsproxy_request){__VA_ARGS__})
 
+// The native linker folds this flag after checking the program's access to
+// the constructor. Keep it mutable here so Clang preserves the load.
+extern bool tsllvm_rt_proxy_enabled;
+
 RT_INLINE bool proxy_kind(unsigned kind) {
-  return kind == TSV_HEAP_PROXY || kind == TSV_HEAP_CALLABLE_PROXY;
+  return __builtin_expect(
+      (kind == TSV_HEAP_PROXY || kind == TSV_HEAP_CALLABLE_PROXY) &&
+          tsllvm_rt_proxy_enabled,
+      false);
 }
 
 RT_INLINE bool is_proxy(tsv value) {

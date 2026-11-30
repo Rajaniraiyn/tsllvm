@@ -226,7 +226,7 @@ static define_result define_own_at(tsv receiver, tsobject *obj, tsstr *key,
 static tsv define_error(tsstr *key, define_result result) {
   if (result == DEFINE_ABRUPT)
     return TSV_EXCEPTION;
-  if (result == DEFINE_PROXY_REJECTED)
+  if (tsllvm_rt_proxy_enabled && result == DEFINE_PROXY_REJECTED)
     return proxy_falsish(PROXY_DEFINE, key);
   if (result == DEFINE_INVALID_INDEX) {
     type_error("Invalid typed array index");

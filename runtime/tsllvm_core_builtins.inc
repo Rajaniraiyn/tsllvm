@@ -343,8 +343,9 @@ static void init_core_intrinsics(void) {
   builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  builtin_##name = builtin_constructor(handler, construct_handler, #name,      \
-                                       arity, builtin_##name##Prototype);
+  if (INTR_##name != INTR_Proxy || tsllvm_rt_proxy_enabled)                    \
+    builtin_##name = builtin_constructor(handler, construct_handler, #name,    \
+                                         arity, builtin_##name##Prototype);
 #define METHOD(owner, name, arity, handler, effects)                           \
   define(as_object(builtin_##owner), ascii(#name),                             \
          native(handler, #name, arity), WRITABLE | CONFIGURABLE);

@@ -57,11 +57,12 @@ test("reports count unsupported diagnostics by variant and directory", () => {
   assert.deepEqual(result, { category: "compile-unsupported", detail: "object literals" });
   assert.equal(compileResult(outcome(null, { stderr }), meta)?.category, "crash");
   const report = summarize([
-    { id: "language/foo.js:sloppy", ...result },
+    { id: "language/foo.js:sloppy", ...result, compileMs: 12, opt: "-O0" },
     { id: "language/foo.js:strict", ...result },
     { id: "built-ins/bar.js:sloppy", category: "pass" },
   ], [], "rev", "Shard 1/1");
   assert.equal(report.byDirectory.language!["compile-unsupported"], 2);
   assert.equal(report.totals.pass, 1);
   assert.deepEqual(report.unsupportedConstructs, [{ construct: "object literals", count: 2 }]);
+  assert.deepEqual(report.compileTimings, [{ id: "language/foo.js:sloppy", compileMs: 12, opt: "-O0" }]);
 });
