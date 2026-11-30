@@ -7,11 +7,13 @@
 //
 // usage: node scripts/difftest.ts [--shard I/N] [--opt N] [--hints off|on|lie|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
 
-import { globSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, ROOT, parseShard, pool, run, type Outcome } from "./lib.ts";
+import { compare, nodeEnv } from "./differential.ts";
+import { fixtureEntries } from "./e2e-fixtures.ts";
+import { CPUS, ROOT, parseShard, pool, run } from "./lib.ts";
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
@@ -32,24 +34,12 @@ const encoding = opts["value-encoding"];
 const codegen = encoding === undefined ? [] : ["-C", `value-encoding=${encoding}`];
 const timeoutMs = Number(opts.timeout) * 1000;
 
-const entries = "main.{js,mjs,cjs,ts,mts,cts}";
-function entryFile(path: string): string {
-  if (!statSync(path).isDirectory()) return path;
-  const matches = globSync(entries, { cwd: path });
-  if (matches.length !== 1) throw new Error(`difftest: expected one main entry in ${path}`);
-  return join(path, matches[0]!);
-}
-
 const [shard, shards] = parseShard(opts.shard!, "--shard");
 const entriesToRun = positionals.length
-  ? positionals.map((f) => entryFile(resolve(f)))
-  : globSync(["tests/e2e/*.{js,mjs,cjs,ts,mts,cts}", `tests/e2e/*/${entries}`], { cwd: ROOT })
-      .map((f) => join(ROOT, f)).sort();
+  ? positionals.flatMap((file) => fixtureEntries(resolve(file)))
+  : fixtureEntries(join(ROOT, "tests/e2e"));
 const files = entriesToRun.filter((_, i) => i % shards === shard - 1);
 if (!files.length) throw new Error("difftest: no tests found");
-
-const errorClass = (o: Outcome) => /\b([A-Z][A-Za-z]*Error):/.exec(o.stderr.toString("utf8"))?.[1];
-const nodeEnv = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
 function lineDiff(stream: "stdout" | "stderr", want: string, got: string): string {
   const w = want.split("\n");
@@ -89,13 +79,11 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
       run([exe], { timeoutMs, env }),
     ]);
     const msg: string[] = [];
-    if (want.timedOut || got.timedOut) msg.push(`timeout: node=${want.timedOut} tsllvm=${got.timedOut}`);
-    if (want.code !== got.code) msg.push(`exit status: node=${want.code} tsllvm=${got.code}`);
-    if (!want.stdout.equals(got.stdout)) msg.push(lineDiff("stdout", want.stdout.toString("utf8"), got.stdout.toString("utf8")));
+    const { node, native, interrupted, stdoutDiffers } = compare(want, got);
+    if (interrupted || node !== native) msg.push(`termination: node=${node} tsllvm=${native}`);
+    if (stdoutDiffers) msg.push(lineDiff("stdout", want.stdout.toString("utf8"), got.stdout.toString("utf8")));
     if (compareStderr && !want.stderr.equals(got.stderr))
       msg.push(lineDiff("stderr", want.stderr.toString("utf8"), got.stderr.toString("utf8")));
-    if (want.code !== 0 && errorClass(want) !== errorClass(got))
-      msg.push(`error class: node=${errorClass(want)} tsllvm=${errorClass(got)}`);
     if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${got.stderr.toString("utf8").slice(-2000)}`);
     if (msg.length) failures.push(`${zone === undefined ? "" : `TZ=${zone}\n`}${msg.join("\n")}`);
   }

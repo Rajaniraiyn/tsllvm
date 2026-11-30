@@ -1,9 +1,9 @@
-// RUN: %tsllvm build %e2e/realm_this.js --script --emit=dyn -o - | FileCheck %s --check-prefix=SCRIPT
-// RUN: %tsllvm build %e2e/core_primitive_constructors.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=CONSTRUCT
-// RUN: %tsllvm build %e2e/core_object_builtins.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=OBJECT
-// RUN: %tsllvm build %e2e/core_string_methods.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=METHOD
-// RUN: %tsllvm build %e2e/core_number_formatting.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=METHOD
-// RUN: %tsllvm build %e2e/core_symbol_properties.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SYMBOL
+// RUN: %tsllvm build %e2e/modules/realm_this.js --script --emit=dyn -o - | FileCheck %s --check-prefix=SCRIPT
+// RUN: %tsllvm build %e2e/objects/core_primitive_constructors.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=CONSTRUCT
+// RUN: %tsllvm build %e2e/objects/core_object_builtins.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=OBJECT
+// RUN: %tsllvm build %e2e/strings/core_string_methods.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=METHOD
+// RUN: %tsllvm build %e2e/numbers/core_number_formatting.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=METHOD
+// RUN: %tsllvm build %e2e/objects/core_symbol_properties.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SYMBOL
 
 // CONSTRUCT-LABEL: llvm.func @tsjs_main
 // CONSTRUCT: llvm.call @tsllvm_rt_realm_get
@@ -26,7 +26,7 @@
 // SCRIPT-LABEL: func.func @tsjs_main
 // SCRIPT: %receiver = dyn.realm.global
 
-// RUN: %tsllvm build %e2e/core_array_results.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ARRAY-RESULT
+// RUN: %tsllvm build %e2e/arrays/core_array_results.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ARRAY-RESULT
 // ARRAY-RESULT-LABEL: llvm.func @tsjs_main
 // ARRAY-RESULT: llvm.call @tsllvm_rt_object_get
 // ARRAY-RESULT: llvm.call @tsllvm_rt_invoke

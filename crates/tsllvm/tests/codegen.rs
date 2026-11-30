@@ -7,15 +7,36 @@ fn compile(src: &str) -> Result<String, Vec<String>> {
 #[test]
 fn e2e_fixtures_lower() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e");
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "js") {
-            let src = std::fs::read_to_string(&path).unwrap();
-            if let Err(e) = tsllvm::compile_to_mlir(&path, &src) {
-                panic!("{}: {e:?}", path.display());
+    fn lower(dir: &Path) -> usize {
+        let paths: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        // The differential runner builds package fixtures from their main entry.
+        if paths.iter().any(|path| {
+            path.is_file()
+                && matches!(
+                    path.file_name().and_then(|name| name.to_str()),
+                    Some("main.js" | "main.mjs" | "main.cjs" | "main.ts" | "main.mts" | "main.cts")
+                )
+        }) {
+            return 0;
+        }
+        let mut checked = 0;
+        for path in paths {
+            if path.is_dir() && !path.file_name().unwrap().to_string_lossy().starts_with('_') {
+                checked += lower(&path);
+            } else if path.is_file() && path.extension().is_some_and(|ext| ext == "js") {
+                let src = std::fs::read_to_string(&path).unwrap();
+                if let Err(e) = tsllvm::compile_to_mlir(&path, &src) {
+                    panic!("{}: {e:?}", path.display());
+                }
+                checked += 1;
             }
         }
+        checked
     }
+    assert!(lower(&dir) > 0);
 }
 
 #[test]

@@ -1,5 +1,5 @@
-// RUN: %tsllvm build %e2e/numeric-fast-edges.js --emit=llvm-ir -o - -O0 | FileCheck %s --check-prefix=NANBOX
-// RUN: %tsllvm build %e2e/numeric-fast-edges.js --emit=llvm-ir -o - -O0 -C value-encoding=jsc | FileCheck %s --check-prefix=JSC
+// RUN: %tsllvm build %e2e/numbers/numeric-fast-edges.js --emit=llvm-ir -o - -O0 | FileCheck %s --check-prefix=NANBOX
+// RUN: %tsllvm build %e2e/numbers/numeric-fast-edges.js --emit=llvm-ir -o - -O0 -C value-encoding=jsc | FileCheck %s --check-prefix=JSC
 
 // NANBOX-LABEL: define internal {{.*}}i64 @tsllvm_rt_binary_mul(
 // NANBOX: icmp ult i64 {{.*}}, -2251799813685248

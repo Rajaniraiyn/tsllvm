@@ -19,6 +19,7 @@ export function parseShard(value: string, option: string): [index: number, count
 
 export interface Outcome {
   code: number | null;
+  signal: NodeJS.Signals | null;
   stdout: Buffer;
   stderr: Buffer;
   timedOut: boolean;
@@ -71,9 +72,9 @@ export function run(
         }, opts.timeoutMs)
       : undefined;
     child.on("error", fail);
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       clearTimeout(timer);
-      done({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err), timedOut, truncated });
+      done({ code, signal, stdout: Buffer.concat(out), stderr: Buffer.concat(err), timedOut, truncated });
     });
     if (opts.stdin !== undefined) {
       child.stdin!.on("error", () => {}); // the child may exit (crash) before reading everything

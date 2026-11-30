@@ -19,9 +19,9 @@ func.func @operands(%object: !dyn.value) -> !dyn.value {
   return %r : !dyn.value
 }
 
-// RUN: %tsllvm build %e2e/bigint-realm.js --emit=dyn -o - | FileCheck %s --check-prefix=REGISTERED
-// RUN: %tsllvm build %e2e/bigint-realm.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=REALM
-// RUN: %tsllvm build %e2e/bigint-realm.js --emit=mlir-llvm -o - --pipeline="builtin.module(tsllvm-lower-to-llvm{force-intrinsic-miss=true})" | FileCheck %s --check-prefix=MISS --implicit-check-not=tsllvm_rt_intrinsic_pristine
+// RUN: %tsllvm build %e2e/bigint/bigint-realm.js --emit=dyn -o - | FileCheck %s --check-prefix=REGISTERED
+// RUN: %tsllvm build %e2e/bigint/bigint-realm.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=REALM
+// RUN: %tsllvm build %e2e/bigint/bigint-realm.js --emit=mlir-llvm -o - --pipeline="builtin.module(tsllvm-lower-to-llvm{force-intrinsic-miss=true})" | FileCheck %s --check-prefix=MISS --implicit-check-not=tsllvm_rt_intrinsic_pristine
 
 // REGISTERED-LABEL: func.func @tsjs_main
 // REGISTERED: dyn.intrinsic.pristine 17
@@ -39,7 +39,7 @@ func.func @operands(%object: !dyn.value) -> !dyn.value {
 // MISS: llvm.call @tsllvm_rt_realm_get
 // MISS: llvm.call @tsllvm_rt_invoke
 
-// RUN: %tsllvm emit-mlir %e2e/bigint-iteration.js | FileCheck %s --check-prefix=ITERATION
+// RUN: %tsllvm emit-mlir %e2e/bigint/bigint-iteration.js | FileCheck %s --check-prefix=ITERATION
 // ITERATION-DAG: dyn.bigint
 // ITERATION-DAG: dyn.unary tonumeric
 // ITERATION-DAG: dyn.iterator.open

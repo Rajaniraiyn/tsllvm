@@ -1,5 +1,5 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
-// RUN: tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/string-buffer-prefixes.js -o "$tmp/strings" && node %e2e/string-buffer-prefixes.js > "$tmp/oracle" && TSLLVM_DISABLE_STRING_BUFFER=1 "$tmp/strings" > "$tmp/native" && cmp "$tmp/oracle" "$tmp/native"
+// RUN: tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/strings/string-buffer-prefixes.js -o "$tmp/strings" && node %e2e/strings/string-buffer-prefixes.js > "$tmp/oracle" && TSLLVM_DISABLE_STRING_BUFFER=1 "$tmp/strings" > "$tmp/native" && cmp "$tmp/oracle" "$tmp/native"
 
 // CHECK-LABEL: llvm.func @first
 func.func @first() -> !dyn.value {

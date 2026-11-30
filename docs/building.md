@@ -35,6 +35,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run difftest` | compare `tests/e2e` against Node at -O2 and -O0 with hints off, on and deliberately wrong |
 | `mise run difftest:encodings` | run the differential suite for NaN-box and JSC at both optimization levels |
 | `mise run difftest:async` | compare seeded Promise, tick, microtask, and timer schedules against Node |
+| `mise run fuzz` | compare generated programs against Node and reduce divergences to replayable JS fixtures |
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
 | `mise run corpus` | compare real-world programs against Node and report the first unsupported construct per program |
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format-23, clippy |
@@ -63,8 +64,8 @@ test jobs.
   parallel from that artifact. Difftest runs both value encodings at `-O0`
   and `-O2`, each with hints off, on and deliberately wrong. Each optimized
   configuration is split into four fixture shards. Compatibility runs
-  seeded BigInt fuzzing, the benchmark smoke, and the corpus and its
-  baseline ratchet.
+  seeded program and BigInt fuzzing, async schedule comparisons, the benchmark
+  smoke, and the corpus and its baseline ratchet.
 - `workflows` runs actionlint when workflow files change, and on main and
   merge queue runs.
 
@@ -152,9 +153,27 @@ build error. A resolved import evaluates through the native module cache and
 returns a Promise for the module namespace. Dynamic import attributes and
 top-level await require further module support.
 
-The differential runner accepts single files and directories containing one
-`main.js`, `main.mjs`, `main.cjs`, `main.ts`, `main.mts`, or `main.cts` entry.
-Keep a fixture's dependencies beside its entry, including any package metadata.
+Group standalone fixtures and fixture packages by feature under `tests/e2e`.
+A directory with one `main.js`, `main.mjs`, `main.cjs`, `main.ts`, `main.mts`,
+or `main.cts` entry runs as one package. Keep its dependencies
+beside the entry, including any package metadata. Directories beginning with
+`_` are skipped during discovery and can hold FileCheck inputs. Pass a feature
+directory to `mise run difftest:case -- tests/e2e/arrays` to run its fixtures.
+
+## Differential fuzzing
+
+`mise run fuzz` runs 100 consecutive seeds by default. Pass `--seed N --cases 1`
+after `--` to replay a seed. Each seed runs a generated program and a separate
+uncaught-error case. Seeds cycle through `-O0`, `-O2`, NaN-box and JSC, with
+optional overrides via `--opt` and `--value-encoding`. Both executables run in
+`America/Los_Angeles` so Date cases can cover daylight-saving transitions.
+
+A divergent run prints its seed and writes a reduced JavaScript fixture under
+`out/fuzz/`. The reducer deletes blocks and statements while preserving their
+declaration dependencies and the observed failure category. Use
+`mise run difftest:case -- --opt 0 --value-encoding jsc out/fuzz/<fixture>.js`
+with the options recorded in the fixture header to replay it directly. CI runs
+four seeds and caps comparison and reduction at 45 seconds.
 
 ## The oracle
 

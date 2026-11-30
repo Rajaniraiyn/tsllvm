@@ -92,7 +92,7 @@ run = "node scripts/async-fuzz.ts"
 
 [tasks.ci]
 description = "Everything CI runs"
-depends = ["lint", "test", "test262", "test262:exec", "difftest:encodings", "difftest:async", "corpus"]
+depends = ["lint", "test", "test262", "test262:exec", "difftest:encodings", "difftest:async", "fuzz", "corpus"]
 
 [tasks."difftest:encodings"]
 description = "Compare both value encodings against Node.js at -O2 and -O0"
@@ -123,3 +123,8 @@ run = "node scripts/regexp-unicode.ts"
 [tasks."fuzz:bigint"]
 description = "Compare seeded BigInt expressions against Node in both encodings"
 run = "node scripts/fuzz-bigint.ts"
+
+[tasks.fuzz]
+description = "Generate, compare, and reduce seeded programs against Node.js"
+depends = ["build"]
+run = "node scripts/fuzz.ts"

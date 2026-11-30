@@ -15,7 +15,7 @@ struct Test {
 impl Test {
     fn new() -> Self {
         let scratch = Scratch::new().unwrap();
-        let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/driver.js");
+        let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/tooling/driver.js");
         Self { scratch, input }
     }
 

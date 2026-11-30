@@ -9,3 +9,4 @@ console.log(-0, -0 === 0 ? "x" : "y");
 console.log();
 console.log("%d", -0, "%s", -0);
 console.log("%x unknown", 5);
+console.log([1, 2, 3].join("-"), [1].push(2));

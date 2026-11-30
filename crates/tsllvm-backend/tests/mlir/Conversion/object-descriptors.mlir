@@ -1,4 +1,4 @@
-// RUN: %tsllvm build %e2e/object-descriptors.js --script --emit=mlir-llvm -o - | FileCheck %s
+// RUN: %tsllvm build %e2e/objects/object-descriptors.js --script --emit=mlir-llvm -o - | FileCheck %s
 
 // The fixture warms a load site and reads through it again after changing
 // property kind and integrity. Lower the reads through the runtime IC.

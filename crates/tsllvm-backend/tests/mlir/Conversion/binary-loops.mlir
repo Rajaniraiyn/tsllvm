@@ -1,6 +1,6 @@
-// RUN: %tsllvm emit-mlir %e2e/typed-array-counted-loops.js | FileCheck %s --check-prefix=DYN
-// RUN: %tsllvm build %e2e/typed-array-counted-loops.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=RAW
-// RUN: tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/typed-array-counted-loops.js --pipeline='builtin.module(tsllvm-lower-to-llvm{force-intrinsic-miss=true})' -o "$tmp/loops" && "$tmp/loops" > "$tmp/native" && node %e2e/typed-array-counted-loops.js > "$tmp/oracle" && cmp "$tmp/oracle" "$tmp/native"
+// RUN: %tsllvm emit-mlir %e2e/binary/typed-array-counted-loops.js | FileCheck %s --check-prefix=DYN
+// RUN: %tsllvm build %e2e/binary/typed-array-counted-loops.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=RAW
+// RUN: tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/binary/typed-array-counted-loops.js --pipeline='builtin.module(tsllvm-lower-to-llvm{force-intrinsic-miss=true})' -o "$tmp/loops" && "$tmp/loops" > "$tmp/native" && node %e2e/binary/typed-array-counted-loops.js > "$tmp/oracle" && cmp "$tmp/oracle" "$tmp/native"
 // DYN-DAG: dyn.binary.f64_span {{.*}}, 4
 // DYN-DAG: dyn.binary.f64_load
 // DYN-DAG: dyn.binary.f64_store

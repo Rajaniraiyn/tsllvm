@@ -1,6 +1,6 @@
 // RUN: tsllvm-opt %s --mem2reg --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=PROVED
 // RUN: tsllvm-opt %s --mem2reg '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s --check-prefix=DISABLED
-// RUN: %tsllvm build %e2e/slot-facts.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=NATIVE
+// RUN: %tsllvm build %e2e/bindings/slot-facts.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=NATIVE
 
 // PROVED-LABEL: llvm.func @merge(
 // PROVED-NOT: llvm.call @tsllvm_rt_check_init
