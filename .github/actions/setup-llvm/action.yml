@@ -9,7 +9,8 @@ runs:
   using: composite
   steps:
     - name: Restore .deb cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: debs
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/llvm-debs
         key: llvm-debs-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-v2
@@ -30,3 +31,9 @@ runs:
         sudo chown -R "$USER" ~/llvm-debs
         echo "/usr/lib/llvm-$V/bin" >> "$GITHUB_PATH"
         echo "LLVM_CONFIG=/usr/lib/llvm-$V/bin/llvm-config" >> "$GITHUB_ENV"
+    - name: Save .deb cache
+      if: github.ref == 'refs/heads/main' && steps.debs.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/llvm-debs
+        key: ${{ steps.debs.outputs.cache-primary-key }}

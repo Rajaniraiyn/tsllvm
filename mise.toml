@@ -34,7 +34,10 @@ run = [
 
 [tasks.lint]
 description = "All formatting and lints (needs LLVM)"
-depends = ["lint:frontend"]
+depends = ["lint:frontend", "lint:backend"]
+
+[tasks."lint:backend"]
+description = "C/C++ formatting and Clippy with LLVM enabled"
 run = [
   "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 --dry-run -Werror",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
@@ -50,8 +53,17 @@ run = ["cargo test -p tsllvm --no-default-features --locked", "node --test scrip
 
 [tasks.test]
 description = "All unit tests, then the MLIR FileCheck suite"
+depends = ["test:native"]
+run = "mise run test:filecheck"
+
+[tasks."test:native"]
+description = "Workspace tests using the optimized CI compiler"
+run = "cargo test --workspace --profile ci --locked"
+
+[tasks."test:filecheck"]
+description = "Run the MLIR FileCheck suite"
 depends = ["build"]
-run = ["cargo test --workspace --locked", "node scripts/filecheck.ts"]
+run = "node scripts/filecheck.ts"
 
 [tasks.test262]
 description = "test262 parse-phase conformance (front end only, no LLVM)"
@@ -67,6 +79,11 @@ run = "node scripts/test262-exec.ts"
 description = "Compile tests/e2e natively and compare against Node.js at -O2 and -O0"
 depends = ["build"]
 run = ["node scripts/difftest.ts --hints all", "node scripts/difftest.ts --hints all --opt 0"]
+
+[tasks."difftest:case"]
+description = "Compare a selected differential configuration or shard against Node.js"
+depends = ["build"]
+run = "node scripts/difftest.ts"
 
 [tasks.ci]
 description = "Everything CI runs"

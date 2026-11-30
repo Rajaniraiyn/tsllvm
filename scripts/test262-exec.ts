@@ -1,11 +1,11 @@
 // Execute the pinned Test262 suite with the native compiler. The baseline stores
-// passing variants. Partial runs always include in-scope baseline variants.
+// passing variants. Partial runs always include in-scope baseline variants in the selected partition.
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, pool, ROOT, run } from "./lib.ts";
+import { CPUS, parseShard, pool, ROOT, run } from "./lib.ts";
 import { compileResult, programFor, runtimeResult } from "./test262-exec-case.ts";
 import { type CaseResult, markdown, summarize } from "./test262-exec-report.ts";
 import { type Meta, parseMeta } from "./test262-meta.ts";
@@ -16,14 +16,16 @@ const { values: opts, positionals: prefixes } = parseArgs({
   options: {
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     shard: { type: "string", default: "1/1" },
+    partition: { type: "string", default: "1/1" },
+    opt: { type: "string", default: "2" },
     "update-baseline": { type: "boolean" },
   },
 });
-const [index, count] = opts.shard!.split("/").map(Number) as [number, number];
-if (!/^\d+\/\d+$/.test(opts.shard!) || !Number.isSafeInteger(count) || index < 1 || index > count)
-  throw new Error("--shard must be I/N with 1 <= I <= N");
-if (opts["update-baseline"] && (count !== 1 || prefixes.length))
-  throw new Error("--update-baseline needs a full, unsharded run");
+const [index, count] = parseShard(opts.shard!, "--shard");
+const [partition, partitions] = parseShard(opts.partition!, "--partition");
+if (opts.opt !== "0" && opts.opt !== "2") throw new Error("--opt must be 0 or 2");
+if (opts["update-baseline"] && (count !== 1 || partitions !== 1 || prefixes.length || opts.opt !== "2"))
+  throw new Error("--update-baseline needs a full, unsharded run at -O2");
 
 const t0 = performance.now();
 const compiler = resolve(opts.tsllvm!);
@@ -49,6 +51,9 @@ interface Case {
   strict: boolean;
 }
 const inScope = (rel: string) => prefixes.length === 0 || prefixes.some((prefix) => rel.startsWith(prefix));
+// A separate hash domain spreads a shard and its baseline across partitions,
+// including when both divisors are powers of two.
+const inPartition = (id: string) => inShard(`partition:${id}`, partition, partitions);
 const cases: Case[] = [];
 const files = allFiles.map((entry) => relative(testDir, join(entry.parentPath, entry.name))).sort();
 for (const rel of files) {
@@ -60,7 +65,7 @@ for (const rel of files) {
   if (meta.negativePhase && !meta.negativeType) throw new Error(`missing negative type in ${rel}`);
   for (const [mode, { strict, module }] of variants(meta)) {
     const id = `${rel}:${mode}`;
-    if (!baseline.has(id) && !inShard(id, index, count)) continue;
+    if (!inPartition(id) || (!baseline.has(id) && !inShard(id, index, count))) continue;
     const input = join(mode, module ? rel.replace(/\.js$/, ".mjs") : rel);
     cases.push({ id, path: rel, input, meta, module, strict });
   }
@@ -96,7 +101,8 @@ try {
       if (!harnessCache.has(name)) harnessCache.set(name, readFileSync(join(test262, "harness", name), "utf8"));
       return harnessCache.get(name)!;
     });
-    const key = createHash("sha256").update(context).update(c.input).update("\0").update(program).digest("hex");
+    const opt = baseline.has(id) ? "-O2" : `-O${opts.opt}`;
+    const key = createHash("sha256").update(context).update(opt).update(c.input).update("\0").update(program).digest("hex");
     const entry = join(cache, key.slice(0, 2), key.slice(2));
     const executable = `${entry}.exe`;
     const rejected = `${entry}.unsupported`;
@@ -114,7 +120,7 @@ try {
         await writeFile(input, program);
         if (moduleAlias) symlinkSync(basename(input), moduleAlias);
         const goal = c.module ? [] : ["--script"];
-        const outcome = await run([compiler, "build", input, ...goal, "-o", built], { ...runOptions, timeoutMs: 30_000 });
+        const outcome = await run([compiler, "build", input, ...goal, opt, "-o", built], { ...runOptions, timeoutMs: 30_000 });
         if (outcome.code === 2) throw new Error(`cannot run tsllvm build: ${outcome.stderr}`);
         const result = compileResult(outcome, meta);
         if (!result || result.category === "compile-unsupported") {
@@ -142,10 +148,16 @@ try {
 }
 
 const passed = new Set(results.filter((result) => result.category === "pass").map(({ id }) => id));
-const regressions = [...baseline].filter((id) => inScope(id) && !passed.has(id)).sort();
-const scope = [`Shard ${opts.shard}`, ...prefixes].join(" · ");
+const regressions = [...baseline].filter((id) => inScope(id) && inPartition(id) && !passed.has(id)).sort();
+const scope = [
+  `Shard ${opts.shard}`,
+  ...(partitions === 1 ? [] : [`Partition ${opts.partition}`]),
+  `-O${opts.opt}`,
+  ...prefixes,
+].join(" · ");
 const report = summarize(results, regressions, revision, scope);
-const reportPath = join(outDir, `test262-exec-${index}of${count}`);
+const suffix = partitions === 1 ? "" : `-part${partition}of${partitions}`;
+const reportPath = join(outDir, `test262-exec-${index}of${count}${suffix}`);
 await writeFile(`${reportPath}.json`, JSON.stringify(report, null, 2) + "\n");
 const summary = markdown(report);
 await writeFile(`${reportPath}.md`, summary);

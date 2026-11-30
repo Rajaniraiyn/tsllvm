@@ -5,17 +5,18 @@
 // report the same error class. Fixtures with a compare-stderr header also
 // compare raw stderr. A timeout on either side is a failure.
 //
-// usage: node scripts/difftest.ts [--opt N] [--hints off|on|lie|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
+// usage: node scripts/difftest.ts [--shard I/N] [--opt N] [--hints off|on|lie|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
 
 import { globSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, ROOT, pool, run, type Outcome } from "./lib.ts";
+import { CPUS, ROOT, parseShard, pool, run, type Outcome } from "./lib.ts";
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    shard: { type: "string", default: "1/1" },
     opt: { type: "string", default: "2" },
     hints: { type: "string", default: "off" },
     "value-encoding": { type: "string" },
@@ -39,10 +40,12 @@ function entryFile(path: string): string {
   return join(path, matches[0]!);
 }
 
-const files = positionals.length
+const [shard, shards] = parseShard(opts.shard!, "--shard");
+const entriesToRun = positionals.length
   ? positionals.map((f) => entryFile(resolve(f)))
   : globSync(["tests/e2e/*.{js,mjs,cjs,ts,mts,cts}", `tests/e2e/*/${entries}`], { cwd: ROOT })
       .map((f) => join(ROOT, f)).sort();
+const files = entriesToRun.filter((_, i) => i % shards === shard - 1);
 if (!files.length) throw new Error("difftest: no tests found");
 
 const errorClass = (o: Outcome) => /\b([A-Z][A-Za-z]*Error):/.exec(o.stderr.toString("utf8"))?.[1];

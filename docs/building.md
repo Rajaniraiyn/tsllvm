@@ -46,30 +46,52 @@ cross-target object emission in `mise run test`. CI uses the Ubuntu
 
 ## CI
 
-`.github/workflows/ci.yml` runs four jobs in parallel. `ci-ok` is the single required check.
+`.github/workflows/ci.yml` fans out after change detection. `ci-ok` is the
+single required check, and docs- and research-only pull requests skip the
+test jobs.
 
-- `frontend`: no LLVM. Runs rustfmt, clippy, oxlint, unit tests, `node --test` and test262. The test262 run feeds the front-end-only `tsllvm parse --batch` binary across all cores and takes about 1 second.
-- `compiler`: installs LLVM 23 from apt.llvm.org (the .debs are cached). Runs clang-format, clippy, the FileCheck suite, the difftests against Node and the real-world corpus.
-- `test262-exec`: runs execution shard `1/64` and every expected-pass variant.
-- `workflows`: runs actionlint when `.github/` changes.
+- `frontend` runs formatting, Clippy, oxlint, Rust and Node unit tests, and
+  Test262 parse conformance without LLVM.
+- `native-tests` runs C/C++ formatting, backend Clippy and Cargo workspace
+  tests with the CI profile, including AArch64 object emission.
+- `compiler` builds both tools once for the downstream jobs. Its artifact
+  includes the compiler with embedded runtime bitcode, `tsllvm-opt`,
+  FileCheck and their shared library dependencies. Downstream jobs use
+  `mise run --skip-deps` on tasks that would otherwise invoke Cargo.
+- `filecheck`, `difftest`, `compatibility` and `test262-exec` run in
+  parallel from that artifact. Difftest runs both value encodings at `-O0`
+  and `-O2`, each with hints off, on and deliberately wrong. Each optimized
+  configuration is split into three fixture shards. Compatibility runs
+  seeded BigInt fuzzing, the benchmark smoke, and the corpus and its
+  baseline ratchet.
+- `workflows` runs actionlint when workflow files change, and on main and
+  merge queue runs.
 
-The weekly and manually triggered **Test262 execution** workflow runs the full
-suite. Both run modes upload the JSON and Markdown reports from `out/`.
+PR Test262 execution divides the fixed `1/64` sample into five partitions.
+One runs at `-O2` and four run at `-O0`. Every expected-pass variant
+is assigned to exactly one partition and always runs at `-O2`, including
+entries outside the sample. Pull requests also check that baseline entries
+have not been removed. To reproduce a partition, run
+`mise run test262:exec -- --shard 1/64 --partition 2/5 --opt 0`.
 
-Run `mise run test262:exec -- --shard 1/64` for the PR selection, or pass test
-path prefixes to focus a run. A full run with `--update-baseline` records newly
-passing variants after checking all existing entries in
-`conformance/test262-exec.txt`. The results count strict and sloppy variants
-separately and show the compiler's first unsupported construct per variant.
-Local builds and unsupported diagnostics are reused from `.cache/test262-exec/`.
-The execution runner covers runtime and resolution negatives. Script variants use
-`tsllvm build --script` for the ECMAScript script goal. The parse runner
-covers early errors. The execution runner still concatenates harness text with
-the test. Separate harness evaluation and the `$262` host object require
-additional host support. Async tests
-use a JavaScript `print` hook that forwards the completion marker to stdout.
+The weekly and manually triggered **Test262 execution** workflow covers every
+variant at `-O2` across 32 partitions, with at most eight runners active at
+once. Each PR and full-run partition uploads its JSON and Markdown reports.
+Locally, pass test path prefixes to focus an execution run, or run the full
+suite with `--update-baseline` to record newly passing variants after checking
+all existing entries in `conformance/test262-exec.txt`. Local builds and
+unsupported diagnostics are reused from `.cache/test262-exec/` and keyed by
+the compiler, source and optimization level.
 
-Only `main` writes the build caches, and every third-party action is pinned to a commit SHA. Changes that touch only docs or research skip everything except `ci-ok`.
+The execution runner covers runtime and resolution negatives. Script variants
+use `tsllvm build --script` for the ECMAScript script goal. The parse runner
+covers early errors. Execution still concatenates harness text with the test.
+Separate harness evaluation and the `$262` host object require additional
+host support. Async tests use a JavaScript `print` hook that forwards the
+completion marker to stdout.
+
+Only `main` writes CI build and tool caches, and every third-party action is
+pinned to a commit SHA.
 
 ## Which language for what
 
