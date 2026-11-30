@@ -43,7 +43,7 @@ func.func @sloppy_receiver(%receiver: !dyn.value) -> !dyn.value {
 
 // CHECK-LABEL: llvm.func @constructor
 func.func @constructor(%arg: !dyn.value) -> !dyn.value {
-  // CHECK: llvm.call @tsllvm_rt_builtin_Object
+  // CHECK: llvm.call @tsllvm_rt_builtin_Boolean
   %value = dyn.intrinsic.call 12 (%arg)
   return %value : !dyn.value
 }

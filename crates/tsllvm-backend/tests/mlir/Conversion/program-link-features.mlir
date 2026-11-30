@@ -8,4 +8,4 @@
 // PRUNED-LABEL: define {{.*}}@main(
 // FULL: @upper_case = internal constant
 // FULL-LABEL: define {{.*}}@main(
-// BIGINT: define {{.*}}@bigint_binary
+// BIGINT: define {{.*}}@big_mul_mag(
