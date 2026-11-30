@@ -19,3 +19,13 @@ function shadow() {
   return eval(shadowed);
 }
 console.log(shadow());
+
+function compound() {
+  let outer = 8;
+  const inner = (function () {
+    outer >>= (eval("var outer = 2"), 1);
+    return outer;
+  })();
+  console.log(inner, outer);
+}
+compound();
