@@ -6,6 +6,10 @@
 // Heap allocations are reclaimed when the process exits until the heap
 // milestone.
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include "tsllvm_rt.h"
 #include "tsllvm_console.h"
 #include "tsllvm_intrinsic_ids.h"
@@ -250,6 +254,7 @@ static __attribute__((alloc_size(1))) void *heap_alloc(size_t size) {
 }
 #else
 #include "tsllvm_heap.c"
+#include "tsllvm_heap_roots.c"
 #endif
 
 //===----------------------------------------------------------------------===//
