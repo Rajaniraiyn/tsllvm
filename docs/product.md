@@ -67,7 +67,10 @@ UTF-8 byte column, and a diagnostic code.
 | `--icf`, `--strip=debuginfo\|symbols` | further linker folding and configurable stripping |
 | `--runtime=…` | link profile for the runtime (e.g. without console formatting, or without the cycle collector) |
 
-Native builds use the embedded runtime bitcode. Foreign builds can emit objects
+Optimized native builds default to embedded runtime bitcode. Ordinary host
+Linux executables at `-O0` use the precompiled runtime object. The driver can
+select runtime link mode explicitly. See [Building](building.md) for the
+conformance runner defaults. Foreign builds can emit objects
 for registered LLVM targets that support object emission and the runtime's
 64-bit ABI. The driver compiles the bundled C runtime for the requested triple
 with Clang 23 (`TSLLVM_CLANG` or `clang-23` on PATH), using target libc headers
@@ -94,7 +97,8 @@ Dead-code elimination is layered:
 3. LLVM GlobalDCE.
 4. Linker `--gc-sections` **(now)**.
 
-The runtime is linked as bitcode, so the parts a program doesn't use vanish **(now)**.
+In bitcode mode, program reachability and LLVM dead-code elimination remove
+unused runtime code **(now)**.
 
 ## Native built-ins
 
@@ -210,8 +214,10 @@ The first `next` enters the body through a native resume function. `yield`,
 `yield*`, `return`, and `throw` share the ordinary completion paths, including
 `finally`. A guarded counted generator consumed by a private numeric reduction
 can lower to a single loop. Compare its cost with the materialized generator
-using `mise run bench -- --filter 'generator-*.js'`. Async functions and async
-generators remain unsupported.
+using `mise run bench -- --filter 'generator-*.js'`. Async functions, async
+generators and `for await` share native frame splitting and Promise reaction
+dispatch. Top-level await remains planned.
+See the [execution substrate](../research/design/execution-substrate.md).
 
 ## Ordinary objects (now)
 

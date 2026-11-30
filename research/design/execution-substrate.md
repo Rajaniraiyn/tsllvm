@@ -4,6 +4,26 @@ Use typed, one-shot resumptions in the compiler and stackless native frames for 
 
 This replaces the scheduling implementation in [async-lowering.md §2](async-lowering.md#2-node-host-scheduler) and the order of work in §5. Keep its Promise algorithms, Node ordering and diagnostic evidence, and custom MLIR splitting decision. The ordering rules in this document are for the pinned Node v26.13.1 oracle. Read-only shallow scratch checkouts supplied the source references, including Node at [e9c277643b02](https://github.com/nodejs/node/tree/e9c277643b0249c50f6e6de5413be8a88ea11b6a). The choices follow the project's [engineering principles](../../docs/principles.md).
 
+## Implementation on main
+
+The frontend emits typed suspension and the C++ splitter computes values
+live across resume edges. Lowering emits frame layouts and native resume
+entries. The synchronous sentinel/TLS ABI stays at native call boundaries.
+Ordinary async park and async-generator park select different frame adapters
+at lowering time. Both attach through the same Promise reaction machinery.
+[#40](https://github.com/Rajaniraiyn/tsllvm/pull/40),
+[#92](https://github.com/Rajaniraiyn/tsllvm/pull/92),
+[#108](https://github.com/Rajaniraiyn/tsllvm/pull/108)
+
+One owner controls admission. The runtime uses separate intrusive FIFOs
+for microtasks and next ticks. Timer and immediate state remains in the host
+adapter. Sharing a ready store is an optional storage optimization, subject
+to measured cost and the existing checkpoints and batch rules. OS completion
+providers and worker ingress remain designs.
+[Dispatcher](../../runtime/tsllvm_dispatch.c),
+[Host scheduler](../../runtime/tsllvm_async_host.c),
+[Timers](../../runtime/tsllvm_timers.c)
+
 ## 1. What is observable
 
 Define the observable trace for a fixed program, host configuration, and external input history. It includes values and identities returned to JS, mutations visible to later JS, calls to user code (including getters, proxies, hooks and synchronous reentry), I/O and other effects outside the process, errors and diagnostics, and exit status. Reading a clock or other host state is an input observation at a particular point in the trace. Async identities, resource types, context, and logical stacks are observable where APIs expose them. Native addresses, allocator traffic, queue layout, and the number of indirect branches are implementation choices unless surfaced by such an API. Node's elapsed-time and OS races admit multiple traces. Preserve defined ordering and the pinned oracle's reproducible choices conditional on readiness, clock samples, and module mode. A faster executable can reach a deadline or external event at a different time. Compare those races against their constraints, with controlled inputs wherever possible.
@@ -75,9 +95,9 @@ Mutable and TDZ-sensitive captures keep stable cells. Existing immutable capture
 
 ## 4. Residual dispatcher and OS adapters
 
-### One ready store, policy-defined eligibility
+### One dispatcher, policy-defined eligibility
 
-Use a single owner-thread dispatcher and ready store. A ready record contains a native entry and owned payload (or frame), an admission class, and any batch or resource generation needed for validation. Attach context and hook data only when reachable. Implement constant-time append and selection from the eligible class using head/tail indexes over the same store. Within a class, insertion defines order. Batch markers or admission generations constrain how much is visible. Prefer embedded records or a chunked slab for locality. Start with an empty or singleton fast path and spill only as occupancy grows. Use neither a global ordered heap of ready work nor a scan over ineligible entries. Pending frames wait on their producer and do not get polled. A callback becomes runnable because a producer publishes it, because its consumer requests it, or because its deadline becomes eligible.
+Use a single owner-thread dispatcher. The queues may share backing storage when that improves locality. A ready record contains a native entry and owned payload (or frame), an admission class, and any batch or resource generation needed for validation. Attach context and hook data only when reachable. Implement constant-time append and selection from the eligible class using head/tail indexes per class. Within a class, insertion defines order. Batch markers or admission generations constrain how much is visible. Prefer embedded records or a chunked slab for locality. Start with an empty or singleton fast path and spill only as occupancy grows. Use neither a global ordered heap of ready work nor a scan over ineligible entries. Pending frames wait on their producer and do not get polled. A callback becomes runnable because a producer publishes it, because its consumer requests it, or because its deadline becomes eligible.
 
 Implement Node ordering as eligibility transitions at the few boundaries where JS can observe it. A fixed priority of tick over Promise over timer is insufficient. It would let a tick interrupt an ongoing job drain and let an immediate posted by an immediate enter its own batch. Use an explicit checkpoint mode and a batch fence. The core dispatcher knows how to admit, invoke and retire typed native records. The Node policy chooses classes and entry and exit boundaries.
 
