@@ -301,7 +301,7 @@ tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
   fn->arity = arity;
   fn->ordinary = ordinary != 0;
   fn->home = TSV_UNDEFINED;
-  fn->realm = current_realm();
+  fn->realm = capture_realm();
   fn->class = NULL;
   fn->count = count;
   tsv v = (uintptr_t)fn;
@@ -338,13 +338,11 @@ static tsv enter_callable(tsv fn, tsv receiver, const tsv *args, uint64_t count,
   tsfunction *function = as_function(fn);
   if (!RT_LINKED(TSLLVM_LINK_REALMS))
     return function->code(fn, receiver, args, count, new_target);
-  tsrealm *saved = active_realm;
   // Proxy and bound function wrappers perform their exotic checks in the
   // caller's execution context before entering the actual target.
-  if (function->realm)
-    active_realm = function->realm;
+  tsrealm *saved = enter_realm(function->realm);
   tsv result = function->code(fn, receiver, args, count, new_target);
-  active_realm = saved;
+  leave_realm(saved);
   return result;
 }
 

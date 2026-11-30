@@ -110,11 +110,10 @@ static tsv primitive_construct(tsv self, tsv receiver, const tsv *args,
     tsrealm *realm = get_function_realm(new_target);
     if (!realm)
       return TSV_EXCEPTION;
-    tsrealm *saved = active_realm;
-    active_realm = realm;
+    tsrealm *saved = enter_realm(realm);
     init_intrinsics();
     prototype = primitive_prototype(value);
-    active_realm = saved;
+    leave_realm(saved);
   }
   return new_box(value, prototype);
 }

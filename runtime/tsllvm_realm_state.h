@@ -109,6 +109,23 @@ static tsrealm *active_realm = &primary_realm;
 #define current_realm()                                                        \
   (RT_LINKED(TSLLVM_LINK_REALMS) ? active_realm : &primary_realm)
 
+// Null means that multi-realm switching has been linked out.
+static inline tsrealm *capture_realm(void) {
+  return RT_LINKED(TSLLVM_LINK_REALMS) ? active_realm : NULL;
+}
+
+static inline tsrealm *enter_realm(tsrealm *realm) {
+  tsrealm *saved = capture_realm();
+  if (RT_LINKED(TSLLVM_LINK_REALMS) && realm)
+    active_realm = realm;
+  return saved;
+}
+
+static inline void leave_realm(tsrealm *saved) {
+  if (RT_LINKED(TSLLVM_LINK_REALMS))
+    active_realm = saved;
+}
+
 #define object_prototype (current_realm()->state_object_prototype)
 #define function_prototype (current_realm()->state_function_prototype)
 #define error_constructors (current_realm()->state_error_constructors)

@@ -13,11 +13,9 @@ typedef tsv (*tsresume)(tsresume_frame *, uint64_t, uint64_t, tsv);
 
 static tsv resume_in_realm(tsresume resume, tsresume_frame *frame,
                            uint64_t state, uint64_t kind, tsv input) {
-  tsrealm *saved = active_realm;
-  if (RT_LINKED(TSLLVM_LINK_REALMS))
-    active_realm = frame->realm;
+  tsrealm *saved = enter_realm(frame->realm);
   tsv result = resume(frame, state, kind, input);
-  active_realm = saved;
+  leave_realm(saved);
   return result;
 }
 
@@ -127,7 +125,7 @@ tsv tsllvm_rt_frame_create(tsv function, tsresume resume, uint64_t slots) {
   *generator = (tsgenerator){.object = {.header = {0, 0, TSV_HEAP_GENERATOR},
                                         .properties = {.prototype = prototype}},
                              .resume = resume,
-                             .frame.realm = current_realm()};
+                             .frame.realm = capture_realm()};
   tsv result = (uintptr_t)generator;
 #if !TSV_USE_JSC
   result |= TSV_NANBOX_OBJECT;

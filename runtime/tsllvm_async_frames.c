@@ -7,7 +7,7 @@ typedef struct {
 
 tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots) {
   tsasync_frame *owner = heap_alloc(sizeof *owner + slots * sizeof(uint64_t));
-  *owner = (tsasync_frame){.resume = resume, .frame.realm = current_realm()};
+  *owner = (tsasync_frame){.resume = resume, .frame.realm = capture_realm()};
   return &owner->frame;
 }
 
