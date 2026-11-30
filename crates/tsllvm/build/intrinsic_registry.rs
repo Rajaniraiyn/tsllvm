@@ -92,11 +92,12 @@ pub(super) fn generate(source: &str) -> String {
                 array_id += 1;
                 continue;
             }
-            ("BUILTIN_MODULE", [name, _, mode @ ("Default" | "NamedOnly")]) => {
+            ("BUILTIN_MODULE", [name, _, mode @ ("Default" | "NamedOnly" | "Dispatcher")]) => {
                 let canonical = format!("node:{name}");
-                let has_default = *mode == "Default";
+                let has_default = *mode != "NamedOnly";
+                let dispatcher = *mode == "Dispatcher";
                 let exports = name.to_ascii_uppercase();
-                writeln!(modules, "    {name:?} | {canonical:?} => Some(&Builtin {{ name: {canonical:?}, id: {builtin_id}, has_default: {has_default}, exports: BUILTIN_{exports}_EXPORTS }}),").unwrap();
+                writeln!(modules, "    {name:?} | {canonical:?} => Some(&Builtin {{ name: {canonical:?}, id: {builtin_id}, has_default: {has_default}, dispatcher: {dispatcher}, exports: BUILTIN_{exports}_EXPORTS }}),").unwrap();
                 builtin_id += 1;
                 continue;
             }
@@ -112,13 +113,14 @@ pub(super) fn generate(source: &str) -> String {
             }
             ("BUILTIN_METHOD", [_, _, _, _]) => continue,
             ("ASYNC_CONSTRUCTOR", [name, _, _, _, _, _])
-            | ("ASYNC_FUNCTION", [name, _, _])
+            | ("ASYNC_FUNCTION" | "TIMER_FUNCTION", [name, _, _])
             | ("ASYNC_VALUE", [name, _]) => {
                 async_globals.push(format!("{name:?}"));
                 continue;
             }
             (
-                "PROMISE_METHOD" | "HOST_METHOD" | "HOST_SYMBOL_METHOD" | "HOST_ACCESSOR",
+                "PROMISE_METHOD" | "HOST_METHOD" | "HOST_SYMBOL_METHOD" | "HOST_ACCESSOR"
+                | "HOST_EXPORT",
                 [_, _, _, _],
             )
             | ("PROMISE_SYMBOL_GETTER" | "HOST_ALIAS", [_, _, _]) => continue,

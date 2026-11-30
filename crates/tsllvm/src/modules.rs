@@ -588,6 +588,12 @@ impl Graph {
         builtin
     }
 
+    pub(crate) fn uses_dispatcher_builtin(&self) -> bool {
+        self.modules
+            .iter()
+            .any(|module| matches!(module, Module::Builtin(builtin) if builtin.dispatcher))
+    }
+
     pub(crate) fn static_builtins(&self, id: ModuleId) -> Vec<ModuleId> {
         fn visit(
             graph: &Graph,

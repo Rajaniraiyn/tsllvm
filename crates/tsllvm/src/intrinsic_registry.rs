@@ -94,6 +94,7 @@ pub(crate) struct Builtin {
     pub name: &'static str,
     pub id: usize,
     pub has_default: bool,
+    pub dispatcher: bool,
     pub exports: &'static [&'static str],
 }
 

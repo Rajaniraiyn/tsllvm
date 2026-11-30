@@ -58,10 +58,14 @@
 #ifdef BUILTIN_MODULE
 BUILTIN_MODULE(console, load_node_console, Default)
 BUILTIN_MODULE(module, load_node_module, NamedOnly)
+BUILTIN_MODULE(process, load_node_process, Dispatcher)
+BUILTIN_MODULE(timers, load_node_timers, Dispatcher)
 #endif
 #ifdef BUILTIN_EXPORTS
 BUILTIN_EXPORTS(console, "log", "info", "debug", "warn", "error", "assert", "count", "countReset", "group", "groupEnd", "groupCollapsed")
 BUILTIN_EXPORTS(module, "syncBuiltinESMExports")
+BUILTIN_EXPORTS(process, "exitCode", "exit", "nextTick")
+BUILTIN_EXPORTS(timers, "setTimeout", "clearTimeout", "setImmediate", "clearImmediate", "setInterval", "clearInterval")
 #endif
 #ifdef BUILTIN_METHOD
 BUILTIN_METHOD(module, syncBuiltinESMExports, 0, sync_builtin_esm_exports)
@@ -75,12 +79,14 @@ ASYNC_CONSTRUCTOR(AggregateError, 2, aggregate_error_call, aggregate_error_call,
 #endif
 #ifdef ASYNC_FUNCTION
 ASYNC_FUNCTION(queueMicrotask, 1, queue_microtask)
-ASYNC_FUNCTION(setTimeout, 2, set_timeout)
-ASYNC_FUNCTION(setInterval, 2, set_interval)
-ASYNC_FUNCTION(setImmediate, 1, set_immediate)
-ASYNC_FUNCTION(clearTimeout, 1, clear_timeout)
-ASYNC_FUNCTION(clearInterval, 1, clear_timeout)
-ASYNC_FUNCTION(clearImmediate, 1, clear_immediate)
+#endif
+#ifdef TIMER_FUNCTION
+TIMER_FUNCTION(setTimeout, 2, set_timeout)
+TIMER_FUNCTION(clearTimeout, 1, clear_timeout)
+TIMER_FUNCTION(setImmediate, 1, set_immediate)
+TIMER_FUNCTION(clearImmediate, 1, clear_immediate)
+TIMER_FUNCTION(setInterval, 2, set_interval)
+TIMER_FUNCTION(clearInterval, 1, clear_timeout)
 #endif
 #ifdef ASYNC_VALUE
 ASYNC_VALUE(process, host_process)
@@ -111,7 +117,6 @@ HOST_METHOD(immediate_prototype, unref, 0, timer_unref)
 HOST_METHOD(immediate_prototype, hasRef, 0, timer_has_ref)
 HOST_METHOD(timeout_prototype, refresh, 0, timer_refresh)
 HOST_METHOD(timeout_prototype, close, 0, timer_close)
-HOST_METHOD(host_process, nextTick, 1, process_next_tick)
 HOST_METHOD(host_process, on, 2, process_on)
 #endif
 #ifdef HOST_ALIAS
@@ -129,12 +134,15 @@ HOST_ALIAS(host_process, off, removeListener)
 #ifdef HOST_METHOD
 HOST_METHOD(host_process, removeAllListeners, 1, process_remove_all)
 HOST_METHOD(host_process, emit, 1, process_emit)
-HOST_METHOD(host_process, exit, 1, process_exit)
 #endif
 #ifdef HOST_SYMBOL_METHOD
 HOST_SYMBOL_METHOD(timeout_prototype, dispose, 0, timer_dispose)
 HOST_SYMBOL_METHOD(immediate_prototype, dispose, 0, timer_dispose)
 HOST_SYMBOL_METHOD(timeout_prototype, toPrimitive, 0, timer_primitive)
+#endif
+#ifdef HOST_EXPORT
+HOST_EXPORT(host_process, exit, 1, process_exit)
+HOST_EXPORT(host_process, nextTick, 1, process_next_tick)
 #endif
 #ifdef HOST_ACCESSOR
 HOST_ACCESSOR(host_process, exitCode, process_get_exit_code, process_set_exit_code)
