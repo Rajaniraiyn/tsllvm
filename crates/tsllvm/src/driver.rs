@@ -135,6 +135,35 @@ pub struct LinkOptions {
     pub strip: bool,
 }
 
+// Use the host runtime object only for ordinary executable builds. Builds
+// that expose intermediate IR or select an explicit link ABI keep bitcode.
+fn separate_runtime(opts: &BuildOptions, emit: &[Emit]) -> Option<&'static [u8]> {
+    #[cfg(target_os = "linux")]
+    if emit == [Emit::Exe]
+        && matches!(opts.codegen.optimization, tsllvm_backend::OptLevel::O0)
+        && opts.target.is_none()
+        && opts.sysroot.is_none()
+        && opts.keep_temps.is_none()
+        && opts.codegen.pipeline.is_none()
+        && opts.codegen.arguments.is_empty()
+        && opts.codegen.target_cpu.is_none()
+        && opts.codegen.target_features.is_none()
+        && opts.codegen.relocation_model.is_none()
+        && opts.codegen.code_model.is_none()
+        && !opts.codegen.flush_native_stdio
+        && opts.link.linker.is_none()
+        && std::env::var_os("TSLLVM_CC").is_none()
+        && opts.link.inputs.is_empty()
+        && !opts.link.static_link
+        && opts.link.pie.is_none()
+    {
+        return Some(tsllvm_backend::runtime_object(opts.codegen.value_encoding));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (opts, emit);
+    None
+}
+
 fn write(path: &Path, data: &str) -> Result<(), String> {
     std::fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -222,6 +251,7 @@ pub fn build_timed(
     } else {
         &opts.emit
     };
+    let runtime_object = separate_runtime(opts, emit);
     let last = *emit.iter().max().expect("at least one artifact");
     let base = output
         .map(Path::as_os_str)
@@ -310,6 +340,8 @@ pub fn build_timed(
         let mut codegen = opts.codegen.clone();
         codegen.target = Some(opts.target.as_deref().unwrap_or(RUNTIME_TARGET).into());
         codegen.flush_native_stdio |= !opts.link.inputs.is_empty();
+        codegen.separate_runtime = runtime_object.is_some();
+        codegen.sections |= codegen.separate_runtime;
         tsllvm_backend::compile_timed(
             &mlir,
             &runtime,
@@ -327,7 +359,19 @@ pub fn build_timed(
     }
     if last == Emit::Exe {
         timed(timings.map(|t| &mut t.system_link), || {
-            link(opts, &artifact(Emit::Obj), &artifact(Emit::Exe))
+            let runtime = runtime_object
+                .map(|bytes| {
+                    let path = scratch.path().join("runtime.o");
+                    std::fs::write(&path, bytes).map(|()| path)
+                })
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            link(
+                opts,
+                &artifact(Emit::Obj),
+                runtime.as_deref(),
+                &artifact(Emit::Exe),
+            )
         })
         .map_err(|e| BuildError::failed("TSL2004", "link", e))?;
     }
@@ -358,7 +402,12 @@ fn run_tool(stage: &str, cmd: &mut Command, verbose: bool) -> Result<(), String>
     Ok(())
 }
 
-fn link(opts: &BuildOptions, obj: &Path, output: &Path) -> Result<(), String> {
+fn link(
+    opts: &BuildOptions,
+    obj: &Path,
+    runtime: Option<&Path>,
+    output: &Path,
+) -> Result<(), String> {
     let link = &opts.link;
     let linker = link
         .linker
@@ -387,13 +436,14 @@ fn link(opts: &BuildOptions, obj: &Path, output: &Path) -> Result<(), String> {
         }
         (false, None) => {}
     }
-    if opts.codegen.sections {
+    if opts.codegen.sections || runtime.is_some() {
         cmd.arg("-Wl,--gc-sections");
     }
     if link.strip {
         cmd.arg("-s");
     }
     cmd.arg(obj)
+        .args(runtime)
         .args(&link.inputs)
         .arg("-lm")
         .arg("-o")

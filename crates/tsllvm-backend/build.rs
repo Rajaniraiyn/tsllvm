@@ -195,13 +195,29 @@ fn main() {
     runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)
         .unwrap_or_else(|error| panic!("{error}"));
     for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
-        run(Command::new(&clang)
-            .args(runtime_clang::FLAGS)
-            .args(["-emit-llvm", "-c"])
-            .arg(format!("-DTSV_USE_JSC={use_jsc}"))
-            .arg(runtime.join("tsllvm_rt.c"))
+        let compile_runtime = || {
+            let mut command = Command::new(&clang);
+            command
+                .args(runtime_clang::FLAGS)
+                .arg("-c")
+                .arg(format!("-DTSV_USE_JSC={use_jsc}"))
+                .arg(runtime.join("tsllvm_rt.c"));
+            command
+        };
+        run(compile_runtime()
+            .arg("-emit-llvm")
             .arg("-o")
             .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
+        if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+            run(compile_runtime()
+                .args([
+                    "-fvisibility=hidden",
+                    "-ffunction-sections",
+                    "-fdata-sections",
+                ])
+                .arg("-o")
+                .arg(out.join(format!("tsllvm_rt_{encoding}.o"))));
+        }
     }
 
     // Bundle the runtime for foreign builds from the same directory Cargo
