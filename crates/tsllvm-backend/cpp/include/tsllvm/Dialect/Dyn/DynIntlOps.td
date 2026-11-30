@@ -60,8 +60,8 @@ def Dyn_IntlDateMethodEnUSOp : Dyn_Op<"intl.date_method_en_us"> {
 }
 
 def Dyn_IntlPluralEnUSOp : Dyn_Op<"intl.plural_en_us"> {
-  let summary = "Select a default en-US cardinal plural category";
-  let arguments = (ins Dyn_ValueType:$value);
+  let summary = "Select an en-US plural category";
+  let arguments = (ins Dyn_ValueType:$value, OptionalAttr<StrAttr>:$skeleton, UnitAttr:$ordinal);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value attr-dict";
 }

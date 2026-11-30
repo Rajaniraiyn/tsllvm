@@ -387,6 +387,17 @@ impl FnGen<'_, '_, '_> {
                 };
                 format!(" {{options = {flags} : i32}}")
             }
+            [locale, Argument::ObjectExpression(options)]
+                if service == "PluralRules"
+                    && default_en_us(std::slice::from_ref(locale))
+                    && !self.intl_prototype_observable() =>
+            {
+                let Some((skeleton, ordinal)) = intl_plural::plural_options(options) else {
+                    return unsupported(factory.span, "Intl.PluralRules constructor options");
+                };
+                let rule = if ordinal { ", ordinal" } else { "" };
+                format!(" {{skeleton = {}{rule}}}", mlir_str(skeleton.as_bytes()))
+            }
             _ => {
                 return unsupported(
                     factory.span,
