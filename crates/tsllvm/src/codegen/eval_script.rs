@@ -356,7 +356,7 @@ impl FnGen<'_, '_, '_> {
         if !self.m.eval_reference(&call.callee, 0) {
             return Ok(None);
         }
-        let Some(Some(units)) = self.static_string(argument, 0) else {
+        let Some(Some(units)) = self.m.string_candidate(argument, 0) else {
             return Ok(None);
         };
         let direct = self.m.direct_eval_sites.get(&call.span.start);
@@ -365,6 +365,7 @@ impl FnGen<'_, '_, '_> {
         };
         let same = self.matches_eval(value);
         let same = self.truthy(&same);
+        let same = self.guard_static_values(same, &[Some(units)], args);
         self.guarded_value(
             &same,
             |g| g.compile_eval_script(&source, call.span, direct),

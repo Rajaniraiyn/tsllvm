@@ -496,33 +496,33 @@ impl FnGen<'_, '_, '_> {
         args: &[String],
         span: Span,
     ) -> Result<String> {
-        match self.constructor_strings(ast, span)? {
-            Some((params, body)) => {
-                self.compile_dynamic_function(FunctionKind::Ordinary, &params, &body, span)
-            }
-            None => Ok(self.native_intrinsic_call(intrinsic, args)),
-        }
-    }
-
-    fn constructor_strings(
-        &self,
-        ast: &[Argument<'_>],
-        span: Span,
-    ) -> Result<Option<(String, String)>> {
         let Some(values) = self.m.static_argument_values(ast, None) else {
-            return Ok(None);
+            return Ok(self.native_intrinsic_call(intrinsic, args));
         };
-        self.constructor_parts(values, span)
+        let Some((params, body)) = self.constructor_parts(&values, span)? else {
+            return Ok(self.native_intrinsic_call(intrinsic, args));
+        };
+        if let Some(same) = self.matches_static_values(&values, args) {
+            self.guarded_value(
+                &same,
+                |g| g.compile_dynamic_function(FunctionKind::Ordinary, &params, &body, span),
+                |g| Ok(g.native_intrinsic_call(intrinsic, args)),
+            )
+        } else {
+            self.compile_dynamic_function(FunctionKind::Ordinary, &params, &body, span)
+        }
     }
 
     pub(super) fn constructor_parts(
         &self,
-        values: Vec<Option<Vec<u16>>>,
+        values: &[Option<Vec<u16>>],
         span: Span,
     ) -> Result<Option<(String, String)>> {
         let mut strings = Vec::with_capacity(values.len());
         for units in values {
-            let text = units.map_or_else(|| Ok("undefined".into()), |s| String::from_utf16(&s));
+            let text = units
+                .as_deref()
+                .map_or_else(|| Ok("undefined".into()), String::from_utf16);
             let Ok(text) = text else {
                 return unsupported(
                     span,
@@ -549,11 +549,15 @@ impl FnGen<'_, '_, '_> {
         let Some(kind) = self.m.dynamic_constructor_kind(callee, 0) else {
             return Ok(None);
         };
-        let Some((params, body)) = self.constructor_strings(ast, span)? else {
+        let Some(values) = self.m.static_argument_values(ast, None) else {
+            return Ok(None);
+        };
+        let Some((params, body)) = self.constructor_parts(&values, span)? else {
             return Ok(None);
         };
         let same = kind.matches_callee(self, value);
         let same = self.truthy(&same);
+        let same = self.guard_static_values(same, &values, args);
         self.guarded_value(
             &same,
             |g| g.compile_dynamic_function(kind, &params, &body, span),
@@ -752,7 +756,7 @@ impl Module<'_, '_> {
             if let Argument::SpreadElement(spread) = argument {
                 self.static_array_values(&spread.argument, &mut values, limit, 0)?;
             } else {
-                values.push(self.static_source_string(argument.to_expression(), 0)?);
+                values.push(self.string_candidate(argument.to_expression(), 0)?);
             }
             if limit == Some(values.len()) {
                 break;
@@ -779,7 +783,7 @@ impl Module<'_, '_> {
                         ArrayExpressionElement::SpreadElement(spread) => {
                             self.static_array_values(&spread.argument, values, limit, depth + 1)?;
                         }
-                        item => values.push(self.static_source_string(item.to_expression(), 0)?),
+                        item => values.push(self.string_candidate(item.to_expression(), 0)?),
                     }
                     if limit == Some(values.len()) {
                         break;
@@ -787,7 +791,7 @@ impl Module<'_, '_> {
                 }
             }
             Expression::Identifier(id) => {
-                let initializer = self.constant_initializer(self.symbol(id)?)?;
+                let initializer = self.initializers.get(&self.symbol(id)?)?.expression()?;
                 self.static_array_values(initializer, values, limit, depth + 1)?;
             }
             _ => return None,
@@ -800,6 +804,23 @@ impl Module<'_, '_> {
         expression: &Expression<'_>,
         depth: usize,
     ) -> Option<Option<Vec<u16>>> {
+        self.infer_string(expression, depth, false)
+    }
+
+    pub(super) fn string_candidate(
+        &self,
+        expression: &Expression<'_>,
+        depth: usize,
+    ) -> Option<Option<Vec<u16>>> {
+        self.infer_string(expression, depth, true)
+    }
+
+    fn infer_string(
+        &self,
+        expression: &Expression<'_>,
+        depth: usize,
+        allow_initializers: bool,
+    ) -> Option<Option<Vec<u16>>> {
         // This also bounds work for circular constant references.
         if depth >= 64 {
             return None;
@@ -811,11 +832,8 @@ impl Module<'_, '_> {
                 for (i, quasi) in template.quasis.iter().enumerate() {
                     result.extend(quasi.value.cooked.as_ref()?.encode_utf16());
                     if let Some(expr) = template.expressions.get(i) {
-                        if let Some(text) = self.static_source_string(expr, depth + 1)? {
-                            result.extend(text);
-                        } else {
-                            result.extend("undefined".encode_utf16());
-                        }
+                        let (_, text) = self.concat_operand(expr, depth + 1, allow_initializers)?;
+                        result.extend(text);
                     }
                 }
                 Some(Some(result))
@@ -824,31 +842,63 @@ impl Module<'_, '_> {
                 let Some(binding) = self.symbol(id) else {
                     return (id.name == "undefined").then_some(None);
                 };
-                let initializer = self.constant_initializer(binding)?;
-                self.static_source_string(initializer, depth + 1)
+                let initializer = if allow_initializers {
+                    self.initializers.get(&binding)?.expression()?
+                } else {
+                    self.constant_initializer(binding)?
+                };
+                self.infer_string(initializer, depth + 1, allow_initializers)
             }
             Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::Void => {
                 Some(None)
             }
             Expression::BinaryExpression(binary) if binary.operator == BinaryOperator::Addition => {
-                let lhs = self.static_source_string(&binary.left, depth + 1)?;
-                let rhs = self.static_source_string(&binary.right, depth + 1)?;
-                match (lhs, rhs) {
-                    (Some(mut lhs), Some(rhs)) => {
-                        lhs.extend(rhs);
-                        Some(Some(lhs))
-                    }
-                    (None, Some(rhs)) => {
-                        Some(Some("undefined".encode_utf16().chain(rhs).collect()))
-                    }
-                    (Some(mut lhs), None) => {
-                        lhs.extend("undefined".encode_utf16());
-                        Some(Some(lhs))
-                    }
-                    (None, None) => None,
+                let (left_string, mut left) =
+                    self.concat_operand(&binary.left, depth + 1, allow_initializers)?;
+                let (right_string, right) =
+                    self.concat_operand(&binary.right, depth + 1, allow_initializers)?;
+                if !left_string && !right_string {
+                    return None;
                 }
+                left.extend(right);
+                Some(Some(left))
             }
             _ => None,
         }
+    }
+
+    fn concat_operand(
+        &self,
+        expression: &Expression<'_>,
+        depth: usize,
+        allow_initializers: bool,
+    ) -> Option<(bool, Vec<u16>)> {
+        if let Some(value) = self.infer_string(expression, depth, allow_initializers) {
+            return Some(match value {
+                Some(text) => (true, text),
+                None => (false, "undefined".encode_utf16().collect()),
+            });
+        }
+        // Rust and ECMAScript use the same decimal spelling for safe integers.
+        let text = match unwrap(expression) {
+            Expression::NumericLiteral(number)
+                if number.value.fract() == 0.0 && number.value.abs() < 9_007_199_254_740_992.0 =>
+            {
+                return Some((
+                    false,
+                    (number.value as i64).to_string().encode_utf16().collect(),
+                ));
+            }
+            Expression::BooleanLiteral(boolean) => {
+                if boolean.value {
+                    "true"
+                } else {
+                    "false"
+                }
+            }
+            Expression::NullLiteral(_) => "null",
+            _ => return None,
+        };
+        Some((false, text.encode_utf16().collect()))
     }
 }

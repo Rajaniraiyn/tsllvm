@@ -53,7 +53,7 @@ impl Module<'_, '_> {
             }
             let source =
                 if let Some(argument) = call.arguments.first().and_then(Argument::as_expression) {
-                    self.static_source_string(argument, 0)
+                    self.string_candidate(argument, 0)
                 } else {
                     self.static_argument_values(&call.arguments, Some(1))
                         .and_then(|values| values.into_iter().next())
