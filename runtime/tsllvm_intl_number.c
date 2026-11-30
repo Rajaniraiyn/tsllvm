@@ -56,7 +56,7 @@ tsv tsllvm_rt_intl_number_en_us(intl_default_number_format format, tsv input) {
   if (decimal) {
     ascii_decimal = malloc((size_t)decimal->len + 1);
     if (!ascii_decimal)
-      return string_range_error("ICU error");
+      return range_error("ICU error");
     for (uint32_t i = 0; i < decimal->len; ++i)
       ascii_decimal[i] = (char)decimal->units[i];
     ascii_decimal[decimal->len] = 0;
@@ -66,10 +66,10 @@ tsv tsllvm_rt_intl_number_en_us(intl_default_number_format format, tsv input) {
       format(number, ascii_decimal, decimal ? decimal->len : 0, &length);
   free(ascii_decimal);
   if (!units)
-    return string_range_error("ICU error");
-  if (length < 0 || (uint32_t)length > MAX_STRING_LENGTH) {
+    return range_error("ICU error");
+  if (length < 0 || (uint32_t)length > STRING_LENGTH_LIMIT) {
     free(units);
-    return string_range_error("Invalid string length");
+    return range_error("Invalid string length");
   }
   tsstr *result = str_alloc((uint32_t)length);
   memcpy(result->units, units, (size_t)length * sizeof(*units));
