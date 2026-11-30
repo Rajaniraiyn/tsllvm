@@ -67,7 +67,7 @@ BUILTIN_EXPORTS(console, "log", "info", "debug", "warn", "error", "assert", "cou
 BUILTIN_EXPORTS(module, "syncBuiltinESMExports")
 BUILTIN_EXPORTS(process, "exitCode", "exit", "nextTick")
 BUILTIN_EXPORTS(timers, "setTimeout", "clearTimeout", "setImmediate", "clearImmediate", "setInterval", "clearInterval")
-BUILTIN_EXPORTS(ffi, "dlopen", "dlclose", "dlsym", "getInt8", "getUint8", "getInt16", "getUint16", "getInt32", "getUint32", "getInt64", "getUint64", "getFloat32", "getFloat64", "getRawPointer", "setInt8", "setUint8", "setInt16", "setUint16", "setInt32", "setUint32", "setInt64", "setUint64", "setFloat32", "setFloat64", "suffix")
+BUILTIN_EXPORTS(ffi, "dlopen", "dlclose", "dlsym", "getInt8", "getUint8", "getInt16", "getUint16", "getInt32", "getUint32", "getInt64", "getUint64", "getFloat32", "getFloat64", "getRawPointer", "setInt8", "setUint8", "setInt16", "setUint16", "setInt32", "setUint32", "setInt64", "setUint64", "setFloat32", "setFloat64", "suffix", "toArrayBuffer", "toString")
 #endif
 #ifdef BUILTIN_METHOD
 BUILTIN_METHOD(module, syncBuiltinESMExports, 0, sync_builtin_esm_exports)

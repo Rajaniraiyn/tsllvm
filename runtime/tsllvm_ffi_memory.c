@@ -26,43 +26,59 @@ static uint64_t ffi_bigint_magnitude(bigview value) {
   return ((uint64_t)big_digit(value, 1) << 32) | big_digit(value, 0);
 }
 
-static bool ffi_address(tsv value, uintptr_t *address) {
+static bool ffi_labeled_address(tsv value, uintptr_t *address,
+                                const char *label) {
+  char message[96];
   if (!is_bigint(value)) {
-    ffi_bad_type("The pointer must be a bigint");
+    snprintf(message, sizeof message, "The %s must be a bigint", label);
+    ffi_bad_type(message);
     return false;
   }
   uint32_t scratch[2];
   bigview integer = bigint_view(value, scratch);
   if (integer.negative || integer.count > 2) {
-    ffi_bad_value("The pointer must be a non-negative bigint");
+    snprintf(message, sizeof message, "The %s must be a non-negative bigint",
+             label);
+    ffi_bad_value(message);
     return false;
   }
   uint64_t bits = ffi_bigint_magnitude(integer);
   if (bits > UINTPTR_MAX) {
-    ffi_bad_value("The pointer exceeds the platform pointer range");
+    snprintf(message, sizeof message,
+             "The %s exceeds the platform pointer range", label);
+    ffi_bad_value(message);
     return false;
   }
   *address = (uintptr_t)bits;
   return true;
 }
 
+static bool ffi_address(tsv value, uintptr_t *address) {
+  return ffi_labeled_address(value, address, "pointer");
+}
+
 #define FFI_MAX_SAFE_INTEGER INT64_C(9007199254740991)
 
-static bool ffi_offset(tsv value, size_t *offset) {
+static bool ffi_size(tsv value, size_t *size, const char *label) {
+  char message[96];
   if (!is_num(value)) {
-    ffi_bad_type("The offset must be a number");
+    snprintf(message, sizeof message, "The %s must be a number", label);
+    ffi_bad_type(message);
     return false;
   }
   double number = to_d(value);
   if (!isfinite(number) || number < 0 || trunc(number) != number) {
-    ffi_bad_value("The offset must be a non-negative integer");
+    snprintf(message, sizeof message, "The %s must be a non-negative integer",
+             label);
+    ffi_bad_value(message);
     return false;
   }
   if (number > FFI_MAX_SAFE_INTEGER || number > (double)SIZE_MAX) {
-    ffi_error("RangeError", "ERR_OUT_OF_RANGE", "The offset is too large");
+    snprintf(message, sizeof message, "The %s is too large", label);
+    ffi_error("RangeError", "ERR_OUT_OF_RANGE", message);
     return false;
   }
-  *offset = (size_t)number;
+  *size = (size_t)number;
   return true;
 }
 
@@ -79,7 +95,7 @@ static void *ffi_memory_address(const tsv *args, uint64_t count, size_t width,
   tsv offset_value = tsllvm_rt_arg(args, count, 1);
   size_t offset = 0;
   if (offset_value != TSV_UNDEFINED) {
-    if (!ffi_offset(offset_value, &offset))
+    if (!ffi_size(offset_value, &offset, "offset"))
       return NULL;
   } else if (write) {
     ffi_bad_value("Expected an offset argument");
@@ -208,7 +224,7 @@ FFI_MEMORY_TYPES
 #undef FFI_GETTER
 
 static uintptr_t ffi_binary_address(tsbuffer *buffer, tsview *view) {
-  if (!buffer->variable && buffer->length == 0)
+  if (!buffer->external && !buffer->variable && buffer->length == 0)
     return 0;
   uint64_t size;
   uint64_t offset = view && view_byte_length(view, &size) ? view->offset : 0;
@@ -236,6 +252,8 @@ FFI_ENTRY(getRawPointer) {
   return ffi_box_uint64(ffi_binary_address(buffer, view));
 }
 
+#include "tsllvm_ffi_views.c"
+
 #undef FFI_ENTRY
 #undef FFI_MAX_SAFE_INTEGER
 
@@ -253,6 +271,8 @@ static tsv load_node_ffi(void) {
 #define FFI_FLOAT(name, ...) FFI_INSTALL_PAIR(name)
   FFI_MEMORY_TYPES
   FFI_INSTALL(getRawPointer)
+  FFI_INSTALL(toArrayBuffer)
+  FFI_INSTALL(toString)
 #undef FFI_FLOAT
 #undef FFI_INT64
 #undef FFI_SMALL_INTEGER

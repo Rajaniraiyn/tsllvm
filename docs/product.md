@@ -159,6 +159,11 @@ ArrayBuffer or view, including its byte offset, and read and write unaligned
 values in native byte order. Addresses and 64-bit integer results are BigInts.
 The caller controls the lifetime of any address it keeps.
 
+`toString` reads a NUL-terminated UTF-8 string, returning `null` for address
+zero. `toArrayBuffer` copies foreign bytes by default. Pass `false` to create
+a writable ArrayBuffer over the original bytes. Typed arrays over that buffer
+share the same storage, which the caller must keep alive.
+
 Direct ESM calls to the named `dlopen` export support literal definitions with
 explicit `arguments` and `return` fields **(now)**. The library path can be a
 runtime string or `null`. The compiler emits one typed C ABI wrapper per

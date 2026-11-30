@@ -25,6 +25,7 @@ typedef struct {
   bool shared;
   bool variable;
   bool detached;
+  bool external;
 } tsbuffer;
 
 typedef struct {

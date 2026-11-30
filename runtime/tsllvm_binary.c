@@ -393,12 +393,9 @@ static tsv binary_box(tsobject *object, tsv proto, tsheapkind kind) {
   return value;
 }
 
-static tsv binary_new_buffer(tsv proto, uint64_t length, uint64_t maximum,
-                             bool shared, bool variable) {
-  // Reserve only the current logical size. Any newly exposed bytes are zeroed.
-  uint8_t *bytes = calloc(length ? length : 1, 1);
-  if (!bytes)
-    return binary_range_error("Array buffer allocation failed");
+static tsv binary_wrap_buffer(tsv proto, uint8_t *bytes, uint64_t length,
+                              uint64_t maximum, bool shared, bool variable,
+                              bool external) {
   tsbuffer *buffer = heap_alloc(sizeof *buffer);
   tsv value = binary_box(&buffer->object, proto, TSV_HEAP_BUFFER);
   buffer->bytes = bytes;
@@ -407,7 +404,18 @@ static tsv binary_new_buffer(tsv proto, uint64_t length, uint64_t maximum,
   buffer->shared = shared;
   buffer->variable = variable;
   buffer->detached = false;
+  buffer->external = external;
   return value;
+}
+
+static tsv binary_new_buffer(tsv proto, uint64_t length, uint64_t maximum,
+                             bool shared, bool variable) {
+  // Reserve only the current logical size. Any newly exposed bytes are zeroed.
+  uint8_t *bytes = calloc(length ? length : 1, 1);
+  if (!bytes)
+    return binary_range_error("Array buffer allocation failed");
+  return binary_wrap_buffer(proto, bytes, length, maximum, shared, variable,
+                            false);
 }
 
 static tsv binary_new_view(tsv proto, tsheapkind kind, tsv buffer,
@@ -782,16 +790,21 @@ static tsv buffer_transfer(tsv receiver, tsv size, bool fixed) {
   uint64_t maximum = variable ? source->maximum : length;
   if (length > maximum)
     return binary_range_error("Invalid array buffer length");
-  if (!binary_resize(source, length))
-    return TSV_EXCEPTION;
-  tsbuffer *target = heap_alloc(sizeof *target);
-  tsv result = binary_box(&target->object, array_buffer_proto, TSV_HEAP_BUFFER);
-  target->bytes = source->bytes;
-  target->length = length;
-  target->maximum = maximum;
-  target->shared = false;
-  target->variable = variable;
-  target->detached = false;
+  tsv result;
+  if (source->external && length != source->length) {
+    result =
+        binary_new_buffer(array_buffer_proto, length, maximum, false, variable);
+    if (result == TSV_EXCEPTION)
+      return result;
+    uint64_t copy = length < source->length ? length : source->length;
+    if (copy)
+      memcpy(((tsbuffer *)as_object(result))->bytes, source->bytes, copy);
+  } else {
+    if (!binary_resize(source, length))
+      return TSV_EXCEPTION;
+    result = binary_wrap_buffer(array_buffer_proto, source->bytes, length,
+                                maximum, false, variable, source->external);
+  }
   source->bytes = NULL;
   source->length = 0;
   source->detached = true;
