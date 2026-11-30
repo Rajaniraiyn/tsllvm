@@ -27,6 +27,21 @@ Three reports in `research/verified/` checked the earlier claims against code, g
 Built-ins and the Node standard library use native implementations with compiler
 intrinsics and a host layer. See [the product architecture](../docs/product.md#native-built-ins).
 
+### Implementation on main
+
+The records below describe main at `a6e5679`. The decisions and milestones
+in later sections describe the architecture the project is building toward.
+The [design drift audit](design-drift.md) records missing pieces and fixes.
+
+| Contract | Current implementation |
+|---|---|
+| Intrinsic identity and guards | `runtime/tsllvm_intrinsics.def` and its stable entry IDs drive generated Rust, C++ and C metadata and installation. Static sites call compiled native entries. An original-state watchpoint tracks relevant writes along the binding or property path. A miss calls compiled generic code with the evaluated receiver and arguments. Point-in-time tag tests serve representation speculation. [#47](https://github.com/Rajaniraiyn/tsllvm/pull/47), [#60](https://github.com/Rajaniraiyn/tsllvm/pull/60), [#78](https://github.com/Rajaniraiyn/tsllvm/pull/78) |
+| Slots, values and layouts | Binding facts remove TDZ checks, select capture copies or shared cells, and keep proven scalars and String references native. Checked exact-int32 loops can resume in compiled f64. NaN-box is the default boxed ABI, with JSC-style boxing selectable. `tsllvm_layout.h` shares storage and edge metadata with DynToLLVM. Namespace readers retain live module storage semantics. [#46](https://github.com/Rajaniraiyn/tsllvm/pull/46), [#82](https://github.com/Rajaniraiyn/tsllvm/pull/82), [#91](https://github.com/Rajaniraiyn/tsllvm/pull/91), [#94](https://github.com/Rajaniraiyn/tsllvm/pull/94), [#95](https://github.com/Rajaniraiyn/tsllvm/pull/95) |
+| Pay for use | Program roots select intrinsic dispatch, realm bindings and prototype families before whole-runtime bitcode is internalized. Unknown reachability keeps the conservative set. `-C keep-builtins=all` restores the complete runtime path for reachable materialization and dispatch. A successful immutable own-data proof can reuse a snapshot without tracking later writes. [#78](https://github.com/Rajaniraiyn/tsllvm/pull/78), [#88](https://github.com/Rajaniraiyn/tsllvm/pull/88), [#97](https://github.com/Rajaniraiyn/tsllvm/pull/97), [#98](https://github.com/Rajaniraiyn/tsllvm/pull/98) |
+| Execution substrate | C++ liveness splitting builds typed native frames and resume entries. The native Promise reaction dispatcher serves ordinary await and async-generator await through distinct park adapters. Node-style checkpoints manage microtasks and next ticks. The host covers timers, immediates and process events in the current profile. General OS completion providers and top-level await are design work. [#40](https://github.com/Rajaniraiyn/tsllvm/pull/40), [#90](https://github.com/Rajaniraiyn/tsllvm/pull/90), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108) |
+| Dynamic source | The AOT compiler accepts supported statically resolved eval and Function-family source. Direct eval uses the caller's binding cells, strictness and applicable execution context. Indirect eval uses Script semantics in the realm. Sloppy declaration instantiation, nested eval, supported spreads and recognized aliases share the compiled paths. Native runtime compilation of unbounded source remains future work. [#69](https://github.com/Rajaniraiyn/tsllvm/pull/69), [#77](https://github.com/Rajaniraiyn/tsllvm/pull/77), [#93](https://github.com/Rajaniraiyn/tsllvm/pull/93), [#99](https://github.com/Rajaniraiyn/tsllvm/pull/99) |
+| CI economy | One CI compiler artifact feeds FileCheck, difftest, compatibility and the fixed Test262 PR sample. Linux conformance runs reuse the precompiled runtime with selective imports at `-O2`. Daily full runs publish measured ratchet proposals. Docs-only runs need the gate and any workflow lint selected by policy. [#42](https://github.com/Rajaniraiyn/tsllvm/pull/42), [#75](https://github.com/Rajaniraiyn/tsllvm/pull/75), [#102](https://github.com/Rajaniraiyn/tsllvm/pull/102), [#104](https://github.com/Rajaniraiyn/tsllvm/pull/104) |
+
 ## 1. Where the field is (Nov 2026)
 
 No existing system is both spec-faithful and interpreter-free:

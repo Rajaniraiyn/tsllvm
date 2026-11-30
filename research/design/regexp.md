@@ -68,8 +68,12 @@ Unbounded direct constructor patterns and flags still require a native
 runtime compiler or matcher with an ECMAScript parser and are diagnosed at
 compile time. Indirect construction and String match/search fallback can
 reuse existing matchers or build an empty one. Requests that need a new
-matcher at those dynamic boundaries raise an explicit error. Legacy RegExp
-statics and syntax-level iterator consumers remain outside this work.
+matcher at those dynamic boundaries currently raise an explicit runtime
+error. String `match`, `search` and `matchAll` can reach that limit with an
+ordinary nonempty string. The fix is to compile finite patterns through the
+same matcher pipeline and diagnose unresolved native fallbacks at build time.
+Legacy RegExp statics and syntax-level iterator consumers remain outside
+this work. [#143](https://github.com/Rajaniraiyn/tsllvm/issues/143)
 
 ## Regular subsets and string classes
 

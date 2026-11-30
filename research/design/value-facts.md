@@ -2,6 +2,29 @@
 
 Attach facts to the shared core's SSA values, logical slots, allocation identities and access plans. Each consumer asks what holds at its program point and, for memory, which storage and lifetime it holds for. A hint chooses where to try a specialization. A proof or a successful predicate licenses it. Keep the generic path as compiled JS semantics, including completion and ownership edges. This extends the [shared core](unified-core.md), [execution substrate](execution-substrate.md) and [project principles](../../docs/principles.md).
 
+## Implementation on main
+
+`SlotFacts.inc` derives initialization and representation facts after
+promotion. Current consumers include lexical reads, capture-copy selection,
+native bool/Number/String storage and counted Number loops. The int32 loop
+version transfers the pre-iteration state to compiled f64 on overflow.
+TypeScript predictions still need representation checks.
+[#46](https://github.com/Rajaniraiyn/tsllvm/pull/46),
+[#54](https://github.com/Rajaniraiyn/tsllvm/pull/54),
+[#59](https://github.com/Rajaniraiyn/tsllvm/pull/59),
+[#82](https://github.com/Rajaniraiyn/tsllvm/pull/82),
+[#91](https://github.com/Rajaniraiyn/tsllvm/pull/91),
+[#94](https://github.com/Rajaniraiyn/tsllvm/pull/94)
+
+A successful probe for a nonconfigurable, nonwritable own data slot on a
+nonextensible ordinary object yields a permanent value fact for that
+receiver and key. The first probe must dominate all reused reads. A compatible
+definition can only provide SameValue, so reentry cannot invalidate a hit.
+On a miss, each site's generic lookup retains its effects. The option
+`-C stable-own-data=off` exercises that path.
+[#45](https://github.com/Rajaniraiyn/tsllvm/pull/45),
+[#98](https://github.com/Rajaniraiyn/tsllvm/pull/98)
+
 ## Starting points in the compiler
 
 | Area | Existing producer or consumer |
@@ -10,7 +33,7 @@ Attach facts to the shared core's SSA values, logical slots, allocation identiti
 | Objects and function values | Runtime shapes describe named fields and their representations. Adding or widening a field can move storage or enter dictionary mode. The own-read IC checks shape, key and slot. Prototype lookup and accessor invocation take the semantic path. A native closure has an entry and captures alongside its ordinary object surface. [tsllvm_objects.h:6](../../runtime/tsllvm_objects.h#L6) · [tsllvm_objects.h:210](../../runtime/tsllvm_objects.h#L210) · [tsllvm_objects.h:250](../../runtime/tsllvm_objects.h#L250) · [tsllvm_objects.h:687](../../runtime/tsllvm_objects.h#L687) · [tsllvm_rt.c:234](../../runtime/tsllvm_rt.c#L234) |
 | Effects and control | The frontend already propagates call and exception flows and emits finally dispatch with a saved completion. The current synchronous ABI raises through a return sentinel and a TLS payload. Lowered memory effects must include that state. [exceptions.rs:160](../../crates/tsllvm/src/codegen/exceptions.rs#L160) · [exceptions.rs:340](../../crates/tsllvm/src/codegen/exceptions.rs#L340) · [exceptions.rs:386](../../crates/tsllvm/src/codegen/exceptions.rs#L386) · [tsllvm_rt.c:131](../../runtime/tsllvm_rt.c#L131) |
 | Hints and encodings | Rust emits span-derived `#dyn.hint` attributes. Number-hinted subtraction guards both operands and uses a compiled generic miss. The runtime supports NaN-box and JSC-style encodings. [type_hints.rs:8](../../crates/tsllvm/src/codegen/type_hints.rs#L8) · [DynToLLVM.cpp:208](../../crates/tsllvm-backend/cpp/lib/Conversion/DynToLLVM.cpp#L208) · [TypeHintLowering.inc:10](../../crates/tsllvm-backend/cpp/lib/Conversion/TypeHintLowering.inc#L10) · [tsllvm_value.h](../../runtime/tsllvm_value.h) |
-| Built-ins | The emitter recognizes direct console calls. Lowering folds constant formatting using the runtime formatter, and still emits the write to the appropriate stream. Move this recognition to the shared intrinsic registry with binding and method-identity predicates. [codegen.rs:1290](../../crates/tsllvm/src/codegen.rs#L1290) · [ConsoleLowering.inc:28](../../crates/tsllvm-backend/cpp/lib/Conversion/ConsoleLowering.inc#L28) |
+| Built-ins | The emitter recognizes direct console calls. Lowering folds constant formatting using the runtime formatter, and still emits the write to the appropriate stream. The shared intrinsic registry now connects this recognition with binding and method-identity predicates. [codegen.rs:1290](../../crates/tsllvm/src/codegen.rs#L1290) · [ConsoleLowering.inc:28](../../crates/tsllvm-backend/cpp/lib/Conversion/ConsoleLowering.inc#L28) |
 
 ## 1. Domains and evidence
 
