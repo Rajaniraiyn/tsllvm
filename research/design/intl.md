@@ -283,13 +283,18 @@ terms. The runtime preserves coercion order and validates the complete UTF-16
 unit string before dispatching to ICU.
 [Node RelativeTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-relative-time-format.cc)
 
-Immediate default en-US Segmenter `segment(input).containing(index)`
-uses ICU grapheme boundaries and explicitly moves a trailing-surrogate
-index to its code point's start. JavaScript input coercion precedes any
-`containing` arguments. Only the result record is materialized. The
+Immediate en-US Segmenter `segment(input).containing(index)` uses ICU
+grapheme, word, or sentence boundaries and explicitly moves a trailing
+surrogate index to its code point's start. Constructor option reads precede
+the segment input expression, and input coercion precedes any `containing`
+arguments. Only the result record is materialized. Word granularity adds
+`isWordLike` based on the ICU rule status at the end boundary. The
 provider keeps break rules and dictionaries in a separate service profile.
-The en-US package occupies 4,167,360 bytes of data.
-[Node Segments](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-segments.cc)
+The en-US package occupies 4,226,320 bytes of data. It includes NFKC data
+and Japanese phrase parameters because ICU's CJK dictionary initializes
+both even for an en-US word iterator.
+[Node Segments](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-segments.cc) ·
+[ICU dictionary break engine](https://github.com/unicode-org/icu/blob/release-78.3/icu4c/source/common/dictbe.cpp)
 
 Immediate en-US ListFormat reuses the ordinary synchronous iterator
 and abrupt-close helpers. The collected strings remain in a native vector

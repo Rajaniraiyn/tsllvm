@@ -139,19 +139,35 @@ impl FnGen<'_, '_, '_> {
         {
             return unsupported(call.span, "Intl.Segmenter with an observable Intl lookup");
         }
-        if !default_en_us(&fresh.arguments) {
+        if !fresh
+            .arguments
+            .first()
+            .is_some_and(|locale| default_en_us(std::slice::from_ref(locale)))
+            || iterators::has_spread(&fresh.arguments)
+        {
             return unsupported(
                 factory.span,
-                "Intl.Segmenter except the direct en-US default containing call",
+                "Intl.Segmenter except the direct en-US containing call",
             );
         }
+        let granularity = if fresh.arguments.len() == 1 {
+            self.number(0.0)
+        } else {
+            let options = self
+                .call_arguments(&fresh.arguments)?
+                .into_iter()
+                .nth(1)
+                .unwrap();
+            self.checked_object_op(format!("dyn.intl.segment_options {options}"))
+        };
         let mut arguments = self.call_arguments(&segment_call.arguments)?.into_iter();
         let input = arguments.next().unwrap_or_else(|| self.undefined());
         let text = self.checked_object_op(format!("dyn.intl.segment_text {input}"));
         let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
         let index = arguments.next().unwrap_or_else(|| self.undefined());
-        let result =
-            self.checked_object_op(format!("dyn.intl.segment_containing_en_us {text}, {index}"));
+        let result = self.checked_object_op(format!(
+            "dyn.intl.segment_containing_en_us {granularity}, {text}, {index}"
+        ));
         Ok(Some(result))
     }
 
