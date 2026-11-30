@@ -2,8 +2,19 @@
 // int32s. The checked version cannot observe a partial iteration. Its exits
 // pass the pre-iteration state to the original compiled Number loop.
 class Int32Loops {
+  struct Edge {
+    Operation *branch = nullptr;
+    unsigned index = 0;
+
+    ValueRange arguments() const {
+      auto operands =
+          cast<BranchOpInterface>(branch).getSuccessorOperands(index);
+      return operands.getForwardedOperands();
+    }
+  };
+
   struct Loop {
-    cf::BranchOp entry, backedge;
+    Edge entry, backedge;
     Block *header = nullptr;
     Value test;
     bool testWhenTrue = false;
@@ -61,47 +72,61 @@ private:
     }
   }
 
+  static std::optional<unsigned> fixedSuccessor(Operation *branch) {
+    if (isa<cf::BranchOp>(branch))
+      return 0;
+    if (auto cond = dyn_cast<cf::CondBranchOp>(branch))
+      if (auto test = cond.getCondition().getDefiningOp<arith::ConstantOp>())
+        if (auto value = dyn_cast<IntegerAttr>(test.getValue()))
+          return value.getInt() ? 0 : 1;
+    return std::nullopt;
+  }
+
   std::optional<Loop> plan(Block *header, DominanceInfo &dominance) const {
     Loop loop;
     loop.header = header;
     if (header->isEntryBlock() || !header->getNumArguments())
       return std::nullopt;
     for (BlockOperand &edge : header->getUses()) {
-      auto branch = dyn_cast<cf::BranchOp>(edge.getOwner());
-      if (!branch)
+      Operation *branch = edge.getOwner();
+      auto successor = fixedSuccessor(branch);
+      if (!successor || *successor != edge.getOperandNumber())
         return std::nullopt;
       auto &slot = dominance.dominates(header, branch->getBlock())
                        ? loop.backedge
                        : loop.entry;
-      if (slot)
+      if (slot.branch)
         return std::nullopt;
-      slot = branch;
+      slot = {branch, *successor};
     }
-    if (!loop.entry || !loop.backedge ||
-        !llvm::all_of(loop.entry.getDestOperands(),
+    if (!loop.entry.branch || !loop.backedge.branch ||
+        !llvm::all_of(loop.entry.arguments(),
                       [&](Value value) { return hasRange(value); }))
       return std::nullopt;
 
     llvm::DenseSet<Value> exact(header->args_begin(), header->args_end());
     auto canUse = [&](Value value) {
-      return exact.contains(value) || constant(value) ||
-             (hasRange(value) && dominance.dominates(value, loop.entry));
+      return value.getType().isF64() &&
+             (exact.contains(value) || constant(value) ||
+              (hasRange(value) &&
+               dominance.dominates(value, loop.entry.branch)));
     };
     // Bound the size of the version and require a single uninterrupted path
     // from the test to the latch. Elided exception branches are constant.
     Block *block = header;
-    unsigned cost = 0, updates = 0;
+    unsigned blocks = 0, cost = 0, updates = 0;
     do {
-      if (block != header &&
-          (block->getNumArguments() || !block->getSinglePredecessor()))
+      if (++blocks > 48 ||
+          (block != header &&
+           (block->getNumArguments() || !block->getSinglePredecessor())))
         return std::nullopt;
 
       auto &ops = loop.test ? loop.afterTest : loop.beforeTest;
       for (Operation &op : block->without_terminator()) {
-        if (++cost > 32)
-          return std::nullopt;
         if (isa<arith::ConstantOp>(op))
           continue;
+        if (++cost > 12)
+          return std::nullopt;
         if (auto cmp = dyn_cast<arith::CmpFOp>(op)) {
           if (!comparison(cmp.getPredicate()) || !canUse(cmp.getLhs()) ||
               !canUse(cmp.getRhs()))
@@ -117,23 +142,16 @@ private:
         ops.push_back(&op);
       }
       Operation *term = block->getTerminator();
-      if (auto br = dyn_cast<cf::BranchOp>(term)) {
-        block = br.getDest();
+      if (auto successor = fixedSuccessor(term)) {
+        block = term->getSuccessor(*successor);
       } else if (auto br = dyn_cast<cf::CondBranchOp>(term)) {
-        if (auto cond = br.getCondition().getDefiningOp<arith::ConstantOp>()) {
-          auto attr = dyn_cast<IntegerAttr>(cond.getValue());
-          if (!attr)
-            return std::nullopt;
-          block = attr.getInt() ? br.getTrueDest() : br.getFalseDest();
-          continue;
-        }
         if (loop.test || ops.empty() || !isa<arith::CmpFOp>(ops.back()) ||
             ops.back()->getResult(0) != br.getCondition())
           return std::nullopt;
-        bool onTrue =
-            dominance.dominates(br.getTrueDest(), loop.backedge->getBlock());
-        bool onFalse =
-            dominance.dominates(br.getFalseDest(), loop.backedge->getBlock());
+        bool onTrue = dominance.dominates(br.getTrueDest(),
+                                          loop.backedge.branch->getBlock());
+        bool onFalse = dominance.dominates(br.getFalseDest(),
+                                           loop.backedge.branch->getBlock());
         if (onTrue == onFalse)
           return std::nullopt;
         loop.test = br.getCondition();
@@ -142,18 +160,17 @@ private:
       } else {
         return std::nullopt;
       }
-      // A distinct terminator-only cycle can otherwise run past the budget.
-    } while (block != header && ++cost <= 32);
+    } while (block != header);
 
-    if (block != header || !loop.test || !updates ||
-        !llvm::all_of(loop.backedge.getDestOperands(), canUse))
+    if (!loop.test || !updates ||
+        !llvm::all_of(loop.backedge.arguments(), canUse))
       return std::nullopt;
     return loop;
   }
 
   void emit(Loop loop) const {
-    OpBuilder builder(loop.entry);
-    Location loc = loop.entry.getLoc();
+    OpBuilder builder(loop.entry.branch);
+    Location loc = loop.entry.branch->getLoc();
     Type i32 = builder.getI32Type();
     Type pair = LLVM::LLVMStructType::getLiteral(builder.getContext(),
                                                  {i32, builder.getI1Type()});
@@ -174,13 +191,13 @@ private:
     };
 
     SmallVector<Value> initial;
-    for (auto [argument, value] : llvm::zip_equal(
-             loop.header->getArguments(), loop.entry.getDestOperands())) {
+    for (auto [argument, value] :
+         llvm::zip_equal(loop.header->getArguments(), loop.entry.arguments())) {
       initial.push_back(getInt(value));
       mapped.insert({argument, fast->addArgument(i32, argument.getLoc())});
     }
     cf::BranchOp::create(builder, loc, fast, initial);
-    loop.entry->erase();
+    loop.entry.branch->erase();
 
     builder.setInsertionPointToStart(fast);
     Value overflow;
@@ -219,7 +236,7 @@ private:
     builder.setInsertionPointToStart(update);
     translate(loop.afterTest);
     SmallVector<Value> next;
-    for (Value value : loop.backedge.getDestOperands())
+    for (Value value : loop.backedge.arguments())
       next.push_back(getInt(value));
     cf::CondBranchOp::create(builder, loc, overflow, resume, ValueRange{}, fast,
                              next);

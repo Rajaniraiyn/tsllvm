@@ -56,5 +56,5 @@ func.func @overflow() -> !dyn.value {
 // SOURCE: llvm.intr.ssub.with.overflow
 // SOURCE-LABEL: llvm.func @tsjs_signedZero_
 // SOURCE-NOT: llvm.intr.sadd.with.overflow
-// SOURCE: llvm.fsub
+// SOURCE: llvm.fcmp "olt"
 // SOURCE: llvm.fdiv
