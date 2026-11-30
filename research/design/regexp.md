@@ -135,8 +135,8 @@ alternatives, counted repetition and lookahead. After the first compile
 they average 100 uncached patterns. They then alternate a passing and
 failing input for one million calls and each reports 500,000 matches.
 The comparison covers one workload. LLVM matched about 26% faster in
-this run, while the direct emitter took about 236 times less time per
-warm compile. [CI measurement](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46468561275/job/142024685130)
+this run, while the direct emitter compiled warm cache misses about
+236 times as fast. [CI measurement](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46468561275/job/142024685130)
 
 The historical shared-ORC numbers come from a separate x86-64 Linux host
 with Clang 23.1.3 and the same workload. A separate fully static native

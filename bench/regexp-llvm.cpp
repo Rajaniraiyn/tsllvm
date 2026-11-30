@@ -36,7 +36,7 @@ extern "C" uintptr_t tsllvm_regexp_emit_llvm(const tsllvm_rx_block *graph,
                                              size_t helperCount) {
   static auto jit = makeCompiler();
   static unsigned serial = 0;
-  if (!jit || helperCount != 12)
+  if (!jit || helperCount != RX_HELPER_COUNT)
     return 0;
   auto ctx = std::make_unique<LLVMContext>();
   std::string name = "match" + std::to_string(serial++);
@@ -62,7 +62,6 @@ extern "C" uintptr_t tsllvm_regexp_emit_llvm(const tsllvm_rx_block *graph,
   auto helper = [&](size_t slot) {
     return ConstantExpr::getIntToPtr(ir.getInt64(helpers[slot]), ptr);
   };
-  const uint8_t slots[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11};
   for (size_t i = 0; i < count; ++i) {
     ir.SetInsertPoint(blocks[i]);
     std::vector<Value *> results;
@@ -74,7 +73,8 @@ extern "C" uintptr_t tsllvm_regexp_emit_llvm(const tsllvm_rx_block *graph,
     for (size_t n = 0; n < graph[i].count; ++n) {
       const auto &op = graph[i].instructions[n];
       if (op.op < RX_CHARACTER) {
-        results.push_back(ir.CreateCall(helperType, helper(slots[op.op]),
+        results.push_back(ir.CreateCall(helperType,
+                                        helper(tsllvm_rx_step_helper(op.op)),
                                         {state, value(op.a), value(op.b)}));
         continue;
       }
@@ -84,7 +84,7 @@ extern "C" uintptr_t tsllvm_regexp_emit_llvm(const tsllvm_rx_block *graph,
                       op.range_count * 8),
             "", 0, module.get(), false);
         results.push_back(ir.CreateCall(
-            charType, helper(9),
+            charType, helper(RX_HELPER_character),
             {state, data, ir.getInt64(op.range_count), value(op.a)}));
         continue;
       }

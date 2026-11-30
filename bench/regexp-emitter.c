@@ -46,10 +46,11 @@ int main(int argc, char **argv) {
     tsstr *source = ascii(pattern);
     if (i == 1)
       start = ns();
-    int rc =
-        orc ? orc(source->units, source->len, 0, helpers, 12, &result)
-            : tsllvm_regexp_compile_native(source->units, source->len, 0,
-                                           helpers, 12, BENCH_EMITTER, &result);
+    int rc = orc ? orc(source->units, source->len, 0, helpers, RX_HELPER_COUNT,
+                       &result)
+                 : tsllvm_regexp_compile_native(source->units, source->len, 0,
+                                                helpers, RX_HELPER_COUNT,
+                                                BENCH_EMITTER, &result);
     if (rc != 0) {
       fprintf(stderr, "%.*s\n", (int)result.error_len, result.error);
       return 1;

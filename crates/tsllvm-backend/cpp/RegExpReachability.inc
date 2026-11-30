@@ -31,7 +31,7 @@ static bool programMayCompileRegExp(mlir::ModuleOp module) {
         isa<ModuleOp, func::FuncOp, func::CallOp, func::ReturnOp, cf::BranchOp,
             cf::CondBranchOp, cf::SwitchOp, UndefinedOp, NullOp, HoleOp, BoolOp,
             NumberOp, BigIntOp, StringOp, BinaryOp, UnaryOp, TypeHintOp,
-            TruthyOp, IsNullishOp, CheckInitOp, IsExceptionOp,
+            TruthyOp, IsNullishOp, CheckInitOp, IsExceptionOp, TakeExceptionOp,
             ReturnExceptionOp, ReportExceptionOp, LocalOp, GlobalOp,
             GlobalRefOp, LoadOp, StoreOp, NumberPairOp, NumberSubOp, PrintOp,
             PrintArgsOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp, RealmGetOp,
