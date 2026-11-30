@@ -1,6 +1,7 @@
 #![cfg(all(feature = "backend", target_os = "linux"))]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use tsllvm::driver::Scratch;
@@ -19,17 +20,24 @@ impl Test {
     }
 
     fn path(&self, name: &str) -> PathBuf {
-        self.scratch.dir.join(name)
+        self.scratch.path().join(name)
     }
 
     fn build(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_tsllvm"))
-            .current_dir(&self.scratch.dir)
+        self.command()
             .arg("build")
             .arg(&self.input)
             .args(args)
             .output()
             .unwrap()
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tsllvm"));
+        command
+            .current_dir(self.scratch.path())
+            .env("XDG_CACHE_HOME", self.path("cache"));
+        command
     }
 
     fn oracle(&self) -> Vec<u8> {
@@ -44,7 +52,7 @@ impl Test {
         checked(
             Command::new(name)
                 .env("LC_ALL", "C")
-                .current_dir(&self.scratch.dir)
+                .current_dir(self.scratch.path())
                 .args(args)
                 .output()
                 .unwrap(),
@@ -80,6 +88,10 @@ fn multiple_artifacts_share_one_build_and_execute_like_node() {
     assert!(stderr.contains("emit assembly"));
     assert!(stderr.contains("emit object"));
     assert!(stderr.contains("link:"));
+    let saved_dir = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("tsllvm: keeping intermediates in "))
+        .unwrap();
 
     let text = |name| fs::read_to_string(test.path(name)).unwrap();
     assert!(text("artifact.mlir").contains("dyn."));
@@ -104,7 +116,7 @@ fn multiple_artifacts_share_one_build_and_execute_like_node() {
         ("program.o", "artifact.o"),
     ] {
         assert_eq!(
-            fs::read(test.path(&format!("snapshots/{saved}"))).unwrap(),
+            fs::read(test.path(saved_dir).join(saved)).unwrap(),
             fs::read(test.path(emitted)).unwrap()
         );
     }
@@ -122,19 +134,9 @@ fn stage_only_builds_and_derived_names() {
     assert!(String::from_utf8(result.stdout).unwrap().contains("dyn."));
     assert!(!test.path("driver.mlir").exists());
 
-    let result = test.build(&[
-        "--kind=obj",
-        "--keep-temps",
-        ".",
-        "-o",
-        test.path("program.ll").to_str().unwrap(),
-    ]);
-    assert_eq!(result.status.code(), Some(1));
-    assert!(
-        String::from_utf8(result.stderr)
-            .unwrap()
-            .contains("conflicts with --keep-temps")
-    );
+    let result = test.build(&["--emit=exe", "-o", "-"]);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("TSL0001"));
 
     let result = test.build(&["--kind=staticlib"]);
     assert_eq!(result.status.code(), Some(2));
@@ -204,7 +206,7 @@ fn target_controls_and_foreign_object_use_the_runtime_for_that_triple() {
     } else {
         "x86_64-unknown-linux-gnu"
     };
-    let result = checked(test.build(&[
+    let args = [
         "--emit=llvm-ir,obj",
         "--target",
         target,
@@ -217,9 +219,13 @@ fn target_controls_and_foreign_object_use_the_runtime_for_that_triple() {
         "code-model=small",
         "-O0",
         "-v",
-    ]));
-    let stderr = String::from_utf8(result.stderr).unwrap();
-    assert!(stderr.contains("compile runtime bitcode"));
+    ];
+    let first = checked(test.build(&args));
+    assert!(String::from_utf8_lossy(&first.stderr).contains("compile runtime bitcode"));
+    let second = checked(test.build(&args));
+    let stderr = String::from_utf8_lossy(&second.stderr);
+    assert!(stderr.contains("reuse runtime bitcode"), "{stderr}");
+    assert!(!stderr.contains("compile runtime bitcode"), "{stderr}");
     let ir = fs::read_to_string(test.path("driver.ll")).unwrap();
     assert!(ir.contains(&format!("target triple = \"{target}\"")));
     assert!(ir.contains("\"target-cpu\"=\"x86-64-v2\""));
@@ -229,13 +235,102 @@ fn target_controls_and_foreign_object_use_the_runtime_for_that_triple() {
 }
 
 #[test]
+fn retained_builds_own_their_directories_and_a_failed_link_preserves_output() {
+    let test = Test::new();
+    fs::write(test.path("artifact"), b"existing").unwrap();
+    fs::create_dir(test.path("snapshots")).unwrap();
+    fs::write(test.path("snapshots/program.mlir"), b"unrelated").unwrap();
+    let args = [
+        "--keep-temps",
+        "snapshots",
+        "--linker=does-not-exist",
+        "-O0",
+        "-o",
+        "artifact",
+    ];
+    for _ in 0..2 {
+        let result = test.build(&args);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("TSL2004"));
+    }
+    let owned: Vec<_> = fs::read_dir(test.path("snapshots"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    assert_eq!(owned.len(), 2);
+    for path in owned {
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert!(path.join("program.mlir").is_file());
+        assert!(path.join("program.o").is_file());
+    }
+    assert_eq!(fs::read(test.path("artifact")).unwrap(), b"existing");
+    assert_eq!(
+        fs::read(test.path("snapshots/program.mlir")).unwrap(),
+        b"unrelated"
+    );
+}
+
+#[test]
+fn rejects_clang_version_mismatch_before_compiling_runtime() {
+    let test = Test::new();
+    let clang = test.path("fake-clang");
+    fs::write(&clang, "#!/bin/sh\necho 'clang version 22.0.0'\n").unwrap();
+    fs::set_permissions(&clang, fs::Permissions::from_mode(0o700)).unwrap();
+    let result = test
+        .command()
+        .env("TSLLVM_CLANG", clang)
+        .args(["build", "--kind=obj", "--sysroot=/"])
+        .arg(&test.input)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("TSL2002")
+            && stderr.contains("expected Clang 23")
+            && stderr.contains("clang version 22.0.0"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn build_and_run_agree_on_usage_and_input_failures() {
+    let test = Test::new();
+    for command in ["build", "run"] {
+        let help = checked(test.command().args([command, "--help"]).output().unwrap());
+        assert!(String::from_utf8_lossy(&help.stdout).contains(command));
+        for (args, code) in [
+            (["--keep-temps", "--script"], "TSL0001"),
+            (["-O0", "absent.js"], "TSL0002"),
+        ] {
+            let result = test.command().arg(command).args(args).output().unwrap();
+            assert_eq!(result.status.code(), Some(2));
+            assert!(String::from_utf8_lossy(&result.stderr).contains(code));
+        }
+    }
+    let result = checked(
+        test.command()
+            .args(["run", "-O0", "-Cvalue-encoding=jsc", "--"])
+            .arg(&test.input)
+            .arg("--help")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(result.stdout, test.oracle());
+}
+
+#[test]
 fn value_abi_rejects_a_32_bit_pointer_target() {
     let test = Test::new();
     let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
     let header = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/tsllvm_value.h");
     let compile = |target: &str| {
         Command::new(&clang)
-            .current_dir(&test.scratch.dir)
+            .current_dir(test.scratch.path())
             .args(["-ffreestanding", "-fsyntax-only", "-x", "c"])
             .arg(format!("--target={target}"))
             .arg(&header)

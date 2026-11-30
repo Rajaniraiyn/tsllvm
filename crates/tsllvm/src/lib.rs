@@ -1,12 +1,14 @@
 //! tsllvm front end: parsing, early errors, and lowering to the `dyn` dialect.
 
 pub mod codegen;
+mod diagnostics;
 #[cfg(feature = "backend")]
 pub mod driver;
 mod hints;
 mod intrinsic_registry;
 mod modules;
 
+use diagnostics::LineIndex;
 use oxc_allocator::Allocator;
 use oxc_parser::{ParseOptions, Parser, ParserReturn};
 use oxc_semantic::{SemanticBuilder, SemanticBuilderReturn};
@@ -73,19 +75,44 @@ fn analyze<'a>(parsed: &'a ParserReturn<'a>) -> SemanticBuilderReturn<'a> {
 
 /// Parse `source` and run early-error checks. Never panics on malformed input.
 pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
+    const STRICT_PREFIX: &str = "\"use strict\";\n";
     let owned;
     let text = if mode.strict {
-        owned = format!("\"use strict\";\n{source}");
+        owned = format!("{STRICT_PREFIX}{source}");
         owned.as_str()
     } else {
         source
     };
+    let lines = std::cell::OnceCell::new();
+    let render = |offset: u32, message: &str| {
+        let prefix = if mode.strict { STRICT_PREFIX.len() } else { 0 };
+        lines.get_or_init(|| LineIndex::new(source)).render(
+            path,
+            (offset as usize).saturating_sub(prefix),
+            "TSL1001",
+            message,
+        )
+    };
     let allocator = Allocator::default();
     let parsed = parse(&allocator, path, text, mode.module);
-    let mut errors: Vec<String> = parsed.diagnostics.iter().map(|e| e.to_string()).collect();
+    let mut errors: Vec<String> = parsed
+        .diagnostics
+        .iter()
+        .map(|e| {
+            render(
+                e.labels.first().map_or(0, |label| label.offset()),
+                &e.to_string(),
+            )
+        })
+        .collect();
     if !parsed.fatal_error {
         let semantic = analyze(&parsed);
-        errors.extend(semantic.diagnostics.iter().map(|e| e.to_string()));
+        errors.extend(semantic.diagnostics.iter().map(|e| {
+            render(
+                e.labels.first().map_or(0, |label| label.offset()),
+                &e.to_string(),
+            )
+        }));
     }
     ParseOutcome {
         ok: errors.is_empty() && !parsed.fatal_error,
@@ -95,15 +122,11 @@ pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
 
 /// 1-based line and column (in UTF-8 bytes) of a byte offset.
 pub fn line_col(source: &str, offset: u32) -> (usize, usize) {
-    let offset = (offset as usize).min(source.len());
-    let before = &source[..offset];
-    let line = before.matches('\n').count() + 1;
-    let col = offset - before.rfind('\n').map_or(0, |i| i + 1) + 1;
-    (line, col)
+    LineIndex::new(source).location((offset as usize).min(source.len()))
 }
 
 /// Compile a source file to `dyn` dialect MLIR text. Errors are rendered as
-/// `path:line:col: message`.
+/// `path:line:col: error[CODE]: message`.
 pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
     compile_to_mlir_impl(path, source, source_type(path, false))
 }
@@ -125,28 +148,38 @@ fn compile_to_mlir_impl(
 ) -> Result<String, Vec<String>> {
     let allocator = Allocator::default();
     let parsed = parse_as(&allocator, source, goal);
-    let at = |offset: u32, msg: &str| {
-        let (l, c) = line_col(source, offset);
-        format!("{}:{l}:{c}: {msg}", path.display())
+    let lines = std::cell::OnceCell::new();
+    let at = |offset: u32, code: &str, msg: &str| {
+        lines
+            .get_or_init(|| LineIndex::new(source))
+            .render(path, offset as usize, code, msg)
     };
     let mut errors: Vec<String> = parsed
         .diagnostics
         .iter()
-        .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string()))
+        .map(|e| {
+            at(
+                e.labels.first().map_or(0, |l| l.offset()),
+                "TSL1001",
+                &e.to_string(),
+            )
+        })
         .collect();
     if parsed.fatal_error || !errors.is_empty() {
         return Err(errors);
     }
     let semantic = analyze(&parsed);
-    errors.extend(
-        semantic
-            .diagnostics
-            .iter()
-            .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string())),
-    );
+    errors.extend(semantic.diagnostics.iter().map(|e| {
+        at(
+            e.labels.first().map_or(0, |l| l.offset()),
+            "TSL1001",
+            &e.to_string(),
+        )
+    }));
     if !errors.is_empty() {
         return Err(errors);
     }
     let scoping = semantic.semantic.scoping();
-    codegen::emit_module(&parsed.program, scoping).map_err(|e| vec![at(e.span.start, &e.message)])
+    codegen::emit_module(&parsed.program, scoping)
+        .map_err(|e| vec![at(e.span.start, "TSL1002", &e.message)])
 }

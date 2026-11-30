@@ -21,7 +21,7 @@ tsllvm run script.js                                  # (now) build to a temp ex
 | `--kind exe\|obj` | **(now)** default artifact when `--emit` is omitted. The default kind is `exe`. |
 | `--kind staticlib\|cdylib` | requires C exports (see FFI) |
 | `--emit=dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe` | **(now)** write any combination of stages. AST emission is planned. |
-| `--keep-temps DIR` | **(now)** save completed intermediates as `program.mlir`, `program.llvm.mlir`, `program.ll` and `program.o` |
+| `--keep-temps DIR` | **(now)** save completed stages under a private directory created inside `DIR`. The driver prints the path and retains it after failure. |
 | `-v` | **(now)** show build stages, runtime compilation and the link command on stderr |
 
 With one emission, `-o` gives the exact filename. With multiple emissions it
@@ -31,6 +31,12 @@ directory. The suffixes are `.mlir`, `.llvm.mlir`, `.ll`, `.bc`, `.s`, `.o` and
 For example, `tsllvm build hello.js --emit=llvm-ir,exe -o app` writes `app.ll` and
 `app.exe`. LLVM IR and bitcode include the linked, optimized runtime. Request
 `--emit=mlir-llvm` for the result of MLIR lowering alone.
+
+`run` accepts the same build options before the input, except `-o`, `--kind`
+and `--emit`. Arguments after the file go to the compiled program. The compiler
+uses exit status 1 for compilation or link failures and 2 for usage and
+driver I/O errors. Source diagnostics report the file, 1-based line and
+UTF-8 byte column, and a diagnostic code.
 
 ### Per-stage control
 
@@ -64,7 +70,11 @@ for registered LLVM targets that support object emission and the runtime's
 64-bit ABI. The driver compiles the bundled C runtime for the requested triple
 with Clang 23 (`TSLLVM_CLANG` or `clang-23` on PATH), using target libc headers
 from the toolchain or `--sysroot`. On-demand compilation lets the caller select
-the target and libc without shipping a fixed set of runtime builds. For a
+the target and libc without shipping a fixed set of runtime builds. The driver
+reuses bitcode under `$XDG_CACHE_HOME/tsllvm/runtime-v1` (default
+`~/.cache/tsllvm/runtime-v1`) after checking the Clang version and preprocessing
+against the selected headers. The backend validates the runtime’s target triple
+and data layout before lowering. For a
 foreign executable, use `--linker` or `TSLLVM_CC` to select a suitably configured
 compiler driver, and supply its sysroot and any additional link flags. When
 using a generic Clang driver for linking, pass its target separately with

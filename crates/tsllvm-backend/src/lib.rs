@@ -10,6 +10,12 @@ use std::sync::Mutex;
 pub static RUNTIME_BITCODE: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_nanbox.bc"));
 static JSC_RUNTIME_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_jsc.bc"));
+#[path = "../runtime_clang.rs"]
+pub mod runtime_clang;
+
+pub const RUNTIME_SOURCES: &[(&str, &[u8])] =
+    include!(concat!(env!("OUT_DIR"), "/runtime_sources.rs"));
+pub const LLVM_MAJOR: &str = env!("TSLLVM_LLVM_MAJOR");
 pub const RUNTIME_TARGET: &str = env!("TSLLVM_RUNTIME_TARGET");
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -59,6 +65,7 @@ pub struct CompileOptions {
     pub optimization: OptLevel,
     pub value_encoding: ValueEncoding,
     pub pipeline: Option<String>,
+    pub target: Option<String>,
     pub target_cpu: Option<String>,
     pub target_features: Option<String>,
     pub relocation_model: Option<String>,
@@ -89,6 +96,7 @@ struct CompileOptionsV1 {
     flags: u32,
     opt_level: u32,
     pipeline: *const c_char,
+    target: *const c_char,
     cpu: *const c_char,
     features: *const c_char,
     relocation_model: *const c_char,
@@ -140,16 +148,30 @@ pub fn compile(
     opts: &CompileOptions,
     outputs: Outputs<'_>,
 ) -> Result<(), String> {
-    let [pipeline, cpu, features, relocation_model, code_model] = [
+    let [
+        pipeline,
+        target,
+        cpu,
+        features,
+        relocation_model,
+        code_model,
+    ] = [
         &opts.pipeline,
+        &opts.target,
         &opts.target_cpu,
         &opts.target_features,
         &opts.relocation_model,
         &opts.code_model,
     ]
     .map(|s| s.as_deref().map(|s| cstr(s.as_bytes())).transpose());
-    let (pipeline, cpu, features, relocation_model, code_model) =
-        (pipeline?, cpu?, features?, relocation_model?, code_model?);
+    let (pipeline, target, cpu, features, relocation_model, code_model) = (
+        pipeline?,
+        target?,
+        cpu?,
+        features?,
+        relocation_model?,
+        code_model?,
+    );
     let [lowered_mlir, llvm_ir, bitcode, assembly, object] = [
         outputs.lowered_mlir,
         outputs.llvm_ir,
@@ -180,6 +202,7 @@ pub fn compile(
             | (u32::from(opts.flush_native_stdio) << 5),
         opt_level: opts.optimization as u32,
         pipeline: ptr(&pipeline),
+        target: ptr(&target),
         cpu: ptr(&cpu),
         features: ptr(&features),
         relocation_model: ptr(&relocation_model),

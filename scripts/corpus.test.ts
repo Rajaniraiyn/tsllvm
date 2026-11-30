@@ -8,7 +8,7 @@ function outcome(fields: Partial<Outcome> = {}): Outcome {
 }
 
 test("distinguishes explicit compiler rejections from failures and interruptions", () => {
-  const stderr = Buffer.from("input.js:1:2: not supported yet: array literals\n");
+  const stderr = Buffer.from("input.js:1:2: error[TSL1002]: not supported yet: array literals\n");
   assert.deepEqual(classify(outcome({ code: 1, stderr }), "compile"), {
     category: "compile-unsupported", phase: "compile", construct: "array literals",
   });

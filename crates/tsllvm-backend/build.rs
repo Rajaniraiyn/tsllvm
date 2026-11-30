@@ -9,7 +9,9 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const MIN_LLVM: u32 = 23;
+mod runtime_clang;
+
+const LLVM_MAJOR: &str = "23";
 
 fn llvm_config() -> String {
     if let Ok(p) = env::var("LLVM_CONFIG") {
@@ -24,7 +26,7 @@ fn llvm_config() -> String {
             return c.to_string();
         }
     }
-    panic!("llvm-config not found: install LLVM/MLIR {MIN_LLVM} or set LLVM_CONFIG");
+    panic!("llvm-config not found: install LLVM/MLIR {LLVM_MAJOR} or set LLVM_CONFIG");
 }
 
 fn query(cfg: &str, args: &[&str]) -> String {
@@ -41,13 +43,38 @@ fn run(cmd: &mut Command) {
     assert!(status.success(), "{cmd:?} failed");
 }
 
+fn bundle_runtime(runtime: &Path, output: &Path) {
+    use std::fmt::Write as _;
+
+    let mut directories = vec![runtime.to_path_buf()];
+    let mut files = Vec::new();
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                directories.push(entry.path());
+            } else {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    let mut sources = String::from("&[\n");
+    for path in files {
+        let relative = path.strip_prefix(runtime).unwrap().to_str().unwrap();
+        writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
+    }
+    sources.push_str("]\n");
+    std::fs::write(output, sources).unwrap();
+}
+
 fn main() {
     let cfg = llvm_config();
     let version = query(&cfg, &["--version"]);
-    let major: u32 = version.split('.').next().unwrap().parse().unwrap();
-    assert!(
-        major >= MIN_LLVM,
-        "tsllvm needs LLVM >= {MIN_LLVM}, found {version}"
+    assert_eq!(
+        version.split('.').next(),
+        Some(LLVM_MAJOR),
+        "tsllvm needs LLVM {LLVM_MAJOR}, found {version}"
     );
     let bindir = PathBuf::from(query(&cfg, &["--bindir"]));
     let includedir = query(&cfg, &["--includedir"]);
@@ -165,23 +192,22 @@ fn main() {
     let clang = env::var("TSLLVM_CLANG")
         .map(PathBuf::from)
         .unwrap_or(bindir.join("clang"));
+    runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)
+        .unwrap_or_else(|error| panic!("{error}"));
     for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
         run(Command::new(&clang)
-            .args([
-                "-O2",
-                "-fPIC",
-                "-ffp-contract=off",
-                "-emit-llvm",
-                "-c",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-            ])
+            .args(runtime_clang::FLAGS)
+            .args(["-emit-llvm", "-c"])
             .arg(format!("-DTSV_USE_JSC={use_jsc}"))
             .arg(runtime.join("tsllvm_rt.c"))
             .arg("-o")
             .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
     }
+
+    // Bundle the runtime for foreign builds from the same directory Cargo
+    // tracks for the embedded host bitcode.
+    bundle_runtime(&runtime, &out.join("runtime_sources.rs"));
+    println!("cargo:rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
     let target = Command::new(&clang)
         .arg("-print-target-triple")
@@ -191,6 +217,7 @@ fn main() {
     let target = String::from_utf8(target.stdout).unwrap();
     println!("cargo:rustc-env=TSLLVM_RUNTIME_TARGET={}", target.trim());
 
+    println!("cargo:rerun-if-changed=runtime_clang.rs");
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");
     for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG"] {

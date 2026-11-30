@@ -596,28 +596,35 @@ static tsstr *date_format(double value, tsdate_format mode) {
   return str_from_ascii(buf, strlen(buf));
 }
 
+static tsv date_format_method(tsv receiver, const tsv *args, uint64_t n,
+                              tsdate_format mode, const char *method,
+                              const char *intl_error) {
+  tsdate *date = date_require(receiver, method);
+  if (!date)
+    return TSV_EXCEPTION;
+  if (mode == DATE_ISO && isnan(date->value)) {
+    tsllvm_rt_throw_error("RangeError", 10, "Invalid time value", 18);
+    return TSV_EXCEPTION;
+  }
+  if (mode >= DATE_LOCALE && !isnan(date->value)) {
+    tsv locale = tsllvm_rt_arg(args, n, 0);
+    if ((locale != TSV_UNDEFINED &&
+         (!is_str(locale) || !str_eq(as_str(locale), ascii("en-US")))) ||
+        tsllvm_rt_arg(args, n, 1) != TSV_UNDEFINED) {
+      type_error(intl_error);
+      return TSV_EXCEPTION;
+    }
+  }
+  return from_str(date_format(date->value, mode));
+}
+
 #define DATE_FORMATTER(name, mode)                                             \
   static tsv date_##name(tsv self, tsv receiver, const tsv *args, uint64_t n,  \
                          NATIVE_NEW_TARGET) {                                  \
     (void)self;                                                                \
-    tsdate *date = date_require(receiver, "." #name);                          \
-    if (!date)                                                                 \
-      return TSV_EXCEPTION;                                                    \
-    if (mode == DATE_ISO && isnan(date->value)) {                              \
-      tsllvm_rt_throw_error("RangeError", 10, "Invalid time value", 18);       \
-      return TSV_EXCEPTION;                                                    \
-    }                                                                          \
-    if (mode >= DATE_LOCALE && !isnan(date->value)) {                          \
-      tsv locale = tsllvm_rt_arg(args, n, 0);                                  \
-      if ((locale != TSV_UNDEFINED &&                                          \
-           (!is_str(locale) || !str_eq(as_str(locale), ascii("en-US")))) ||    \
-          tsllvm_rt_arg(args, n, 1) != TSV_UNDEFINED) {                        \
-        type_error("Date.prototype." #name                                     \
-                   " requires Intl for locales or options");                   \
-        return TSV_EXCEPTION;                                                  \
-      }                                                                        \
-    }                                                                          \
-    return from_str(date_format(date->value, mode));                           \
+    return date_format_method(receiver, args, n, mode, "." #name,              \
+                              "Date.prototype." #name                          \
+                              " requires Intl for locales or options");        \
   }
 DATE_FORMATTER(toISOString, DATE_ISO)
 DATE_FORMATTER(toUTCString, DATE_UTC)
