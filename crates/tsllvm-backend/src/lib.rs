@@ -199,6 +199,7 @@ pub struct NativeRequirements {
     pub normalization: bool,
     pub intl_locale: bool,
     pub intl_number: bool,
+    pub intl_collator: bool,
 }
 
 pub fn compile_timed(
@@ -304,6 +305,7 @@ pub fn compile_timed(
             normalization: requirements & 1 != 0,
             intl_locale: requirements & 2 != 0,
             intl_number: requirements & 4 != 0,
+            intl_collator: requirements & 8 != 0,
         });
     }
     if error.is_null() {

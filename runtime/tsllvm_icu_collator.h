@@ -44,4 +44,7 @@ int32_t tsllvm_icu_collator_compare(const tsllvm_icu_collator *collator,
                                     const uint16_t *right,
                                     int32_t right_length);
 
+int32_t tsllvm_icu_collator_en_us(const uint16_t *left, int32_t left_length,
+                                  const uint16_t *right, int32_t right_length);
+
 #endif

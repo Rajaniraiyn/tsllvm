@@ -77,3 +77,15 @@ int32_t tsllvm_icu_collator_compare(const tsllvm_icu_collator *collator,
   return ucol_strcoll((const UCollator *)collator, left, left_length, right,
                       right_length);
 }
+
+int32_t tsllvm_icu_collator_en_us(const uint16_t *left, int32_t left_length,
+                                  const uint16_t *right, int32_t right_length) {
+  tsllvm_icu_collation_options options = {0};
+  tsllvm_icu_collator *collator = tsllvm_icu_collator_open("en_US", options);
+  if (!collator)
+    return INT32_MIN;
+  int32_t result = tsllvm_icu_collator_compare(collator, left, left_length,
+                                               right, right_length);
+  tsllvm_icu_collator_close(collator);
+  return result;
+}

@@ -231,3 +231,9 @@ retention. Check both runtime-link modes and value encodings in CI. Check an
 unrelated executable for an absent ICU dependency and measure incremental
 linked size for each service and profile. Report the affected Test262
 directories and corpus blockers per implementation PR.
+The same fresh-service lookup proof covers immediate default en-US Collator
+comparison. Both arguments follow JavaScript string coercion in order.
+NumberFormat and Collator share one data object when both survive reachability.
+That object contains the union of the two services' resources for the requested
+profile. The compiler selects the standalone service object for single-service
+programs.

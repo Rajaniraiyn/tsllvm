@@ -7,13 +7,12 @@ pub(super) fn link(
     opts: &BuildOptions,
     requirements: NativeRequirements,
 ) -> Result<(), String> {
-    if !requirements.intl_locale && !requirements.intl_number {
-        return Ok(());
-    }
-    let construct = if requirements.intl_number {
-        "Intl.NumberFormat"
-    } else {
-        "Intl.getCanonicalLocales"
+    let (construct, service) = match (requirements.intl_number, requirements.intl_collator) {
+        (true, true) => ("Intl.NumberFormat and Intl.Collator", "number,collator"),
+        (true, false) => ("Intl.NumberFormat", "number"),
+        (false, true) => ("Intl.Collator", "collator"),
+        (false, false) if requirements.intl_locale => ("Intl.getCanonicalLocales", "locale"),
+        (false, false) => return Ok(()),
     };
     if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
         || opts
@@ -36,20 +35,26 @@ pub(super) fn link(
         }
     };
     let mut inputs = vec![provider.join("lib/libtsllvmicu.a")];
-    if requirements.intl_number {
+    if service != "locale" {
         let profile = opts.intl_locales.as_deref().unwrap_or("en-US");
         if profile != "all"
             && !profile
                 .split(',')
                 .any(|tag| tag.eq_ignore_ascii_case("en-US"))
         {
-            return Err(
-                "the native en-US Intl.NumberFormat path requires en-US in -C intl-locales".into(),
-            );
+            return Err(format!(
+                "the native en-US {construct} path requires en-US in -C intl-locales"
+            ));
         }
         inputs.push(provider.join("lib/libicui18n.a"));
         inputs.push(provider.join("lib/libicuuc.a"));
-        inputs.push(provider.join("lib/number").join(profile).join("icudt78.o"));
+        inputs.push(
+            provider
+                .join("lib")
+                .join(service)
+                .join(profile)
+                .join("icudt78.o"),
+        );
     } else {
         inputs.push(provider.join("lib/libicuuc.a"));
         inputs.push(provider.join("lib/locale/icudt78.o"));

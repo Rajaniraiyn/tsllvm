@@ -3,7 +3,7 @@ use super::*;
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
-        if let Some(result) = self.intl_number_en_us(call)? {
+        if let Some(result) = self.intl_fresh_service_call(call)? {
             return Ok(Some(result));
         }
         let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
@@ -51,14 +51,11 @@ impl FnGen<'_, '_, '_> {
                 .is_some_and(|link| link.graph.references_eval())
     }
 
-    fn intl_number_en_us(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
-        let Expression::StaticMemberExpression(format) = unwrap(&call.callee) else {
+    fn intl_fresh_service_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
+        let Expression::StaticMemberExpression(method) = unwrap(&call.callee) else {
             return Ok(None);
         };
-        if format.property.name != "format" {
-            return Ok(None);
-        }
-        let (factory, arguments) = match unwrap(&format.object) {
+        let (factory, arguments) = match unwrap(&method.object) {
             Expression::NewExpression(factory) => (&factory.callee, &factory.arguments),
             Expression::CallExpression(factory) if !factory.optional => {
                 (&factory.callee, &factory.arguments)
@@ -72,20 +69,25 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         };
         if owner.name != "Intl"
-            || factory.property.name != "NumberFormat"
             || self.symbol(owner).is_some()
             || self.script_global(owner).is_some()
         {
             return Ok(None);
         }
+        let service = factory.property.name.as_str();
+        let operation = match (service, method.property.name.as_str()) {
+            ("NumberFormat", "format") => "dyn.intl.number_en_us",
+            ("Collator", "compare") => "dyn.intl.collator_en_us",
+            _ => return Ok(None),
+        };
         if self.intl_lookup_observable()
-            || format.optional
+            || method.optional
             || factory.optional
             || iterators::has_spread(&call.arguments)
         {
             return unsupported(
                 call.span,
-                "Intl.NumberFormat with an observable Intl lookup",
+                &format!("Intl.{service} with an observable Intl lookup"),
             );
         }
         if !matches!(arguments.as_slice(), [Argument::StringLiteral(locale)]
@@ -93,16 +95,19 @@ impl FnGen<'_, '_, '_> {
         {
             return unsupported(
                 factory.span,
-                "Intl.NumberFormat except the direct en-US default format",
+                &format!("Intl.{service} except the immediate default en-US method call"),
             );
         }
-        let arguments = self.call_arguments(&call.arguments)?;
-        let value = arguments
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| self.undefined());
-        Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.number_en_us {value}"
-        ))))
+        let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
+        let left = arguments.next().unwrap_or_else(|| self.undefined());
+        let operands = if service == "Collator" {
+            let right = arguments.next().unwrap_or_else(|| self.undefined());
+            format!("{left}, {right}")
+        } else {
+            left
+        };
+        Ok(Some(
+            self.checked_object_op(format!("{operation} {operands}")),
+        ))
     }
 }
