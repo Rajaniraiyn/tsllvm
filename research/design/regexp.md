@@ -99,7 +99,10 @@ Unknown property keys, exposed constructors, String protocols and open
 calls retain it. In the precompiled runtime build a weak entry allows the
 same program analysis to control archive extraction. In bitcode mode the
 analysis folds the shared runtime link capability before LLVM dead-code
-elimination. Cross linking uses the target's libc and archive. Legacy RegExp statics and
+elimination. The driver adds the archive only when optimized LLVM still
+references its entry. This keeps unrelated compiler-builtins from pulling
+Rust support code into other executables. Cross linking uses the target's
+libc and archive. Legacy RegExp statics and
 syntax-level iterator consumers remain outside this work.
 
 ## Standalone backends

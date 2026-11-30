@@ -37,6 +37,10 @@ enum TsllvmCompileFlags {
   TsllvmLibrary = 512,
 };
 
+enum TsllvmLinkRequirements {
+  TsllvmLinkRegExpCompiler = 128,
+};
+
 // Match PhaseTimings in src/lib.rs. All fields are in nanoseconds.
 typedef struct TsllvmPhaseTimings {
   uint64_t mlirParse;
@@ -55,7 +59,7 @@ extern "C" {
 int tsllvm_compile(const char *mlirText, size_t mlirLen,
                    const char *runtimeBitcode, size_t runtimeLen,
                    const TsllvmCompileOptionsV1 *options,
-                   TsllvmPhaseTimings *timings, uint8_t *requirements,
+                   TsllvmPhaseTimings *timings, uint8_t *linkRequirements,
                    char **error);
 void tsllvm_free(char *error);
 

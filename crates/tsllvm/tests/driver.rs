@@ -564,7 +564,8 @@ fn standalone_regexp_archive_is_pruned_without_reachable_regexps() {
     for fixture in [test.input.clone(), wrapped] {
         test.input = fixture;
         for opt in ["-O0", "-O2"] {
-            checked(test.build(&[opt, "-o", "dead"]));
+            let link = checked(test.build(&[opt, "-v", "-o", "dead"]));
+            assert!(!String::from_utf8_lossy(&link.stderr).contains("libtsllvm_regexp.a"));
             let symbols = test.tool("nm", &["dead"]).stdout;
             let symbols = String::from_utf8(symbols).unwrap();
             assert!(!symbols.contains("tsllvm_regexp_compile_native"));

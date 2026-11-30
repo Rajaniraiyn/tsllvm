@@ -361,7 +361,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
                               const TsllvmCompileOptionsV1 *options,
                               TsllvmPhaseTimings *timings,
-                              uint8_t *requirements, char **error) {
+                              uint8_t *linkRequirements, char **error) {
   if (!options || options->version != 1 || options->optLevel > 5)
     return fail(error, "invalid backend options version or optimization level");
   const auto &opts = *options;
@@ -421,7 +421,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       opts.pipeline ||
       (opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio)) ||
       programMayObserveNormalization(*module);
-  if (requirements) {
+  if (linkRequirements) {
     auto locale = module->walk([](tsllvm::dyn::IntlCanonicalizeLocalesOp) {
       return mlir::WalkResult::interrupt();
     });
@@ -443,7 +443,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     auto relative = module->walk([](tsllvm::dyn::IntlRelativeEnUSOp) {
       return mlir::WalkResult::interrupt();
     });
-    *requirements =
+    *linkRequirements =
         (needsNormalization ? 1 : 0) | (locale.wasInterrupted() ? 2 : 0) |
         (number.wasInterrupted() ? 4 : 0) |
         (collator.wasInterrupted() ? 8 : 0) | (date.wasInterrupted() ? 16 : 0) |
@@ -677,6 +677,11 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     llvm::TimePassesIsEnabled = previousTiming;
   });
   optimize(*mod, *tm, opts);
+  if (linkRequirements) {
+    const auto *compiler = mod->getFunction("tsllvm_regexp_compile_linked");
+    if (compiler && !compiler->use_empty())
+      *linkRequirements |= TsllvmLinkRegExpCompiler;
+  }
   timer.begin(timings ? &timings->codegen : nullptr);
 
   if (opts.llvmIR) {

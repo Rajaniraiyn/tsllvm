@@ -30,12 +30,14 @@ static bool programMayCompileRegExp(mlir::ModuleOp module) {
     if (isa<arith::ArithDialect>(op->getDialect()) ||
         isa<ModuleOp, func::FuncOp, func::CallOp, func::ReturnOp, cf::BranchOp,
             cf::CondBranchOp, cf::SwitchOp, UndefinedOp, NullOp, HoleOp, BoolOp,
-            NumberOp, StringOp, BinaryOp, UnaryOp, TypeHintOp, TruthyOp,
-            IsNullishOp, CheckInitOp, IsExceptionOp, ReturnExceptionOp,
-            ReportExceptionOp, LocalOp, GlobalOp, GlobalRefOp, LoadOp, StoreOp,
-            NumberPairOp, NumberSubOp, PrintOp, PrintArgsOp, ConsoleStatusOp,
-            ThrowErrorOp, RaiseOp, RealmGetOp, IntrinsicPristineOp, ClosureOp,
-            ArgOp, InvokeOp, RegExpNewOp, RegExpStepOp, RegExpCharacterOp>(op))
+            NumberOp, BigIntOp, StringOp, BinaryOp, UnaryOp, TypeHintOp,
+            TruthyOp, IsNullishOp, CheckInitOp, IsExceptionOp,
+            ReturnExceptionOp, ReportExceptionOp, LocalOp, GlobalOp,
+            GlobalRefOp, LoadOp, StoreOp, NumberPairOp, NumberSubOp, PrintOp,
+            PrintArgsOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp, RealmGetOp,
+            IntrinsicPristineOp, ClosureOp, ArgOp, InvokeOp, BoxScalarOp,
+            UnboxScalarOp, StringRefLiteralOp, StringRefTruthyOp,
+            StringRefEqualOp, RegExpNewOp, RegExpStepOp, RegExpCharacterOp>(op))
       return WalkResult::advance();
     return WalkResult::interrupt();
   });
