@@ -42,7 +42,7 @@ static tsv string_normalize(tsv self, tsv receiver, const tsv *args, uint64_t n,
   uint16_t *output;
   uint32_t length;
   if (!tsllvm_normalize_utf16(string->units, string->len, form,
-                              MAX_STRING_LENGTH, &output, &length))
+                              TSLLVM_MAX_STRING_LENGTH, &output, &length))
     return range_error("Invalid string length");
   tsstr *result = str_alloc(length);
   memcpy(result->units, output, (size_t)length * sizeof(*output));

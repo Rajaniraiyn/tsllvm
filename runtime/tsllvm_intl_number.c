@@ -67,7 +67,7 @@ tsv tsllvm_rt_intl_number_en_us(intl_default_number_format format, tsv input) {
   free(ascii_decimal);
   if (!units)
     return range_error("ICU error");
-  if (length < 0 || (uint32_t)length > MAX_STRING_LENGTH) {
+  if (length < 0 || (uint32_t)length > TSLLVM_MAX_STRING_LENGTH) {
     free(units);
     return range_error("Invalid string length");
   }
