@@ -119,7 +119,8 @@ static tsv request_async_generator(tsv receiver, unsigned kind, tsv value) {
                                                 : "return";
     PROPERTY_ERROR(ascii("Method [AsyncGenerator].prototype."), ascii(method),
                    ascii(" called on incompatible receiver "),
-                   diagnostic_value(receiver));
+                   as_promise(receiver) ? ascii("#<Promise>")
+                                        : collection_diagnostic(receiver));
     settle(result, true, tsllvm_rt_take_exception());
     return boxed_object(result);
   }
