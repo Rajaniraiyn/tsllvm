@@ -79,7 +79,7 @@ static RT_COLD tsv node_fs_system_error(int error, const char *call,
     put_str(&message, target);
     put_unit(&message, '\'');
   }
-  tsllvm_rt_error_constructor(ERROR);
+  error_constructor(ERROR);
   tsstr *text = str_alloc((uint32_t)message.len);
   memcpy(text->units, message.units, message.len * sizeof *text->units);
   dispose_line(&message);
