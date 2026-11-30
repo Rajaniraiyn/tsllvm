@@ -12,6 +12,10 @@
 typedef uint64_t tsv;
 typedef tsv tscell;
 
+#define TSLLVM_GLOBAL_SLOT_PREFIX "tsjs.g."
+#define TSLLVM_BOXED_CACHE_PREFIX "tsjs.literal.boxed."
+#define TSLLVM_RAW_CACHE_PREFIX "tsjs.literal.raw."
+
 typedef enum {
   TSV_HEAP_STRING,
   TSV_HEAP_FUNCTION,

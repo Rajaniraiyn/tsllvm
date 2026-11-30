@@ -55,7 +55,9 @@ namespace dyn = tsllvm::dyn;
 
 namespace {
 
-std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
+std::string globalSlotName(StringRef name) {
+  return (TSLLVM_GLOBAL_SLOT_PREFIX + name).str();
+}
 
 #include "BindingFields.inc"
 #include "EntrySlots.inc"
@@ -173,24 +175,25 @@ struct Runtime {
   }
 
   /// A fresh zero-initialized private i64 global.
-  LLVM::GlobalOp newCacheSlot(OpBuilder &b) {
+  LLVM::GlobalOp newCacheSlot(OpBuilder &b, StringRef prefix) {
     OpBuilder::InsertionGuard guard(b);
     b.setInsertionPointToStart(module.getBody());
     return LLVM::GlobalOp::create(
         b, module.getLoc(), i64(), /*isConstant=*/false, LLVM::Linkage::Private,
-        ("tsjs.cache." + Twine(counter++)).str(), b.getI64IntegerAttr(0),
+        (prefix + Twine(counter++)).str(), b.getI64IntegerAttr(0),
         /*alignment=*/8);
   }
 
-  Value cacheSlot(OpBuilder &b, Location loc) {
-    return LLVM::AddressOfOp::create(b, loc, newCacheSlot(b));
+  Value cacheSlot(OpBuilder &b, Location loc,
+                  StringRef prefix = "tsjs.cache.") {
+    return LLVM::AddressOfOp::create(b, loc, newCacheSlot(b, prefix));
   }
 
   Value stringValue(OpBuilder &b, Location loc, StringRef bytes,
                     bool nativeRef = false) {
     auto &global = strings[bytes].cache;
     if (!global)
-      global = newCacheSlot(b);
+      global = newCacheSlot(b, TSLLVM_RAW_CACHE_PREFIX);
     Value cache = LLVM::AddressOfOp::create(b, loc, global);
     Value data = bytesPtr(b, loc, bytes);
     Value len = constI64(b, loc, bytes.size());

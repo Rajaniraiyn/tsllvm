@@ -8,6 +8,7 @@
 #include "tsllvm/Dialect/Dyn/DynOps.h"
 #include "tsllvm_builtin_module_ids.h"
 #include "tsllvm_intrinsic_ids.h"
+#include "tsllvm_layout.h"
 #include "tsllvm_link_features.h"
 #include "tsllvm_realm_bindings.h"
 #include "tsllvm_value.h"
@@ -81,6 +82,7 @@
 namespace {
 
 #include "IntrinsicABI.inc"
+#include "ProgramHeapRoots.inc"
 #include "ProgramReachability.inc"
 #include "RegExpReachability.inc"
 
@@ -558,6 +560,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                 "lowered program target attributes disagree with the runtime");
   if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())
     return fail(error, msg);
+  const bool hasProgramHeapRoots =
+      !(opts.flags & TsllvmLibrary) && emitProgramHeapRoots(*program);
   if (opts.cpu || opts.features) {
     for (llvm::Function &fn : *program) {
       if (fn.isDeclaration())
@@ -629,7 +633,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   llvm::internalizeModule(*mod, [&](const llvm::GlobalValue &gv) {
     if (library)
       return gv.getName().starts_with("tsllvm_c_");
-    return gv.getName() == entryName;
+    return gv.getName() == entryName ||
+           (separateRuntime && hasProgramHeapRoots &&
+            gv.getName() == ProgramHeapRoots);
   });
   if (featureFlag)
     specializeLinkFeatureLoads(*mod, *featureFlag, linkFeatures);
