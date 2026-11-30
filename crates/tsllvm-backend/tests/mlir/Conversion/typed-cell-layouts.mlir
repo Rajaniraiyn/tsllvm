@@ -1,5 +1,6 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=TYPED
 // RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s --check-prefix=BOXED
+// RUN: %tsllvm build %e2e/bindings/typed-cell-layouts.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SOURCE
 
 // TYPED-LABEL: llvm.func @entry(
 // TYPED: llvm.store {{.*}} : i32, !llvm.ptr
@@ -55,3 +56,9 @@ func.func @create() -> !dyn.value {
   %f = dyn.closure @entry, "", "", 0, false (%a, %b, %c, %d) : (!dyn.ref, !dyn.ref, !dyn.ref, !dyn.ref) -> !dyn.value
   return %f : !dyn.value
 }
+
+// SOURCE-LABEL: llvm.func @tsjs_cells_
+// SOURCE-COUNT-4: llvm.call @tsllvm_rt_cell_alloc(
+// SOURCE-LABEL: llvm.func @tsjs_mapped_
+// SOURCE-NOT: llvm.call @tsllvm_rt_cell_alloc(
+// SOURCE: llvm.call @tsllvm_rt_arguments_map
