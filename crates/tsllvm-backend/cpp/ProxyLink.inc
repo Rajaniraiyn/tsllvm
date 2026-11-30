@@ -51,6 +51,7 @@ static void specializeProxy(llvm::Module &module, bool enabled) {
   pb.registerFunctionAnalyses(fam);
   llvm::FunctionPassManager fpm;
   fpm.addPass(llvm::SCCPPass());
+  fpm.addPass(llvm::InstSimplifyPass());
   fpm.addPass(llvm::SimplifyCFGPass());
   for (auto *fn : changed)
     fpm.run(*fn, fam);
