@@ -21,6 +21,7 @@
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/Matchers.h"
+#include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
@@ -46,6 +47,8 @@ namespace {
 std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
 #include "SlotFacts.inc"
+
+#include "ScalarBindings.inc"
 
 /// Shared state for patterns: runtime declarations and interned strings.
 struct Runtime {
@@ -220,6 +223,8 @@ struct StringLowering : RtPattern<dyn::StringOp> {
   }
 };
 
+#include "ScalarLowering.inc"
+
 #include "GuardLowering.inc"
 
 struct BinaryLowering : RtPattern<dyn::BinaryOp> {
@@ -228,14 +233,6 @@ struct BinaryLowering : RtPattern<dyn::BinaryOp> {
                                 ConversionPatternRewriter &rw) const override {
     std::string fn =
         ("tsllvm_rt_binary_" + dyn::stringifyBinaryKind(op.getKind())).str();
-    if (op.getKind() == dyn::BinaryKind::Sub) {
-      SubtractionFacts proof = rt.bindingFacts.subtraction.lookup(op);
-      if (proof.numericOperands == 3) {
-        rw.replaceOp(op, lowerNumberSub(rw, op.getLoc(), adaptor.getLhs(),
-                                        adaptor.getRhs(), proof.bounded, rt));
-        return success();
-      }
-    }
     rw.replaceOp(op, rt.call(rw, op.getLoc(), fn, rt.i64(),
                              {adaptor.getLhs(), adaptor.getRhs()}));
     return success();
@@ -352,10 +349,6 @@ struct CheckInitLowering : RtPattern<dyn::CheckInitOp> {
   LogicalResult matchAndRewrite(dyn::CheckInitOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    if (rt.bindingFacts.initialized.contains(op)) {
-      rw.replaceOp(op, adaptor.getValue());
-      return success();
-    }
     auto messageAttr = op->getAttrOfType<StringAttr>("message");
     std::string message = messageAttr ? messageAttr.getValue().str()
                                       : "Cannot access '" + op.getName().str() +
@@ -416,11 +409,6 @@ struct IsExceptionLowering : RtPattern<dyn::IsExceptionOp> {
   LogicalResult matchAndRewrite(dyn::IsExceptionOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    if (rt.bindingFacts.initialized.contains(op)) {
-      rw.replaceOpWithNewOp<LLVM::ConstantOp>(op, rw.getI1Type(),
-                                              rw.getBoolAttr(false));
-      return success();
-    }
     Value token = rt.constI64(rw, loc, rt.immediate(TSV_IMM_EXCEPTION));
     rw.replaceOp(op, LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq,
                                           adaptor.getValue(), token));
@@ -506,9 +494,12 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
     prepareConsoleCalls(rt, foldConsole.getValue());
-    if (useSlotFacts.getValue() && failed(rt.bindingFacts.analyze(module))) {
-      signalPassFailure();
-      return;
+    if (useSlotFacts.getValue()) {
+      if (failed(rt.bindingFacts.analyze(module))) {
+        signalPassFailure();
+        return;
+      }
+      ScalarBindings(ctx, rt.bindingFacts).rewrite(module);
     }
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
@@ -526,7 +517,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         ReportExceptionLowering, CellLowering, ClosureLowering, CaptureLowering,
         CallLowering<dyn::CallOp>, CallLowering<dyn::InvokeOp>,
         CallLowering<dyn::ConstructOp>, ArgLowering>(converter, ctx, rt);
-    patterns.add<NumberPairLowering, NumberSubLowering>(converter, ctx, rt);
+    patterns.add<NumberPairLowering, NumberSubLowering, UnboxScalarLowering,
+                 BoxScalarLowering>(converter, ctx, rt);
     patterns.add<BigIntLowering>(converter, ctx, rt);
     patterns.add<BinaryFloat64SpanLowering,
                  BinaryFloat64AccessLowering<dyn::BinaryFloat64LoadOp>,

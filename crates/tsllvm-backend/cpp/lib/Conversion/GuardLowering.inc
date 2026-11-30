@@ -15,8 +15,10 @@ struct NumberPairLowering : RtPattern<dyn::NumberPairOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     Value lhs = adaptor.getLhs(), rhs = adaptor.getRhs();
-    unsigned numeric = rt.bindingFacts.subtraction.lookup(op).numericOperands;
-    if (numeric == 3) {
+    using Kind = ValueFacts::Kind;
+    bool lhsKnown = rt.bindingFacts.get(op, 0).is(Kind::Number);
+    bool rhsKnown = rt.bindingFacts.get(op, 1).is(Kind::Number);
+    if (lhsKnown && rhsKnown) {
       rw.replaceOpWithNewOp<LLVM::ConstantOp>(op, rw.getI1Type(),
                                               rw.getBoolAttr(true));
       return success();
@@ -30,9 +32,9 @@ struct NumberPairLowering : RtPattern<dyn::NumberPairOp> {
       return LLVM::ICmpOp::create(rw, loc, predicate, value, boundary)
           .getResult();
     };
-    if (numeric == 1)
+    if (lhsKnown)
       rw.replaceOp(op, isNumber(rhs));
-    else if (numeric == 2)
+    else if (rhsKnown)
       rw.replaceOp(op, isNumber(lhs));
     else {
       Value leftNum = isNumber(lhs);
@@ -43,43 +45,17 @@ struct NumberPairLowering : RtPattern<dyn::NumberPairOp> {
   }
 };
 
-// Shared by the guarded operation and generic subtraction whose operands
-// have been proved numeric.
-Value lowerNumberSub(OpBuilder &builder, Location loc, Value lhs, Value rhs,
-                     bool bounded, Runtime &rt) {
-  uint64_t offset = rt.useJscEncoding ? TSV_JSC_DOUBLE_OFFSET : 0;
-  Value doubleOffset;
-  if (offset)
-    doubleOffset = rt.constI64(builder, loc, offset);
-  auto unbox = [&](Value boxed) -> Value {
-    if (offset)
-      boxed = LLVM::SubOp::create(builder, loc, boxed, doubleOffset);
-    return LLVM::BitcastOp::create(builder, loc, builder.getF64Type(), boxed);
-  };
-  Value left = unbox(lhs);
-  Value right = unbox(rhs);
-  Value difference = LLVM::FSubOp::create(builder, loc, left, right);
-  Value boxed = LLVM::BitcastOp::create(builder, loc, rt.i64(), difference);
-  if (!bounded) {
-    Value isNan = LLVM::FCmpOp::create(builder, loc, LLVM::FCmpPredicate::uno,
-                                       difference, difference);
-    Value nan = rt.constI64(builder, loc, TSV_CANONICAL_NAN);
-    boxed = LLVM::SelectOp::create(builder, loc, isNan, nan, boxed);
-  }
-  if (offset)
-    boxed = LLVM::AddOp::create(builder, loc, boxed, doubleOffset);
-  return boxed;
-}
-
 struct NumberSubLowering : RtPattern<dyn::NumberSubOp> {
   using RtPattern<dyn::NumberSubOp>::rt;
   using RtPattern<dyn::NumberSubOp>::RtPattern;
 
   LogicalResult matchAndRewrite(dyn::NumberSubOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    bool bounded = rt.bindingFacts.subtraction.lookup(op).bounded;
-    rw.replaceOp(op, lowerNumberSub(rw, op.getLoc(), adaptor.getLhs(),
-                                    adaptor.getRhs(), bounded, rt));
+    Location loc = op.getLoc();
+    Value lhs = decodeNumber(rw, loc, adaptor.getLhs(), rt);
+    Value rhs = decodeNumber(rw, loc, adaptor.getRhs(), rt);
+    Value result = LLVM::FSubOp::create(rw, loc, lhs, rhs);
+    rw.replaceOp(op, encodeNumber(rw, loc, result, /*nonNaN=*/false, rt));
     return success();
   }
 };

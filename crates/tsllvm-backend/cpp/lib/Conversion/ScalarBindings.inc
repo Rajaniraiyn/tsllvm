@@ -1,0 +1,264 @@
+// Run after mem2reg and suspension splitting. Function signatures, aliased
+// storage and frame fields keep their existing ABI; only proven ordinary
+// values can enter native SSA.
+class ScalarBindings {
+public:
+  ScalarBindings(MLIRContext *ctx, const LoweringFacts &facts)
+      : builder(ctx), facts(facts) {}
+
+  void rewrite(ModuleOp module) {
+    module.walk([&](func::FuncOp fn) {
+      for (Block &block : fn.getBody()) {
+        if (block.isEntryBlock() ||
+            !llvm::all_of(block.getPredecessors(), [](Block *pred) {
+              return isa<cf::BranchOp, cf::CondBranchOp>(pred->getTerminator());
+            }))
+          continue;
+        for (BlockArgument arg : block.getArguments()) {
+          Type type = scalarType(facts.get(arg));
+          // Even a dead predecessor must provide a well-typed operand.
+          if (!type || !llvm::all_of(block.getUses(), [&](BlockOperand &edge) {
+                auto branch = cast<BranchOpInterface>(edge.getOwner());
+                auto operands =
+                    branch.getSuccessorOperands(edge.getOperandNumber());
+                return scalarType(facts.get(operands[arg.getArgNumber()])) ==
+                       type;
+              }))
+            continue;
+          builder.setInsertionPointToStart(&block);
+          auto placeholder =
+              dyn::UnboxScalarOp::create(builder, arg.getLoc(), type, arg);
+          arguments.push_back({arg, placeholder});
+          native.insert({arg, placeholder.getResult()});
+        }
+      }
+    });
+
+    SmallVector<Operation *> ops;
+    module.walk([&](Operation *op) { ops.push_back(op); });
+    for (Operation *op : ops)
+      rewriteOperation(op);
+
+    for (auto [arg, placeholder] : arguments) {
+      Block *block = arg.getOwner();
+      for (BlockOperand &edge : block->getUses()) {
+        auto branch = cast<BranchOpInterface>(edge.getOwner());
+        auto operands = branch.getSuccessorOperands(edge.getOperandNumber());
+        unsigned index = arg.getArgNumber();
+        builder.setInsertionPoint(branch);
+        Value value = unbox(operands[index], placeholder.getResult().getType());
+        operands.slice(index, 1).assign(value);
+      }
+    }
+
+    for (dyn::UnboxScalarOp unbox : pendingUnboxes) {
+      if (Value value = native.lookup(unbox.getValue())) {
+        unbox.getResult().replaceAllUsesWith(value);
+        unbox.erase();
+      }
+    }
+    for (auto [arg, placeholder] : arguments)
+      placeholder->dropAllReferences();
+    for (Operation *op : obsolete)
+      op->dropAllReferences();
+
+    for (auto [original, scalar] : native)
+      boxAtUses(original, scalar);
+    for (auto [arg, placeholder] : arguments) {
+      arg.setType(placeholder.getResult().getType());
+      placeholder.getResult().replaceAllUsesWith(arg);
+      placeholder.erase();
+    }
+    for (Operation *op : obsolete)
+      op->erase();
+    for (Operation *op : constants)
+      if (op->use_empty())
+        op->erase();
+  }
+
+private:
+  using Kind = ValueFacts::Kind;
+
+  void boxAtUses(Value original, Value scalar) {
+    if (isa_and_nonnull<dyn::NumberOp, dyn::BoolOp>(original.getDefiningOp()))
+      return;
+    // Share one box per consuming block. In particular, an escaping use
+    // after a loop must not normalize the loop-carried value on every trip.
+    llvm::MapVector<Block *, SmallVector<OpOperand *, 2>> users;
+    for (OpOperand &use : original.getUses())
+      users[use.getOwner()->getBlock()].push_back(&use);
+
+    auto nonNaN =
+        finite.contains(original) ? builder.getUnitAttr() : UnitAttr{};
+    for (auto &entry : users) {
+      auto &uses = entry.second;
+      auto first = std::min_element(
+          uses.begin(), uses.end(), [](OpOperand *a, OpOperand *b) {
+            return a->getOwner()->isBeforeInBlock(b->getOwner());
+          });
+      builder.setInsertionPoint((*first)->getOwner());
+      Value boxed = dyn::BoxScalarOp::create(
+          builder, original.getLoc(), original.getType(), scalar, nonNaN);
+      for (OpOperand *use : uses)
+        use->set(boxed);
+    }
+  }
+
+  Type scalarType(ValueFacts proof) {
+    if (proof.is(Kind::Number))
+      return builder.getF64Type();
+    if (proof.is(Kind::Boolean))
+      return builder.getI1Type();
+    return {};
+  }
+
+  Value unbox(Value value, Type type) {
+    if (Value scalar = native.lookup(value))
+      return scalar;
+    OpBuilder::InsertionGuard guard(builder);
+    Operation *op = value.getDefiningOp();
+    if (auto number = dyn_cast_or_null<dyn::NumberOp>(op);
+        number && type.isF64()) {
+      builder.setInsertionPoint(number);
+      Value scalar = arith::ConstantOp::create(builder, number.getLoc(),
+                                               number.getValueAttr());
+      native.insert({value, scalar});
+      constants.push_back(op);
+      return scalar;
+    }
+    if (auto boolean = dyn_cast_or_null<dyn::BoolOp>(op);
+        boolean && type.isInteger(1)) {
+      builder.setInsertionPoint(boolean);
+      Value scalar = arith::ConstantIntOp::create(builder, boolean.getLoc(),
+                                                  boolean.getValue(), 1);
+      native.insert({value, scalar});
+      constants.push_back(op);
+      return scalar;
+    }
+    auto unbox =
+        dyn::UnboxScalarOp::create(builder, value.getLoc(), type, value);
+    pendingUnboxes.push_back(unbox);
+    return unbox.getResult();
+  }
+
+  Value number(Value boxed) { return unbox(boxed, builder.getF64Type()); }
+
+  Value floatConstant(Location loc, double value) {
+    return arith::ConstantOp::create(builder, loc,
+                                     builder.getF64FloatAttr(value));
+  }
+
+  Value arithmetic(Location loc, BinaryKind kind, Value lhs, Value rhs) {
+    switch (kind) {
+    case BinaryKind::Add:
+      return arith::AddFOp::create(builder, loc, lhs, rhs);
+    case BinaryKind::Sub:
+      return arith::SubFOp::create(builder, loc, lhs, rhs);
+    case BinaryKind::Mul:
+      return arith::MulFOp::create(builder, loc, lhs, rhs);
+    case BinaryKind::Div:
+      return arith::DivFOp::create(builder, loc, lhs, rhs);
+    default:
+      llvm_unreachable("expected Number arithmetic");
+    }
+  }
+
+  void replaceScalar(Operation *op, Value scalar, bool nonNaN = false) {
+    Value original = op->getResult(0);
+    native.insert({original, scalar});
+    if (nonNaN)
+      finite.insert(original);
+    obsolete.push_back(op);
+  }
+
+  void replace(Operation *op, Value value) {
+    op->getResult(0).replaceAllUsesWith(value);
+    obsolete.push_back(op);
+  }
+
+  void rewriteOperation(Operation *op) {
+    builder.setInsertionPoint(op);
+    Location loc = op->getLoc();
+    if (auto check = dyn_cast<dyn::CheckInitOp>(op)) {
+      if (facts.get(check.getValue()).isOrdinary())
+        replace(op, check.getValue());
+      return;
+    }
+    if (auto check = dyn_cast<dyn::IsExceptionOp>(op)) {
+      if (facts.get(check.getValue()).isOrdinary())
+        replace(op, arith::ConstantIntOp::create(builder, loc, 0, 1));
+      return;
+    }
+    if (auto hint = dyn_cast<dyn::TypeHintOp>(op)) {
+      if (facts.get(hint.getValue()).isOrdinary())
+        replace(op, hint.getValue());
+      return;
+    }
+    if (auto truthy = dyn_cast<dyn::TruthyOp>(op)) {
+      auto proof = facts.get(truthy.getValue());
+      if (proof.is(Kind::Boolean))
+        replace(op, unbox(truthy.getValue(), builder.getI1Type()));
+      else if (proof.is(Kind::Number)) {
+        Value input = number(truthy.getValue());
+        Value zero = floatConstant(loc, 0.0);
+        replace(op, arith::CmpFOp::create(
+                        builder, loc, arith::CmpFPredicate::ONE, input, zero));
+      }
+      return;
+    }
+
+    if (auto unary = dyn_cast<dyn::UnaryOp>(op);
+        unary && nativeNumberUnary(unary.getKind()) &&
+        facts.get(unary.getOperand()).is(Kind::Number)) {
+      switch (unary.getKind()) {
+      case UnaryKind::Tonumeric:
+      case UnaryKind::Plus:
+        replace(op, unary.getOperand());
+        return;
+      case UnaryKind::Neg:
+        replaceScalar(op, arith::NegFOp::create(builder, loc,
+                                                number(unary.getOperand())));
+        return;
+      case UnaryKind::Inc:
+      case UnaryKind::Dec: {
+        Value input = number(unary.getOperand());
+        Value one = floatConstant(loc, 1.0);
+        replaceScalar(op, arithmetic(loc,
+                                     unary.getKind() == UnaryKind::Inc
+                                         ? BinaryKind::Add
+                                         : BinaryKind::Sub,
+                                     input, one));
+        return;
+      }
+      default:
+        llvm_unreachable("expected Number unary");
+      }
+    }
+
+    auto binary = dyn_cast<dyn::BinaryOp>(op);
+    if (!binary && !isa<dyn::NumberSubOp>(op))
+      return;
+    BinaryKind kind = binary ? binary.getKind() : BinaryKind::Sub;
+    auto comparison = numberComparison(kind);
+    Value left = op->getOperand(0), right = op->getOperand(1);
+    auto lhs = facts.get(left), rhs = facts.get(right);
+    if ((!comparison && !nativeNumberArithmetic(kind)) ||
+        !lhs.is(Kind::Number) || !rhs.is(Kind::Number))
+      return;
+    Value a = number(left), b = number(right);
+    if (comparison)
+      replaceScalar(op, arith::CmpFOp::create(builder, loc, *comparison, a, b));
+    else
+      replaceScalar(op, arithmetic(loc, kind, a, b),
+                    lhs.range && rhs.range && kind != BinaryKind::Div);
+  }
+
+  OpBuilder builder;
+  const LoweringFacts &facts;
+  llvm::MapVector<Value, Value> native;
+  llvm::DenseSet<Value> finite;
+  SmallVector<std::pair<BlockArgument, dyn::UnboxScalarOp>> arguments;
+  SmallVector<dyn::UnboxScalarOp> pendingUnboxes;
+  SmallVector<Operation *> obsolete;
+  SmallVector<Operation *> constants;
+};
