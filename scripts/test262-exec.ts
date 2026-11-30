@@ -166,7 +166,7 @@ try {
             await rename(built, executable);
           }
         }
-        if (result) return { id, ...result, compileMs, opt };
+        if (result) return { id, ...result, phase: "compile", compileMs, opt };
       } finally {
         await Promise.all([
           rm(input, { force: true }),
@@ -178,7 +178,7 @@ try {
     const start = timing && process.hrtime.bigint();
     const outcome = await run([executable], { ...runOptions, cwd: work, timeoutMs: 5_000 });
     if (timing && start !== undefined) timing.runNs = elapsedNs(start);
-    return { id, ...runtimeResult(outcome, meta), compileMs, opt };
+    return { id, ...runtimeResult(outcome, meta), phase: "runtime", compileMs, opt };
   }
 } finally {
   rmSync(work, { recursive: true, force: true });
