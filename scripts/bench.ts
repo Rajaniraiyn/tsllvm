@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Measure startup-inclusive wall time in fresh processes, one at a time.
-// usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH] [--cc PATH]
+// usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH] [--cc PATH] [--baseline-pipeline PIPELINE]
 
 import { existsSync, globSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
@@ -14,6 +14,7 @@ const { values: opts } = parseArgs({
     filter: { type: "string", default: "*.js" },
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     cc: { type: "string", default: process.env.CC || "cc" },
+    "baseline-pipeline": { type: "string" },
   },
 });
 const runs = Number(opts.runs);
@@ -27,7 +28,10 @@ const hintModes = ["nanbox+hints", "jsc+hints"] as const;
 const baseModes = [...encodings, "node", "node --jitless"] as const;
 const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
 const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as const;
-type NativeMode = (typeof encodings | typeof hintModes | typeof projectionOffModes)[number];
+const baselineModes = ["nanbox+baseline", "jsc+baseline"] as const;
+const comparisonModes = ["nanbox+comparison", "jsc+comparison"] as const;
+const baselinePipeline = opts["baseline-pipeline"];
+type NativeMode = (typeof encodings | typeof hintModes | typeof projectionOffModes | typeof baselineModes | typeof comparisonModes)[number];
 type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes)[number] | "c";
 const env = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
@@ -78,6 +82,10 @@ async function benchmark(file: string, index: number) {
       throw new Error(`${file}: expected a stable own-data proof in the benchmark`);
   }
   if (existsSync(cSource)) modes.push("c");
+  if (baselinePipeline) {
+    modes.push(...baselineModes, ...comparisonModes);
+    nativeModes.push(...baselineModes, ...comparisonModes);
+  }
   const builds = [];
   const commands = new Map<Mode, string[]>([
     ["node", node],
@@ -96,6 +104,8 @@ async function benchmark(file: string, index: number) {
     }
     const cmd = [compiler, "build", source, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`];
     if (mode.endsWith("+projection-off")) cmd.push("-C", "stable-own-data=off");
+    if (baselinePipeline && mode.endsWith("+baseline")) cmd.push("--pipeline", baselinePipeline);
+    if (mode.endsWith("+baseline") || mode.endsWith("+comparison")) cmd.push("-C", "keep-builtins=all");
     const { ms: compileMs } = await measure(
       cmd,
       180_000,
@@ -151,7 +161,7 @@ const host = { platform: platform(), release: release(), arch: arch(), cpu: cpus
 const cCompiler = results.some(({ timings }) => timings.some(({ mode }) => mode === "c"))
   ? (await measure([opts.cc!, "--version"], 10_000)).stdout.toString().split("\n")[0]
   : undefined;
-const report = { runs, node: process.version, cCompiler, host, revision: process.env.GITHUB_SHA, optimization: "O2", results };
+const report = { runs, node: process.version, cCompiler, host, revision: process.env.GITHUB_SHA, optimization: "O2", baselinePipeline, results };
 const fmt = (ms: number) => ms.toFixed(2);
 const formatTiming = ({ medianMs, minMs, stddevMs }: ReturnType<typeof stats>) =>
   [medianMs, minMs, stddevMs].map(fmt).join(" / ");
@@ -172,6 +182,21 @@ const markdown = [
     const sizes = encodings.map((encoding) => formatBuild(builds.find((build) => build.mode === encoding)!));
     return `| ${[name, ...times, ...sizes].join(" | ")} |`;
   }),
+  ...(baselinePipeline ? [
+    "",
+    `Baseline pipeline: \`${baselinePipeline}\``,
+    "Both pipelines in this comparison keep all built-ins. The table above uses ordinary release pruning.",
+    "",
+    "| Benchmark | Encoding | Baseline (ms) | Default (ms) | Baseline build (ms / bytes) | Default build (ms / bytes) |",
+    "| --- | --- | ---: | ---: | ---: | ---: |",
+    ...results.flatMap(({ name, timings, builds }) => encodings.map((encoding, i) => {
+      const baseline = baselineModes[i]!;
+      const comparison = comparisonModes[i]!;
+      const timing = (mode: NativeMode) => formatTiming(timings.find((sample) => sample.mode === mode)!);
+      const build = (mode: NativeMode) => formatBuild(builds.find((sample) => sample.mode === mode)!);
+      return `| ${[name, encoding, timing(baseline), timing(comparison), build(baseline), build(comparison)].join(" | ")} |`;
+    })),
+  ] : []),
   ...results.flatMap(({ name, timings, builds }) => {
     const hinted = timings.filter(({ mode }) => mode.endsWith("+hints"));
     return hinted.length ? [
