@@ -15,10 +15,10 @@ static tsv reject_dynamic_function(const tsv *args, uint64_t count) {
 }
 
 static tsv dynamic_function_prototype(tsv self, tsv new_target, size_t offset,
-                                      void (*initialize)(void)) {
+                                      const tsv *primary, void (*initialize)(void)) {
   if (new_target == TSV_UNDEFINED)
     new_target = self;
-  return prototype_from_constructor(new_target, offset, initialize);
+  return prototype_from_constructor(new_target, offset, primary, initialize);
 }
 
 static tsv dynamic_function(tsv self, tsv receiver, const tsv *args,
@@ -30,7 +30,7 @@ static tsv dynamic_function(tsv self, tsv receiver, const tsv *args,
   tsv prototype =
       dynamic_function_prototype(self, new_target,
                                  offsetof(tsrealm, state_function_prototype),
-                                 init_intrinsics);
+                                 &primary_function_prototype, init_intrinsics);
   if (prototype == TSV_EXCEPTION)
     return prototype;
   tsv fn = tsllvm_rt_closure(empty_function, from_str(ascii("anonymous")),

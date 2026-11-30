@@ -518,6 +518,8 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
 static tsv bound_target(tsv function);
 
 static tsrealm *get_function_realm(tsv function) {
+  if (!RT_LINKED(TSLLVM_LINK_REALMS) && !RT_LINKED(TSLLVM_LINK_PROXY))
+    return &primary_realm;
   while (is_function(function)) {
     if (is_proxy(function)) {
       function = *proxy_target_slot(function);
@@ -536,28 +538,29 @@ static tsrealm *get_function_realm(tsv function) {
   return current_realm();
 }
 
-static tsv realm_prototype(tsv constructor, size_t offset,
-                           void (*initialize)(void)) {
+static tsv prototype_from_constructor(tsv constructor, size_t offset,
+                                      const tsv *primary,
+                                      void (*initialize)(void)) {
+  tsv prototype = get_property(constructor, key_prototype());
+  if (is_object(prototype) || prototype == TSV_EXCEPTION)
+    return prototype;
   tsrealm *realm = get_function_realm(constructor);
   if (!realm)
     return TSV_EXCEPTION;
   tsrealm *saved = enter_realm(realm);
   initialize();
   leave_realm(saved);
-  return *(tsv *)((char *)realm + offset);
+  return realm == &primary_realm ? *primary : *(tsv *)((char *)realm + offset);
 }
 
-static tsv prototype_from_constructor(tsv constructor, size_t offset,
-                                      void (*initialize)(void)) {
-  tsv prototype = get_property(constructor, key_prototype());
-  if (is_object(prototype) || prototype == TSV_EXCEPTION)
-    return prototype;
-  return realm_prototype(constructor, offset, initialize);
-}
-
+#define LAZY_CONSTRUCTOR_PROTOTYPE(constructor, prototype, initialize)         \
+  prototype_from_constructor(constructor,                                      \
+                             offsetof(tsrealm, state_##prototype),             \
+                             &primary_##prototype, initialize)
 #define CONSTRUCTOR_PROTOTYPE(constructor, prototype)                          \
-  prototype_from_constructor(                                                  \
-      constructor, offsetof(tsrealm, state_##prototype), init_intrinsics)
+  prototype_from_constructor(constructor,                                      \
+                             offsetof(tsrealm, state_##prototype),             \
+                             &primary_##prototype, init_intrinsics)
 
 static tsv function_tostring(tsv self, tsv receiver, const tsv *args,
                              uint64_t n,

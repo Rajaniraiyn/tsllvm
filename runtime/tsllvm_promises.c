@@ -202,8 +202,8 @@ PROMISE_NATIVE(promise_construct) {
     return PROPERTY_ERROR(ascii("Promise resolver "),
                           promise_receiver_description(executor),
                           ascii(" is not a function"));
-  tsv prototype = prototype_from_constructor(
-      new_target, offsetof(tsrealm, state_promise_prototype), init_promise);
+  tsv prototype =
+      LAZY_CONSTRUCTOR_PROTOTYPE(new_target, promise_prototype, init_promise);
   if (prototype == TSV_EXCEPTION)
     return prototype;
   tspromise *promise = new_promise(prototype);

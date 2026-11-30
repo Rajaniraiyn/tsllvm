@@ -640,13 +640,15 @@ static tsv typed_array_construct(const tsv *args, uint64_t n, tsv new_target,
     if (!binary_index_valid(size))
       return binary_range_value("Invalid typed array length: ", input, NULL);
     uint64_t count = (uint64_t)size;
-    tsv proto = prototype_from_constructor(new_target, prototype_offset,
-                                           init_intrinsics);
+    tsv proto = prototype_from_constructor(
+        new_target, prototype_offset, &primary_binary_array_prototypes[type],
+        init_intrinsics);
     return proto == TSV_EXCEPTION ? proto
                                   : typed_array_allocate(proto, type, count);
   }
-  tsv proto =
-      prototype_from_constructor(new_target, prototype_offset, init_intrinsics);
+  tsv proto = prototype_from_constructor(new_target, prototype_offset,
+                                         &primary_binary_array_prototypes[type],
+                                         init_intrinsics);
   if (proto == TSV_EXCEPTION)
     return proto;
   if (binary_brand(input, TSV_HEAP_BUFFER))
