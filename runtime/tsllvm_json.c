@@ -4,38 +4,16 @@ STATIC_STR(json_source_key, "source")
 STATIC_STR(json_to_json_key, "toJSON")
 STATIC_STR(json_raw_key, "rawJSON")
 
-enum { JSON_STRING_LIMIT = (1u << 29) - 24 };
-
-typedef struct {
-  uint16_t *units;
-  size_t length, capacity;
-} json_buffer;
-
-static void json_write(json_buffer *buffer, const uint16_t *units, size_t n) {
-  if (!n)
-    return;
-  size_t length = buffer->length + n;
-  if (length > JSON_STRING_LIMIT) {
-    buffer->length = JSON_STRING_LIMIT + 1;
-    return;
-  }
-  if (length > buffer->capacity) {
-    size_t capacity = buffer->capacity ? buffer->capacity * 2 : 64;
-    if (capacity > JSON_STRING_LIMIT)
-      capacity = JSON_STRING_LIMIT;
-    buffer->capacity = length > capacity ? length : capacity;
-    buffer->units =
-        xrealloc(buffer->units, buffer->capacity * sizeof *buffer->units);
-  }
-  memcpy(buffer->units + buffer->length, units, n * sizeof *units);
-  buffer->length = length;
+static void json_write(tsstr_builder *buffer, const uint16_t *units, size_t n) {
+  if (!str_builder_append(buffer, units, n, 64))
+    buffer->length = STRING_LENGTH_LIMIT + 1;
 }
 
-static void json_unit(json_buffer *buffer, uint16_t unit) {
+static void json_unit(tsstr_builder *buffer, uint16_t unit) {
   json_write(buffer, &unit, 1);
 }
 
-static void json_ascii(json_buffer *buffer, const char *text) {
+static void json_ascii(tsstr_builder *buffer, const char *text) {
   for (; *text; text++)
     json_unit(buffer, (uint8_t)*text);
 }
@@ -47,9 +25,9 @@ static tsstr *json_string(const uint16_t *units, uint32_t count) {
   return result;
 }
 
-static tsv json_finish(json_buffer *buffer) {
+static tsv json_finish(tsstr_builder *buffer) {
   tsv result = TSV_EXCEPTION;
-  if (buffer->length <= JSON_STRING_LIMIT)
+  if (buffer->length <= STRING_LENGTH_LIMIT)
     result = from_str(json_string(buffer->units, (uint32_t)buffer->length));
   else
     tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
@@ -58,7 +36,7 @@ static tsv json_finish(json_buffer *buffer) {
   return result;
 }
 
-static void json_error(unsigned kind, json_buffer *buffer) {
+static void json_error(unsigned kind, tsstr_builder *buffer) {
   tsv message = json_finish(buffer);
   if (message != TSV_EXCEPTION) {
     tsllvm_rt_error_constructor(kind);
@@ -147,7 +125,7 @@ static void json_unexpected(json_parser *parser) {
     json_position_error(parser, "Unexpected number in JSON");
     return;
   }
-  json_buffer message = {0};
+  tsstr_builder message = {0};
   if (!str_eq(text, ascii("undefined")) && !str_eq(text, ascii("NaN")) &&
       !str_eq(text, ascii("Infinity")) &&
       !str_eq(text, ascii("[object Object]"))) {
@@ -215,7 +193,7 @@ static tsstr *json_read_string(json_parser *parser) {
     parser->at = (uint32_t)(p - units + 1);
     return json_string(start, (uint32_t)(p - start));
   }
-  json_buffer decoded = {0};
+  tsstr_builder decoded = {0};
   for (;;) {
     json_write(&decoded, start, (size_t)(p - start));
     parser->at = (uint32_t)(p - units);

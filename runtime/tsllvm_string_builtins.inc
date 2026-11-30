@@ -1,7 +1,5 @@
 // Included by tsllvm_core_builtins.inc.
 
-#define MAX_STRING_LENGTH ((1u << 29) - 24)
-
 static tsstr *string_receiver(tsv self, tsv receiver) {
   if (nullish(receiver)) {
     tsstr *method = as_str(as_function(self)->name);
@@ -213,7 +211,7 @@ static tsv string_repeat(tsv self, tsv receiver, const tsv *args, uint64_t n,
     return range_error(message);
   }
   double length = count * str->len;
-  if (length > MAX_STRING_LENGTH)
+  if (length > STRING_LENGTH_LIMIT)
     return range_error("Invalid string length");
   if (!length)
     return from_str(empty_string());
@@ -237,7 +235,7 @@ static tsv string_pad(tsv self, tsv receiver, const tsv *args, uint64_t n,
     return TSV_EXCEPTION;
   if (!padding->len)
     return from_str(str);
-  if (length > MAX_STRING_LENGTH)
+  if (length > STRING_LENGTH_LIMIT)
     return range_error("Invalid string length");
   tsstr *out = str_alloc((uint32_t)length);
   uint32_t missing = out->len - str->len;
@@ -383,7 +381,7 @@ static tsv string_case(tsv self, tsv receiver, bool upper) {
   if (!str)
     return TSV_EXCEPTION;
   uint64_t length = map_string_case(str, NULL, upper);
-  if (length > MAX_STRING_LENGTH)
+  if (length > STRING_LENGTH_LIMIT)
     return range_error("Invalid string length");
   tsstr *out = str_alloc((uint32_t)length);
   map_string_case(str, out, upper);

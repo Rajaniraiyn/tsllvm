@@ -83,3 +83,7 @@ function replace(key, value) {
   return value;
 }
 console.log(JSON.stringify({map, set}, replace));
+
+const longReplacement = "😀\ud800\n".repeat(40);
+const replaced = "xa".replace(/a/, longReplacement);
+console.log(replaced.length, JSON.parse(JSON.stringify(replaced)) === replaced);

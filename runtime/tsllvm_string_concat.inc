@@ -1,6 +1,31 @@
 // V8's String::kMaxLength on 64-bit targets.
 #define STRING_LENGTH_LIMIT ((1u << 29) - 24)
 
+typedef struct {
+  uint16_t *units;
+  size_t length, capacity;
+} tsstr_builder;
+
+static inline bool str_builder_append(tsstr_builder *out, const uint16_t *units,
+                                      size_t count, size_t initial_capacity) {
+  if (!count)
+    return true;
+  if (out->length >= STRING_LENGTH_LIMIT ||
+      count > STRING_LENGTH_LIMIT - out->length)
+    return false;
+  size_t length = out->length + count;
+  if (length > out->capacity) {
+    size_t capacity = out->capacity ? out->capacity * 2 : initial_capacity;
+    capacity = capacity < length ? length : capacity;
+    out->capacity =
+        capacity > STRING_LENGTH_LIMIT ? STRING_LENGTH_LIMIT : capacity;
+    out->units = xrealloc(out->units, out->capacity * sizeof *out->units);
+  }
+  memcpy(out->units + out->length, units, count * sizeof *out->units);
+  out->length = length;
+  return true;
+}
+
 struct tsstr_buffer {
   uint32_t used;
   uint32_t capacity;

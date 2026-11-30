@@ -417,39 +417,20 @@ static tsv rx_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
                                 from_str(string_slice(input, end, input->len)));
 }
 
-typedef struct {
-  uint16_t *units;
-  uint32_t length, capacity;
-} rx_string_builder;
-
-static bool rx_append_range(rx_string_builder *out, const tsstr *source,
+static bool rx_append_range(tsstr_builder *out, const tsstr *source,
                             uint32_t start, uint32_t end) {
-  uint32_t count = end - start;
-  if (!count)
+  if (start == end ||
+      str_builder_append(out, source->units + start, end - start, 32))
     return true;
-  if (count > MAX_STRING_LENGTH - out->length) {
-    range_error("Invalid string length");
-    return false;
-  }
-  uint32_t need = out->length + count;
-  if (need > out->capacity) {
-    uint32_t capacity = out->capacity ? out->capacity * 2 : 32;
-    out->capacity = capacity < need ? need : capacity;
-    if (out->capacity > MAX_STRING_LENGTH)
-      out->capacity = MAX_STRING_LENGTH;
-    out->units = xrealloc(out->units, out->capacity * sizeof *out->units);
-  }
-  memcpy(out->units + out->length, source->units + start,
-         count * sizeof *out->units);
-  out->length = need;
-  return true;
+  range_error("Invalid string length");
+  return false;
 }
 
-static bool rx_append(rx_string_builder *out, const tsstr *value) {
+static bool rx_append(tsstr_builder *out, const tsstr *value) {
   return rx_append_range(out, value, 0, value->len);
 }
 
-static tsv rx_finish_string(rx_string_builder *out, bool success) {
+static tsv rx_finish_string(tsstr_builder *out, bool success) {
   tsv result = TSV_EXCEPTION;
   if (success) {
     tsstr *text = out->length ? str_alloc(out->length) : empty_string();
@@ -463,7 +444,7 @@ static tsv rx_finish_string(rx_string_builder *out, bool success) {
 
 static bool rx_is_digit(uint16_t unit) { return unit >= '0' && unit <= '9'; }
 
-static bool rx_substitution(rx_string_builder *out, tsstr *replacement,
+static bool rx_substitution(tsstr_builder *out, tsstr *replacement,
                             tsstr *matched, tsstr *input, uint32_t position,
                             const tsv *captures, uint64_t count, tsv groups) {
   uint32_t start = 0;
@@ -530,10 +511,9 @@ static bool rx_substitution(rx_string_builder *out, tsstr *replacement,
   return rx_append_range(out, replacement, start, replacement->len);
 }
 
-static bool rx_replacement(rx_string_builder *out, tsv replacer,
-                           tsstr *replacement, tsstr *input, tsv match,
-                           tsstr *literal, uint32_t position,
-                           uint32_t *source_position) {
+static bool rx_replacement(tsstr_builder *out, tsv replacer, tsstr *replacement,
+                           tsstr *input, tsv match, tsstr *literal,
+                           uint32_t position, uint32_t *source_position) {
   uint64_t count = 0;
   tsstr *matched = literal;
   if (!literal) {
@@ -586,8 +566,8 @@ static bool rx_replacement(rx_string_builder *out, tsv replacer,
         goto cleanup;
     }
     // Even an overlapping custom result can observe named capture getters.
-    rx_string_builder ignored = {0};
-    rx_string_builder *target = position < *source_position ? &ignored : out;
+    tsstr_builder ignored = {0};
+    tsstr_builder *target = position < *source_position ? &ignored : out;
     success = (target == &ignored ||
                rx_append_range(out, input, *source_position, position)) &&
               rx_substitution(target, replacement, matched, input, position,
@@ -651,7 +631,7 @@ static tsv rx_replace(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (!length) {
     status = from_str(input);
   } else {
-    rx_string_builder out = {0};
+    tsstr_builder out = {0};
     uint32_t position = 0;
     bool success = true;
     for (size_t i = 0; success && i < length; i++)
@@ -795,7 +775,7 @@ static tsv string_replace_impl(tsv self, tsv receiver, const tsv *args,
   if (!replacement && !is_function(replacer))
     return TSV_EXCEPTION;
   uint32_t position = 0;
-  rx_string_builder out = {0};
+  tsstr_builder out = {0};
   bool success = true;
   if (needle->len <= input->len) {
     uint32_t step = needle->len ? needle->len : 1;

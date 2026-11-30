@@ -27,3 +27,7 @@ func.func @json_stringify_record(%key: !dyn.value, %value: !dyn.value) -> !dyn.v
   %result = dyn.intrinsic.call 79 (%key, %value)
   return %result : !dyn.value
 }
+
+// RUN: %tsllvm build %e2e/json/json-callbacks.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=BUILDER
+// BUILDER-DAG: llvm.call @tsllvm_rt_builtin_JSON_stringify
+// BUILDER-DAG: llvm.call @tsllvm_rt_builtin_JSON_parse
