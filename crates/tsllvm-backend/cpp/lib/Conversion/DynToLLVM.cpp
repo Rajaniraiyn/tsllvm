@@ -463,6 +463,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "BindingLowering.inc"
 #include "ClassLowering.inc"
 #include "ClosureLowering.inc"
+#include "FfiLowering.inc"
 #include "NativeStorageLowering.inc"
 #include "ObjectLowering.inc"
 #include "StableOwnData.inc"
@@ -564,6 +565,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  StringRefPredicateLowering<dyn::StringRefEqualOp>>(converter,
                                                                     ctx, rt);
     patterns.add<BigIntLowering>(converter, ctx, rt);
+    patterns.add<FfiOpenLowering>(converter, ctx, rt);
     patterns.add<BinaryFloat64SpanLowering,
                  BinaryFloat64AccessLowering<dyn::BinaryFloat64LoadOp>,
                  BinaryFloat64AccessLowering<dyn::BinaryFloat64StoreOp>>(

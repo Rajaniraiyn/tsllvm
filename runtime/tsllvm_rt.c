@@ -86,7 +86,8 @@ RT_INLINE bool is_plain_object(tsv v) {
          is_heap_kind(v, TSV_HEAP_TYPED_ARRAY) ||
          is_heap_kind(v, TSV_HEAP_DATE) ||
          is_heap_kind(v, TSV_HEAP_ASYNC_GENERATOR) ||
-         is_heap_kind(v, TSV_HEAP_PROMISE) || is_heap_kind(v, TSV_HEAP_TIMER);
+         is_heap_kind(v, TSV_HEAP_PROMISE) || is_heap_kind(v, TSV_HEAP_TIMER) ||
+         is_heap_kind(v, TSV_HEAP_FFI_LIBRARY);
 #else
   return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_OBJECT;
 #endif
@@ -1235,6 +1236,7 @@ RT_NORETURN void tsllvm_rt_report_exception(void);
 #include "tsllvm_dynamic_import.c"
 #include "tsllvm_async_host.c"
 #include "tsllvm_ffi_memory.c"
+#include "tsllvm_ffi_calls.c"
 #include "tsllvm_builtin_modules.c"
 // clang-format on
 #endif

@@ -383,6 +383,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(self.op(builtin.access(0)))
             }
             LinkedBinding::BuiltinExport(id, slot) => {
+                if self.ffi_dlopen_binding(binding) {
+                    return unsupported(span, "node:ffi dlopen used as a value");
+                }
                 let linked = self.m.linked.expect("linked built-in binding");
                 let builtin = linked.graph.builtin_descriptor(*id);
                 let value = self.op(builtin.access(*slot));
