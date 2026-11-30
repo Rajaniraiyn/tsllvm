@@ -1,0 +1,14 @@
+// Private matcher helpers in ORC ABI order. The character-set helper has
+// its own operand types in dyn.
+REGEXP_STEP(get)
+REGEXP_STEP(set)
+REGEXP_STEP(clear)
+REGEXP_STEP(depth)
+REGEXP_STEP(truncate)
+REGEXP_STEP(push)
+REGEXP_STEP(pop)
+REGEXP_STEP(visit)
+REGEXP_STEP(read)
+REGEXP_CHARACTER(character)
+REGEXP_STEP(assert)
+REGEXP_STEP(reference)
