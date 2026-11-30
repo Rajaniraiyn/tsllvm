@@ -104,7 +104,8 @@ fn rejects_incompatible_lowered_intrinsic_abi() {
 fn multiple_artifacts_share_one_build_and_execute_like_node() {
     let test = Test::new();
     let result = checked(test.build(&[
-        "--emit=dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe",
+        "--emit=tokens,ast,dyn,mlir-llvm,llvm-ir,bc,asm,obj,exe",
+        "--print=size",
         "-o",
         "artifact",
         "--keep-temps",
@@ -122,6 +123,24 @@ fn multiple_artifacts_share_one_build_and_execute_like_node() {
         .unwrap();
 
     let text = |name| fs::read_to_string(test.path(name)).unwrap();
+    let tokens: serde_json::Value = serde_json::from_str(&text("artifact.tokens.json")).unwrap();
+    assert!(
+        tokens
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|token| token["text"] == "console")
+    );
+    let ast: serde_json::Value = serde_json::from_str(&text("artifact.ast.json")).unwrap();
+    assert_eq!(ast["type"], "Program");
+    for file in ["artifact.tokens.json", "artifact.ast.json", "artifact.exe"] {
+        let bytes = fs::metadata(test.path(file)).unwrap().len();
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line == format!("tsllvm-size: {bytes} bytes {file}"))
+        );
+    }
     assert!(text("artifact.mlir").contains("dyn."));
     assert!(text("artifact.llvm.mlir").contains("llvm.func @tsjs_main"));
     let ir = text("artifact.ll");

@@ -148,12 +148,11 @@ fn parse(args: Args<'_>) -> Result<Invocation<'_>, String> {
             Flag::FfiLink => opts.link.ffi_paths.push(value.into()),
             Flag::LinkArg => opts.link.inputs.push(value.into()),
             Flag::XLinker => opts.link.inputs.extend(["-Xlinker".into(), value.into()]),
-            Flag::Print => {
-                if value != "passes" {
-                    return Err("--print supports only passes".into());
-                }
-                opts.codegen.print_passes = true;
-            }
+            Flag::Print => match value {
+                "passes" => opts.codegen.print_passes = true,
+                "size" => opts.print_size = true,
+                _ => return Err(format!("unknown report: {value}; expected passes or size")),
+            },
             Flag::TimePhases => time_phases = true,
             Flag::TimePasses => opts.codegen.time_passes = true,
             Flag::Verbose => opts.codegen.verbose = true,

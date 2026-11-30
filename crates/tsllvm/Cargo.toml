@@ -22,7 +22,7 @@ backend = ["dep:tsllvm-backend", "dep:sha2"]
 tsllvm-backend = { path = "../tsllvm-backend", optional = true }
 tsllvm-regexp = { path = "../tsllvm-regexp" }
 oxc_allocator.workspace = true
-oxc_ast.workspace = true
+oxc_ast = { workspace = true, features = ["serialize"] }
 oxc_ast_visit = "0.160.0"
 oxc_parser.workspace = true
 oxc_semantic.workspace = true

@@ -7,6 +7,8 @@ pub mod driver;
 mod hints;
 mod intrinsic_registry;
 mod modules;
+#[cfg(any(feature = "backend", test))]
+mod source_inspection;
 
 use diagnostics::LineIndex;
 use oxc_allocator::Allocator;
@@ -57,14 +59,18 @@ fn parse<'a>(
 }
 
 fn parse_as<'a>(allocator: &'a Allocator, text: &'a str, kind: SourceType) -> ParserReturn<'a> {
-    let options = ParseOptions {
-        // Validate RegExp literal patterns and flags (early errors, ECMA-262 22.2.1.1).
-        parse_regular_expression: true,
-        ..ParseOptions::default()
-    };
+    let options = parse_options();
     Parser::new(allocator, text, kind)
         .with_options(options)
         .parse()
+}
+
+fn parse_options() -> ParseOptions {
+    ParseOptions {
+        // Validate RegExp literal patterns and flags (early errors, ECMA-262 22.2.1.1).
+        parse_regular_expression: true,
+        ..ParseOptions::default()
+    }
 }
 
 fn analyze<'a>(parsed: &'a ParserReturn<'a>) -> SemanticBuilderReturn<'a> {
@@ -158,44 +164,48 @@ fn compile_to_mlir_impl(
 ) -> Result<String, Vec<String>> {
     let allocator = Allocator::default();
     let parsed = parse_as(&allocator, source, goal);
-    let lines = std::cell::OnceCell::new();
-    let at = |offset: u32, code: &str, msg: &str| {
-        lines
-            .get_or_init(|| LineIndex::new(source))
-            .render(path, offset as usize, code, msg)
-    };
-    let mut errors: Vec<String> = parsed
-        .diagnostics
-        .iter()
-        .map(|e| {
-            at(
-                e.labels.first().map_or(0, |l| l.offset()),
-                "TSL1001",
-                &e.to_string(),
-            )
-        })
-        .collect();
-    if parsed.fatal_error || !errors.is_empty() {
-        return Err(errors);
-    }
-    let semantic = analyze(&parsed);
-    errors.extend(semantic.diagnostics.iter().map(|e| {
-        at(
-            e.labels.first().map_or(0, |l| l.offset()),
-            "TSL1001",
-            &e.to_string(),
-        )
-    }));
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-    let scoping = semantic.semantic.scoping();
+    let semantic = validate_parsed(path, source, &parsed)?;
     codegen::emit_module_with_hints(
         &parsed.program,
-        scoping,
+        semantic.semantic.scoping(),
         hints::Hints::Off,
         test262_host,
         None,
     )
-    .map_err(|e| vec![at(e.span.start, "TSL1002", &e.message)])
+    .map_err(|e| {
+        vec![LineIndex::new(source).render(path, e.span.start as usize, "TSL1002", &e.message)]
+    })
+}
+
+fn validate_parsed<'a>(
+    path: &Path,
+    source: &str,
+    parsed: &'a ParserReturn<'a>,
+) -> Result<SemanticBuilderReturn<'a>, Vec<String>> {
+    let lines = std::cell::OnceCell::new();
+    let at = |offset: u32, msg: &str| {
+        lines
+            .get_or_init(|| LineIndex::new(source))
+            .render(path, offset as usize, "TSL1001", msg)
+    };
+    let mut errors: Vec<String> = parsed
+        .diagnostics
+        .iter()
+        .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string()))
+        .collect();
+    if parsed.fatal_error || !errors.is_empty() {
+        return Err(errors);
+    }
+    let semantic = analyze(parsed);
+    errors.extend(
+        semantic
+            .diagnostics
+            .iter()
+            .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string())),
+    );
+    if errors.is_empty() {
+        Ok(semantic)
+    } else {
+        Err(errors)
+    }
 }

@@ -21,14 +21,17 @@ tsllvm check src/main.ts                              # (now) resolve modules an
 |---|---|
 | `--kind exe\|object` | **(now)** default artifact when `--emit` is omitted. The default kind is `exe`. `obj` is an alias for `object`. |
 | `--kind staticlib\|cdylib` | requires C exports (see FFI) |
-| `--emit=dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe` | **(now)** write any combination of stages. AST emission is planned. |
+| `--emit=tokens,ast,dyn,mlir-llvm,llvm-ir,bc,asm,obj,exe` | **(now)** write any combination of stages. `llvm-bc` and `object` are aliases for `bc` and `obj`. |
 | `--keep-temps DIR` | **(now)** save completed stages under a private directory created inside `DIR`. The driver prints the path and retains it after failure. |
 | `-v` | **(now)** show build stages, runtime compilation and the link command on stderr |
 
 With one emission, `-o` gives the exact filename. With multiple emissions it
 gives a base path. When `-o` is omitted the base is the input stem in the current
-directory. The suffixes are `.mlir`, `.llvm.mlir`, `.ll`, `.bc`, `.s`, `.o` and
-`.exe`, respectively. `-o -` writes a single non-executable artifact to stdout.
+directory. The suffixes are `.tokens.json`, `.ast.json`, `.mlir`, `.llvm.mlir`,
+`.ll`, `.bc`, `.s`, `.o` and `.exe`, respectively. The source views include
+UTF-8 byte offsets. The AST uses ESTree with TypeScript extensions when applicable.
+A build that requests only source views checks the entry file and stops before
+module resolution or code generation. `-o -` writes a single non-executable artifact to stdout.
 For example, `tsllvm build hello.js --emit=llvm-ir,exe -o app` writes `app.ll` and
 `app.exe`. LLVM IR and bitcode include the linked, optimized runtime. Request
 `--emit=mlir-llvm` for the result of MLIR lowering alone.
@@ -63,6 +66,7 @@ with `source <(tsllvm completions bash)` in Bash or
 | `-C stable-own-data=on\|off` | **(now)** reuse dominating snapshots of fixed own data properties on nonextensible ordinary objects. Defaults to `on`. |
 | `-C relocation-model=pic\|static`, `-C code-model=…` | **(now)** target-specific code generation |
 | `--print=passes` | **(now)** list the MLIR and LLVM optimization pipelines reached by the build on stderr |
+| `--print=size` | **(now)** report the size in bytes of each published artifact on stderr |
 | `--time-passes` | **(now)** report MLIR and LLVM pass timings |
 | `--print=ir-stats\|layout`, `--remarks=inline,…` | further introspection and optimizer remarks |
 

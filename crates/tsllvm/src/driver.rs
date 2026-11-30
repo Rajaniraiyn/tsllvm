@@ -57,6 +57,8 @@ impl Drop for Scratch {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Emit {
+    Tokens,
+    Ast,
     Dyn,
     MlirLlvm,
     LlvmIr,
@@ -69,12 +71,14 @@ pub enum Emit {
 impl Emit {
     pub fn parse(name: &str) -> Result<Self, String> {
         match name {
+            "tokens" => Ok(Self::Tokens),
+            "ast" => Ok(Self::Ast),
             "dyn" => Ok(Self::Dyn),
             "mlir-llvm" => Ok(Self::MlirLlvm),
             "llvm-ir" => Ok(Self::LlvmIr),
-            "llvm-bc" => Ok(Self::LlvmBc),
+            "llvm-bc" | "bc" => Ok(Self::LlvmBc),
             "asm" => Ok(Self::Asm),
-            "obj" => Ok(Self::Obj),
+            "obj" | "object" => Ok(Self::Obj),
             "exe" => Ok(Self::Exe),
             _ => Err(format!("unknown emission kind: {name}")),
         }
@@ -82,6 +86,8 @@ impl Emit {
 
     fn suffix(self) -> &'static str {
         match self {
+            Self::Tokens => ".tokens.json",
+            Self::Ast => ".ast.json",
             Self::Dyn => ".mlir",
             Self::MlirLlvm => ".llvm.mlir",
             Self::LlvmIr => ".ll",
@@ -129,6 +135,7 @@ pub struct BuildOptions {
     pub runtime_link: RuntimeLink,
     pub script: bool,
     pub test262_host: bool,
+    pub print_size: bool,
     pub emit: Vec<Emit>,
     pub keep_temps: Option<PathBuf>,
     pub target: Option<String>,
@@ -245,6 +252,17 @@ pub struct BuildTimings {
     pub system_link: u64,
 }
 
+fn frontend_error(input: &Path, errors: Vec<String>) -> BuildError {
+    BuildError {
+        status: 1,
+        message: if errors.is_empty() {
+            format!("{}: error[TSL1001]: parsing failed", input.display())
+        } else {
+            errors.join("\n")
+        },
+    }
+}
+
 fn timed<T>(elapsed: Option<&mut u64>, f: impl FnOnce() -> T) -> T {
     let Some(elapsed) = elapsed else { return f() };
     let start = std::time::Instant::now();
@@ -324,23 +342,34 @@ pub fn build_timed(
                 && last >= kind
                 && matches!(kind, Emit::Dyn | Emit::MlirLlvm | Emit::LlvmIr | Emit::Obj))
     };
-    if opts.codegen.verbose {
-        eprintln!("tsllvm: compile {} to dyn MLIR", input.display());
-    }
     let mlir = timed(timings.as_deref_mut().map(|t| &mut t.frontend), || {
+        if needed(Emit::Tokens) || needed(Emit::Ast) {
+            let views = crate::source_inspection::inspect(
+                input,
+                &source,
+                opts.script,
+                needed(Emit::Tokens),
+                needed(Emit::Ast),
+            )
+            .map_err(|errors| frontend_error(input, errors))?;
+            for (kind, data) in [(Emit::Tokens, views.tokens), (Emit::Ast, views.ast)] {
+                if let Some(data) = data {
+                    write(&artifact(kind), &data)?;
+                }
+            }
+        }
+        if last < Emit::Dyn {
+            return Ok(String::new());
+        }
+        if opts.codegen.verbose {
+            eprintln!("tsllvm: compile {} to dyn MLIR", input.display());
+        }
         if opts.script {
             crate::compile_script_to_mlir(input, &source, opts.test262_host)
         } else {
             crate::modules::compile(input, &source, &opts.link.ffi_paths, opts.test262_host)
         }
-    })
-    .map_err(|errs| BuildError {
-        status: 1,
-        message: if errs.is_empty() {
-            format!("{}: error[TSL1001]: parsing failed", input.display())
-        } else {
-            errs.join("\n")
-        },
+        .map_err(|errors| frontend_error(input, errors))
     })?;
     if last >= Emit::Obj {
         regexp::validate(&mlir, opts)?;
@@ -419,7 +448,14 @@ pub fn build_timed(
         .map_err(|e| BuildError::failed("TSL2004", "link", e))?;
     }
     for (kind, dest) in destinations {
-        copy(&artifact(kind), &dest)?;
+        let artifact = artifact(kind);
+        copy(&artifact, &dest)?;
+        if opts.print_size {
+            let bytes = std::fs::metadata(&artifact)
+                .map_err(|e| format!("{}: {e}", artifact.display()))?
+                .len();
+            eprintln!("tsllvm-size: {bytes} bytes {}", dest.display());
+        }
     }
     Ok(())
 }
