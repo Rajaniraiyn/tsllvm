@@ -654,6 +654,13 @@ static void init_function(tsv function) {
   }
 }
 
+// Assign the inferred name before the function is exposed to JS.
+static void set_function_initial_name(tsfunction *function, tsv name) {
+  function->name = name;
+  if (function->object.properties.prototype)
+    define(&function->object, key_name(), name, CONFIGURABLE);
+}
+
 static tsv native(tscode code, const char *name, uint64_t arity) {
   char text[96];
   int len =
@@ -878,7 +885,7 @@ static tsv define_method(tsv target, tsstr *key, tsv function, uint64_t kind,
       name = str_concat(kind == 2 ? get_prefix() : set_prefix(), name);
     if (!name)
       return TSV_EXCEPTION;
-    as_function(function)->name = from_str(name);
+    set_function_initial_name(as_function(function), from_str(name));
   }
   requested_descriptor desc = {.present = ENUMERABLE | CONFIGURABLE,
                                .flags = flags};
