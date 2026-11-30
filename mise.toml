@@ -58,6 +58,8 @@ run = "mise run test:filecheck"
 
 [tasks."test:native"]
 description = "Workspace tests using the optimized CI compiler"
+# The build puts libtsllvm.so beside the compiler for driver tests.
+depends = ["build"]
 run = "cargo test --workspace --profile ci --locked"
 
 [tasks."test:filecheck"]
