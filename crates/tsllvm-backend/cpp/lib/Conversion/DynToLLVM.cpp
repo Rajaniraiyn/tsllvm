@@ -473,6 +473,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "FfiLowering.inc"
 #include "NativeStorageLowering.inc"
 #include "ObjectLowering.inc"
+
 #include "CommonJSLowering.inc"
 #include "StableOwnData.inc"
 
