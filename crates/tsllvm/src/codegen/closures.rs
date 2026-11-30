@@ -419,6 +419,14 @@ pub(super) fn analyze_program<'a, 's>(
     }
 
     m.closures.var_initializers.extend(c.var_inits);
+    // A var initializer writes the declaration's slot even when no identifier
+    // reference reads it afterward.
+    m.closures.materialized.extend(
+        m.closures
+            .var_initializers
+            .iter()
+            .filter_map(|symbol| m.closures.declarations.get(symbol).copied()),
+    );
 
     // A direct call to a capturing declaration passes its function object as
     // the hidden environment argument. Such a call can itself make its caller
