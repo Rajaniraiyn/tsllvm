@@ -91,7 +91,7 @@ pub(super) fn needs_dispatcher(program: &Program<'_>, scoping: &Scoping) -> bool
         fn visit_identifier_reference(&mut self, node: &IdentifierReference<'a>) {
             let name = node.name.as_str();
             self.found |= self.unbound(node)
-                && (async_global(name) || matches!(name, "global" | "globalThis"));
+                && (async_global(name) || matches!(name, "global" | "globalThis" | "Function"));
         }
     }
 

@@ -157,7 +157,7 @@ impl FnGen<'_, '_, '_> {
             Expression::RegExpLiteral(_) => true,
             Expression::Identifier(id) => self
                 .symbol(id)
-                .and_then(|symbol| self.m.regexp_constants.get(&symbol))
+                .and_then(|symbol| self.m.constant_initializers.get(&symbol))
                 .is_some_and(|expression| self.compiled_regexp_value(expression, depth + 1)),
             _ => false,
         }
@@ -256,63 +256,10 @@ impl FnGen<'_, '_, '_> {
         if let Expression::Identifier(id) = unwrap(expr)
             && let Some(symbol) = self.symbol(id)
         {
-            let initializer = self.m.regexp_constants.get(&symbol)?;
+            let initializer = self.m.constant_initializers.get(&symbol)?;
             return self.regexp_alternatives(initializer, depth + 1);
         }
-        self.regexp_string(expr, depth).map(|value| vec![value])
-    }
-
-    fn regexp_string(&self, expression: &Expression<'_>, depth: usize) -> Option<Option<Vec<u16>>> {
-        // This also bounds work for circular constant references.
-        if depth == 64 {
-            return None;
-        }
-        match unwrap(expression) {
-            Expression::StringLiteral(string) => Some(Some(string.value.encode_utf16().collect())),
-            Expression::TemplateLiteral(template) => {
-                let mut result = Vec::new();
-                for (i, quasi) in template.quasis.iter().enumerate() {
-                    result.extend(quasi.value.cooked.as_ref()?.encode_utf16());
-                    if let Some(expr) = template.expressions.get(i) {
-                        if let Some(text) = self.regexp_string(expr, depth + 1)? {
-                            result.extend(text);
-                        } else {
-                            result.extend("undefined".encode_utf16());
-                        }
-                    }
-                }
-                Some(Some(result))
-            }
-            Expression::Identifier(id) => {
-                let Some(binding) = self.symbol(id) else {
-                    return (id.name == "undefined").then_some(None);
-                };
-                let initializer = self.m.regexp_constants.get(&binding)?;
-                self.regexp_string(initializer, depth + 1)
-            }
-            Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::Void => {
-                Some(None)
-            }
-            Expression::BinaryExpression(binary) if binary.operator == BinaryOperator::Addition => {
-                let lhs = self.regexp_string(&binary.left, depth + 1)?;
-                let rhs = self.regexp_string(&binary.right, depth + 1)?;
-                match (lhs, rhs) {
-                    (Some(mut lhs), Some(rhs)) => {
-                        lhs.extend(rhs);
-                        Some(Some(lhs))
-                    }
-                    (None, Some(rhs)) => {
-                        Some(Some("undefined".encode_utf16().chain(rhs).collect()))
-                    }
-                    (Some(mut lhs), None) => {
-                        lhs.extend("undefined".encode_utf16());
-                        Some(Some(lhs))
-                    }
-                    (None, None) => None,
-                }
-            }
-            _ => None,
-        }
+        self.static_string(expr, depth).map(|value| vec![value])
     }
 }
 

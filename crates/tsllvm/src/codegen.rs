@@ -37,6 +37,7 @@ mod pattern_diagnostics;
 mod patterns;
 mod private_async;
 mod regexp;
+mod static_eval;
 mod switch;
 mod type_hints;
 
@@ -113,7 +114,7 @@ pub(crate) fn emit_module_with_hints<'a>(
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
-    regexp_constants: HashMap<SymbolId, &'a Expression<'a>>,
+    constant_initializers: HashMap<SymbolId, &'a Expression<'a>>,
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
@@ -122,6 +123,8 @@ struct Module<'a, 's> {
     hints: Hints,
     linked: Option<&'s Linked<'s>>,
     function_base: usize,
+    script_goal: bool,
+    dynamic_scope: Option<static_eval::DynamicScope>,
 }
 
 fn sanitize(name: &str) -> String {
@@ -149,6 +152,17 @@ fn mlir_str(bytes: &[u8]) -> String {
     }
     s.push('"');
     s
+}
+
+impl FnInfo<'_> {
+    fn length(&self) -> usize {
+        self.node.params().map_or(0, |p| {
+            p.items
+                .iter()
+                .take_while(|p| p.initializer.is_none())
+                .count()
+        })
+    }
 }
 
 impl Module<'_, '_> {
@@ -201,6 +215,7 @@ impl Module<'_, '_> {
         for idx in 0..self.fns.len() {
             out.push_str(&self.emit_fn(idx, program, &mut flow, observes_realm)?);
         }
+        out.push_str(&flow.dynamic_functions);
         flow.regexps.emit(&mut out);
         flow.validate().map_err(|(_, error)| error)?;
         Ok(out)
@@ -721,9 +736,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .connect(self.value_flow(value), self.binding_flow(sym));
     }
 
-    fn check_init(&mut self, value: &str, name: &str, may_throw: bool) -> String {
+    fn check_init(
+        &mut self,
+        value: &str,
+        name: &str,
+        may_throw: bool,
+        message: Option<&str>,
+    ) -> String {
+        let diagnostic = message.map_or_else(String::new, |message| {
+            format!(" {{message = {}}}", mlir_str(message.as_bytes()))
+        });
         let result = self.op(format!(
-            "dyn.check_init {value}, {}",
+            "dyn.check_init {value}, {}{diagnostic}",
             mlir_str(name.as_bytes())
         ));
         self.check_tdz_exception(&result, may_throw);
@@ -738,6 +762,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             && commonjs::PARAMS.contains(&id.name.as_str())
         {
             return Ok(self.wrapper_get(id.name.as_str()));
+        }
+        if let Some(global) = self.script_global(id).cloned() {
+            return Ok(self.read_script_global(&global, id.name.as_str()));
         }
         if let Some(binding) = self.import_binding(id).cloned() {
             return self.read_module_binding(&binding, id.span);
@@ -760,6 +787,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
                 }
+                name if self.m.dynamic_scope.is_some() => self.realm_get(name, false),
                 name => {
                     self.throw_error("ReferenceError", &format!("{name} is not defined"));
                     self.undefined()
@@ -772,6 +800,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 &v,
                 id.name.as_str(),
                 self.tdz_exception_is_observable(sym, id.span.start),
+                None,
             ));
         }
         Ok(v)
@@ -784,6 +813,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             && commonjs::PARAMS.contains(&id.name.as_str())
         {
             self.wrapper_set(id.name.as_str(), value);
+            return Ok(());
+        }
+        if let Some(global) = self.script_global(id).cloned() {
+            self.write_script_global(&global, id.name.as_str(), value);
             return Ok(());
         }
         if self.import_binding(id).is_some() {
@@ -801,6 +834,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 return Ok(());
             }
             let name = id.name.as_str();
+            if self.m.dynamic_scope.is_some() && !matches!(name, "undefined" | "NaN" | "Infinity") {
+                return unsupported(
+                    id.span,
+                    "assignment to a dynamically resolved global in a Function constructor",
+                );
+            }
             if !self.strict() || is_host_global(name) {
                 return unsupported(id.span, "assignment to an undeclared variable");
             }
@@ -820,6 +859,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 &cur,
                 id.name.as_str(),
                 self.tdz_exception_is_observable(sym, id.span.start),
+                None,
             );
         }
         match self.m.bindings[&sym] {
@@ -931,12 +971,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
         let span = f.method_source.unwrap_or_else(|| f.node.span());
         let source = &self.m.source.as_bytes()[span.start as usize..span.end as usize];
-        let arity = f.node.params().map_or(0, |p| {
-            p.items
-                .iter()
-                .take_while(|p| p.initializer.is_none())
-                .count()
-        });
+        let arity = f.length();
         let ordinary = matches!(f.node, FunctionNode::Ordinary(_))
             && !f.is_generator()
             && !f.is_async()
@@ -1564,6 +1599,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let value = self.wrapper_get(id.name.as_str());
                 return Ok(self.unary("typeof", &value));
             }
+            if let Some(global) = self.script_global(id).cloned() {
+                let value = self.read_script_global(&global, id.name.as_str());
+                return Ok(self.unary("typeof", &value));
+            }
             match self.symbol(id) {
                 Some(sym) if self.direct_declaration(sym).is_some() => {
                     return Ok(self.string(b"function"));
@@ -1582,6 +1621,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
                 None if is_host_global(id.name.as_str()) => {
                     return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
+                }
+                None if self.m.dynamic_scope.is_some() && id.name != "arguments" => {
+                    let value = self.realm_get(id.name.as_str(), true);
+                    return Ok(self.unary("typeof", &value));
                 }
                 None if !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity") => {
                     return Ok(self.string(b"undefined"));
@@ -1743,6 +1786,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn direct_declaration(&self, sym: SymbolId) -> Option<usize> {
+        if self.m.exposes_script_bindings()
+            && matches!(self.m.bindings.get(&sym), Some(Binding::Global { .. }))
+        {
+            return None;
+        }
         self.m
             .closures
             .declarations

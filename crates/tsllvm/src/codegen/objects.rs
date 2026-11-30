@@ -256,6 +256,9 @@ impl FnGen<'_, '_, '_> {
             return Ok(self.delete_reference(&reference));
         }
         let deleted = if let Expression::Identifier(id) = operand {
+            if self.script_global(id).is_some() {
+                return Ok(self.bounded("dyn.bool false".into(), 5));
+            }
             if self.symbol(id).is_none() && intrinsics::realm_binding(id.name.as_str()) {
                 let global = self.realm_global();
                 let key = self.string(id.name.as_bytes());
@@ -263,6 +266,15 @@ impl FnGen<'_, '_, '_> {
             }
             if self.symbol(id).is_none() && is_host_global(id.name.as_str()) {
                 return unsupported(id.span, "deleting a global property");
+            }
+            if self.m.dynamic_scope.is_some()
+                && self.symbol(id).is_none()
+                && !(id.name == "arguments" && self.arguments.is_some())
+                && error_kind(id.name.as_str()).is_none()
+            {
+                let global = self.realm_global();
+                let key = self.string(id.name.as_bytes());
+                return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
             }
             self.symbol(id).is_none()
                 && !(id.name == "arguments" && self.arguments.is_some())

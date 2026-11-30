@@ -147,7 +147,8 @@ def Dyn_StoreOp : Dyn_Op<"store", [DeclareOpInterfaceMethods<PromotableMemOpInte
 
 def Dyn_CheckInitOp : Dyn_Op<"check_init"> {
   let summary = "Throw ReferenceError if a lexical binding is in its TDZ";
-  let arguments = (ins Dyn_ValueType:$value, StrAttr:$name);
+  let arguments = (ins Dyn_ValueType:$value, StrAttr:$name,
+                       OptionalAttr<StrAttr>:$message);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value `,` $name attr-dict";
 }

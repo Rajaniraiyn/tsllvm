@@ -40,6 +40,7 @@ impl GraphEmitter {
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
         namespaces::emit_namespaces(out, graph, &mut self.flow);
+        out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
         self.flow.validate()?;
         out.push_str("func.func @tsjs_main() {\n");
@@ -225,12 +226,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     pub(super) fn binding_flow(&self, sym: SymbolId) -> Flow {
         match &self.m.bindings[&sym] {
             Binding::Global { name, .. } => Flow::Global(name.clone()),
-            _ => Flow::Binding(self.module_id(), sym),
+            _ => Flow::Binding(self.m.function_base, sym),
         }
     }
 
     pub(super) fn module_id(&self) -> ModuleId {
-        self.m.linked.map_or(0, |m| m.id)
+        self.flow.module
     }
 
     pub(super) fn function_id(&self, idx: usize) -> usize {
@@ -363,7 +364,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 self.flow
                     .connect(Flow::Global(name.clone()), self.value_flow(&value));
                 Ok(match lexical_name {
-                    Some(name) => self.check_init(&value, name, true),
+                    Some(name) => self.check_init(&value, name, true, None),
                     None => value,
                 })
             }

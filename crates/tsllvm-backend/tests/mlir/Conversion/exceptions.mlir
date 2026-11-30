@@ -38,3 +38,10 @@ func.func @handle(%x: !dyn.value, %y: !dyn.value) -> !dyn.value {
   // CHECK: llvm.return
   return %saved : !dyn.value
 }
+
+// CHECK-LABEL: llvm.func @check_global(
+// CHECK: llvm.call @tsllvm_rt_check_init
+func.func @check_global(%value: !dyn.value) -> !dyn.value {
+  %checked = dyn.check_init %value, "x" {message = "x is not defined"}
+  return %checked : !dyn.value
+}

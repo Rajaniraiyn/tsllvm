@@ -70,6 +70,8 @@ struct CallFlow {
 
 pub(super) struct ErrorFlow {
     pub(super) regexps: regexp::Regexps,
+    pub(super) dynamic_functions: String,
+    pub(super) dynamic_site: Option<Span>,
     pub(super) namespaces: std::collections::BTreeSet<namespaces::Namespace>,
     arities: Vec<usize>,
     edges: HashMap<Flow, Vec<Flow>>,
@@ -96,6 +98,8 @@ impl ErrorFlow {
     pub(super) fn new(arities: Vec<usize>) -> Self {
         Self {
             regexps: regexp::Regexps::default(),
+            dynamic_functions: String::new(),
+            dynamic_site: None,
             namespaces: Default::default(),
             arities,
             module: 0,
@@ -138,15 +142,18 @@ impl ErrorFlow {
     }
 
     pub(super) fn print(&mut self, value: Flow, span: Span) {
-        self.prints.push((value, self.module, span));
+        self.prints
+            .push((value, self.module, self.dynamic_site.unwrap_or(span)));
     }
 
     pub(super) fn object_format(&mut self, value: Flow, span: Span) {
-        self.object_formats.push((value, self.module, span));
+        self.object_formats
+            .push((value, self.module, self.dynamic_site.unwrap_or(span)));
     }
 
     pub(super) fn hidden_format(&mut self, value: Flow, span: Span) {
-        self.hidden_formats.push((value, self.module, span));
+        self.hidden_formats
+            .push((value, self.module, self.dynamic_site.unwrap_or(span)));
     }
 
     pub(super) fn new_object(&mut self, value: Flow) {
@@ -219,7 +226,7 @@ impl ErrorFlow {
                         receiver.clone(),
                         fact,
                         self.module,
-                        span,
+                        self.dynamic_site.unwrap_or(span),
                         feature,
                     ));
                 }
@@ -249,7 +256,8 @@ impl ErrorFlow {
                     .push(value.clone());
             }
             if name == b"stack" {
-                self.stack_reads.push((receiver, self.module, span));
+                self.stack_reads
+                    .push((receiver, self.module, self.dynamic_site.unwrap_or(span)));
             }
         } else {
             self.connect(Flow::AnyProperty, value);
@@ -508,7 +516,7 @@ impl FnGen<'_, '_, '_> {
             result: self.value_flow(result),
             spread: false,
             exception: self.exception_flow(),
-            site: (self.module_id(), span),
+            site: (self.module_id(), self.flow.dynamic_site.unwrap_or(span)),
         };
         if let Some(target) = direct {
             self.flow.wire_call(target, &call);
@@ -528,7 +536,7 @@ impl FnGen<'_, '_, '_> {
             result: self.value_flow(result),
             spread: true,
             exception: self.exception_flow(),
-            site: (self.module_id(), span),
+            site: (self.module_id(), self.flow.dynamic_site.unwrap_or(span)),
         };
         self.flow
             .calls

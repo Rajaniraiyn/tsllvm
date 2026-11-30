@@ -259,6 +259,7 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #include "tsllvm_date.c"
 
 #include "tsllvm_intrinsic_array_results.inc"
+#include "tsllvm_dynamic_code.inc"
 
 static tsv builtin_constructor(tscode call, tscode construct, const char *name,
                                uint64_t arity, tsv prototype) {

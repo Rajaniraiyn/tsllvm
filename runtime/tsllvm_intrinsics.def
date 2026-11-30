@@ -145,6 +145,7 @@ GLOBAL_METHOD(JSON, stringify, 3, json_stringify, ReadOrCall)
 GLOBAL_METHOD(JSON, rawJSON, 1, json_raw, CoerceOrAllocate)
 GLOBAL_METHOD(JSON, isRawJSON, 1, json_is_raw, Pure)
 INTERNAL(json_stringify_record, json_stringify_record)
+CONSTRUCTOR(Function, 1, dynamic_function, dynamic_function, CompiledSource)
 
 // METHOD(owner, name, arity, handler, effects)
 METHOD(Map, groupBy, 2, map_group_by, ReadOrCall)

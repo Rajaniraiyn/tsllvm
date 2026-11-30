@@ -96,7 +96,7 @@ struct Collector<'a, 's> {
     direct_decls: HashSet<u32>,
     direct_vars: HashSet<u32>,
     var_inits: HashMap<SymbolId, (u32, bool)>,
-    regexp_constants: HashMap<SymbolId, &'a Expression<'a>>,
+    constant_initializers: HashMap<SymbolId, &'a Expression<'a>>,
     erased_scopes: HashSet<ScopeId>,
     error: Result<()>,
     method_sources: HashMap<u32, Span>,
@@ -141,7 +141,7 @@ pub(super) fn analyze<'a, 's>(
         direct_decls: HashSet::new(),
         direct_vars: HashSet::new(),
         var_inits: HashMap::new(),
-        regexp_constants: HashMap::new(),
+        constant_initializers: HashMap::new(),
         erased_scopes: HashSet::new(),
         error: Ok(()),
         method_sources: HashMap::new(),
@@ -167,7 +167,7 @@ pub(super) fn analyze<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
-        regexp_constants: c.regexp_constants,
+        constant_initializers: c.constant_initializers,
         commonjs_goal: program.source_type.is_commonjs(),
         fns: c.fns,
         bindings: HashMap::new(),
@@ -176,6 +176,8 @@ pub(super) fn analyze<'a, 's>(
         hints: Default::default(),
         linked,
         function_base: 0,
+        script_goal: program.source_type.is_script(),
+        dynamic_scope: None,
     };
 
     let used_class_bindings: HashSet<_> = m
@@ -370,6 +372,13 @@ pub(super) fn analyze<'a, 's>(
                 .iter()
                 .filter_map(|sym| m.closures.declarations.get(sym).copied()),
         );
+    }
+    if m.exposes_script_bindings() {
+        m.closures
+            .materialized
+            .extend(m.closures.declarations.iter().filter_map(|(sym, &target)| {
+                matches!(m.bindings.get(sym), Some(Binding::Global { .. })).then_some(target)
+            }));
     }
     if m.is_commonjs() {
         m.closures
@@ -617,7 +626,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
                 if let BindingPattern::BindingIdentifier(id) = &item.id
                     && let Some(init) = &item.init
                 {
-                    self.regexp_constants
+                    self.constant_initializers
                         .insert(id.symbol_id.get().unwrap(), self.alloc(init));
                 }
             }

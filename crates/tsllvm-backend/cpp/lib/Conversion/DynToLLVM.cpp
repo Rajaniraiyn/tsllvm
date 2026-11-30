@@ -356,10 +356,14 @@ struct CheckInitLowering : RtPattern<dyn::CheckInitOp> {
       rw.replaceOp(op, adaptor.getValue());
       return success();
     }
-    Value name = rt.bytesPtr(rw, loc, op.getName());
-    Value len = rt.constI64(rw, loc, op.getName().size());
+    auto messageAttr = op->getAttrOfType<StringAttr>("message");
+    std::string message = messageAttr ? messageAttr.getValue().str()
+                                      : "Cannot access '" + op.getName().str() +
+                                            "' before initialization";
+    Value bytes = rt.bytesPtr(rw, loc, message);
+    Value len = rt.constI64(rw, loc, message.size());
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_check_init", rt.i64(),
-                             {adaptor.getValue(), name, len}));
+                             {adaptor.getValue(), bytes, len}));
     return success();
   }
 };
