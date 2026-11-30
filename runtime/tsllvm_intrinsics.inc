@@ -305,6 +305,8 @@ tsv tsllvm_rt_realm_global(void) {
            get_property(builtin_Number, parse_float), WRITABLE | CONFIGURABLE);
     define(as_object(global), ascii("Array"), tsllvm_rt_array_constructor(),
            WRITABLE | CONFIGURABLE);
+    define(as_object(global), ascii("EvalError"),
+           tsllvm_rt_error_constructor(EVAL_ERROR), WRITABLE | CONFIGURABLE);
     install_math(global);
     realm_console = console;
     realm_global = global;

@@ -81,20 +81,25 @@ fn parts_are_delimited(program: &Program<'_>, params: &str, body: &str) -> bool 
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SyntaxContext {
+    Parameters,
+    Body,
+    DuplicateParameter,
+}
+
 // Translate diagnostics whose wording is observable through SyntaxError.message.
 fn syntax_message(
     diagnostic: &str,
     source: &str,
-    offset: usize,
-    len: usize,
-    parameters: bool,
-    duplicate_parameter: bool,
+    token: Span,
+    context: SyntaxContext,
 ) -> Option<String> {
     if let Some(name) = diagnostic
         .strip_prefix("Identifier `")
         .and_then(|message| message.strip_suffix("` has already been declared"))
     {
-        return Some(if duplicate_parameter {
+        return Some(if context == SyntaxContext::DuplicateParameter {
             "Duplicate parameter name not allowed in this context".into()
         } else {
             format!("Identifier '{name}' has already been declared")
@@ -105,21 +110,39 @@ fn syntax_message(
     {
         return Some("'super' keyword unexpected here".into());
     }
-    if diagnostic == "Illegal 'use strict' directive in function with non-simple parameter list" {
-        return Some(diagnostic.into());
-    }
-    if parameters && diagnostic.starts_with("Expected `)`") {
-        return Some("Arg string terminates parameters early".into());
-    }
-    if diagnostic == "Unexpected token" || diagnostic.starts_with("Expected `") {
-        let token = source.get(offset..offset + len)?;
-        return Some(if token.is_empty() {
-            "Unexpected end of input".into()
-        } else {
-            format!("Unexpected token '{token}'")
-        });
-    }
-    None
+    let message = match diagnostic {
+        "Illegal 'use strict' directive in function with non-simple parameter list"
+        | "Missing initializer in const declaration" => diagnostic,
+        "A rest parameter must be last in a parameter list" => {
+            "Rest parameter must be last formal parameter"
+        }
+        "'with' statements are not allowed" => "Strict mode code may not include a with statement",
+        "'import statement' declaration can only be used at the top level of a module" => {
+            "Cannot use import statement outside a module"
+        }
+        "Missing catch or finally clause" => "Missing catch or finally after try",
+        "Unterminated multiline comment" if context == SyntaxContext::Parameters => {
+            "Arg string terminates parameters early"
+        }
+        "Unterminated string" | "Unterminated multiline comment" => "Invalid or unexpected token",
+        _ if diagnostic.starts_with("Invalid Character `") => "Invalid or unexpected token",
+        _ if context == SyntaxContext::Parameters
+            && (diagnostic.starts_with("Expected `)`")
+                || diagnostic.starts_with("Expected `,` or `)`")) =>
+        {
+            "Arg string terminates parameters early"
+        }
+        _ if diagnostic == "Unexpected token" || diagnostic.starts_with("Expected `") => {
+            let token = source.get(token.start as usize..token.end as usize)?;
+            return Some(if token.is_empty() {
+                "Unexpected end of input".into()
+            } else {
+                format!("Unexpected token '{token}'")
+            });
+        }
+        _ => return None,
+    };
+    Some(message.into())
 }
 
 impl FnGen<'_, '_, '_> {
@@ -199,16 +222,19 @@ impl FnGen<'_, '_, '_> {
                 return Ok(self.undefined());
             }
             if let Some(diagnostic) = parsed.diagnostics.first() {
-                let (offset, len) = diagnostic.labels.first().map_or((0, 0), |label| {
-                    (label.offset() as usize, label.len() as usize)
+                let token = diagnostic.labels.first().map_or(Span::default(), |label| {
+                    Span::new(label.offset(), label.offset() + label.len())
                 });
+                let context = if parameters {
+                    SyntaxContext::Parameters
+                } else {
+                    SyntaxContext::Body
+                };
                 return self.dynamic_syntax_error(
                     &diagnostic.to_string(),
                     text,
-                    offset,
-                    len,
-                    parameters,
-                    false,
+                    token,
+                    context,
                     span,
                 );
             }
@@ -224,23 +250,39 @@ impl FnGen<'_, '_, '_> {
             }
         }
         let parsed = parse(&source);
-        let semantic = crate::analyze(&parsed);
-        let function = function_expression(&parsed.program).expect("validated grammar boundaries");
-        if let Some(diagnostic) = parsed.diagnostics.first().or(semantic.diagnostics.first()) {
-            let (offset, len) = diagnostic.labels.first().map_or((0, 0), |label| {
-                (label.offset() as usize, label.len() as usize)
+        if let Some(diagnostic) = parsed.diagnostics.first() {
+            let token = diagnostic.labels.first().map_or(Span::default(), |label| {
+                Span::new(label.offset(), label.offset() + label.len())
             });
-            let duplicate_parameter = diagnostic.labels.len() == 2
-                && diagnostic.labels.iter().all(|label| {
-                    (function.params.span.start..function.params.span.end).contains(&label.offset())
-                });
             return self.dynamic_syntax_error(
                 &diagnostic.to_string(),
                 &source,
-                offset,
-                len,
-                false,
-                duplicate_parameter,
+                token,
+                SyntaxContext::Body,
+                span,
+            );
+        }
+        let Some(function) = function_expression(&parsed.program) else {
+            return unsupported(span, "Function constructor combined grammar");
+        };
+        let semantic = crate::analyze(&parsed);
+        if let Some(diagnostic) = semantic.diagnostics.first() {
+            let token = diagnostic.labels.first().map_or(Span::default(), |label| {
+                Span::new(label.offset(), label.offset() + label.len())
+            });
+            let context = if diagnostic.labels.len() == 2
+                && diagnostic.labels.iter().all(|label| {
+                    (function.params.span.start..function.params.span.end).contains(&label.offset())
+                }) {
+                SyntaxContext::DuplicateParameter
+            } else {
+                SyntaxContext::Body
+            };
+            return self.dynamic_syntax_error(
+                &diagnostic.to_string(),
+                &source,
+                token,
+                context,
                 span,
             );
         }
@@ -290,25 +332,15 @@ impl FnGen<'_, '_, '_> {
         Ok(value)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn dynamic_syntax_error(
         &mut self,
         diagnostic: &str,
         source: &str,
-        offset: usize,
-        len: usize,
-        parameters: bool,
-        duplicate_parameter: bool,
+        token: Span,
+        context: SyntaxContext,
         span: Span,
     ) -> Result<String> {
-        let Some(message) = syntax_message(
-            diagnostic,
-            source,
-            offset,
-            len,
-            parameters,
-            duplicate_parameter,
-        ) else {
+        let Some(message) = syntax_message(diagnostic, source, token, context) else {
             return unsupported(
                 span,
                 &format!("Function constructor syntax diagnostic: {diagnostic}"),

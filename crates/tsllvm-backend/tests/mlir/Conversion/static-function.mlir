@@ -8,6 +8,9 @@
 // CHECK: dyn.throw_error SyntaxError, "Arg string terminates parameters early"
 // CHECK: dyn.throw_error SyntaxError, "Duplicate parameter name not allowed in this context"
 // CHECK: dyn.throw_error SyntaxError, "Illegal 'use strict' directive in function with non-simple parameter list"
+// CHECK: dyn.throw_error SyntaxError, "Arg string terminates parameters early"
+// CHECK: dyn.throw_error SyntaxError, "Rest parameter must be last formal parameter"
+// CHECK: dyn.throw_error SyntaxError, "Strict mode code may not include a with statement"
 // CHECK: dyn.intrinsic.call [[ID]]
 // CHECK: func.func @[[ENTRY]](
 // CHECK: func.call @tsjs_dynamic.

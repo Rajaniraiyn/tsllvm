@@ -12,7 +12,7 @@ use crate::intrinsic_registry::{
 pub(super) fn realm_binding(name: &str) -> bool {
     matches!(
         name,
-        "globalThis" | "global" | "parseInt" | "parseFloat" | "Array"
+        "globalThis" | "global" | "parseInt" | "parseFloat" | "Array" | "EvalError"
     ) || realm_namespace(name)
         || global_constructor(name).is_some()
         || async_functions::async_global(name)
@@ -343,7 +343,7 @@ impl FnGen<'_, '_, '_> {
             (binding_value, unused)
         };
         // A write invalidates the binding watchpoint permanently. If lookup
-        // recovered the original constructor, this site still owns its matcher.
+        // recovered the original constructor, this site can still use its compiled input.
         let native_callee = match target {
             RegisteredCall::Constructor(_, constructor)
                 if constructor.input != ConstructorInput::Runtime =>

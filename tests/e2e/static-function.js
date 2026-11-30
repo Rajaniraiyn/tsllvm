@@ -39,6 +39,22 @@ try {
   console.log(error instanceof SyntaxError, error.message);
 }
 
+try {
+  Function("a b", "");
+} catch (error) {
+  console.log(error instanceof SyntaxError, error.message);
+}
+try {
+  Function("...a, b", "");
+} catch (error) {
+  console.log(error instanceof SyntaxError, error.message);
+}
+try {
+  Function('"use strict"; with ({}) {}');
+} catch (error) {
+  console.log(error instanceof SyntaxError, error.message);
+}
+
 const original = Function;
 const replacement = () => "replacement";
 const captured = Function(void (globalThis.Function = replacement), "return 9");

@@ -7,7 +7,6 @@ pub(super) fn error_kind(name: &str) -> Option<usize> {
         "RangeError",
         "ReferenceError",
         "SyntaxError",
-        "EvalError",
     ]
     .iter()
     .position(|&kind| kind == name)
