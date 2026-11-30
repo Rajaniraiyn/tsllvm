@@ -455,6 +455,13 @@ for rounding and CLDR plural rules. Literal options select cardinal or
 ordinal rules and set precision before the provider reads ICU's formatted
 decimal operands. This preserves both rounding and fraction scale. The
 service body links independently of the NumberFormat adapter.
+Runtime PluralRules selection negotiates against its own advertised
+locale set, including regional rules such as Portuguese in Portugal.
+The number profile adds a 637-byte full PluralRules locale table. The
+native option parser shares NumberFormat's precision and rounding and
+applies scientific, engineering or compact notation before category
+selection. Constructor option reads and numeric input coercion retain
+their order.
 [Node PluralRules](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-plural-rules.cc)
 
 Immediate default en-US RelativeTimeFormat uses the same numeric bundle.

@@ -5,8 +5,9 @@
 #include <unicode/unumberformatter.h>
 #include <unicode/upluralrules.h>
 
-int32_t tsllvm_icu_plural_en_us(const char *digits, int32_t ordinal,
-                                double value, uint16_t *category) {
+int32_t tsllvm_icu_plural_at_locale(const char *locale, const char *digits,
+                                    int32_t ordinal, double value,
+                                    uint16_t *category) {
   UChar skeleton[256];
   size_t length = strlen(digits);
   if (length > sizeof skeleton / sizeof *skeleton || !tsllvm_icu_init())
@@ -17,10 +18,10 @@ int32_t tsllvm_icu_plural_en_us(const char *digits, int32_t ordinal,
   // Pass formatted operands to ICU so its rule sees both rounding and scale.
   UErrorCode status = U_ZERO_ERROR;
   UNumberFormatter *formatter = unumf_openForSkeletonAndLocale(
-      skeleton, (int32_t)length, "en_US", &status);
+      skeleton, (int32_t)length, locale, &status);
   UFormattedNumber *rounded = unumf_openResult(&status);
   UPluralRules *rules = uplrules_openForType(
-      "en_US", ordinal ? UPLURAL_TYPE_ORDINAL : UPLURAL_TYPE_CARDINAL, &status);
+      locale, ordinal ? UPLURAL_TYPE_ORDINAL : UPLURAL_TYPE_CARDINAL, &status);
   int32_t category_length = -1;
   if (U_SUCCESS(status)) {
     unumf_formatDouble(formatter, value, rounded, &status);
@@ -31,4 +32,9 @@ int32_t tsllvm_icu_plural_en_us(const char *digits, int32_t ordinal,
   unumf_closeResult(rounded);
   unumf_close(formatter);
   return U_SUCCESS(status) ? category_length : -1;
+}
+
+int32_t tsllvm_icu_plural_en_us(const char *digits, int32_t ordinal,
+                                double value, uint16_t *category) {
+  return tsllvm_icu_plural_at_locale("en_US", digits, ordinal, value, category);
 }
