@@ -3,6 +3,9 @@ use super::*;
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
+        if let Some(result) = self.intl_segment_containing(call)? {
+            return Ok(Some(result));
+        }
         if let Some(result) = self.intl_fresh_service_call(call)? {
             return Ok(Some(result));
         }
@@ -49,6 +52,61 @@ impl FnGen<'_, '_, '_> {
                 .m
                 .linked
                 .is_some_and(|link| link.graph.references_eval())
+    }
+
+    fn intl_segment_containing(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
+        let Expression::StaticMemberExpression(containing) = unwrap(&call.callee) else {
+            return Ok(None);
+        };
+        let Expression::CallExpression(segment_call) = unwrap(&containing.object) else {
+            return Ok(None);
+        };
+        let Expression::StaticMemberExpression(segment) = unwrap(&segment_call.callee) else {
+            return Ok(None);
+        };
+        let Expression::NewExpression(fresh) = unwrap(&segment.object) else {
+            return Ok(None);
+        };
+        let Expression::StaticMemberExpression(factory) = unwrap(&fresh.callee) else {
+            return Ok(None);
+        };
+        let Expression::Identifier(owner) = unwrap(&factory.object) else {
+            return Ok(None);
+        };
+        if owner.name != "Intl"
+            || self.symbol(owner).is_some()
+            || self.script_global(owner).is_some()
+            || factory.property.name != "Segmenter"
+            || segment.property.name != "segment"
+            || containing.property.name != "containing"
+        {
+            return Ok(None);
+        }
+        if self.intl_lookup_observable()
+            || call.optional
+            || containing.optional
+            || segment_call.optional
+            || segment.optional
+            || factory.optional
+            || iterators::has_spread(&segment_call.arguments)
+            || iterators::has_spread(&call.arguments)
+        {
+            return unsupported(call.span, "Intl.Segmenter with an observable Intl lookup");
+        }
+        if !default_en_us(&fresh.arguments) {
+            return unsupported(
+                factory.span,
+                "Intl.Segmenter except the direct en-US default containing call",
+            );
+        }
+        let mut arguments = self.call_arguments(&segment_call.arguments)?.into_iter();
+        let input = arguments.next().unwrap_or_else(|| self.undefined());
+        let text = self.checked_object_op(format!("dyn.intl.segment_text {input}"));
+        let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
+        let index = arguments.next().unwrap_or_else(|| self.undefined());
+        let result =
+            self.checked_object_op(format!("dyn.intl.segment_containing_en_us {text}, {index}"));
+        Ok(Some(result))
     }
 
     fn intl_fresh_service_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
@@ -104,9 +162,7 @@ impl FnGen<'_, '_, '_> {
             self.call_arguments(&call.arguments)?;
             return Ok(Some(result));
         }
-        if !matches!(arguments.as_slice(), [Argument::StringLiteral(locale)]
-            if locale.value.as_str().is_some_and(|tag| tag.eq_ignore_ascii_case("en-US")))
-        {
+        if !default_en_us(arguments) {
             return unsupported(
                 factory.span,
                 &format!("Intl.{service} except the immediate default en-US method call"),
@@ -127,4 +183,9 @@ impl FnGen<'_, '_, '_> {
             self.checked_object_op(format!("{operation} {operands}")),
         ))
     }
+}
+
+fn default_en_us(arguments: &[Argument<'_>]) -> bool {
+    matches!(arguments, [Argument::StringLiteral(locale)]
+        if locale.value.as_str().is_some_and(|tag| tag.eq_ignore_ascii_case("en-US")))
 }

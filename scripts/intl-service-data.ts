@@ -30,6 +30,11 @@ const services = {
     common: [],
     available: (tag: string) => Intl.Collator.supportedLocalesOf(tag, { localeMatcher: "lookup" }),
   },
+  segmenter: {
+    trees: ["brkitr"],
+    common: [],
+    available: (tag: string) => Intl.Segmenter.supportedLocalesOf(tag, { localeMatcher: "lookup" }),
+  },
 } as const;
 type Service = keyof typeof services;
 const sharedTreeData = new Set(["root", "pool", "res_index"]);
@@ -61,6 +66,8 @@ function localeBases(locales: string[], selected: Service[]): Set<string> {
 function included(name: string, common: Set<string>, trees: Set<string>, bases: Set<string> | undefined): boolean {
   const tree = dirname(name);
   if (trees.has("coll") && (name === "nfkc.nrm" || name === "coll/ucadata.icu")) return true;
+  if (trees.has("brkitr") && tree === "brkitr" &&
+      (name.endsWith(".brk") || name.endsWith(".dict"))) return true;
   if (!name.endsWith(".res")) return false;
   const file = basename(name, ".res");
   if (tree === "." && common.has(file)) return true;
@@ -118,7 +125,7 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
 
 const [, , output, rawLocales = "all", requestedServices = "number", ...extra] = process.argv;
 if (!output || ![dataFile, "icudt78.o"].includes(basename(output)) || extra.length > 0) {
-  throw new Error(`usage: mise run intl:service-data -- <directory>/${dataFile}|icudt78.o [all|en-US,de-DE] [number,date,collator,locale]`);
+  throw new Error(`usage: mise run intl:service-data -- <directory>/${dataFile}|icudt78.o [all|en-US,de-DE] [number,date,collator,segmenter,locale]`);
 }
 const locales = rawLocales === "all" ? undefined : Intl.getCanonicalLocales(rawLocales.split(","));
 const selectedServices = [...new Set(requestedServices.split(","))].map((name) => {

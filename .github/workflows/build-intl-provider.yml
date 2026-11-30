@@ -42,7 +42,8 @@ jobs:
           provider="$RUNNER_TEMP/intl-provider"
           mkdir -p "$RUNNER_TEMP/intl-profiles/"{number,date,collator,combined} \
             "$provider/lib/locale"
-          for service in number date collator number,date number,collator date,collator number,date,collator; do
+          services=(number date collator "number,date" "number,collator" "date,collator" "number,date,collator")
+          for service in "${services[@]}" segmenter "${services[@]/%/,segmenter}"; do
             for profile in en-US all; do
               mkdir -p "$provider/lib/$service/$profile"
               mise run intl:service-data -- "$provider/lib/$service/$profile/icudt78.o" "$profile" "$service"

@@ -446,13 +446,17 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     auto localeObject = module->walk([](tsllvm::dyn::IntlLocaleToStringOp) {
       return mlir::WalkResult::interrupt();
     });
+    auto segmenter = module->walk([](tsllvm::dyn::IntlSegmentContainingEnUSOp) {
+      return mlir::WalkResult::interrupt();
+    });
     *requirements =
         (needsNormalization ? 1 : 0) | (locale.wasInterrupted() ? 2 : 0) |
         (number.wasInterrupted() ? 4 : 0) |
         (collator.wasInterrupted() ? 8 : 0) | (date.wasInterrupted() ? 16 : 0) |
         (plural.wasInterrupted() ? 32 : 0) |
         (relative.wasInterrupted() ? 64 : 0) |
-        (localeObject.wasInterrupted() ? 128 : 0);
+        (localeObject.wasInterrupted() ? 128 : 0) |
+        (segmenter.wasInterrupted() ? 256 : 0);
   }
   if (needsNormalization)
     linkFeatures |= TSLLVM_LINK_NORMALIZATION;
