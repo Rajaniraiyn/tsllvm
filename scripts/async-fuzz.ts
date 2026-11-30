@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ROOT, run } from "./lib.ts";
+import { ROOT, run, testRuntimeLink } from "./lib.ts";
 
 const { values } = parseArgs({
   options: {
@@ -64,6 +64,7 @@ function generate(seed: number): string {
     });`;
 }
 
+const runtimeLink = testRuntimeLink();
 const dir = mkdtempSync(join(tmpdir(), "tsllvm-async-fuzz-"));
 try {
   for (let seed = first; seed < first + runs; ++seed) {
@@ -76,7 +77,7 @@ try {
     const built = await run([
       resolve(values.tsllvm!), "build", path, "-o", binary,
       `-O${opt}`, "-C", `value-encoding=${encoding}`,
-    ], { timeoutMs: 180_000 });
+    ], { timeoutMs: 180_000, env: { ...process.env, TSLLVM_RUNTIME_LINK: runtimeLink } });
     const replay = `seed ${seed}, Node ${process.version}, ${process.platform}-${process.arch}\n${source}`;
     if (built.code !== 0)
       throw new Error(`${replay}\nCompiler failed\n${built.stderr}`);

@@ -13,7 +13,12 @@ Host code generation runs in-process: parse → `dyn` MLIR → lowering → LLVM
 
 Ordinary host Linux `-O0` executable builds link a precompiled runtime object
 for the selected value encoding. Other builds, including optimized variants
-and builds that emit intermediate IR, use the runtime bitcode.
+and builds that emit intermediate IR, use the runtime bitcode by default.
+Test262 execution, difftest, and fuzz select `--runtime-link=precompiled`
+on Linux with the default linker. At `-O2`, LLVM imports small runtime
+definitions for inlining if the native object can resolve their references.
+Set `TSLLVM_TEST_FULL_LTO=1` to run the same tests with whole-runtime bitcode
+linking at either optimization level.
 
 ## Setup
 

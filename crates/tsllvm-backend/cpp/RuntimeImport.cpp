@@ -1,0 +1,81 @@
+#include "RuntimeImport.h"
+
+#include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Module.h"
+#include "llvm/Linker/IRMover.h"
+
+namespace {
+
+// Import only bounded bodies whose references the native runtime can resolve.
+// The object supplies the canonical definitions, including all private state.
+bool canImport(const llvm::Function &function) {
+  if (!function.hasExternalLinkage() || function.hasComdat() ||
+      function.hasPersonalityFn() || function.hasPrefixData() ||
+      function.hasPrologueData() ||
+      function.hasFnAttribute(llvm::Attribute::NoInline) ||
+      function.getInstructionCount() > 100)
+    return false;
+
+  llvm::SmallPtrSet<const llvm::Value *, 32> seen;
+  llvm::SmallVector<const llvm::Value *> pending;
+  for (const llvm::Instruction &inst : llvm::instructions(function)) {
+    if (const auto *call = llvm::dyn_cast<llvm::CallBase>(&inst);
+        call && (call->isInlineAsm() ||
+                 call->getMetadata(llvm::LLVMContext::MD_callees)))
+      return false;
+    for (const llvm::Use &use : inst.operands())
+      if (llvm::isa<llvm::Constant>(use.get()))
+        pending.push_back(use.get());
+  }
+  while (!pending.empty()) {
+    const auto *operand = pending.pop_back_val();
+    if (!seen.insert(operand).second)
+      continue;
+    if (const auto *global = llvm::dyn_cast<llvm::GlobalValue>(operand)) {
+      if (global->hasLocalLinkage())
+        return false;
+      continue;
+    }
+    if (llvm::isa<llvm::BlockAddress>(operand))
+      return false;
+    for (const llvm::Use &use : llvm::cast<llvm::Constant>(operand)->operands())
+      pending.push_back(use.get());
+  }
+  return true;
+}
+
+} // namespace
+
+llvm::Expected<unsigned>
+tsllvm::importRuntime(llvm::Module &program,
+                      std::unique_ptr<llvm::Module> runtime) {
+  llvm::SmallVector<llvm::GlobalValue *> imports;
+  for (const llvm::Function &declaration : program) {
+    if (!declaration.isDeclaration() || declaration.use_empty())
+      continue;
+    auto *definition = runtime->getFunction(declaration.getName());
+    if (!definition ||
+        definition->getFunctionType() != declaration.getFunctionType() ||
+        definition->getCallingConv() != declaration.getCallingConv() ||
+        !definition->isMaterializable())
+      continue;
+    if (auto error = definition->materialize())
+      return error;
+    if (!canImport(*definition))
+      continue;
+    definition->setLinkage(llvm::GlobalValue::AvailableExternallyLinkage);
+    definition->setDSOLocal(true);
+    imports.push_back(definition);
+  }
+  if (imports.empty())
+    return 0;
+  if (auto error =
+          llvm::IRMover(program).move(std::move(runtime), imports, nullptr,
+                                      /*IsPerformingImport=*/true))
+    return std::move(error);
+  return imports.size();
+}

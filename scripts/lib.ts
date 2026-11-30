@@ -10,6 +10,14 @@ import { fileURLToPath } from "node:url";
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const CPUS = availableParallelism();
 
+/** Use the reusable native runtime on the default host linker. */
+export function testRuntimeLink(): "auto" | "bitcode" | "precompiled" {
+  if (process.env.TSLLVM_TEST_FULL_LTO === "1") return "bitcode";
+  return process.platform === "linux" && process.env.TSLLVM_CC === undefined
+    ? "precompiled"
+    : "auto";
+}
+
 export function parseShard(value: string, option: string): [index: number, count: number] {
   const [index, count] = value.split("/").map(Number) as [number, number];
   if (!/^\d+\/\d+$/.test(value) || !Number.isSafeInteger(count) || index < 1 || index > count)

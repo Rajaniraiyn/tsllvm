@@ -13,7 +13,7 @@ import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { compare, nodeEnv } from "./differential.ts";
 import { fixtureEntries } from "./e2e-fixtures.ts";
-import { CPUS, ROOT, parseShard, pool, run } from "./lib.ts";
+import { CPUS, ROOT, parseShard, pool, run, testRuntimeLink } from "./lib.ts";
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
@@ -54,11 +54,12 @@ function lineDiff(stream: "stdout" | "stderr", want: string, got: string): strin
 const work = mkdtempSync(join(tmpdir(), "tsllvm-difftest-"));
 const t0 = performance.now();
 const cases = files.flatMap((file) => hintModes.map((hints) => ({ file, hints })));
+const runtimeLink = testRuntimeLink();
 const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const exe = join(work, `${i}.out`);
   const built = await run([opts.tsllvm!, "build", file, "-o", exe, `-O${opts.opt}`, ...codegen], {
     timeoutMs: 180_000,
-    env: { ...process.env, TSLLVM_HINTS: hints },
+    env: { ...process.env, TSLLVM_HINTS: hints, TSLLVM_RUNTIME_LINK: runtimeLink },
   });
   if (built.code !== 0) return `compile failed:\n${built.stderr}`;
   const fixture = readFileSync(file, "utf8");
