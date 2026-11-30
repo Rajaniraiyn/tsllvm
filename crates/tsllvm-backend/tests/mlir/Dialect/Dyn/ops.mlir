@@ -59,14 +59,13 @@ func.func @rethrow(%value: !dyn.value) -> !dyn.value {
   dyn.raise %value
   // CHECK: dyn.take_exception
   %payload = dyn.take_exception
-  // CHECK: dyn.exception_token
-  %token = dyn.exception_token
   // CHECK: dyn.is_exception
-  %threw = dyn.is_exception %token
+  %threw = dyn.is_exception %payload
   cf.cond_br %threw, ^uncaught, ^done
 ^uncaught:
   // CHECK: dyn.report_exception
   dyn.report_exception
 ^done:
-  return %payload : !dyn.value
+  // CHECK: dyn.return_exception
+  dyn.return_exception
 }

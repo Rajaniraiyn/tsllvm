@@ -6,9 +6,8 @@ func.func @raise(%v: !dyn.value) -> !dyn.value {
   // CHECK: llvm.call @tsllvm_rt_raise(%[[VALUE]])
   dyn.raise %v
   // CHECK: %[[TOKEN:.*]] = llvm.mlir.constant(-1688849860263931 : i64)
-  %token = dyn.exception_token
   // CHECK: llvm.return %[[TOKEN]] : i64
-  return %token : !dyn.value
+  dyn.return_exception
 }
 
 // CHECK-LABEL: llvm.func @handle(

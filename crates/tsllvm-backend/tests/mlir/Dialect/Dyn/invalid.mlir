@@ -51,3 +51,18 @@ func.func @wrong_symbol_kind() {
   %r = dyn.global_ref @callee
   return
 }
+
+// -----
+
+func.func @return_hole() -> !dyn.value {
+  // expected-error @+1 {{binding hole used outside an internal storage or heritage operation}}
+  %hole = dyn.hole
+  return %hole : !dyn.value
+}
+
+// -----
+
+func.func @wrong_exception_return() {
+  // expected-error @+1 {{requires a func.func returning a single !dyn.value}}
+  dyn.return_exception
+}

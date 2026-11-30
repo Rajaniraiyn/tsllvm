@@ -76,3 +76,9 @@
 // SNAPSHOT-LABEL: func.func @mod{{[0-9]+}}.import()
 // SNAPSHOT: func.call @mod{{[0-9]+}}.load()
 // SNAPSHOT: dyn.object.own_export
+
+// RUN: %tsllvm build %e2e/modules-cycle/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=CYCLE-LOWERED
+// CYCLE-LOWERED-LABEL: llvm.func @mod1.eval
+// CYCLE-LOWERED: llvm.mlir.addressof @tsjs.g.mod0.binding
+// CYCLE-LOWERED: llvm.load
+// CYCLE-LOWERED: llvm.call @tsllvm_rt_check_init

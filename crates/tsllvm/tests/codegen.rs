@@ -34,10 +34,9 @@ fn emits_nullish_tests_for_coalescing() {
 }
 
 #[test]
-fn tdz_check_only_when_needed() {
+fn lexical_reads_record_tdz_contract() {
     let m = compile("function g() { let a = 1; return a; }").unwrap();
-    assert!(!m.contains("check_init"), "{m}");
-    let m = compile("function g() { let a = a; }").unwrap();
+
     assert!(m.contains("check_init"), "{m}");
 }
 

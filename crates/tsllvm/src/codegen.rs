@@ -17,6 +17,7 @@ mod arrays;
 mod async_functions;
 mod bigint;
 mod binary_loops;
+mod bindings;
 mod classes;
 mod closures;
 mod commonjs;
@@ -720,41 +721,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .connect(self.value_flow(value), self.binding_flow(sym));
     }
 
-    fn needs_tdz_check(&self, sym: SymbolId, use_start: u32) -> bool {
-        if matches!(self.m.bindings[&sym], Binding::ClassName { .. }) {
-            return true;
-        }
-        if self.m.closures.control_flow_tdz.contains(&sym) {
-            return true;
-        }
-        match self.m.bindings[&sym] {
-            Binding::Local {
-                owner,
-                lexical,
-                decl_end,
-                ..
-            } => {
-                lexical
-                    && if owner == self.idx {
-                        use_start < decl_end
-                    } else {
-                        self.m.closures.cells.contains(&sym)
-                    }
-            }
-            Binding::Global {
-                lexical, decl_end, ..
-            } => lexical && (self.idx != 0 || use_start < decl_end),
-            Binding::SelfName { .. } => false,
-            Binding::ClassName { .. } => unreachable!(),
-        }
-    }
-
-    fn check_init(&mut self, value: &str, name: &str) -> String {
+    fn check_init(&mut self, value: &str, name: &str, may_throw: bool) -> String {
         let result = self.op(format!(
             "dyn.check_init {value}, {}",
             mlir_str(name.as_bytes())
         ));
-        self.check_builtin_exception(&result);
+        self.check_tdz_exception(&result, may_throw);
         self.flow
             .connect(self.value_flow(value), self.value_flow(&result));
         result
@@ -795,8 +767,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             });
         };
         let v = self.load_binding(sym);
-        if self.needs_tdz_check(sym, id.span.start) {
-            return Ok(self.check_init(&v, id.name.as_str()));
+        if self.binding_may_have_tdz(sym) {
+            return Ok(self.check_init(
+                &v,
+                id.name.as_str(),
+                self.tdz_exception_is_observable(sym, id.span.start),
+            ));
         }
         Ok(v)
     }
@@ -838,9 +814,13 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             return Ok(());
         };
-        if self.needs_tdz_check(sym, id.span.start) {
+        if self.binding_may_have_tdz(sym) {
             let cur = self.load_binding(sym);
-            self.check_init(&cur, id.name.as_str());
+            self.check_init(
+                &cur,
+                id.name.as_str(),
+                self.tdz_exception_is_observable(sym, id.span.start),
+            );
         }
         match self.m.bindings[&sym] {
             Binding::ClassName { .. }

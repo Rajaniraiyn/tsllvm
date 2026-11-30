@@ -9,6 +9,7 @@
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/OpImplementation.h"
 #include "mlir/IR/PatternMatch.h"
+#include "mlir/Interfaces/ControlFlowInterfaces.h"
 
 using namespace mlir;
 using namespace tsllvm::dyn;
@@ -39,6 +40,33 @@ OpFoldResult NullOp::fold(FoldAdaptor) {
 
 OpFoldResult HoleOp::fold(FoldAdaptor) {
   return SentinelKindAttr::get(getContext(), SentinelKind::Hole);
+}
+
+LogicalResult HoleOp::verify() {
+  for (OpOperand &use : getResult().getUses()) {
+    Operation *user = use.getOwner();
+    if (isa<StoreOp, CellOp, CheckInitOp, ClassParentOp, FrameSaveOp>(user))
+      continue;
+    if (auto create = dyn_cast<ClassCreateOp>(user);
+        create && use.getOperandNumber() == 3)
+      continue;
+    // Promotion forwards reaching definitions through successor operands.
+    if (auto branch = dyn_cast<BranchOpInterface>(user);
+        branch && branch.getSuccessorBlockArgument(use.getOperandNumber()))
+      continue;
+    return emitOpError("binding hole used outside an internal storage or "
+                       "heritage operation by ")
+           << user->getName();
+  }
+  return success();
+}
+
+LogicalResult ReturnExceptionOp::verify() {
+  auto function = dyn_cast_or_null<func::FuncOp>((*this)->getParentOp());
+  if (!function || function.getResultTypes().size() != 1 ||
+      !isa<ValueType>(function.getResultTypes().front()))
+    return emitOpError("requires a func.func returning a single !dyn.value");
+  return success();
 }
 
 OpFoldResult BoolOp::fold(FoldAdaptor) { return getValueAttr(); }
