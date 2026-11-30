@@ -1,4 +1,5 @@
 #ifndef ARRAY_METHOD
+#ifndef ITERATOR_HELPERS
 #ifndef NUMBER_GLOBAL
 #define NUMBER_GLOBAL(name, entry)
 #define TSLLVM_UNDEF_NUMBER_GLOBAL
@@ -606,36 +607,9 @@ WELL_KNOWN(toStringTag)
 WELL_KNOWN(unscopables)
 WELL_KNOWN(dispose)
 WELL_KNOWN(asyncDispose)
-CONSTRUCTOR(Iterator, 0, iterator_class_call, iterator_class_construct, CoerceOrAllocate)
-#ifdef LAZY_METHOD
-LAZY_METHOD(Iterator, from, 1, iterator_class_from, ReadOrCall)
-LAZY_METHOD(Iterator, concat, 0, iterator_class_concat, ReadOrCall)
+#ifdef OPTIONAL_REALM_VALUE
+OPTIONAL_REALM_VALUE(Iterator, builtin_Iterator)
 #endif
-#ifdef ACCESSOR
-ACCESSOR(IteratorPrototype, constructor, iterator_get_constructor, iterator_set_constructor, ReadWriteOrThrow)
-#endif
-#ifdef SYMBOL_ACCESSOR
-SYMBOL_ACCESSOR(IteratorPrototype, toStringTag, iterator_get_tag, iterator_set_tag, ReadWriteOrThrow)
-#endif
-#ifdef LAZY_METHOD
-LAZY_METHOD(IteratorPrototype, reduce, 1, iterator_reduce, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, toArray, 0, iterator_to_array, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, forEach, 1, iterator_for_each, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, some, 1, iterator_some, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, every, 1, iterator_every, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, find, 1, iterator_find, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, map, 1, iterator_map, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, filter, 1, iterator_filter, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, take, 1, iterator_take, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, drop, 1, iterator_drop, ReadWriteOrCall)
-LAZY_METHOD(IteratorPrototype, flatMap, 1, iterator_flat_map, ReadWriteOrCall)
-LAZY_METHOD(WrappedIteratorPrototype, next, 0, wrapped_iterator_next, ReadWriteOrCall)
-LAZY_METHOD(WrappedIteratorPrototype, return, 0, wrapped_iterator_return, ReadWriteOrCall)
-LAZY_METHOD(IteratorHelperPrototype, next, 0, iterator_helper_next, ReadWriteOrCall)
-LAZY_METHOD(IteratorHelperPrototype, return, 0, iterator_helper_return, ReadWriteOrCall)
-#endif
-INTRINSIC_TAG(IteratorHelperPrototype, "Iterator Helper")
-SYMBOL_METHOD(IteratorPrototype, dispose, 0, iterator_dispose, ReadWriteOrCall, WRITABLE | CONFIGURABLE)
 
 // Realm aliases and access to lazily allocated constructors.
 REALM_VALUE(parseInt, get_property(builtin_Number, ascii("parseInt")), WRITABLE | CONFIGURABLE)
@@ -704,6 +678,39 @@ ERROR_CONSTRUCTOR(URIError, URI_ERROR)
 #undef INTERNAL
 #undef TSLLVM_UNDEF_INTERNAL
 #endif
+#else // ITERATOR_HELPERS
+ITERATOR_CONSTRUCTOR(Iterator, 0, iterator_class_call, iterator_class_construct, CoerceOrAllocate)
+#ifdef LAZY_METHOD
+LAZY_METHOD(Iterator, from, 1, iterator_class_from, ReadOrCall)
+LAZY_METHOD(Iterator, concat, 0, iterator_class_concat, ReadOrCall)
+#endif
+#ifdef ACCESSOR
+ACCESSOR(IteratorPrototype, constructor, iterator_get_constructor, iterator_set_constructor, ReadWriteOrThrow)
+#endif
+#ifdef SYMBOL_ACCESSOR
+SYMBOL_ACCESSOR(IteratorPrototype, toStringTag, iterator_get_tag, iterator_set_tag, ReadWriteOrThrow)
+#endif
+#ifdef LAZY_METHOD
+LAZY_METHOD(IteratorPrototype, reduce, 1, iterator_reduce, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, toArray, 0, iterator_to_array, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, forEach, 1, iterator_for_each, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, some, 1, iterator_some, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, every, 1, iterator_every, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, find, 1, iterator_find, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, map, 1, iterator_map, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, filter, 1, iterator_filter, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, take, 1, iterator_take, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, drop, 1, iterator_drop, ReadWriteOrCall)
+LAZY_METHOD(IteratorPrototype, flatMap, 1, iterator_flat_map, ReadWriteOrCall)
+LAZY_METHOD(WrappedIteratorPrototype, next, 0, wrapped_iterator_next, ReadWriteOrCall)
+LAZY_METHOD(WrappedIteratorPrototype, return, 0, wrapped_iterator_return, ReadWriteOrCall)
+LAZY_METHOD(IteratorHelperPrototype, next, 0, iterator_helper_next, ReadWriteOrCall)
+LAZY_METHOD(IteratorHelperPrototype, return, 0, iterator_helper_return, ReadWriteOrCall)
+#endif
+INTRINSIC_TAG(IteratorHelperPrototype, "Iterator Helper")
+SYMBOL_METHOD(IteratorPrototype, dispose, 0, iterator_dispose, ReadWriteOrCall, WRITABLE | CONFIGURABLE)
+
+#endif // ITERATOR_HELPERS
 #else
 // ARRAY_METHOD(owner, name, arity, native entry, effects)
 ARRAY_METHOD(Prototype, push, 1, array_push, ReadOrWriteOrCall)

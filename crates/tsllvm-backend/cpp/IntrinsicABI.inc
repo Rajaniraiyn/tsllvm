@@ -18,6 +18,7 @@ static std::string verifyIntrinsicABI(const llvm::Module &runtime,
       {"tsllvm_rt_realm_get", i64, {ptr, i64, i64}},
       {"tsllvm_rt_realm_global", i64, {}},
       {"tsllvm_rt_sloppy_receiver", i64, {i64}},
+      {"tsllvm_rt_install_iterator_helpers", llvm::Type::getVoidTy(ctx), {}},
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
 #define METHOD(owner, name, arity, handler, effects)

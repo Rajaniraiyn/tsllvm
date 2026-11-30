@@ -259,7 +259,6 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 
 #include "tsllvm_collections.c"
 #include "tsllvm_date.c"
-#include "tsllvm_iterator_helpers.c"
 
 #include "tsllvm_intrinsic_array_results.inc"
 
@@ -293,10 +292,6 @@ static void init_core_intrinsics(void) {
   builtin_RegExpPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_IteratorPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   init_collection_prototypes();
-  builtin_WrappedIteratorPrototype =
-      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
-  builtin_IteratorHelperPrototype =
-      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
   builtin_RegExpStringIteratorPrototype =
       object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
   builtin_ArrayBufferPrototype = array_buffer_proto =
@@ -343,12 +338,6 @@ static void init_core_intrinsics(void) {
 #define METHOD(owner, name, arity, handler, effects)                           \
   define(as_object(builtin_##owner), ascii(#name),                             \
          native(handler, #name, arity), WRITABLE | CONFIGURABLE);
-#define LAZY_METHOD(owner, name, arity, handler, effects)                      \
-  do {                                                                         \
-    static tsnative_method method = {#name, arity, handler, 0};                \
-    define(as_object(builtin_##owner), ascii(#name), (uintptr_t)&method,       \
-           WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);                         \
-  } while (0);
 #define ALIAS(owner, name, target)                                             \
   define(as_object(builtin_##owner), ascii(#name),                             \
          get_property(builtin_##owner, ascii(#target)),                        \
@@ -365,14 +354,6 @@ static void init_core_intrinsics(void) {
          from_str(ascii(tag)), CONFIGURABLE);
 #define NUMBER_CONSTANT(name, value)                                           \
   define(as_object(builtin_Number), ascii(#name), from_d(value), 0);
-#define ACCESSOR(owner, name, get, set, effects)                               \
-  builtin_accessor(builtin_##owner, ascii(#name),                              \
-                   native(get, "get " #name, 0),                               \
-                   native(set, "set " #name, 1));
-#define SYMBOL_ACCESSOR(owner, name, get, set, effects)                        \
-  builtin_accessor(builtin_##owner, well_known_##name(),                       \
-                   native(get, "get [Symbol." #name "]", 0),                   \
-                   native(set, "set [Symbol." #name "]", 1));
 #define GETTER(owner, name, handler, effects)                                  \
   builtin_getter(builtin_##owner, ascii(#name), handler, "get " #name);
 #define SYMBOL_GETTER(owner, name, handler, effects)                           \
@@ -382,10 +363,7 @@ static void init_core_intrinsics(void) {
   define(as_object(builtin_Symbol), ascii(#name),                              \
          from_key(well_known_##name()), 0);
 #include "tsllvm_intrinsics.def"
-#undef LAZY_METHOD
 #undef NUMBER_CONSTANT
-#undef SYMBOL_ACCESSOR
-#undef ACCESSOR
 #undef INTRINSIC_TAG
 #undef SYMBOL_ALIAS
 #undef SYMBOL_GETTER

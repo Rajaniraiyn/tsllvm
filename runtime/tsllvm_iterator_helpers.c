@@ -1,6 +1,7 @@
 // The iterator helper objects share the ordinary synchronous iterator record
 // and completion operations. A suspended helper owns its input records.
-static tsv builtin_WrappedIteratorPrototype, builtin_IteratorHelperPrototype;
+static tsv builtin_Iterator, builtin_WrappedIteratorPrototype,
+    builtin_IteratorHelperPrototype;
 
 typedef struct {
   tsobject object;
@@ -430,3 +431,45 @@ ITER_NATIVE(iterator_set_tag) {
   return result == TSV_EXCEPTION ? result : TSV_UNDEFINED;
 }
 #undef ITER_NATIVE
+
+void tsllvm_rt_install_iterator_helpers(void) {
+  if (builtin_Iterator)
+    return;
+  init_intrinsics();
+  builtin_WrappedIteratorPrototype =
+      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
+  builtin_IteratorHelperPrototype =
+      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
+#define ITERATOR_HELPERS
+#define ITERATOR_CONSTRUCTOR(name, arity, call, construct, effects)            \
+  builtin_##name = builtin_constructor(call, construct, #name, arity,          \
+                                       builtin_##name##Prototype);
+#define LAZY_METHOD(owner, name, arity, handler, effects)                      \
+  do {                                                                         \
+    static tsnative_method method = {#name, arity, handler, 0};                \
+    define(as_object(builtin_##owner), ascii(#name), (uintptr_t)&method,       \
+           WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);                         \
+  } while (0);
+#define ACCESSOR(owner, name, get, set, effects)                               \
+  builtin_accessor(builtin_##owner, ascii(#name),                              \
+                   native(get, "get " #name, 0),                               \
+                   native(set, "set " #name, 1));
+#define SYMBOL_ACCESSOR(owner, name, get, set, effects)                        \
+  builtin_accessor(builtin_##owner, well_known_##name(),                       \
+                   native(get, "get [Symbol." #name "]", 0),                   \
+                   native(set, "set [Symbol." #name "]", 1));
+#define INTRINSIC_TAG(owner, tag)                                              \
+  define(as_object(builtin_##owner), well_known_toStringTag(),                 \
+         from_str(ascii(tag)), CONFIGURABLE);
+#define SYMBOL_METHOD(owner, name, arity, handler, effects, flags)             \
+  define(as_object(builtin_##owner), well_known_##name(),                      \
+         native(handler, "[Symbol." #name "]", arity), flags);
+#include "tsllvm_intrinsics.def"
+#undef SYMBOL_METHOD
+#undef INTRINSIC_TAG
+#undef SYMBOL_ACCESSOR
+#undef ACCESSOR
+#undef LAZY_METHOD
+#undef ITERATOR_CONSTRUCTOR
+#undef ITERATOR_HELPERS
+}

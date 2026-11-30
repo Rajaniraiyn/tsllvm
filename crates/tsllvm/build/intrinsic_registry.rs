@@ -72,11 +72,17 @@ pub(super) fn generate(source: &str) -> String {
                 error_globals.push(format!("{name:?}"));
                 continue;
             }
-            ("NAMESPACE" | "NUMBER_GLOBAL" | "REALM_VALUE", [name, ..]) => {
+            (
+                "NAMESPACE" | "NUMBER_GLOBAL" | "REALM_VALUE" | "OPTIONAL_REALM_VALUE",
+                [name, ..],
+            ) => {
                 globals.push(name);
                 continue;
             }
-            ("ACCESSOR" | "SYMBOL_ACCESSOR" | "LAZY_METHOD", [_, _, _, _, _]) => continue,
+            (
+                "ACCESSOR" | "SYMBOL_ACCESSOR" | "LAZY_METHOD" | "ITERATOR_CONSTRUCTOR",
+                [_, _, _, _, _],
+            ) => continue,
             ("NATIVE_ITERATOR_PROTOTYPE" | "ARRAY_PROTOTYPE_ALIAS", [_, _, _])
             | ("ARRAY_STATIC_GETTER", [_, _]) => continue,
             ("ARRAY_METHOD", ["Prototype" | "Static", name, _, _, _]) => {

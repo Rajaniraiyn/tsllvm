@@ -449,6 +449,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "ObjectLowering.inc"
 
 #include "AsyncLowering.inc"
+#include "IteratorBootstrap.inc"
 #include "IteratorLowering.inc"
 #include "SplitSuspensions.inc"
 #include "SuspensionLowering.inc"
@@ -495,6 +496,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.guardArrayMethods = guardArrayMethods.getValue();
     rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
+    const bool installIteratorHelpers = mayObserveIteratorHelpers(module);
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
       if (failed(rt.bindingFacts.analyze(module))) {
@@ -544,8 +546,12 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
 
-    if (failed(applyFullConversion(module, target, std::move(patterns))))
+    if (failed(applyFullConversion(module, target, std::move(patterns)))) {
       signalPassFailure();
+      return;
+    }
+    if (installIteratorHelpers)
+      bootstrapIteratorHelpers(rt);
   }
 
 private:
