@@ -492,6 +492,14 @@ fn runtime_bitcode(
         include_str!("../../../runtime/tsllvm_symbol_builtins.inc"),
     )?;
     write(
+        &scratch.dir.join("tsllvm_reflect.inc"),
+        include_str!("../../../runtime/tsllvm_reflect.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_function_builtins.inc"),
+        include_str!("../../../runtime/tsllvm_function_builtins.inc"),
+    )?;
+    write(
         &scratch.dir.join("tsllvm_object_builtins.inc"),
         include_str!("../../../runtime/tsllvm_object_builtins.inc"),
     )?;

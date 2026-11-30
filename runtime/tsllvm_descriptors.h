@@ -185,14 +185,18 @@ static tsv define_error(tsstr *key, define_result result) {
   return PROPERTY_ERROR(ascii("Cannot redefine property: "), key);
 }
 
+static define_result define_own_property(tsv value, tsstr *key,
+                                         requested_descriptor desc) {
+  tsobject *obj = object_storage(value);
+  return define_own_at(value, obj, key, own_slot(obj, key), desc);
+}
+
 static tsv define_own_or_throw(tsv value, tsstr *key,
                                requested_descriptor desc) {
-  tsobject *obj = object_storage(value);
-  define_result result =
-      define_own_at(value, obj, key, own_slot(obj, key), desc);
+  define_result result = define_own_property(value, key, desc);
   if (result == DEFINE_OK)
     return value;
   if (result == DEFINE_BLOCKED_LENGTH)
-    return blocked_array_length(((tsarray *)obj)->length);
+    return blocked_array_length(((tsarray *)as_object(value))->length);
   return define_error(key, result);
 }

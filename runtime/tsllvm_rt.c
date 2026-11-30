@@ -325,13 +325,16 @@ tsv *tsllvm_rt_capture_ref(tsv fn, uint64_t index) {
   return capture_slot(fn, index)->ref;
 }
 
+static tsv call_js(tsv fn, tsv receiver, const tsv *args, uint64_t count) {
+  return as_function(fn)->code(fn, receiver, args, count, TSV_UNDEFINED);
+}
+
 tsv tsllvm_rt_call(tsv callee, const tsv *args, uint64_t count) {
   if (!is_function(callee)) {
     tsllvm_rt_throw_error("TypeError", 9, "Value is not a function", 23);
     return TSV_EXCEPTION;
   }
-  return as_function(callee)->code(callee, TSV_UNDEFINED, args, count,
-                                   TSV_UNDEFINED);
+  return call_js(callee, TSV_UNDEFINED, args, count);
 }
 
 tsv tsllvm_rt_arg(const tsv *args, uint64_t count, uint64_t index) {

@@ -228,6 +228,8 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_object_builtins.inc"
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
+#include "tsllvm_function_builtins.inc"
+#include "tsllvm_reflect.inc"
 
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 static tsv builtin_TypedArray, builtin_TypedArrayPrototype;

@@ -30,7 +30,3 @@ static void drain_jobs(tsjobs *queue) {
     job->run(job);
   }
 }
-
-static tsv call_js(tsv fn, tsv receiver, const tsv *args, uint64_t count) {
-  return as_function(fn)->code(fn, receiver, args, count, TSV_UNDEFINED);
-}
