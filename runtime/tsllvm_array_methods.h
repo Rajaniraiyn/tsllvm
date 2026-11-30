@@ -888,6 +888,7 @@ done:
 
 static tsv array_sort(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
+  (void)self;
   return array_sort_mode(receiver, array_argument(args, n, 0), false);
 }
 
