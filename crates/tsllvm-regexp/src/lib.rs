@@ -2,6 +2,8 @@
 mod compile;
 pub mod ir;
 mod matcher;
+#[cfg(feature = "native")]
+mod native;
 mod sets;
 
 pub use compile::{CompiledMatcher, ConstructorError, compile_constructor, compile_pattern, wtf8};
