@@ -625,7 +625,7 @@ impl FnGen<'_, '_, '_> {
             return;
         };
         self.start(&exit);
-        if self.idx == 0 && self.m.linked.is_none() {
+        if self.idx == 0 && self.m.linked.is_none() && self.m.eval_entry.is_none() {
             self.term("dyn.report_exception".into());
         } else {
             self.term("dyn.return_exception".into());
@@ -720,6 +720,7 @@ impl FnGen<'_, '_, '_> {
             catch
         });
 
+        self.reset_eval_result();
         self.stmts(&stmt.block.body)?;
         if !self.terminated {
             self.complete(next.clone(), None);
@@ -728,6 +729,7 @@ impl FnGen<'_, '_, '_> {
         if let Some((handler, catch)) = stmt.handler.as_ref().zip(catch) {
             self.handlers.pop();
             let value = self.take_exception(&catch);
+            self.reset_eval_result();
             if let Some(param) = &handler.param {
                 self.reset_pattern(&param.pattern);
                 self.bind_pattern(&param.pattern, &value, PatternOrigin::Catch)?;
@@ -776,8 +778,13 @@ impl FnGen<'_, '_, '_> {
 
     fn emit_finally(&mut self, body: &BlockStatement<'_>, finally: Finally) -> Result<()> {
         let (tag, value) = self.start_finally(&finally.entry);
+        let previous = self.load_eval_result();
+        self.reset_eval_result();
         self.stmts(&body.body)?;
         if !self.terminated {
+            if let Some(previous) = previous {
+                self.save_eval_result(&previous);
+            }
             self.resume_completions(finally, &tag, &value, None);
         }
         Ok(())

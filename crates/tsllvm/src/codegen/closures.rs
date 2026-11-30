@@ -111,6 +111,16 @@ pub(super) fn analyze<'a, 's>(
     linked: Option<&'s Linked<'s>>,
     legacy: Option<&'s annex_b::AnnexB>,
 ) -> Result<Module<'a, 's>> {
+    analyze_program(program, scoping, linked, legacy, false)
+}
+
+pub(super) fn analyze_program<'a, 's>(
+    program: &'a Program<'a>,
+    scoping: &'s Scoping,
+    linked: Option<&'s Linked<'s>>,
+    legacy: Option<&'s annex_b::AnnexB>,
+    eval: bool,
+) -> Result<Module<'a, 's>> {
     let scoping = legacy.map_or(scoping, |legacy| &legacy.scoping);
     let root = program.scope_id.get().expect("semantic ran");
     let mut c = Collector {
@@ -178,6 +188,8 @@ pub(super) fn analyze<'a, 's>(
         script_goal: program.source_type.is_script(),
         dynamic_scope: None,
         has_dynamic_constructor: false,
+        has_eval: scoping.root_unresolved_references().contains_key("eval"),
+        eval_entry: None,
     };
 
     let used_class_bindings: HashSet<_> = m
@@ -234,6 +246,7 @@ pub(super) fn analyze<'a, 's>(
         let b = if owner == 0
             && scoping.symbol_scope_id(sym) == root
             && linked.is_none_or(|m| !m.graph.is_commonjs(m.id))
+            && (!eval || (!lexical && !m.is_strict(0)))
         {
             Binding::Global {
                 name: linked.map_or_else(
@@ -377,7 +390,8 @@ pub(super) fn analyze<'a, 's>(
         || m.scoping
             .root_unresolved_references()
             .contains_key("Function");
-    if m.exposes_script_bindings() {
+    m.has_eval = m.references_eval(program);
+    if m.exposes_script_bindings() || eval {
         m.closures
             .materialized
             .extend(m.closures.declarations.iter().filter_map(|(sym, &target)| {

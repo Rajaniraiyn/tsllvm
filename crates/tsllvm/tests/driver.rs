@@ -606,3 +606,50 @@ console.log(count, lexical, replaceable(), Compile("return lexical")());
     checked(test.build(&["--script", "-O0", "-o", "script-slots"]));
     assert_eq!(test.run("script-slots"), oracle.stdout);
 }
+
+#[test]
+fn eval_host_policy_preserves_non_strings() {
+    let mut test = Test::new();
+    test.input = test.path("eval-host-policy.js");
+    fs::write(
+        &test.input,
+        r#"
+function check(source) {
+  try {
+    console.log(eval(source) === source, (0, eval)(source) === source);
+  } catch (error) {
+    console.log(error instanceof EvalError, error.name, error.message);
+  }
+}
+check(17);
+check({ toString() { throw new Error("must not coerce"); } });
+check("let value = 1;");
+"#,
+    )
+    .unwrap();
+    let source = fs::read_to_string(&test.input).unwrap();
+    let (setup, dynamic) = source.split_once("check(17);").unwrap();
+    let (non_strings, strings) = dynamic.split_once("check(\"let value = 1;\");").unwrap();
+    let mut oracle = checked(
+        Command::new("node")
+            .args(["-e", &format!("{setup}check(17);{non_strings}")])
+            .output()
+            .unwrap(),
+    )
+    .stdout;
+    oracle.extend(
+        checked(
+            Command::new("node")
+                .args([
+                    "--disallow-code-generation-from-strings",
+                    "-e",
+                    &format!("{setup}check(\"let value = 1;\");{strings}"),
+                ])
+                .output()
+                .unwrap(),
+        )
+        .stdout,
+    );
+    checked(test.build(&["-O0", "-o", "eval-host-policy"]));
+    assert_eq!(test.run("eval-host-policy"), oracle);
+}
