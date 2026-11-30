@@ -20,6 +20,18 @@ struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlNumberEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
+    if (auto skeleton = op.getSkeletonAttr()) {
+      auto format =
+          rt.declare(rw, "tsllvm_icu_number_with_skeleton_en_us", rt.ptr(),
+                     {rt.ptr(), rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr()});
+      Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+      Value options = rt.bytesPtr(rw, op.getLoc(), skeleton.getValue());
+      rw.replaceOp(op,
+                   rt.call(rw, op.getLoc(),
+                           "tsllvm_rt_intl_number_with_skeleton_en_us",
+                           rt.i64(), {provider, options, adaptor.getValue()}));
+      return success();
+    }
     auto format = rt.declare(rw, "tsllvm_icu_number_en_us", rt.ptr(),
                              {rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr()});
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);

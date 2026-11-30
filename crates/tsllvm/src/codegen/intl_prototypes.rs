@@ -75,6 +75,16 @@ pub(crate) fn observes_primitive_prototypes(program: &Program<'_>, scope: &Scopi
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_prototype_observable(&self) -> bool {
+        self.intl_dynamic_source()
+            || self.m.test262_host
+            || self.m.observes_primitive_prototypes
+            || self.m.linked.is_some_and(|linked| {
+                linked.graph.observes_primitive_prototypes()
+                    || !linked.graph.ffi_link_paths.is_empty()
+            })
+    }
+
     pub(super) fn intl_primitive_method(
         &mut self,
         call: &CallExpression<'_>,
@@ -121,16 +131,7 @@ impl FnGen<'_, '_, '_> {
                 }
                 _ => return Ok(None),
             };
-        if self.intl_dynamic_source()
-            || self.m.test262_host
-            || self.m.observes_primitive_prototypes
-            || self.m.linked.is_some_and(|linked| {
-                linked.graph.observes_primitive_prototypes()
-                    || !linked.graph.ffi_link_paths.is_empty()
-            })
-            || member.optional
-            || call.optional
-        {
+        if self.intl_prototype_observable() || member.optional || call.optional {
             return unsupported(
                 member.span,
                 &format!("{construct} with an observable prototype"),
