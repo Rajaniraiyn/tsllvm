@@ -486,6 +486,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         let block_declaration = declaration && !self.direct_decls.contains(&f.span.start);
         if block_declaration
             && !f.generator
+            && !f.r#async
             && !self.closures.legacy.contains_key(&f.span.start)
             && !self
                 .scoping

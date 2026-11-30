@@ -69,11 +69,11 @@ export function generate(seed: number): Program {
   catch (error) { return error + ${offset}; }
   finally { console.log("finally", x); ${pick(["", "if (x) return -1;"])} }
 };`);
-  const asyncCall = stmt(`const work = async x => {
+  const asyncCall = stmt(`async function work(x) {
   try { return (await ${pick(["x", "Promise.resolve(x)", "Promise.reject(x)"])}) + ${offset}; }
   catch (error) { return -error; }
   finally { await 0; console.log("async cleanup", x); }
-};`);
+}`);
   const timestamp = pick(["2024-03-10T09:30:00.000Z", "2024-11-03T08:30:00.000Z", "2024-07-01T00:00:00.000Z"]);
   const date = stmt(`const date = new Date(${JSON.stringify(timestamp)});`);
   const json = stmt(`const data = { z: ${pick(strings)}, "2": ${edge}, "1": [undefined, ${start}] };`);

@@ -41,5 +41,10 @@
 // GUARD-DAG: llvm.call @tsllvm_rt_await_prepare
 // GUARD-DAG: llvm.call @tsllvm_rt_async_park
 
-// RUN: ( ! %tsllvm build %e2e/async/_diagnostics/sloppy-block-declaration.js --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=BLOCK-DECL
-// BLOCK-DECL: not supported yet: function declarations inside blocks
+// RUN: %tsllvm emit-mlir %e2e/async/async-block-declaration.js | FileCheck %s --check-prefix=BLOCK-DECL
+// BLOCK-DECL-LABEL: func.func @tsjs_main()
+// BLOCK-DECL: dyn.closure @tsjs_work_
+// BLOCK-DECL: dyn.async.function
+// BLOCK-DECL: dyn.invoke {{.*}} "work"
+// BLOCK-DECL-LABEL: func.func @tsjs_work_{{[0-9]+}}(
+// BLOCK-DECL: dyn.await
