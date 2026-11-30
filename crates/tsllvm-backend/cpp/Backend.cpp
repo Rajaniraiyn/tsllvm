@@ -471,7 +471,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       pm.addPass(mlir::createMem2Reg());
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
-      pm.addPass(tsllvm::createDynToLLVM(opts.flags & TsllvmJscEncoding));
+      pm.addPass(
+          tsllvm::createDynToLLVM(opts.flags & TsllvmJscEncoding,
+                                  !(opts.flags & TsllvmDisableStableOwnData)));
     }
     if (mlir::failed(mlir::applyPassManagerCLOptions(pm)))
       return fail(error, "invalid MLIR pass manager options:\n" + diags);

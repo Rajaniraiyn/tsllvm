@@ -298,6 +298,13 @@ fn codegen_option(opts: &mut BuildOptions, option: &str) -> Result<(), String> {
         }
         "relocation-model" => codegen.relocation_model = Some(value.into()),
         "code-model" => codegen.code_model = Some(value.into()),
+        "stable-own-data" => {
+            codegen.disable_stable_own_data = match value {
+                "on" => false,
+                "off" => true,
+                _ => return Err("-C stable-own-data expects on or off".into()),
+            };
+        }
         "keep-builtins" => {
             codegen.keep_builtins = match value {
                 "all" => true,

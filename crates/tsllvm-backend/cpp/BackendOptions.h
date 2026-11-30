@@ -33,6 +33,7 @@ enum TsllvmCompileFlags {
   TsllvmFlushNativeStdio = 32,
   TsllvmKeepBuiltins = 64,
   TsllvmSeparateRuntime = 128,
+  TsllvmDisableStableOwnData = 256,
 };
 
 // Match PhaseTimings in src/lib.rs. All fields are in nanoseconds.

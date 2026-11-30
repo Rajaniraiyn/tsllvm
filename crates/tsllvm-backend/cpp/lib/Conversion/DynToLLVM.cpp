@@ -35,6 +35,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <memory>
 
 namespace tsllvm {
@@ -464,6 +465,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "ClosureLowering.inc"
 #include "NativeStorageLowering.inc"
 #include "ObjectLowering.inc"
+#include "StableOwnData.inc"
 
 #include "AsyncLowering.inc"
 #include "IteratorLowering.inc"
@@ -474,8 +476,11 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "RegExpLowering.inc"
 
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
-  explicit DynToLLVMPass(bool useJscEncoding = false)
-      : useJscEncoding(useJscEncoding) {}
+  explicit DynToLLVMPass(bool useJscEncoding = false,
+                         bool enableStableOwnData = true)
+      : useJscEncoding(useJscEncoding) {
+    stableOwnData = enableStableOwnData;
+  }
   explicit DynToLLVMPass(const tsllvm::DynToLLVMOptions &options)
       : DynToLLVMBase(options) {}
 
@@ -535,6 +540,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       for (unsigned i = 0; i < fn.getNumArguments(); ++i)
         fn.removeArgAttr(i, OrdinaryArgumentAttr);
     });
+    if (stableOwnData.getValue())
+      reuseStableOwnData(module);
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
@@ -562,6 +569,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  BinaryFloat64AccessLowering<dyn::BinaryFloat64StoreOp>>(
         converter, ctx, rt);
     addObjectLowering(patterns, converter, ctx, rt);
+    patterns.add<StableOwnDataLowering>(converter, ctx, rt);
     addIteratorLowering(patterns, converter, ctx, rt);
     addSuspensionLowering(patterns, converter, ctx, rt);
     addAsyncLowering(patterns, converter, ctx, rt);
@@ -591,8 +599,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<Pass> tsllvm::createDynToLLVM(bool useJscEncoding) {
-  return std::make_unique<DynToLLVMPass>(useJscEncoding);
+std::unique_ptr<Pass> tsllvm::createDynToLLVM(bool useJscEncoding,
+                                              bool enableStableOwnData) {
+  return std::make_unique<DynToLLVMPass>(useJscEncoding, enableStableOwnData);
 }
 
 std::unique_ptr<Pass> tsllvm::createSplitSuspensions() {

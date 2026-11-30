@@ -25,7 +25,8 @@ const encodings = ["nanbox", "jsc"] as const;
 const hintModes = ["nanbox+hints", "jsc+hints"] as const;
 const baseModes = [...encodings, "node", "node --jitless"] as const;
 const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
-type Mode = (typeof baseModes | typeof hintModes | typeof predictionOffModes)[number];
+const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as const;
+type Mode = (typeof baseModes | typeof hintModes | typeof predictionOffModes | typeof projectionOffModes)[number];
 const env = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
 async function measure(command: string[], timeoutMs: number, hints = "off", layoutOff?: boolean) {
@@ -56,9 +57,18 @@ async function benchmark(file: string, index: number) {
   if (!expected.length) throw new Error(`${file}: Node produced no checksum`);
 
   const layout = basename(file) === "class-layout.js";
+  const projection = basename(file).startsWith("integrity-");
   const modes: Mode[] = [...baseModes];
   if (basename(file) === "hinted-subtraction.js") modes.push(...hintModes);
   if (layout) modes.push(...predictionOffModes);
+  if (projection) modes.push(...projectionOffModes);
+  if (projection) {
+    const { stdout: mlir } = await measure(
+      [compiler, "build", source, "--emit=mlir-llvm", "-o", "-"], 30_000,
+    );
+    if (!mlir.includes("llvm.call @tsllvm_rt_stable_own_data"))
+      throw new Error(`${file}: expected a stable own-data proof in the benchmark`);
+  }
   const builds = [];
   const commands = new Map<Mode, string[]>([
     ["node", node],
@@ -76,8 +86,10 @@ async function benchmark(file: string, index: number) {
       if (!dyn.includes(" = dyn.number_sub "))
         throw new Error(`${file}: no guarded numeric subtraction; install the pinned tsrs package`);
     }
+    const cmd = [compiler, "build", source, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`];
+    if (mode.endsWith("+projection-off")) cmd.push("-C", "stable-own-data=off");
     const { ms: compileMs } = await measure(
-      [compiler, "build", source, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`],
+      cmd,
       180_000,
       hints,
     );
@@ -153,6 +165,19 @@ const markdown = [
       }),
     ] : [];
   }),
+  ...results.filter(({ name }) => name.startsWith("integrity-")).flatMap(({ name, timings, builds }) => [
+    "",
+    `| ${name} | Own-data reuse on (ms) | Own-data reuse off (ms) | On build (ms / bytes) | Off build (ms / bytes) |`,
+    "| --- | ---: | ---: | ---: | ---: |",
+    ...encodings.map((encoding, i) => {
+      const off = projectionOffModes[i]!;
+      const onTime = timings.find(({ mode }) => mode === encoding)!;
+      const offTime = timings.find(({ mode }) => mode === off)!;
+      const onBuild = builds.find(({ mode }) => mode === encoding)!;
+      const offBuild = builds.find(({ mode }) => mode === off)!;
+      return `| ${[encoding, formatTiming(onTime), formatTiming(offTime), formatBuild(onBuild), formatBuild(offBuild)].join(" | ")} |`;
+    }),
+  ]),
   ...results.filter(({ name }) => name === "class-layout").flatMap(({ timings }) => [
     "",
     "| Encoding | Class layout prediction on (ms) | Class layout prediction off (ms) |",
