@@ -217,6 +217,17 @@ struct IntlLocaleToStringLowering : RtPattern<dyn::IntlLocaleToStringOp> {
   }
 };
 
+struct IntlSegmentOptionsLowering : RtPattern<dyn::IntlSegmentOptionsOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlSegmentOptionsOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_segment_options",
+                             rt.i64(), {adaptor.getOptions()}));
+    return success();
+  }
+};
+
 struct IntlSegmentTextLowering : RtPattern<dyn::IntlSegmentTextOp> {
   using RtPattern::RtPattern;
 
@@ -237,12 +248,13 @@ struct IntlSegmentContainingLowering
                                 ConversionPatternRewriter &rw) const override {
     auto segment =
         rt.declare(rw, "tsllvm_icu_segment_containing_en_us", rt.i32(),
-                   {rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+                   {rt.i32(), rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), segment);
     rw.replaceOp(op,
                  rt.call(rw, op.getLoc(),
                          "tsllvm_rt_intl_segment_containing_en_us", rt.i64(),
-                         {provider, adaptor.getText(), adaptor.getIndex()}));
+                         {provider, adaptor.getGranularity(), adaptor.getText(),
+                          adaptor.getIndex()}));
     return success();
   }
 };
