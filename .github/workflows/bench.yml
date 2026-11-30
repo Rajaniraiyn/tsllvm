@@ -2,6 +2,14 @@ name: Benchmarks
 
 on:
   workflow_dispatch:
+    inputs:
+      filter:
+        description: Benchmark filename glob
+        type: string
+        default: '*.js'
+      baseline-pipeline:
+        description: Optional comparison MLIR pipeline
+        type: string
   schedule:
     - cron: '31 3 * * 1'
 
@@ -29,8 +37,15 @@ jobs:
           shared-key: compiler-compiler
           save-if: false
       - name: Benchmark both value encodings
+        env:
+          BENCH_FILTER: ${{ inputs.filter || '*.js' }}
+          BENCH_BASELINE_PIPELINE: ${{ inputs.baseline-pipeline }}
         run: |
-          mise run bench
+          args=(--filter "$BENCH_FILTER")
+          if [[ -n "$BENCH_BASELINE_PIPELINE" ]]; then
+            args+=(--baseline-pipeline "$BENCH_BASELINE_PIPELINE")
+          fi
+          mise run bench -- "${args[@]}"
           cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

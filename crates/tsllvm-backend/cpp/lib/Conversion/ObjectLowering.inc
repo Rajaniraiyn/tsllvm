@@ -23,13 +23,13 @@ struct ObjectLowering : RtPattern<Op> {
     if constexpr (std::is_same_v<Op, dyn::ObjectGetOp>) {
       if (rt.bindingFacts.hasNumberKey(op))
         callee = "tsllvm_rt_object_get_number_key";
-      else if (rt.bindingFacts.hasLiteralKey(op))
+      else if (rt.literalPropertyCache && rt.bindingFacts.hasLiteralKey(op))
         callee = "tsllvm_rt_object_get_literal";
     }
     if constexpr (std::is_same_v<Op, dyn::ObjectSetOp>) {
       if (rt.bindingFacts.hasNumberKey(op))
         callee = "tsllvm_rt_object_set_number_key";
-      else if (rt.bindingFacts.hasLiteralKey(op)) {
+      else if (rt.literalPropertyCache && rt.bindingFacts.hasLiteralKey(op)) {
         callee = "tsllvm_rt_object_set_literal";
         args.push_back(rt.cacheSlot(rw, loc));
       }

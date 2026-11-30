@@ -74,6 +74,7 @@ struct Runtime {
   bool forceIntrinsicMiss = false;
   bool inlineArgumentLoads = true;
   bool wideBitwise = true;
+  bool literalPropertyCache = true;
   struct StringGlobals {
     LLVM::GlobalOp bytes;
     LLVM::GlobalOp cache;
@@ -514,6 +515,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
     rt.inlineArgumentLoads = inlineArgumentLoads.getValue();
     rt.wideBitwise = wideBitwise.getValue();
+    rt.literalPropertyCache = literalPropertyCache.getValue();
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
       fuseCellInitialization(module);
