@@ -154,12 +154,7 @@ static tsv array_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)receiver;
   tsv prototype = array_prototype;
   if (new_target != TSV_UNDEFINED && new_target != self) {
-    tsv candidate = get_property(new_target, key_prototype());
-    if (candidate == TSV_EXCEPTION)
-      return candidate;
-    prototype = is_object(candidate)
-                    ? candidate
-                    : REALM_PROTOTYPE(new_target, array_prototype);
+    prototype = CONSTRUCTOR_PROTOTYPE(new_target, array_prototype);
     if (prototype == TSV_EXCEPTION)
       return prototype;
   }

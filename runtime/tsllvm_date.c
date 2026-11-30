@@ -314,11 +314,9 @@ static tsv date_construct(tsv self, tsv receiver, const tsv *args, uint64_t n,
   }
   tsv prototype = builtin_DatePrototype;
   if (new_target != self) {
-    tsv candidate = get_property(new_target, key_prototype());
-    if (candidate == TSV_EXCEPTION)
-      return candidate;
-    if (is_object(candidate))
-      prototype = candidate;
+    prototype = CONSTRUCTOR_PROTOTYPE(new_target, builtin_DatePrototype);
+    if (prototype == TSV_EXCEPTION)
+      return prototype;
   }
   tsdate *date = heap_alloc(sizeof *date);
   *date = (tsdate){.object = {.header = {0, 0, TSV_HEAP_DATE},

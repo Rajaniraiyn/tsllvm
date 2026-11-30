@@ -140,11 +140,9 @@ static tsv rx_constructor(tsv self, tsv receiver, const tsv *args, uint64_t n,
   }
   tsv proto = builtin_RegExpPrototype;
   if (new_target != TSV_UNDEFINED) {
-    tsv value = get_property(new_target, key_prototype());
-    if (value == TSV_EXCEPTION)
-      return value;
-    if (is_object(value))
-      proto = value;
+    proto = CONSTRUCTOR_PROTOTYPE(new_target, builtin_RegExpPrototype);
+    if (proto == TSV_EXCEPTION)
+      return proto;
   }
 
   tsstr *source =

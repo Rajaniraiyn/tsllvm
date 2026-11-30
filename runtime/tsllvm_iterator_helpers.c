@@ -52,12 +52,9 @@ ITER_NATIVE(iterator_class_construct) {
     type_error("Abstract class Iterator not directly constructable");
     return TSV_EXCEPTION;
   }
-  tsv prototype = get_property(new_target, key_prototype());
-  if (prototype == TSV_EXCEPTION)
-    return prototype;
-  return object_new(is_object(prototype) ? prototype
-                                         : builtin_IteratorPrototype,
-                    TSV_HEAP_OBJECT);
+  tsv prototype = CONSTRUCTOR_PROTOTYPE(new_target, builtin_IteratorPrototype);
+  return prototype == TSV_EXCEPTION ? prototype
+                                    : object_new(prototype, TSV_HEAP_OBJECT);
 }
 
 static bool iterator_direct(tsiterator_record *record, tsv source) {

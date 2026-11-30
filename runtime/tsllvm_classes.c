@@ -414,14 +414,9 @@ static tsv construct_body(tsv callee, tsv new_target, const tsv *args,
     return value == TSV_EXCEPTION ? value : initialize_instance(value, callee);
   }
 
-  tsv proto = get_property(new_target, key_prototype());
+  tsv proto = CONSTRUCTOR_PROTOTYPE(new_target, object_prototype);
   if (proto == TSV_EXCEPTION)
     return proto;
-  if (!is_object(proto)) {
-    proto = REALM_PROTOTYPE(new_target, object_prototype);
-    if (proto == TSV_EXCEPTION)
-      return proto;
-  }
   tsv receiver = object_new(proto, TSV_HEAP_OBJECT);
   tsclass *allocation = as_function(new_target)->class;
   tsproperties *properties = &as_object(receiver)->properties;

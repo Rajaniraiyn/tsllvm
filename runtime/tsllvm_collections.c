@@ -160,8 +160,18 @@ static tsv collection_constructor(tscollection_kind kind, tsv self,
     tsv candidate = get_property(new_target, key_prototype());
     if (candidate == TSV_EXCEPTION)
       return candidate;
-    if (is_object(candidate))
+    if (is_object(candidate)) {
       prototype = candidate;
+    } else {
+      tsrealm *realm = get_function_realm(new_target);
+      if (!realm)
+        return TSV_EXCEPTION;
+      tsrealm *saved = active_realm;
+      active_realm = realm;
+      init_intrinsics();
+      prototype = collection_prototype(kind);
+      active_realm = saved;
+    }
   }
   tsv result = collection_new(kind, prototype);
   tscollection *object = as_collection(result);
