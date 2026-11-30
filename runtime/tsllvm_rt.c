@@ -188,8 +188,17 @@ static RT_NORETURN RT_COLD void fatal(const char *what) {
   abort();
 }
 
-static void *xrealloc(void *p, size_t n) {
+static __attribute__((alloc_size(2))) void *xrealloc(void *p, size_t n) {
   p = realloc(p, n);
+  if (!p)
+    fatal("out of memory");
+  return p;
+}
+
+// Scratch buffers are explicitly freed. Boxed objects use heap_alloc.
+static __attribute__((malloc, alloc_size(1, 2))) void *xcalloc(size_t count,
+                                                               size_t size) {
+  void *p = calloc(count, size);
   if (!p)
     fatal("out of memory");
   return p;
@@ -213,7 +222,7 @@ static void release_constants(void) {
 }
 #endif
 
-static void *heap_alloc(size_t size) {
+static __attribute__((alloc_size(1))) void *heap_alloc(size_t size) {
 #ifdef TSLLVM_CONSOLE_COMPILER
   const_allocation *allocation = malloc(sizeof *allocation + size);
   if (!allocation)

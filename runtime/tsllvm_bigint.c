@@ -79,10 +79,7 @@ static uint64_t big_bits(bigview value) {
 }
 
 static uint32_t *big_buffer(uint32_t count) {
-  uint32_t *digits = calloc(count ? count : 1, sizeof *digits);
-  if (!digits)
-    fatal("out of memory");
-  return digits;
+  return xcalloc(count ? count : 1, sizeof(uint32_t));
 }
 
 static RT_COLD tsv big_number_error(void) {
