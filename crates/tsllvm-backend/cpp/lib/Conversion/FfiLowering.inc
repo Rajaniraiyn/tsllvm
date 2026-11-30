@@ -290,6 +290,11 @@ struct FfiOpenLowering : RtPattern<dyn::FfiOpenOp> {
         return op.emitOpError(
             "expected a string in the native signature table");
       auto [name, signature] = string.getValue().split(':');
+      if ((name == "!type" || name == "!value") && !signature.empty() &&
+          !signature.contains('\0')) {
+        entries.emplace_back(name, signature);
+        continue;
+      }
       if (name.empty() || name.contains('\0') || signature.empty() ||
           !ffiNativeType(signature.front(), rt, rw) ||
           !llvm::all_of(signature.drop_front(), [&](char code) {
@@ -308,6 +313,12 @@ struct FfiOpenLowering : RtPattern<dyn::FfiOpenOp> {
                            rt.constI64(rw, loc, adaptor.getArgs().size()),
                            rt.constI32(rw, loc, op.getLinked())});
     for (auto [name, signature] : entries) {
+      if (name == "!type" || name == "!value") {
+        rt.call(rw, loc, "tsllvm_rt_ffi_open_error", rt.voidTy(),
+                {state, rt.constI32(rw, loc, name == "!type"),
+                 rt.bytesPtr(rw, loc, signature)});
+        continue;
+      }
       FfiAbiAttributes abi = ffiAbiAttributes(signature, rt, rw);
       LLVM::LLVMFuncOp symbol;
       Value pointer = LLVM::ZeroOp::create(rw, loc, rt.ptr());

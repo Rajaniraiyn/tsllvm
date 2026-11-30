@@ -202,6 +202,10 @@ unsigned 8-, 16-, 32- and 64-bit integers, floats, doubles, void and pointers.
 Pointer arguments borrow ArrayBuffer and
 view storage or use a temporary NUL-terminated UTF-8 copy of a string.
 
+Invalid literal signatures throw at the `dlopen` call. A library-open failure
+precedes signature validation. If signature or symbol resolution fails after
+opening, `dlopen` calls the library's current `close` method.
+
 The source uses Node's experimental `node:ffi` API. For a library supplied at
 build time, pass `--ffi-link <literal-path>` together with the native linker
 inputs. For example, this source can resolve `point_translate` through the
