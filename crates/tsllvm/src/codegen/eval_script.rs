@@ -42,6 +42,45 @@ pub(crate) fn references_eval(program: &Program<'_>, scoping: &Scoping) -> bool 
     references.0
 }
 
+fn strict_eval_source(source: &str) -> String {
+    const DIRECTIVE: &str = "\"use strict\";\n";
+    if source.starts_with("#!") {
+        let end = source
+            .find(['\r', '\n', '\u{2028}', '\u{2029}'])
+            .unwrap_or(source.len());
+        let (header, body) = source.split_at(end);
+        format!("{header}\n{DIRECTIVE}{body}")
+    } else {
+        format!("{DIRECTIVE}{source}")
+    }
+}
+
+fn duplicate_parameters<'a>(program: &'a Program<'a>, offsets: [u32; 2]) -> bool {
+    struct Formals {
+        offsets: [u32; 2],
+        found: bool,
+    }
+
+    impl<'a> Visit<'a> for Formals {
+        fn visit_formal_parameters(&mut self, params: &FormalParameters<'a>) {
+            self.found |= self
+                .offsets
+                .iter()
+                .all(|offset| (params.span.start..params.span.end).contains(offset));
+            if !self.found {
+                walk::walk_formal_parameters(self, params);
+            }
+        }
+    }
+
+    let mut formals = Formals {
+        offsets,
+        found: false,
+    };
+    formals.visit_program(program);
+    formals.found
+}
+
 impl Module<'_, '_> {
     pub(super) fn is_realm_variable(&self, symbol: SymbolId) -> bool {
         (self.eval_entry.is_some() || self.exposes_script_bindings())
@@ -304,7 +343,7 @@ impl FnGen<'_, '_, '_> {
         let inherited_directive = direct.is_some_and(|site| site.strict || self.strict());
         let strict_source;
         let source = if inherited_directive {
-            strict_source = format!("\"use strict\";\n{source}");
+            strict_source = strict_eval_source(source);
             strict_source.as_str()
         } else {
             source
@@ -323,7 +362,13 @@ impl FnGen<'_, '_, '_> {
             });
             let message = diagnostic.to_string();
             if !allowed(&message, token.start) {
-                return self.eval_syntax_error(&message, source, token, span);
+                return self.eval_syntax_error(
+                    &message,
+                    source,
+                    token,
+                    static_eval::SyntaxContext::Eval,
+                    span,
+                );
             }
         }
         if syntax
@@ -340,7 +385,15 @@ impl FnGen<'_, '_, '_> {
             });
             let message = diagnostic.to_string();
             if !allowed(&message, token.start) {
-                return self.eval_syntax_error(&message, source, token, span);
+                let context = if let [first, second] = diagnostic.labels.as_slice()
+                    && message.starts_with("Identifier `")
+                    && duplicate_parameters(&parsed.program, [first.offset(), second.offset()])
+                {
+                    static_eval::SyntaxContext::DuplicateParameter
+                } else {
+                    static_eval::SyntaxContext::Eval
+                };
+                return self.eval_syntax_error(&message, source, token, context, span);
             }
         }
         let mut scoping = semantic.semantic.into_scoping();
@@ -443,14 +496,10 @@ impl FnGen<'_, '_, '_> {
         diagnostic: &str,
         source: &str,
         token: Span,
+        context: static_eval::SyntaxContext,
         span: Span,
     ) -> Result<String> {
-        let Some(message) = static_eval::syntax_message(
-            diagnostic,
-            source,
-            token,
-            static_eval::SyntaxContext::Eval,
-        ) else {
+        let Some(message) = static_eval::syntax_message(diagnostic, source, token, context) else {
             return unsupported(span, &format!("eval syntax diagnostic: {diagnostic}"));
         };
         self.throw_error("SyntaxError", &message);

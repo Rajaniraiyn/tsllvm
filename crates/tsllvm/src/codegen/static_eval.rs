@@ -269,6 +269,34 @@ pub(super) enum SyntaxContext {
     Eval,
 }
 
+fn adjacent_token(text: &str) -> Option<String> {
+    let text = text.trim_start();
+    let first = text.chars().next()?;
+    if first.is_ascii_digit() {
+        return Some("Unexpected number".into());
+    }
+    if matches!(first, '\'' | '"') {
+        return Some("Unexpected string".into());
+    }
+    let end = text
+        .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '$' | '_'))
+        .unwrap_or(text.len());
+    let word = &text[..end];
+    if word.is_empty() {
+        return None;
+    }
+    let code = format!("'use strict'; let {word};");
+    let arena = Allocator::default();
+    let parsed = crate::parse_as(&arena, &code, SourceType::script());
+    let identifier =
+        parsed.diagnostics.is_empty() && crate::analyze(&parsed).diagnostics.is_empty();
+    Some(if identifier {
+        format!("Unexpected identifier '{word}'")
+    } else {
+        format!("Unexpected token '{word}'")
+    })
+}
+
 // Translate diagnostics whose wording is observable through SyntaxError.message.
 pub(super) fn syntax_message(
     diagnostic: &str,
@@ -300,9 +328,44 @@ pub(super) fn syntax_message(
             "Private field '{name}' must be declared in an enclosing class"
         ));
     }
+    if diagnostic.starts_with("Private field '#")
+        && diagnostic.ends_with("' must be declared in an enclosing class")
+    {
+        return Some(diagnostic.into());
+    }
+    let spelling = source.get(token.start as usize..token.end as usize)?;
     let message = match diagnostic {
         "Illegal 'use strict' directive in function with non-simple parameter list"
-        | "Missing initializer in const declaration" => diagnostic,
+        | "Missing initializer in const declaration"
+        | "Illegal break statement"
+        | "Illegal continue statement: no surrounding iteration statement"
+        | "Illegal newline after throw"
+        | "Cannot use import statement outside a module"
+        | "Delete of an unqualified identifier in strict mode." => diagnostic,
+        "Use of undefined label" => return Some(format!("Undefined label '{spelling}'")),
+        "Expected a semicolon or an implicit semicolon after a statement, but found none" => {
+            return adjacent_token(source.get(token.end as usize..)?);
+        }
+        "A 'yield' expression is only allowed in a generator body."
+            if context == SyntaxContext::Eval =>
+        {
+            return adjacent_token(source.get(token.end as usize..)?);
+        }
+        "Expected function name" => "Function statements require a function name",
+        "Cannot use export statement outside a module" => "Unexpected token 'export'",
+        "Unexpected import.meta expression" => "Cannot use 'import.meta' outside a module",
+        "Cannot assign to 'arguments' in strict mode"
+        | "Cannot assign to 'eval' in strict mode" => "Unexpected eval or arguments in strict mode",
+        "'0'-prefixed octal literals and octal escape sequences are deprecated" => {
+            if spelling.starts_with('0') {
+                "Octal literals are not allowed in strict mode."
+            } else {
+                "Octal escape sequences are not allowed in strict mode."
+            }
+        }
+        "`await` is only allowed within async functions and at the top levels of modules" => {
+            "await is only valid in async functions and the top level bodies of modules"
+        }
         "A rest parameter must be last in a parameter list" => {
             "Rest parameter must be last formal parameter"
         }
@@ -337,7 +400,15 @@ pub(super) fn syntax_message(
         "Unterminated multiline comment" if context == SyntaxContext::Parameters => {
             "Arg string terminates parameters early"
         }
-        "Unterminated string" | "Unterminated multiline comment" => "Invalid or unexpected token",
+        "Unterminated string"
+        | "Unterminated multiline comment"
+        | "Invalid characters after number"
+        | "Invalid Unicode escape sequence" => "Invalid or unexpected token",
+        _ if diagnostic.starts_with("Unexpected flag ")
+            && diagnostic.ends_with(" in regular expression literal") =>
+        {
+            "Invalid regular expression flags"
+        }
         _ if diagnostic.starts_with("Invalid Character `") => "Invalid or unexpected token",
         _ if context == SyntaxContext::Parameters
             && (diagnostic.starts_with("Expected `)`")
@@ -345,12 +416,16 @@ pub(super) fn syntax_message(
         {
             "Arg string terminates parameters early"
         }
+        _ if diagnostic.starts_with("Expected `")
+            && diagnostic.ends_with("but found `Identifier`") =>
+        {
+            return Some(format!("Unexpected identifier '{spelling}'"));
+        }
         _ if diagnostic == "Unexpected token" || diagnostic.starts_with("Expected `") => {
-            let token = source.get(token.start as usize..token.end as usize)?;
-            return Some(if token.is_empty() {
+            return Some(if spelling.is_empty() {
                 "Unexpected end of input".into()
             } else {
-                format!("Unexpected token '{token}'")
+                format!("Unexpected token '{spelling}'")
             });
         }
         _ => return None,
