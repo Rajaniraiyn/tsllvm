@@ -34,14 +34,11 @@ pub(super) fn link(
     {
         services.insert(0, "number");
     }
-    if services.is_empty() && !requirements.intl_locale && !requirements.intl_locale_object {
+    if services.is_empty() && !requirements.intl_locale {
         return Ok(());
     }
     if requirements.intl_locale {
-        names.push("Intl.getCanonicalLocales");
-    }
-    if requirements.intl_locale_object {
-        names.push("Intl.Locale");
+        names.push("Intl.getCanonicalLocales / Intl.Locale");
     }
     let construct = names.join(", ");
     if !cfg!(all(target_os = "linux", target_arch = "x86_64"))

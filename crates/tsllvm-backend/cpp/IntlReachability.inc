@@ -43,3 +43,31 @@ static bool programMayObserveNormalization(mlir::ModuleOp module) {
       })
       .wasInterrupted();
 }
+
+// The provider entry points are external LLVM functions addressed by native
+// Intl lowering. Query the final uses after internalization and dead-code
+// elimination so disconnected code does not select a service data package.
+static unsigned programIntlRequirements(const llvm::Module &module) {
+  static constexpr struct {
+    const char *symbol;
+    unsigned requirement;
+  } providers[] = {
+      {"tsllvm_icu_locale_canonicalize", 2},
+      {"tsllvm_icu_number_en_us", 4},
+      {"tsllvm_icu_collator_en_us", 8},
+      {"tsllvm_icu_date_prime_default_zone", 16},
+      {"tsllvm_icu_date_en_us", 16},
+      {"tsllvm_icu_date_method_en_us", 16},
+      {"tsllvm_icu_plural_en_us", 32},
+      {"tsllvm_icu_relative_en_us", 64},
+      {"tsllvm_icu_segment_containing_en_us", 256},
+      {"tsllvm_icu_list_en_us", 512},
+      {"tsllvm_icu_display_name_en_us", 1024},
+  };
+  unsigned requirements = 0;
+  for (const auto &provider : providers)
+    if (const auto *entry = module.getFunction(provider.symbol);
+        entry && !entry->use_empty())
+      requirements |= provider.requirement;
+  return requirements;
+}
