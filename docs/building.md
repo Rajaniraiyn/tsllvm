@@ -144,6 +144,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format-23, clippy |
 
 `cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
+That binary supports `check`, `parse`, `emit-mlir`, and shell completions.
 
 Replay a single corpus case with a CI compiler artifact using
 `mise run --skip-deps corpus -- --case d3-bisect --tsllvm /path/to/tsllvm`.
