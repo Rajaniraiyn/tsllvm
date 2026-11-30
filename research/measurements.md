@@ -31,22 +31,26 @@ RegExp constructor pattern (1).
 
 ## Executable size
 
-Unstripped Linux files in bytes from compatibility CI before and after
-reachability pruning. The bindings and prototype family pruning landed
-later in #88. These values describe the measured revisions and encodings.
+Unstripped Linux files in bytes from compatibility CI. Native entry and
+capability pruning landed in #78. Named realm and prototype-family
+pruning landed in #88.
 [#62](https://github.com/Rajaniraiyn/tsllvm/pull/62),
 [#78](https://github.com/Rajaniraiyn/tsllvm/pull/78),
 [#88](https://github.com/Rajaniraiyn/tsllvm/pull/88)
 
-| Workload | Before | After |
-|---|---:|---:|
-| Literal hello world | 16,032 | 16,032 |
-| Dynamic console | 530,960 | 61,984 |
-| Hinted subtraction, NaN-box | 513,912 | 48,936 |
-| Hinted subtraction, JSC | 497,416 | 48,936 |
-| BigInt, NaN-box | 526,504 | 70,112 |
-| BigInt, JSC | 510,000 | 70,152 |
-| Euclid corpus program | 518,576 | 49,472 |
+| Workload | Size gate baseline | Capability pruning | Realm and family pruning |
+| --- | ---: | ---: | ---: |
+| Literal hello world | 16,032 | 16,032 | 16,032 |
+| Dynamic console | 530,960 | 61,984 | 57,512 |
+| Wrapped console | | | 370,024 |
+| Hinted subtraction, NaN-box | 513,912 | 48,936 | 44,344 |
+| Hinted subtraction, JSC | 497,416 | 48,936 | 44,384 |
+| BigInt, NaN-box | 526,504 | 70,112 | 65,680 |
+| BigInt, JSC | 510,000 | 70,152 | 61,696 |
+| Euclid corpus program | 518,576 | 49,472 | 49,016 |
+
+The wrapped console benchmark entered compatibility CI in #88. The PR
+separately reports 612,144 bytes from before named realm pruning.
 
 ## Runtime and CI throughput
 

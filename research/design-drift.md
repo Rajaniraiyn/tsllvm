@@ -51,7 +51,6 @@ the conformance and performance results.
   pattern. Compile finite matcher alternatives through the existing RegExp
   lowering and diagnose unresolved native fallback paths at build time.
   Keep symbol-protocol overrides and coercion order. [#143](https://github.com/Rajaniraiyn/tsllvm/issues/143)
-
 - An opaque call to the original eval or Function-family constructor can
   reach a runtime EvalError that represents a compiler limitation. Extend
   the existing target and source proofs through finite uses and reject
@@ -87,3 +86,18 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   [#115](https://github.com/Rajaniraiyn/tsllvm/pull/115),
   [#118](https://github.com/Rajaniraiyn/tsllvm/pull/118),
   [#128](https://github.com/Rajaniraiyn/tsllvm/pull/128)
+
+- The hot-path stack uses guarded dense elements, ordinary own data slots,
+  and checked argument loads. The GC stack reads the same object and
+  capture layout to identify managed edges. The storage contracts remain
+  compatible when fast paths keep exotic and accessor cases on their
+  semantic paths. The benchmark PR adds comparable same-run controls.
+  [#134](https://github.com/Rajaniraiyn/tsllvm/pull/134),
+  [#138](https://github.com/Rajaniraiyn/tsllvm/pull/138),
+  [#140](https://github.com/Rajaniraiyn/tsllvm/pull/140),
+  [#141](https://github.com/Rajaniraiyn/tsllvm/pull/141),
+  [#149](https://github.com/Rajaniraiyn/tsllvm/pull/149)
+- The FFI memory slice registers native exports through the built-in
+  module cells and uses existing binary backing storage. Typed calls,
+  callbacks, native-backed views and link modes remain separate slices.
+  [#150](https://github.com/Rajaniraiyn/tsllvm/pull/150)
