@@ -138,6 +138,11 @@ pub(crate) fn compile(
     graph.emit(test262_host)
 }
 
+#[cfg(any(feature = "backend", test))]
+pub(crate) fn entry_goal(path: &Path, text: &str) -> Result<SourceType, String> {
+    Graph::goal(&File::from_path(path)?, text)
+}
+
 impl Graph {
     fn source(&self, id: ModuleId) -> &Source {
         let Module::Source(source) = &self.modules[id] else {

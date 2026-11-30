@@ -147,7 +147,7 @@ flags! {
     Batch: PARSE, ["--batch"], None, false, false, "Read JSON lines with path, module and strict fields";
     Output: BUILD, ["-o"], Some("<path>"), true, false, "Output path or base path; - writes one non-executable artifact to stdout";
     Kind: BUILD, ["--kind"], Some("<kind>"), false, false, "Default artifact: exe (default), obj (alias object)";
-    Emit: BUILD, ["--emit"], Some("<kinds>"), false, false, "Comma-separated: dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe";
+    Emit: BUILD, ["--emit"], Some("<kinds>"), false, false, "Comma-separated: tokens,ast,dyn,mlir-llvm,llvm-ir,bc,asm,obj,exe";
     Optimization: NATIVE, ["-O"], Some("<level>"), true, false, "Optimization level: 0, 1, 2 (default), 3, s, z";
     RuntimeLink: NATIVE, ["--runtime-link"], Some("<mode>"), false, false, "Runtime link mode: auto (default), bitcode, precompiled";
     Script: NATIVE, ["--script"], None, false, false, "Compile an ECMAScript script outside the Node module wrapper";
@@ -172,7 +172,7 @@ flags! {
     KeepTemps: NATIVE, ["--keep-temps"], Some("<dir>"), false, false, "Save intermediates in a private subdirectory";
     TimePhases: NATIVE, ["--time-phases"], None, false, false, "Print one JSON phase timing record in nanoseconds on stderr";
     TimePasses: NATIVE, ["--time-passes"], None, false, false, "Report MLIR and LLVM pass timings";
-    Print: NATIVE, ["--print"], Some("<report>"), false, false, "Print the selected pipelines with passes";
+    Print: NATIVE, ["--print"], Some("<report>"), false, false, "Print reports to stderr: passes or size";
     Verbose: NATIVE, ["-v"], None, false, false, "Print build stages and tool invocations";
 }
 
