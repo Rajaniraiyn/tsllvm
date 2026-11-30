@@ -33,7 +33,7 @@ impl FnGen<'_, '_, '_> {
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
-        if matches!(name, "Collator" | "ListFormat") {
+        if matches!(name, "Collator" | "ListFormat" | "RelativeTimeFormat") {
             if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
                 return unsupported(
                     call.span,
@@ -93,9 +93,8 @@ impl FnGen<'_, '_, '_> {
         };
         let profile = match service {
             "NumberFormat" => "number",
-            "Collator" | "ListFormat" => return Ok(None),
+            "Collator" | "ListFormat" | "RelativeTimeFormat" => return Ok(None),
             "DateTimeFormat" => "date",
-            "RelativeTimeFormat" => "relative",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
         if self.intl_lookup_observable()
@@ -157,7 +156,7 @@ impl FnGen<'_, '_, '_> {
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
-        if matches!(name, "Collator" | "ListFormat") {
+        if matches!(name, "Collator" | "ListFormat" | "RelativeTimeFormat") {
             if optional || self.intl_global_observable() {
                 return unsupported(
                     member.span(),
@@ -182,6 +181,7 @@ impl FnGen<'_, '_, '_> {
         let operation = match service {
             "Collator" => "dyn.intl.collator_value",
             "ListFormat" => "dyn.intl.list_value",
+            "RelativeTimeFormat" => "dyn.intl.relative_value",
             _ => unreachable!("only materializable Intl formatters are recognized"),
         };
         self.op(operation.to_owned())
@@ -345,9 +345,9 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let service = factory.property.name.as_str();
-        if matches!(service, "Collator" | "ListFormat")
+        if matches!(service, "Collator" | "ListFormat" | "RelativeTimeFormat")
             && (self.intl_prototype_observable()
-                || (service == "ListFormat" && self.intl_lookup_observable()))
+                || (service != "Collator" && self.intl_lookup_observable()))
         {
             return Ok(None);
         }

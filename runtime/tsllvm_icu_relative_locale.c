@@ -20,10 +20,11 @@ int32_t tsllvm_icu_relative_supports_locale(const char *tag) {
 }
 
 char *tsllvm_icu_resolve_relative_locale(const char *const *requests,
-                                         size_t count, const char *numbering) {
+                                         size_t count, const char *numbering,
+                                         char **public_locale) {
   if (!tsllvm_icu_init())
     return NULL;
   pthread_once(&profile_once, load_profile);
   return tsllvm_icu_resolve_numbering_locale(&profile, requests, count,
-                                             numbering);
+                                             numbering, public_locale);
 }

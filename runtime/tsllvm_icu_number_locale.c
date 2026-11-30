@@ -24,5 +24,5 @@ char *tsllvm_icu_resolve_number_locale(const char *const *requests,
     return NULL;
   pthread_once(&locale_profile_once, read_locale_profile);
   return tsllvm_icu_resolve_numbering_locale(&profile, requests, request_count,
-                                             NULL);
+                                             NULL, NULL);
 }

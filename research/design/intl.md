@@ -419,6 +419,11 @@ the resolved locale and style flags as separate native values.
 in order. It splits integer spans at group marks and publishes the text
 between number fields as literals. The runtime creates each part's
 ordinary data properties and only adds the singular unit to number parts.
+Observable RelativeTimeFormat instances use the same traced realm roots,
+private slots and ordinary methods as ListFormat. The effective numbering
+selection stays separate from the public locale returned by
+`resolvedOptions`, which retains an accepted request extension when an
+explicit option does not replace it.
 
 Immediate en-US Segmenter `segment(input).containing(index)` uses ICU
 grapheme, word, or sentence boundaries and explicitly moves a trailing
