@@ -252,6 +252,9 @@ tsv tsllvm_rt_realm_global(void) {
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
 #define REALM_CONSTANT(name, entry) REALM_VALUE(name, entry, 0)
+#define OPTIONAL_REALM_VALUE(name, entry)                                    \
+  if (entry)                                                                  \
+    REALM_VALUE(name, entry, WRITABLE | CONFIGURABLE)
 #define ERROR_CONSTRUCTOR(name, kind)                                          \
   REALM_VALUE(name, tsllvm_rt_error_constructor(kind), WRITABLE | CONFIGURABLE)
 #define REALM_VALUE(name, entry, flags)                                        \
@@ -274,6 +277,7 @@ tsv tsllvm_rt_realm_global(void) {
 #undef METHOD
 #undef NAMESPACE
 #undef ERROR_CONSTRUCTOR
+#undef OPTIONAL_REALM_VALUE
 #undef REALM_CONSTANT
 #undef REALM_VALUE
 #undef GLOBAL_METHOD

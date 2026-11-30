@@ -102,6 +102,8 @@ RT_INLINE bool is_plain_object(tsv v) {
          is_heap_kind(v, TSV_HEAP_REGEXP) ||
          is_heap_kind(v, TSV_HEAP_REGEXP_ITERATOR) ||
          is_heap_kind(v, TSV_HEAP_NATIVE_ITERATOR) ||
+         is_heap_kind(v, TSV_HEAP_WRAPPED_ITERATOR) ||
+         is_heap_kind(v, TSV_HEAP_ITERATOR_HELPER) ||
          is_heap_kind(v, TSV_HEAP_GENERATOR) ||
          is_heap_kind(v, TSV_HEAP_COLLECTION) ||
          is_heap_kind(v, TSV_HEAP_COLLECTION_ITERATOR) ||
@@ -1212,6 +1214,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_console.inc"
 
 #ifndef TSLLVM_CONSOLE_COMPILER
+#include "tsllvm_iterator_helpers.c"
 #include "tsllvm_json.c"
 #include "tsllvm_json_stringify.c"
 
