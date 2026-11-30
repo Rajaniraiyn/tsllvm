@@ -60,9 +60,17 @@ fn parse<'a>(
 
 fn parse_as<'a>(allocator: &'a Allocator, text: &'a str, kind: SourceType) -> ParserReturn<'a> {
     let options = parse_options();
-    Parser::new(allocator, text, kind)
+    let mut parsed = Parser::new(allocator, text, kind)
         .with_options(options)
-        .parse()
+        .parse();
+    if !parsed.fatal_error
+        && parsed.diagnostics.is_empty()
+        && text.contains("if")
+        && text.contains("function")
+    {
+        codegen::normalize_if_functions(&mut parsed.program, allocator);
+    }
+    parsed
 }
 
 fn parse_options() -> ParseOptions {
