@@ -14,7 +14,7 @@ struct tsesm {
   uint64_t warning_len;
   uint64_t dfs_index, ancestor_index, async_order;
   size_t pending;
-  tsv error;
+  tsv error, require_origin;
   unsigned status;
   bool has_tla, failed, commonjs, visited_for_warning;
 };
@@ -44,6 +44,7 @@ void tsllvm_rt_module_define(uint64_t id, tsmodule_entry body,
   module->has_tla = tla;
   module->commonjs = commonjs;
   module->dependency_count = count;
+  module->require_origin = TSV_UNDEFINED;
   if (count)
     module->dependencies = xrealloc(NULL, count * sizeof *module->dependencies);
 }
@@ -252,7 +253,7 @@ tsv tsllvm_rt_module_evaluate(uint64_t id) {
   return boxed_object(evaluation);
 }
 
-tsv tsllvm_rt_module_require(uint64_t id, uint64_t asynchronous) {
+tsv tsllvm_rt_module_require(uint64_t id, uint64_t asynchronous, tsv origin) {
   if (asynchronous) {
     static const char message[] =
         "require() cannot be used on an ESM graph with top-level await. "
@@ -266,7 +267,17 @@ tsv tsllvm_rt_module_require(uint64_t id, uint64_t asynchronous) {
     return TSV_EXCEPTION;
   }
   tsesm *module = &module_records[id];
+  if (module->status == MODULE_LINKED)
+    module->require_origin = origin;
   return esm_evaluate(module->cycle_root ? module->cycle_root : module);
+}
+
+tsv tsllvm_rt_module_evaluating(uint64_t id) {
+  return from_bool(module_records[id].status == MODULE_EVALUATING);
+}
+
+tsv tsllvm_rt_module_require_origin(uint64_t id) {
+  return module_records[id].require_origin;
 }
 
 static bool esm_import_started(uint64_t id) {

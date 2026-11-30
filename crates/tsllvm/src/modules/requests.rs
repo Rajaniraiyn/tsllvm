@@ -251,7 +251,7 @@ pub(super) fn collect(
     record.observes_realm = record
         .dependencies
         .iter()
-        .any(|&target| graph.builtin(target))
+        .any(|dependency| graph.builtin(dependency.id))
         || record
             .dynamic_imports
             .values()
@@ -312,7 +312,10 @@ fn request(
         )
     })?;
     let target = graph.request(id, name, source.span, Mode::Import)?;
-    record.dependencies.push(target);
+    record.dependencies.push(StaticDependency {
+        id: target,
+        specifier: name.into(),
+    });
     Ok(target)
 }
 

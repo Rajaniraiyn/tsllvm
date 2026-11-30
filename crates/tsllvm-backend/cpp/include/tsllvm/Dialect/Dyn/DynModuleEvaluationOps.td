@@ -22,9 +22,22 @@ def Dyn_ModuleEvaluateOp : Dyn_Op<"module.evaluate"> {
 }
 
 def Dyn_ModuleRequireOp : Dyn_Op<"module.require"> {
-  let arguments = (ins I64Attr:$id, BoolAttr:$asynchronous);
+  let arguments = (ins I64Attr:$id, BoolAttr:$asynchronous,
+                       Optional<Dyn_ValueType>:$origin);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$id `,` $asynchronous attr-dict";
+  let assemblyFormat = "$id `,` $asynchronous (`from` $origin^)? attr-dict";
+}
+
+def Dyn_ModuleEvaluatingOp : Dyn_Op<"module.evaluating"> {
+  let arguments = (ins I64Attr:$id);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$id attr-dict";
+}
+
+def Dyn_ModuleRequireOriginOp : Dyn_Op<"module.require_origin"> {
+  let arguments = (ins I64Attr:$id);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$id attr-dict";
 }
 
 def Dyn_ModuleEntryOp : Dyn_Op<"module.entry"> {

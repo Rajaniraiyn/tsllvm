@@ -1,23 +1,40 @@
-// The first parent is an internal slot, even when the Module object escapes.
-static tsprivate *cjs_parent_slot(tsv receiver) {
+// Loader state lives on the Module record in the shared private slot storage.
+static tsprivate *cjs_slot(tsv receiver, tsstr *key) {
   if (!is_object(receiver))
     return NULL;
   return find_private(as_object(receiver)->private_elements, TSV_UNDEFINED,
-                      ascii("CommonJS first parent"));
+                      key);
 }
 
-static tsv cjs_parent(tsv receiver) {
-  tsprivate *slot = cjs_parent_slot(receiver);
+static tsv cjs_get_slot(tsv receiver, tsstr *key) {
+  tsprivate *slot = cjs_slot(receiver, key);
   return slot ? slot->value : TSV_UNDEFINED;
 }
 
-static void cjs_set_parent(tsv receiver, tsv parent) {
-  tsprivate *slot = cjs_parent_slot(receiver);
+static void cjs_set_slot(tsv receiver, tsstr *key, tsv value) {
+  tsprivate *slot = cjs_slot(receiver, key);
   if (slot)
-    slot->value = parent;
+    slot->value = value;
   else if (is_object(receiver))
-    add_private(&as_object(receiver)->private_elements, TSV_UNDEFINED,
-                ascii("CommonJS first parent"), PRIVATE_FIELD, parent);
+    add_private(&as_object(receiver)->private_elements, TSV_UNDEFINED, key,
+                PRIVATE_FIELD, value);
+}
+
+static tsv cjs_parent(tsv receiver) {
+  return cjs_get_slot(receiver, ascii("CommonJS first parent"));
+}
+
+static void cjs_set_parent(tsv receiver, tsv parent) {
+  cjs_set_slot(receiver, ascii("CommonJS first parent"), parent);
+}
+
+tsv tsllvm_rt_cjs_executing(tsv receiver) {
+  return cjs_get_slot(receiver, ascii("CommonJS executing"));
+}
+
+tsv tsllvm_rt_cjs_set_executing(tsv receiver, tsv executing) {
+  cjs_set_slot(receiver, ascii("CommonJS executing"), executing);
+  return TSV_UNDEFINED;
 }
 
 static tsv cjs_get_parent(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -73,19 +90,28 @@ tsv tsllvm_rt_cjs_child(tsv parent, tsv child, uint64_t mode) {
   return array_push(TSV_UNDEFINED, children, &child, 1, TSV_UNDEFINED);
 }
 
-static tsv cjs_throw(unsigned kind, const char *code, console_line *text,
+static tsv cjs_raise(unsigned kind, const char *code, tsv message,
                      tsv require_stack) {
-  tsstr *message = str_alloc(text->len);
-  memcpy(message->units, text->units, text->len * sizeof(uint16_t));
-  dispose_line(text);
   tsllvm_rt_error_constructor(kind);
-  tsv error = make_error(kind, from_str(message), TSV_UNDEFINED);
+  tsv error = make_error(kind, message, TSV_UNDEFINED);
   define(as_object(error), ascii("code"), from_str(ascii(code)), DATA_PROPERTY);
   if (require_stack != TSV_UNDEFINED)
     define(as_object(error), ascii("requireStack"), require_stack,
            DATA_PROPERTY);
   tsllvm_rt_raise(error);
   return TSV_EXCEPTION;
+}
+
+static tsv cjs_throw(unsigned kind, const char *code, console_line *text,
+                     tsv require_stack) {
+  tsstr *message = str_alloc(text->len);
+  memcpy(message->units, text->units, text->len * sizeof(uint16_t));
+  dispose_line(text);
+  return cjs_raise(kind, code, from_str(message), require_stack);
+}
+
+tsv tsllvm_rt_cjs_cycle(tsv message) {
+  return cjs_raise(ERROR, "ERR_REQUIRE_CYCLE_MODULE", message, TSV_UNDEFINED);
 }
 
 static bool cjs_describe_value(console_line *text, tsv value) {

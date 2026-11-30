@@ -1,0 +1,70 @@
+//! Mixed cycles keep distinct import and require edges. The graph identifies
+//! where the runtime evaluator needs to distinguish cycle reentry.
+
+use super::*;
+
+pub(crate) struct CommonJSImport<'a> {
+    pub id: ModuleId,
+    pub importer: ModuleId,
+    pub specifier: &'a str,
+}
+
+impl Graph {
+    pub(super) fn find_mixed_require_targets(&self) -> HashSet<ModuleId> {
+        let mut targets = HashSet::new();
+        for (id, module) in self.modules.iter().enumerate() {
+            let Module::Source(source) = module else {
+                continue;
+            };
+            for (_, target) in source
+                .record
+                .requires
+                .values()
+                .flat_map(|request| &request.targets)
+            {
+                if let Some(target) = target
+                    && !self.is_commonjs(*target)
+                    && self.reaches(*target, id, &mut HashSet::new())
+                {
+                    targets.insert(*target);
+                }
+            }
+        }
+        targets
+    }
+
+    pub(crate) fn has_mixed_require_cycles(&self) -> bool {
+        !self.mixed_require_targets.is_empty()
+    }
+
+    pub(crate) fn require_needs_cycle_check(&self, target: ModuleId) -> bool {
+        self.mixed_require_targets.contains(&target)
+    }
+
+    pub(crate) fn commonjs_imports_in_esm(&self, root: ModuleId) -> Vec<CommonJSImport<'_>> {
+        fn collect<'a>(
+            graph: &'a Graph,
+            id: ModuleId,
+            visited: &mut HashSet<ModuleId>,
+            imports: &mut Vec<CommonJSImport<'a>>,
+        ) {
+            if graph.builtin(id) || !visited.insert(id) {
+                return;
+            }
+            for dependency in &graph.source(id).record.dependencies {
+                if graph.is_commonjs(dependency.id) {
+                    imports.push(CommonJSImport {
+                        id: dependency.id,
+                        importer: id,
+                        specifier: &dependency.specifier,
+                    });
+                } else {
+                    collect(graph, dependency.id, visited, imports);
+                }
+            }
+        }
+        let mut imports = Vec::new();
+        collect(self, root, &mut HashSet::new(), &mut imports);
+        imports
+    }
+}

@@ -54,7 +54,7 @@ impl GraphEmitter {
         graph: &crate::modules::Graph,
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
-        let async_modules = graph.uses_async_module_evaluation();
+        let async_modules = graph.uses_module_evaluation_table();
         self.drives_dispatcher |= graph.uses_dispatcher_builtin() || async_modules;
         commonjs::emit_module_prototype(out, graph, order, &mut self.flow);
         namespaces::emit_namespaces(out, graph, &mut self.flow);
@@ -142,10 +142,10 @@ impl Module<'_, '_> {
         }
         if commonjs {
             self.emit_commonjs_loader(&mut out, flow)?;
-        } else if !linked.graph.uses_async_module_evaluation() {
+        } else if !linked.graph.uses_module_evaluation_table() {
             emit_loader(&mut out, linked);
         }
-        if linked.graph.uses_async_module_evaluation() {
+        if linked.graph.uses_module_evaluation_table() {
             async_modules::emit_loader(&mut out, linked.graph, linked.id);
         }
         flow.connect(
@@ -327,13 +327,21 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if linked.graph.builtin(target) {
             return None;
         }
-        let result = self.op(
-            if let Some(parent) = parent.filter(|_| linked.graph.is_commonjs(target)) {
-                format!("func.call @mod{target}.load_from({parent}) : (!dyn.value) -> !dyn.value")
-            } else {
-                format!("func.call @mod{target}.load() : () -> !dyn.value")
-            },
-        );
+        let op = if linked.graph.require_needs_cycle_check(target) {
+            self.check_mixed_require_cycle(target);
+            let origin = linked
+                .graph
+                .metadata(linked.id, "filename")
+                .unwrap_or_default();
+            let origin = self.string(origin.as_bytes());
+            let tla = linked.graph.reaches_top_level_await(target);
+            format!("dyn.module.require {target}, {tla} from {origin}")
+        } else if let Some(parent) = parent.filter(|_| linked.graph.is_commonjs(target)) {
+            format!("func.call @mod{target}.load_from({parent}) : (!dyn.value) -> !dyn.value")
+        } else {
+            format!("func.call @mod{target}.load() : () -> !dyn.value")
+        };
+        let result = self.op(op);
         self.check_module_exception(&result, target);
         Some(result)
     }
