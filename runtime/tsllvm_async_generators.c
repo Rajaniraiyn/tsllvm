@@ -148,7 +148,7 @@ static tsv request_async_generator(tsv receiver, unsigned kind, tsv value) {
     return request_async_generator(receiver, kind,                             \
                                    tsllvm_rt_arg(args, count, 0));             \
   }
-#include "tsllvm_intrinsics.def"
+#include "tsllvm_generator_intrinsics.def"
 #undef GENERATOR_RESUME_METHOD
 
 static void init_async_generator(void) {
