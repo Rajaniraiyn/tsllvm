@@ -294,7 +294,7 @@ impl FnGen<'_, '_, '_> {
             RegisteredCall::Constructor(_, constructor)
                 if constructor.input == ConstructorInput::CompiledSource =>
             {
-                g.compile_dynamic_function(id, arguments, args, span)
+                g.compile_function_constructor(id, arguments, args, span)
             }
             RegisteredCall::Constructor(name, _) => {
                 let value = g.native_intrinsic_call(id, args);

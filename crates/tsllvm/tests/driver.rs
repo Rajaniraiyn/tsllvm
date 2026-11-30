@@ -516,10 +516,15 @@ fn function_constructor_host_policy_preserves_argument_coercion() {
 function code() {
   return { toString() { console.log("coerced"); return "return 1"; } };
 }
-try {
-  new Function(code());
-} catch (error) {
-  console.log(error instanceof EvalError, error.name, error.message);
+const Generator = (function* () {}).constructor;
+const Async = (async function () {}).constructor;
+const AsyncGenerator = (async function* () {}).constructor;
+for (const Compile of [Function, Generator, Async, AsyncGenerator]) {
+  try {
+    new Compile(code(), code());
+  } catch (error) {
+    console.log(error instanceof EvalError, error.name, error.message);
+  }
 }"#,
     )
     .unwrap();
@@ -542,22 +547,23 @@ fn dynamic_functions_share_script_slots() {
     fs::write(
         &test.input,
         r#"
+const Compile = globalThis["Function"];
 var count = 10;
 try {
-  Function("return lexical")();
+  Compile("return lexical")();
 } catch (error) {
   console.log(error instanceof ReferenceError, error.message);
 }
 try {
-  Function("lexical = 0")();
+  Compile("lexical = 0")();
 } catch (error) {
   console.log(error instanceof ReferenceError, error.message);
 }
 let lexical = 20;
 function replaceable() { return 1; }
-const update = Function("count += 1; lexical += 1; replaceable = () => 2");
+const update = Compile("count += 1; lexical += 1; replaceable = () => 2");
 update();
-console.log(count, lexical, replaceable(), Function("return lexical")());
+console.log(count, lexical, replaceable(), Compile("return lexical")());
 "#,
     )
     .unwrap();

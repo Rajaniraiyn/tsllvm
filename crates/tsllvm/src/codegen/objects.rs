@@ -349,6 +349,11 @@ impl FnGen<'_, '_, '_> {
             return Ok(result);
         }
         let args = self.call_arguments(&new.arguments)?;
+        if let Some(result) =
+            self.call_dynamic_alias(&new.callee, &callee, None, &new.arguments, &args, new.span)?
+        {
+            return Ok(result);
+        }
         let result = self.op(format!(
             "dyn.construct {callee}({}) {label}",
             args.join(", ")

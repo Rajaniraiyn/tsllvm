@@ -96,7 +96,7 @@ struct Collector<'a, 's> {
     direct_decls: HashSet<u32>,
     direct_vars: HashSet<u32>,
     var_inits: HashMap<SymbolId, (u32, bool)>,
-    constant_initializers: HashMap<SymbolId, &'a Expression<'a>>,
+    initializers: HashMap<SymbolId, &'a Expression<'a>>,
     erased_scopes: HashSet<ScopeId>,
     error: Result<()>,
     method_sources: HashMap<u32, Span>,
@@ -141,7 +141,7 @@ pub(super) fn analyze<'a, 's>(
         direct_decls: HashSet::new(),
         direct_vars: HashSet::new(),
         var_inits: HashMap::new(),
-        constant_initializers: HashMap::new(),
+        initializers: HashMap::new(),
         erased_scopes: HashSet::new(),
         error: Ok(()),
         method_sources: HashMap::new(),
@@ -167,7 +167,7 @@ pub(super) fn analyze<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
-        constant_initializers: c.constant_initializers,
+        initializers: c.initializers,
         commonjs_goal: program.source_type.is_commonjs(),
         fns: c.fns,
         bindings: HashMap::new(),
@@ -178,6 +178,7 @@ pub(super) fn analyze<'a, 's>(
         function_base: 0,
         script_goal: program.source_type.is_script(),
         dynamic_scope: None,
+        has_dynamic_constructor: false,
     };
 
     let used_class_bindings: HashSet<_> = m
@@ -373,6 +374,10 @@ pub(super) fn analyze<'a, 's>(
                 .filter_map(|sym| m.closures.declarations.get(sym).copied()),
         );
     }
+    m.has_dynamic_constructor = m.detects_dynamic_constructor(program)
+        || m.scoping
+            .root_unresolved_references()
+            .contains_key("Function");
     if m.exposes_script_bindings() {
         m.closures
             .materialized
@@ -621,14 +626,12 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             self.error = unsupported(d.span, "ambient (`declare`) variables");
             return;
         }
-        if d.kind == VariableDeclarationKind::Const {
-            for item in &d.declarations {
-                if let BindingPattern::BindingIdentifier(id) = &item.id
-                    && let Some(init) = &item.init
-                {
-                    self.constant_initializers
-                        .insert(id.symbol_id.get().unwrap(), self.alloc(init));
-                }
+        for item in &d.declarations {
+            if let BindingPattern::BindingIdentifier(id) = &item.id
+                && let Some(init) = &item.init
+            {
+                self.initializers
+                    .insert(id.symbol_id.get().unwrap(), self.alloc(init));
             }
         }
         if d.kind == VariableDeclarationKind::Var {

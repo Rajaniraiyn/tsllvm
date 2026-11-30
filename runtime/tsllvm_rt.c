@@ -942,6 +942,9 @@ static double js_pow(double base, double exponent) {
 #include "tsllvm_binary.c"
 #include "tsllvm_regexp.c"
 
+#ifndef TSLLVM_CONSOLE_COMPILER
+static tsv make_generator_function_constructor(tsv prototype);
+#endif
 #include "tsllvm_generators.c"
 
 //===----------------------------------------------------------------------===//
@@ -1204,6 +1207,9 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_json.c"
 #include "tsllvm_json_stringify.c"
 
+static tsv is_generator_function_constructor(const tsv *, uint64_t);
+static tsv is_async_function_constructor(const tsv *, uint64_t);
+static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
 #include "tsllvm_intrinsics.inc"
 
 #ifndef TSLLVM_CONSOLE_COMPILER
@@ -1214,6 +1220,7 @@ RT_NORETURN void tsllvm_rt_report_exception(void);
 #include "tsllvm_async_generators.c"
 #include "tsllvm_async_iterators.c"
 #include "tsllvm_async_frames.c"
+#include "tsllvm_suspendable_constructors.c"
 #include "tsllvm_dynamic_import.c"
 #include "tsllvm_async_host.c"
 // clang-format on

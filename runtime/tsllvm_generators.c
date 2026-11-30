@@ -18,6 +18,9 @@ typedef struct {
 } tsgenerator;
 
 static tsv generator_prototype, generator_function_prototype;
+#ifndef TSLLVM_CONSOLE_COMPILER
+static tsv generator_function_constructor;
+#endif
 static tswatchpoint generator_next_cell;
 
 static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
@@ -84,6 +87,10 @@ static void init_generator_intrinsics(void) {
          generator_function_prototype, CONFIGURABLE);
   define(as_object(generator_function_prototype), well_known_toStringTag(),
          from_str(ascii("GeneratorFunction")), CONFIGURABLE);
+#ifndef TSLLVM_CONSOLE_COMPILER
+  generator_function_constructor =
+      make_generator_function_constructor(generator_function_prototype);
+#endif
   define(as_object(generator_prototype), well_known_toStringTag(),
          from_str(ascii("Generator")), CONFIGURABLE);
   define(as_object(generator_prototype), key_next(),

@@ -114,7 +114,7 @@ pub(crate) fn emit_module_with_hints<'a>(
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
-    constant_initializers: HashMap<SymbolId, &'a Expression<'a>>,
+    initializers: HashMap<SymbolId, &'a Expression<'a>>,
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
@@ -124,6 +124,7 @@ struct Module<'a, 's> {
     linked: Option<&'s Linked<'s>>,
     function_base: usize,
     script_goal: bool,
+    has_dynamic_constructor: bool,
     dynamic_scope: Option<static_eval::DynamicScope>,
 }
 
@@ -166,6 +167,23 @@ impl FnInfo<'_> {
 }
 
 impl Module<'_, '_> {
+    fn constant_initializer(&self, symbol: SymbolId) -> Option<&Expression<'_>> {
+        if self.scoping.symbol_flags(symbol).is_const_variable() {
+            self.initializers.get(&symbol).copied()
+        } else {
+            None
+        }
+    }
+
+    fn symbol(&self, id: &IdentifierReference<'_>) -> Option<SymbolId> {
+        if let Some(&name) = self.closures.classes.names.get(&id.span.start) {
+            return Some(name);
+        }
+        self.scoping
+            .get_reference(id.reference_id.get()?)
+            .symbol_id()
+    }
+
     fn is_strict(&self, idx: usize) -> bool {
         self.scoping
             .scope_flags(self.fns[idx].scope)
@@ -293,7 +311,9 @@ impl Module<'_, '_> {
             signature.join(", ")
         );
 
-        let drives_dispatcher = is_main && async_functions::needs_dispatcher(program, self.scoping);
+        let drives_dispatcher = is_main
+            && (self.has_dynamic_constructor
+                || async_functions::needs_dispatcher(program, self.scoping));
         if drives_dispatcher {
             g.line("dyn.async.install".into());
         }
@@ -691,13 +711,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     // ---------------------------------------------------------------------
 
     fn symbol(&self, id: &IdentifierReference<'_>) -> Option<SymbolId> {
-        if let Some(&name) = self.m.closures.classes.names.get(&id.span.start) {
-            return Some(name);
-        }
-        self.m
-            .scoping
-            .get_reference(id.reference_id.get()?)
-            .symbol_id()
+        self.m.symbol(id)
     }
 
     fn slot(&mut self, sym: SymbolId) -> String {
@@ -976,14 +990,19 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             && !f.is_generator()
             && !f.is_async()
             && f.method_source.is_none();
-        let value = self.op(format!(
-            "dyn.closure @{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({}) -> !dyn.value",
+        let spec = format!(
+            "@{}.entry, {}, {}, {arity}, {ordinary} ({}) : ({}) -> !dyn.value",
             f.symbol,
             mlir_str(name.as_bytes()),
             mlir_str(source),
             captures.join(", "),
             types.join(", ")
-        ));
+        );
+        self.emit_closure(f, self.function_id(target), &spec)
+    }
+
+    fn emit_closure(&mut self, f: &FnInfo<'_>, function_id: usize, spec: &str) -> String {
+        let value = self.op(format!("dyn.closure {spec}"));
         let value = if f.is_generator() && f.is_async() {
             self.op(format!("dyn.async_generator.function {value}"))
         } else if f.is_generator() {
@@ -993,10 +1012,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         } else {
             value
         };
-        self.flow.seed(
-            self.value_flow(&value),
-            Fact::Function(self.function_id(target)),
-        );
+        self.flow
+            .seed(self.value_flow(&value), Fact::Function(function_id));
         value
     }
 
@@ -1775,6 +1792,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             (self.expr(callee)?, self.undefined(), None)
         };
         let args = self.call_arguments(&c.arguments)?;
+        if let Some(result) =
+            self.call_dynamic_alias(callee, &value, Some(&receiver), &c.arguments, &args, c.span)?
+        {
+            return Ok(result);
+        }
         let label = self.callee_label(callee);
         let args_text = args.join(", ");
         let result = self.op(match intrinsic {

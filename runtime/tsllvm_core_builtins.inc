@@ -261,14 +261,22 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #include "tsllvm_intrinsic_array_results.inc"
 #include "tsllvm_dynamic_code.inc"
 
-static tsv builtin_constructor(tscode call, tscode construct, const char *name,
-                               uint64_t arity, tsv prototype) {
+static tsv builtin_constructor_with_attrs(tscode call, tscode construct,
+                                          const char *name, uint64_t arity,
+                                          tsv prototype,
+                                          unsigned constructor_attrs) {
   tsv fn = native(call, name, arity);
   as_function(fn)->construct = construct;
   init_function(fn);
   define(as_object(fn), key_prototype(), prototype, 0);
-  define(as_object(prototype), key_constructor(), fn, WRITABLE | CONFIGURABLE);
+  define(as_object(prototype), key_constructor(), fn, constructor_attrs);
   return fn;
+}
+
+static tsv builtin_constructor(tscode call, tscode construct, const char *name,
+                               uint64_t arity, tsv prototype) {
+  return builtin_constructor_with_attrs(call, construct, name, arity, prototype,
+                                        WRITABLE | CONFIGURABLE);
 }
 
 static void builtin_getter(tsv owner, tsstr *key, tscode code,
