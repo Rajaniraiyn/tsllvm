@@ -48,6 +48,20 @@ impl ValueEncoding {
     }
 }
 
+pub fn normalization_object() -> Option<&'static [u8]> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/tsllvm_normalize.o"
+        )))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub fn runtime_object(encoding: ValueEncoding) -> &'static [u8] {
     match encoding {
@@ -145,6 +159,7 @@ unsafe extern "C" {
         runtime_len: usize,
         options: *const CompileOptionsV1,
         timings: *mut PhaseTimings,
+        normalization: *mut u8,
         error: *mut *mut c_char,
     ) -> c_int;
     fn tsllvm_free(p: *mut c_char);
@@ -176,7 +191,11 @@ pub fn compile(
     opts: &CompileOptions,
     outputs: Outputs<'_>,
 ) -> Result<(), String> {
-    compile_timed(mlir, runtime, opts, outputs, None)
+    compile_timed(mlir, runtime, opts, outputs, None).map(|_| ())
+}
+
+pub struct NativeRequirements {
+    pub normalization: bool,
 }
 
 pub fn compile_timed(
@@ -185,7 +204,7 @@ pub fn compile_timed(
     opts: &CompileOptions,
     outputs: Outputs<'_>,
     timings: Option<&mut PhaseTimings>,
-) -> Result<(), String> {
+) -> Result<NativeRequirements, String> {
     let [
         pipeline,
         target,
@@ -261,6 +280,7 @@ pub fn compile_timed(
         return Err("tsllvm-opt already used LLVM command-line options in this process".into());
     }
     *mode = BackendMode::Compile;
+    let mut normalization = 0;
     let mut error: *mut c_char = std::ptr::null_mut();
     // SAFETY: pointers remain live through the call. The lock also keeps
     // tsllvm-opt and other compilations from mutating LLVM globals concurrently.
@@ -272,11 +292,14 @@ pub fn compile_timed(
             runtime.len(),
             &options,
             timings.map_or(std::ptr::null_mut(), std::ptr::from_mut),
+            &mut normalization,
             &mut error,
         )
     };
     if rc == 0 {
-        return Ok(());
+        return Ok(NativeRequirements {
+            normalization: normalization != 0,
+        });
     }
     if error.is_null() {
         return Err("code generation failed".into());

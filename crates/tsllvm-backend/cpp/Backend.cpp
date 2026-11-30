@@ -78,6 +78,7 @@
 
 namespace {
 
+#include "IntlReachability.inc"
 #include "IntrinsicABI.inc"
 #include "ProgramReachability.inc"
 
@@ -355,7 +356,8 @@ extern "C" void tsllvm_free(char *p) { std::free(p); }
 extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
                               const TsllvmCompileOptionsV1 *options,
-                              TsllvmPhaseTimings *timings, char **error) {
+                              TsllvmPhaseTimings *timings,
+                              uint8_t *normalization, char **error) {
   if (!options || options->version != 1 || options->optLevel > 5)
     return fail(error, "invalid backend options version or optimization level");
   const auto &opts = *options;
@@ -408,6 +410,17 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     if (!createsRealms)
       linkFeatures &= ~TSLLVM_LINK_REALMS;
   }
+  const bool needsNormalization =
+      opts.pipeline ||
+      (opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio)) ||
+      programMayObserveNormalization(*module);
+  if (normalization)
+    *normalization = needsNormalization;
+  if (needsNormalization)
+    linkFeatures |= TSLLVM_LINK_NORMALIZATION;
+  else
+    linkFeatures &= ~TSLLVM_LINK_NORMALIZATION;
+
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
   const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();
   llvm::LLVMContext llctx;

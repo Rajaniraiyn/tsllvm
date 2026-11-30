@@ -403,6 +403,10 @@ METHOD(StringPrototype, split, 2, string_split, ReadOrCall)
 METHOD(StringPrototype, startsWith, 1, string_starts_with, ReadOrCall)
 METHOD(StringPrototype, substr, 2, string_substr, ReadOrCall)
 METHOD(StringPrototype, substring, 2, string_substring, ReadOrCall)
+#ifdef OPTIONAL_METHOD
+OPTIONAL_METHOD(StringPrototype, normalize, 0, string_normalize, ReadOrCall,
+                NORMALIZATION_AVAILABLE)
+#endif
 METHOD(StringPrototype, toLowerCase, 0, string_lower, ReadOrCall)
 METHOD(StringPrototype, toUpperCase, 0, string_upper, ReadOrCall)
 METHOD(StringPrototype, trim, 0, string_trim, ReadOrCall)

@@ -17,6 +17,8 @@ static tsstr *string_receiver(tsv self, tsv receiver) {
   return to_string(receiver);
 }
 
+#include "tsllvm_string_normalize.inc"
+
 static bool numeric_argument(tsv value, double *result) {
   tsv number = tsllvm_rt_unary_plus(value);
   if (number == TSV_EXCEPTION)

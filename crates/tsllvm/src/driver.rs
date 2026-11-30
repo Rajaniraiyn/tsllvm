@@ -344,6 +344,7 @@ pub fn build_timed(
         write(&artifact(Emit::Dyn), &mlir)?;
     }
 
+    let mut requirements = None;
     if last >= Emit::MlirLlvm {
         let lowered_mlir = needed(Emit::MlirLlvm).then(|| artifact(Emit::MlirLlvm));
         let llvm_ir = needed(Emit::LlvmIr).then(|| artifact(Emit::LlvmIr));
@@ -365,20 +366,22 @@ pub fn build_timed(
         codegen.flush_native_stdio |= !opts.link.inputs.is_empty();
         codegen.separate_runtime = runtime_object.is_some();
         codegen.sections |= codegen.separate_runtime;
-        tsllvm_backend::compile_timed(
-            &mlir,
-            &runtime,
-            &codegen,
-            Outputs {
-                lowered_mlir: lowered_mlir.as_deref(),
-                llvm_ir: llvm_ir.as_deref(),
-                bitcode: bitcode.as_deref(),
-                assembly: assembly.as_deref(),
-                object: object.as_deref(),
-            },
-            timings.as_deref_mut().map(|t| &mut t.backend),
-        )
-        .map_err(|e| BuildError::failed("TSL2003", "native code generation", e))?;
+        requirements = Some(
+            tsllvm_backend::compile_timed(
+                &mlir,
+                &runtime,
+                &codegen,
+                Outputs {
+                    lowered_mlir: lowered_mlir.as_deref(),
+                    llvm_ir: llvm_ir.as_deref(),
+                    bitcode: bitcode.as_deref(),
+                    assembly: assembly.as_deref(),
+                    object: object.as_deref(),
+                },
+                timings.as_deref_mut().map(|t| &mut t.backend),
+            )
+            .map_err(|e| BuildError::failed("TSL2003", "native code generation", e))?,
+        );
     }
     if last == Emit::Exe {
         let regexp_jit = regexp::needed(&mlir, opts)?;
@@ -390,10 +393,21 @@ pub fn build_timed(
                 })
                 .transpose()
                 .map_err(|e| e.to_string())?;
+            let normalization = (runtime.is_some()
+                && requirements.is_some_and(|req| req.normalization))
+            .then(tsllvm_backend::normalization_object)
+            .flatten()
+            .map(|bytes| {
+                let path = scratch.path().join("normalize.o");
+                std::fs::write(&path, bytes).map(|()| path)
+            })
+            .transpose()
+            .map_err(|e| e.to_string())?;
             link(
                 opts,
                 &artifact(Emit::Obj),
                 runtime.as_deref(),
+                normalization.as_deref(),
                 &artifact(Emit::Exe),
                 regexp_jit,
             )
@@ -431,6 +445,7 @@ fn link(
     opts: &BuildOptions,
     obj: &Path,
     runtime: Option<&Path>,
+    normalization: Option<&Path>,
     output: &Path,
     regexp_jit: bool,
 ) -> Result<(), String> {
@@ -468,7 +483,10 @@ fn link(
     if link.strip {
         cmd.arg("-s");
     }
-    cmd.arg(obj).args(runtime).args(&link.inputs);
+    cmd.arg(obj)
+        .args(runtime)
+        .args(normalization)
+        .args(&link.inputs);
     regexp::link(&mut cmd, opts, regexp_jit)?;
     cmd.arg("-lm").arg("-o").arg(output);
     run_tool("link", &mut cmd, opts.codegen.verbose)
