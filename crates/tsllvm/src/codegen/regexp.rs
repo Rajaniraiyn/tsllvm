@@ -5,6 +5,8 @@ use super::*;
 
 mod compile;
 mod matcher;
+#[cfg(all(feature = "backend", target_os = "linux"))]
+mod orc;
 mod sets;
 
 use compile::{CompiledMatcher, ConstructorError, compile_constructor, wtf8};
@@ -100,17 +102,14 @@ impl FnGen<'_, '_, '_> {
                 .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
             return Ok(result);
         }
-        let Some(patterns) = self.regexp_argument(arguments.first()) else {
-            return unsupported(span, "dynamic RegExp constructor pattern");
-        };
-        let Some(flags) = self.regexp_argument(arguments.get(1)) else {
-            return unsupported(span, "dynamic RegExp constructor flags");
+        let (Some(patterns), Some(flags)) = (
+            self.regexp_argument(arguments.first()),
+            self.regexp_argument(arguments.get(1)),
+        ) else {
+            return Ok(self.regexp_dynamic(values, construct));
         };
         if patterns.len() * flags.len() > MAX_CONSTRUCTOR_VARIANTS {
-            return unsupported(
-                span,
-                "RegExp constructor with too many distinct pattern/flag pairs",
-            );
+            return Ok(self.regexp_dynamic(values, construct));
         }
 
         if patterns.len() == 1 && flags.len() == 1 {
@@ -155,6 +154,19 @@ impl FnGen<'_, '_, '_> {
                 .connect(self.value_flow(&value), self.value_flow(&result));
         }
         Ok(result)
+    }
+
+    fn regexp_dynamic(&mut self, values: &[String], construct: bool) -> String {
+        let mut operands = values.iter().take(2).cloned().collect::<Vec<_>>();
+        operands.resize_with(2, || self.undefined());
+        let result = self.checked_object_op(format!(
+            "dyn.regexp.dynamic {}, {}, {}",
+            operands[0],
+            operands[1],
+            u64::from(construct)
+        ));
+        self.flow.new_object(self.value_flow(&result));
+        result
     }
 
     fn compiled_regexp_value(&self, expression: &Expression<'_>, depth: usize) -> bool {

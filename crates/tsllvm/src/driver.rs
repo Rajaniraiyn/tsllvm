@@ -1,5 +1,6 @@
 //! Build stages and the native linker driver.
 
+mod regexp;
 mod runtime;
 
 use std::ffi::{OsStr, OsString};
@@ -378,6 +379,7 @@ pub fn build_timed(
         .map_err(|e| BuildError::failed("TSL2003", "native code generation", e))?;
     }
     if last == Emit::Exe {
+        let regexp_jit = regexp::needed(&mlir, opts)?;
         timed(timings.map(|t| &mut t.system_link), || {
             let runtime = runtime_object
                 .map(|bytes| {
@@ -391,6 +393,7 @@ pub fn build_timed(
                 &artifact(Emit::Obj),
                 runtime.as_deref(),
                 &artifact(Emit::Exe),
+                regexp_jit,
             )
         })
         .map_err(|e| BuildError::failed("TSL2004", "link", e))?;
@@ -427,6 +430,7 @@ fn link(
     obj: &Path,
     runtime: Option<&Path>,
     output: &Path,
+    regexp_jit: bool,
 ) -> Result<(), String> {
     let link = &opts.link;
     let linker = link
@@ -462,11 +466,10 @@ fn link(
     if link.strip {
         cmd.arg("-s");
     }
-    cmd.arg(obj)
-        .args(runtime)
-        .args(&link.inputs)
-        .arg("-lm")
-        .arg("-o")
-        .arg(output);
+    cmd.arg(obj).args(runtime).args(&link.inputs);
+    if regexp_jit {
+        regexp::link(&mut cmd)?;
+    }
+    cmd.arg("-lm").arg("-o").arg(output);
     run_tool("link", &mut cmd, opts.codegen.verbose)
 }

@@ -22,3 +22,11 @@ def Dyn_RegExpCharacterOp : Dyn_Op<"regexp.character"> {
   let results = (outs I64:$result);
   let assemblyFormat = "$state `,` $ranges `,` $mode attr-dict";
 }
+
+def Dyn_RegExpDynamicOp : Dyn_Op<"regexp.dynamic"> {
+  let summary = "Invoke the RegExp intrinsic with runtime pattern or flags";
+  let arguments = (ins Dyn_ValueType:$pattern, Dyn_ValueType:$flags,
+                       I64Attr:$construct);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$pattern `,` $flags `,` $construct attr-dict";
+}

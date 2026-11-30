@@ -1,4 +1,5 @@
 // RegExp and String protocol entries share native property and call dispatch.
+#include "tsllvm_regexp_dynamic.c"
 
 static tsv builtin_RegExpStringIteratorPrototype;
 
@@ -107,9 +108,8 @@ invalid:;
   return false;
 }
 
-static tsv rx_constructor(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                          tsv new_target) {
-  (void)receiver;
+static tsv rx_construct(tsv self, const tsv *args, uint64_t n, tsv new_target,
+                        tsllvm_regexp_compiler *compiler) {
   if (self == TSV_UNDEFINED)
     self = builtin_RegExp;
   tsv pattern = tsllvm_rt_arg(args, n, 0);
@@ -178,9 +178,26 @@ static tsv rx_constructor(tsv self, tsv receiver, const tsv *args, uint64_t n,
     as_object(value)->properties.prototype = proto;
     return value;
   }
+  if (compiler)
+    return rx_compile(compiler, original ? original->pattern : source, flags,
+                      proto);
   type_error("Dynamic RegExp constructor pattern or matcher flags require a "
              "compiled matcher");
   return TSV_EXCEPTION;
+}
+
+static tsv rx_constructor(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                          tsv new_target) {
+  (void)receiver;
+  return rx_construct(self, args, n, new_target, NULL);
+}
+
+tsv tsllvm_rt_regexp_dynamic(tsllvm_regexp_compiler *compiler, tsv pattern,
+                             tsv flags, uint64_t construct) {
+  init_intrinsics();
+  tsv args[] = {pattern, flags};
+  return rx_construct(builtin_RegExp, args, 2,
+                      construct ? builtin_RegExp : TSV_UNDEFINED, compiler);
 }
 
 static tsv rx_species(tsv self, tsv receiver, const tsv *args, uint64_t n,

@@ -64,16 +64,39 @@ MatchAll returns a lazy iterator with independent matching state. Array.from
 consumes it through the same iterator protocol it uses for user objects.
 [ECMA-262 RegExp prototype methods](https://tc39.es/ecma262/multipage/text-processing.html#sec-properties-of-the-regexp-prototype-object)
 
-Unbounded direct constructor patterns and flags still require a native
-runtime compiler or matcher with an ECMAScript parser and are diagnosed at
-compile time. Indirect construction and String match/search fallback can
-reuse existing matchers or build an empty one. Requests that need a new
-matcher at those dynamic boundaries currently raise an explicit runtime
-error. String `match`, `search` and `matchAll` can reach that limit with an
-ordinary nonempty string. The fix is to compile finite patterns through the
-same matcher pipeline and diagnose unresolved native fallbacks at build time.
-Legacy RegExp statics and syntax-level iterator consumers remain outside
-this work. [#143](https://github.com/Rajaniraiyn/tsllvm/issues/143)
+## Runtime compilation
+
+Native compilation also supplies new matchers for the String protocol fallback tracked in
+[#143](https://github.com/Rajaniraiyn/tsllvm/issues/143).
+
+An unbounded direct constructor invokes the ordinary RegExp initialization
+path with a native compiler entry. It performs IsRegExp, source and flags
+lookup, coercion and flag validation in the runtime. The compiler receives
+UTF-16 code units and the validated flag bits. It uses the same oxc parser,
+character-set compiler, and matcher CFG as constant constructors. LLVM ORC
+LLJIT lowers that CFG to a callable native entry. It resolves only the
+explicit matcher helper ABI and holds the generated code for the lifetime
+of the executable. It never resolves runtime helpers by searching exported
+program symbols.
+
+The process caches immutable matcher entries and capture metadata by source
+and flags. Each construction still gets its own RegExp object and lastIndex.
+Cloning a RegExp can share the matcher whenever the changed flags affect
+only the wrapper. The Rust compiler returns syntax errors to the synchronous
+runtime exception boundary before publishing an object.
+
+The dynamic constructor lowering takes the address of a versioned compiler
+entry. A host Linux executable only needs the compiler shared library if
+native code retains a reference to that entry. The ELF driver supplies the
+library with as-needed linking. LLVM and MLIR dependencies travel with that
+library, and ORC initializes on the first cache miss. Static linking and
+foreign executables require a target-native compiler deployment strategy.
+There is no pattern bytecode or interpreter.
+
+Indirect construction and String match/search fallback currently reuse
+existing matchers or build an empty one. Generic paths that require new
+matchers need the same compiler link capability. Legacy RegExp statics and
+syntax-level iterator consumers remain outside this work.
 
 ## Regular subsets and string classes
 

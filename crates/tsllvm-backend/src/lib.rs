@@ -1,6 +1,8 @@
 //! Safe wrappers over tsllvm's C++ backend (MLIR + LLVM, linked in-process).
 #![allow(unsafe_code)]
 
+pub mod regexp_jit;
+
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::path::Path;
 use std::ptr::null;
