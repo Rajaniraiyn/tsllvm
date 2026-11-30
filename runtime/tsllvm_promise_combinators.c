@@ -106,10 +106,8 @@ PROMISE_NATIVE(combine_reject) {
 
 static tsv combine_abrupt(tscapability cap, tsiterator_record *iterator) {
   tsv error = tsllvm_rt_take_exception();
-  if (iterator && !iterator->done) {
-    iterator_close_throw(iterator, error);
-    error = tsllvm_rt_take_exception();
-  }
+  if (iterator && !iterator->done)
+    iterator_close_ignoring_error(iterator);
   return call_js(cap.reject, TSV_UNDEFINED, &error, 1) == TSV_EXCEPTION
              ? TSV_EXCEPTION
              : cap.promise;

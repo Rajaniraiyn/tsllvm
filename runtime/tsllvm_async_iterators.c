@@ -28,38 +28,27 @@ tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source, const char *message,
       array_callback_error(method);
     return NULL;
   }
-  tsv iterator = call_js(method, source, NULL, 0);
-  if (iterator == TSV_EXCEPTION)
-    return NULL;
-  if (!is_object(iterator)) {
-    type_error(
-        synchronous
-            ? "Result of the Symbol.iterator method is not an object"
-            : "Result of the Symbol.asyncIterator method is not an object");
-    return NULL;
-  }
-  tsv next = get_property(iterator, key_next());
-  if (next == TSV_EXCEPTION)
+  tsiterator_record iterator;
+  if (!iterator_from_named_method(
+          &iterator, source, method,
+          synchronous
+              ? "Result of the Symbol.iterator method is not an object"
+              : "Result of the Symbol.asyncIterator method is not an object"))
     return NULL;
   tsasync_iterator *record = heap_alloc(sizeof *record);
-  *record = (tsasync_iterator){.iterator = {.iterator = iterator, .next = next},
-                               .synchronous = synchronous};
+  *record =
+      (tsasync_iterator){.iterator = iterator, .synchronous = synchronous};
   return record;
 }
 
 tsv tsllvm_rt_async_iterator_result(tsv result) {
-  if (!is_object(result))
-    return PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
-                          ascii(" is not an object"));
-  return result;
+  return iterator_require_result(result);
 }
 
 static tsv iterator_reject(tspromise *result, tsiterator_record *close) {
   tsv exception = tsllvm_rt_take_exception();
-  if (close) {
-    iterator_close_throw(close, exception);
-    exception = tsllvm_rt_take_exception();
-  }
+  if (close)
+    iterator_close_ignoring_error(close);
   settle(result, true, exception);
   return boxed_object(result);
 }
