@@ -16,6 +16,11 @@ function runProtocol(pattern, flags, input) {
 }
 runProtocol("(?<item>[a-z]\\d)", "g", "a1 b2");
 
+function fromArguments(args) {
+  return [new RegExp(...args).test("AA"), RegExp(...args).test("AA")];
+}
+console.log(fromArguments(["a+", "i"]).join("|"));
+
 const snapshots = [];
 const source = {
   [Symbol.match]: true,
