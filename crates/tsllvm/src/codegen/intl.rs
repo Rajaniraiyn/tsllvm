@@ -378,7 +378,12 @@ impl FnGen<'_, '_, '_> {
             ("DisplayNames", "of") if construct => ("dyn.intl.display_name_en_us", false),
             _ => return Ok(None),
         };
-        if self.intl_lookup_observable()
+        let observes_lookup = if service == "DateTimeFormat" {
+            self.intl_global_observable() || self.intl_prototype_observable()
+        } else {
+            self.intl_lookup_observable()
+        };
+        if observes_lookup
             || method.optional
             || factory.optional
             || iterators::has_spread(&call.arguments)
@@ -425,6 +430,17 @@ impl FnGen<'_, '_, '_> {
                 arguments,
                 method.property.name == "formatToParts",
             );
+        }
+        if service == "DateTimeFormat"
+            && arguments.len() > 1
+            && !iterators::has_spread(arguments)
+            && !(matches!(arguments.as_slice(),
+                [locale, Argument::ObjectExpression(options)]
+                    if default_en_us(std::slice::from_ref(locale))
+                        && intl_date::date_options(options, intl_date::DateDefaults::Formatter).is_some())
+                && !self.intl_prototype_observable())
+        {
+            return self.intl_date_format_runtime(call, arguments);
         }
         if service == "DisplayNames" {
             if !arguments

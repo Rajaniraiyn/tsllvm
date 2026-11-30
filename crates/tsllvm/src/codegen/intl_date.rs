@@ -38,10 +38,15 @@ impl FnGen<'_, '_, '_> {
         object: &Expression<'_>,
         options: &ObjectExpression<'_>,
         defaults: DateDefaults,
-        construct: &str,
     ) -> Result<String> {
         let Some((pattern, zone)) = date_options(options, defaults) else {
-            return unsupported(call.span, &format!("{construct} options"));
+            let mode = match defaults {
+                DateDefaults::All => 0,
+                DateDefaults::Date => 1,
+                DateDefaults::Time => 2,
+                DateDefaults::Formatter => unreachable!("Date method has required fields"),
+            };
+            return self.intl_date_method_runtime(call, object, mode);
         };
         let receiver = self.expr(object)?;
         self.call_arguments(&call.arguments)?;
@@ -56,6 +61,44 @@ impl FnGen<'_, '_, '_> {
         let attributes = pattern.attributes(flags);
         Ok(self.checked_object_op(format!(
             "dyn.intl.date_en_us {receiver}{operand}{attributes}"
+        )))
+    }
+
+    pub(super) fn intl_date_format_runtime(
+        &mut self,
+        call: &CallExpression<'_>,
+        arguments: &[Argument<'_>],
+    ) -> Result<Option<String>> {
+        let mut constructor_args = self.call_arguments(arguments)?.into_iter();
+        let locales = constructor_args.next().unwrap_or_else(|| self.undefined());
+        let options = constructor_args.next().unwrap_or_else(|| self.undefined());
+        let locale = self.val();
+        let fields = self.val();
+        let zone = self.val();
+        let flags = self.val();
+        self.line(format!(
+            "{locale}, {fields}, {zone}, {flags} = dyn.intl.date_configure {locales}, {options}"
+        ));
+        self.check_builtin_exception(&locale);
+        let mut values = self.call_arguments(&call.arguments)?.into_iter();
+        let value = values.next().unwrap_or_else(|| self.undefined());
+        Ok(Some(self.checked_object_op(format!(
+            "dyn.intl.date_configured {locale}, {fields}, {zone}, {flags}, {value}"
+        ))))
+    }
+
+    pub(super) fn intl_date_method_runtime(
+        &mut self,
+        call: &CallExpression<'_>,
+        object: &Expression<'_>,
+        mode: u32,
+    ) -> Result<String> {
+        let receiver = self.expr(object)?;
+        let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
+        let locales = arguments.next().unwrap_or_else(|| self.undefined());
+        let options = arguments.next().unwrap_or_else(|| self.undefined());
+        Ok(self.checked_object_op(format!(
+            "dyn.intl.date_method_options {receiver}, {locales}, {options}, {mode}"
         )))
     }
 }

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unicode/ucal.h>
+#include <unicode/udatpg.h>
 #include <unicode/uenum.h>
 
 extern const unsigned char tsllvm_icu_date_locale_profile[];
@@ -51,8 +52,9 @@ static void locale_keyword(const tsllvm_intl_locale_match *match,
     memcpy(output, value, length);
 }
 
-char *tsllvm_icu_resolve_date_locale(const char *const *requests,
-                                     size_t request_count) {
+static char *resolve_date_locale(const char *const *requests,
+                                 size_t request_count, const char *calendar_opt,
+                                 const char *numbering_opt, int32_t *cycle) {
   if (!tsllvm_icu_init())
     return NULL;
   pthread_once(&locale_profile_once, read_locale_profile);
@@ -84,14 +86,61 @@ char *tsllvm_icu_resolve_date_locale(const char *const *requests,
   if (strcmp(hours, "h11") == 0 || strcmp(hours, "h12") == 0 ||
       strcmp(hours, "h23") == 0 || strcmp(hours, "h24") == 0)
     uloc_setKeywordValue("hours", hours, locale, sizeof locale, &status);
-  if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING ||
-      !tsllvm_icu_date_prime_default_zone())
+  if (calendar_opt)
+    calendar_keyword(locale, calendar_opt, &status);
+  if (numbering_opt && tsllvm_icu_valid_numbering_system(numbering_opt))
+    uloc_setKeywordValue("numbers", numbering_opt, locale, sizeof locale,
+                         &status);
+  if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING)
     return NULL;
+  if (cycle) {
+    UDateTimePatternGenerator *generator = udatpg_open(locale, &status);
+    UDateFormatHourCycle defaults =
+        udatpg_getDefaultHourCycle(generator, &status);
+    udatpg_close(generator);
+    if (U_FAILURE(status))
+      return NULL;
+    static const int32_t hour_cycles[] = {
+        [UDAT_HOUR_CYCLE_11] = TSLLVM_DATE_H11,
+        [UDAT_HOUR_CYCLE_12] = TSLLVM_DATE_H12,
+        [UDAT_HOUR_CYCLE_23] = TSLLVM_DATE_H23,
+        [UDAT_HOUR_CYCLE_24] = TSLLVM_DATE_H24};
+    int32_t preferred = hour_cycles[defaults];
+    if (*cycle == TSLLVM_DATE_USE_HOUR12 || *cycle == TSLLVM_DATE_USE_HOUR24) {
+      if (*cycle == TSLLVM_DATE_USE_HOUR12 && preferred > TSLLVM_DATE_H12) {
+        char country[ULOC_COUNTRY_CAPACITY];
+        uloc_getCountry(locale, country, sizeof country, &status);
+        preferred =
+            strcmp(country, "JP") == 0 ? TSLLVM_DATE_H11 : TSLLVM_DATE_H12;
+      } else if (*cycle == TSLLVM_DATE_USE_HOUR24 &&
+                 preferred <= TSLLVM_DATE_H12) {
+        preferred = TSLLVM_DATE_H23;
+      }
+      *cycle = preferred;
+    } else if (!*cycle) {
+      *cycle = preferred;
+    }
+  }
   size_t size = strlen(locale) + 1;
   char *result = malloc(size);
   if (result)
     memcpy(result, locale, size);
   return result;
+}
+
+char *tsllvm_icu_resolve_date_locale(const char *const *requests,
+                                     size_t request_count) {
+  return tsllvm_icu_date_prime_default_zone()
+             ? resolve_date_locale(requests, request_count, NULL, NULL, NULL)
+             : NULL;
+}
+
+char *tsllvm_icu_configure_date_locale(const char *const *requests,
+                                       size_t count, const char *calendar,
+                                       const char *numbering_system,
+                                       int32_t *hour_cycle) {
+  return resolve_date_locale(requests, count, calendar, numbering_system,
+                             hour_cycle);
 }
 
 uint16_t *tsllvm_icu_date_at_locale(const char *locale, double milliseconds,

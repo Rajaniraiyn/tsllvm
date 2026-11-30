@@ -27,20 +27,27 @@ tsv tsllvm_rt_intl_date_prepare(intl_date_prepare_fn prepare) {
   return prepare() ? TSV_UNDEFINED : range_error("ICU error");
 }
 
-tsv tsllvm_rt_intl_date_zone(intl_date_zone_fn resolve, tsv name) {
-  tsstr *text = as_str(name);
+static tsv resolve_intl_date_zone(intl_date_zone_fn resolve, tsstr *text,
+                                  tsv original) {
   uint16_t zone[TSLLVM_DATE_ZONE_CAPACITY];
   int32_t length = resolve(text->units, text->len, zone);
   if (length < 0)
     return range_error("ICU error");
   if (!length) {
-    tsstr *message = str_concat(ascii("Invalid time zone specified: "), text);
+    tsstr *value = intl_value_description(original);
+    tsstr *message =
+        value ? str_concat(ascii("Invalid time zone specified: "), value)
+              : NULL;
     return message ? throw_boxed_error(RANGE_ERROR, from_str(message))
                    : TSV_EXCEPTION;
   }
   tsstr *result = str_alloc((uint32_t)length);
   memcpy(result->units, zone, (size_t)length * sizeof *zone);
   return from_str(result);
+}
+
+tsv tsllvm_rt_intl_date_zone(intl_date_zone_fn resolve, tsv name) {
+  return resolve_intl_date_zone(resolve, as_str(name), name);
 }
 
 static const uint16_t *date_zone_units(tsv zone, int32_t utc, int32_t *length) {
