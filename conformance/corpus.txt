@@ -1,3 +1,10 @@
 # Passing real-world corpus program IDs
+console-wrapper
+d3-bisect
 euclid
+jetstream-nbody
 mini-test
+octane-deltablue
+stable-stringify
+stream-checksum
+vscode-linked-list
