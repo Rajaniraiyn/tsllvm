@@ -219,6 +219,11 @@ and corpus. Its summary tracks unstripped executable bytes with limits for
 hello world, dynamic console output, both smoke benchmarks in each encoding,
 and the Euclid corpus program.
 The benchmark workflow runs on a weekly schedule and on manual dispatch.
+Manual runs can select a benchmark glob and supply a baseline MLIR pipeline.
+The runner alternates baseline and default executables on the same runner in
+both encodings and checks their output against Node. For example, compare
+direct and outlined closure argument loads with the baseline pipeline
+`builtin.module(mem2reg,canonicalize,cse,tsllvm-lower-to-llvm{inline-argument-loads=false})`.
 
 ## TypeScript optimization hints
 

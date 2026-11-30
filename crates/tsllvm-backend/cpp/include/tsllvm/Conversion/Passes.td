@@ -24,6 +24,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
            "Lower native call argument reads directly">,
     Option<"wideBitwise", "wide-bitwise", "bool", "true",
            "Use a single checked conversion for Number bitwise operands">,
+    Option<"literalPropertyCache", "literal-property-cache", "bool", "true",
+           "Use private access plans for constant property names">,
     Option<"foldConsole", "fold-console", "bool", "true",
            "Preformat constant console lines">,
     Option<"guardArrayMethods", "guard-array-methods", "bool", "true",
