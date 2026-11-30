@@ -399,6 +399,12 @@ function. NumberFormat and DateTimeFormat share legacy wrapper storage.
 DateTimeFormat retains the public locale separately from the effective
 ICU locale. Resolved options read the concrete ICU calendar, zone and
 pattern and return a fresh options object.
+Ordinary Date locale prototype methods use the same registered provider as
+the immediate methods. The link view retains the Date locale adapter when
+Date and locale method lookup are both reachable. Saved methods retain
+their native entry and ordinary lookup observes replacement. The runtime
+snapshots the Date's internal time before locale or option getters run.
+Standalone Date formatting and arithmetic can link without ICU.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,

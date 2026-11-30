@@ -188,6 +188,9 @@ impl FnGen<'_, '_, '_> {
                 _ => return Ok(None),
             };
         if self.intl_prototype_observable() || member.optional || call.optional {
+            if date_mode.is_some() {
+                return Ok(None);
+            }
             return unsupported(
                 member.span,
                 &format!("{construct} with an observable prototype"),

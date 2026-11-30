@@ -81,6 +81,7 @@
 
 namespace {
 
+#include "DateLocaleReachability.inc"
 #include "IntrinsicABI.inc"
 #include "ProgramHeapRoots.inc"
 #include "ProgramReachability.inc"
@@ -423,6 +424,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       opts.pipeline ||
       (opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio)) ||
       programMayObserveNormalization(*module);
+  const bool needsDateLocaleMethods =
+      !opts.pipeline && (linkFeatures & TSLLVM_LINK_DATE) &&
+      programMayObserveDateLocaleMethods(*module);
   if (requirements)
     *requirements = needsNormalization ? 1 : 0;
   if (needsNormalization)
@@ -558,6 +562,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       program->getDataLayout() != mod->getDataLayout())
     return fail(error,
                 "lowered program target attributes disagree with the runtime");
+  if (needsDateLocaleMethods && !installDateLocaleProvider(*program))
+    return fail(error,
+                "missing program entry for the native Date locale provider");
   if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())
     return fail(error, msg);
   const bool hasProgramHeapRoots = !opts.pipeline &&

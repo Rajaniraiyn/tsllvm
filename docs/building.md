@@ -216,7 +216,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | Changed paths | Checks |
 | --- | --- |
 | Markdown under `docs/` or `research/`, or `README.md` | No test jobs |
-| Test262 scripts and inputs | The affected parse and/or execution checks |
+| Test262 scripts and inputs | The affected parse and/or execution checks. Execution has the pinned Intl provider for reachable built-in locale methods. |
 | `tests/e2e/` | Difftest and FileCheck if a RUN command uses the fixture or its package. Executable size probes also run compatibility. |
 | `bench/` or `scripts/bench.ts` | Benchmark suite |
 | Compiler, runtime, build configuration, workflows, and other paths | All checks |

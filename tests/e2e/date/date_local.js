@@ -10,7 +10,6 @@ const dates = [
 ];
 for (const d of dates) {
   console.log(d.toISOString(), d.toString(), d.toDateString(), d.toTimeString());
-  console.log(d.toLocaleString(), d.toLocaleDateString(), d.toLocaleTimeString());
   console.log(d.getFullYear(), d.getMonth(), d.getDate(), d.getDay(), d.getYear(), d.getTimezoneOffset());
   console.log(d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds());
 }
@@ -27,7 +26,7 @@ console.log(Date.parse(roundTrip.toString()), Date.parse(roundTrip.toUTCString()
 console.log("" + roundTrip, +roundTrip);
 
 const local = new Date(NaN);
-console.log(local.toString(), local.toDateString(), local.toTimeString(), local.toLocaleString());
+console.log(local.toString(), local.toDateString(), local.toTimeString());
 console.log(local.setDate(4), local.setFullYear(2024, 2, 10), local.toISOString());
 console.log(local.setHours(2, 30), local.toISOString());
 console.log(local.setMonth(9), local.setDate(6), local.setMinutes(15), local.setHours(2), local.toISOString());

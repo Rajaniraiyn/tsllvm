@@ -356,3 +356,44 @@ tsv tsllvm_rt_intl_date_method_options(intl_canonicalizer canonicalize,
                                         configuration.zone, configuration.flags,
                                         from_d(instant));
 }
+
+static struct {
+  intl_canonicalizer canonicalize;
+  intl_date_locale_config resolve;
+  intl_date_zone_fn zone;
+  intl_date_prepare_fn prime;
+  intl_date_configured_format format;
+} date_locale_provider;
+
+void tsllvm_rt_intl_install_date_locale_provider(
+    intl_canonicalizer canonicalize, intl_date_locale_config resolve,
+    intl_date_zone_fn zone, intl_date_prepare_fn prime,
+    intl_date_configured_format format) {
+  date_locale_provider.canonicalize = canonicalize;
+  date_locale_provider.resolve = resolve;
+  date_locale_provider.zone = zone;
+  date_locale_provider.prime = prime;
+  date_locale_provider.format = format;
+}
+
+static tsv date_locale_builtin(tsv receiver, const tsv *args, uint64_t count,
+                               int32_t mode, const char *name) {
+  if (!is_date(receiver)) {
+    tsstr *description = intl_value_description(receiver);
+    return description
+               ? PROPERTY_ERROR(ascii("Method Date.prototype."), ascii(name),
+                                ascii(" called on incompatible receiver "),
+                                description)
+               : TSV_EXCEPTION;
+  }
+  if (isnan(((tsdate *)as_object(receiver))->value))
+    return from_str(date_invalid());
+  if (!date_locale_provider.format)
+    return PROPERTY_ERROR(ascii("Date.prototype."), ascii(name),
+                          ascii(" requires Intl"));
+  return tsllvm_rt_intl_date_method_options(
+      date_locale_provider.canonicalize, date_locale_provider.resolve,
+      date_locale_provider.zone, date_locale_provider.prime,
+      date_locale_provider.format, receiver, tsllvm_rt_arg(args, count, 0),
+      tsllvm_rt_arg(args, count, 1), mode);
+}
