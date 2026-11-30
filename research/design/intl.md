@@ -232,7 +232,13 @@ only the NumberFormat numbering-system extension. Restricted profiles
 match against the advertised set and choose a supported default.
 The full advertised set adds a 5,656-byte ELF section.
 
-An optionless NumberFormat, or a NumberFormat with proven literal en-US
+The same literal options can be paired with a runtime locale list.
+Resolve the locale before any format operands, then apply the static
+skeleton at that locale. A negotiated numbering-system extension also
+selects the skeleton's ICU numbering system. Primitive Number and BigInt
+locale methods reuse the path when the prototype lookup can be elided.
+
+An optionless NumberFormat, or a NumberFormat with proven literal
 options, may live in a private `const` binding if every reference is the
 receiver of an immediate `format` call and the binding is unexported.
 Resolve a dynamic locale once at the declaration and keep it in the existing

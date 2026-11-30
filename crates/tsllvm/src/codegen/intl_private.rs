@@ -9,7 +9,7 @@ use super::*;
 #[derive(Clone)]
 enum NumberPlan {
     EnUs(Option<String>),
-    Resolved,
+    Resolved(Option<String>),
 }
 
 #[derive(Default)]
@@ -117,15 +117,16 @@ fn candidate(constructor: &NewExpression<'_>, scope: &Scoping) -> Option<NumberP
     }
     let arguments = constructor.arguments.as_slice();
     match arguments {
-        [locale, Argument::ObjectExpression(options)]
-            if super::intl::default_en_us(std::slice::from_ref(locale)) =>
-        {
-            Some(NumberPlan::EnUs(Some(intl_number::number_skeleton(
-                options,
-            )?)))
+        [locale, Argument::ObjectExpression(options)] => {
+            let skeleton = Some(intl_number::number_skeleton(options)?);
+            if super::intl::default_en_us(std::slice::from_ref(locale)) {
+                Some(NumberPlan::EnUs(skeleton))
+            } else {
+                Some(NumberPlan::Resolved(skeleton))
+            }
         }
         _ if super::intl::default_en_us(arguments) => Some(NumberPlan::EnUs(None)),
-        [] | [_] => Some(NumberPlan::Resolved),
+        [] | [_] => Some(NumberPlan::Resolved(None)),
         _ => None,
     }
 }
@@ -149,13 +150,18 @@ impl FnGen<'_, '_, '_> {
                 "Intl.NumberFormat with an observable Intl lookup",
             );
         }
-        if matches!(mode, NumberPlan::EnUs(Some(_))) && self.intl_prototype_observable() {
+        if matches!(
+            mode,
+            NumberPlan::EnUs(Some(_)) | NumberPlan::Resolved(Some(_))
+        ) && self.intl_prototype_observable()
+        {
             return unsupported(constructor.span, "Intl.NumberFormat constructor options");
         }
         let value = match mode {
             NumberPlan::EnUs(_) => self.undefined(),
-            NumberPlan::Resolved => {
-                let mut tags = self.call_arguments(&constructor.arguments)?.into_iter();
+            NumberPlan::Resolved(_) => {
+                let locales = constructor.arguments.get(..1).unwrap_or_default();
+                let mut tags = self.call_arguments(locales)?.into_iter();
                 let tags = tags.next().unwrap_or_else(|| self.undefined());
                 self.resolve_number_locale(&tags)
             }
@@ -189,10 +195,16 @@ impl FnGen<'_, '_, '_> {
         let op = match mode {
             NumberPlan::EnUs(None) => format!("dyn.intl.number_en_us {value}"),
             NumberPlan::EnUs(Some(skeleton)) => format!(
-                "dyn.intl.number_en_us {value} {{skeleton = {}}}",
-                mlir_str(skeleton.as_bytes())
+                "dyn.intl.number_en_us {value}{}",
+                intl_number::skeleton_attribute(&skeleton)
             ),
-            NumberPlan::Resolved => format!("dyn.intl.number_at_locale {state}, {value}"),
+            NumberPlan::Resolved(skeleton) => {
+                let attributes = skeleton
+                    .as_deref()
+                    .map(intl_number::skeleton_attribute)
+                    .unwrap_or_default();
+                format!("dyn.intl.number_at_locale {state}, {value}{attributes}")
+            }
         };
         Ok(Some(self.checked_object_op(op)))
     }

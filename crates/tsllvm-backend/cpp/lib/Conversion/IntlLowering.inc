@@ -135,14 +135,18 @@ struct IntlNumberAtLocaleLowering : RtPattern<dyn::IntlNumberAtLocaleOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlNumberAtLocaleOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto format =
-        rt.declare(rw, "tsllvm_icu_number_at_locale", rt.ptr(),
-                   {rt.ptr(), rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr()});
+    auto format = rt.declare(
+        rw, "tsllvm_icu_number_at_locale", rt.ptr(),
+        {rt.ptr(), rt.ptr(), rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr()});
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
-    rw.replaceOp(op,
-                 rt.call(rw, op.getLoc(), "tsllvm_rt_intl_number_at_locale",
-                         rt.i64(),
-                         {provider, adaptor.getLocale(), adaptor.getValue()}));
+    auto skeleton = op.getSkeletonAttr();
+    Value options =
+        skeleton ? rt.bytesPtr(rw, op.getLoc(), skeleton.getValue())
+                 : LLVM::ZeroOp::create(rw, op.getLoc(), rt.ptr()).getResult();
+    rw.replaceOp(
+        op,
+        rt.call(rw, op.getLoc(), "tsllvm_rt_intl_number_at_locale", rt.i64(),
+                {provider, adaptor.getLocale(), options, adaptor.getValue()}));
     return success();
   }
 };
