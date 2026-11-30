@@ -55,28 +55,62 @@ Set `TSLLVM_TEST_AARCH64_SYSROOT` to an AArch64 Linux sysroot to include
 cross-target object emission in `mise run test`. CI uses the Ubuntu
 `libc6-dev-arm64-cross` package.
 
-## CI
+## CI selection
 
-`.github/workflows/ci.yml` fans out after change detection. `ci-ok` is the
-single required check, and docs- and research-only pull requests skip the
-test jobs.
+`ci-ok` is the required check. The `plan` job compares the tested tree with
+the pull request base and selects checks from the changed paths. The
+`ci-ok` job summary lists the selection and each result. Every selected job
+must succeed, including jobs that depend on the compiler artifact.
 
-- `frontend` runs formatting, Clippy, oxlint, Rust and Node unit tests, and
-  Test262 parse conformance without LLVM.
+| Changed paths | Checks |
+| --- | --- |
+| Markdown under `docs/` or `research/`, or `README.md` | No test jobs |
+| Test262 scripts and inputs | The affected parse and/or execution checks |
+| `tests/e2e/` | Difftest and FileCheck if a RUN command uses the fixture or its package. Executable size probes also run compatibility. |
+| `bench/` or `scripts/bench.ts` | Benchmark suite |
+| Compiler, runtime, build configuration, workflows, and other paths | All checks |
+
+Mixed changes take the union. Missing change information selects all checks.
+Pushes to `main` and merge-queue runs always select all checks.
+
+A draft skips the planner and all test jobs by default. Its `ci-ok` summary
+says `skipped: draft`. To request path-selected CI on a draft, use
+`gh pr edit <number> --add-label ci:run` or dispatch CI with
+`gh workflow run ci.yml --ref <branch>`. Dispatch uses the branch head and
+the open PR's path selection and labels. On a branch without an open PR it
+runs all checks. Automatic runs test the PR merge commit, and a newer run
+for the same PR cancels the older one. Remove `ci:run` to stop triggering
+CI on later draft updates.
+
+| Label | Effect |
+| --- | --- |
+| `ci:run` | Enable automatic CI on a draft or run path-selected CI on a lower stack PR. |
+| `ci:full` | Select all checks regardless of paths or stack position. On a draft, also use `ci:run` or dispatch. |
+| `ci:test262-wide` | Select Test262 execution and double its sample to `1/8` across the same eight partitions. |
+| `ci:skip-test262` | Skip Test262 parse and execution, including a wide sample. `ci:full` takes precedence. |
+| `ci:bench` | Add the benchmark suite. |
+
+Labels that request more coverage (`ci:full`, `ci:test262-wide`, `ci:bench`)
+also enable selection on a lower stack PR. Add `ci:run` or dispatch to use
+them on a draft. PRs with an open stack child otherwise skip test jobs. The
+top PR's plan compares against the bottom PR's base and covers the entire
+stack. Before merging, verify the ready top PR has a successful `ci-ok` and
+contains every lower head. If a child closes and the former parent will
+merge on its own, rerun CI on that PR.
+
+- `frontend` runs formatting, Clippy, oxlint, and Rust and Node unit tests.
+  `test262-parse` checks parse conformance. Both jobs run without LLVM.
 - `native-tests` runs C/C++ formatting, backend Clippy and Cargo workspace
   tests with the CI profile, including AArch64 object emission.
-- `compiler` builds both tools once for the downstream jobs. Its artifact
-  includes the compiler with embedded runtime bitcode, `tsllvm-opt`,
-  FileCheck and their shared library dependencies. Downstream jobs use
-  `mise run --skip-deps` on tasks that would otherwise invoke Cargo.
-- `filecheck`, `difftest`, `compatibility` and `test262-exec` run in
-  parallel from that artifact. Difftest runs both value encodings at `-O0`
-  and `-O2`, each with hints off, on and deliberately wrong. Each optimized
-  configuration is split into four fixture shards. Compatibility runs
-  seeded program and BigInt fuzzing, async schedule comparisons, the benchmark
-  smoke, the corpus, and their conformance and executable size gates.
-- `workflows` runs actionlint when workflow files change, and on main and
-  merge queue runs.
+- `compiler` supplies downstream jobs with the compiler, its embedded
+  runtime bitcode, `tsllvm-opt`, FileCheck and their shared libraries.
+- `filecheck`, `difftest`, `compatibility`, `test262-exec` and `bench` use
+  that artifact. Difftest runs both value encodings at `-O0` and `-O2`
+  with hints off, on and deliberately wrong. Each optimized configuration
+  uses four fixture shards. Compatibility runs seeded program and BigInt
+  fuzzing, async schedule comparisons, the benchmark smoke, the corpus,
+  and conformance and executable size gates.
+- `workflows` runs actionlint.
 
 PR Test262 execution divides the fixed `1/16` sample into eight partitions.
 A deterministic fifth of the sample runs at `-O2`, spread across all eight
