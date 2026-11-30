@@ -186,3 +186,72 @@ enum tsllvm_icu_locale_status tsllvm_icu_locale_property(const uint16_t *input,
   ulocale_close(locale);
   return status;
 }
+static ULocale *with_locale_base(const ULocale *source, const char *base,
+                                 UErrorCode *status) {
+  ULocale *fields = ulocale_openForLocaleID(base, -1, status);
+  ULocaleBuilder *builder = ulocbld_open();
+  ULocale *result = NULL;
+  if (!builder)
+    *status = U_MEMORY_ALLOCATION_ERROR;
+  if (U_SUCCESS(*status) && fields && builder) {
+    ulocbld_setLocale(builder, ulocale_getLocaleID(source), -1);
+    ulocbld_setLanguage(builder, ulocale_getLanguage(fields), -1);
+    ulocbld_setScript(builder, ulocale_getScript(fields), -1);
+    ulocbld_setRegion(builder, ulocale_getRegion(fields), -1);
+    ulocbld_setVariant(builder, ulocale_getVariant(fields), -1);
+    result = ulocbld_buildULocale(builder, status);
+  }
+  ulocbld_close(builder);
+  ulocale_close(fields);
+  return result;
+}
+
+char *tsllvm_icu_locale_transform(const char *tag, int32_t maximize) {
+  if (!tsllvm_icu_init())
+    return NULL;
+  UErrorCode status = U_ZERO_ERROR;
+  ULocale *source = ulocale_openForLanguageTag(tag, -1, &status);
+  if (U_FAILURE(status) || !source) {
+    ulocale_close(source);
+    return NULL;
+  }
+  const char *base = ulocale_getBaseName(source);
+  const char *name = ulocale_getLocaleID(source);
+  int32_t (*transform)(const char *, char *, int32_t, UErrorCode *) =
+      maximize ? uloc_addLikelySubtags : uloc_minimizeSubtags;
+  char buffer[ULOC_FULLNAME_CAPACITY];
+  int32_t length = transform(base, buffer, sizeof buffer, &status);
+  char *changed = buffer;
+  if (status == U_BUFFER_OVERFLOW_ERROR ||
+      status == U_STRING_NOT_TERMINATED_WARNING) {
+    changed = length < INT32_MAX ? malloc((size_t)length + 1) : NULL;
+    if (!changed) {
+      ulocale_close(source);
+      return NULL;
+    }
+    status = U_ZERO_ERROR;
+    transform(base, changed, length + 1, &status);
+  }
+
+  ULocale *merged = NULL;
+  char *result = NULL;
+  if (U_SUCCESS(status)) {
+    bool different =
+        maximize ? strlen(base) != strlen(changed) : strcmp(base, changed) != 0;
+    if (different && strcmp(base, name) == 0) {
+      name = changed;
+    } else if (different) {
+      merged = with_locale_base(source, changed, &status);
+      name = U_SUCCESS(status) && merged && !ulocale_isBogus(merged)
+                 ? ulocale_getLocaleID(merged)
+                 : NULL;
+    }
+    if (name)
+      to_language_tag(name, &result);
+  }
+  if (changed != buffer)
+    free(changed);
+  ulocale_close(merged);
+  ulocale_close(source);
+  return result;
+}
