@@ -4,3 +4,4 @@
 // CHECK: parked iterator record detached before sweep
 // CHECK-NEXT: ephemeron fixed point, weak entries, and retired cursor
 // CHECK-NEXT: kept target expires at the host checkpoint
+// CHECK-NEXT: RegExp retains both its pattern and escaped source

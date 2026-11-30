@@ -55,4 +55,17 @@ int main(void) {
   assert(a->count == 0 && b->count == 0);
   puts("kept target expires at the host checkpoint");
   tsllvm_rt_heap_pop_roots(&range);
+
+  tsstr *pattern = ascii("a/b");
+  tsv regexp = rx_new(NULL, pattern, 0, 0, 0, 0, NULL, TSV_NULL);
+  tsstr *source_text = as_regexp(regexp)->source;
+  assert(pattern != source_text);
+  tsllvm_rt_heap_push_roots(&range, &regexp, 1, HEAP_ROOT_BOXED);
+  assert(tsllvm_rt_heap_collect_explicit());
+  tsheap_index index = heap_index();
+  assert(heap_lookup(&index, (uintptr_t)pattern).page);
+  assert(heap_lookup(&index, (uintptr_t)source_text).page);
+  free(index.pages);
+  tsllvm_rt_heap_pop_roots(&range);
+  puts("RegExp retains both its pattern and escaped source");
 }
