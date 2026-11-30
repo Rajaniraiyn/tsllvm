@@ -55,7 +55,7 @@
 // CJS-LABEL: func.func @mod0.load
 // CJS: func.call @mod0.eval(%wrapper, %initial)
 
-// PARAM-LABEL: func.func @tsjs_discard_{{[0-9]+}}(%arg0: !dyn.value)
+// PARAM-LABEL: func.func @tsjs_discard_{{[0-9]+}}(%arg0: !dyn.value {dyn.ordinary})
 // PARAM-NOT: %arg1
 // PARAM: dyn.print
 

@@ -1,3 +1,5 @@
+constexpr StringLiteral OrdinaryArgumentAttr = "dyn.ordinary";
+
 // Definite initialization and semantic kind are independent facts. A join
 // with a TDZ or exception edge retains the kind on its ordinary-value edges.
 struct ValueFacts {
@@ -107,7 +109,15 @@ public:
       : SparseForwardDataFlowAnalysis(solver), slots(slots) {}
 
   void setToEntryState(SlotLattice *lattice) override {
-    propagateIfChanged(lattice, lattice->join(ValueFacts::unknown()));
+    ValueFacts value = ValueFacts::unknown();
+    if (auto arg = dyn_cast<BlockArgument>(lattice->getAnchor());
+        arg && arg.getOwner()->isEntryBlock() &&
+        isa<dyn::ValueType>(arg.getType())) {
+      if (auto fn = dyn_cast<func::FuncOp>(arg.getOwner()->getParentOp());
+          fn && fn.getArgAttr(arg.getArgNumber(), OrdinaryArgumentAttr))
+        value = {ValueFacts::Ordinary};
+    }
+    propagateIfChanged(lattice, lattice->join(value));
   }
 
   LogicalResult visitOperation(Operation *op,
@@ -125,7 +135,7 @@ public:
 
 private:
   ValueFacts loadFacts(dyn::LoadOp load) {
-    const auto *slot = slots.lookup(load.getRef());
+    const auto *slot = slots.storage(load.getRef());
     if (!slot)
       return ValueFacts::unknown();
 
@@ -151,6 +161,23 @@ private:
     constexpr unsigned ordinary = ValueFacts::Ordinary;
     if (auto load = dyn_cast<dyn::LoadOp>(op))
       return loadFacts(load);
+    if (isa<arith::SelectOp>(op))
+      return ValueFacts::join(operands[1]->getValue(), operands[2]->getValue());
+    if (auto capture = dyn_cast<dyn::CaptureOp>(op)) {
+      const auto *field = slots.getFields().lookup(capture);
+      if (!field || field->inputs.empty())
+        return ValueFacts::unknown();
+      ValueFacts result;
+      for (OpOperand *input : field->inputs) {
+        if (!isa<dyn::ValueType>(input->get().getType()))
+          return ValueFacts::unknown();
+        result = ValueFacts::join(
+            result,
+            getLatticeElementFor(getProgramPointAfter(capture), input->get())
+                ->getValue());
+      }
+      return result;
+    }
     if (auto number = dyn_cast<dyn::NumberOp>(op)) {
       if (auto value = exactInt32(number.getValueAttr().getValueAsDouble()))
         return {ordinary, Kind::Number, {{*value, *value}}};
@@ -160,6 +187,8 @@ private:
       return {ValueFacts::Hole};
     if (isa<dyn::UndefinedOp>(op))
       return {ordinary, Kind::Undefined};
+    if (isa<dyn::ArgOp>(op))
+      return {ordinary};
     if (isa<dyn::NullOp>(op))
       return {ordinary, Kind::Null};
     if (isa<dyn::BoolOp>(op))
@@ -214,8 +243,9 @@ private:
 // Snapshot operand proofs before rewriting. Later consumers query the fact
 // at the original use, even if its operand has since been reboxed.
 struct LoweringFacts {
-  LogicalResult analyze(ModuleOp module) {
-    BindingSlots slots(module);
+  LogicalResult analyze(ModuleOp module, const BindingSlots &slots) {
+    values.clear();
+    operands.clear();
     DataFlowSolver solver(DataFlowConfig().setInterprocedural(false));
     solver.load<dataflow::DeadCodeAnalysis>();
     solver.load<dataflow::SparseConstantPropagation>();
