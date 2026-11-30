@@ -536,7 +536,7 @@ static void init_promise(void) {
 static void init_aggregate_error(void) {
   if (aggregate_error_constructor)
     return;
-  tsv error = tsllvm_rt_error_constructor(ERROR);
+  tsv error = error_constructor(ERROR);
   aggregate_error_prototype =
       object_new(error_prototypes[ERROR], TSV_HEAP_OBJECT);
   aggregate_error_constructor = make_AggregateError(aggregate_error_prototype);

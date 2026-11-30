@@ -313,7 +313,7 @@ static tsv apply_iterator_method(tsv receiver, const tsv *args, uint64_t n,
     if (isnan(limit) || limit < 0) {
       tsstr *message = str_concat(diagnostic_value(from_d(limit)),
                                   ascii(" must be positive"));
-      tsllvm_rt_error_constructor(RANGE_ERROR);
+      error_constructor(RANGE_ERROR);
       tsv error = make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED);
       return iterator_close_throw(&source, error);
     }

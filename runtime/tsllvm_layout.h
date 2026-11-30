@@ -46,7 +46,19 @@ typedef struct {
   uint32_t kind;
 } tsheapheader;
 
+// Native storage for a synchronous IteratorRecord.
+#define TSLLVM_ITERATOR_RECORD_WORDS 9
+
 typedef struct tsstr tsstr;
+typedef struct tsstr_buffer tsstr_buffer;
+
+/// An immutable view of a contiguous UTF-16 prefix.
+struct tsstr {
+  tsheapheader header;
+  uint32_t len;
+  uint16_t *units;
+  tsstr_buffer *buffer;
+};
 typedef struct tsproperty tsproperty;
 typedef struct tsprivate tsprivate;
 typedef struct tsclass tsclass;

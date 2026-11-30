@@ -3,7 +3,7 @@
 
 static bool strict_eq(tsv a, tsv b);
 
-static void array_callback_error(tsv callback) {
+static RT_COLD void array_callback_error(tsv callback) {
   if (is_str(callback)) {
     PROPERTY_ERROR(ascii("string \""), as_str(callback),
                    ascii("\" is not a function"));

@@ -4,7 +4,8 @@
 STATIC_STR(s_bigint, "bigint")
 
 #define BIGINT_MAX_BITS (UINT32_C(1) << 30)
-#define BIGINT_IMMEDIATE_MAX ((INT64_C(1) << 47) - 1)
+#define BIGINT_IMMEDIATE_SIGN (INT64_C(1) << (TSV_POINTER_PAYLOAD_BITS - 1))
+#define BIGINT_IMMEDIATE_MAX (BIGINT_IMMEDIATE_SIGN - 1)
 #if TSV_USE_JSC
 #define BIGINT_IMMEDIATE_TAG TSV_JSC_SMALL_BIGINT
 #else
@@ -42,8 +43,9 @@ RT_INLINE bool is_bigint(tsv value) {
 }
 
 RT_INLINE int64_t bigint_small(tsv value) {
-  return (int64_t)((value & TSV_POINTER_MASK) ^ (UINT64_C(1) << 47)) -
-         (INT64_C(1) << 47);
+  return (int64_t)((value & TSV_POINTER_MASK) ^
+                   (uint64_t)BIGINT_IMMEDIATE_SIGN) -
+         BIGINT_IMMEDIATE_SIGN;
 }
 
 RT_INLINE tsv bigint_immediate(int64_t value) {

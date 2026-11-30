@@ -2,9 +2,6 @@
 #ifndef TSLLVM_VALUE_H
 #define TSLLVM_VALUE_H
 
-// Native storage for a synchronous IteratorRecord.
-#define TSLLVM_ITERATOR_RECORD_WORDS 9
-
 #include <stdint.h>
 
 #define TSV_CANONICAL_NAN 0x7FF8000000000000ULL
@@ -32,10 +29,10 @@ _Static_assert(sizeof(void *) == 8 && UINTPTR_MAX == UINT64_MAX,
 #define TSV_NANBOX_SYMBOL 0xFFFF000000000000ULL
 
 // Keep signed 48-bit immediates above raw pointers and below the doubles.
-#define TSV_JSC_SMALL_BIGINT (1ULL << 48)
+#define TSV_JSC_SMALL_BIGINT (1ULL << TSV_POINTER_PAYLOAD_BITS)
 // All canonical IEEE-754 values, including negative infinity, fit in the
 // unsigned range starting at this offset after encoding.
-#define TSV_JSC_DOUBLE_OFFSET (1ULL << 49)
+#define TSV_JSC_DOUBLE_OFFSET (TSV_JSC_SMALL_BIGINT << 1)
 #define TSV_JSC_SPECIAL 0x2ULL
 #define TSV_JSC_HEAP_START 0x1000ULL
 
