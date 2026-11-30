@@ -2,6 +2,7 @@
 console-wrapper
 d3-bisect
 euclid
+gitignore-rules
 jetstream-nbody
 mini-test
 octane-deltablue
