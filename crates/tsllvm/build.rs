@@ -8,6 +8,17 @@ fn main() {
     println!("cargo:rerun-if-changed={manifest}");
     let source = fs::read_to_string(manifest).expect("read intrinsic manifest");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    println!("cargo:rerun-if-env-changed=TSLLVM_EMBED_REGEXP");
+    let bundled = out.join("release-regexp.a");
+    if let Some(archive) = env::var_os("TSLLVM_EMBED_REGEXP") {
+        println!(
+            "cargo:rerun-if-changed={}",
+            PathBuf::from(&archive).display()
+        );
+        fs::copy(&archive, &bundled).expect("embed the release RegExp archive");
+    } else {
+        fs::write(&bundled, []).expect("create empty release archive input");
+    }
     let ffi_manifest = "../../runtime/tsllvm_ffi_types.def";
     println!("cargo:rerun-if-changed={ffi_manifest}");
     let ffi = fs::read_to_string(ffi_manifest).expect("read FFI type manifest");

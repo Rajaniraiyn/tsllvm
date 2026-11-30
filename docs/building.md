@@ -135,9 +135,9 @@ tree before writing archives and SHA-256 checksum files under `out/release`.
 
 The Release compiler workflow uploads packages for Linux x86-64, Linux AArch64,
 and macOS Apple Silicon on version tags and manual dispatches. The Linux builds
-use Ubuntu 24.04. The Linux RegExp companion has a separate archive. Put its
-`libtsllvm.so` next to `tsllvm` when building programs that compile new RegExp
-patterns at runtime. The release companion includes LLVM, too.
+use Ubuntu 24.04. The Linux release compiler embeds the host RegExp frontend
+archive and prepares a cached link input under the runtime cache. Foreign
+architecture or libc combinations still use a matching target archive.
 See the [LLVM 23.1.4 release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.4)
 for the macOS build toolchain. Use the matching Clang and LLD when the
 LLVM archives contain LLVM 23 LTO objects.

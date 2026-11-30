@@ -179,8 +179,7 @@ run = "node scripts/fuzz.ts"
 
 [tasks."build:release"]
 description = "Build tsllvm with LLVM and MLIR linked into the compiler"
-env = { TSLLVM_STATIC_LLVM = "1" }
-run = "cargo build --release --locked -p tsllvm"
+run = "node scripts/build-release.ts"
 
 [tasks."package:release"]
 description = "Verify and package the release compiler and write SHA-256 checksums"

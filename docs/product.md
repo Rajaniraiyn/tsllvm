@@ -4,7 +4,7 @@ What all the milestones add up to. This is a target, not the current state: what
 
 ## A compiler driver like `rustc` / `zig build-exe`
 
-One release compiler binary, `tsllvm`, turns JS/TS into native machine code with embedded LLVM, MLIR and host runtime bitcode. Linking executables uses a system compiler driver. The Linux RegExp companion is available separately for programs that compile patterns at runtime.
+One release compiler binary, `tsllvm`, turns JS/TS into native machine code with embedded LLVM, MLIR and host runtime bitcode. Linking executables uses a system compiler driver. The Linux release also embeds the native RegExp frontend for its host ABI.
 
 ```sh
 tsllvm build src/main.ts -o app                       # (now) native executable, -O2

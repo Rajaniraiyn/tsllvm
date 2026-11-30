@@ -24,6 +24,8 @@ try {
   const env = { ...process.env };
   delete env.LD_LIBRARY_PATH;
   delete env.DYLD_LIBRARY_PATH;
+  delete env.TSLLVM_REGEXP_ARCHIVE;
+  env.XDG_CACHE_HOME = join(scratch, 'cache');
   const inspect = (file: string) =>
     system === 'linux'
       ? execFileSync('ldd', [file], { env, encoding: 'utf8' })
@@ -45,19 +47,12 @@ try {
   if (!native.equals(oracle)) throw new Error('Release smoke output differs from Node');
 
   if (system === 'linux') {
-    // Computed RegExp in generated programs can opt into a companion.
-    const companion = join(scratch, 'tsllvm-regexp', 'libtsllvm.so');
-    await mkdir(join(scratch, 'tsllvm-regexp'));
-    await copyFile('target/release/libtsllvm.so', companion);
-    assertStandalone(companion);
     const regex = join(scratch, 'regexp.js');
     await writeFile(regex, 'console.log(new RegExp(["a", "b"].join("")).test("abc"));\n');
-    await copyFile(companion, join(staging, 'libtsllvm.so'));
-    const result = execFileSync(binary, ['run', regex], { cwd: scratch, env });
+    const result = execFileSync(binary, ['run', '--static', regex], { cwd: scratch, env });
     if (!result.equals(execFileSync(process.execPath, [regex]))) {
-      throw new Error('Release RegExp companion output differs from Node');
+      throw new Error('Embedded RegExp archive smoke output differs from Node');
     }
-    await rm(join(staging, 'libtsllvm.so'));
   }
 
   const output = resolve('out/release');
@@ -70,7 +65,6 @@ try {
     await writeFile(`${archive}.sha256`, `${hash.digest('hex')}  ${name}\n`);
   };
   await pack(`${label}.tar.gz`, label);
-  if (system === 'linux') await pack(`${label}-regexp.tar.gz`, 'tsllvm-regexp');
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }
