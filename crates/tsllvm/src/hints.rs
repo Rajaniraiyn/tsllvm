@@ -1,14 +1,16 @@
-//! Advisory types from a one-shot checker. Only byte spans and type categories
-//! cross the process boundary.
+//! Advisory types from source annotations and the optional one-shot checker.
+mod annotations;
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use oxc_ast::ast::Program;
+use oxc_semantic::Scoping;
 use oxc_span::Span;
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Hint {
     Any,
@@ -44,15 +46,31 @@ impl Hint {
 pub(crate) enum Hints {
     #[default]
     Off,
-    Checked(HashMap<Span, Hint>),
+    Predictions(HashMap<Span, Hint>),
     // Deliberately suggest Number even at sites whose type would be unknown.
     Lie,
 }
 
 impl Hints {
-    pub(crate) fn for_file(path: &Path, source: &str) -> Self {
-        match std::env::var("TSLLVM_HINTS").as_deref() {
-            Ok("on") => query(path, source).map_or(Self::Off, Self::Checked),
+    pub(crate) fn for_file(
+        path: &Path,
+        source: &str,
+        program: &Program<'_>,
+        scoping: &Scoping,
+    ) -> Self {
+        let mode = std::env::var("TSLLVM_HINTS");
+        match mode.as_deref() {
+            Ok("on" | "ast") => {
+                let mut table = if mode.as_deref() == Ok("on") {
+                    query(path, source).unwrap_or_default()
+                } else {
+                    HashMap::new()
+                };
+                if program.source_type.is_typescript() {
+                    annotations::collect(program, scoping, &mut table);
+                }
+                Self::Predictions(table)
+            }
             Ok("lie") => Self::Lie,
             _ => Self::Off,
         }
@@ -61,7 +79,7 @@ impl Hints {
     pub(crate) fn get(&self, span: Span) -> Option<Hint> {
         match self {
             Self::Off => None,
-            Self::Checked(table) => table.get(&span).copied(),
+            Self::Predictions(table) => table.get(&span).copied(),
             Self::Lie => Some(Hint::Number),
         }
     }

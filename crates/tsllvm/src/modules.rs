@@ -918,7 +918,12 @@ impl Graph {
             let arena = Allocator::default();
             let parsed = parse_as(&arena, &entry.text, entry.kind);
             let semantic = analyze(&parsed);
-            let hints = Hints::for_file(&entry.file.path, &entry.text);
+            let hints = Hints::for_file(
+                &entry.file.path,
+                &entry.text,
+                &parsed.program,
+                semantic.semantic.scoping(),
+            );
             return codegen::emit_module_with_hints(
                 &parsed.program,
                 semantic.semantic.scoping(),
@@ -943,7 +948,12 @@ impl Graph {
             let arena = Allocator::default();
             let parsed = parse_as(&arena, &source.text, source.kind);
             let semantic = analyze(&parsed);
-            let hints = Hints::for_file(&source.file.path, &source.text);
+            let hints = Hints::for_file(
+                &source.file.path,
+                &source.text,
+                &parsed.program,
+                semantic.semantic.scoping(),
+            );
             let emitted = emitter
                 .emit(&parsed.program, semantic.semantic.scoping(), hints, linked)
                 .map_err(|e| self.error(id, e.span, &e.message))?;

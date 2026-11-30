@@ -31,16 +31,20 @@ impl FnGen<'_, '_, '_> {
         lhs: &Expression,
         rhs: &Expression,
     ) -> bool {
-        let is_numeric = |operand| {
-            let operand = unwrap(operand);
-            matches!(
+        let is_numeric = |operand: &Expression| {
+            let operand = operand.without_parentheses();
+            if matches!(
                 operand,
+                Expression::TSAsExpression(_) | Expression::TSTypeAssertion(_)
+            ) && let Some(hint) = self.m.hints.get(operand.span())
+            {
+                return hint.is_numeric();
+            }
+            let inner = unwrap(operand);
+            matches!(
+                inner,
                 Expression::Identifier(_) | Expression::CallExpression(_)
-            ) && self
-                .m
-                .hints
-                .get(operand.span())
-                .is_some_and(Hint::is_numeric)
+            ) && self.m.hints.get(inner.span()).is_some_and(Hint::is_numeric)
         };
         kind == "sub" && is_numeric(lhs) && is_numeric(rhs)
     }

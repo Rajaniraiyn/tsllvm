@@ -316,14 +316,17 @@ entry bindings in global storage for comparison.
 ## TypeScript optimization hints
 
 Set `TSLLVM_HINTS=on` for `tsllvm build`, `tsllvm run` or `tsllvm emit-mlir`.
-The optional `npm:tsrs` tool in `mise.toml` provides the TypeScript 7 checker.
-The compiler starts a one-shot Node adapter, and the SDK launches the native
-checker in its own process to isolate its fixed 32 GiB virtual arena.
-The adapter queries the input file with single-file defaults and converts
-SDK offsets to UTF-8 byte spans. TypeScript diagnostics do not gate compilation.
+Explicit scalar annotations and assertions are read from oxc’s AST. The
+optional `npm:tsrs` tool in `mise.toml` supplements them with checker
+predictions. The compiler starts a one-shot Node adapter, and the SDK launches
+the native checker in its own process to isolate its fixed 32 GiB virtual
+arena. The adapter queries the input file with single-file defaults and
+converts SDK offsets to UTF-8 byte spans. TypeScript diagnostics do not gate
+compilation.
 
-Hints are off by default. A missing or failed provider yields ordinary
-compilation. `TSLLVM_HINTS=lie` forces numeric predictions at eligible sites,
+Hints are off by default. Set `TSLLVM_HINTS=ast` to use explicit annotations
+without starting the checker. A missing or failed checker leaves AST
+predictions available on TypeScript inputs. `TSLLVM_HINTS=lie` forces numeric predictions at eligible sites,
 including untyped and nonnumeric operands. The subtraction specialization
 checks the representation of both operands and calls the generic operation
 on a guard miss. `mise run bench -- --filter hinted-subtraction.js` compares
