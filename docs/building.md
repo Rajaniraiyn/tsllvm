@@ -65,7 +65,7 @@ test jobs.
   and `-O2`, each with hints off, on and deliberately wrong. Each optimized
   configuration is split into four fixture shards. Compatibility runs
   seeded program and BigInt fuzzing, async schedule comparisons, the benchmark
-  smoke, and the corpus and its baseline ratchet.
+  smoke, the corpus, and their conformance and executable size gates.
 - `workflows` runs actionlint when workflow files change, and on main and
   merge queue runs.
 
@@ -119,6 +119,10 @@ NaN space. Both variants are defined in `runtime/tsllvm_value.h`.
 
 `mise run bench -- --runs 21` sets the number of fresh-process samples per mode.
 The report includes startup, compile wall time, executable size and checksums.
+The compatibility job runs `mise run size:check` after the benchmark smoke
+and corpus. Its summary tracks unstripped executable bytes with limits for
+hello world, dynamic console output, both smoke benchmarks in each encoding,
+and the Euclid corpus program.
 The benchmark workflow runs on a weekly schedule and on manual dispatch.
 
 ## TypeScript optimization hints

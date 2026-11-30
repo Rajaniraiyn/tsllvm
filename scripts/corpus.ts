@@ -1,5 +1,5 @@
 // Run the real-world compatibility corpus against Node and the native compiler.
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -44,6 +44,7 @@ export function compare(want: Outcome, got: Outcome): Verdict {
 }
 
 type CaseResult = Verdict & Pick<Program, "id" | "group" | "source"> & {
+  binaryBytes?: number;
   outputs?: { node: ReturnType<typeof display>; native: ReturnType<typeof display> };
 };
 function display(outcome: Outcome) {
@@ -90,6 +91,7 @@ async function execute(c: Program, cwd: string, compiler: string): Promise<CaseR
   return {
     ...identity,
     ...verdict,
+    binaryBytes: (await stat(executable)).size,
     outputs: verdict.category === "fail" ? { node: display(want), native: display(got) } : undefined,
   };
 }

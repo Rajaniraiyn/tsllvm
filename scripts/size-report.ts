@@ -1,0 +1,71 @@
+// Check executable sizes alongside the existing compatibility smoke tests.
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { ROOT, run } from "./lib.ts";
+
+const { values } = parseArgs({
+  options: { tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") } },
+});
+const compiler = resolve(values.tsllvm!);
+const out = join(ROOT, "out");
+const bench: {
+  results: { name: string; builds: { mode: string; binaryBytes: number }[] }[];
+} = JSON.parse(await readFile(join(out, "bench.json"), "utf8"));
+const corpus: {
+  results: { id: string; category: string; binaryBytes?: number }[];
+} = JSON.parse(await readFile(join(out, "corpus.json"), "utf8"));
+
+const probes = [
+  ["hello world", "console_hello.js", 18_432],
+  ["dynamic console", "console_native.js", 540_672],
+] as const;
+const work = await mkdtemp(join(tmpdir(), "tsllvm-size-"));
+const rows: { name: string; bytes: number | undefined; limit: number }[] = [];
+try {
+  for (const [name, file, limit] of probes) {
+    const source = join(ROOT, "tests/e2e/console", file);
+    const executable = join(work, "probe");
+    const built = await run([compiler, "build", source, "-O2", "-o", executable], {
+      timeoutMs: 20_000,
+      env: { ...process.env, TSLLVM_HINTS: "off" },
+    });
+    if (built.code !== 0) throw new Error(`${file}: executable size probe failed\n${built.stderr}`);
+    rows.push({ name, bytes: (await stat(executable)).size, limit });
+  }
+} finally {
+  await rm(work, { recursive: true, force: true });
+}
+
+const smokeLimits = [
+  ["hinted-subtraction", 532_480, 516_096],
+  ["bigint", 548_864, 532_480],
+] as const;
+for (const [name, nanbox, jsc] of smokeLimits) {
+  const builds = bench.results.find((result) => result.name === name)?.builds;
+  for (const [mode, limit] of [["nanbox", nanbox], ["jsc", jsc]] as const) {
+    rows.push({ name: `${name} (${mode})`, bytes: builds?.find((build) => build.mode === mode)?.binaryBytes, limit });
+  }
+}
+const euclid = corpus.results.find(({ id, category }) => id === "euclid" && category === "pass");
+rows.push({ name: "euclid (corpus)", bytes: euclid?.binaryBytes, limit: 540_672 });
+
+const report = [
+  "### Executable size",
+  "",
+  "Unstripped Linux executables at -O2. Probes and corpus use NaN-boxing.",
+  "",
+  "| Program | Bytes | Max bytes |",
+  "| --- | ---: | ---: |",
+  ...rows.map(({ name, bytes, limit }) => `| ${name} | ${bytes ?? "missing"} | ${limit} |`),
+  "",
+].join("\n");
+console.log(report);
+for (const { name, bytes, limit } of rows) {
+  if (bytes !== undefined && bytes <= limit) continue;
+  console.error(bytes === undefined
+    ? `EXECUTABLE SIZE: missing measurement for ${name}`
+    : `EXECUTABLE SIZE REGRESSION: ${name} is ${bytes} bytes, ${bytes - limit} above the ${limit}-byte limit`);
+  process.exitCode = 1;
+}
