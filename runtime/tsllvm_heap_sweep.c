@@ -11,9 +11,9 @@ static void heap_drop_registry_cells(tsfinalization_cell *cell) {
 static void heap_drop_pending_reactions(tsreaction *reaction) {
   while (reaction) {
     tsreaction *next = reaction->pending_next;
-    // A generator has its own managed lifetime. The other delivery payloads
+    // A managed target has its own arena lifetime. Other delivery payloads
     // are native records with one outstanding reaction or ready job owner.
-    if (reaction->kind != DELIVER_GENERATOR)
+    if (reaction->kind != DELIVER_MANAGED)
       free(reaction->target);
     free(reaction);
     reaction = next;

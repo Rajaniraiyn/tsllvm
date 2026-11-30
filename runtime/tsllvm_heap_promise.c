@@ -26,7 +26,7 @@ static void heap_mark_reaction(tsheap_marker *marker,
     heap_mark_frame_slots(marker, &activation->frame);
     break;
   }
-  case DELIVER_GENERATOR:
+  case DELIVER_MANAGED:
     heap_mark_raw(marker, reaction->target);
     break;
   case DELIVER_ITERATOR: {

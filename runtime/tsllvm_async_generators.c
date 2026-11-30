@@ -48,7 +48,7 @@ static void drain_generator(tsasync_generator *generator) {
     if (request->kind == RESUME_RETURN) {
       tsv awaitable = tsllvm_rt_await_prepare(request->value);
       if (awaitable != TSV_EXCEPTION) {
-        subscribe_await(awaitable, DELIVER_GENERATOR, generator_return_delivery,
+        subscribe_await(awaitable, DELIVER_MANAGED, generator_return_delivery,
                         generator);
         return;
       }
@@ -105,8 +105,7 @@ tsv tsllvm_rt_async_generator_park(tsresume_frame *frame, tsv value,
   frame->state = state;
   tsasync_generator *generator = generator_from_frame(frame);
   generator->awaiting = true;
-  subscribe_await(value, DELIVER_GENERATOR, async_generator_delivery,
-                  generator);
+  subscribe_await(value, DELIVER_MANAGED, async_generator_delivery, generator);
   return TSV_UNDEFINED;
 }
 
