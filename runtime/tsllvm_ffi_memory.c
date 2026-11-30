@@ -17,15 +17,6 @@ static RT_COLD tsv ffi_bad_value(const char *message) {
   return ffi_error("TypeError", "ERR_INVALID_ARG_VALUE", message);
 }
 
-static tsv ffi_box_uint64(uint64_t value) {
-  uint32_t limbs[] = {(uint32_t)value, (uint32_t)(value >> 32)};
-  return big_box(limbs, 2, false);
-}
-
-static uint64_t ffi_bigint_magnitude(bigview value) {
-  return ((uint64_t)big_digit(value, 1) << 32) | big_digit(value, 0);
-}
-
 static bool ffi_labeled_address(tsv value, uintptr_t *address,
                                 const char *label) {
   char message[96];
@@ -42,7 +33,7 @@ static bool ffi_labeled_address(tsv value, uintptr_t *address,
     ffi_bad_value(message);
     return false;
   }
-  uint64_t bits = ffi_bigint_magnitude(integer);
+  uint64_t bits = big_low_magnitude(integer);
   if (bits > UINTPTR_MAX) {
     snprintf(message, sizeof message,
              "The %s exceeds the platform pointer range", label);
@@ -129,7 +120,7 @@ static bool ffi_integer64(tsv value, bool sign, uint64_t *bits) {
   if (is_bigint(value)) {
     uint32_t scratch[2];
     bigview integer = bigint_view(value, scratch);
-    uint64_t magnitude = ffi_bigint_magnitude(integer);
+    uint64_t magnitude = big_low_magnitude(integer);
     if (integer.count > 2 ||
         (sign ? magnitude > (uint64_t)INT64_MAX + integer.negative
               : integer.negative)) {
@@ -211,7 +202,7 @@ static bool ffi_integer64(tsv value, bool sign, uint64_t *bits) {
   FFI_SMALL_INTEGER(Int32, int32_t, INT32_MIN, INT32_MAX, "an int32")          \
   FFI_SMALL_INTEGER(Uint32, uint32_t, 0, UINT32_MAX, "a uint32")               \
   FFI_INT64(Int64, int64_t, true, big_from_i64)                                \
-  FFI_INT64(Uint64, uint64_t, false, ffi_box_uint64)                           \
+  FFI_INT64(Uint64, uint64_t, false, big_from_u64)                             \
   FFI_FLOAT(Float32, float, "float")                                           \
   FFI_FLOAT(Float64, double, "double")
 
@@ -249,7 +240,7 @@ FFI_ENTRY(getRawPointer) {
     return ffi_bad_value(
         view ? "ArrayBufferView is backed by a detached ArrayBuffer"
              : "ArrayBuffer is detached");
-  return ffi_box_uint64(ffi_binary_address(buffer, view));
+  return big_from_u64(ffi_binary_address(buffer, view));
 }
 
 #include "tsllvm_ffi_views.c"

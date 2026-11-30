@@ -6,5 +6,6 @@
 // CHECK-LABEL: llvm.func @mod0.eval
 // CHECK: llvm.call @tsllvm_rt_builtin_ffi
 // CHECK: llvm.call @tsllvm_rt_invoke
+// CHECK: llvm.call @tsllvm_rt_bigint_lit
 // CHECK-LABEL: llvm.func @mod0.load
 // CHECK: llvm.call @tsllvm_rt_builtin_ffi
