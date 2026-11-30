@@ -655,6 +655,10 @@ REALM_VALUE(parseInt, get_property(builtin_Number, ascii("parseInt")), WRITABLE 
 REALM_VALUE(parseFloat, get_property(builtin_Number, ascii("parseFloat")), WRITABLE | CONFIGURABLE)
 REALM_VALUE(Array, tsllvm_rt_array_constructor(), WRITABLE | CONFIGURABLE)
 REALM_VALUE(eval, init_eval(), WRITABLE | CONFIGURABLE)
+REALM_VALUE(decodeURI, native(uri_decode_full, "decodeURI", 1), WRITABLE | CONFIGURABLE)
+REALM_VALUE(decodeURIComponent, native(uri_decode_component, "decodeURIComponent", 1), WRITABLE | CONFIGURABLE)
+REALM_VALUE(encodeURI, native(uri_encode_full, "encodeURI", 1), WRITABLE | CONFIGURABLE)
+REALM_VALUE(encodeURIComponent, native(uri_encode_component, "encodeURIComponent", 1), WRITABLE | CONFIGURABLE)
 
 #ifdef ERROR_CONSTRUCTOR
 ERROR_CONSTRUCTOR(Error, ERROR)
