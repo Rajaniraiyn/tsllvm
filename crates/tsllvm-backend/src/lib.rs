@@ -76,6 +76,7 @@ pub struct CompileOptions {
     pub print_passes: bool,
     pub time_passes: bool,
     pub sections: bool,
+    pub keep_builtins: bool,
     /// Native link inputs may write to C stdio in their constructors.
     pub flush_native_stdio: bool,
 }
@@ -199,7 +200,8 @@ pub fn compile(
             | (u32::from(opts.time_passes) << 2)
             | (u32::from(opts.sections) << 3)
             | (u32::from(matches!(opts.value_encoding, ValueEncoding::Jsc)) << 4)
-            | (u32::from(opts.flush_native_stdio) << 5),
+            | (u32::from(opts.flush_native_stdio) << 5)
+            | (u32::from(opts.keep_builtins) << 6),
         opt_level: opts.optimization as u32,
         pipeline: ptr(&pipeline),
         target: ptr(&target),

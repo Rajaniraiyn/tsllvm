@@ -204,11 +204,12 @@ static void put_bigint(console_line *line, tsv value) {
 }
 
 static void put_inspect(console_line *line, tsv v) {
-  if (is_plain_object(v) || (is_function(v) && as_function(v)->class))
+  if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
+      (is_plain_object(v) || (is_function(v) && as_function(v)->class)))
     put_inspect_object(line, v, 2, 3, 80, false);
   else if (is_error(v))
     fatal("printing Error objects requires Node.js stack formatting");
-  else if (is_function(v))
+  else if (RT_LINKED(TSLLVM_LINK_OBJECTS) && is_function(v))
     put_inspect_function(line, as_function(v), false);
   else if (is_num(v))
     put_number(line, to_d(v));
@@ -319,14 +320,14 @@ static void format_args(console_line *line, const tsv *args, size_t count,
         case 'c':
           put_units(line, f->units + last, i - 1 - last);
           arg = args[a++];
-          if (is_plain_object(arg) &&
+          if (RT_LINKED(TSLLVM_LINK_OBJECTS) && is_plain_object(arg) &&
               (c == 'd' || c == 'i' || c == 'f' || c == 'j'))
             fatal("numeric or JSON console format substitution for an object "
                   "is unsupported");
           if (is_bigint(arg) && (c == 's' || c == 'd' || c == 'i')) {
             put_bigint(line, arg);
           } else if (c == 's') {
-            if (is_plain_object(arg))
+            if (RT_LINKED(TSLLVM_LINK_OBJECTS) && is_plain_object(arg))
               put_inspect_object(line, arg, 0, 3, 80, false);
             else if (is_num(arg))
               put_number(line, to_d(arg));
@@ -354,10 +355,11 @@ static void format_args(console_line *line, const tsv *args, size_t count,
           } else if (c == 'j') {
             put_json(line, arg);
           } else if (c == 'o' || c == 'O') {
-            if (is_plain_object(arg) ||
-                (is_function(arg) && as_function(arg)->class))
+            if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
+                (is_plain_object(arg) ||
+                 (is_function(arg) && as_function(arg)->class)))
               put_inspect_object(line, arg, c == 'o' ? 4 : 2, 3, 80, c == 'o');
-            else if (is_function(arg))
+            else if (RT_LINKED(TSLLVM_LINK_OBJECTS) && is_function(arg))
               put_inspect_function(line, as_function(arg), c == 'o');
             else
               put_inspect(line, arg);

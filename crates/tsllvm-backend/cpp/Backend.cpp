@@ -4,6 +4,9 @@
 #include "BackendOptions.h"
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
+#include "tsllvm/Dialect/Dyn/DynOps.h"
+#include "tsllvm_intrinsic_ids.h"
+#include "tsllvm_link_features.h"
 #include "tsllvm_value.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -26,7 +29,9 @@
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/Attributes.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManager.h"
@@ -60,6 +65,8 @@
 #include <vector>
 
 namespace {
+
+#include "ProgramLinkFeatures.inc"
 
 int fail(char **error, llvm::StringRef msg) {
   if (error) {
@@ -342,6 +349,10 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
 
   const bool emitsLLVM =
       opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
+  unsigned linkFeatures = TSLLVM_LINK_ALL;
+  if (emitsLLVM && opts.optLevel && !opts.pipeline &&
+      !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio)))
+    linkFeatures = programLinkFeatures(*module);
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
   const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();
   llvm::LLVMContext llctx;
@@ -478,6 +489,13 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     llvm::IRBuilder<> entry(&main->getEntryBlock().front());
     entry.CreateCall(flush);
   }
+  auto *features = mod->getGlobalVariable("tsllvm_rt_link_features");
+  if (!features || !features->getValueType()->isIntegerTy(32) ||
+      !features->hasInitializer())
+    return fail(error, "missing runtime link feature flags");
+  features->setInitializer(
+      llvm::ConstantInt::get(features->getValueType(), linkFeatures));
+  features->setConstant(true);
   llvm::internalizeModule(
       *mod, [](const llvm::GlobalValue &gv) { return gv.getName() == "main"; });
 
