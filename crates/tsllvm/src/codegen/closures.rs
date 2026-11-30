@@ -781,7 +781,10 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             if let Some(init) = &item.init {
                 dynamic_calls::record_initializers(&item.id, init, &mut self.initializers);
             }
-            if d.kind == VariableDeclarationKind::Using {
+            if matches!(
+                d.kind,
+                VariableDeclarationKind::Using | VariableDeclarationKind::AwaitUsing
+            ) {
                 for id in item.id.get_binding_identifiers() {
                     self.closures
                         .using_bindings

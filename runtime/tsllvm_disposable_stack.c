@@ -3,6 +3,7 @@
 typedef enum {
   DISPOSER_RECEIVER,
   DISPOSER_ARGUMENT,
+  DISPOSER_SYNC_SCOPE,
   DISPOSER_SYNC_FALLBACK,
 } tsdisposer_mode;
 
@@ -145,7 +146,7 @@ tsv tsllvm_rt_disposal_scope_add(tsdisposable_resource **storage, tsv value) {
   if (method == TSV_EXCEPTION)
     return method;
   if (method != TSV_UNDEFINED)
-    add_disposable_resource(storage, value, method, DISPOSER_RECEIVER);
+    add_disposable_resource(storage, value, method, DISPOSER_SYNC_SCOPE);
   return TSV_UNDEFINED;
 }
 

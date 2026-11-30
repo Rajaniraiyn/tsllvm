@@ -1497,7 +1497,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if let Some(ForStatementInit::VariableDeclaration(d)) = &f.init
             && d.kind == VariableDeclarationKind::Using
         {
-            return self.with_disposal_scope(vec![d.span.start], |g| g.emit_for_loop(f, labels));
+            return self
+                .with_disposal_scope(vec![d.span.start], None, |g| g.emit_for_loop(f, labels));
         }
         self.emit_for_loop(f, labels)
     }
@@ -1617,7 +1618,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                         self.expr(init)?
                     };
                     if disposal {
-                        self.register_disposable(&v);
+                        self.register_disposable(&v, d.kind == VariableDeclarationKind::AwaitUsing);
                     }
                     self.bind_pattern(&decl.id, &v, PatternOrigin::Expression(init))?;
                 }
