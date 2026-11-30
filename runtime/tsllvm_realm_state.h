@@ -136,6 +136,8 @@ static inline void leave_realm(tsrealm *saved) {
 #define map_iterator_absent_return REALM_STATE(map_iterator_absent_return)
 #define set_iterator_absent_return REALM_STATE(set_iterator_absent_return)
 #define builtin_DatePrototype REALM_STATE(builtin_DatePrototype)
+#define builtin_DisposableStackPrototype                                       \
+  REALM_STATE(builtin_DisposableStackPrototype)
 #define builtin_RegExpPrototype REALM_STATE(builtin_RegExpPrototype)
 #define builtin_RegExpStringIteratorPrototype                                  \
   REALM_STATE(builtin_RegExpStringIteratorPrototype)
@@ -203,6 +205,7 @@ static inline void leave_realm(tsrealm *saved) {
 #define builtin_Float64Array REALM_STATE(builtin_Float64Array)
 #define builtin_Function REALM_STATE(builtin_Function)
 #define builtin_Date REALM_STATE(builtin_Date)
+#define builtin_DisposableStack REALM_STATE(builtin_DisposableStack)
 #define builtin_Proxy REALM_STATE(builtin_Proxy)
 #define builtin_FinalizationRegistry REALM_STATE(builtin_FinalizationRegistry)
 #define builtin_SharedArrayBuffer REALM_STATE(builtin_SharedArrayBuffer)
