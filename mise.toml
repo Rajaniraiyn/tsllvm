@@ -76,6 +76,10 @@ description = "Run native Test262 execution conformance and check the expected-p
 depends = ["build"]
 run = "node scripts/test262-exec.ts"
 
+[tasks."intl:oracle-data"]
+description = "Extract the pinned full ICU common-data input from Linux x64 Node"
+run = '''"$(mise which node)" scripts/intl-oracle-data.ts'''
+
 [tasks."ratchet:update"]
 description = "Propose baseline gains from a successful full CI run and dispatch CI on the proposal"
 run = "node scripts/update-ratchet.ts"
