@@ -1,5 +1,5 @@
 function second(first, second) {
-  return first ? second : first;
+  return second;
 }
 
 const args = ["first", "second"];
