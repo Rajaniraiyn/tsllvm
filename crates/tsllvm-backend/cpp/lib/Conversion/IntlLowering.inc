@@ -85,3 +85,18 @@ struct IntlPluralEnUSLowering : RtPattern<dyn::IntlPluralEnUSOp> {
     return success();
   }
 };
+
+struct IntlRelativeEnUSLowering : RtPattern<dyn::IntlRelativeEnUSOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlRelativeEnUSOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto format = rt.declare(rw, "tsllvm_icu_relative_en_us", rt.ptr(),
+                             {rw.getF64Type(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+    rw.replaceOp(
+        op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_relative_en_us", rt.i64(),
+                    {provider, adaptor.getValue(), adaptor.getUnit()}));
+    return success();
+  }
+};
