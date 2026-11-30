@@ -78,6 +78,7 @@ struct Runtime {
   bool elideArrayGuards = false;
   bool forceIntrinsicMiss = false;
   bool inlineArgumentLoads = true;
+  bool inlineInvoke = true;
   bool wideBitwise = true;
   bool literalPropertyCache = true;
   struct StringGlobals {
@@ -521,6 +522,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
     rt.inlineArgumentLoads = inlineArgumentLoads.getValue();
+    rt.inlineInvoke = inlineInvoke.getValue();
     rt.wideBitwise = wideBitwise.getValue();
     rt.literalPropertyCache = literalPropertyCache.getValue();
     prepareConsoleCalls(rt, foldConsole.getValue());

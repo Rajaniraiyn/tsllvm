@@ -1367,13 +1367,33 @@ tsv tsllvm_rt_instanceof(tsv value, tsv constructor) {
   return ordinary_has_instance(value, constructor);
 }
 
-tsv tsllvm_rt_invoke(tsv callee, tsv receiver, const tsv *args, uint64_t count,
-                     const uint8_t *label, int64_t length) {
-  if (!is_function(callee)) {
-    return PROPERTY_ERROR(str_from_wtf8(label, (size_t)length),
-                          ascii(" is not a function"));
-  }
+// External linkage also lets the precompiled runtime resolve this cold call
+// when the small dispatch body is imported into the program's LLVM module.
+RT_COLD tsv tsllvm_rt_invoke_not_callable(const uint8_t *label,
+                                          int64_t length) {
+  return PROPERTY_ERROR(str_from_wtf8(label, (size_t)length),
+                        ascii(" is not a function"));
+}
+
+RT_INLINE tsv invoke_checked(tsv callee, tsv receiver, const tsv *args,
+                             uint64_t count, const uint8_t *label,
+                             int64_t length) {
+  if (!is_function(callee))
+    return tsllvm_rt_invoke_not_callable(label, length);
   return call_js(callee, receiver, args, count);
+}
+
+__attribute__((noinline)) tsv tsllvm_rt_invoke(tsv callee, tsv receiver,
+                                               const tsv *args, uint64_t count,
+                                               const uint8_t *label,
+                                               int64_t length) {
+  return invoke_checked(callee, receiver, args, count, label, length);
+}
+
+extern inline __attribute__((always_inline)) tsv
+tsllvm_rt_invoke_inline(tsv callee, tsv receiver, const tsv *args,
+                        uint64_t count, const uint8_t *label, int64_t length) {
+  return invoke_checked(callee, receiver, args, count, label, length);
 }
 
 typedef struct {
