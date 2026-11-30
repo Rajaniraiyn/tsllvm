@@ -686,7 +686,9 @@ static void init_function(tsv function) {
   }
 }
 
-static tsv native(tscode code, const char *name, uint64_t arity) {
+// Built-in materialization is infrequent. Share name and source setup across
+// the registry instead of inlining it into each installation site.
+static RT_COLD tsv native(tscode code, const char *name, uint64_t arity) {
   char text[96];
   int len =
       snprintf(text, sizeof text, "function %s() { [native code] }", name);
