@@ -46,6 +46,7 @@ mod generators;
 mod guards;
 mod hinted_entries;
 mod intl;
+mod intl_number;
 pub(crate) mod intl_prototypes;
 pub(crate) mod intrinsics;
 mod iterators;
