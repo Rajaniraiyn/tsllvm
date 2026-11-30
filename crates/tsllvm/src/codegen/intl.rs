@@ -3,6 +3,9 @@ use super::*;
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
+        if let Some(result) = self.intl_primitive_method(call)? {
+            return Ok(Some(result));
+        }
         if let Some(result) = self.intl_segment_containing(call)? {
             return Ok(Some(result));
         }
@@ -44,8 +47,11 @@ impl FnGen<'_, '_, '_> {
     }
 
     fn intl_lookup_observable(&self) -> bool {
-        self.observes_realm
-            || self.m.has_eval
+        self.observes_realm || self.intl_dynamic_source()
+    }
+
+    pub(super) fn intl_dynamic_source(&self) -> bool {
+        self.m.has_eval
             || self.m.has_dynamic_constructor
             || self.m.eval_entry.is_some()
             || self
@@ -207,7 +213,7 @@ impl FnGen<'_, '_, '_> {
     }
 }
 
-fn default_en_us(arguments: &[Argument<'_>]) -> bool {
+pub(super) fn default_en_us(arguments: &[Argument<'_>]) -> bool {
     matches!(arguments, [Argument::StringLiteral(locale)]
         if locale.value.as_str().is_some_and(|tag| tag.eq_ignore_ascii_case("en-US")))
 }
