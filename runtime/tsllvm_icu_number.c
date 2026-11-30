@@ -103,9 +103,9 @@ uint16_t *tsllvm_icu_number_with_skeleton_en_us(const char *skeleton,
   return format_at_locale("en-US", skeleton, value, decimal, size, length);
 }
 
-uint16_t *tsllvm_icu_number_at_locale(const char *locale, double value,
-                                      const char *decimal, int32_t size,
-                                      int32_t *length) {
+uint16_t *tsllvm_icu_number_at_locale(const char *locale, const char *skeleton,
+                                      double value, const char *decimal,
+                                      int32_t size, int32_t *length) {
   UErrorCode status = U_ZERO_ERROR;
   char id[ULOC_FULLNAME_CAPACITY];
   int32_t parsed = 0;
@@ -113,7 +113,7 @@ uint16_t *tsllvm_icu_number_at_locale(const char *locale, double value,
   if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING ||
       (size_t)parsed != strlen(locale))
     return NULL;
-  const char *digits = ".### rounding-mode-half-up";
+  const char *digits = skeleton ? skeleton : ".### rounding-mode-half-up";
   char numbering_system[9];
   status = U_ZERO_ERROR;
   int32_t width = uloc_getKeywordValue(id, "numbers", numbering_system,
@@ -125,8 +125,14 @@ uint16_t *tsllvm_icu_number_at_locale(const char *locale, double value,
     return NULL;
   if (width == 0)
     return format_at_locale(id, digits, value, decimal, size, length);
-  char skeleton[64];
-  snprintf(skeleton, sizeof skeleton, "%s numbering-system/%s", digits,
+  size_t capacity = strlen(digits) + sizeof " numbering-system/" + width;
+  char *with_numbering_system = malloc(capacity);
+  if (!with_numbering_system)
+    return NULL;
+  snprintf(with_numbering_system, capacity, "%s numbering-system/%s", digits,
            numbering_system);
-  return format_at_locale(id, skeleton, value, decimal, size, length);
+  uint16_t *result =
+      format_at_locale(id, with_numbering_system, value, decimal, size, length);
+  free(with_numbering_system);
+  return result;
 }

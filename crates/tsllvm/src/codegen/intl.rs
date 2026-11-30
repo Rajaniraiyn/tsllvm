@@ -385,6 +385,24 @@ impl FnGen<'_, '_, '_> {
                 self.checked_object_op(format!("{operation} {resolved}, {code}")),
             ));
         }
+        if service == "NumberFormat"
+            && let [locale, Argument::ObjectExpression(options)] = arguments.as_slice()
+            && !default_en_us(std::slice::from_ref(locale))
+            && !iterators::has_spread(arguments)
+            && !self.intl_prototype_observable()
+        {
+            let Some(skeleton) = intl_number::number_skeleton(options) else {
+                return unsupported(factory.span, "Intl.NumberFormat constructor options");
+            };
+            let locales = self.call_arguments(&arguments[..1])?;
+            let resolved = self.resolve_number_locale(&locales[0]);
+            let mut values = self.call_arguments(&call.arguments)?.into_iter();
+            let value = values.next().unwrap_or_else(|| self.undefined());
+            let attributes = intl_number::skeleton_attribute(&skeleton);
+            return Ok(Some(self.checked_object_op(format!(
+                "dyn.intl.number_at_locale {resolved}, {value}{attributes}"
+            ))));
+        }
         if matches!(service, "NumberFormat" | "Collator" | "DateTimeFormat")
             && arguments.len() <= 1
             && !default_en_us(arguments)
@@ -421,7 +439,7 @@ impl FnGen<'_, '_, '_> {
                 let Some(skeleton) = intl_number::number_skeleton(options) else {
                     return unsupported(factory.span, "Intl.NumberFormat constructor options");
                 };
-                format!(" {{skeleton = {}}}", mlir_str(skeleton.as_bytes()))
+                intl_number::skeleton_attribute(&skeleton)
             }
             [locale, Argument::ObjectExpression(options)]
                 if service == "Collator"

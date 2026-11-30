@@ -2,6 +2,10 @@
 use super::*;
 use intl_digits::{IntlDigits, option_text};
 
+pub(super) fn skeleton_attribute(skeleton: &str) -> String {
+    format!(" {{skeleton = {}}}", mlir_str(skeleton.as_bytes()))
+}
+
 pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> {
     let mut style = "decimal";
     let mut currency = None;
