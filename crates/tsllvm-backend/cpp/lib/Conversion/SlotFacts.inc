@@ -42,6 +42,13 @@ struct ValueFacts {
   }
 };
 
+std::optional<int32_t> exactInt32(double value) {
+  if (value >= INT32_MIN && value <= INT32_MAX && std::trunc(value) == value &&
+      !(value == 0 && std::signbit(value)))
+    return static_cast<int32_t>(value);
+  return std::nullopt;
+}
+
 // A single classification controls the transfer and emission of native
 // operations. These forms require Number inputs and have no coercion effects.
 using BinaryKind = dyn::BinaryKind;
@@ -145,12 +152,8 @@ private:
     if (auto load = dyn_cast<dyn::LoadOp>(op))
       return loadFacts(load);
     if (auto number = dyn_cast<dyn::NumberOp>(op)) {
-      double value = number.getValueAttr().getValueAsDouble();
-      if (value >= INT32_MIN && value <= INT32_MAX &&
-          std::trunc(value) == value && !(value == 0 && std::signbit(value))) {
-        auto integer = static_cast<int32_t>(value);
-        return {ordinary, Kind::Number, {{integer, integer}}};
-      }
+      if (auto value = exactInt32(number.getValueAttr().getValueAsDouble()))
+        return {ordinary, Kind::Number, {{*value, *value}}};
       return {ordinary, Kind::Number};
     }
     if (isa<dyn::HoleOp>(op))
