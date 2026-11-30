@@ -662,7 +662,7 @@ fn standalone_regexp_archive_is_pruned_without_reachable_regexps() {
     test.input = test.path("dead-regexp.js");
     fs::write(
         &test.input,
-        "let pattern = 'a'; if (false) new RegExp(pattern); console.log(42);",
+        r#"if (false) new RegExp("a".repeat(2)); console.log(42);"#,
     )
     .unwrap();
     let literal = test.path("literal-regexp.js");
