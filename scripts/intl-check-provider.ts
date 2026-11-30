@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { rmSync, mkdtempSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
+import { assembleIcuData, dataFile } from "./intl-oracle-data.ts";
 import { ROOT } from "./lib.ts";
 
-const [, , directory, ...extra] = process.argv;
-if (!directory || extra.length > 0) {
-  throw new Error("usage: mise run intl:check-provider -- <provider-directory>");
+const [, , directory, bundle, locales, ...extra] = process.argv;
+if (!directory || (bundle && (basename(bundle) !== dataFile || !locales)) || extra.length > 0) {
+  throw new Error("usage: mise run intl:check-provider -- <provider-directory> [<number-data.dat> <locale-list>]");
 }
 
 const provider = resolve(directory);
@@ -15,18 +16,21 @@ const work = mkdtempSync(join(provider, ".check-"));
 try {
   const executable = join(work, "provider-check");
   const library = join(provider, "lib");
+  const data = bundle ? join(work, "icudt78.o") : join(library, "icudt78.o");
+  if (bundle) assembleIcuData(resolve(bundle), data);
   execFileSync(process.env.CC ?? "cc", [
     "-DU_STATIC_IMPLEMENTATION", "-I", join(provider, "include"),
     "-I", join(ROOT, "runtime"), join(ROOT, "tests/intl/provider.c"),
     join(ROOT, "runtime/tsllvm_icu_number.c"),
     join(ROOT, "runtime/tsllvm_intl_locale_tag.c"), "-Wl,--gc-sections",
-    join(library, "libicui18n.a"), join(library, "libicuuc.a"), join(library, "icudt78.o"),
+    join(library, "libicui18n.a"), join(library, "libicuuc.a"), data,
     "-lstdc++", "-lm", "-pthread", "-o", executable,
   ], { stdio: "inherit" });
 
   const { icu, cldr, unicode, tz } = process.versions;
-  const expected = [icu, cldr, unicode, tz];
-  for (const locale of ["en-US", "de-DE", "en-IN", "ar-EG"]) {
+  const expected = bundle ? [icu, cldr, unicode] : [icu, cldr, unicode, tz];
+  const localesToCheck = locales ? Intl.getCanonicalLocales(locales.split(",")) : ["en-US", "de-DE", "en-IN", "ar-EG"];
+  for (const locale of localesToCheck) {
     const formatter = new Intl.NumberFormat(locale);
     for (const number of [1234567.8915, -0, NaN, Infinity, "900719925474099312345.1295"]) {
       expected.push(formatter.format(number));
@@ -38,7 +42,7 @@ try {
     "en-aaaaaa-AAAAAA", "en-u-12", "en-GB-oed", "i-klingon", "zh-cmn", "root",
     "en--US", "en-", "en-u", "en-x", "en-u-aa-u-ab", "en-𝒰𝒮", "en-t-en-US-US", "en-t-m0",
   ];
-  for (const tag of tags) {
+  for (const tag of bundle ? [] : tags) {
     try {
       Intl.getCanonicalLocales(tag);
       expected.push("valid");
@@ -47,8 +51,11 @@ try {
       expected.push("invalid");
     }
   }
-  assert.deepEqual(execFileSync(executable, tags), Buffer.from(expected.join("\n") + "\n"));
-  console.log("Static ICU version, tzdata, decimal output and locale tag validation match Node");
+  const args = bundle ? ["--number-data", ...localesToCheck] : tags;
+  assert.deepEqual(execFileSync(executable, args), Buffer.from(expected.join("\n") + "\n"));
+  console.log(bundle
+    ? "Static ICU version and NumberFormat profile output match Node"
+    : "Static ICU version, tzdata, decimal output and locale tag validation match Node");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

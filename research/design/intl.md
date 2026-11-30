@@ -40,6 +40,24 @@ input, even if the selected formatting locale is English. For exact
 en-US and other profiles, generate packages from ICU source with locale,
 feature and resource-key filters and preserve fallback dependencies. Measure
 the linked result before treating any row above as a release size.
+
+A prototype NumberFormat bundle prepared by `mise run intl:number-data`
+from the oracle binary weighs 1,125,712 bytes for en-US, 1,351,808 bytes
+for en-US, de-DE, fr-FR and ja-JP, and 10,503,648 bytes for all locales.
+These are packaged bytes including data headers and resource dependencies,
+with the native code archives separate. Static C probes with the first two
+bundles matched Node's decimal and exact-decimal formatting for their
+selected locales. The bundles still use whole resource trees where needed.
+They need service-specific public locale negotiation before the compiler
+can use them for a restricted available-locale profile.
+
+In a stripped Linux x86-64 C probe linked with section GC, the complete
+executables for those profiles were 2,497,416, 2,722,696 and 11,873,160
+bytes, respectively. From process entry through opening an en-US formatter
+and formatting the first value, the medians across 25 fresh processes
+with a warm filesystem cache were 281, 294 and 357 microseconds. This
+probe measures provider initialization and one formatting call inside
+`main`. The figures exclude process loader time and tsllvm's runtime.
 [ICU data filters](https://unicode-org.github.io/icu/userguide/icu_data/buildtool.html) ·
 [ICU4C packaging](https://unicode-org.github.io/icu/userguide/icu4c/packaging.html)
 
@@ -51,10 +69,9 @@ Medians across 25 fresh processes per service with a warm filesystem cache
 were 1.83 ms + 0.34 ms for en-US decimal, 1.99 ms + 4.86 ms for en-US
 short date and time, 1.80 ms + 0.26 ms for en-US collation and
 1.24 ms + 0.06 ms for NFKC. The probe used the system provider, whose
-tzdata can differ from Node's. Static link sizes and cold-start timings
-remain to be measured on the pinned provider and actual binaries. Record
-those measurements for a baseline executable and each first-use fixture
-before making the provider the default for that fixture.
+tzdata can differ from Node's. Repeat first-use measurements with cold
+filesystem caches and compiled fixtures before making a provider profile
+the default for those fixtures.
 
 ## Provider and link contract
 
@@ -110,6 +127,9 @@ the shared registry when the link view can observe it. Whole-runtime
 bitcode drops the unreachable kernel. The precompiled runtime resolves a
 weak native reference only when the driver includes the kernel object. A
 computed lookup or reflection that could expose the method keeps it.
+In a precompiled-runtime C probe, adding the normalization object increased
+the linked executable from 548,856 bytes to 651,600 bytes. The omitted
+build had neither the tables nor the original method.
 [Unicode normalization](https://www.unicode.org/reports/tr15/tr15-57.html) ·
 [ECMA-262 String.prototype.normalize](https://tc39.es/ecma262/#sec-string.prototype.normalize)
 

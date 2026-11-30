@@ -88,6 +88,10 @@ run = '''"$(mise which node)" scripts/intl-static-provider.ts'''
 description = "Compare the statically linked provider's data versions and decimal output with Node"
 run = '''"$(mise which node)" scripts/intl-check-provider.ts'''
 
+[tasks."intl:number-data"]
+description = "Prepare a Node-pinned ICU NumberFormat data bundle for selected locales"
+run = '''"$(mise which node)" scripts/intl-number-data.ts'''
+
 [tasks."normalize:unicode"]
 description = "Regenerate the native Unicode normalization tables from pinned UCD data"
 run = "node scripts/normalize-unicode.ts"

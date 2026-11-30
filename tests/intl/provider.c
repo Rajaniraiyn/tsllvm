@@ -39,18 +39,23 @@ int main(int argc, char **argv) {
   u_getUnicodeVersion(version);
   u_versionToString(version, text);
   puts(text);
-  const char *tz = ucal_getTZDataVersion(&status);
+  bool number_only = argc > 1 && strcmp(argv[1], "--number-data") == 0;
+  const char *tz = number_only ? NULL : ucal_getTZDataVersion(&status);
   if (U_FAILURE(status)) {
     fprintf(stderr, "%s\n", u_errorName(status));
     return 1;
   }
-  puts(tz);
+  if (tz)
+    puts(tz);
 
   const char *locales[] = {"en-US", "de-DE", "en-IN", "ar-EG"};
   const double values[] = {1234567.8915, -0.0, NAN, INFINITY};
-  for (size_t locale = 0; locale < sizeof locales / sizeof *locales; ++locale) {
+  size_t locale_count =
+      number_only ? (size_t)(argc - 2) : sizeof locales / sizeof *locales;
+  for (size_t locale = 0; locale < locale_count; ++locale) {
+    const char *tag = number_only ? argv[locale + 2] : locales[locale];
     tsllvm_icu_number_format *formatter =
-        tsllvm_icu_number_open(locales[locale], ".### rounding-mode-half-up");
+        tsllvm_icu_number_open(tag, ".### rounding-mode-half-up");
     if (!formatter)
       return 1;
     for (size_t index = 0; index < sizeof values / sizeof *values; ++index) {
@@ -70,6 +75,8 @@ int main(int argc, char **argv) {
     if (print_formatted(formatted, length) != 0)
       return 1;
   }
+  if (number_only)
+    return 0;
   for (int i = 1; i < argc; ++i) {
     status = U_ZERO_ERROR;
     UChar tag[256];
