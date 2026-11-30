@@ -123,6 +123,55 @@ pub(crate) fn compile(
     ffi_paths: &[String],
     test262_host: bool,
 ) -> Result<String, Vec<String>> {
+    load_graph(path, text, ffi_paths)?.emit(test262_host)
+}
+
+#[cfg(any(feature = "backend", test))]
+pub(crate) fn compile_library(
+    path: &Path,
+    text: &str,
+    ffi_paths: &[String],
+) -> Result<(String, String), Vec<String>> {
+    let graph = load_graph(path, text, ffi_paths)?;
+    let entry = graph.source(0);
+    if !entry.kind.is_module() {
+        return Err(graph.error(0, Span::default(), "C exports require an ES module entry"));
+    }
+    if !entry.record.stars.is_empty() {
+        return Err(graph.error(0, Span::default(), "C exports do not support export *"));
+    }
+    if graph.uses_async_module_evaluation() {
+        return Err(graph.error(
+            0,
+            Span::default(),
+            "C libraries do not support top-level await",
+        ));
+    }
+    let mut entries: Vec<_> = entry.record.exports.iter().collect();
+    entries.sort_unstable_by_key(|(name, _)| *name);
+    let exports = entries.into_iter().map(|(name, (export, span))| {
+        let symbol = match export {
+            Export::Local(symbol, _) if !entry.record.imports.contains_key(symbol) => Some(*symbol),
+            _ => None,
+        };
+        (name.as_str(), symbol, *span)
+    });
+    let arena = Allocator::default();
+    let parsed = parse_as(&arena, text, entry.kind);
+    analyze(&parsed);
+    let exports = codegen::c_exports::CExports::collect(&parsed.program, exports)
+        .map_err(|e| graph.error(0, e.span, &e.message))?;
+    let mut mlir = String::new();
+    let mut header = String::new();
+    let (emitter, order) = graph.emit_modules(&mut mlir, false)?;
+    exports.emit(&mut mlir, &mut header, emitter.drives_dispatcher(&graph));
+    emitter
+        .finish(&mut mlir, &graph, &order)
+        .map_err(|(id, e)| graph.error(id, e.span, &e.message))?;
+    Ok((mlir, header))
+}
+
+fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Vec<String>> {
     let file = File::from_path(path).map_err(|e| vec![e])?;
     let mut graph = Graph {
         ffi_link_paths: ffi_paths.to_vec(),
@@ -135,7 +184,7 @@ pub(crate) fn compile(
     };
     graph.load(file, text.to_owned(), None)?;
     graph.find_esm_components();
-    graph.emit(test262_host)
+    Ok(graph)
 }
 
 #[cfg(any(feature = "backend", test))]
@@ -942,11 +991,23 @@ impl Graph {
             )
             .map_err(|e| self.error(0, e.span, &e.message));
         }
+        let mut out = String::new();
+        let (emitter, order) = self.emit_modules(&mut out, test262_host)?;
+        emitter
+            .finish(&mut out, self, &order)
+            .map_err(|(id, e)| self.error(id, e.span, &e.message))?;
+        Ok(out)
+    }
+
+    fn emit_modules(
+        &self,
+        out: &mut String,
+        test262_host: bool,
+    ) -> Result<(codegen::GraphEmitter, Vec<ModuleId>), Vec<String>> {
         self.validate_loaders()?;
         let order: Vec<_> = (0..self.modules.len())
             .filter(|&id| !self.builtin(id))
             .collect();
-        let mut out = String::new();
         let linked = order
             .iter()
             .map(|&id| self.link(id))
@@ -969,9 +1030,6 @@ impl Graph {
                 .map_err(|e| self.error(id, e.span, &e.message))?;
             out.push_str(&emitted);
         }
-        emitter
-            .finish(&mut out, self, &order)
-            .map_err(|(id, e)| self.error(id, e.span, &e.message))?;
-        Ok(out)
+        Ok((emitter, order))
     }
 }

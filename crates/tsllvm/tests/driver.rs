@@ -211,7 +211,7 @@ fn stage_only_builds_and_derived_names() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("TSL0001"));
 
     let result = test.build(&["--kind=staticlib"]);
-    assert_eq!(result.status.code(), Some(2));
+    assert_eq!(result.status.code(), Some(1));
     assert!(
         String::from_utf8(result.stderr)
             .unwrap()
@@ -830,4 +830,38 @@ fn eval_reuses_script_global_properties() {
     let oracle = checked(Command::new("node").args(["-e", script]).output().unwrap());
     checked(test.build(&["--script", "-O0", "-o", "eval-script-globals"]));
     assert_eq!(test.run("eval-script-globals"), oracle.stdout);
+}
+
+#[test]
+fn c_consumer_links_static_and_shared_libraries_with_the_generated_header() {
+    let mut test = Test::new();
+    test.input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/tooling/c-library/library.mts");
+    let oracle = checked(
+        Command::new("node")
+            .arg(test.input.with_file_name("main.mts"))
+            .output()
+            .unwrap(),
+    )
+    .stdout;
+    fs::copy(
+        test.input.with_file_name("consumer.c"),
+        test.path("consumer.c"),
+    )
+    .unwrap();
+    for (kind, library) in [("staticlib", "libnumbers.a"), ("dylib", "libnumbers.so")] {
+        checked(test.build(&["--kind", kind, "-o", library, "--print=size", "-O0"]));
+        test.tool(
+            "cc",
+            &[
+                "consumer.c",
+                library,
+                "-Wl,-rpath,$ORIGIN",
+                "-lm",
+                "-o",
+                "consumer",
+            ],
+        );
+        assert_eq!(test.run("consumer"), oracle);
+    }
 }

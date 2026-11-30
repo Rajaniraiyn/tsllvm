@@ -146,8 +146,8 @@ flags! {
     Strict: PARSE, ["--strict"], None, false, false, "Parse in strict mode";
     Batch: PARSE, ["--batch"], None, false, false, "Read JSON lines with path, module and strict fields";
     Output: BUILD, ["-o"], Some("<path>"), true, false, "Output path or base path; - writes one non-executable artifact to stdout";
-    Kind: BUILD, ["--kind"], Some("<kind>"), false, false, "Default artifact: exe (default), obj (alias object)";
-    Emit: BUILD, ["--emit"], Some("<kinds>"), false, false, "Comma-separated: tokens,ast,dyn,mlir-llvm,llvm-ir,bc,asm,obj,exe";
+    Kind: BUILD, ["--kind"], Some("<kind>"), false, false, "Default artifact: exe (default), object, staticlib, dylib";
+    Emit: BUILD, ["--emit"], Some("<kinds>"), false, false, "Comma-separated: tokens,ast,dyn,mlir-llvm,llvm-ir,bc,asm,obj,exe,staticlib,dylib,h";
     Optimization: NATIVE, ["-O"], Some("<level>"), true, false, "Optimization level: 0, 1, 2 (default), 3, s, z";
     RuntimeLink: NATIVE, ["--runtime-link"], Some("<mode>"), false, false, "Runtime link mode: auto (default), bitcode, precompiled";
     Script: NATIVE, ["--script"], None, false, false, "Compile an ECMAScript script outside the Node module wrapper";

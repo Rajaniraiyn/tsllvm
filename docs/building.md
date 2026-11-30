@@ -378,6 +378,14 @@ ambient enums can provide Number or String predictions. Runtime enum
 declarations require TypeScript transformation and produce a compile error
 under the Node type-stripping contract.
 
+## C library builds
+
+Static library builds archive one position-independent native object with the
+reachable runtime already linked in. Shared library builds use the target C
+compiler driver and preserve the generated C symbols as optimization roots.
+Both emit a C header. See [C exports](product.md#c-exports) for signatures and
+consumer requirements.
+
 ## Module builds
 
 `tsllvm build src/main.ts` resolves the source graph at build time and links it

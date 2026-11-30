@@ -622,10 +622,11 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     realmRoots->setInitializer(rootValues);
     realmRoots->setConstant(true);
   }
+  const bool library = opts.flags & TsllvmLibrary;
   if (opts.flags & TsllvmFlushNativeStdio) {
     // Constructors in explicitly linked native inputs can buffer stdio
     // output before main. Publish it before the first direct console write.
-    auto *main = mod->getFunction("main");
+    auto *main = mod->getFunction(library ? "tsjs_main" : "main");
     auto *flush = mod->getFunction("tsllvm_rt_flush_native_stdio");
     if (!main || main->isDeclaration() || !flush)
       return fail(error, "missing runtime entry points for native stdio");
@@ -641,6 +642,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     entry->setVisibility(llvm::GlobalValue::HiddenVisibility);
   }
   llvm::internalizeModule(*mod, [&](const llvm::GlobalValue &gv) {
+    if (library)
+      return gv.getName().starts_with("tsllvm_c_");
     return gv.getName() == entryName;
   });
   if (featureFlag)

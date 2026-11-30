@@ -117,11 +117,8 @@ fn parse(args: Args<'_>) -> Result<Invocation<'_>, String> {
                 opts.kind = match value {
                     "exe" => Kind::Exe,
                     "obj" | "object" => Kind::Obj,
-                    kind @ ("staticlib" | "cdylib" | "dylib") => {
-                        return Err(format!(
-                            "--kind={kind} requires C exports, which are unsupported"
-                        ));
-                    }
+                    "staticlib" => Kind::Staticlib,
+                    "dylib" | "cdylib" => Kind::Dylib,
                     other => return Err(format!("unknown output kind: {other}")),
                 };
             }
