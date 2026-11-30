@@ -165,8 +165,6 @@ jobs:
         with:
           shared-key: compiler-compiler
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Lint C/C++ and Clippy with backend
-        run: mise run lint:backend
       - name: Build foreign RegExp archives
         run: |
           rustup target add aarch64-unknown-linux-gnu x86_64-unknown-linux-musl
@@ -174,6 +172,8 @@ jobs:
           mise run build:regexp:musl
           mkdir -p "$RUNNER_TEMP/musl/usr/include"
           cp -a /usr/include/x86_64-linux-musl/. "$RUNNER_TEMP/musl/usr/include/"
+      - name: Lint C/C++ and Clippy with backend
+        run: mise run lint:backend
       - name: Workspace and AArch64 tests
         if: ${{ !cancelled() }}
         env:
