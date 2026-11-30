@@ -13,7 +13,7 @@ the conformance and performance results.
 | Slot and value facts | Locals promote to SSA, with native scalar or String-reference storage where proven. Capture copies and shared cells use binding proofs. Exact int32 loops have checked arithmetic and a compiled f64 path. [#46](https://github.com/Rajaniraiyn/tsllvm/pull/46), [#54](https://github.com/Rajaniraiyn/tsllvm/pull/54), [#59](https://github.com/Rajaniraiyn/tsllvm/pull/59), [#82](https://github.com/Rajaniraiyn/tsllvm/pull/82), [#91](https://github.com/Rajaniraiyn/tsllvm/pull/91), [#94](https://github.com/Rajaniraiyn/tsllvm/pull/94) | Extend facts across calls, module cells and suspension. General ownership inference, scalar replacement and scoped LLVM memory contracts remain design work. |
 | Layout and link view | Cells, captures and suspension frames have shared C/C++ layout contracts. Mapped arguments alias parameter cells through property descriptors. Module namespaces read module-owned slots through native readers. Timer and process exports use live built-in cells. [#90](https://github.com/Rajaniraiyn/tsllvm/pull/90), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#95](https://github.com/Rajaniraiyn/tsllvm/pull/95) | Package-level cached summaries and dependency-backed prototype ICs remain separate work. |
 | Heap lifetime | The native heap uses address-stable `malloc` allocations. Most JS heap values live until process exit. Storage with explicit owners, such as completed ordinary async frames, has release paths. [Heap allocation](../runtime/tsllvm_rt.c#L207), [async frame lifetime](../runtime/tsllvm_async_frames.c#L14) | General layout-driven tracing and weak-edge processing remain open on main. Weak references and collections still retain targets. |
-| Execution | The splitter lowers typed suspension to custom native frames and resume entries. Promise reactions and microtasks share their FIFO. Ordinary async await now selects its own native park adapter, so it can link without async generator delivery. [#40](https://github.com/Rajaniraiyn/tsllvm/pull/40), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108) | General private-frame embedding, provider-backed I/O, workers, top-level await, and logical stack capture remain open. |
+| Execution | The splitter lowers typed suspension to native frames and resume entries. Promise reactions and microtasks share their FIFO. Ordinary async await selects its own park adapter. Top-level await uses the same splitter and dispatcher, with evaluation order and cycle roots tracked by the module graph. [#40](https://github.com/Rajaniraiyn/tsllvm/pull/40), [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108), [#222](https://github.com/Rajaniraiyn/tsllvm/pull/222), [#248](https://github.com/Rajaniraiyn/tsllvm/pull/248) | General private-frame embedding, provider-backed I/O, and workers remain open. |
 | Dynamic source | AOT emits native code for supported static eval and dynamic constructors. Caller slots, strictness and sloppy declaration instantiation now span nested direct eval. Static indirect eval uses Script semantics. [#48](https://github.com/Rajaniraiyn/tsllvm/pull/48), [#69](https://github.com/Rajaniraiyn/tsllvm/pull/69), [#73](https://github.com/Rajaniraiyn/tsllvm/pull/73), [#77](https://github.com/Rajaniraiyn/tsllvm/pull/77), [#83](https://github.com/Rajaniraiyn/tsllvm/pull/83), [#84](https://github.com/Rajaniraiyn/tsllvm/pull/84), [#89](https://github.com/Rajaniraiyn/tsllvm/pull/89), [#93](https://github.com/Rajaniraiyn/tsllvm/pull/93), [#96](https://github.com/Rajaniraiyn/tsllvm/pull/96), [#99](https://github.com/Rajaniraiyn/tsllvm/pull/99) | Unbounded source needs a native runtime compiler with an environment and realm contract. Current runtime rejection on an unresolved intrinsic path is a coverage limit. |
 
 ## Design decisions to carry forward
@@ -55,13 +55,14 @@ the conformance and performance results.
 
 ## Mistakes to fix
 
-- Dynamic String `match`, `search` and `matchAll` use the native matcher
-  compiler on Linux when the shared library is available. Static and
-  foreign targets still need build-time diagnostics for computed calls
-  that can require a runtime matcher. Use reachability for that check and
-  to omit the compiler search path from unrelated Linux executables.
+- Dynamic String `match`, `search` and `matchAll` and the RegExp constructor
+  use the linked native matcher compiler on x86-64 and AArch64 Linux.
+  Static links use the target's archive. Extend reachability to diagnose
+  computed calls on unsupported targets and to prune the compiler from
+  more closed programs.
   [#143](https://github.com/Rajaniraiyn/tsllvm/issues/143),
-  [#178](https://github.com/Rajaniraiyn/tsllvm/pull/178)
+  [#241](https://github.com/Rajaniraiyn/tsllvm/pull/241),
+  [#253](https://github.com/Rajaniraiyn/tsllvm/pull/253)
 - An opaque call to the original eval or Function-family constructor can
   reach a runtime EvalError that represents a compiler limitation. Extend
   the existing target and source proofs through finite uses and reject

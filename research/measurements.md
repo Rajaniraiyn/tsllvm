@@ -74,6 +74,25 @@ BigInt sizes. The runs used different CPU models.
 [Before FFI](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46455567740#artifacts),
 [post-merge CI](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46458129413)
 
+After the realm stack, compatibility CI at `fc62bb31` measured 86,952 bytes
+for dynamic console and 456,688 bytes for wrapped console. The limits are
+73,728 and 425,984 bytes, respectively. Hinted subtraction exceeded its
+limit by 24 bytes in both encodings. BigInt exceeded its limit by 864 bytes
+for NaN-box and 912 bytes for JSC. Euclid exceeded its limit by 568 bytes.
+The realm reachability patch reports focused console probes of 57,920 and
+410,248 bytes with the original limits. Main CI must still confirm recovery
+for the remaining probes.
+[Main CI](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46469411968),
+[realm reachability](https://github.com/Rajaniraiyn/tsllvm/pull/274)
+
+After standalone RegExp and the release driver landed, compatibility CI on
+the combined tree at `001d173b` measured 5,534,640 bytes for dynamic console
+and 10,857,280 bytes for wrapped console. The linked RegExp compiler can be
+retained by generic dispatch even in these closed programs. The reachability
+fix reports demand to the driver so it supplies the archive only when needed.
+[Combined CI](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46479778267/job/142068264906),
+[RegExp reachability](https://github.com/Rajaniraiyn/tsllvm/pull/253)
+
 ## Runtime and CI throughput
 
 - The shared append buffer moved the String builder benchmark from
