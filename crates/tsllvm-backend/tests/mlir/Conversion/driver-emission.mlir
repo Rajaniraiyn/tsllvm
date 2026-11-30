@@ -1,6 +1,6 @@
-// RUN: %tsllvm build %e2e/driver.js --emit=dyn -o - | FileCheck %s --check-prefix=DYN
-// RUN: %tsllvm build %e2e/driver.js --emit=mlir-llvm -o - --pipeline='builtin.module(mem2reg,canonicalize,cse,tsllvm-lower-to-llvm)' | FileCheck %s --check-prefix=LOWERED
-// RUN: %tsllvm build %e2e/driver.js --emit=llvm-ir -o - -Oz | FileCheck %s --check-prefix=LLVM
+// RUN: %tsllvm build %e2e/tooling/driver.js --emit=dyn -o - | FileCheck %s --check-prefix=DYN
+// RUN: %tsllvm build %e2e/tooling/driver.js --emit=mlir-llvm -o - --pipeline='builtin.module(mem2reg,canonicalize,cse,tsllvm-lower-to-llvm)' | FileCheck %s --check-prefix=LOWERED
+// RUN: %tsllvm build %e2e/tooling/driver.js --emit=llvm-ir -o - -Oz | FileCheck %s --check-prefix=LLVM
 
 // DYN: func.func @tsjs_main
 // DYN: dyn.print

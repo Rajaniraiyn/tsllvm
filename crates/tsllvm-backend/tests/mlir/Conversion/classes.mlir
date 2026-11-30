@@ -1,9 +1,9 @@
-// RUN: %tsllvm build %e2e/class_initialization.js --emit=dyn -o - | FileCheck %s --check-prefix=EVAL
-// RUN: %tsllvm build %e2e/class_initialization.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=HOME
-// RUN: %tsllvm build %e2e/class_private.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=PRIVATE
-// RUN: %tsllvm build %e2e/class_construction.js --emit=dyn -o - | FileCheck %s --check-prefix=CTOR
-// RUN: %tsllvm build %e2e/class_construction.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
-// RUN: exe=$(mktemp) && trap 'rm -f "$exe"' EXIT && %tsllvm build %e2e/class_shapes.js -o "$exe" && TSLLVM_DISABLE_CLASS_LAYOUT_PREDICTION=1 "$exe" | FileCheck %s --check-prefix=SHAPE
+// RUN: %tsllvm build %e2e/classes/class_initialization.js --emit=dyn -o - | FileCheck %s --check-prefix=EVAL
+// RUN: %tsllvm build %e2e/classes/class_initialization.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=HOME
+// RUN: %tsllvm build %e2e/classes/class_private.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=PRIVATE
+// RUN: %tsllvm build %e2e/classes/class_construction.js --emit=dyn -o - | FileCheck %s --check-prefix=CTOR
+// RUN: %tsllvm build %e2e/classes/class_construction.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
+// RUN: exe=$(mktemp) && trap 'rm -f "$exe"' EXIT && %tsllvm build %e2e/classes/class_shapes.js -o "$exe" && TSLLVM_DISABLE_CLASS_LAYOUT_PREDICTION=1 "$exe" | FileCheck %s --check-prefix=SHAPE
 
 // EVAL-LABEL: func.func @{{(mod[0-9]+\.eval|tsjs_main)}}
 // EVAL: dyn.class.parent
@@ -54,17 +54,17 @@
 // SHAPE: extra: true
 // SHAPE: 2 2 changed 2
 
-// RUN: %tsllvm build %e2e/class_objects.js --emit=dyn -o - | FileCheck %s --check-prefix=NAMED
+// RUN: %tsllvm build %e2e/classes/class_objects.js --emit=dyn -o - | FileCheck %s --check-prefix=NAMED
 // NAMED: dyn.function.set_name {{.*}}, %field_key
 // NAMED: dyn.class.create {{[^,]+}}, %field_key,
 // SHAPE: undefined 17 undefined
 
-// RUN: %tsllvm build %e2e/modules-classes/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=LINK
+// RUN: %tsllvm build %e2e/modules/modules-classes/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=LINK
 // LINK: dyn.check_init {{.*}}, "Cyclic"
 // LINK: dyn.closure {{.*}}, "initialize", "() => super()", 0, false (%lexthis, %wrapper, %new_target, %self)
 // LINK: dyn.closure {{.*}}, "() => super.read()", 0, false (%receiver, %wrapper, %home)
 
-// RUN: %tsllvm build %e2e/class_objects.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=INSPECT
+// RUN: %tsllvm build %e2e/classes/class_objects.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=INSPECT
 // INSPECT: llvm.call @tsllvm_rt_console(
 // INSPECT: %[[STATUS:[^ ]+]] = llvm.call @tsllvm_rt_console_status()
 // INSPECT: llvm.icmp "eq" %[[STATUS]],

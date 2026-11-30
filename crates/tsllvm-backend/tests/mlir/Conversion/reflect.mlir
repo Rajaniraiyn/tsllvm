@@ -1,6 +1,6 @@
-// RUN: %tsllvm build %e2e/reflect_direct.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=DIRECT --implicit-check-not='llvm.call @tsllvm_rt_intrinsic_pristine'
-// RUN: %tsllvm build %e2e/reflect_properties.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=GUARD
-// RUN: %tsllvm build %e2e/reflect_invocation.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=INVOKE
+// RUN: %tsllvm build %e2e/objects/reflect_direct.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=DIRECT --implicit-check-not='llvm.call @tsllvm_rt_intrinsic_pristine'
+// RUN: %tsllvm build %e2e/objects/reflect_properties.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=GUARD
+// RUN: %tsllvm build %e2e/objects/reflect_invocation.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=INVOKE
 
 // DIRECT-LABEL: llvm.func @tsjs_main
 // DIRECT: llvm.call @tsllvm_rt_intrinsic_call

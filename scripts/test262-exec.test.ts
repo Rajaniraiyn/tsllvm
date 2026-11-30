@@ -7,7 +7,7 @@ import { parseMeta } from "./test262-meta.ts";
 import { variants } from "./test262-suite.ts";
 
 function outcome(code: number | null, { stdout = "", stderr = "", timedOut = false } = {}): Outcome {
-  return { code, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr), timedOut, truncated: false };
+  return { code, signal: null, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr), timedOut, truncated: false };
 }
 
 test("assembles harness files in evaluation order and preserves raw source", () => {

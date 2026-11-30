@@ -1,5 +1,5 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
-// RUN: %tsllvm emit-mlir %e2e/regexp.js | FileCheck %s --check-prefix=FRONTEND
+// RUN: %tsllvm emit-mlir %e2e/regexp/regexp.js | FileCheck %s --check-prefix=FRONTEND
 
 // FRONTEND: dyn.regexp.new @tsjs.regexp.0
 // FRONTEND: dyn.realm.get "RegExp"
@@ -29,7 +29,7 @@ func.func private @match_a(%state: !llvm.ptr) -> i32 {
   return %result : i32
 }
 
-// RUN: %tsllvm emit-mlir %e2e/regexp-protocols.js | FileCheck %s --check-prefix=PROTOCOL
+// RUN: %tsllvm emit-mlir %e2e/regexp/regexp-protocols.js | FileCheck %s --check-prefix=PROTOCOL
 // PROTOCOL: dyn.string "match"
 // PROTOCOL: dyn.object.get
 // PROTOCOL: dyn.invoke

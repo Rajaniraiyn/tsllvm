@@ -1,5 +1,5 @@
-// RUN: %tsllvm emit-mlir %e2e/generators.js | tsllvm-opt --tsllvm-split-suspensions | FileCheck %s --check-prefix=SPLIT
-// RUN: %tsllvm build %e2e/generators.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
+// RUN: %tsllvm emit-mlir %e2e/iterators/generators.js | tsllvm-opt --tsllvm-split-suspensions | FileCheck %s --check-prefix=SPLIT
+// RUN: %tsllvm build %e2e/iterators/generators.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
 // SPLIT-DAG: dyn.frame.create
 // SPLIT-DAG: dyn.frame.save
 // SPLIT-DAG: dyn.frame.restore

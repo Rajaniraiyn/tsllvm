@@ -4,7 +4,7 @@ import { classify, compare, summarize } from "./corpus.ts";
 import type { Outcome } from "./lib.ts";
 
 function outcome(fields: Partial<Outcome> = {}): Outcome {
-  return { code: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), timedOut: false, truncated: false, ...fields };
+  return { code: 0, signal: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), timedOut: false, truncated: false, ...fields };
 }
 
 test("distinguishes explicit compiler rejections from failures and interruptions", () => {

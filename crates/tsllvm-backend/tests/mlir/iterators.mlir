@@ -1,5 +1,5 @@
-// RUN: %tsllvm emit-mlir %e2e/iterator-protocol.js | FileCheck %s --check-prefix=DYN
-// RUN: %tsllvm build %e2e/iterator-close.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
+// RUN: %tsllvm emit-mlir %e2e/iterators/iterator-protocol.js | FileCheck %s --check-prefix=DYN
+// RUN: %tsllvm build %e2e/iterators/iterator-close.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
 // DYN: dyn.iterator.open
 // DYN: dyn.iterator.step {{.*}}, 1
 // DYN: dyn.iterator.done

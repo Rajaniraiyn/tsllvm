@@ -1,8 +1,8 @@
-// RUN: %tsllvm emit-mlir %e2e/keyed-collections.js | FileCheck %s --check-prefix=STRONG
-// RUN: %tsllvm emit-mlir %e2e/weak-collections.js | FileCheck %s --check-prefix=WEAK
-// RUN: %tsllvm emit-mlir %e2e/collection-group-by.js | FileCheck %s --check-prefix=GROUP
-// RUN: %tsllvm emit-mlir %e2e/set-methods.js | FileCheck %s --check-prefix=SET
-// RUN: %tsllvm build %e2e/keyed-collections.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
+// RUN: %tsllvm emit-mlir %e2e/collections/keyed-collections.js | FileCheck %s --check-prefix=STRONG
+// RUN: %tsllvm emit-mlir %e2e/collections/weak-collections.js | FileCheck %s --check-prefix=WEAK
+// RUN: %tsllvm emit-mlir %e2e/collections/collection-group-by.js | FileCheck %s --check-prefix=GROUP
+// RUN: %tsllvm emit-mlir %e2e/collections/set-methods.js | FileCheck %s --check-prefix=SET
+// RUN: %tsllvm build %e2e/collections/keyed-collections.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
 // STRONG-DAG: dyn.realm.get "Map", 0
 // STRONG-DAG: dyn.realm.get "Set", 0
 // STRONG-DAG: dyn.construct {{.*}} "Map"

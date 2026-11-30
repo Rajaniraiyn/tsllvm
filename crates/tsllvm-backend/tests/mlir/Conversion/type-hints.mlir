@@ -1,8 +1,8 @@
-// RUN: TSLLVM_HINTS=on %tsllvm build %e2e/type-hints.js --emit=dyn -o - | FileCheck %s --check-prefix=HINTS
-// RUN: TSLLVM_HINTS=on %tsllvm build %e2e/type-hints-ts.ts --emit=dyn -o - | FileCheck %s --check-prefix=TYPES
-// RUN: TSLLVM_HINTS=off %tsllvm build %e2e/type-hints.js --emit=dyn -o - | FileCheck %s --check-prefix=OFF --implicit-check-not='#dyn.hint' --implicit-check-not=dyn.number_pair
-// RUN: TSLLVM_HINTS=on %tsllvm build %e2e/type-hints.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=FAST --implicit-check-not='#dyn.hint'
-// RUN: TSLLVM_HINTS=lie %tsllvm build %e2e/type-hints.js --emit=mlir-llvm -o - -C value-encoding=jsc | FileCheck %s --check-prefixes=FAST,JSC --implicit-check-not='#dyn.hint'
+// RUN: TSLLVM_HINTS=on %tsllvm build %e2e/tooling/type-hints.js --emit=dyn -o - | FileCheck %s --check-prefix=HINTS
+// RUN: TSLLVM_HINTS=on %tsllvm build %e2e/tooling/type-hints-ts.ts --emit=dyn -o - | FileCheck %s --check-prefix=TYPES
+// RUN: TSLLVM_HINTS=off %tsllvm build %e2e/tooling/type-hints.js --emit=dyn -o - | FileCheck %s --check-prefix=OFF --implicit-check-not='#dyn.hint' --implicit-check-not=dyn.number_pair
+// RUN: TSLLVM_HINTS=on %tsllvm build %e2e/tooling/type-hints.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=FAST --implicit-check-not='#dyn.hint'
+// RUN: TSLLVM_HINTS=lie %tsllvm build %e2e/tooling/type-hints.js --emit=mlir-llvm -o - -C value-encoding=jsc | FileCheck %s --check-prefixes=FAST,JSC --implicit-check-not='#dyn.hint'
 
 // HINTS-LABEL: func.func @tsjs_main
 // HINTS: func.call
