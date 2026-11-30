@@ -15,8 +15,11 @@ const ratchetInputs = [
   "conformance/corpus/",
   ":(glob)scripts/corpus*.ts",
   ":(glob)scripts/test262*.ts",
+  "scripts/lib.ts",
   "mise.toml",
   "mise.lock",
+  ".github/workflows/test262-exec.yml",
+  ".github/workflows/run-test262-exec.yml",
 ];
 
 interface PassReport {
@@ -90,7 +93,9 @@ export function baselineUpdate(baseline: string, passes: Set<string>, group: (id
 }
 
 function command(exe: string, ...args: string[]) {
-  return execFileSync(exe, args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
+  return execFileSync(exe, args, {
+    cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 * 1024 * 1024,
+  }).trim();
 }
 
 const git = (...args: string[]) => command("git", ...args);
@@ -122,23 +127,13 @@ function main(directory: string) {
     },
   ];
   const updates = baselines.flatMap(({ name, path, passes, group }) => {
-    const update = baselineUpdate(readFileSync(join(ROOT, path), "utf8"), passes, group);
+    const update = baselineUpdate(git("show", `${tested}:${path}`), passes, group);
     return update ? [{ name, path, ...update }] : [];
   });
   if (!updates.length) {
     console.log("No new passes");
     return;
   }
-  for (const { path, contents } of updates) writeFileSync(join(ROOT, path), contents);
-  git("add", "--", ...updates.map(({ path }) => path));
-
-  const ref = `refs/heads/${branch}`;
-  const oldHead = remoteHead(ref);
-  const tree = git("write-tree");
-  if (oldHead) git("fetch", "--no-tags", "origin", ref);
-  const sameProposal = oldHead && git("rev-list", "--parents", "-1", oldHead) === `${oldHead} ${tested}` &&
-    git("rev-parse", `${oldHead}^{tree}`) === tree;
-  const title = "Refresh conformance baselines";
   git("fetch", "--no-tags", "origin", `refs/heads/${base}`);
   const latest = git("rev-parse", "FETCH_HEAD");
   if (git("merge-base", tested, latest) !== tested) {
@@ -150,6 +145,17 @@ function main(directory: string) {
     console.log(`Ratchet inputs changed on ${base}. The next full run will use them.\n${changedInputs}`);
     return;
   }
+
+  for (const { path, contents } of updates) writeFileSync(join(ROOT, path), contents);
+  git("add", "--", ...updates.map(({ path }) => path));
+
+  const ref = `refs/heads/${branch}`;
+  const oldHead = remoteHead(ref);
+  const tree = git("write-tree");
+  if (oldHead) git("fetch", "--no-tags", "origin", ref);
+  const sameProposal = oldHead && git("rev-list", "--parents", "-1", oldHead) === `${oldHead} ${tested}` &&
+    git("rev-parse", `${oldHead}^{tree}`) === tree;
+  const title = "Refresh conformance baselines";
   if (!sameProposal) {
     const head = git("-c", "user.name=github-actions[bot]",
       "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
@@ -161,6 +167,7 @@ function main(directory: string) {
     `[Full conformance run](${server}/${repository}/actions/runs/${run}) on \`${tested}\`. Test262 partitions ran at -O2.`,
     "",
     ...updates.flatMap(({ name, summary }) => [`### ${name}`, "", summary, ""]),
+    "Design check: records measured gains under the conformance strategy in `research/00-synthesis.md`.",
   ].join("\n");
   const pulls = `repos/${repository}/pulls`;
   const owner = repository.split("/")[0];
@@ -170,7 +177,8 @@ function main(directory: string) {
   console.log(existing
     ? gh("api", "-X", "PATCH", `${pulls}/${existing}`, ...fields)
     : gh("api", "-X", "POST", pulls, "-f", `head=${branch}`, "-f", `base=${base}`, ...fields));
-  gh("workflow", "run", "ci.yml", "--repo", repository, "--ref", branch);
+  const dispatch = gh("workflow", "run", "ci.yml", "--repo", repository, "--ref", branch);
+  if (dispatch) console.log(dispatch);
 }
 
 if (import.meta.main) main(process.argv[2]!);
