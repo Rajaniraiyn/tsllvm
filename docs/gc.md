@@ -56,7 +56,7 @@ The native visitor walks the active Linux stack on x86-64 and AArch64, including
 
 On those targets the compiler exports a root table for native module storage. It classifies module slots and BigInt literal caches as boxed roots and string literal caches as raw roots. Inline caches for property lookup only contain scalar shape and slot indices. The runtime walks the table only during collection or a diagnostic root walk. Whole-runtime linking removes the table when the executable cannot reach a visitor.
 
-Runtime roots include installed realm identities, materialized intrinsic caches, built-in module cells and the registered symbol table. Each Test262 realm already lives for the isolate lifetime. The root visitor walks those realm records along with the primary realm and visits each realm’s lexical bindings and intrinsic caches. Native literal keys and well-known symbols have stable addresses in the executable's static data. They need neither heap allocation nor tracing. Host queues and suspended continuations still require separate ownership traversal.
+Runtime roots include installed realm identities, materialized intrinsic caches, built-in module cells and the registered symbol table. Each Test262 realm already lives for the isolate lifetime. The visitor uses the shared realm field declarations to see both primary and secondary storage and also walks lexical bindings and intrinsic caches. Native literal keys and well-known symbols have stable addresses in the executable's static data. They need neither heap allocation nor tracing. Host queues and suspended continuations still require separate ownership traversal.
 
 Generator frame allocation carries immutable edge kinds from the suspension pass's spill types. Spill words start at zero and the marker skips scalar words and completed frames. An async generator also owns its pending request values and promises. Reactions and queued jobs must publish their suspended owners before normal allocation can trigger collection.
 
@@ -66,11 +66,26 @@ The marker stores one side byte per allocation for its physical layout and mark 
 
 Sweep releases empty pages and dead large spans, and links reclaimed small slots through the dead payload. Allocation checks reusable slots only when its current page is exhausted. The explicit collection entry requires a complete published root set and refuses to sweep if any arena slot has an opaque layout. The isolated allocator stress probe invokes that entry before every allocation with a fully published root set.
 
-On supported Linux targets, ordinary executables collect between host turns after native callbacks and their checkpoints have returned. The program's root table certifies the generated root ABI. These boundaries have no active JS continuation on the native stack. Page growth and owned binary, array and class storage contribute to the next collection interval, which starts at 2 MiB and grows with retained bytes. Set `TSLLVM_GC_STRESS=1` to collect at every host boundary, `TSLLVM_DISABLE_GC=1` to disable this scheduling, and `TSLLVM_GC_STATS=1` to report collections, arena and live bytes, pause time and peak RSS. The host policy leaves in-flight native allocations alone. Tight synchronous loops require compiler-proven safepoints and active frame publication.
+On supported Linux targets, ordinary executables collect between host turns after native callbacks and their checkpoints have returned. The program's root table certifies the generated root ABI. These boundaries have no active JS continuation on the native stack. An allocating natural loop in the generated program entry can also poll at its header. MLIR liveness supplies boxed SSA values, binding contents and known raw owners on the cold edge. A loop with an unclassified live address remains outside this policy. Calls in other native functions and allocating C helpers need active frame publication before they can collect.
+
+Opening a native FFI library still creates opaque records. Collection stops when it encounters one. FFI layout and external ownership need a separate lifecycle contract before those programs can resume reclamation.
+
+Page growth and owned binary, array and class storage contribute to the next collection interval, which starts at 2 MiB and grows with retained bytes. Set `TSLLVM_GC_STRESS=1` to collect at every eligible boundary, `TSLLVM_DISABLE_GC=1` to disable this scheduling, and `TSLLVM_GC_STATS=1` to report collections, arena and live bytes, pause time and peak RSS.
 
 NaN-box scanning has to accept the heap tags and decode the low 48 bits while excluding small BigInts and immediates. Both encodings also use raw pointers in specialized slots. JSC's boxed references are raw addresses in the pointer range. Its low immediates, small BigInts, and offset doubles are excluded by the layout. For conservative words, heap membership is the authority after decoding. Never dereference a candidate based on tag bits or address range alone.
 
 Use a threshold proportional to bytes that survive collection, with a minimum interval to amortize initialization. Stress mode should request collection before every managed allocation. Track requested and live bytes, collection count and pause time, and compare a long-running allocation loop against a memory ceiling. Measure allocator throughput and binary size in both encodings, including the allocation-free control. Use layout and escape proofs to omit private allocations and root stores whenever identity, aliasing, suspension, and reentry cannot expose them.
+
+### Collection measurements
+
+The O2 Linux measurements below come from stack head `36ec9207` before rebasing onto the native FFI merge. Each timing is the median of three fresh processes on one runner. The switch changes collection scheduling in the same executable. Both workloads matched Node byte for byte. [CI compatibility job](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46455698692/job/141981428716)
+
+| Encoding | Host workload bytes | Allocation-free executable bytes | Median host ms, GC enabled | Median host ms, GC disabled |
+| --- | ---: | ---: | ---: | ---: |
+| NaN-box | 751,360 | 46,688 | 71.99 | 81.52 |
+| JSC | 730,952 | 46,656 | 71.68 | 81.62 |
+
+The host workload collected 43 times with its normal threshold and 129 times under host stress. The synchronous loop collected 72 times. Both encodings reported peak RSS of 16,996 KiB on both workloads. The default host run reserved at most 932,123 arena bytes, and the synchronous loop reserved at most 550,596 arena bytes. A separate local run of the pre-collector compiler used 149,024 KiB peak RSS for that synchronous loop.
 
 ## Weak references
 
@@ -79,3 +94,5 @@ Use a fixed point for ephemerons. A reachable WeakMap contributes a value only a
 The explicit collector walks strong collections, computes the ephemeron fixed point, then clears weak entries before reclaiming their referents. Dead collection iterators detach from intrusive table cursor lists in a separate pass before any table or iterator can be freed. Kept objects are deduplicated by identity and clear after the host microtask checkpoint. [Node task queue](https://github.com/nodejs/node/blob/v26.13.1/src/node_task_queue.cc)
 
 Cleared registrations queue foreground work on the existing dispatcher. The queue is weak with respect to registries and does not count as a referenced timer. A job takes a cell off the registry before invoking its callback, with both the registry and in-flight holdings explicitly rooted across reentry. Unregister still removes any waiting cell for the token. The dispatcher admits cleanup outside GC and runs the ordinary callback checkpoint afterwards. [Node foreground tasks](https://github.com/nodejs/node/blob/v26.13.1/src/node_platform.cc#L495-L513) · [V8 cleanup task](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/heap/finalization-registry-cleanup-task.cc)
+
+CI reports deltas for the four weak built-in directories separately. The isolated collector probes cover reclamation directly. Test262 cases that explicitly invoke `$262.gc` still need the harness hook and root publication at general call sites. [Test262 host functions](https://github.com/tc39/test262/blob/4e4505c343d64b3c25da2338f2594504b0728594/INTERPRETING.md#host-defined-functions)

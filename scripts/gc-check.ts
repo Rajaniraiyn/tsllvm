@@ -5,6 +5,7 @@ import { ROOT, run } from "./lib.ts";
 
 const compiler = process.argv[2] ?? join(ROOT, "target/ci/tsllvm");
 const workload = join(ROOT, "tests/e2e/heap/memory-ceiling.js");
+const synchronous = join(ROOT, "tests/e2e/heap/synchronous-memory-ceiling.js");
 const env = {
   ...process.env,
   TSLLVM_GC_STATS: undefined,
@@ -34,13 +35,16 @@ function checkMemory(stderr: Buffer) {
 }
 
 const expected = (await checked([process.execPath, workload])).stdout;
+const expectedSynchronous = (await checked([process.execPath, synchronous])).stdout;
 const work = mkdtempSync(join(tmpdir(), "tsllvm-gc-"));
 try {
   for (const encoding of ["nanbox", "jsc"]) {
     const executable = join(work, encoding);
+    const loop = join(work, `${encoding}-loop`);
     const scalar = join(work, `${encoding}-scalar`);
     const options = ["-O2", "-C", `value-encoding=${encoding}`];
     await checked([compiler, "build", workload, ...options, "-o", executable]);
+    await checked([compiler, "build", synchronous, ...options, "-o", loop]);
     await checked([compiler, "build", join(ROOT, "bench/int32-loop.js"), ...options, "-o", scalar]);
     const normal = await checked([executable], { TSLLVM_GC_STATS: "1" });
     const stress = await checked([executable], { TSLLVM_GC_STATS: "1", TSLLVM_GC_STRESS: "1" });
@@ -48,6 +52,11 @@ try {
       if (!result.stdout.equals(expected)) throw new Error(`${encoding} output differs from Node`);
       console.log(`${encoding} ${checkMemory(result.stderr)}`);
     }
+    const synchronousResult = await checked([loop], { TSLLVM_GC_STATS: "1" });
+    if (!synchronousResult.stdout.equals(expectedSynchronous)) {
+      throw new Error(`${encoding} synchronous output differs from Node`);
+    }
+    console.log(`${encoding} synchronous loop ${checkMemory(synchronousResult.stderr)}`);
 
     const timings = { on: [] as number[], off: [] as number[], scalar: [] as number[] };
     for (let sample = 0; sample < 3; sample++) {

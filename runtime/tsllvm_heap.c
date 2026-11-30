@@ -49,6 +49,8 @@ typedef enum {
   HEAP_FINALLY_VALUE,
   HEAP_COMBINE,
   HEAP_COMBINE_ELEMENT,
+  HEAP_DISPOSABLE_STACK,
+  HEAP_DISPOSAL_SCOPE,
 } tsheap_layout;
 
 typedef struct tsheap_page {

@@ -24,6 +24,9 @@ on:
         type: boolean
       prefix:
         type: string
+      weak-collections:
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -34,7 +37,7 @@ env:
 jobs:
   execute:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.full && 58 || 5 }}
+    timeout-minutes: ${{ inputs.full && 58 || (inputs.weak-collections || inputs.prefix != '') && 8 || 5 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/use-compiler
@@ -81,6 +84,15 @@ jobs:
             flags+=("$PREFIX")
           fi
           mise run --skip-deps test262:exec -- "${flags[@]}"
+      - name: Measure weak collection Test262 deltas
+        if: ${{ inputs.weak-collections && !cancelled() }}
+        shell: bash
+        env:
+          TSLLVM_GC_STRESS: '1'
+        run: |
+          mise run --skip-deps test262:exec -- --opt 0 \
+            built-ins/WeakRef/ built-ins/FinalizationRegistry/ built-ins/WeakMap/ built-ins/WeakSet/ \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload Test262 execution report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

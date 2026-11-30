@@ -1350,6 +1350,7 @@ extern void tsjs_main(void);
 
 int main(void) {
   tsjs_main();
+  heap_report_host_collection();
   return 0;
 }
 #endif

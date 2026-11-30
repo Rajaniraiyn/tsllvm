@@ -1,0 +1,7 @@
+// RUN: %tsllvm build %e2e/heap/synchronous-memory-ceiling.js --emit=mlir-llvm -O0 -o - | FileCheck %s --check-prefix=LOOP
+// RUN: %tsllvm build %e2e/../../bench/int32-loop.js --emit=mlir-llvm -O2 -o - | FileCheck %s --check-prefix=SCALAR --implicit-check-not=tsllvm_rt_heap_poll
+
+// LOOP: llvm.call @tsllvm_rt_heap_poll_due()
+// LOOP: llvm.cond_br
+// LOOP: llvm.call @tsllvm_rt_heap_poll(
+// SCALAR: llvm.func

@@ -6,5 +6,5 @@ const registry = new FinalizationRegistry((holding) => {
 });
 registry.register(first, "one", token);
 registry.register(second, "two", token);
-console.log(registry.unregister(token), registry.unregister(token));
+console.log(registry.register.length, registry.unregister(token), registry.unregister(token));
 queueMicrotask(() => console.log(first === second));

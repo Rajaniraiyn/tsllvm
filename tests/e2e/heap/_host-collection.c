@@ -32,4 +32,12 @@ int main(void) {
   }
   assert(heap_collections == 66 && heap_span_bytes == 0);
   puts("stress collection reclaims backing buffers between host turns");
+
+  tscell *cell = tsllvm_rt_cell(from_str(ascii("cell")));
+  uint64_t slots[] = {from_str(ascii("value")), (uintptr_t)cell};
+  assert(tsllvm_rt_heap_poll_due());
+  tsllvm_rt_heap_poll(slots, 1, 1);
+  assert(str_eq(as_str(slots[0]), ascii("value")));
+  assert(str_eq(as_str(*cell), ascii("cell")));
+  puts("entry polls preserve published boxed values and raw aliases");
 }

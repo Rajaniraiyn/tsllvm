@@ -8,6 +8,39 @@ static bool allocated(const tsheap_index *index, uintptr_t address) {
   return heap_lookup(index, address).page != NULL;
 }
 
+static void check_disposal_roots(void) {
+  tsdisposable_stack *stack = disposable_stack_new(TSV_UNDEFINED);
+  tsdisposable_resource **scope = tsllvm_rt_disposal_scope_open(NULL);
+  tsstr *held = ascii("resource");
+  tsstr *cleanup = ascii("cleanup");
+  tsv callback =
+      tsllvm_rt_closure(NULL, TSV_UNDEFINED, from_str(cleanup), 0, 0, 0);
+  add_disposable_resource(&stack->resources, from_str(held), callback, true);
+  add_disposable_resource(scope, from_str(held), callback, false);
+
+  uintptr_t value = (uintptr_t)held, method = (uintptr_t)cleanup;
+  uintptr_t owners[] = {(uintptr_t)stack, (uintptr_t)scope};
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, owners, 2, HEAP_ROOT_RAW);
+  assert(tsllvm_rt_heap_collect_explicit());
+  tsheap_index index = heap_index();
+  assert(allocated(&index, value) && allocated(&index, method));
+  free(index.pages);
+
+  owners[0] = 0;
+  assert(tsllvm_rt_heap_collect_explicit());
+  index = heap_index();
+  assert(allocated(&index, value) && allocated(&index, method));
+  free(index.pages);
+  tsllvm_rt_heap_pop_roots(&roots);
+
+  assert(tsllvm_rt_heap_collect_explicit());
+  index = heap_index();
+  assert(!allocated(&index, value) && !allocated(&index, method));
+  free(index.pages);
+  puts("disposal owners retain their resources until they become unreachable");
+}
+
 int main(void) {
   static const uint8_t edges[] = {TSLLVM_EDGE_BOXED, TSLLVM_EDGE_RAW,
                                   TSLLVM_EDGE_NONE, TSLLVM_FRAME_EDGE_END};
@@ -38,4 +71,5 @@ int main(void) {
   free(index.pages);
   tsllvm_rt_heap_pop_roots(&root);
   puts("completed frames release their spills");
+  check_disposal_roots();
 }

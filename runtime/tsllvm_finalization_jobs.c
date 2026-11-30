@@ -24,7 +24,7 @@ static void run_finalization_job(tsjob *job) {
     tsv result =
         call_js(registry->data.registry.cleanup, TSV_UNDEFINED, &roots[1], 1);
     if (result == TSV_EXCEPTION) {
-      host_uncaught(tsllvm_rt_take_exception(), false);
+      host_uncaught(UNCAUGHT_CALLBACK);
       break;
     }
   }

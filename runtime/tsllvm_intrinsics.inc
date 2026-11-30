@@ -61,8 +61,13 @@ static tsv forward_console(unsigned dependency, const tsv *args, uint64_t n,
   return result == TSV_EXCEPTION ? result : TSV_UNDEFINED;
 }
 
+static bool console_method_overridden(enum intrinsic_id id) {
+  return RT_LINKED(TSLLVM_LINK_OBJECTS) && realm_console &&
+         !intrinsics[id].slot.valid;
+}
+
 static tsv count_log(tsv message) {
-  if (realm_console && !intrinsics[INTR_log].slot.valid)
+  if (console_method_overridden(INTR_log))
     return forward_console(INTR_log, &message, 1, false);
   tsllvm_rt_console_one(1, message, true);
   return TSV_UNDEFINED;
@@ -102,11 +107,11 @@ static tsv dispatch_console(enum ts_console_method method, const tsv *args,
     return count_label(tsllvm_rt_arg(args, count, 0),
                        method == TS_CONSOLE_COUNT_RESET, console_indent,
                        count_log);
-  } else if (method == TS_CONSOLE_ASSERT && realm_console &&
-             !intrinsics[INTR_warn].slot.valid) {
+  } else if (method == TS_CONSOLE_ASSERT &&
+             console_method_overridden(INTR_warn)) {
     return assert_warn(args, count);
-  } else if (method == TS_CONSOLE_GROUP && count && realm_console &&
-             !intrinsics[INTR_log].slot.valid) {
+  } else if (method == TS_CONSOLE_GROUP && count &&
+             console_method_overridden(INTR_log)) {
     tsv result = forward_console(INTR_log, args, count, true);
     if (result == TSV_EXCEPTION)
       return result;

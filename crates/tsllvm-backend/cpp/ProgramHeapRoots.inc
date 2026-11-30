@@ -7,7 +7,8 @@ static bool emitProgramHeapRoots(llvm::Module &program) {
   if (!triple.isOSLinux() ||
       (triple.getArch() != llvm::Triple::x86_64 &&
        triple.getArch() != llvm::Triple::aarch64) ||
-      !program.getFunction("tsllvm_rt_async_drain"))
+      !(program.getFunction("tsllvm_rt_async_drain") ||
+        program.getFunction("tsllvm_rt_heap_poll")))
     return false;
 
   llvm::SmallVector<llvm::Constant *> boxed, raw;

@@ -8,7 +8,8 @@ enum { HEAP_MIN_COLLECTION_INTERVAL = 2 * 1024 * 1024 };
 static size_t heap_collection_interval = HEAP_MIN_COLLECTION_INTERVAL;
 static size_t heap_collections, heap_last_live_bytes;
 static uint64_t heap_pause_ns;
-static bool heap_collection_enabled, heap_collection_stress, heap_report_stats;
+static bool heap_collection_started, heap_collection_enabled;
+static bool heap_collection_stress, heap_report_stats;
 
 static uint64_t heap_now_ns(void) {
   struct timespec time;
@@ -19,6 +20,9 @@ static uint64_t heap_now_ns(void) {
 
 static void heap_begin_host_collection(void) {
 #ifdef TSLLVM_NATIVE_STACK_ROOTS
+  if (heap_collection_started)
+    return;
+  heap_collection_started = true;
   // A program root table, even an empty one, certifies the generated ABI.
   heap_collection_enabled = tsjs_heap_roots && !getenv("TSLLVM_DISABLE_GC");
   if (heap_collection_enabled) {
@@ -28,11 +32,21 @@ static void heap_begin_host_collection(void) {
 #endif
 }
 
+int32_t tsllvm_rt_heap_poll_due(void) {
+#ifdef TSLLVM_NATIVE_STACK_ROOTS
+  if (!heap_collection_started)
+    heap_begin_host_collection();
+  return heap_collection_enabled && heap_pages &&
+         (heap_collection_stress ||
+          heap_allocation_debt >= heap_collection_interval);
+#else
+  return 0;
+#endif
+}
+
 static void heap_collect_at_host_boundary(void) {
 #ifdef TSLLVM_NATIVE_STACK_ROOTS
-  if (!heap_collection_enabled || !heap_pages ||
-      (!heap_collection_stress &&
-       heap_allocation_debt < heap_collection_interval))
+  if (!tsllvm_rt_heap_poll_due())
     return;
 
   uint64_t before = heap_report_stats ? heap_now_ns() : 0;
@@ -55,10 +69,24 @@ static void heap_collect_at_host_boundary(void) {
 #endif
 }
 
+void tsllvm_rt_heap_poll(const uint64_t *slots, uint64_t boxed, uint64_t raw) {
+  tsheap_roots values, references;
+  if (boxed)
+    tsllvm_rt_heap_push_roots(&values, slots, boxed, HEAP_ROOT_BOXED);
+  if (raw)
+    tsllvm_rt_heap_push_roots(&references, slots + boxed, raw, HEAP_ROOT_RAW);
+  heap_collect_at_host_boundary();
+  if (raw)
+    tsllvm_rt_heap_pop_roots(&references);
+  if (boxed)
+    tsllvm_rt_heap_pop_roots(&values);
+}
+
 static void heap_report_host_collection(void) {
 #ifdef TSLLVM_NATIVE_STACK_ROOTS
   if (!heap_report_stats)
     return;
+  heap_report_stats = false;
   struct rusage usage = {0};
   getrusage(RUSAGE_SELF, &usage);
   fprintf(stderr,

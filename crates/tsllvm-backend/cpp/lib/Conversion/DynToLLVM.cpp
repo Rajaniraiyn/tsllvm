@@ -11,6 +11,7 @@
 
 #include "mlir/Analysis/DataFlow/ConstantPropagationAnalysis.h"
 #include "mlir/Analysis/DataFlow/DeadCodeAnalysis.h"
+#include "mlir/Analysis/Liveness.h"
 #include "mlir/Conversion/ArithToLLVM/ArithToLLVM.h"
 #include "mlir/Conversion/ControlFlowToLLVM/ControlFlowToLLVM.h"
 #include "mlir/Conversion/FuncToLLVM/ConvertFuncToLLVM.h"
@@ -483,6 +484,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "FrameLayoutLowering.inc"
 
 #include "AsyncLowering.inc"
+#include "HeapSafepoints.inc"
 #include "IteratorLowering.inc"
 #include "DisposalLowering.inc"
 #include "ModuleEvaluationLowering.inc"
@@ -575,6 +577,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     });
     if (stableOwnData.getValue())
       reuseStableOwnData(module);
+    insertEntryHeapPolls(module);
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
@@ -610,6 +613,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     addIteratorLowering(patterns, converter, ctx, rt);
     addDisposalLowering(patterns, converter, ctx, rt);
     addSuspensionLowering(patterns, converter, ctx, rt);
+    patterns.add<HeapPollLowering>(converter, ctx, rt);
     addAsyncLowering(patterns, converter, ctx, rt);
     addModuleEvaluationLowering(patterns, converter, ctx, rt);
     patterns.add<Test262InstallLowering, Test262ScriptLowering,
