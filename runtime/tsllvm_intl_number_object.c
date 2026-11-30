@@ -120,18 +120,6 @@ static tsv number_format_range_parts(tsv self, tsv receiver, const tsv *args,
   return number_format_range_impl(receiver, args, count, true);
 }
 
-// The keys are in specification order. Absent service and precision slots
-// stay absent when the method creates a fresh options object.
-#define NUMBER_OPTION_FIELDS(X)                                                \
-  X(locale)                                                                    \
-  X(numberingSystem) X(style) X(currency) X(currencyDisplay) X(currencySign)   \
-      X(unit) X(unitDisplay) X(minimumIntegerDigits) X(minimumFractionDigits)  \
-          X(maximumFractionDigits) X(minimumSignificantDigits)                 \
-              X(maximumSignificantDigits) X(useGrouping) X(notation)           \
-                  X(compactDisplay) X(signDisplay) X(roundingIncrement)        \
-                      X(roundingMode) X(roundingPriority)                      \
-                          X(trailingZeroDisplay)
-
 static void save_number_format_options(tsv formatter,
                                        const intl_number_settings *settings) {
 #define SAVE(name, value)                                                      \
@@ -209,11 +197,32 @@ static tsv number_format_resolved(tsv self, tsv receiver, const tsv *args,
                           system);
   }
 
+  // Only initialized private slots appear in the result.
   static const struct {
     const char *name, *slot;
   } fields[] = {
-#define OPTION(name) {#name, "Intl.NumberFormat." #name},
-      NUMBER_OPTION_FIELDS(OPTION)
+#define OPTION(name) {#name, "Intl.NumberFormat." #name}
+      OPTION(locale),
+      OPTION(numberingSystem),
+      OPTION(style),
+      OPTION(currency),
+      OPTION(currencyDisplay),
+      OPTION(currencySign),
+      OPTION(unit),
+      OPTION(unitDisplay),
+      OPTION(minimumIntegerDigits),
+      OPTION(minimumFractionDigits),
+      OPTION(maximumFractionDigits),
+      OPTION(minimumSignificantDigits),
+      OPTION(maximumSignificantDigits),
+      OPTION(useGrouping),
+      OPTION(notation),
+      OPTION(compactDisplay),
+      OPTION(signDisplay),
+      OPTION(roundingIncrement),
+      OPTION(roundingMode),
+      OPTION(roundingPriority),
+      OPTION(trailingZeroDisplay),
 #undef OPTION
   };
   tsv result = tsllvm_rt_object_new();
@@ -224,7 +233,6 @@ static tsv number_format_resolved(tsv self, tsv receiver, const tsv *args,
   }
   return result;
 }
-#undef NUMBER_OPTION_FIELDS
 
 static tsv number_format_supported_locales(tsv self, tsv receiver,
                                            const tsv *args, uint64_t count,
