@@ -116,23 +116,21 @@ impl FnGen<'_, '_, '_> {
             return unsupported(node.span, "top-level for await-of");
         }
         let declaration = if let ForStatementLeft::VariableDeclaration(d) = &node.left {
-            if matches!(
-                d.kind,
-                VariableDeclarationKind::Using | VariableDeclarationKind::AwaitUsing
-            ) {
-                return unsupported(d.span, "`using` declarations in for-of");
+            if d.kind == VariableDeclarationKind::AwaitUsing {
+                return unsupported(d.span, "`await using` declarations in for-of");
             }
             let pattern = &d.declarations[0].id;
             let lexical = d.kind != VariableDeclarationKind::Var;
             if lexical {
                 self.reset_pattern(pattern);
             }
-            Some((pattern, lexical))
+            Some((pattern, lexical, d.kind == VariableDeclarationKind::Using))
         } else {
             None
         };
         let exit = self.block();
-        let fused = if node.r#await {
+        let disposal = declaration.is_some_and(|(_, _, using)| using);
+        let fused = if node.r#await || disposal {
             None
         } else {
             self.fuse_for_of(node, &exit)?
@@ -189,19 +187,29 @@ impl FnGen<'_, '_, '_> {
             finally_depth: depth,
             close_on_break: true,
         });
-        if let Some((pattern, lexical)) = declaration {
-            if lexical {
-                self.reset_pattern(pattern);
+        let emit_iteration = |g: &mut Self| {
+            if let Some((pattern, lexical, _)) = declaration {
+                if lexical {
+                    g.reset_pattern(pattern);
+                }
+                if disposal {
+                    g.register_disposable(&value);
+                }
+                g.bind_pattern(pattern, &value, PatternOrigin::Iteration)?;
+            } else {
+                g.assign_target(
+                    node.left.to_assignment_target(),
+                    &value,
+                    PatternOrigin::Iteration,
+                )?;
             }
-            self.bind_pattern(pattern, &value, PatternOrigin::Iteration)?;
+            g.stmt(&node.body)
+        };
+        if disposal {
+            self.with_disposal_scope(Vec::new(), emit_iteration)?;
         } else {
-            self.assign_target(
-                node.left.to_assignment_target(),
-                &value,
-                PatternOrigin::Iteration,
-            )?;
+            emit_iteration(self)?;
         }
-        self.stmt(&node.body)?;
         self.targets.pop();
         self.jump(&next);
         self.end_iterator_cleanup(&unwind, &record, async_site);

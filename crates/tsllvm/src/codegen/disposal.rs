@@ -6,10 +6,7 @@ pub(super) struct Scope {
 }
 
 impl FnGen<'_, '_, '_> {
-    pub(super) fn disposal_for_declaration(
-        &self,
-        declaration: &VariableDeclaration<'_>,
-    ) -> Result<Option<String>> {
+    pub(super) fn uses_disposal(&self, declaration: &VariableDeclaration<'_>) -> Result<bool> {
         match declaration.kind {
             VariableDeclarationKind::AwaitUsing => {
                 unsupported(declaration.span, "`await using` declarations")
@@ -18,13 +15,18 @@ impl FnGen<'_, '_, '_> {
                 if let Some(scope) = &self.disposal
                     && scope.declarations.contains(&declaration.span.start)
                 {
-                    Ok(Some(scope.stack.clone()))
+                    Ok(true)
                 } else {
-                    unsupported(declaration.span, "`using` in switch cases or loop heads")
+                    unsupported(declaration.span, "`using` in this declaration context")
                 }
             }
-            _ => Ok(None),
+            _ => Ok(false),
         }
+    }
+
+    pub(super) fn register_disposable(&mut self, value: &str) {
+        let stack = &self.disposal.as_ref().expect("active disposal scope").stack;
+        self.checked_object_op(format!("dyn.disposal.add {stack}, {value}"));
     }
 
     pub(super) fn emit_resource_scoped_statements(
@@ -43,7 +45,14 @@ impl FnGen<'_, '_, '_> {
         if declarations.is_empty() {
             return self.emit_stmts(stmts);
         }
+        self.with_disposal_scope(declarations, |g| g.emit_stmts(stmts))
+    }
 
+    pub(super) fn with_disposal_scope(
+        &mut self,
+        declarations: Vec<u32>,
+        emit: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
         let function = &self.m.fns[self.idx];
         let persistent =
             function.is_async() || function.is_generator() || self.m.async_module_body(self.idx);
@@ -55,7 +64,7 @@ impl FnGen<'_, '_, '_> {
             stack: stack.clone(),
             declarations,
         });
-        self.emit_stmts(stmts)?;
+        emit(self)?;
         self.disposal = previous;
         if !self.terminated {
             self.complete(

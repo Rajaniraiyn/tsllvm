@@ -1494,15 +1494,21 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn for_loop(&mut self, f: &ForStatement<'_>, labels: Vec<String>) -> Result<()> {
+        if let Some(ForStatementInit::VariableDeclaration(d)) = &f.init
+            && d.kind == VariableDeclarationKind::Using
+        {
+            return self.with_disposal_scope(vec![d.span.start], |g| g.emit_for_loop(f, labels));
+        }
+        self.emit_for_loop(f, labels)
+    }
+
+    fn emit_for_loop(&mut self, f: &ForStatement<'_>, labels: Vec<String>) -> Result<()> {
         let binary_join = self.binary_loop_guard(f)?;
         let mut iteration_cells = Vec::new();
         match &f.init {
             None => {}
             Some(ForStatementInit::VariableDeclaration(d)) => {
-                if matches!(
-                    d.kind,
-                    VariableDeclarationKind::Let | VariableDeclarationKind::Const
-                ) {
+                if d.kind.is_lexical() {
                     for decl in &d.declarations {
                         self.reset_pattern(&decl.id);
                         for id in decl.id.get_binding_identifiers() {
@@ -1601,7 +1607,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn var_decl(&mut self, d: &VariableDeclaration<'_>) -> Result<()> {
-        let disposal = self.disposal_for_declaration(d)?;
+        let disposal = self.uses_disposal(d)?;
         for decl in &d.declarations {
             match &decl.init {
                 Some(init) => {
@@ -1610,8 +1616,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     } else {
                         self.expr(init)?
                     };
-                    if let Some(stack) = &disposal {
-                        self.checked_object_op(format!("dyn.disposal.add {stack}, {v}"));
+                    if disposal {
+                        self.register_disposable(&v);
                     }
                     self.bind_pattern(&decl.id, &v, PatternOrigin::Expression(init))?;
                 }
