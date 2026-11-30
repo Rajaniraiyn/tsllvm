@@ -131,7 +131,9 @@ static uint16_t *format_en_us(double milliseconds, const UChar *fields,
   return result;
 }
 
-uint16_t *tsllvm_icu_date_with_skeleton_en_us(const char *fields, int32_t utc,
+uint16_t *tsllvm_icu_date_with_skeleton_en_us(const char *fields,
+                                              const uint16_t *zone,
+                                              int32_t zone_length,
                                               double milliseconds,
                                               int32_t *length) {
   UChar skeleton[40];
@@ -140,11 +142,13 @@ uint16_t *tsllvm_icu_date_with_skeleton_en_us(const char *fields, int32_t utc,
     return NULL;
   for (size_t i = 0; i < count; ++i)
     skeleton[i] = (unsigned char)fields[i];
-  return format_en_us(milliseconds, skeleton, (int32_t)count,
-                      utc ? u"UTC" : NULL, utc ? 3 : 0, length);
+  return format_en_us(milliseconds, skeleton, (int32_t)count, zone, zone_length,
+                      length);
 }
 
-uint16_t *tsllvm_icu_date_with_styles_en_us(int32_t styles, int32_t utc,
+uint16_t *tsllvm_icu_date_with_styles_en_us(int32_t styles,
+                                            const uint16_t *zone,
+                                            int32_t zone_length,
                                             double milliseconds,
                                             int32_t *length) {
   static const UDateFormatStyle widths[] = {UDAT_NONE, UDAT_FULL, UDAT_LONG,
@@ -154,9 +158,8 @@ uint16_t *tsllvm_icu_date_with_styles_en_us(int32_t styles, int32_t utc,
       time >= sizeof widths / sizeof *widths || !tsllvm_icu_init())
     return NULL;
   UErrorCode status = U_ZERO_ERROR;
-  UDateFormat *raw =
-      udat_open(widths[time], widths[date], "en_US", utc ? u"UTC" : NULL,
-                utc ? 3 : 0, NULL, 0, &status);
+  UDateFormat *raw = udat_open(widths[time], widths[date], "en_US", zone,
+                               zone_length, NULL, 0, &status);
   tsllvm_icu_date_format *format = proleptic_calendar(raw, status);
   if (!format)
     return NULL;

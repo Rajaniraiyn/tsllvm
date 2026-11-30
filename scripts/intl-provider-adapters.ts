@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ROOT } from "./lib.ts";
 
 const sources = [
-  "tsllvm_icu_provider", "tsllvm_icu_number", "tsllvm_icu_date", "tsllvm_icu_collator",
+  "tsllvm_icu_provider", "tsllvm_icu_number", "tsllvm_icu_date", "tsllvm_icu_timezone", "tsllvm_icu_collator",
   "tsllvm_icu_plural", "tsllvm_icu_relative",
   "tsllvm_icu_segmenter", "tsllvm_icu_list", "tsllvm_icu_display_names",
   "tsllvm_icu_number_locale",

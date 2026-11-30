@@ -45,12 +45,20 @@ def Dyn_IntlDatePrepareOp : Dyn_Op<"intl.date_prepare"> {
   let assemblyFormat = "attr-dict";
 }
 
+def Dyn_IntlDateZoneOp : Dyn_Op<"intl.date_zone"> {
+  let summary = "Validate and resolve a DateTimeFormat time zone";
+  let arguments = (ins Dyn_ValueType:$name);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$name attr-dict";
+}
+
 def Dyn_IntlDateEnUSOp : Dyn_Op<"intl.date_en_us"> {
   let summary = "TimeClip and format a value with an en-US date pattern";
-  let arguments = (ins Dyn_ValueType:$value, OptionalAttr<StrAttr>:$skeleton,
+  let arguments = (ins Dyn_ValueType:$value, Optional<Dyn_ValueType>:$zone,
+                       OptionalAttr<StrAttr>:$skeleton,
                        OptionalAttr<I32Attr>:$styles, UnitAttr:$utc);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$value attr-dict";
+  let assemblyFormat = "$value (`zone` $zone^)? attr-dict";
 }
 
 def Dyn_IntlDateMethodEnUSOp : Dyn_Op<"intl.date_method_en_us"> {
