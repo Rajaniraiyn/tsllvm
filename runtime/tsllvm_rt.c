@@ -1266,6 +1266,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_intl_plural.c"
 #include "tsllvm_intl_relative.c"
 #include "tsllvm_intl_segmenter.c"
+#include "tsllvm_intl_list.c"
 #include "tsllvm_iterator_helpers.c"
 #include "tsllvm_json.c"
 #include "tsllvm_json_stringify.c"

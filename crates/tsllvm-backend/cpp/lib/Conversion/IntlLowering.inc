@@ -144,3 +144,17 @@ struct IntlSegmentContainingLowering
     return success();
   }
 };
+
+struct IntlListEnUSLowering : RtPattern<dyn::IntlListEnUSOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlListEnUSOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto format = rt.declare(rw, "tsllvm_icu_list_en_us", rt.ptr(),
+                             {rt.ptr(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_list_en_us",
+                             rt.i64(), {provider, adaptor.getIterable()}));
+    return success();
+  }
+};
