@@ -12,29 +12,13 @@ static bool realm_keeps(enum tsllvm_realm_binding binding) {
          (binding != TSLLVM_REALM_global || current_realm() == &primary_realm);
 }
 typedef struct tsintrinsic {
-  const char *name;
-  enum ts_console_method formatter;
   tsv function;
   tswatchpoint slot;
   const tswatchpoint *binding;
 } tsintrinsic;
 
-
-static tsintrinsic primary_intrinsics[INTRINSIC_COUNT] = {
-#define CONSOLE(js_name, method, args, effects, specialization)                \
-  [INTR_##js_name] = {.name = #js_name,                                        \
-                      .formatter = TS_CONSOLE_##method},
-#define CONSTRUCTOR(js_name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
-#include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-};
+// Each realm owns its mutable cells. Console metadata is immutable.
+static tsintrinsic primary_intrinsics[INTRINSIC_COUNT];
 
 static tsintrinsic *realm_intrinsics(void) {
   return current_realm() == &primary_realm ? primary_intrinsics
@@ -139,8 +123,8 @@ static tsv dispatch_console(enum ts_console_method method, const tsv *args,
 static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
                                uint64_t count, NATIVE_NEW_TARGET) {
   (void)receiver;
-  uint64_t id = capture_slot(self, 0)->value;
-  return dispatch_console(intrinsics[id].formatter, args, count);
+  enum ts_console_method formatter = capture_slot(self, 0)->value;
+  return dispatch_console(formatter, args, count);
 }
 
 // Materialized functions call the same implementations through the
@@ -216,18 +200,35 @@ static void install_math(tsv global) {
 }
 
 static tsv materialize_console(void) {
+  static const struct {
+    enum intrinsic_id id;
+    enum ts_console_method formatter;
+    const char *name;
+  } methods[] = {
+#define CONSOLE(js_name, method, args, effects, specialization)                \
+  {INTR_##js_name, TS_CONSOLE_##method, #js_name},
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#include "tsllvm_intrinsics.def"
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
+  };
+
   // Node's console has an intermediate prototype.
   tsv console = object_new(object_new(object_prototype, TSV_HEAP_OBJECT),
                            TSV_HEAP_OBJECT);
-  for (unsigned i = 0; i < INTRINSIC_COUNT; i++) {
-    tsintrinsic *intrinsic = &intrinsics[i];
-    if (!intrinsic->name)
-      continue;
+  for (size_t i = 0; i < sizeof methods / sizeof *methods; i++) {
+    tsintrinsic *intrinsic = &intrinsics[methods[i].id];
+    tsstr *name = ascii(methods[i].name);
     intrinsic->binding = &console_binding;
-    tsstr *name = ascii(intrinsic->name);
     intrinsic->function = tsllvm_rt_closure(native_console_call, from_str(name),
                                             from_str(native_source()), 0, 0, 1);
-    capture_slot(intrinsic->function, 0)->value = i;
+    capture_slot(intrinsic->function, 0)->value = methods[i].formatter;
     define(as_object(console), name, intrinsic->function, DATA_PROPERTY);
     watch_property(as_object(console), name, &intrinsic->slot);
   }
@@ -239,10 +240,7 @@ tsv tsllvm_rt_realm_global(void) {
     init_intrinsics();
     if (current_realm() != &primary_realm) {
       active_realm->state_intrinsics = heap_alloc(sizeof primary_intrinsics);
-      for (unsigned i = 0; i < INTRINSIC_COUNT; ++i)
-        active_realm->state_intrinsics[i] = (tsintrinsic){
-            .name = primary_intrinsics[i].name,
-            .formatter = primary_intrinsics[i].formatter};
+      memset(active_realm->state_intrinsics, 0, sizeof primary_intrinsics);
     }
     tsv console = realm_keeps(TSLLVM_REALM_console) ? materialize_console() : 0;
     tsv global = object_new(object_new(object_prototype, TSV_HEAP_OBJECT),
