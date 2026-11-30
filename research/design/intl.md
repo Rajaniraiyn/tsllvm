@@ -201,6 +201,13 @@ An immediate `new Intl.Locale(tag).toString()` shares that provider and
 keeps the Locale constructor's distinct errors. The tag is converted and
 validated before any arguments to `toString` run. The result is the
 canonical tag and no JavaScript Locale object needs to be allocated.
+When options are supplied, coerce the tag and options before validating
+the initial tag. Apply language, script, and region changes before reading
+the Unicode keyword options in Node order. ICU validates the former at
+each read and reports deferred keyword syntax failures after later reads.
+The builder is owned by the compiled call and released on abrupt
+completion. Its final canonical tag still serves as scalar formatter state.
+[Node Locale option order](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-locale.cc)
 An immediate `maximize` or `minimize` followed by `toString` also stays
 scalar. Transform the base locale with ICU's likely-subtag data and
 reattach the source extensions. Validate the constructor input before
