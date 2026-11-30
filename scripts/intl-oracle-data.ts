@@ -72,7 +72,21 @@ export function extractOracleData(output: string): void {
   }
 }
 
-export function assembleIcuData(bundle: string, object: string): void {
+export function assembleIcuData(
+  bundle: string,
+  object: string,
+  numberProfile?: { full: boolean; tags: string[] },
+): void {
+  const locales = numberProfile === undefined ? "" : [
+    '.section .rodata.tsllvm_icu_number_locale_profile,"a",@progbits',
+    ".globl tsllvm_icu_number_locale_profile",
+    ".type tsllvm_icu_number_locale_profile,@object",
+    "tsllvm_icu_number_locale_profile:",
+    `.byte ${numberProfile.full ? 1 : 0}`,
+    ...numberProfile.tags.map((tag) => `.asciz ${JSON.stringify(tag)}`),
+    ".byte 0",
+    ".size tsllvm_icu_number_locale_profile, .-tsllvm_icu_number_locale_profile",
+  ].join("\n");
   const assembly = `
 .section .rodata.icudt78_dat,"a",@progbits
 .balign 16
@@ -81,6 +95,7 @@ export function assembleIcuData(bundle: string, object: string): void {
 icudt78_dat:
 .incbin "${dataFile}"
 .size icudt78_dat, .-icudt78_dat
+${locales}
 .section .note.GNU-stack,"",@progbits
 `;
   execFileSync(process.env.CC ?? "cc", ["-c", "-x", "assembler", "-o", object, "-"], {

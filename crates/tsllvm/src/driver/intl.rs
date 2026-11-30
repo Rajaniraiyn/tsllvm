@@ -7,8 +7,9 @@ pub(super) fn link(
     opts: &BuildOptions,
     requirements: NativeRequirements,
 ) -> Result<(), String> {
+    let number = requirements.intl_number || requirements.intl_number_locale;
     let services = [
-        (requirements.intl_number, "number", "Intl.NumberFormat"),
+        (number, "number", "Intl.NumberFormat"),
         (requirements.intl_date, "date", "Intl.DateTimeFormat"),
         (requirements.intl_collator, "collator", "Intl.Collator"),
         (requirements.intl_segmenter, "segmenter", "Intl.Segmenter"),
@@ -29,8 +30,7 @@ pub(super) fn link(
     if requirements.intl_list {
         names.push("Intl.ListFormat");
     }
-    if !requirements.intl_number
-        && (requirements.intl_plural || requirements.intl_relative || requirements.intl_list)
+    if !number && (requirements.intl_plural || requirements.intl_relative || requirements.intl_list)
     {
         services.insert(0, "number");
     }
@@ -63,8 +63,22 @@ pub(super) fn link(
     };
     let mut inputs = vec![provider.join("lib/libtsllvmicu.a")];
     if !services.is_empty() {
-        let profile = opts.intl_locales.as_deref().unwrap_or("en-US");
-        if profile != "all"
+        let default_profile = if requirements.intl_number_locale {
+            "all"
+        } else {
+            "en-US"
+        };
+        let profile = opts.intl_locales.as_deref().unwrap_or(default_profile);
+        let needs_en_us = requirements.intl_number
+            || requirements.intl_date
+            || requirements.intl_collator
+            || requirements.intl_segmenter
+            || requirements.intl_display
+            || requirements.intl_plural
+            || requirements.intl_list
+            || requirements.intl_relative;
+        if needs_en_us
+            && profile != "all"
             && !profile
                 .split(',')
                 .any(|tag| tag.eq_ignore_ascii_case("en-US"))
