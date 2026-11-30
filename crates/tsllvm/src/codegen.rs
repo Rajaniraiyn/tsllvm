@@ -2055,7 +2055,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let result = self.op(format!(
             "dyn.array.invoke {value}, {receiver}({args_text}) {label}, {id}"
         ));
-        self.check_call(&result, None, value, &args, c.span);
+        self.check_call(&result, None, value, Some(&args), c.span);
         Ok(result)
     }
 }

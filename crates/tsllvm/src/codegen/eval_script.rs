@@ -632,7 +632,7 @@ impl FnGen<'_, '_, '_> {
             operands.join(", "),
             types.join(", ")
         ));
-        self.check_call(&value, Some(module.function_base), "", &[], span);
+        self.check_call(&value, Some(module.function_base), "", Some(&[]), span);
         Ok(value)
     }
 

@@ -510,13 +510,17 @@ impl FnGen<'_, '_, '_> {
         result: &str,
         direct: Option<usize>,
         callee: &str,
-        args: &[String],
+        args: Option<&[String]>,
         span: Span,
     ) {
         let call = CallFlow {
-            args: args.iter().map(|arg| self.value_flow(arg)).collect(),
+            args: args
+                .unwrap_or_default()
+                .iter()
+                .map(|arg| self.value_flow(arg))
+                .collect(),
             result: self.value_flow(result),
-            spread: false,
+            spread: args.is_none(),
             exception: self.exception_flow(),
             site: (self.module_id(), self.flow.dynamic_site.unwrap_or(span)),
         };
@@ -529,22 +533,6 @@ impl FnGen<'_, '_, '_> {
                 .or_default()
                 .push(call);
         }
-        self.branch_if_exception(result);
-    }
-
-    pub(super) fn check_spread_call(&mut self, result: &str, callee: &str, span: Span) {
-        let call = CallFlow {
-            args: Vec::new(),
-            result: self.value_flow(result),
-            spread: true,
-            exception: self.exception_flow(),
-            site: (self.module_id(), self.flow.dynamic_site.unwrap_or(span)),
-        };
-        self.flow
-            .calls
-            .entry(self.value_flow(callee))
-            .or_default()
-            .push(call);
         self.branch_if_exception(result);
     }
 
