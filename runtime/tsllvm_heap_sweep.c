@@ -19,6 +19,12 @@ static void heap_drop_slot(tsheap_slot slot) {
   case HEAP_CLASS:
     free(((tsclass *)heap_slot_base(slot))->fields);
     break;
+  case HEAP_BUFFER: {
+    tsbuffer *buffer = heap_slot_base(slot);
+    if (!buffer->external)
+      free(buffer->bytes);
+    break;
+  }
   case HEAP_COLLECTION: {
     tscollection *collection = heap_slot_base(slot);
     if (collection->kind <= COLLECTION_WEAK_SET)

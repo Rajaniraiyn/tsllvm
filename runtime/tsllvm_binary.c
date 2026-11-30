@@ -373,7 +373,7 @@ static tsv binary_box(tsobject *object, tsv proto, tsheapkind kind) {
 static tsv binary_wrap_buffer(tsv proto, uint8_t *bytes, uint64_t length,
                               uint64_t maximum, bool shared, bool variable,
                               bool external) {
-  tsbuffer *buffer = heap_alloc(sizeof *buffer);
+  tsbuffer *buffer = heap_alloc_layout(sizeof *buffer, HEAP_BUFFER);
   tsv value = binary_box(&buffer->object, proto, TSV_HEAP_BUFFER);
   buffer->bytes = bytes;
   buffer->length = length;
@@ -398,7 +398,7 @@ static tsv binary_new_buffer(tsv proto, uint64_t length, uint64_t maximum,
 static tsv binary_new_view(tsv proto, tsheapkind kind, tsv buffer,
                            uint64_t offset, uint64_t length,
                            tselement_type type) {
-  tsview *view = heap_alloc(sizeof *view);
+  tsview *view = heap_alloc_layout(sizeof *view, HEAP_VIEW);
   tsv value = binary_box(&view->object, proto, kind);
   view->buffer = buffer;
   view->offset = offset;

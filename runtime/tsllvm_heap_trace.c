@@ -3,7 +3,7 @@
 #include "tsllvm_heap_trace.h"
 
 enum { HEAP_MARKED = 0x80 };
-_Static_assert((unsigned)HEAP_COLLECTION_ITERATOR < HEAP_MARKED,
+_Static_assert((unsigned)HEAP_FOR_IN < HEAP_MARKED,
                "heap layout must fit the side byte");
 
 typedef struct {
@@ -42,6 +42,11 @@ static void heap_mark_boxed(tsheap_marker *marker, tsv value) {
 
 static void heap_mark_root(void *owner, void *context) {
   heap_mark_raw(context, owner);
+}
+
+static void heap_mark_external(tsheap_marker *marker, size_t bytes) {
+  size_t *total = &marker->stats.external_bytes;
+  *total = bytes > SIZE_MAX - *total ? SIZE_MAX : *total + bytes;
 }
 
 static void heap_mark_properties(tsheap_marker *marker, const tsobject *obj) {
@@ -111,6 +116,11 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   case HEAP_ARRAY: {
     const tsarray *array = base;
     heap_mark_properties(marker, &array->object);
+    heap_mark_external(marker, (size_t)array->capacity *
+                                   (array->rep == ELEMENT_I32 ? 4 : 8));
+    if (array->present)
+      heap_mark_external(marker, ((size_t)array->capacity + 63) / 64 *
+                                     sizeof *array->present);
     if (array->rep == ELEMENT_TAGGED)
       for (uint32_t i = 0; i < array->extent; ++i)
         if (dense_has(array, i))
@@ -159,6 +169,7 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_boxed(marker, class->predicted_prototype);
     heap_mark_raw(marker, class->predicted_layout);
     heap_mark_raw(marker, class->methods);
+    heap_mark_external(marker, class->field_capacity * sizeof *class->fields);
     for (size_t i = 0; i < class->field_count; ++i) {
       heap_mark_raw(marker, class->fields[i].key);
       heap_mark_boxed(marker, class->fields[i].initializer);
@@ -182,10 +193,35 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_raw(marker, iterator->source);
     break;
   }
+  case HEAP_BUFFER: {
+    const tsbuffer *buffer = base;
+    heap_mark_properties(marker, &buffer->object);
+    if (buffer->bytes && !buffer->external)
+      heap_mark_external(marker, buffer->length ? buffer->length : 1);
+    break;
+  }
+  case HEAP_VIEW: {
+    const tsview *view = base;
+    heap_mark_properties(marker, &view->object);
+    heap_mark_boxed(marker, view->buffer);
+    break;
+  }
+  case HEAP_FOR_IN: {
+    const tsforin *iterator = base;
+    heap_mark_boxed(marker, iterator->receiver);
+    heap_mark_raw(marker, iterator->keys);
+    if (iterator->keys)
+      for (uint32_t i = iterator->pos; i < iterator->count; ++i)
+        heap_mark_raw(marker, iterator->keys[i]);
+    break;
+  }
   }
 }
 
 static void heap_mark_closure(tsheap_marker *marker) {
+  // Inline caches refer to stable shape IDs even after their last receiver
+  // dies. The transition tree owns the descriptors and their keys.
+  heap_mark_raw(marker, empty_shape.transitions);
   heap_mark_collection_table(marker, &weak_kept, false);
   size_t scanned = 0;
   do {

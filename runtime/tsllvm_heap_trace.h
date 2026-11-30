@@ -6,6 +6,7 @@
 
 typedef struct {
   size_t live_bytes;
+  size_t external_bytes;
   size_t opaque_allocations;
   bool native_roots_complete;
 } tsheap_trace_stats;

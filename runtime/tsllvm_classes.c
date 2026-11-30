@@ -433,7 +433,8 @@ static tsv construct_body(tsv callee, tsv new_target, const tsv *args,
       uint32_t capacity = 8;
       while (capacity < slots)
         capacity *= 2;
-      properties->slots = heap_alloc(capacity * sizeof *properties->slots);
+      properties->slots =
+          heap_alloc_layout(capacity * sizeof *properties->slots, HEAP_LEAF);
       properties->capacity = capacity;
     }
   }

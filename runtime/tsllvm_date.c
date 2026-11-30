@@ -318,7 +318,7 @@ static tsv date_construct(tsv self, tsv receiver, const tsv *args, uint64_t n,
     if (prototype == TSV_EXCEPTION)
       return prototype;
   }
-  tsdate *date = heap_alloc(sizeof *date);
+  tsdate *date = heap_alloc_layout(sizeof *date, HEAP_OBJECT);
   *date = (tsdate){.object = {.header = {0, 0, TSV_HEAP_DATE},
                               .properties = {.prototype = prototype}},
                    .value = date_clip(time)};

@@ -251,16 +251,16 @@ static void reserve_slots(tsproperties *p) {
   if (p->capacity > UINT32_MAX / 2)
     fatal("too many object properties");
   uint32_t cap = p->capacity * 2;
-  uint64_t *slots = heap_alloc(cap * sizeof *slots);
+  uint64_t *slots = heap_alloc_layout(cap * sizeof *slots, HEAP_LEAF);
   if (p->count)
     memcpy(slots, p->slots, p->count * sizeof *slots);
   p->slots = slots;
   if (p->dictionary) {
-    tsproperty *fields = heap_alloc(cap * sizeof *fields);
+    tsproperty *fields = heap_alloc_layout(cap * sizeof *fields, HEAP_LEAF);
     memcpy(fields, p->dictionary, p->count * sizeof *fields);
     p->dictionary = fields;
-    p->dictionary_indices =
-        heap_alloc((size_t)cap * 2 * sizeof *p->dictionary_indices);
+    p->dictionary_indices = heap_alloc_layout(
+        (size_t)cap * 2 * sizeof *p->dictionary_indices, HEAP_LEAF);
   }
   p->capacity = cap;
   if (p->dictionary)
@@ -272,10 +272,11 @@ static void use_dictionary(tsobject *obj) {
   if (p->dictionary)
     return;
   const tsproperty *fields = fields_of(obj);
-  p->dictionary = heap_alloc(p->capacity * sizeof *p->dictionary);
+  p->dictionary =
+      heap_alloc_layout(p->capacity * sizeof *p->dictionary, HEAP_LEAF);
   memcpy(p->dictionary, fields, p->count * sizeof *fields);
-  p->dictionary_indices =
-      heap_alloc((size_t)p->capacity * 2 * sizeof *p->dictionary_indices);
+  p->dictionary_indices = heap_alloc_layout(
+      (size_t)p->capacity * 2 * sizeof *p->dictionary_indices, HEAP_LEAF);
   index_dictionary(p);
   obj->header.shape_id = DICTIONARY_SHAPE;
 }
@@ -1567,7 +1568,7 @@ typedef struct {
 } tsforinkey;
 
 tsforin *tsllvm_rt_for_in(tsv receiver) {
-  tsforin *iterator = heap_alloc(sizeof *iterator);
+  tsforin *iterator = heap_alloc_layout(sizeof *iterator, HEAP_FOR_IN);
   *iterator = (tsforin){.receiver = receiver};
   tsforinkey *seen = NULL;
   uint32_t count = 0, capacity = 0;
@@ -1604,7 +1605,8 @@ tsforin *tsllvm_rt_for_in(tsv receiver) {
   }
   iterator->failed = value == TSV_EXCEPTION;
   if (!iterator->failed && iterator->count) {
-    iterator->keys = heap_alloc(iterator->count * sizeof *iterator->keys);
+    iterator->keys =
+        heap_alloc_layout(iterator->count * sizeof *iterator->keys, HEAP_LEAF);
     for (uint32_t i = 0, out = 0; i < count; ++i)
       if (seen[i].candidate)
         iterator->keys[out++] = seen[i].key;

@@ -135,7 +135,7 @@ static define_result validate_and_apply_property_descriptor(
       pair.get = desc.get;
     if (desc.present & HAS_SET)
       pair.set = desc.set;
-    tsaccessor *storage = heap_alloc(sizeof *storage);
+    tsaccessor *storage = heap_alloc_layout(sizeof *storage, HEAP_ACCESSOR);
     *storage = pair;
     define(obj, key, (uintptr_t)storage, flags | ACCESSOR);
   } else if (old_flags & MAPPED) {
