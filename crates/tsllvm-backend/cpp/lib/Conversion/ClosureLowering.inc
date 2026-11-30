@@ -26,9 +26,11 @@ struct ClosureLowering : RtPattern<dyn::ClosureOp> {
     Value fn = rt.call(rw, loc, "tsllvm_rt_closure", rt.i64(),
                        {code, name, source, arity, ordinary, count});
     for (auto [i, capture] : llvm::enumerate(adaptor.getCaptures())) {
-      StringRef setter = isa<LLVM::LLVMPointerType>(capture.getType())
-                             ? "tsllvm_rt_capture_set_ref"
-                             : "tsllvm_rt_capture_set_value";
+      bool ref = isa<dyn::RefType>(op.getCaptures()[i].getType());
+      StringRef setter =
+          ref ? "tsllvm_rt_capture_set_ref" : "tsllvm_rt_capture_set_value";
+      if (!ref)
+        capture = nativeSlotBits(rw, loc, capture, rt);
       rt.call(rw, loc, setter, rt.voidTy(),
               {fn, rt.constI64(rw, loc, i), capture});
     }
@@ -45,9 +47,11 @@ struct CaptureLowering : RtPattern<dyn::CaptureOp> {
     bool ref = isa<dyn::RefType>(op.getResult().getType());
     StringRef getter =
         ref ? "tsllvm_rt_capture_ref" : "tsllvm_rt_capture_value";
-    rw.replaceOp(op, rt.call(rw, loc, getter, ref ? rt.ptr() : rt.i64(),
-                             {adaptor.getFunction(),
-                              rt.constI64(rw, loc, op.getIndex())}));
+    Value loaded =
+        rt.call(rw, loc, getter, ref ? rt.ptr() : rt.i64(),
+                {adaptor.getFunction(), rt.constI64(rw, loc, op.getIndex())});
+    Type type = getTypeConverter()->convertType(op.getResult().getType());
+    rw.replaceOp(op, fromNativeSlotBits(rw, loc, loaded, type));
     return success();
   }
 };

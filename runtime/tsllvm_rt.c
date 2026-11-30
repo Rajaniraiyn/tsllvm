@@ -287,8 +287,10 @@ RT_INLINE tsfunction *as_function(tsv v) {
   return (tsfunction *)(uintptr_t)v;
 }
 
+void *tsllvm_rt_cell_alloc(void) { return heap_alloc(sizeof(tsv)); }
+
 tsv *tsllvm_rt_cell(tsv initial) {
-  tsv *cell = heap_alloc(sizeof *cell);
+  tsv *cell = tsllvm_rt_cell_alloc();
   *cell = initial;
   return cell;
 }

@@ -1,10 +1,10 @@
-// Run after mem2reg and suspension splitting. Function signatures, aliased
-// storage and frame fields keep their existing ABI; only proven ordinary
-// values can enter native SSA.
+// Run after mem2reg and suspension splitting. The generic function ABI stays
+// boxed, and only proven ordinary values enter native SSA or typed storage.
 class ScalarBindings {
 public:
-  ScalarBindings(MLIRContext *ctx, const LoweringFacts &facts)
-      : builder(ctx), facts(facts) {}
+  ScalarBindings(MLIRContext *ctx, const LoweringFacts &facts,
+                 const NativeStorage &storage)
+      : builder(ctx), facts(facts), storage(storage) {}
 
   void rewrite(ModuleOp module) {
     module.walk([&](func::FuncOp fn) {
@@ -53,7 +53,9 @@ public:
 
     for (dyn::UnboxScalarOp unbox : pendingUnboxes) {
       if (Value value = native.lookup(unbox.getValue())) {
-        unbox.getResult().replaceAllUsesWith(value);
+        builder.setInsertionPoint(unbox);
+        unbox.getResult().replaceAllUsesWith(
+            convertScalar(value, unbox.getResult().getType()));
         unbox.erase();
       }
     }
@@ -114,16 +116,33 @@ private:
     return {};
   }
 
+  Value convertScalar(Value scalar, Type type) {
+    Type source = scalar.getType();
+    if (source == type)
+      return scalar;
+    if (source.isInteger(32) && type.isF64())
+      return arith::SIToFPOp::create(builder, scalar.getLoc(), type, scalar);
+    if (source.isF64() && type.isInteger(32))
+      return arith::FPToSIOp::create(builder, scalar.getLoc(), type, scalar);
+    llvm_unreachable("incompatible scalar representations");
+  }
+
   Value unbox(Value value, Type type) {
     if (Value scalar = native.lookup(value))
-      return scalar;
+      return convertScalar(scalar, type);
     OpBuilder::InsertionGuard guard(builder);
     Operation *op = value.getDefiningOp();
     if (auto number = dyn_cast_or_null<dyn::NumberOp>(op);
-        number && type.isF64()) {
+        number && (type.isF64() || type.isInteger(32))) {
       builder.setInsertionPoint(number);
-      Value scalar = arith::ConstantOp::create(builder, number.getLoc(),
-                                               number.getValueAttr());
+      Value scalar;
+      if (type.isInteger(32))
+        scalar = arith::ConstantIntOp::create(
+            builder, number.getLoc(),
+            *exactInt32(number.getValueAttr().getValueAsDouble()), 32);
+      else
+        scalar = arith::ConstantOp::create(builder, number.getLoc(),
+                                           number.getValueAttr());
       native.insert({value, scalar});
       constants.push_back(op);
       return scalar;
@@ -189,6 +208,42 @@ private:
   void rewriteOperation(Operation *op) {
     builder.setInsertionPoint(op);
     Location loc = op->getLoc();
+    if (Type type = storage.get(op)) {
+      if (auto cell = dyn_cast<dyn::CellOp>(op)) {
+        Value initial = unbox(cell.getInitial(), type);
+        replace(op, dyn::NativeCellOp::create(
+                        builder, loc, cell.getRef().getType(), initial));
+      } else if (auto store = dyn_cast<dyn::StoreOp>(op)) {
+        dyn::NativeStoreOp::create(builder, loc, unbox(store.getValue(), type),
+                                   store.getRef());
+        obsolete.push_back(op);
+      } else if (auto load = dyn_cast<dyn::LoadOp>(op)) {
+        replaceScalar(
+            op, dyn::NativeLoadOp::create(builder, loc, type, load.getRef()));
+      } else if (auto restore = dyn_cast<dyn::FrameRestoreOp>(op)) {
+        replaceScalar(op, dyn::FrameRestoreOp::create(
+                              builder, loc, type, restore.getFrame(),
+                              restore.getSlotAttr(), restore.getEntryAttr()));
+      } else {
+        auto read = cast<dyn::CaptureOp>(op);
+        replaceScalar(op, dyn::CaptureOp::create(
+                              builder, loc, type, read.getFunction(),
+                              read.getIndexAttr(), read.getEnvironmentAttr()));
+      }
+      return;
+    }
+    if (auto closure = dyn_cast<dyn::ClosureOp>(op)) {
+      for (OpOperand &capture : closure->getOpOperands())
+        if (Type type = storage.get(capture))
+          capture.set(unbox(capture.get(), type));
+      return;
+    }
+    if (auto save = dyn_cast<dyn::FrameSaveOp>(op)) {
+      OpOperand &value = save->getOpOperand(1);
+      if (Type type = storage.get(value))
+        value.set(unbox(value.get(), type));
+      return;
+    }
     if (auto check = dyn_cast<dyn::CheckInitOp>(op)) {
       if (facts.get(check.getValue()).isOrdinary())
         replace(op, check.getValue());
@@ -282,6 +337,7 @@ private:
 
   OpBuilder builder;
   const LoweringFacts &facts;
+  const NativeStorage &storage;
   llvm::MapVector<Value, Value> native;
   llvm::DenseSet<Value> finite;
   SmallVector<std::pair<BlockArgument, dyn::UnboxScalarOp>> arguments;

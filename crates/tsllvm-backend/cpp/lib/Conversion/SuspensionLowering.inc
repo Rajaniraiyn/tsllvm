@@ -30,13 +30,7 @@ struct FrameSaveLowering : RtPattern<dyn::FrameSaveOp> {
   LogicalResult matchAndRewrite(dyn::FrameSaveOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    Value bits = adaptor.getValue();
-    if (isa<LLVM::LLVMPointerType>(bits.getType()))
-      bits = LLVM::PtrToIntOp::create(rw, loc, rt.i64(), bits);
-    else if (bits.getType().isF64())
-      bits = LLVM::BitcastOp::create(rw, loc, rt.i64(), bits);
-    else if (bits.getType() != rt.i64())
-      bits = LLVM::ZExtOp::create(rw, loc, rt.i64(), bits);
+    Value bits = nativeSlotBits(rw, loc, adaptor.getValue(), rt);
     rt.call(rw, loc, "tsllvm_rt_frame_store", rt.voidTy(),
             {adaptor.getFrame(), rt.constI64(rw, loc, op.getSlot()), bits});
     rw.eraseOp(op);
@@ -54,13 +48,7 @@ struct FrameRestoreLowering : RtPattern<dyn::FrameRestoreOp> {
     Value bits =
         rt.call(rw, loc, "tsllvm_rt_frame_load", rt.i64(),
                 {adaptor.getFrame(), rt.constI64(rw, loc, op.getSlot())});
-    if (isa<LLVM::LLVMPointerType>(type))
-      bits = LLVM::IntToPtrOp::create(rw, loc, type, bits);
-    else if (type.isF64())
-      bits = LLVM::BitcastOp::create(rw, loc, type, bits);
-    else if (type != rt.i64())
-      bits = LLVM::TruncOp::create(rw, loc, type, bits);
-    rw.replaceOp(op, bits);
+    rw.replaceOp(op, fromNativeSlotBits(rw, loc, bits, type));
     return success();
   }
 };

@@ -1,7 +1,7 @@
 #ifndef TSLLVM_DIALECT_DYN_DYNCLOSUREOPS_TD
 #define TSLLVM_DIALECT_DYN_DYNCLOSUREOPS_TD
 
-def Dyn_CaptureType : AnyTypeOf<[Dyn_ValueType, Dyn_RefType]>;
+def Dyn_CaptureType : AnyTypeOf<[Dyn_ValueType, Dyn_RefType, Dyn_ScalarType]>;
 
 def Dyn_CellOp : Dyn_Op<"cell"> {
   let summary = "Allocate and initialize an escaping binding cell";

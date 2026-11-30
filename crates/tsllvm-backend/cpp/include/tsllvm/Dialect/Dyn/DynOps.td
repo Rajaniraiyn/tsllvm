@@ -215,6 +215,8 @@ def Dyn_ReportExceptionOp : Dyn_Op<"report_exception", [Terminator, MemoryEffect
   let assemblyFormat = "attr-dict";
 }
 
+include "tsllvm/Dialect/Dyn/DynScalarOps.td"
+include "tsllvm/Dialect/Dyn/DynNativeStorageOps.td"
 include "tsllvm/Dialect/Dyn/DynClosureOps.td"
 include "tsllvm/Dialect/Dyn/DynObjectOps.td"
 include "tsllvm/Dialect/Dyn/DynClassOps.td"
@@ -224,7 +226,6 @@ include "tsllvm/Dialect/Dyn/DynIteratorOps.td"
 include "tsllvm/Dialect/Dyn/DynSuspensionOps.td"
 include "tsllvm/Dialect/Dyn/DynAsyncOps.td"
 include "tsllvm/Dialect/Dyn/DynGuardOps.td"
-include "tsllvm/Dialect/Dyn/DynScalarOps.td"
 include "tsllvm/Dialect/Dyn/DynIntrinsicOps.td"
 include "tsllvm/Dialect/Dyn/DynRegExpOps.td"
 include "tsllvm/Dialect/Dyn/DynBigIntOps.td"
