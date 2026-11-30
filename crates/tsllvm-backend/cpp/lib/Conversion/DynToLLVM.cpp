@@ -639,20 +639,20 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::IntrinsicValueOp>,
                  IntrinsicLowering<dyn::IntrinsicCallOp>,
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
-    patterns
-        .add<IntlCanonicalizeLocalesLowering, IntlCanonicalizerValueLowering,
-             IntlNumberEnUSLowering, IntlResolveLocaleLowering,
-             IntlNumberAtLocaleLowering, IntlCollatorEnUSLowering,
-             IntlCollatorAtLocaleLowering, IntlDatePrepareLowering,
-             IntlDateAtLocaleLowering, IntlDateZoneLowering,
-             IntlDateEnUSLowering, IntlDateMethodEnUSLowering,
-             IntlDateMethodAtLocaleLowering, IntlPluralEnUSLowering,
-             IntlRelativeEnUSLowering, IntlLocaleToStringLowering,
-             IntlLocalePropertyLowering, IntlSegmentOptionsLowering,
-             IntlToStringLowering, IntlSegmentContainingLowering,
-             IntlListOptionsLowering, IntlListEnUSLowering,
-             IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(converter,
-                                                                      ctx, rt);
+    patterns.add<IntlCanonicalizeLocalesLowering,
+                 IntlCanonicalizerValueLowering, IntlNumberEnUSLowering,
+                 IntlResolveLocaleLowering, IntlSupportedLocalesLowering,
+                 IntlNumberAtLocaleLowering, IntlCollatorEnUSLowering,
+                 IntlCollatorAtLocaleLowering, IntlDatePrepareLowering,
+                 IntlDateAtLocaleLowering, IntlDateZoneLowering,
+                 IntlDateEnUSLowering, IntlDateMethodEnUSLowering,
+                 IntlDateMethodAtLocaleLowering, IntlPluralEnUSLowering,
+                 IntlRelativeEnUSLowering, IntlLocaleToStringLowering,
+                 IntlLocalePropertyLowering, IntlSegmentOptionsLowering,
+                 IntlToStringLowering, IntlSegmentContainingLowering,
+                 IntlListOptionsLowering, IntlListEnUSLowering,
+                 IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(
+        converter, ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))

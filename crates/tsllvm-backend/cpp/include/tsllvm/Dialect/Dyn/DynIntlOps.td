@@ -25,6 +25,14 @@ def Dyn_IntlResolveLocaleOp : Dyn_Op<"intl.resolve_locale"> {
   let assemblyFormat = "$locales `,` $service attr-dict";
 }
 
+def Dyn_IntlSupportedLocalesOp : Dyn_Op<"intl.supported_locales"> {
+  let summary = "Return canonical locales supported by the native service profile";
+  let arguments = (ins Dyn_ValueType:$locales, Dyn_ValueType:$options,
+                       StrAttr:$service);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$locales `,` $options `,` $service attr-dict";
+}
+
 def Dyn_IntlNumberAtLocaleOp : Dyn_Op<"intl.number_at_locale"> {
   let summary = "Format a mathematical value using a resolved native locale";
   let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$value);

@@ -59,29 +59,73 @@ struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
   }
 };
 
+struct IntlLocaleService {
+  llvm::StringRef profile;
+  const char *resolve;
+  const char *supports;
+  const char *method;
+};
+
+static const IntlLocaleService *intl_locale_service(llvm::StringRef profile) {
+  static constexpr IntlLocaleService services[] = {
+      {"number", "tsllvm_icu_resolve_number_locale",
+       "tsllvm_icu_number_supports_locale",
+       "Intl.NumberFormat.supportedLocalesOf"},
+      {"collator", "tsllvm_icu_resolve_collator_locale",
+       "tsllvm_icu_collator_supports_locale",
+       "Intl.Collator.supportedLocalesOf"},
+      {"date", "tsllvm_icu_resolve_date_locale",
+       "tsllvm_icu_date_supports_locale",
+       "Intl.DateTimeFormat.supportedLocalesOf"},
+  };
+  for (const auto &service : services)
+    if (service.profile == profile)
+      return &service;
+  return nullptr;
+}
+
 struct IntlResolveLocaleLowering : RtPattern<dyn::IntlResolveLocaleOp> {
   using RtPattern::RtPattern;
 
   LogicalResult matchAndRewrite(dyn::IntlResolveLocaleOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
+    const auto *service = intl_locale_service(op.getService());
+    if (!service)
+      return rw.notifyMatchFailure(op, "unknown Intl locale resolver");
     auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
                                    rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
-    const char *service = nullptr;
-    if (op.getService() == "number")
-      service = "tsllvm_icu_resolve_number_locale";
-    else if (op.getService() == "collator")
-      service = "tsllvm_icu_resolve_collator_locale";
-    else if (op.getService() == "date")
-      service = "tsllvm_icu_resolve_date_locale";
-    else
-      return rw.notifyMatchFailure(op, "unknown Intl locale resolver");
-    auto resolve = rt.declare(rw, service, rt.ptr(), {rt.ptr(), rt.i64()});
+    auto resolve =
+        rt.declare(rw, service->resolve, rt.ptr(), {rt.ptr(), rt.i64()});
     Value canonicalizer =
         LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
     rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_resolve_locale",
                              rt.i64(),
                              {canonicalizer, resolver, adaptor.getLocales()}));
+    return success();
+  }
+};
+
+struct IntlSupportedLocalesLowering : RtPattern<dyn::IntlSupportedLocalesOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlSupportedLocalesOp op,
+                                OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    const auto *service = intl_locale_service(op.getService());
+    if (!service)
+      return rw.notifyMatchFailure(op, "unknown Intl locale profile");
+    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
+                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto supports = rt.declare(rw, service->supports, rt.i32(), {rt.ptr()});
+    Value canonicalizer =
+        LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), supports);
+    Value method = rt.bytesPtr(rw, op.getLoc(), service->method);
+    rw.replaceOp(op, rt.call(rw, op.getLoc(),
+                             "tsllvm_rt_intl_supported_locales", rt.i64(),
+                             {canonicalizer, provider, method,
+                              adaptor.getLocales(), adaptor.getOptions()}));
     return success();
   }
 };

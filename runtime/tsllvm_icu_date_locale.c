@@ -17,6 +17,11 @@ static void read_locale_profile(void) {
   tsllvm_icu_load_locale_profile(&profile, tsllvm_icu_date_locale_profile);
 }
 
+int32_t tsllvm_icu_date_supports_locale(const char *tag) {
+  pthread_once(&locale_profile_once, read_locale_profile);
+  return tsllvm_icu_profile_supports(&profile, tag);
+}
+
 static void calendar_keyword(char locale[ULOC_FULLNAME_CAPACITY],
                              const char *type, UErrorCode *status) {
   if (!*type)

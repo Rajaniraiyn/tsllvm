@@ -261,6 +261,13 @@ the locale list.
 
 ## Direct default DateTimeFormat and Collator expressions
 
+Direct `supportedLocalesOf` calls for NumberFormat, DateTimeFormat and
+Collator query the same advertised locale profiles as their constructors.
+Canonicalize and deduplicate the request list before reading the
+`localeMatcher` option. Keep each accepted canonical request intact,
+including extensions, and omit the default fallback. The pinned Node
+build uses the same prefix lookup for both accepted matcher names.
+
 An optionless DateTimeFormat selects from the advertised date-service
 locale profile. Use the shared lookup and numbering-system validation and
 check the calendar extension against ICU's calendar enumeration. Use the
