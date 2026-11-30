@@ -90,6 +90,19 @@ pub struct Outputs<'a> {
     pub object: Option<&'a Path>,
 }
 
+/// Elapsed nanoseconds for the backend phases reached by one compilation.
+#[derive(Default)]
+#[repr(C)]
+pub struct PhaseTimings {
+    pub mlir_parse: u64,
+    pub mlir_passes: u64,
+    pub runtime_load: u64,
+    pub llvm_translate: u64,
+    pub runtime_link: u64,
+    pub llvm_opt: u64,
+    pub codegen: u64,
+}
+
 // Match TsllvmCompileOptionsV1 in cpp/BackendOptions.h.
 #[repr(C)]
 struct CompileOptionsV1 {
@@ -118,6 +131,7 @@ unsafe extern "C" {
         runtime: *const c_char,
         runtime_len: usize,
         options: *const CompileOptionsV1,
+        timings: *mut PhaseTimings,
         error: *mut *mut c_char,
     ) -> c_int;
     fn tsllvm_free(p: *mut c_char);
@@ -148,6 +162,16 @@ pub fn compile(
     runtime: &[u8],
     opts: &CompileOptions,
     outputs: Outputs<'_>,
+) -> Result<(), String> {
+    compile_timed(mlir, runtime, opts, outputs, None)
+}
+
+pub fn compile_timed(
+    mlir: &str,
+    runtime: &[u8],
+    opts: &CompileOptions,
+    outputs: Outputs<'_>,
+    timings: Option<&mut PhaseTimings>,
 ) -> Result<(), String> {
     let [
         pipeline,
@@ -232,6 +256,7 @@ pub fn compile(
             runtime.as_ptr().cast(),
             runtime.len(),
             &options,
+            timings.map_or(std::ptr::null_mut(), std::ptr::from_mut),
             &mut error,
         )
     };

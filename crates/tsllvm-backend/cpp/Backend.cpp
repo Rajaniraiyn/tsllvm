@@ -66,6 +66,7 @@
 #include "llvm/Transforms/Utils/Cloning.h"
 
 #include <array>
+#include <chrono>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -78,6 +79,31 @@ namespace {
 
 #include "IntrinsicABI.inc"
 #include "ProgramReachability.inc"
+
+class PhaseTimer {
+  using Clock = std::chrono::steady_clock;
+  uint64_t *elapsed = nullptr;
+  Clock::time_point start;
+
+public:
+  void begin(uint64_t *field) {
+    finish();
+    elapsed = field;
+    if (elapsed)
+      start = Clock::now();
+  }
+
+  void finish() {
+    if (elapsed) {
+      *elapsed += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                      Clock::now() - start)
+                      .count();
+      elapsed = nullptr;
+    }
+  }
+
+  ~PhaseTimer() { finish(); }
+};
 
 int fail(char **error, llvm::StringRef msg) {
   if (error) {
@@ -328,12 +354,14 @@ extern "C" void tsllvm_free(char *p) { std::free(p); }
 extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
                               const TsllvmCompileOptionsV1 *options,
-                              char **error) {
+                              TsllvmPhaseTimings *timings, char **error) {
   if (!options || options->version != 1 || options->optLevel > 5)
     return fail(error, "invalid backend options version or optimization level");
   const auto &opts = *options;
   static std::mutex mutex;
   std::lock_guard lock(mutex);
+  PhaseTimer timer;
+  timer.begin(timings ? &timings->mlirParse : nullptr);
   if (auto msg = configureBackend(opts); !msg.empty())
     return fail(error, msg);
 
@@ -358,6 +386,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (!module)
     return fail(error, "invalid MLIR from the front end:\n" + diags);
 
+  timer.finish();
   const bool emitsLLVM =
       opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
   unsigned linkFeatures = TSLLVM_LINK_ALL;
@@ -376,6 +405,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   std::unique_ptr<llvm::Module> mod;
   std::unique_ptr<llvm::TargetMachine> tm;
   if (emitsLLVM) {
+    timer.begin(timings ? &timings->runtimeLoad : nullptr);
     auto buffer = llvm::MemoryBuffer::getMemBuffer(
         llvm::StringRef(runtimeBitcode, runtimeLen), "tsllvm_rt.bc",
         /*RequiresNullTerminator=*/false);
@@ -415,6 +445,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                   "input MLIR target attributes disagree with the runtime");
   }
 
+  timer.begin(timings ? &timings->mlirPasses : nullptr);
   {
     mlir::PassManager pm(&ctx);
     if (opts.pipeline) {
@@ -473,10 +504,12 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     if (!msg.empty())
       return fail(error, msg);
   }
+  timer.finish();
   if (!emitsLLVM)
     return 0;
 
   stage(opts, "translate LLVM IR and link runtime bitcode");
+  timer.begin(timings ? &timings->llvmTranslate : nullptr);
   auto program = mlir::translateModuleToLLVMIR(*module, llctx, "program");
   if (!program)
     return fail(error, "translation to LLVM IR failed:\n" + diags);
@@ -496,6 +529,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
         fn.addFnAttr("target-features", opts.features);
     }
   }
+  timer.begin(timings ? &timings->runtimeLink : nullptr);
   if (llvm::Linker::linkModules(*mod, std::move(program)))
     return fail(error, "linking the runtime failed");
   if (opts.flags & TsllvmFlushNativeStdio) {
@@ -533,6 +567,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (llvm::verifyModule(*mod, &verifyStream))
     return fail(error, "invalid LLVM IR:\n" + verify);
 
+  timer.begin(timings ? &timings->llvmOpt : nullptr);
   stage(opts, "optimize LLVM IR");
   bool previousTiming = llvm::TimePassesIsEnabled;
   if (opts.flags & TsllvmTimePasses)
@@ -543,6 +578,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     llvm::TimePassesIsEnabled = previousTiming;
   });
   optimize(*mod, *tm, opts);
+  timer.begin(timings ? &timings->codegen : nullptr);
 
   if (opts.llvmIR) {
     stage(opts, "emit LLVM IR");
@@ -578,5 +614,6 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     if (!msg.empty())
       return fail(error, msg);
   }
+  timer.finish();
   return 0;
 }

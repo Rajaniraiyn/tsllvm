@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
-use tsllvm::driver::{BuildOptions, Emit, Kind, build};
+use tsllvm::driver::{BuildOptions, BuildTimings, Emit, Kind, build_timed};
 use tsllvm_backend::OptLevel;
 
 const HELP: &str = "\
@@ -28,6 +28,7 @@ usage: tsllvm build <file> [options]
   --gc-sections         Enable function/data sections and linker GC
   --strip               Strip symbols from the executable
   --keep-temps <dir>    Save intermediates in a private subdirectory of <dir>
+  --time-phases         Emit one JSON timing record (nanoseconds) on stderr
   --time-passes         Report MLIR and LLVM pass timings
   --print=passes        Print the selected MLIR and LLVM pass pipelines
   -v                    Print build stages and tool invocations
@@ -47,11 +48,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(invocation) => invocation,
         Err(e) => return super::usage_error(&e, HELP),
     };
-    report(build(
-        &invocation.input,
-        invocation.output.as_deref(),
-        &invocation.opts,
-    ))
+    report(invocation.build(invocation.output.as_deref()))
 }
 
 pub fn run_program(args: &[String]) -> ExitCode {
@@ -72,7 +69,7 @@ pub fn run_program(args: &[String]) -> ExitCode {
     } else {
         "program"
     });
-    if let Err(e) = build(&invocation.input, Some(&exe), &invocation.opts) {
+    if let Err(e) = invocation.build(Some(&exe)) {
         return report(Err(e));
     }
     match std::process::Command::new(&exe)
@@ -108,6 +105,36 @@ struct Invocation<'a> {
     output: Option<PathBuf>,
     opts: BuildOptions,
     program_args: &'a [String],
+    time_phases: bool,
+}
+
+impl Invocation<'_> {
+    fn build(&self, output: Option<&std::path::Path>) -> Result<(), tsllvm::driver::BuildError> {
+        let mut timings = BuildTimings::default();
+        let result = build_timed(
+            &self.input,
+            output,
+            &self.opts,
+            self.time_phases.then_some(&mut timings),
+        );
+        if self.time_phases {
+            let b = timings.backend;
+            let record = serde_json::json!({
+                "frontend": timings.frontend,
+                "mlir_parse": b.mlir_parse,
+                "mlir_passes": b.mlir_passes,
+                "runtime_prepare": timings.runtime_prepare,
+                "runtime_load": b.runtime_load,
+                "llvm_translate": b.llvm_translate,
+                "runtime_link": b.runtime_link,
+                "llvm_opt": b.llvm_opt,
+                "codegen": b.codegen,
+                "system_link": timings.system_link,
+            });
+            eprintln!("tsllvm-time-ns: {record}");
+        }
+        result
+    }
 }
 
 // Short options can have a joined value, while long and -X options accept
@@ -127,6 +154,7 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
     let mut input = None;
     let mut output = None;
     let mut opts = BuildOptions::default();
+    let mut time_phases = false;
     let mut iter = args.iter().enumerate();
     let mut program_args = &args[args.len()..];
     let mut positional = false;
@@ -217,6 +245,7 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
                 }
                 opts.codegen.print_passes = true;
             }
+            "--time-phases" if attached.is_none() => time_phases = true,
             "--time-passes" if attached.is_none() => opts.codegen.time_passes = true,
             "-v" if attached.is_none() => opts.codegen.verbose = true,
             "--static" if attached.is_none() => opts.link.static_link = true,
@@ -232,6 +261,7 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
         output,
         opts,
         program_args,
+        time_phases,
     })
 }
 

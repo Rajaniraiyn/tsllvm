@@ -188,9 +188,34 @@ impl From<String> for BuildError {
     }
 }
 
+#[derive(Default)]
+pub struct BuildTimings {
+    pub frontend: u64,
+    pub runtime_prepare: u64,
+    pub backend: tsllvm_backend::PhaseTimings,
+    pub system_link: u64,
+}
+
+fn timed<T>(elapsed: Option<&mut u64>, f: impl FnOnce() -> T) -> T {
+    let Some(elapsed) = elapsed else { return f() };
+    let start = std::time::Instant::now();
+    let result = f();
+    *elapsed = start.elapsed().as_nanos() as u64;
+    result
+}
+
 /// Compile the requested artifacts. An explicit emit list controls which
 /// files are published. Object code for an executable is an intermediate.
 pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result<(), BuildError> {
+    build_timed(input, output, opts, None)
+}
+
+pub fn build_timed(
+    input: &Path,
+    output: Option<&Path>,
+    opts: &BuildOptions,
+    mut timings: Option<&mut BuildTimings>,
+) -> Result<(), BuildError> {
     let default = [opts.kind.artifact()];
     let emit = if opts.emit.is_empty() {
         &default[..]
@@ -247,11 +272,13 @@ pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result
     if opts.codegen.verbose {
         eprintln!("tsllvm: compile {} to dyn MLIR", input.display());
     }
-    let mlir = if opts.script {
-        crate::compile_script_to_mlir(input, &source)
-    } else {
-        crate::compile_file_to_mlir(input, &source)
-    }
+    let mlir = timed(timings.as_deref_mut().map(|t| &mut t.frontend), || {
+        if opts.script {
+            crate::compile_script_to_mlir(input, &source)
+        } else {
+            crate::compile_file_to_mlir(input, &source)
+        }
+    })
     .map_err(|errs| BuildError {
         status: 1,
         message: if errs.is_empty() {
@@ -272,15 +299,18 @@ pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result
         // An MLIR-only build still requests a lowered artifact.
         let object = (last >= Emit::Obj).then(|| artifact(Emit::Obj));
         let runtime = if last >= Emit::LlvmIr {
-            runtime::bitcode(opts)
-                .map_err(|e| BuildError::failed("TSL2002", "runtime bitcode", e))?
+            timed(
+                timings.as_deref_mut().map(|t| &mut t.runtime_prepare),
+                || runtime::bitcode(opts),
+            )
+            .map_err(|e| BuildError::failed("TSL2002", "runtime bitcode", e))?
         } else {
             std::borrow::Cow::Borrowed(&[][..])
         };
         let mut codegen = opts.codegen.clone();
         codegen.target = Some(opts.target.as_deref().unwrap_or(RUNTIME_TARGET).into());
         codegen.flush_native_stdio |= !opts.link.inputs.is_empty();
-        tsllvm_backend::compile(
+        tsllvm_backend::compile_timed(
             &mlir,
             &runtime,
             &codegen,
@@ -291,12 +321,15 @@ pub fn build(input: &Path, output: Option<&Path>, opts: &BuildOptions) -> Result
                 assembly: assembly.as_deref(),
                 object: object.as_deref(),
             },
+            timings.as_deref_mut().map(|t| &mut t.backend),
         )
         .map_err(|e| BuildError::failed("TSL2003", "native code generation", e))?;
     }
     if last == Emit::Exe {
-        link(opts, &artifact(Emit::Obj), &artifact(Emit::Exe))
-            .map_err(|e| BuildError::failed("TSL2004", "link", e))?;
+        timed(timings.map(|t| &mut t.system_link), || {
+            link(opts, &artifact(Emit::Obj), &artifact(Emit::Exe))
+        })
+        .map_err(|e| BuildError::failed("TSL2004", "link", e))?;
     }
     for (kind, dest) in destinations {
         copy(&artifact(kind), &dest)?;

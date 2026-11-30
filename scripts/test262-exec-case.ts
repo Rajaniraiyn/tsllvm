@@ -39,6 +39,15 @@ function interrupted(out: Outcome, phase: string): Result | undefined {
   if (out.truncated) return { category: "fail", detail: `${phase} output exceeded the limit` };
 }
 
+/** Remove the driver record before interpreting a compiler diagnostic. */
+export function takeCompileTimings(out: Outcome): Record<string, number> | undefined {
+  const stderr = out.stderr.toString();
+  const match = /^tsllvm-time-ns: (\{[^\n]*\})\r?\n/m.exec(stderr);
+  if (!match) return;
+  out.stderr = Buffer.from(stderr.slice(0, match.index) + stderr.slice(match.index + match[0].length));
+  return JSON.parse(match[1]!);
+}
+
 export function compileResult(out: Outcome, meta: Meta): Result | undefined {
   const failed = interrupted(out, "compile");
   if (failed) return failed;

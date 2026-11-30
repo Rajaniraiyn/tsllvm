@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Outcome } from "./lib.ts";
-import { compileResult, programFor, runtimeResult } from "./test262-exec-case.ts";
+import { compileResult, programFor, runtimeResult, takeCompileTimings } from "./test262-exec-case.ts";
 import { summarize } from "./test262-exec-report.ts";
 import { parseMeta } from "./test262-meta.ts";
 import { variants } from "./test262-suite.ts";
@@ -57,12 +57,21 @@ test("reports count unsupported diagnostics by variant and directory", () => {
   assert.deepEqual(result, { category: "compile-unsupported", detail: "object literals" });
   assert.equal(compileResult(outcome(null, { stderr }), meta)?.category, "crash");
   const report = summarize([
-    { id: "language/foo.js:sloppy", ...result, compileMs: 12, opt: "-O0" },
+    { id: "language/foo.js:sloppy", ...result },
     { id: "language/foo.js:strict", ...result },
     { id: "built-ins/bar.js:sloppy", category: "pass" },
   ], [], "rev", "Shard 1/1");
   assert.equal(report.byDirectory.language!["compile-unsupported"], 2);
   assert.equal(report.totals.pass, 1);
   assert.deepEqual(report.unsupportedConstructs, [{ construct: "object literals", count: 2 }]);
-  assert.deepEqual(report.compileTimings, [{ id: "language/foo.js:sloppy", compileMs: 12, opt: "-O0" }]);
+});
+
+test("phase records leave compile classifications and diagnostics intact", () => {
+  const stderr = "Error: failed to lower\n";
+  const original = outcome(1, { stderr });
+  const timed = outcome(1, { stderr: 'tsllvm-time-ns: {"frontend":100,"llvm_opt":500}\n' + stderr });
+  assert.deepEqual(takeCompileTimings(timed), { frontend: 100, llvm_opt: 500 });
+  assert.deepEqual(timed, original);
+  const meta = parseMeta("");
+  assert.deepEqual(compileResult(timed, meta), compileResult(original, meta));
 });
