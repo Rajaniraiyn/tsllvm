@@ -154,6 +154,24 @@ impl FnGen<'_, '_, '_> {
             ))));
         }
         if operation == "dyn.intl.number_en_us"
+            && let [locale, Argument::ObjectExpression(options)] = call.arguments.as_slice()
+            && !iterators::has_spread(&call.arguments)
+        {
+            let Some(skeleton) = intl_number::number_skeleton(options) else {
+                return unsupported(call.span, &format!("{construct} options"));
+            };
+            let receiver = self.expr(&member.object)?;
+            let attributes = intl_number::skeleton_attribute(&skeleton);
+            let op = if super::intl::default_en_us(std::slice::from_ref(locale)) {
+                format!("{operation} {receiver}{attributes}")
+            } else {
+                let locales = self.call_arguments(&call.arguments[..1])?;
+                let resolved = self.resolve_number_locale(&locales[0]);
+                format!("dyn.intl.number_at_locale {resolved}, {receiver}{attributes}")
+            };
+            return Ok(Some(self.checked_object_op(op)));
+        }
+        if operation == "dyn.intl.number_en_us"
             && call.arguments.len() <= 1
             && !super::intl::default_en_us(&call.arguments)
             && !iterators::has_spread(&call.arguments)

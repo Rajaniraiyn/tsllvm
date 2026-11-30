@@ -35,7 +35,8 @@ def Dyn_IntlSupportedLocalesOp : Dyn_Op<"intl.supported_locales"> {
 
 def Dyn_IntlNumberAtLocaleOp : Dyn_Op<"intl.number_at_locale"> {
   let summary = "Format a mathematical value using a resolved native locale";
-  let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$value);
+  let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$value,
+                       OptionalAttr<StrAttr>:$skeleton);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$locale `,` $value attr-dict";
 }
