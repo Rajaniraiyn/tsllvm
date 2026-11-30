@@ -92,7 +92,7 @@ pub(super) fn link(cmd: &mut Command, opts: &BuildOptions, scratch: &Path) -> Re
 }
 
 pub(super) fn explain_link_error(error: String) -> String {
-    if error.contains("undefined reference") && error.contains("tsllvm_regexp_compile_native") {
+    if error.contains("undefined reference") && error.contains("tsllvm_regexp_compile_linked") {
         format!(
             "{error}\nDynamic RegExp needs {ARCHIVE} for the target. Run `mise run build` to stage the host archive or set {ARCHIVE_ENV} to the matching target archive."
         )

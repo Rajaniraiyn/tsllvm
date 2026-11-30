@@ -20,6 +20,7 @@
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
+#include "mlir/Pass/Pass.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Pass/PassRegistry.h"
 #include "mlir/Support/Timing.h"
@@ -65,6 +66,7 @@
 #include "llvm/Transforms/Scalar/SCCP.h"
 #include "llvm/Transforms/Scalar/SimplifyCFG.h"
 #include "llvm/Transforms/Utils/Cloning.h"
+#include "llvm/Transforms/Utils/ModuleUtils.h"
 
 #include <array>
 #include <chrono>
@@ -80,6 +82,7 @@ namespace {
 
 #include "IntrinsicABI.inc"
 #include "ProgramReachability.inc"
+#include "RegExpReachability.inc"
 
 #include "IntlReachability.inc"
 
@@ -394,10 +397,13 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   const bool emitsLLVM =
       opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
   const bool separateRuntime = opts.flags & TsllvmSeparateRuntime;
+  const bool closedWorld =
+      !opts.pipeline &&
+      !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio));
+  bool regexpRequired = true;
   unsigned linkFeatures = TSLLVM_LINK_ALL;
   RealmBindings realmBindings = keepAllRealmBindings();
-  if (emitsLLVM && !separateRuntime && !opts.pipeline &&
-      !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio))) {
+  if (emitsLLVM && !separateRuntime && closedWorld) {
     if (opts.optLevel)
       linkFeatures = programLinkFeatures(*module);
     realmBindings = programRealmBindings(*module);
@@ -522,6 +528,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       pm.addPass(mlir::createMem2Reg());
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
+      if (emitsLLVM && closedWorld)
+        pm.addPass(std::make_unique<RegExpReachabilityPass>(regexpRequired));
       pm.addPass(
           tsllvm::createDynToLLVM(opts.flags & TsllvmJscEncoding,
                                   !(opts.flags & TsllvmDisableStableOwnData)));
@@ -601,6 +609,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     // The bitcode supplies the target ABI. The system linker resolves the
     // runtime declarations against the native object built for that ABI.
     mod = std::move(program);
+    if (regexpRequired)
+      retainRegExpCompiler(*mod);
   } else {
     stage(opts, "link runtime bitcode");
     if (llvm::Linker::linkModules(*mod, std::move(program)))
@@ -609,6 +619,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     if (!featureFlag || !featureFlag->getValueType()->isIntegerTy(32) ||
         !featureFlag->hasInitializer())
       return fail(error, "missing runtime link feature flags");
+    linkFeatures = regexpRequired ? linkFeatures | TSLLVM_LINK_REGEXP_COMPILER
+                                  : linkFeatures & ~TSLLVM_LINK_REGEXP_COMPILER;
     featureFlag->setInitializer(
         llvm::ConstantInt::get(featureFlag->getValueType(), linkFeatures));
     featureFlag->setConstant(true);

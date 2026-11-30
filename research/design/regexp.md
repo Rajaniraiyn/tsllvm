@@ -91,9 +91,15 @@ runtime exception boundary before publishing an object.
 
 Direct constructors, aliases, computed keys and String protocol fallbacks
 use the same linked compiler entry. The driver supplies a target-matched
-static frontend archive. Section pruning and runtime bitcode internalization
-remove the compiler when all references from the program are eliminated.
-Cross linking uses the target's libc and archive. Legacy RegExp statics and
+static archive containing the frontend and native emitter. After MLIR
+canonicalization, the reachability pass checks the observable realm roots
+and property paths. A closed program with only literal matchers and a
+restricted set of ordinary property paths can drop runtime compilation.
+Unknown property keys, exposed constructors, String protocols and open
+calls retain it. In the precompiled runtime build a weak entry allows the
+same program analysis to control archive extraction. In bitcode mode the
+analysis folds the shared runtime link capability before LLVM dead-code
+elimination. Cross linking uses the target's libc and archive. Legacy RegExp statics and
 syntax-level iterator consumers remain outside this work.
 
 ## Standalone backends

@@ -36,3 +36,9 @@ func.func @require_compiler() {
 // SHARED-DAG: arith.cmpi ult
 // SHARED: dyn.regexp.step "pop"
 // SHARED-NEXT: cf.switch
+
+// RUN: %tsllvm build %e2e/console/realm-console-link.js -O2 --emit=llvm-ir -o - | FileCheck %s --check-prefix=PRUNED --implicit-check-not=tsllvm_regexp_compile_linked
+// PRUNED: define {{.*}}@main(
+
+// RUN: %tsllvm build %e2e/regexp/regexp-computed.js -O2 --emit=llvm-ir -o - | FileCheck %s --check-prefix=RETAINED
+// RETAINED: call {{.*}}@tsllvm_regexp_compile_linked(

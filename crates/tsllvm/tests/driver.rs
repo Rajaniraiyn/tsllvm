@@ -559,15 +559,18 @@ fn standalone_regexp_archive_is_pruned_without_reachable_regexps() {
         "if (false) new RegExp(process.argv[2]); console.log(42);",
     )
     .unwrap();
-    for opt in ["-O0", "-O2"] {
-        checked(test.build(&[opt, "-o", "dead"]));
-        let symbols = test.tool("nm", &["dead"]).stdout;
-        assert!(
-            !String::from_utf8(symbols)
-                .unwrap()
-                .contains("tsllvm_regexp_compile_native")
-        );
-        assert_eq!(test.run("dead"), b"42\n");
+    let wrapped =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/console/realm-console-link.js");
+    for fixture in [test.input.clone(), wrapped] {
+        test.input = fixture;
+        for opt in ["-O0", "-O2"] {
+            checked(test.build(&[opt, "-o", "dead"]));
+            let symbols = test.tool("nm", &["dead"]).stdout;
+            let symbols = String::from_utf8(symbols).unwrap();
+            assert!(!symbols.contains("tsllvm_regexp_compile_native"));
+            assert!(!symbols.contains("tsllvm_regexp_emit_native"));
+            assert_eq!(test.run("dead"), test.oracle());
+        }
     }
 }
 

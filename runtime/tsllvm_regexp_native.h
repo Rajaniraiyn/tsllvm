@@ -75,4 +75,9 @@ int tsllvm_regexp_compile_native(const uint16_t *source, size_t length,
                                  size_t helper_count, tsllvm_rx_emitter *emit,
                                  tsllvm_regexp_jit_result *out);
 
+int tsllvm_regexp_compile_linked(const uint16_t *source, size_t length,
+                                 uint8_t flags, const uintptr_t *helpers,
+                                 size_t helper_count,
+                                 tsllvm_regexp_jit_result *out);
+
 #endif

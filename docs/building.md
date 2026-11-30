@@ -21,11 +21,12 @@ Set `TSLLVM_TEST_FULL_LTO=1` to run the same tests with whole-runtime bitcode
 linking at either optimization level.
 
 On x86-64 and AArch64 Linux, dynamic RegExp uses the same pattern frontend as
-AOT plus a small native backend in the C runtime. The executable linker
-uses `libtsllvm_regexp.a` from beside the compiler. The archive is a build
+AOT plus a small C native backend. The executable linker uses
+`libtsllvm_regexp.a` from beside the compiler. The archive is a build
 input. The produced executable can run independently of the compiler, LLVM
-and MLIR, including with `--static`. Linker reachability can discard the
-compiler when all calls to runtime pattern compilation are eliminated.
+and MLIR, including with `--static`. The compiler excludes the archive's
+parser and emitter when its reachability analysis can rule out runtime
+pattern compilation.
 
 `mise run build` and `mise run test:native` stage the host archive automatically.
 For a foreign target, build the archive using the matching Rust target and

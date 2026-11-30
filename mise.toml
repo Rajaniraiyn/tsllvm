@@ -29,7 +29,7 @@ run = "cargo rustc --profile ci --locked -p tsllvm-regexp --features native --cr
 
 [tasks."build:regexp:musl"]
 description = "Build the static RegExp pattern compiler archive for x86-64 musl"
-run = "cargo rustc --profile ci --locked -p tsllvm-regexp --features native --crate-type staticlib --target x86_64-unknown-linux-musl -- -C target-feature=-crt-static"
+run = "CC_x86_64_unknown_linux_musl=musl-gcc cargo rustc --profile ci --locked -p tsllvm-regexp --features native --crate-type staticlib --target x86_64-unknown-linux-musl -- -C target-feature=-crt-static"
 
 [tasks."bench:regexp:emitters"]
 description = "Compare direct and statically linked native-target LLVM RegExp emitters"
