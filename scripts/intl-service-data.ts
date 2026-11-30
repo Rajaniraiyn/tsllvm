@@ -158,7 +158,8 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
       const object = join(work, "icudt78.o");
       const profileServices = Object.keys(localeProfileServices) as LocaleProfileService[];
       const profiles = profileServices.filter((service) =>
-        selectedServices.includes(service === "list" ? "number" : service)
+        selectedServices.includes(service === "list" ? "number" : service) ||
+        (service === "date" && selectedServices.includes("number"))
       ).map((service) => ({
         service, full: locales === undefined,
         tags: locales ? [...locales].sort() : advertisedLocales(available, service),

@@ -32,7 +32,7 @@ pub(super) fn link(
     if requirements.intl_plural {
         names.push("Intl.PluralRules");
     }
-    if requirements.intl_relative {
+    if requirements.intl_relative || requirements.intl_relative_locale {
         names.push("Intl.RelativeTimeFormat");
     }
     if requirements.intl_list || requirements.intl_list_locale {
@@ -41,6 +41,7 @@ pub(super) fn link(
     if !number
         && (requirements.intl_plural
             || requirements.intl_relative
+            || requirements.intl_relative_locale
             || requirements.intl_list
             || requirements.intl_list_locale)
     {
@@ -89,6 +90,7 @@ pub(super) fn link(
             || requirements.intl_collator_locale
             || requirements.intl_date_locale
             || requirements.intl_list_locale
+            || requirements.intl_relative_locale
         {
             "all"
         } else {

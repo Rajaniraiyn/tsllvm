@@ -409,6 +409,13 @@ terms. The runtime preserves coercion order and validates the complete UTF-16
 unit string before dispatching to ICU.
 [Node RelativeTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-relative-time-format.cc)
 
+RelativeTimeFormat accepts runtime locale lists and options. Its data
+patterns still share the numeric package, but its advertised locales use
+the date profile table, which matches the pinned V8 constructor. The
+constructor reads localeMatcher and numberingSystem before resolution,
+and style and numeric before the format arguments. The compiler keeps
+the resolved locale and style flags as separate native values.
+
 Immediate en-US Segmenter `segment(input).containing(index)` uses ICU
 grapheme, word, or sentence boundaries and explicitly moves a trailing
 surrogate index to its code point's start. Constructor option reads precede

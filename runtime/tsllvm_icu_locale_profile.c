@@ -1,5 +1,6 @@
 #include "tsllvm_icu_locale_profile.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unicode/unumsys.h>
@@ -55,6 +56,56 @@ bool tsllvm_icu_valid_numbering_system(const char *name) {
   bool valid = U_SUCCESS(status) && system && !unumsys_isAlgorithmic(system);
   unumsys_close(system);
   return valid;
+}
+
+static void host_numbering_system(const char *locale, char system[9]) {
+  UErrorCode status = U_ZERO_ERROR;
+  int32_t length = uloc_getKeywordValue(locale, "numbers", system, 9, &status);
+  if (length == 0 && U_SUCCESS(status))
+    uloc_getKeywordValue(locale, "nu", system, 9, &status);
+  if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING)
+    system[0] = 0;
+}
+
+char *tsllvm_icu_resolve_numbering_locale(
+    const tsllvm_icu_locale_profile *profile, const char *const *requests,
+    size_t request_count, const char *numbering_option) {
+  tsllvm_intl_locale_match match;
+  if (!profile->locales || !profile->count ||
+      !tsllvm_intl_lookup(profile->locales, profile->count, requests,
+                          request_count, &match))
+    return NULL;
+  char requested[9] = {0};
+  char host[ULOC_FULLNAME_CAPACITY];
+  const char *base = match.locale;
+  if (base) {
+    size_t length;
+    const char *value = tsllvm_intl_lookup_keyword(&match, "nu", &length);
+    if (value && length >= 3 && length <= 8 && !memchr(value, '-', length))
+      memcpy(requested, value, length);
+  } else {
+    const char *locale = tsllvm_icu_host_locale(host);
+    host_numbering_system(locale, requested);
+    base = tsllvm_icu_profile_default(profile, host);
+  }
+  if (!base)
+    return NULL;
+  const char *system = NULL;
+  if (numbering_option && tsllvm_icu_valid_numbering_system(numbering_option))
+    system = numbering_option;
+  else if (tsllvm_icu_valid_numbering_system(requested))
+    system = requested;
+  size_t size = strlen(base) + 1;
+  if (system)
+    size += strlen("-u-nu-") + strlen(system);
+  char *result = malloc(size);
+  if (result) {
+    if (system)
+      snprintf(result, size, "%s-u-nu-%s", base, system);
+    else
+      memcpy(result, base, size);
+  }
+  return result;
 }
 
 int32_t tsllvm_icu_profile_supports(const tsllvm_icu_locale_profile *profile,
