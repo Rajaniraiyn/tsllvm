@@ -3,6 +3,10 @@ function stable(flag) {
   return () => () => value;
 }
 
+function parameter(value) {
+  return () => value;
+}
+
 function stableCatch() {
   let initialized = 1;
   return () => {
@@ -44,6 +48,7 @@ function repeated() {
 }
 
 console.log(stable(true)()(), stable(false)()());
+console.log(parameter("parameter")(), parameter(undefined)());
 stableCatch()();
 early();
 mutable();

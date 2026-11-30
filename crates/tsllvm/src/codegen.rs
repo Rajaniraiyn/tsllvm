@@ -304,7 +304,8 @@ impl Module<'_, '_> {
         if field_initializer {
             signature.push("%field_key: !dyn.value".into());
         }
-        signature.extend((0..arg_count).map(|i| format!("%arg{i}: !dyn.value")));
+        // Calls pass ordinary values after evaluating each argument's completion.
+        signature.extend((0..arg_count).map(|i| format!("%arg{i}: !dyn.value {{dyn.ordinary}}")));
         if info.takes_argument_vector(self.scoping) {
             signature.extend(["%args: !dyn.args".into(), "%argc: i64".into()]);
         }

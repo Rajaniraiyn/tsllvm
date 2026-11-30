@@ -516,6 +516,10 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       ScalarBindings(ctx, rt.bindingFacts).rewrite(module);
       Int32Loops(rt.bindingFacts).rewrite(module);
     }
+    module.walk([](func::FuncOp fn) {
+      for (unsigned i = 0; i < fn.getNumArguments(); ++i)
+        fn.removeArgAttr(i, OrdinaryArgumentAttr);
+    });
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
