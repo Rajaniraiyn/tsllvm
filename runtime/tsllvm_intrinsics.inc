@@ -43,7 +43,6 @@ static tsintrinsic intrinsics[INTRINSIC_COUNT] = {
 static tsv realm_global, realm_console;
 
 STATIC_STR(console_key, "console")
-STATIC_STR(global_this_key, "globalThis")
 STATIC_STR(native_source, "function () { [native code] }")
 
 int32_t tsllvm_rt_intrinsic_pristine(uint64_t id) {
@@ -252,12 +251,6 @@ tsv tsllvm_rt_realm_global(void) {
                             TSV_HEAP_OBJECT);
     define(as_object(global), console_key(), console, WRITABLE | CONFIGURABLE);
     watch_property(as_object(global), console_key(), &console_binding);
-    define(as_object(global), global_this_key(), global,
-           WRITABLE | CONFIGURABLE);
-    define(as_object(global), ascii("global"), global, DATA_PROPERTY);
-    define(as_object(global), ascii("undefined"), TSV_UNDEFINED, 0);
-    define(as_object(global), ascii("Infinity"), from_d(INFINITY), 0);
-    define(as_object(global), ascii("NaN"), from_d(NAN), 0);
 #define CONSOLE(js_name, method, args, effects, specialization)
 #define NAMESPACE(name)                                                        \
   const tswatchpoint *binding_##name = &namespace_binding_##name;              \
@@ -270,8 +263,8 @@ tsv tsllvm_rt_realm_global(void) {
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   const tswatchpoint *binding_##name __attribute__((unused)) =                 \
       &intrinsics[INTR_##name].slot;                                           \
-  tsv holder_##name __attribute__((unused)) = builtin_##name;                   \
-  intrinsics[INTR_##name].function = holder_##name;                           \
+  tsv holder_##name __attribute__((unused)) = builtin_##name;                  \
+  intrinsics[INTR_##name].function = holder_##name;                            \
   define(as_object(global), ascii(#name), builtin_##name,                      \
          WRITABLE | CONFIGURABLE);                                             \
   watch_property(as_object(global), ascii(#name),                              \
@@ -279,12 +272,17 @@ tsv tsllvm_rt_realm_global(void) {
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
+#define REALM_CONSTANT(name, entry) REALM_VALUE(name, entry, 0)
+#define ERROR_CONSTRUCTOR(name, kind)                                          \
+  REALM_VALUE(name, tsllvm_rt_error_constructor(kind), WRITABLE | CONFIGURABLE)
+#define REALM_VALUE(name, entry, flags)                                        \
+  define(as_object(global), ascii(#name), entry, flags);
 #define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
   do {                                                                         \
     tsstr *key = ascii(#name);                                                 \
     tsintrinsic *entry = &intrinsics[INTR_##owner##_##name];                   \
     entry->function = native(handler, #name, arity);                           \
-    entry->binding = binding_##owner;                               \
+    entry->binding = binding_##owner;                                          \
     define(as_object(holder_##owner), key, entry->function,                    \
            WRITABLE | CONFIGURABLE);                                           \
     watch_property(as_object(holder_##owner), key, &entry->slot);              \
@@ -296,17 +294,10 @@ tsv tsllvm_rt_realm_global(void) {
 #undef CONSTRUCTOR
 #undef METHOD
 #undef NAMESPACE
+#undef ERROR_CONSTRUCTOR
+#undef REALM_CONSTANT
+#undef REALM_VALUE
 #undef GLOBAL_METHOD
-    tsstr *parse_int = ascii("parseInt");
-    tsstr *parse_float = ascii("parseFloat");
-    define(as_object(global), parse_int,
-           get_property(builtin_Number, parse_int), WRITABLE | CONFIGURABLE);
-    define(as_object(global), parse_float,
-           get_property(builtin_Number, parse_float), WRITABLE | CONFIGURABLE);
-    define(as_object(global), ascii("Array"), tsllvm_rt_array_constructor(),
-           WRITABLE | CONFIGURABLE);
-    define(as_object(global), ascii("EvalError"),
-           tsllvm_rt_error_constructor(EVAL_ERROR), WRITABLE | CONFIGURABLE);
     install_math(global);
     realm_console = console;
     realm_global = global;

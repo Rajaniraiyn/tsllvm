@@ -225,11 +225,11 @@ NUMBER_TEST(integer, isfinite(x) && trunc(x) == x)
 NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #undef NUMBER_TEST
 
+#include "tsllvm_function_builtins.inc"
 #include "tsllvm_object_builtins.inc"
+#include "tsllvm_reflect.inc"
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
-#include "tsllvm_function_builtins.inc"
-#include "tsllvm_reflect.inc"
 
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 static tsv builtin_TypedArray, builtin_TypedArrayPrototype;
@@ -254,12 +254,12 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #undef CONSTRUCTOR
 #undef METHOD
 
-#include "tsllvm_regexp_protocol.inc"
 #include "tsllvm_collections.c"
 #include "tsllvm_date.c"
+#include "tsllvm_regexp_protocol.inc"
 
-#include "tsllvm_intrinsic_array_results.inc"
 #include "tsllvm_dynamic_code.inc"
+#include "tsllvm_intrinsic_array_results.inc"
 
 static tsv builtin_constructor(tscode call, tscode construct, const char *name,
                                uint64_t arity, tsv prototype) {
@@ -290,9 +290,6 @@ static void init_core_intrinsics(void) {
   init_collection_prototypes();
   builtin_RegExpStringIteratorPrototype =
       object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
-  define(as_object(builtin_RegExpStringIteratorPrototype),
-         well_known_toStringTag(), from_str(ascii("RegExp String Iterator")),
-         CONFIGURABLE);
   builtin_ArrayBufferPrototype = array_buffer_proto =
       object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_SharedArrayBufferPrototype = shared_buffer_proto =
@@ -301,15 +298,15 @@ static void init_core_intrinsics(void) {
       object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_TypedArrayPrototype = typed_array_proto =
       object_new(object_prototype, TSV_HEAP_OBJECT);
-  builtin_TypedArray = typed_array_constructor =
-      builtin_constructor(ta_abstract_call, ta_abstract_call, "TypedArray", 0,
-                          typed_array_proto);
+  builtin_TypedArray = typed_array_constructor = builtin_constructor(
+      ta_abstract_call, ta_abstract_call, "TypedArray", 0, typed_array_proto);
   builtin_Int8ArrayPrototype = binary_array_prototypes[BIN_INT8] =
       object_new(typed_array_proto, TSV_HEAP_OBJECT);
   builtin_Uint8ArrayPrototype = binary_array_prototypes[BIN_UINT8] =
       object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Uint8ClampedArrayPrototype = binary_array_prototypes[BIN_UINT8_CLAMPED] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
+  builtin_Uint8ClampedArrayPrototype =
+      binary_array_prototypes[BIN_UINT8_CLAMPED] =
+          object_new(typed_array_proto, TSV_HEAP_OBJECT);
   builtin_Int16ArrayPrototype = binary_array_prototypes[BIN_INT16] =
       object_new(typed_array_proto, TSV_HEAP_OBJECT);
   builtin_Uint16ArrayPrototype = binary_array_prototypes[BIN_UINT16] =
@@ -341,17 +338,30 @@ static void init_core_intrinsics(void) {
   define(as_object(builtin_##owner), ascii(#name),                             \
          get_property(builtin_##owner, ascii(#target)),                        \
          WRITABLE | CONFIGURABLE);
-#define SYMBOL_METHOD(owner, name, arity, handler, effects)                    \
+#define SYMBOL_METHOD(owner, name, arity, handler, effects, flags)             \
   define(as_object(builtin_##owner), well_known_##name(),                      \
-         native(handler, "[Symbol." #name "]", arity),                         \
+         native(handler, "[Symbol." #name "]", arity), flags);
+#define SYMBOL_ALIAS(owner, symbol, target)                                    \
+  define(as_object(builtin_##owner), well_known_##symbol(),                    \
+         get_property(builtin_##owner, ascii(#target)),                        \
          WRITABLE | CONFIGURABLE);
+#define INTRINSIC_TAG(owner, tag)                                              \
+  define(as_object(builtin_##owner), well_known_toStringTag(),                 \
+         from_str(ascii(tag)), CONFIGURABLE);
+#define NUMBER_CONSTANT(name, value)                                           \
+  define(as_object(builtin_Number), ascii(#name), from_d(value), 0);
 #define GETTER(owner, name, handler, effects)                                  \
   builtin_getter(builtin_##owner, ascii(#name), handler, "get " #name);
 #define SYMBOL_GETTER(owner, name, handler, effects)                           \
   builtin_getter(builtin_##owner, well_known_##name(), handler,                \
                  "get [Symbol." #name "]");
-#define WELL_KNOWN(name)
+#define WELL_KNOWN(name)                                                       \
+  define(as_object(builtin_Symbol), ascii(#name),                              \
+         from_key(well_known_##name()), 0);
 #include "tsllvm_intrinsics.def"
+#undef NUMBER_CONSTANT
+#undef INTRINSIC_TAG
+#undef SYMBOL_ALIAS
 #undef SYMBOL_GETTER
 #undef GETTER
 #undef SYMBOL_METHOD
@@ -360,11 +370,7 @@ static void init_core_intrinsics(void) {
 #undef CONSOLE
 #undef CONSTRUCTOR
 #undef METHOD
-  // Date.prototype has a non-writable @@toPrimitive method.
-  tsstr *date_primitive = well_known_toPrimitive();
-  define(as_object(builtin_DatePrototype), date_primitive,
-         get_property(builtin_DatePrototype, date_primitive), CONFIGURABLE);
-  install_collection_symbols();
+  watch_collection_iterators();
   binary_buffer_constructors[false] = builtin_ArrayBuffer;
   binary_buffer_constructors[true] = builtin_SharedArrayBuffer;
   binary_array_constructors[BIN_INT8] = builtin_Int8Array;
@@ -388,24 +394,9 @@ static void init_core_intrinsics(void) {
     define(as_object(ctor), size, bytes, 0);
     define(as_object(binary_array_prototypes[i]), size, bytes, 0);
   }
-  define(as_object(array_buffer_proto), well_known_toStringTag(),
-         from_str(ascii("ArrayBuffer")), CONFIGURABLE);
-  define(as_object(shared_buffer_proto), well_known_toStringTag(),
-         from_str(ascii("SharedArrayBuffer")), CONFIGURABLE);
-  define(as_object(data_view_proto), well_known_toStringTag(),
-         from_str(ascii("DataView")), CONFIGURABLE);
-  define(as_object(typed_array_proto), well_known_iterator(),
-         get_property(typed_array_proto, ascii("values")), WRITABLE | CONFIGURABLE);
   define(as_object(typed_array_proto), key_tostring(),
          (uintptr_t)&array_intrinsics[ARRAY_INTR_toString].method,
          WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
-  define_number_constants(builtin_Number);
-  define_symbol_properties(builtin_Symbol, builtin_SymbolPrototype);
-  install_string_iterator(builtin_StringPrototype);
-  define(as_object(builtin_BigIntPrototype), well_known_toStringTag(),
-         from_str(ascii("BigInt")), CONFIGURABLE);
-  define(as_object(function_prototype), well_known_hasInstance(),
-         native(function_has_instance, "[Symbol.hasInstance]", 1), 0);
   watch_property(as_object(builtin_IteratorPrototype), well_known_iterator(),
                  &iterator_identity_cell);
 }

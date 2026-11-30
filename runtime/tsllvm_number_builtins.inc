@@ -69,25 +69,6 @@ static tsv number_parse_float(tsv self, tsv receiver, const tsv *args,
   return source ? from_d(parse_float(source)) : TSV_EXCEPTION;
 }
 
-static void define_number_constants(tsv number) {
-  static const struct {
-    const char *key;
-    double value;
-  } constants[] = {
-      {"EPSILON", 0x1p-52},
-      {"MAX_SAFE_INTEGER", 9007199254740991.0},
-      {"MIN_SAFE_INTEGER", -9007199254740991.0},
-      {"MAX_VALUE", 0x1.fffffffffffffp1023},
-      {"MIN_VALUE", 0x1p-1074},
-      {"NaN", NAN},
-      {"NEGATIVE_INFINITY", -INFINITY},
-      {"POSITIVE_INFINITY", INFINITY},
-  };
-  for (unsigned i = 0; i < sizeof constants / sizeof *constants; i++)
-    define(as_object(number), ascii(constants[i].key),
-           from_d(constants[i].value), 0);
-}
-
 // Every finite binary64 magnitude is an integer times a power of two. Multiply
 // by powers of five for negative exponents to get its exact decimal digits.
 typedef struct {

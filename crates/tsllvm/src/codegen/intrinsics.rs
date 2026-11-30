@@ -5,17 +5,12 @@ use oxc_syntax::scope::ScopeFlags;
 use super::*;
 
 use crate::intrinsic_registry::{
-    Constructor, ConstructorInput, Intrinsic, Member, async_global, console_method,
+    Constructor, ConstructorInput, Intrinsic, Member, async_global, console_method, error_global,
     global_constructor, global_member, realm_namespace,
 };
 
 pub(super) fn realm_binding(name: &str) -> bool {
-    matches!(
-        name,
-        "globalThis" | "global" | "parseInt" | "parseFloat" | "Array" | "EvalError"
-    ) || realm_namespace(name)
-        || global_constructor(name).is_some()
-        || async_global(name)
+    realm_namespace(name) || global_constructor(name).is_some() || async_global(name)
 }
 
 fn member_path<'a, 'b>(
@@ -196,6 +191,7 @@ impl FnGen<'_, '_, '_> {
         let fact = match name {
             "BigInt" => Fact::BigIntConstructor,
             "globalThis" | "global" => Fact::RealmGlobal,
+            name if error_global(name) => Fact::ErrorConstructor,
             _ => return value,
         };
         self.flow.seed(self.value_flow(&value), fact);

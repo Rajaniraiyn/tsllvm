@@ -18,8 +18,6 @@ template <typename Op> struct ObjectLowering : RtPattern<Op> {
                   std::is_same_v<Op, dyn::ObjectSetOp> ||
                   std::is_same_v<Op, dyn::ObjectDeleteOp>)
       args.push_back(rt.constI64(rw, loc, op.getMode()));
-    if constexpr (std::is_same_v<Op, dyn::ErrorConstructorOp>)
-      args.push_back(rt.constI64(rw, loc, op.getKind()));
     rw.replaceOp(op,
                  rt.call(rw, loc, entry,
                          std::is_same_v<Op, dyn::ForInOp> ? rt.ptr() : rt.i64(),
@@ -57,6 +55,4 @@ static void addObjectLowering(RewritePatternSet &patterns,
                                                  "tsllvm_rt_object_has");
   patterns.add<ObjectLowering<dyn::InstanceOfOp>>(converter, ctx, rt,
                                                   "tsllvm_rt_instanceof");
-  patterns.add<ObjectLowering<dyn::ErrorConstructorOp>>(
-      converter, ctx, rt, "tsllvm_rt_error_constructor");
 }

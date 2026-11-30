@@ -1,17 +1,5 @@
 use super::*;
 
-pub(super) fn error_kind(name: &str) -> Option<usize> {
-    [
-        "Error",
-        "TypeError",
-        "RangeError",
-        "ReferenceError",
-        "SyntaxError",
-    ]
-    .iter()
-    .position(|&kind| kind == name)
-}
-
 impl FnInfo<'_> {
     pub(super) fn takes_receiver(&self) -> bool {
         self.uses_this
@@ -29,14 +17,6 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn checked_object_op(&mut self, op: String) -> String {
         let result = self.op(op);
         self.check_builtin_exception(&result);
-        result
-    }
-
-    pub(super) fn error_constructor(&mut self, name: &str) -> String {
-        let kind = error_kind(name).unwrap();
-        let result = self.op(format!("dyn.error.constructor {kind}"));
-        self.flow
-            .seed(self.value_flow(&result), Fact::ErrorConstructor);
         result
     }
 
@@ -270,7 +250,6 @@ impl FnGen<'_, '_, '_> {
             if self.m.dynamic_scope.is_some()
                 && self.symbol(id).is_none()
                 && !(id.name == "arguments" && self.arguments.is_some())
-                && error_kind(id.name.as_str()).is_none()
             {
                 let global = self.realm_global();
                 let key = self.string(id.name.as_bytes());

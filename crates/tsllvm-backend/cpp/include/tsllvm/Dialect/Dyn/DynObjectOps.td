@@ -49,12 +49,6 @@ def Dyn_ObjectDeleteOp : Dyn_Op<"object.delete"> {
   let assemblyFormat = "$object `,` $key `,` $mode attr-dict";
 }
 
-def Dyn_ErrorConstructorOp : Dyn_Op<"error.constructor"> {
-  let arguments = (ins I64Attr:$kind);
-  let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$kind attr-dict";
-}
-
 def Dyn_InvokeOp : Dyn_Op<"invoke"> {
   let arguments = (ins Dyn_ValueType:$callee, Dyn_ValueType:$receiver,
                        Variadic<Dyn_ValueType>:$args, StrAttr:$label);

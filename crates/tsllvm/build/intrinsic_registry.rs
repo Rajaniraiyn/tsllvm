@@ -5,6 +5,7 @@ pub(super) fn generate(source: &str) -> String {
     let mut constructors = String::new();
     let mut members = String::new();
     let mut globals = vec!["Math"];
+    let mut error_globals = Vec::new();
     let mut internal = String::new();
     let mut array = String::new();
     let mut modules = String::new();
@@ -66,7 +67,12 @@ pub(super) fn generate(source: &str) -> String {
             ("INTERNAL", [name, _]) => {
                 writeln!(internal, "    {name:?} => {id},").unwrap();
             }
-            ("NAMESPACE" | "NUMBER_GLOBAL", [name, ..]) => {
+            ("ERROR_CONSTRUCTOR", [name, _]) => {
+                globals.push(name);
+                error_globals.push(format!("{name:?}"));
+                continue;
+            }
+            ("NAMESPACE" | "NUMBER_GLOBAL" | "REALM_VALUE", [name, ..]) => {
                 globals.push(name);
                 continue;
             }
@@ -94,7 +100,8 @@ pub(super) fn generate(source: &str) -> String {
             | ("PROMISE_SYMBOL_GETTER" | "HOST_ALIAS", [_, _, _]) => continue,
             (
                 "METHOD" | "ALIAS" | "GETTER" | "SYMBOL_GETTER" | "SYMBOL_METHOD" | "WELL_KNOWN"
-                | "MATH_CONSTANT",
+                | "MATH_CONSTANT" | "NUMBER_CONSTANT" | "SYMBOL_ALIAS" | "INTRINSIC_TAG"
+                | "REALM_CONSTANT",
                 _,
             ) => continue,
             (record, _) if record.starts_with('#') || record.starts_with("//") => continue,
@@ -109,6 +116,7 @@ pub(super) fn generate(source: &str) -> String {
         .collect::<Vec<_>>()
         .join(" | ");
     let async_globals = async_globals.join(" | ");
+    let error_globals = error_globals.join(" | ");
     format!(
         r#"
 const CONSOLE_EXPORTS: &[(&str, Intrinsic)] = &[
@@ -131,6 +139,10 @@ pub(crate) fn global_member(owner: &str, name: &str) -> Option<Member> {{
 
 pub(crate) fn realm_namespace(name: &str) -> bool {{
     matches!(name, {globals})
+}}
+
+pub(crate) fn error_global(name: &str) -> bool {{
+    matches!(name, {error_globals})
 }}
 
 pub(crate) fn async_global(name: &str) -> bool {{

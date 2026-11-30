@@ -783,7 +783,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 "Array" => self.array_constructor(),
                 "arguments" => return self.read_arguments(id.span),
                 name if intrinsics::realm_binding(name) => self.realm_get(name, false),
-                name if objects::error_kind(name).is_some() => self.error_constructor(name),
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
                 }
@@ -1610,9 +1609,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 None if id.name == "arguments"
                     && (self.arguments.is_some() || self.m.commonjs_goal) => {}
                 None if id.name.as_str() == "Array" && !self.observes_realm => {
-                    return Ok(self.string(b"function"));
-                }
-                None if objects::error_kind(id.name.as_str()).is_some() => {
                     return Ok(self.string(b"function"));
                 }
                 None if intrinsics::realm_binding(id.name.as_str()) => {

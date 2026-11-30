@@ -457,7 +457,6 @@ static tsv object_valueof(tsv self, tsv receiver, const tsv *args, uint64_t n,
 
 STATIC_STR(null_string, "[object Null]")
 STATIC_STR(undefined_string, "[object Undefined]")
-STATIC_STR(symbol_tag, "Symbol")
 
 static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
                            tsv new_target __attribute__((unused))) {
@@ -651,15 +650,28 @@ static void init_intrinsics(void) {
   init_core_intrinsics();
 }
 
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
 enum {
-  ERROR,
-  TYPE_ERROR,
-  RANGE_ERROR,
-  REFERENCE_ERROR,
-  SYNTAX_ERROR,
-  EVAL_ERROR,
+#define ERROR_CONSTRUCTOR(name, kind) kind,
+#include "tsllvm_intrinsics.def"
+#undef ERROR_CONSTRUCTOR
   ERROR_COUNT
 };
+
+static const char *const error_names[ERROR_COUNT] = {
+#define ERROR_CONSTRUCTOR(name, kind) [kind] = #name,
+#include "tsllvm_intrinsics.def"
+#undef ERROR_CONSTRUCTOR
+};
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
 static tsv error_constructors[ERROR_COUNT], error_prototypes[ERROR_COUNT];
 
 static tsv make_error(unsigned kind, tsv message, tsv options) {
@@ -711,11 +723,9 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
   if (kind >= ERROR_COUNT)
     abort();
   if (!error_constructors[kind]) {
-    static const char *names[] = {"Error",          "TypeError",   "RangeError",
-                                  "ReferenceError", "SyntaxError", "EvalError"};
     tsv base = kind == ERROR ? 0 : tsllvm_rt_error_constructor(ERROR);
     init_intrinsics();
-    tsv constructor = native(error_call, names[kind], 1);
+    tsv constructor = native(error_call, error_names[kind], 1);
     init_function(constructor);
     if (base)
       as_object(constructor)->properties.prototype = base;
@@ -740,16 +750,13 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
 RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
                                    const char *msg, int64_t mlen) {
   unsigned index = ERROR;
-  if (klen == 9 && !memcmp(kind, "TypeError", 9))
-    index = TYPE_ERROR;
-  else if (klen == 10 && !memcmp(kind, "RangeError", 10))
-    index = RANGE_ERROR;
-  else if (klen == 14 && !memcmp(kind, "ReferenceError", 14))
-    index = REFERENCE_ERROR;
-  else if (klen == 11 && !memcmp(kind, "SyntaxError", 11))
-    index = SYNTAX_ERROR;
-  else if (klen == 9 && !memcmp(kind, "EvalError", 9))
-    index = EVAL_ERROR;
+  for (unsigned candidate = 0; candidate < ERROR_COUNT; ++candidate) {
+    const char *name = error_names[candidate];
+    if ((size_t)klen == strlen(name) && !memcmp(kind, name, klen)) {
+      index = candidate;
+      break;
+    }
+  }
   tsllvm_rt_error_constructor(index);
   tsstr *message = str_from_wtf8((const uint8_t *)msg, (size_t)mlen);
   tsllvm_rt_raise(make_error(index, from_str(message), TSV_UNDEFINED));

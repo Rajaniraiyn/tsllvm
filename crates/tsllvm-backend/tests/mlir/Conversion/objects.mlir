@@ -21,8 +21,8 @@ func.func @objects(%input: !dyn.value, %key: !dyn.value) -> !dyn.value {
   %iterator = dyn.for_in %object
   // CHECK: llvm.call @tsllvm_rt_for_in_next
   %next = dyn.for_in.next %iterator
-  // CHECK: llvm.call @tsllvm_rt_error_constructor
-  %constructor = dyn.error.constructor 1
+  // CHECK: llvm.call @tsllvm_rt_realm_get
+  %constructor = dyn.realm.get "TypeError", 0
   // CHECK: llvm.call @tsllvm_rt_construct
   %error = dyn.construct %constructor(%next) "Error"
   // CHECK: llvm.call @tsllvm_rt_invoke
