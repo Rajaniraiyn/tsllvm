@@ -152,6 +152,8 @@ jobs:
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'native-tests')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-llvm
@@ -168,6 +170,7 @@ jobs:
           shared-key: compiler-compiler
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build foreign RegExp archives
+        id: foreign-regexp
         run: |
           rustup target add aarch64-unknown-linux-gnu x86_64-unknown-linux-musl
           mise run build:regexp:aarch64
@@ -177,7 +180,7 @@ jobs:
       - name: Lint C/C++ and Clippy with backend
         run: mise run lint:backend
       - name: Workspace and AArch64 tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.foreign-regexp.outcome == 'success' }}
         env:
           TSLLVM_TEST_AARCH64_SYSROOT: /usr/aarch64-linux-gnu
           TSLLVM_TEST_AARCH64_REGEXP_ARCHIVE: ${{ github.workspace }}/target/aarch64-unknown-linux-gnu/ci/libtsllvm_regexp.a
