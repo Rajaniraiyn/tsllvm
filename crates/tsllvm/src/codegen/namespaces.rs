@@ -97,8 +97,9 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
                 flow.seed(value.clone(), Fact::Intrinsic(*intrinsic));
                 ("%value", value)
             }
-            LinkedBinding::BuiltinObject(_) => {
-                out.push_str("    %value = dyn.realm.console\n");
+            LinkedBinding::BuiltinObject(id) => {
+                let op = graph.builtin_object(*id).materialize();
+                let _ = writeln!(out, "    %value = {op}");
                 ("%value", Flow::Global(format!("{symbol}.export{index}")))
             }
         };

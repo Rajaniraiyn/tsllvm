@@ -1,19 +1,5 @@
 use super::*;
 
-use crate::modules::builtins::REGISTRY;
-
-pub(super) fn array_intrinsic(name: &[u8]) -> Option<usize> {
-    REGISTRY
-        .lines()
-        .filter_map(|line| line.strip_prefix("ARRAY_METHOD("))
-        .position(|entry| {
-            entry
-                .split(", ")
-                .nth(1)
-                .is_some_and(|method| method.as_bytes() == name)
-        })
-}
-
 impl FnGen<'_, '_, '_> {
     pub(super) fn array_constructor(&mut self) -> String {
         let constructor = self.op("dyn.array.constructor".into());

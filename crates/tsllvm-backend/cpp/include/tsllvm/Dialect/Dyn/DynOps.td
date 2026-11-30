@@ -64,7 +64,7 @@ def Dyn_BinaryOp : Dyn_Op<"binary"> {
   let summary = "A binary operator with full source-language semantics";
   // Coercions can run user code, so memory effects are unknown.
   let arguments = (ins Dyn_BinaryKindAttr:$kind, Dyn_ValueType:$lhs,
-                       Dyn_ValueType:$rhs, OptionalAttr<Dyn_HintAttr>:$hint);
+                       Dyn_ValueType:$rhs);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$kind $lhs `,` $rhs attr-dict";
   let hasFolder = 1;
@@ -220,6 +220,7 @@ include "tsllvm/Dialect/Dyn/DynArrayOps.td"
 include "tsllvm/Dialect/Dyn/DynIteratorOps.td"
 include "tsllvm/Dialect/Dyn/DynSuspensionOps.td"
 include "tsllvm/Dialect/Dyn/DynAsyncOps.td"
+include "tsllvm/Dialect/Dyn/DynGuardOps.td"
 include "tsllvm/Dialect/Dyn/DynIntrinsicOps.td"
 include "tsllvm/Dialect/Dyn/DynRegExpOps.td"
 include "tsllvm/Dialect/Dyn/DynBigIntOps.td"

@@ -420,7 +420,7 @@ impl FnGen<'_, '_, '_> {
         let intrinsic = self
             .constant_strings
             .get(&reference.key)
-            .and_then(|name| arrays::array_intrinsic(name));
+            .and_then(|name| crate::intrinsic_registry::array_intrinsic(name));
         let value = self.object_get_for_call(&reference.receiver, &reference.key, span, intrinsic);
         (value, intrinsic)
     }

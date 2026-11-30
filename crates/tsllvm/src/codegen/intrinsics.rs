@@ -2,24 +2,23 @@
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
 
-use super::math::{MathMethod, math_method, numeric_global};
 use super::*;
 
-use crate::modules::builtins::{
-    Constructor, Intrinsic, console_method, global_constructor, global_method, global_namespace,
+use crate::intrinsic_registry::{
+    Constructor, Intrinsic, Member, console_method, global_constructor, global_member,
+    realm_namespace,
 };
 
 pub(super) fn realm_binding(name: &str) -> bool {
     matches!(
         name,
-        "globalThis" | "global" | "console" | "parseInt" | "parseFloat" | "Array"
-    ) || numeric_global(name)
+        "globalThis" | "global" | "parseInt" | "parseFloat" | "Array"
+    ) || realm_namespace(name)
         || global_constructor(name).is_some()
-        || global_namespace(name)
         || async_functions::async_global(name)
 }
 
-fn global_member<'a, 'b>(
+fn member_path<'a, 'b>(
     call: &'b CallExpression<'a>,
     scoping: &Scoping,
 ) -> Option<(&'b str, &'b str)> {
@@ -59,10 +58,8 @@ fn constructor_callee<'a>(
 }
 
 enum RegisteredCall<'a> {
-    Console(&'a str, Intrinsic),
-    Math(MathMethod<'static>),
+    Member(&'a str, &'a str, Member),
     Constructor(&'a str, Constructor),
-    Namespace(&'a str, &'a str, usize),
 }
 
 /// Unobserved console identities cannot be reached through a property store.
@@ -96,9 +93,8 @@ pub(crate) fn observes_realm(
                 && matches!(unwrap(&member.object), Expression::CallExpression(require)
                     if (self.is_console_require)(require.span)));
             if direct_console_require
-                || math_method(call, self.scoping).is_some()
-                || global_member(call, self.scoping).is_some_and(|(owner, name)| {
-                    owner == "console" || global_method(owner, name).is_some()
+                || member_path(call, self.scoping).is_some_and(|(owner, name)| {
+                    owner == "console" || global_member(owner, name).is_some()
                 })
                 || (!call.optional && constructor_callee(&call.callee, self.scoping).is_some())
             {
@@ -210,19 +206,14 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn call_registered(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
-        let target = if let Some(method) = math_method(call, self.m.scoping) {
-            RegisteredCall::Math(method)
-        } else if let Some((owner, name)) = global_member(call, self.m.scoping) {
-            if owner == "console" {
-                let Some(intrinsic) = console_method(name) else {
+        let target = if let Some((owner, name)) = member_path(call, self.m.scoping) {
+            let Some(member) = global_member(owner, name) else {
+                if owner == "console" {
                     return unsupported(call.span, &format!("console.{name}"));
-                };
-                RegisteredCall::Console(name, intrinsic)
-            } else if let Some(id) = global_method(owner, name) {
-                RegisteredCall::Namespace(owner, name, id)
-            } else {
+                }
                 return Ok(None);
-            }
+            };
+            RegisteredCall::Member(owner, name, member)
         } else if let Some((name, constructor)) = constructor_callee(&call.callee, self.m.scoping) {
             RegisteredCall::Constructor(name, constructor)
         } else {
@@ -261,17 +252,22 @@ impl FnGen<'_, '_, '_> {
         construct: bool,
     ) -> Result<String> {
         let (binding, member, id) = match target {
-            RegisteredCall::Console(name, console) => ("console", Some(name), console.id),
-            RegisteredCall::Math(method) => ("Math", Some(method.name), method.id),
+            RegisteredCall::Member(owner, name, member) => {
+                let id = match member {
+                    Member::Console(console) => console.id,
+                    Member::Math { id, .. } | Member::Namespace(id) => id,
+                };
+                (owner, Some(name), id)
+            }
             RegisteredCall::Constructor(name, constructor) => (name, None, constructor.id),
-            RegisteredCall::Namespace(owner, name, id) => (owner, Some(name), id),
         };
         let fast_call = |g: &mut Self, args: &[String]| match target {
-            RegisteredCall::Console(_, method) => {
+            RegisteredCall::Member(_, _, Member::Console(method)) => {
                 Ok(g.call_console_intrinsic(method, args, arguments))
             }
-            RegisteredCall::Math(method) => {
-                Ok(g.native_intrinsic_call(id, &args[..method.consumed(args.len())]))
+            RegisteredCall::Member(_, _, Member::Math { limit, .. }) => {
+                let consumed = limit.unwrap_or(args.len()).min(args.len());
+                Ok(g.native_intrinsic_call(id, &args[..consumed]))
             }
             RegisteredCall::Constructor(_, constructor) if constructor.needs_compiled_matcher => {
                 g.regexp_construct(id, arguments, args, span, construct)
@@ -287,11 +283,13 @@ impl FnGen<'_, '_, '_> {
                 }
                 Ok(value)
             }
-            RegisteredCall::Namespace(_, _, _) => Ok(g.native_intrinsic_call(id, args)),
+            RegisteredCall::Member(_, _, Member::Namespace(_)) => {
+                Ok(g.native_intrinsic_call(id, args))
+            }
         };
 
         if !self.observes_realm {
-            if let RegisteredCall::Namespace("JSON", name, _) = target
+            if let RegisteredCall::Member("JSON", name, Member::Namespace(_)) = target
                 && let Some(result) = self.specialize_json(name, arguments)?
             {
                 return Ok(result);
@@ -343,35 +341,25 @@ impl FnGen<'_, '_, '_> {
             .connect(self.value_flow(&callee), self.value_flow(&snapshot));
 
         let args = self.call_arguments(arguments)?;
-        let fast = self.block();
-        let generic = self.block();
-        let done = self.block();
-        self.term(format!("cf.cond_br {use_native}, {fast}, {generic}"));
-        self.start(&fast);
-        let native = fast_call(self, &args)?;
-        self.term(format!("cf.br {done}({native} : !dyn.value)"));
-
-        self.start(&generic);
-        let label = self.callee_label(callee_expr);
-        let operands = args.join(", ");
-        let result = if construct {
-            let result = self.op(format!("dyn.construct {snapshot}({operands}) {label}"));
-            self.flow.new_object(self.value_flow(&result));
-            self.flow
-                .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
-            result
-        } else {
-            self.op(format!("dyn.invoke {snapshot}, {this}({operands}) {label}"))
-        };
-        self.check_call(&result, None, &snapshot, &args, span);
-        self.term(format!("cf.br {done}({result} : !dyn.value)"));
-
-        let value = self.start_with_arg(&done);
-        for source in [native, result] {
-            self.flow
-                .connect(self.value_flow(&source), self.value_flow(&value));
-        }
-        Ok(value)
+        self.guarded_value(
+            &use_native,
+            |g| fast_call(g, &args),
+            |g| {
+                let label = g.callee_label(callee_expr);
+                let operands = args.join(", ");
+                let result = if construct {
+                    let result = g.op(format!("dyn.construct {snapshot}({operands}) {label}"));
+                    g.flow.new_object(g.value_flow(&result));
+                    g.flow
+                        .seed_builtin_exception(g.body_id, g.handlers.last().cloned());
+                    result
+                } else {
+                    g.op(format!("dyn.invoke {snapshot}, {this}({operands}) {label}"))
+                };
+                g.check_call(&result, None, &snapshot, &args, span);
+                Ok(result)
+            },
+        )
     }
 
     pub(super) fn call_console_intrinsic(

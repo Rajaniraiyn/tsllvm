@@ -6,6 +6,7 @@ def Dyn_IntrinsicPristineOp : Dyn_Op<"intrinsic.pristine", [MemoryEffects<[MemRe
   let arguments = (ins I64Attr:$id);
   let results = (outs I1:$result);
   let assemblyFormat = "$id attr-dict";
+  let hasVerifier = 1;
 }
 
 def Dyn_RealmGlobalOp : Dyn_Op<"realm.global"> {
@@ -36,6 +37,7 @@ def Dyn_IntrinsicValueOp : Dyn_Op<"intrinsic.value"> {
   let arguments = (ins I64Attr:$id);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$id attr-dict";
+  let hasVerifier = 1;
 }
 
 def Dyn_IntrinsicCallOp : Dyn_Op<"intrinsic.call"> {
@@ -43,6 +45,7 @@ def Dyn_IntrinsicCallOp : Dyn_Op<"intrinsic.call"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$id `(` $args `)` attr-dict";
   let hasFolder = 1;
+  let hasVerifier = 1;
 }
 
 #endif // TSLLVM_DIALECT_DYN_DYNINTRINSICOPS_TD

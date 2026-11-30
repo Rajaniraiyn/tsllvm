@@ -31,6 +31,11 @@
 #define SYMBOL_GETTER(owner, name, handler, effects)
 #define TSLLVM_UNDEF_SYMBOL_GETTER
 #endif
+// BUILTIN_MODULE(specifier suffix, initial object, aliases, named export policy)
+#ifdef BUILTIN_MODULE
+BUILTIN_MODULE(console, realm_console, BareAndPrefixed, Original)
+#endif
+
 // Native entry, materialization and compiler specialization share this order.
 // CONSOLE(name, formatter, inspected_args, effects, specialization)
 CONSOLE(log, LOG, All, WriteStream, PrimitiveLine)

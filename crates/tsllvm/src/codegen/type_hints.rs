@@ -25,12 +25,12 @@ impl FnGen<'_, '_, '_> {
         hinted
     }
 
-    pub(super) fn binary_hint(
+    pub(super) fn should_specialize_sub(
         &self,
         kind: &str,
         lhs: &Expression,
         rhs: &Expression,
-    ) -> &'static str {
+    ) -> bool {
         let is_numeric = |operand| {
             let operand = unwrap(operand);
             matches!(
@@ -42,10 +42,19 @@ impl FnGen<'_, '_, '_> {
                 .get(operand.span())
                 .is_some_and(Hint::is_numeric)
         };
-        if kind == "sub" && is_numeric(lhs) && is_numeric(rhs) {
-            " {hint = #dyn.hint<number>}"
-        } else {
-            ""
-        }
+        kind == "sub" && is_numeric(lhs) && is_numeric(rhs)
+    }
+
+    pub(super) fn hinted_sub(&mut self, lhs: &str, rhs: &str) -> super::Result<String> {
+        let numeric = self.op(format!("dyn.number_pair {lhs}, {rhs}"));
+        self.guarded_value(
+            &numeric,
+            |g| {
+                let value = g.bounded(format!("dyn.number_sub {lhs}, {rhs}"), 40);
+                g.flow.seed(g.value_flow(&value), super::Fact::Primitive);
+                Ok(value)
+            },
+            |g| Ok(g.binary("sub", lhs, rhs)),
+        )
     }
 }
