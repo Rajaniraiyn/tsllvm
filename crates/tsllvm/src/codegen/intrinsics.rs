@@ -372,19 +372,8 @@ impl FnGen<'_, '_, '_> {
             &use_native,
             |g| fast_call(g, &args),
             |g| {
-                let label = g.callee_label(callee_expr);
-                let operands = args.join(", ");
-                let result = if construct {
-                    let result = g.op(format!("dyn.construct {snapshot}({operands}) {label}"));
-                    g.flow.new_object(g.value_flow(&result));
-                    g.flow
-                        .seed_builtin_exception(g.body_id, g.handlers.last().cloned());
-                    result
-                } else {
-                    g.op(format!("dyn.invoke {snapshot}, {this}({operands}) {label}"))
-                };
-                g.check_call(&result, None, &snapshot, &args, span);
-                Ok(result)
+                let receiver = (!construct).then_some(this.as_str());
+                Ok(g.checked_value_call(callee_expr, &snapshot, receiver, &args, span))
             },
         )
     }

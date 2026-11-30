@@ -20,6 +20,7 @@ mod bigint;
 mod binary_loops;
 mod bindings;
 mod builtin_modules;
+mod calls;
 mod classes;
 mod closures;
 mod commonjs;
@@ -1992,12 +1993,14 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         {
             return Ok(result);
         }
+        let Some(id) = intrinsic else {
+            return Ok(self.checked_value_call(callee, &value, Some(&receiver), &args, c.span));
+        };
         let label = self.callee_label(callee);
-        let args_text = args.join(", ");
-        let result = self.op(match intrinsic {
-            Some(id) => format!("dyn.array.invoke {value}, {receiver}({args_text}) {label}, {id}"),
-            None => format!("dyn.invoke {value}, {receiver}({args_text}) {label}"),
-        });
+        let result = self.op(format!(
+            "dyn.array.invoke {value}, {receiver}({}) {label}, {id}",
+            args.join(", ")
+        ));
         self.check_call(&result, None, &value, &args, c.span);
         Ok(result)
     }

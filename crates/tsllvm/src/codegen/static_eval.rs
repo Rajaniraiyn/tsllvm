@@ -603,23 +603,7 @@ impl FnGen<'_, '_, '_> {
         self.guarded_value(
             &same,
             |g| g.compile_dynamic_function(kind, &params, &body, span),
-            |g| {
-                let label = g.callee_label(callee);
-                let operands = args.join(", ");
-                let result = if let Some(receiver) = receiver {
-                    g.op(format!(
-                        "dyn.invoke {value}, {receiver}({operands}) {label}"
-                    ))
-                } else {
-                    let result = g.op(format!("dyn.construct {value}({operands}) {label}"));
-                    g.flow.new_object(g.value_flow(&result));
-                    g.flow
-                        .seed_builtin_exception(g.body_id, g.handlers.last().cloned());
-                    result
-                };
-                g.check_call(&result, None, value, args, span);
-                Ok(result)
-            },
+            |g| Ok(g.checked_value_call(callee, value, receiver, args, span)),
         )
         .map(Some)
     }
