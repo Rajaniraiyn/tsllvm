@@ -12,6 +12,9 @@ impl FnGen<'_, '_, '_> {
         if let Some(result) = self.intl_segment_containing(call)? {
             return Ok(Some(result));
         }
+        if let Some(result) = self.intl_locale_transform_call(call)? {
+            return Ok(Some(result));
+        }
         if let Some(result) = self.intl_fresh_service_call(call)? {
             return Ok(Some(result));
         }
@@ -93,7 +96,10 @@ impl FnGen<'_, '_, '_> {
         ))))
     }
 
-    fn intl_named_member<'a>(&self, member: &'a MemberExpression<'_>) -> Option<(&'a str, bool)> {
+    pub(super) fn intl_named_member<'a>(
+        &self,
+        member: &'a MemberExpression<'_>,
+    ) -> Option<(&'a str, bool)> {
         let (object, name, optional) = match member {
             MemberExpression::StaticMemberExpression(member) => (
                 &member.object,

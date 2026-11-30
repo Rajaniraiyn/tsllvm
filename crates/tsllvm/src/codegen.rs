@@ -49,6 +49,7 @@ mod intl;
 mod intl_collator;
 mod intl_date;
 mod intl_digits;
+mod intl_locale;
 mod intl_number;
 mod intl_plural;
 mod intl_private;
