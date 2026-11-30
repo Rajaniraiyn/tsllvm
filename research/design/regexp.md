@@ -86,8 +86,11 @@ table and keeps the generated code for the process lifetime.
 The cache stores immutable matcher entries and capture metadata by source
 and flags. Each construction still gets its own RegExp object and lastIndex.
 Cloning a RegExp can share the matcher whenever the changed flags affect
-only the wrapper. The compiler reports syntax errors through the synchronous
-runtime exception boundary before publishing an object.
+only the wrapper. The Rust compiler returns syntax errors to the synchronous
+runtime exception boundary before publishing an object. Constant and runtime
+patterns share conversion to Node's diagnostic messages. When the reason
+depends on the rejected token, use the parser's offset into the quoted
+UTF-16 input so a later invalid token cannot change the first error.
 
 Direct constructors, aliases, computed keys and String protocol fallbacks
 use the same linked compiler entry. The driver supplies a target-matched
