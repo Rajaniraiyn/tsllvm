@@ -68,15 +68,13 @@ static void heap_mark_properties(tsheap_marker *marker, const tsobject *obj) {
     } else if (field->flags & (ACCESSOR | MAPPED)) {
       heap_mark_address(marker, value);
     } else if (!(field->flags & RAW_PROPERTY)) {
-      switch (field->field) {
-      case FIELD_I32:
-      case FIELD_F64:
+      switch (tsfield_edge(field->field)) {
+      case TSLLVM_EDGE_NONE:
         break;
-      case FIELD_ACYCLIC:
-      case FIELD_HEAP:
+      case TSLLVM_EDGE_RAW:
         heap_mark_address(marker, value);
         break;
-      case FIELD_TAGGED:
+      case TSLLVM_EDGE_BOXED:
         heap_mark_boxed(marker, value);
         break;
       }
