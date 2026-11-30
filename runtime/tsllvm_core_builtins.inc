@@ -222,6 +222,7 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 
 // clang-format off
 #include "tsllvm_object_builtins.inc"
+#include "tsllvm_object_legacy_accessors.c"
 #include "tsllvm_template.c"
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
