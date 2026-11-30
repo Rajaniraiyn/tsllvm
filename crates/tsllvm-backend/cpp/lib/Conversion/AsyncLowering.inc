@@ -80,12 +80,16 @@ struct AsyncGeneratorCreateLowering : RtPattern<dyn::AsyncGeneratorCreateOp> {
                                 OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
+    auto edges = frameEdges(rt, rw, op, op.getLayout());
+    if (failed(edges))
+      return failure();
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
     rw.replaceOp(op,
                  rt.call(rw, loc, "tsllvm_rt_async_generator_create", rt.i64(),
                          {adaptor.getFunction(), entry,
-                          rt.constI64(rw, loc, op.getLayout().size())}));
+                          rt.constI64(rw, loc, op.getLayout().size()),
+                          *edges}));
     return success();
   }
 };
@@ -96,11 +100,15 @@ struct AsyncFrameLowering : RtPattern<dyn::AsyncFrameOp> {
   LogicalResult matchAndRewrite(dyn::AsyncFrameOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
+    auto edges = frameEdges(rt, rw, op, op.getLayout());
+    if (failed(edges))
+      return failure();
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
     rw.replaceOp(op,
                  rt.call(rw, loc, "tsllvm_rt_async_frame", rt.ptr(),
-                         {entry, rt.constI64(rw, loc, op.getLayout().size())}));
+                         {entry, rt.constI64(rw, loc, op.getLayout().size()),
+                          *edges}));
     return success();
   }
 };

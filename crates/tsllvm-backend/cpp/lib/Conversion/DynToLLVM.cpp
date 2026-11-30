@@ -480,6 +480,8 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "CommonJSLowering.inc"
 #include "StableOwnData.inc"
 
+#include "FrameLayoutLowering.inc"
+
 #include "AsyncLowering.inc"
 #include "IteratorLowering.inc"
 #include "DisposalLowering.inc"

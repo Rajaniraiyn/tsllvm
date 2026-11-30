@@ -5,13 +5,13 @@ typedef struct {
   tsresume_frame frame;
 } tsasync_frame;
 
-tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots) {
-  if (slots > (SIZE_MAX - sizeof(tsasync_frame)) / sizeof(uint64_t))
-    fatal("out of memory");
+tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots,
+                                      const uint8_t *edges) {
+  size_t bytes = frame_slot_bytes(slots, sizeof(tsasync_frame));
   // The active continuation owns this frame until async_resume completes it.
-  tsasync_frame *owner =
-      xrealloc(NULL, sizeof *owner + slots * sizeof(uint64_t));
+  tsasync_frame *owner = xrealloc(NULL, sizeof *owner + bytes);
   *owner = (tsasync_frame){.resume = resume, .frame.realm = capture_realm()};
+  frame_init_slots(&owner->frame, edges, bytes);
   return &owner->frame;
 }
 
