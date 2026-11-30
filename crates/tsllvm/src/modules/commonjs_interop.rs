@@ -10,6 +10,46 @@ pub(crate) struct CommonJSImport<'a> {
 }
 
 impl Graph {
+    pub(super) fn commonjs_reexports(
+        &self,
+        id: ModuleId,
+    ) -> impl DoubleEndedIterator<Item = ModuleId> + '_ {
+        let record = &self.source(id).record;
+        record.commonjs_exports.reexports.iter().filter_map(|span| {
+            let request = record.requires.get(&(span.start, span.end))?;
+            let [(_, target)] = request.targets.as_slice() else {
+                return None;
+            };
+            target
+                .target()
+                .copied()
+                .filter(|&id| self.is_commonjs(id) && self.json_source(id).is_none())
+        })
+    }
+
+    pub(crate) fn commonjs_links(&self, root: ModuleId) -> Vec<ModuleId> {
+        let mut links = Vec::new();
+        if !self.commonjs_loader_observable() {
+            return links;
+        }
+        let mut visited = HashSet::new();
+        let mut pending = vec![root];
+        while let Some(id) = pending.pop() {
+            if self.builtin(id) || self.json_source(id).is_some() || !visited.insert(id) {
+                continue;
+            }
+            if self.is_commonjs(id) {
+                links.push(id);
+                pending.extend(self.commonjs_reexports(id).rev());
+            } else {
+                let start = pending.len();
+                pending.extend(self.dependencies(id));
+                pending[start..].reverse();
+            }
+        }
+        links
+    }
+
     pub(super) fn requires_async_esm(&self) -> bool {
         if !self.uses_async_module_evaluation() {
             return false;

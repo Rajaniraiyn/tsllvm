@@ -24,6 +24,10 @@ impl Module<'_, '_> {
         } else {
             None
         };
+        if (tla || origin.is_some()) && !graph.commonjs_links(id).is_empty() {
+            let prelink = loader.op(format!("func.call @mod{id}.link_cjs() : () -> !dyn.value"));
+            loader.check_module_exception(&prelink, id);
+        }
         let evaluation = if tla {
             let filename = graph.metadata(id, "filename").unwrap_or_default();
             let file = loader.string(filename.as_bytes());

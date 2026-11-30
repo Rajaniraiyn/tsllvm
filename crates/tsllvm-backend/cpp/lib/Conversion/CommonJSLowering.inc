@@ -29,6 +29,10 @@ static void addCommonJSLowering(RewritePatternSet &patterns,
       converter, ctx, rt, "tsllvm_rt_cjs_path_not_exported");
   patterns.add<ObjectLowering<dyn::CommonJSExecutingOp>>(
       converter, ctx, rt, "tsllvm_rt_cjs_executing");
+  patterns.add<ObjectLowering<dyn::CommonJSStageWrapperOp>>(
+      converter, ctx, rt, "tsllvm_rt_cjs_stage_wrapper");
+  patterns.add<ObjectLowering<dyn::CommonJSTakeWrapperOp>>(
+      converter, ctx, rt, "tsllvm_rt_cjs_take_wrapper");
   patterns.add<ObjectLowering<dyn::CommonJSSetExecutingOp>>(
       converter, ctx, rt, "tsllvm_rt_cjs_set_executing");
   patterns.add<ObjectLowering<dyn::CommonJSCycleOp>>(converter, ctx, rt,

@@ -143,6 +143,9 @@ impl Module<'_, '_> {
         out.push_str(
             "    %done = dyn.truthy %status\n    cf.cond_br %done, ^cached, ^load\n  ^load:\n",
         );
+        if !linked.graph.commonjs_links(id).is_empty() {
+            commonjs_prelink::emit_gate(out, id, "^error", "^linked");
+        }
         let entry = if preserve_exports {
             "load_snapshot"
         } else {

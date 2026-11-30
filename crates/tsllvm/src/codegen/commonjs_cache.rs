@@ -52,6 +52,7 @@ pub(super) fn emit_load(
     let graph = linked.graph;
     let commonjs = graph.is_commonjs(id);
     let observable = graph.commonjs_loader_observable();
+    let prelinked = observable && commonjs && graph.json_source(id).is_none();
     let mixed_cycles = graph.has_mixed_require_cycles();
     let circular_exports = commonjs && graph.uses_commonjs_circular_exports();
     let filename = graph.metadata(id, "filename").unwrap_or_default();
@@ -94,6 +95,25 @@ pub(super) fn emit_load(
     } else {
         "^exports(%current : !dyn.value)"
     };
+    let after_status = if prelinked {
+        "^check_pending"
+    } else {
+        after_loaded
+    };
+    let pending = if prelinked {
+        format!(
+            r#"  ^check_pending:
+    %alreadyLoaded = dyn.truthy %status
+    cf.cond_br %alreadyLoaded, ^exports(%current : !dyn.value), ^take_pending
+  ^take_pending:
+    %pendingWrapper = dyn.cjs.take_wrapper %current
+    %hasWrapper = dyn.truthy %pendingWrapper
+    cf.cond_br %hasWrapper, ^evaluate(%pendingWrapper, %current : !dyn.value, !dyn.value), {after_loaded}
+"#,
+        )
+    } else {
+        String::new()
+    };
     let link = if observable {
         "    %linked = dyn.cjs.child %parent, %current, 1
     %linkFailed = dyn.is_exception %linked
@@ -108,7 +128,7 @@ pub(super) fn emit_load(
     %statusKey = dyn.string "loaded"
     %status = dyn.object.get %current, %statusKey
     %statusFailed = dyn.is_exception %status
-    cf.cond_br %statusFailed, ^return_error(%status : !dyn.value), {after_loaded}"#
+    cf.cond_br %statusFailed, ^return_error(%status : !dyn.value), {after_status}"#
         )
     } else {
         "    cf.br ^exports(%current : !dyn.value)".into()
@@ -196,6 +216,19 @@ pub(super) fn emit_load(
             "func.call @mod{id}.require_esm(%wrapper, %parent) : (!dyn.value, !dyn.value) -> !dyn.value"
         )
     };
+    let initial = if prelinked {
+        r#"    %initial = dyn.object.get %module, %key
+    %readFailed = dyn.is_exception %initial
+    cf.cond_br %readFailed, ^evict, ^bind_exports
+  ^bind_exports:
+    %bound = dyn.object.set %wrapper, %key, %initial, 1
+    %bindFailed = dyn.is_exception %bound
+    cf.cond_br %bindFailed, ^evict, ^invoke
+  ^invoke:
+"#
+    } else {
+        "    %initial = dyn.object.get %wrapper, %key\n"
+    };
     let _ = writeln!(
         out,
         r#"func.func @mod{id}.load_from(%parent: !dyn.value) -> !dyn.value {{
@@ -216,20 +249,19 @@ func.func @mod{id}.activate(%parent: !dyn.value, %snapshot: i1) -> !dyn.value {{
     cf.cond_br %miss, ^open, ^cached
   ^cached:
 {cached}
-{check_bridge}{partial}  ^open:
-    %wrapper = func.call @mod{id}.open(%parent) : (!dyn.value) -> !dyn.value
-    %openFailed = dyn.is_exception %wrapper
-    cf.cond_br %openFailed, ^return_error(%wrapper : !dyn.value), ^publish
+{pending}{check_bridge}{partial}  ^open:
+    %newWrapper = func.call @mod{id}.open(%parent) : (!dyn.value) -> !dyn.value
+    %openFailed = dyn.is_exception %newWrapper
+    cf.cond_br %openFailed, ^return_error(%newWrapper : !dyn.value), ^publish
   ^publish:
     %moduleKey = dyn.string "module"
-    %module = dyn.object.get %wrapper, %moduleKey
-    %cached = dyn.object.set %cache, %filename, %module, 1
+    %newModule = dyn.object.get %newWrapper, %moduleKey
+    %cached = dyn.object.set %cache, %filename, %newModule, 1
     %cacheFailed = dyn.is_exception %cached
-    cf.cond_br %cacheFailed, ^return_error(%cached : !dyn.value), ^evaluate
-  ^evaluate:
-{begin}    %key = dyn.string "exports"
-    %initial = dyn.object.get %wrapper, %key
-    %result = {evaluate}
+    cf.cond_br %cacheFailed, ^return_error(%cached : !dyn.value), ^evaluate(%newWrapper, %newModule : !dyn.value, !dyn.value)
+  ^evaluate(%wrapper: !dyn.value, %module: !dyn.value):
+    %key = dyn.string "exports"
+{initial}{begin}    %result = {evaluate}
 {end}    %failed = dyn.is_exception %result
     cf.cond_br %failed, ^evict, ^finish
   ^finish:

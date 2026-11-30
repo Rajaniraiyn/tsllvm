@@ -59,6 +59,7 @@ impl GraphEmitter {
             || async_modules
             || graph.uses_commonjs_circular_exports();
         commonjs::emit_module_prototype(out, graph, order, &mut self.flow);
+        commonjs_prelink::emit(out, graph, order);
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
@@ -76,7 +77,15 @@ impl GraphEmitter {
         if async_modules {
             async_modules::register(out, graph, order);
             if !graph.is_commonjs(0) {
-                out.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n    return\n}\n");
+                let prelink = !graph.commonjs_links(0).is_empty();
+                if prelink {
+                    commonjs_prelink::emit_gate(out, 0, "^link_error", "^linked");
+                }
+                out.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n    return\n");
+                if prelink {
+                    out.push_str("  ^link_error:\n    dyn.report_exception {esm_startup}\n");
+                }
+                out.push_str("}\n");
                 return Ok(());
             }
         }
@@ -185,6 +194,9 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
     let _ = writeln!(out, "    %failed = dyn.global_ref @mod{id}.failed");
     out.push_str("    cf.cond_br %seen, ^cached, ^start\n");
     out.push_str("  ^start:\n    %yes = dyn.bool true\n    dyn.store %yes, %started\n");
+    if !linked.graph.commonjs_links(id).is_empty() {
+        commonjs_prelink::emit_gate(out, id, "^error", "^linked");
+    }
     for (index, builtin) in linked.graph.static_builtins(id).into_iter().enumerate() {
         let link = linked.graph.builtin_descriptor(builtin).link();
         let _ = writeln!(

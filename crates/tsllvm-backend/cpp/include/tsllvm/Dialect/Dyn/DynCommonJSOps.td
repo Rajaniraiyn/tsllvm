@@ -32,6 +32,14 @@ def Dyn_CommonJSExecutingOp : Dyn_ObjectUnary<"cjs.executing"> {
   let summary = "Read whether a CommonJS wrapper is currently running";
 }
 
+def Dyn_CommonJSStageWrapperOp : Dyn_ObjectBinary<"cjs.stage_wrapper"> {
+  let summary = "Attach a linked wrapper to its unevaluated CommonJS cache record";
+}
+
+def Dyn_CommonJSTakeWrapperOp : Dyn_ObjectUnary<"cjs.take_wrapper"> {
+  let summary = "Claim a previously linked CommonJS wrapper for evaluation";
+}
+
 def Dyn_CommonJSPathNotExportedOp : Dyn_ObjectUnary<"cjs.path_not_exported"> {
   let summary = "Throw ERR_PACKAGE_PATH_NOT_EXPORTED for a resolved package boundary";
 }
