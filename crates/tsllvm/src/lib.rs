@@ -128,23 +128,33 @@ pub fn line_col(source: &str, offset: u32) -> (usize, usize) {
 /// Compile a source file to `dyn` dialect MLIR text. Errors are rendered as
 /// `path:line:col: error[CODE]: message`.
 pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
-    compile_to_mlir_impl(path, source, source_type(path, false))
+    compile_to_mlir_impl(path, source, source_type(path, false), false)
 }
 
 /// Compile a disk-backed input, using the optional checker requested by TSLLVM_HINTS.
 pub fn compile_file_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
-    modules::compile(path, source, &[])
+    modules::compile(path, source, &[], false)
 }
 
 #[cfg(feature = "backend")]
-pub(crate) fn compile_script_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
-    compile_to_mlir_impl(path, source, source_type(path, false).with_script(true))
+pub(crate) fn compile_script_to_mlir(
+    path: &Path,
+    source: &str,
+    test262_host: bool,
+) -> Result<String, Vec<String>> {
+    compile_to_mlir_impl(
+        path,
+        source,
+        source_type(path, false).with_script(true),
+        test262_host,
+    )
 }
 
 fn compile_to_mlir_impl(
     path: &Path,
     source: &str,
     goal: SourceType,
+    test262_host: bool,
 ) -> Result<String, Vec<String>> {
     let allocator = Allocator::default();
     let parsed = parse_as(&allocator, source, goal);
@@ -180,6 +190,6 @@ fn compile_to_mlir_impl(
         return Err(errors);
     }
     let scoping = semantic.semantic.scoping();
-    codegen::emit_module(&parsed.program, scoping)
+    codegen::emit_module_with_hints(&parsed.program, scoping, hints::Hints::Off, test262_host)
         .map_err(|e| vec![at(e.span.start, "TSL1002", &e.message)])
 }

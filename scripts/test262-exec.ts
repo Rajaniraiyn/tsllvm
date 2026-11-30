@@ -141,7 +141,7 @@ try {
         const goal = c.module ? [] : ["--script"];
         const start = process.hrtime.bigint();
         const flags = timing ? ["--time-phases"] : [];
-        const outcome = await run([compiler, "build", input, ...goal, opt, ...flags, "-o", built], {
+        const outcome = await run([compiler, "build", input, "--test262-host", ...goal, opt, ...flags, "-o", built], {
           ...runOptions,
           timeoutMs: 30_000,
           env: { ...process.env, TSLLVM_RUNTIME_LINK: runtimeLink },

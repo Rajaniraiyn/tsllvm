@@ -105,17 +105,19 @@ impl Binding {
 }
 
 pub fn emit_module<'a>(program: &'a Program<'a>, scoping: &Scoping) -> Result<String> {
-    emit_module_with_hints(program, scoping, Hints::Off)
+    emit_module_with_hints(program, scoping, Hints::Off, false)
 }
 
 pub(crate) fn emit_module_with_hints<'a>(
     program: &'a Program<'a>,
     scoping: &Scoping,
     hints: Hints,
+    test262_host: bool,
 ) -> Result<String> {
     let legacy = annex_b::prepare(program, scoping);
     let mut module = closures::analyze(program, scoping, None, legacy.as_ref())?;
     module.hints = hints;
+    module.test262_host = test262_host;
     module.emit(program)
 }
 
@@ -130,6 +132,7 @@ struct Module<'a, 's> {
     bindings: HashMap<SymbolId, Binding>,
     closures: Closures,
     hints: Hints,
+    test262_host: bool,
     linked: Option<&'s Linked<'s>>,
     function_base: usize,
     script_goal: bool,
@@ -345,6 +348,9 @@ impl Module<'_, '_> {
                 || async_functions::needs_dispatcher(program, self.scoping));
         if drives_dispatcher {
             g.line("dyn.async.install".into());
+        }
+        if is_main && self.test262_host {
+            g.line("dyn.test262.install".into());
         }
         if (info.is_async() && !info.is_generator()) || self.async_module_body(idx) {
             g.async_start();
@@ -847,6 +853,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         )
     }
 
+    fn has_realm_binding(&self, name: &str) -> bool {
+        intrinsics::realm_binding(name) || (self.m.test262_host && name == "$262")
+    }
+
     fn read_ident_base(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
@@ -873,7 +883,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
                 "Array" => self.array_constructor(),
                 "arguments" => return self.read_arguments(id.span),
-                name if intrinsics::realm_binding(name) => self.realm_get(name, false),
+                name if self.has_realm_binding(name) => self.realm_get(name, false),
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
                 }
@@ -941,7 +951,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             if id.name == "arguments" {
                 return self.write_arguments(id.span, value);
             }
-            if intrinsics::realm_binding(id.name.as_str()) {
+            if self.has_realm_binding(id.name.as_str()) {
                 let global = self.realm_global();
                 let key = self.string(id.name.as_bytes());
                 self.object_set(&global, &key, value);
@@ -1799,7 +1809,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             None if id.name.as_str() == "Array" && !self.observes_realm => {
                 return Ok(self.string(b"function"));
             }
-            None if intrinsics::realm_binding(id.name.as_str()) => {
+            None if self.has_realm_binding(id.name.as_str()) => {
                 let value = self.realm_get(id.name.as_str(), true);
                 return Ok(self.unary("typeof", &value));
             }

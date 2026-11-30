@@ -9,6 +9,7 @@ usage: tsllvm build <file> [options]
                          Use - for one non-executable artifact on stdout
   --runtime-link <mode>  Runtime link mode: auto, bitcode, precompiled
   --script               Parse an ECMAScript script outside the Node module wrapper
+  --test262-host         Install the Test262 host object before evaluation
   --kind exe|obj         Default output kind (exe)
   --emit=<kinds>         dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe
   -O0…-O3, -Os, -Oz      Optimization level (default -O2)
@@ -233,6 +234,7 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
             "--keep-temps" => opts.keep_temps = Some(PathBuf::from(value()?)),
             "--runtime-link" => opts.runtime_link = runtime_link(value()?)?,
             "--script" if attached.is_none() => opts.script = true,
+            "--test262-host" if attached.is_none() => opts.test262_host = true,
             "--target" => opts.target = Some(value()?.into()),
             "--sysroot" => opts.sysroot = Some(PathBuf::from(value()?)),
             "--pipeline" => opts.codegen.pipeline = Some(value()?.into()),

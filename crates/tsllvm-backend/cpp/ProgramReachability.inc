@@ -72,7 +72,7 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
     }
   };
   auto result = module.walk([&](Operation *op) {
-    if (isa<RealmGlobalOp, SloppyReceiverOp, AsyncInstallOp>(op) ||
+    if (isa<RealmGlobalOp, SloppyReceiverOp, AsyncInstallOp, Test262InstallOp>(op) ||
         isa<LLVM::LLVMDialect>(op->getDialect()))
       return WalkResult::interrupt();
     if (auto function = dyn_cast<func::FuncOp>(op);

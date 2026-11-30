@@ -72,6 +72,45 @@ libraries, while JS still owns the lifetime of each wrapper and library handle.
 
 **Coverage.** Ratchet test262 replacement of prototype methods, array iteration, species and receiver checks, and reentrant coercions. Difftest an Ink-style saved console method and wrapper through both global and imported access, named export synchronization, a replacement during argument evaluation, and repatching during an await. FileCheck a shared registry ID, a guard hit and miss with the same evaluated arguments, and guard elimination under a closed-world proof. Run the existing off, on and deliberately wrong hint matrix and exercise forced watchpoint misses after mutation.
 
+### Realm instances and Test262 host
+
+Keep the compiled intrinsic bodies, immutable manifest, shape descriptors,
+well-known symbols and symbol registry shared within the isolate. Each realm
+owns the global object, the intrinsic identities and prototypes it uses,
+global declaration state, and the watchpoints attached to those objects.
+Build a second instance through the same manifest installation path on a
+reachable call to `$262.createRealm()`. Each call produces a fresh instance.
+Reachability can remove the realm factory from a build with no exposed realm
+creation path. Share native code across instances, including the native bodies
+for methods reached through foreign prototypes.
+
+A callable carries its defining realm. Bound functions and proxies follow
+`GetFunctionRealm` through their targets, including the revoked proxy error.
+Realm entry and restoration compose with reentry, exceptions and scheduler
+delivery. The allocation realm of an intrinsic default prototype follows
+`GetPrototypeFromConstructor`, whereas an operation's implicit thrown error
+belongs to its active realm. A thrown value crosses a boundary unchanged.
+Continuation frames and Promise jobs carry the realm they need when they
+resume through the isolate's existing dispatcher. Guarded built-in calls must
+read the applicable realm's watchpoint.
+
+Expose the Test262 host explicitly for conformance builds. The host installs
+`$262` as a regular writable, configurable global and gives each instance
+its own host methods. A detached ArrayBuffer retains its object identity and
+all existing views observe the same backing-store detachment. The `gc` hook
+uses the isolate's collection entry point when available and throws in a
+runtime without that capability. It does not promise to collect a specific
+object or run finalizers inline.
+
+Compile reachable, statically resolved `evalScript` text with the Script
+parse goal and share its native entry across realm instances. Script
+declaration instantiation and global reads execute against the selected
+realm, so later scripts can see its earlier declarations. Guard an optimized
+call on the host function's original identity and preserve property lookup,
+receiver and argument evaluation. Unbounded AOT source requires a diagnostic
+naming `$262.evalScript`. The optional native code compiler can supply
+additional entries when available. [Test262 host contract](https://github.com/tc39/test262/blob/main/INTERPRETING.md#host-defined-functions) · [ECMA-262 GetFunctionRealm](https://tc39.es/ecma262/#sec-getfunctionrealm) · [ECMA-262 GetPrototypeFromConstructor](https://tc39.es/ecma262/#sec-getprototypefromconstructor)
+
 ## 4. Completions and suspension describe control
 
 Share a completion with kind `normal`, `throw`, `return`, `break` or `continue`, a value or explicit empty state where required, and a target only for transfers that need one. Use plain CFG edges and block arguments for known kinds. A finalizer preserves the pending completion if it finishes normally and replaces it if it finishes abruptly. Iterator closing uses the same datatype with its own precedence. For example, sync `IteratorClose` attempts the prescribed lookup and call of `return`, and an incoming throw wins over a throw from closing. Run the distinct async-close algorithm where required. Preserve the iterator protocol's exact conditions for when closing occurs. [ECMA-262 Completion](https://tc39.es/ecma262/#sec-completion-record-specification-type) · [ECMA-262 IteratorClose](https://tc39.es/ecma262/#sec-iteratorclose) · [ECMA-262 AsyncIteratorClose](https://tc39.es/ecma262/#sec-asynciteratorclose)

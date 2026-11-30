@@ -121,6 +121,7 @@ pub(crate) fn compile(
     path: &Path,
     text: &str,
     ffi_paths: &[String],
+    test262_host: bool,
 ) -> Result<String, Vec<String>> {
     let file = File::from_path(path).map_err(|e| vec![e])?;
     let mut graph = Graph {
@@ -134,7 +135,7 @@ pub(crate) fn compile(
     };
     graph.load(file, text.to_owned(), None)?;
     graph.find_esm_components();
-    graph.emit()
+    graph.emit(test262_host)
 }
 
 impl Graph {
@@ -890,7 +891,7 @@ impl Graph {
         Ok(())
     }
 
-    fn emit(&self) -> Result<String, Vec<String>> {
+    fn emit(&self, test262_host: bool) -> Result<String, Vec<String>> {
         let entry = self.source(0);
         if self.modules.len() == 1
             && entry.kind.is_commonjs()
@@ -905,6 +906,7 @@ impl Graph {
                 &parsed.program,
                 semantic.semantic.scoping(),
                 hints,
+                test262_host,
             )
             .map_err(|e| self.error(0, e.span, &e.message));
         }
@@ -917,7 +919,7 @@ impl Graph {
             .iter()
             .map(|&id| self.link(id))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut emitter = codegen::GraphEmitter::new();
+        let mut emitter = codegen::GraphEmitter::new(test262_host);
         for linked in &linked {
             let id = linked.id;
             let source = self.source(id);
