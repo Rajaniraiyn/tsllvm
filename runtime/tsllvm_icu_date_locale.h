@@ -19,7 +19,8 @@ int32_t tsllvm_icu_date_supports_locale(const char *tag);
 char *tsllvm_icu_configure_date_locale(const char *const *requests,
                                        size_t count, const char *calendar,
                                        const char *numbering_system,
-                                       int32_t *hour_cycle);
+                                       int32_t *hour_cycle,
+                                       char **public_locale);
 uint16_t *tsllvm_icu_date_at_locale(const char *locale, double milliseconds,
                                     int32_t *length);
 

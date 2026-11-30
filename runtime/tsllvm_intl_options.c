@@ -11,6 +11,35 @@ static void set_intl_private_slot(tsv object, const char *name, tsv value) {
               PRIVATE_FIELD, value);
 }
 
+STATIC_STRING_VALUE(intl_fallback_symbol, TSV_HEAP_SYMBOL,
+                    SYMBOL_HAS_DESCRIPTION, "IntlLegacyConstructedSymbol")
+
+static tsv intl_legacy_receiver(tsv receiver, tsv constructor,
+                                const char *brand) {
+  tsv instance = ordinary_has_instance(receiver, constructor);
+  if (instance == TSV_EXCEPTION)
+    return instance;
+  if (instance == TSV_TRUE && !intl_private_slot(receiver, brand))
+    return get_property(receiver, intl_fallback_symbol());
+  return receiver;
+}
+
+static tsv intl_legacy_wrap(tsv receiver, tsv constructor, tsv formatter) {
+  tsv instance = ordinary_has_instance(receiver, constructor);
+  if (instance == TSV_EXCEPTION)
+    return instance;
+  if (instance != TSV_TRUE)
+    return formatter;
+  requested_descriptor fallback = {
+      .present = HAS_VALUE | WRITABLE | ENUMERABLE | CONFIGURABLE,
+      .value = formatter,
+  };
+  return define_own_or_throw(receiver, intl_fallback_symbol(), fallback) ==
+                 TSV_EXCEPTION
+             ? TSV_EXCEPTION
+             : receiver;
+}
+
 tsv tsllvm_rt_intl_to_string(tsv value) {
   tsstr *text = to_string(value);
   return text ? from_str(text) : TSV_EXCEPTION;

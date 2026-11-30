@@ -31,3 +31,9 @@ def Dyn_IntlDateRangeOp : Dyn_Op<"intl.date_range"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$locale `,` $fields `,` $zone `,` $flags `,` $start `,` $end attr-dict";
 }
+
+def Dyn_IntlDateValueOp : Dyn_Op<"intl.date_value"> {
+  let summary = "Materialize the realm's original Intl.DateTimeFormat constructor";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
