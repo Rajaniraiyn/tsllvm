@@ -20,7 +20,7 @@ static uint64_t uri_encode_units(tsstr *input, bool preserve, uint16_t *out) {
   uint64_t written = 0;
   for (uint32_t i = 0; i < input->len;) {
     uint32_t point = string_code_point(input, &i);
-    if (point >= 0xd800 && point <= 0xdfff)
+    if (is_utf16_surrogate(point))
       return UINT64_MAX;
     if (uri_unescaped(point) || (preserve && uri_reserved(point))) {
       if (out)
@@ -104,7 +104,7 @@ static bool uri_read_point(const tsstr *input, uint32_t *position,
     value = (value << 6) | (byte & 0x3f);
   }
   if (value < minimum[remaining] || value > 0x10ffff ||
-      (value >= 0xd800 && value <= 0xdfff))
+      is_utf16_surrogate(value))
     return false;
   *point = value;
   return true;
