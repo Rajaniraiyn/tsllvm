@@ -49,6 +49,19 @@ binding in detach or transfer tests. [PR #230](https://github.com/Rajaniraiyn/ts
 added the detachment hook after this snapshot. Re-measure this group before
 assigning it to runtime work.
 
+The resizable-buffer exemplar reads `BYTES_PER_ELEMENT` from an undefined
+constructor. Its harness catches a failure while creating subclasses with a
+dynamically assembled Function body, then adds the returned values to the
+constructor list. Check this path against the current dynamic-source profile
+before changing binary-data semantics.
+[Pinned harness](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/harness/resizableArrayBufferUtils.js).
+
+The compound-assignment tests expect object keys to be coerced once. The
+pinned Node v26.13.1 oracle coerces an object key twice in a direct
+`target[key] += 1` probe. These 30 variants expose a difference between the
+oracle and the pinned Test262 expectation.
+[Pinned Test262 example](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/expressions/compound-assignment/left-hand-side-property-reference-topropertykey-once-mod.js).
+
 ## Compile blockers by diagnostic
 
 | Diagnostic | Variants |
@@ -114,7 +127,7 @@ assigning it to runtime work.
 | Missing Object.fromEntries | 36 |
 | Private method name missing its private identifier | 36 |
 | Missing RegExp.escape | 32 |
-| Compound assignment coerces property key more than once | 30 |
+| Compound assignment key coercion differs between Test262 and Node | 30 |
 | Missing Array.prototype.with | 30 |
 | Missing String.raw | 28 |
 | Missing Array.prototype.toReversed | 26 |
