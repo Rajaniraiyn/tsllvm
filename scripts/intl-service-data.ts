@@ -45,10 +45,14 @@ type Service = keyof typeof services;
 const sharedTreeData = new Set(["root", "pool", "res_index"]);
 const localeName = /^[a-z]{2,3}(?:_[A-Za-z0-9]*)*$/;
 
-function numberLocales(resources: Set<string>): string[] {
+const localeProfileServices = ["number", "collator"] as const;
+
+function advertisedLocales(resources: Set<string>, service: typeof localeProfileServices[number]): string[] {
+  const tree = service === "number" ? "." : "coll";
+  const constructor = service === "number" ? Intl.NumberFormat : Intl.Collator;
   const candidates = new Set<string>();
   for (const resource of resources) {
-    if (dirname(resource) !== "." || !resource.endsWith(".res")) continue;
+    if (dirname(resource) !== tree || !resource.endsWith(".res")) continue;
     const name = basename(resource, ".res");
     if (!localeName.test(name)) continue;
     try {
@@ -60,8 +64,8 @@ function numberLocales(resources: Set<string>): string[] {
     }
   }
   return [...candidates].filter((tag) =>
-    Intl.NumberFormat.supportedLocalesOf(tag, { localeMatcher: "lookup" }).length !== 0 &&
-    new Intl.NumberFormat(tag, { localeMatcher: "lookup" }).resolvedOptions().locale === tag
+    services[service].available(tag).length !== 0 &&
+    new constructor(tag, { localeMatcher: "lookup" }).resolvedOptions().locale === tag
   ).sort();
 }
 
@@ -140,11 +144,11 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
 
     if (basename(output) === "icudt78.o") {
       const object = join(work, "icudt78.o");
-      const numberProfile = selectedServices.includes("number") ? {
-        full: locales === undefined,
-        tags: locales ? [...locales].sort() : numberLocales(available),
-      } : undefined;
-      assembleIcuData(result, object, numberProfile);
+      const profiles = localeProfileServices.filter((service) => selectedServices.includes(service)).map((service) => ({
+        service, full: locales === undefined,
+        tags: locales ? [...locales].sort() : advertisedLocales(available, service),
+      }));
+      assembleIcuData(result, object, profiles);
       renameSync(object, output);
     } else {
       renameSync(result, output);

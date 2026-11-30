@@ -1,0 +1,83 @@
+#include "tsllvm_icu_collator_locale.h"
+#include "tsllvm_icu_collator.h"
+#include "tsllvm_icu_locale_profile.h"
+#include "tsllvm_icu_provider.h"
+
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern const unsigned char tsllvm_icu_collator_locale_profile[];
+static tsllvm_icu_locale_profile profile;
+static pthread_once_t locale_profile_once = PTHREAD_ONCE_INIT;
+
+static void read_locale_profile(void) {
+  tsllvm_icu_load_locale_profile(&profile, tsllvm_icu_collator_locale_profile);
+}
+
+static bool same_value(const char *value, size_t length, const char *expected) {
+  return value && strlen(expected) == length &&
+         memcmp(value, expected, length) == 0;
+}
+
+static void apply_keywords(const tsllvm_intl_locale_match *match, char *locale,
+                           UErrorCode *status) {
+  size_t length;
+  const char *value = tsllvm_intl_lookup_keyword(match, "co", &length);
+  char type[64];
+  if (value && length && length < sizeof type) {
+    memcpy(type, value, length);
+    type[length] = 0;
+    const char *tailoring = tsllvm_icu_collator_tailoring(locale, type);
+    if (tailoring)
+      uloc_setKeywordValue("collation", tailoring, locale,
+                           ULOC_FULLNAME_CAPACITY, status);
+  }
+
+  value = tsllvm_intl_lookup_keyword(match, "kn", &length);
+  if (value && (length == 0 || same_value(value, length, "true")))
+    uloc_setKeywordValue("colnumeric", "yes", locale, ULOC_FULLNAME_CAPACITY,
+                         status);
+  else if (same_value(value, length, "false"))
+    uloc_setKeywordValue("colnumeric", "no", locale, ULOC_FULLNAME_CAPACITY,
+                         status);
+
+  value = tsllvm_intl_lookup_keyword(match, "kf", &length);
+  const char *case_first = same_value(value, length, "upper")   ? "upper"
+                           : same_value(value, length, "lower") ? "lower"
+                           : same_value(value, length, "false") ? "no"
+                                                                : NULL;
+  if (case_first)
+    uloc_setKeywordValue("colcasefirst", case_first, locale,
+                         ULOC_FULLNAME_CAPACITY, status);
+}
+
+char *tsllvm_icu_resolve_collator_locale(const char *const *requests,
+                                         size_t request_count) {
+  if (!tsllvm_icu_init())
+    return NULL;
+  pthread_once(&locale_profile_once, read_locale_profile);
+  tsllvm_intl_locale_match match;
+  if (!profile.locales || !profile.count ||
+      !tsllvm_intl_lookup(profile.locales, profile.count, requests,
+                          request_count, &match))
+    return NULL;
+  char host[ULOC_FULLNAME_CAPACITY];
+  if (!match.locale) {
+    tsllvm_icu_host_locale(host);
+    match.locale = tsllvm_icu_profile_default(&profile, host);
+  }
+  if (!match.locale)
+    return NULL;
+  char locale[ULOC_FULLNAME_CAPACITY];
+  UErrorCode status = U_ZERO_ERROR;
+  uloc_forLanguageTag(match.locale, locale, sizeof locale, NULL, &status);
+  apply_keywords(&match, locale, &status);
+  if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING)
+    return NULL;
+  size_t size = strlen(locale) + 1;
+  char *result = malloc(size);
+  if (result)
+    memcpy(result, locale, size);
+  return result;
+}

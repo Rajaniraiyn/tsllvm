@@ -82,19 +82,17 @@ int32_t tsllvm_icu_collator_compare(const tsllvm_icu_collator *collator,
                       right_length);
 }
 
-static const char *tailoring_en_us(int32_t flags, const char *collation,
-                                   char locale[64]) {
-  if (flags & (1 << 9))
-    return "en_US@collation=search";
+const char *tsllvm_icu_collator_tailoring(const char *locale,
+                                          const char *collation) {
   if (!collation || strcmp(collation, "standard") == 0 ||
       strcmp(collation, "search") == 0 || !tsllvm_icu_init())
-    return "en_US";
+    return NULL;
   const char *type = uloc_toLegacyType("collation", collation);
   if (!type)
-    return "en_US";
+    return NULL;
   UErrorCode status = U_ZERO_ERROR;
   UEnumeration *values =
-      ucol_getKeywordValuesForLocale("collation", "en_US", false, &status);
+      ucol_getKeywordValuesForLocale("collation", locale, false, &status);
   const char *item;
   bool supported = false;
   while ((item = uenum_next(values, NULL, &status))) {
@@ -104,10 +102,31 @@ static const char *tailoring_en_us(int32_t flags, const char *collation,
     }
   }
   uenum_close(values);
-  if (!supported || U_FAILURE(status))
+  return supported && U_SUCCESS(status) ? type : NULL;
+}
+
+static const char *tailoring_en_us(int32_t flags, const char *collation,
+                                   char locale[64]) {
+  if (flags & (1 << 9))
+    return "en_US@collation=search";
+  const char *type = tsllvm_icu_collator_tailoring("en_US", collation);
+  if (!type)
     return "en_US";
   int length = snprintf(locale, 64, "en_US@collation=%s", type);
   return length >= 0 && length < 64 ? locale : "en_US";
+}
+
+static int32_t compare_locale(const char *locale,
+                              tsllvm_icu_collation_options options,
+                              const uint16_t *left, int32_t left_length,
+                              const uint16_t *right, int32_t right_length) {
+  tsllvm_icu_collator *collator = tsllvm_icu_collator_open(locale, options);
+  if (!collator)
+    return INT32_MIN;
+  int32_t result = tsllvm_icu_collator_compare(collator, left, left_length,
+                                               right, right_length);
+  tsllvm_icu_collator_close(collator);
+  return result;
 }
 
 int32_t tsllvm_icu_collator_en_us(int32_t flags, const char *collation,
@@ -122,12 +141,16 @@ int32_t tsllvm_icu_collator_en_us(int32_t flags, const char *collation,
   if (!(flags & (1 << 9)) && !options.sensitivity)
     options.sensitivity = TSLLVM_ICU_SENSITIVITY_VARIANT;
   char locale[64];
-  tsllvm_icu_collator *collator = tsllvm_icu_collator_open(
-      tailoring_en_us(flags, collation, locale), options);
-  if (!collator)
-    return INT32_MIN;
-  int32_t result = tsllvm_icu_collator_compare(collator, left, left_length,
-                                               right, right_length);
-  tsllvm_icu_collator_close(collator);
-  return result;
+  return compare_locale(tailoring_en_us(flags, collation, locale), options,
+                        left, left_length, right, right_length);
+}
+
+int32_t tsllvm_icu_collator_at_locale(const char *locale, const uint16_t *left,
+                                      int32_t left_length,
+                                      const uint16_t *right,
+                                      int32_t right_length) {
+  tsllvm_icu_collation_options options = {.sensitivity =
+                                              TSLLVM_ICU_SENSITIVITY_VARIANT};
+  return compare_locale(locale, options, left, left_length, right,
+                        right_length);
 }
