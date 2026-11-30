@@ -113,6 +113,7 @@ static tsv fresh_array(uint64_t length) {
 
 static tsstr *well_known_species(void);
 static tsstr *well_known_isConcatSpreadable(void);
+static tsstr *well_known_unscopables(void);
 
 static tsv species_array(tsv original, uint64_t length) {
   tsv array = is_array_exotic(original, "IsArray");
@@ -335,21 +336,30 @@ static tsv array_slice(tsv self, tsv receiver, const tsv *args, uint64_t n,
              : TSV_EXCEPTION;
 }
 
-static tsv array_splice(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                        tsv new_target __attribute__((unused))) {
-  (void)self;
-  uint64_t length, start, removed = 0;
-  if (!array_length_of(receiver, &length, NULL) ||
-      !array_position(array_argument(args, n, 0), length, &start))
-    return TSV_EXCEPTION;
+static bool array_splice_range(tsv receiver, const tsv *args, uint64_t n,
+                               uint64_t *length, uint64_t *start,
+                               uint64_t *removed) {
+  if (!array_length_of(receiver, length, NULL) ||
+      !array_position(array_argument(args, n, 0), *length, start))
+    return false;
+  *removed = 0;
   if (n == 1) {
-    removed = length - start;
+    *removed = *length - *start;
   } else if (n >= 2) {
     double raw;
     if (!numeric_value(args[1], &raw))
-      return TSV_EXCEPTION;
-    removed = (uint64_t)fmin(fmax(raw, 0), (double)(length - start));
+      return false;
+    *removed = (uint64_t)fmin(fmax(raw, 0), (double)(*length - *start));
   }
+  return true;
+}
+
+static tsv array_splice(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                        tsv new_target __attribute__((unused))) {
+  (void)self;
+  uint64_t length, start, removed;
+  if (!array_splice_range(receiver, args, n, &length, &start, &removed))
+    return TSV_EXCEPTION;
   uint64_t count = n > 2 ? n - 2 : 0;
   if (count > MAX_SAFE_LENGTH - (length - removed)) {
     type_error("Invalid array length");
@@ -809,10 +819,13 @@ static tsv array_flat(tsv self, tsv receiver, const tsv *args, uint64_t n,
 
 #include "tsllvm_array_sort.h"
 
-static tsv array_sort(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                      tsv new_target __attribute__((unused))) {
-  (void)self;
-  tsv compare = array_argument(args, n, 0);
+static tsv array_copy_receiver(tsv receiver) {
+  // Strings have own length and indexed data for every read made by the copy.
+  return is_object(receiver) || is_str(receiver) ? receiver
+                                                 : box_primitive(receiver);
+}
+
+static tsv array_sort_mode(tsv receiver, tsv compare, bool copy) {
   if (compare != TSV_UNDEFINED && !is_function(compare)) {
     PROPERTY_ERROR(
         ascii(
@@ -820,15 +833,20 @@ static tsv array_sort(tsv self, tsv receiver, const tsv *args, uint64_t n,
         diagnostic_value(compare));
     return TSV_EXCEPTION;
   }
+  if (copy)
+    receiver = array_copy_receiver(receiver);
   uint64_t length;
-  if (!array_length_of(receiver, &length, NULL))
+  if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL))
     return TSV_EXCEPTION;
+  tsv target = copy ? fresh_array(length) : receiver;
+  if (target == TSV_EXCEPTION)
+    return target;
   tsv *values = NULL;
   size_t count = 0, capacity = 0;
   uint64_t undef = 0;
   tsv result = TSV_EXCEPTION;
   for (uint64_t i = 0; i < length; i++) {
-    tsv value = indexed_get(receiver, i, true);
+    tsv value = indexed_get(receiver, i, !copy);
     if (value == TSV_EXCEPTION)
       goto done;
     if (value == TSV_HOLE)
@@ -845,6 +863,14 @@ static tsv array_sort(tsv self, tsv receiver, const tsv *args, uint64_t n,
   }
   if (!stable_sort(values, count, compare))
     goto done;
+  if (copy) {
+    for (size_t i = 0; i < count; i++)
+      create_element(target, i, values[i]);
+    for (uint64_t i = count; i < length; i++)
+      create_element(target, i, TSV_UNDEFINED);
+    result = target;
+    goto done;
+  }
   for (size_t i = 0; i < count; i++)
     if (!indexed_set(receiver, i, values[i]))
       goto done;
@@ -859,6 +885,13 @@ done:
   free(values);
   return result;
 }
+
+static tsv array_sort(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                      tsv new_target __attribute__((unused))) {
+  return array_sort_mode(receiver, array_argument(args, n, 0), false);
+}
+
+#include "tsllvm_array_copy.c"
 
 typedef struct tsarray_intrinsic {
   tsnative_method method;
@@ -913,6 +946,19 @@ static void install_array_intrinsics(void) {
            WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
     watch_property(as_object(holder), key, &method->lookup);
   }
+  static const char *const unscopable_names[] = {
+      "at",         "copyWithin", "entries",   "fill",
+      "find",       "findIndex",  "findLast",  "findLastIndex",
+      "flat",       "flatMap",    "includes",  "keys",
+      "toReversed", "toSorted",   "toSpliced", "values",
+  };
+  tsv unscopables = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+  for (size_t i = 0; i < sizeof unscopable_names / sizeof *unscopable_names;
+       i++)
+    define(as_object(unscopables), ascii(unscopable_names[i]), TSV_TRUE,
+           WRITABLE | ENUMERABLE | CONFIGURABLE);
+  define(as_object(array_prototype), well_known_unscopables(), unscopables,
+         CONFIGURABLE);
 }
 
 tsv tsllvm_rt_array_method(tsv receiver, tsv key, uint64_t id,
