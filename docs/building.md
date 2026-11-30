@@ -63,6 +63,12 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 
 `cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
 
+Replay a single corpus case with a CI compiler artifact using
+`mise run --skip-deps corpus -- --case d3-bisect --tsllvm /path/to/tsllvm`.
+Repeat `--case` to select multiple program IDs. A focused replay writes its
+report to stdout and exits with status 1 if a selected program fails to match
+Node. Full corpus runs own the reports in `out/` and baseline updates.
+
 Set `TSLLVM_TEST_AARCH64_SYSROOT` to an AArch64 Linux sysroot to include
 cross-target object emission in `mise run test`. CI uses the Ubuntu
 `libc6-dev-arm64-cross` package.

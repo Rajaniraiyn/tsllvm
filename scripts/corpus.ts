@@ -157,20 +157,32 @@ async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
+      case: { type: "string", multiple: true },
       "update-baseline": { type: "boolean" },
     },
   });
+  const selected = new Set(values.case);
+  const focused = selected.size > 0;
+  const cases = focused ? programs.filter(({ id }) => selected.has(id)) : programs;
+  if (cases.length !== selected.size && focused) {
+    const unknown = [...selected].filter((id) => !cases.some((c) => c.id === id));
+    throw new Error(`Unknown corpus case: ${unknown.join(", ")}`);
+  }
+  if (focused && values["update-baseline"]) {
+    throw new Error("--update-baseline requires the full corpus");
+  }
   const compiler = resolve(values.tsllvm!);
   const baselinePath = join(ROOT, "conformance/corpus.txt");
   const baseline = new Set((await readFile(baselinePath, "utf8")).split(/\r?\n/)
-    .filter((line) => line && !line.startsWith("#")));
+    .filter((line) => line && !line.startsWith("#") && (!focused || selected.has(line))));
   const start = performance.now();
-  const vendor = new Map(await pool(Object.keys(sources) as SourceId[], 2, async (source) =>
+  const sourceIds = new Set<SourceId>(cases.flatMap(({ source }) => source ? [source] : []));
+  const vendor = new Map(await pool([...sourceIds], 2, async (source) =>
     [source, await fetchSource(source)] as const));
   const work = await mkdtemp(join(tmpdir(), "tsllvm-corpus-"));
   let results: CaseResult[];
   try {
-    results = await pool(programs, Math.min(CPUS, 4), async (c) => {
+    results = await pool(cases, Math.min(CPUS, 4), async (c) => {
       const cwd = join(work, c.id);
       await mkdir(cwd);
       await stage(c, cwd, c.source ? vendor.get(c.source)! : new Map());
@@ -183,6 +195,11 @@ async function main(): Promise<void> {
   const report = summarize(results, baseline);
   const elapsed = ((performance.now() - start) / 1000).toFixed(1);
   const summary = markdown(report, elapsed);
+  if (focused) {
+    console.log(summary);
+    if (report.passes.length !== report.total) process.exitCode = 1;
+    return;
+  }
   const out = join(ROOT, "out");
   await mkdir(out, { recursive: true });
   await Promise.all([
