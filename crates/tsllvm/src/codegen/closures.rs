@@ -103,7 +103,7 @@ pub(super) struct Collector<'a, 's> {
     uses: Vec<(usize, SymbolId, Use)>,
     direct_decls: HashSet<u32>,
     var_inits: HashSet<SymbolId>,
-    initializers: HashMap<SymbolId, &'a Expression<'a>>,
+    initializers: HashMap<SymbolId, dynamic_calls::Initializer<'a>>,
     erased_scopes: HashSet<ScopeId>,
     error: Result<()>,
     method_sources: HashMap<u32, Span>,
@@ -719,11 +719,9 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             return;
         }
         for item in &d.declarations {
-            if let BindingPattern::BindingIdentifier(id) = &item.id
-                && let Some(init) = &item.init
-            {
-                self.initializers
-                    .insert(id.symbol_id.get().unwrap(), self.alloc(init));
+            let item = self.alloc(item);
+            if let Some(init) = &item.init {
+                dynamic_calls::record_initializers(&item.id, init, &mut self.initializers);
             }
         }
         if d.kind == VariableDeclarationKind::Var {

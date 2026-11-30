@@ -23,6 +23,7 @@ mod classes;
 mod closures;
 mod commonjs;
 mod direct_eval;
+mod dynamic_calls;
 mod dynamic_import;
 use classes::{ClassContext, Classes, PropertyReference};
 pub(crate) mod eval_script;
@@ -119,7 +120,7 @@ pub(crate) fn emit_module_with_hints<'a>(
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
-    initializers: HashMap<SymbolId, &'a Expression<'a>>,
+    initializers: HashMap<SymbolId, dynamic_calls::Initializer<'a>>,
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
@@ -177,7 +178,7 @@ impl FnInfo<'_> {
 impl Module<'_, '_> {
     fn constant_initializer(&self, symbol: SymbolId) -> Option<&Expression<'_>> {
         if self.scoping.symbol_flags(symbol).is_const_variable() {
-            self.initializers.get(&symbol).copied()
+            self.initializers.get(&symbol)?.expression()
         } else {
             None
         }
@@ -1929,6 +1930,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             (self.expr(callee)?, self.undefined(), None)
         };
         let args = self.call_arguments(&c.arguments)?;
+        if let Some(result) = self.call_dynamic_forwarder(c, &value, &receiver, &args)? {
+            return Ok(result);
+        }
         if let Some(result) = self.call_eval(c, &value, &receiver, &args)? {
             return Ok(result);
         }

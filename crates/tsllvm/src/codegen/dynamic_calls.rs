@@ -1,0 +1,298 @@
+//! Static dynamic-source candidates and guards for forwarded argument lists.
+
+use super::*;
+use crate::intrinsic_registry::internal_intrinsic;
+use static_eval::FunctionKind;
+
+#[derive(Clone, Copy)]
+pub(super) enum Initializer<'a> {
+    Expression(&'a Expression<'a>),
+    IteratorElement(&'a Expression<'a>),
+    Property(&'a Expression<'a>, &'a str),
+}
+
+impl<'a> Initializer<'a> {
+    pub(super) fn expression(&self) -> Option<&'a Expression<'a>> {
+        match self {
+            Self::Expression(value) => Some(value),
+            Self::IteratorElement(_) | Self::Property(..) => None,
+        }
+    }
+
+    pub(super) fn candidate_expression(&self) -> Option<&'a Expression<'a>> {
+        match self {
+            Self::Expression(value) | Self::IteratorElement(value) => Some(value),
+            Self::Property(..) => None,
+        }
+    }
+}
+
+pub(super) fn property_name<'a>(key: &'a PropertyKey<'a>) -> Option<&'a str> {
+    match key {
+        PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
+        PropertyKey::StringLiteral(string) => string.value.as_str(),
+        _ => None,
+    }
+}
+
+pub(super) fn record_initializers<'a>(
+    pattern: &'a BindingPattern<'a>,
+    value: &'a Expression<'a>,
+    initializers: &mut HashMap<SymbolId, Initializer<'a>>,
+) {
+    match pattern {
+        BindingPattern::BindingIdentifier(id) => {
+            initializers.insert(id.symbol_id.get().unwrap(), Initializer::Expression(value));
+        }
+        BindingPattern::ObjectPattern(object) => {
+            for property in &object.properties {
+                if let BindingPattern::BindingIdentifier(id) = &property.value
+                    && let Some(key) = property_name(&property.key)
+                {
+                    initializers.insert(
+                        id.symbol_id.get().unwrap(),
+                        Initializer::Property(value, key),
+                    );
+                }
+            }
+        }
+        BindingPattern::ArrayPattern(pattern)
+            if let Expression::ArrayExpression(array) = unwrap(value) =>
+        {
+            for (binding, item) in pattern.elements.iter().zip(&array.elements) {
+                if matches!(item, ArrayExpressionElement::SpreadElement(_)) {
+                    break;
+                }
+                if let Some(BindingPattern::BindingIdentifier(id)) = binding
+                    && let Some(item) = item.as_expression()
+                {
+                    initializers.insert(
+                        id.symbol_id.get().unwrap(),
+                        Initializer::IteratorElement(item),
+                    );
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Forwarder {
+    Call,
+    Apply,
+}
+
+pub(super) fn forwarder<'a>(callee: &'a Expression<'_>) -> Option<(&'a Expression<'a>, Forwarder)> {
+    let (target, name) = static_eval::member_key(callee)?;
+    match name {
+        "call" => Some((target, Forwarder::Call)),
+        "apply" => Some((target, Forwarder::Apply)),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Target {
+    Eval,
+    Constructor(FunctionKind),
+}
+
+struct CompiledSource {
+    target: Target,
+    parameters: String,
+    body: String,
+}
+
+impl Target {
+    fn limit(self) -> Option<usize> {
+        matches!(self, Self::Eval).then_some(1)
+    }
+
+    fn identity(self, g: &mut FnGen<'_, '_, '_>, callee: &str) -> String {
+        let value = match self {
+            Self::Eval => g.matches_eval(callee),
+            Self::Constructor(kind) => kind.matches_callee(g, callee),
+        };
+        g.truthy(&value)
+    }
+
+    fn prepare(
+        self,
+        g: &FnGen<'_, '_, '_>,
+        values: &[Option<Vec<u16>>],
+        span: Span,
+    ) -> Result<Option<CompiledSource>> {
+        let parts = match self {
+            Self::Eval => match values.first() {
+                Some(Some(units)) => {
+                    let Ok(source) = String::from_utf16(units) else {
+                        return unsupported(span, "eval source containing lone surrogates");
+                    };
+                    Some((String::new(), source))
+                }
+                _ => None,
+            },
+            Self::Constructor(_) => g.constructor_parts(values.to_vec(), span)?,
+        };
+        Ok(parts.map(|(parameters, body)| CompiledSource {
+            target: self,
+            parameters,
+            body,
+        }))
+    }
+}
+
+impl CompiledSource {
+    fn compile(&self, g: &mut FnGen<'_, '_, '_>, span: Span, direct: bool) -> Result<String> {
+        match self.target {
+            Target::Eval => {
+                let site = direct
+                    .then(|| g.m.direct_eval_sites.get(&span.start))
+                    .flatten();
+                g.compile_eval_script(&self.body, span, site)
+            }
+            Target::Constructor(kind) => {
+                g.compile_dynamic_function(kind, &self.parameters, &self.body, span)
+            }
+        }
+    }
+}
+
+impl Module<'_, '_> {
+    fn dynamic_target(&self, expression: &Expression<'_>, construct: bool) -> Option<Target> {
+        if !construct && self.eval_reference(expression, 0) {
+            Some(Target::Eval)
+        } else {
+            self.dynamic_constructor_kind(expression, 0)
+                .map(Target::Constructor)
+        }
+    }
+}
+
+impl FnGen<'_, '_, '_> {
+    fn matches_static_arguments(
+        &mut self,
+        values: &[Option<Vec<u16>>],
+        list: &str,
+        exact: bool,
+    ) -> String {
+        let exact = self.bounded(format!("dyn.bool {exact}"), 5);
+        let mut expected = vec![list.to_owned(), exact];
+        for units in values {
+            expected.push(if let Some(units) = units {
+                let text = String::from_utf16(units).expect("dynamic source is already decoded");
+                self.string(text.as_bytes())
+            } else {
+                self.undefined()
+            });
+        }
+        let same =
+            self.native_intrinsic_call(internal_intrinsic("matches_dynamic_arguments"), &expected);
+        self.truthy(&same)
+    }
+
+    pub(super) fn call_dynamic_spread(
+        &mut self,
+        callee: &Expression<'_>,
+        value: &str,
+        receiver: Option<&str>,
+        ast: &[Argument<'_>],
+        list: &str,
+        span: Span,
+    ) -> Result<Option<String>> {
+        let Some(target) = self.m.dynamic_target(callee, receiver.is_none()) else {
+            return Ok(None);
+        };
+        let Some(values) = self.m.static_argument_values(ast, target.limit()) else {
+            return Ok(None);
+        };
+        let Some(source) = target.prepare(self, &values, span)? else {
+            return Ok(None);
+        };
+        let same_callee = target.identity(self, value);
+        let same_args = self.matches_static_arguments(&values, list, target.limit().is_none());
+        let same = self.op(format!("arith.andi {same_callee}, {same_args} : i1"));
+        self.guarded_value(
+            &same,
+            |g| source.compile(g, span, true),
+            |g| Ok(g.invoke_spread(callee, value, receiver, list, span)),
+        )
+        .map(Some)
+    }
+
+    pub(super) fn call_dynamic_forwarder(
+        &mut self,
+        call: &CallExpression<'_>,
+        method: &str,
+        receiver: &str,
+        arguments: &[String],
+    ) -> Result<Option<String>> {
+        let Some((callee, forwarder)) = forwarder(&call.callee) else {
+            return Ok(None);
+        };
+        let Some(target) = self.m.dynamic_target(callee, false) else {
+            return Ok(None);
+        };
+        let Some(this_arg) = arguments.first() else {
+            return Ok(None);
+        };
+        let is_apply = matches!(forwarder, Forwarder::Apply);
+        let values = match forwarder {
+            Forwarder::Call => self
+                .m
+                .static_argument_values(&call.arguments[1..], target.limit()),
+            Forwarder::Apply => {
+                let Some(list) = call.arguments.get(1).and_then(Argument::as_expression) else {
+                    return Ok(None);
+                };
+                let mut values = Vec::new();
+                self.m
+                    .static_array_values(list, &mut values, target.limit(), 0)
+                    .map(|()| values)
+            }
+        };
+        let Some(values) = values else {
+            return Ok(None);
+        };
+        let Some(source) = target.prepare(self, &values, call.span)? else {
+            return Ok(None);
+        };
+        let apply = self.bounded(format!("dyn.bool {is_apply}"), 5);
+        let same_method = self.native_intrinsic_call(
+            internal_intrinsic("matches_dynamic_forwarder"),
+            &[method.to_owned(), apply],
+        );
+        let same_method = self.truthy(&same_method);
+        let same_target = target.identity(self, receiver);
+        let same = self.op(format!("arith.andi {same_method}, {same_target} : i1"));
+        self.guarded_value(
+            &same,
+            |g| {
+                if !is_apply {
+                    return source.compile(g, call.span, false);
+                }
+                let list = g.native_intrinsic_call(
+                    internal_intrinsic("snapshot_apply_arguments"),
+                    &[arguments[1].clone()],
+                );
+                let same = g.matches_static_arguments(&values, &list, target.limit().is_none());
+                g.guarded_value(
+                    &same,
+                    |g| source.compile(g, call.span, false),
+                    |g| Ok(g.invoke_spread(callee, receiver, Some(this_arg), &list, call.span)),
+                )
+            },
+            |g| {
+                let operands = arguments.join(", ");
+                let label = g.callee_label(&call.callee);
+                let result = g.op(format!(
+                    "dyn.invoke {method}, {receiver}({operands}) {label}"
+                ));
+                g.check_call(&result, None, method, arguments, call.span);
+                Ok(result)
+            },
+        )
+        .map(Some)
+    }
+}

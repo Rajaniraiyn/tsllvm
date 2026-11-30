@@ -611,6 +611,8 @@ INTERNAL(eval_assign_global, eval_assign_global)
 INTERNAL(eval_check_global, eval_check_global)
 INTERNAL(eval_define_global, eval_define_global)
 INTERNAL(matches_dynamic_arguments, matches_dynamic_arguments)
+INTERNAL(matches_dynamic_forwarder, matches_dynamic_forwarder)
+INTERNAL(snapshot_apply_arguments, snapshot_apply_arguments)
 
 WELL_KNOWN(asyncIterator)
 WELL_KNOWN(hasInstance)
