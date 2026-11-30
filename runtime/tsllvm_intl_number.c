@@ -1,6 +1,9 @@
 // Included after the shared number, BigInt and string operations.
 typedef uint16_t *(*intl_default_number_format)(double, const char *, int32_t,
                                                 int32_t *);
+typedef uint16_t *(*intl_number_skeleton_format)(const char *, double,
+                                                 const char *, int32_t,
+                                                 int32_t *);
 
 static bool intl_decimal_input(tsstr *text, double *number, tsstr **decimal) {
   const uint16_t *begin = text->units, *end = text->units + text->len;
@@ -31,7 +34,9 @@ static bool intl_decimal_input(tsstr *text, double *number, tsstr **decimal) {
   return true;
 }
 
-tsv tsllvm_rt_intl_number_en_us(intl_default_number_format format, tsv input) {
+static tsv format_intl_number(intl_default_number_format standard,
+                              intl_number_skeleton_format custom,
+                              const char *skeleton, tsv input) {
   tsv value = number_primitive(input);
   if (value == TSV_EXCEPTION)
     return TSV_EXCEPTION;
@@ -62,8 +67,10 @@ tsv tsllvm_rt_intl_number_en_us(intl_default_number_format format, tsv input) {
     ascii_decimal[decimal->len] = 0;
   }
   int32_t length = 0;
-  uint16_t *units =
-      format(number, ascii_decimal, decimal ? decimal->len : 0, &length);
+  int32_t size = decimal ? (int32_t)decimal->len : 0;
+  uint16_t *units = skeleton
+                        ? custom(skeleton, number, ascii_decimal, size, &length)
+                        : standard(number, ascii_decimal, size, &length);
   free(ascii_decimal);
   if (!units)
     return range_error("ICU error");
@@ -75,4 +82,13 @@ tsv tsllvm_rt_intl_number_en_us(intl_default_number_format format, tsv input) {
   memcpy(result->units, units, (size_t)length * sizeof(*units));
   free(units);
   return from_str(result);
+}
+
+tsv tsllvm_rt_intl_number_en_us(intl_default_number_format format, tsv input) {
+  return format_intl_number(format, NULL, NULL, input);
+}
+
+tsv tsllvm_rt_intl_number_with_skeleton_en_us(
+    intl_number_skeleton_format format, const char *skeleton, tsv input) {
+  return format_intl_number(NULL, format, skeleton, input);
 }

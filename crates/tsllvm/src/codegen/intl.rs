@@ -190,12 +190,25 @@ impl FnGen<'_, '_, '_> {
                 self.checked_object_op(format!("{operation} {resolved}, {code}")),
             ));
         }
-        if !default_en_us(arguments) {
-            return unsupported(
-                factory.span,
-                &format!("Intl.{service} except the immediate default en-US method call"),
-            );
-        }
+        let skeleton = match arguments.as_slice() {
+            _ if default_en_us(arguments) => None,
+            [locale, Argument::ObjectExpression(options)]
+                if service == "NumberFormat"
+                    && default_en_us(std::slice::from_ref(locale))
+                    && !self.intl_prototype_observable() =>
+            {
+                let Some(skeleton) = intl_number::number_skeleton(options) else {
+                    return unsupported(factory.span, "Intl.NumberFormat constructor options");
+                };
+                Some(skeleton)
+            }
+            _ => {
+                return unsupported(
+                    factory.span,
+                    &format!("Intl.{service} except the supported immediate en-US call"),
+                );
+            }
+        };
         if service == "DateTimeFormat" {
             self.checked_object_op("dyn.intl.date_prepare".to_owned());
         }
@@ -207,9 +220,11 @@ impl FnGen<'_, '_, '_> {
         } else {
             left
         };
-        Ok(Some(
-            self.checked_object_op(format!("{operation} {operands}")),
-        ))
+        let mut op = format!("{operation} {operands}");
+        if let Some(skeleton) = skeleton {
+            let _ = write!(op, " {{skeleton = {}}}", mlir_str(skeleton.as_bytes()));
+        }
+        Ok(Some(self.checked_object_op(op)))
     }
 }
 

@@ -20,5 +20,9 @@ uint16_t *tsllvm_icu_number_decimal(const tsllvm_icu_number_format *format,
 
 uint16_t *tsllvm_icu_number_en_us(double value, const char *decimal,
                                   int32_t size, int32_t *length);
+uint16_t *tsllvm_icu_number_with_skeleton_en_us(const char *skeleton,
+                                                double value,
+                                                const char *decimal,
+                                                int32_t size, int32_t *length);
 
 #endif
