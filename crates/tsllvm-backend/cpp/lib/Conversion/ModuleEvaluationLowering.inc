@@ -25,6 +25,11 @@ template <typename Op> struct ModuleEvaluationLowering : RtPattern<Op> {
     } else if constexpr (std::is_same_v<Op, dyn::ModuleEntryOp>) {
       rt.call(rw, loc, "tsllvm_rt_module_entry", rt.voidTy(),
               {number(op.getId())});
+    } else if constexpr (std::is_same_v<Op, dyn::ModuleAwaitLocationOp>) {
+      StringRef warning = op.getWarning();
+      rt.call(rw, loc, "tsllvm_rt_module_await_location", rt.voidTy(),
+              {number(op.getId()), rt.bytesPtr(rw, loc, warning),
+               number(warning.size())});
     } else if constexpr (std::is_same_v<Op, dyn::ModuleEvaluateOp>) {
       rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_module_evaluate", rt.i64(),
                                {number(op.getId())}));
@@ -54,6 +59,7 @@ static void addModuleEvaluationLowering(RewritePatternSet &patterns,
                ModuleEvaluationLowering<dyn::ModuleEdgeOp>,
                ModuleEvaluationLowering<dyn::ModuleEntryOp>,
                ModuleEvaluationLowering<dyn::ModuleEvaluateOp>,
+               ModuleEvaluationLowering<dyn::ModuleAwaitLocationOp>,
                ModuleEvaluationLowering<dyn::ModuleRequireOp>,
                ModuleEvaluationLowering<dyn::ModuleImportOp>>(converter, ctx,
                                                               rt);

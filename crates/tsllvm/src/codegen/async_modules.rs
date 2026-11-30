@@ -90,6 +90,33 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn module_await_location(&mut self, span: Span) {
+        if !self.m.async_module_body(self.idx) {
+            return;
+        }
+        let linked = self.m.linked.expect("async module");
+        let url = linked.graph.metadata(linked.id, "url").expect("module URL");
+        let offset = span.start as usize;
+        let (line, column) = linked.graph.source_location(linked.id, offset);
+        let start = offset + 1 - column;
+        let source = self.m.source[start..]
+            .split(['\r', '\n', '\u{2028}', '\u{2029}'])
+            .next()
+            .unwrap();
+        let mut caret = String::new();
+        for unit in self.m.source[start..offset].encode_utf16() {
+            caret.push(if unit == u16::from(b'\t') { '\t' } else { ' ' });
+        }
+        let warning = format!(
+            "Warning: Detected unsettled top-level await at {url}:{line}\n{source}\n{caret}^\n\n\n\n"
+        );
+        self.line(format!(
+            "dyn.module.await_location {}, {}",
+            linked.id,
+            mlir_str(warning.as_bytes())
+        ));
+    }
+
     pub(super) fn allows_await(&self) -> bool {
         self.m.fns[self.idx].is_async() || self.m.async_module_body(self.idx)
     }

@@ -471,6 +471,7 @@ static void module_entry_delivery(void *target, bool rejected, tsv value) {
 }
 
 void tsllvm_rt_module_entry(uint64_t id) {
+  module_entry_record = &module_records[id];
   module_entry_evaluation = as_promise(tsllvm_rt_module_evaluate(id));
   subscribe(module_entry_evaluation, module_entry_delivery, NULL);
 }
@@ -489,9 +490,12 @@ void tsllvm_rt_async_drain(uint64_t module_entry) {
       break;
     timer_loop();
   }
-  if (module_entry_evaluation &&
-      module_entry_evaluation->state == PROMISE_PENDING && !host_exit_code_set)
+  if (!host_exit_code && module_entry_evaluation &&
+      module_entry_evaluation->state == PROMISE_PENDING) {
+    esm_report_unsettled(module_entry_record);
     host_exit_code = 13;
+    host_exit_code_set = true;
+  }
   host_exiting = true;
   tsv status = from_d(host_exit_code);
   if (host_emit("exit", &status, 1) == TSV_EXCEPTION)

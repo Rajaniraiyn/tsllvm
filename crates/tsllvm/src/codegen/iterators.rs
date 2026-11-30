@@ -152,8 +152,14 @@ impl FnGen<'_, '_, '_> {
         let next = self.block();
         let body = self.block();
         self.start(&next);
-        let result = if node.r#await {
-            self.async_iterator_next(&record)
+        let async_site = node.r#await.then(|| match &node.left {
+            ForStatementLeft::VariableDeclaration(declaration) => {
+                declaration.declarations[0].id.span()
+            }
+            target => target.span(),
+        });
+        let result = if let Some(span) = async_site {
+            self.async_iterator_next(&record, span)
         } else {
             self.iterator_step(&record, true)
         };
@@ -198,7 +204,7 @@ impl FnGen<'_, '_, '_> {
         self.stmt(&node.body)?;
         self.targets.pop();
         self.jump(&next);
-        self.end_iterator_cleanup(&unwind, &record, node.r#await);
+        self.end_iterator_cleanup(&unwind, &record, async_site);
         self.start(&exit);
         Ok(())
     }
@@ -221,7 +227,7 @@ impl FnGen<'_, '_, '_> {
             },
             None,
         );
-        self.end_iterator_cleanup(&unwind, &record, false);
+        self.end_iterator_cleanup(&unwind, &record, None);
         self.start(&exit);
         Ok(())
     }
