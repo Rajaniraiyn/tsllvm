@@ -114,15 +114,6 @@ static tsv fresh_array(uint64_t length) {
 static tsstr *well_known_species(void);
 static tsstr *well_known_isConcatSpreadable(void);
 
-static tsv array_species_get(tsv self, tsv receiver, const tsv *args,
-                             uint64_t n,
-                             tsv new_target __attribute__((unused))) {
-  (void)self;
-  (void)args;
-  (void)n;
-  return receiver;
-}
-
 static tsv species_array(tsv original, uint64_t length) {
   tsv array = is_array_exotic(original, "IsArray");
   if (array == TSV_EXCEPTION)
