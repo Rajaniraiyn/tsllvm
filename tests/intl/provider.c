@@ -1,22 +1,21 @@
+#include "tsllvm_icu_number.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unicode/ucal.h>
 #include <unicode/udata.h>
 #include <unicode/ulocdata.h>
-#include <unicode/unumberformatter.h>
 #include <unicode/ustring.h>
 #include <unicode/uversion.h>
 
-static int format(const UNumberFormatter *formatter, double value) {
+static int print_formatted(uint16_t *formatted, int32_t length) {
+  if (!formatted)
+    return 1;
   UErrorCode status = U_ZERO_ERROR;
-  UFormattedNumber *result = unumf_openResult(&status);
-  unumf_formatDouble(formatter, value, result, &status);
-  UChar utf16[128];
-  int32_t length = unumf_resultToString(result, utf16, 128, &status);
-  unumf_closeResult(result);
   char utf8[384];
-  u_strToUTF8(utf8, sizeof utf8, NULL, utf16, length, &status);
+  u_strToUTF8(utf8, sizeof utf8, NULL, formatted, length, &status);
+  free(formatted);
   if (U_FAILURE(status)) {
     fprintf(stderr, "%s\n", u_errorName(status));
     return 1;
@@ -46,23 +45,29 @@ int main(void) {
   }
   puts(tz);
 
-  const UChar skeleton[] = u".### rounding-mode-half-up";
   const char *locales[] = {"en-US", "de-DE", "en-IN", "ar-EG"};
   const double values[] = {1234567.8915, -0.0, NAN, INFINITY};
   for (size_t locale = 0; locale < sizeof locales / sizeof *locales; ++locale) {
-    UNumberFormatter *formatter =
-        unumf_openForSkeletonAndLocale(skeleton, -1, locales[locale], &status);
-    if (U_FAILURE(status)) {
-      fprintf(stderr, "%s\n", u_errorName(status));
+    tsllvm_icu_number_format *formatter =
+        tsllvm_icu_number_open(locales[locale], ".### rounding-mode-half-up");
+    if (!formatter)
       return 1;
-    }
     for (size_t index = 0; index < sizeof values / sizeof *values; ++index) {
-      if (format(formatter, values[index]) != 0) {
-        unumf_close(formatter);
+      int32_t length;
+      uint16_t *formatted =
+          tsllvm_icu_number_double(formatter, values[index], &length);
+      if (print_formatted(formatted, length) != 0) {
+        tsllvm_icu_number_close(formatter);
         return 1;
       }
     }
-    unumf_close(formatter);
+    const char precise[] = "900719925474099312345.1295";
+    int32_t length;
+    uint16_t *formatted = tsllvm_icu_number_decimal(
+        formatter, precise, sizeof precise - 1, &length);
+    tsllvm_icu_number_close(formatter);
+    if (print_formatted(formatted, length) != 0)
+      return 1;
   }
   return 0;
 }
