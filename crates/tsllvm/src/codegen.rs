@@ -25,10 +25,10 @@ use classes::{ClassContext, Classes, PropertyReference};
 mod exceptions;
 mod generator_fusion;
 mod generators;
+mod guards;
 pub(crate) mod intrinsics;
 mod iterators;
 mod json;
-mod math;
 mod modules;
 mod namespaces;
 mod objects;
@@ -592,11 +592,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         value
     }
     fn binary(&mut self, kind: &str, a: &str, b: &str) -> String {
-        self.binary_with_hint(kind, a, b, "")
-    }
-
-    fn binary_with_hint(&mut self, kind: &str, a: &str, b: &str, hint: &str) -> String {
-        let op = format!("dyn.binary {kind} {a}, {b}{hint}");
+        let op = format!("dyn.binary {kind} {a}, {b}");
         if kind != "add" {
             let can_coerce = !matches!(kind, "seq" | "sne")
                 && !(self.string_bounds.contains_key(a) && self.string_bounds.contains_key(b));
@@ -1455,8 +1451,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 if matches!(b.operator, BinaryOperator::In | BinaryOperator::Instanceof) {
                     return Ok(self.checked_object_op(format!("dyn.{kind} {l}, {r}")));
                 }
-                let hint = self.binary_hint(kind, &b.left, &b.right);
-                Ok(self.binary_with_hint(kind, &l, &r, hint))
+                if self.should_specialize_sub(kind, &b.left, &b.right) {
+                    self.hinted_sub(&l, &r)
+                } else {
+                    Ok(self.binary(kind, &l, &r))
+                }
             }
             Expression::LogicalExpression(l) => {
                 let lhs = self.expr(&l.left)?;

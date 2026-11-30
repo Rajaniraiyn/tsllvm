@@ -66,3 +66,11 @@ try {
 
 function watched(x) { return Math.sin(x); }
 console.log(watched(2));
+
+const max = Math.max;
+Math.max = (left, right) => max(left, right) + 10;
+console.log(Math.max(3, 8), max(3, 8));
+delete Math.max;
+console.log(typeof Math.max);
+Math.max = max;
+console.log(Math.max(3, 8));

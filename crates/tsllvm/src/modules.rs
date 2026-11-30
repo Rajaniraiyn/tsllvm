@@ -1,6 +1,5 @@
 //! Closed-world linking for disk-backed entry points.
 
-pub(crate) mod builtins;
 pub(crate) mod commonjs;
 mod dynamic;
 mod requests;
@@ -17,8 +16,8 @@ use oxc_span::{SourceType, Span};
 use oxc_syntax::symbol::SymbolId;
 
 use crate::codegen::{self, CompileError};
+use crate::intrinsic_registry::{self, Builtin, BuiltinObject, Intrinsic};
 use crate::{analyze, hints::Hints, line_col, parse_as, source_type};
-use builtins::{Builtin, Intrinsic};
 use resolution::{File, Mode, Resolution, Target};
 
 pub(crate) type ModuleId = usize;
@@ -71,7 +70,7 @@ struct Source {
 
 enum Module {
     Source(Box<Source>),
-    Builtin(String, &'static Builtin),
+    Builtin(&'static Builtin),
 }
 
 pub(crate) struct Graph {
@@ -291,19 +290,19 @@ impl Graph {
                 self.load(file, text, Some((id, span)))
             }
             Target::Builtin(name) => {
-                if let Some(&target) = self.builtins.get(&name) {
-                    return Ok(target);
-                }
-                let builtin = builtins::lookup(&name).ok_or_else(|| {
+                let builtin = intrinsic_registry::builtin_module(&name).ok_or_else(|| {
                     self.error(
                         id,
                         span,
                         &format!("not supported yet: built-in module {name:?}"),
                     )
                 })?;
+                if let Some(&target) = self.builtins.get(builtin.name) {
+                    return Ok(target);
+                }
                 let target = self.modules.len();
-                self.builtins.insert(name.clone(), target);
-                self.modules.push(Module::Builtin(name, builtin));
+                self.builtins.insert(builtin.name.into(), target);
+                self.modules.push(Module::Builtin(builtin));
                 Ok(target)
             }
         }
@@ -312,7 +311,7 @@ impl Graph {
     fn module_name(&self, id: ModuleId) -> &str {
         match &self.modules[id] {
             Module::Source(source) => source.file.url.as_str(),
-            Module::Builtin(name, _) => name,
+            Module::Builtin(builtin) => builtin.name,
         }
     }
 
@@ -326,10 +325,10 @@ impl Graph {
             return Resolve::Missing;
         }
         let Module::Source(source) = &self.modules[id] else {
-            let Module::Builtin(_, builtin) = &self.modules[id] else {
+            let Module::Builtin(builtin) = &self.modules[id] else {
                 unreachable!()
             };
-            if name == "default" && builtin.default_is_module_object {
+            if name == "default" {
                 return Resolve::Binding(Binding::BuiltinObject(id));
             }
             return builtin
@@ -556,6 +555,13 @@ impl Graph {
             .filter(|id| matches!(self.modules[*id], Module::Source(_)))
     }
 
+    pub(crate) fn builtin_object(&self, id: ModuleId) -> BuiltinObject {
+        let Module::Builtin(builtin) = self.modules[id] else {
+            unreachable!("expected built-in module");
+        };
+        builtin.object
+    }
+
     pub(crate) fn builtin(&self, id: ModuleId) -> bool {
         matches!(self.modules[id], Module::Builtin(..))
     }
@@ -635,9 +641,9 @@ impl Graph {
             return;
         }
         match &self.modules[id] {
-            Module::Builtin(_, builtin) => {
+            Module::Builtin(builtin) => {
                 names.extend(builtin.exports.iter().map(|(name, _)| (*name).to_owned()));
-                if include_default && builtin.default_is_module_object {
+                if include_default {
                     names.insert("default".into());
                 }
             }

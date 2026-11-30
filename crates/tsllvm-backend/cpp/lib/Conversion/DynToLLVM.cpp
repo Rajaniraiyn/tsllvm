@@ -213,7 +213,7 @@ struct StringLowering : RtPattern<dyn::StringOp> {
   }
 };
 
-#include "TypeHintLowering.inc"
+#include "GuardLowering.inc"
 
 struct BinaryLowering : RtPattern<dyn::BinaryOp> {
   using RtPattern::RtPattern;
@@ -221,12 +221,6 @@ struct BinaryLowering : RtPattern<dyn::BinaryOp> {
                                 ConversionPatternRewriter &rw) const override {
     std::string fn =
         ("tsllvm_rt_binary_" + dyn::stringifyBinaryKind(op.getKind())).str();
-    auto hint = op->getAttrOfType<dyn::HintAttr>("hint");
-    if (op.getKind() == dyn::BinaryKind::Sub && hint &&
-        hint.getValue() == dyn::Hint::Number) {
-      lowerHintedSub(op, adaptor.getLhs(), adaptor.getRhs(), fn, rt, rw);
-      return success();
-    }
     rw.replaceOp(op, rt.call(rw, op.getLoc(), fn, rt.i64(),
                              {adaptor.getLhs(), adaptor.getRhs()}));
     return success();
@@ -489,6 +483,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
              ClosureLowering, CaptureLowering, CallLowering<dyn::CallOp>,
              CallLowering<dyn::InvokeOp>, CallLowering<dyn::ConstructOp>,
              ArgLowering>(converter, ctx, rt);
+    patterns.add<NumberPairLowering, NumberSubLowering>(converter, ctx, rt);
     patterns.add<BigIntLowering>(converter, ctx, rt);
     patterns.add<BinaryFloat64SpanLowering,
                  BinaryFloat64AccessLowering<dyn::BinaryFloat64LoadOp>,

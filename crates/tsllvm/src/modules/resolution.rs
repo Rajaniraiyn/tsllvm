@@ -93,6 +93,9 @@ impl Resolution {
     }
 
     pub fn resolve(&self, parent: &File, name: &str, mode: Mode) -> Result<Target, String> {
+        if let Some(builtin) = crate::intrinsic_registry::builtin_module(name) {
+            return Ok(Target::Builtin(builtin.name.into()));
+        }
         if name.starts_with("node:") {
             return Ok(Target::Builtin(name.into()));
         }

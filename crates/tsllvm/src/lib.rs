@@ -4,6 +4,7 @@ pub mod codegen;
 #[cfg(feature = "backend")]
 pub mod driver;
 mod hints;
+mod intrinsic_registry;
 mod modules;
 
 use oxc_allocator::Allocator;

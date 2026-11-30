@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::*;
-use crate::modules::builtins::Intrinsic;
+use crate::intrinsic_registry::Intrinsic;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Completion {

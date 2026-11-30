@@ -1,0 +1,138 @@
+use std::fmt::Write;
+
+pub(super) fn generate(source: &str) -> String {
+    let mut console = String::new();
+    let mut constructors = String::new();
+    let mut members = String::new();
+    let mut globals = vec!["Math"];
+    let mut internal = String::new();
+    let mut array = String::new();
+    let mut modules = String::new();
+    let mut id = 0;
+    let mut array_id = 0;
+
+    // Keep ID allocation in the order of runtime/tsllvm_intrinsic_ids.h and
+    // tsllvm_array_methods.h. The generated C enums use the same rows.
+    for line in source.lines() {
+        let Some((record, fields)) = line
+            .split_once('(')
+            .and_then(|(record, fields)| Some((record, fields.strip_suffix(')')?)))
+        else {
+            continue;
+        };
+        let fields: Vec<_> = fields.split(", ").collect();
+        match (record, fields.as_slice()) {
+            ("CONSOLE", [name, formatter, args, _, _]) => {
+                let formatter = match *formatter {
+                    "LOG" => "Log",
+                    "ERROR" => "Error",
+                    "ASSERT" => "Assert",
+                    "GROUP" => "Group",
+                    "GROUP_END" => "GroupEnd",
+                    "COUNT" => "Count",
+                    "COUNT_RESET" => "CountReset",
+                    _ => panic!("unknown formatter in {line}"),
+                };
+                writeln!(console, "    ({name:?}, Intrinsic {{ id: {id}, formatter: ConsoleFormatter::{formatter}, inspected: ConsoleArgs::{args} }}),").unwrap();
+            }
+            ("CONSTRUCTOR", [name, _, _, _, policy]) => {
+                let matcher = *policy == "CompiledMatcher";
+                writeln!(constructors, "    {name:?} => Some(Constructor {{ id: {id}, needs_compiled_matcher: {matcher} }}),").unwrap();
+            }
+            ("MATH_METHOD", [name, length, policy, _, _]) => {
+                let limit = match *policy {
+                    "Variadic" => "None".into(),
+                    "Unary" | "Binary" | "Random" => format!("Some({length})"),
+                    _ => panic!("unknown Math argument policy in {line}"),
+                };
+                writeln!(
+                    members,
+                    "    (\"Math\", {name:?}) => Some(Member::Math {{ id: {id}, limit: {limit} }}),"
+                )
+                .unwrap();
+            }
+            ("GLOBAL_METHOD", [owner, name, _, _, _]) => {
+                writeln!(
+                    members,
+                    "    ({owner:?}, {name:?}) => Some(Member::Namespace({id})),"
+                )
+                .unwrap();
+            }
+            ("INTERNAL", [name, _]) => {
+                writeln!(internal, "    {name:?} => {id},").unwrap();
+            }
+            ("NAMESPACE" | "NUMBER_GLOBAL", [name, ..]) => {
+                globals.push(name);
+                continue;
+            }
+            ("ARRAY_METHOD", ["Prototype" | "Static", name, _, _, _]) => {
+                writeln!(array, "    b{name:?} => Some({array_id}),").unwrap();
+                array_id += 1;
+                continue;
+            }
+            ("BUILTIN_MODULE", [name, "realm_console", "BareAndPrefixed", "Original"]) => {
+                globals.push(name);
+                let canonical = format!("node:{name}");
+                writeln!(modules, "    {name:?} | {canonical:?} => Some(&Builtin {{ name: {canonical:?}, object: BuiltinObject::RealmConsole, exports: CONSOLE_EXPORTS }}),").unwrap();
+                continue;
+            }
+            (
+                "METHOD" | "ALIAS" | "GETTER" | "SYMBOL_GETTER" | "SYMBOL_METHOD" | "WELL_KNOWN"
+                | "MATH_CONSTANT",
+                _,
+            ) => continue,
+            (record, _) if record.starts_with('#') || record.starts_with("//") => continue,
+            _ => panic!("unrecognized intrinsic manifest record: {line}"),
+        }
+        id += 1;
+    }
+
+    let globals = globals
+        .iter()
+        .map(|name| format!("{name:?}"))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    format!(
+        r#"
+const CONSOLE_EXPORTS: &[(&str, Intrinsic)] = &[
+{console}];
+
+pub(crate) fn global_constructor(name: &str) -> Option<Constructor> {{
+    match name {{
+{constructors}        _ => None,
+    }}
+}}
+
+pub(crate) fn global_member(owner: &str, name: &str) -> Option<Member> {{
+    match (owner, name) {{
+        ("console", name) => CONSOLE_EXPORTS
+            .iter()
+            .find_map(|&(key, intrinsic)| (name == key).then_some(Member::Console(intrinsic))),
+{members}        _ => None,
+    }}
+}}
+
+pub(crate) fn realm_namespace(name: &str) -> bool {{
+    matches!(name, {globals})
+}}
+
+pub(crate) fn internal_intrinsic(name: &str) -> usize {{
+    match name {{
+{internal}        _ => panic!("unknown internal intrinsic {{name}}"),
+    }}
+}}
+
+pub(crate) fn array_intrinsic(name: &[u8]) -> Option<usize> {{
+    match name {{
+{array}        _ => None,
+    }}
+}}
+
+pub(crate) fn builtin_module(name: &str) -> Option<&'static Builtin> {{
+    match name {{
+{modules}        _ => None,
+    }}
+}}
+"#
+    )
+}

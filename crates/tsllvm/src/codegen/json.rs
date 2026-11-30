@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use serde_json::value::RawValue;
 
 use super::*;
-use crate::modules::builtins::internal_intrinsic;
+use crate::intrinsic_registry::internal_intrinsic;
 
 enum JsonPrimitive {
     Null,

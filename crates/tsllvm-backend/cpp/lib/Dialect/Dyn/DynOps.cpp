@@ -79,11 +79,20 @@ OpFoldResult BinaryOp::fold(FoldAdaptor adaptor) {
                        primitiveConstant(adaptor.getLhs()), rhs);
 }
 
+OpFoldResult NumberSubOp::fold(FoldAdaptor adaptor) {
+  ts_constant lhs = primitiveConstant(adaptor.getLhs());
+  ts_constant rhs = primitiveConstant(adaptor.getRhs());
+  if (lhs.kind != TS_CONSTANT_NUMBER || rhs.kind != TS_CONSTANT_NUMBER)
+    return {};
+  return foldPrimitive(getContext(), "sub", lhs, rhs);
+}
+
 OpFoldResult UnaryOp::fold(FoldAdaptor adaptor) {
   return foldPrimitive(getContext(), stringifyUnaryKind(getKind()),
                        primitiveConstant(adaptor.getOperand()));
 }
 
+#include "IntrinsicVerification.inc"
 #include "MathFolding.inc"
 
 OpFoldResult TruthyOp::fold(FoldAdaptor adaptor) {

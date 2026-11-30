@@ -1,7 +1,8 @@
 //! Emit module instantiation, evaluation and statically linked accesses.
 
 use super::*;
-use crate::modules::{self, Binding as LinkedBinding, Linked, ModuleId, builtins::Intrinsic};
+use crate::intrinsic_registry::Intrinsic;
+use crate::modules::{self, Binding as LinkedBinding, Linked, ModuleId};
 
 pub(crate) struct GraphEmitter {
     flow: ErrorFlow,
@@ -374,7 +375,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     },
                     span,
                 ),
-            LinkedBinding::BuiltinObject(_) => Ok(self.op("dyn.realm.console".into())),
+            LinkedBinding::BuiltinObject(id) => {
+                let linked = self.m.linked.expect("linked built-in binding");
+                Ok(self.op(linked.graph.builtin_object(*id).materialize().into()))
+            }
             LinkedBinding::Intrinsic(_, _, intrinsic) => Ok(self.intrinsic_value(*intrinsic)),
         }
     }
