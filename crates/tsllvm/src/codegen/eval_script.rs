@@ -272,8 +272,7 @@ impl FnGen<'_, '_, '_> {
         let Ok(source) = String::from_utf16(&units) else {
             return unsupported(call.span, "eval source containing lone surrogates");
         };
-        let original = self.native_intrinsic_call(internal_intrinsic("eval_original"), &[]);
-        let same = self.binary("seq", value, &original);
+        let same = self.matches_eval(value);
         let same = self.truthy(&same);
         self.guarded_value(
             &same,
@@ -291,7 +290,12 @@ impl FnGen<'_, '_, '_> {
         .map(Some)
     }
 
-    fn compile_eval_script(
+    pub(super) fn matches_eval(&mut self, value: &str) -> String {
+        let original = self.native_intrinsic_call(internal_intrinsic("eval_original"), &[]);
+        self.binary("seq", value, &original)
+    }
+
+    pub(super) fn compile_eval_script(
         &mut self,
         source: &str,
         span: Span,

@@ -342,12 +342,17 @@ impl FnGen<'_, '_, '_> {
         let label = self.callee_label(&new.callee);
         if iterators::has_spread(&new.arguments) {
             let list = self.spread_arguments(&new.arguments)?;
-            let result = self.op(format!("dyn.construct_spread {callee}, {list}, {label}"));
-            self.flow.new_object(self.value_flow(&result));
-            self.check_spread_call(&result, &callee, new.span);
-            self.flow
-                .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
-            return Ok(result);
+            if let Some(value) = self.call_dynamic_spread(
+                &new.callee,
+                &callee,
+                None,
+                &new.arguments,
+                &list,
+                new.span,
+            )? {
+                return Ok(value);
+            }
+            return Ok(self.invoke_spread(&new.callee, &callee, None, &list, new.span));
         }
         let args = self.call_arguments(&new.arguments)?;
         if let Some(result) =
