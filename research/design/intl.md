@@ -57,7 +57,7 @@ static C probe matched Node for the measured formats, comparison,
 canonicalization and time-zone data. Output sizes exclude the code
 archives. A restricted package still needs an explicit available-locale
 set in the compiled service. Dependency resources can include other locales.
- DateTimeFormat also loads currency and rule-based
+DateTimeFormat also loads currency and rule-based
 numeric resources through ICU's number formatting internals. The provider
 probe checks a DateTimeFormat-only package to catch this dependency.
 
@@ -167,6 +167,20 @@ the linked executable from 548,856 bytes to 651,600 bytes. The omitted
 build had neither the tables nor the original method.
 [Unicode normalization](https://www.unicode.org/reports/tr15/tr15-57.html) ·
 [ECMA-262 String.prototype.normalize](https://tc39.es/ecma262/#sec-string.prototype.normalize)
+
+## Direct locale list calls
+
+The first JavaScript entry point is a direct call to
+`Intl.getCanonicalLocales` in a linked program with no observable access
+to the realm and no dynamic-source route to the binding. The front end
+uses the existing realm observation analysis to elide the namespace
+lookup. A program that can observe the lookup requires the materialized
+realm path and is rejected at compile time while that path is pending.
+The call lowers through `dyn.intl.canonicalize_locales`. The link view
+carries its provider demand to the driver only when the operation is
+present. The runtime observes HasProperty, Get and ToString in order and
+uses the common exception completion path. The provider converts one tag
+at a time and the runtime deduplicates canonical results.
 
 ## Runtime and implementation order
 

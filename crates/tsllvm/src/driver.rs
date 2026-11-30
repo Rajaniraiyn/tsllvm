@@ -1,5 +1,6 @@
 //! Build stages and the native linker driver.
 
+mod intl;
 mod regexp;
 mod runtime;
 
@@ -394,7 +395,7 @@ pub fn build_timed(
                 .transpose()
                 .map_err(|e| e.to_string())?;
             let normalization = (runtime.is_some()
-                && requirements.is_some_and(|req| req.normalization))
+                && requirements.as_ref().is_some_and(|req| req.normalization))
             .then(tsllvm_backend::normalization_object)
             .flatten()
             .map(|bytes| {
@@ -410,6 +411,7 @@ pub fn build_timed(
                 normalization.as_deref(),
                 &artifact(Emit::Exe),
                 regexp_jit,
+                requirements.is_some_and(|req| req.intl_locale),
             )
         })
         .map_err(|e| BuildError::failed("TSL2004", "link", e))?;
@@ -448,6 +450,7 @@ fn link(
     normalization: Option<&Path>,
     output: &Path,
     regexp_jit: bool,
+    intl_locale: bool,
 ) -> Result<(), String> {
     let link = &opts.link;
     let linker = link
@@ -488,6 +491,7 @@ fn link(
         .args(normalization)
         .args(&link.inputs);
     regexp::link(&mut cmd, opts, regexp_jit)?;
+    intl::link(&mut cmd, opts, intl_locale)?;
     cmd.arg("-lm").arg("-o").arg(output);
     run_tool("link", &mut cmd, opts.codegen.verbose)
 }

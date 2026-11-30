@@ -67,7 +67,7 @@ with `icupkg` installed to prepare a NumberFormat-only data object input.
 The locale argument accepts a comma-separated base locale list or `all`.
 Run `mise run intl:check-provider -- /path/to/provider /path/to/icudt78l.dat en-US,de-DE`
 to link and check the selected data against Node. The provider tools
-prepare native link inputs. Compiler service selection is separate.
+prepare native link inputs for the compiler and focused probes.
 
 `mise run intl:service-data -- /path/to/icudt78.o en-US,de-DE number,date,collator`
 builds a native data object for the union of the selected services.
@@ -75,6 +75,20 @@ Use `icudt78l.dat` as the output basename to generate the raw data package.
 The provider check accepts `--date-only` for a date profile containing
 en-US and en-GB and `--collator-only` for a profile containing sv-SE.
 Use `--all-adapters` for the combined profile.
+
+To enable the compiler's direct `Intl.getCanonicalLocales` path, generate
+the locale-only data object at `lib/locale/icudt78.o` inside the provider.
+
+```sh
+mkdir -p /path/to/provider/lib/locale
+mise run intl:service-data -- /path/to/provider/lib/locale/icudt78.o all locale
+TSLLVM_INTL_PROVIDER=/path/to/provider tsllvm build canonical.js
+```
+
+The compiler also looks for `intl-provider` beside its executable. It
+requires the pinned Linux x64 provider only for programs using that native
+entry point. CI builds the provider separately and compares the
+provider-backed fixtures with Node at `-O0` and `-O2`.
 
 Differential fixtures can set `// difftest: locale en_US.UTF-8 ja_JP.UTF-8`
 to run Node and the generated executable under each listed `LC_ALL` value.

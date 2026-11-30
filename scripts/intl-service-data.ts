@@ -20,6 +20,11 @@ const services = {
     common: [...formatDefaults, "dayPeriods", "metaZones", "timezoneTypes", "zoneinfo64", "windowsZones"],
     available: (tag: string) => Intl.DateTimeFormat.supportedLocalesOf(tag, { localeMatcher: "lookup" }),
   },
+  locale: {
+    trees: [],
+    common: [],
+    available: (tag: string) => Intl.getCanonicalLocales(tag),
+  },
   collator: {
     trees: ["coll"],
     common: [],
@@ -113,7 +118,7 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
 
 const [, , output, rawLocales = "all", requestedServices = "number", ...extra] = process.argv;
 if (!output || ![dataFile, "icudt78.o"].includes(basename(output)) || extra.length > 0) {
-  throw new Error(`usage: mise run intl:service-data -- <directory>/${dataFile}|icudt78.o [all|en-US,de-DE] [number,date,collator]`);
+  throw new Error(`usage: mise run intl:service-data -- <directory>/${dataFile}|icudt78.o [all|en-US,de-DE] [number,date,collator,locale]`);
 }
 const locales = rawLocales === "all" ? undefined : Intl.getCanonicalLocales(rawLocales.split(","));
 const selectedServices = [...new Set(requestedServices.split(","))].map((name) => {
