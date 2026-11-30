@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Measure startup-inclusive wall time in fresh processes, one at a time.
-// usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH]
+// usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH] [--cc PATH]
 
-import { globSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -13,6 +13,7 @@ const { values: opts } = parseArgs({
     runs: { type: "string", default: "11" },
     filter: { type: "string", default: "*.js" },
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
+    cc: { type: "string", default: process.env.CC || "cc" },
   },
 });
 const runs = Number(opts.runs);
@@ -26,7 +27,8 @@ const hintModes = ["nanbox+hints", "jsc+hints"] as const;
 const baseModes = [...encodings, "node", "node --jitless"] as const;
 const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
 const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as const;
-type Mode = (typeof baseModes | typeof hintModes | typeof predictionOffModes | typeof projectionOffModes)[number];
+type NativeMode = (typeof encodings | typeof hintModes | typeof projectionOffModes)[number];
+type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes)[number] | "c";
 const env = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
 async function measure(command: string[], timeoutMs: number, hints = "off", layoutOff?: boolean) {
@@ -58,24 +60,30 @@ async function benchmark(file: string, index: number) {
 
   const layout = basename(file) === "class-layout.js";
   const projection = basename(file).startsWith("integrity-");
+  const cSource = source.replace(/\.js$/, ".c");
   const modes: Mode[] = [...baseModes];
-  if (basename(file) === "hinted-subtraction.js") modes.push(...hintModes);
+  const nativeModes: NativeMode[] = [...encodings];
+  if (basename(file) === "hinted-subtraction.js") {
+    modes.push(...hintModes);
+    nativeModes.push(...hintModes);
+  }
   if (layout) modes.push(...predictionOffModes);
-  if (projection) modes.push(...projectionOffModes);
   if (projection) {
+    modes.push(...projectionOffModes);
+    nativeModes.push(...projectionOffModes);
     const { stdout: mlir } = await measure(
       [compiler, "build", source, "--emit=mlir-llvm", "-o", "-"], 30_000,
     );
     if (!mlir.includes("llvm.call @tsllvm_rt_stable_own_data"))
       throw new Error(`${file}: expected a stable own-data proof in the benchmark`);
   }
+  if (existsSync(cSource)) modes.push("c");
   const builds = [];
   const commands = new Map<Mode, string[]>([
     ["node", node],
     ["node --jitless", [process.execPath, "--jitless", source]],
   ]);
 
-  const nativeModes = modes.filter((mode) => !mode.startsWith("node") && !mode.endsWith("+layout-off"));
   // Alternate build order across workloads to balance startup and cache effects.
   for (const mode of index % 2 ? nativeModes.toReversed() : nativeModes) {
     const encoding = mode.startsWith("nanbox") ? "nanbox" : "jsc";
@@ -95,6 +103,13 @@ async function benchmark(file: string, index: number) {
     );
     builds.push({ mode, encoding, hints, compileMs, binaryBytes: statSync(exe).size });
     commands.set(mode, [exe]);
+  }
+
+  if (modes.includes("c")) {
+    const exe = join(work, "c.out");
+    const { ms: compileMs } = await measure([opts.cc!, "-std=c11", "-O2", cSource, "-o", exe], 30_000);
+    builds.push({ mode: "c", compileMs, binaryBytes: statSync(exe).size });
+    commands.set("c", [exe]);
   }
 
   if (layout) {
@@ -133,7 +148,10 @@ try {
 }
 
 const host = { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model };
-const report = { runs, node: process.version, host, revision: process.env.GITHUB_SHA, optimization: "O2", results };
+const cCompiler = results.some(({ timings }) => timings.some(({ mode }) => mode === "c"))
+  ? (await measure([opts.cc!, "--version"], 10_000)).stdout.toString().split("\n")[0]
+  : undefined;
+const report = { runs, node: process.version, cCompiler, host, revision: process.env.GITHUB_SHA, optimization: "O2", results };
 const fmt = (ms: number) => ms.toFixed(2);
 const formatTiming = ({ medianMs, minMs, stddevMs }: ReturnType<typeof stats>) =>
   [medianMs, minMs, stddevMs].map(fmt).join(" / ");
@@ -141,12 +159,16 @@ const formatBuild = ({ compileMs, binaryBytes }: { compileMs: number; binaryByte
   `${fmt(compileMs)} / ${binaryBytes}`;
 const markdown = [
   `${runs} fresh processes per mode on ${host.platform}/${host.arch} (${host.cpu}), Node ${report.node}, tsllvm -O2.`,
+  ...(cCompiler ? [`C references built at -O2 with ${cCompiler}.`] : []),
   "Run times are median / min / population standard deviation in ms and include startup. Builds are single samples.",
   "",
-  "| Benchmark | NaN-box (ms) | JSC (ms) | Node (ms) | Node jitless (ms) | NaN-box build (ms / bytes) | JSC build (ms / bytes) |",
-  "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+  "| Benchmark | NaN-box (ms) | JSC (ms) | Node (ms) | Node jitless (ms) | C (ms) | NaN-box build (ms / bytes) | JSC build (ms / bytes) |",
+  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   ...results.map(({ name, timings, builds }) => {
-    const times = timings.slice(0, 4).map(formatTiming);
+    const times = [...baseModes, "c"].map((mode) => {
+      const timing = timings.find((sample) => sample.mode === mode);
+      return timing ? formatTiming(timing) : "—";
+    });
     const sizes = encodings.map((encoding) => formatBuild(builds.find((build) => build.mode === encoding)!));
     return `| ${[name, ...times, ...sizes].join(" | ")} |`;
   }),
