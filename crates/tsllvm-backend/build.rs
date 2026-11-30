@@ -9,6 +9,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod link_llvm;
 mod runtime_clang;
 
 const LLVM_MAJOR: &str = "23";
@@ -181,13 +182,7 @@ fn main() {
         .compile("tsllvm_console_compiler");
     println!("cargo:rustc-link-lib=m");
 
-    println!("cargo:rustc-link-search=native={libdir}");
-    println!("cargo:rustc-link-lib=dylib=MLIR");
-    for lib in query(&cfg, &["--link-shared", "--libs"]).split_whitespace() {
-        if let Some(name) = lib.strip_prefix("-l") {
-            println!("cargo:rustc-link-lib=dylib={name}");
-        }
-    }
+    link_llvm::link(&cfg, &bindir, Path::new(&libdir), &out);
 
     // --- Runtime bitcode -------------------------------------------------
     let clang = env::var("TSLLVM_CLANG")
@@ -195,6 +190,11 @@ fn main() {
         .unwrap_or(bindir.join("clang"));
     runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)
         .unwrap_or_else(|error| panic!("{error}"));
+    let sdk = if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        Some(env::var("SDKROOT").unwrap_or_else(|_| query("xcrun", &["--show-sdk-path"])))
+    } else {
+        None
+    };
     for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
         let compile_runtime = || {
             let mut command = Command::new(&clang);
@@ -203,6 +203,9 @@ fn main() {
                 .arg("-c")
                 .arg(format!("-DTSV_USE_JSC={use_jsc}"))
                 .arg(runtime.join("tsllvm_rt.c"));
+            if let Some(sdk) = &sdk {
+                command.arg("-isysroot").arg(sdk);
+            }
             command
         };
         run(compile_runtime()
@@ -241,18 +244,28 @@ fn main() {
     bundle_runtime(&runtime, &out.join("runtime_sources.rs"));
     println!("cargo:rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
-    let target = Command::new(&clang)
-        .arg("-print-target-triple")
-        .output()
-        .expect("query clang target triple");
-    assert!(target.status.success(), "clang -print-target-triple failed");
+    let mut target = Command::new(&clang);
+    if let Some(sdk) = &sdk {
+        target
+            .arg("-isysroot")
+            .arg(sdk)
+            .arg("-print-effective-triple");
+    } else {
+        target.arg("-print-target-triple");
+    }
+    let target = target.output().expect("query clang target triple");
+    assert!(
+        target.status.success(),
+        "could not query the Clang runtime target triple"
+    );
     let target = String::from_utf8(target.stdout).unwrap();
     println!("cargo:rustc-env=TSLLVM_RUNTIME_TARGET={}", target.trim());
 
+    println!("cargo:rerun-if-changed=link_llvm.rs");
     println!("cargo:rerun-if-changed=runtime_clang.rs");
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");
-    for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG"] {
+    for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG", "SDKROOT"] {
         println!("cargo:rerun-if-env-changed={v}");
     }
 }

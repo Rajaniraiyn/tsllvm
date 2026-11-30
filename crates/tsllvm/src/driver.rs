@@ -527,7 +527,11 @@ fn link(
         .args(runtime)
         .args(normalization)
         .args(&link.inputs);
-    regexp::link(&mut cmd, opts)?;
+    regexp::link(
+        &mut cmd,
+        opts,
+        output.parent().expect("link output directory"),
+    )?;
     intl::link(&mut cmd, opts, requirements)?;
     cmd.arg("-lm").arg("-o").arg(output);
     run_tool("link", &mut cmd, opts.codegen.verbose).map_err(regexp::explain_link_error)
