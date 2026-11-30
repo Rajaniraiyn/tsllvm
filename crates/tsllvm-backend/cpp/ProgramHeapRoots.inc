@@ -4,8 +4,10 @@ static constexpr llvm::StringLiteral ProgramHeapRoots = "tsjs_heap_roots";
 
 static bool emitProgramHeapRoots(llvm::Module &program) {
   const auto &triple = program.getTargetTriple();
-  if (!triple.isOSLinux() || (triple.getArch() != llvm::Triple::x86_64 &&
-                              triple.getArch() != llvm::Triple::aarch64))
+  if (!triple.isOSLinux() ||
+      (triple.getArch() != llvm::Triple::x86_64 &&
+       triple.getArch() != llvm::Triple::aarch64) ||
+      !program.getFunction("tsllvm_rt_async_drain"))
     return false;
 
   llvm::SmallVector<llvm::Constant *> boxed, raw;
@@ -19,9 +21,6 @@ static bool emitProgramHeapRoots(llvm::Module &program) {
     else if (name.starts_with(TSLLVM_RAW_CACHE_PREFIX))
       raw.push_back(&slot);
   }
-  if (boxed.empty() && raw.empty())
-    return false;
-
   auto boxedCount = boxed.size();
   boxed.append(raw.begin(), raw.end());
   auto &context = program.getContext();

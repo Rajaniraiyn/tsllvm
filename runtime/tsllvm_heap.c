@@ -67,12 +67,31 @@ typedef struct tsheap_page {
 static _Thread_local tsheap_page *heap_pages;
 static _Thread_local tsheap_page *heap_current[HEAP_SIZE_CLASSES];
 static _Thread_local tsheap_page *heap_reusable[HEAP_SIZE_CLASSES];
+static _Thread_local size_t heap_allocation_debt;
+static _Thread_local size_t heap_span_bytes;
+static _Thread_local size_t heap_peak_span_bytes;
+
+static void heap_charge_allocation(size_t bytes) {
+  heap_allocation_debt = bytes > SIZE_MAX - heap_allocation_debt
+                             ? SIZE_MAX
+                             : heap_allocation_debt + bytes;
+}
+
+static void heap_begin_host_collection(void);
+static void heap_collect_at_host_boundary(void);
+static void heap_report_host_collection(void);
+
+#ifdef TSLLVM_HEAP_EXPLICIT_STRESS
+bool tsllvm_rt_heap_collect_explicit(void);
+static bool heap_stress_allocation;
+#endif
 
 static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
   if (stride > (SIZE_MAX - sizeof(tsheap_page) - capacity) / capacity)
     fatal("out of memory");
   size_t bytes = capacity * stride;
-  tsheap_page *page = malloc(sizeof *page + bytes + capacity);
+  size_t reserved = sizeof(tsheap_page) + bytes + capacity;
+  tsheap_page *page = malloc(reserved);
   if (!page)
     fatal("out of memory");
   uintptr_t start = (uintptr_t)page->bytes;
@@ -87,6 +106,10 @@ static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
                         .capacity = capacity,
                         .layouts = page->bytes + bytes};
   heap_pages = page;
+  heap_charge_allocation(reserved);
+  heap_span_bytes += reserved;
+  if (heap_span_bytes > heap_peak_span_bytes)
+    heap_peak_span_bytes = heap_span_bytes;
   return page;
 }
 
@@ -125,6 +148,10 @@ static RT_COLD void *heap_alloc_slow(size_t index, size_t stride,
 }
 
 RT_INLINE void *heap_alloc_layout(size_t size, tsheap_layout layout) {
+#ifdef TSLLVM_HEAP_EXPLICIT_STRESS
+  if (heap_stress_allocation && !tsllvm_rt_heap_collect_explicit())
+    fatal("incomplete explicit heap root set");
+#endif
   if (__builtin_expect(size > HEAP_SMALL_LIMIT, 0)) {
     tsheap_page *page = heap_new_page(size, 1);
     page->used = 1;

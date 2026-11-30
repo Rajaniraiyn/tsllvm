@@ -515,6 +515,7 @@ void tsllvm_rt_module_entry(uint64_t id) {
 }
 
 void tsllvm_rt_async_drain(uint64_t module_entry) {
+  heap_begin_host_collection();
   if (module_entry)
     microtask_checkpoint();
   checkpoint(false);
@@ -539,6 +540,7 @@ void tsllvm_rt_async_drain(uint64_t module_entry) {
   if (host_emit("exit", &status, 1) == TSV_EXCEPTION)
     host_uncaught(UNCAUGHT_CALLBACK);
   checkpoint(false);
+  heap_report_host_collection();
   if (host_exit_code)
     exit(host_exit_code);
 }

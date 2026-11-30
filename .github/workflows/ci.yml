@@ -253,6 +253,10 @@ jobs:
         run: |
           mise run --skip-deps bench -- --runs 7 --filter '{hinted-subtraction,bigint}.js'
           cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Check heap ceiling and report collection costs
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: mise run --skip-deps test:gc | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check the corpus baseline only grows
         if: needs.plan.outputs.base
         env:

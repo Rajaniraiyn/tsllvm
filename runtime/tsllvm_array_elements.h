@@ -67,6 +67,7 @@ static void dense_holes(tsarray *array) {
     return;
   size_t words = ((size_t)array->capacity + 63) / 64;
   array->present = xrealloc(NULL, words * sizeof *array->present);
+  heap_charge_allocation(words * sizeof *array->present);
   memset(array->present, 0, words * sizeof *array->present);
   for (uint32_t i = 0; i < array->extent; i++)
     set_present(array, i);
@@ -139,10 +140,12 @@ static RT_COLD void dense_resize(tsarray *array, tselementrep rep,
     array->elements = xrealloc(array->elements, bytes);
   else
     dense_widen(array, rep, capacity);
+  heap_charge_allocation(bytes);
   if (array->present && capacity != array->capacity) {
     size_t before = ((size_t)array->capacity + 63) / 64;
     size_t after = ((size_t)capacity + 63) / 64;
     array->present = xrealloc(array->present, after * sizeof *array->present);
+    heap_charge_allocation((after - before) * sizeof *array->present);
     memset(array->present + before, 0,
            (after - before) * sizeof *array->present);
   }

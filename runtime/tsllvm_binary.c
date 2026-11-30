@@ -391,6 +391,7 @@ static tsv binary_new_buffer(tsv proto, uint64_t length, uint64_t maximum,
   uint8_t *bytes = calloc(length ? length : 1, 1);
   if (!bytes)
     return range_error("Array buffer allocation failed");
+  heap_charge_allocation(length ? length : 1);
   return binary_wrap_buffer(proto, bytes, length, maximum, shared, variable,
                             false);
 }
@@ -706,8 +707,10 @@ static bool binary_resize(tsbuffer *buffer, uint64_t length) {
     range_error("Array buffer allocation failed");
     return false;
   }
-  if (length > buffer->length)
+  if (length > buffer->length) {
+    heap_charge_allocation(length - buffer->length);
     memset(bytes + buffer->length, 0, length - buffer->length);
+  }
   buffer->bytes = bytes;
   buffer->length = length;
   return true;

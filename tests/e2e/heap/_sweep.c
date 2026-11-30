@@ -1,3 +1,4 @@
+#define TSLLVM_HEAP_EXPLICIT_STRESS
 #define main tsllvm_runtime_main
 #include "../../../runtime/tsllvm_rt.c"
 #undef main
@@ -30,13 +31,15 @@ int main(int argc, char **argv) {
   puts("free slot reused; large span released");
 
   size_t limit = stress ? 2048 : 60000;
+  heap_stress_allocation = stress;
   for (size_t i = 0; i < limit; ++i) {
-    if (stress || i % 128 == 0)
+    if (!stress && i % 128 == 0)
       assert(tsllvm_rt_heap_collect_explicit());
     tsstr *scratch = str_alloc(16 + i % 64);
     scratch->units[0] = (uint16_t)i;
     assert(reserved_payload_bytes() < 256 * 1024);
   }
+  heap_stress_allocation = false;
   assert(str_eq(live, ascii("survives")));
   size_t used = reserved_payload_bytes();
   tsllvm_rt_heap_pop_roots(&range);

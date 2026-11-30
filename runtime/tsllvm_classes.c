@@ -189,6 +189,7 @@ tsv tsllvm_rt_class_field(tsv brand, tsv key, tsv initializer, uint64_t mode) {
         class->field_capacity ? class->field_capacity * 2 : 4;
     class->fields =
         xrealloc(class->fields, class->field_capacity * sizeof *class->fields);
+    heap_charge_allocation(class->field_capacity * sizeof *class->fields);
   }
   if (initializer != TSV_UNDEFINED)
     tsllvm_rt_home_set(initializer, class->prototype);

@@ -560,8 +560,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                 "lowered program target attributes disagree with the runtime");
   if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())
     return fail(error, msg);
-  const bool hasProgramHeapRoots =
-      !(opts.flags & TsllvmLibrary) && emitProgramHeapRoots(*program);
+  const bool hasProgramHeapRoots = !opts.pipeline &&
+                                   !(opts.flags & TsllvmLibrary) &&
+                                   emitProgramHeapRoots(*program);
   if (opts.cpu || opts.features) {
     for (llvm::Function &fn : *program) {
       if (fn.isDeclaration())

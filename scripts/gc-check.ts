@@ -1,0 +1,69 @@
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ROOT, run } from "./lib.ts";
+
+const compiler = process.argv[2] ?? join(ROOT, "target/ci/tsllvm");
+const workload = join(ROOT, "tests/e2e/heap/memory-ceiling.js");
+const env = {
+  ...process.env,
+  TSLLVM_GC_STATS: undefined,
+  TSLLVM_GC_STRESS: undefined,
+  TSLLVM_DISABLE_GC: undefined,
+};
+
+async function checked(command: string[], extra: NodeJS.ProcessEnv = {}) {
+  const start = performance.now();
+  const result = await run(command, { timeoutMs: 30_000, env: { ...env, ...extra } });
+  const ms = performance.now() - start;
+  if (result.code !== 0 || result.timedOut) {
+    throw new Error(`${command.join(" ")} failed\n${result.stderr}`);
+  }
+  return { ...result, ms };
+}
+
+function checkMemory(stderr: Buffer) {
+  const report = /^tsllvm gc collections=(\d+) live_bytes=(\d+) peak_arena_bytes=(\d+) pause_ns=(\d+) maxrss_kib=(\d+)$/m
+    .exec(stderr.toString());
+  if (!report) throw new Error(`missing collector statistics\n${stderr}`);
+  const [collections, , arena, , rss] = report.slice(1).map(Number);
+  if (!collections || !rss || rss > 80 * 1024 || arena! > 32 * 1024 ** 2) {
+    throw new Error(`collector did not bound the allocation workload\n${report[0]}`);
+  }
+  return report[0];
+}
+
+const expected = (await checked([process.execPath, workload])).stdout;
+const work = mkdtempSync(join(tmpdir(), "tsllvm-gc-"));
+try {
+  for (const encoding of ["nanbox", "jsc"]) {
+    const executable = join(work, encoding);
+    const scalar = join(work, `${encoding}-scalar`);
+    const options = ["-O2", "-C", `value-encoding=${encoding}`];
+    await checked([compiler, "build", workload, ...options, "-o", executable]);
+    await checked([compiler, "build", join(ROOT, "bench/int32-loop.js"), ...options, "-o", scalar]);
+    const normal = await checked([executable], { TSLLVM_GC_STATS: "1" });
+    const stress = await checked([executable], { TSLLVM_GC_STATS: "1", TSLLVM_GC_STRESS: "1" });
+    for (const result of [normal, stress]) {
+      if (!result.stdout.equals(expected)) throw new Error(`${encoding} output differs from Node`);
+      console.log(`${encoding} ${checkMemory(result.stderr)}`);
+    }
+
+    const timings = { on: [] as number[], off: [] as number[], scalar: [] as number[] };
+    for (let sample = 0; sample < 3; sample++) {
+      const modes = sample % 2 ? ["off", "on"] as const : ["on", "off"] as const;
+      for (const mode of modes) {
+        const result = await checked([executable], { TSLLVM_DISABLE_GC: mode === "off" ? "1" : undefined });
+        if (!result.stdout.equals(expected)) throw new Error(`${encoding} GC ${mode} output differs from Node`);
+        timings[mode].push(result.ms);
+      }
+      timings.scalar.push((await checked([scalar])).ms);
+    }
+    const median = (samples: number[]) => samples.toSorted((a, b) => a - b)[1]!.toFixed(2);
+    console.log(`${encoding} allocation workload ${statSync(executable).size} bytes, ` +
+      `${median(timings.on)} ms with GC, ${median(timings.off)} ms with GC disabled`);
+    console.log(`${encoding} allocation-free control ${statSync(scalar).size} bytes, ${median(timings.scalar)} ms`);
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}

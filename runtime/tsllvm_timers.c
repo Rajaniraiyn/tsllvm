@@ -424,11 +424,13 @@ static void run_referenced_timers(void) {
     }
     run_immediates();
     run_timers(monotonic_ms());
+    heap_collect_at_host_boundary();
   }
 }
 
 static void timer_loop(void) {
   do {
+    heap_collect_at_host_boundary();
     if (timer_refs)
       run_referenced_timers();
     // Foreground tasks are unref'd. The host drains them after returning

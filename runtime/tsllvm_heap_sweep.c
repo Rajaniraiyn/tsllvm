@@ -129,6 +129,7 @@ static void heap_sweep(void) {
     tsheap_page *page = *link;
     if (!heap_sweep_page(page)) {
       *link = page->next;
+      heap_span_bytes -= sizeof *page + page->capacity * (page->stride + 1);
       free(page);
       continue;
     }
@@ -152,15 +153,21 @@ static bool heap_sweep_layouts_known(void) {
   return true;
 }
 
-RT_COLD bool tsllvm_rt_heap_collect_explicit(void) {
+static RT_COLD bool heap_collect_published(tsheap_trace_stats *stats) {
   if (!heap_sweep_layouts_known())
     return false;
   tsheap_marker marker = {.index = heap_index()};
   heap_visit_explicit_roots(&marker.index, heap_mark_root, &marker);
   heap_mark_closure(&marker);
+  if (stats)
+    *stats = marker.stats;
   heap_clear_weak_entries(&marker);
   heap_detach_dead_iterators();
   heap_sweep();
   heap_mark_dispose(&marker, false);
   return true;
+}
+
+bool tsllvm_rt_heap_collect_explicit(void) {
+  return heap_collect_published(NULL);
 }

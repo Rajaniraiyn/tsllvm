@@ -91,6 +91,7 @@ FFI_ENTRY(toArrayBuffer) {
   if (!bytes)
     return ffi_error("Error", "ERR_MEMORY_ALLOCATION_FAILED",
                      "Failed to allocate memory");
+  heap_charge_allocation(length ? length : 1);
   if (length)
     memcpy(bytes, (const void *)address, length);
   return binary_wrap_buffer(array_buffer_proto, bytes, length, length, false,
