@@ -548,6 +548,11 @@ try {
 } catch (error) {
   console.log(error instanceof ReferenceError, error.message);
 }
+try {
+  Function("lexical = 0")();
+} catch (error) {
+  console.log(error instanceof ReferenceError, error.message);
+}
 let lexical = 20;
 function replaceable() { return 1; }
 const update = Function("count += 1; lexical += 1; replaceable = () => 2");

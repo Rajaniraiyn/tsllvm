@@ -155,20 +155,26 @@ impl FnGen<'_, '_, '_> {
             .filter(|_| self.symbol(id).is_none())
     }
 
-    pub(super) fn read_script_global(&mut self, global: &ScriptGlobal, name: &str) -> String {
+    fn load_script_global(&mut self, global: &ScriptGlobal) -> String {
         let slot = self.op(format!("dyn.global_ref @{}", global.slot));
         let value = self.op(format!("dyn.load {slot}"));
         self.flow
             .connect(Flow::Global(global.slot.clone()), self.value_flow(&value));
+        value
+    }
+
+    pub(super) fn read_script_global(&mut self, global: &ScriptGlobal, name: &str) -> String {
+        let value = self.load_script_global(global);
         if global.lexical {
-            return self.check_init(&value, name, true);
+            return self.check_init(&value, name, true, Some(&format!("{name} is not defined")));
         }
         value
     }
 
     pub(super) fn write_script_global(&mut self, global: &ScriptGlobal, name: &str, value: &str) {
         if global.lexical {
-            self.read_script_global(global, name);
+            let current = self.load_script_global(global);
+            self.check_init(&current, name, true, None);
         }
         if global.konst {
             self.throw_error("TypeError", "Assignment to constant variable.");

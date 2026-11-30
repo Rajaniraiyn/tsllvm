@@ -950,17 +950,9 @@ static double js_pow(double base, double exponent) {
 
 int32_t tsllvm_rt_truthy(tsv v) { return truthy(v); }
 
-tsv tsllvm_rt_check_init(tsv v, const char *name, int64_t len) {
+tsv tsllvm_rt_check_init(tsv v, const char *message, int64_t len) {
   if (__builtin_expect(v == TSV_HOLE, 0)) {
-    const char prefix[] = "Cannot access '";
-    const char suffix[] = "' before initialization";
-    size_t size = sizeof prefix - 1 + (size_t)len + sizeof suffix - 1;
-    char *msg = xrealloc(NULL, size);
-    memcpy(msg, prefix, sizeof prefix - 1);
-    memcpy(msg + sizeof prefix - 1, name, (size_t)len);
-    memcpy(msg + sizeof prefix - 1 + len, suffix, sizeof suffix - 1);
-    tsllvm_rt_throw_error("ReferenceError", 14, msg, size);
-    free(msg);
+    tsllvm_rt_throw_error("ReferenceError", 14, message, len);
     return TSV_EXCEPTION;
   }
   return v;

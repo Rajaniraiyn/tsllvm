@@ -736,9 +736,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             .connect(self.value_flow(value), self.binding_flow(sym));
     }
 
-    fn check_init(&mut self, value: &str, name: &str, may_throw: bool) -> String {
+    fn check_init(
+        &mut self,
+        value: &str,
+        name: &str,
+        may_throw: bool,
+        message: Option<&str>,
+    ) -> String {
+        let diagnostic = message.map_or_else(String::new, |message| {
+            format!(" {{message = {}}}", mlir_str(message.as_bytes()))
+        });
         let result = self.op(format!(
-            "dyn.check_init {value}, {}",
+            "dyn.check_init {value}, {}{diagnostic}",
             mlir_str(name.as_bytes())
         ));
         self.check_tdz_exception(&result, may_throw);
@@ -791,6 +800,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 &v,
                 id.name.as_str(),
                 self.tdz_exception_is_observable(sym, id.span.start),
+                None,
             ));
         }
         Ok(v)
@@ -849,6 +859,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 &cur,
                 id.name.as_str(),
                 self.tdz_exception_is_observable(sym, id.span.start),
+                None,
             );
         }
         match self.m.bindings[&sym] {

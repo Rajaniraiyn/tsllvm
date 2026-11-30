@@ -364,7 +364,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 self.flow
                     .connect(Flow::Global(name.clone()), self.value_flow(&value));
                 Ok(match lexical_name {
-                    Some(name) => self.check_init(&value, name, true),
+                    Some(name) => self.check_init(&value, name, true, None),
                     None => value,
                 })
             }
