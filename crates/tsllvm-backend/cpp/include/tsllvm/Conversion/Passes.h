@@ -14,7 +14,8 @@ namespace tsllvm {
 // parser. The conversion consumes the attribute before LLVM translation.
 inline constexpr char ValueEncodingAttr[] = "dyn.use_jsc_encoding";
 
-std::unique_ptr<mlir::Pass> createDynToLLVM(bool useJscEncoding);
+std::unique_ptr<mlir::Pass> createDynToLLVM(bool useJscEncoding,
+                                            bool enableStableOwnData);
 
 std::unique_ptr<mlir::Pass> createSplitSuspensions();
 
