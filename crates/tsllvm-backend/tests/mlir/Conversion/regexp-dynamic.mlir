@@ -40,5 +40,7 @@ func.func @require_compiler() {
 // RUN: %tsllvm build %e2e/console/realm-console-link.js -O2 --emit=llvm-ir -o - | FileCheck %s --check-prefix=PRUNED --implicit-check-not=tsllvm_regexp_compile_linked
 // PRUNED: define {{.*}}@main(
 
+// RUN: %tsllvm build %e2e/tooling/driver.js -O0 --emit=llvm-ir -o - | FileCheck %s --check-prefix=PRUNED --implicit-check-not=tsllvm_regexp_compile_linked
+
 // RUN: %tsllvm build %e2e/regexp/regexp-computed.js -O2 --emit=llvm-ir -o - | FileCheck %s --check-prefix=RETAINED
 // RETAINED: call {{.*}}@tsllvm_regexp_compile_linked(
