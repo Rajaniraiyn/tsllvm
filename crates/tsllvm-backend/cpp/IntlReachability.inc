@@ -73,6 +73,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_currency_digits", 128},
       {"tsllvm_icu_number_at_locale", 128},
       {"tsllvm_icu_number_parts_at_locale", 128},
+      {"tsllvm_icu_number_range", 128},
       {"tsllvm_icu_number_supports_locale", 128},
       {"tsllvm_icu_segment_containing_en_us", 256},
       {"tsllvm_icu_list_en_us", 512},

@@ -272,6 +272,13 @@ including when an increment is applied. Dynamic immediate and primitive
 locale-method calls carry the effective locale and precision as separate
 values through lowering. They use the same formatter and parts writer as
 the constant-skeleton path and retain the same number data profile.
+Number ranges use ICU's automatic collapse and approximation fallback.
+They retain the public locale separately because the range formatter
+rebuilds the scalar skeleton against that locale. Mixed exact decimal and
+double endpoints use ICU's own decimal conversion with explicit signed
+zero and infinity. Range parts use the same field partitioning as single
+numbers, plus ICU's source spans. The archive retains the range adapter
+only when reachable code uses it.
 
 The optionless direct NumberFormat path also accepts dynamic locale lists.
 The number data object advertises its exact locale set separately from

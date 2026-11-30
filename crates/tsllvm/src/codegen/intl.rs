@@ -352,7 +352,9 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let (operation, binary) = match (service, method.property.name.as_str()) {
-            ("NumberFormat", "format" | "formatToParts") => ("dyn.intl.number_en_us", false),
+            ("NumberFormat", "format" | "formatToParts" | "formatRange" | "formatRangeToParts") => {
+                ("dyn.intl.number_en_us", false)
+            }
             ("Collator", "compare") => ("dyn.intl.collator_en_us", true),
             ("DateTimeFormat", "format") => ("dyn.intl.date_en_us", false),
             ("PluralRules", "select") if construct => ("dyn.intl.plural_en_us", false),
@@ -388,6 +390,17 @@ impl FnGen<'_, '_, '_> {
             return self.intl_list_format(call, factory.span, arguments, method);
         }
         if service == "NumberFormat" {
+            if matches!(
+                method.property.name.as_str(),
+                "formatRange" | "formatRangeToParts"
+            ) {
+                return self.intl_number_range(
+                    call,
+                    factory.span,
+                    arguments,
+                    method.property.name == "formatRangeToParts",
+                );
+            }
             return self.intl_number_format(
                 call,
                 factory.span,

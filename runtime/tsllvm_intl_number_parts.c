@@ -11,14 +11,17 @@ typedef int32_t (*intl_number_locale_parts_fn)(const char *, const char *,
                                                void *);
 
 static int32_t append_number_part(void *result, const char *type,
-                                  const uint16_t *units, int32_t length) {
+                                  const uint16_t *units, int32_t length,
+                                  const char *source) {
   if ((uint32_t)length > TSLLVM_MAX_STRING_LENGTH) {
     range_error("Invalid string length");
     return 0;
   }
   tsstr *text = str_alloc((uint32_t)length);
   memcpy(text->units, units, (size_t)length * sizeof *units);
-  return intl_append_part(*(tsv *)result, type, from_str(text), TSV_UNDEFINED);
+  return intl_append_part_with(*(tsv *)result, type, from_str(text), "source",
+                               source ? from_str(ascii(source))
+                                      : TSV_UNDEFINED);
 }
 
 static tsv materialize_number_parts(intl_number_parts_fn fixed,

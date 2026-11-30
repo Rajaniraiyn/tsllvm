@@ -241,7 +241,8 @@ impl FnGen<'_, '_, '_> {
             && !iterators::has_spread(&call.arguments)
         {
             let receiver = self.expr(&member.object)?;
-            let (locale, skeleton) = self.configure_intl_number(&call.arguments, construct)?;
+            let (locale, skeleton, _) =
+                self.configure_intl_number(&call.arguments, construct, false)?;
             return Ok(Some(
                 self.configured_intl_number(&locale, &skeleton, &receiver, false),
             ));

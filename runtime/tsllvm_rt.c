@@ -1307,6 +1307,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_intl_number_parts.c"
 
 #include "tsllvm_intl_number_options.c"
+#include "tsllvm_intl_number_range.c"
 
 #include "tsllvm_intl_plural.c"
 #include "tsllvm_intl_relative.c"

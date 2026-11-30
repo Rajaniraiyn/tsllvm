@@ -227,7 +227,8 @@ tsv tsllvm_rt_intl_number_configure(intl_canonicalizer canonicalize,
                                     intl_number_locale_config resolve,
                                     intl_currency_digits currency_size,
                                     const char *service, tsv locales,
-                                    tsv options, tsv *skeleton) {
+                                    tsv options, tsv *skeleton,
+                                    tsv *public_locale) {
   intl_locale_list list = {0};
   if (!gather_locales(canonicalize, locales, &list)) {
     free_locale_list(&list);
@@ -245,10 +246,11 @@ tsv tsllvm_rt_intl_number_configure(intl_canonicalizer canonicalize,
   }
   char *system =
       numbering == TSV_UNDEFINED ? NULL : copy_intl_locale(numbering);
-  char *locale =
-      (system || numbering == TSV_UNDEFINED)
-          ? resolve((const char *const *)list.tags, list.count, system, NULL)
-          : NULL;
+  char *public_tag = NULL;
+  char *locale = (system || numbering == TSV_UNDEFINED)
+                     ? resolve((const char *const *)list.tags, list.count,
+                               system, public_locale ? &public_tag : NULL)
+                     : NULL;
   free_locale_list(&list);
   free(system);
   if (!locale)
@@ -258,6 +260,9 @@ tsv tsllvm_rt_intl_number_configure(intl_canonicalizer canonicalize,
                    ? TSV_EXCEPTION
                    : from_str(str_from_ascii(locale, strlen(locale)));
   free(locale);
+  if (public_locale && result != TSV_EXCEPTION)
+    *public_locale = from_str(str_from_ascii(public_tag, strlen(public_tag)));
+  free(public_tag);
   return result;
 }
 
