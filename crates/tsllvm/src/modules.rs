@@ -381,6 +381,34 @@ impl Graph {
             .resolution
             .resolve(&self.source(id).file, specifier, mode)
             .map_err(|e| self.error(id, span, &format!("cannot resolve {specifier:?}: {e}")))?;
+        self.link_target(id, target, span, mode)
+    }
+
+    fn require_request(
+        &mut self,
+        id: ModuleId,
+        specifier: &str,
+        span: Span,
+    ) -> Result<Option<ModuleId>, Vec<String>> {
+        match self
+            .resolution
+            .resolve(&self.source(id).file, specifier, Mode::Require)
+        {
+            Ok(target) => self.link_target(id, target, span, Mode::Require).map(Some),
+            Err(error) if error.starts_with("MODULE_NOT_FOUND:") => Ok(None),
+            Err(error) => {
+                Err(self.error(id, span, &format!("cannot resolve {specifier:?}: {error}")))
+            }
+        }
+    }
+
+    fn link_target(
+        &mut self,
+        id: ModuleId,
+        target: Target,
+        span: Span,
+        mode: Mode,
+    ) -> Result<ModuleId, Vec<String>> {
         match target {
             Target::File(file) => {
                 let json = file
@@ -708,7 +736,7 @@ impl Graph {
                             let [(_, target)] = request.targets.as_slice() else {
                                 return None;
                             };
-                            Some(*target)
+                            *target
                         }),
                 );
             }
@@ -834,13 +862,13 @@ impl Graph {
             .requires
             .get(&(span.start, span.end))
             .filter(|request| request.direct)
-            .and_then(|request| request.targets.first().map(|target| target.1))
+            .and_then(|request| request.targets.first().and_then(|target| target.1))
     }
 
     pub(crate) fn module_require_requests(
         &self,
         id: ModuleId,
-    ) -> impl Iterator<Item = (&str, ModuleId, Span)> {
+    ) -> impl Iterator<Item = (&str, Option<ModuleId>, Span)> {
         let mut requests: Vec<_> = self.source(id).record.requires.iter().collect();
         requests.sort_unstable_by_key(|(span, _)| **span);
         requests
@@ -1027,7 +1055,7 @@ impl Graph {
                     .record
                     .requires
                     .values()
-                    .flat_map(|request| request.targets.iter().map(|target| target.1)),
+                    .flat_map(|request| request.targets.iter().filter_map(|target| target.1)),
             )
             .any(|next| self.reaches(next, to, seen))
     }
@@ -1041,7 +1069,9 @@ impl Graph {
             requires.sort_unstable_by_key(|(span, _)| **span);
             for (&(start, end), request) in requires {
                 for (_, target) in &request.targets {
-                    if !self.is_commonjs(*target) && self.reaches(*target, id, &mut HashSet::new())
+                    if let Some(target) = target
+                        && !self.is_commonjs(*target)
+                        && self.reaches(*target, id, &mut HashSet::new())
                     {
                         return Err(self.error(
                             id,

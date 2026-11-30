@@ -17,4 +17,8 @@ static void addCommonJSLowering(RewritePatternSet &patterns,
   patterns.add<CommonJSChildLowering>(converter, ctx, rt);
   patterns.add<ObjectLowering<dyn::CommonJSInstallParentOp>>(
       converter, ctx, rt, "tsllvm_rt_cjs_install_parent");
+  patterns.add<ObjectLowering<dyn::CommonJSValidateOp>>(
+      converter, ctx, rt, "tsllvm_rt_cjs_validate");
+  patterns.add<ObjectLowering<dyn::CommonJSMissingOp>>(converter, ctx, rt,
+                                                       "tsllvm_rt_cjs_missing");
 }

@@ -261,7 +261,13 @@ pub(super) fn collect(
             record
                 .requires
                 .get(&(span.start, span.end))
-                .is_some_and(|request| request.targets.iter().any(|target| graph.builtin(target.1)))
+                .is_some_and(|request| {
+                    request
+                        .targets
+                        .iter()
+                        .filter_map(|target| target.1)
+                        .any(|target| graph.builtin(target))
+                })
         });
     Ok(record)
 }
@@ -384,7 +390,7 @@ impl<'a> Visit<'a> for Calls<'_, '_, 'a> {
                 .flatten()
                 .filter(|name| !name.is_empty())
             {
-                match self.graph.request(self.id, &name, call.span, Mode::Require) {
+                match self.graph.require_request(self.id, &name, call.span) {
                     Ok(target) => targets.push((name, target)),
                     Err(error) => {
                         self.error = Err(error);
@@ -392,6 +398,7 @@ impl<'a> Visit<'a> for Calls<'_, '_, 'a> {
                     }
                 }
             }
+            let direct = direct && targets.iter().all(|target| target.1.is_some());
             self.requires.insert(
                 (call.span.start, call.span.end),
                 commonjs::Require { targets, direct },

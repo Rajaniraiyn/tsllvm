@@ -9,7 +9,7 @@ pub(crate) const WRAPPER_NAMES: &[&str] =
     &["require", "module", "exports", "__filename", "__dirname"];
 
 pub(super) struct Require {
-    pub targets: Vec<(String, ModuleId)>,
+    pub targets: Vec<(String, Option<ModuleId>)>,
     pub direct: bool,
 }
 
