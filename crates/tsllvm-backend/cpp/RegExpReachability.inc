@@ -39,7 +39,8 @@ static bool programMayCompileRegExp(mlir::ModuleOp module) {
             TruthyOp, IsNullishOp, CheckInitOp, IsExceptionOp, TakeExceptionOp,
             ReturnExceptionOp, ReportExceptionOp, LocalOp, GlobalOp,
             GlobalRefOp, LoadOp, StoreOp, NumberPairOp, NumberSubOp, PrintOp,
-            PrintArgsOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp, RealmGetOp,
+            PrintArgsOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp, RaiseAtOp,
+            ExceptionSiteOp, ResumeRaiseOp, RealmGetOp,
             IntrinsicPristineOp, ClosureOp, ArgOp, InvokeOp, BoxScalarOp,
             UnboxScalarOp, StringRefLiteralOp, StringRefTruthyOp,
             StringRefEqualOp, RegExpNewOp, RegExpStepOp, RegExpCharacterOp>(op))
