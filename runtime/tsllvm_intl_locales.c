@@ -242,6 +242,54 @@ tsv tsllvm_rt_intl_resolve_locale(intl_canonicalizer canonicalize,
   return from_str(result);
 }
 
+typedef int32_t (*intl_locale_support)(const char *);
+
+static bool supported_locale_options(tsv options, const char *method) {
+  if (options == TSV_UNDEFINED)
+    return true;
+  if (options == TSV_NULL) {
+    tsstr *message =
+        str_concat(ascii(method), ascii(" called on null or undefined"));
+    if (message)
+      throw_boxed_error(TYPE_ERROR, from_str(message));
+    return false;
+  }
+  tsv object = to_object(options);
+  return object != TSV_EXCEPTION &&
+         intl_validate_locale_matcher(object, method);
+}
+
+static tsv supported_locales(intl_locale_support supports,
+                             const intl_locale_list *list) {
+  tsv result = tsllvm_rt_array_new();
+  for (size_t i = 0; i < list->count; ++i) {
+    tsv value = from_str(list->tags[i]);
+    char *tag = copy_intl_locale(value);
+    if (!tag)
+      return range_error("ICU error");
+    int32_t supported = supports(tag);
+    free(tag);
+    if (supported < 0)
+      return range_error("ICU error");
+    if (supported && tsllvm_rt_array_append(result, value) == TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+  }
+  return result;
+}
+
+tsv tsllvm_rt_intl_supported_locales(intl_canonicalizer canonicalize,
+                                     intl_locale_support supports,
+                                     const char *method, tsv locales,
+                                     tsv options) {
+  intl_locale_list list = {0};
+  tsv result = TSV_EXCEPTION;
+  if (gather_locales(canonicalize, locales, &list) &&
+      supported_locale_options(options, method))
+    result = supported_locales(supports, &list);
+  free(list.tags);
+  return result;
+}
+
 typedef struct intl_canonical_function {
   struct intl_canonical_function *next;
   tsrealm *realm;

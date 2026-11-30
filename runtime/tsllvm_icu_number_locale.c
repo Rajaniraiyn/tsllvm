@@ -18,6 +18,11 @@ static void read_locale_profile(void) {
   tsllvm_icu_load_locale_profile(&profile, tsllvm_icu_number_locale_profile);
 }
 
+int32_t tsllvm_icu_number_supports_locale(const char *tag) {
+  pthread_once(&locale_profile_once, read_locale_profile);
+  return tsllvm_icu_profile_supports(&profile, tag);
+}
+
 static void numbering_keyword(const tsllvm_intl_locale_match *match,
                               char number_system[9]) {
   size_t length;

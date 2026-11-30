@@ -56,3 +56,12 @@ bool tsllvm_icu_valid_numbering_system(const char *name) {
   unumsys_close(system);
   return valid;
 }
+
+int32_t tsllvm_icu_profile_supports(const tsllvm_icu_locale_profile *profile,
+                                    const char *tag) {
+  tsllvm_intl_locale_match match;
+  if (!profile->locales || !profile->count ||
+      !tsllvm_intl_lookup(profile->locales, profile->count, &tag, 1, &match))
+    return -1;
+  return match.locale != NULL;
+}
