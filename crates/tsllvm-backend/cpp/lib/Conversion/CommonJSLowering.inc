@@ -23,6 +23,8 @@ static void addCommonJSLowering(RewritePatternSet &patterns,
       converter, ctx, rt, "tsllvm_rt_cjs_validate_resolve");
   patterns.add<ObjectLowering<dyn::CommonJSMissingOp>>(converter, ctx, rt,
                                                        "tsllvm_rt_cjs_missing");
+  patterns.add<ObjectLowering<dyn::CommonJSAsyncModuleOp>>(
+      converter, ctx, rt, "tsllvm_rt_cjs_async_module");
   patterns.add<ObjectLowering<dyn::CommonJSExecutingOp>>(
       converter, ctx, rt, "tsllvm_rt_cjs_executing");
   patterns.add<ObjectLowering<dyn::CommonJSSetExecutingOp>>(

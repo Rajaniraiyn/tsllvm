@@ -105,27 +105,27 @@ tsv tsllvm_rt_cjs_child(tsv parent, tsv child, uint64_t mode) {
 }
 
 static tsv cjs_raise(unsigned kind, const char *code, tsv message,
-                     tsv require_stack) {
-  tsllvm_rt_error_constructor(kind);
+                     tsv require_stack, unsigned stack_flags) {
+  error_constructor(kind);
   tsv error = make_error(kind, message, TSV_UNDEFINED);
   define(as_object(error), ascii("code"), from_str(ascii(code)), DATA_PROPERTY);
   if (require_stack != TSV_UNDEFINED)
-    define(as_object(error), ascii("requireStack"), require_stack,
-           DATA_PROPERTY);
+    define(as_object(error), ascii("requireStack"), require_stack, stack_flags);
   tsllvm_rt_raise(error);
   return TSV_EXCEPTION;
 }
 
 static tsv cjs_throw(unsigned kind, const char *code, console_line *text,
-                     tsv require_stack) {
+                     tsv require_stack, unsigned stack_flags) {
   tsstr *message = str_alloc(text->len);
   memcpy(message->units, text->units, text->len * sizeof(uint16_t));
   dispose_line(text);
-  return cjs_raise(kind, code, from_str(message), require_stack);
+  return cjs_raise(kind, code, from_str(message), require_stack, stack_flags);
 }
 
 tsv tsllvm_rt_cjs_cycle(tsv message) {
-  return cjs_raise(ERROR, "ERR_REQUIRE_CYCLE_MODULE", message, TSV_UNDEFINED);
+  return cjs_raise(ERROR, "ERR_REQUIRE_CYCLE_MODULE", message, TSV_UNDEFINED,
+                   0);
 }
 
 static bool cjs_describe_value(console_line *text, tsv value) {
@@ -173,7 +173,7 @@ static tsv cjs_validate_argument(tsv argument, bool resolve) {
     put_cstr(&message,
              "The argument 'id' must be a non-empty string. Received ''");
     return cjs_throw(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", &message,
-                     TSV_UNDEFINED);
+                     TSV_UNDEFINED, 0);
   }
   put_cstr(&message,
            resolve
@@ -183,7 +183,8 @@ static tsv cjs_validate_argument(tsv argument, bool resolve) {
     dispose_line(&message);
     return TSV_EXCEPTION;
   }
-  return cjs_throw(TYPE_ERROR, "ERR_INVALID_ARG_TYPE", &message, TSV_UNDEFINED);
+  return cjs_throw(TYPE_ERROR, "ERR_INVALID_ARG_TYPE", &message, TSV_UNDEFINED,
+                   0);
 }
 
 tsv tsllvm_rt_cjs_validate(tsv argument) {
@@ -194,7 +195,7 @@ tsv tsllvm_rt_cjs_validate_resolve(tsv argument) {
   return cjs_validate_argument(argument, true);
 }
 
-tsv tsllvm_rt_cjs_missing(tsv parent, tsv request) {
+static tsv cjs_require_stack(tsv parent) {
   tsv stack = tsllvm_rt_array_new();
   for (tsv cursor = parent; truthy(cursor); cursor = cjs_parent(cursor)) {
     tsv name = get_property(cursor, ascii("filename"));
@@ -206,19 +207,49 @@ tsv tsllvm_rt_cjs_missing(tsv parent, tsv request) {
         tsllvm_rt_array_append(stack, name) == TSV_EXCEPTION)
       return TSV_EXCEPTION;
   }
+  return stack;
+}
+
+static bool cjs_append_require_stack(console_line *message, tsv stack,
+                                     tsv parent) {
+  if (!truthy(parent))
+    return true;
+  tsv separator = from_str(ascii("\n- "));
+  tsv lines = array_join(TSV_UNDEFINED, stack, &separator, 1, TSV_UNDEFINED);
+  if (lines == TSV_EXCEPTION) {
+    dispose_line(message);
+    return false;
+  }
+  put_cstr(message, "\nRequire stack:\n- ");
+  put_str(message, as_str(lines));
+  return true;
+}
+
+tsv tsllvm_rt_cjs_missing(tsv parent, tsv request) {
+  tsv stack = cjs_require_stack(parent);
+  if (stack == TSV_EXCEPTION)
+    return stack;
   CONSOLE_LINE(message);
   put_cstr(&message, "Cannot find module '");
   put_str(&message, as_str(request));
   put_unit(&message, '\'');
-  if (truthy(parent)) {
-    tsv separator = from_str(ascii("\n- "));
-    tsv lines = array_join(TSV_UNDEFINED, stack, &separator, 1, TSV_UNDEFINED);
-    if (lines == TSV_EXCEPTION) {
-      dispose_line(&message);
-      return lines;
-    }
-    put_cstr(&message, "\nRequire stack:\n- ");
-    put_str(&message, as_str(lines));
-  }
-  return cjs_throw(ERROR, "MODULE_NOT_FOUND", &message, stack);
+  if (!cjs_append_require_stack(&message, stack, parent))
+    return TSV_EXCEPTION;
+  return cjs_throw(ERROR, "MODULE_NOT_FOUND", &message, stack, DATA_PROPERTY);
+}
+
+tsv tsllvm_rt_cjs_async_module(tsv parent, tsv filename) {
+  tsv stack = cjs_require_stack(parent);
+  if (stack == TSV_EXCEPTION)
+    return stack;
+  CONSOLE_LINE(message);
+  put_cstr(&message,
+           "require() cannot be used on an ESM graph with top-level await. "
+           "Use import() instead. To see where the top-level await comes from, "
+           "use --experimental-print-required-tla.\nRequired module: ");
+  put_str(&message, as_str(filename));
+  if (!cjs_append_require_stack(&message, stack, parent))
+    return TSV_EXCEPTION;
+  return cjs_throw(ERROR, "ERR_REQUIRE_ASYNC_MODULE", &message, stack,
+                   WRITABLE | CONFIGURABLE);
 }
