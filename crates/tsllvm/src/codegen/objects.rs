@@ -252,6 +252,9 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn delete(&mut self, operand: &Expression<'_>) -> Result<String> {
         let operand = unwrap(operand);
+        if let Expression::ChainExpression(chain) = operand {
+            return self.chain_delete(chain);
+        }
         if let Some(member) = operand.as_member_expression() {
             let reference = self.member_reference(member)?;
             return Ok(self.delete_reference(&reference));

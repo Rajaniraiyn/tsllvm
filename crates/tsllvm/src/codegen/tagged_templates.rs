@@ -1,4 +1,4 @@
-use oxc_ast::ast::TaggedTemplateExpression;
+use oxc_ast::ast::{Expression, TaggedTemplateExpression};
 
 use super::{FnGen, Result, unsupported, unwrap};
 use crate::intrinsic_registry::internal_intrinsic;
@@ -26,6 +26,8 @@ impl FnGen<'_, '_, '_> {
                     reference.receiver,
                 )
             }
+        } else if let Expression::ChainExpression(chain) = tag {
+            self.chain_call_target(chain)?
         } else {
             (self.expr(tag)?, self.undefined())
         };

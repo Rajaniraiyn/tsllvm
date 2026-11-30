@@ -933,7 +933,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             }
             self.record(
                 id,
-                if iterators::has_spread(&c.arguments) {
+                if c.optional || iterators::has_spread(&c.arguments) {
                     Use::Value
                 } else {
                     Use::Call
