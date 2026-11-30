@@ -192,6 +192,10 @@ must succeed, including jobs that depend on the compiler artifact.
 
 Mixed changes take the union. Missing change information selects all checks.
 Pushes to `main` and merge-queue runs always select all checks.
+Main pushes share the `ci-main` concurrency group. The running workflow
+finishes, and each new push replaces any pending run. The next run checks
+the latest tree and covers the commits that landed since the previous run.
+If a batch fails, bisect the commits since the last green main run.
 
 A draft skips the planner, all test jobs and `ci-ok` by default. This keeps a
 draft run from leaving a successful check on the head when it becomes ready.
