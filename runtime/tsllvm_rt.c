@@ -1288,6 +1288,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_console.inc"
 
 #ifndef TSLLVM_CONSOLE_COMPILER
+#include "tsllvm_intl_diagnostics.c"
 #include "tsllvm_intl_options.c"
 
 #include "tsllvm_intl_locales.c"
@@ -1304,6 +1305,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_intl_number.c"
 #include "tsllvm_intl_plural.c"
 #include "tsllvm_intl_relative.c"
+#include "tsllvm_intl_relative_object.c"
 #include "tsllvm_intl_segmenter.c"
 #include "tsllvm_iterator_helpers.c"
 #include "tsllvm_json.c"

@@ -19,7 +19,7 @@ const char *tsllvm_icu_profile_default(const tsllvm_icu_locale_profile *profile,
 bool tsllvm_icu_valid_numbering_system(const char *name);
 char *tsllvm_icu_resolve_numbering_locale(
     const tsllvm_icu_locale_profile *profile, const char *const *requests,
-    size_t request_count, const char *numbering_option);
+    size_t request_count, const char *numbering_option, char **public_locale);
 int32_t tsllvm_icu_profile_supports(const tsllvm_icu_locale_profile *profile,
                                     const char *tag);
 

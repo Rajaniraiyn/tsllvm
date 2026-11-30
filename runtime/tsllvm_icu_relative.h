@@ -41,4 +41,6 @@ tsllvm_icu_relative_parts_en_us(double value, int32_t unit, int32_t options,
                                 tsllvm_icu_relative_part_callback append,
                                 void *context);
 
+char *tsllvm_icu_relative_numbering_system(const char *locale);
+
 #endif

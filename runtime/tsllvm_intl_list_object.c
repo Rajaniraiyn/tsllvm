@@ -13,7 +13,7 @@ static void init_intl_list(void);
 static tsprivate *require_list_format(tsv receiver, const char *method) {
   tsprivate *locale = intl_private_slot(receiver, "Intl.ListFormat.locale");
   if (!locale) {
-    tsstr *description = list_value_description(receiver);
+    tsstr *description = intl_value_description(receiver);
     if (description)
       PROPERTY_ERROR(ascii(method), description, empty_string());
   }

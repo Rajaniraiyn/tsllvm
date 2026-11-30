@@ -77,8 +77,6 @@ static const IntlLocaleService *intl_locale_service(llvm::StringRef profile) {
       {"date", "tsllvm_icu_resolve_date_locale",
        "tsllvm_icu_date_supports_locale",
        "Intl.DateTimeFormat.supportedLocalesOf"},
-      {"relative", nullptr, "tsllvm_icu_relative_supports_locale",
-       "Intl.RelativeTimeFormat.supportedLocalesOf"},
   };
   for (const auto &service : services)
     if (service.profile == profile)
@@ -92,7 +90,7 @@ struct IntlResolveLocaleLowering : RtPattern<dyn::IntlResolveLocaleOp> {
   LogicalResult matchAndRewrite(dyn::IntlResolveLocaleOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     const auto *service = intl_locale_service(op.getService());
-    if (!service || !service->resolve)
+    if (!service)
       return rw.notifyMatchFailure(op, "unknown Intl locale resolver");
     auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
                                    rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});

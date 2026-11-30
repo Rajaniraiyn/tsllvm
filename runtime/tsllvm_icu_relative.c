@@ -4,7 +4,42 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unicode/uloc.h>
+#include <unicode/unumsys.h>
 #include <unicode/ureldatefmt.h>
+
+static UNumberFormat *relative_number_format(const char **locale, char *base,
+                                             UErrorCode *status) {
+  UNumberFormat *number =
+      unum_open(UNUM_DECIMAL, NULL, 0, *locale, NULL, status);
+  if (*status == U_MISSING_RESOURCE_ERROR) {
+    unum_close(number);
+    *status = U_ZERO_ERROR;
+    uloc_getBaseName(*locale, base, ULOC_FULLNAME_CAPACITY, status);
+    *locale = base;
+    number = unum_open(UNUM_DECIMAL, NULL, 0, *locale, NULL, status);
+  }
+  return number;
+}
+
+char *tsllvm_icu_relative_numbering_system(const char *locale) {
+  if (!tsllvm_icu_init())
+    return NULL;
+  UErrorCode status = U_ZERO_ERROR;
+  char base[ULOC_FULLNAME_CAPACITY];
+  UNumberFormat *number = relative_number_format(&locale, base, &status);
+  unum_close(number);
+  UNumberingSystem *system = unumsys_open(locale, &status);
+  char *result = NULL;
+  if (U_SUCCESS(status) && system) {
+    const char *name = unumsys_getName(system);
+    size_t length = strlen(name) + 1;
+    result = malloc(length);
+    if (result)
+      memcpy(result, name, length);
+  }
+  unumsys_close(system);
+  return result;
+}
 
 static UFormattedRelativeDateTime *relative_value(const char *locale,
                                                   double value, int32_t unit,
@@ -26,16 +61,8 @@ static UFormattedRelativeDateTime *relative_value(const char *locale,
       style >= sizeof styles / sizeof *styles || !tsllvm_icu_init())
     return NULL;
   UErrorCode status = U_ZERO_ERROR;
-  UNumberFormat *number =
-      unum_open(UNUM_DECIMAL, NULL, 0, locale, NULL, &status);
   char base[ULOC_FULLNAME_CAPACITY];
-  if (status == U_MISSING_RESOURCE_ERROR) {
-    unum_close(number);
-    status = U_ZERO_ERROR;
-    uloc_getBaseName(locale, base, sizeof base, &status);
-    locale = base;
-    number = unum_open(UNUM_DECIMAL, NULL, 0, locale, NULL, &status);
-  }
+  UNumberFormat *number = relative_number_format(&locale, base, &status);
   if (U_FAILURE(status)) {
     unum_close(number);
     return NULL;

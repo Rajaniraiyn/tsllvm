@@ -67,9 +67,23 @@ static void host_numbering_system(const char *locale, char system[9]) {
     system[0] = 0;
 }
 
+static char *locale_with_numbering(const char *base, const char *system) {
+  size_t size = strlen(base) + 1;
+  if (system)
+    size += strlen("-u-nu-") + strlen(system);
+  char *result = malloc(size);
+  if (result) {
+    if (system)
+      snprintf(result, size, "%s-u-nu-%s", base, system);
+    else
+      memcpy(result, base, size);
+  }
+  return result;
+}
+
 char *tsllvm_icu_resolve_numbering_locale(
     const tsllvm_icu_locale_profile *profile, const char *const *requests,
-    size_t request_count, const char *numbering_option) {
+    size_t request_count, const char *numbering_option, char **public_locale) {
   tsllvm_intl_locale_match match;
   if (!profile->locales || !profile->count ||
       !tsllvm_intl_lookup(profile->locales, profile->count, requests,
@@ -90,20 +104,20 @@ char *tsllvm_icu_resolve_numbering_locale(
   }
   if (!base)
     return NULL;
-  const char *system = NULL;
-  if (numbering_option && tsllvm_icu_valid_numbering_system(numbering_option))
-    system = numbering_option;
-  else if (tsllvm_icu_valid_numbering_system(requested))
-    system = requested;
-  size_t size = strlen(base) + 1;
-  if (system)
-    size += strlen("-u-nu-") + strlen(system);
-  char *result = malloc(size);
-  if (result) {
-    if (system)
-      snprintf(result, size, "%s-u-nu-%s", base, system);
-    else
-      memcpy(result, base, size);
+  const char *extension =
+      tsllvm_icu_valid_numbering_system(requested) ? requested : NULL;
+  bool override =
+      numbering_option && tsllvm_icu_valid_numbering_system(numbering_option);
+  char *result =
+      locale_with_numbering(base, override ? numbering_option : extension);
+  if (result && public_locale) {
+    if (override && strcmp(requested, numbering_option) != 0)
+      extension = NULL;
+    *public_locale = locale_with_numbering(base, extension);
+    if (!*public_locale) {
+      free(result);
+      return NULL;
+    }
   }
   return result;
 }

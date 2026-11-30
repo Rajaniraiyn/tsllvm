@@ -7,7 +7,7 @@ typedef uint16_t *(*intl_relative_locale_format_fn)(const char *, double,
                                                     int32_t, int32_t,
                                                     int32_t *);
 typedef char *(*intl_relative_locale_resolver)(const char *const *, size_t,
-                                               const char *);
+                                               const char *, char **);
 typedef int32_t (*intl_relative_parts_fn)(double, int32_t, int32_t,
                                           tsllvm_icu_relative_part_callback,
                                           void *);
@@ -15,23 +15,26 @@ typedef int32_t (*intl_relative_locale_parts_fn)(
     const char *, double, int32_t, int32_t, tsllvm_icu_relative_part_callback,
     void *);
 
+static const char *const relative_styles[] = {"long", "short", "narrow"};
+static const char *const relative_numerics[] = {"always", "auto"};
+
 static tsv relative_style(tsv object) {
   const char *service = "Intl.RelativeTimeFormat";
-  static const char *const styles[] = {"long", "short", "narrow"};
-  static const char *const numerics[] = {"always", "auto"};
   if (object == TSV_UNDEFINED)
     return from_d(0);
-  int32_t style = intl_string_option(object, service, "style", styles, 3, 0);
+  int32_t style =
+      intl_string_option(object, service, "style", relative_styles, 3, 0);
   if (style < 0)
     return TSV_EXCEPTION;
   int32_t numeric =
-      intl_string_option(object, service, "numeric", numerics, 2, 0);
+      intl_string_option(object, service, "numeric", relative_numerics, 2, 0);
   return numeric < 0 ? TSV_EXCEPTION : from_d(style | (numeric << 2));
 }
 
-tsv tsllvm_rt_intl_relative_configure(intl_canonicalizer canonicalize,
-                                      intl_relative_locale_resolver resolve,
-                                      tsv locales, tsv options, tsv *flags) {
+static tsv configure_relative_time(intl_canonicalizer canonicalize,
+                                   intl_relative_locale_resolver resolve,
+                                   tsv locales, tsv options, tsv *flags,
+                                   tsv *public_locale) {
   intl_locale_list list = {0};
   if (!gather_locales(canonicalize, locales, &list)) {
     free_locale_list(&list);
@@ -50,22 +53,35 @@ tsv tsllvm_rt_intl_relative_configure(intl_canonicalizer canonicalize,
   }
   char *system =
       numbering == TSV_UNDEFINED ? NULL : copy_intl_locale(numbering);
-  char *locale =
-      (system || numbering == TSV_UNDEFINED)
-          ? resolve((const char *const *)list.tags, list.count, system)
-          : NULL;
+  char *public_tag = NULL;
+  char *locale = (system || numbering == TSV_UNDEFINED)
+                     ? resolve((const char *const *)list.tags, list.count,
+                               system, public_locale ? &public_tag : NULL)
+                     : NULL;
   free_locale_list(&list);
   free(system);
   if (!locale)
     return range_error("ICU error");
   *flags = relative_style(object);
   if (*flags == TSV_EXCEPTION) {
+    free(public_tag);
     free(locale);
     return TSV_EXCEPTION;
   }
   tsv result = from_str(str_from_ascii(locale, strlen(locale)));
   free(locale);
+  if (public_locale) {
+    *public_locale = from_str(str_from_ascii(public_tag, strlen(public_tag)));
+    free(public_tag);
+  }
   return result;
+}
+
+tsv tsllvm_rt_intl_relative_configure(intl_canonicalizer canonicalize,
+                                      intl_relative_locale_resolver resolve,
+                                      tsv locales, tsv options, tsv *flags) {
+  return configure_relative_time(canonicalize, resolve, locales, options, flags,
+                                 NULL);
 }
 
 static const char *const relative_units[TSLLVM_REL_UNIT_COUNT] = {
