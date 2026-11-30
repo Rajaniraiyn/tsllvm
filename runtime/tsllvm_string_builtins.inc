@@ -367,6 +367,7 @@ static void emit_utf16_point(uint16_t *units, uint64_t *length,
 }
 
 #include "tsllvm_string_from_units.inc"
+#include "tsllvm_uri.c"
 
 static uint64_t map_string_case(tsstr *str, tsstr *out, bool upper) {
   uint64_t length = 0;
