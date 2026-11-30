@@ -86,9 +86,14 @@ static double date_make(const double *f) {
 }
 
 static struct tm date_local_info(int64_t time) {
+  static _Thread_local bool system_zone_loaded;
+  bool explicit_zone = getenv("TZ") != NULL;
+  // Keep the system zone until an explicit TZ is supplied or removed.
+  if (!system_zone_loaded || explicit_zone)
+    tzset();
+  system_zone_loaded = !explicit_zone;
   time_t sec = date_floor_div(time, 1000);
   struct tm local = {0};
-  tzset();
   localtime_r(&sec, &local);
   return local;
 }
