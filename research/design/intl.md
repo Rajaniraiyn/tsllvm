@@ -216,7 +216,10 @@ In the same proof domain, a NumberFormat options literal can be
 specialized when no code can obtain or mutate its prototype, and all its
 recognized properties are literal data. The native percent and currency
 paths compute the ICU skeleton from the selected style, currency,
-display and accounting options. The C runtime shares the exact
+display and accounting options. NumberFormat and PluralRules share the
+front end's digit and rounding rules. NumberFormat also sets grouping,
+sign display, and scientific or engineering notation through the same
+skeleton. The C runtime shares the exact
 mathematical-value coercion with the default decimal path.
 
 The optionless direct NumberFormat path also accepts dynamic locale lists.

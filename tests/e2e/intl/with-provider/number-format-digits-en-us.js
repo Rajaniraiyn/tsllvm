@@ -1,0 +1,14 @@
+console.log(new Intl.NumberFormat("en-US", { minimumIntegerDigits: 6, useGrouping: false }).format(37));
+console.log(new Intl.NumberFormat("en-US", { useGrouping: "min2" }).format(1000));
+console.log(new Intl.NumberFormat("en-US", { useGrouping: "min2" }).format(10000));
+console.log(new Intl.NumberFormat("en-US", { minimumFractionDigits: 6 }).format(1.2));
+console.log(new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, trailingZeroDisplay: "stripIfInteger" }).format(1));
+console.log(new Intl.NumberFormat("en-US", { signDisplay: "exceptZero" }).format(-0));
+console.log(new Intl.NumberFormat("en-US", { signDisplay: "exceptZero" }).format(7));
+console.log(new Intl.NumberFormat("en-US", { notation: "scientific", maximumFractionDigits: 1 }).format(123456));
+console.log(new Intl.NumberFormat("en-US", { notation: "engineering", maximumSignificantDigits: 3 }).format(100500));
+console.log(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", currencySign: "accounting", signDisplay: "negative" }).format(-0));
+console.log(new Intl.NumberFormat("en-US", { style: "currency", currency: "GBP", currencySign: "accounting", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(-1.25));
+console.log(new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 1, roundingMode: "halfEven" }).format("0.1265"));
+console.log(new Intl.NumberFormat("en-US", { maximumSignificantDigits: 4, useGrouping: false }).format(900719925474099312345n));
+console.log(new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1, roundingMode: "halfFloor" }).format("-9007199254740993.25"));
