@@ -85,16 +85,13 @@ Cloning a RegExp can share the matcher whenever the changed flags affect
 only the wrapper. The Rust compiler returns syntax errors to the synchronous
 runtime exception boundary before publishing an object.
 
-The optional compiler entry is requested at unbounded direct constructor
-sites, first-class reads of RegExp, and known property reads that can
-expose RegExp or the String match, search and matchAll fallback. These
-sites share the ordinary intrinsic registry and native dispatch. They
-publish the compiler entry before any generic RegExp operation that
-depends on it. A host Linux executable needs the shared library when
-native code retains an entry reference. The ELF driver supplies it with
-as-needed linking, and ORC initializes on the first cache miss. This
-selection is conservative for named property reads. Reflective access
-through keys with no named read still needs link-view analysis.
+Unbounded direct constructor sites take an address of the optional
+compiler entry. The ELF driver supplies the compiler with as-needed
+linking so discarded sites leave no shared library dependency. Calls
+through aliases, computed keys or String protocol fallback use the same
+runtime compiler entry and can resolve it on the first pattern that
+needs compilation. The loader holds the compiler for the lifetime of
+its generated matchers. Both paths initialize ORC on their first cache miss.
 
 Static linking and foreign executables require a target-native compiler
 deployment strategy. Legacy RegExp statics and syntax-level iterator

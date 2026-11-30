@@ -137,14 +137,6 @@ impl FnGen<'_, '_, '_> {
         span: Span,
         intrinsic: Option<usize>,
     ) -> String {
-        if self.constant_strings.get(key).is_some_and(|name| {
-            matches!(
-                name.as_slice(),
-                b"RegExp" | b"match" | b"matchAll" | b"search"
-            )
-        }) {
-            self.require_regexp_compiler();
-        }
         let result = self.checked_object_op(match intrinsic {
             Some(id) => format!("dyn.array.method {receiver}, {key}, {id}"),
             None => format!("dyn.object.get {receiver}, {key}"),

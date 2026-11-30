@@ -259,6 +259,20 @@ jobs:
       optimized-sample: 1/5
       base-sha: ${{ strategy.job-index == 0 && needs.plan.outputs.base || '' }}
 
+  test262-regexp:
+    needs: [plan, compiler]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'test262-regexp')
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1/2, 2/2]
+    uses: ./.github/workflows/run-test262-exec.yml
+    with:
+      shard: 1/1
+      partition: ${{ matrix.partition }}
+      report: pr-regexp-${{ strategy.job-index }}
+      prefix: built-ins/RegExp/
+
   workflows:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'workflows')
@@ -298,7 +312,7 @@ jobs:
 
   ci-ok:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:run'))
-    needs: [plan, frontend, test262-parse, compiler, native-tests, filecheck, difftest, compatibility, test262-exec, workflows, bench]
+    needs: [plan, frontend, test262-parse, compiler, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, workflows, bench]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

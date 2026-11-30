@@ -22,6 +22,8 @@ on:
       full:
         default: false
         type: boolean
+      prefix:
+        type: string
 
 permissions:
   contents: read
@@ -69,10 +71,14 @@ jobs:
           PARTITION: ${{ inputs.partition }}
           OPT: ${{ inputs.opt }}
           OPTIMIZED_SAMPLE: ${{ inputs.optimized-sample }}
+          PREFIX: ${{ inputs.prefix }}
         run: |
           flags=(--time-phases --shard "$SHARD" --partition "$PARTITION" --opt "$OPT")
           if [[ -n "$OPTIMIZED_SAMPLE" ]]; then
             flags+=(--optimized-sample "$OPTIMIZED_SAMPLE")
+          fi
+          if [[ -n "$PREFIX" ]]; then
+            flags+=("$PREFIX")
           fi
           mise run --skip-deps test262:exec -- "${flags[@]}"
       - name: Upload Test262 execution report

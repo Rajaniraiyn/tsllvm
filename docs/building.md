@@ -20,10 +20,13 @@ definitions for inlining if the native object can resolve their references.
 Set `TSLLVM_TEST_FULL_LTO=1` to run the same tests with whole-runtime bitcode
 linking at either optimization level.
 
-Linux host executables that need runtime RegExp compilation link against
-`libtsllvm.so` from the compiler build. The library and its LLVM/MLIR
-dependencies must be in the loader's search path on the deployment host.
-Static Linux builds and foreign targets support AOT RegExp matchers.
+Linux host executables use `libtsllvm.so` from the compiler build for
+runtime RegExp compilation. Direct runtime constructors use as-needed
+linking. Indirect calls can load the library when they first need to compile
+a pattern. The executable searches beside itself and in the compiler's
+library directory. The matching LLVM/MLIR libraries must also be in the
+loader's search path on the deployment host. Static Linux builds and
+foreign targets support AOT RegExp matchers.
 
 ## Setup
 
@@ -74,6 +77,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | `tests/e2e/` | Difftest and FileCheck if a RUN command uses the fixture or its package. Executable size probes also run compatibility. |
 | `bench/` or `scripts/bench.ts` | Benchmark suite |
 | Compiler, runtime, build configuration, workflows, and other paths | All checks |
+| RegExp implementation and fixtures | The normal path checks plus all `built-ins/RegExp/` execution variants |
 
 Mixed changes take the union. Missing change information selects all checks.
 Pushes to `main` and merge-queue runs always select all checks.

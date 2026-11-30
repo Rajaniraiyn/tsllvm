@@ -1,6 +1,13 @@
 // Included by tsllvm_regexp_protocol.inc. Pattern input is already coerced
 // and the flags are validated by RegExpInitialize.
 #include <stdatomic.h>
+#if defined(__linux__)
+#include <dlfcn.h>
+// Standalone static links can still run all precompiled matchers.
+#pragma weak dlopen
+#pragma weak dlsym
+#pragma weak dlclose
+#endif
 
 static _Atomic(tsllvm_regexp_compiler *) rx_compiler;
 
@@ -9,7 +16,23 @@ void tsllvm_rt_regexp_require(tsllvm_regexp_compiler *compiler) {
 }
 
 static tsllvm_regexp_compiler *rx_get_compiler(void) {
-  return atomic_load_explicit(&rx_compiler, memory_order_relaxed);
+  tsllvm_regexp_compiler *compiler =
+      atomic_load_explicit(&rx_compiler, memory_order_relaxed);
+#if defined(__linux__)
+  if (!compiler && dlopen && dlsym && dlclose) {
+    void *library = dlopen("libtsllvm.so", RTLD_NOW | RTLD_LOCAL);
+    if (!library)
+      return NULL;
+    tsllvm_regexp_compiler *entry =
+        (tsllvm_regexp_compiler *)dlsym(library, "tsllvm_regexp_compile_v1");
+    if (entry && atomic_compare_exchange_strong_explicit(
+                     &rx_compiler, &compiler, entry, memory_order_relaxed,
+                     memory_order_relaxed))
+      return entry;
+    dlclose(library);
+  }
+#endif
+  return compiler;
 }
 
 static tsv rx_compile(tsllvm_regexp_compiler *compiler, tsstr *pattern,

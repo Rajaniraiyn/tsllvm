@@ -7,7 +7,9 @@ const checks = [
   "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
   "compatibility", "test262-exec", "workflows", "bench",
 ] as const;
-type Check = typeof checks[number] | "compiler";
+type Check = typeof checks[number] | "compiler" | "test262-regexp";
+
+const regexpPath = /^(?:runtime\/tsllvm_regexp|tests\/e2e\/regexp\/|crates\/tsllvm\/src\/(?:codegen|driver)\/regexp[./]|crates\/tsllvm-backend\/.*regexp)/i;
 
 type Ref = { ref: string; sha: string; repo: { full_name: string } | null };
 type Pull = { number: number; head: Ref; base: Ref; labels: { name: string }[] };
@@ -90,13 +92,15 @@ export function planCI({
     }
   }
 
+  if (paths?.some((path) => regexpPath.test(path))) selected.add("test262-regexp");
   if (has("bench")) selected.add("bench");
   if (has("test262-wide")) selected.add("test262-exec");
   if (!forced && has("skip-test262")) {
     selected.delete("test262-parse");
     selected.delete("test262-exec");
+    selected.delete("test262-regexp");
   }
-  const compilerChecks = ["filecheck", "difftest", "compatibility", "test262-exec", "bench"] as const;
+  const compilerChecks = ["filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "bench"] as const;
   if (compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
   return { jobs: [...selected], wide: has("test262-wide") && selected.has("test262-exec"), reason };
 }
