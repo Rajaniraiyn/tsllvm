@@ -950,7 +950,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
                 }
-                name if self.resolves_realm_globals() => self.read_eval_global(name, false),
+                name if self.reads_realm_globals() => self.read_eval_global(name, false),
                 name => {
                     self.throw_error("ReferenceError", &format!("{name} is not defined"));
                     self.undefined()
@@ -1885,7 +1885,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             None if is_host_global(id.name.as_str()) => {
                 return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
             }
-            None if self.resolves_realm_globals() && id.name != "arguments" => {
+            None if self.reads_realm_globals() && id.name != "arguments" => {
                 let value = self.read_eval_global(id.name.as_str(), true);
                 return Ok(self.unary("typeof", &value));
             }
