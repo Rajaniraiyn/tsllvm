@@ -71,6 +71,9 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         member: &MemberExpression<'_>,
     ) -> Result<Option<String>> {
+        if let Some(value) = self.intl_locale_property(member)? {
+            return Ok(Some(value));
+        }
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
@@ -84,6 +87,59 @@ impl FnGen<'_, '_, '_> {
             );
         }
         Ok(Some(self.op("dyn.intl.canonicalizer_value".to_owned())))
+    }
+
+    fn intl_locale_property(&mut self, member: &MemberExpression<'_>) -> Result<Option<String>> {
+        let Expression::NewExpression(fresh) = unwrap(member.object()) else {
+            return Ok(None);
+        };
+        let Some(factory) = unwrap(&fresh.callee).as_member_expression() else {
+            return Ok(None);
+        };
+        let Some(("Locale", false)) = self.intl_named_member(factory) else {
+            return Ok(None);
+        };
+        let key = match member {
+            MemberExpression::StaticMemberExpression(member) if !member.optional => {
+                member.property.name.as_str()
+            }
+            MemberExpression::ComputedMemberExpression(member) if !member.optional => {
+                let Expression::StringLiteral(key) = unwrap(&member.expression) else {
+                    return Ok(None);
+                };
+                let Some(key) = key.value.as_str() else {
+                    return Ok(None);
+                };
+                key
+            }
+            _ => return Ok(None),
+        };
+        // These IDs match enum tsllvm_locale_property in the native provider.
+        let property = match key {
+            "baseName" => 0,
+            "language" => 1,
+            "script" => 2,
+            "region" => 3,
+            "calendar" => 4,
+            "caseFirst" => 5,
+            "collation" => 6,
+            "firstDayOfWeek" => 7,
+            "hourCycle" => 8,
+            "numeric" => 9,
+            "numberingSystem" => 10,
+            _ => return Ok(None),
+        };
+        if self.intl_lookup_observable()
+            || fresh.arguments.len() > 1
+            || iterators::has_spread(&fresh.arguments)
+        {
+            return unsupported(member.span(), &format!("Intl.Locale.prototype.{key}"));
+        }
+        let mut arguments = self.call_arguments(&fresh.arguments)?.into_iter();
+        let tag = arguments.next().unwrap_or_else(|| self.undefined());
+        Ok(Some(self.checked_object_op(format!(
+            "dyn.intl.locale_property {tag}, {property}"
+        ))))
     }
 
     pub(super) fn intl_lookup_observable(&self) -> bool {

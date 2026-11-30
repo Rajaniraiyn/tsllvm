@@ -3,6 +3,7 @@
 #include "tsllvm_intl_locale_tag.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include <unicode/uloc.h>
 #include <unicode/ulocale.h>
 #include <unicode/ulocbuilder.h>
@@ -24,9 +25,8 @@ static enum tsllvm_icu_locale_status tag_error(UErrorCode status) {
                                             : TSLLVM_ICU_LOCALE_ERROR;
 }
 
-enum tsllvm_icu_locale_status
-tsllvm_icu_locale_canonicalize(const uint16_t *input, uint32_t length,
-                               char **out) {
+static enum tsllvm_icu_locale_status
+open_locale(const uint16_t *input, uint32_t length, ULocale **out) {
   *out = NULL;
   if (length > INT32_MAX || !tsllvm_intl_is_locale_tag(input, length))
     return TSLLVM_ICU_LOCALE_INVALID;
@@ -62,25 +62,127 @@ tsllvm_icu_locale_canonicalize(const uint16_t *input, uint32_t length,
     ulocale_close(verified);
     return tag_error(status);
   }
+  *out = verified;
+  return TSLLVM_ICU_LOCALE_OK;
+}
 
-  const char *name = ulocale_getLocaleID(verified);
+static enum tsllvm_icu_locale_status to_language_tag(const char *name,
+                                                     char **out) {
+  UErrorCode status = U_ZERO_ERROR;
   int32_t needed = uloc_toLanguageTag(name, NULL, 0, false, &status);
-  if (status != U_BUFFER_OVERFLOW_ERROR || needed <= 0 || needed == INT32_MAX) {
-    ulocale_close(verified);
+  if (status != U_BUFFER_OVERFLOW_ERROR || needed <= 0 || needed == INT32_MAX)
     return tag_error(status);
-  }
   char *tag = malloc((size_t)needed + 1);
-  if (!tag) {
-    ulocale_close(verified);
+  if (!tag)
     return TSLLVM_ICU_LOCALE_ERROR;
-  }
   status = U_ZERO_ERROR;
   uloc_toLanguageTag(name, tag, needed + 1, false, &status);
-  ulocale_close(verified);
   if (U_FAILURE(status)) {
     free(tag);
     return tag_error(status);
   }
   *out = tag;
   return TSLLVM_ICU_LOCALE_OK;
+}
+
+enum tsllvm_icu_locale_status
+tsllvm_icu_locale_canonicalize(const uint16_t *input, uint32_t length,
+                               char **out) {
+  *out = NULL;
+  ULocale *locale;
+  enum tsllvm_icu_locale_status status = open_locale(input, length, &locale);
+  if (status != TSLLVM_ICU_LOCALE_OK)
+    return status;
+  status = to_language_tag(ulocale_getLocaleID(locale), out);
+  ulocale_close(locale);
+  return status;
+}
+
+static enum tsllvm_icu_locale_status copy_property(const char *text,
+                                                   char **out) {
+  size_t size = strlen(text) + 1;
+  *out = malloc(size);
+  if (!*out)
+    return TSLLVM_ICU_LOCALE_ERROR;
+  memcpy(*out, text, size);
+  return TSLLVM_ICU_LOCALE_OK;
+}
+
+static enum tsllvm_icu_locale_status
+keyword_property(ULocale *locale, const char *key, char **out) {
+  UErrorCode status = U_ZERO_ERROR;
+  char local[32];
+  int32_t length = ulocale_getUnicodeKeywordValue(locale, key, 2, local,
+                                                  sizeof local, &status);
+  if (status == U_ILLEGAL_ARGUMENT_ERROR || (U_SUCCESS(status) && length == 0))
+    return TSLLVM_ICU_LOCALE_OK;
+  if (U_SUCCESS(status) && length < (int32_t)sizeof local) {
+    const char *value =
+        strcmp(local, "yes") == 0 && strcmp(key, "kn") != 0 ? "true" : local;
+    if (strcmp(key, "kf") == 0 && strcmp(value, "true") == 0)
+      value = "";
+    return copy_property(value, out);
+  }
+  if ((status != U_BUFFER_OVERFLOW_ERROR &&
+       status != U_STRING_NOT_TERMINATED_WARNING) ||
+      length == INT32_MAX)
+    return TSLLVM_ICU_LOCALE_ERROR;
+  char *value = malloc((size_t)length + 1);
+  if (!value)
+    return TSLLVM_ICU_LOCALE_ERROR;
+  status = U_ZERO_ERROR;
+  ulocale_getUnicodeKeywordValue(locale, key, 2, value, length + 1, &status);
+  if (U_FAILURE(status)) {
+    free(value);
+    return TSLLVM_ICU_LOCALE_ERROR;
+  }
+  *out = value;
+  return TSLLVM_ICU_LOCALE_OK;
+}
+
+static enum tsllvm_icu_locale_status
+inspect_locale(ULocale *locale, int32_t property, char **out) {
+  static const char *const keys[] = {
+      [TSLLVM_LOCALE_CALENDAR] = "ca",
+      [TSLLVM_LOCALE_CASE_FIRST] = "kf",
+      [TSLLVM_LOCALE_COLLATION] = "co",
+      [TSLLVM_LOCALE_FIRST_DAY] = "fw",
+      [TSLLVM_LOCALE_HOUR_CYCLE] = "hc",
+      [TSLLVM_LOCALE_NUMERIC] = "kn",
+      [TSLLVM_LOCALE_NUMBERING_SYSTEM] = "nu",
+  };
+  switch (property) {
+  case TSLLVM_LOCALE_BASE_NAME:
+    return to_language_tag(ulocale_getBaseName(locale), out);
+  case TSLLVM_LOCALE_LANGUAGE: {
+    const char *language = ulocale_getLanguage(locale);
+    return copy_property(*language ? language : "und", out);
+  }
+  case TSLLVM_LOCALE_SCRIPT:
+  case TSLLVM_LOCALE_REGION: {
+    const char *value = property == TSLLVM_LOCALE_SCRIPT
+                            ? ulocale_getScript(locale)
+                            : ulocale_getRegion(locale);
+    return *value ? copy_property(value, out) : TSLLVM_ICU_LOCALE_OK;
+  }
+  default:
+    return property >= TSLLVM_LOCALE_CALENDAR &&
+                   (size_t)property < sizeof keys / sizeof *keys
+               ? keyword_property(locale, keys[property], out)
+               : TSLLVM_ICU_LOCALE_ERROR;
+  }
+}
+
+enum tsllvm_icu_locale_status tsllvm_icu_locale_property(const uint16_t *input,
+                                                         uint32_t length,
+                                                         int32_t property,
+                                                         char **out) {
+  *out = NULL;
+  ULocale *locale;
+  enum tsllvm_icu_locale_status status = open_locale(input, length, &locale);
+  if (status != TSLLVM_ICU_LOCALE_OK)
+    return status;
+  status = inspect_locale(locale, property, out);
+  ulocale_close(locale);
+  return status;
 }
