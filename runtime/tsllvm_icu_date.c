@@ -36,23 +36,9 @@ static UChar *match_pattern(const char *locale, const UChar *skeleton,
   return pattern;
 }
 
-tsllvm_icu_date_format *
-tsllvm_icu_date_open(const char *locale, const char *pattern_locale,
-                     const uint16_t *zone, int32_t zone_length,
-                     const uint16_t *skeleton, int32_t skeleton_length) {
-  if (!tsllvm_icu_init())
-    return NULL;
-  int32_t length;
-  UChar *pattern =
-      match_pattern(pattern_locale, skeleton, skeleton_length, &length);
-  if (!pattern)
-    return NULL;
-
-  UErrorCode status = U_ZERO_ERROR;
-  UDateFormat *format = udat_open(UDAT_PATTERN, UDAT_PATTERN, locale, zone,
-                                  zone_length, pattern, length, &status);
-  free(pattern);
-  if (U_SUCCESS(status)) {
+static tsllvm_icu_date_format *proleptic_calendar(UDateFormat *format,
+                                                  UErrorCode status) {
+  if (format && U_SUCCESS(status)) {
     const UCalendar *calendar = udat_getCalendar(format);
     const char *type = ucal_getType(calendar, &status);
     if (U_SUCCESS(status) &&
@@ -71,6 +57,25 @@ tsllvm_icu_date_open(const char *locale, const char *pattern_locale,
     return NULL;
   }
   return (tsllvm_icu_date_format *)format;
+}
+
+tsllvm_icu_date_format *
+tsllvm_icu_date_open(const char *locale, const char *pattern_locale,
+                     const uint16_t *zone, int32_t zone_length,
+                     const uint16_t *skeleton, int32_t skeleton_length) {
+  if (!tsllvm_icu_init())
+    return NULL;
+  int32_t length;
+  UChar *pattern =
+      match_pattern(pattern_locale, skeleton, skeleton_length, &length);
+  if (!pattern)
+    return NULL;
+
+  UErrorCode status = U_ZERO_ERROR;
+  UDateFormat *format = udat_open(UDAT_PATTERN, UDAT_PATTERN, locale, zone,
+                                  zone_length, pattern, length, &status);
+  free(pattern);
+  return proleptic_calendar(format, status);
 }
 
 void tsllvm_icu_date_close(tsllvm_icu_date_format *format) {
@@ -137,6 +142,27 @@ uint16_t *tsllvm_icu_date_with_skeleton_en_us(const char *fields, int32_t utc,
     skeleton[i] = (unsigned char)fields[i];
   return format_en_us(milliseconds, skeleton, (int32_t)count,
                       utc ? u"UTC" : NULL, utc ? 3 : 0, length);
+}
+
+uint16_t *tsllvm_icu_date_with_styles_en_us(int32_t styles, int32_t utc,
+                                            double milliseconds,
+                                            int32_t *length) {
+  static const UDateFormatStyle widths[] = {UDAT_NONE, UDAT_FULL, UDAT_LONG,
+                                            UDAT_MEDIUM, UDAT_SHORT};
+  unsigned date = styles & 7, time = (styles >> 3) & 7;
+  if (date >= sizeof widths / sizeof *widths ||
+      time >= sizeof widths / sizeof *widths || !tsllvm_icu_init())
+    return NULL;
+  UErrorCode status = U_ZERO_ERROR;
+  UDateFormat *raw =
+      udat_open(widths[time], widths[date], "en_US", utc ? u"UTC" : NULL,
+                utc ? 3 : 0, NULL, 0, &status);
+  tsllvm_icu_date_format *format = proleptic_calendar(raw, status);
+  if (!format)
+    return NULL;
+  uint16_t *result = tsllvm_icu_date_format_value(format, milliseconds, length);
+  tsllvm_icu_date_close(format);
+  return result;
 }
 
 uint16_t *tsllvm_icu_date_method_en_us(double milliseconds, int32_t mode,
