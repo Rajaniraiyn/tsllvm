@@ -1,0 +1,1 @@
+exports.right = "right value";

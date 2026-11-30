@@ -38,6 +38,7 @@ pub(super) fn collect(
     let mut record = Record::default();
     if program.source_type.is_commonjs() {
         record.wrapper = commonjs::inspect(program, scope);
+        record.commonjs_exports = commonjs_exports::scan(program);
     }
     for stmt in &program.body {
         match stmt {

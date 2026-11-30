@@ -1,13 +1,14 @@
 //! Closed-world linking for disk-backed entry points.
 
 pub(crate) mod commonjs;
+mod commonjs_exports;
 mod dynamic;
 mod requests;
 mod require_analysis;
 mod resolution;
 
 use std::cell::OnceCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -59,6 +60,7 @@ struct Record {
     requires: HashMap<(u32, u32), commonjs::Require>,
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
     wrapper: commonjs::Wrapper,
+    commonjs_exports: commonjs_exports::Exports,
     observes_realm: bool,
     observes_primitive_prototypes: bool,
     references_eval: bool,
@@ -69,6 +71,7 @@ struct Source {
     file: File,
     text: String,
     lines: OnceCell<LineIndex>,
+    commonjs_names: OnceCell<Vec<String>>,
     kind: SourceType,
     record: Record,
     parent: Option<(ModuleId, Span)>,
@@ -302,6 +305,7 @@ impl Graph {
             file,
             text,
             lines: OnceCell::new(),
+            commonjs_names: OnceCell::new(),
             kind: kind.as_ref().copied().unwrap_or_default(),
             record: Record::default(),
             parent,
@@ -677,31 +681,39 @@ impl Graph {
         self.commonjs_loader_observable
     }
 
-    pub(crate) fn cjs_names(&self, id: ModuleId) -> BTreeSet<String> {
-        let mut names = BTreeSet::new();
-        let mut next = id;
-        let mut seen = HashSet::new();
-        while self.is_commonjs(next) && seen.insert(next) {
-            let record = &self.source(next).record;
-            names.extend(
-                record
-                    .wrapper
-                    .names
-                    .iter()
-                    .filter(|name| !matches!(name.as_str(), "default" | "module.exports"))
-                    .cloned(),
-            );
-            let Some(target) = record
-                .wrapper
-                .reexport
-                .and_then(|edge| record.requires.get(&edge))
-                .and_then(|require| require.targets.first())
-            else {
-                break;
-            };
-            next = target.1;
-        }
-        names
+    pub(crate) fn cjs_names(&self, id: ModuleId) -> &[String] {
+        self.source(id).commonjs_names.get_or_init(|| {
+            let mut names = Vec::new();
+            let mut declared = HashSet::new();
+            let mut visited = HashSet::new();
+            let mut pending = vec![id];
+            while let Some(id) = pending.pop() {
+                if !self.is_commonjs(id) || !visited.insert(id) {
+                    continue;
+                }
+                let record = &self.source(id).record;
+                for name in &record.commonjs_exports.names {
+                    if declared.insert(name) {
+                        names.push(name.clone());
+                    }
+                }
+                pending.extend(
+                    record
+                        .commonjs_exports
+                        .reexports
+                        .iter()
+                        .rev()
+                        .filter_map(|span| {
+                            let request = record.requires.get(&(span.start, span.end))?;
+                            let [(_, target)] = request.targets.as_slice() else {
+                                return None;
+                            };
+                            Some(*target)
+                        }),
+                );
+            }
+            names
+        })
     }
 
     pub(crate) fn module_count(&self) -> usize {
@@ -881,7 +893,7 @@ impl Graph {
                 }
             }
             Module::Source(source) if source.kind.is_commonjs() => {
-                names.extend(self.cjs_names(id));
+                names.extend(self.cjs_names(id).iter().cloned());
                 names.insert("module.exports".into());
                 if include_default {
                     names.insert("default".into());

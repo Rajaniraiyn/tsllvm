@@ -1,12 +1,9 @@
-//! CommonJS wrapper recognition and static named-export detection.
+//! CommonJS wrapper recognition.
 
 use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
-use oxc_span::GetSpan;
-use oxc_syntax::operator::{AssignmentOperator, BinaryOperator};
 
 use super::*;
-use std::collections::BTreeSet;
 
 pub(crate) const WRAPPER_NAMES: &[&str] =
     &["require", "module", "exports", "__filename", "__dirname"];
@@ -36,8 +33,6 @@ pub(super) fn wrapper_declaration(scoping: &Scoping) -> Option<SymbolId> {
 pub(super) struct Wrapper {
     pub used: bool,
     pub loader_observable: bool,
-    pub names: BTreeSet<String>,
-    pub reexport: Option<(u32, u32)>,
 }
 
 pub(super) fn inspect(program: &Program<'_>, scoping: &Scoping) -> Wrapper {
@@ -46,20 +41,9 @@ pub(super) fn inspect(program: &Program<'_>, scoping: &Scoping) -> Wrapper {
         wrapper: Wrapper::default(),
         nested: 0,
         this_depth: 0,
-        text: program.source_text,
     };
     scan.visit_program(program);
     scan.wrapper
-}
-
-fn exports_object(object: &Expression<'_>) -> bool {
-    matches!(object, Expression::Identifier(id) if id.name == "exports")
-        || matches!(object, Expression::StaticMemberExpression(member) if module_exports(member))
-}
-
-fn module_exports(member: &StaticMemberExpression<'_>) -> bool {
-    member.property.name == "exports"
-        && matches!(&member.object, Expression::Identifier(id) if id.name == "module")
 }
 
 pub(super) fn unresolved(scoping: &Scoping, id: &IdentifierReference<'_>) -> bool {
@@ -73,7 +57,6 @@ struct Scan<'s> {
     wrapper: Wrapper,
     nested: usize,
     this_depth: usize,
-    text: &'s str,
 }
 
 impl<'a> Visit<'a> for Scan<'_> {
@@ -111,110 +94,6 @@ impl<'a> Visit<'a> for Scan<'_> {
         } else {
             walk::walk_computed_member_expression(self, member);
         }
-    }
-
-    fn visit_assignment_expression(&mut self, assign: &AssignmentExpression<'a>) {
-        if assign.operator == AssignmentOperator::Assign {
-            match &assign.left {
-                AssignmentTarget::StaticMemberExpression(member) if module_exports(member) => {
-                    self.wrapper.reexport = None;
-                    match &assign.right {
-                        Expression::CallExpression(call) if matches!(&call.callee, Expression::Identifier(id) if id.name == "require") =>
-                        {
-                            self.wrapper.reexport = Some((call.span.start, call.span.end));
-                        }
-                        Expression::ObjectExpression(object) => {
-                            for property in &object.properties {
-                                let ObjectPropertyKind::ObjectProperty(prop) = property else {
-                                    continue;
-                                };
-                                let key = match &prop.key {
-                                    PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
-                                    PropertyKey::StringLiteral(literal) => literal.value.as_str(),
-                                    _ => None,
-                                };
-                                let Some(key) = key else { break };
-                                if prop.kind != PropertyKind::Init {
-                                    break;
-                                }
-                                let simple = matches!(
-                                    &prop.value,
-                                    Expression::Identifier(_)
-                                        | Expression::BooleanLiteral(_)
-                                        | Expression::NullLiteral(_)
-                                        | Expression::ThisExpression(_)
-                                );
-                                let method = prop.method
-                                    && matches!(&prop.key, PropertyKey::StaticIdentifier(_));
-                                let starts_identifier = !prop.method
-                                    && self.text[prop.value.span().start as usize..]
-                                        .chars()
-                                        .next()
-                                        .is_some_and(|ch| {
-                                            ch.is_alphabetic() || matches!(ch, '_' | '$' | '\\')
-                                        });
-                                if !prop.shorthand && !method && !starts_identifier {
-                                    break;
-                                }
-                                self.wrapper.names.insert(key.into());
-                                if !prop.shorthand && !simple {
-                                    break;
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                AssignmentTarget::StaticMemberExpression(member)
-                    if exports_object(&member.object) =>
-                {
-                    self.wrapper.names.insert(member.property.name.to_string());
-                }
-                AssignmentTarget::ComputedMemberExpression(member)
-                    if exports_object(&member.object) =>
-                {
-                    if let Expression::StringLiteral(key) = &member.expression
-                        && let Some(name) = key.value.as_str()
-                    {
-                        self.wrapper.names.insert(name.into());
-                    }
-                }
-                AssignmentTarget::AssignmentTargetIdentifier(id)
-                    if WRAPPER_NAMES.contains(&id.name.as_str())
-                        && unresolved(self.scoping, id) =>
-                {
-                    self.visit_identifier_reference(id);
-                }
-                _ => {}
-            }
-        }
-        walk::walk_assignment_expression(self, assign);
-    }
-
-    fn visit_binary_expression(&mut self, binary: &BinaryExpression<'a>) {
-        // The upstream lexer sees the leading '=' in equality operators.
-        if matches!(
-            binary.operator,
-            BinaryOperator::Equality | BinaryOperator::StrictEquality
-        ) {
-            match &binary.left {
-                Expression::StaticMemberExpression(member) if module_exports(member) => {
-                    self.wrapper.reexport = None;
-                }
-                Expression::StaticMemberExpression(member) if exports_object(&member.object) => {
-                    self.wrapper.names.insert(member.property.name.to_string());
-                }
-                Expression::ComputedMemberExpression(member) if exports_object(&member.object) => {
-                    if let Expression::StringLiteral(key) = &member.expression
-                        && let Some(name) = key.value.as_str()
-                    {
-                        self.wrapper.names.insert(name.into());
-                    }
-                }
-                _ => {}
-            }
-        }
-        walk::walk_binary_expression(self, binary);
     }
 
     fn visit_return_statement(&mut self, ret: &ReturnStatement<'a>) {
