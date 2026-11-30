@@ -36,6 +36,13 @@ snapshot, so the two pass counts cover different inputs.
 [#175](https://github.com/Rajaniraiyn/tsllvm/pull/175),
 [native CI report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46447905234)
 
+Main at `999a627` passed 7 of 14 corpus programs, including the two new
+checked-in fixtures and Octane DeltaBlue. No program mismatched Node, crashed,
+timed out, or regressed against the corpus baseline. The seven compile
+blockers were `node:events` (2), `process.argv` (2), `node:fs` (1), the
+global `module` (1), and assignment to an undeclared variable (1).
+[Post-merge corpus report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46458129413#artifacts)
+
 ## Executable size
 
 Unstripped Linux files in bytes from compatibility CI. Native entry and
@@ -58,6 +65,14 @@ pruning landed in #88.
 
 The wrapped console benchmark entered compatibility CI in #88. The PR
 separately reports 612,144 bytes from before named realm pruning.
+
+After the RegExp and FFI merges, main at `999a627` passed all executable
+size limits. Wrapped console measured 396,960 bytes against its 425,984-byte
+limit. BigInt measured 65,712 bytes for NaN-box and 61,696 for JSC. The
+benchmark artifact from `a7e1a51`, before the FFI merges, reports those same
+BigInt sizes. The runs used different CPU models.
+[Before FFI](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46455567740#artifacts),
+[post-merge CI](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46458129413)
 
 ## Runtime and CI throughput
 
