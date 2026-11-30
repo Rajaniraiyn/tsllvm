@@ -433,9 +433,8 @@ static bool rx_append(tsstr_builder *out, const tsstr *value) {
 static tsv rx_finish_string(tsstr_builder *out, bool success) {
   tsv result = TSV_EXCEPTION;
   if (success) {
-    tsstr *text = out->length ? str_alloc(out->length) : empty_string();
-    if (out->length)
-      memcpy(text->units, out->units, out->length * sizeof *out->units);
+    tsstr *text =
+        out->length ? str_copy_units(out->units, out->length) : empty_string();
     result = from_str(text);
   }
   free(out->units);

@@ -16,6 +16,12 @@ static tsv primitive_prototype(tsv value) {
   return TSV_UNDEFINED;
 }
 
+static tsstr *string_slice(tsstr *str, uint32_t begin, uint32_t end) {
+  return !begin && end == str->len
+             ? str
+             : str_copy_units(str->units + begin, end - begin);
+}
+
 static tsv new_box(tsv value, tsv proto) {
   if (proto == TSV_UNDEFINED) {
     type_error("Cannot convert undefined or null to object");
@@ -277,7 +283,7 @@ RT_INLINE bool constructor_available(enum intrinsic_id id) {
   switch (id) {
 #define REALM_BINDING(name)
 #define REALM_FAMILY(name, family)                                             \
-  case INTR_##name:                                                             \
+  case INTR_##name:                                                            \
     return RT_LINKED(TSLLVM_LINK_##family);
 #include "tsllvm_realm_bindings.def"
 #undef REALM_FAMILY
@@ -307,11 +313,11 @@ static void init_core_intrinsics(void) {
     builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  if (constructor_available(INTR_##name))                                    \
+  if (constructor_available(INTR_##name))                                      \
     builtin_##name = builtin_constructor(handler, construct_handler, #name,    \
                                          arity, builtin_##name##Prototype);
 #define METHOD(owner, name, arity, handler, effects)                           \
-  if (builtin_##owner)                                                        \
+  if (builtin_##owner)                                                         \
     install_builtin_method(builtin_##owner, #name, handler, arity);
 #ifndef TSLLVM_CONSOLE_COMPILER
 #define OPTIONAL_METHOD(owner, name, arity, handler, effects, available)       \

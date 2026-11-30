@@ -18,17 +18,10 @@ static void json_ascii(tsstr_builder *buffer, const char *text) {
     json_unit(buffer, (uint8_t)*text);
 }
 
-static tsstr *json_string(const uint16_t *units, uint32_t count) {
-  tsstr *result = str_alloc(count);
-  if (count)
-    memcpy(result->units, units, (size_t)count * sizeof *units);
-  return result;
-}
-
 static tsv json_finish(tsstr_builder *buffer) {
   tsv result = TSV_EXCEPTION;
   if (buffer->length <= STRING_LENGTH_LIMIT)
-    result = from_str(json_string(buffer->units, (uint32_t)buffer->length));
+    result = from_str(str_copy_units(buffer->units, (uint32_t)buffer->length));
   else
     tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
   free(buffer->units);
@@ -191,7 +184,7 @@ static tsstr *json_read_string(json_parser *parser) {
   const uint16_t *p = json_string_run(start, end);
   if (p < end && *p == '"') {
     parser->at = (uint32_t)(p - units + 1);
-    return json_string(start, (uint32_t)(p - start));
+    return str_copy_units(start, (uint32_t)(p - start));
   }
   tsstr_builder decoded = {0};
   for (;;) {
@@ -203,7 +196,7 @@ static tsstr *json_read_string(json_parser *parser) {
     }
     if (*p == '"') {
       parser->at++;
-      tsstr *result = json_string(decoded.units, (uint32_t)decoded.length);
+      tsstr *result = str_copy_units(decoded.units, (uint32_t)decoded.length);
       free(decoded.units);
       return result;
     }
@@ -547,8 +540,8 @@ static tsv json_revive(const json_parser *parser, tsv reviver, tsv holder,
 
   tsv context = object_new(object_prototype, TSV_HEAP_OBJECT);
   if (record && !is_object(value)) {
-    tsstr *source = json_string(parser->text->units + record->start,
-                                record->end - record->start);
+    tsstr *source = str_copy_units(parser->text->units + record->start,
+                                   record->end - record->start);
     define(as_object(context), json_source_key(), from_str(source),
            DATA_PROPERTY);
   }
