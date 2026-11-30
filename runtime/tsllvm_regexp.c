@@ -499,10 +499,9 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
   tsv index = get_property(receiver, rx_last_index());
   if (index == TSV_EXCEPTION)
     return index;
-  tsv number = tsllvm_rt_unary_plus(index);
-  if (number == TSV_EXCEPTION)
-    return number;
-  double numeric = to_d(number);
+  double numeric;
+  if (!numeric_value(index, &numeric))
+    return TSV_EXCEPTION;
   uint64_t start = 0;
   bool stateful = regexp->flags & (RX_GLOBAL | RX_STICKY);
   if (stateful && numeric >= 1)

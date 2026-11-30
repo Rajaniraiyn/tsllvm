@@ -258,10 +258,8 @@ static bool date_convert(const tsv *args, uint64_t count, unsigned first,
                          unsigned limit, double *fields) {
   for (unsigned i = first; i < limit && (i == first || i - first < count);
        i++) {
-    tsv number = tsllvm_rt_unary_plus(tsllvm_rt_arg(args, count, i - first));
-    if (number == TSV_EXCEPTION)
+    if (!numeric_value(tsllvm_rt_arg(args, count, i - first), &fields[i]))
       return false;
-    fields[i] = to_d(number);
   }
   return true;
 }
@@ -298,11 +296,8 @@ static tsv date_construct(tsv self, tsv receiver, const tsv *args, uint64_t n,
         return value;
       if (is_str(value)) {
         time = date_parse_text(as_str(value));
-      } else {
-        tsv number = tsllvm_rt_unary_plus(value);
-        if (number == TSV_EXCEPTION)
-          return number;
-        time = to_d(number);
+      } else if (!numeric_value(value, &time)) {
+        return TSV_EXCEPTION;
       }
     }
   } else {
@@ -424,10 +419,10 @@ static tsv date_setTime(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tsdate *date = date_require(receiver, ".setTime");
   if (!date)
     return TSV_EXCEPTION;
-  tsv number = tsllvm_rt_unary_plus(tsllvm_rt_arg(args, n, 0));
-  if (number == TSV_EXCEPTION)
-    return number;
-  return from_d(date->value = date_clip(to_d(number)));
+  double number;
+  if (!numeric_value(tsllvm_rt_arg(args, n, 0), &number))
+    return TSV_EXCEPTION;
+  return from_d(date->value = date_clip(number));
 }
 
 static tsv date_set_fields(tsv receiver, const tsv *args, uint64_t n,

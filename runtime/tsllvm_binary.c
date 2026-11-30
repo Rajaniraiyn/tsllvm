@@ -29,8 +29,6 @@ static tsv binary_range_value(const char *prefix, tsv value,
   return TSV_EXCEPTION;
 }
 
-static double binary_integer(double n) { return isnan(n) ? 0 : trunc(n); }
-
 static bool binary_index_valid(double integer) {
   return integer >= 0 && integer <= MAX_SAFE_LENGTH;
 }
@@ -39,7 +37,7 @@ static bool binary_index(tsv value, uint64_t *index, const char *error) {
   double n;
   if (!numeric_value(value, &n))
     return false;
-  n = binary_integer(n);
+  n = integer_or_zero(n);
   if (!binary_index_valid(n)) {
     range_error(error);
     return false;
@@ -467,7 +465,7 @@ BINARY_NATIVE(data_view_construct) {
   double start;
   if (!numeric_value(array_argument(args, n, 1), &start))
     return TSV_EXCEPTION;
-  start = binary_integer(start);
+  start = integer_or_zero(start);
   const char *detached =
       "Cannot perform DataView constructor on a detached ArrayBuffer";
   const char *offset_suffix = " is outside the bounds of the buffer";
@@ -485,7 +483,7 @@ BINARY_NATIVE(data_view_construct) {
     double size;
     if (!numeric_value(length_arg, &size))
       return TSV_EXCEPTION;
-    size = binary_integer(size);
+    size = integer_or_zero(size);
     if (!binary_index_valid(size) || size > (double)(initial_length - offset))
       return binary_range_value("Invalid DataView length ", from_d(size), NULL);
     length = (uint64_t)size;
@@ -525,7 +523,7 @@ static tsv typed_array_over_buffer(tsv proto, tselement_type type, tsv value,
   double start;
   if (!numeric_value(offset_arg, &start))
     return TSV_EXCEPTION;
-  start = binary_integer(start);
+  start = integer_or_zero(start);
   const char *offset_suffix = " is outside the bounds of the buffer";
   if (!binary_index_valid(start))
     return binary_range_value("Start offset ", offset_arg, offset_suffix);
@@ -541,7 +539,7 @@ static tsv typed_array_over_buffer(tsv proto, tselement_type type, tsv value,
     double length;
     if (!numeric_value(length_arg, &length))
       return TSV_EXCEPTION;
-    length = binary_integer(length);
+    length = integer_or_zero(length);
     if (!binary_index_valid(length))
       return binary_range_value("Invalid typed array length: ", length_arg,
                                 NULL);
@@ -632,7 +630,7 @@ static tsv typed_array_construct(const tsv *args, uint64_t n, tsv new_target,
     double requested;
     if (!numeric_value(input, &requested))
       return TSV_EXCEPTION;
-    double size = binary_integer(requested);
+    double size = integer_or_zero(requested);
     if (!binary_index_valid(size))
       return binary_range_value("Invalid typed array length: ", input, NULL);
     uint64_t count = (uint64_t)size;

@@ -31,7 +31,7 @@ static uint64_t rx_advance(const tsstr *input, uint64_t index, bool unicode) {
 
 static bool rx_length(tsv value, uint64_t *result) {
   double number;
-  if (value == TSV_EXCEPTION || !numeric_argument(value, &number))
+  if (value == TSV_EXCEPTION || !numeric_value(value, &number))
     return false;
   *result =
       (uint64_t)fmin(fmax(integer_or_zero(number), 0), 9007199254740991.0);
@@ -361,7 +361,7 @@ static tsv rx_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
   uint32_t maximum = UINT32_MAX;
   if (limit != TSV_UNDEFINED) {
     double number;
-    if (!numeric_argument(limit, &number))
+    if (!numeric_value(limit, &number))
       return TSV_EXCEPTION;
     maximum = (uint32_t)to_int32(number);
   }
@@ -545,7 +545,7 @@ static bool rx_replacement(rx_string_builder *out, tsv replacer,
       return false;
     tsv index = get_property(match, rx_index_key());
     double number;
-    if (index == TSV_EXCEPTION || !numeric_argument(index, &number))
+    if (index == TSV_EXCEPTION || !numeric_value(index, &number))
       return false;
     position = clamp_index(integer_or_zero(number), input->len);
   }

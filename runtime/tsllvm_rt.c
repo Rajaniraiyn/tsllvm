@@ -894,6 +894,11 @@ static tsstr *num_to_str(double d) {
 
 #include "tsllvm_bigint.c"
 
+static double integer_or_zero(double number) {
+  return isnan(number) ? 0 : trunc(number);
+}
+
+static bool numeric_value(tsv value, double *result);
 static tsv object_to_primitive(tsv v, bool string_first, bool default_hint);
 tsv tsllvm_rt_unary_plus(tsv value);
 tsv tsllvm_rt_unary_tostring(tsv value);
@@ -1037,6 +1042,18 @@ static bool numeric_primitive(tsv value) {
     type_error("Cannot convert a Symbol value to a number");
     return false;
   }
+  return true;
+}
+
+static bool numeric_value(tsv value, double *result) {
+  value = number_primitive(value);
+  if (is_bigint(value)) {
+    big_number_error();
+    return false;
+  }
+  if (!numeric_primitive(value))
+    return false;
+  *result = to_number(value);
   return true;
 }
 
@@ -1202,10 +1219,8 @@ tsv tsllvm_rt_unary_neg(tsv a) {
   return numeric_primitive(a) ? from_d(-to_number(a)) : TSV_EXCEPTION;
 }
 tsv tsllvm_rt_unary_plus(tsv a) {
-  a = number_primitive(a);
-  if (is_bigint(a))
-    return big_number_error();
-  return numeric_primitive(a) ? from_d(to_number(a)) : TSV_EXCEPTION;
+  double number;
+  return numeric_value(a, &number) ? from_d(number) : TSV_EXCEPTION;
 }
 tsv tsllvm_rt_unary_tonumeric(tsv a) {
   a = number_primitive(a);

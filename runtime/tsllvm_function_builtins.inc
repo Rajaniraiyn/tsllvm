@@ -34,7 +34,7 @@ static bool argument_list(tsv source, tsv **args, uint64_t *count) {
   }
   tsv length = get_property(source, key_length());
   double number;
-  if (length == TSV_EXCEPTION || !numeric_argument(length, &number))
+  if (length == TSV_EXCEPTION || !numeric_value(length, &number))
     return false;
   number = number > 0 ? trunc(number) : 0;
   if (number > 128 * 1024 * 1024) {

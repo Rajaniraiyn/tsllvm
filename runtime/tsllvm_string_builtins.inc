@@ -14,18 +14,6 @@ static tsstr *string_receiver(tsv self, tsv receiver) {
 
 #include "tsllvm_string_normalize.inc"
 
-static bool numeric_argument(tsv value, double *result) {
-  tsv number = tsllvm_rt_unary_plus(value);
-  if (number == TSV_EXCEPTION)
-    return false;
-  *result = to_d(number);
-  return true;
-}
-
-static double integer_or_zero(double number) {
-  return isnan(number) ? 0 : trunc(number);
-}
-
 static uint32_t clamp_index(double index, uint32_t length) {
   return (uint32_t)fmin(fmax(index, 0), length);
 }
@@ -52,7 +40,7 @@ static tsv string_character(tsv self, tsv receiver, const tsv *args, uint64_t n,
                             character_mode mode) {
   tsstr *str = string_receiver(self, receiver);
   double index;
-  if (!str || !numeric_argument(tsllvm_rt_arg(args, n, 0), &index))
+  if (!str || !numeric_value(tsllvm_rt_arg(args, n, 0), &index))
     return TSV_EXCEPTION;
   index = integer_or_zero(index);
   if (mode == STRING_AT && index < 0)
@@ -87,7 +75,7 @@ static tsv string_range(tsv self, tsv receiver, const tsv *args, uint64_t n,
                         slice_mode mode) {
   tsstr *str = string_receiver(self, receiver);
   double index;
-  if (!str || !numeric_argument(tsllvm_rt_arg(args, n, 0), &index))
+  if (!str || !numeric_value(tsllvm_rt_arg(args, n, 0), &index))
     return TSV_EXCEPTION;
   index = integer_or_zero(index);
   uint32_t start = mode == SUBSTRING ? clamp_index(index, str->len)
@@ -95,7 +83,7 @@ static tsv string_range(tsv self, tsv receiver, const tsv *args, uint64_t n,
   uint32_t end = str->len;
   tsv argument = tsllvm_rt_arg(args, n, 1);
   if (argument != TSV_UNDEFINED) {
-    if (!numeric_argument(argument, &index))
+    if (!numeric_value(argument, &index))
       return TSV_EXCEPTION;
     index = integer_or_zero(index);
     if (mode == SLICE)
@@ -151,7 +139,7 @@ static tsv string_search(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tsv argument = tsllvm_rt_arg(args, n, 1);
   double index = mode == ENDS ? str->len : 0;
   if (argument != TSV_UNDEFINED || mode == LAST_INDEX) {
-    if (!numeric_argument(argument, &index))
+    if (!numeric_value(argument, &index))
       return TSV_EXCEPTION;
     index =
         mode == LAST_INDEX && isnan(index) ? INFINITY : integer_or_zero(index);
@@ -214,7 +202,7 @@ static tsv string_repeat(tsv self, tsv receiver, const tsv *args, uint64_t n,
                          NATIVE_NEW_TARGET) {
   tsstr *str = string_receiver(self, receiver);
   double count;
-  if (!str || !numeric_argument(tsllvm_rt_arg(args, n, 0), &count))
+  if (!str || !numeric_value(tsllvm_rt_arg(args, n, 0), &count))
     return TSV_EXCEPTION;
   count = integer_or_zero(count);
   if (count < 0 || isinf(count)) {
@@ -238,7 +226,7 @@ static tsv string_pad(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       bool start) {
   tsstr *str = string_receiver(self, receiver);
   double length;
-  if (!str || !numeric_argument(tsllvm_rt_arg(args, n, 0), &length))
+  if (!str || !numeric_value(tsllvm_rt_arg(args, n, 0), &length))
     return TSV_EXCEPTION;
   length = integer_or_zero(length);
   if (length <= str->len)

@@ -41,3 +41,7 @@
 // ABI-DAG: llvm.call_intrinsic "llvm.fabs"
 // ABI-DAG: llvm.call @tsllvm_rt_math_pow
 // ABI-DAG: llvm.call @tsllvm_rt_math_max
+
+// RUN: %tsllvm build %e2e/numbers/coercion.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=COERCE
+// COERCE-DAG: llvm.call @tsllvm_rt_unary_plus({{.*}}) : (i64) -> i64
+// COERCE-DAG: llvm.call @tsllvm_rt_take_exception() : () -> i64

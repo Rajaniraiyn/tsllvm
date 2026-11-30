@@ -50,7 +50,7 @@ static tsv bigint_nbits(const tsv *args, uint64_t n, bool signed_result) {
   double number;
   if (!numeric_value(tsllvm_rt_arg(args, n, 0), &number))
     return TSV_EXCEPTION;
-  number = isnan(number) ? 0 : trunc(number);
+  number = integer_or_zero(number);
   if (number < 0 || number > MAX_SAFE_LENGTH)
     return range_error("Invalid value: not (convertible to) a safe integer");
   uint64_t bits = (uint64_t)number;

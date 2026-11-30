@@ -167,7 +167,7 @@ static tsv decimal_method(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (numeric == TSV_EXCEPTION)
     return numeric;
   double digits = to_d(numeric);
-  digits = isnan(digits) ? 0 : trunc(digits);
+  digits = integer_or_zero(digits);
   if (!isfinite(value) && mode != FIXED)
     return tsllvm_rt_unary_tostring(number);
   if (!(digits >= (mode == PRECISION ? 1 : 0) && digits <= 100)) {
