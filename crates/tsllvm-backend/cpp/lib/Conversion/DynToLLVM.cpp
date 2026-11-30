@@ -248,17 +248,7 @@ struct StringLowering : RtPattern<dyn::StringOp> {
 
 #include "GuardLowering.inc"
 
-struct BinaryLowering : RtPattern<dyn::BinaryOp> {
-  using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::BinaryOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    std::string fn =
-        ("tsllvm_rt_binary_" + dyn::stringifyBinaryKind(op.getKind())).str();
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), fn, rt.i64(),
-                             {adaptor.getLhs(), adaptor.getRhs()}));
-    return success();
-  }
-};
+#include "BinaryOperatorLowering.inc"
 
 struct UnaryLowering : RtPattern<dyn::UnaryOp> {
   using RtPattern::RtPattern;
