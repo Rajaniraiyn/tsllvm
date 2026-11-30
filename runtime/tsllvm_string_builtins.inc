@@ -350,7 +350,8 @@ static bool follows_cased_letter(tsstr *str, uint32_t position) {
   return false;
 }
 
-static void emit_utf16_point(uint16_t *units, uint64_t *length, uint32_t value) {
+static void emit_utf16_point(uint16_t *units, uint64_t *length,
+                             uint32_t value) {
   if (value > 0xffff) {
     value -= 0x10000;
     if (units) {
