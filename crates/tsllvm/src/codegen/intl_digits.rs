@@ -48,35 +48,46 @@ impl IntlDigits {
     }
 
     pub(super) fn skeleton(&self, default_maximum: usize) -> Option<String> {
-        self.skeleton_with_default(Some(default_maximum))
+        self.skeleton_with_default(Some(default_maximum), false)
+    }
+
+    pub(super) fn compact_skeleton(&self, default_maximum: usize) -> Option<String> {
+        self.skeleton_with_default(Some(default_maximum), true)
     }
 
     pub(super) fn currency_skeleton(&self) -> Option<String> {
-        self.skeleton_with_default(None)
+        self.skeleton_with_default(None, false)
     }
 
-    fn skeleton_with_default(&self, default_maximum: Option<usize>) -> Option<String> {
-        let mut precision =
-            if self.minimum_significant.is_some() || self.maximum_significant.is_some() {
-                let minimum = self.minimum_significant.unwrap_or(1);
-                let maximum = self.maximum_significant.unwrap_or(21);
-                format!(
-                    "{}{}",
-                    "@".repeat(minimum),
-                    "#".repeat(maximum.checked_sub(minimum)?)
-                )
-            } else if default_maximum.is_none()
-                && self.minimum_fraction.is_none()
-                && self.maximum_fraction.is_none()
-            {
-                "precision-currency-standard".to_owned()
-            } else {
-                let minimum = self.minimum_fraction.or(default_maximum.map(|_| 0))?;
-                let maximum = self
-                    .maximum_fraction
-                    .or_else(|| default_maximum.map(|d| d.max(minimum)))?;
-                fraction_skeleton(minimum, maximum)?
-            };
+    fn skeleton_with_default(
+        &self,
+        default_maximum: Option<usize>,
+        compact: bool,
+    ) -> Option<String> {
+        let mut precision = if self.minimum_significant.is_some()
+            || self.maximum_significant.is_some()
+        {
+            let minimum = self.minimum_significant.unwrap_or(1);
+            let maximum = self.maximum_significant.unwrap_or(21);
+            format!(
+                "{}{}",
+                "@".repeat(minimum),
+                "#".repeat(maximum.checked_sub(minimum)?)
+            )
+        } else if self.minimum_fraction.is_none() && self.maximum_fraction.is_none() && compact {
+            "precision-integer/@#r".to_owned()
+        } else if self.minimum_fraction.is_none()
+            && self.maximum_fraction.is_none()
+            && default_maximum.is_none()
+        {
+            "precision-currency-standard".to_owned()
+        } else {
+            let minimum = self.minimum_fraction.or(default_maximum.map(|_| 0))?;
+            let maximum = self
+                .maximum_fraction
+                .or_else(|| default_maximum.map(|d| d.max(minimum)))?;
+            fraction_skeleton(minimum, maximum)?
+        };
         if self.hide_whole_fraction {
             precision.push_str("/w");
         }

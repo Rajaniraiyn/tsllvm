@@ -233,9 +233,16 @@ recognized properties are literal data. The native percent and currency
 paths compute the ICU skeleton from the selected style, currency,
 display and accounting options. NumberFormat and PluralRules share the
 front end's digit and rounding rules. NumberFormat also sets grouping,
-sign display, and scientific or engineering notation through the same
-skeleton. The C runtime shares the exact
-mathematical-value coercion with the default decimal path.
+sign display, and scientific, engineering or compact notation through
+the same skeleton. Compact formatting applies Node's combined integer
+and significant-digit defaults and its minimum-two grouping. Nonstandard
+currency notation uses decimal precision defaults.
+Sanctioned simple and compound units use ICU unit identifiers. The percent
+numerator follows the pinned Node presentation for short and narrow units.
+Compound units need `grammaticalFeatures.res`, which adds 5,040 bytes to
+the full number profile. The full profile contains 10,630,384 bytes and the
+`en-US,de-DE` profile contains 1,336,976 bytes of ICU data.
+The C runtime shares mathematical-value coercion with the default decimal path.
 
 The optionless direct NumberFormat path also accepts dynamic locale lists.
 The number data object advertises its exact locale set separately from
@@ -415,9 +422,8 @@ the number profile. The native path canonicalizes the requested list,
 reads localeMatcher, resolves the base locale, and then reads type and
 style before evaluating the format arguments. ListFormat ignores Unicode
 extension attributes. Its supportedLocalesOf returns canonical requested
-tags, including extensions, through the same prefix matcher. The full
-number package contains 10,625,344 bytes of shared ICU resource data.
-The ListFormat locale table adds 4,373 bytes when referenced.
+tags, including extensions, through the same prefix matcher. The
+ListFormat locale table adds 4,373 bytes when referenced.
 Observable ListFormat constructors, prototypes and instances use realm roots,
 ordinary property definitions and the same private slot access as Collator.
 Saved format methods brand-check their receiver and continue to call the
