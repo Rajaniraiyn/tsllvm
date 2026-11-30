@@ -218,6 +218,7 @@ static tsv decode_field(tsfield field, uint64_t bits) {
     case TSV_HEAP_STRING:
       return bits | TSV_NANBOX_STRING;
     case TSV_HEAP_FUNCTION:
+    case TSV_HEAP_CALLABLE_PROXY:
       return bits | TSV_NANBOX_FUNCTION;
     case TSV_HEAP_BIGINT:
       return bits | TSV_NANBOX_BIGINT;
