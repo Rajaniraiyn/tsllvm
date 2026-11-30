@@ -45,9 +45,12 @@ impl PropertyReference {
 
 impl FnInfo<'_> {
     pub(super) fn uses_self(&self) -> bool {
+        !self.captures.is_empty() || self.needs_function_object()
+    }
+
+    pub(super) fn needs_function_object(&self) -> bool {
         self.is_generator()
             || self.self_name.is_some()
-            || !self.captures.is_empty()
             || self.captures_this()
             || self.captures_arguments()
             || self.owns_arguments()

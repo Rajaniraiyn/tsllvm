@@ -61,6 +61,7 @@ pub(super) struct Closures {
     pub(super) declarations: HashMap<SymbolId, usize>,
     pub(super) legacy: HashMap<u32, (SymbolId, Option<SymbolId>)>,
     pub(super) expressions: HashMap<u32, usize>,
+    pub(super) immediate: HashSet<u32>,
     pub(super) materialized: HashSet<usize>,
     pub(super) cells: HashSet<SymbolId>,
     pub(super) control_flow_tdz: HashSet<SymbolId>,
@@ -82,6 +83,14 @@ impl Closures {
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn capture_operand(&mut self, symbol: SymbolId) -> String {
+        if self.m.closures.cells.contains(&symbol) {
+            self.slot(symbol)
+        } else {
+            self.load_binding(symbol)
+        }
+    }
+
     pub(super) fn capture_op(&self, index: usize, ty: &str) -> String {
         let entry = &self.m.fns[self.idx].symbol;
         format!("dyn.capture %self, {index} {{environment = @{entry}.entry}} : {ty}")
@@ -881,14 +890,15 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
     }
 
     fn visit_call_expression(&mut self, c: &CallExpression<'a>) {
-        if matches!(unwrap(&c.callee), Expression::Super(_)) {
+        let callee = unwrap(&c.callee);
+        if matches!(callee, Expression::Super(_)) {
             self.mark_lexical_context(|f| {
                 f.class.super_call = true;
                 f.class.new_target = true;
                 f.uses_this = true;
             });
             self.visit_arguments(&c.arguments);
-        } else if let Expression::Identifier(id) = unwrap(&c.callee) {
+        } else if let Expression::Identifier(id) = callee {
             if !c.optional && !c.arguments.is_empty() && !iterators::has_spread(&c.arguments) {
                 self.local_calls.push(self.alloc(c));
             }
@@ -906,6 +916,14 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             );
             self.visit_arguments(&c.arguments);
         } else {
+            if matches!(
+                callee,
+                Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_)
+            ) && !c.optional
+                && !iterators::has_spread(&c.arguments)
+            {
+                self.closures.immediate.insert(callee.span().start);
+            }
             walk::walk_call_expression(self, c);
         }
     }

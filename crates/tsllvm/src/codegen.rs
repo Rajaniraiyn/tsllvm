@@ -312,7 +312,9 @@ impl Module<'_, '_> {
         }
         let arg_count = formals.map_or(0, |p| p.items.len());
         let commonjs = self.is_commonjs();
-        let takes_self = direct.is_none() && (info.uses_self() || (commonjs && idx != 0));
+        let direct_literal = self.is_direct_literal(idx);
+        let takes_self =
+            direct.is_none() && !direct_literal && (info.uses_self() || (commonjs && idx != 0));
         let takes_new_target =
             idx != 0 && direct.is_none() && info.class.new_target && !info.lexical_function();
         let takes_receiver = info.takes_receiver();
@@ -326,6 +328,14 @@ impl Module<'_, '_> {
         }
         if takes_self {
             signature.push("%self: !dyn.value".into());
+        }
+        if direct_literal {
+            signature.extend(
+                info.captures
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &sym)| format!("%capture{i}: {}", self.capture_type(sym))),
+            );
         }
         if takes_receiver {
             signature.push(
@@ -400,8 +410,11 @@ impl Module<'_, '_> {
         }
 
         for (i, &sym) in info.captures.iter().enumerate() {
-            let ty = self.capture_type(sym);
-            let capture = g.op(g.capture_op(i, ty));
+            let capture = if direct_literal {
+                format!("%capture{i}")
+            } else {
+                g.op(g.capture_op(i, self.capture_type(sym)))
+            };
             g.locals.insert(sym, capture);
         }
         if info.captures_this() {
@@ -522,7 +535,10 @@ impl Module<'_, '_> {
         }
         g.emit_exception_exit();
         let mut output = format!("{header}{}}}\n", g.body);
-        if idx != 0 && (!info.declaration || self.closures.materialized.contains(&idx)) {
+        if idx != 0
+            && !direct_literal
+            && (!info.declaration || self.closures.materialized.contains(&idx))
+        {
             let wrapper = format!("{}.entry", info.symbol);
             let _ = writeln!(
                 output,
@@ -1109,13 +1125,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let mut captures: Vec<_> = f
             .captures
             .iter()
-            .map(|&sym| {
-                if self.m.closures.cells.contains(&sym) {
-                    self.slot(sym)
-                } else {
-                    self.load_binding(sym)
-                }
-            })
+            .map(|&sym| self.capture_operand(sym))
             .collect();
         let mut types: Vec<_> = f
             .captures
