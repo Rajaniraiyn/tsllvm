@@ -806,6 +806,18 @@ static tsv make_error(unsigned kind, tsv message, tsv options) {
 
 tsv tsllvm_rt_error_constructor(uint64_t kind);
 
+static tsv make_suppressed_error(const tsv *args, uint64_t count) {
+  tsv value = make_error(SUPPRESSED_ERROR, tsllvm_rt_arg(args, count, 2),
+                         TSV_UNDEFINED);
+  if (value == TSV_EXCEPTION)
+    return value;
+  define(as_object(value), ascii("error"), tsllvm_rt_arg(args, count, 0),
+         WRITABLE | CONFIGURABLE);
+  define(as_object(value), ascii("suppressed"), tsllvm_rt_arg(args, count, 1),
+         WRITABLE | CONFIGURABLE);
+  return value;
+}
+
 static tsv error_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
   (void)receiver;
@@ -830,8 +842,10 @@ static tsv error_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
         active_realm = saved;
       }
     }
-    tsv result =
-        make_error(kind, tsllvm_rt_arg(args, n, 0), tsllvm_rt_arg(args, n, 1));
+    tsv result = kind == SUPPRESSED_ERROR
+                     ? make_suppressed_error(args, n)
+                     : make_error(kind, tsllvm_rt_arg(args, n, 0),
+                                  tsllvm_rt_arg(args, n, 1));
     if (result != TSV_EXCEPTION)
       as_object(result)->properties.prototype = proto;
     return result;
@@ -845,21 +859,22 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
   if (!error_constructors[kind]) {
     tsv base = kind == ERROR ? 0 : tsllvm_rt_error_constructor(ERROR);
     init_intrinsics();
-    tsv constructor = native(error_call, error_names[kind], 1);
+    tsv constructor =
+        native(error_call, error_names[kind], kind == SUPPRESSED_ERROR ? 3 : 1);
     init_function(constructor);
     if (base)
       as_object(constructor)->properties.prototype = base;
     tsv proto = object_new(base ? error_prototypes[ERROR] : object_prototype,
                            TSV_HEAP_OBJECT);
-    if (!base)
-      define(as_object(proto), key_tostring(),
-             native(error_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
+    define(as_object(proto), key_constructor(), constructor,
+           WRITABLE | CONFIGURABLE);
     define(as_object(proto), key_name(), as_function(constructor)->name,
            WRITABLE | CONFIGURABLE);
     define(as_object(proto), key_message(), from_str(empty_string()),
            WRITABLE | CONFIGURABLE);
-    define(as_object(proto), key_constructor(), constructor,
-           WRITABLE | CONFIGURABLE);
+    if (!base)
+      define(as_object(proto), key_tostring(),
+             native(error_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
     define(as_object(constructor), key_prototype(), proto, 0);
     if (!base) {
 #define CONSOLE(name, formatter, args, effects, specialization)
