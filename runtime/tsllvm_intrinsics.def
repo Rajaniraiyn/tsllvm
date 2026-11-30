@@ -1,4 +1,9 @@
-#ifndef ARRAY_METHOD
+#ifdef GENERATOR_PROTOTYPE_METHODS
+// Both native generator families install these methods in this order.
+METHOD(GeneratorPrototype, next, 1, generator_next, ReadWriteOrCall)
+METHOD(GeneratorPrototype, return, 1, generator_return, ReadWriteOrCall)
+METHOD(GeneratorPrototype, throw, 1, generator_throw, ReadWriteOrCall)
+#elif !defined(ARRAY_METHOD)
 #ifndef ITERATOR_HELPERS
 #ifndef NUMBER_GLOBAL
 #define NUMBER_GLOBAL(name, entry)

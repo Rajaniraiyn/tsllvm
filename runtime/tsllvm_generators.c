@@ -98,14 +98,14 @@ static void init_generator_intrinsics(void) {
 #endif
   define(as_object(generator_prototype), well_known_toStringTag(),
          from_str(ascii("Generator")), CONFIGURABLE);
-  define(as_object(generator_prototype), key_next(),
-         native(generator_next, "next", 1), WRITABLE | CONFIGURABLE);
+#define GENERATOR_PROTOTYPE_METHODS
+#define METHOD(owner, name, arity, entry, effects)                             \
+  install_builtin_method(generator_prototype, #name, entry, arity);
+#include "tsllvm_intrinsics.def"
+#undef METHOD
+#undef GENERATOR_PROTOTYPE_METHODS
   watch_property(as_object(generator_prototype), key_next(),
                  &generator_next_cell);
-  define(as_object(generator_prototype), key_return(),
-         native(generator_return, "return", 1), WRITABLE | CONFIGURABLE);
-  define(as_object(generator_prototype), ascii("throw"),
-         native(generator_throw, "throw", 1), WRITABLE | CONFIGURABLE);
 }
 
 tsv tsllvm_rt_generator_function(tsv value) {

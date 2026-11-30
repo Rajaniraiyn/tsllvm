@@ -516,8 +516,7 @@ static void init_promise(void) {
   define(as_object(promise_prototype), well_known_toStringTag(),
          from_str(ascii("Promise")), CONFIGURABLE);
 #define PROMISE_METHOD(owner, name, arity, entry)                              \
-  define(as_object(owner), ascii(#name), native(entry, #name, arity),          \
-         WRITABLE | CONFIGURABLE);
+  install_builtin_method(owner, #name, entry, arity);
 #define PROMISE_SYMBOL_GETTER(owner, name, entry)                              \
   builtin_getter(owner, well_known_##name(), entry, "get [Symbol." #name "]");
 #include "tsllvm_intrinsics.def"

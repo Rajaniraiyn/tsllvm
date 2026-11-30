@@ -195,8 +195,7 @@ static void install_math(tsv global) {
     define(as_object(math), ascii(#name), from_d(value), 0);
 #define NUMBER_GLOBAL(name, entry)                                             \
   if (realm_keeps(TSLLVM_REALM_##name))                                        \
-    define(as_object(global), ascii(#name), native(entry, #name, 1),           \
-           WRITABLE | CONFIGURABLE);
+    install_builtin_method(global, #name, entry, 1);
 #include "tsllvm_intrinsics.def"
 #undef NUMBER_GLOBAL
 #undef MATH_CONSTANT
@@ -269,7 +268,7 @@ tsv tsllvm_rt_realm_global(void) {
   const tswatchpoint *binding_##name __attribute__((unused)) =                 \
       &intrinsics[INTR_##name].slot;                                           \
   tsv holder_##name __attribute__((unused)) = builtin_##name;                  \
-  if (holder_##name && realm_keeps(TSLLVM_REALM_##name)) {                      \
+  if (holder_##name && realm_keeps(TSLLVM_REALM_##name)) {                     \
     intrinsics[INTR_##name].function = holder_##name;                          \
     define(as_object(global), ascii(#name), holder_##name,                     \
            WRITABLE | CONFIGURABLE);                                           \
@@ -280,9 +279,9 @@ tsv tsllvm_rt_realm_global(void) {
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
 #define REALM_CONSTANT(name, entry) REALM_VALUE(name, entry, 0)
-#define OPTIONAL_REALM_VALUE(name, entry)                                    \
-  if (entry)                                                                  \
-    REALM_VALUE(name, entry, WRITABLE | CONFIGURABLE)
+#define OPTIONAL_REALM_VALUE(name, entry)                                      \
+  if (entry)                                                                   \
+  REALM_VALUE(name, entry, WRITABLE | CONFIGURABLE)
 #define ERROR_CONSTRUCTOR(name, kind)                                          \
   REALM_VALUE(name, tsllvm_rt_error_constructor(kind), WRITABLE | CONFIGURABLE)
 #define REALM_VALUE(name, entry, flags)                                        \
