@@ -10,6 +10,8 @@ static tsstr *string_receiver(tsv self, tsv receiver) {
   return to_string(receiver);
 }
 
+#include "tsllvm_string_html.c"
+
 #include "tsllvm_string_normalize.inc"
 
 static uint32_t clamp_index(double index, uint32_t length) {
