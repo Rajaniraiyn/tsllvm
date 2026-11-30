@@ -242,8 +242,11 @@ An observed formatter requires the ordinary materialized-object path.
 [Node NumberFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-number-format.cc) ·
 [Node locale matching](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/intl-objects.cc)
 
-The Number and Collator adapters also serve explicit en-US locale methods
-on primitive literals. This path requires a linked source graph in which
+The Number and Collator adapters also serve locale methods on primitive
+literals. Optionless `localeCompare` uses the Collator locale resolver,
+after it converts the comparison argument to a string. An explicit en-US
+call can also share the literal Collator options. This path requires
+a linked source graph in which
 the respective prototype cannot be obtained or replaced. The proof treats
 reflection, computed keys that could name a prototype path, constructor
 and prototype references, and external native links as observable. Code

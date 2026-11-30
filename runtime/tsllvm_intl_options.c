@@ -1,4 +1,9 @@
 // Included by tsllvm_rt.c after the ordinary object runtime.
+tsv tsllvm_rt_intl_to_string(tsv value) {
+  tsstr *text = to_string(value);
+  return text ? from_str(text) : TSV_EXCEPTION;
+}
+
 static int32_t intl_string_option(tsv object, const char *service,
                                   const char *property,
                                   const char *const *choices, size_t count,
