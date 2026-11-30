@@ -40,6 +40,7 @@ impl GraphEmitter {
         graph: &crate::modules::Graph,
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
+        self.drives_dispatcher |= graph.uses_dispatcher_builtin();
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
@@ -409,6 +410,16 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             _ => None,
         };
         match binding {
+            Some(LinkedBinding::Namespace(target))
+                if self.m.linked.is_some_and(|linked| {
+                    linked.graph.builtin(target)
+                        && !linked.graph.builtin_descriptor(target).has_default
+                }) =>
+            {
+                // The supported named-only exports are native functions that
+                // ignore their receiver. There is no user-visible default.
+                Ok(self.undefined())
+            }
             Some(binding @ (LinkedBinding::Namespace(_) | LinkedBinding::RequireNamespace(_))) => {
                 self.read_module_binding(&binding, member.span())
             }
@@ -453,6 +464,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     message: format!("not supported yet: import.meta.{property}"),
                 })?;
             return Ok(Some(self.string(value.as_bytes())));
+        }
+        if let Expression::CallExpression(call) = object
+            && let Some(linked) = self.m.linked
+            && let Some(target) = linked.graph.require_target(linked.id, call.span)
+            && linked.graph.builtin(target)
+            && !linked.graph.builtin_descriptor(target).has_default
+        {
+            linked.graph.member(target, property, span)?;
+            let builtin = linked.graph.builtin_descriptor(target);
+            let object = self.op(builtin.access(0));
+            let key = self.string(property.as_bytes());
+            return Ok(Some(self.object_get(&object, &key, span)));
         }
         if let Expression::CallExpression(call) = object
             && let Some(linked) = self.m.linked
