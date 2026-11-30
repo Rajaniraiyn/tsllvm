@@ -2,6 +2,7 @@
 // RUN: %tsllvm emit-mlir %e2e/eval/parameters.js | FileCheck %s --check-prefix=PARAM
 // RUN: %tsllvm emit-mlir %e2e/eval/catch-binding.js | FileCheck %s --check-prefix=CATCH
 
+// NESTED: %new_target = dyn.undefined
 // NESTED: func.call @tsjs_eval.{{[0-9]+}}.tsjs_main(%eval_slot{{[0-9]+}}, %new_target)
 // NESTED: dyn.home.base %home
 // NESTED: dyn.private.get %receiver,

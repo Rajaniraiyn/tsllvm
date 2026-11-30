@@ -286,7 +286,7 @@ impl Module<'_, '_> {
         let commonjs = self.is_commonjs();
         let takes_self = direct.is_none() && (info.uses_self() || (commonjs && idx != 0));
         let takes_new_target =
-            direct.is_none() && info.class.new_target && !info.lexical_function();
+            idx != 0 && direct.is_none() && info.class.new_target && !info.lexical_function();
         let takes_receiver = info.takes_receiver();
         let sloppy_receiver = takes_receiver && !self.is_strict(idx);
         let mut signature = Vec::new();
@@ -347,6 +347,9 @@ impl Module<'_, '_> {
         }
         if sloppy_receiver {
             g.line("%receiver = dyn.realm.sloppy_receiver %receiver_raw".into());
+        }
+        if idx == 0 && direct.is_none() && info.class.new_target {
+            g.line("%new_target = dyn.undefined".into());
         }
         if idx == 0
             && self.linked.is_none()

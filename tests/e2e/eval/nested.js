@@ -28,3 +28,6 @@ function conditional(flag) {
 }
 console.log(conditional(false), conditional(true));
 delete globalThis.other;
+
+const wrapperTarget = () => eval("new.target === undefined");
+console.log(wrapperTarget());

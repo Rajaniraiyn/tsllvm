@@ -20,6 +20,7 @@ pub(super) struct EvalContext {
     pub(super) super_property: bool,
     pub(super) super_call: bool,
     class_initializer: bool,
+    commonjs_wrapper: bool,
 }
 
 pub(super) struct DirectSite {
@@ -49,6 +50,10 @@ pub(super) fn parameters_end(function: &FnInfo<'_>) -> Option<u32> {
 }
 
 impl DirectSite {
+    pub(super) fn has_lexical_arguments(&self) -> bool {
+        self.visible.contains_key("arguments")
+    }
+
     pub(super) fn new(
         scoping: &Scoping,
         functions: &[FnInfo<'_>],
@@ -68,6 +73,7 @@ impl DirectSite {
         }
         let function = &functions[owner];
         let ordinary = matches!(function.node, FunctionNode::Ordinary(_));
+        let commonjs_wrapper = commonjs && matches!(function.node, FunctionNode::Script);
         let class_initializer = matches!(
             function.node,
             FunctionNode::Field(_) | FunctionNode::StaticBlock(_)
@@ -75,9 +81,10 @@ impl DirectSite {
         let default_context = EvalContext {
             ordinary,
             class_initializer,
-            new_target: ordinary || class_initializer || commonjs,
+            new_target: ordinary || class_initializer || commonjs_wrapper,
             super_property: function.method_source.is_some() || class_initializer,
             super_call: function.class.derived,
+            commonjs_wrapper,
         };
         let inherited = inherited.filter(|_| matches!(function.node, FunctionNode::Script));
         let context = inherited.unwrap_or(default_context);
@@ -289,6 +296,10 @@ impl EvalSyntax {
 
     pub(super) fn forbidden_arguments(&self) -> bool {
         self.context.class_initializer && self.arguments
+    }
+
+    pub(super) fn uses_wrapper_arguments(&self) -> bool {
+        self.context.commonjs_wrapper && self.arguments
     }
 }
 

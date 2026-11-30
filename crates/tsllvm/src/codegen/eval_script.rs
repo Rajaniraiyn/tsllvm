@@ -449,6 +449,18 @@ impl FnGen<'_, '_, '_> {
                 return self.eval_syntax_error(&message, source, token, context, span);
             }
         }
+        if syntax
+            .as_ref()
+            .is_some_and(direct_eval::EvalSyntax::uses_wrapper_arguments)
+            && semantic
+                .semantic
+                .scoping()
+                .root_unresolved_references()
+                .contains_key("arguments")
+            && !direct.is_some_and(|site| site.has_lexical_arguments())
+        {
+            return unsupported(span, "CommonJS wrapper arguments in direct eval");
+        }
         let mut scoping = semantic.semantic.into_scoping();
         let mut legacy = annex_b::prepare(&parsed.program, &scoping);
         let realm_variables = direct.is_none()

@@ -910,7 +910,7 @@ impl<'a> Collector<'a, '_> {
             &self.fns,
             owner,
             scope,
-            self.commonjs_goal && owner == 0,
+            self.commonjs_goal,
             self.eval_context,
             (span.start, &self.simple_catches),
         );
@@ -929,11 +929,9 @@ impl<'a> Collector<'a, '_> {
             site.symbols(self.scoping)
                 .map(|sym| (owner, sym, Use::Value)),
         );
-        let inherited = self.eval_context.is_some();
         self.mark_lexical_context(|function| {
             function.uses_this = true;
-            function.class.new_target |= site.context.new_target
-                && (inherited || !matches!(function.node, FunctionNode::Script));
+            function.class.new_target |= site.context.new_target;
             function.class.home |= site.context.super_property;
             function.class.super_call |= site.context.super_call;
             function.uses_arguments |= site.context.ordinary;
