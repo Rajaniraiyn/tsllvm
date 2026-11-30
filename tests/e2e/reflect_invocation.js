@@ -39,5 +39,5 @@ try { Reflect.apply(42, null, list); } catch (error) { console.log(error.message
 try { Reflect.apply(add, receiver, null); } catch (error) { console.log(error.message); }
 try { Reflect.apply(add, receiver, { length: Infinity }); } catch (error) { console.log(error.message); }
 try { Reflect.apply(add, receiver, { get length() { throw "length error"; } }); }
-catch (error) { console.log(error); }
+catch (error) { console.log(String(error)); }
 console.log(trace.join(","));
