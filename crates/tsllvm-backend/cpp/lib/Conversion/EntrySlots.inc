@@ -21,7 +21,8 @@ struct LocalizeEntrySlotsPass
     if (candidates.empty())
       return;
 
-    auto uses = SymbolTable::getSymbolUses(module.getOperation());
+    // A walk rooted at the symbol table operation stops at its boundary.
+    auto uses = SymbolTable::getSymbolUses(&module->getRegion(0));
     if (!uses)
       return;
     for (const auto &use : *uses) {
