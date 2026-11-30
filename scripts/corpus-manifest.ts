@@ -94,6 +94,29 @@ export const sources = {
       "base.js": "216612c2e7096a02b3e52b57e9cf9351bbaf180d60938d5c60b85fd756232733",
       "deltablue.js": "6c4784e82f3e8f5c18306d289653d08b17b38838f1bac16b38611d7318fa5a36",
       "richards.js": "1246a64a24b931158bf01c24640343259fa74b0226e73bad630bd1f686aa0fa7",
+      "splay.js": "f9a6a60d8f205908f5542ad1180abc1902dcdab3dcb4278017c5ce179ee123f7",
+    },
+  },
+  jetstream: {
+    repo: "WebKit/JetStream",
+    version: "JetStream SunSpider workload",
+    revision: "5fb9b4915f47792e6368d54d79ba3ba85e5600cc",
+    license: "BSD-2-Clause",
+    licenseFile: "LICENSE",
+    files: {
+      "LICENSE": "ad07794655eb9c73f377d610d9fb30d6173b5e15209bd04944edcff5fec512e8",
+      "workloads/SunSpider/n-body.js": "ab51dca7f5829ed9253c1fc9672fe6fdb34555337cb603b7233d6c038ad0dcfa",
+    },
+  },
+  vscode: {
+    repo: "microsoft/vscode",
+    version: "1.105.1",
+    revision: "7d842fb85a0275a4a8e4d7e040d2625abbf7f084",
+    license: "MIT",
+    licenseFile: "LICENSE.txt",
+    files: {
+      "LICENSE.txt": "9480271317925265e806a9a196aaa33410a962fa9d4d1e248a4a5187bc8c9df9",
+      "src/vs/base/common/linkedList.ts": "1f4a11b85aeb5b52a2903631e345e3a5554aa7d3a781ed46bc9d921309430a94",
     },
   },
 };
@@ -106,6 +129,7 @@ export interface Program {
   entry: string;
   source?: SourceId;
   args?: string[];
+  hints?: "on";
   // Prefix upstream classic scripts to a local driver in their original load order.
   scripts?: string[];
 }
@@ -151,6 +175,27 @@ export const programs: Program[] = [
     source: "octane",
     entry: "octane-deltablue.js",
     scripts: ["base.js", "deltablue.js"],
+  },
+  {
+    id: "octane-splay",
+    group: "Benchmarks",
+    source: "octane",
+    entry: "octane-splay.js",
+    scripts: ["base.js", "splay.js"],
+  },
+  {
+    id: "jetstream-nbody",
+    group: "Benchmarks",
+    source: "jetstream",
+    entry: "jetstream-nbody.js",
+    scripts: ["workloads/SunSpider/n-body.js"],
+  },
+  {
+    id: "vscode-linked-list",
+    group: "TypeScript",
+    source: "vscode",
+    entry: "vscode-linked-list.mts",
+    hints: "on",
   },
   { id: "console-wrapper", group: "Application patterns", entry: "console-wrapper.js" },
   { id: "event-listeners", group: "Application patterns", entry: "event-listeners.cjs" },
