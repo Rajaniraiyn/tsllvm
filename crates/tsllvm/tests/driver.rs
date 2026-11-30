@@ -506,6 +506,17 @@ __attribute__((constructor)) static void init(void) {
 }
 
 #[test]
+fn regexp_library_is_optional_for_computed_calls() {
+    let mut test = Test::new();
+    test.input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/regexp/regexp-computed.js");
+    checked(test.build(&["-O2", "--strip", "-o", "computed"]));
+    let dynamic = test.tool("readelf", &["-d", "computed"]).stdout;
+    assert!(!String::from_utf8(dynamic).unwrap().contains("libtsllvm.so"));
+    assert_eq!(test.run("computed"), test.oracle());
+}
+
+#[test]
 fn console_writes_in_order_and_defers_count_reset_warnings() {
     let mut test = Test::new();
     test.input = test.path("console-order.js");

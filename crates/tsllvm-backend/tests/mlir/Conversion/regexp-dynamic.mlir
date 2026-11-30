@@ -16,8 +16,11 @@ func.func @require_compiler() {
 
 // RUN: %tsllvm emit-mlir %e2e/regexp/regexp-dynamic-protocols.js | FileCheck %s --check-prefix=PROTOCOLS
 
-// PROTOCOLS: dyn.regexp.require
-// PROTOCOLS-NEXT: {{.*}}dyn.realm.get "RegExp"
-// PROTOCOLS: dyn.string "match"
-// PROTOCOLS-NEXT: dyn.regexp.require
-// PROTOCOLS-NEXT: {{.*}}dyn.object.get
+// PROTOCOLS: dyn.construct_spread
+// PROTOCOLS: dyn.invoke_spread
+
+// RUN: %tsllvm emit-mlir %e2e/regexp/regexp-computed.js | FileCheck %s --check-prefix=COMPUTED --implicit-check-not=dyn.regexp.require
+
+// COMPUTED: dyn.realm.get "globalThis"
+// COMPUTED: dyn.object.get
+// COMPUTED: dyn.construct

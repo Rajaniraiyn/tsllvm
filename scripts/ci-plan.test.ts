@@ -41,3 +41,19 @@ test("selects across a stack and applies explicit overrides", () => {
   assert.deepEqual(planCI({ paths, child: 2, labels: ["ci:full", "ci:skip-test262"] }).jobs,
     planCI({ full: true }).jobs);
 });
+
+test("selects focused RegExp execution only for relevant changes", () => {
+  for (const path of [
+    "crates/tsllvm/src/codegen/regexp/compile.rs",
+    "crates/tsllvm-backend/cpp/RegExpJit.cpp",
+    "runtime/tsllvm_regexp_dynamic.c",
+    "tests/e2e/regexp/regexp-computed.js",
+  ]) {
+    const paths = [path];
+    assert.ok(planCI({ paths }).jobs.includes("test262-regexp"), path);
+    assert.ok(planCI({ paths }).jobs.includes("compiler"), path);
+    assert.ok(!planCI({ paths, labels: ["ci:skip-test262"] }).jobs.includes("test262-regexp"), path);
+    assert.deepEqual(planCI({ paths, child: 2 }).jobs, []);
+  }
+  assert.deepEqual(planCI({ paths: ["research/design/regexp.md"] }).jobs, []);
+});

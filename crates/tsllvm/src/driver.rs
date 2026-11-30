@@ -467,9 +467,7 @@ fn link(
         cmd.arg("-s");
     }
     cmd.arg(obj).args(runtime).args(&link.inputs);
-    if regexp_jit {
-        regexp::link(&mut cmd)?;
-    }
+    regexp::link(&mut cmd, opts, regexp_jit)?;
     cmd.arg("-lm").arg("-o").arg(output);
     run_tool("link", &mut cmd, opts.codegen.verbose)
 }
