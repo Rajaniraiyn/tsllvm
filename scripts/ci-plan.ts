@@ -7,13 +7,13 @@ const checks = [
   "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
   "compatibility", "test262-exec", "workflows", "bench",
 ] as const;
-type Check = typeof checks[number] | "compiler" | "test262-regexp" | "intl-provider" | "intl-runtime";
+type Check = typeof checks[number] | "compiler" | "test262-regexp" | "intl-provider" | "intl-runtime" | "test262-intl";
 
 const regexpPath = /^(?:runtime\/tsllvm_regexp|tests\/e2e\/regexp\/|crates\/tsllvm\/src\/(?:codegen|driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
 
 const intlProviderPath = /^(?:runtime\/tsllvm_(?:icu|intl)_|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
 
-const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm\/src\/(?:codegen|driver)\/intl\.rs|crates\/tsllvm-backend\/.*(?:IntlOps\.td|IntlLowering\.inc)|runtime\/tsllvm_intl_locales\.c|scripts\/difftest\.ts)/;
+const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm\/src\/(?:codegen|driver)\/intl(?:_[a-z]+)*\.rs|crates\/tsllvm-backend\/.*(?:IntlOps\.td|IntlLowering\.inc|IntlReachability\.inc)|runtime\/tsllvm_intl_locales\.c|scripts\/difftest\.ts)/;
 
 type Ref = { ref: string; sha: string; repo: { full_name: string } | null };
 type Pull = { number: number; head: Ref; base: Ref; labels: { name: string }[] };
@@ -102,6 +102,7 @@ export function planCI({
   if (selected.has("intl-provider") || paths?.some((path) => intlRuntimePath.test(path))) {
     selected.add("intl-provider");
     selected.add("intl-runtime");
+    selected.add("test262-intl");
   }
   if (paths?.some((path) => regexpPath.test(path))) selected.add("test262-regexp");
   if (has("bench")) selected.add("bench");
@@ -110,8 +111,9 @@ export function planCI({
     selected.delete("test262-parse");
     selected.delete("test262-exec");
     selected.delete("test262-regexp");
+    selected.delete("test262-intl");
   }
-  const compilerChecks = ["filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "bench", "intl-runtime"] as const;
+  const compilerChecks = ["filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-intl", "bench", "intl-runtime"] as const;
   if (compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
   return { jobs: [...selected], wide: has("test262-wide") && selected.has("test262-exec"), reason };
 }

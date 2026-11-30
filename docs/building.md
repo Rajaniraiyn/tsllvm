@@ -215,6 +215,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | `bench/` or `scripts/bench.ts` | Benchmark suite |
 | Compiler, runtime, build configuration, workflows, and other paths | All checks |
 | RegExp implementation and fixtures | The normal path checks plus all `built-ins/RegExp/` execution variants |
+| Intl implementation and provider fixtures | The normal path checks plus an `intl402/` Test262 shard with the pinned provider |
 
 Mixed changes take the union. Missing change information selects all checks.
 Pushes to `main` and merge-queue runs always select all checks.
