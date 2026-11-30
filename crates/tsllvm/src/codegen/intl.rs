@@ -3,6 +3,9 @@ use super::*;
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
+        if let Some(result) = self.intl_number_en_us(call)? {
+            return Ok(Some(result));
+        }
         let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
             return Ok(None);
         };
@@ -18,17 +21,7 @@ impl FnGen<'_, '_, '_> {
         if member.property.name != "getCanonicalLocales" {
             return unsupported(member.span, &format!("Intl.{}", member.property.name));
         }
-        // The realm observation analysis includes every statically linked
-        // source module. Dynamic source has a separate realm entry, so any
-        // such use prevents eliding the namespace and its property lookup.
-        if self.observes_realm
-            || self.m.has_eval
-            || self.m.has_dynamic_constructor
-            || self.m.eval_entry.is_some()
-            || self
-                .m
-                .linked
-                .is_some_and(|link| link.graph.references_eval())
+        if self.intl_lookup_observable()
             || member.optional
             || iterators::has_spread(&call.arguments)
         {
@@ -44,6 +37,72 @@ impl FnGen<'_, '_, '_> {
             .unwrap_or_else(|| self.undefined());
         Ok(Some(self.checked_object_op(format!(
             "dyn.intl.canonicalize_locales {locales}"
+        ))))
+    }
+
+    fn intl_lookup_observable(&self) -> bool {
+        self.observes_realm
+            || self.m.has_eval
+            || self.m.has_dynamic_constructor
+            || self.m.eval_entry.is_some()
+            || self
+                .m
+                .linked
+                .is_some_and(|link| link.graph.references_eval())
+    }
+
+    fn intl_number_en_us(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
+        let Expression::StaticMemberExpression(format) = unwrap(&call.callee) else {
+            return Ok(None);
+        };
+        if format.property.name != "format" {
+            return Ok(None);
+        }
+        let (factory, arguments) = match unwrap(&format.object) {
+            Expression::NewExpression(factory) => (&factory.callee, &factory.arguments),
+            Expression::CallExpression(factory) if !factory.optional => {
+                (&factory.callee, &factory.arguments)
+            }
+            _ => return Ok(None),
+        };
+        let Expression::StaticMemberExpression(factory) = unwrap(factory) else {
+            return Ok(None);
+        };
+        let Expression::Identifier(owner) = unwrap(&factory.object) else {
+            return Ok(None);
+        };
+        if owner.name != "Intl"
+            || factory.property.name != "NumberFormat"
+            || self.symbol(owner).is_some()
+            || self.script_global(owner).is_some()
+        {
+            return Ok(None);
+        }
+        if self.intl_lookup_observable()
+            || format.optional
+            || factory.optional
+            || iterators::has_spread(&call.arguments)
+        {
+            return unsupported(
+                call.span,
+                "Intl.NumberFormat with an observable Intl lookup",
+            );
+        }
+        if !matches!(arguments.as_slice(), [Argument::StringLiteral(locale)]
+            if locale.value.as_str().is_some_and(|tag| tag.eq_ignore_ascii_case("en-US")))
+        {
+            return unsupported(
+                factory.span,
+                "Intl.NumberFormat except the direct en-US default format",
+            );
+        }
+        let arguments = self.call_arguments(&call.arguments)?;
+        let value = arguments
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| self.undefined());
+        Ok(Some(self.checked_object_op(format!(
+            "dyn.intl.number_en_us {value}"
         ))))
     }
 }

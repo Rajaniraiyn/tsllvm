@@ -40,7 +40,10 @@ jobs:
         run: |
           set -eu
           provider="$RUNNER_TEMP/intl-provider"
-          mkdir -p "$RUNNER_TEMP/intl-profiles/"{number,date,collator,combined} "$provider/lib/locale"
+          mkdir -p "$RUNNER_TEMP/intl-profiles/"{number,date,collator,combined} \
+            "$provider/lib/locale" "$provider/lib/number/"{en-US,all}
+          mise run intl:service-data -- "$provider/lib/number/en-US/icudt78.o" en-US number
+          mise run intl:service-data -- "$provider/lib/number/all/icudt78.o" all number
           mise run intl:service-data -- "$provider/lib/locale/icudt78.o" all locale
           mise run intl:check-provider -- "$provider"
           mise run intl:service-data -- "$RUNNER_TEMP/intl-profiles/number/icudt78.o" en-US,de-DE number

@@ -101,6 +101,7 @@ description = "Compare compiler-backed Intl fixtures against the pinned Node"
 run = [
   "node scripts/difftest.ts --opt 0 tests/e2e/intl/with-provider",
   "node scripts/difftest.ts --opt 2 tests/e2e/intl/with-provider",
+  "node scripts/difftest.ts --opt 2 --intl-locales all tests/e2e/intl/with-provider/number-format-en-us.js",
 ]
 
 [tasks."normalize:unicode"]
