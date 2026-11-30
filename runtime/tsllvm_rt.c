@@ -143,14 +143,15 @@ RT_INLINE tsobject *as_object(tsv v) {
   return (tsobject *)(uintptr_t)(v & TSV_POINTER_MASK);
 }
 
-RT_INLINE bool is_date(tsv v) {
-  return RT_LINKED(TSLLVM_LINK_DATE) && is_plain_object(v) &&
-         as_object(v)->header.kind == TSV_HEAP_DATE;
+RT_INLINE bool has_object_kind(tsv v, tsheapkind kind) {
+  return is_plain_object(v) && as_object(v)->header.kind == kind;
 }
 
-RT_INLINE bool is_regexp(tsv v) {
-  return is_plain_object(v) && as_object(v)->header.kind == TSV_HEAP_REGEXP;
+RT_INLINE bool is_date(tsv v) {
+  return RT_LINKED(TSLLVM_LINK_DATE) && has_object_kind(v, TSV_HEAP_DATE);
 }
+
+RT_INLINE bool is_regexp(tsv v) { return has_object_kind(v, TSV_HEAP_REGEXP); }
 
 RT_INLINE double to_d(tsv v) {
   v -= TSV_DOUBLE_OFFSET;
