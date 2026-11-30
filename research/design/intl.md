@@ -257,6 +257,17 @@ distinct date, time, and combined ICU skeletons in the host zone.
 
 ## Direct default DateTimeFormat and Collator expressions
 
+An optionless DateTimeFormat selects from the advertised date-service
+locale profile. Use the shared lookup and numbering-system validation and
+check the calendar extension against ICU's calendar enumeration. Use the
+selected locale for pattern generation and formatting, including calendar
+rules and numbering. The resolver initializes the default zone after
+locale-list effects and before any format arguments are evaluated. A
+restricted profile exposes only the requested locale set. The full date
+bundle is 10,960,560 bytes with a 5,698-byte locale section. The
+`en-GB,ar-EG` profile is 1,462,400 bytes with 14 bytes of locale metadata.
+The two profiles reproduced the date probes under UTC and New York.
+
 The fresh-service lookup proof also covers immediate default en-US
 DateTimeFormat and Collator calls. DateTimeFormat initializes the cached ICU
 host zone at the constructor's position, before the format arguments run.

@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unicode/unumsys.h>
 
 void tsllvm_icu_load_locale_profile(tsllvm_icu_locale_profile *profile,
                                     const unsigned char *data) {
@@ -43,4 +44,15 @@ const char *tsllvm_icu_profile_default(const tsllvm_icu_locale_profile *profile,
                           &match))
     return NULL;
   return match.locale ? match.locale : profile->locales[0];
+}
+
+bool tsllvm_icu_valid_numbering_system(const char *name) {
+  if (!*name || strcmp(name, "native") == 0 || strcmp(name, "finance") == 0 ||
+      strcmp(name, "traditio") == 0)
+    return false;
+  UErrorCode status = U_ZERO_ERROR;
+  UNumberingSystem *system = unumsys_openByName(name, &status);
+  bool valid = U_SUCCESS(status) && system && !unumsys_isAlgorithmic(system);
+  unumsys_close(system);
+  return valid;
 }

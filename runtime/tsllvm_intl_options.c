@@ -4,6 +4,17 @@ tsv tsllvm_rt_intl_to_string(tsv value) {
   return text ? from_str(text) : TSV_EXCEPTION;
 }
 
+static char *copy_intl_locale(tsv locale) {
+  tsstr *tag = as_str(locale);
+  char *text = malloc((size_t)tag->len + 1);
+  if (!text)
+    return NULL;
+  for (uint32_t i = 0; i < tag->len; ++i)
+    text[i] = (char)tag->units[i];
+  text[tag->len] = 0;
+  return text;
+}
+
 static int32_t intl_string_option(tsv object, const char *service,
                                   const char *property,
                                   const char *const *choices, size_t count,

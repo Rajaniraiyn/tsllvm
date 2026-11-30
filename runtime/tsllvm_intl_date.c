@@ -3,6 +3,8 @@
 
 typedef int32_t (*intl_date_prepare_fn)(void);
 typedef uint16_t *(*intl_date_format_fn)(double, int32_t *);
+typedef uint16_t *(*intl_date_locale_format_fn)(const char *, double,
+                                                int32_t *);
 typedef uint16_t *(*intl_date_method_fn)(double, int32_t, int32_t *);
 typedef int32_t (*intl_date_zone_fn)(const uint16_t *, uint32_t, uint16_t *);
 typedef uint16_t *(*intl_date_skeleton_fn)(const char *, const uint16_t *,
@@ -69,6 +71,20 @@ tsv tsllvm_rt_intl_date_en_us(intl_date_format_fn format, tsv value) {
     return time;
   int32_t length = 0;
   uint16_t *units = format(to_d(time), &length);
+  return intl_date_string(units, length);
+}
+
+tsv tsllvm_rt_intl_date_at_locale(intl_date_locale_format_fn format, tsv locale,
+                                  tsv value) {
+  tsv time = intl_date_format_time(value);
+  if (time == TSV_EXCEPTION)
+    return time;
+  char *tag = copy_intl_locale(locale);
+  if (!tag)
+    return range_error("ICU error");
+  int32_t length = 0;
+  uint16_t *units = format(tag, to_d(time), &length);
+  free(tag);
   return intl_date_string(units, length);
 }
 
