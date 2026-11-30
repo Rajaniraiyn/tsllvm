@@ -116,6 +116,14 @@ void tsllvm_icu_date_close(tsllvm_icu_date_format *format) {
   udat_close((UDateFormat *)format);
 }
 
+void tsllvm_icu_date_normalize_spaces(uint16_t *text, int32_t length) {
+  for (int32_t i = 0; i < length; ++i) {
+    // Node's ICU compatibility policy keeps ASCII spaces before day periods.
+    if (text[i] == 0x202f)
+      text[i] = 0x20;
+  }
+}
+
 uint16_t *tsllvm_icu_date_format_value(const tsllvm_icu_date_format *format,
                                        double milliseconds, int32_t *length) {
   *length = 0;
@@ -134,11 +142,7 @@ uint16_t *tsllvm_icu_date_format_value(const tsllvm_icu_date_format *format,
     free(output);
     return NULL;
   }
-  for (int32_t i = 0; i < written; ++i) {
-    // Node's ICU compatibility policy keeps ASCII spaces before day periods.
-    if (output[i] == 0x202f)
-      output[i] = 0x20;
-  }
+  tsllvm_icu_date_normalize_spaces(output, written);
   *length = written;
   return output;
 }
@@ -248,10 +252,11 @@ open_date_style(const char *locale, unsigned date, unsigned time,
   return result;
 }
 
-uint16_t *tsllvm_icu_date_with_options(const char *locale, const char *fields,
-                                       int32_t flags, const uint16_t *zone,
-                                       int32_t zone_length, double milliseconds,
-                                       int32_t *length) {
+tsllvm_icu_date_format *tsllvm_icu_date_open_options(const char *locale,
+                                                     const char *fields,
+                                                     int32_t flags,
+                                                     const uint16_t *zone,
+                                                     int32_t zone_length) {
   static const UChar hours[] = {[TSLLVM_DATE_H11] = 'K',
                                 [TSLLVM_DATE_H12] = 'h',
                                 [TSLLVM_DATE_H23] = 'H',
@@ -262,20 +267,25 @@ uint16_t *tsllvm_icu_date_with_options(const char *locale, const char *fields,
   if (cycle >= sizeof hours / sizeof *hours)
     return NULL;
   UChar hour = hours[cycle];
-  tsllvm_icu_date_format *format;
-  if (flags & 63) {
-    format = open_date_style(locale, flags & 7, (flags >> 3) & 7, zone,
-                             zone_length, hour);
-  } else {
-    UChar skeleton[48];
-    size_t count = strlen(fields);
-    if (count > sizeof skeleton / sizeof *skeleton)
-      return NULL;
-    for (size_t i = 0; i < count; ++i)
-      skeleton[i] = (unsigned char)fields[i];
-    format = open_date_skeleton(locale, locale, zone, zone_length, skeleton,
-                                (int32_t)count, hour);
-  }
+  if (flags & 63)
+    return open_date_style(locale, flags & 7, (flags >> 3) & 7, zone,
+                           zone_length, hour);
+  UChar skeleton[48];
+  size_t count = strlen(fields);
+  if (count > sizeof skeleton / sizeof *skeleton)
+    return NULL;
+  for (size_t i = 0; i < count; ++i)
+    skeleton[i] = (unsigned char)fields[i];
+  return open_date_skeleton(locale, locale, zone, zone_length, skeleton,
+                            (int32_t)count, hour);
+}
+
+uint16_t *tsllvm_icu_date_with_options(const char *locale, const char *fields,
+                                       int32_t flags, const uint16_t *zone,
+                                       int32_t zone_length, double milliseconds,
+                                       int32_t *length) {
+  tsllvm_icu_date_format *format =
+      tsllvm_icu_date_open_options(locale, fields, flags, zone, zone_length);
   if (!format)
     return NULL;
   uint16_t *result = tsllvm_icu_date_format_value(format, milliseconds, length);

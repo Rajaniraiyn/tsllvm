@@ -366,7 +366,7 @@ impl FnGen<'_, '_, '_> {
                 ("dyn.intl.number_en_us", false)
             }
             ("Collator", "compare") => ("dyn.intl.collator_en_us", true),
-            ("DateTimeFormat", "format") => ("dyn.intl.date_en_us", false),
+            ("DateTimeFormat", "format" | "formatToParts") => ("dyn.intl.date_en_us", false),
             ("PluralRules", "select") if construct => ("dyn.intl.plural_en_us", false),
             ("RelativeTimeFormat", "format" | "formatToParts") if construct => {
                 ("dyn.intl.relative_en_us", true)
@@ -431,6 +431,12 @@ impl FnGen<'_, '_, '_> {
                 method.property.name == "formatToParts",
             );
         }
+        if service == "DateTimeFormat" && method.property.name == "formatToParts" {
+            if iterators::has_spread(arguments) {
+                return unsupported(factory.span, "Intl.DateTimeFormat constructor spread");
+            }
+            return self.intl_date_format_runtime(call, arguments, true);
+        }
         if service == "DateTimeFormat"
             && arguments.len() > 1
             && !iterators::has_spread(arguments)
@@ -440,7 +446,7 @@ impl FnGen<'_, '_, '_> {
                         && intl_date::date_options(options, intl_date::DateDefaults::Formatter).is_some())
                 && !self.intl_prototype_observable())
         {
-            return self.intl_date_format_runtime(call, arguments);
+            return self.intl_date_format_runtime(call, arguments, false);
         }
         if service == "DisplayNames" {
             if !arguments

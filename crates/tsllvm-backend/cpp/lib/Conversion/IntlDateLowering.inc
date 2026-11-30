@@ -54,12 +54,22 @@ struct IntlDateConfiguredLowering : RtPattern<dyn::IntlDateConfiguredOp> {
   LogicalResult matchAndRewrite(dyn::IntlDateConfiguredOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    Value format = date_options_provider(rt, rw, loc);
-    rw.replaceOp(
-        op,
-        rt.call(rw, loc, "tsllvm_rt_intl_date_configured", rt.i64(),
-                {format, adaptor.getLocale(), adaptor.getFields(),
-                 adaptor.getZone(), adaptor.getFlags(), adaptor.getValue()}));
+    Value format;
+    const char *runtime;
+    if (op.getParts()) {
+      auto parts = rt.declare(rw, "tsllvm_icu_date_parts", rt.i32(),
+                              {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
+                               rw.getF64Type(), rt.ptr(), rt.ptr()});
+      format = LLVM::AddressOfOp::create(rw, loc, parts);
+      runtime = "tsllvm_rt_intl_date_parts_configured";
+    } else {
+      format = date_options_provider(rt, rw, loc);
+      runtime = "tsllvm_rt_intl_date_configured";
+    }
+    rw.replaceOp(op, rt.call(rw, loc, runtime, rt.i64(),
+                             {format, adaptor.getLocale(), adaptor.getFields(),
+                              adaptor.getZone(), adaptor.getFlags(),
+                              adaptor.getValue()}));
     return success();
   }
 };

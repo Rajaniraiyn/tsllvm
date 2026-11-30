@@ -88,6 +88,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_resolve_date_locale", 4096},
       {"tsllvm_icu_configure_date_locale", 4096},
       {"tsllvm_icu_date_with_options", 4096},
+      {"tsllvm_icu_date_parts", 4096},
       {"tsllvm_icu_date_at_locale", 4096},
       {"tsllvm_icu_date_method_at_locale", 4096},
       {"tsllvm_icu_date_supports_locale", 4096},

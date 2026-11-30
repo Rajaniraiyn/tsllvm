@@ -56,7 +56,7 @@ tsv tsllvm_rt_intl_number_range(tsllvm_icu_number_range_fn format, tsv locale,
       tsllvm_icu_range_endpoint x = {a.number, a.decimal, a.decimal_length};
       tsllvm_icu_range_endpoint y = {b.number, b.decimal, b.decimal_length};
       if (format(effective, visible, options, &x, &y, parts,
-                 parts ? append_number_part : copy_number_range, &out))
+                 parts ? intl_append_utf16_part : copy_number_range, &out))
         result = out;
     }
     free(effective);

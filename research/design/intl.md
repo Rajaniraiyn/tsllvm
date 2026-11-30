@@ -384,6 +384,10 @@ style validation and format-argument evaluation. The native pattern
 generator selects the effective hour cycle and rebuilds style patterns
 whose hour fields differ. These calls share the Date provider and keep
 the resolved locale, pattern, zone and flags in native values.
+DateTimeFormat parts use the same native formatter and ICU field iterator.
+The runtime keeps literal gaps, applies Node's space handling and writes
+UTF-16 fields including fractional seconds, related years and year names.
+Only calls that produce parts retain the Date parts adapter.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,

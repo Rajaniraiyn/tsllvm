@@ -1,5 +1,6 @@
 // Included after the shared locale, Date, and numeric option conversions.
 #include "tsllvm_icu_date_locale.h"
+#include "tsllvm_icu_date_parts.h"
 
 typedef char *(*intl_date_locale_config)(const char *const *, size_t,
                                          const char *, const char *, int32_t *);
@@ -257,6 +258,29 @@ tsv tsllvm_rt_intl_date_configured(intl_date_configured_format format,
   free(tag);
   free(pattern);
   return intl_date_string(units, length);
+}
+
+tsv tsllvm_rt_intl_date_parts_configured(tsllvm_icu_date_parts_fn format,
+                                         tsv locale, tsv fields, tsv zone,
+                                         tsv flags, tsv value) {
+  tsv time = intl_date_format_time(value);
+  if (time == TSV_EXCEPTION)
+    return time;
+  char *tag = copy_intl_locale(locale);
+  char *pattern = copy_intl_locale(fields);
+  int32_t zone_length;
+  const uint16_t *id = date_zone_units(zone, 0, &zone_length);
+  tsv parts = tsllvm_rt_array_new();
+  bool ok = tag && pattern &&
+            format(tag, pattern, (int32_t)to_d(flags), id, zone_length,
+                   to_d(time), intl_append_utf16_part, &parts);
+  free(tag);
+  free(pattern);
+  if (ok)
+    return parts;
+  if (pending_exception == TSV_HOLE)
+    type_error("ICU error");
+  return TSV_EXCEPTION;
 }
 
 tsv tsllvm_rt_intl_date_method_options(intl_canonicalizer canonicalize,

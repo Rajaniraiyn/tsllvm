@@ -10,7 +10,7 @@ def Dyn_IntlDateConfiguredOp : Dyn_Op<"intl.date_configured"> {
   let summary = "Format an instant with resolved DateTimeFormat options";
   let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$fields,
                        Dyn_ValueType:$zone, Dyn_ValueType:$flags,
-                       Dyn_ValueType:$value);
+                       Dyn_ValueType:$value, UnitAttr:$parts);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$locale `,` $fields `,` $zone `,` $flags `,` $value attr-dict";
 }

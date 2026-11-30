@@ -12,6 +12,12 @@ tsllvm_icu_date_open(const char *locale, const char *pattern_locale,
                      const uint16_t *zone, int32_t zone_length,
                      const uint16_t *skeleton, int32_t skeleton_length);
 void tsllvm_icu_date_close(tsllvm_icu_date_format *format);
+tsllvm_icu_date_format *tsllvm_icu_date_open_options(const char *locale,
+                                                     const char *fields,
+                                                     int32_t flags,
+                                                     const uint16_t *zone,
+                                                     int32_t zone_length);
+void tsllvm_icu_date_normalize_spaces(uint16_t *text, int32_t length);
 
 // Returns an owned length-delimited UTF-16 result for a TimeClipped instant.
 uint16_t *tsllvm_icu_date_format_value(const tsllvm_icu_date_format *format,
