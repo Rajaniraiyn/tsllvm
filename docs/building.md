@@ -237,7 +237,9 @@ both encodings and checks their output against Node. Both of those builds
 keep all built-ins because an explicit pipeline disables reachability
 pruning. The ordinary release measurements still use pruning. For example, compare
 direct and outlined closure argument loads with the baseline pipeline
-`builtin.module(canonicalize,tsllvm-split-suspensions,mem2reg,canonicalize,cse,tsllvm-lower-to-llvm{inline-argument-loads=false})`.
+`builtin.module(canonicalize,tsllvm-split-suspensions,tsllvm-localize-entry-slots,mem2reg,canonicalize,cse,tsllvm-lower-to-llvm{inline-argument-loads=false})`.
+Omit `tsllvm-localize-entry-slots` in a baseline pipeline to keep private
+entry bindings in global storage for comparison.
 
 ## TypeScript optimization hints
 

@@ -22,11 +22,13 @@
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/Matchers.h"
+#include "mlir/IR/SymbolTable.h"
 #include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/TypeSwitch.h"
@@ -43,6 +45,7 @@
 
 namespace tsllvm {
 #define GEN_PASS_DEF_DYNTOLLVM
+#define GEN_PASS_DEF_LOCALIZEENTRYSLOTS
 #define GEN_PASS_DEF_SPLITSUSPENSIONS
 #include "tsllvm/Conversion/Passes.h.inc"
 } // namespace tsllvm
@@ -55,6 +58,7 @@ namespace {
 std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
 #include "BindingFields.inc"
+#include "EntrySlots.inc"
 
 #include "BindingSlots.inc"
 #include "SlotFacts.inc"
@@ -612,4 +616,8 @@ std::unique_ptr<Pass> tsllvm::createDynToLLVM(bool useJscEncoding,
 
 std::unique_ptr<Pass> tsllvm::createSplitSuspensions() {
   return std::make_unique<SplitSuspensionsPass>();
+}
+
+std::unique_ptr<Pass> tsllvm::createLocalizeEntrySlots() {
+  return std::make_unique<LocalizeEntrySlotsPass>();
 }
