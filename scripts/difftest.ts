@@ -37,7 +37,7 @@ const timeoutMs = Number(opts.timeout) * 1000;
 const [shard, shards] = parseShard(opts.shard!, "--shard");
 const entriesToRun = positionals.length
   ? positionals.flatMap((file) => fixtureEntries(resolve(file)))
-  : fixtureEntries(join(ROOT, "tests/e2e"));
+  : fixtureEntries(join(ROOT, "tests/e2e"), true);
 const files = entriesToRun.filter((_, i) => i % shards === shard - 1);
 if (!files.length) throw new Error("difftest: no tests found");
 
