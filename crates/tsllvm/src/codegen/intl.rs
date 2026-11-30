@@ -244,8 +244,8 @@ impl FnGen<'_, '_, '_> {
                 "dyn.intl.number_at_locale {resolved}, {value}"
             ))));
         }
-        let skeleton = match arguments.as_slice() {
-            _ if default_en_us(arguments) => None,
+        let attributes = match arguments.as_slice() {
+            _ if default_en_us(arguments) => String::new(),
             [locale, Argument::ObjectExpression(options)]
                 if service == "NumberFormat"
                     && default_en_us(std::slice::from_ref(locale))
@@ -254,7 +254,17 @@ impl FnGen<'_, '_, '_> {
                 let Some(skeleton) = intl_number::number_skeleton(options) else {
                     return unsupported(factory.span, "Intl.NumberFormat constructor options");
                 };
-                Some(skeleton)
+                format!(" {{skeleton = {}}}", mlir_str(skeleton.as_bytes()))
+            }
+            [locale, Argument::ObjectExpression(options)]
+                if service == "Collator"
+                    && default_en_us(std::slice::from_ref(locale))
+                    && !self.intl_prototype_observable() =>
+            {
+                let Some(flags) = intl_collator::collator_options(options) else {
+                    return unsupported(factory.span, "Intl.Collator constructor options");
+                };
+                format!(" {{options = {flags} : i32}}")
             }
             _ => {
                 return unsupported(
@@ -274,11 +284,9 @@ impl FnGen<'_, '_, '_> {
         } else {
             left
         };
-        let mut op = format!("{operation} {operands}");
-        if let Some(skeleton) = skeleton {
-            let _ = write!(op, " {{skeleton = {}}}", mlir_str(skeleton.as_bytes()));
-        }
-        Ok(Some(self.checked_object_op(op)))
+        Ok(Some(self.checked_object_op(format!(
+            "{operation} {operands}{attributes}"
+        ))))
     }
 
     pub(super) fn resolve_number_locale(&mut self, locales: &str) -> String {
@@ -289,4 +297,21 @@ impl FnGen<'_, '_, '_> {
 pub(super) fn default_en_us(arguments: &[Argument<'_>]) -> bool {
     matches!(arguments, [Argument::StringLiteral(locale)]
         if locale.value.as_str().is_some_and(|tag| tag.eq_ignore_ascii_case("en-US")))
+}
+
+pub(super) fn literal_option<'a, 'ast>(
+    property: &'a ObjectPropertyKind<'ast>,
+) -> Option<(&'a str, &'a Expression<'ast>)> {
+    let ObjectPropertyKind::ObjectProperty(property) = property else {
+        return None;
+    };
+    if property.method || property.kind != PropertyKind::Init {
+        return None;
+    }
+    let key = match &property.key {
+        PropertyKey::StaticIdentifier(name) => name.name.as_str(),
+        PropertyKey::StringLiteral(name) => name.value.as_str()?,
+        _ => return None,
+    };
+    Some((key, unwrap(&property.value)))
 }

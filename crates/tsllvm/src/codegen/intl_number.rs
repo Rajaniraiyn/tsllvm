@@ -7,18 +7,8 @@ pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> 
     let mut display = None;
     let mut sign = None;
     for property in &options.properties {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
-            return None;
-        };
-        if property.method || property.kind != PropertyKind::Init {
-            return None;
-        }
-        let key = match &property.key {
-            PropertyKey::StaticIdentifier(name) => name.name.as_str(),
-            PropertyKey::StringLiteral(name) => name.value.as_str()?,
-            _ => return None,
-        };
-        let Expression::StringLiteral(value) = unwrap(&property.value) else {
+        let (key, value) = super::intl::literal_option(property)?;
+        let Expression::StringLiteral(value) = value else {
             return None;
         };
         let value = value.value.as_str()?;

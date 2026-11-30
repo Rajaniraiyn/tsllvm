@@ -78,9 +78,15 @@ int32_t tsllvm_icu_collator_compare(const tsllvm_icu_collator *collator,
                       right_length);
 }
 
-int32_t tsllvm_icu_collator_en_us(const uint16_t *left, int32_t left_length,
-                                  const uint16_t *right, int32_t right_length) {
-  tsllvm_icu_collation_options options = {0};
+int32_t tsllvm_icu_collator_en_us(int32_t flags, const uint16_t *left,
+                                  int32_t left_length, const uint16_t *right,
+                                  int32_t right_length) {
+  tsllvm_icu_collation_options options = {
+      .sensitivity = flags & 7,
+      .case_first = (flags >> 3) & 3,
+      .numeric = (flags >> 5) & 3,
+      .ignore_punctuation = (flags >> 7) & 3,
+  };
   tsllvm_icu_collator *collator = tsllvm_icu_collator_open("en_US", options);
   if (!collator)
     return INT32_MIN;
