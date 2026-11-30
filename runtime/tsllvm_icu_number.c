@@ -76,8 +76,16 @@ uint16_t *tsllvm_icu_number_decimal(const tsllvm_icu_number_format *format,
 
 uint16_t *tsllvm_icu_number_en_us(double value, const char *decimal,
                                   int32_t size, int32_t *length) {
+  return tsllvm_icu_number_with_skeleton_en_us(".### rounding-mode-half-up",
+                                               value, decimal, size, length);
+}
+
+uint16_t *tsllvm_icu_number_with_skeleton_en_us(const char *skeleton,
+                                                double value,
+                                                const char *decimal,
+                                                int32_t size, int32_t *length) {
   tsllvm_icu_number_format *formatter =
-      tsllvm_icu_number_open("en-US", ".### rounding-mode-half-up");
+      tsllvm_icu_number_open("en-US", skeleton);
   if (!formatter)
     return NULL;
   uint16_t *result =

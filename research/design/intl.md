@@ -200,6 +200,13 @@ default because this expression cannot observe other available locales.
 profile. The number data includes canonicalization resources, so a
 program calling both direct entries links one common-data object.
 
+In the same proof domain, a NumberFormat options literal can be
+specialized when no code can obtain or mutate its prototype, and all its
+recognized properties are literal data. The native percent and currency
+paths compute the ICU skeleton from the selected style, currency,
+display and accounting options. The C runtime shares the exact
+mathematical-value coercion with the default decimal path.
+
 The Number and Collator adapters also serve explicit en-US locale methods
 on primitive literals. This path requires a linked source graph in which
 the respective prototype cannot be obtained or replaced. The proof treats
