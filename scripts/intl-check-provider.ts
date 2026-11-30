@@ -21,7 +21,7 @@ try {
   execFileSync(process.env.CC ?? "cc", [
     "-DU_STATIC_IMPLEMENTATION", "-I", join(provider, "include"),
     "-I", join(ROOT, "runtime"), join(ROOT, "tests/intl/provider.c"),
-    join(ROOT, "runtime/tsllvm_icu_number.c"),
+    join(ROOT, "runtime/tsllvm_icu_number.c"), join(ROOT, "runtime/tsllvm_icu_date.c"),
     join(ROOT, "runtime/tsllvm_intl_locale_tag.c"), "-Wl,--gc-sections",
     join(library, "libicui18n.a"), join(library, "libicuuc.a"), data,
     "-lstdc++", "-lm", "-pthread", "-o", executable,
@@ -35,6 +35,14 @@ try {
     for (const number of [1234567.8915, -0, NaN, Infinity, "900719925474099312345.1295"]) {
       expected.push(formatter.format(number));
     }
+  }
+  if (!bundle) {
+    const date = { year: "numeric", month: "numeric", day: "numeric" } as const;
+    const time = { hour: "numeric", minute: "numeric", second: "numeric", hour12: false } as const;
+    expected.push(
+      new Intl.DateTimeFormat("en-US", { ...date, timeZone: "UTC" }).format(-14830992000000),
+      new Intl.DateTimeFormat("en-GB", { ...date, ...time, timeZone: "America/New_York" }).format(1710055800000),
+    );
   }
   const tags = [
     "en", "fr-Latn-FR", "es-419", "de-de-t-en-us", "en-u-ca-ca", "az-u-kf-upper-ca-islamicc",
@@ -55,7 +63,7 @@ try {
   assert.deepEqual(execFileSync(executable, args), Buffer.from(expected.join("\n") + "\n"));
   console.log(bundle
     ? "Static ICU version and NumberFormat profile output match Node"
-    : "Static ICU version, tzdata, decimal output and locale tag validation match Node");
+    : "Static ICU version, tzdata, formatting and locale tag validation match Node");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
