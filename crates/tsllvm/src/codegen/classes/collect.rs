@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "method_source.rs"]
+mod method_source;
+
 pub(super) struct ClassScope<'a> {
     pub(super) source_name: Option<SymbolId>,
     pub(super) name: SymbolId,
@@ -83,7 +86,8 @@ impl<'a> Collector<'a, '_> {
                     if m.key.is_computed() {
                         self.visit_property_key(&m.key);
                     }
-                    self.method_sources.insert(m.value.span.start, m.span);
+                    let source = method_source::source_span(m, self.program);
+                    self.method_sources.insert(m.value.span.start, source);
                     if m.kind == MethodDefinitionKind::Constructor {
                         self.class_methods.insert(
                             m.value.span.start,
