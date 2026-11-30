@@ -207,6 +207,14 @@ Closing the JS handle invalidates its wrappers. Linked libraries stay loaded
 for the life of the executable. Structs can be passed by pointer using
 caller-provided storage with the foreign library's layout and alignment.
 
+`lib.registerCallback` creates a native callback pointer from a JS closure
+and an optional Node signature. Callbacks enter the ordinary compiled JS ABI
+on the registering thread. `lib.unregisterCallback` and `lib.close` release
+the associated trampolines. The callback backend uses libffi closures on
+hosts built with the libffi headers and loads libffi when registering the
+first callback. Outbound calls use their compiled signatures. Weak callback
+references are pending the shared weak-reference runtime.
+
 Exporting goes the other way. In a `staticlib`/`cdylib`, exported functions with C-representable TypeScript signatures (`number` as f64 or an explicit `int32` via an annotation, pointers, buffers) get C symbols plus a generated header (`--emit=h`). The TypeScript types are checked at that boundary, which is the one place they are contracts rather than hints.
 
 ## Building tsllvm itself
