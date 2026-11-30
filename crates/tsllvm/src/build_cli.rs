@@ -1,69 +1,17 @@
+use crate::cli::{Args, Codegen, Flag};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use tsllvm::driver::{BuildOptions, BuildTimings, Emit, Kind, RuntimeLink, build_timed};
 use tsllvm_backend::OptLevel;
 
-const HELP: &str = "\
-usage: tsllvm build <file> [options]
-  -o <path>              Output file, or base path for multiple artifacts
-                         Use - for one non-executable artifact on stdout
-  --runtime-link <mode>  Runtime link mode: auto, bitcode, precompiled
-  --script               Parse an ECMAScript script outside the Node module wrapper
-  --test262-host         Install the Test262 host object before evaluation
-  --kind exe|obj         Default output kind (exe)
-  --emit=<kinds>         dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe
-  -O0…-O3, -Os, -Oz      Optimization level (default -O2)
-  --target <triple>      LLVM target
-  --sysroot <path>       Headers and libraries for the target
-  -C <key=value>         target-cpu, target-feature, relocation-model, code-model,
-                         value-encoding=nanbox|jsc, keep-builtins=reachable|all,
-                         intl-locales=all|<comma-separated locale list>
-  --pipeline <pipeline>  Replace the MLIR pass pipeline
-  -Xmlir <opt>           Pass an option to MLIR
-  -Xllvm <opt>           Pass an option to LLVM
-  --linker <path>        Linker compiler driver (default cc or TSLLVM_CC)
-  -L <dir>               Add a library search directory
-  -l [static=|dylib=]lib Link a native library
-  --ffi-link <path>      Bind literal node:ffi opens of this path through the linker
-  --link-arg <arg>       Pass an argument to the linker compiler driver
-  -Xlinker <arg>         Pass an argument directly to the native linker
-  --static              Link a static executable
-  --pie, --no-pie        Control position-independent executable linking
-  --gc-sections         Enable function/data sections and linker GC
-  --strip               Strip symbols from the executable
-  --keep-temps <dir>    Save intermediates in a private subdirectory of <dir>
-  --time-phases         Emit one JSON timing record (nanoseconds) on stderr
-  --time-passes         Report MLIR and LLVM pass timings
-  --print=passes        Print the selected MLIR and LLVM pass pipelines
-  -v                    Print build stages and tool invocations
-  --                    End option processing
-  -h, --help            Show this help";
-
-const RUN_HELP: &str = "\nusage: tsllvm run [build options] <file> [args...]\n\
-Build and execute <file>. Options before <file> follow tsllvm build --help,\n\
-except -o, --kind and --emit. Arguments after <file> go to the program.";
-
-pub fn run(args: &[String]) -> ExitCode {
-    if matches!(args, [arg] if arg == "-h" || arg == "--help") {
-        println!("{HELP}");
-        return ExitCode::SUCCESS;
-    }
-    let invocation = match parse(args, false) {
+pub fn run(args: Args<'_>, command: super::cli::Command) -> ExitCode {
+    let invocation = match parse(args) {
         Ok(invocation) => invocation,
-        Err(e) => return super::usage_error(&e, HELP),
+        Err(e) => return super::usage_error(&e, &command.help()),
     };
-    report(invocation.build(invocation.output.as_deref()))
-}
-
-pub fn run_program(args: &[String]) -> ExitCode {
-    if matches!(args, [arg] if arg == "-h" || arg == "--help") {
-        println!("{RUN_HELP}");
-        return ExitCode::SUCCESS;
+    if command == super::cli::Command::Build {
+        return report(invocation.build(invocation.output.as_deref()));
     }
-    let invocation = match parse(args, true) {
-        Ok(invocation) => invocation,
-        Err(e) => return super::usage_error(&e, RUN_HELP),
-    };
     let scratch = match tsllvm::driver::Scratch::new() {
         Ok(scratch) => scratch,
         Err(e) => return super::io_error(&e),
@@ -141,21 +89,8 @@ impl Invocation<'_> {
     }
 }
 
-// Short options can have a joined value, while long and -X options accept
-// --flag=value or consume one following token. Only passthroughs consume an
-// unescaped leading dash, because it belongs to the downstream tool.
-fn flag(arg: &str) -> (&str, Option<&str>) {
-    for short in ["-o", "-O", "-C", "-L", "-l"] {
-        if let Some(rest) = arg.strip_prefix(short).filter(|rest| !rest.is_empty()) {
-            return (short, Some(rest.strip_prefix('=').unwrap_or(rest)));
-        }
-    }
-    arg.split_once('=')
-        .map_or((arg, None), |(name, value)| (name, Some(value)))
-}
-
-fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
-    let mut input = None;
+fn parse(args: Args<'_>) -> Result<Invocation<'_>, String> {
+    let input = PathBuf::from(args.input()?);
     let mut output = None;
     let mut opts = BuildOptions::default();
     if let Some(mode) = std::env::var_os("TSLLVM_RUNTIME_LINK") {
@@ -163,46 +98,12 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
             runtime_link(mode.to_str().ok_or("TSLLVM_RUNTIME_LINK must be UTF-8")?)?;
     }
     let mut time_phases = false;
-    let mut iter = args.iter().enumerate();
-    let mut program_args = &args[args.len()..];
-    let mut positional = false;
-    while let Some((index, arg)) = iter.next() {
-        let arg = arg.as_str();
-        if !positional && arg == "--" {
-            positional = true;
-            continue;
-        }
-        if positional || !arg.starts_with('-') || arg == "-" {
-            if input.replace(PathBuf::from(arg)).is_some() {
-                return Err("build requires exactly one input file".into());
-            }
-            if run {
-                program_args = &args[index + 1..];
-                break;
-            }
-            continue;
-        }
-
-        let (name, attached) = flag(arg);
-        if run && matches!(name, "-o" | "--kind" | "--emit") {
-            return Err(format!("{name} is only supported by build"));
-        }
-        let mut value = || {
-            attached
-                .or_else(|| {
-                    iter.next().map(|(_, next)| next.as_str()).filter(|next| {
-                        *next == "-"
-                            || !next.starts_with('-')
-                            || matches!(name, "-Xmlir" | "-Xllvm" | "--link-arg" | "-Xlinker")
-                    })
-                })
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| format!("{name} requires a value"))
-        };
-        match name {
-            "-o" => output = Some(PathBuf::from(value()?)),
-            "-O" => {
-                opts.codegen.optimization = match value()? {
+    let program_args = args.rest;
+    for (flag, value) in args.flags {
+        match flag {
+            Flag::Output => output = Some(PathBuf::from(value)),
+            Flag::Optimization => {
+                opts.codegen.optimization = match value {
                     "0" => OptLevel::O0,
                     "1" => OptLevel::O1,
                     "2" => OptLevel::O2,
@@ -212,11 +113,11 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
                     other => return Err(format!("unknown optimization level: -O{other}")),
                 };
             }
-            "--kind" => {
-                opts.kind = match value()? {
+            Flag::Kind => {
+                opts.kind = match value {
                     "exe" => Kind::Exe,
-                    "obj" => Kind::Obj,
-                    kind @ ("staticlib" | "cdylib") => {
+                    "obj" | "object" => Kind::Obj,
+                    kind @ ("staticlib" | "cdylib" | "dylib") => {
                         return Err(format!(
                             "--kind={kind} requires C exports, which are unsupported"
                         ));
@@ -224,49 +125,45 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
                     other => return Err(format!("unknown output kind: {other}")),
                 };
             }
-            "--emit" => {
-                for kind in value()?.split(',') {
+            Flag::Emit => {
+                for kind in value.split(',') {
                     let kind = Emit::parse(kind)?;
                     if !opts.emit.contains(&kind) {
                         opts.emit.push(kind);
                     }
                 }
             }
-            "--keep-temps" => opts.keep_temps = Some(PathBuf::from(value()?)),
-            "--runtime-link" => opts.runtime_link = runtime_link(value()?)?,
-            "--script" if attached.is_none() => opts.script = true,
-            "--test262-host" if attached.is_none() => opts.test262_host = true,
-            "--target" => opts.target = Some(value()?.into()),
-            "--sysroot" => opts.sysroot = Some(PathBuf::from(value()?)),
-            "--pipeline" => opts.codegen.pipeline = Some(value()?.into()),
-            "-C" => codegen_option(&mut opts, value()?)?,
-            "-Xmlir" | "-Xllvm" => opts.codegen.arguments.push(value()?.into()),
-            "--linker" => opts.link.linker = Some(PathBuf::from(value()?)),
-            "-L" => opts.link.inputs.push(format!("-L{}", value()?)),
-            "-l" => library(&mut opts.link.inputs, value()?)?,
-            "--ffi-link" => opts.link.ffi_paths.push(value()?.into()),
-            "--link-arg" => opts.link.inputs.push(value()?.into()),
-            "-Xlinker" => opts
-                .link
-                .inputs
-                .extend(["-Xlinker".into(), value()?.into()]),
-            "--print" => {
-                if value()? != "passes" {
+            Flag::KeepTemps => opts.keep_temps = Some(PathBuf::from(value)),
+            Flag::RuntimeLink => opts.runtime_link = runtime_link(value)?,
+            Flag::Script => opts.script = true,
+            Flag::Test262Host => opts.test262_host = true,
+            Flag::Target => opts.target = Some(value.into()),
+            Flag::Sysroot => opts.sysroot = Some(PathBuf::from(value)),
+            Flag::Pipeline => opts.codegen.pipeline = Some(value.into()),
+            Flag::Codegen => codegen_option(&mut opts, value)?,
+            Flag::Mlir | Flag::Llvm => opts.codegen.arguments.push(value.into()),
+            Flag::Linker => opts.link.linker = Some(PathBuf::from(value)),
+            Flag::Search => opts.link.inputs.push(format!("-L{}", value)),
+            Flag::Library => library(&mut opts.link.inputs, value)?,
+            Flag::FfiLink => opts.link.ffi_paths.push(value.into()),
+            Flag::LinkArg => opts.link.inputs.push(value.into()),
+            Flag::XLinker => opts.link.inputs.extend(["-Xlinker".into(), value.into()]),
+            Flag::Print => {
+                if value != "passes" {
                     return Err("--print supports only passes".into());
                 }
                 opts.codegen.print_passes = true;
             }
-            "--time-phases" if attached.is_none() => time_phases = true,
-            "--time-passes" if attached.is_none() => opts.codegen.time_passes = true,
-            "-v" if attached.is_none() => opts.codegen.verbose = true,
-            "--static" if attached.is_none() => opts.link.static_link = true,
-            "--pie" | "--no-pie" if attached.is_none() => opts.link.pie = Some(name == "--pie"),
-            "--strip" if attached.is_none() => opts.link.strip = true,
-            "--gc-sections" if attached.is_none() => opts.codegen.sections = true,
-            _ => return Err(format!("unknown flag: {arg}")),
+            Flag::TimePhases => time_phases = true,
+            Flag::TimePasses => opts.codegen.time_passes = true,
+            Flag::Verbose => opts.codegen.verbose = true,
+            Flag::Static => opts.link.static_link = true,
+            Flag::Pie | Flag::NoPie => opts.link.pie = Some(flag == Flag::Pie),
+            Flag::Strip => opts.link.strip = true,
+            Flag::Sections => opts.codegen.sections = true,
+            Flag::Help | Flag::Module | Flag::Strict | Flag::Batch => unreachable!(),
         }
     }
-    let input = input.ok_or("expected an input file")?;
     Ok(Invocation {
         input,
         output,
@@ -286,14 +183,11 @@ fn runtime_link(mode: &str) -> Result<RuntimeLink, String> {
 }
 
 fn codegen_option(opts: &mut BuildOptions, option: &str) -> Result<(), String> {
-    let (key, value) = option
-        .split_once('=')
-        .filter(|(_, value)| !value.is_empty())
-        .ok_or("-C requires key=value")?;
+    let (key, value) = Codegen::parse(option)?;
     let codegen = &mut opts.codegen;
     match key {
-        "value-encoding" => codegen.value_encoding = value.parse()?,
-        "intl-locales" => {
+        Codegen::ValueEncoding => codegen.value_encoding = value.parse()?,
+        Codegen::IntlLocales => {
             if value != "all"
                 && !value.split(',').all(|tag| {
                     !tag.is_empty()
@@ -306,31 +200,30 @@ fn codegen_option(opts: &mut BuildOptions, option: &str) -> Result<(), String> {
             opts.intl_locales = Some(value.into());
         }
 
-        "target-cpu" => codegen.target_cpu = Some(value.into()),
-        "target-feature" => {
+        Codegen::TargetCpu => codegen.target_cpu = Some(value.into()),
+        Codegen::TargetFeature => {
             let features = codegen.target_features.get_or_insert_with(String::new);
             if !features.is_empty() {
                 features.push(',');
             }
             features.push_str(value);
         }
-        "relocation-model" => codegen.relocation_model = Some(value.into()),
-        "code-model" => codegen.code_model = Some(value.into()),
-        "stable-own-data" => {
+        Codegen::Relocation => codegen.relocation_model = Some(value.into()),
+        Codegen::CodeModel => codegen.code_model = Some(value.into()),
+        Codegen::StableOwnData => {
             codegen.disable_stable_own_data = match value {
                 "on" => false,
                 "off" => true,
                 _ => return Err("-C stable-own-data expects on or off".into()),
             };
         }
-        "keep-builtins" => {
+        Codegen::KeepBuiltins => {
             codegen.keep_builtins = match value {
                 "all" => true,
                 "reachable" => false,
                 _ => return Err("-C keep-builtins expects reachable or all".into()),
             };
         }
-        _ => return Err(format!("unknown -C option: {key}")),
     }
     Ok(())
 }

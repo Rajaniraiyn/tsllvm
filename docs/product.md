@@ -12,13 +12,14 @@ tsllvm build src/main.ts -O3 --target aarch64-unknown-linux-gnu -C target-cpu=ne
 tsllvm build lib.ts --kind staticlib -o libfoo.a      # JS/TS exported with the C ABI
 tsllvm build lib.ts --kind cdylib -o libfoo.so
 tsllvm run script.js                                  # (now) build to a temp exe and run it
+tsllvm check src/main.ts                              # (now) resolve modules and check front-end compilation
 ```
 
 ### Output kinds and emission
 
 | Flag | Meaning |
 |---|---|
-| `--kind exe\|obj` | **(now)** default artifact when `--emit` is omitted. The default kind is `exe`. |
+| `--kind exe\|object` | **(now)** default artifact when `--emit` is omitted. The default kind is `exe`. `obj` is an alias for `object`. |
 | `--kind staticlib\|cdylib` | requires C exports (see FFI) |
 | `--emit=dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe` | **(now)** write any combination of stages. AST emission is planned. |
 | `--keep-temps DIR` | **(now)** save completed stages under a private directory created inside `DIR`. The driver prints the path and retains it after failure. |
@@ -37,6 +38,16 @@ and `--emit`. Arguments after the file go to the compiled program. The compiler
 uses exit status 1 for compilation or link failures and 2 for usage and
 driver I/O errors. Source diagnostics report the file, 1-based line and
 UTF-8 byte column, and a diagnostic code.
+
+Use `tsllvm check FILE` to resolve the module graph and diagnose syntax, early
+errors, and unsupported front-end constructs. It creates no artifacts and does
+not run MLIR, LLVM, or the system linker. The `parse` command checks syntax
+and early errors without resolving dependencies.
+
+Run `tsllvm <command> --help` for the available options, including the
+code generation option registry in `tsllvm build --help`. Load shell completions
+with `source <(tsllvm completions bash)` in Bash or
+`tsllvm completions fish | source` in Fish.
 
 ### Per-stage control
 
