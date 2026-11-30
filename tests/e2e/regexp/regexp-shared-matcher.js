@@ -13,3 +13,5 @@ compare(/^[\q{abcd|ab}x]{1,2}d$/v, "ababd");
 compare(/(?:(?<letter>a)|b)+(?=c)/d, "abc");
 compare(/^(?:a|ab)+?b$/, "aab");
 compare(/^(a?){2,4}b$/, "b");
+compare(/^(😀)()$/du, "😀");
+console.log(JSON.stringify(Array.from("😀a")));

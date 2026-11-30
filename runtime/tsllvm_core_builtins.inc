@@ -16,12 +16,6 @@ static tsv primitive_prototype(tsv value) {
   return TSV_UNDEFINED;
 }
 
-static tsstr *string_slice(tsstr *str, uint32_t begin, uint32_t end) {
-  return !begin && end == str->len
-             ? str
-             : str_copy_units(str->units + begin, end - begin);
-}
-
 static tsv new_box(tsv value, tsv proto) {
   if (proto == TSV_UNDEFINED) {
     type_error("Cannot convert undefined or null to object");

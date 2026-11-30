@@ -289,16 +289,6 @@ static tsstr *rx_flags_string(uint8_t bits) {
   return str_from_ascii(flags, n);
 }
 
-static tsstr *rx_slice(const tsstr *input, uint64_t start, uint64_t end) {
-  if (start == end)
-    return empty_string();
-  if (!start && end == input->len)
-    return (tsstr *)input;
-  tsstr *value = str_alloc((uint32_t)(end - start));
-  memcpy(value->units, input->units + start, (end - start) * sizeof(uint16_t));
-  return value;
-}
-
 static tsstr *rx_escape_source(tsstr *pattern) {
   if (!pattern->len)
     return ascii("(?:)");
@@ -446,8 +436,8 @@ static tsv rx_result(const tsregexp *regexp, const rx_state *state,
     uint64_t first = i ? state->regs[i * 2] : start;
     uint64_t last = i ? state->regs[i * 2 + 1] : state->regs[0];
     bool present = first != UINT64_MAX;
-    tsv text =
-        present ? from_str(rx_slice(state->input, first, last)) : TSV_UNDEFINED;
+    tsv text = present ? from_str(string_slice(state->input, first, last))
+                       : TSV_UNDEFINED;
     tsllvm_rt_array_append(result, text);
     tsv match_indices = TSV_UNDEFINED;
     if (with_indices) {
@@ -537,7 +527,7 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
           result = from_d(start);
           break;
         case RX_EXEC_TEXT:
-          result = from_str(rx_slice(input, start, state.regs[0]));
+          result = from_str(string_slice(input, start, state.regs[0]));
           break;
         case RX_EXEC_ARRAY:
           result = rx_result(regexp, &state, start);
