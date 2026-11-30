@@ -109,6 +109,31 @@ static tsv load_node_fs_promises(void) {
   return new_builtin_module(BUILTIN_MODULE_fs_promises);
 }
 
+static tsv node_paths[2];
+
+static tsv load_node_path(bool windows) {
+  if (!node_paths[0]) {
+    node_paths[0] = new_builtin_module(BUILTIN_MODULE_path_posix);
+    node_paths[1] = new_builtin_module(BUILTIN_MODULE_path_win32);
+    for (unsigned i = 0; i < 2; ++i) {
+      tsv path = node_paths[i];
+      tsobject *object = as_object(path);
+      define(object, ascii("sep"), from_str(ascii(i ? "\\" : "/")),
+             DATA_PROPERTY);
+      define(object, ascii("delimiter"), from_str(ascii(i ? ";" : ":")),
+             DATA_PROPERTY);
+      define(object, ascii("win32"), node_paths[1], DATA_PROPERTY);
+      define(object, ascii("posix"), node_paths[0], DATA_PROPERTY);
+      define(object, ascii("_makeLong"),
+             get_property(path, ascii("toNamespacedPath")), DATA_PROPERTY);
+    }
+  }
+  return node_paths[windows];
+}
+
+static tsv load_node_path_posix(void) { return load_node_path(false); }
+static tsv load_node_path_win32(void) { return load_node_path(true); }
+
 #define BUILTIN_EXPORTS(owner, ...)                                            \
   static const char *const owner##_exports[] = {__VA_ARGS__};
 #include "tsllvm_intrinsics.def"

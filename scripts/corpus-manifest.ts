@@ -171,6 +171,7 @@ export const programs: Program[] = [
   { id: "binary-packet", group: "Application patterns", entry: "binary-packet.cjs" },
   { id: "fs-roundtrip", group: "Application patterns", entry: "fs-roundtrip.cjs" },
   { id: "fs-async-report", group: "Application patterns", entry: "fs-async-report.mjs" },
+  { id: "path-manifest", group: "Application patterns", entry: "path-manifest.cjs" },
   { id: "cli-options", group: "CLI", entry: "options.js", args: ["--format=json", "one.txt", "two.txt"] },
   {
     id: "minimist-example",
