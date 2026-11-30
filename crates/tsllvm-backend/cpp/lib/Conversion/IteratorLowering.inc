@@ -26,31 +26,16 @@ struct IteratorOpenLowering : RtPattern<dyn::IteratorOpenOp> {
   }
 };
 
-template <typename Op> struct SpreadCallLowering : RtPattern<Op> {
-  using RtPattern<Op>::RtPattern;
-  using RtPattern<Op>::rt;
-  using typename RtPattern<Op>::OpAdaptor;
-
-  LogicalResult matchAndRewrite(Op op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    Location loc = op.getLoc();
-    StringRef label = op.getLabel();
-    SmallVector<Value> arguments(adaptor.getOperands());
-    arguments.push_back(rt.bytesPtr(rw, loc, label));
-    arguments.push_back(rt.constI64(rw, loc, label.size()));
-    StringRef entry = std::is_same_v<Op, dyn::InvokeSpreadOp>
-                          ? "tsllvm_rt_invoke_spread"
-                          : "tsllvm_rt_construct_spread";
-    rw.replaceOp(op, rt.call(rw, loc, entry, rt.i64(), arguments));
-    return success();
-  }
-};
-
 static void addIteratorLowering(RewritePatternSet &patterns,
                                 const TypeConverter &converter,
                                 MLIRContext *ctx, Runtime &rt) {
-  patterns.add<IteratorOpenLowering, SpreadCallLowering<dyn::InvokeSpreadOp>,
-               SpreadCallLowering<dyn::ConstructSpreadOp>>(converter, ctx, rt);
+  patterns.add<IteratorOpenLowering>(converter, ctx, rt);
+  patterns.add<
+      RuntimeCallLowering<dyn::InvokeSpreadOp, &dyn::InvokeSpreadOp::getLabel>>(
+      converter, ctx, rt, "tsllvm_rt_invoke_spread");
+  patterns.add<RuntimeCallLowering<dyn::ConstructSpreadOp,
+                                   &dyn::ConstructSpreadOp::getLabel>>(
+      converter, ctx, rt, "tsllvm_rt_construct_spread");
   patterns.add<RuntimeCallLowering<dyn::IteratorStepOp,
                                    &dyn::IteratorStepOp::getReadValue>>(
       converter, ctx, rt, "tsllvm_rt_iterator_step");

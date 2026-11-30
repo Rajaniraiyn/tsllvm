@@ -17,3 +17,6 @@
 // ABI-DAG: llvm.call @tsllvm_rt_iterator_close_abrupt
 // ABI-DAG: llvm.call @tsllvm_rt_iterator_collect({{.*}}) : (!llvm.ptr) -> i64
 // ABI-DAG: llvm.call @tsllvm_rt_array_spread({{.*}}) : (i64, i64, !llvm.ptr, i64) -> i64
+
+// RUN: %tsllvm build %e2e/iterators/iterator-protocol.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=CALL
+// CALL-DAG: llvm.call @tsllvm_rt_invoke_spread({{.*}}) : (i64, i64, i64, !llvm.ptr, i64) -> i64

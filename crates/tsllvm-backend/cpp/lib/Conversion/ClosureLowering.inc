@@ -87,10 +87,8 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
       name = "tsllvm_rt_construct";
     }
     operands.append({data, count});
-    if constexpr (!std::is_same_v<Op, dyn::CallOp>) {
-      operands.push_back(rt.bytesPtr(rw, loc, op.getLabel()));
-      operands.push_back(rt.constI64(rw, loc, op.getLabel().size()));
-    }
+    if constexpr (!std::is_same_v<Op, dyn::CallOp>)
+      appendRuntimeAttribute(rt, rw, loc, operands, op.getLabel());
     if constexpr (std::is_same_v<Op, dyn::ArrayInvokeOp>) {
       if (rt.guardArrayMethods)
         operands.push_back(rt.constI64(rw, loc, op.getId()));
