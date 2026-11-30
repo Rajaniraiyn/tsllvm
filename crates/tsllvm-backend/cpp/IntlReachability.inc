@@ -15,6 +15,12 @@ static bool programMayObserveNormalization(mlir::ModuleOp module) {
     }
     return !key.getDefiningOp<NumberOp>();
   };
+  auto seesIntrinsic = [](uint64_t id) {
+    auto binding = realmBindingForIntrinsic(id);
+    return binding < 0 || binding == TSLLVM_REALM_Object ||
+           binding == TSLLVM_REALM_Reflect || binding == TSLLVM_REALM_Proxy ||
+           binding == TSLLVM_REALM_String;
+  };
   return module
       .walk([&](Operation *op) {
         bool observed = false;
