@@ -561,6 +561,7 @@ static console_count *console_counts;
 typedef struct count_warning {
   struct count_warning *next;
   tsstr *label;
+  bool owns_label;
 } count_warning;
 
 static count_warning *warning_head, *warning_tail;
@@ -588,13 +589,15 @@ static void flush_count_warnings(void) {
     // Node sends deferred warnings through console.error at delivery time.
     emit_line(&line, STDERR_FILENO, console_indent);
     dispose_line(&line);
+    if (warning->owns_label)
+      free(warning->label);
     free(warning);
   }
 }
 
-static void queue_count_warning(tsstr *label) {
+static void queue_count_warning(tsstr *label, bool owns_label) {
   count_warning *warning = xrealloc(NULL, sizeof *warning);
-  *warning = (count_warning){.label = label};
+  *warning = (count_warning){.label = label, .owns_label = owns_label};
   if (warning_tail) {
     warning_tail->next = warning;
   } else {
@@ -606,14 +609,33 @@ static void queue_count_warning(tsstr *label) {
 
 typedef tsv (*count_writer)(tsv message);
 
+// Numeric counter keys are private to the console and can be released on
+// reset. They are never published as boxed JavaScript strings.
+static tsstr *numeric_count_label(tsv value) {
+  char ascii[40];
+  uint32_t len = num_format(to_d(value), ascii);
+  tsstr *label = xrealloc(NULL, sizeof *label + len * sizeof(uint16_t));
+  *label = (tsstr){.header = {0, 0, TSV_HEAP_STRING},
+                   .len = len,
+                   .units = (uint16_t *)(label + 1)};
+  for (uint32_t i = 0; i < len; i++)
+    label->units[i] = (uint8_t)ascii[i];
+  return label;
+}
+
 static tsv count_label(tsv value, bool reset, size_t indent,
                        count_writer writer) {
   // count coerces before lookup. countReset checks the uncoerced key first.
-  tsstr *label = value == TSV_UNDEFINED ? s_default_label() : to_string(value);
+  bool numeric = is_num(value);
+  tsstr *label;
+  if (numeric)
+    label = numeric_count_label(value);
+  else
+    label = value == TSV_UNDEFINED ? s_default_label() : to_string(value);
   if (!label)
     return TSV_EXCEPTION;
   if (reset && value != TSV_UNDEFINED && !is_str(value)) {
-    queue_count_warning(label);
+    queue_count_warning(label, numeric);
     return TSV_UNDEFINED;
   }
   console_count **slot = &console_counts;
@@ -628,15 +650,15 @@ static tsv count_label(tsv value, bool reset, size_t indent,
         free(entry->label);
       free(entry);
     } else {
-      queue_count_warning(label);
+      queue_count_warning(label, false);
     }
     return TSV_UNDEFINED;
   }
 
   if (!*slot) {
     *slot = xrealloc(NULL, sizeof **slot);
-    **slot = (console_count){.label = label, .owns_label = is_num(value)};
-  } else if (is_num(value)) {
+    **slot = (console_count){.label = label, .owns_label = numeric};
+  } else if (numeric) {
     free(label);
   }
   (*slot)->value++;

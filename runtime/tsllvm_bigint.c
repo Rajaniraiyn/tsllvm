@@ -689,11 +689,17 @@ static tsv bigint_parse(const uint16_t *p, const uint16_t *end) {
 tsv tsllvm_rt_bigint_lit(tsv *cache, const char *bytes, uint64_t len) {
   if (*cache)
     return *cache;
-  tsstr *literal = str_from_ascii(bytes, len);
-  tsv value = bigint_parse(literal->units, literal->units + literal->len);
-#ifndef TSLLVM_CONSOLE_COMPILER
-  free(literal);
-#endif
+  uint16_t local[128];
+  if (len > SIZE_MAX / sizeof(uint16_t))
+    fatal("out of memory");
+  uint16_t *digits = len <= sizeof local / sizeof *local
+                         ? local
+                         : xrealloc(NULL, len * sizeof *digits);
+  for (size_t i = 0; i < len; i++)
+    digits[i] = (uint8_t)bytes[i];
+  tsv value = bigint_parse(digits, digits + len);
+  if (digits != local)
+    free(digits);
   if (value == TSV_UNDEFINED)
     fatal("invalid BigInt literal in compiler IR");
   if (value != TSV_EXCEPTION)
