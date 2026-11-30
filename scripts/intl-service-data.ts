@@ -45,6 +45,26 @@ type Service = keyof typeof services;
 const sharedTreeData = new Set(["root", "pool", "res_index"]);
 const localeName = /^[a-z]{2,3}(?:_[A-Za-z0-9]*)*$/;
 
+function numberLocales(resources: Set<string>): string[] {
+  const candidates = new Set<string>();
+  for (const resource of resources) {
+    if (dirname(resource) !== "." || !resource.endsWith(".res")) continue;
+    const name = basename(resource, ".res");
+    if (!localeName.test(name)) continue;
+    try {
+      const locale = new Intl.Locale(name.replaceAll("_", "-"));
+      candidates.add(locale.baseName);
+      if (locale.script && locale.region) candidates.add(`${locale.language}-${locale.region}`);
+    } catch {
+      // Some ICU-internal bundle names are outside Unicode locale syntax.
+    }
+  }
+  return [...candidates].filter((tag) =>
+    Intl.NumberFormat.supportedLocalesOf(tag, { localeMatcher: "lookup" }).length !== 0 &&
+    new Intl.NumberFormat(tag, { localeMatcher: "lookup" }).resolvedOptions().locale === tag
+  ).sort();
+}
+
 function localeBases(locales: string[], selected: Service[]): Set<string> {
   const result = new Set<string>();
   for (const tag of locales) {
@@ -118,7 +138,11 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
 
     if (basename(output) === "icudt78.o") {
       const object = join(work, "icudt78.o");
-      assembleIcuData(result, object);
+      const numberProfile = selectedServices.includes("number") ? {
+        full: locales === undefined,
+        tags: locales ? [...locales].sort() : numberLocales(available),
+      } : undefined;
+      assembleIcuData(result, object, numberProfile);
       renameSync(object, output);
     } else {
       renameSync(result, output);

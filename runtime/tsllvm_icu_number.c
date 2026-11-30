@@ -2,8 +2,10 @@
 // so JS evaluation, option reads and object layout stay in the runtime.
 #include "tsllvm_icu_number.h"
 #include "tsllvm_icu_provider.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unicode/uloc.h>
 #include <unicode/unumberformatter.h>
 
 tsllvm_icu_number_format *tsllvm_icu_number_open(const char *locale,
@@ -80,12 +82,11 @@ uint16_t *tsllvm_icu_number_en_us(double value, const char *decimal,
                                                value, decimal, size, length);
 }
 
-uint16_t *tsllvm_icu_number_with_skeleton_en_us(const char *skeleton,
-                                                double value,
-                                                const char *decimal,
-                                                int32_t size, int32_t *length) {
+static uint16_t *format_at_locale(const char *locale, const char *skeleton,
+                                  double value, const char *decimal,
+                                  int32_t size, int32_t *length) {
   tsllvm_icu_number_format *formatter =
-      tsllvm_icu_number_open("en-US", skeleton);
+      tsllvm_icu_number_open(locale, skeleton);
   if (!formatter)
     return NULL;
   uint16_t *result =
@@ -93,4 +94,39 @@ uint16_t *tsllvm_icu_number_with_skeleton_en_us(const char *skeleton,
               : tsllvm_icu_number_double(formatter, value, length);
   tsllvm_icu_number_close(formatter);
   return result;
+}
+
+uint16_t *tsllvm_icu_number_with_skeleton_en_us(const char *skeleton,
+                                                double value,
+                                                const char *decimal,
+                                                int32_t size, int32_t *length) {
+  return format_at_locale("en-US", skeleton, value, decimal, size, length);
+}
+
+uint16_t *tsllvm_icu_number_at_locale(const char *locale, double value,
+                                      const char *decimal, int32_t size,
+                                      int32_t *length) {
+  UErrorCode status = U_ZERO_ERROR;
+  char id[ULOC_FULLNAME_CAPACITY];
+  int32_t parsed = 0;
+  uloc_forLanguageTag(locale, id, sizeof id, &parsed, &status);
+  if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING ||
+      (size_t)parsed != strlen(locale))
+    return NULL;
+  const char *digits = ".### rounding-mode-half-up";
+  char numbering_system[9];
+  status = U_ZERO_ERROR;
+  int32_t width = uloc_getKeywordValue(id, "numbers", numbering_system,
+                                       sizeof numbering_system, &status);
+  if (width == 0 && U_SUCCESS(status))
+    width = uloc_getKeywordValue(id, "nu", numbering_system,
+                                 sizeof numbering_system, &status);
+  if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING)
+    return NULL;
+  if (width == 0)
+    return format_at_locale(id, digits, value, decimal, size, length);
+  char skeleton[64];
+  snprintf(skeleton, sizeof skeleton, "%s numbering-system/%s", digits,
+           numbering_system);
+  return format_at_locale(id, skeleton, value, decimal, size, length);
 }

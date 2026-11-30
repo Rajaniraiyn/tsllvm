@@ -227,6 +227,20 @@ impl FnGen<'_, '_, '_> {
                 self.checked_object_op(format!("{operation} {resolved}, {code}")),
             ));
         }
+        if service == "NumberFormat"
+            && arguments.len() <= 1
+            && !default_en_us(arguments)
+            && !iterators::has_spread(arguments)
+        {
+            let mut locales = self.call_arguments(arguments)?.into_iter();
+            let locales = locales.next().unwrap_or_else(|| self.undefined());
+            let resolved = self.resolve_number_locale(&locales);
+            let mut values = self.call_arguments(&call.arguments)?.into_iter();
+            let value = values.next().unwrap_or_else(|| self.undefined());
+            return Ok(Some(self.checked_object_op(format!(
+                "dyn.intl.number_at_locale {resolved}, {value}"
+            ))));
+        }
         let skeleton = match arguments.as_slice() {
             _ if default_en_us(arguments) => None,
             [locale, Argument::ObjectExpression(options)]
@@ -262,6 +276,10 @@ impl FnGen<'_, '_, '_> {
             let _ = write!(op, " {{skeleton = {}}}", mlir_str(skeleton.as_bytes()));
         }
         Ok(Some(self.checked_object_op(op)))
+    }
+
+    pub(super) fn resolve_number_locale(&mut self, locales: &str) -> String {
+        self.checked_object_op(format!("dyn.intl.resolve_number_locale {locales}"))
     }
 }
 

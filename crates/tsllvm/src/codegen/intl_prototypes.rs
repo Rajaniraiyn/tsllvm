@@ -137,6 +137,19 @@ impl FnGen<'_, '_, '_> {
                 &format!("{construct} with an observable prototype"),
             );
         }
+        if operation == "dyn.intl.number_en_us"
+            && call.arguments.len() <= 1
+            && !super::intl::default_en_us(&call.arguments)
+            && !iterators::has_spread(&call.arguments)
+        {
+            let receiver = self.expr(&member.object)?;
+            let mut locales = self.call_arguments(&call.arguments)?.into_iter();
+            let locales = locales.next().unwrap_or_else(|| self.undefined());
+            let resolved = self.resolve_number_locale(&locales);
+            return Ok(Some(self.checked_object_op(format!(
+                "dyn.intl.number_at_locale {resolved}, {receiver}"
+            ))));
+        }
         if !super::intl::default_en_us(call.arguments.get(locale_position..).unwrap_or_default())
             || iterators::has_spread(&call.arguments)
         {
