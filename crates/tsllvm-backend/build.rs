@@ -217,7 +217,6 @@ fn main() {
                 .args([
                     "-DTSLLVM_PRECOMPILED_RUNTIME",
                     "-fvisibility=hidden",
-                    "-DTSLLVM_PRECOMPILED_RUNTIME=1",
                     "-ffunction-sections",
                     "-fdata-sections",
                 ])
