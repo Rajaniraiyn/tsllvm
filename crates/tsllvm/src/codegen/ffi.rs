@@ -25,29 +25,10 @@ fn properties<'p, 'a>(
     }))
 }
 
-fn kind(expression: &Expression<'_>) -> Option<char> {
-    let Expression::StringLiteral(name) = unwrap(expression) else {
-        return None;
-    };
-    Some(match name.value.as_str()? {
-        "void" => 'v',
-        "char" => 'c',
-        "int8" | "i8" => 'b',
-        "uint8" | "u8" | "bool" => 'B',
-        "int16" | "i16" => 's',
-        "uint16" | "u16" => 'S',
-        "int32" | "i32" => 'i',
-        "uint32" | "u32" => 'I',
-        "int64" | "i64" => 'l',
-        "uint64" | "u64" => 'L',
-        "float32" | "f32" | "float" => 'f',
-        "float64" | "f64" | "double" => 'd',
-        "pointer" | "ptr" | "string" | "str" | "buffer" | "arraybuffer" | "function" => 'p',
-        _ => return None,
-    })
-}
-
-fn signature(expression: &Expression<'_>) -> Option<String> {
+fn signature<'a>(
+    expression: &Expression<'a>,
+    kind: &impl Fn(&Expression<'a>) -> Option<char>,
+) -> Option<String> {
     let mut result = None;
     let mut arguments = None;
     for property in properties(expression)? {
@@ -78,7 +59,10 @@ fn signature(expression: &Expression<'_>) -> Option<String> {
     Some(encoded)
 }
 
-fn definitions(expression: &Expression<'_>) -> Result<Vec<String>> {
+fn definitions<'a>(
+    expression: &Expression<'a>,
+    kind: impl Fn(&Expression<'a>) -> Option<char>,
+) -> Result<Vec<String>> {
     let Some(properties) = properties(expression) else {
         return unsupported(expression.span(), "node:ffi dynamic function definitions");
     };
@@ -98,7 +82,7 @@ fn definitions(expression: &Expression<'_>) -> Result<Vec<String>> {
         {
             return unsupported(value.span(), "node:ffi symbol key");
         }
-        let Some(encoded) = signature(value) else {
+        let Some(encoded) = signature(value, &kind) else {
             return unsupported(value.span(), &format!("node:ffi signature for {name}"));
         };
         entries.push(mlir_str(format!("{name}:{encoded}").as_bytes()));
@@ -107,7 +91,7 @@ fn definitions(expression: &Expression<'_>) -> Result<Vec<String>> {
 }
 
 impl FnGen<'_, '_, '_> {
-    pub(super) fn ffi_dlopen_binding(&self, binding: &LinkedBinding) -> bool {
+    fn ffi_export(&self, binding: &LinkedBinding, name: &str) -> bool {
         let LinkedBinding::BuiltinExport(id, slot) = *binding else {
             return false;
         };
@@ -115,7 +99,30 @@ impl FnGen<'_, '_, '_> {
             return false;
         };
         let builtin = linked.graph.builtin_descriptor(id);
-        builtin.name == "node:ffi" && builtin.exports.get(slot.wrapping_sub(1)) == Some(&"dlopen")
+        builtin.name == "node:ffi" && builtin.exports.get(slot.wrapping_sub(1)) == Some(&name)
+    }
+
+    pub(super) fn ffi_dlopen_binding(&self, binding: &LinkedBinding) -> bool {
+        self.ffi_export(binding, "dlopen")
+    }
+
+    fn ffi_kind(&self, expression: &Expression<'_>) -> Option<char> {
+        match unwrap(expression) {
+            Expression::StringLiteral(name) => {
+                crate::intrinsic_registry::ffi_type(name.value.as_str()?)
+            }
+            Expression::StaticMemberExpression(member) if !member.optional => {
+                let Expression::Identifier(identifier) = unwrap(&member.object) else {
+                    return None;
+                };
+                if !self.ffi_export(self.import_binding(identifier)?, "types") {
+                    return None;
+                }
+                // The named-only facade cannot replace the frozen constants object.
+                crate::intrinsic_registry::ffi_type_constant(member.property.name.as_str())
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn call_ffi(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
@@ -134,7 +141,9 @@ impl FnGen<'_, '_, '_> {
             return unsupported(call.span, "spread arguments to node:ffi dlopen");
         }
         let entries = match call.arguments.get(1) {
-            Some(arg) => definitions(arg.as_expression().expect("no spread"))?,
+            Some(arg) => definitions(arg.as_expression().expect("no spread"), |expr| {
+                self.ffi_kind(expr)
+            })?,
             None => Vec::new(),
         };
         let graph = self.m.linked.expect("FFI import").graph;

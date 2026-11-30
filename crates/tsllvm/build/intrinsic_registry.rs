@@ -1,5 +1,28 @@
 use std::fmt::Write;
 
+pub(super) fn ffi_types(source: &str) -> String {
+    let mut names = String::new();
+    let mut constants = String::new();
+    for line in source.lines().filter(|line| line.starts_with("FFI_")) {
+        let (record, fields) = line.split_once('(').expect("FFI type record");
+        let fields: Vec<_> = fields.trim_end_matches(')').split(", ").collect();
+        match (record, fields.as_slice()) {
+            ("FFI_TYPE", [name, export, code]) => {
+                writeln!(names, "        {name} => Some({code}),").unwrap();
+                writeln!(constants, "        {export:?} => Some({code}),").unwrap();
+            }
+            ("FFI_ALIAS", [name, code]) => {
+                writeln!(names, "        {name} => Some({code}),").unwrap();
+            }
+            _ => panic!("unrecognized FFI type manifest record: {line}"),
+        }
+    }
+    format!(
+        "\npub(crate) fn ffi_type(name: &str) -> Option<char> {{\n    match name {{\n{names}        _ => None,\n    }}\n}}\n\n\
+         pub(crate) fn ffi_type_constant(name: &str) -> Option<char> {{\n    match name {{\n{constants}        _ => None,\n    }}\n}}\n"
+    )
+}
+
 pub(super) fn generate(source: &str) -> String {
     let mut console = String::new();
     let mut constructors = String::new();
