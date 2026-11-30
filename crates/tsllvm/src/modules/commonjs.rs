@@ -45,6 +45,7 @@ pub(super) fn wrapper_declaration(scoping: &Scoping) -> Option<SymbolId> {
 #[derive(Default)]
 pub(super) struct Wrapper {
     pub used: bool,
+    pub loader_observable: bool,
     pub names: BTreeSet<String>,
     pub reexport: Option<(u32, u32)>,
 }
@@ -87,8 +88,39 @@ struct Scan<'s> {
 
 impl<'a> Visit<'a> for Scan<'_> {
     fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {
-        self.wrapper.used |=
-            WRAPPER_NAMES.contains(&id.name.as_str()) && unresolved(self.scoping, id);
+        if unresolved(self.scoping, id) {
+            self.wrapper.used |= WRAPPER_NAMES.contains(&id.name.as_str());
+            self.wrapper.loader_observable |= matches!(id.name.as_str(), "module" | "require");
+        }
+    }
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if require_kind(&call.callee, self.scoping) == Some(false) {
+            self.wrapper.used = true;
+            for argument in &call.arguments {
+                self.visit_argument(argument);
+            }
+        } else {
+            walk::walk_call_expression(self, call);
+        }
+    }
+
+    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+        if member.property.name == "exports" && is_wrapper_module(&member.object, self.scoping) {
+            self.wrapper.used = true;
+        } else {
+            walk::walk_static_member_expression(self, member);
+        }
+    }
+
+    fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
+        if matches!(member.expression.without_parentheses(), Expression::StringLiteral(key) if key.value == "exports")
+            && is_wrapper_module(&member.object, self.scoping)
+        {
+            self.wrapper.used = true;
+        } else {
+            walk::walk_computed_member_expression(self, member);
+        }
     }
 
     fn visit_assignment_expression(&mut self, assign: &AssignmentExpression<'a>) {
@@ -158,9 +190,10 @@ impl<'a> Visit<'a> for Scan<'_> {
                     }
                 }
                 AssignmentTarget::AssignmentTargetIdentifier(id)
-                    if WRAPPER_NAMES.contains(&id.name.as_str()) =>
+                    if WRAPPER_NAMES.contains(&id.name.as_str())
+                        && unresolved(self.scoping, id) =>
                 {
-                    self.wrapper.used = true;
+                    self.visit_identifier_reference(id);
                 }
                 _ => {}
             }

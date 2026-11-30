@@ -1,0 +1,96 @@
+//! The observable Node cache owns the records used by native CJS loading.
+
+use super::*;
+
+pub(super) fn emit_cache(out: &mut String, observable: bool) {
+    out.push_str(
+        r#"dyn.global @cjs.cache
+func.func @cjs.cache.get() -> !dyn.value {
+    %slot = dyn.global_ref @cjs.cache
+    %old = dyn.load %slot
+    %exists = dyn.truthy %old
+    cf.cond_br %exists, ^done(%old : !dyn.value), ^create
+  ^create:
+    %cache = dyn.object.new
+    %key = dyn.string "__proto__"
+    %null = dyn.null
+    %defined = dyn.object.define %cache, %key, %null, 1
+    dyn.store %cache, %slot
+    cf.br ^done(%cache : !dyn.value)
+  ^done(%value: !dyn.value):
+    return %value : !dyn.value
+}
+"#,
+    );
+    if observable {
+        out.push_str(
+            r#"dyn.global @cjs.main
+func.func @cjs.require(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {
+    %module = dyn.capture %self, 0 : !dyn.value
+    %specifier = dyn.arg %args, %argc, 0
+    %key = dyn.string "require"
+    %method = dyn.object.get %module, %key
+    %failed = dyn.is_exception %method
+    cf.cond_br %failed, ^error, ^invoke
+  ^invoke:
+    %result = dyn.invoke %method, %module(%specifier) "mod.require"
+    return %result : !dyn.value
+  ^error:
+    return %method : !dyn.value
+}
+"#,
+        );
+    }
+}
+
+pub(super) fn emit_load(out: &mut String, id: usize, filename: &str) {
+    let filename = mlir_str(filename.as_bytes());
+    let _ = writeln!(
+        out,
+        r#"func.func @mod{id}.load() -> !dyn.value {{
+    %cache = func.call @cjs.cache.get() : () -> !dyn.value
+    %filename = dyn.string {filename}
+    %current = dyn.object.get %cache, %filename
+    %lookupFailed = dyn.is_exception %current
+    cf.cond_br %lookupFailed, ^return_error(%current : !dyn.value), ^check_cache
+  ^check_cache:
+    %undefined = dyn.undefined
+    %missing = dyn.binary seq %current, %undefined
+    %miss = dyn.truthy %missing
+    cf.cond_br %miss, ^open, ^exports(%current : !dyn.value)
+  ^open:
+    %wrapper = func.call @mod{id}.open() : () -> !dyn.value
+    %moduleKey = dyn.string "module"
+    %module = dyn.object.get %wrapper, %moduleKey
+    %cached = dyn.object.set %cache, %filename, %module, 1
+    %cacheFailed = dyn.is_exception %cached
+    cf.cond_br %cacheFailed, ^return_error(%cached : !dyn.value), ^evaluate
+  ^evaluate:
+    %key = dyn.string "exports"
+    %initial = dyn.object.get %wrapper, %key
+    %result = func.call @mod{id}.eval(%wrapper, %initial) : (!dyn.value, !dyn.value) -> !dyn.value
+    %failed = dyn.is_exception %result
+    cf.cond_br %failed, ^evict, ^finish
+  ^finish:
+    %loadedKey = dyn.string "loaded"
+    %yes = dyn.bool true
+    %updated = dyn.object.set %module, %loadedKey, %yes, 1
+    %updateFailed = dyn.is_exception %updated
+    cf.cond_br %updateFailed, ^evict, ^exports(%module : !dyn.value)
+  ^evict:
+    %thrown = dyn.take_exception
+    %deleted = dyn.object.delete %cache, %filename, 1
+    %deleteFailed = dyn.is_exception %deleted
+    cf.cond_br %deleteFailed, ^return_error(%deleted : !dyn.value), ^rethrow
+  ^rethrow:
+    dyn.raise %thrown
+    dyn.return_exception
+  ^return_error(%exception: !dyn.value):
+    return %exception : !dyn.value
+  ^exports(%record: !dyn.value):
+    %property = dyn.string "exports"
+    %value = dyn.object.get %record, %property
+    return %value : !dyn.value
+}}"#,
+    );
+}

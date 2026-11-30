@@ -26,6 +26,7 @@ pub(crate) mod c_exports;
 mod classes;
 mod closures;
 mod commonjs;
+mod commonjs_cache;
 mod direct_calls;
 mod direct_eval;
 mod disposal;
