@@ -97,6 +97,20 @@ runner records compiler and executable wall times, plus total runner wall
 time and build cache hits. `tsllvm build --time-phases` writes the compiler
 phase record to stderr, including when a compilation returns an error.
 
+On `main`, a daily or manually dispatched full run with no regressions
+and new passes opens or updates the pull request from
+`infra/test262-baseline`. The body shows the baseline count before and
+after the run and the directories with the most gains. The updater
+requires all 32 reports for the pinned Test262 revision and skips
+publication if `main` advanced during the run. To request a refresh, use
+`gh workflow run test262-exec.yml --ref main`.
+
+The updater uses the built-in Actions token and requires the repository
+setting that allows GitHub Actions to create pull requests. It dispatches
+`CI` on the proposed commit, and CI publishes its `ci-ok` result as a
+commit status on the PR head. The baseline PR follows the usual review
+and merge process.
+
 Locally, pass test path prefixes to focus an execution run, or run the full
 suite with `--update-baseline` to record newly passing variants after checking
 all existing entries in `conformance/test262-exec.txt`. Local builds and

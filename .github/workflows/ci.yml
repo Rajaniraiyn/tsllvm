@@ -266,3 +266,23 @@ jobs:
           for r in $RESULTS; do
             case "$r" in success|skipped) ;; *) exit 1 ;; esac
           done
+
+  # Dispatch runs attach job checks to their own suite. Mirror the result as a
+  # commit status so GitHub evaluates it for the bot's pull request.
+  baseline-status:
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/infra/test262-baseline' }}
+    needs: ci-ok
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
+    steps:
+      - name: Report ci-ok for the baseline PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RESULT: ${{ needs.ci-ok.result }}
+        run: |
+          state=failure
+          if [[ "$CI_RESULT" == success ]]; then state=success; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f context=ci-ok -f state="$state" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
