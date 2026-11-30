@@ -965,6 +965,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn write_named_binding(&mut self, sym: SymbolId, id: &IdentifierReference<'_>, value: &str) {
+        if !self.strict() && self.borrowed_self_name(sym) {
+            return;
+        }
         if self.binding_may_have_tdz(sym) {
             let cur = self.load_binding(sym);
             self.check_init(

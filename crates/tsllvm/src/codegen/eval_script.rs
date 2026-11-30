@@ -487,19 +487,12 @@ impl FnGen<'_, '_, '_> {
         })?;
 
         let symbol = &module.fns[0].symbol;
-        let (operands, types) = module
-            .eval_entry
-            .as_ref()
-            .unwrap()
-            .direct
-            .as_ref()
-            .map_or_else(
-                || (vec![], vec![]),
-                |direct| direct.operands(&module.fns[0], self),
-            );
-        if let Some(direct) = module.eval_entry.as_ref().unwrap().direct.as_ref() {
-            direct.connect_bindings(module.function_base, self);
-        }
+        let (operands, types) =
+            if let Some(direct) = module.eval_entry.as_ref().unwrap().direct.as_ref() {
+                direct.operands(&module.fns[0], self, module.function_base, site)?
+            } else {
+                (vec![], vec![])
+            };
         let value = self.op(format!(
             "func.call @{symbol}({}) : ({}) -> !dyn.value",
             operands.join(", "),

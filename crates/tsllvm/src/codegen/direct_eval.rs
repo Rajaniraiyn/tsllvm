@@ -1,6 +1,6 @@
 //! The caller's environment and execution context for a direct eval.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::{node::NodeId, scope::ScopeId, symbol::SymbolFlags};
@@ -68,6 +68,9 @@ impl DirectSite {
             for (name, &symbol) in scoping.get_bindings(current) {
                 let name = name.as_str();
                 let flags = scoping.symbol_flags(symbol);
+                if !flags.intersects(SymbolFlags::Value | SymbolFlags::Import) {
+                    continue;
+                }
                 if within_var_scope
                     && (current != variable_scope || flags.is_block_scoped() || flags.is_class())
                 {
@@ -113,6 +116,9 @@ impl DirectSite {
             CallerBinding::Symbol(symbol) => {
                 symbol.index() < scoping.symbols_len()
                     && scoping.symbol_scope_id(symbol) == self.variable_scope
+                    && !scoping
+                        .symbol_flags(symbol)
+                        .contains(SymbolFlags::FunctionExpression)
             }
             CallerBinding::Arguments => self.variable_scope == self.function_scope,
         })
@@ -239,6 +245,7 @@ pub(super) struct DirectEntry {
     pub(super) private_brands: HashMap<String, SymbolId>,
     pub(super) conditional: HashMap<SymbolId, ConditionalBinding>,
     pub(super) declarations: Vec<SymbolId>,
+    pub(super) self_names: HashSet<SymbolId>,
 }
 
 pub(super) struct ConditionalBinding {
@@ -294,9 +301,21 @@ impl DirectEntry {
                 SymbolFlags::BlockScopedVariable | SymbolFlags::ConstVariable
             }
             Some(Binding::SelfName { .. }) => {
-                return unsupported(span, "a named function's self binding in direct eval");
+                SymbolFlags::BlockScopedVariable | SymbolFlags::ConstVariable
             }
-            None => return unsupported(span, "an imported binding in direct eval"),
+            None if g
+                .m
+                .linked
+                .is_some_and(|linked| linked.imports.contains_key(&symbol)) =>
+            {
+                SymbolFlags::BlockScopedVariable | SymbolFlags::ConstVariable
+            }
+            None => {
+                return unsupported(
+                    span,
+                    "a caller binding without native storage in direct eval",
+                );
+            }
         })
     }
 
@@ -358,16 +377,42 @@ impl DirectEntry {
         &self,
         info: &FnInfo<'_>,
         g: &mut FnGen<'_, '_, '_>,
-    ) -> (Vec<String>, Vec<&'static str>) {
+        body: usize,
+        span: Span,
+    ) -> Result<(Vec<String>, Vec<&'static str>)> {
+        use crate::modules::Binding as LinkedBinding;
+
         let mut values = Vec::new();
-        for source in &self.sources {
-            let slot = match *source {
-                CallerBinding::Symbol(sym) => g.slot(sym),
-                CallerBinding::Arguments => {
-                    g.arguments.clone().expect("direct eval arguments cell")
+        for (&symbol, &source) in self.bindings.iter().zip(&self.sources) {
+            let (slot, outside) = match source {
+                CallerBinding::Symbol(sym) => {
+                    if let Some(import) = g.m.linked.and_then(|linked| linked.imports.get(&sym)) {
+                        match import {
+                            LinkedBinding::Slot { name, .. } => (
+                                g.op(format!("dyn.global_ref @{name}")),
+                                Flow::Global(name.clone()),
+                            ),
+                            import => {
+                                let value = g.read_module_binding(import, span)?;
+                                (g.op(format!("dyn.cell {value}")), g.value_flow(&value))
+                            }
+                        }
+                    } else if matches!(g.m.bindings[&sym], Binding::SelfName { .. }) {
+                        let value = g.load_binding(sym);
+                        (g.op(format!("dyn.cell {value}")), g.binding_flow(sym))
+                    } else {
+                        (g.slot(sym), g.binding_flow(sym))
+                    }
                 }
+                CallerBinding::Arguments => (
+                    g.arguments.clone().expect("direct eval arguments cell"),
+                    Flow::Arguments(g.arguments_owner()),
+                ),
             };
             values.push(slot);
+            let inside = Flow::Binding(body, symbol);
+            g.flow.connect(outside.clone(), inside.clone());
+            g.flow.connect(inside, outside);
         }
         let mut types = vec!["!dyn.ref"; values.len()];
         for (used, param, ty) in self.context_parameters(info) {
@@ -383,7 +428,7 @@ impl DirectEntry {
                 types.push(ty);
             }
         }
-        (values, types)
+        Ok((values, types))
     }
 
     pub(super) fn prepare(
@@ -401,6 +446,7 @@ impl DirectEntry {
             private_brands: HashMap::new(),
             conditional: HashMap::new(),
             declarations: Vec::new(),
+            self_names: HashSet::new(),
         };
         let root = scoping.root_scope_id();
         for name in private_names.values() {
@@ -503,22 +549,27 @@ impl DirectEntry {
                 scoping.add_resolved_reference(symbol, reference);
             }
         }
+        for (&symbol, &source) in entry.bindings.iter().zip(&entry.sources) {
+            if let CallerBinding::Symbol(source) = source
+                && (g.m.closures.self_names.contains_key(&source) || g.borrowed_self_name(source))
+            {
+                entry.self_names.insert(symbol);
+            }
+        }
         Ok(Some(entry))
     }
 
     pub(super) fn prepare_module(&self, module: &mut Module<'_, '_>) {
         module.fns[0].class.derived = self.derived;
     }
+}
 
-    pub(super) fn connect_bindings(&self, body: usize, compiler: &mut FnGen<'_, '_, '_>) {
-        for (&symbol, &source) in self.bindings.iter().zip(&self.sources) {
-            let outside = match source {
-                CallerBinding::Symbol(symbol) => compiler.binding_flow(symbol),
-                CallerBinding::Arguments => Flow::Arguments(compiler.arguments_owner()),
-            };
-            let inside = Flow::Binding(body, symbol);
-            compiler.flow.connect(outside.clone(), inside.clone());
-            compiler.flow.connect(inside, outside);
-        }
+impl FnGen<'_, '_, '_> {
+    pub(super) fn borrowed_self_name(&self, symbol: SymbolId) -> bool {
+        self.m
+            .eval_entry
+            .as_ref()
+            .and_then(|entry| entry.direct.as_ref())
+            .is_some_and(|entry| entry.self_names.contains(&symbol))
     }
 }
