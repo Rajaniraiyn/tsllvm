@@ -473,6 +473,8 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "FfiLowering.inc"
 #include "NativeStorageLowering.inc"
 #include "ObjectLowering.inc"
+
+#include "CommonJSLowering.inc"
 #include "StableOwnData.inc"
 
 #include "AsyncLowering.inc"
@@ -598,6 +600,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  BinaryFloat64AccessLowering<dyn::BinaryFloat64StoreOp>>(
         converter, ctx, rt);
     addObjectLowering(patterns, converter, ctx, rt);
+    addCommonJSLowering(patterns, converter, ctx, rt);
     patterns.add<StableOwnDataLowering>(converter, ctx, rt);
     addIteratorLowering(patterns, converter, ctx, rt);
     addDisposalLowering(patterns, converter, ctx, rt);

@@ -43,11 +43,31 @@ func.func @cjs.require(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.arg
     }
 }
 
-pub(super) fn emit_load(out: &mut String, id: usize, filename: &str) {
+pub(super) fn emit_load(out: &mut String, id: usize, filename: &str, observable: bool) {
     let filename = mlir_str(filename.as_bytes());
+    let parent = if id == 0 { "dyn.null" } else { "dyn.undefined" };
+    let cached = if observable {
+        "    %linked = dyn.cjs.child %parent, %current, 1
+    %linkFailed = dyn.is_exception %linked
+    cf.cond_br %linkFailed, ^return_error(%linked : !dyn.value), ^exports(%current : !dyn.value)"
+    } else {
+        "    cf.br ^exports(%current : !dyn.value)"
+    };
+    let cleanup = if observable {
+        "    %unlinked = dyn.cjs.child %parent, %module, 2
+    %unlinkFailed = dyn.is_exception %unlinked
+    cf.cond_br %unlinkFailed, ^return_error(%unlinked : !dyn.value), ^rethrow"
+    } else {
+        "    cf.br ^rethrow"
+    };
     let _ = writeln!(
         out,
         r#"func.func @mod{id}.load() -> !dyn.value {{
+    %parent = {parent}
+    %result = func.call @mod{id}.load_from(%parent) : (!dyn.value) -> !dyn.value
+    return %result : !dyn.value
+}}
+func.func @mod{id}.load_from(%parent: !dyn.value) -> !dyn.value {{
     %cache = func.call @cjs.cache.get() : () -> !dyn.value
     %filename = dyn.string {filename}
     %current = dyn.object.get %cache, %filename
@@ -57,9 +77,14 @@ pub(super) fn emit_load(out: &mut String, id: usize, filename: &str) {
     %undefined = dyn.undefined
     %missing = dyn.binary seq %current, %undefined
     %miss = dyn.truthy %missing
-    cf.cond_br %miss, ^open, ^exports(%current : !dyn.value)
+    cf.cond_br %miss, ^open, ^cached
+  ^cached:
+{cached}
   ^open:
-    %wrapper = func.call @mod{id}.open() : () -> !dyn.value
+    %wrapper = func.call @mod{id}.open(%parent) : (!dyn.value) -> !dyn.value
+    %openFailed = dyn.is_exception %wrapper
+    cf.cond_br %openFailed, ^return_error(%wrapper : !dyn.value), ^publish
+  ^publish:
     %moduleKey = dyn.string "module"
     %module = dyn.object.get %wrapper, %moduleKey
     %cached = dyn.object.set %cache, %filename, %module, 1
@@ -81,7 +106,9 @@ pub(super) fn emit_load(out: &mut String, id: usize, filename: &str) {
     %thrown = dyn.take_exception
     %deleted = dyn.object.delete %cache, %filename, 1
     %deleteFailed = dyn.is_exception %deleted
-    cf.cond_br %deleteFailed, ^return_error(%deleted : !dyn.value), ^rethrow
+    cf.cond_br %deleteFailed, ^return_error(%deleted : !dyn.value), ^cleanup
+  ^cleanup:
+{cleanup}
   ^rethrow:
     dyn.raise %thrown
     dyn.return_exception

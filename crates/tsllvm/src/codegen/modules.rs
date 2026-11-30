@@ -292,7 +292,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let Some(target) = linked.graph.require_target(linked.id, c.span) else {
             return Ok(None);
         };
-        self.require_value(target, c.span, need_value).map(Some)
+        self.require_value(target, c.span, need_value, None)
+            .map(Some)
     }
 
     pub(super) fn require_value(
@@ -300,9 +301,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         target: ModuleId,
         span: Span,
         need_value: bool,
+        parent: Option<&str>,
     ) -> Result<String> {
         let linked = self.m.linked.expect("linked require");
-        let loaded = self.load_required_module(target);
+        let loaded = self.load_required_module(target, parent);
         if !need_value {
             return Ok(self.undefined());
         }
@@ -320,12 +322,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         self.read_module_binding(&binding, span)
     }
 
-    fn load_required_module(&mut self, target: ModuleId) -> Option<String> {
+    fn load_required_module(&mut self, target: ModuleId, parent: Option<&str>) -> Option<String> {
         let linked = self.m.linked.expect("linked require");
         if linked.graph.builtin(target) {
             return None;
         }
-        let result = self.op(format!("func.call @mod{target}.load() : () -> !dyn.value"));
+        let result = self.op(
+            if let Some(parent) = parent.filter(|_| linked.graph.is_commonjs(target)) {
+                format!("func.call @mod{target}.load_from({parent}) : (!dyn.value) -> !dyn.value")
+            } else {
+                format!("func.call @mod{target}.load() : () -> !dyn.value")
+            },
+        );
         self.check_module_exception(&result, target);
         Some(result)
     }
@@ -544,7 +552,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 binding,
                 LinkedBinding::Namespace(_) | LinkedBinding::RequireNamespace(_)
             ) {
-                self.load_required_module(target);
+                self.load_required_module(target, None);
                 if property == "__esModule" && matches!(binding, LinkedBinding::RequireNamespace(_))
                 {
                     return Ok(Some(self.bounded("dyn.bool true".into(), 4)));

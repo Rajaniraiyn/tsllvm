@@ -42,6 +42,7 @@ func.func @cjs.prototype.get() -> !dyn.value {
     %require = dyn.closure @cjs.module.require, "", "function () { [native code] }", 1, true () : () -> !dyn.value
     %key = dyn.string "require"
     %defined = dyn.object.define %prototype, %key, %require, 0
+    %with_parent = dyn.cjs.install_parent %prototype
     dyn.store %prototype, %slot
     cf.br ^done(%prototype : !dyn.value)
   ^done(%value: !dyn.value):
@@ -73,7 +74,7 @@ func.func @cjs.module.require(%self: !dyn.value, %receiver: !dyn.value, %args: !
     %known{id} = dyn.truthy %matches{id}
     cf.cond_br %known{id}, ^require{id}, ^next{id}
   ^require{id}:
-    %value{id} = func.call @mod{id}.require(%specifier) : (!dyn.value) -> !dyn.value
+    %value{id} = func.call @mod{id}.require(%receiver, %specifier) : (!dyn.value, !dyn.value) -> !dyn.value
     return %value{id} : !dyn.value
   ^next{id}:"
         );
@@ -128,6 +129,20 @@ impl Module<'_, '_> {
         let file = open.string(filename.as_bytes());
         if observable {
             open.define_commonjs_metadata(id, &module, &file, &dir);
+        }
+        open.define_data(&module, "exports", &exports);
+        if observable {
+            open.checked_object_op(format!("dyn.cjs.child %parent, {module}, 0"));
+        }
+        open.define_data(&module, "filename", &file);
+        let unloaded = open.op("dyn.bool false".into());
+        open.define_data(&module, "loaded", &unloaded);
+        if observable {
+            let children = open.op("dyn.array.new".into());
+            open.define_data(&module, "children", &children);
+            let paths = open.commonjs_paths(dirname);
+            open.define_data(&module, "paths", &paths);
+
             let source = mlir_str(b"function require(path) {\n    return mod.require(path);\n  }");
             let require = open.op(format!(
                 "dyn.closure @cjs.require, \"require\", {source}, 1, true ({module}) : (!dyn.value) -> !dyn.value"
@@ -143,22 +158,19 @@ impl Module<'_, '_> {
             open.define_data(&require, "cache", &cache);
             open.define_data(&wrapper, "require", &require);
         }
-        open.define_data(&module, "exports", &exports);
-        open.define_data(&module, "filename", &file);
-        let unloaded = open.op("dyn.bool false".into());
-        open.define_data(&module, "loaded", &unloaded);
         open.define_data(&wrapper, "module", &module);
         open.define_data(&wrapper, "exports", &exports);
         open.define_data(&wrapper, "__filename", &file);
         open.define_data(&wrapper, "__dirname", &dir);
         open.term(format!("return {wrapper} : !dyn.value"));
+        open.emit_exception_exit();
         let _ = writeln!(
             out,
-            "func.func @mod{id}.open() -> !dyn.value {{\n{}}}",
+            "func.func @mod{id}.open(%parent: !dyn.value) -> !dyn.value {{\n{}}}",
             open.body
         );
 
-        commonjs_cache::emit_load(out, id, filename);
+        commonjs_cache::emit_load(out, id, filename, observable);
         if observable {
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
@@ -234,7 +246,7 @@ impl Module<'_, '_> {
             let same = require.truthy(&same);
             require.term(format!("cf.cond_br {same}, {known}, {next}"));
             require.start(&known);
-            let value = require.require_value(target, span, true)?;
+            let value = require.require_value(target, span, true, Some("%parent"))?;
             require.flow.connect(
                 require.value_flow(&value),
                 Flow::Global(format!("mod{id}.require.result")),
@@ -253,7 +265,7 @@ impl Module<'_, '_> {
         );
         let _ = writeln!(
             out,
-            "func.func @mod{id}.require(%specifier: !dyn.value) -> !dyn.value {{\n{}}}",
+            "func.func @mod{id}.require(%parent: !dyn.value, %specifier: !dyn.value) -> !dyn.value {{\n{}}}",
             require.body
         );
         Ok(())
@@ -261,6 +273,22 @@ impl Module<'_, '_> {
 }
 
 impl FnGen<'_, '_, '_> {
+    fn commonjs_paths(&mut self, dirname: &str) -> String {
+        let paths = self.op("dyn.array.new".into());
+        for directory in std::path::Path::new(dirname).ancestors() {
+            if directory
+                .file_name()
+                .is_some_and(|name| name == "node_modules")
+            {
+                continue;
+            }
+            let path = directory.join("node_modules");
+            let value = self.string(path.to_string_lossy().as_bytes());
+            self.op(format!("dyn.array.append {paths}, {value}"));
+        }
+        paths
+    }
+
     fn define_commonjs_metadata(&mut self, id: usize, module: &str, file: &str, dir: &str) {
         let module_id = if id == 0 {
             let main = self.op("dyn.global_ref @cjs.main".into());

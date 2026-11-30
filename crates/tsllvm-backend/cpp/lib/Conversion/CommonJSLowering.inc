@@ -1,0 +1,20 @@
+struct CommonJSChildLowering : RtPattern<dyn::CommonJSChildOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::CommonJSChildOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_cjs_child", rt.i64(),
+                             {adaptor.getParent(), adaptor.getChild(),
+                              rt.constI64(rw, loc, op.getMode())}));
+    return success();
+  }
+};
+
+static void addCommonJSLowering(RewritePatternSet &patterns,
+                                const TypeConverter &converter,
+                                MLIRContext *ctx, Runtime &rt) {
+  patterns.add<CommonJSChildLowering>(converter, ctx, rt);
+  patterns.add<ObjectLowering<dyn::CommonJSInstallParentOp>>(
+      converter, ctx, rt, "tsllvm_rt_cjs_install_parent");
+}
