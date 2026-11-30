@@ -926,19 +926,25 @@ RT_INLINE bool truthy(tsv v) {
   return v == TSV_TRUE || is_object(v) || is_symbol(v);
 }
 
-static RT_COLD int32_t to_int32_slow(double d) {
-  if (!isfinite(d))
+static RT_COLD __attribute__((const)) int32_t to_int32_slow(double d) {
+  uint64_t bits;
+  memcpy(&bits, &d, sizeof bits);
+  uint64_t magnitude = bits & INT64_MAX;
+  if (magnitude < UINT64_C(0x43e0000000000000))
+    return (int32_t)(uint32_t)(int64_t)d;
+  // At 2^84 the binary64 spacing reaches 2^32. Larger finite Numbers,
+  // infinities and NaN all convert to zero.
+  if (magnitude >= UINT64_C(0x4530000000000000))
     return 0;
-  double t = fmod(trunc(d), 4294967296.0);
-  if (t < 0)
-    t += 4294967296.0;
-  return (int32_t)(uint32_t)t;
+  unsigned shift = (unsigned)(magnitude >> 52) - (1023 + 52);
+  // The implicit leading bit is above the low word for all these inputs.
+  uint32_t low = (uint32_t)magnitude << shift;
+  return (int32_t)(bits >> 63 ? UINT32_C(0) - low : low);
 }
 
 RT_INLINE int32_t to_int32(double d) {
   if (d >= -2147483648.0 && d < 2147483648.0)
-    return (int32_t)d; // NaN fails both comparisons and falls through
-  // Covers unsigned values produced by >>> without a remainder operation.
+    return (int32_t)d;
   if (d >= 2147483648.0 && d < 4294967296.0)
     return (int32_t)(uint32_t)d;
   return to_int32_slow(d);
