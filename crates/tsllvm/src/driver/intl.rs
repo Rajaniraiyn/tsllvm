@@ -46,11 +46,21 @@ pub(super) fn link(
     {
         services.insert(0, "number");
     }
-    if services.is_empty() && !requirements.intl_locale {
+    if services.is_empty() && !requirements.intl_locale && !requirements.intl_locale_week {
         return Ok(());
     }
     if requirements.intl_locale {
         names.push("Intl.getCanonicalLocales / Intl.Locale");
+    }
+    if requirements.intl_locale_week {
+        names.push("Intl.Locale.prototype.getWeekInfo");
+        if !services.is_empty()
+            && !services
+                .iter()
+                .any(|service| matches!(*service, "number" | "date" | "display"))
+        {
+            services.push("locale-week");
+        }
     }
     let construct = names.join(", ");
     if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
@@ -113,8 +123,14 @@ pub(super) fn link(
                 .join("icudt78.o"),
         );
     } else {
+        let service = if requirements.intl_locale_week {
+            inputs.push(provider.join("lib/libicui18n.a"));
+            "locale-week"
+        } else {
+            "locale"
+        };
         inputs.push(provider.join("lib/libicuuc.a"));
-        inputs.push(provider.join("lib/locale/icudt78.o"));
+        inputs.push(provider.join("lib").join(service).join("icudt78.o"));
     }
     for input in inputs {
         if !input.is_file() {

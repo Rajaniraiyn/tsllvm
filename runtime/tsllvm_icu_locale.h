@@ -57,5 +57,6 @@ enum tsllvm_icu_locale_status tsllvm_icu_locale_property(const uint16_t *input,
 
 // Input is a canonical language tag. Returns an owned transformed tag.
 char *tsllvm_icu_locale_transform(const char *tag, int32_t maximize);
+int32_t tsllvm_icu_locale_text_direction(const char *tag);
 
 #endif

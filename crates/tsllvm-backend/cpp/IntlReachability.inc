@@ -86,6 +86,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_list_supports_locale", 8192},
       {"tsllvm_icu_list_at_locale", 8192},
       {"tsllvm_icu_list_parts_at_locale", 8192},
+      {"tsllvm_icu_locale_week", 16384},
   };
   unsigned requirements = 0;
   for (const auto &provider : providers)

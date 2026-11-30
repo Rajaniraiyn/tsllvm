@@ -660,7 +660,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(converter, ctx,
                                                                  rt);
     addRegExpLowering(patterns, converter, ctx, rt);
-    patterns.add<IntlLocaleConfigureLowering>(converter, ctx, rt);
+    patterns.add<IntlLocaleConfigureLowering, IntlLocaleInfoLowering>(converter,
+                                                                      ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

@@ -44,13 +44,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/intl-profiles/"{number,date,collator,combined} \
             "$provider/lib/locale"
           services=(number date collator "number,date" "number,collator" "date,collator" "number,date,collator")
-          for service in "${services[@]}" segmenter "${services[@]/%/,segmenter}" display; do
+          week_unions=("collator,locale-week" "segmenter,locale-week" "collator,segmenter,locale-week")
+          for service in "${services[@]}" segmenter "${services[@]/%/,segmenter}" display "${week_unions[@]}"; do
             for profile in en-US all; do
               mkdir -p "$provider/lib/$service/$profile"
               mise run intl:service-data -- "$provider/lib/$service/$profile/icudt78.o" "$profile" "$service"
             done
           done
           mise run intl:service-data -- "$provider/lib/locale/icudt78.o" all locale
+          mkdir -p "$provider/lib/locale-week"
+          mise run intl:service-data -- "$provider/lib/locale-week/icudt78.o" all locale-week
           mise run intl:check-provider -- "$provider"
           mise run intl:service-data -- "$RUNNER_TEMP/intl-profiles/number/icudt78.o" en-US,de-DE number
           mise run intl:check-provider -- "$provider" "$RUNNER_TEMP/intl-profiles/number/icudt78.o" en-US,de-DE

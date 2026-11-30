@@ -334,3 +334,15 @@ char *tsllvm_icu_locale_transform(const char *tag, int32_t maximize) {
   ulocale_close(source);
   return result;
 }
+
+int32_t tsllvm_icu_locale_text_direction(const char *tag) {
+  if (!tsllvm_icu_init())
+    return -1;
+  UErrorCode status = U_ZERO_ERROR;
+  ULocale *locale = ulocale_openForLanguageTag(tag, -1, &status);
+  int32_t result = U_SUCCESS(status) && locale
+                       ? uloc_isRightToLeft(ulocale_getBaseName(locale))
+                       : -1;
+  ulocale_close(locale);
+  return result;
+}

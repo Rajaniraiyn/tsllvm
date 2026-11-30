@@ -2,6 +2,46 @@
 use super::*;
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_locale_info_call(
+        &mut self,
+        call: &CallExpression<'_>,
+    ) -> Result<Option<String>> {
+        let Expression::StaticMemberExpression(method) = unwrap(&call.callee) else {
+            return Ok(None);
+        };
+        let attributes = match method.property.name.as_str() {
+            "getTextInfo" => "",
+            "getWeekInfo" => " {week}",
+            _ => return Ok(None),
+        };
+        let Expression::NewExpression(fresh) = unwrap(&method.object) else {
+            return Ok(None);
+        };
+        let Some(factory) = unwrap(&fresh.callee).as_member_expression() else {
+            return Ok(None);
+        };
+        let Some(("Locale", optional_factory)) = self.intl_named_member(factory) else {
+            return Ok(None);
+        };
+        if self.intl_lookup_observable()
+            || optional_factory
+            || method.optional
+            || call.optional
+            || iterators::has_spread(&fresh.arguments)
+            || iterators::has_spread(&call.arguments)
+        {
+            return unsupported(
+                call.span,
+                &format!("Intl.Locale.prototype.{}", method.property.name),
+            );
+        }
+        let locale = self.intl_locale_tag(&fresh.arguments, true)?;
+        self.call_arguments(&call.arguments)?;
+        Ok(Some(self.checked_object_op(format!(
+            "dyn.intl.locale_info {locale}{attributes}"
+        ))))
+    }
+
     pub(super) fn intl_locale_tag(
         &mut self,
         arguments: &[Argument<'_>],
