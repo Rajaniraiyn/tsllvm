@@ -182,6 +182,11 @@ present. The runtime observes HasProperty, Get and ToString in order and
 uses the common exception completion path. The provider converts one tag
 at a time and the runtime deduplicates canonical results.
 
+A read may also materialize the original `getCanonicalLocales` function
+when the graph proves the namespace lookup. It has ordinary function
+properties, one stable native callable per realm, and the same provider as
+the direct call. Static computed property reads share the same identity.
+
 An immediate `new Intl.Locale(tag).toString()` shares that provider and
 keeps the Locale constructor's distinct errors. The tag is converted and
 validated before any arguments to `toString` run. The result is the

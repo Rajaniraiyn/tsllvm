@@ -1644,6 +1644,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 if let Some(value) = self.linked_member(member)? {
                     return Ok(value);
                 }
+                if let Some(value) = self.intl_function_value(member)? {
+                    return Ok(value);
+                }
                 let reference = self.member_reference(member)?;
                 Ok(self.get_reference(&reference, member.span()))
             }

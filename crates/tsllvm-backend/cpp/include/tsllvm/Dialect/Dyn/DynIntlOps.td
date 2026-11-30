@@ -5,6 +5,12 @@ def Dyn_IntlCanonicalizeLocalesOp : Dyn_Op<"intl.canonicalize_locales"> {
   let assemblyFormat = "$locales attr-dict";
 }
 
+def Dyn_IntlCanonicalizerValueOp : Dyn_Op<"intl.canonicalizer_value"> {
+  let summary = "Read the realm's native Intl.getCanonicalLocales function";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
+
 def Dyn_IntlNumberEnUSOp : Dyn_Op<"intl.number_en_us"> {
   let summary = "Format a mathematical value with en-US NumberFormat settings";
   let arguments = (ins Dyn_ValueType:$value, OptionalAttr<StrAttr>:$skeleton);

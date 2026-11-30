@@ -15,6 +15,24 @@ struct IntlCanonicalizeLocalesLowering
   }
 };
 
+struct IntlCanonicalizerValueLowering
+    : RtPattern<dyn::IntlCanonicalizerValueOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlCanonicalizerValueOp op,
+                                OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    (void)adaptor;
+    auto locale = rt.declare(rw, "tsllvm_icu_locale_canonicalize", rt.i32(),
+                             {rt.ptr(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), locale);
+    rw.replaceOp(op,
+                 rt.call(rw, op.getLoc(), "tsllvm_rt_intl_canonicalizer_value",
+                         rt.i64(), {provider}));
+    return success();
+  }
+};
+
 struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
   using RtPattern::RtPattern;
 
