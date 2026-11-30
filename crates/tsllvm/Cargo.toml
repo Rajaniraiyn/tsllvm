@@ -23,11 +23,11 @@ backend = ["dep:tsllvm-backend", "dep:sha2"]
 
 [dependencies]
 tsllvm-backend = { path = "../tsllvm-backend", optional = true }
+tsllvm-regexp = { path = "../tsllvm-regexp" }
 oxc_allocator.workspace = true
 oxc_ast.workspace = true
 oxc_ast_visit = "0.160.0"
 oxc_parser.workspace = true
-oxc_regular_expression = "0.160.0"
 oxc_semantic.workspace = true
 oxc_span.workspace = true
 oxc_syntax = { workspace = true, features = ["to_js_string"] }

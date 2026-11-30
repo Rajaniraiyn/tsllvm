@@ -1200,7 +1200,6 @@ dependencies = [
  "oxc_ast",
  "oxc_ast_visit",
  "oxc_parser",
- "oxc_regular_expression",
  "oxc_resolver",
  "oxc_semantic",
  "oxc_span",
@@ -1209,6 +1208,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tsllvm-backend",
+ "tsllvm-regexp",
  "url",
 ]
 
@@ -1217,6 +1217,16 @@ name = "tsllvm-backend"
 version = "0.0.0"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "tsllvm-regexp"
+version = "0.0.0"
+dependencies = [
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_regular_expression",
+ "oxc_span",
 ]
 
 [[package]]

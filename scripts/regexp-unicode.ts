@@ -23,7 +23,7 @@ const archives = {
 };
 
 const temporary = mkdtempSync(join(tmpdir(), "tsllvm-unicode-"));
-const crate = new URL("../crates/tsllvm/src/codegen/regexp/", import.meta.url);
+const crate = new URL("../crates/tsllvm-regexp/src/", import.meta.url);
 
 async function fetchChecked(url: string, algorithm: string, digest: string) {
   const response = await fetch(url);

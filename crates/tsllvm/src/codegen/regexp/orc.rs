@@ -1,11 +1,11 @@
 //! C ABI for the optional native RegExp compiler shared library.
 #![allow(unsafe_code)]
 
-use super::compile::{ConstructorError, compile_pattern, wtf8};
 use oxc_ast::ast::RegExpFlags;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
+use tsllvm_regexp::{ConstructorError, compile_pattern, wtf8};
 
 struct Matcher {
     entry: usize,
@@ -64,7 +64,7 @@ unsafe extern "C" fn tsllvm_regexp_compile_v1(
     let Some(mask) = RegExpFlags::from_bits(flags) else {
         return error(out, b"invalid RegExp compiler flag bits".to_vec(), 2);
     };
-    let matcher = match compile_pattern(source, mask, &name) {
+    let matcher = match compile_pattern(source, mask) {
         Ok(matcher) => matcher,
         Err(ConstructorError::Syntax(message)) => return error(out, wtf8(&message), 1),
         Err(ConstructorError::Unsupported(error_value)) => {
@@ -72,12 +72,12 @@ unsafe extern "C" fn tsllvm_regexp_compile_v1(
         }
     };
     cache.next_id += 1;
-    let entry =
-        match unsafe { tsllvm_backend::regexp_jit::materialize(&matcher.function, &name, helpers) }
-        {
-            Ok(entry) => entry,
-            Err(message) => return error(out, message.into_bytes(), 2),
-        };
+    let function = super::mlir::render(matcher.graph, &name);
+    let entry = match unsafe { tsllvm_backend::regexp_jit::materialize(&function, &name, helpers) }
+    {
+        Ok(entry) => entry,
+        Err(message) => return error(out, message.into_bytes(), 2),
+    };
     let matcher = Matcher {
         entry,
         names: matcher.names,
