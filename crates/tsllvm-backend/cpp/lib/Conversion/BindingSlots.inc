@@ -44,29 +44,30 @@ public:
     }
 
     module.walk([&](Block *block) {
-      llvm::DenseMap<const Slot *, Value> latest;
+      llvm::SmallDenseMap<const Slot *, Value, 4> locals, globals;
+      auto latest = [&](const Slot *slot) -> auto & {
+        return slot->owner == Slot::Owner::Global ? globals : locals;
+      };
       for (Operation &op : *block) {
         if (auto load = dyn_cast<dyn::LoadOp>(op)) {
           if (auto *slot = lookup(load.getRef()); slot && !slot->opaque)
-            if (auto value = latest.lookup(slot))
+            if (auto value = latest(slot).lookup(slot))
               reaching.try_emplace(load, value);
           continue;
         }
         if (auto store = dyn_cast<dyn::StoreOp>(op)) {
           if (auto *slot = lookup(store.getRef()))
-            latest[slot] = store.getValue();
+            latest(slot)[slot] = store.getValue();
           continue;
         }
         if (auto cell = dyn_cast<dyn::CellOp>(op)) {
-          latest[lookup(cell.getRef())] = cell.getInitial();
+          locals[lookup(cell.getRef())] = cell.getInitial();
           continue;
         }
         // Even without a first-class address, a global can be reassigned by
         // a synchronous callback. Private activation storage cannot.
         if (!isMemoryEffectFree(&op))
-          llvm::erase_if(latest, [](const auto &entry) {
-            return entry.first->owner == Slot::Owner::Global;
-          });
+          globals.clear();
       }
     });
   }
