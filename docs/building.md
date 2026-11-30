@@ -28,6 +28,10 @@ library directory. The matching LLVM/MLIR libraries must also be in the
 loader's search path on the deployment host. Static Linux builds and
 foreign targets support AOT RegExp matchers.
 
+`mise run test:native` builds the compiler and stages `libtsllvm.so` before
+running the workspace tests. For a filtered Cargo driver test that executes
+computed RegExp calls, run `mise run build` first to stage the library.
+
 ## Setup
 
 ```sh

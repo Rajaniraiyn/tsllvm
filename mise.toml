@@ -58,6 +58,7 @@ run = "mise run test:filecheck"
 
 [tasks."test:native"]
 description = "Workspace tests using the optimized CI compiler"
+depends = ["build"] # Stage libtsllvm.so beside the compiler for the RegExp loader.
 run = "cargo test --workspace --profile ci --locked"
 
 [tasks."test:filecheck"]
