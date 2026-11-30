@@ -1276,6 +1276,9 @@ static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
 
 #ifndef TSLLVM_CONSOLE_COMPILER
 RT_NORETURN void tsllvm_rt_report_exception(void);
+RT_NORETURN void tsllvm_rt_report_esm_exception(void);
+static RT_NORETURN void report_microtask_exception(void);
+void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 // clang-format off
 #include "tsllvm_dispatch.c"
 #include "tsllvm_promises.c"

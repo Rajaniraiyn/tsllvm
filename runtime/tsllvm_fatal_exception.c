@@ -28,7 +28,9 @@ static RT_NORETURN RT_COLD void report_exception_value(tsv value) {
   _Exit(1);
 }
 
-static RT_NORETURN RT_COLD void report_primitive(tsv value) {
+static RT_NORETURN RT_COLD void report_primitive(tsv value, const char *excerpt,
+                                                 size_t length) {
+  tsllvm_rt_console_write(STDERR_FILENO, excerpt, length);
   CONSOLE_LINE(line);
   // Node's fatal conversion of a Symbol leaves the message empty.
   if (!is_symbol(value))
@@ -48,8 +50,7 @@ RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
     // Excerpt length is little-endian, followed by raw UTF-8 bytes.
     uint32_t length = (uint32_t)site[0] | ((uint32_t)site[1] << 8) |
                       ((uint32_t)site[2] << 16) | ((uint32_t)site[3] << 24);
-    tsllvm_rt_console_write(STDERR_FILENO, (const char *)site + 4, length);
-    report_primitive(value);
+    report_primitive(value, (const char *)site + 4, length);
   }
   report_exception_value(value);
 }
@@ -65,6 +66,13 @@ RT_NORETURN RT_COLD void tsllvm_rt_report_esm_exception(void) {
   static const char excerpt[] = "\nnode:internal/modules/run_main:111\n"
                                 "    triggerUncaughtException(\n"
                                 "    ^\n";
-  tsllvm_rt_console_write(STDERR_FILENO, excerpt, sizeof(excerpt) - 1);
-  report_primitive(value);
+  report_primitive(value, excerpt, sizeof(excerpt) - 1);
+}
+
+static RT_NORETURN RT_COLD void report_microtask_exception(void) {
+  tsv value = tsllvm_rt_take_exception();
+  if (is_object(value))
+    report_exception_value(value);
+  static const char excerpt[] = "\n<anonymous_script>:0\n\n";
+  report_primitive(value, excerpt, sizeof(excerpt) - 1);
 }

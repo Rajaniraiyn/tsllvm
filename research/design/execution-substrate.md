@@ -137,7 +137,10 @@ throw statement. A catch discards its provenance. A finally that resumes a
 throw preserves it in an ordinary native completion slot across any nested
 work. The slot holds the address of a discardable, read-only excerpt record
 and allocates no frame snapshot. Primitive ESM startup exceptions acquire
-their fatal location at Node's loader rethrow boundary.
+their fatal location at Node's loader rethrow boundary, including when
+evaluation suspends. Timer and tick callbacks retain the source location
+of the throw. A primitive escaping a queued microtask follows Node's
+anonymous callback location.
 
 ### Liveness and workers
 

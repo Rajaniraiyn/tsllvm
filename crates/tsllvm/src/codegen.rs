@@ -128,7 +128,8 @@ pub(crate) fn emit_module_with_hints<'a>(
     module.hints = hints;
     module.test262_host = test262_host;
     module.test262_script_globals = test262_host && module.uses_test262_eval(program);
-    module.throw_sites = commonjs_path.map(throw_sites::ThrowSites::new);
+    module.throw_sites =
+        commonjs_path.map(|path| throw_sites::ThrowSites::new(path.display().to_string()));
     module.emit(program)
 }
 

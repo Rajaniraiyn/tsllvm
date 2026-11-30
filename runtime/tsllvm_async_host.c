@@ -228,7 +228,19 @@ static RT_NORETURN void fatal_rejection(tsv error) {
   _Exit(1);
 }
 
-static void dispatch_uncaught(tsv error, bool rejection, bool synthetic) {
+typedef enum {
+  UNCAUGHT_CALLBACK,
+  UNCAUGHT_MICROTASK,
+  UNCAUGHT_REJECTION,
+  UNCAUGHT_SYNTHETIC_REJECTION,
+  UNCAUGHT_MODULE,
+} tsuncaught_kind;
+
+static void dispatch_uncaught(tsv error, const uint8_t *site,
+                              tsuncaught_kind kind) {
+  bool rejection = kind == UNCAUGHT_REJECTION ||
+                   kind == UNCAUGHT_SYNTHETIC_REJECTION ||
+                   kind == UNCAUGHT_MODULE;
   tsv args[] = {error, from_str(ascii(rejection ? "unhandledRejection"
                                                 : "uncaughtException"))};
   tsv result = host_emit("uncaughtExceptionMonitor", args, 2);
@@ -237,15 +249,21 @@ static void dispatch_uncaught(tsv error, bool rejection, bool synthetic) {
   if (result == TSV_EXCEPTION)
     tsllvm_rt_report_exception();
   if (result == TSV_FALSE) {
-    if (synthetic)
+    if (kind == UNCAUGHT_SYNTHETIC_REJECTION)
       fatal_rejection(error);
-    tsllvm_rt_raise(error);
+    tsllvm_rt_raise_at(error, site);
+    if (kind == UNCAUGHT_MODULE)
+      tsllvm_rt_report_esm_exception();
+    if (kind == UNCAUGHT_MICROTASK)
+      report_microtask_exception();
     tsllvm_rt_report_exception();
   }
 }
 
-static void host_uncaught(tsv error, bool rejection) {
-  dispatch_uncaught(error, rejection, false);
+static void host_uncaught(tsuncaught_kind kind) {
+  const uint8_t *site = pending_throw_site;
+  tsv error = tsllvm_rt_take_exception();
+  dispatch_uncaught(error, site, kind);
 }
 
 typedef struct {
@@ -255,13 +273,19 @@ typedef struct {
   tsv args[];
 } tscallback_job;
 
-static void run_callback_job(tsjob *job) {
+static void run_callback_job(tsjob *job, tsuncaught_kind kind) {
   tscallback_job *callback = (tscallback_job *)job;
   tsv result = call_js(callback->callback, TSV_UNDEFINED, callback->args,
                        callback->count);
   free(callback);
   if (result == TSV_EXCEPTION)
-    host_uncaught(tsllvm_rt_take_exception(), false);
+    host_uncaught(kind);
+}
+
+static void run_tick(tsjob *job) { run_callback_job(job, UNCAUGHT_CALLBACK); }
+
+static void run_queued_microtask(tsjob *job) {
+  run_callback_job(job, UNCAUGHT_MICROTASK);
 }
 
 static void enqueue_callback(tsjobs *queue, tsv fn, const tsv *args,
@@ -269,7 +293,9 @@ static void enqueue_callback(tsjobs *queue, tsv fn, const tsv *args,
   tscallback_job *callback =
       xrealloc(NULL, sizeof *callback + count * sizeof(tsv));
   *callback = (tscallback_job){
-      .job.run = run_callback_job, .callback = fn, .count = count};
+      .job.run = queue == &microtasks ? run_queued_microtask : run_tick,
+      .callback = fn,
+      .count = count};
   if (count)
     memcpy(callback->args, args, count * sizeof(tsv));
   enqueue_job(queue, &callback->job);
@@ -302,7 +328,7 @@ static void run_warning(tsjob *entry) {
   tsv result = host_emit("warning", &job->warning, 1);
   free(job);
   if (result == TSV_EXCEPTION)
-    host_uncaught(tsllvm_rt_take_exception(), false);
+    host_uncaught(UNCAUGHT_CALLBACK);
 }
 
 static void enqueue_warning(const char *name, tsstr *message) {
@@ -414,7 +440,7 @@ static bool process_rejections(void) {
     tsv promise = boxed_object(entry->promise);
     tsv result = host_emit("rejectionHandled", &promise, 1);
     if (result == TSV_EXCEPTION)
-      host_uncaught(tsllvm_rt_take_exception(), false);
+      host_uncaught(UNCAUGHT_CALLBACK);
     if (result == TSV_FALSE) {
       char message[128];
       snprintf(
@@ -437,11 +463,12 @@ static bool process_rejections(void) {
       tsv args[] = {promise->value, boxed_object(promise)};
       tsv result = host_emit("unhandledRejection", args, 2);
       if (result == TSV_EXCEPTION)
-        host_uncaught(tsllvm_rt_take_exception(), false);
+        host_uncaught(UNCAUGHT_CALLBACK);
       else if (result == TSV_FALSE) {
         bool synthetic = !is_error(args[0]);
-        dispatch_uncaught(synthetic ? rejection_error(args[0]) : args[0], true,
-                          synthetic);
+        dispatch_uncaught(synthetic ? rejection_error(args[0]) : args[0], NULL,
+                          synthetic ? UNCAUGHT_SYNTHETIC_REJECTION
+                                    : UNCAUGHT_REJECTION);
       }
       delivered = true;
     }
@@ -467,7 +494,7 @@ static void checkpoint(bool batch) {
 static void module_entry_delivery(void *target, bool rejected, tsv value) {
   (void)target;
   if (rejected)
-    host_uncaught(value, true);
+    dispatch_uncaught(value, NULL, UNCAUGHT_MODULE);
 }
 
 void tsllvm_rt_module_entry(uint64_t id) {
@@ -484,7 +511,7 @@ void tsllvm_rt_async_drain(uint64_t module_entry) {
   for (;;) {
     tsv status = from_d(host_exit_code);
     if (host_emit("beforeExit", &status, 1) == TSV_EXCEPTION)
-      host_uncaught(tsllvm_rt_take_exception(), false);
+      host_uncaught(UNCAUGHT_CALLBACK);
     checkpoint(false);
     if (!timer_refs)
       break;
@@ -499,7 +526,7 @@ void tsllvm_rt_async_drain(uint64_t module_entry) {
   host_exiting = true;
   tsv status = from_d(host_exit_code);
   if (host_emit("exit", &status, 1) == TSV_EXCEPTION)
-    host_uncaught(tsllvm_rt_take_exception(), false);
+    host_uncaught(UNCAUGHT_CALLBACK);
   checkpoint(false);
   if (host_exit_code)
     exit(host_exit_code);
