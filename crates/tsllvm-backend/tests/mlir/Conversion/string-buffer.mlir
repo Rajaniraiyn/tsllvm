@@ -3,7 +3,7 @@
 
 // CHECK-LABEL: llvm.func @first
 func.func @first() -> !dyn.value {
-  // CHECK: %[[CACHE1:.*]] = llvm.mlir.addressof @[[CACHE:tsjs.cache.[0-9]+]]
+  // CHECK: %[[CACHE1:.*]] = llvm.mlir.addressof @[[CACHE:tsjs\.literal\.raw\.[0-9]+]]
   // CHECK: %[[TEXT1:.*]] = llvm.mlir.addressof @[[TEXT:tsjs.str.[0-9]+]]
   // CHECK: llvm.call @tsllvm_rt_string_lit(%[[CACHE1]], %[[TEXT1]],
   %s = dyn.string "same"
