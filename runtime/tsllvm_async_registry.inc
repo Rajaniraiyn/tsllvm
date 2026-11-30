@@ -29,15 +29,14 @@ void tsllvm_rt_async_install(void) {
 #define ASYNC_FUNCTION(name, arity, entry)                                     \
   define(as_object(global), ascii(#name), native(entry, #name, arity),         \
          DATA_PROPERTY);
-#define TIMER_FUNCTION(name, arity, entry)                                    \
+#define TIMER_FUNCTION(name, arity, entry)                                     \
   original_##name = native(entry, #name, arity);                               \
   define(as_object(global), ascii(#name), original_##name, DATA_PROPERTY);
 #define HOST_EXPORT(owner, name, arity, entry)                                 \
-  define(as_object(owner), ascii(#name), native(entry, #name, arity),           \
+  define(as_object(owner), ascii(#name), native(entry, #name, arity),          \
          DATA_PROPERTY);
 #define HOST_METHOD(owner, name, arity, entry)                                 \
-  define(as_object(owner), ascii(#name), native(entry, #name, arity),          \
-         WRITABLE | CONFIGURABLE);
+  install_builtin_method(owner, #name, entry, arity);
 #define HOST_SYMBOL_METHOD(owner, name, arity, entry)                          \
   define(as_object(owner), well_known_##name(),                                \
          native(entry, "[Symbol." #name "]", arity), WRITABLE | CONFIGURABLE);
@@ -70,7 +69,7 @@ void tsllvm_rt_async_install(void) {
 // global properties are independent after initialization.
 static tsv load_node_timers(void) {
   tsv object = tsllvm_rt_object_new();
-#define TIMER_FUNCTION(name, arity, entry)                                    \
+#define TIMER_FUNCTION(name, arity, entry)                                     \
   define(as_object(object), ascii(#name), original_##name, DATA_PROPERTY);
 #include "tsllvm_intrinsics.def"
 #undef TIMER_FUNCTION

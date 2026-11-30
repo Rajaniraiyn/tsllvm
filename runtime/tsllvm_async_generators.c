@@ -143,18 +143,14 @@ static tsv request_async_generator(tsv receiver, unsigned kind, tsv value) {
   return boxed_object(result);
 }
 
-PROMISE_NATIVE(async_generator_next) {
-  return request_async_generator(receiver, RESUME_NEXT,
-                                 tsllvm_rt_arg(args, count, 0));
-}
-PROMISE_NATIVE(async_generator_return) {
-  return request_async_generator(receiver, RESUME_RETURN,
-                                 tsllvm_rt_arg(args, count, 0));
-}
-PROMISE_NATIVE(async_generator_throw) {
-  return request_async_generator(receiver, RESUME_THROW,
-                                 tsllvm_rt_arg(args, count, 0));
-}
+#define GENERATOR_RESUME_METHOD(name, kind, arity, key)                        \
+  PROMISE_NATIVE(async_generator_##name) {                                     \
+    return request_async_generator(receiver, kind,                             \
+                                   tsllvm_rt_arg(args, count, 0));             \
+  }
+#include "tsllvm_intrinsics.def"
+#undef GENERATOR_RESUME_METHOD
+
 static void init_async_generator(void) {
   if (async_generator_prototype)
     return;
@@ -175,12 +171,8 @@ static void init_async_generator(void) {
          async_generator_function_prototype, CONFIGURABLE);
   define(as_object(async_generator_prototype), well_known_toStringTag(),
          from_str(ascii("AsyncGenerator")), CONFIGURABLE);
-  define(as_object(async_generator_prototype), key_next(),
-         native(async_generator_next, "next", 1), WRITABLE | CONFIGURABLE);
-  define(as_object(async_generator_prototype), key_return(),
-         native(async_generator_return, "return", 1), WRITABLE | CONFIGURABLE);
-  define(as_object(async_generator_prototype), ascii("throw"),
-         native(async_generator_throw, "throw", 1), WRITABLE | CONFIGURABLE);
+  install_generator_methods(async_generator_prototype, async_generator_next,
+                            async_generator_return, async_generator_throw);
 }
 
 tsv tsllvm_rt_async_generator_function(tsv function) {

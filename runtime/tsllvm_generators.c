@@ -67,17 +67,25 @@ static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
   return frame->forwarded_result ? result : iterator_result(result, false);
 }
 
-#define GENERATOR_METHOD(name, kind)                                           \
+#define GENERATOR_RESUME_METHOD(name, kind, arity, key)                        \
   static tsv generator_##name(tsv self __attribute__((unused)), tsv receiver,  \
                               const tsv *args, uint64_t count,                 \
                               tsv new_target __attribute__((unused))) {        \
     return generator_resume(receiver, args, count, kind);                      \
   }
 
-GENERATOR_METHOD(next, RESUME_NEXT)
-GENERATOR_METHOD(return, RESUME_RETURN)
-GENERATOR_METHOD(throw, RESUME_THROW)
-#undef GENERATOR_METHOD
+#include "tsllvm_intrinsics.def"
+#undef GENERATOR_RESUME_METHOD
+
+static RT_COLD void install_generator_methods(tsv prototype, tscode code_next,
+                                              tscode code_return,
+                                              tscode code_throw) {
+#define GENERATOR_RESUME_METHOD(name, kind, arity, key)                        \
+  define(as_object(prototype), key, native(code_##name, #name, arity),         \
+         WRITABLE | CONFIGURABLE);
+#include "tsllvm_intrinsics.def"
+#undef GENERATOR_RESUME_METHOD
+}
 
 static void init_generator_intrinsics(void) {
   if (generator_prototype)
@@ -98,14 +106,10 @@ static void init_generator_intrinsics(void) {
 #endif
   define(as_object(generator_prototype), well_known_toStringTag(),
          from_str(ascii("Generator")), CONFIGURABLE);
-  define(as_object(generator_prototype), key_next(),
-         native(generator_next, "next", 1), WRITABLE | CONFIGURABLE);
+  install_generator_methods(generator_prototype, generator_next,
+                            generator_return, generator_throw);
   watch_property(as_object(generator_prototype), key_next(),
                  &generator_next_cell);
-  define(as_object(generator_prototype), key_return(),
-         native(generator_return, "return", 1), WRITABLE | CONFIGURABLE);
-  define(as_object(generator_prototype), ascii("throw"),
-         native(generator_throw, "throw", 1), WRITABLE | CONFIGURABLE);
 }
 
 tsv tsllvm_rt_generator_function(tsv value) {

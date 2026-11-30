@@ -1,3 +1,8 @@
+#ifdef GENERATOR_RESUME_METHOD
+GENERATOR_RESUME_METHOD(next, RESUME_NEXT, 1, key_next())
+GENERATOR_RESUME_METHOD(return, RESUME_RETURN, 1, key_return())
+GENERATOR_RESUME_METHOD(throw, RESUME_THROW, 1, ascii("throw"))
+#else
 #ifndef ARRAY_METHOD
 #ifndef ITERATOR_HELPERS
 #ifndef NUMBER_GLOBAL
@@ -812,3 +817,4 @@ ARRAY_PROTOTYPE_ALIAS(iterator, values, array_iterable)
 #ifdef ARRAY_STATIC_GETTER
 ARRAY_STATIC_GETTER(species, iterator_identity)
 #endif
+#endif // GENERATOR_RESUME_METHOD

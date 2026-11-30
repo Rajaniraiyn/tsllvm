@@ -58,7 +58,7 @@ async function* outer() {
   const values = outer();
   const item = await values.next();
   const returned = await values.return(Promise.resolve(24));
-  console.log("delegated", item.value, item.done, returned.value, returned.done);
+  console.log("delegated", item.value, item.done, returned.value, returned.done, values.next.length, values.return.length, values.throw.length);
 })();
 
 (async () => {

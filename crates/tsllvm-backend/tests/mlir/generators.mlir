@@ -6,6 +6,6 @@
 // SPLIT-DAG: dyn.frame.suspend
 // SPLIT-DAG: func.func private @{{.*}}.resume(
 // SPLIT-DAG: dyn.delegate.step
-// ABI-DAG: llvm.call @tsllvm_rt_frame_create
+// ABI-DAG: llvm.call @tsllvm_rt_frame_create({{.*}}) : (i64, !llvm.ptr, i64) -> i64
 // ABI-DAG: llvm.call @tsllvm_rt_frame_suspend
 // ABI-DAG: llvm.call @tsllvm_rt_delegate_step
