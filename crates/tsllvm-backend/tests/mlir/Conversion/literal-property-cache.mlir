@@ -3,6 +3,7 @@
 // RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=literal-property-cache=false' | FileCheck %s --check-prefix=GENERIC
 
 // CACHE-LABEL: llvm.func @read_write(
+// CACHE: llvm.call @tsllvm_rt_string_lit(
 // CACHE: %[[USE:.*]] = llvm.mlir.addressof @tsjs.cache.
 // CACHE: llvm.call @tsllvm_rt_object_get_literal({{.*}}, %[[USE]])
 // CACHE: %[[DEF:.*]] = llvm.mlir.addressof @tsjs.cache.
