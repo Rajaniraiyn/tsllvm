@@ -42,6 +42,16 @@ mise install            # Rust, Node (oracle + scripts), oxlint, actionlint; che
 
 On other systems, set `LLVM_CONFIG` to an LLVM 23 `llvm-config` built with MLIR (`libMLIR.so`).
 
+## ICU oracle data
+
+The Intl provider uses the ICU common-data version bundled in the Node
+oracle. On Linux x64, run `mise run intl:oracle-data -- /path/to/icudt78l.dat`
+with GNU `readelf` installed to extract the verified little-endian source
+bundle. The output directory must already exist. Bundle generation is a
+toolchain preparation step. Ordinary compiler builds do not use this task.
+See the [Intl design](../research/design/intl.md) for version and packaging
+details.
+
 ## Tasks
 
 CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
