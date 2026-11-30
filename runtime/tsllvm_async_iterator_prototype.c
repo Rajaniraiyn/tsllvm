@@ -29,7 +29,7 @@ PROMISE_NATIVE(async_iterator_dispose) {
   tsv awaitable = tsllvm_rt_await_prepare(result);
   if (awaitable == TSV_EXCEPTION)
     goto reject;
-  subscribe_await(awaitable, async_dispose_delivery, promise);
+  subscribe_await(awaitable, DELIVER_MANAGED, async_dispose_delivery, promise);
   return boxed_object(promise);
 
 reject:

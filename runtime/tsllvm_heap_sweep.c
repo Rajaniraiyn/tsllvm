@@ -8,6 +8,18 @@ static void heap_drop_registry_cells(tsfinalization_cell *cell) {
   }
 }
 
+static void heap_drop_pending_reactions(tsreaction *reaction) {
+  while (reaction) {
+    tsreaction *next = reaction->pending_next;
+    // A managed target has its own arena lifetime. Other delivery payloads
+    // are native records with one outstanding reaction or ready job owner.
+    if (reaction->kind != DELIVER_MANAGED && reaction->kind != DELIVER_MODULE)
+      free(reaction->target);
+    free(reaction);
+    reaction = next;
+  }
+}
+
 static void heap_detach_record(tsiterator_record *record) {
   if (record->cursor.anchor)
     collection_cursor_detach(&record->cursor);
@@ -63,6 +75,9 @@ static void heap_drop_slot(tsheap_slot slot) {
       free(buffer->bytes);
     break;
   }
+  case HEAP_PROMISE:
+    heap_drop_pending_reactions(((tspromise *)heap_slot_base(slot))->first);
+    break;
   case HEAP_ASYNC_GENERATOR: {
     tsasync_request *request =
         ((tsasync_generator *)heap_slot_base(slot))->first;

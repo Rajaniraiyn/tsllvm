@@ -76,6 +76,13 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
     heap_mark_raw(marker, script);
     heap_mark_raw(marker, script->source);
   }
+  for (size_t i = 0; i < module_record_count; ++i) {
+    const tsesm *module = &module_records[i];
+    heap_mark_boxed(marker, module->error);
+    heap_mark_raw(marker, module->evaluation);
+    heap_mark_raw(marker, module->body_promise);
+  }
+  heap_mark_raw(marker, module_entry_evaluation);
   heap_mark_raw(marker, symbol_registry);
   for (const console_count *count = console_counts; count; count = count->next)
     heap_mark_raw(marker, count->label);

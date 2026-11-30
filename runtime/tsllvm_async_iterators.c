@@ -90,7 +90,8 @@ static tsv async_from_sync(tsasync_iterator *record, tsv inner,
     return iterator_reject(result, close);
   tsasync_iterator_delivery *delivery = xrealloc(NULL, sizeof *delivery);
   *delivery = (tsasync_iterator_delivery){result, close, finished};
-  subscribe_await(awaitable, deliver_iterator_value, delivery);
+  subscribe_await(awaitable, DELIVER_ITERATOR, deliver_iterator_value,
+                  delivery);
   return boxed_object(result);
 }
 

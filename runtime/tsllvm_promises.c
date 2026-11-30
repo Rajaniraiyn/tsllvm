@@ -3,6 +3,15 @@ typedef struct tspromise tspromise;
 typedef struct tsreaction tsreaction;
 typedef void (*tsdelivery)(void *, bool, tsv);
 
+typedef enum {
+  DELIVER_THEN,
+  DELIVER_IMPORT,
+  DELIVER_ASYNC_FRAME,
+  DELIVER_MANAGED,
+  DELIVER_MODULE,
+  DELIVER_ITERATOR,
+} tsdelivery_kind;
+
 enum { PROMISE_PENDING, PROMISE_FULFILLED, PROMISE_REJECTED };
 
 struct tsreaction {
@@ -11,6 +20,7 @@ struct tsreaction {
   tsdelivery deliver;
   void *target;
   tsv value;
+  tsdelivery_kind kind;
   bool rejected;
 };
 
@@ -43,7 +53,7 @@ static tspromise *as_promise(tsv value) {
 }
 
 static tspromise *new_promise(tsv prototype) {
-  tspromise *promise = heap_alloc(sizeof *promise);
+  tspromise *promise = heap_alloc_layout(sizeof *promise, HEAP_PROMISE);
   *promise = (tspromise){.object = {.header = {0, 0, TSV_HEAP_PROMISE},
                                     .properties = {.prototype = prototype}}};
   return promise;
@@ -61,13 +71,15 @@ static void enqueue_reaction(tsreaction *reaction, bool rejected, tsv value) {
   enqueue_job(&microtasks, &reaction->job);
 }
 
-static void subscribe(tspromise *promise, tsdelivery deliver, void *target) {
+static void subscribe(tspromise *promise, tsdelivery_kind kind,
+                      tsdelivery deliver, void *target) {
   tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
   *reaction = (tsreaction){.job = {.run = run_reaction,
                                    .realm = capture_realm(),
                                    .kind = JOB_REACTION},
                            .deliver = deliver,
-                           .target = target};
+                           .target = target,
+                           .kind = kind};
   if (!promise) {
     abort();
   }
@@ -191,7 +203,7 @@ PROMISE_NATIVE(promise_rejecter) {
 }
 
 static void resolving_functions(tspromise *promise, tsv *resolve, tsv *reject) {
-  tsresolving *state = heap_alloc(sizeof *state);
+  tsresolving *state = heap_alloc_layout(sizeof *state, HEAP_RESOLVING);
   *state = (tsresolving){.promise = promise};
   *resolve = promise_builtin(promise_resolver, "", 1, state);
   *reject = promise_builtin(promise_rejecter, "", 1, state);
@@ -248,7 +260,7 @@ static bool new_capability(tsv constructor, tscapability *result) {
     return true;
   }
   // A user constructor can save the executor and call it after returning.
-  tscapability *captured = heap_alloc(sizeof *captured);
+  tscapability *captured = heap_alloc_layout(sizeof *captured, HEAP_CAPABILITY);
   *captured = (tscapability){.resolve = TSV_UNDEFINED, .reject = TSV_UNDEFINED};
   tsv executor = promise_builtin(capability_executor, "", 2, captured);
   captured->promise = construct(constructor, constructor, &executor, 1);
@@ -391,7 +403,7 @@ PROMISE_NATIVE(promise_then) {
   tsthen *reaction = xrealloc(NULL, sizeof *reaction);
   *reaction = (tsthen){capability, tsllvm_rt_arg(args, count, 0),
                        tsllvm_rt_arg(args, count, 1)};
-  subscribe(promise, then_delivery, reaction);
+  subscribe(promise, DELIVER_THEN, then_delivery, reaction);
   return capability.promise;
 }
 
@@ -440,7 +452,7 @@ PROMISE_NATIVE(finally_handler) {
   tsv promise = promise_resolve_value(data->constructor, result);
   if (promise == TSV_EXCEPTION)
     return promise;
-  tsfinally_value *saved = heap_alloc(sizeof *saved);
+  tsfinally_value *saved = heap_alloc_layout(sizeof *saved, HEAP_FINALLY_VALUE);
   *saved = (tsfinally_value){tsllvm_rt_arg(args, count, 0), data->rejected};
   tsv fulfilled = promise_builtin(finally_original, "", 0, saved);
   return invoke_then(promise, &fulfilled, 1);
@@ -458,7 +470,7 @@ PROMISE_NATIVE(promise_finally) {
   tsv callbacks[] = {on_finally, on_finally};
   if (is_function(on_finally)) {
     for (unsigned i = 0; i < 2; ++i) {
-      tsfinally *handler = heap_alloc(sizeof *handler);
+      tsfinally *handler = heap_alloc_layout(sizeof *handler, HEAP_FINALLY);
       *handler = (tsfinally){on_finally, ctor, i != 0};
       callbacks[i] = promise_builtin(finally_handler, "", 1, handler);
     }
@@ -505,10 +517,11 @@ tsv tsllvm_rt_await_prepare(tsv value) {
   return boxed_object(promise);
 }
 
-static void subscribe_await(tsv value, tsdelivery deliver, void *target) {
+static void subscribe_await(tsv value, tsdelivery_kind kind, tsdelivery deliver,
+                            void *target) {
   tspromise *promise = as_promise(value);
   if (promise) {
-    subscribe(promise, deliver, target);
+    subscribe(promise, kind, deliver, target);
     return;
   }
   tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
@@ -516,7 +529,8 @@ static void subscribe_await(tsv value, tsdelivery deliver, void *target) {
                                    .realm = capture_realm(),
                                    .kind = JOB_REACTION},
                            .deliver = deliver,
-                           .target = target};
+                           .target = target,
+                           .kind = kind};
   enqueue_reaction(reaction, false, value);
 }
 

@@ -3,7 +3,7 @@
 #include "tsllvm_heap_trace.h"
 
 enum { HEAP_MARKED = 0x80 };
-_Static_assert((unsigned)HEAP_TIMER < HEAP_MARKED,
+_Static_assert((unsigned)HEAP_COMBINE_ELEMENT < HEAP_MARKED,
                "heap layout must fit the side byte");
 
 typedef struct {
@@ -119,6 +119,8 @@ static void heap_mark_frame_slots(tsheap_marker *marker,
       heap_mark_address(marker, slots[i]);
   }
 }
+
+#include "tsllvm_heap_promise.c"
 
 static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   void *base = heap_slot_base(slot);
@@ -334,6 +336,33 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
       heap_mark_boxed(marker, timer->args[i]);
     break;
   }
+  case HEAP_PROMISE:
+    heap_mark_promise(marker, base);
+    break;
+  case HEAP_RESOLVING:
+    heap_mark_raw(marker, ((const tsresolving *)base)->promise);
+    break;
+  case HEAP_CAPABILITY:
+    heap_mark_capability(marker, base);
+    break;
+  case HEAP_FINALLY: {
+    const tsfinally *state = base;
+    heap_mark_boxed(marker, state->callback);
+    heap_mark_boxed(marker, state->constructor);
+    break;
+  }
+  case HEAP_FINALLY_VALUE:
+    heap_mark_boxed(marker, ((const tsfinally_value *)base)->value);
+    break;
+  case HEAP_COMBINE: {
+    const tscombine *state = base;
+    heap_mark_capability(marker, &state->cap);
+    heap_mark_boxed(marker, state->values);
+    break;
+  }
+  case HEAP_COMBINE_ELEMENT:
+    heap_mark_raw(marker, ((const tscombine_element *)base)->state);
+    break;
   }
 }
 
