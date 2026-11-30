@@ -3,7 +3,7 @@
 static SmallVector<dyn::UnboxScalarOp>
 specializeNativeCalls(ModuleOp module, const LoweringFacts &facts) {
   SmallVector<dyn::UnboxScalarOp> unboxes;
-  auto uses = SymbolTable::getSymbolUses(module);
+  auto uses = SymbolTable::getSymbolUses(&module->getRegion(0));
   if (!uses)
     return unboxes;
 

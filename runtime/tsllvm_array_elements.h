@@ -121,9 +121,9 @@ static tselementrep dense_write_rep(tselementrep current, tsv value) {
 }
 
 static RT_COLD void dense_widen(tsarray *array, tselementrep rep,
-                                size_t bytes) {
+                                uint32_t capacity) {
   tsarray old = *array;
-  array->elements = xrealloc(NULL, bytes);
+  array->elements = xrealloc(NULL, (size_t)capacity * sizeof(uint64_t));
   array->rep = rep;
   for (uint32_t i = 0; i < old.extent; i++)
     if (dense_has(&old, i))
@@ -131,13 +131,14 @@ static RT_COLD void dense_widen(tsarray *array, tselementrep rep,
   free(old.elements);
 }
 
-static void dense_resize(tsarray *array, tselementrep rep, uint32_t capacity) {
+static RT_COLD void dense_resize(tsarray *array, tselementrep rep,
+                                 uint32_t capacity) {
   size_t bytes = (size_t)capacity *
                  (rep == ELEMENT_I32 ? sizeof(int32_t) : sizeof(uint64_t));
   if (rep == array->rep)
     array->elements = xrealloc(array->elements, bytes);
   else
-    dense_widen(array, rep, bytes);
+    dense_widen(array, rep, capacity);
   if (array->present && capacity != array->capacity) {
     size_t before = ((size_t)array->capacity + 63) / 64;
     size_t after = ((size_t)capacity + 63) / 64;
