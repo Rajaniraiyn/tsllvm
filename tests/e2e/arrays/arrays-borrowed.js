@@ -1,4 +1,6 @@
 const p = Array.prototype;
+const text = "x𝄞\ud800";
+console.log(text[1].charCodeAt(0), p.at.call(text, 2).charCodeAt(0), { ...text }[3].charCodeAt(0));
 const like = { 0: "x", 2: "z", length: 3 };
 console.log(p.join.call(like, "-"));
 console.log(p.slice.call(like, 0));

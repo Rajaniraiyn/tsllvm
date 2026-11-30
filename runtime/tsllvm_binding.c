@@ -16,11 +16,8 @@ tsv tsllvm_rt_copy_data_properties(tsv target, tsv source, const tsv *excluded,
     tsstr *text = as_str(source);
     for (uint32_t i = 0; i < text->len; i++) {
       tsstr *key = num_to_str(i);
-      if (!is_excluded_key(key, excluded, count)) {
-        tsstr *unit = str_alloc(1);
-        unit->units[0] = text->units[i];
-        define(to, key, from_str(unit), DATA_PROPERTY);
-      }
+      if (!is_excluded_key(key, excluded, count))
+        define(to, key, from_str(string_slice(text, i, i + 1)), DATA_PROPERTY);
     }
   } else if (is_object(source)) {
     tskeylist list;

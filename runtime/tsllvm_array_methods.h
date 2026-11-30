@@ -59,11 +59,8 @@ static tsv indexed_get(tsv receiver, uint64_t index, bool skip_missing) {
     if (index < array->extent && dense_has(array, (uint32_t)index))
       return dense_get(array, (uint32_t)index);
   }
-  if (is_str(receiver) && index < as_str(receiver)->len) {
-    tsstr *unit = str_alloc(1);
-    unit->units[0] = as_str(receiver)->units[index];
-    return from_str(unit);
-  }
+  if (is_str(receiver) && index < as_str(receiver)->len)
+    return from_str(string_slice(as_str(receiver), index, index + 1));
   tsstr *key = num_to_str((double)index);
   tsv base = is_object(receiver) ? receiver : primitive_prototype(receiver);
   return get_property_impl(base, key, receiver, NULL, skip_missing, NULL);

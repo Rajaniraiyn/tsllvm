@@ -9,7 +9,7 @@ func.func @objects(%input: !dyn.value, %key: !dyn.value) -> !dyn.value {
   // CHECK: llvm.call @tsllvm_rt_object_define
   %defined = dyn.object.define %object, %string, %input, 0
   // CHECK: llvm.mlir.addressof @tsjs.cache.
-  // CHECK: llvm.call @tsllvm_rt_object_get
+  // CHECK: llvm.call @tsllvm_rt_object_get({{.*}}) : (i64, i64, !llvm.ptr) -> i64
   %got = dyn.object.get %object, %key
   // CHECK: llvm.call @tsllvm_rt_object_set
   %assigned = dyn.object.set %object, %key, %got, 1
