@@ -4,6 +4,7 @@
 #include "BackendOptions.h"
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
+#include "tsllvm_value.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"
@@ -162,8 +163,12 @@ std::string makeTargetMachine(const TsllvmCompileOptionsV1 &opts,
       llvm::TargetRegistry::lookupTarget(triple, error);
   if (!target)
     return "no LLVM target for " + triple.str() + ": " + error;
-  if (mod.getDataLayout().getPointerSizeInBits() != 64)
-    return "the tsllvm runtime requires a 64-bit target";
+  const llvm::DataLayout &layout = mod.getDataLayout();
+  if (layout.getPointerSizeInBits() != 64 ||
+      layout.getIndexSizeInBits(0) < TSV_POINTER_PAYLOAD_BITS ||
+      layout.isNonIntegralAddressSpace(0))
+    return "the tsllvm runtime requires 64-bit integral pointers with a "
+           "48-bit address payload";
 
   std::optional<llvm::Reloc::Model> reloc;
   if (opts.relocationModel) {

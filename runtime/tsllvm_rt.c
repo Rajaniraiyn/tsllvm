@@ -11,6 +11,7 @@
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_math.h"
 
+#include <assert.h>
 #include <errno.h>
 #include <math.h>
 #include <stdbool.h>
@@ -23,8 +24,6 @@
 #define RT_INLINE static inline __attribute__((always_inline))
 #define RT_NORETURN __attribute__((noreturn))
 #define RT_COLD __attribute__((cold, noinline))
-
-_Static_assert(sizeof(void *) == 8, "tsllvm requires a 64-bit target");
 
 //===----------------------------------------------------------------------===//
 // Encoding
@@ -227,7 +226,9 @@ static void *heap_alloc(size_t size) {
   if (!p)
     fatal("out of memory");
 #endif
-  if ((uintptr_t)p & ~TSV_POINTER_MASK)
+  bool fits = (uintptr_t)p <= TSV_POINTER_MASK;
+  assert(fits && "heap pointer outside the 48-bit value payload");
+  if (!fits)
     fatal("heap pointer outside the 48-bit value payload");
 #if TSV_USE_JSC
   if ((uintptr_t)p < TSV_JSC_HEAP_START)
@@ -338,8 +339,9 @@ tsv tsllvm_rt_arg(const tsv *args, uint64_t count, uint64_t index) {
 
 static tsstr *str_alloc(uint32_t len) {
   tsstr *s = heap_alloc(sizeof(tsstr) + (size_t)len * sizeof(uint16_t));
-  s->header = (tsheapheader){0, 0, TSV_HEAP_STRING};
-  s->len = len;
+  *s = (tsstr){.header = {0, 0, TSV_HEAP_STRING},
+               .len = len,
+               .units = (uint16_t *)(s + 1)};
   return s;
 }
 
@@ -408,21 +410,7 @@ static tsstr *str_from_wtf8(const uint8_t *p, size_t n) {
   return s;
 }
 
-static tsstr *str_concat(tsstr *a, tsstr *b) {
-  if (a->len == 0)
-    return b;
-  if (b->len == 0)
-    return a;
-  uint64_t len = (uint64_t)a->len + b->len;
-  if (len > (1u << 29) - 24) { // V8's String::kMaxLength on 64-bit
-    tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
-    return NULL;
-  }
-  tsstr *s = str_alloc((uint32_t)len);
-  memcpy(s->units, a->units, a->len * sizeof(uint16_t));
-  memcpy(s->units + a->len, b->units, b->len * sizeof(uint16_t));
-  return s;
-}
+#include "tsllvm_string_concat.inc"
 
 static bool str_eq(const tsstr *a, const tsstr *b) {
   return a == b || (!symbol_key(a) && !symbol_key(b) && a->len == b->len &&
@@ -898,15 +886,22 @@ RT_INLINE bool truthy(tsv v) {
   return v == TSV_TRUE || is_object(v) || is_symbol(v);
 }
 
-static int32_t to_int32(double d) {
-  if (d >= -2147483648.0 && d <= 2147483647.0)
-    return (int32_t)d; // NaN fails both comparisons and falls through
+static RT_COLD int32_t to_int32_slow(double d) {
   if (!isfinite(d))
     return 0;
   double t = fmod(trunc(d), 4294967296.0);
   if (t < 0)
     t += 4294967296.0;
   return (int32_t)(uint32_t)t;
+}
+
+RT_INLINE int32_t to_int32(double d) {
+  if (d >= -2147483648.0 && d < 2147483648.0)
+    return (int32_t)d; // NaN fails both comparisons and falls through
+  // Covers unsigned values produced by >>> without a remainder operation.
+  if (d >= 2147483648.0 && d < 4294967296.0)
+    return (int32_t)(uint32_t)d;
+  return to_int32_slow(d);
 }
 
 // These cases are shared with Node's optimizing compiler. The remaining
@@ -1021,37 +1016,41 @@ tsv tsllvm_rt_binary_add(tsv a, tsv b) {
   return add_slow(a, b);
 }
 
-#define NUM_BINOP(name, expr)                                                  \
-  tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
+// Keep the Number entry points small for LTO. The same operation serves
+// coerced Numbers after the ordered ToNumeric and BigInt checks.
+#define NUMERIC_BINOP(name, expr)                                              \
+  RT_INLINE tsv numeric_##name(double x, double y) { return from_d(expr); }    \
+  static RT_COLD tsv numeric_##name##_slow(tsv a, tsv b) {                     \
     if (!numeric_operands(&a, &b))                                             \
       return TSV_EXCEPTION;                                                    \
     if (is_bigint(a) || is_bigint(b))                                          \
       return bigint_binary(BIG_##name, a, b);                                  \
     double x = to_number(a), y = to_number(b);                                 \
-    return from_d(expr);                                                       \
-  }
-NUM_BINOP(sub, x - y)
-NUM_BINOP(mul, x *y)
-NUM_BINOP(div, x / y)
-NUM_BINOP(mod, fmod(x, y))
-NUM_BINOP(exp, js_pow(x, y))
-
-#define INT_BINOP(name, expr)                                                  \
+    return numeric_##name(x, y);                                               \
+  }                                                                            \
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
-    if (!numeric_operands(&a, &b))                                             \
-      return TSV_EXCEPTION;                                                    \
-    if (is_bigint(a) || is_bigint(b))                                          \
-      return bigint_binary(BIG_##name, a, b);                                  \
-    int32_t x = to_int32(to_number(a));                                        \
-    int32_t y = to_int32(to_number(b));                                        \
-    return from_d((double)(expr));                                             \
+    if (is_num(a) && is_num(b))                                                \
+      return numeric_##name(to_d(a), to_d(b));                                 \
+    return numeric_##name##_slow(a, b);                                        \
   }
-INT_BINOP(bitand, x &y)
-INT_BINOP(bitor, x | y)
-INT_BINOP(bitxor, x ^ y)
-INT_BINOP(shl, (int32_t)((uint32_t)x << ((uint32_t)y & 31)))
-INT_BINOP(sar, x >> ((uint32_t)y & 31))
-INT_BINOP(shr, (uint32_t)x >> ((uint32_t)y & 31))
+NUMERIC_BINOP(sub, x - y)
+NUMERIC_BINOP(mul, x *y)
+NUMERIC_BINOP(div, x / y)
+NUMERIC_BINOP(mod, fmod(x, y))
+NUMERIC_BINOP(exp, js_pow(x, y))
+
+#define BITWISE_BINOP(name, expr)                                              \
+  RT_INLINE double bitwise_##name(double a, double b) {                        \
+    int32_t x = to_int32(a), y = to_int32(b);                                  \
+    return (double)(expr);                                                     \
+  }                                                                            \
+  NUMERIC_BINOP(name, bitwise_##name(x, y))
+BITWISE_BINOP(bitand, x &y)
+BITWISE_BINOP(bitor, x | y)
+BITWISE_BINOP(bitxor, x ^ y)
+BITWISE_BINOP(shl, (int32_t)((uint32_t)x << ((uint32_t)y & 31)))
+BITWISE_BINOP(sar, x >> ((uint32_t)y & 31))
+BITWISE_BINOP(shr, (uint32_t)x >> ((uint32_t)y & 31))
 
 /// IsLessThan: 1 true, 0 false, -1 undefined (NaN involved).
 static int less_than(tsv a, tsv b) {
@@ -1069,19 +1068,24 @@ static int less_than(tsv a, tsv b) {
   return x < y;
 }
 
-#define REL_BINOP(name, lhs, rhs, expected)                                    \
-  tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
+#define REL_BINOP(name, op, lhs, rhs, expected)                                \
+  static RT_COLD tsv compare_##name##_slow(tsv a, tsv b) {                     \
     if (!primitive_operands(&a, &b, false) || !numeric_primitive(a) ||         \
         !numeric_primitive(b))                                                 \
       return TSV_EXCEPTION;                                                    \
     int comparison = less_than(lhs, rhs);                                      \
     return comparison == -2 ? TSV_EXCEPTION                                    \
                             : from_bool(comparison == expected);               \
+  }                                                                            \
+  tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
+    if (is_num(a) && is_num(b))                                                \
+      return from_bool(to_d(a) op to_d(b));                                    \
+    return compare_##name##_slow(a, b);                                        \
   }
-REL_BINOP(lt, a, b, 1)
-REL_BINOP(gt, b, a, 1)
-REL_BINOP(le, b, a, 0)
-REL_BINOP(ge, a, b, 0)
+REL_BINOP(lt, <, a, b, 1)
+REL_BINOP(gt, >, b, a, 1)
+REL_BINOP(le, <=, b, a, 0)
+REL_BINOP(ge, >=, a, b, 0)
 
 static bool strict_eq(tsv a, tsv b) {
   if (is_num(a) && is_num(b))

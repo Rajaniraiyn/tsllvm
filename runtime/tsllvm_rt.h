@@ -53,11 +53,14 @@ typedef struct {
   uint32_t kind;
 } tsheapheader;
 
-/// An immutable UTF-16 string.
+typedef struct tsstr_buffer tsstr_buffer;
+
+/// An immutable view of a contiguous UTF-16 prefix.
 typedef struct tsstr {
   tsheapheader header;
   uint32_t len;
-  uint16_t units[];
+  uint16_t *units;
+  tsstr_buffer *buffer;
 } tsstr;
 
 uint8_t *tsllvm_rt_f64_span(tsv receiver, tsv initial, uint64_t count);
