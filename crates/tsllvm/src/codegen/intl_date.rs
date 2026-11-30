@@ -6,14 +6,63 @@ pub(super) enum DatePattern {
     Styles(u32),
 }
 
+impl DatePattern {
+    pub(super) fn attributes(&self, flags: &str) -> String {
+        match self {
+            Self::Fields(skeleton) => {
+                format!(" {{skeleton = {}{flags}}}", mlir_str(skeleton.as_bytes()))
+            }
+            Self::Styles(styles) => format!(" {{styles = {styles} : i32{flags}}}"),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum DateDefaults {
+    Formatter,
+    Date,
+    Time,
+    All,
+}
+
 pub(super) enum DateZone<'source> {
     Host,
     Utc,
     Named(&'source [u8]),
 }
 
+impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_date_method_with_options(
+        &mut self,
+        call: &CallExpression<'_>,
+        object: &Expression<'_>,
+        options: &ObjectExpression<'_>,
+        defaults: DateDefaults,
+        construct: &str,
+    ) -> Result<String> {
+        let Some((pattern, zone)) = date_options(options, defaults) else {
+            return unsupported(call.span, &format!("{construct} options"));
+        };
+        let receiver = self.expr(object)?;
+        self.call_arguments(&call.arguments)?;
+        let (operand, flags) = match zone {
+            DateZone::Host => (String::new(), ", dateReceiver"),
+            DateZone::Utc => (String::new(), ", utc, dateReceiver"),
+            DateZone::Named(zone) => {
+                let literal = self.string(zone);
+                (format!(" zone {literal}"), ", dateReceiver")
+            }
+        };
+        let attributes = pattern.attributes(flags);
+        Ok(self.checked_object_op(format!(
+            "dyn.intl.date_en_us {receiver}{operand}{attributes}"
+        )))
+    }
+}
+
 pub(super) fn date_options<'source>(
     options: &'source ObjectExpression<'_>,
+    defaults: DateDefaults,
 ) -> Option<(DatePattern, DateZone<'source>)> {
     let mut weekday = "";
     let mut era = "";
@@ -92,18 +141,42 @@ pub(super) fn date_options<'source>(
     if hour12 == Some(false) && !hour.is_empty() {
         hour = if hour == "h" { "H" } else { "HH" };
     }
-    let defaults = [weekday, year, month, day, hour, minute, second, fraction]
+    let empty_date = [weekday, year, month, day]
+        .iter()
+        .all(|field| field.is_empty());
+    let empty_time = [hour, minute, second, fraction]
         .iter()
         .all(|field| field.is_empty());
     if date_style != 0 || time_style != 0 {
-        if !defaults || !era.is_empty() || !zone_name.is_empty() || hour12.is_some() {
+        if !empty_date
+            || !empty_time
+            || !era.is_empty()
+            || !zone_name.is_empty()
+            || hour12.is_some()
+            || (matches!(defaults, DateDefaults::Date) && time_style != 0)
+            || (matches!(defaults, DateDefaults::Time) && date_style != 0)
+        {
             return None;
         }
         return Some((DatePattern::Styles(date_style | (time_style << 3)), zone));
     }
-    let date = if defaults { "yMd" } else { "" };
+
+    let (default_date, default_time) = match defaults {
+        DateDefaults::Formatter => (empty_date && empty_time, false),
+        DateDefaults::Date => (empty_date, false),
+        DateDefaults::Time => (false, empty_time),
+        DateDefaults::All => (empty_date && empty_time, empty_date && empty_time),
+    };
+    let date = if default_date { "yMd" } else { "" };
+    let time = if !default_time {
+        ""
+    } else if hour12 == Some(false) {
+        "Hms"
+    } else {
+        "hms"
+    };
     let skeleton = [
-        weekday, era, year, month, day, hour, minute, second, fraction, zone_name, date,
+        weekday, era, year, month, day, hour, minute, second, fraction, zone_name, date, time,
     ]
     .concat();
     Some((DatePattern::Fields(skeleton), zone))

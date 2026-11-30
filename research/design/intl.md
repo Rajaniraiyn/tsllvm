@@ -324,6 +324,11 @@ when the pattern prints the zone name. The native resolver uses the complete
 zone identifiers in the DateTimeFormat data profile. A differential probe
 against the pinned Node release matched all 638 ICU zone IDs at two
 instants, including rejection of the ICU `Factory` pseudo-zone.
+Fresh Date locale methods reuse the same en-US skeleton and style adapters
+for literal options. They supply defaults from their required date, time
+or combined field groups. The receiver's internal time is checked after
+argument expressions run and before an explicit zone is validated. An
+invalid receiver time returns `Invalid Date` without consulting the zone.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,

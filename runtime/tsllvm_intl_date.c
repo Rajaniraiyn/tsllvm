@@ -116,6 +116,44 @@ tsv tsllvm_rt_intl_date_with_styles_en_us(intl_date_styles_fn format,
   return intl_date_string(units, length);
 }
 
+static tsv date_method_format_time(intl_date_zone_fn resolve, tsv receiver,
+                                   tsv *zone) {
+  tsdate *date = date_require(receiver, NULL);
+  if (!date)
+    return TSV_EXCEPTION;
+  double time = date->value;
+  if (isnan(time))
+    return from_str(date_invalid());
+  if (resolve) {
+    *zone = tsllvm_rt_intl_date_zone(resolve, *zone);
+    if (*zone == TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+  }
+  return from_d(time);
+}
+
+tsv tsllvm_rt_intl_date_method_with_skeleton_en_us(intl_date_skeleton_fn format,
+                                                   const char *fields,
+                                                   int32_t utc, tsv zone,
+                                                   tsv receiver,
+                                                   intl_date_zone_fn resolve) {
+  tsv time = date_method_format_time(resolve, receiver, &zone);
+  if (!is_num(time))
+    return time;
+  return tsllvm_rt_intl_date_with_skeleton_en_us(format, fields, utc, zone,
+                                                 time);
+}
+
+tsv tsllvm_rt_intl_date_method_with_styles_en_us(intl_date_styles_fn format,
+                                                 int32_t styles, int32_t utc,
+                                                 tsv zone, tsv receiver,
+                                                 intl_date_zone_fn resolve) {
+  tsv time = date_method_format_time(resolve, receiver, &zone);
+  if (!is_num(time))
+    return time;
+  return tsllvm_rt_intl_date_with_styles_en_us(format, styles, utc, zone, time);
+}
+
 tsv tsllvm_rt_intl_date_method_en_us(intl_date_method_fn format, tsv receiver,
                                      int32_t mode) {
   tsdate *date = date_require(receiver, NULL);

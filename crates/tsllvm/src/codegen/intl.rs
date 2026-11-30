@@ -495,7 +495,9 @@ impl FnGen<'_, '_, '_> {
                     && default_en_us(std::slice::from_ref(locale))
                     && !self.intl_prototype_observable() =>
             {
-                let Some((pattern, zone)) = intl_date::date_options(options) else {
+                let Some((pattern, zone)) =
+                    intl_date::date_options(options, intl_date::DateDefaults::Formatter)
+                else {
                     return unsupported(factory.span, "Intl.DateTimeFormat constructor options");
                 };
                 prime_default_zone = matches!(zone, intl_date::DateZone::Host);
@@ -509,17 +511,7 @@ impl FnGen<'_, '_, '_> {
                     }
                     intl_date::DateZone::Host => "",
                 };
-                match pattern {
-                    intl_date::DatePattern::Fields(skeleton) => {
-                        format!(
-                            " {{skeleton = {}{attributes}}}",
-                            mlir_str(skeleton.as_bytes())
-                        )
-                    }
-                    intl_date::DatePattern::Styles(styles) => {
-                        format!(" {{styles = {styles} : i32{attributes}}}")
-                    }
-                }
+                pattern.attributes(attributes)
             }
             [locale, Argument::ObjectExpression(options)]
                 if service == "RelativeTimeFormat"
