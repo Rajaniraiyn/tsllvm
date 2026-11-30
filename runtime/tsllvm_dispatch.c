@@ -1,5 +1,5 @@
-// The default isolate owns two admission classes. Promise reactions and
-// queueMicrotask share the same FIFO. A checkpoint admits nextTick separately.
+// Promise reactions and queueMicrotask share one FIFO. Checkpoints admit
+// nextTick separately. Finalization uses the foreground admission phase.
 typedef struct tsjob tsjob;
 struct tsjob {
   tsjob *next;
@@ -11,7 +11,7 @@ typedef struct {
   tsjob *first, *last;
 } tsjobs;
 
-static tsjobs microtasks, next_ticks;
+static tsjobs microtasks, next_ticks, finalization_jobs;
 
 static void enqueue_job(tsjobs *queue, tsjob *job) {
   job->next = NULL;
@@ -24,14 +24,24 @@ static void enqueue_job(tsjobs *queue, tsjob *job) {
   queue->last = job;
 }
 
-static void drain_jobs(tsjobs *queue) {
-  while (queue->first) {
-    tsjob *job = queue->first;
+static tsjob *take_job(tsjobs *queue) {
+  tsjob *job = queue->first;
+  if (job) {
     queue->first = job->next;
     if (!queue->first)
       queue->last = NULL;
-    tsrealm *saved = enter_realm(job->realm);
-    job->run(job);
-    leave_realm(saved);
   }
+  return job;
+}
+
+static void run_job(tsjob *job) {
+  tsrealm *saved = enter_realm(job->realm);
+  job->run(job);
+  leave_realm(saved);
+}
+
+static void drain_jobs(tsjobs *queue) {
+  tsjob *job;
+  while ((job = take_job(queue)))
+    run_job(job);
 }

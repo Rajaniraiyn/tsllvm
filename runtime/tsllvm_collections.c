@@ -25,6 +25,9 @@ typedef struct {
     struct {
       tsv cleanup;
       tsfinalization_cell *cells;
+      tsfinalization_cell *cleared;
+      bool scheduled;
+      bool active;
     } registry;
   } data;
 } tscollection;
@@ -86,9 +89,7 @@ static tsv collection_object_value(tsobject *object) {
 }
 
 static tsv collection_new(tscollection_kind kind, tsv prototype) {
-  tscollection *object = heap_alloc_layout(
-      sizeof *object,
-      kind == COLLECTION_FINALIZATION_REGISTRY ? HEAP_OPAQUE : HEAP_COLLECTION);
+  tscollection *object = heap_alloc_layout(sizeof *object, HEAP_COLLECTION);
   *object = (tscollection){.object = {.header = {0, 0, TSV_HEAP_COLLECTION},
                                       .properties = {.prototype = prototype}},
                            .kind = kind};
@@ -863,19 +864,8 @@ static tsv finalization_register(tsv self, tsv receiver, const tsv *args,
   return TSV_UNDEFINED;
 }
 
-static tsv finalization_unregister(tsv self, tsv receiver, const tsv *args,
-                                   uint64_t n, NATIVE_NEW_TARGET) {
-  (void)self;
-  tscollection *object = as_collection(receiver);
-  if (!object || object->kind != COLLECTION_FINALIZATION_REGISTRY)
-    return collection_receiver_error("FinalizationRegistry", "unregister",
-                                     receiver);
-  tsv token = tsllvm_rt_arg(args, n, 0);
-  if (!can_be_held_weakly(token))
-    return invalid_unregister_token(token);
-
+static bool finalization_remove(tsfinalization_cell **link, tsv token) {
   bool removed = false;
-  tsfinalization_cell **link = &object->data.registry.cells;
   while (*link) {
     tsfinalization_cell *cell = *link;
     if (cell->token == token) {
@@ -886,6 +876,21 @@ static tsv finalization_unregister(tsv self, tsv receiver, const tsv *args,
       link = &cell->next;
     }
   }
+  return removed;
+}
+
+static tsv finalization_unregister(tsv self, tsv receiver, const tsv *args,
+                                   uint64_t n, NATIVE_NEW_TARGET) {
+  (void)self;
+  tscollection *object = as_collection(receiver);
+  if (!object || object->kind != COLLECTION_FINALIZATION_REGISTRY)
+    return collection_receiver_error("FinalizationRegistry", "unregister",
+                                     receiver);
+  tsv token = tsllvm_rt_arg(args, n, 0);
+  if (!can_be_held_weakly(token))
+    return invalid_unregister_token(token);
+  bool removed = finalization_remove(&object->data.registry.cells, token);
+  removed |= finalization_remove(&object->data.registry.cleared, token);
   return from_bool(removed);
 }
 

@@ -400,12 +400,12 @@ static void run_timers(uint64_t now) {
     checkpoint(false);
 }
 
-static void timer_loop(void) {
-  if (!timer_refs)
-    return;
+static void run_referenced_timers(void) {
   run_timers(monotonic_ms());
   while (timer_refs) {
-    if (!immediate_head) {
+    if (finalization_jobs.first) {
+      finalization_turn();
+    } else if (!immediate_head) {
       tstimer_group *group = earliest_group();
       uint64_t now = monotonic_ms();
       if (group && group->expiry > now) {
@@ -419,4 +419,15 @@ static void timer_loop(void) {
     run_immediates();
     run_timers(monotonic_ms());
   }
+}
+
+static void timer_loop(void) {
+  do {
+    if (timer_refs)
+      run_referenced_timers();
+    // Foreground tasks are unref'd. The host drains them after returning
+    // from its event loop and reenters the loop if they create ref'd work.
+    while (finalization_jobs.first)
+      finalization_turn();
+  } while (timer_refs);
 }
