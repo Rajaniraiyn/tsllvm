@@ -99,6 +99,17 @@ Value fromNativeSlotBits(OpBuilder &builder, Location loc, Value bits,
   return LLVM::TruncOp::create(builder, loc, type, bits);
 }
 
+struct NumberToInt32Lowering : RtPattern<dyn::NumberToInt32Op> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::NumberToInt32Op op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_number_to_int32",
+                             rt.i32(), {adaptor.getNumber()}));
+    return success();
+  }
+};
+
 struct StringRefLiteralLowering : RtPattern<dyn::StringRefLiteralOp> {
   using RtPattern::RtPattern;
 

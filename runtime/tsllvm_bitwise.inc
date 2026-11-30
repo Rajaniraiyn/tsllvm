@@ -8,6 +8,10 @@ RT_INLINE int32_t to_int32_wide(double value) {
   return to_int32_slow(value);
 }
 
+__attribute__((const)) int32_t tsllvm_rt_number_to_int32(double value) {
+  return to_int32_wide(value);
+}
+
 #define BITWISE_BINOP(name, expr)                                              \
   RT_INLINE double bitwise_##name(double a, double b, bool wide) {             \
     int32_t x = wide ? to_int32_wide(a) : to_int32(a);                         \

@@ -256,8 +256,12 @@ private:
           return {ordinary, Kind::Boolean};
         // Arithmetic drops ranges so that loop-carried ranges never grow
         // one iteration at a time.
-        if (left.is(Kind::Number) && right.is(Kind::Number))
+        if (left.is(Kind::Number) && right.is(Kind::Number)) {
+          if (numberBitwise(binary.getKind()) &&
+              binary.getKind() != BinaryKind::Shr)
+            return {ordinary, Kind::Number, {{INT32_MIN, INT32_MAX}}};
           return {ordinary, comparison ? Kind::Boolean : Kind::Number};
+        }
       }
     }
     if (auto unary = dyn_cast<dyn::UnaryOp>(op);

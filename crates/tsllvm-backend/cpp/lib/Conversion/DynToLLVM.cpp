@@ -557,7 +557,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         }
       }
       NativeStorage storage(module, *slots, rt.bindingFacts);
-      ScalarBindings(ctx, rt.bindingFacts, storage)
+      ScalarBindings(ctx, rt.bindingFacts, storage, rt.wideBitwise)
           .rewrite(module, nativeCalls);
       Int32Loops(rt.bindingFacts).rewrite(module);
     }
@@ -584,11 +584,12 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         ReportExceptionLowering, CellLowering, ClosureLowering, CaptureLowering,
         CallLowering<dyn::CallOp>, CallLowering<dyn::InvokeOp>,
         CallLowering<dyn::ConstructOp>, ArgLowering>(converter, ctx, rt);
-    patterns.add<NumberPairLowering, NumberSubLowering, UnboxScalarLowering,
-                 BoxScalarLowering, StringRefLiteralLowering,
-                 StringRefPredicateLowering<dyn::StringRefTruthyOp>,
-                 StringRefPredicateLowering<dyn::StringRefEqualOp>>(converter,
-                                                                    ctx, rt);
+    patterns
+        .add<NumberPairLowering, NumberSubLowering, UnboxScalarLowering,
+             BoxScalarLowering, NumberToInt32Lowering, StringRefLiteralLowering,
+             StringRefPredicateLowering<dyn::StringRefTruthyOp>,
+             StringRefPredicateLowering<dyn::StringRefEqualOp>>(converter, ctx,
+                                                                rt);
     patterns.add<BigIntLowering>(converter, ctx, rt);
     patterns.add<FfiOpenLowering>(converter, ctx, rt);
     patterns.add<BinaryFloat64SpanLowering,

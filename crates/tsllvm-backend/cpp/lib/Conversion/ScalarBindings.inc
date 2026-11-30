@@ -1,10 +1,13 @@
 // Run after mem2reg and suspension splitting. The generic function ABI stays
 // boxed, and only proven ordinary values enter native SSA or typed storage.
+#include "ScalarBitwise.inc"
+
 class ScalarBindings {
 public:
   ScalarBindings(MLIRContext *ctx, const LoweringFacts &facts,
-                 const NativeStorage &storage)
-      : builder(ctx), facts(facts), storage(storage) {}
+                 const NativeStorage &storage, bool nativeBitwise)
+      : builder(ctx), facts(facts), storage(storage),
+        nativeBitwise(nativeBitwise) {}
 
   void rewrite(ModuleOp module, ArrayRef<dyn::UnboxScalarOp> nativeCalls) {
     llvm::append_range(pendingUnboxes, nativeCalls);
@@ -175,6 +178,14 @@ private:
 
   Value number(Value boxed) { return unbox(boxed, builder.getF64Type()); }
 
+  Value lowWord(Value boxed, const ValueFacts &proof) {
+    Type type = builder.getI32Type();
+    if (proof.range)
+      return unbox(boxed, type);
+    Value value = number(boxed);
+    return dyn::NumberToInt32Op::create(builder, boxed.getLoc(), type, value);
+  }
+
   Value floatConstant(Location loc, double value) {
     return arith::ConstantOp::create(builder, loc,
                                      builder.getF64FloatAttr(value));
@@ -331,8 +342,14 @@ private:
       replaceScalar(op, equal);
       return;
     }
-    if ((!comparison && !nativeNumberArithmetic(kind)) ||
-        !lhs.is(Kind::Number) || !rhs.is(Kind::Number))
+    if (!lhs.is(Kind::Number) || !rhs.is(Kind::Number))
+      return;
+    if (nativeBitwise && numberBitwise(kind)) {
+      Value a = lowWord(left, lhs), b = lowWord(right, rhs);
+      replaceScalar(op, emitNumberBitwise(builder, loc, kind, a, b), true);
+      return;
+    }
+    if (!comparison && !nativeNumberArithmetic(kind))
       return;
     Value a = number(left), b = number(right);
     if (comparison)
@@ -345,6 +362,7 @@ private:
   OpBuilder builder;
   const LoweringFacts &facts;
   const NativeStorage &storage;
+  bool nativeBitwise;
   llvm::MapVector<Value, Value> native;
   llvm::DenseSet<Value> finite;
   SmallVector<std::pair<BlockArgument, dyn::UnboxScalarOp>> arguments;
