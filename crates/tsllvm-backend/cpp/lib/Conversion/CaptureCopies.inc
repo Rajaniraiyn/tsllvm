@@ -110,25 +110,6 @@ public:
   }
 
 private:
-  // A store is performed at most once per allocation if its block cannot
-  // run again without passing through the block which creates the cell.
-  static bool writeRepeats(dyn::CellOp cell, dyn::StoreOp store) {
-    Block *reset = cell->getBlock(), *write = store->getBlock();
-    if (write == reset)
-      return false;
-    SmallVector<Block *> work(write->getSuccessors());
-    llvm::SmallPtrSet<Block *, 8> visited;
-    while (!work.empty()) {
-      Block *block = work.pop_back_val();
-      if (block == reset || !visited.insert(block).second)
-        continue;
-      if (block == write)
-        return true;
-      llvm::append_range(work, block->getSuccessors());
-    }
-    return false;
-  }
-
   std::optional<Snapshot> stableValue(dyn::CellOp cell) {
     const auto *slot = slots.storage(cell.getRef());
     if (slot->opaque || slot->writes.size() > 1)
@@ -142,7 +123,7 @@ private:
       if (direct == uses.end())
         return {}; // A write through another closure can occur later.
       auto store = cast<dyn::StoreOp>(*direct);
-      if (writeRepeats(cell, store))
+      if (cellWriteRepeats(cell, store))
         return {};
       value = store.getValue();
       // The RHS may dominate creation even when its store does not.

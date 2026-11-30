@@ -28,6 +28,7 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/TypeSwitch.h"
 
 #include "mlir/Transforms/DialectConversion.h"
 #include "llvm/ADT/StringMap.h"
@@ -55,6 +56,8 @@ std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
 #include "CaptureCopies.inc"
 #include "Int32Loops.inc"
+#include "NativeStorage.inc"
+
 #include "ScalarBindings.inc"
 
 /// Shared state for patterns: runtime declarations and interned strings.
@@ -455,6 +458,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "BindingLowering.inc"
 #include "ClassLowering.inc"
 #include "ClosureLowering.inc"
+#include "NativeStorageLowering.inc"
 #include "ObjectLowering.inc"
 
 #include "AsyncLowering.inc"
@@ -506,14 +510,21 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
-      BindingSlots slots(module);
-      if (failed(rt.bindingFacts.analyze(module, slots)) ||
-          (CaptureCopies(module, slots, rt.bindingFacts).rewrite() &&
-           failed(rt.bindingFacts.analyze(module, BindingSlots(module))))) {
+      fuseCellInitialization(module);
+      std::optional<BindingSlots> slots(std::in_place, module);
+      if (failed(rt.bindingFacts.analyze(module, *slots))) {
         signalPassFailure();
         return;
       }
-      ScalarBindings(ctx, rt.bindingFacts).rewrite(module);
+      if (CaptureCopies(module, *slots, rt.bindingFacts).rewrite()) {
+        slots.emplace(module);
+        if (failed(rt.bindingFacts.analyze(module, *slots))) {
+          signalPassFailure();
+          return;
+        }
+      }
+      NativeStorage storage(module, *slots, rt.bindingFacts);
+      ScalarBindings(ctx, rt.bindingFacts, storage).rewrite(module);
       Int32Loops(rt.bindingFacts).rewrite(module);
     }
     module.walk([](func::FuncOp fn) {
@@ -553,8 +564,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     addClassLowering(patterns, converter, ctx, rt);
     patterns.add<ConsoleStatusLowering>(converter, ctx, rt);
     patterns.add<BindingPresentLowering, CopyDataPropertiesLowering,
-                 ArgumentsNewLowering, ArgumentsMapLowering>(converter, ctx,
-                                                             rt);
+                 ArgumentsNewLowering, ArgumentsMapLowering, NativeCellLowering,
+                 NativeLoadLowering, NativeStoreLowering>(converter, ctx, rt);
     addArrayLowering(patterns, converter, ctx, rt);
     patterns.add<IntrinsicLowering<dyn::IntrinsicPristineOp>,
                  IntrinsicLowering<dyn::RealmGlobalOp>,

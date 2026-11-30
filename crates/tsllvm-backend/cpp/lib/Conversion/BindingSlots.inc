@@ -1,3 +1,22 @@
+// A store is performed at most once per allocation if its block cannot
+// run again without passing through the block which creates the cell.
+static bool cellWriteRepeats(dyn::CellOp cell, dyn::StoreOp store) {
+  Block *reset = cell->getBlock(), *write = store->getBlock();
+  if (write == reset)
+    return false;
+  SmallVector<Block *> work(write->getSuccessors());
+  llvm::SmallPtrSet<Block *, 8> visited;
+  while (!work.empty()) {
+    Block *block = work.pop_back_val();
+    if (block == reset || !visited.insert(block).second)
+      continue;
+    if (block == write)
+      return true;
+    llvm::append_range(work, block->getSuccessors());
+  }
+  return false;
+}
+
 // A slot has one identity even when its address is taken at several sites.
 // Keep the list of all possible writes for type facts, and retain a more
 // precise reaching definition within each block where memory effects permit.

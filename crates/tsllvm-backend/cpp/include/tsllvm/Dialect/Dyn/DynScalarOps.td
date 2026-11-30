@@ -3,7 +3,7 @@
 
 include "mlir/Dialect/LLVMIR/LLVMOpBase.td"
 
-def Dyn_ScalarType : AnyTypeOf<[I1, F64, LLVM_DefaultPointer]>;
+def Dyn_ScalarType : AnyTypeOf<[I1, I32, F64, LLVM_DefaultPointer]>;
 
 // Introduced by representation selection. The unbox requires a semantic
 // proof of the corresponding JS type on the path that executes it.

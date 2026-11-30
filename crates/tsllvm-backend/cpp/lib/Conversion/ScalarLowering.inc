@@ -31,6 +31,9 @@ struct UnboxScalarLowering : RtPattern<dyn::UnboxScalarOp> {
     Value value = adaptor.getValue();
     if (op.getResult().getType().isF64())
       rw.replaceOp(op, decodeNumber(rw, loc, value, rt));
+    else if (op.getResult().getType().isInteger(32))
+      rw.replaceOpWithNewOp<LLVM::FPToSIOp>(op, rt.i32(),
+                                            decodeNumber(rw, loc, value, rt));
     else if (isa<LLVM::LLVMPointerType>(op.getResult().getType())) {
       if (!rt.useJscEncoding)
         value = LLVM::AndOp::create(rw, loc, value,
@@ -53,7 +56,10 @@ struct BoxScalarLowering : RtPattern<dyn::BoxScalarOp> {
     Value value = adaptor.getValue();
     if (value.getType().isF64())
       rw.replaceOp(op, encodeNumber(rw, loc, value, op.getNonNan(), rt));
-    else if (isa<LLVM::LLVMPointerType>(value.getType())) {
+    else if (value.getType().isInteger(32)) {
+      Value number = LLVM::SIToFPOp::create(rw, loc, rw.getF64Type(), value);
+      rw.replaceOp(op, encodeNumber(rw, loc, number, true, rt));
+    } else if (isa<LLVM::LLVMPointerType>(value.getType())) {
       Value bits = LLVM::PtrToIntOp::create(rw, loc, rt.i64(), value);
       if (!rt.useJscEncoding)
         bits = LLVM::OrOp::create(rw, loc, bits,
@@ -67,6 +73,31 @@ struct BoxScalarLowering : RtPattern<dyn::BoxScalarOp> {
     return success();
   }
 };
+
+// Immutable environments and resume layouts use ABI words carrying native
+// bits. The type comes from the layout instead of a JavaScript value tag.
+Value nativeSlotBits(OpBuilder &builder, Location loc, Value value,
+                     Runtime &rt) {
+  Type type = value.getType();
+  if (isa<LLVM::LLVMPointerType>(type))
+    return LLVM::PtrToIntOp::create(builder, loc, rt.i64(), value);
+  if (type.isF64())
+    return LLVM::BitcastOp::create(builder, loc, rt.i64(), value);
+  if (type != rt.i64())
+    return LLVM::ZExtOp::create(builder, loc, rt.i64(), value);
+  return value;
+}
+
+Value fromNativeSlotBits(OpBuilder &builder, Location loc, Value bits,
+                         Type type) {
+  if (type == bits.getType())
+    return bits;
+  if (isa<LLVM::LLVMPointerType>(type))
+    return LLVM::IntToPtrOp::create(builder, loc, type, bits);
+  if (type.isF64())
+    return LLVM::BitcastOp::create(builder, loc, type, bits);
+  return LLVM::TruncOp::create(builder, loc, type, bits);
+}
 
 struct StringRefLiteralLowering : RtPattern<dyn::StringRefLiteralOp> {
   using RtPattern::RtPattern;
