@@ -210,9 +210,9 @@ static bool date_parse_offset(const uint16_t **p, const uint16_t *end,
   return true;
 }
 
-static double date_parse_iso(const tsstr *text, bool *matched) {
+static double date_parse_iso(const uint16_t *p, const uint16_t *end,
+                             bool *matched) {
   *matched = false;
-  const uint16_t *p = text->units, *end = p + text->len;
   bool negative = date_take(&p, end, '-');
   bool extended = negative || date_take(&p, end, '+');
   int year, month = 1, day = 1;
@@ -332,15 +332,24 @@ static tsv date_construct(tsv self, tsv receiver, const tsv *args, uint64_t n,
   return result;
 }
 
+static tsv date_receiver_error(tsv receiver, const char *method) {
+  return PROPERTY_ERROR(ascii("Method Date.prototype"), ascii(method),
+                        ascii(" called on incompatible receiver "),
+                        diagnostic_value(receiver));
+}
+
 static tsdate *date_require(tsv receiver, const char *method) {
   if (is_date(receiver))
     return (tsdate *)as_object(receiver);
-  type_error(method);
+  if (method)
+    date_receiver_error(receiver, method);
+  else
+    type_error("this is not a Date object.");
   return NULL;
 }
 
 static tsv date_field(tsv receiver, unsigned field, bool local) {
-  tsdate *date = date_require(receiver, "this is not a Date object.");
+  tsdate *date = date_require(receiver, NULL);
   if (!date)
     return TSV_EXCEPTION;
   if (isnan(date->value))
@@ -384,6 +393,8 @@ static tsv date_getYear(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)self;
   (void)args;
   (void)n;
+  if (!is_date(receiver))
+    return date_receiver_error(receiver, ".getYear");
   tsv year = date_field(receiver, DATE_YEAR, true);
   return year == TSV_EXCEPTION ? year : from_d(to_d(year) - 1900);
 }
@@ -393,7 +404,7 @@ static tsv date_getTimezoneOffset(tsv self, tsv receiver, const tsv *args,
   (void)self;
   (void)args;
   (void)n;
-  tsdate *date = date_require(receiver, "this is not a Date object.");
+  tsdate *date = date_require(receiver, NULL);
   if (!date)
     return TSV_EXCEPTION;
   return from_d(isnan(date->value)
@@ -406,16 +417,14 @@ static tsv date_getTime(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)self;
   (void)args;
   (void)n;
-  tsdate *date = date_require(receiver, "this is not a Date object.");
+  tsdate *date = date_require(receiver, NULL);
   return date ? from_d(date->value) : TSV_EXCEPTION;
 }
 
 static tsv date_setTime(tsv self, tsv receiver, const tsv *args, uint64_t n,
                         NATIVE_NEW_TARGET) {
   (void)self;
-  tsdate *date = date_require(
-      receiver,
-      "Method Date.prototype.setTime called on incompatible receiver");
+  tsdate *date = date_require(receiver, ".setTime");
   if (!date)
     return TSV_EXCEPTION;
   tsv number = tsllvm_rt_unary_plus(tsllvm_rt_arg(args, n, 0));
@@ -454,8 +463,7 @@ static tsv date_set_fields(tsv receiver, const tsv *args, uint64_t n,
                          NATIVE_NEW_TARGET) {                                  \
     (void)self;                                                                \
     return date_set_fields(receiver, args, n, first, last + 1, local, legacy,  \
-                           "Method Date.prototype." #name                      \
-                           " called on incompatible receiver");                \
+                           "." #name);                                         \
   }
 DATE_SETTER(setFullYear, DATE_YEAR, DATE_DAY, true, false)
 DATE_SETTER(setUTCFullYear, DATE_YEAR, DATE_DAY, false, false)
@@ -492,7 +500,27 @@ static const char *const date_months[] = {"Jan", "Feb", "Mar", "Apr",
                                           "May", "Jun", "Jul", "Aug",
                                           "Sep", "Oct", "Nov", "Dec"};
 
-static const char *date_zone_name(struct tm local) {
+// V8 uses an equivalent 32-bit epoch for the display name only. The
+// numeric fields and offset above use the actual historical host offset.
+static int64_t date_zone_name_time(int64_t time) {
+  if (time >= 0 && time <= INT64_C(2147483647000))
+    return time;
+  int fields[DATE_FIELDS + 1];
+  date_split(time, fields);
+  int year = fields[DATE_YEAR];
+  bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+  int jan_weekday = date_mod(date_civil_day(year, 0, 1) + 4, 7);
+  int recent = (leap ? 1956 : 1967) + (jan_weekday * 12) % 28;
+  int equivalent = 2008 + date_mod(recent - 2008, 28);
+  return date_civil_day(equivalent, fields[DATE_MONTH], fields[DATE_DAY]) *
+             DATE_DAY_MS +
+         date_mod(time, DATE_DAY_MS);
+}
+
+static const char *date_zone_name(int64_t time, struct tm local) {
+  int64_t label_time = date_zone_name_time(time);
+  if (label_time != time)
+    local = date_local_info(label_time);
   const char *abbr = local.tm_zone;
   if (!abbr || !*abbr)
     return "";
@@ -563,7 +591,7 @@ static tsstr *date_format(double value, tsdate_format mode) {
     snprintf(buf, sizeof buf, "%s%s%s GMT%c%02d%02d (%s)",
              mode == DATE_LOCAL ? date : "", mode == DATE_LOCAL ? " " : "",
              clock, offset < 0 ? '-' : '+', abs(offset) / 60, abs(offset) % 60,
-             date_zone_name(local));
+             date_zone_name((int64_t)value, local));
   }
   return str_from_ascii(buf, strlen(buf));
 }
@@ -572,8 +600,7 @@ static tsstr *date_format(double value, tsdate_format mode) {
   static tsv date_##name(tsv self, tsv receiver, const tsv *args, uint64_t n,  \
                          NATIVE_NEW_TARGET) {                                  \
     (void)self;                                                                \
-    tsdate *date = date_require(receiver, "Method Date.prototype." #name       \
-                                          " called on incompatible receiver"); \
+    tsdate *date = date_require(receiver, "." #name);                          \
     if (!date)                                                                 \
       return TSV_EXCEPTION;                                                    \
     if (mode == DATE_ISO && isnan(date->value)) {                              \
@@ -641,11 +668,8 @@ STATIC_STR(date_hint_number, "number")
 static tsv date_toPrimitive(tsv self, tsv receiver, const tsv *args, uint64_t n,
                             NATIVE_NEW_TARGET) {
   (void)self;
-  if (!is_object(receiver)) {
-    type_error("Method Date.prototype[Symbol.toPrimitive] called on "
-               "incompatible receiver");
-    return TSV_EXCEPTION;
-  }
+  if (!is_object(receiver))
+    return date_receiver_error(receiver, " [ @@toPrimitive ]");
   tsv hint = tsllvm_rt_arg(args, n, 0);
   if (is_str(hint)) {
     tsstr *str = as_str(hint);
@@ -682,9 +706,15 @@ static bool date_keyword(const uint16_t *word, size_t size, const char *ascii) {
   return true;
 }
 
-static double date_parse_legacy(const tsstr *text) {
-  const uint16_t *p = text->units, *end = p + text->len;
+static double date_parse_legacy(const uint16_t *p, const uint16_t *end) {
   int parts[3] = {1, 1, 1};
+  // The legacy parser resumes after the signed ISO zero year token.
+  const uint16_t *after_year = p;
+  int signed_year;
+  if (date_take(&after_year, end, '-') &&
+      date_read_digits(&after_year, end, 6, &signed_year) && !signed_year &&
+      (after_year == end || *after_year < '0' || *after_year > '9'))
+    p = after_year;
   unsigned count = 0;
   int month = 0, offset = 0, meridiem = -1;
   bool has_offset = false, has_clock = false;
@@ -729,15 +759,10 @@ static double date_parse_legacy(const tsstr *text) {
           return NAN;
         fields[DATE_HOUR] = value;
         has_clock = true;
-        if (!date_read_numeral(&p, end, &value)) {
-          if (!date_take(&p, end, ':'))
-            return NAN;
-          p--;
-        }
+        bool final = date_read_numeral(&p, end, &value) != 0;
         fields[DATE_MINUTE] = value;
         if (date_take(&p, end, ':')) {
-          if (!date_read_numeral(&p, end, &value))
-            return NAN;
+          final = date_read_numeral(&p, end, &value) != 0;
           fields[DATE_SECOND] = value;
           if (date_take(&p, end, '.')) {
             int digit, ms = 0;
@@ -752,8 +777,13 @@ static double date_parse_legacy(const tsstr *text) {
             for (; width < 3; width++)
               ms *= 10;
             fields[DATE_MILLISECOND] = ms;
+            continue;
           }
         }
+        if (final && p < end && !is_js_ws(*p) && *p != '+' && *p != '-' &&
+            !((*p == 'Z' || *p == 'z') &&
+              (p + 1 == end || p[1] < 'A' || is_js_ws(p[1]))))
+          return NAN;
       } else {
         if (count == 3)
           return NAN;
@@ -762,9 +792,9 @@ static double date_parse_legacy(const tsstr *text) {
       }
       continue;
     }
-    if ((*p | 32) >= 'a' && (*p | 32) <= 'z') {
+    if (*p >= 'A' && !is_js_ws(*p)) {
       const uint16_t *word = p++;
-      while (p < end && (*p | 32) >= 'a' && (*p | 32) <= 'z')
+      while (p < end && *p >= 'A' && !is_js_ws(*p))
         p++;
       size_t width = p - word;
       bool recognized = false;
@@ -808,8 +838,8 @@ static double date_parse_legacy(const tsstr *text) {
     return NAN;
   int year, day;
   if (month) {
-    bool year_first = parts[0] > 31;
-    year = year_first ? parts[0] : count == 2 ? parts[1] : 0;
+    bool year_first = parts[0] < 1 || parts[0] > 31;
+    year = year_first ? parts[0] : parts[1];
     day = parts[year_first ? 1 : 0];
   } else if (parts[0] > 31 || parts[0] == 0) {
     year = parts[0];
@@ -818,7 +848,7 @@ static double date_parse_legacy(const tsstr *text) {
   } else {
     month = parts[0];
     day = parts[1];
-    year = count == 3 ? parts[2] : 0;
+    year = parts[2];
   }
   if (year >= 0 && year < 100)
     year += year < 50 ? 2000 : 1900;
@@ -841,7 +871,10 @@ static double date_parse_legacy(const tsstr *text) {
 }
 
 static double date_parse_text(const tsstr *text) {
+  const uint16_t *start = text->units, *end = start;
+  while (end < start + text->len && *end)
+    end++;
   bool iso;
-  double time = date_parse_iso(text, &iso);
-  return iso ? time : date_parse_legacy(text);
+  double time = date_parse_iso(start, end, &iso);
+  return iso ? time : date_parse_legacy(start, end);
 }

@@ -29,12 +29,20 @@ console.log(method.call({toString() { return "str"; }, valueOf() { return 17; }}
 console.log(method.call({toString() { return "str"; }, valueOf() { return 17; }}, "number"));
 console.log(Date.prototype.toJSON.call({valueOf() { return 42; }, toISOString() { return "custom"; }}));
 
+const copied = new Date(0);
+console.log(copied.setUTCMinutes({valueOf() { copied.setTime(86400000); return 5; }}), copied.toISOString());
+console.log(Object.getOwnPropertyDescriptor(Date.prototype, Symbol.toPrimitive).writable);
+console.log(Date.prototype.toGMTString === Date.prototype.toUTCString, Date.prototype.valueOf === Date.prototype.getTime);
+
 const saved = Date.UTC;
-Date.UTC = function (x) { return x + 1; };
-console.log(Date.UTC(2), saved(1970));
+function replaceDuringArgument() {
+  Date.UTC = function (x) { return x + 1; };
+  return 1970;
+}
+console.log(Date.UTC(replaceDuringArgument()), Date.UTC(2), saved(1970));
 const alias = Date;
-globalThis.Date = { UTC(x) { return x + 2; } };
-console.log(Date.UTC(2), new alias(0).toISOString());
+globalThis.Date = { UTC(x) { return x + 2; }, parse(x) { return x + "!"; } };
+console.log(Date.UTC(2), Date.parse("patched"), new alias(0).toISOString());
 globalThis.Date = alias;
 console.log(Date.UTC(3));
 console.log(typeof Date(), Number.isInteger(Date.now()), Number.isInteger(new Date().getTime()));
