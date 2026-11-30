@@ -92,6 +92,7 @@ impl FnGen<'_, '_, '_> {
             "NumberFormat" => "number",
             "Collator" => return Ok(None),
             "DateTimeFormat" => "date",
+            "ListFormat" => "list",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
         if self.intl_lookup_observable()
@@ -373,32 +374,7 @@ impl FnGen<'_, '_, '_> {
             return Ok(Some(result));
         }
         if service == "ListFormat" {
-            if !arguments
-                .first()
-                .is_some_and(|locale| default_en_us(std::slice::from_ref(locale)))
-                || iterators::has_spread(arguments)
-            {
-                return unsupported(
-                    factory.span,
-                    "Intl.ListFormat except direct en-US format and formatToParts calls",
-                );
-            }
-            let resolved = if arguments.len() == 1 {
-                self.number(0.0)
-            } else {
-                let options = self.call_arguments(arguments)?.into_iter().nth(1).unwrap();
-                self.checked_object_op(format!("dyn.intl.list_options {options}"))
-            };
-            let mut values = self.call_arguments(&call.arguments)?.into_iter();
-            let iterable = values.next().unwrap_or_else(|| self.undefined());
-            let parts = if method.property.name == "formatToParts" {
-                " {parts}"
-            } else {
-                ""
-            };
-            return Ok(Some(self.checked_object_op(format!(
-                "{operation} {resolved}, {iterable}{parts}"
-            ))));
+            return self.intl_list_format(call, factory.span, arguments, method);
         }
         if service == "DisplayNames" {
             if !arguments

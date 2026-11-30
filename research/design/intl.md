@@ -405,6 +405,14 @@ style in order before it evaluates the format arguments. DisplayNames uses
 the same native string-option reader. `formatToParts` reads ICU's ordered
 list field positions and materializes the result array and part objects.
 Empty elements make no part and stay included in the surrounding literals.
+Runtime locale requests use a ListFormat-specific availability table in
+the number profile. The native path canonicalizes the requested list,
+reads localeMatcher, resolves the base locale, and then reads type and
+style before evaluating the format arguments. ListFormat ignores Unicode
+extension attributes. Its supportedLocalesOf returns canonical requested
+tags, including extensions, through the same prefix matcher. The full
+number package contains 10,625,344 bytes of shared ICU resource data.
+The ListFormat locale table adds 4,373 bytes when referenced.
 [ECMA-402 StringListFromIterable](https://tc39.es/ecma402/#sec-stringlistfromiterable) ·
 [Node ListFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-list-format.cc)
 

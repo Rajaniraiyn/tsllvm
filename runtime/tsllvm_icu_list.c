@@ -5,7 +5,8 @@
 #include <string.h>
 #include <unicode/ulistformatter.h>
 
-static UFormattedList *format_list(const tsllvm_intl_list_item *items,
+static UFormattedList *format_list(const char *locale,
+                                   const tsllvm_intl_list_item *items,
                                    int32_t count, int32_t options) {
   static const UListFormatterType types[] = {
       ULISTFMT_TYPE_AND, ULISTFMT_TYPE_OR, ULISTFMT_TYPE_UNITS};
@@ -29,7 +30,7 @@ static UFormattedList *format_list(const tsllvm_intl_list_item *items,
 
   UErrorCode status = U_ZERO_ERROR;
   UListFormatter *formatter =
-      ulistfmt_openForType("en_US", types[type], widths[style], &status);
+      ulistfmt_openForType(locale, types[type], widths[style], &status);
   UFormattedList *list = ulistfmt_openResult(&status);
   ulistfmt_formatStringsToResult(formatter, strings, lengths, count, list,
                                  &status);
@@ -43,10 +44,11 @@ static UFormattedList *format_list(const tsllvm_intl_list_item *items,
   return list;
 }
 
-uint16_t *tsllvm_icu_list_en_us(const tsllvm_intl_list_item *items,
-                                int32_t count, int32_t options,
-                                int32_t *length) {
-  UFormattedList *list = format_list(items, count, options);
+uint16_t *tsllvm_icu_list_at_locale(const char *locale,
+                                    const tsllvm_intl_list_item *items,
+                                    int32_t count, int32_t options,
+                                    int32_t *length) {
+  UFormattedList *list = format_list(locale, items, count, options);
   if (!list)
     return NULL;
   UErrorCode status = U_ZERO_ERROR;
@@ -63,11 +65,18 @@ uint16_t *tsllvm_icu_list_en_us(const tsllvm_intl_list_item *items,
   return copy;
 }
 
-int32_t tsllvm_icu_list_parts_en_us(const tsllvm_intl_list_item *items,
-                                    int32_t count, int32_t options,
-                                    tsllvm_intl_list_part add_part,
-                                    void *result) {
-  UFormattedList *list = format_list(items, count, options);
+uint16_t *tsllvm_icu_list_en_us(const tsllvm_intl_list_item *items,
+                                int32_t count, int32_t options,
+                                int32_t *length) {
+  return tsllvm_icu_list_at_locale("en_US", items, count, options, length);
+}
+
+int32_t tsllvm_icu_list_parts_at_locale(const char *locale,
+                                        const tsllvm_intl_list_item *items,
+                                        int32_t count, int32_t options,
+                                        tsllvm_intl_list_part add_part,
+                                        void *result) {
+  UFormattedList *list = format_list(locale, items, count, options);
   if (!list)
     return 0;
   UErrorCode status = U_ZERO_ERROR;
@@ -89,4 +98,12 @@ int32_t tsllvm_icu_list_parts_en_us(const tsllvm_intl_list_item *items,
   ucfpos_close(position);
   ulistfmt_closeResult(list);
   return success && U_SUCCESS(status);
+}
+
+int32_t tsllvm_icu_list_parts_en_us(const tsllvm_intl_list_item *items,
+                                    int32_t count, int32_t options,
+                                    tsllvm_intl_list_part add_part,
+                                    void *result) {
+  return tsllvm_icu_list_parts_at_locale("en_US", items, count, options,
+                                         add_part, result);
 }

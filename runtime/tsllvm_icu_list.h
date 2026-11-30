@@ -15,11 +15,20 @@ typedef int32_t (*tsllvm_intl_list_part)(void *result, const uint16_t *units,
 uint16_t *tsllvm_icu_list_en_us(const tsllvm_intl_list_item *items,
                                 int32_t count, int32_t options,
                                 int32_t *length);
+uint16_t *tsllvm_icu_list_at_locale(const char *locale,
+                                    const tsllvm_intl_list_item *items,
+                                    int32_t count, int32_t options,
+                                    int32_t *length);
 
 // Calls add_part in output order. String units remain valid during the call.
 int32_t tsllvm_icu_list_parts_en_us(const tsllvm_intl_list_item *items,
                                     int32_t count, int32_t options,
                                     tsllvm_intl_list_part add_part,
                                     void *result);
+int32_t tsllvm_icu_list_parts_at_locale(const char *locale,
+                                        const tsllvm_intl_list_item *items,
+                                        int32_t count, int32_t options,
+                                        tsllvm_intl_list_part add_part,
+                                        void *result);
 
 #endif
