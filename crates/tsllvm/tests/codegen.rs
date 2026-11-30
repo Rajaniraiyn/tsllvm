@@ -140,11 +140,11 @@ fn labeled_if_is_a_break_target() {
 }
 
 #[test]
-fn closures_use_cells_for_shared_changes_and_snapshot_initialized_values() {
+fn closures_emit_binding_references_and_ordinary_argument_contracts() {
     let m = compile("function f(p) { const k = 2; let n = 0; return () => ++n + p + k; }").unwrap();
-    assert_eq!(m.matches(" = dyn.cell ").count(), 1, "{m}");
-    assert_eq!(m.matches(" : !dyn.ref").count(), 1, "{m}");
-    assert!(m.contains(": (!dyn.value, !dyn.value, !dyn.ref)"), "{m}");
+    assert_eq!(m.matches(" = dyn.cell ").count(), 3, "{m}");
+    assert!(m.contains(": (!dyn.ref, !dyn.ref, !dyn.ref)"), "{m}");
+    assert!(m.contains("%arg0: !dyn.value {dyn.ordinary}"), "{m}");
 }
 
 #[test]

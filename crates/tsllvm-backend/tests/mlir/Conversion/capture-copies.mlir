@@ -54,6 +54,9 @@ func.func @create(%flag: i1) -> !dyn.value {
 // SOURCE: llvm.call @tsllvm_rt_capture_set_value
 // SOURCE-NOT: @tsllvm_rt_capture_set_ref
 // SOURCE: llvm.return
+// SOURCE-LABEL: llvm.func @tsjs_parameter_
+// SOURCE-NOT: @tsllvm_rt_cell
+// SOURCE: llvm.call @tsllvm_rt_capture_set_value
 // SOURCE-LABEL: llvm.func @tsjs_mutable_
 // SOURCE: llvm.call @tsllvm_rt_cell
 // SOURCE: llvm.call @tsllvm_rt_capture_set_ref
