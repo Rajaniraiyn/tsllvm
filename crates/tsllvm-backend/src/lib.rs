@@ -194,9 +194,11 @@ pub fn compile(
     compile_timed(mlir, runtime, opts, outputs, None).map(|_| ())
 }
 
+#[derive(Default)]
 pub struct NativeRequirements {
     pub normalization: bool,
     pub intl_locale: bool,
+    pub intl_number: bool,
 }
 
 pub fn compile_timed(
@@ -301,6 +303,7 @@ pub fn compile_timed(
         return Ok(NativeRequirements {
             normalization: requirements & 1 != 0,
             intl_locale: requirements & 2 != 0,
+            intl_number: requirements & 4 != 0,
         });
     }
     if error.is_null() {

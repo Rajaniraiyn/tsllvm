@@ -182,6 +182,18 @@ present. The runtime observes HasProperty, Get and ToString in order and
 uses the common exception completion path. The provider converts one tag
 at a time and the runtime deduplicates canonical results.
 
+## Direct default NumberFormat expressions
+
+The same realm proof admits an immediate default-format call on a fresh,
+unobservable `Intl.NumberFormat("en-US")`. It elides the formatter object,
+retains argument evaluation and number-hint primitive conversion, and
+sends doubles or exact decimals to ICU as appropriate. The resulting
+`dyn.intl.number_en_us` operation selects the en-US number profile by
+default because this expression cannot observe other available locales.
+`-C intl-locales=all` or an explicitly prepared locale set overrides the
+profile. The number data includes canonicalization resources, so a
+program calling both direct entries links one common-data object.
+
 ## Runtime and implementation order
 
 Keep service adapters in runtime C. Use the shared object layout, brand

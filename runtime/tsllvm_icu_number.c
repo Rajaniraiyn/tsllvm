@@ -73,3 +73,16 @@ uint16_t *tsllvm_icu_number_decimal(const tsllvm_icu_number_format *format,
                       &status);
   return take_result(result, status, length);
 }
+
+uint16_t *tsllvm_icu_number_en_us(double value, const char *decimal,
+                                  int32_t size, int32_t *length) {
+  tsllvm_icu_number_format *formatter =
+      tsllvm_icu_number_open("en-US", ".### rounding-mode-half-up");
+  if (!formatter)
+    return NULL;
+  uint16_t *result =
+      decimal ? tsllvm_icu_number_decimal(formatter, decimal, size, length)
+              : tsllvm_icu_number_double(formatter, value, length);
+  tsllvm_icu_number_close(formatter);
+  return result;
+}

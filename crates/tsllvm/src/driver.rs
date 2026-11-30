@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub use tsllvm_backend::ValueEncoding;
-use tsllvm_backend::{CompileOptions, Outputs, RUNTIME_TARGET};
+use tsllvm_backend::{CompileOptions, NativeRequirements, Outputs, RUNTIME_TARGET};
 
 /// A private directory removed when the build or run finishes.
 pub struct Scratch {
@@ -134,6 +134,7 @@ pub struct BuildOptions {
     pub target: Option<String>,
     pub sysroot: Option<PathBuf>,
     pub codegen: CompileOptions,
+    pub intl_locales: Option<String>,
     pub link: LinkOptions,
 }
 
@@ -394,16 +395,16 @@ pub fn build_timed(
                 })
                 .transpose()
                 .map_err(|e| e.to_string())?;
-            let normalization = (runtime.is_some()
-                && requirements.as_ref().is_some_and(|req| req.normalization))
-            .then(tsllvm_backend::normalization_object)
-            .flatten()
-            .map(|bytes| {
-                let path = scratch.path().join("normalize.o");
-                std::fs::write(&path, bytes).map(|()| path)
-            })
-            .transpose()
-            .map_err(|e| e.to_string())?;
+            let requirements = requirements.unwrap_or_default();
+            let normalization = (runtime.is_some() && requirements.normalization)
+                .then(tsllvm_backend::normalization_object)
+                .flatten()
+                .map(|bytes| {
+                    let path = scratch.path().join("normalize.o");
+                    std::fs::write(&path, bytes).map(|()| path)
+                })
+                .transpose()
+                .map_err(|e| e.to_string())?;
             link(
                 opts,
                 &artifact(Emit::Obj),
@@ -411,7 +412,7 @@ pub fn build_timed(
                 normalization.as_deref(),
                 &artifact(Emit::Exe),
                 regexp_jit,
-                requirements.is_some_and(|req| req.intl_locale),
+                requirements,
             )
         })
         .map_err(|e| BuildError::failed("TSL2004", "link", e))?;
@@ -450,7 +451,7 @@ fn link(
     normalization: Option<&Path>,
     output: &Path,
     regexp_jit: bool,
-    intl_locale: bool,
+    requirements: NativeRequirements,
 ) -> Result<(), String> {
     let link = &opts.link;
     let linker = link
@@ -491,7 +492,7 @@ fn link(
         .args(normalization)
         .args(&link.inputs);
     regexp::link(&mut cmd, opts, regexp_jit)?;
-    intl::link(&mut cmd, opts, intl_locale)?;
+    intl::link(&mut cmd, opts, requirements)?;
     cmd.arg("-lm").arg("-o").arg(output);
     run_tool("link", &mut cmd, opts.codegen.verbose)
 }

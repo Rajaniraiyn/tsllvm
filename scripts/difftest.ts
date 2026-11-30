@@ -22,6 +22,7 @@ const { values: opts, positionals } = parseArgs({
     opt: { type: "string", default: "2" },
     hints: { type: "string", default: "off" },
     "value-encoding": { type: "string" },
+    "intl-locales": { type: "string" },
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     node: { type: "string", default: "node" },
     timeout: { type: "string", default: "30" },
@@ -32,6 +33,7 @@ if (!["off", "on", "lie", "all"].includes(opts.hints!))
 const hintModes = opts.hints === "all" ? ["off", "on", "lie"] : [opts.hints!];
 const encoding = opts["value-encoding"];
 const codegen = encoding === undefined ? [] : ["-C", `value-encoding=${encoding}`];
+if (opts["intl-locales"] !== undefined) codegen.push("-C", `intl-locales=${opts["intl-locales"]}`);
 const timeoutMs = Number(opts.timeout) * 1000;
 
 const [shard, shards] = parseShard(opts.shard!, "--shard");

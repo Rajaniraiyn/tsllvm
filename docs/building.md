@@ -90,6 +90,15 @@ requires the pinned Linux x64 provider only for programs using that native
 entry point. CI builds the provider separately and compares the
 provider-backed fixtures with Node at `-O0` and `-O2`.
 
+Direct default NumberFormat expressions such as
+`new Intl.NumberFormat("en-US").format(value)` use
+`lib/number/en-US/icudt78.o` inside the provider. To prepare it, run
+`mise run intl:service-data -- /path/to/provider/lib/number/en-US/icudt78.o en-US number`
+after creating its parent directory. Pass `-C intl-locales=all` to use
+the full NumberFormat package at `lib/number/all/icudt78.o`, or supply a
+prepared profile named by the comma-separated locale list. The direct
+en-US path requires en-US in a restricted profile.
+
 Differential fixtures can set `// difftest: locale en_US.UTF-8 ja_JP.UTF-8`
 to run Node and the generated executable under each listed `LC_ALL` value.
 When a fixture also lists `// difftest: tz` values, difftest exercises each

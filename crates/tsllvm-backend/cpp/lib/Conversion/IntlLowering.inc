@@ -14,3 +14,17 @@ struct IntlCanonicalizeLocalesLowering
     return success();
   }
 };
+
+struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlNumberEnUSOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto format = rt.declare(rw, "tsllvm_icu_number_en_us", rt.ptr(),
+                             {rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_number_en_us",
+                             rt.i64(), {provider, adaptor.getValue()}));
+    return success();
+  }
+};

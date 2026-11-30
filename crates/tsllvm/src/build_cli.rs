@@ -16,7 +16,8 @@ usage: tsllvm build <file> [options]
   --target <triple>      LLVM target
   --sysroot <path>       Headers and libraries for the target
   -C <key=value>         target-cpu, target-feature, relocation-model, code-model,
-                         value-encoding=nanbox|jsc, keep-builtins=reachable|all
+                         value-encoding=nanbox|jsc, keep-builtins=reachable|all,
+                         intl-locales=all|<comma-separated locale list>
   --pipeline <pipeline>  Replace the MLIR pass pipeline
   -Xmlir <opt>           Pass an option to MLIR
   -Xllvm <opt>           Pass an option to LLVM
@@ -292,6 +293,19 @@ fn codegen_option(opts: &mut BuildOptions, option: &str) -> Result<(), String> {
     let codegen = &mut opts.codegen;
     match key {
         "value-encoding" => codegen.value_encoding = value.parse()?,
+        "intl-locales" => {
+            if value != "all"
+                && !value.split(',').all(|tag| {
+                    !tag.is_empty()
+                        && tag.as_bytes()[0].is_ascii_alphabetic()
+                        && tag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                })
+            {
+                return Err("-C intl-locales expects all or comma-separated language tags".into());
+            }
+            opts.intl_locales = Some(value.into());
+        }
+
         "target-cpu" => codegen.target_cpu = Some(value.into()),
         "target-feature" => {
             let features = codegen.target_features.get_or_insert_with(String::new);
