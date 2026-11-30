@@ -33,8 +33,8 @@ def Dyn_IntlNumberAtLocaleOp : Dyn_Op<"intl.number_at_locale"> {
 }
 
 def Dyn_IntlCollatorEnUSOp : Dyn_Op<"intl.collator_en_us"> {
-  let summary = "Compare string coercions with default en-US Collator";
-  let arguments = (ins Dyn_ValueType:$left, Dyn_ValueType:$right);
+  let summary = "Compare string coercions with en-US Collator";
+  let arguments = (ins Dyn_ValueType:$left, Dyn_ValueType:$right, OptionalAttr<I32Attr>:$options);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$left `,` $right attr-dict";
 }

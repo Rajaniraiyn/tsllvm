@@ -102,12 +102,15 @@ struct IntlCollatorEnUSLowering : RtPattern<dyn::IntlCollatorEnUSOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlCollatorEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto compare = rt.declare(rw, "tsllvm_icu_collator_en_us", rt.i32(),
-                              {rt.ptr(), rt.i32(), rt.ptr(), rt.i32()});
+    auto compare =
+        rt.declare(rw, "tsllvm_icu_collator_en_us", rt.i32(),
+                   {rt.i32(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32()});
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), compare);
+    auto options = op.getOptionsAttr();
+    Value flags = rt.constI32(rw, op.getLoc(), options ? options.getInt() : 0);
     rw.replaceOp(
         op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_collator_en_us", rt.i64(),
-                    {provider, adaptor.getLeft(), adaptor.getRight()}));
+                    {provider, flags, adaptor.getLeft(), adaptor.getRight()}));
     return success();
   }
 };
