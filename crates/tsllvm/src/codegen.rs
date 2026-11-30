@@ -34,6 +34,7 @@ mod ffi;
 mod generator_fusion;
 mod generators;
 mod guards;
+mod intl;
 pub(crate) mod intrinsics;
 mod iterators;
 mod json;
@@ -1930,6 +1931,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
         self.register_test262_script(c)?;
         if let Some(result) = self.call_ffi(c)? {
+            return Ok(result);
+        }
+        if let Some(result) = self.intl_call(c)? {
             return Ok(result);
         }
         if iterators::has_spread(&c.arguments) {

@@ -358,7 +358,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
                               const TsllvmCompileOptionsV1 *options,
                               TsllvmPhaseTimings *timings,
-                              uint8_t *normalization, char **error) {
+                              uint8_t *requirements, char **error) {
   if (!options || options->version != 1 || options->optLevel > 5)
     return fail(error, "invalid backend options version or optimization level");
   const auto &opts = *options;
@@ -415,8 +415,13 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       opts.pipeline ||
       (opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio)) ||
       programMayObserveNormalization(*module);
-  if (normalization)
-    *normalization = needsNormalization;
+  if (requirements) {
+    auto locale = module->walk([](tsllvm::dyn::IntlCanonicalizeLocalesOp) {
+      return mlir::WalkResult::interrupt();
+    });
+    *requirements =
+        (needsNormalization ? 1 : 0) | (locale.wasInterrupted() ? 2 : 0);
+  }
   if (needsNormalization)
     linkFeatures |= TSLLVM_LINK_NORMALIZATION;
   else

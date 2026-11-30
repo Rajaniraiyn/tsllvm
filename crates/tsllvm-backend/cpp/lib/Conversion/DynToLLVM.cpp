@@ -477,6 +477,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "Test262Lowering.inc"
 
 #include "ArrayLowering.inc"
+#include "IntlLowering.inc"
 #include "RegExpLowering.inc"
 
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
@@ -599,6 +600,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::IntrinsicValueOp>,
                  IntrinsicLowering<dyn::IntrinsicCallOp>,
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
+    patterns.add<IntlCanonicalizeLocalesLowering>(converter, ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))

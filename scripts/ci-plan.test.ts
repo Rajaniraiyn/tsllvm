@@ -13,7 +13,7 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs(["tests/e2e/modules/example/dep.mjs"], runs), ["difftest", "filecheck", "compiler"]);
   assert.deepEqual(jobs(["tests/e2e/pkg/dep.mjs"], ["%tsllvm build %e2e/pkg/main.mjs"]),
     ["difftest", "filecheck", "compiler"]);
-  const all = planCI({ full: true }).jobs.filter((job) => job !== "intl-provider");
+  const all = planCI({ full: true }).jobs.filter((job) => job !== "intl-provider" && job !== "intl-runtime");
   assert.deepEqual(jobs(["runtime/core.c"]), all);
   assert.deepEqual(jobs(["new-tool.cfg"]), all);
   assert.deepEqual(jobs([".github/workflows/ci.yml"]), all);
@@ -65,6 +65,7 @@ test("selects the static Intl provider for relevant stack changes", () => {
     "scripts/intl-service-data.ts", "tests/intl/provider.c", "mise.lock",
   ]) {
     assert.ok(planCI({ paths: [path] }).jobs.includes("intl-provider"), path);
+    assert.ok(planCI({ paths: [path] }).jobs.includes("intl-runtime"), path);
     assert.deepEqual(planCI({ paths: [path], child: 2 }).jobs, []);
   }
   assert.ok(planCI({ full: true }).jobs.includes("intl-provider"));

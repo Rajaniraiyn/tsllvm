@@ -159,7 +159,7 @@ unsafe extern "C" {
         runtime_len: usize,
         options: *const CompileOptionsV1,
         timings: *mut PhaseTimings,
-        normalization: *mut u8,
+        requirements: *mut u8,
         error: *mut *mut c_char,
     ) -> c_int;
     fn tsllvm_free(p: *mut c_char);
@@ -196,6 +196,7 @@ pub fn compile(
 
 pub struct NativeRequirements {
     pub normalization: bool,
+    pub intl_locale: bool,
 }
 
 pub fn compile_timed(
@@ -280,7 +281,7 @@ pub fn compile_timed(
         return Err("tsllvm-opt already used LLVM command-line options in this process".into());
     }
     *mode = BackendMode::Compile;
-    let mut normalization = 0;
+    let mut requirements = 0;
     let mut error: *mut c_char = std::ptr::null_mut();
     // SAFETY: pointers remain live through the call. The lock also keeps
     // tsllvm-opt and other compilations from mutating LLVM globals concurrently.
@@ -292,13 +293,14 @@ pub fn compile_timed(
             runtime.len(),
             &options,
             timings.map_or(std::ptr::null_mut(), std::ptr::from_mut),
-            &mut normalization,
+            &mut requirements,
             &mut error,
         )
     };
     if rc == 0 {
         return Ok(NativeRequirements {
-            normalization: normalization != 0,
+            normalization: requirements & 1 != 0,
+            intl_locale: requirements & 2 != 0,
         });
     }
     if error.is_null() {

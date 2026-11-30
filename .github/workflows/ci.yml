@@ -121,6 +121,27 @@ jobs:
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'intl-provider')
     uses: ./.github/workflows/build-intl-provider.yml
 
+  intl-runtime:
+    needs: [plan, compiler, intl-provider]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'intl-runtime')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/use-compiler
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: node
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: intl-provider
+          path: ${{ runner.temp }}/intl-package
+      - name: Compare native Intl fixtures against Node
+        env:
+          TSLLVM_INTL_PROVIDER: ${{ runner.temp }}/intl-package/intl-provider
+        run: mise run intl:runtime-check
+
   native-tests:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'native-tests')
@@ -317,7 +338,7 @@ jobs:
 
   ci-ok:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:run'))
-    needs: [plan, frontend, test262-parse, compiler, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, workflows, bench, intl-provider]
+    needs: [plan, frontend, test262-parse, compiler, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, workflows, bench, intl-provider, intl-runtime]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

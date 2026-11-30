@@ -96,6 +96,13 @@ run = '''"$(mise which node)" scripts/intl-service-data.ts'''
 description = "Prepare a Node-pinned data bundle for selected Intl services and locales"
 run = '''"$(mise which node)" scripts/intl-service-data.ts'''
 
+[tasks."intl:runtime-check"]
+description = "Compare compiler-backed Intl fixtures against the pinned Node"
+run = [
+  "node scripts/difftest.ts --opt 0 tests/e2e/intl/with-provider",
+  "node scripts/difftest.ts --opt 2 tests/e2e/intl/with-provider",
+]
+
 [tasks."normalize:unicode"]
 description = "Regenerate the native Unicode normalization tables from pinned UCD data"
 run = "node scripts/normalize-unicode.ts"
