@@ -282,6 +282,12 @@ fields through the same native comparison path. Literal search usage selects
 ICU's search tailoring. For sort usage, a well-formed collation name takes
 effect only when it is available for en-US. Unsupported names choose the
 default collation as in Node.
+Optionless Collator calls also share the NumberFormat locale-list path.
+Collator advertises the locales for its own service and negotiates `co`,
+`kn`, and `kf`. The driver uses the full Collator profile for dynamic lists
+unless an explicit prepared locale profile is selected. The pinned full
+profile contains 3,810,416 bytes of ICU data and 670 bytes of advertised
+locale metadata.
 [Node DateTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-date-time-format.cc) ·
 [Node environment updates](https://github.com/nodejs/node/blob/v26.13.1/src/node_env_var.cc)
 

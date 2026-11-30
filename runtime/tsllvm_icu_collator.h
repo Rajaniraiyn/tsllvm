@@ -38,6 +38,8 @@ tsllvm_icu_collator *
 tsllvm_icu_collator_open(const char *locale,
                          tsllvm_icu_collation_options options);
 void tsllvm_icu_collator_close(tsllvm_icu_collator *collator);
+const char *tsllvm_icu_collator_tailoring(const char *locale,
+                                          const char *collation);
 
 int32_t tsllvm_icu_collator_compare(const tsllvm_icu_collator *collator,
                                     const uint16_t *left, int32_t left_length,
@@ -47,5 +49,9 @@ int32_t tsllvm_icu_collator_compare(const tsllvm_icu_collator *collator,
 int32_t tsllvm_icu_collator_en_us(int32_t flags, const char *collation,
                                   const uint16_t *left, int32_t left_length,
                                   const uint16_t *right, int32_t right_length);
+int32_t tsllvm_icu_collator_at_locale(const char *locale, const uint16_t *left,
+                                      int32_t left_length,
+                                      const uint16_t *right,
+                                      int32_t right_length);
 
 #endif

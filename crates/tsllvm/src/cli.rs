@@ -202,7 +202,7 @@ macro_rules! codegen {
 }
 
 codegen! {
-    IntlLocales: "intl-locales", "all|<locales>", "Select prepared NumberFormat locale data (default en-US)";
+    IntlLocales: "intl-locales", "all|<locales>", "Select a prepared Intl locale profile";
     TargetCpu: "target-cpu", "<cpu>", "Target CPU";
     TargetFeature: "target-feature", "<features>", "Comma-separated LLVM target features, such as +avx2";
     Relocation: "relocation-model", "pic|static", "LLVM relocation model";

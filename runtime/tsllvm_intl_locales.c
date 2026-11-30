@@ -192,10 +192,10 @@ tsv tsllvm_rt_intl_canonicalize_locales(intl_canonicalizer canonicalize,
   return result;
 }
 
-typedef char *(*intl_number_locale_fn)(const char *const *, size_t);
+typedef char *(*intl_locale_resolver)(const char *const *, size_t);
 
-static char *resolve_number_locale(intl_number_locale_fn resolve,
-                                   const intl_locale_list *list) {
+static char *select_intl_locale(intl_locale_resolver resolve,
+                                const intl_locale_list *list) {
   if (!list->count)
     return resolve(NULL, 0);
   size_t size = 0;
@@ -226,15 +226,14 @@ static char *resolve_number_locale(intl_number_locale_fn resolve,
   return selected;
 }
 
-tsv tsllvm_rt_intl_resolve_number_locale(intl_canonicalizer canonicalize,
-                                         intl_number_locale_fn resolve,
-                                         tsv locales) {
+tsv tsllvm_rt_intl_resolve_locale(intl_canonicalizer canonicalize,
+                                  intl_locale_resolver resolve, tsv locales) {
   intl_locale_list list = {0};
   if (!gather_locales(canonicalize, locales, &list)) {
     free(list.tags);
     return TSV_EXCEPTION;
   }
-  char *selected = resolve_number_locale(resolve, &list);
+  char *selected = select_intl_locale(resolve, &list);
   free(list.tags);
   if (!selected)
     return range_error("ICU error");

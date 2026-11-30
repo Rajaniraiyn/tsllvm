@@ -75,18 +75,21 @@ export function extractOracleData(output: string): void {
 export function assembleIcuData(
   bundle: string,
   object: string,
-  numberProfile?: { full: boolean; tags: string[] },
+  localeProfiles: ReadonlyArray<{ service: "number" | "collator"; full: boolean; tags: string[] }> = [],
 ): void {
-  const locales = numberProfile === undefined ? "" : [
-    '.section .rodata.tsllvm_icu_number_locale_profile,"a",@progbits',
-    ".globl tsllvm_icu_number_locale_profile",
-    ".type tsllvm_icu_number_locale_profile,@object",
-    "tsllvm_icu_number_locale_profile:",
-    `.byte ${numberProfile.full ? 1 : 0}`,
-    ...numberProfile.tags.map((tag) => `.asciz ${JSON.stringify(tag)}`),
-    ".byte 0",
-    ".size tsllvm_icu_number_locale_profile, .-tsllvm_icu_number_locale_profile",
-  ].join("\n");
+  const locales = localeProfiles.flatMap(({ service, full, tags }) => {
+    const symbol = `tsllvm_icu_${service}_locale_profile`;
+    return [
+      `.section .rodata.${symbol},"a",@progbits`,
+      `.globl ${symbol}`,
+      `.type ${symbol},@object`,
+      `${symbol}:`,
+      `.byte ${full ? 1 : 0}`,
+      ...tags.map((tag) => `.asciz ${JSON.stringify(tag)}`),
+      ".byte 0",
+      `.size ${symbol}, .-${symbol}`,
+    ];
+  }).join("\n");
   const assembly = `
 .section .rodata.icudt78_dat,"a",@progbits
 .balign 16
