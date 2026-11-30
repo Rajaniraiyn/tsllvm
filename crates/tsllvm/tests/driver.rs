@@ -365,15 +365,16 @@ fn debug_levels_emit_dwarf_for_original_source_files() {
         let lines = String::from_utf8(dump.stdout).unwrap();
         assert!(lines.contains("report.mjs"), "{lines}");
         assert!(lines.contains("main.mjs"), "{lines}");
-        assert!(
-            lines.lines().any(|line| {
-                let mut columns = line.split_whitespace();
+        let has_position = |line, column| {
+            lines.lines().any(|row| {
+                let mut columns = row.split_whitespace();
                 columns.next().is_some_and(|value| value.starts_with("0x"))
-                    && columns.next() == Some("2")
-                    && columns.next() == Some("3")
-            }),
-            "{lines}"
-        );
+                    && columns.next() == Some(line)
+                    && columns.next() == Some(column)
+            })
+        };
+        assert!(has_position("2", "3"), "{lines}");
+        assert!(has_position("3", "1"), "{lines}");
     }
 
     checked(test.build(&["-O0", "--emit=obj", "-o", "default.o"]));

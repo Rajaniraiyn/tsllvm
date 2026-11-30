@@ -41,6 +41,7 @@
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
@@ -666,6 +667,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   });
   if (featureFlag)
     specializeLinkFeatureLoads(*mod, *featureFlag, linkFeatures);
+  if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
+    anchorRuntimeEntryDebugInfo(*mod);
 
   std::string verify;
   llvm::raw_string_ostream verifyStream(verify);
