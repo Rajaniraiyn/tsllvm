@@ -78,9 +78,10 @@
 
 namespace {
 
-#include "IntlReachability.inc"
 #include "IntrinsicABI.inc"
 #include "ProgramReachability.inc"
+
+#include "IntlReachability.inc"
 
 class PhaseTimer {
   using Clock = std::chrono::steady_clock;
