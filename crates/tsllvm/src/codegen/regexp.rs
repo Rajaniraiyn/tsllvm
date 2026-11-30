@@ -164,7 +164,7 @@ impl FnGen<'_, '_, '_> {
             values.join(", ")
         ));
         self.flow.new_object(self.value_flow(&result));
-        self.check_call(&result, None, &callee, values, span);
+        self.check_call(&result, None, &callee, Some(values), span);
         self.flow
             .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
         result

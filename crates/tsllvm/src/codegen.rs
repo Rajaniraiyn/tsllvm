@@ -2001,7 +2001,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             "dyn.array.invoke {value}, {receiver}({}) {label}, {id}",
             args.join(", ")
         ));
-        self.check_call(&result, None, &value, &args, c.span);
+        self.check_call(&result, None, &value, Some(&args), c.span);
         Ok(result)
     }
 }

@@ -76,7 +76,7 @@ impl FnGen<'_, '_, '_> {
             &result,
             Some(self.function_id(target)),
             "",
-            &args,
+            Some(&args),
             call.span,
         );
         Ok(Some(result))

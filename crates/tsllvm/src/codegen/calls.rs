@@ -22,7 +22,7 @@ impl FnGen<'_, '_, '_> {
                 .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
             result
         };
-        self.check_call(&result, None, callee, args, span);
+        self.check_call(&result, None, callee, Some(args), span);
         result
     }
 }

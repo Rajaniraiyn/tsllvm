@@ -193,7 +193,7 @@ impl FnGen<'_, '_, '_> {
         let receiver = self.undefined();
         let label = self.callee_label(&fold.call.callee);
         let iterator = self.op(format!("dyn.invoke {callee}, {receiver}({limit}) {label}"));
-        self.check_call(&iterator, None, &callee, &[limit], fold.call.span);
+        self.check_call(&iterator, None, &callee, Some(&[limit]), fold.call.span);
         Ok(Some(iterator))
     }
 }
