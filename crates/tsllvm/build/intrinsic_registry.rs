@@ -76,6 +76,7 @@ pub(super) fn generate(source: &str) -> String {
                 globals.push(name);
                 continue;
             }
+            ("ACCESSOR" | "SYMBOL_ACCESSOR", [_, _, _, _, _]) => continue,
             ("NATIVE_ITERATOR_PROTOTYPE" | "ARRAY_PROTOTYPE_ALIAS", [_, _, _])
             | ("ARRAY_STATIC_GETTER", [_, _]) => continue,
             ("ARRAY_METHOD", ["Prototype" | "Static", name, _, _, _]) => {

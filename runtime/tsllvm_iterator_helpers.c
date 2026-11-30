@@ -88,10 +88,14 @@ static bool flatten_iterator(tsiterator_record *record, tsv source,
     return iterator_direct(record, source);
   }
   if (!is_function(method)) {
-    array_callback_error(method);
+    PROPERTY_ERROR(
+        ascii("'"), diagnostic_value(method),
+        ascii("' returned for property 'Symbol(Symbol.iterator)' of object '"),
+        diagnostic_value(source), ascii("' is not a function"));
     return false;
   }
-  return iterator_from_method(record, source, method);
+  return iterator_from_named_method(record, source, method,
+                                    "#<Object> is not iterable");
 }
 
 ITER_NATIVE(iterator_class_from) {
@@ -126,9 +130,10 @@ static tsv iterator_return_method(tsv source, bool ending_result) {
 
 ITER_NATIVE(wrapped_iterator_next) {
   if (!binary_brand(receiver, TSV_HEAP_WRAPPED_ITERATOR))
-    return PROPERTY_ERROR(ascii("Method Iterator.prototype.next called on "
-                                "incompatible receiver "),
-                          diagnostic_value(receiver));
+    return PROPERTY_ERROR(
+        ascii("Method %WrapForValidIteratorPrototype%.next called on "
+              "incompatible receiver "),
+        diagnostic_value(receiver));
   tsiterator_record *source =
       &((tswrapped_iterator *)as_object(receiver))->source;
   if (!is_function(source->next)) {
@@ -140,9 +145,10 @@ ITER_NATIVE(wrapped_iterator_next) {
 
 ITER_NATIVE(wrapped_iterator_return) {
   if (!binary_brand(receiver, TSV_HEAP_WRAPPED_ITERATOR))
-    return PROPERTY_ERROR(ascii("Method Iterator.prototype.return called on "
-                                "incompatible receiver "),
-                          diagnostic_value(receiver));
+    return PROPERTY_ERROR(
+        ascii("Method %WrapForValidIteratorPrototype%.return called on "
+              "incompatible receiver "),
+        diagnostic_value(receiver));
   return iterator_return_method(
       ((tswrapped_iterator *)as_object(receiver))->source.iterator, true);
 }
@@ -174,10 +180,15 @@ ITER_NATIVE(iterator_class_concat) {
     tsv method = get_property(object, well_known_iterator());
     if (method == TSV_EXCEPTION)
       return method;
-    if (!is_function(method)) {
-      array_callback_error(method);
-      return TSV_EXCEPTION;
-    }
+    if (nullish(method))
+      return PROPERTY_ERROR(diagnostic_value(object),
+                            ascii(" is not iterable"));
+    if (!is_function(method))
+      return PROPERTY_ERROR(
+          ascii("'"), diagnostic_value(method),
+          ascii(
+              "' returned for property 'Symbol(Symbol.iterator)' of object '"),
+          diagnostic_value(object), ascii("' is not a function"));
     helper->concat[i] = (tsiterable){object, method};
   }
   return boxed_object(helper);
@@ -419,17 +430,3 @@ ITER_NATIVE(iterator_set_tag) {
   return result == TSV_EXCEPTION ? result : TSV_UNDEFINED;
 }
 #undef ITER_NATIVE
-
-static void install_iterator_prototype_accessors(void) {
-  tsaccessor *constructor = heap_alloc(sizeof *constructor);
-  *constructor =
-      (tsaccessor){native(iterator_get_constructor, "get constructor", 0),
-                   native(iterator_set_constructor, "set constructor", 1)};
-  tsaccessor *tag = heap_alloc(sizeof *tag);
-  *tag = (tsaccessor){native(iterator_get_tag, "get [Symbol.toStringTag]", 0),
-                      native(iterator_set_tag, "set [Symbol.toStringTag]", 1)};
-  define(as_object(builtin_IteratorPrototype), key_constructor(),
-         (uintptr_t)constructor, ACCESSOR | CONFIGURABLE);
-  define(as_object(builtin_IteratorPrototype), well_known_toStringTag(),
-         (uintptr_t)tag, ACCESSOR | CONFIGURABLE);
-}

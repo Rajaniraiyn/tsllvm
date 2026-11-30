@@ -225,11 +225,11 @@ NUMBER_TEST(integer, isfinite(x) && trunc(x) == x)
 NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #undef NUMBER_TEST
 
+#include "tsllvm_function_builtins.inc"
 #include "tsllvm_object_builtins.inc"
+#include "tsllvm_reflect.inc"
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
-#include "tsllvm_function_builtins.inc"
-#include "tsllvm_reflect.inc"
 
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 static tsv builtin_TypedArray, builtin_TypedArrayPrototype;
@@ -254,13 +254,13 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #undef CONSTRUCTOR
 #undef METHOD
 
-#include "tsllvm_regexp_protocol.inc"
 #include "tsllvm_collections.c"
-#include "tsllvm_iterator_helpers.c"
 #include "tsllvm_date.c"
+#include "tsllvm_iterator_helpers.c"
+#include "tsllvm_regexp_protocol.inc"
 
-#include "tsllvm_intrinsic_array_results.inc"
 #include "tsllvm_dynamic_code.inc"
+#include "tsllvm_intrinsic_array_results.inc"
 
 static tsv builtin_constructor_with_attrs(tscode call, tscode construct,
                                           const char *name, uint64_t arity,
@@ -356,6 +356,14 @@ static void init_core_intrinsics(void) {
          from_str(ascii(tag)), CONFIGURABLE);
 #define NUMBER_CONSTANT(name, value)                                           \
   define(as_object(builtin_Number), ascii(#name), from_d(value), 0);
+#define ACCESSOR(owner, name, get, set, effects)                               \
+  builtin_accessor(builtin_##owner, ascii(#name),                              \
+                   native(get, "get " #name, 0),                               \
+                   native(set, "set " #name, 1));
+#define SYMBOL_ACCESSOR(owner, name, get, set, effects)                        \
+  builtin_accessor(builtin_##owner, well_known_##name(),                       \
+                   native(get, "get [Symbol." #name "]", 0),                   \
+                   native(set, "set [Symbol." #name "]", 1));
 #define GETTER(owner, name, handler, effects)                                  \
   builtin_getter(builtin_##owner, ascii(#name), handler, "get " #name);
 #define SYMBOL_GETTER(owner, name, handler, effects)                           \
@@ -366,6 +374,8 @@ static void init_core_intrinsics(void) {
          from_key(well_known_##name()), 0);
 #include "tsllvm_intrinsics.def"
 #undef NUMBER_CONSTANT
+#undef SYMBOL_ACCESSOR
+#undef ACCESSOR
 #undef INTRINSIC_TAG
 #undef SYMBOL_ALIAS
 #undef SYMBOL_GETTER
@@ -376,7 +386,6 @@ static void init_core_intrinsics(void) {
 #undef CONSOLE
 #undef CONSTRUCTOR
 #undef METHOD
-  install_iterator_prototype_accessors();
   watch_collection_iterators();
   binary_buffer_constructors[false] = builtin_ArrayBuffer;
   binary_buffer_constructors[true] = builtin_SharedArrayBuffer;

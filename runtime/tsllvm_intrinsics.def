@@ -609,6 +609,12 @@ WELL_KNOWN(asyncDispose)
 CONSTRUCTOR(Iterator, 0, iterator_class_call, iterator_class_construct, CoerceOrAllocate)
 METHOD(Iterator, from, 1, iterator_class_from, ReadOrCall)
 METHOD(Iterator, concat, 0, iterator_class_concat, ReadOrCall)
+#ifdef ACCESSOR
+ACCESSOR(IteratorPrototype, constructor, iterator_get_constructor, iterator_set_constructor, ReadWriteOrThrow)
+#endif
+#ifdef SYMBOL_ACCESSOR
+SYMBOL_ACCESSOR(IteratorPrototype, toStringTag, iterator_get_tag, iterator_set_tag, ReadWriteOrThrow)
+#endif
 METHOD(IteratorPrototype, reduce, 1, iterator_reduce, ReadWriteOrCall)
 METHOD(IteratorPrototype, toArray, 0, iterator_to_array, ReadWriteOrCall)
 METHOD(IteratorPrototype, forEach, 1, iterator_for_each, ReadWriteOrCall)
