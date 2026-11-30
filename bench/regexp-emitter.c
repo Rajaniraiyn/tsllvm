@@ -5,6 +5,13 @@
 #include <dlfcn.h>
 #include <time.h>
 
+#ifdef TSLLVM_BENCH_LLVM
+extern tsllvm_rx_emitter tsllvm_regexp_emit_llvm;
+#define BENCH_EMITTER tsllvm_regexp_emit_llvm
+#else
+#define BENCH_EMITTER tsllvm_regexp_emit_native
+#endif
+
 static uint64_t ns(void) {
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
@@ -39,10 +46,10 @@ int main(int argc, char **argv) {
     tsstr *source = ascii(pattern);
     if (i == 1)
       start = ns();
-    int rc = orc ? orc(source->units, source->len, 0, helpers, 12, &result)
-                 : tsllvm_regexp_compile_native(
-                       source->units, source->len, 0, helpers, 12,
-                       tsllvm_regexp_emit_native, &result);
+    int rc =
+        orc ? orc(source->units, source->len, 0, helpers, 12, &result)
+            : tsllvm_regexp_compile_native(source->units, source->len, 0,
+                                           helpers, 12, BENCH_EMITTER, &result);
     if (rc != 0) {
       fprintf(stderr, "%.*s\n", (int)result.error_len, result.error);
       return 1;
