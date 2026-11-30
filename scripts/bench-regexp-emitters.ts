@@ -23,8 +23,8 @@ try {
   run(clang, [...common, "-DTSLLVM_BENCH_LLVM", "-c", source, "-o", probe]);
   run(clangxx, [...config("--cxxflags"), ...common, "-c", "bench/regexp-llvm.cpp", "-o", backend]);
   run(clangxx, [probe, backend, ...linker,
-    ...config("--link-static", "--libfiles", "orcjit", "native"),
-    ...config("--link-static", "--system-libs", "orcjit", "native"), "-o", llvm]);
+    ...config("--link-static", "--libfiles", "orcjit", "nativecodegen"),
+    ...config("--link-static", "--system-libs", "orcjit", "nativecodegen"), "-o", llvm]);
   for (const [name, path] of [["direct", baseline], ["static LLVM", llvm]]) {
     console.log(`${name}: ${statSync(path).size} bytes (stripped executable)`);
     run(path, []);

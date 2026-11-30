@@ -11,4 +11,4 @@
 // CONSTRUCT-LABEL: func.func @mod0.eval
 // CONSTRUCT: dyn.realm.get "Reflect"
 // CONSTRUCT: dyn.invoke
-// CONSTRUCT: dyn.binary instanceof
+// CONSTRUCT: dyn.instanceof

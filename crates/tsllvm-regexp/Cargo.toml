@@ -19,3 +19,6 @@ oxc_span.workspace = true
 
 [lints]
 workspace = true
+
+[build-dependencies]
+cc = "1"

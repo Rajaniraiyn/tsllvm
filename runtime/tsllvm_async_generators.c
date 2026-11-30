@@ -205,7 +205,7 @@ tsv tsllvm_rt_async_generator_create(tsv function, tsresume resume,
       (tsasync_generator){.object = {.header = {0, 0, TSV_HEAP_ASYNC_GENERATOR},
                                      .properties = {.prototype = prototype}},
                           .resume = resume,
-                          .frame.realm = current_realm()};
+                          .frame.realm = capture_realm()};
   return boxed_object(generator);
 }
 

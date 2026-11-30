@@ -637,11 +637,13 @@ fn link(
     cmd.arg(obj)
         .args(runtime_objects.into_iter().flatten())
         .args(&link.inputs);
-    regexp::link(
-        &mut cmd,
-        opts,
-        output.parent().expect("link output directory"),
-    )?;
+    if requirements.regexp_compiler {
+        regexp::link(
+            &mut cmd,
+            opts,
+            output.parent().expect("link output directory"),
+        )?;
+    }
     intl::link(&mut cmd, opts, requirements)?;
     cmd.arg("-lm").arg("-o").arg(output);
     run_tool("link", &mut cmd, opts.codegen.verbose).map_err(regexp::explain_link_error)

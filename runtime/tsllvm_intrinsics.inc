@@ -8,7 +8,8 @@ RT_HIDDEN uint8_t tsllvm_rt_realm_roots[TSLLVM_REALM_BINDING_COUNT] = {
 };
 
 static bool realm_keeps(enum tsllvm_realm_binding binding) {
-  return tsllvm_rt_realm_roots[binding] != 0;
+  return tsllvm_rt_realm_roots[binding] != 0 &&
+         (binding != TSLLVM_REALM_global || current_realm() == &primary_realm);
 }
 typedef struct tsintrinsic {
   const char *name;
@@ -36,7 +37,7 @@ static tsintrinsic primary_intrinsics[INTRINSIC_COUNT] = {
 };
 
 static tsintrinsic *realm_intrinsics(void) {
-  return active_realm == &primary_realm ? primary_intrinsics
+  return current_realm() == &primary_realm ? primary_intrinsics
                                        : active_realm->state_intrinsics;
 }
 
@@ -236,7 +237,7 @@ static tsv materialize_console(void) {
 tsv tsllvm_rt_realm_global(void) {
   if (!realm_global) {
     init_intrinsics();
-    if (active_realm != &primary_realm) {
+    if (current_realm() != &primary_realm) {
       active_realm->state_intrinsics = heap_alloc(sizeof primary_intrinsics);
       for (unsigned i = 0; i < INTRINSIC_COUNT; ++i)
         active_realm->state_intrinsics[i] = (tsintrinsic){
@@ -285,9 +286,7 @@ tsv tsllvm_rt_realm_global(void) {
 #define ERROR_CONSTRUCTOR(name, kind)                                          \
   REALM_VALUE(name, error_constructor(kind), WRITABLE | CONFIGURABLE)
 #define REALM_VALUE(name, entry, flags)                                        \
-  if (realm_keeps(TSLLVM_REALM_##name) &&                                      \
-      (TSLLVM_REALM_##name != TSLLVM_REALM_global ||                            \
-       active_realm == &primary_realm))                                        \
+  if (realm_keeps(TSLLVM_REALM_##name))                                          \
     define(as_object(global), ascii(#name), entry, flags);
 #define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
   if (holder_##owner && realm_keeps(TSLLVM_REALM_##owner)) {                   \

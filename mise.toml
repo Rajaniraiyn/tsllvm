@@ -29,7 +29,14 @@ run = "cargo rustc --profile ci --locked -p tsllvm-regexp --features native --cr
 
 [tasks."build:regexp:musl"]
 description = "Build the static RegExp pattern compiler archive for x86-64 musl"
-run = "cargo rustc --profile ci --locked -p tsllvm-regexp --features native --crate-type staticlib --target x86_64-unknown-linux-musl -- -C target-feature=-crt-static"
+run = '''
+set -eu
+target=x86_64-unknown-linux-musl
+rust_libdir=$(rustc --print target-libdir --target "$target")
+CC_x86_64_unknown_linux_musl=musl-gcc \
+  cargo rustc --profile ci --locked -p tsllvm-regexp --features native --crate-type staticlib --target "$target" -- \
+    -C target-feature=-crt-static -L "native=$rust_libdir/self-contained" -l static=unwind
+'''
 
 [tasks."bench:regexp:emitters"]
 description = "Compare direct and statically linked native-target LLVM RegExp emitters"
@@ -75,7 +82,7 @@ run = "mise run test:filecheck"
 [tasks."test:native"]
 description = "Workspace tests using the optimized CI compiler"
 depends = ["build"] # Stage the pattern frontend archive beside the compiler.
-run = "cargo test --workspace --profile ci --locked"
+run = 'TSLLVM_REGEXP_ARCHIVE="${TSLLVM_REGEXP_ARCHIVE:-$PWD/target/ci/libtsllvm_regexp.a}" cargo test --workspace --profile ci --locked'
 
 [tasks."test:filecheck"]
 description = "Run the MLIR FileCheck suite"

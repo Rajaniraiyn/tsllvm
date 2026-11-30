@@ -449,12 +449,9 @@ static tsv construct(tsv callee, tsv new_target, const tsv *args,
                      uint64_t count) {
   if (!RT_LINKED(TSLLVM_LINK_REALMS))
     return construct_body(callee, new_target, args, count);
-  tsrealm *saved = active_realm;
-  tsrealm *realm = as_function(callee)->realm;
-  if (realm)
-    active_realm = realm;
+  tsrealm *saved = enter_realm(as_function(callee)->realm);
   tsv result = construct_body(callee, new_target, args, count);
-  active_realm = saved;
+  leave_realm(saved);
   return result;
 }
 

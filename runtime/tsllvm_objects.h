@@ -518,6 +518,8 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
 static tsv bound_target(tsv function);
 
 static tsrealm *get_function_realm(tsv function) {
+  if (!RT_LINKED(TSLLVM_LINK_REALMS) && !RT_LINKED(TSLLVM_LINK_PROXY))
+    return &primary_realm;
   while (is_function(function)) {
     if (is_proxy(function)) {
       function = *proxy_target_slot(function);
@@ -529,35 +531,36 @@ static tsrealm *get_function_realm(tsv function) {
     }
     tsv bound = bound_target(function);
     if (bound == TSV_UNDEFINED)
-      return as_function(function)->realm;
+      return RT_LINKED(TSLLVM_LINK_REALMS) ? as_function(function)->realm
+                                           : &primary_realm;
     function = bound;
   }
-  return active_realm;
-}
-
-static tsv realm_prototype(tsv constructor, size_t offset,
-                           void (*initialize)(void)) {
-  tsrealm *realm = get_function_realm(constructor);
-  if (!realm)
-    return TSV_EXCEPTION;
-  tsrealm *saved = active_realm;
-  active_realm = realm;
-  initialize();
-  active_realm = saved;
-  return *(tsv *)((char *)realm + offset);
+  return current_realm();
 }
 
 static tsv prototype_from_constructor(tsv constructor, size_t offset,
+                                      const tsv *primary,
                                       void (*initialize)(void)) {
   tsv prototype = get_property(constructor, key_prototype());
   if (is_object(prototype) || prototype == TSV_EXCEPTION)
     return prototype;
-  return realm_prototype(constructor, offset, initialize);
+  tsrealm *realm = get_function_realm(constructor);
+  if (!realm)
+    return TSV_EXCEPTION;
+  tsrealm *saved = enter_realm(realm);
+  initialize();
+  leave_realm(saved);
+  return realm == &primary_realm ? *primary : *(tsv *)((char *)realm + offset);
 }
 
+#define LAZY_CONSTRUCTOR_PROTOTYPE(constructor, prototype, initialize)         \
+  prototype_from_constructor(constructor,                                      \
+                             offsetof(tsrealm, state_##prototype),             \
+                             &primary_##prototype, initialize)
 #define CONSTRUCTOR_PROTOTYPE(constructor, prototype)                          \
-  prototype_from_constructor(                                                  \
-      constructor, offsetof(tsrealm, state_##prototype), init_intrinsics)
+  prototype_from_constructor(constructor,                                      \
+                             offsetof(tsrealm, state_##prototype),             \
+                             &primary_##prototype, init_intrinsics)
 
 static tsv function_tostring(tsv self, tsv receiver, const tsv *args,
                              uint64_t n,
@@ -680,9 +683,7 @@ static void init_function(tsv function) {
   tsfunction *fn = as_function(function);
   if (fn->object.properties.prototype)
     return;
-  tsrealm *saved = active_realm;
-  if (fn->realm)
-    active_realm = fn->realm;
+  tsrealm *saved = enter_realm(fn->realm);
   init_intrinsics();
   fn->object.properties.prototype = function_prototype;
   define(&fn->object, key_length(), from_d((double)fn->arity), CONFIGURABLE);
@@ -693,7 +694,7 @@ static void init_function(tsv function) {
            WRITABLE | CONFIGURABLE);
     define(&fn->object, key_prototype(), proto, WRITABLE);
   }
-  active_realm = saved;
+  leave_realm(saved);
 }
 
 // Assign the inferred name before the function is exposed to JS.
@@ -725,10 +726,9 @@ static void builtin_getter(tsv owner, tsstr *key, tscode code,
 static tsv materialize_native(tsnative_method *method) {
   if (!method->value) {
     // Only primary-realm slots use shared lazy descriptors.
-    tsrealm *saved = active_realm;
-    active_realm = &primary_realm;
+    tsrealm *saved = enter_realm(&primary_realm);
     method->value = native(method->entry, method->name, method->arity);
-    active_realm = saved;
+    leave_realm(saved);
   }
   return method->value;
 }
@@ -832,11 +832,10 @@ static tsv error_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
         tsrealm *realm = get_function_realm(new_target);
         if (!realm)
           return TSV_EXCEPTION;
-        tsrealm *saved = active_realm;
-        active_realm = realm;
+        tsrealm *saved = enter_realm(realm);
         error_constructor(kind);
         proto = error_prototypes[kind];
-        active_realm = saved;
+        leave_realm(saved);
       }
     }
     tsv result = kind == SUPPRESSED_ERROR

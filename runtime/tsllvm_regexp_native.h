@@ -37,6 +37,25 @@ enum {
   RX_ADD,
 };
 
+enum {
+#define REGEXP_STEP(name) RX_HELPER_##name,
+#define REGEXP_CHARACTER REGEXP_STEP
+#include "tsllvm_regexp_helpers.def"
+#undef REGEXP_CHARACTER
+#undef REGEXP_STEP
+  RX_HELPER_COUNT,
+};
+
+static inline unsigned tsllvm_rx_step_helper(uint32_t op) {
+  static const uint8_t helpers[] = {
+      RX_HELPER_get,    RX_HELPER_set,       RX_HELPER_clear,
+      RX_HELPER_depth,  RX_HELPER_truncate,  RX_HELPER_push,
+      RX_HELPER_pop,    RX_HELPER_visit,     RX_HELPER_read,
+      RX_HELPER_assert, RX_HELPER_reference,
+  };
+  return helpers[op];
+}
+
 typedef struct {
   uint32_t op;
   tsllvm_rx_operand a, b;
@@ -73,6 +92,11 @@ tsllvm_rx_emitter tsllvm_regexp_emit_native;
 int tsllvm_regexp_compile_native(const uint16_t *source, size_t length,
                                  uint8_t flags, const uintptr_t *helpers,
                                  size_t helper_count, tsllvm_rx_emitter *emit,
+                                 tsllvm_regexp_jit_result *out);
+
+int tsllvm_regexp_compile_linked(const uint16_t *source, size_t length,
+                                 uint8_t flags, const uintptr_t *helpers,
+                                 size_t helper_count,
                                  tsllvm_regexp_jit_result *out);
 
 #endif

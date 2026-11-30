@@ -556,18 +556,28 @@ fn standalone_regexp_archive_is_pruned_without_reachable_regexps() {
     test.input = test.path("dead-regexp.js");
     fs::write(
         &test.input,
-        "if (false) new RegExp(process.argv[2]); console.log(42);",
+        "let pattern = 'a'; if (false) new RegExp(pattern); console.log(42);",
     )
     .unwrap();
-    for opt in ["-O0", "-O2"] {
-        checked(test.build(&[opt, "-o", "dead"]));
-        let symbols = test.tool("nm", &["dead"]).stdout;
-        assert!(
-            !String::from_utf8(symbols)
-                .unwrap()
-                .contains("tsllvm_regexp_compile_native")
-        );
-        assert_eq!(test.run("dead"), b"42\n");
+    let literal = test.path("literal-regexp.js");
+    fs::write(
+        &literal,
+        r#"const match = /(?<word>a+)b/.exec("aab"); console.log(match.groups.word.length);"#,
+    )
+    .unwrap();
+    let wrapped =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/console/realm-console-link.js");
+    for fixture in [test.input.clone(), literal, wrapped] {
+        test.input = fixture;
+        for opt in ["-O0", "-O2"] {
+            let link = checked(test.build(&[opt, "-v", "-o", "dead"]));
+            assert!(!String::from_utf8_lossy(&link.stderr).contains("libtsllvm_regexp.a"));
+            let symbols = test.tool("nm", &["dead"]).stdout;
+            let symbols = String::from_utf8(symbols).unwrap();
+            assert!(!symbols.contains("tsllvm_regexp_compile_native"));
+            assert!(!symbols.contains("tsllvm_regexp_emit_native"));
+            assert_eq!(test.run("dead"), test.oracle());
+        }
     }
 }
 
@@ -582,11 +592,17 @@ fn cross_compiles_and_runs_a_static_aarch64_regexp() {
     let mut test = Test::new();
     test.input = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/e2e/regexp/regexp-shared-matcher.js");
+    let mut command = test.command();
+    command
+        .env("TSLLVM_REGEXP_ARCHIVE", archive)
+        .arg("build")
+        .arg(&test.input);
+    if root == "/usr/aarch64-linux-gnu" {
+        // Ubuntu's cross glibc link scripts name libraries under /usr.
+        command.arg("--link-arg=--sysroot=/");
+    }
     checked(
-        test.command()
-            .env("TSLLVM_REGEXP_ARCHIVE", archive)
-            .arg("build")
-            .arg(&test.input)
+        command
             .args([
                 "--target=aarch64-linux-gnu",
                 "--sysroot",

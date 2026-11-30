@@ -122,8 +122,8 @@ static tsv species_array(tsv original, uint64_t length) {
       tsrealm *realm = get_function_realm(constructor);
       if (!realm)
         return TSV_EXCEPTION;
-      if (realm != active_realm &&
-          constructor == realm->state_array_constructor)
+      if (realm != current_realm() &&
+          constructor == REALM_STORAGE(realm, array_constructor))
         constructor = TSV_UNDEFINED;
     }
     if (is_object(constructor)) {
@@ -893,12 +893,12 @@ static tsarray_intrinsic primary_array_intrinsics[] = {
 };
 
 static tsarray_intrinsic *realm_array_intrinsics(void) {
-  return active_realm == &primary_realm ? primary_array_intrinsics
-                                        : active_realm->array_methods;
+  return current_realm() == &primary_realm ? primary_array_intrinsics
+                                           : active_realm->array_methods;
 }
 
 static void install_array_intrinsics(void) {
-  if (active_realm != &primary_realm) {
+  if (current_realm() != &primary_realm) {
     active_realm->array_methods = heap_alloc(sizeof primary_array_intrinsics);
     for (unsigned i = 0; i < ARRAY_INTR_COUNT; ++i) {
       const tsarray_intrinsic *original = &primary_array_intrinsics[i];

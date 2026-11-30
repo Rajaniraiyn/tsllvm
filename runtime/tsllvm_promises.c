@@ -63,9 +63,10 @@ static void enqueue_reaction(tsreaction *reaction, bool rejected, tsv value) {
 
 static void subscribe(tspromise *promise, tsdelivery deliver, void *target) {
   tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
-  *reaction = (tsreaction){.job = {.run = run_reaction, .realm = active_realm},
-                           .deliver = deliver,
-                           .target = target};
+  *reaction =
+      (tsreaction){.job = {.run = run_reaction, .realm = capture_realm()},
+                   .deliver = deliver,
+                   .target = target};
   if (!promise) {
     abort();
   }
@@ -201,8 +202,8 @@ PROMISE_NATIVE(promise_construct) {
     return PROPERTY_ERROR(ascii("Promise resolver "),
                           promise_receiver_description(executor),
                           ascii(" is not a function"));
-  tsv prototype = prototype_from_constructor(
-      new_target, offsetof(tsrealm, state_promise_prototype), init_promise);
+  tsv prototype =
+      LAZY_CONSTRUCTOR_PROTOTYPE(new_target, promise_prototype, init_promise);
   if (prototype == TSV_EXCEPTION)
     return prototype;
   tspromise *promise = new_promise(prototype);
@@ -487,9 +488,10 @@ static void subscribe_await(tsv value, tsdelivery deliver, void *target) {
     return;
   }
   tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
-  *reaction = (tsreaction){.job = {.run = run_reaction, .realm = active_realm},
-                           .deliver = deliver,
-                           .target = target};
+  *reaction =
+      (tsreaction){.job = {.run = run_reaction, .realm = capture_realm()},
+                   .deliver = deliver,
+                   .target = target};
   enqueue_reaction(reaction, false, value);
 }
 

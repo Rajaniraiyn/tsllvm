@@ -91,13 +91,6 @@ static void rx_switch(rx_emitter *out, const tsllvm_rx_case *cases,
 }
 
 static void rx_instruction(rx_emitter *out, const tsllvm_rx_instruction *op) {
-  // The helper ABI is shared with the AOT path. Its ordering is defined by
-  // TSLLVM_REGEXP_HELPERS, independently of the matcher instruction IDs.
-  static const uint8_t helper[] = {
-      [RX_GET] = 0,      [RX_SET] = 1,     [RX_CLEAR] = 2,      [RX_DEPTH] = 3,
-      [RX_TRUNCATE] = 4, [RX_PUSH] = 5,    [RX_POP] = 6,        [RX_VISIT] = 7,
-      [RX_READ] = 8,     [RX_ASSERT] = 10, [RX_REFERENCE] = 11,
-  };
   if (op->op == RX_CHARACTER) {
     if (op->range_count > (out->image_limit - out->data) / 8) {
       out->failed = true;
@@ -109,14 +102,14 @@ static void rx_instruction(rx_emitter *out, const tsllvm_rx_instruction *op) {
     rx_constant(out, RX_SECOND, (uintptr_t)out->image + out->data);
     rx_constant(out, RX_THIRD, op->range_count);
     rx_constant(out, RX_FOURTH, op->a.immediate);
-    rx_call(out, out->helpers[9]);
+    rx_call(out, out->helpers[RX_HELPER_character]);
     out->data += size;
     return;
   }
   if (op->op < RX_CHARACTER) {
     rx_operand(out, RX_SECOND, op->a);
     rx_operand(out, RX_THIRD, op->b);
-    rx_call(out, out->helpers[helper[op->op]]);
+    rx_call(out, out->helpers[tsllvm_rx_step_helper(op->op)]);
     return;
   }
   rx_operand(out, RX_RESULT, op->a);
@@ -183,7 +176,8 @@ static void rx_emit(rx_emitter *out, const tsllvm_rx_block *blocks,
 uintptr_t tsllvm_regexp_emit_native(const tsllvm_rx_block *blocks, size_t count,
                                     size_t entry, const uintptr_t *helpers,
                                     size_t helper_count) {
-  if (!count || count > RX_IMAGE_LIMIT / sizeof(size_t) || helper_count != 12)
+  if (!count || count > RX_IMAGE_LIMIT / sizeof(size_t) ||
+      helper_count != RX_HELPER_COUNT)
     return 0;
   size_t slots = 0;
   for (size_t i = 0; i < count; ++i)

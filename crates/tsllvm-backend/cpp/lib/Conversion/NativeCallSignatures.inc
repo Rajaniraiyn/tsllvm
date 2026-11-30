@@ -3,12 +3,13 @@
 static SmallVector<dyn::UnboxScalarOp>
 specializeNativeCalls(ModuleOp module, const LoweringFacts &facts) {
   SmallVector<dyn::UnboxScalarOp> unboxes;
-  auto uses = SymbolTable::getSymbolUses(module);
+  auto uses = SymbolTable::getSymbolUses(&module->getRegion(0));
   if (!uses)
     return unboxes;
 
   SymbolTable symbols(module);
   llvm::MapVector<Operation *, SmallVector<func::CallOp>> callers;
+  llvm::DenseSet<Operation *> seenCalls;
   llvm::DenseSet<Operation *> escapes;
   for (const auto &use : *uses) {
     SymbolRefAttr ref = use.getSymbolRef();
@@ -16,10 +17,12 @@ specializeNativeCalls(ModuleOp module, const LoweringFacts &facts) {
     if (!fn || !fn.isPrivate() || fn.isExternal())
       continue;
     auto call = dyn_cast<func::CallOp>(use.getUser());
-    if (call && call.getCalleeAttr() == ref)
-      callers[fn].push_back(call);
-    else
+    if (call && call.getCalleeAttr() == ref) {
+      if (seenCalls.insert(call).second)
+        callers[fn].push_back(call);
+    } else {
       escapes.insert(fn);
+    }
   }
 
   OpBuilder builder(module.getContext());

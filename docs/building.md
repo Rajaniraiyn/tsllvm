@@ -21,11 +21,12 @@ Set `TSLLVM_TEST_FULL_LTO=1` to run the same tests with whole-runtime bitcode
 linking at either optimization level.
 
 On x86-64 and AArch64 Linux, dynamic RegExp uses the same pattern frontend as
-AOT plus a small native backend in the C runtime. The executable linker
-uses `libtsllvm_regexp.a` from beside the compiler. The archive is a build
+AOT plus a small C native backend. The executable linker uses
+`libtsllvm_regexp.a` from beside the compiler. The archive is a build
 input. The produced executable can run independently of the compiler, LLVM
-and MLIR, including with `--static`. Linker reachability can discard the
-compiler when all calls to runtime pattern compilation are eliminated.
+and MLIR, including with `--static`. The compiler excludes the archive's
+parser and emitter when its reachability analysis can rule out runtime
+pattern compilation.
 
 `mise run build` and `mise run test:native` stage the host archive automatically.
 For a foreign target, build the archive using the matching Rust target and
@@ -38,13 +39,17 @@ rustup target add aarch64-unknown-linux-gnu
 mise run build:regexp:aarch64
 TSLLVM_REGEXP_ARCHIVE="$PWD/target/aarch64-unknown-linux-gnu/ci/libtsllvm_regexp.a" \
   tsllvm build pattern.js --target=aarch64-linux-gnu --sysroot=/usr/aarch64-linux-gnu \
-  --linker=aarch64-linux-gnu-gcc --static -o pattern
+  --linker=aarch64-linux-gnu-gcc --link-arg=--sysroot=/ --static -o pattern
 ```
 
+The Ubuntu cross glibc linker scripts use absolute paths under
+`/usr/aarch64-linux-gnu`. The linker-only sysroot flag lets the installed
+cross linker resolve those paths while Clang still uses the target headers.
+
 For x86-64 musl, install the Rust `x86_64-unknown-linux-musl` target, run
-`mise run build:regexp:musl` and use a musl C toolchain and sysroot. Pass `-C target-feature=-crt-static` after `--` to
-`cargo rustc -p tsllvm-regexp --features native --crate-type staticlib --target …`
-when packaging a musl archive so the system linker supplies the target libc.
+`mise run build:regexp:musl` and use a musl C toolchain and sysroot. The task
+bundles Rust's target-provided libunwind. The system linker supplies the musl
+C runtime.
 For `--kind=obj`, supply the archive when linking an object that references
 runtime RegExp compilation. Other platforms retain AOT matcher support.
 
@@ -192,6 +197,10 @@ must succeed, including jobs that depend on the compiler artifact.
 
 Mixed changes take the union. Missing change information selects all checks.
 Pushes to `main` and merge-queue runs always select all checks.
+Main pushes share the `ci-main` concurrency group. The running workflow
+finishes, and each new push replaces any pending run. The next run checks
+the latest tree and covers the commits that landed since the previous run.
+If a batch fails, bisect the commits since the last green main run.
 
 A draft skips the planner, all test jobs and `ci-ok` by default. This keeps a
 draft run from leaving a successful check on the head when it becomes ready.
@@ -285,8 +294,9 @@ The execution runner covers runtime and resolution negatives. Script variants
 use `tsllvm build --script` for the ECMAScript script goal. The parse runner
 covers early errors. Execution still concatenates harness text with the test.
 The runner requests the Test262 host with `--test262-host`. The host supplies
-`$262.global` and `$262.detachArrayBuffer`. Its `gc` hook throws in a build
-without a collector. Separate harness evaluation still requires additional
+`$262.global`, `$262.createRealm`, `$262.detachArrayBuffer`, and
+`$262.evalScript` for statically resolved source. Its `gc` hook throws in a
+build without a collector. Separate harness evaluation still requires additional
 host support. Async tests use a JavaScript `print` hook that forwards the
 completion marker to stdout.
 
@@ -373,7 +383,9 @@ the guarded and generic paths in both value encodings and checks their output
 against Node. A bounded leaf with numeric parameter and return
 predictions can also use a guarded f64 entry. Run
 `mise run bench -- --filter 'annotated-arithmetic.{js,ts}'` to compare the same
-workload with and without annotations, including AST-only hint mode. Homogeneous
+workload with and without annotations, including AST-only hint mode. The
+jitless Node sample uses the paired JavaScript input because the TypeScript
+stripper requires WebAssembly. Homogeneous
 ambient enums can provide Number or String predictions. Runtime enum
 declarations require TypeScript transformation and produce a compile error
 under the Node type-stripping contract.

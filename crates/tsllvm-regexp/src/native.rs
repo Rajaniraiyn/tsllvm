@@ -345,3 +345,43 @@ fn error(out: &mut MatchResult, message: Vec<u8>, status: i32) -> i32 {
     });
     status
 }
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+unsafe extern "C" {
+    fn tsllvm_regexp_emit_native(
+        blocks: *const Block,
+        count: usize,
+        entry: usize,
+        helpers: *const usize,
+        helper_count: usize,
+    ) -> usize;
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tsllvm_regexp_compile_linked(
+    source: *const u16,
+    length: usize,
+    flags: u8,
+    helpers: *const usize,
+    helper_count: usize,
+    out: *mut MatchResult,
+) -> i32 {
+    unsafe {
+        tsllvm_regexp_compile_native(
+            source,
+            length,
+            flags,
+            helpers,
+            helper_count,
+            tsllvm_regexp_emit_native,
+            out,
+        )
+    }
+}

@@ -76,8 +76,14 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
         isa<LLVM::LLVMDialect>(op->getDialect()))
       return WalkResult::interrupt();
     if (auto function = dyn_cast<func::FuncOp>(op);
-        function && function.isExternal())
-      return WalkResult::interrupt();
+        function && function.isExternal()) {
+      // These C export shims only guard and call the module initializer,
+      // which this walk already visits.
+      auto name = function.getSymName();
+      if (!function.isPrivate() ||
+          (name != "tsllvm_rt_library_enter" && name != "tsllvm_rt_library_leave"))
+        return WalkResult::interrupt();
+    }
     if (auto link = dyn_cast<BuiltinLinkOp>(op))
       return keepModule(link.getModuleId());
     if (auto get = dyn_cast<BuiltinGetOp>(op))
