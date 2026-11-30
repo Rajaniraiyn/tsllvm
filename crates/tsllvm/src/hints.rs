@@ -1,5 +1,6 @@
 //! Advisory types from source annotations and the optional one-shot checker.
 mod annotations;
+mod properties;
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -42,13 +43,26 @@ impl Hint {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct PropertyHint {
+    pub(crate) slot: u32,
+    pub(crate) value: Option<Hint>,
+    pub(crate) readonly: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Predictions {
+    scalar: HashMap<Span, Hint>,
+    properties: HashMap<Span, PropertyHint>,
+}
+
 #[derive(Default)]
 pub(crate) enum Hints {
     #[default]
     Off,
-    Predictions(HashMap<Span, Hint>),
+    Predictions(Predictions),
     // Deliberately suggest Number even at sites whose type would be unknown.
-    Lie,
+    Lie(HashMap<Span, PropertyHint>),
 }
 
 impl Hints {
@@ -69,9 +83,12 @@ impl Hints {
                 if program.source_type.is_typescript() {
                     annotations::collect(program, scoping, &mut table);
                 }
-                Self::Predictions(table)
+                Self::Predictions(Predictions {
+                    scalar: table,
+                    properties: property_hints(program, scoping),
+                })
             }
-            Ok("lie") => Self::Lie,
+            Ok("lie") => Self::Lie(property_hints(program, scoping)),
             _ => Self::Off,
         }
     }
@@ -79,9 +96,33 @@ impl Hints {
     pub(crate) fn get(&self, span: Span) -> Option<Hint> {
         match self {
             Self::Off => None,
-            Self::Predictions(table) => table.get(&span).copied(),
-            Self::Lie => Some(Hint::Number),
+            Self::Predictions(hints) => hints
+                .scalar
+                .get(&span)
+                .copied()
+                .or_else(|| self.property(span)?.value),
+            Self::Lie(_) => Some(Hint::Number),
         }
+    }
+
+    pub(crate) fn property(&self, span: Span) -> Option<PropertyHint> {
+        match self {
+            Self::Off => None,
+            Self::Predictions(hints) => hints.properties.get(&span).copied(),
+            Self::Lie(hints) => hints.get(&span).map(|_| PropertyHint {
+                slot: u32::MAX,
+                value: Some(Hint::Number),
+                readonly: true,
+            }),
+        }
+    }
+}
+
+fn property_hints(program: &Program<'_>, scoping: &Scoping) -> HashMap<Span, PropertyHint> {
+    if program.source_type.is_typescript() {
+        properties::collect(program, scoping)
+    } else {
+        HashMap::new()
     }
 }
 

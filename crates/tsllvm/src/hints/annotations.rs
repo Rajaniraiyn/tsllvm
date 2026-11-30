@@ -157,7 +157,7 @@ impl<'a> Visit<'a> for Uses<'_> {
     }
 }
 
-fn classify(ty: &TSType<'_>) -> Option<Hint> {
+pub(super) fn classify(ty: &TSType<'_>) -> Option<Hint> {
     Some(match ty {
         TSType::TSNumberKeyword(_) => Hint::Number,
         TSType::TSStringKeyword(_) | TSType::TSTemplateLiteralType(_) => Hint::String,

@@ -45,6 +45,12 @@ impl FnGen<'_, '_, '_> {
                 inner,
                 Expression::Identifier(_) | Expression::CallExpression(_)
             ) && self.m.hints.get(inner.span()).is_some_and(Hint::is_numeric)
+                || self
+                    .m
+                    .hints
+                    .property(inner.span())
+                    .and_then(|hint| hint.value)
+                    .is_some_and(Hint::is_numeric)
         };
         kind == "sub" && is_numeric(lhs) && is_numeric(rhs)
     }

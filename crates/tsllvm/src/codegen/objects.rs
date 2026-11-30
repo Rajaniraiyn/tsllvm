@@ -137,9 +137,20 @@ impl FnGen<'_, '_, '_> {
         span: Span,
         intrinsic: Option<usize>,
     ) -> String {
+        let prediction = self
+            .m
+            .hints
+            .property(span)
+            .filter(|_| self.constant_strings.contains_key(key));
         let result = self.checked_object_op(match intrinsic {
             Some(id) => format!("dyn.array.method {receiver}, {key}, {id}"),
-            None => format!("dyn.object.get {receiver}, {key}"),
+            None => {
+                let attrs = prediction.map_or_else(String::new, |hint| {
+                    let readonly = if hint.readonly { ", readonly_hint" } else { "" };
+                    format!(" {{hinted_slot = {} : i64{readonly}}}", hint.slot)
+                });
+                format!("dyn.object.get {receiver}, {key}{attrs}")
+            }
         });
         let name = self.constant_strings.get(key).map(Vec::as_slice);
         self.flow.read_property(

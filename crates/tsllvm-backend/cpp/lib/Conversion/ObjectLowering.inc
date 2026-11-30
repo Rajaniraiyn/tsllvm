@@ -23,8 +23,14 @@ struct ObjectLowering : RtPattern<Op> {
     if constexpr (std::is_same_v<Op, dyn::ObjectGetOp>) {
       if (rt.bindingFacts.hasNumberKey(op))
         callee = "tsllvm_rt_object_get_number_key";
-      else if (rt.literalPropertyCache && rt.bindingFacts.hasLiteralKey(op))
-        callee = "tsllvm_rt_object_get_literal";
+      else if (rt.literalPropertyCache && rt.bindingFacts.hasLiteralKey(op)) {
+        auto slot = op->template getAttrOfType<IntegerAttr>("hinted_slot");
+        if (slot && !rt.forceIntrinsicMiss) {
+          callee = "tsllvm_rt_object_get_hinted";
+          args.push_back(rt.constI64(rw, loc, slot.getInt()));
+        } else
+          callee = "tsllvm_rt_object_get_literal";
+      }
     }
     if constexpr (std::is_same_v<Op, dyn::ObjectSetOp>) {
       if (rt.bindingFacts.hasNumberKey(op))
