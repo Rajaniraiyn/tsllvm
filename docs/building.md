@@ -20,17 +20,33 @@ definitions for inlining if the native object can resolve their references.
 Set `TSLLVM_TEST_FULL_LTO=1` to run the same tests with whole-runtime bitcode
 linking at either optimization level.
 
-Linux host executables use `libtsllvm.so` from the compiler build for
-runtime RegExp compilation. Direct runtime constructors use as-needed
-linking. Indirect calls can load the library when they first need to compile
-a pattern. The executable searches beside itself and in the compiler's
-library directory. The matching LLVM/MLIR libraries must also be in the
-loader's search path on the deployment host. Static Linux builds and
-foreign targets support AOT RegExp matchers.
+On x86-64 and AArch64 Linux, dynamic RegExp uses the same pattern frontend as
+AOT plus a small native backend in the C runtime. The executable linker
+uses `libtsllvm_regexp.a` from beside the compiler. The archive is a build
+input. The produced executable can run independently of the compiler, LLVM
+and MLIR, including with `--static`. Linker reachability can discard the
+compiler when all calls to runtime pattern compilation are eliminated.
 
-`mise run test:native` builds the compiler and stages `libtsllvm.so` before
-running the workspace tests. For a filtered Cargo driver test that executes
-computed RegExp calls, run `mise run build` first to stage the library.
+`mise run build` and `mise run test:native` stage the host archive automatically.
+For a foreign target, build the archive using the matching Rust target and
+set `TSLLVM_REGEXP_ARCHIVE` to its absolute path when building the JS
+executable. Use the same architecture and libc for the archive, Clang
+sysroot and system linker. For AArch64 glibc with cross tools installed:
+
+```sh
+rustup target add aarch64-unknown-linux-gnu
+mise run build:regexp:aarch64
+TSLLVM_REGEXP_ARCHIVE="$PWD/target/aarch64-unknown-linux-gnu/ci/libtsllvm_regexp.a" \
+  tsllvm build pattern.js --target=aarch64-linux-gnu --sysroot=/usr/aarch64-linux-gnu \
+  --linker=aarch64-linux-gnu-gcc --static -o pattern
+```
+
+A musl link likewise needs the corresponding Rust musl target archive and
+musl C toolchain. Pass `-C target-feature=-crt-static` after `--` to
+`cargo rustc -p tsllvm-regexp --features native --crate-type staticlib --target …`
+when packaging a musl archive so the system linker supplies the target libc.
+For `--kind=obj`, supply the archive when linking an object that references
+runtime RegExp compilation. Other platforms retain AOT matcher support.
 
 ## Setup
 

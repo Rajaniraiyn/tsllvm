@@ -2,7 +2,7 @@
 // file only as immediates and read-only character ranges.
 #include "tsllvm_regexp_native.h"
 
-#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
+#if TSLLVM_REGEXP_NATIVE_SUPPORTED
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>

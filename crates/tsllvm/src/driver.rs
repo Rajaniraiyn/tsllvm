@@ -342,6 +342,9 @@ pub fn build_timed(
             errs.join("\n")
         },
     })?;
+    if last >= Emit::Obj {
+        regexp::validate(&mlir, opts)?;
+    }
     if needed(Emit::Dyn) {
         write(&artifact(Emit::Dyn), &mlir)?;
     }
@@ -386,7 +389,6 @@ pub fn build_timed(
         );
     }
     if last == Emit::Exe {
-        let regexp_jit = regexp::needed(&mlir, opts)?;
         timed(timings.map(|t| &mut t.system_link), || {
             let runtime = runtime_object
                 .map(|bytes| {
@@ -411,7 +413,6 @@ pub fn build_timed(
                 runtime.as_deref(),
                 normalization.as_deref(),
                 &artifact(Emit::Exe),
-                regexp_jit,
                 requirements,
             )
         })
@@ -450,7 +451,6 @@ fn link(
     runtime: Option<&Path>,
     normalization: Option<&Path>,
     output: &Path,
-    regexp_jit: bool,
     requirements: NativeRequirements,
 ) -> Result<(), String> {
     let link = &opts.link;
@@ -491,8 +491,8 @@ fn link(
         .args(runtime)
         .args(normalization)
         .args(&link.inputs);
-    regexp::link(&mut cmd, opts, regexp_jit)?;
+    regexp::link(&mut cmd, opts)?;
     intl::link(&mut cmd, opts, requirements)?;
     cmd.arg("-lm").arg("-o").arg(output);
-    run_tool("link", &mut cmd, opts.codegen.verbose)
+    run_tool("link", &mut cmd, opts.codegen.verbose).map_err(regexp::explain_link_error)
 }

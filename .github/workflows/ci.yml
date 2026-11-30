@@ -150,8 +150,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-llvm
-      - name: Install AArch64 runtime headers
-        run: sudo apt-get install -y -qq --no-install-recommends libc6-dev-arm64-cross
+      - name: Install AArch64 cross tools
+        run: sudo apt-get install -y -qq --no-install-recommends libc6-dev-arm64-cross gcc-aarch64-linux-gnu qemu-user
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: rust node
@@ -162,10 +162,15 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Lint C/C++ and Clippy with backend
         run: mise run lint:backend
+      - name: Build the AArch64 RegExp archive
+        run: |
+          rustup target add aarch64-unknown-linux-gnu
+          mise run build:regexp:aarch64
       - name: Workspace and AArch64 tests
         if: ${{ !cancelled() }}
         env:
           TSLLVM_TEST_AARCH64_SYSROOT: /usr/aarch64-linux-gnu
+          TSLLVM_TEST_AARCH64_REGEXP_ARCHIVE: ${{ github.workspace }}/target/aarch64-unknown-linux-gnu/ci/libtsllvm_regexp.a
         run: mise run test:native
 
   filecheck:

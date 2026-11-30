@@ -103,6 +103,12 @@ unused runtime code **(now)**.
 
 ## Native built-ins
 
+On x86-64 and AArch64 Linux, computed RegExp patterns are compiled to
+native machine code inside the executable. A `--static` build runs without
+the compiler's LLVM, MLIR or other shared libraries. AOT literals and
+runtime patterns share the parser, Unicode data and matcher graph.
+See [Building](building.md) for linking a foreign target.
+
 Built-ins such as console, Math, String methods, JSON and Node modules use
 native implementations. Compiler intrinsics carry the semantic knowledge
 needed to fold constants, specialize for known values and eliminate dead code.
