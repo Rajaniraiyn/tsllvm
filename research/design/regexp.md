@@ -104,6 +104,52 @@ Static linking and foreign executables require a target-native compiler
 deployment strategy. Legacy RegExp statics and syntax-level iterator
 consumers remain outside this work.
 
+## Standalone backends
+
+The replacement uses the shared pattern frontend with two target-native
+emitters. The emitters spill block-local results into fixed stack slots and
+emit branches and calls to the existing matcher helpers. Switches use
+balanced comparison trees, including the backtracking continuation switch.
+Ranges live with the machine code. Linux x86-64 and AArch64 use their native
+C ABI. The executable maps each finished image writable during emission,
+flushes its instruction cache, then changes it to read/execute before
+publishing an entry. Layout and emission use the same instruction forms,
+with bounds for the image size and stack slots. The cached matchers retain
+the image for process lifetime, as ORC did. Pointers for helper calls come
+from the linked runtime, and pattern input can only supply typed operands.
+
+| Option | Footprint, latency and throughput | Deployment and security |
+| --- | --- | --- |
+| Direct native emitter | x86-64 emitter object has 2,940 bytes of text and read-only data; the separately linked parser and Unicode tables make up most of the executable increment. The single-pattern probe below measured 125 µs first compile, 30 µs per warm cache miss and 590 ns per input before output-buffer checks were tightened. | Linux x86-64 and AArch64. Small ISA and C ABI surface with writable-to-executable publication. Mach-O hardened JIT permission support needs a platform adapter. |
+| Current MLIR + LLVM ORC | The prior CI artifact contains 6,355,848 bytes of tsllvm, 117,379,672 bytes of MLIR and 153,493,256 bytes of LLVM shared libraries. The same probe measured 33.9 ms first compile, 9.86 ms per warm cache miss and 574 ns per input. | Currently Linux host dynamic linking. The matcher helper allowlist limits symbol resolution; runtime deployment includes the toolchain libraries and loader. |
+| LLVM ORC linked statically with the native target and no MLIR | The installed local LLVM package lacks the necessary archives. Shared-library sizes above are **not** a static estimate. Measure the stripped incremental executable size of a native-target `LLJIT` probe given the same matcher IR. | Can target additional LLVM-supported platforms, subject to static libc, LLVM dependency packaging and executable-memory APIs. Keeps LLVM code generation and JIT linking in each reachable program. |
+| Copy-and-patch native stencils | A precompiled stencil could replace an encoder operation with a byte copy and targeted relocation. No size or timing measurement is available. The current encodings are already fixed forms with immediates and branch fixups. | Requires pinned native templates and relocation verification for each OS and ABI. Uses the same executable-memory policy. |
+| Cranelift | An independent optimizing backend would require lowering and register allocation for this graph. No size or timing measurement is available. | Covers additional target configurations, with platform-specific code publication. A Rust code generator would add a second runtime implementation language to the emitter. [Cranelift codegen](https://docs.rs/cranelift-codegen/latest/cranelift_codegen/) |
+
+The probe uses a single x86-64 Linux host and Clang 23.1.3. It compiles 101
+versions of a pattern containing a named capture, alternatives, counted
+repetition and lookahead. After the first compile it averages 100 uncached
+patterns. It then alternates a passing and failing input for one million
+calls using the existing matcher helper ABI. These are single-run wall-clock
+measurements of one workload. The static native probe had no ELF dynamic
+section and matched 500,000 inputs, with 136 µs first compile, 39 µs per
+warm cache miss and 594 ns per input. The complete standalone compiler
+payload also includes the shared Rust frontend and Unicode data. The probe
+had roughly 1 MiB of loaded text and data when linked dynamically to libc,
+and 1.66 MiB when linked statically, including libc and probe code.
+
+Reproduce the native probe on a Linux host with these commands. Pass the path
+to an existing ORC-era `libtsllvm.so` as the argument to compare ORC, with its
+matching LLVM/MLIR directory on the library search path.
+
+```sh
+cargo rustc --release -p tsllvm-regexp --features native --crate-type staticlib
+clang -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -Iruntime \
+  bench/regexp-emitter.c runtime/tsllvm_regexp_native.c \
+  target/release/libtsllvm_regexp.a -lm -ldl -lpthread -o /tmp/regexp-emitter
+/tmp/regexp-emitter
+```
+
 ## Regular subsets and string classes
 
 When a pattern has no captures or lookarounds and every quantified atom is
