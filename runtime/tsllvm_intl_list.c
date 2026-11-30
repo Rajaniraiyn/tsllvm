@@ -3,6 +3,8 @@
 
 typedef uint16_t *(*intl_list_format_fn)(const tsllvm_intl_list_item *, int32_t,
                                          int32_t, int32_t *);
+typedef int32_t (*intl_list_parts_fn)(const tsllvm_intl_list_item *, int32_t,
+                                      int32_t, tsllvm_intl_list_part, void *);
 
 tsv tsllvm_rt_intl_list_options(tsv options) {
   const char *service = "Intl.ListFormat";
@@ -100,22 +102,26 @@ static tsstr *list_value_description(tsv value) {
   return bracket_value(ascii("[object "), name, ascii("]"));
 }
 
-tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv options,
-                              tsv iterable) {
+typedef struct {
+  tsllvm_intl_list_item *items;
+  int32_t size;
+  tsv first;
+} intl_list_values;
+
+static bool collect_list_values(tsv iterable, intl_list_values *values) {
   if (iterable == TSV_UNDEFINED)
-    return from_str(empty_string());
+    return true;
   tsiterator_record record;
   if (!iterator_open(&record, iterable, ":", 1))
-    return TSV_EXCEPTION;
+    return false;
 
   tsllvm_intl_list_item *items = NULL;
   int32_t size = 0, capacity = 0;
-  tsv first = TSV_UNDEFINED;
   while (!record.done) {
     tsv value = iterator_step(&record, true);
     if (value == TSV_EXCEPTION) {
       free(items);
-      return TSV_EXCEPTION;
+      return false;
     }
     if (record.done)
       break;
@@ -125,7 +131,8 @@ tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv options,
       if (description)
         PROPERTY_ERROR(ascii("Iterable yielded "), description,
                        ascii(" which is not a string"));
-      return iterator_close_throw(&record, tsllvm_rt_take_exception());
+      iterator_close_throw(&record, tsllvm_rt_take_exception());
+      return false;
     }
     if (size == capacity) {
       capacity = capacity == 0               ? 8
@@ -137,22 +144,34 @@ tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv options,
       if (!buffer) {
         free(items);
         range_error("Invalid string length");
-        return iterator_close_throw(&record, tsllvm_rt_take_exception());
+        iterator_close_throw(&record, tsllvm_rt_take_exception());
+        return false;
       }
       items = buffer;
     }
     if (size == 0)
-      first = value;
+      values->first = value;
     tsstr *string = as_str(value);
     items[size++] = (tsllvm_intl_list_item){string->units, string->len};
   }
-  if (size < 2) {
-    free(items);
-    return size == 1 ? first : from_str(empty_string());
+  values->items = items;
+  values->size = size;
+  return true;
+}
+
+tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv options,
+                              tsv iterable) {
+  intl_list_values values = {0};
+  if (!collect_list_values(iterable, &values))
+    return TSV_EXCEPTION;
+  if (values.size < 2) {
+    free(values.items);
+    return values.size == 1 ? values.first : from_str(empty_string());
   }
   int32_t length = 0;
-  uint16_t *units = format(items, size, (int32_t)to_d(options), &length);
-  free(items);
+  uint16_t *units =
+      format(values.items, values.size, (int32_t)to_d(options), &length);
+  free(values.items);
   if (!units) {
     type_error("ICU error");
     return TSV_EXCEPTION;
@@ -165,4 +184,46 @@ tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv options,
   memcpy(result->units, units, (size_t)length * sizeof *units);
   free(units);
   return from_str(result);
+}
+
+static bool append_list_part(tsv array, bool element, tsv text) {
+  tsv part = tsllvm_rt_object_new();
+  define(as_object(part), ascii("type"),
+         from_str(ascii(element ? "element" : "literal")), DATA_PROPERTY);
+  define(as_object(part), ascii("value"), text, DATA_PROPERTY);
+  return tsllvm_rt_array_append(array, part) != TSV_EXCEPTION;
+}
+
+static int32_t add_list_part(void *result, const uint16_t *units,
+                             int32_t length, int32_t element) {
+  if ((uint32_t)length > TSLLVM_MAX_STRING_LENGTH) {
+    range_error("Invalid string length");
+    return 0;
+  }
+  tsstr *text = str_alloc((uint32_t)length);
+  memcpy(text->units, units, (size_t)length * sizeof *units);
+  return append_list_part(*(tsv *)result, element != 0, from_str(text));
+}
+
+tsv tsllvm_rt_intl_list_parts_en_us(intl_list_parts_fn format, tsv options,
+                                    tsv iterable) {
+  intl_list_values values = {0};
+  if (!collect_list_values(iterable, &values))
+    return TSV_EXCEPTION;
+  tsv array = tsllvm_rt_array_new();
+  if (values.size < 2) {
+    free(values.items);
+    if (values.size == 1 && as_str(values.first)->len &&
+        !append_list_part(array, true, values.first))
+      return TSV_EXCEPTION;
+    return array;
+  }
+  int32_t success = format(values.items, values.size, (int32_t)to_d(options),
+                           add_list_part, &array);
+  free(values.items);
+  if (success)
+    return array;
+  if (pending_exception == TSV_HOLE)
+    type_error("ICU error");
+  return TSV_EXCEPTION;
 }

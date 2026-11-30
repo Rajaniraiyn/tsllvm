@@ -67,6 +67,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_number_at_locale", 128},
       {"tsllvm_icu_segment_containing_en_us", 256},
       {"tsllvm_icu_list_en_us", 512},
+      {"tsllvm_icu_list_parts_en_us", 512},
       {"tsllvm_icu_display_name_en_us", 1024},
   };
   unsigned requirements = 0;
