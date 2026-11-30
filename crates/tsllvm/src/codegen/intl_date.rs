@@ -68,6 +68,7 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         call: &CallExpression<'_>,
         arguments: &[Argument<'_>],
+        parts: bool,
     ) -> Result<Option<String>> {
         let mut constructor_args = self.call_arguments(arguments)?.into_iter();
         let locales = constructor_args.next().unwrap_or_else(|| self.undefined());
@@ -82,8 +83,9 @@ impl FnGen<'_, '_, '_> {
         self.check_builtin_exception(&locale);
         let mut values = self.call_arguments(&call.arguments)?.into_iter();
         let value = values.next().unwrap_or_else(|| self.undefined());
+        let attributes = if parts { " {parts}" } else { "" };
         Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.date_configured {locale}, {fields}, {zone}, {flags}, {value}"
+            "dyn.intl.date_configured {locale}, {fields}, {zone}, {flags}, {value}{attributes}"
         ))))
     }
 

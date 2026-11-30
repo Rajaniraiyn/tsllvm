@@ -10,20 +10,6 @@ typedef int32_t (*intl_number_locale_parts_fn)(const char *, const char *,
                                                tsllvm_icu_number_part_callback,
                                                void *);
 
-static int32_t append_number_part(void *result, const char *type,
-                                  const uint16_t *units, int32_t length,
-                                  const char *source) {
-  if ((uint32_t)length > TSLLVM_MAX_STRING_LENGTH) {
-    range_error("Invalid string length");
-    return 0;
-  }
-  tsstr *text = str_alloc((uint32_t)length);
-  memcpy(text->units, units, (size_t)length * sizeof *units);
-  return intl_append_part_with(*(tsv *)result, type, from_str(text), "source",
-                               source ? from_str(ascii(source))
-                                      : TSV_UNDEFINED);
-}
-
 static tsv materialize_number_parts(intl_number_parts_fn fixed,
                                     intl_number_locale_parts_fn format,
                                     tsv locale, const char *skeleton,
@@ -37,11 +23,11 @@ static tsv materialize_number_parts(intl_number_parts_fn fixed,
     return range_error("ICU error");
   }
   tsv array = tsllvm_rt_array_new();
-  int32_t ok = fixed
-                   ? fixed(skeleton, number.number, number.decimal,
-                           number.decimal_length, append_number_part, &array)
-                   : format(tag, skeleton, number.number, number.decimal,
-                            number.decimal_length, append_number_part, &array);
+  int32_t ok =
+      fixed ? fixed(skeleton, number.number, number.decimal,
+                    number.decimal_length, intl_append_utf16_part, &array)
+            : format(tag, skeleton, number.number, number.decimal,
+                     number.decimal_length, intl_append_utf16_part, &array);
   free(number.decimal);
   free(tag);
   if (ok)

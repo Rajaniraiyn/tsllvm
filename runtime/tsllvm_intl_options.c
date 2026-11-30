@@ -131,3 +131,17 @@ static bool intl_append_part_with(tsv array, const char *type, tsv value,
 static bool intl_append_part(tsv array, const char *type, tsv value, tsv unit) {
   return intl_append_part_with(array, type, value, "unit", unit);
 }
+
+static int32_t intl_append_utf16_part(void *result, const char *type,
+                                      const uint16_t *units, int32_t length,
+                                      const char *source) {
+  if ((uint32_t)length > TSLLVM_MAX_STRING_LENGTH) {
+    range_error("Invalid string length");
+    return 0;
+  }
+  tsstr *text = str_alloc((uint32_t)length);
+  memcpy(text->units, units, (size_t)length * sizeof *units);
+  return intl_append_part_with(*(tsv *)result, type, from_str(text), "source",
+                               source ? from_str(ascii(source))
+                                      : TSV_UNDEFINED);
+}
