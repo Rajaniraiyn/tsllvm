@@ -3,7 +3,7 @@
 static tsv rx_compile(tsllvm_regexp_compiler *compiler, tsstr *pattern,
                       uint8_t flags, tsv prototype) {
   static const uintptr_t helpers[] = {
-#define RX_HELPER(name) (uintptr_t)tsllvm_rt_regexp_##name,
+#define RX_HELPER(name) (uintptr_t)tsllvm_rt_regexp_##name
       TSLLVM_REGEXP_HELPERS(RX_HELPER)
 #undef RX_HELPER
   };

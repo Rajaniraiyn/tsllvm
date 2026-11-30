@@ -27,7 +27,7 @@ using namespace llvm;
 using namespace llvm::orc;
 
 constexpr StringLiteral helperNames[] = {
-#define RX_HELPER(name) "tsllvm_rt_regexp_" #name,
+#define RX_HELPER(name) "tsllvm_rt_regexp_" #name
     TSLLVM_REGEXP_HELPERS(RX_HELPER)
 #undef RX_HELPER
 };
