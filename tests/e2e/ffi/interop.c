@@ -17,3 +17,9 @@ double invoke_callback(double (*callback)(void *, int32_t, double), void *data,
 }
 
 void invoke_void_callback(void (*callback)(void)) { callback(); }
+
+int8_t narrow8(int8_t value, uint8_t other) { return value + other; }
+
+uint16_t narrow16(int16_t value, uint16_t other) { return value + other; }
+
+char char_identity(char value) { return value; }

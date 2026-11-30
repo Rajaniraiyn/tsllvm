@@ -169,8 +169,9 @@ explicit `arguments` and `return` fields **(now)**. The library path can be a
 runtime string or `null`. The compiler emits one typed C ABI wrapper per
 signature. Library loading and symbol resolution happen when JavaScript calls
 `dlopen`. Wrappers remain ordinary callable values and become invalid when
-their library closes. The supported signatures cover 32- and 64-bit integers,
-floats, doubles, void and pointers. Pointer arguments borrow ArrayBuffer and
+their library closes. The supported signatures cover `char`, signed and
+unsigned 8-, 16-, 32- and 64-bit integers, floats, doubles, void and pointers.
+Pointer arguments borrow ArrayBuffer and
 view storage or use a temporary NUL-terminated UTF-8 copy of a string.
 
 The source uses Node's experimental `node:ffi` API. For a library supplied at

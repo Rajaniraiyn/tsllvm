@@ -448,6 +448,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
         !stamp(layoutAttr, layout.getStringRepresentation()))
       return fail(error,
                   "input MLIR target attributes disagree with the runtime");
+  } else if (opts.target && !(*module)->hasAttr(tripleAttr)) {
+    (*module)->setAttr(tripleAttr, mlir::StringAttr::get(&ctx, opts.target));
   }
 
   timer.begin(timings ? &timings->mlirPasses : nullptr);

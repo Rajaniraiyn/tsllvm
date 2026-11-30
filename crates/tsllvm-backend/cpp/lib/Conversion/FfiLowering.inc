@@ -5,6 +5,13 @@ static Type ffiNativeType(char type, Runtime &rt, OpBuilder &builder) {
   switch (type) {
   case 'v':
     return rt.voidTy();
+  case 'c':
+  case 'b':
+  case 'B':
+    return builder.getI8Type();
+  case 's':
+  case 'S':
+    return builder.getI16Type();
   case 'i':
   case 'I':
     return rt.i32();
@@ -25,9 +32,15 @@ static Type ffiNativeType(char type, Runtime &rt, OpBuilder &builder) {
 static Value ffiFromBits(OpBuilder &builder, Location loc, Value bits,
                          char code, Runtime &rt) {
   switch (code) {
+  case 'c':
+  case 'b':
+  case 'B':
+  case 's':
+  case 'S':
   case 'i':
   case 'I':
-    return LLVM::TruncOp::create(builder, loc, rt.i32(), bits);
+    return LLVM::TruncOp::create(builder, loc, ffiNativeType(code, rt, builder),
+                                 bits);
   case 'f': {
     Value raw = LLVM::TruncOp::create(builder, loc, rt.i32(), bits);
     return LLVM::BitcastOp::create(builder, loc, builder.getF32Type(), raw);
@@ -47,6 +60,11 @@ static Value ffiToBits(OpBuilder &builder, Location loc, Value value, char code,
   case 'f':
     value = LLVM::BitcastOp::create(builder, loc, rt.i32(), value);
     [[fallthrough]];
+  case 'c':
+  case 'b':
+  case 'B':
+  case 's':
+  case 'S':
   case 'i':
   case 'I':
     return LLVM::ZExtOp::create(builder, loc, rt.i64(), value);
@@ -59,10 +77,99 @@ static Value ffiToBits(OpBuilder &builder, Location loc, Value value, char code,
   }
 }
 
+// LLVM integer types are signless. These attributes carry the target C ABI's
+// sign/zero extension contract on both external declarations and call sites.
+static StringRef ffiIntegerExtension(char code, const llvm::Triple &target) {
+  bool extends32 = false;
+  switch (target.getArch()) {
+  case llvm::Triple::riscv64:
+  case llvm::Triple::loongarch64:
+  case llvm::Triple::mips64:
+  case llvm::Triple::mips64el:
+    if (code == 'i' || code == 'I')
+      return "llvm.signext";
+    break;
+  case llvm::Triple::ppc64:
+  case llvm::Triple::ppc64le:
+  case llvm::Triple::systemz:
+  case llvm::Triple::sparcv9:
+    extends32 = true;
+    break;
+  case llvm::Triple::x86_64:
+    if (target.isOSWindows())
+      return {};
+    break;
+  case llvm::Triple::aarch64:
+    if (target.isOSDarwin())
+      break;
+    [[fallthrough]];
+  default:
+    return {};
+  }
+  switch (code) {
+  case 'c':
+    switch (target.getArch()) {
+    case llvm::Triple::riscv64:
+    case llvm::Triple::ppc64:
+    case llvm::Triple::ppc64le:
+    case llvm::Triple::systemz:
+      return "llvm.zeroext";
+    default:
+      return "llvm.signext";
+    }
+  case 'b':
+  case 's':
+    return "llvm.signext";
+  case 'B':
+  case 'S':
+    return "llvm.zeroext";
+  case 'i':
+    return extends32 ? "llvm.signext" : "";
+  case 'I':
+    return extends32 ? "llvm.zeroext" : "";
+  default:
+    return {};
+  }
+}
+
+struct FfiAbiAttributes {
+  ArrayAttr arguments;
+  ArrayAttr results;
+};
+
+static FfiAbiAttributes ffiAbiAttributes(StringRef signature, Runtime &rt,
+                                         OpBuilder &builder) {
+  auto triple = rt.module->getAttrOfType<StringAttr>(
+      LLVM::LLVMDialect::getTargetTripleAttrName());
+  llvm::Triple target(
+      triple ? triple.getValue()
+             : llvm::StringRef(llvm::sys::getDefaultTargetTriple()));
+  auto attributes = [&](char code) -> DictionaryAttr {
+    StringRef extension = ffiIntegerExtension(code, target);
+    if (extension.empty())
+      return builder.getDictionaryAttr({});
+    return builder.getDictionaryAttr(
+        {builder.getNamedAttr(extension, builder.getUnitAttr())});
+  };
+  FfiAbiAttributes abi;
+  SmallVector<Attribute> args;
+  for (char code : signature.drop_front())
+    args.push_back(attributes(code));
+  if (llvm::any_of(args, [](Attribute attr) {
+        return !cast<DictionaryAttr>(attr).empty();
+      }))
+    abi.arguments = builder.getArrayAttr(args);
+  auto result = attributes(signature.front());
+  if (!result.empty())
+    abi.results = builder.getArrayAttr({result});
+  return abi;
+}
+
 static LLVM::LLVMFuncOp emitFfiWrapper(ConversionPatternRewriter &rw,
                                        Location loc, StringRef signature,
                                        Runtime &rt,
-                                       LLVM::LLVMFuncOp linkedSymbol) {
+                                       LLVM::LLVMFuncOp linkedSymbol,
+                                       FfiAbiAttributes abi) {
   std::string name = ("tsjs.ffi." + signature).str();
   if (linkedSymbol)
     name = ("tsjs.ffi.linked." + linkedSymbol.getSymName() + "." + signature)
@@ -155,6 +262,10 @@ static LLVM::LLVMFuncOp emitFfiWrapper(ConversionPatternRewriter &rw,
                         LLVM::LLVMFunctionType::get(
                             ffiNativeType(returnCode, rt, rw), nativeTypes),
                         nativeArgs);
+  if (abi.arguments)
+    call.setArgAttrsAttr(abi.arguments);
+  if (abi.results)
+    call.setResAttrsAttr(abi.results);
   cleanup();
   Value result;
   if (returnCode == 'v') {
@@ -197,6 +308,7 @@ struct FfiOpenLowering : RtPattern<dyn::FfiOpenOp> {
                            rt.constI64(rw, loc, adaptor.getArgs().size()),
                            rt.constI32(rw, loc, op.getLinked())});
     for (auto [name, signature] : entries) {
+      FfiAbiAttributes abi = ffiAbiAttributes(signature, rt, rw);
       LLVM::LLVMFuncOp symbol;
       Value pointer = LLVM::ZeroOp::create(rw, loc, rt.ptr());
       if (op.getLinked()) {
@@ -207,14 +319,22 @@ struct FfiOpenLowering : RtPattern<dyn::FfiOpenOp> {
         for (char code : signature.drop_front())
           arguments.push_back(ffiNativeType(code, rt, rw));
         Type result = ffiNativeType(signature.front(), rt, rw);
+        bool exists =
+            static_cast<bool>(rt.module.lookupSymbol<LLVM::LLVMFuncOp>(name));
         symbol = rt.declare(rw, name, result, arguments);
         if (symbol.getFunctionType() !=
-            LLVM::LLVMFunctionType::get(result, arguments))
+                LLVM::LLVMFunctionType::get(result, arguments) ||
+            (exists && (symbol.getArgAttrsAttr() != abi.arguments ||
+                        symbol.getResAttrsAttr() != abi.results)))
           return op.emitOpError("conflicting linked C ABI declarations for ")
                  << name;
+        if (abi.arguments)
+          symbol.setArgAttrsAttr(abi.arguments);
+        if (abi.results)
+          symbol.setResAttrsAttr(abi.results);
         pointer = LLVM::AddressOfOp::create(rw, loc, symbol);
       }
-      auto wrapper = emitFfiWrapper(rw, loc, signature, rt, symbol);
+      auto wrapper = emitFfiWrapper(rw, loc, signature, rt, symbol, abi);
       Value code = LLVM::AddressOfOp::create(rw, loc, wrapper);
       rt.call(rw, loc, "tsllvm_rt_ffi_open_bind", rt.voidTy(),
               {state, rt.bytesPtr(rw, loc, name), code, pointer,
