@@ -51,6 +51,7 @@ mod intl_date;
 mod intl_number;
 mod intl_private;
 pub(crate) mod intl_prototypes;
+mod intl_relative;
 pub(crate) mod intrinsics;
 mod iterators;
 mod json;
