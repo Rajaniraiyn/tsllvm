@@ -158,7 +158,9 @@ pub(super) fn generate(source: &str) -> String {
                 | "HOST_EXPORT",
                 [_, _, _, _],
             )
-            | ("PROMISE_SYMBOL_GETTER" | "HOST_ALIAS", [_, _, _]) => continue,
+            | ("PROMISE_SYMBOL_GETTER" | "HOST_ALIAS" | "ASYNC_DISPOSABLE_METHOD", [_, _, _]) => {
+                continue;
+            }
             (
                 "METHOD" | "ALIAS" | "GETTER" | "SYMBOL_GETTER" | "SYMBOL_METHOD" | "WELL_KNOWN"
                 | "MATH_CONSTANT" | "NUMBER_CONSTANT" | "SYMBOL_ALIAS" | "INTRINSIC_TAG"
