@@ -20,6 +20,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
   let options = [
     Option<"useSlotFacts", "slot-facts", "bool", "true",
            "Use SSA facts from promoted binding slots">,
+    Option<"inlineArgumentLoads", "inline-argument-loads", "bool", "true",
+           "Lower native call argument reads directly">,
     Option<"foldConsole", "fold-console", "bool", "true",
            "Preformat constant console lines">,
     Option<"guardArrayMethods", "guard-array-methods", "bool", "true",
