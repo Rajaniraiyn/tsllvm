@@ -8,6 +8,16 @@ import { inShard } from "./test262-suite.ts";
 const partitions = 32;
 const branch = "infra/test262-baseline";
 const base = "main";
+const ratchetInputs = [
+  "conformance/test262-exec.txt",
+  "conformance/test262.revision",
+  "conformance/corpus.txt",
+  "conformance/corpus/",
+  ":(glob)scripts/corpus*.ts",
+  ":(glob)scripts/test262*.ts",
+  "mise.toml",
+  "mise.lock",
+];
 
 interface PassReport {
   passes: string[];
@@ -95,10 +105,6 @@ function main(directory: string) {
   if (!directory || !repository || !server || !run) throw new Error("Expected a CI run and a report directory");
 
   const tested = git("rev-parse", "HEAD");
-  if (tested !== remoteHead(`refs/heads/${base}`)) {
-    console.log(`${base} advanced during the run. The next full run will check its new head.`);
-    return;
-  }
   const revision = readFileSync(join(ROOT, "conformance/test262.revision"), "utf8").trim();
   const corpusReport: CorpusReport = JSON.parse(readFileSync(join(directory, "corpus", "corpus.json"), "utf8"));
   const baselines = [
@@ -129,12 +135,19 @@ function main(directory: string) {
   const ref = `refs/heads/${branch}`;
   const oldHead = remoteHead(ref);
   const tree = git("write-tree");
-  if (oldHead) git("fetch", "--no-tags", "--depth=2", "origin", ref);
+  if (oldHead) git("fetch", "--no-tags", "origin", ref);
   const sameProposal = oldHead && git("rev-list", "--parents", "-1", oldHead) === `${oldHead} ${tested}` &&
     git("rev-parse", `${oldHead}^{tree}`) === tree;
   const title = "Refresh conformance baselines";
-  if (tested !== remoteHead(`refs/heads/${base}`)) {
-    console.log(`${base} advanced while preparing the baseline update.`);
+  git("fetch", "--no-tags", "origin", `refs/heads/${base}`);
+  const latest = git("rev-parse", "FETCH_HEAD");
+  if (git("merge-base", tested, latest) !== tested) {
+    console.log(`Tested commit ${tested} is no longer on ${base}.`);
+    return;
+  }
+  const changedInputs = git("diff", "--name-only", tested, latest, "--", ...ratchetInputs);
+  if (changedInputs) {
+    console.log(`Ratchet inputs changed on ${base}. The next full run will use them.\n${changedInputs}`);
     return;
   }
   if (!sameProposal) {
@@ -145,7 +158,7 @@ function main(directory: string) {
   }
 
   const body = [
-    `[Full conformance run](${server}/${repository}/actions/runs/${run}). Test262 partitions ran at -O2.`,
+    `[Full conformance run](${server}/${repository}/actions/runs/${run}) on \`${tested}\`. Test262 partitions ran at -O2.`,
     "",
     ...updates.flatMap(({ name, summary }) => [`### ${name}`, "", summary, ""]),
   ].join("\n");
