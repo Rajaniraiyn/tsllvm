@@ -25,7 +25,8 @@ class Dyn_ConstOp<string mnemonic> : Dyn_Op<mnemonic, [Pure, ConstantLike]> {
 def Dyn_UndefinedOp : Dyn_ConstOp<"undefined"> { let summary = "undefined"; }
 def Dyn_NullOp : Dyn_ConstOp<"null"> { let summary = "null"; }
 def Dyn_HoleOp : Dyn_ConstOp<"hole"> {
-  let summary = "Marker for an uninitialized lexical binding (TDZ)";
+  let summary = "Internal marker for a TDZ binding or absent class heritage";
+  let hasVerifier = 1;
 }
 
 def Dyn_BoolOp : Dyn_Op<"bool", [Pure, ConstantLike]> {
@@ -194,10 +195,10 @@ def Dyn_TakeExceptionOp : Dyn_Op<"take_exception"> {
   let assemblyFormat = "attr-dict";
 }
 
-def Dyn_ExceptionTokenOp : Dyn_Op<"exception_token", [Pure]> {
-  let summary = "Internal return token used when a call raised an exception";
-  let results = (outs Dyn_ValueType:$result);
+def Dyn_ReturnExceptionOp : Dyn_Op<"return_exception", [Terminator]> {
+  let summary = "Return to the caller with a pending exception";
   let assemblyFormat = "attr-dict";
+  let hasVerifier = 1;
 }
 
 def Dyn_IsExceptionOp : Dyn_Op<"is_exception", [Pure]> {

@@ -18,6 +18,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
     so LTO inlines the fast paths.
   }];
   let options = [
+    Option<"useSlotFacts", "slot-facts", "bool", "true",
+           "Use SSA facts from promoted binding slots">,
     Option<"foldConsole", "fold-console", "bool", "true",
            "Preformat constant console lines">,
     Option<"guardArrayMethods", "guard-array-methods", "bool", "true",

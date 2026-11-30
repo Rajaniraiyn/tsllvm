@@ -11,23 +11,21 @@ func.func @dce(%a: !dyn.value, %b: !dyn.value) {
 }
 
 // CHECK-LABEL: func.func @nullish_constants
-func.func @nullish_constants() -> (i1, i1, i1, i1, i1, i1) {
+func.func @nullish_constants() -> (i1, i1, i1, i1, i1) {
   %null = dyn.null
   %undefined = dyn.undefined
-  %hole = dyn.hole
   %false = dyn.bool false
   %zero = dyn.number -0.0
   %empty = dyn.string ""
   %a = dyn.is_nullish %null
   %b = dyn.is_nullish %undefined
-  %c = dyn.is_nullish %hole
   %d = dyn.is_nullish %false
   %e = dyn.is_nullish %zero
   %f = dyn.is_nullish %empty
   // CHECK-DAG: %[[TRUE:.*]] = arith.constant true
   // CHECK-DAG: %[[FALSE:.*]] = arith.constant false
-  // CHECK-NEXT: return %[[TRUE]], %[[TRUE]], %[[FALSE]], %[[FALSE]], %[[FALSE]], %[[FALSE]]
-  return %a, %b, %c, %d, %e, %f : i1, i1, i1, i1, i1, i1
+  // CHECK-NEXT: return %[[TRUE]], %[[TRUE]], %[[FALSE]], %[[FALSE]], %[[FALSE]]
+  return %a, %b, %d, %e, %f : i1, i1, i1, i1, i1
 }
 
 // CHECK-LABEL: func.func @truthy_constants

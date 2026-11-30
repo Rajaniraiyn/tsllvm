@@ -194,13 +194,13 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
         );
     }
     out.push_str("    dyn.raise %error\n");
-    out.push_str("    %token = dyn.exception_token\n    return %token : !dyn.value\n");
+    out.push_str("    dyn.return_exception\n");
     out.push_str("  ^cached:\n    %failure = dyn.load %failed\n    %hasError = dyn.truthy %failure\n    cf.cond_br %hasError, ^rethrow, ^done\n  ^rethrow:\n");
     let _ = writeln!(
         out,
         "    %saved = dyn.global_ref @mod{id}.error\n    %thrown = dyn.load %saved\n    dyn.raise %thrown"
     );
-    out.push_str("    %cachedToken = dyn.exception_token\n    return %cachedToken : !dyn.value\n");
+    out.push_str("    dyn.return_exception\n");
     out.push_str(
         "  ^done:\n    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n}\n",
     );
@@ -363,7 +363,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 self.flow
                     .connect(Flow::Global(name.clone()), self.value_flow(&value));
                 Ok(match lexical_name {
-                    Some(name) => self.check_init(&value, name),
+                    Some(name) => self.check_init(&value, name, true),
                     None => value,
                 })
             }

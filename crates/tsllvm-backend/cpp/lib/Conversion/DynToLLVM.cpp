@@ -8,6 +8,8 @@
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_value.h"
 
+#include "mlir/Analysis/DataFlow/ConstantPropagationAnalysis.h"
+#include "mlir/Analysis/DataFlow/DeadCodeAnalysis.h"
 #include "mlir/Conversion/ArithToLLVM/ArithToLLVM.h"
 #include "mlir/Conversion/ControlFlowToLLVM/ControlFlowToLLVM.h"
 #include "mlir/Conversion/FuncToLLVM/ConvertFuncToLLVM.h"
@@ -20,11 +22,13 @@
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 
 #include "mlir/Transforms/DialectConversion.h"
 #include "llvm/ADT/StringMap.h"
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 
@@ -41,6 +45,8 @@ namespace {
 
 std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
+#include "SlotFacts.inc"
+
 /// Shared state for patterns: runtime declarations and interned strings.
 struct Runtime {
   ModuleOp module;
@@ -55,6 +61,7 @@ struct Runtime {
   };
   llvm::StringMap<StringGlobals> strings;
   unsigned counter = 0;
+  LoweringFacts bindingFacts;
 
   uint64_t immediate(tsv_immediate kind) const {
     return (useJscEncoding ? TSV_JSC_SPECIAL : TSV_NANBOX_SPECIAL) + kind;
@@ -221,6 +228,14 @@ struct BinaryLowering : RtPattern<dyn::BinaryOp> {
                                 ConversionPatternRewriter &rw) const override {
     std::string fn =
         ("tsllvm_rt_binary_" + dyn::stringifyBinaryKind(op.getKind())).str();
+    if (op.getKind() == dyn::BinaryKind::Sub) {
+      SubtractionFacts proof = rt.bindingFacts.subtraction.lookup(op);
+      if (proof.numericOperands == 3) {
+        rw.replaceOp(op, lowerNumberSub(rw, op.getLoc(), adaptor.getLhs(),
+                                        adaptor.getRhs(), proof.bounded, rt));
+        return success();
+      }
+    }
     rw.replaceOp(op, rt.call(rw, op.getLoc(), fn, rt.i64(),
                              {adaptor.getLhs(), adaptor.getRhs()}));
     return success();
@@ -337,6 +352,10 @@ struct CheckInitLowering : RtPattern<dyn::CheckInitOp> {
   LogicalResult matchAndRewrite(dyn::CheckInitOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
+    if (rt.bindingFacts.initialized.contains(op)) {
+      rw.replaceOp(op, adaptor.getValue());
+      return success();
+    }
     Value name = rt.bytesPtr(rw, loc, op.getName());
     Value len = rt.constI64(rw, loc, op.getName().size());
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_check_init", rt.i64(),
@@ -393,9 +412,24 @@ struct IsExceptionLowering : RtPattern<dyn::IsExceptionOp> {
   LogicalResult matchAndRewrite(dyn::IsExceptionOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
+    if (rt.bindingFacts.initialized.contains(op)) {
+      rw.replaceOpWithNewOp<LLVM::ConstantOp>(op, rw.getI1Type(),
+                                              rw.getBoolAttr(false));
+      return success();
+    }
     Value token = rt.constI64(rw, loc, rt.immediate(TSV_IMM_EXCEPTION));
     rw.replaceOp(op, LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq,
                                           adaptor.getValue(), token));
+    return success();
+  }
+};
+
+struct ReturnExceptionLowering : RtPattern<dyn::ReturnExceptionOp> {
+  using RtPattern::RtPattern;
+  LogicalResult matchAndRewrite(dyn::ReturnExceptionOp op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Value token = rt.constI64(rw, op.getLoc(), rt.immediate(TSV_IMM_EXCEPTION));
+    rw.replaceOpWithNewOp<LLVM::ReturnOp>(op, ValueRange{token});
     return success();
   }
 };
@@ -404,7 +438,10 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::ReportExceptionOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rt.call(rw, op.getLoc(), "tsllvm_rt_report_exception", rt.voidTy(), {});
+    auto report = rt.declare(rw, "tsllvm_rt_report_exception", rt.voidTy(), {});
+    report.setNoreturnAttr(rw.getUnitAttr());
+    report.setColdAttr(rw.getUnitAttr());
+    LLVM::CallOp::create(rw, op.getLoc(), report, ValueRange{});
     rw.replaceOpWithNewOp<LLVM::UnreachableOp>(op);
     return success();
   }
@@ -465,24 +502,26 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
     prepareConsoleCalls(rt, foldConsole.getValue());
+    if (useSlotFacts.getValue() && failed(rt.bindingFacts.analyze(module))) {
+      signalPassFailure();
+      return;
+    }
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
     arith::populateArithToLLVMConversionPatterns(converter, patterns);
-    patterns
-        .add<ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
-             ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
-             ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering,
-             NumberLowering, StringLowering, BinaryLowering, TypeHintLowering,
-             UnaryLowering, TruthyLowering, IsNullishLowering, LocalLowering,
-             GlobalLowering, GlobalRefLowering, LoadLowering, StoreLowering,
-             CheckInitLowering, PrintLowering, PrintArgsLowering,
-             ThrowErrorLowering, RaiseLowering, TakeExceptionLowering,
-             ConstLowering<dyn::ExceptionTokenOp, TSV_IMM_EXCEPTION>,
-             IsExceptionLowering, ReportExceptionLowering, CellLowering,
-             ClosureLowering, CaptureLowering, CallLowering<dyn::CallOp>,
-             CallLowering<dyn::InvokeOp>, CallLowering<dyn::ConstructOp>,
-             ArgLowering>(converter, ctx, rt);
+    patterns.add<
+        ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
+        ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
+        ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering, NumberLowering,
+        StringLowering, BinaryLowering, TypeHintLowering, UnaryLowering,
+        TruthyLowering, IsNullishLowering, LocalLowering, GlobalLowering,
+        GlobalRefLowering, LoadLowering, StoreLowering, CheckInitLowering,
+        PrintLowering, PrintArgsLowering, ThrowErrorLowering, RaiseLowering,
+        TakeExceptionLowering, ReturnExceptionLowering, IsExceptionLowering,
+        ReportExceptionLowering, CellLowering, ClosureLowering, CaptureLowering,
+        CallLowering<dyn::CallOp>, CallLowering<dyn::InvokeOp>,
+        CallLowering<dyn::ConstructOp>, ArgLowering>(converter, ctx, rt);
     patterns.add<NumberPairLowering, NumberSubLowering>(converter, ctx, rt);
     patterns.add<BigIntLowering>(converter, ctx, rt);
     patterns.add<BinaryFloat64SpanLowering,

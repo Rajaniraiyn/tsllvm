@@ -120,7 +120,7 @@ impl Module<'_, '_> {
         }
         out.push_str("    %yes = dyn.bool true\n    dyn.store %yes, %seen\n    cf.br ^done\n  ^done:\n    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n  ^error:\n    return %result : !dyn.value\n");
         if !names.is_empty() {
-            out.push_str("  ^named_error:\n    %token = dyn.exception_token\n    return %token : !dyn.value\n");
+            out.push_str("  ^named_error:\n    dyn.return_exception\n");
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
         out.push_str("}\n");

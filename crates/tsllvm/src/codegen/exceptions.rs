@@ -565,6 +565,13 @@ impl FnGen<'_, '_, '_> {
         self.branch_if_exception(result);
     }
 
+    pub(super) fn check_tdz_exception(&mut self, result: &str, may_throw: bool) {
+        if may_throw {
+            self.flow.seed(self.exception_flow(), Fact::Error);
+        }
+        self.branch_if_exception(result);
+    }
+
     pub(super) fn check_coercion_exception(&mut self, result: &str, operands: &[&str]) {
         let exception = self.exception_flow();
         for operand in operands {
@@ -613,8 +620,7 @@ impl FnGen<'_, '_, '_> {
         if self.idx == 0 && self.m.linked.is_none() {
             self.term("dyn.report_exception".into());
         } else {
-            let token = self.op("dyn.exception_token".into());
-            self.term(format!("return {token} : !dyn.value"));
+            self.term("dyn.return_exception".into());
         }
     }
 
