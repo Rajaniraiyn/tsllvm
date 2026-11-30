@@ -109,7 +109,7 @@ pub(super) fn generate(source: &str) -> String {
                 [_, _, _, _, _],
             ) => continue,
             ("NATIVE_ITERATOR_PROTOTYPE" | "ARRAY_PROTOTYPE_ALIAS", [_, _, _])
-            | ("ARRAY_STATIC_GETTER", [_, _]) => continue,
+            | ("ARRAY_STATIC_GETTER" | "ERROR_STATIC_METHOD", [_, _]) => continue,
             ("ARRAY_METHOD", ["Prototype" | "Static", name, _, _, _]) => {
                 writeln!(array, "    b{name:?} => Some({array_id}),").unwrap();
                 array_id += 1;
