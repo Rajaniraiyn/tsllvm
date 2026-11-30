@@ -148,20 +148,21 @@ static LogicalResult splitActivation(Operation *start, Block *body,
     auto slot = builder.getI64IntegerAttr(index);
     if (value.getParentRegion() == &factory.getBody()) {
       builder.setInsertionPoint(start);
-      dyn::FrameSaveOp::create(builder, loc, factoryFrame, value, slot);
+      dyn::FrameSaveOp::create(builder, loc, factoryFrame, value, slot,
+                               entrySymbol);
     } else {
       if (auto *definition = value.getDefiningOp())
         builder.setInsertionPointAfter(definition);
       else
         builder.setInsertionPointToStart(cast<BlockArgument>(value).getOwner());
-      dyn::FrameSaveOp::create(builder, loc, frame, value, slot);
+      dyn::FrameSaveOp::create(builder, loc, frame, value, slot, entrySymbol);
     }
 
     for (auto *use : spill.second) {
       Operation *owner = use->getOwner();
       builder.setInsertionPoint(owner);
-      use->set(dyn::FrameRestoreOp::create(builder, owner->getLoc(),
-                                           value.getType(), frame, slot));
+      use->set(dyn::FrameRestoreOp::create(
+          builder, owner->getLoc(), value.getType(), frame, slot, entrySymbol));
     }
   }
 

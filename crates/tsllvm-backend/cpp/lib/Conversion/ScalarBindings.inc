@@ -220,6 +220,10 @@ private:
       } else if (auto load = dyn_cast<dyn::LoadOp>(op)) {
         replaceScalar(
             op, dyn::NativeLoadOp::create(builder, loc, type, load.getRef()));
+      } else if (auto restore = dyn_cast<dyn::FrameRestoreOp>(op)) {
+        replaceScalar(op, dyn::FrameRestoreOp::create(
+                              builder, loc, type, restore.getFrame(),
+                              restore.getSlotAttr(), restore.getEntryAttr()));
       } else {
         auto read = cast<dyn::CaptureOp>(op);
         replaceScalar(op, dyn::CaptureOp::create(
@@ -232,6 +236,12 @@ private:
       for (OpOperand &capture : closure->getOpOperands())
         if (Type type = storage.get(capture))
           capture.set(unbox(capture.get(), type));
+      return;
+    }
+    if (auto save = dyn_cast<dyn::FrameSaveOp>(op)) {
+      OpOperand &value = save->getOpOperand(1);
+      if (Type type = storage.get(value))
+        value.set(unbox(value.get(), type));
       return;
     }
     if (auto check = dyn_cast<dyn::CheckInitOp>(op)) {

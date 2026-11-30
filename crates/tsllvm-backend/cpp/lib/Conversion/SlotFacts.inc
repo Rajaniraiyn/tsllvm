@@ -163,8 +163,8 @@ private:
       return loadFacts(load);
     if (isa<arith::SelectOp>(op))
       return ValueFacts::join(operands[1]->getValue(), operands[2]->getValue());
-    if (auto capture = dyn_cast<dyn::CaptureOp>(op)) {
-      const auto *field = slots.getFields().lookup(capture);
+    if (isa<dyn::CaptureOp, dyn::FrameRestoreOp>(op)) {
+      const auto *field = slots.getFields().lookup(op);
       if (!field || field->inputs.empty())
         return ValueFacts::unknown();
       ValueFacts result;
@@ -172,9 +172,8 @@ private:
         if (!isa<dyn::ValueType>(input->get().getType()))
           return ValueFacts::unknown();
         result = ValueFacts::join(
-            result,
-            getLatticeElementFor(getProgramPointAfter(capture), input->get())
-                ->getValue());
+            result, getLatticeElementFor(getProgramPointAfter(op), input->get())
+                        ->getValue());
       }
       return result;
     }

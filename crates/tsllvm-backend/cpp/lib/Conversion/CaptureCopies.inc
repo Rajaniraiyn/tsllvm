@@ -2,7 +2,7 @@
 // of the captured environment. The slot descriptor accounts for writers
 // through other closures and for addresses that escaped alias analysis.
 class CaptureCopies {
-  using Field = ClosureFields::Field;
+  using Field = BindingFields::Field;
   struct Snapshot {
     Value value;
     Operation *definition;
@@ -21,7 +21,7 @@ public:
     do {
       changed = false;
       for (const Field &field : fields.all()) {
-        if (snapshots.contains(&field) || !field.cell)
+        if (field.isFrame || snapshots.contains(&field) || !field.cell)
           continue;
         auto cell = field.cell.getDefiningOp<dyn::CellOp>();
         auto snapshot = stableValue(cell);
@@ -52,8 +52,8 @@ public:
     do {
       changed = false;
       for (const Field *field : llvm::make_early_inc_range(copies)) {
-        if (llvm::all_of(field->reads, [&](dyn::CaptureOp read) {
-              return llvm::all_of(read.getResult().getUses(),
+        if (llvm::all_of(field->reads, [&](Operation *read) {
+              return llvm::all_of(read->getResult(0).getUses(),
                                   [&](OpOperand &use) {
                                     return isa<dyn::LoadOp>(use.getOwner()) ||
                                            copies.contains(fields.lookup(use));
@@ -83,8 +83,8 @@ public:
     }
 
     for (const Field *field : copies) {
-      for (dyn::CaptureOp read : field->reads) {
-        Value value = read.getResult();
+      for (Operation *read : field->reads) {
+        Value value = read->getResult(0);
         value.setType(boxed);
         for (OpOperand &use : llvm::make_early_inc_range(value.getUses())) {
           if (auto load = dyn_cast<dyn::LoadOp>(use.getOwner())) {

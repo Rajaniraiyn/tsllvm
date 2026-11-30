@@ -76,10 +76,11 @@ public:
         types.try_emplace(op, it->second);
     });
 
+    llvm::DenseMap<Operation *, SmallVector<Attribute>> layouts;
     for (const auto &field : slots.getFields().all()) {
       if (field.inputs.empty() || field.cell ||
-          !llvm::all_of(field.reads, [](dyn::CaptureOp read) {
-            return isa<dyn::ValueType>(read.getResult().getType());
+          !llvm::all_of(field.reads, [](Operation *read) {
+            return isa<dyn::ValueType>(read->getResult(0).getType());
           }))
         continue;
       auto writes = llvm::map_range(
@@ -90,10 +91,20 @@ public:
       if (Type type = select(initial, writes)) {
         for (OpOperand *input : field.inputs)
           captures.try_emplace(input, type);
-        for (dyn::CaptureOp read : field.reads)
+        for (Operation *read : field.reads)
           types.try_emplace(read, type);
+        if (field.frame) {
+          auto [layout, inserted] = layouts.try_emplace(field.frame);
+          if (inserted)
+            llvm::append_range(layout->second,
+                               field.frame->getAttrOfType<ArrayAttr>("layout"));
+          layout->second[field.index] = TypeAttr::get(type);
+        }
       }
     }
+    Builder builder(ctx);
+    for (auto &[owner, layout] : layouts)
+      owner->setAttr("layout", builder.getArrayAttr(layout));
   }
 
   Type get(Operation *op) const { return types.lookup(op); }

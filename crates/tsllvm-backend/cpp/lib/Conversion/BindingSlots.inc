@@ -23,7 +23,7 @@ static bool cellWriteRepeats(dyn::CellOp cell, dyn::StoreOp store) {
 class BindingSlots {
 public:
   struct Slot {
-    enum class Owner { Local, Cell, Global, Capture };
+    enum class Owner { Local, Cell, Global, Field };
     Owner owner;
     Value initial;
     bool startsInTDZ = false;
@@ -43,9 +43,9 @@ public:
         slots.try_emplace(op, Slot{Slot::Owner::Local, {}});
       if (auto cell = dyn_cast<dyn::CellOp>(op))
         slots.try_emplace(op, Slot{Slot::Owner::Cell, cell.getInitial()});
-      if (auto capture = dyn_cast<dyn::CaptureOp>(op);
-          capture && isa<dyn::RefType>(capture.getResult().getType()))
-        slots.try_emplace(op, Slot{Slot::Owner::Capture, {}, false, true});
+      if (isa<dyn::CaptureOp, dyn::FrameRestoreOp>(op) &&
+          isa<dyn::RefType>(op->getResult(0).getType()))
+        slots.try_emplace(op, Slot{Slot::Owner::Field, {}, false, true});
     });
     module.walk([&](Operation *op) {
       if (auto it = slots.find(op); it != slots.end() && op->getNumResults())
@@ -121,10 +121,10 @@ public:
     return slot && slot->storage ? slot->storage : slot;
   }
   Value reachingValue(dyn::LoadOp load) const { return reaching.lookup(load); }
-  const ClosureFields &getFields() const { return fields; }
+  const BindingFields &getFields() const { return fields; }
 
 private:
-  ClosureFields fields;
+  BindingFields fields;
   llvm::DenseMap<Operation *, Slot> slots;
   llvm::DenseMap<Value, Slot *> addresses;
   llvm::DenseMap<Operation *, Value> reaching;

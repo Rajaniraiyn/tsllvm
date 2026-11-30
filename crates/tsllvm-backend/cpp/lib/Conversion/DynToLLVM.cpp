@@ -49,7 +49,7 @@ namespace {
 
 std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
-#include "ClosureFields.inc"
+#include "BindingFields.inc"
 
 #include "BindingSlots.inc"
 #include "SlotFacts.inc"

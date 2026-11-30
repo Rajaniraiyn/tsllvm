@@ -18,11 +18,11 @@ def Dyn_ValueType : Dyn_Type<"Value", "value"> {
 }
 
 def Dyn_RefType : Dyn_Type<"Ref", "ref"> {
-  let summary = "A storage slot holding a !dyn.value";
+  let summary = "A reference to a binding or internal storage slot";
   let description = [{
-    A variable binding. Function-local slots can be promoted to SSA values.
-    Remaining local slots lower to stack allocations and script-scope slots
-    lower to globals.
+    Binding operations use boxed slots before representation selection. A
+    proven native cell keeps the same reference type and is accessed with
+    load.native and store.native. Function-local slots can be promoted to SSA.
   }];
 }
 
