@@ -267,6 +267,13 @@ to ICU skeletons after proving the options prototype unobservable. An explicit
 UTC selection establishes the zone without querying the host default. Literal
 date and time styles use ICU's style formatters with the same zone, calendar,
 and TimeClip handling.
+An explicit literal zone resolves before evaluation of the format arguments.
+The formatter accepts case-insensitive ICU/IANA IDs and ECMAScript offset
+forms. Offsets keep the distinction between UTC and a zero-offset GMT zone
+when the pattern prints the zone name. The native resolver uses the complete
+zone identifiers in the DateTimeFormat data profile. A differential probe
+against the pinned Node release matched all 638 ICU zone IDs at two
+instants, including rejection of the ICU `Factory` pseudo-zone.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,

@@ -1,10 +1,14 @@
 // Included by tsllvm_rt.c after the Date runtime.
+#include "tsllvm_icu_timezone.h"
+
 typedef int32_t (*intl_date_prepare_fn)(void);
 typedef uint16_t *(*intl_date_format_fn)(double, int32_t *);
 typedef uint16_t *(*intl_date_method_fn)(double, int32_t, int32_t *);
-typedef uint16_t *(*intl_date_skeleton_fn)(const char *, int32_t, double,
-                                           int32_t *);
-typedef uint16_t *(*intl_date_styles_fn)(int32_t, int32_t, double, int32_t *);
+typedef int32_t (*intl_date_zone_fn)(const uint16_t *, uint32_t, uint16_t *);
+typedef uint16_t *(*intl_date_skeleton_fn)(const char *, const uint16_t *,
+                                           int32_t, double, int32_t *);
+typedef uint16_t *(*intl_date_styles_fn)(int32_t, const uint16_t *, int32_t,
+                                         double, int32_t *);
 
 static tsv intl_date_string(uint16_t *units, int32_t length) {
   if (!units)
@@ -17,6 +21,32 @@ static tsv intl_date_string(uint16_t *units, int32_t length) {
 
 tsv tsllvm_rt_intl_date_prepare(intl_date_prepare_fn prepare) {
   return prepare() ? TSV_UNDEFINED : range_error("ICU error");
+}
+
+tsv tsllvm_rt_intl_date_zone(intl_date_zone_fn resolve, tsv name) {
+  tsstr *text = as_str(name);
+  uint16_t zone[TSLLVM_DATE_ZONE_CAPACITY];
+  int32_t length = resolve(text->units, text->len, zone);
+  if (length < 0)
+    return range_error("ICU error");
+  if (!length) {
+    tsstr *message = str_concat(ascii("Invalid time zone specified: "), text);
+    return message ? throw_boxed_error(RANGE_ERROR, from_str(message))
+                   : TSV_EXCEPTION;
+  }
+  tsstr *result = str_alloc((uint32_t)length);
+  memcpy(result->units, zone, (size_t)length * sizeof *zone);
+  return from_str(result);
+}
+
+static const uint16_t *date_zone_units(tsv zone, int32_t utc, int32_t *length) {
+  if (zone != TSV_UNDEFINED) {
+    tsstr *text = as_str(zone);
+    *length = (int32_t)text->len;
+    return text->units;
+  }
+  *length = utc ? 3 : 0;
+  return utc ? u"UTC" : NULL;
 }
 
 static tsv intl_date_format_time(tsv value) {
@@ -44,23 +74,27 @@ tsv tsllvm_rt_intl_date_en_us(intl_date_format_fn format, tsv value) {
 
 tsv tsllvm_rt_intl_date_with_skeleton_en_us(intl_date_skeleton_fn format,
                                             const char *fields, int32_t utc,
-                                            tsv value) {
+                                            tsv zone, tsv value) {
   tsv time = intl_date_format_time(value);
   if (time == TSV_EXCEPTION)
     return time;
   int32_t length = 0;
-  uint16_t *units = format(fields, utc, to_d(time), &length);
+  int32_t zone_length;
+  const uint16_t *id = date_zone_units(zone, utc, &zone_length);
+  uint16_t *units = format(fields, id, zone_length, to_d(time), &length);
   return intl_date_string(units, length);
 }
 
 tsv tsllvm_rt_intl_date_with_styles_en_us(intl_date_styles_fn format,
-                                          int32_t styles, int32_t utc,
+                                          int32_t styles, int32_t utc, tsv zone,
                                           tsv value) {
   tsv time = intl_date_format_time(value);
   if (time == TSV_EXCEPTION)
     return time;
   int32_t length = 0;
-  uint16_t *units = format(styles, utc, to_d(time), &length);
+  int32_t zone_length;
+  const uint16_t *id = date_zone_units(zone, utc, &zone_length);
+  uint16_t *units = format(styles, id, zone_length, to_d(time), &length);
   return intl_date_string(units, length);
 }
 

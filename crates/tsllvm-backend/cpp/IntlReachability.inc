@@ -58,6 +58,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_number_with_skeleton_en_us", 4},
       {"tsllvm_icu_collator_en_us", 8},
       {"tsllvm_icu_date_prime_default_zone", 16},
+      {"tsllvm_icu_resolve_date_zone", 16},
       {"tsllvm_icu_date_en_us", 16},
       {"tsllvm_icu_date_with_skeleton_en_us", 16},
       {"tsllvm_icu_date_with_styles_en_us", 16},

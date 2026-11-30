@@ -129,34 +129,52 @@ struct IntlDatePrepareLowering : RtPattern<dyn::IntlDatePrepareOp> {
   }
 };
 
+struct IntlDateZoneLowering : RtPattern<dyn::IntlDateZoneOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDateZoneOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto resolve = rt.declare(rw, "tsllvm_icu_resolve_date_zone", rt.i32(),
+                              {rt.ptr(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_zone",
+                             rt.i64(), {provider, adaptor.getName()}));
+    return success();
+  }
+};
+
 struct IntlDateEnUSLowering : RtPattern<dyn::IntlDateEnUSOp> {
   using RtPattern::RtPattern;
 
   LogicalResult matchAndRewrite(dyn::IntlDateEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
+    Value zone = adaptor.getZone();
+    if (!zone && (op.getStylesAttr() || op.getSkeletonAttr()))
+      zone = rt.constI64(rw, op.getLoc(), rt.immediate(TSV_IMM_UNDEFINED));
     if (auto styles = op.getStylesAttr()) {
       auto format =
           rt.declare(rw, "tsllvm_icu_date_with_styles_en_us", rt.ptr(),
-                     {rt.i32(), rt.i32(), rw.getF64Type(), rt.ptr()});
+                     {rt.i32(), rt.ptr(), rt.i32(), rw.getF64Type(), rt.ptr()});
       Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
       Value widths = rt.constI32(rw, op.getLoc(), styles.getInt());
       Value utc = rt.constI32(rw, op.getLoc(), op.getUtc());
-      rw.replaceOp(
-          op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_with_styles_en_us",
-                      rt.i64(), {provider, widths, utc, adaptor.getValue()}));
+      rw.replaceOp(op,
+                   rt.call(rw, op.getLoc(),
+                           "tsllvm_rt_intl_date_with_styles_en_us", rt.i64(),
+                           {provider, widths, utc, zone, adaptor.getValue()}));
       return success();
     }
     if (auto skeleton = op.getSkeletonAttr()) {
       auto format =
           rt.declare(rw, "tsllvm_icu_date_with_skeleton_en_us", rt.ptr(),
-                     {rt.ptr(), rt.i32(), rw.getF64Type(), rt.ptr()});
+                     {rt.ptr(), rt.ptr(), rt.i32(), rw.getF64Type(), rt.ptr()});
       Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
       Value fields = rt.bytesPtr(rw, op.getLoc(), skeleton.getValue());
       Value utc = rt.constI32(rw, op.getLoc(), op.getUtc());
       rw.replaceOp(op,
                    rt.call(rw, op.getLoc(),
                            "tsllvm_rt_intl_date_with_skeleton_en_us", rt.i64(),
-                           {provider, fields, utc, adaptor.getValue()}));
+                           {provider, fields, utc, zone, adaptor.getValue()}));
       return success();
     }
     auto format = rt.declare(rw, "tsllvm_icu_date_en_us", rt.ptr(),
