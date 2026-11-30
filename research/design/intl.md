@@ -262,6 +262,11 @@ value and formatter settings to ICU. A native span sweep partitions
 overlapping fields into ordered parts, including grouping inside integer
 fields and literal gaps. The runtime allocates only the returned array
 and its part objects.
+NumberFormat and PluralRules share support for literal rounding priorities
+and increments. Combined precision uses ICU's relaxed or strict selection
+between significant and fraction digits. Increments retain the resolved
+fraction scale. Currency increments with implicit currency-dependent
+precision require runtime option resolution.
 
 The optionless direct NumberFormat path also accepts dynamic locale lists.
 The number data object advertises its exact locale set separately from
