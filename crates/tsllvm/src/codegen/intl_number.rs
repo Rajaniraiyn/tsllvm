@@ -28,16 +28,20 @@ impl FnGen<'_, '_, '_> {
         if iterators::has_spread(arguments) {
             return unsupported(constructor, "Intl.NumberFormat constructor spread");
         }
-        let skeleton = match arguments {
-            [] | [_] => None,
-            [_, Argument::ObjectExpression(options)] if !self.intl_prototype_observable() => {
-                let Some(skeleton) = number_skeleton(options) else {
-                    return unsupported(constructor, "Intl.NumberFormat constructor options");
-                };
-                Some(skeleton)
+        let skeleton = match arguments.get(1) {
+            Some(Argument::ObjectExpression(options)) if !self.intl_prototype_observable() => {
+                number_skeleton(options)
             }
-            _ => return unsupported(constructor, "Intl.NumberFormat constructor options"),
+            _ => None,
         };
+        if arguments.len() > 2 || (arguments.len() == 2 && skeleton.is_none()) {
+            let (locale, skeleton) = self.configure_intl_number(arguments, "Intl.NumberFormat")?;
+            let mut values = self.call_arguments(&call.arguments)?.into_iter();
+            let value = values.next().unwrap_or_else(|| self.undefined());
+            return Ok(Some(
+                self.configured_intl_number(&locale, &skeleton, &value, parts),
+            ));
+        }
         let operation = if arguments
             .first()
             .is_some_and(|locale| intl::default_en_us(std::slice::from_ref(locale)))
@@ -56,6 +60,37 @@ impl FnGen<'_, '_, '_> {
         Ok(Some(self.checked_object_op(format!(
             "{operation} {value}{attributes}"
         ))))
+    }
+
+    pub(super) fn configure_intl_number(
+        &mut self,
+        arguments: &[Argument<'_>],
+        service: &str,
+    ) -> Result<(String, String)> {
+        let mut arguments = self.call_arguments(arguments)?.into_iter();
+        let locales = arguments.next().unwrap_or_else(|| self.undefined());
+        let options = arguments.next().unwrap_or_else(|| self.undefined());
+        let locale = self.val();
+        let skeleton = self.val();
+        let service = mlir_str(service.as_bytes());
+        self.line(format!(
+            "{locale}, {skeleton} = dyn.intl.number_configure {locales}, {options} {{service = {service}}}"
+        ));
+        self.check_builtin_exception(&locale);
+        Ok((locale, skeleton))
+    }
+
+    pub(super) fn configured_intl_number(
+        &mut self,
+        locale: &str,
+        skeleton: &str,
+        value: &str,
+        parts: bool,
+    ) -> String {
+        let attributes = number_attributes(None, parts);
+        self.checked_object_op(format!(
+            "dyn.intl.number_configured {locale}, {skeleton}, {value}{attributes}"
+        ))
     }
 }
 
@@ -189,59 +224,16 @@ pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> 
 }
 
 fn sanctioned_unit(unit: &str) -> bool {
-    // Pinned Node's Intl.supportedValuesOf("unit") exposes the sanctioned bases.
-    const UNITS: &[&str] = &[
-        "acre",
-        "bit",
-        "byte",
-        "celsius",
-        "centimeter",
-        "day",
-        "degree",
-        "fahrenheit",
-        "fluid-ounce",
-        "foot",
-        "gallon",
-        "gigabit",
-        "gigabyte",
-        "gram",
-        "hectare",
-        "hour",
-        "inch",
-        "kilobit",
-        "kilobyte",
-        "kilogram",
-        "kilometer",
-        "liter",
-        "megabit",
-        "megabyte",
-        "meter",
-        "microsecond",
-        "mile",
-        "mile-scandinavian",
-        "milliliter",
-        "millimeter",
-        "millisecond",
-        "minute",
-        "month",
-        "nanosecond",
-        "ounce",
-        "percent",
-        "petabyte",
-        "pound",
-        "second",
-        "stone",
-        "terabit",
-        "terabyte",
-        "week",
-        "yard",
-        "year",
-    ];
+    let sanctioned = |name: &str| {
+        include_str!("../../../../runtime/tsllvm_intl_units.def")
+            .lines()
+            .filter_map(|line| line.strip_prefix("TSLLVM_INTL_UNIT(\""))
+            .filter_map(|line| line.strip_suffix("\")"))
+            .any(|unit| unit == name)
+    };
     match unit.split_once("-per-") {
-        Some((numerator, denominator)) => {
-            UNITS.contains(&numerator) && UNITS.contains(&denominator)
-        }
-        None => UNITS.contains(&unit),
+        Some((numerator, denominator)) => sanctioned(numerator) && sanctioned(denominator),
+        None => sanctioned(unit),
     }
 }
 
