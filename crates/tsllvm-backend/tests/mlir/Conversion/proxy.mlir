@@ -1,5 +1,5 @@
 // RUN: tsllvm-opt %s --canonicalize --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=LAYOUT
-// RUN: %tsllvm build %e2e/proxy-invocation.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
+// RUN: %tsllvm build %e2e/proxy/proxy-invocation.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
 
 // LAYOUT-LABEL: llvm.func @ordinary_literal
 // LAYOUT-NOT: llvm.call
