@@ -48,6 +48,7 @@ UTF-8 byte column, and a diagnostic code.
 | `-Xllvm <flag>` | **(now)** LLVM options such as `-inline-threshold=500`. Repeat `-Xllvm` or `-Xmlir` for each downstream argument. |
 | `-C target-cpu=…`, `-C target-feature=+avx2,…`, `--target <triple>` | **(now)** code generation |
 | `-C value-encoding=nanbox\|jsc` | **(now)** boxed value layout. Defaults to `nanbox`. |
+| `-C keep-builtins=reachable\|all` | **(now)** retain built-ins based on whole-program reachability in optimized builds. Defaults to `reachable`. Force `all` to retain the complete runtime path for any reachable materialization or dispatch. |
 | `-C relocation-model=pic\|static`, `-C code-model=…` | **(now)** target-specific code generation |
 | `--print=passes` | **(now)** list the MLIR and LLVM optimization pipelines reached by the build on stderr |
 | `--time-passes` | **(now)** report MLIR and LLVM pass timings |

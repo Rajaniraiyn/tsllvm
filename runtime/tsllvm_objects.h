@@ -647,7 +647,8 @@ static void init_intrinsics(void) {
                            native(proto_set, "set __proto__", 1)};
   define(as_object(object_prototype), key_proto(), (uintptr_t)accessor,
          ACCESSOR | CONFIGURABLE);
-  init_core_intrinsics();
+  if (RT_LINKED(TSLLVM_LINK_OBJECTS))
+    init_core_intrinsics();
 }
 
 #define CONSOLE(name, formatter, args, effects, specialization)

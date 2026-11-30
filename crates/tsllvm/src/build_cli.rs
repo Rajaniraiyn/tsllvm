@@ -14,7 +14,7 @@ usage: tsllvm build <file> [options]
   --target <triple>      LLVM target
   --sysroot <path>       Headers and libraries for the target
   -C <key=value>         target-cpu, target-feature, relocation-model, code-model,
-                         value-encoding=nanbox|jsc
+                         value-encoding=nanbox|jsc, keep-builtins=reachable|all
   --pipeline <pipeline>  Replace the MLIR pass pipeline
   -Xmlir <opt>           Pass an option to MLIR
   -Xllvm <opt>           Pass an option to LLVM
@@ -253,6 +253,13 @@ fn codegen_option(opts: &mut BuildOptions, option: &str) -> Result<(), String> {
         }
         "relocation-model" => codegen.relocation_model = Some(value.into()),
         "code-model" => codegen.code_model = Some(value.into()),
+        "keep-builtins" => {
+            codegen.keep_builtins = match value {
+                "all" => true,
+                "reachable" => false,
+                _ => return Err("-C keep-builtins expects reachable or all".into()),
+            };
+        }
         _ => return Err(format!("unknown -C option: {key}")),
     }
     Ok(())

@@ -26,10 +26,13 @@ typedef struct {
 } bigview;
 
 RT_INLINE bool is_small_bigint(tsv value) {
-  return (value & ~TSV_POINTER_MASK) == BIGINT_IMMEDIATE_TAG;
+  return RT_LINKED(TSLLVM_LINK_BIGINT) &&
+         (value & ~TSV_POINTER_MASK) == BIGINT_IMMEDIATE_TAG;
 }
 
 RT_INLINE bool is_bigint(tsv value) {
+  if (!RT_LINKED(TSLLVM_LINK_BIGINT))
+    return false;
   if (is_small_bigint(value))
     return true;
 #if TSV_USE_JSC
