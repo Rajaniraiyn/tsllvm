@@ -228,6 +228,7 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_object_builtins.inc"
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
+
 #include "tsllvm_function_builtins.inc"
 #include "tsllvm_reflect.inc"
 
@@ -255,10 +256,12 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #undef METHOD
 
 #include "tsllvm_regexp_protocol.inc"
+
 #include "tsllvm_collections.c"
 #include "tsllvm_date.c"
 
 #include "tsllvm_intrinsic_array_results.inc"
+
 #include "tsllvm_dynamic_code.inc"
 
 static tsv builtin_constructor_with_attrs(tscode call, tscode construct,
@@ -278,6 +281,10 @@ static tsv builtin_constructor(tscode call, tscode construct, const char *name,
   return builtin_constructor_with_attrs(call, construct, name, arity, prototype,
                                         WRITABLE | CONFIGURABLE);
 }
+
+#ifndef TSLLVM_CONSOLE_COMPILER
+static void init_iterator_helpers(void);
+#endif
 
 static void init_core_intrinsics(void) {
   builtin_ObjectPrototype = object_prototype;
@@ -371,6 +378,10 @@ static void init_core_intrinsics(void) {
 #undef CONSOLE
 #undef CONSTRUCTOR
 #undef METHOD
+#ifndef TSLLVM_CONSOLE_COMPILER
+  if (RT_LINKED(TSLLVM_LINK_OBJECTS))
+    init_iterator_helpers();
+#endif
   watch_collection_iterators();
   binary_buffer_constructors[false] = builtin_ArrayBuffer;
   binary_buffer_constructors[true] = builtin_SharedArrayBuffer;

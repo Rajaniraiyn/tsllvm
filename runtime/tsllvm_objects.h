@@ -102,6 +102,14 @@ static void invalidate_property(tsobject *holder, tsstr *key) {
       point->valid = false;
 }
 
+static tsv boxed_object(const void *pointer) {
+  tsv result = (uintptr_t)pointer;
+#if !TSV_USE_JSC
+  result |= TSV_NANBOX_OBJECT;
+#endif
+  return result;
+}
+
 static tsv object_new(tsv prototype, tsheapkind kind) {
   tsobject *obj = heap_alloc(sizeof *obj);
   *obj = (tsobject){.header = {0, 0, kind},
@@ -619,11 +627,15 @@ static tsv native(tscode code, const char *name, uint64_t arity) {
                            from_str(str_from_ascii(text, len)), arity, 0, 0);
 }
 
+static void builtin_accessor(tsv owner, tsstr *key, tsv get, tsv set) {
+  tsaccessor *accessor = heap_alloc(sizeof *accessor);
+  *accessor = (tsaccessor){get, set};
+  define(as_object(owner), key, (uintptr_t)accessor, ACCESSOR | CONFIGURABLE);
+}
+
 static void builtin_getter(tsv owner, tsstr *key, tscode code,
                            const char *name) {
-  tsaccessor *accessor = heap_alloc(sizeof *accessor);
-  *accessor = (tsaccessor){native(code, name, 0), TSV_UNDEFINED};
-  define(as_object(owner), key, (uintptr_t)accessor, ACCESSOR | CONFIGURABLE);
+  builtin_accessor(owner, key, native(code, name, 0), TSV_UNDEFINED);
 }
 
 static tsv materialize_native(tsnative_method *method) {
