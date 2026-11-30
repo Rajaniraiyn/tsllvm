@@ -134,6 +134,18 @@ struct IntlDateEnUSLowering : RtPattern<dyn::IntlDateEnUSOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlDateEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
+    if (auto styles = op.getStylesAttr()) {
+      auto format =
+          rt.declare(rw, "tsllvm_icu_date_with_styles_en_us", rt.ptr(),
+                     {rt.i32(), rt.i32(), rw.getF64Type(), rt.ptr()});
+      Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+      Value widths = rt.constI32(rw, op.getLoc(), styles.getInt());
+      Value utc = rt.constI32(rw, op.getLoc(), op.getUtc());
+      rw.replaceOp(
+          op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_with_styles_en_us",
+                      rt.i64(), {provider, widths, utc, adaptor.getValue()}));
+      return success();
+    }
     if (auto skeleton = op.getSkeletonAttr()) {
       auto format =
           rt.declare(rw, "tsllvm_icu_date_with_skeleton_en_us", rt.ptr(),

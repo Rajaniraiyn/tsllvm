@@ -47,7 +47,8 @@ def Dyn_IntlDatePrepareOp : Dyn_Op<"intl.date_prepare"> {
 
 def Dyn_IntlDateEnUSOp : Dyn_Op<"intl.date_en_us"> {
   let summary = "TimeClip and format a value with an en-US date pattern";
-  let arguments = (ins Dyn_ValueType:$value, OptionalAttr<StrAttr>:$skeleton, UnitAttr:$utc);
+  let arguments = (ins Dyn_ValueType:$value, OptionalAttr<StrAttr>:$skeleton,
+                       OptionalAttr<I32Attr>:$styles, UnitAttr:$utc);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value attr-dict";
 }

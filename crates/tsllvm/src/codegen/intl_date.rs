@@ -1,7 +1,12 @@
 //! DateTimeFormat patterns for unobservable literal constructor options.
 use super::*;
 
-pub(super) fn date_options(options: &ObjectExpression<'_>) -> Option<(String, bool)> {
+pub(super) enum DatePattern {
+    Fields(String),
+    Styles(u32),
+}
+
+pub(super) fn date_options(options: &ObjectExpression<'_>) -> Option<(DatePattern, bool)> {
     let mut weekday = "";
     let mut era = "";
     let mut year = "";
@@ -13,11 +18,13 @@ pub(super) fn date_options(options: &ObjectExpression<'_>) -> Option<(String, bo
     let mut fraction = "";
     let mut zone_name = "";
     let mut utc = false;
-    let mut hour12 = true;
+    let mut hour12 = None;
+    let mut date_style = 0;
+    let mut time_style = 0;
     for property in &options.properties {
         let (key, value) = super::intl::literal_option(property)?;
         if let ("hour12", Expression::BooleanLiteral(value)) = (key, value) {
-            hour12 = value.value;
+            hour12 = Some(value.value);
             continue;
         }
         if let ("fractionalSecondDigits", Expression::NumericLiteral(value)) = (key, value) {
@@ -48,6 +55,8 @@ pub(super) fn date_options(options: &ObjectExpression<'_>) -> Option<(String, bo
             "hour" => hour = digits(value, ["h", "hh"])?,
             "minute" => minute = digits(value, ["m", "mm"])?,
             "second" => second = digits(value, ["s", "ss"])?,
+            "dateStyle" => date_style = style(value)?,
+            "timeStyle" => time_style = style(value)?,
             "timeZone" if value.eq_ignore_ascii_case("UTC") => utc = true,
             "timeZoneName" => {
                 zone_name = match value {
@@ -64,18 +73,34 @@ pub(super) fn date_options(options: &ObjectExpression<'_>) -> Option<(String, bo
             _ => return None,
         }
     }
-    if !hour12 && !hour.is_empty() {
+    if hour12 == Some(false) && !hour.is_empty() {
         hour = if hour == "h" { "H" } else { "HH" };
     }
     let defaults = [weekday, year, month, day, hour, minute, second, fraction]
         .iter()
         .all(|field| field.is_empty());
+    if date_style != 0 || time_style != 0 {
+        if !defaults || !era.is_empty() || !zone_name.is_empty() || hour12.is_some() {
+            return None;
+        }
+        return Some((DatePattern::Styles(date_style | (time_style << 3)), utc));
+    }
     let date = if defaults { "yMd" } else { "" };
     let skeleton = [
         weekday, era, year, month, day, hour, minute, second, fraction, zone_name, date,
     ]
     .concat();
-    Some((skeleton, utc))
+    Some((DatePattern::Fields(skeleton), utc))
+}
+
+fn style(value: &str) -> Option<u32> {
+    Some(match value {
+        "full" => 1,
+        "long" => 2,
+        "medium" => 3,
+        "short" => 4,
+        _ => return None,
+    })
 }
 
 fn names<'a>(value: &str, [narrow, long, short]: [&'a str; 3]) -> Option<&'a str> {

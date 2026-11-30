@@ -22,6 +22,9 @@ uint16_t *tsllvm_icu_date_en_us(double milliseconds, int32_t *length);
 uint16_t *tsllvm_icu_date_with_skeleton_en_us(const char *fields, int32_t utc,
                                               double milliseconds,
                                               int32_t *length);
+uint16_t *tsllvm_icu_date_with_styles_en_us(int32_t styles, int32_t utc,
+                                            double milliseconds,
+                                            int32_t *length);
 uint16_t *tsllvm_icu_date_method_en_us(double milliseconds, int32_t mode,
                                        int32_t *length);
 
