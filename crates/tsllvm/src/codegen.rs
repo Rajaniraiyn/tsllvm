@@ -1273,6 +1273,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             | Statement::DebuggerStatement(_)
             | Statement::TSInterfaceDeclaration(_)
             | Statement::TSTypeAliasDeclaration(_) => Ok(()),
+            Statement::TSEnumDeclaration(decl) if decl.declare => Ok(()),
             Statement::FunctionDeclaration(f) => {
                 if let Some(&(lexical, Some(alias))) = self.m.closures.legacy.get(&f.span.start) {
                     let value = self.load_binding(lexical);

@@ -334,7 +334,10 @@ the guarded and generic paths in both value encodings and checks their output
 against Node. A bounded leaf with numeric parameter and return
 predictions can also use a guarded f64 entry. Run
 `mise run bench -- --filter 'annotated-arithmetic.{js,ts}'` to compare the same
-workload with and without annotations, including AST-only hint mode.
+workload with and without annotations, including AST-only hint mode. Homogeneous
+ambient enums can provide Number or String predictions. Runtime enum
+declarations require TypeScript transformation and produce a compile error
+under the Node type-stripping contract.
 
 ## Module builds
 

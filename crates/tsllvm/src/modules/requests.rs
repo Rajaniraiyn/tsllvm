@@ -14,6 +14,7 @@ pub(super) fn has_runtime_module_syntax(program: &Program<'_>) -> bool {
         Statement::ExportDeclaration(decl) => {
             decl.export_kind().is_value()
                 && !matches!(&decl.declaration, Declaration::FunctionDeclaration(f) if f.body.is_none())
+                && !matches!(&decl.declaration, Declaration::TSEnumDeclaration(e) if e.declare)
         }
         Statement::ExportNamedDeclaration(decl) => decl.export_kind.is_value(),
         Statement::ExportFromDeclaration(decl) => decl.export_kind.is_value(),
@@ -111,6 +112,14 @@ pub(super) fn collect(
                 Declaration::FunctionDeclaration(_)
                 | Declaration::TSInterfaceDeclaration(_)
                 | Declaration::TSTypeAliasDeclaration(_) => {}
+                Declaration::TSEnumDeclaration(decl) if decl.declare => {}
+                Declaration::TSEnumDeclaration(decl) => {
+                    return Err(graph.error(
+                        id,
+                        decl.span,
+                        "not supported yet: TypeScript runtime enum declarations",
+                    ));
+                }
                 other => {
                     return Err(graph.error(
                         id,

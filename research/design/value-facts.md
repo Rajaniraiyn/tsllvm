@@ -34,7 +34,10 @@ the integrity and descriptor proof before reusing a value across effects. Numeri
 `as const` tuples also nominate dense element reads. A hit needs a valid own
 index and a numeric representation. Typed-array reads check the actual
 element kind, numeric index and current view bounds before loading. The
-ordinary lookup path handles wrong brands, keys, storage or descriptors.
+ordinary lookup path handles wrong brands, keys, storage or descriptors. Ambient enum annotations
+can nominate the common primitive category of their declared members.
+This is a prediction at the use site. Erasing the declaration does not
+construct a runtime enum or validate the supplied value.
 [#45](https://github.com/Rajaniraiyn/tsllvm/pull/45),
 [#98](https://github.com/Rajaniraiyn/tsllvm/pull/98)
 
