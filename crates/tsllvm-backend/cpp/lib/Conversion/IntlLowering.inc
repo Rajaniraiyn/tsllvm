@@ -77,8 +77,6 @@ static const IntlLocaleService *intl_locale_service(llvm::StringRef profile) {
       {"date", "tsllvm_icu_resolve_date_locale",
        "tsllvm_icu_date_supports_locale",
        "Intl.DateTimeFormat.supportedLocalesOf"},
-      {"list", "tsllvm_icu_resolve_list_locale",
-       "tsllvm_icu_list_supports_locale", "Intl.ListFormat.supportedLocalesOf"},
   };
   for (const auto &service : services)
     if (service.profile == profile)

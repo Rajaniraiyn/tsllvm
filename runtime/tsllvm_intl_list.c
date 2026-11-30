@@ -20,16 +20,20 @@ static bool list_validate_matcher(tsv options) {
   return intl_validate_locale_matcher(options, "Intl.ListFormat");
 }
 
+static const char *const intl_list_types[] = {"conjunction", "disjunction",
+                                              "unit"};
+static const char *const intl_list_styles[] = {"long", "short", "narrow"};
+
 tsv tsllvm_rt_intl_list_style(tsv options) {
   const char *service = "Intl.ListFormat";
-  static const char *const types[] = {"conjunction", "disjunction", "unit"};
-  static const char *const styles[] = {"long", "short", "narrow"};
   if (options == TSV_UNDEFINED)
     return from_d(0);
-  int32_t type = intl_string_option(options, service, "type", types, 3, 0);
+  int32_t type =
+      intl_string_option(options, service, "type", intl_list_types, 3, 0);
   if (type < 0)
     return TSV_EXCEPTION;
-  int32_t style = intl_string_option(options, service, "style", styles, 3, 0);
+  int32_t style =
+      intl_string_option(options, service, "style", intl_list_styles, 3, 0);
   if (style < 0)
     return TSV_EXCEPTION;
   return from_d(type | (style << 2));

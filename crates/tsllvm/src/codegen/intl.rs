@@ -30,14 +30,14 @@ impl FnGen<'_, '_, '_> {
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
-        if name == "Collator" {
+        if matches!(name, "Collator" | "ListFormat") {
             if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
                 return unsupported(
                     call.span,
-                    "Intl.Collator with an observable lookup or spread",
+                    &format!("Intl.{name} with an observable lookup or spread"),
                 );
             }
-            let callee = self.op("dyn.intl.collator_value".to_owned());
+            let callee = self.intl_formatter_value(name);
             let args = self.call_arguments(&call.arguments)?;
             return Ok(Some(self.checked_object_op(format!(
                 "dyn.call {callee}({})",
@@ -90,9 +90,8 @@ impl FnGen<'_, '_, '_> {
         };
         let profile = match service {
             "NumberFormat" => "number",
-            "Collator" => return Ok(None),
+            "Collator" | "ListFormat" => return Ok(None),
             "DateTimeFormat" => "date",
-            "ListFormat" => "list",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
         if self.intl_lookup_observable()
@@ -154,14 +153,14 @@ impl FnGen<'_, '_, '_> {
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
-        if name == "Collator" {
+        if matches!(name, "Collator" | "ListFormat") {
             if optional || self.intl_global_observable() {
                 return unsupported(
                     member.span(),
-                    "Intl.Collator with an observable Intl lookup",
+                    &format!("Intl.{name} with an observable Intl lookup"),
                 );
             }
-            return Ok(Some(self.op("dyn.intl.collator_value".to_owned())));
+            return Ok(Some(self.intl_formatter_value(name)));
         }
         if name != "getCanonicalLocales" {
             return unsupported(member.span(), &format!("Intl.{name}"));
@@ -173,6 +172,15 @@ impl FnGen<'_, '_, '_> {
             );
         }
         Ok(Some(self.op("dyn.intl.canonicalizer_value".to_owned())))
+    }
+
+    fn intl_formatter_value(&mut self, service: &str) -> String {
+        let operation = match service {
+            "Collator" => "dyn.intl.collator_value",
+            "ListFormat" => "dyn.intl.list_value",
+            _ => unreachable!("only materializable Intl formatters are recognized"),
+        };
+        self.op(operation.to_owned())
     }
 
     fn intl_locale_property(&mut self, member: &MemberExpression<'_>) -> Result<Option<String>> {
@@ -337,7 +345,10 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let service = factory.property.name.as_str();
-        if service == "Collator" && self.intl_prototype_observable() {
+        if matches!(service, "Collator" | "ListFormat")
+            && (self.intl_prototype_observable()
+                || (service == "ListFormat" && self.intl_lookup_observable()))
+        {
             return Ok(None);
         }
         let (operation, binary) = match (service, method.property.name.as_str()) {

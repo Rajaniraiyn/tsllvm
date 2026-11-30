@@ -12,20 +12,9 @@ static struct {
 
 static void init_intl_collator(void);
 
-static tsprivate *collator_slot(tsv receiver, const char *name) {
-  return is_object(receiver)
-             ? find_private(as_object(receiver)->private_elements,
-                            TSV_UNDEFINED, ascii(name))
-             : NULL;
-}
-
-static void set_collator_slot(tsv object, const char *name, tsv value) {
-  add_private(&as_object(object)->private_elements, TSV_UNDEFINED, ascii(name),
-              PRIVATE_FIELD, value);
-}
-
 static tsprivate *require_collator(tsv receiver, const char *method) {
-  tsprivate *config = collator_slot(receiver, "Intl.Collator.configuration");
+  tsprivate *config =
+      intl_private_slot(receiver, "Intl.Collator.configuration");
   if (!config)
     PROPERTY_ERROR(ascii(method), diagnostic_value(receiver), empty_string());
   return config;
@@ -35,7 +24,8 @@ static tsv intl_collator_bound_compare(tsv self, tsv receiver, const tsv *args,
                                        uint64_t count, NATIVE_NEW_TARGET) {
   (void)receiver;
   tsv collator = tsllvm_rt_capture_value(self, 0);
-  tsprivate *config = collator_slot(collator, "Intl.Collator.configuration");
+  tsprivate *config =
+      intl_private_slot(collator, "Intl.Collator.configuration");
   return tsllvm_rt_intl_collator_at_locale(
       intl_collator_provider.compare, config->value,
       tsllvm_rt_arg(args, count, 0), tsllvm_rt_arg(args, count, 1));
@@ -49,14 +39,14 @@ static tsv intl_collator_compare_get(tsv self, tsv receiver, const tsv *args,
   if (!require_collator(receiver, "Method get Intl.Collator.prototype.compare "
                                   "called on incompatible receiver "))
     return TSV_EXCEPTION;
-  tsprivate *saved = collator_slot(receiver, "Intl.Collator.boundCompare");
+  tsprivate *saved = intl_private_slot(receiver, "Intl.Collator.boundCompare");
   if (saved)
     return saved->value;
   tsv compare = tsllvm_rt_closure(
       intl_collator_bound_compare, from_str(empty_string()),
       from_str(ascii("function () { [native code] }")), 2, 0, 1);
   tsllvm_rt_capture_set_value(compare, 0, receiver);
-  set_collator_slot(receiver, "Intl.Collator.boundCompare", compare);
+  set_intl_private_slot(receiver, "Intl.Collator.boundCompare", compare);
   return compare;
 }
 
@@ -90,7 +80,7 @@ static tsv intl_collator_resolved_options(tsv self, tsv receiver,
   tsobject *object = as_object(result);
   const unsigned attrs = WRITABLE | ENUMERABLE | CONFIGURABLE;
   define(object, ascii("locale"),
-         collator_slot(receiver, "Intl.Collator.locale")->value, attrs);
+         intl_private_slot(receiver, "Intl.Collator.locale")->value, attrs);
   define(object, ascii("usage"),
          from_str(ascii(info.search ? "search" : "sort")), attrs);
   define(object, ascii("sensitivity"),
@@ -133,8 +123,8 @@ static tsv intl_collator_construct(tsv self, tsv receiver, const tsv *args,
   if (configuration == TSV_EXCEPTION)
     return configuration;
   tsv object = object_new(prototype, TSV_HEAP_OBJECT);
-  set_collator_slot(object, "Intl.Collator.configuration", configuration);
-  set_collator_slot(object, "Intl.Collator.locale", locale);
+  set_intl_private_slot(object, "Intl.Collator.configuration", configuration);
+  set_intl_private_slot(object, "Intl.Collator.locale", locale);
   return object;
 }
 

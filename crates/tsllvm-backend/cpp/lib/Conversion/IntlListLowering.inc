@@ -53,3 +53,31 @@ struct IntlListAtLocaleLowering : RtPattern<dyn::IntlListAtLocaleOp> {
     return success();
   }
 };
+
+struct IntlListValueLowering : RtPattern<dyn::IntlListValueOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlListValueOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    (void)adaptor;
+    Location loc = op.getLoc();
+    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
+                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto resolve = rt.declare(rw, "tsllvm_icu_resolve_list_locale", rt.ptr(),
+                              {rt.ptr(), rt.i64()});
+    auto format =
+        rt.declare(rw, "tsllvm_icu_list_at_locale", rt.ptr(),
+                   {rt.ptr(), rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+    auto parts = rt.declare(
+        rw, "tsllvm_icu_list_parts_at_locale", rt.i32(),
+        {rt.ptr(), rt.ptr(), rt.i32(), rt.i32(), rt.ptr(), rt.ptr()});
+    auto supports =
+        rt.declare(rw, "tsllvm_icu_list_supports_locale", rt.i32(), {rt.ptr()});
+    SmallVector<Value> providers;
+    for (auto provider : {canonicalize, resolve, format, parts, supports})
+      providers.push_back(LLVM::AddressOfOp::create(rw, loc, provider));
+    rw.replaceOp(
+        op, rt.call(rw, loc, "tsllvm_rt_intl_list_value", rt.i64(), providers));
+    return success();
+  }
+};

@@ -19,3 +19,9 @@ def Dyn_IntlListAtLocaleOp : Dyn_Op<"intl.list_at_locale"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$locale `,` $options `,` $iterable attr-dict";
 }
+
+def Dyn_IntlListValueOp : Dyn_Op<"intl.list_value"> {
+  let summary = "Materialize the realm's original Intl.ListFormat constructor";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}

@@ -413,6 +413,11 @@ extension attributes. Its supportedLocalesOf returns canonical requested
 tags, including extensions, through the same prefix matcher. The full
 number package contains 10,625,344 bytes of shared ICU resource data.
 The ListFormat locale table adds 4,373 bytes when referenced.
+Observable ListFormat constructors, prototypes and instances use realm roots,
+ordinary property definitions and the same private slot access as Collator.
+Saved format methods brand-check their receiver and continue to call the
+native formatter after replacement. Prototype observation selects ordinary
+dispatch and leaves closed-world immediate calls in scalar form.
 [ECMA-402 StringListFromIterable](https://tc39.es/ecma402/#sec-stringlistfromiterable) ·
 [Node ListFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-list-format.cc)
 
