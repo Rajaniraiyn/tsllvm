@@ -49,7 +49,8 @@
 // MODULE: dyn.closure {{.*}}(%receiver)
 
 // RUN: %tsllvm build %e2e/modules/top-level-this.cjs --emit=dyn -o - | FileCheck %s --check-prefix=CJS
-// CJS-LABEL: func.func @mod0.eval(%wrapper: !dyn.value, %receiver: !dyn.value)
+// CJS-LABEL: func.func @mod0.eval(%wrapper: !dyn.value, %receiver_raw: !dyn.value)
+// CJS-NEXT: %receiver = dyn.realm.sloppy_receiver %receiver_raw
 // CJS: dyn.object.set %receiver
 // CJS: dyn.closure {{.*}}(%receiver, %wrapper)
 // CJS-LABEL: func.func @mod0.load

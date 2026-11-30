@@ -285,15 +285,7 @@ impl Graph {
             let reparsed = if commonjs.diagnostics.is_empty() {
                 let semantic = analyze(&commonjs);
                 !semantic.diagnostics.is_empty()
-                    || commonjs::wrapper_declaration(semantic.semantic.scoping()).is_some_and(
-                        |sym| {
-                            semantic
-                                .semantic
-                                .scoping()
-                                .symbol_flags(sym)
-                                .is_block_scoped()
-                        },
-                    )
+                    || commonjs::wrapper_lexical_declaration(semantic.semantic.scoping()).is_some()
             } else {
                 true
             };
@@ -367,16 +359,12 @@ impl Graph {
         }
         let scoping = semantic.semantic.scoping();
         if kind.is_commonjs()
-            && let Some(sym) = commonjs::wrapper_declaration(scoping)
+            && let Some(sym) = commonjs::wrapper_lexical_declaration(scoping)
         {
             let name = scoping.symbol_name(sym);
-            let message = if scoping.symbol_flags(sym).is_block_scoped() {
-                format!(
-                    "SyntaxError: Identifier {name:?} has already been declared in the CommonJS wrapper"
-                )
-            } else {
-                format!("not supported yet: redeclaring CommonJS wrapper parameter {name:?}")
-            };
+            let message = format!(
+                "SyntaxError: Identifier {name:?} has already been declared in the CommonJS wrapper"
+            );
             return Err(self.error(id, scoping.symbol_span(sym), &message));
         }
         let mut record = requests::collect(self, id, &parsed.program, scoping)?;

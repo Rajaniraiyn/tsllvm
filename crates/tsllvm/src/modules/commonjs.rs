@@ -52,12 +52,28 @@ fn is_wrapper_module(expr: &Expression<'_>, scope: &Scoping) -> bool {
     matches!(expr.without_parentheses(), Expression::Identifier(id) if id.name == "module" && unresolved(scope, id))
 }
 
-pub(super) fn wrapper_declaration(scoping: &Scoping) -> Option<SymbolId> {
-    scoping.symbol_ids().find(|&sym| {
-        scoping.symbol_scope_id(sym) == scoping.root_scope_id()
-            && scoping.symbol_flags(sym).is_value()
-            && WRAPPER_NAMES.contains(&scoping.symbol_name(sym))
+pub(super) fn wrapper_lexical_declaration(scoping: &Scoping) -> Option<SymbolId> {
+    WRAPPER_NAMES.iter().find_map(|&name| {
+        let sym = scoping.get_binding(scoping.root_scope_id(), name.into())?;
+        scoping.symbol_flags(sym).is_block_scoped().then_some(sym)
     })
+}
+
+pub(super) fn wrapper_reference(scoping: &Scoping, id: &IdentifierReference<'_>) -> bool {
+    if !matches!(id.name.as_str(), "require" | "module") {
+        return false;
+    }
+    let Some(sym) = id
+        .reference_id
+        .get()
+        .and_then(|r| scoping.get_reference(r).symbol_id())
+    else {
+        return true;
+    };
+    let flags = scoping.symbol_flags(sym);
+    scoping.symbol_scope_id(sym) == scoping.root_scope_id()
+        && flags.is_function_scoped_declaration()
+        && !flags.is_function()
 }
 
 #[derive(Default)]
@@ -73,6 +89,15 @@ pub(super) fn inspect(program: &Program<'_>, scoping: &Scoping) -> Wrapper {
         nested: 0,
         this_depth: 0,
     };
+    for &name in WRAPPER_NAMES {
+        if scoping
+            .get_binding(scoping.root_scope_id(), name.into())
+            .is_some()
+        {
+            scan.wrapper.used = true;
+            scan.wrapper.loader_observable |= matches!(name, "module" | "require");
+        }
+    }
     scan.visit_program(program);
     scan.wrapper
 }
