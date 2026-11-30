@@ -27,7 +27,8 @@ static bool borrowsCell(Value ref, SymbolTableCollection &symbols) {
   return borrowed;
 }
 
-static void stackAllocateBorrowedCells(ModuleOp module) {
+static void stackAllocateBorrowedCells(ModuleOp module,
+                                       llvm::DenseSet<Value> &privateSlots) {
   SymbolTableCollection symbols;
   SmallVector<dyn::CellOp> cells;
   module.walk([&](dyn::CellOp cell) {
@@ -41,6 +42,7 @@ static void stackAllocateBorrowedCells(ModuleOp module) {
     OpBuilder builder = OpBuilder::atBlockBegin(&caller.front());
     auto local =
         dyn::LocalOp::create(builder, cell.getLoc(), cell.getRef().getType());
+    privateSlots.insert(local.getRef());
     // Each execution of the original allocation still initializes the slot.
     // Reusing an activation slot across loop iterations keeps stack use
     // bounded.

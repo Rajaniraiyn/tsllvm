@@ -2,6 +2,7 @@
 
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/IR/Attributes.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instructions.h"
@@ -10,6 +11,21 @@
 #include "llvm/Linker/IRMover.h"
 
 namespace {
+
+// The object is compiled from the matching runtime bitcode. Preserve the
+// verified call contracts even when its private dependencies prevent inlining.
+void copyRuntimeContracts(llvm::Function &declaration,
+                          const llvm::Function &definition) {
+  using A = llvm::Attribute;
+  const auto attributes = definition.getAttributes();
+  for (auto kind :
+       {A::Memory, A::NoUnwind, A::NoFree, A::NoSync, A::WillReturn})
+    if (A attr = attributes.getFnAttr(kind); attr.isValid())
+      declaration.addFnAttr(attr);
+  for (auto kind : {A::NoAlias, A::NonNull, A::Range, A::NoUndef})
+    if (A attr = attributes.getRetAttr(kind); attr.isValid())
+      declaration.addRetAttr(attr);
+}
 
 // Import only bounded bodies whose references the native runtime can resolve.
 // The object supplies the canonical definitions, including all private state.
@@ -55,7 +71,7 @@ llvm::Expected<unsigned>
 tsllvm::importRuntime(llvm::Module &program,
                       std::unique_ptr<llvm::Module> runtime) {
   llvm::SmallVector<llvm::GlobalValue *> imports;
-  for (const llvm::Function &declaration : program) {
+  for (llvm::Function &declaration : program) {
     if (!declaration.isDeclaration() || declaration.use_empty())
       continue;
     auto *definition = runtime->getFunction(declaration.getName());
@@ -66,6 +82,8 @@ tsllvm::importRuntime(llvm::Module &program,
       continue;
     if (auto error = definition->materialize())
       return error;
+    if (definition->hasExternalLinkage())
+      copyRuntimeContracts(declaration, *definition);
     if (!canImport(*definition))
       continue;
     definition->setLinkage(llvm::GlobalValue::AvailableExternallyLinkage);

@@ -1,9 +1,11 @@
 // RUN: %tsllvm build %e2e/bindings/borrowed-capture-cell.js --emit=mlir-llvm -o - | FileCheck %s
 
+// CHECK: "tsllvm private binding"
 // CHECK-LABEL: llvm.func @tsjs_update_{{[0-9]+}}(
 // CHECK-NOT: llvm.call @tsllvm_rt_cell
 // CHECK: %[[SUM:[^ ]+]] = llvm.alloca
 // CHECK-NOT: llvm.call @tsllvm_rt_cell
+// CHECK: llvm.store {{.*}}, %[[SUM]] {{.*}}tbaa
 // CHECK: llvm.call @tsjs_closure.2(
 // CHECK-NOT: llvm.call @tsllvm_rt_cell
 // CHECK-LABEL: llvm.func @tsjs_escapes_{{[0-9]+}}(
