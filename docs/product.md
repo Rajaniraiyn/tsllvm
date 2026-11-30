@@ -49,7 +49,7 @@ UTF-8 byte column, and a diagnostic code.
 | `-C target-cpu=…`, `-C target-feature=+avx2,…`, `--target <triple>` | **(now)** code generation |
 | `-C value-encoding=nanbox\|jsc` | **(now)** boxed value layout. Defaults to `nanbox`. |
 | `-C keep-builtins=reachable\|all` | **(now)** retain built-ins based on whole-program reachability. Defaults to `reachable`. Force `all` to retain the complete runtime path for any reachable materialization or dispatch. |
-| `-C stable-own-data=on\|off` | Reuse dominating snapshots of fixed own data properties on nonextensible ordinary objects. Defaults to `on`. |
+| `-C stable-own-data=on\|off` | **(now)** reuse dominating snapshots of fixed own data properties on nonextensible ordinary objects. Defaults to `on`. |
 | `-C relocation-model=pic\|static`, `-C code-model=…` | **(now)** target-specific code generation |
 | `--print=passes` | **(now)** list the MLIR and LLVM optimization pipelines reached by the build on stderr |
 | `--time-passes` | **(now)** report MLIR and LLVM pass timings |
@@ -221,12 +221,13 @@ See the [execution substrate](../research/design/execution-substrate.md).
 
 ## Ordinary objects (now)
 
-Object literals support shorthand and computed string keys, methods,
-accessors, and the literal `__proto__` initializer. Property reads, writes,
-deletion, `in`, `instanceof`, and `for-in` support ordinary prototype chains.
-Enumeration visits array-index keys numerically, then other strings in
-insertion order at each prototype. Object spread, symbol keys, primitive
-wrapper APIs and the full Object and Function intrinsic libraries are pending.
+Object literals support shorthand, computed string and symbol keys, methods,
+accessors, spread, and the literal `__proto__` initializer. Property reads,
+writes, deletion, `in`, `instanceof`, and `for-in` support ordinary prototype
+chains. `for-in` visits array-index keys numerically, then other strings in
+insertion order at each prototype. String, Number and Boolean have native
+wrapper objects and `valueOf` methods. The Object and Function
+intrinsic libraries are still partial.
 
 Objects share hidden classes with per-field representations. Writes widen
 fields through shape transitions. Each read site has a data-only cache for own
@@ -253,7 +254,7 @@ status 1.
 Caught built-in errors are ordinary Error instances with class-specific
 prototypes, `.name` and `.message`. The Error, TypeError, RangeError,
 ReferenceError and SyntaxError constructors are available as values. Catch
-destructuring is pending. The compiler rejects console arguments
+bindings support destructuring. The compiler rejects console arguments
 that can contain built-in errors because Node's Error formatting includes
 stack frames. Uncaught diagnostics include the thrown value or the error
 class and message. Node's source excerpts and stack frames are pending.
