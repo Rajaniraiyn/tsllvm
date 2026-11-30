@@ -773,8 +773,11 @@ impl Graph {
     }
 
     pub(crate) fn uses_module_evaluation_table(&self) -> bool {
-        self.has_mixed_require_cycles()
-            || (0..self.modules.len()).any(|id| self.has_top_level_await(id))
+        self.has_mixed_require_cycles() || self.uses_async_module_evaluation()
+    }
+
+    fn uses_async_module_evaluation(&self) -> bool {
+        (0..self.modules.len()).any(|id| self.has_top_level_await(id))
     }
 
     pub(crate) fn reaches_top_level_await(&self, id: ModuleId) -> bool {

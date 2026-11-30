@@ -11,7 +11,7 @@ pub(crate) struct CommonJSImport<'a> {
 
 impl Graph {
     pub(super) fn requires_async_esm(&self) -> bool {
-        if !(0..self.modules.len()).any(|id| self.has_top_level_await(id)) {
+        if !self.uses_async_module_evaluation() {
             return false;
         }
         self.modules.iter().any(|module| {
