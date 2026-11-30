@@ -1,9 +1,102 @@
 // Included by tsllvm_rt.c. The function pointer selects the linked provider.
+#include "tsllvm_icu_collator.h"
+
 typedef int32_t (*intl_compare_fn)(int32_t, const char *, const uint16_t *,
                                    int32_t, const uint16_t *, int32_t);
 typedef int32_t (*intl_compare_at_locale_fn)(const char *, const uint16_t *,
                                              int32_t, const uint16_t *,
                                              int32_t);
+typedef char *(*intl_collator_resolver)(const char *const *, size_t, int32_t,
+                                        const char *);
+
+static int32_t collation_switch(tsv options, const char *key) {
+  tsv value = get_property(options, ascii(key));
+  if (value == TSV_EXCEPTION)
+    return -1;
+  if (value == TSV_UNDEFINED)
+    return TSLLVM_ICU_SWITCH_DEFAULT;
+  return truthy(value) ? TSLLVM_ICU_SWITCH_ON : TSLLVM_ICU_SWITCH_OFF;
+}
+
+static bool collation_option(tsv options, char **out) {
+  tsv value = get_property(options, ascii("collation"));
+  if (value == TSV_EXCEPTION)
+    return false;
+  if (value == TSV_UNDEFINED)
+    return true;
+  tsstr *text = to_string(value);
+  if (!text)
+    return false;
+  if (!intl_unicode_type(text)) {
+    tsstr *message = str_concat(ascii("Invalid collation : "), text);
+    if (message)
+      throw_boxed_error(RANGE_ERROR, from_str(message));
+    return false;
+  }
+  *out = copy_intl_locale(from_str(text));
+  if (!*out) {
+    range_error("ICU error");
+    return false;
+  }
+  return true;
+}
+
+static int32_t read_collator_options(tsv input, const char *method,
+                                     char **collation) {
+  static const char *const usages[] = {"sort", "search"};
+  static const char *const cases[] = {NULL, "false", "upper", "lower"};
+  static const char *const sensitivities[] = {NULL, "base", "accent", "case",
+                                              "variant"};
+  tsv options = intl_coerce_options(input, method);
+  if (options == TSV_EXCEPTION)
+    return -1;
+  if (options == TSV_UNDEFINED)
+    return 0;
+  int32_t usage = intl_string_option(options, method, "usage", usages, 2, 0);
+  if (usage < 0 || !intl_validate_locale_matcher(options, method) ||
+      !collation_option(options, collation))
+    return -1;
+  int32_t numeric = collation_switch(options, "numeric");
+  if (numeric < 0)
+    return -1;
+  int32_t first = intl_string_option(options, method, "caseFirst", cases, 4, 0);
+  if (first < 0)
+    return -1;
+  int32_t sensitivity =
+      intl_string_option(options, method, "sensitivity", sensitivities, 5, 0);
+  if (sensitivity < 0)
+    return -1;
+  int32_t punctuation = collation_switch(options, "ignorePunctuation");
+  if (punctuation < 0)
+    return -1;
+  return (usage ? TSLLVM_ICU_COLLATOR_SEARCH : 0) | sensitivity | (first << 3) |
+         (numeric << 5) | (punctuation << 7);
+}
+
+tsv tsllvm_rt_intl_collator_options(intl_canonicalizer canonicalize,
+                                    intl_collator_resolver resolve,
+                                    const char *method, tsv locales,
+                                    tsv options) {
+  intl_locale_list list = {0};
+  if (!gather_locales(canonicalize, locales, &list)) {
+    free_locale_list(&list);
+    return TSV_EXCEPTION;
+  }
+  char *collation = NULL;
+  int32_t flags = read_collator_options(options, method, &collation);
+  char *locale = flags >= 0 ? resolve((const char *const *)list.tags,
+                                      list.count, flags, collation)
+                            : NULL;
+  free_locale_list(&list);
+  free(collation);
+  if (flags < 0)
+    return TSV_EXCEPTION;
+  if (!locale)
+    return range_error("ICU error");
+  tsv result = from_str(str_from_ascii(locale, strlen(locale)));
+  free(locale);
+  return result;
+}
 
 static tsv collator_result(int32_t result) {
   if (result == INT32_MIN) {

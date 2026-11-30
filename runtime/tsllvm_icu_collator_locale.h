@@ -7,6 +7,9 @@
 // Requests are canonical and deduplicated. Returns an owned ICU locale ID.
 char *tsllvm_icu_resolve_collator_locale(const char *const *requests,
                                          size_t request_count);
+char *tsllvm_icu_resolve_collator_options(const char *const *requests,
+                                          size_t request_count, int32_t flags,
+                                          const char *collation);
 int32_t tsllvm_icu_collator_supports_locale(const char *tag);
 
 #endif

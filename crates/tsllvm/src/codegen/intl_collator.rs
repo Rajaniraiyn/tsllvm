@@ -1,6 +1,24 @@
 //! Collator attributes for unobservable literal constructor options.
 use super::*;
 
+impl FnGen<'_, '_, '_> {
+    pub(super) fn resolve_collator_options(
+        &mut self,
+        locales: &str,
+        options: &str,
+        locale_compare: bool,
+    ) -> String {
+        let attributes = if locale_compare {
+            " {locale_compare}"
+        } else {
+            ""
+        };
+        self.checked_object_op(format!(
+            "dyn.intl.collator_options {locales}, {options}{attributes}"
+        ))
+    }
+}
+
 pub(super) fn collator_attributes(options: &ObjectExpression<'_>) -> Option<String> {
     let mut sensitivity = 0;
     let mut case_first = 0;
@@ -28,7 +46,7 @@ pub(super) fn collator_attributes(options: &ObjectExpression<'_>) -> Option<Stri
                 }) {
                     return None;
                 }
-                collation = Some(name.to_ascii_lowercase());
+                collation = Some(name);
             }
             ("sensitivity", Expression::StringLiteral(value)) => {
                 sensitivity = match value.value.as_str()? {

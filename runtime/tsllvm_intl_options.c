@@ -15,6 +15,37 @@ static char *copy_intl_locale(tsv locale) {
   return text;
 }
 
+static tsv intl_coerce_options(tsv options, const char *method) {
+  if (options == TSV_UNDEFINED)
+    return options;
+  if (options == TSV_NULL) {
+    tsstr *message =
+        str_concat(ascii(method), ascii(" called on null or undefined"));
+    if (message)
+      throw_boxed_error(TYPE_ERROR, from_str(message));
+    return TSV_EXCEPTION;
+  }
+  return to_object(options);
+}
+
+static bool intl_unicode_type(const tsstr *text) {
+  uint32_t length = 0;
+  for (uint32_t i = 0; i < text->len; ++i) {
+    uint16_t unit = text->units[i];
+    if (unit == '-') {
+      if (length < 3)
+        return false;
+      length = 0;
+      continue;
+    }
+    uint16_t letter = unit | 0x20;
+    if (!((letter >= 'a' && letter <= 'z') || (unit >= '0' && unit <= '9')) ||
+        ++length > 8)
+      return false;
+  }
+  return length >= 3;
+}
+
 static int32_t intl_string_option(tsv object, const char *service,
                                   const char *property,
                                   const char *const *choices, size_t count,
@@ -28,7 +59,7 @@ static int32_t intl_string_option(tsv object, const char *service,
   if (!text)
     return -1;
   for (size_t i = 0; i < count; ++i)
-    if (str_eq(text, ascii(choices[i])))
+    if (choices[i] && str_eq(text, ascii(choices[i])))
       return (int32_t)i;
 
   tsstr *message = str_concat(ascii("Value "), text);

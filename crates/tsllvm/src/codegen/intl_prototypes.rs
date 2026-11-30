@@ -203,15 +203,25 @@ impl FnGen<'_, '_, '_> {
             && let [_, locale, Argument::ObjectExpression(options)] = call.arguments.as_slice()
             && super::intl::default_en_us(std::slice::from_ref(locale))
             && !iterators::has_spread(&call.arguments)
+            && let Some(attributes) = intl_collator::collator_attributes(options)
         {
-            let Some(attributes) = intl_collator::collator_attributes(options) else {
-                return unsupported(call.span, "String.prototype.localeCompare options");
-            };
             let receiver = self.expr(&member.object)?;
             let arguments = self.call_arguments(&call.arguments[..1])?;
             return Ok(Some(self.checked_object_op(format!(
                 "{operation} {receiver}, {}{attributes}",
                 arguments[0]
+            ))));
+        }
+        if operation == "dyn.intl.collator_en_us"
+            && call.arguments.len() > 2
+            && !iterators::has_spread(&call.arguments)
+        {
+            let receiver = self.expr(&member.object)?;
+            let arguments = self.call_arguments(&call.arguments)?;
+            let right = self.checked_object_op(format!("dyn.intl.to_string {}", arguments[0]));
+            let resolved = self.resolve_collator_options(&arguments[1], &arguments[2], true);
+            return Ok(Some(self.checked_object_op(format!(
+                "dyn.intl.collator_at_locale {resolved}, {receiver}, {right}"
             ))));
         }
         if !super::intl::default_en_us(call.arguments.get(locale_position..).unwrap_or_default())
