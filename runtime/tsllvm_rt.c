@@ -444,12 +444,21 @@ static int str_cmp(tsstr *a, tsstr *b) {
   return a->len < b->len ? -1 : (a->len > b->len ? 1 : 0);
 }
 
-tsv tsllvm_rt_string_lit(tsv *cache, const char *bytes, int64_t len) {
-  if (*cache)
-    return *cache;
-  tsv v = from_str(str_from_wtf8((const uint8_t *)bytes, (size_t)len));
-  *cache = v;
-  return v;
+tsstr *tsllvm_rt_string_ref_lit(uint64_t *cache, const char *bytes,
+                                int64_t len) {
+  if (!*cache)
+    *cache = (uintptr_t)str_from_wtf8((const uint8_t *)bytes, (size_t)len);
+  return (tsstr *)(uintptr_t)*cache;
+}
+
+tsv tsllvm_rt_string_lit(uint64_t *cache, const char *bytes, int64_t len) {
+  return from_str(tsllvm_rt_string_ref_lit(cache, bytes, len));
+}
+
+int32_t tsllvm_rt_string_ref_truthy(const tsstr *str) { return str->len != 0; }
+
+int32_t tsllvm_rt_string_ref_equal(const tsstr *a, const tsstr *b) {
+  return str_eq(a, b);
 }
 
 #ifdef TSLLVM_CONSOLE_COMPILER
@@ -898,7 +907,7 @@ RT_INLINE bool truthy(tsv v) {
     return !(d == 0 || d != d);
   }
   if (is_str(v))
-    return as_str(v)->len != 0;
+    return tsllvm_rt_string_ref_truthy(as_str(v));
   if (is_bigint(v))
     return v != bigint_immediate(0);
   return v == TSV_TRUE || is_object(v) || is_symbol(v);

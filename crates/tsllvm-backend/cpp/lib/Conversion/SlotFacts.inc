@@ -74,6 +74,11 @@ bool nativeNumberArithmetic(BinaryKind kind) {
          kind == BinaryKind::Mul || kind == BinaryKind::Div;
 }
 
+bool equalityComparison(BinaryKind kind) {
+  return kind == BinaryKind::Eq || kind == BinaryKind::Seq ||
+         kind == BinaryKind::Ne || kind == BinaryKind::Sne;
+}
+
 bool nativeNumberUnary(UnaryKind kind) {
   return kind == UnaryKind::Inc || kind == UnaryKind::Dec ||
          kind == UnaryKind::Neg || kind == UnaryKind::Plus ||
@@ -178,6 +183,9 @@ private:
         const auto &right = operands[1]->getValue();
         if (!left.states || !right.states)
           return {};
+        if (equalityComparison(binary.getKind()) && left.is(Kind::String) &&
+            right.is(Kind::String))
+          return {ordinary, Kind::Boolean};
         // Arithmetic drops ranges so that loop-carried ranges never grow
         // one iteration at a time.
         if (left.is(Kind::Number) && right.is(Kind::Number))
