@@ -75,7 +75,7 @@ PROMISE_NATIVE(async_disposable_stack_construct) {
   if (prototype == TSV_EXCEPTION)
     return prototype;
   return boxed_object(
-      disposable_stack_new(prototype, TSV_HEAP_ASYNC_DISPOSABLE_STACK));
+      disposable_stack_new_kind(prototype, TSV_HEAP_ASYNC_DISPOSABLE_STACK));
 }
 
 PROMISE_NATIVE(async_disposable_stack_use) {

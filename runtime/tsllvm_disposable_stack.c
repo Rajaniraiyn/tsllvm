@@ -18,14 +18,18 @@ typedef struct {
   bool disposed;
 } tsdisposable_stack;
 
-static tsdisposable_stack *disposable_stack_new(tsv prototype,
-                                                tsheapkind kind) {
+static tsdisposable_stack *disposable_stack_new_kind(tsv prototype,
+                                                     tsheapkind kind) {
   tsdisposable_stack *stack =
       heap_alloc_layout(sizeof *stack, HEAP_DISPOSABLE_STACK);
   *stack =
       (tsdisposable_stack){.object = {.header = {0, 0, kind},
                                       .properties = {.prototype = prototype}}};
   return stack;
+}
+
+static tsdisposable_stack *disposable_stack_new(tsv prototype) {
+  return disposable_stack_new_kind(prototype, TSV_HEAP_DISPOSABLE_STACK);
 }
 
 static tsdisposable_stack *require_disposable_stack(tsv value, tsheapkind kind,
@@ -83,7 +87,7 @@ static tsv disposable_callback(tsdisposable_stack *stack, tsv value,
 
 static tsv move_disposable_stack(tsdisposable_stack *stack, tsv prototype) {
   tsdisposable_stack *moved =
-      disposable_stack_new(prototype, stack->object.header.kind);
+      disposable_stack_new_kind(prototype, stack->object.header.kind);
   moved->resources = stack->resources;
   stack->resources = NULL;
   stack->disposed = true;
@@ -168,8 +172,7 @@ DISPOSABLE_NATIVE(construct) {
       CONSTRUCTOR_PROTOTYPE(new_target, builtin_DisposableStackPrototype);
   if (prototype == TSV_EXCEPTION)
     return prototype;
-  return boxed_object(
-      disposable_stack_new(prototype, TSV_HEAP_DISPOSABLE_STACK));
+  return boxed_object(disposable_stack_new(prototype));
 }
 
 DISPOSABLE_NATIVE(use) {
