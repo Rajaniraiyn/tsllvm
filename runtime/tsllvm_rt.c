@@ -1395,6 +1395,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "tsllvm_node_fs.c"
 #include "tsllvm_node_fs_promises.c"
 #include "tsllvm_node_path.c"
+#include "tsllvm_node_os.c"
 #include "tsllvm_builtin_modules.c"
 #include "tsllvm_heap_trace.c"
 #include "tsllvm_heap_sweep.c"

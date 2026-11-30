@@ -55,6 +55,7 @@ static tsnode_errno node_fs_errno(int error) {
     NODE_ERRNO(EPIPE, "broken pipe")
     NODE_ERRNO(EROFS, "read-only file system")
     NODE_ERRNO(ESPIPE, "invalid seek")
+    NODE_ERRNO(ESRCH, "no such process")
     NODE_ERRNO(ETXTBSY, "text file is busy")
     NODE_ERRNO(EXDEV, "cross-device link not permitted")
 #undef NODE_ERRNO
