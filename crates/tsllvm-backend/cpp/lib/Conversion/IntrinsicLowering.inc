@@ -9,33 +9,15 @@ struct IntrinsicTarget {
 // compiled call retains only its native entry, even when LLVM inlining is off.
 static IntrinsicTarget intrinsicTarget(uint64_t id) {
   switch (id) {
-#define CONSOLE(name, formatter, args, effects, specialization)                \
-  case INTR_##name:                                                            \
-    return {"tsllvm_rt_builtin_" #name, {}};
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  case INTR_##name:                                                            \
-    return {"tsllvm_rt_builtin_" #name, {}};
-#define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
-  case INTR_##owner##_##name:                                                  \
-    return {"tsllvm_rt_builtin_" #owner "_" #name, {}};
-#define INTERNAL(name, handler)                                                \
-  case INTR_##name:                                                            \
-    return {"tsllvm_rt_builtin_" #name, {}};
-#define MATH_METHOD(name, arity, policy, entry, scalar)                        \
-  case INTR_Math_##name:                                                       \
-    return {"tsllvm_rt_math_" #name, scalar};
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
-#include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef MATH_METHOD
-#undef INTERNAL
-#undef GLOBAL_METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
+#define BUILTIN_ENTRY(id, symbol, call)                                        \
+  case id:                                                                     \
+    return {#symbol, {}};
+#define MATH_ENTRY(id, symbol, scalar)                                         \
+  case id:                                                                     \
+    return {#symbol, scalar};
+#include "tsllvm_intrinsic_entries.def"
+#undef MATH_ENTRY
+#undef BUILTIN_ENTRY
   default:
     llvm_unreachable("invalid intrinsic ID");
   }

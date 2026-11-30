@@ -140,7 +140,14 @@ static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
   return dispatch_console(intrinsics[id].formatter, args, count);
 }
 
-#include "tsllvm_intrinsic_entries.inc"
+// Materialized functions call the same implementations through the
+// receiver-aware JavaScript calling convention.
+#define BUILTIN_ENTRY(id, symbol, call)                                        \
+  tsv symbol(const tsv *args, uint64_t count) { return call; }
+#define MATH_ENTRY(id, symbol, scalar)
+#include "tsllvm_intrinsic_entries.def"
+#undef MATH_ENTRY
+#undef BUILTIN_ENTRY
 
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
