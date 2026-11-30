@@ -9,6 +9,20 @@ typedef struct {
 
 static tswatchpoint console_binding, math_binding;
 
+#define NAMESPACE(name) static tswatchpoint namespace_binding_##name;
+#define CONSOLE(js_name, method, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#include "tsllvm_intrinsics.def"
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
+#undef NAMESPACE
+
 static tsintrinsic intrinsics[INTRINSIC_COUNT] = {
 #define CONSOLE(js_name, method, args, effects, specialization)                \
   [INTR_##js_name] = {.name = #js_name,                                        \
@@ -53,7 +67,15 @@ tsv tsllvm_rt_intrinsic_call(uint64_t id, const tsv *args, uint64_t count) {
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
+#define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
+  case INTR_##owner##_##name:                                                  \
+    return handler(TSV_UNDEFINED, TSV_UNDEFINED, args, count, TSV_UNDEFINED);
+#define INTERNAL(name, handler)                                                \
+  case INTR_##name:                                                            \
+    return handler(args, count);
 #include "tsllvm_intrinsics.def"
+#undef INTERNAL
+#undef GLOBAL_METHOD
 #undef WELL_KNOWN
 #undef ALIAS
 #undef METHOD
@@ -216,7 +238,7 @@ tsv tsllvm_rt_realm_global(void) {
                              TSV_HEAP_OBJECT);
     for (unsigned i = 0; i < INTRINSIC_COUNT; i++) {
       tsintrinsic *intrinsic = &intrinsics[i];
-      if (!intrinsic->name)
+      if (intrinsic->binding != &console_binding)
         continue;
       tsstr *name = ascii(intrinsic->name);
       intrinsic->function =
@@ -238,8 +260,12 @@ tsv tsllvm_rt_realm_global(void) {
     define(as_object(global), ascii("NaN"), from_d(NAN), 0);
 #define CONSOLE(js_name, method, args, effects, specialization)
 #define NAMESPACE(name)                                                        \
-  define(as_object(global), ascii(#name), builtin_##name,                      \
-         WRITABLE | CONFIGURABLE);
+  tsv holder_##name = object_new(object_prototype, TSV_HEAP_OBJECT);           \
+  define(as_object(holder_##name), well_known_toStringTag(),                   \
+         from_str(ascii(#name)), CONFIGURABLE);                                \
+  define(as_object(global), ascii(#name), holder_##name,                       \
+         WRITABLE | CONFIGURABLE);                                             \
+  watch_property(as_object(global), ascii(#name), &namespace_binding_##name);
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   intrinsics[INTR_##name].function = builtin_##name;                           \
   define(as_object(global), ascii(#name), builtin_##name,                      \
@@ -249,6 +275,16 @@ tsv tsllvm_rt_realm_global(void) {
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
+#define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
+  do {                                                                         \
+    tsstr *key = ascii(#name);                                                 \
+    tsintrinsic *entry = &intrinsics[INTR_##owner##_##name];                   \
+    entry->function = native(handler, #name, arity);                           \
+    entry->binding = &namespace_binding_##owner;                               \
+    define(as_object(holder_##owner), key, entry->function,                    \
+           WRITABLE | CONFIGURABLE);                                           \
+    watch_property(as_object(holder_##owner), key, &entry->slot);              \
+  } while (0);
 #include "tsllvm_intrinsics.def"
 #undef WELL_KNOWN
 #undef ALIAS
@@ -256,6 +292,7 @@ tsv tsllvm_rt_realm_global(void) {
 #undef CONSTRUCTOR
 #undef METHOD
 #undef NAMESPACE
+#undef GLOBAL_METHOD
     tsstr *parse_int = ascii("parseInt");
     tsstr *parse_float = ascii("parseFloat");
     define(as_object(global), parse_int,

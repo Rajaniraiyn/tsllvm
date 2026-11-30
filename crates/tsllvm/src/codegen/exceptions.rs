@@ -49,7 +49,6 @@ pub(super) enum Fact {
     BigIntFactory,
     BigInt,
     BoxedBigInt,
-    Json,
     RealmGlobal,
     Array,
     Object(usize),
@@ -214,7 +213,6 @@ impl ErrorFlow {
                     Fact::BoxedBigInt,
                     "BigInt.prototype.toLocaleString (Intl)",
                 ),
-                (b"parse", Fact::Json, "JSON.parse"),
             ] {
                 if name == property {
                     self.gated_numeric_members.push((
@@ -228,13 +226,7 @@ impl ErrorFlow {
             }
             if matches!(
                 name,
-                b"prototype"
-                    | b"constructor"
-                    | b"asIntN"
-                    | b"asUintN"
-                    | b"valueOf"
-                    | b"BigInt"
-                    | b"JSON"
+                b"prototype" | b"constructor" | b"asIntN" | b"asUintN" | b"valueOf" | b"BigInt"
             ) {
                 self.bigint_members
                     .entry(receiver.clone())
@@ -365,7 +357,6 @@ impl ErrorFlow {
                     let output = match (fact, name.as_slice()) {
                         (Fact::BigIntConstructor, b"prototype") => Fact::BigIntPrototype,
                         (Fact::RealmGlobal, b"BigInt") => Fact::BigIntConstructor,
-                        (Fact::RealmGlobal, b"JSON") => Fact::Json,
                         (
                             Fact::BigInt | Fact::BoxedBigInt | Fact::BigIntPrototype,
                             b"constructor",

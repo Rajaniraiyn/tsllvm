@@ -229,9 +229,6 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
 
-static tsv json_stringify(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                          NATIVE_NEW_TARGET);
-
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 static tsv builtin_TypedArray, builtin_TypedArrayPrototype;
 static tsv builtin_ArrayBufferPrototype, builtin_SharedArrayBufferPrototype,
@@ -242,7 +239,6 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
     builtin_Uint32ArrayPrototype, builtin_Float16ArrayPrototype,
     builtin_Float32ArrayPrototype, builtin_Float64ArrayPrototype,
     builtin_BigInt64ArrayPrototype, builtin_BigUint64ArrayPrototype;
-#define NAMESPACE(name) static tsv builtin_##name;
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   static tsv builtin_##name;
@@ -250,7 +246,6 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef NAMESPACE
 #undef WELL_KNOWN
 #undef ALIAS
 #undef CONSOLE
@@ -330,10 +325,6 @@ static void init_core_intrinsics(void) {
   builtin_BigUint64ArrayPrototype = binary_array_prototypes[BIN_BIGUINT64] =
       object_new(typed_array_proto, TSV_HEAP_OBJECT);
   builtin_BigIntPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
-#define NAMESPACE(name)                                                        \
-  builtin_##name = object_new(object_prototype, TSV_HEAP_OBJECT);              \
-  define(as_object(builtin_##name), well_known_toStringTag(),                  \
-         from_str(ascii(#name)), CONFIGURABLE);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   builtin_##name = builtin_constructor(handler, construct_handler, #name,      \
@@ -359,7 +350,6 @@ static void init_core_intrinsics(void) {
 #undef SYMBOL_GETTER
 #undef GETTER
 #undef SYMBOL_METHOD
-#undef NAMESPACE
 #undef WELL_KNOWN
 #undef ALIAS
 #undef CONSOLE

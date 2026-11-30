@@ -1,9 +1,6 @@
 // Included by DynOps.cpp. A Math intrinsic call already represents the
 // pristine branch, so replacing it keeps argument evaluation and lookup guards.
 OpFoldResult IntrinsicCallOp::fold(FoldAdaptor adaptor) {
-  if (getId() < INTR_Math_abs || getId() >= INTRINSIC_COUNT ||
-      getId() == INTR_Math_random)
-    return {};
   SmallVector<ts_constant> args;
   for (Attribute operand : adaptor.getArgs()) {
     ts_constant constant = primitiveConstant(operand);

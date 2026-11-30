@@ -25,6 +25,7 @@ mod generator_fusion;
 mod generators;
 pub(crate) mod intrinsics;
 mod iterators;
+mod json;
 mod math;
 mod modules;
 mod namespaces;
@@ -1369,6 +1370,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             | Expression::ComputedMemberExpression(_)
             | Expression::PrivateFieldExpression(_) => {
                 let member = e.as_member_expression().unwrap();
+                if let Some(value) = self.fold_json_member(member) {
+                    return Ok(value);
+                }
                 if let Some(value) = self.linked_member(member)? {
                     return Ok(value);
                 }

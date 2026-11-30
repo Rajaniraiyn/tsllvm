@@ -11,6 +11,14 @@
 #define MATH_METHOD(name, arity, policy, entry, llvm)
 #define TSLLVM_UNDEF_MATH_METHOD
 #endif
+#ifndef INTERNAL
+#define INTERNAL(name, handler)
+#define TSLLVM_UNDEF_INTERNAL
+#endif
+#ifndef GLOBAL_METHOD
+#define GLOBAL_METHOD(owner, name, arity, handler, effects)
+#define TSLLVM_UNDEF_GLOBAL_METHOD
+#endif
 #ifndef SYMBOL_METHOD
 #define SYMBOL_METHOD(owner, name, arity, handler, effects)
 #define TSLLVM_UNDEF_SYMBOL_METHOD
@@ -125,6 +133,13 @@ MATH_CONSTANT(SQRT2, 0x1.6a09e667f3bcdp+0)
 // NUMBER_GLOBAL(name, native entry)
 NUMBER_GLOBAL(isFinite, global_is_finite)
 NUMBER_GLOBAL(isNaN, global_is_nan)
+
+// GLOBAL_METHOD(owner, name, arity, handler, effects)
+GLOBAL_METHOD(JSON, parse, 2, json_parse, ReadOrCall)
+GLOBAL_METHOD(JSON, stringify, 3, json_stringify, ReadOrCall)
+GLOBAL_METHOD(JSON, rawJSON, 1, json_raw, CoerceOrAllocate)
+GLOBAL_METHOD(JSON, isRawJSON, 1, json_is_raw, Pure)
+INTERNAL(json_stringify_record, json_stringify_record)
 
 // METHOD(owner, name, arity, handler, effects)
 METHOD(Map, groupBy, 2, map_group_by, ReadOrCall)
@@ -271,7 +286,6 @@ METHOD(BigInt, asIntN, 2, bigint_as_int_n, CoerceOrAllocate)
 METHOD(BigInt, asUintN, 2, bigint_as_uint_n, CoerceOrAllocate)
 METHOD(BigIntPrototype, toString, 0, bigint_to_string, ReadOrCall)
 METHOD(BigIntPrototype, valueOf, 0, bigint_value_of, ReadOrThrow)
-METHOD(JSON, stringify, 3, json_stringify, ReadOrCall)
 METHOD(ArrayBuffer, isView, 1, array_buffer_is_view, ReadWriteOrCall)
 SYMBOL_GETTER(ArrayBuffer, species, binary_species_get, Pure)
 GETTER(ArrayBufferPrototype, byteLength, ab_byte_length, ReadOrCall)
@@ -396,6 +410,14 @@ WELL_KNOWN(asyncDispose)
 #ifdef TSLLVM_UNDEF_SYMBOL_METHOD
 #undef TSLLVM_UNDEF_SYMBOL_METHOD
 #undef SYMBOL_METHOD
+#endif
+#ifdef TSLLVM_UNDEF_GLOBAL_METHOD
+#undef GLOBAL_METHOD
+#undef TSLLVM_UNDEF_GLOBAL_METHOD
+#endif
+#ifdef TSLLVM_UNDEF_INTERNAL
+#undef INTERNAL
+#undef TSLLVM_UNDEF_INTERNAL
 #endif
 #else
 // ARRAY_METHOD(owner, name, arity, native entry, effects)
