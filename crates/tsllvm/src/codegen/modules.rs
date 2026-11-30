@@ -56,6 +56,7 @@ impl GraphEmitter {
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
         let async_modules = graph.uses_async_module_evaluation();
         self.drives_dispatcher |= graph.uses_dispatcher_builtin() || async_modules;
+        commonjs::emit_module_prototype(out, graph, order, &mut self.flow);
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
@@ -136,7 +137,7 @@ impl Module<'_, '_> {
             out.push_str(&self.emit_fn(idx, program, flow, observes_realm)?);
         }
         if commonjs {
-            self.emit_commonjs_loader(&mut out, flow);
+            self.emit_commonjs_loader(&mut out, flow)?;
         } else if !linked.graph.uses_async_module_evaluation() {
             emit_loader(&mut out, linked);
         }
@@ -287,22 +288,32 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let Some(target) = linked.graph.require_target(linked.id, c.span) else {
             return Ok(None);
         };
+        self.require_value(target, c.span, need_value).map(Some)
+    }
+
+    pub(super) fn require_value(
+        &mut self,
+        target: ModuleId,
+        span: Span,
+        need_value: bool,
+    ) -> Result<String> {
+        let linked = self.m.linked.expect("linked require");
         let loaded = self.load_required_module(target);
         if !need_value {
-            return Ok(Some(self.undefined()));
+            return Ok(self.undefined());
         }
         if linked.graph.is_commonjs(target) {
             let value = loaded.expect("CommonJS loader result");
             self.flow
                 .connect(Flow::Property(b"exports".to_vec()), self.value_flow(&value));
-            return Ok(Some(value));
+            return Ok(value);
         }
         let binding = if linked.graph.builtin(target) {
             LinkedBinding::BuiltinObject(target)
         } else {
-            linked.graph.esm_require_value(target, c.span)?
+            linked.graph.esm_require_value(target, span)?
         };
-        self.read_module_binding(&binding, c.span).map(Some)
+        self.read_module_binding(&binding, span)
     }
 
     fn load_required_module(&mut self, target: ModuleId) -> Option<String> {

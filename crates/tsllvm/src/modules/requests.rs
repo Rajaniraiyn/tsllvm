@@ -255,7 +255,7 @@ pub(super) fn collect(
             record
                 .requires
                 .get(&(span.start, span.end))
-                .is_some_and(|&target| graph.builtin(target))
+                .is_some_and(|request| graph.builtin(request.target))
         });
     Ok(record)
 }
@@ -313,7 +313,7 @@ struct Calls<'g, 's> {
     id: ModuleId,
     scope: &'s Scoping,
     error: Result<()>,
-    requires: HashMap<(u32, u32), ModuleId>,
+    requires: HashMap<(u32, u32), commonjs::Require>,
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
 }
 
@@ -361,9 +361,7 @@ impl<'a> Visit<'a> for Calls<'_, '_> {
             return;
         }
         if self.graph.source(self.id).kind.is_commonjs()
-            && let Expression::Identifier(id) = call.callee.without_parentheses()
-            && id.name == "require"
-            && reference(self.scope, id).is_none()
+            && let Some(method) = commonjs::require_kind(&call.callee, self.scope)
         {
             let [argument] = call.arguments.as_slice() else {
                 self.error = Err(self.graph.error(
@@ -386,8 +384,14 @@ impl<'a> Visit<'a> for Calls<'_, '_> {
             };
             match self.graph.request(self.id, &name, call.span, Mode::Require) {
                 Ok(target) => {
-                    self.requires
-                        .insert((call.span.start, call.span.end), target);
+                    self.requires.insert(
+                        (call.span.start, call.span.end),
+                        commonjs::Require {
+                            specifier: name,
+                            target,
+                            method,
+                        },
+                    );
                 }
                 Err(e) => self.error = Err(e),
             }

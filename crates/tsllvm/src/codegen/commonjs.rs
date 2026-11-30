@@ -4,14 +4,96 @@
 use super::*;
 use crate::modules;
 
-pub(super) const PARAMS: &[&str] = &["exports", "__filename", "__dirname"];
+pub(super) const PARAMS: &[&str] = &["module", "exports", "__filename", "__dirname"];
+
+pub(super) fn emit_module_prototype(
+    out: &mut String,
+    graph: &modules::Graph,
+    order: &[modules::ModuleId],
+    flow: &mut ErrorFlow,
+) {
+    if !order.iter().any(|&id| graph.is_commonjs(id)) {
+        return;
+    }
+    let method = flow.add_functions(std::iter::once(1));
+    flow.seed(Flow::Property(b"require".to_vec()), Fact::Function(method));
+    flow.seed(Flow::Exception(method, None), Fact::Error);
+    out.push_str(
+        r#"dyn.global @cjs.prototype
+func.func @cjs.prototype.get() -> !dyn.value {
+    %slot = dyn.global_ref @cjs.prototype
+    %old = dyn.load %slot
+    %exists = dyn.truthy %old
+    cf.cond_br %exists, ^done(%old : !dyn.value), ^create
+  ^create:
+    %prototype = dyn.object.new
+    %require = dyn.closure @cjs.module.require, "", "function () { [native code] }", 1, true () : () -> !dyn.value
+    %key = dyn.string "require"
+    %defined = dyn.object.define %prototype, %key, %require, 0
+    dyn.store %prototype, %slot
+    cf.br ^done(%prototype : !dyn.value)
+  ^done(%value: !dyn.value):
+    return %value : !dyn.value
+}
+func.func @cjs.module.require(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {
+    %specifier = dyn.arg %args, %argc, 0
+    %key = dyn.string "filename"
+    %filename = dyn.object.get %receiver, %key
+    %failed = dyn.is_exception %filename
+    cf.cond_br %failed, ^error, ^dispatch
+  ^dispatch:
+"#,
+    );
+    for &id in order {
+        if !graph.is_commonjs(id) || graph.module_require_requests(id).next().is_none() {
+            continue;
+        }
+        let filename = mlir_str(
+            graph
+                .metadata(id, "filename")
+                .unwrap_or_default()
+                .as_bytes(),
+        );
+        let _ = writeln!(
+            out,
+            "    %file{id} = dyn.string {filename}
+    %matches{id} = dyn.binary seq %filename, %file{id}
+    %known{id} = dyn.truthy %matches{id}
+    cf.cond_br %known{id}, ^require{id}, ^next{id}
+  ^require{id}:
+    %value{id} = func.call @mod{id}.require(%specifier) : (!dyn.value) -> !dyn.value
+    return %value{id} : !dyn.value
+  ^next{id}:"
+        );
+        flow.connect(
+            Flow::Global(format!("mod{id}.require.result")),
+            Flow::Result(method),
+        );
+        flow.connect(
+            Flow::Global(format!("mod{id}.require.exception")),
+            Flow::Exception(method, None),
+        );
+    }
+    out.push_str(
+        r#"    dyn.throw_error EvalError, "require() specifier is outside the closed-world build"
+    dyn.return_exception
+  ^error:
+    return %filename : !dyn.value
+}
+"#,
+    );
+}
 
 impl Module<'_, '_> {
     pub(super) fn is_commonjs(&self) -> bool {
         self.linked.is_some_and(|m| m.graph.is_commonjs(m.id))
     }
 
-    pub(super) fn emit_commonjs_loader(&self, out: &mut String, flow: &mut ErrorFlow) {
+    pub(super) fn emit_commonjs_loader(
+        &self,
+        out: &mut String,
+        flow: &mut ErrorFlow,
+    ) -> Result<()> {
         let linked = self.linked.expect("CommonJS graph");
         let id = linked.id;
         let slot = modules::commonjs_module(id);
@@ -24,19 +106,24 @@ impl Module<'_, '_> {
         let wrapper = open.new_object();
         let module = open.new_object();
         let exports = open.new_object();
+        let prototype = open.op("func.call @cjs.prototype.get() : () -> !dyn.value".into());
+        let key = open.string(b"__proto__");
+        open.op(format!("dyn.object.define {module}, {key}, {prototype}, 1"));
+        let filename = linked.graph.metadata(id, "filename").unwrap_or_default();
+        let dirname = linked.graph.metadata(id, "dirname").unwrap_or_default();
+        let module_id = open.string(if id == 0 { b"." } else { filename.as_bytes() });
+        let dir = open.string(dirname.as_bytes());
+        let file = open.string(filename.as_bytes());
+        open.define_data(&module, "id", &module_id);
+        open.define_data(&module, "path", &dir);
         open.define_data(&module, "exports", &exports);
+        open.define_data(&module, "filename", &file);
+        let unloaded = open.op("dyn.bool false".into());
+        open.define_data(&module, "loaded", &unloaded);
         open.define_data(&wrapper, "module", &module);
         open.define_data(&wrapper, "exports", &exports);
-        for (param, meta) in [("__filename", "filename"), ("__dirname", "dirname")] {
-            let value = open.string(
-                linked
-                    .graph
-                    .metadata(id, meta)
-                    .unwrap_or_default()
-                    .as_bytes(),
-            );
-            open.define_data(&wrapper, param, &value);
-        }
+        open.define_data(&wrapper, "__filename", &file);
+        open.define_data(&wrapper, "__dirname", &dir);
         open.store_global(&slot, &module);
         open.term(format!("return {wrapper} : !dyn.value"));
         let _ = writeln!(
@@ -61,14 +148,18 @@ impl Module<'_, '_> {
         );
         out.push_str(
             r#"    %failed = dyn.is_exception %result
-    cf.cond_br %failed, ^error, ^success
-  ^error:
+    cf.cond_br %failed, ^error(%result : !dyn.value), ^success
+  ^error(%exception: !dyn.value):
     %empty = dyn.undefined
     dyn.store %empty, %slot
-    return %result : !dyn.value
+    return %exception : !dyn.value
   ^success:
     %module = dyn.load %slot
-    cf.br ^exports(%module : !dyn.value)
+    %loadedKey = dyn.string "loaded"
+    %yes = dyn.bool true
+    %updated = dyn.object.set %module, %loadedKey, %yes, 1
+    %updateFailed = dyn.is_exception %updated
+    cf.cond_br %updateFailed, ^error(%updated : !dyn.value), ^exports(%module : !dyn.value)
   ^exports(%record: !dyn.value):
     %property = dyn.string "exports"
     %value = dyn.object.get %record, %property
@@ -124,6 +215,53 @@ impl Module<'_, '_> {
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
         out.push_str("}\n");
+        self.emit_module_require(out, flow)
+    }
+
+    fn emit_module_require(&self, out: &mut String, flow: &mut ErrorFlow) -> Result<()> {
+        let linked = self.linked.expect("CommonJS graph");
+        let id = linked.id;
+        let mut requests = linked.graph.module_require_requests(id).peekable();
+        if requests.peek().is_none() {
+            return Ok(());
+        }
+        let mut require = FnGen::new(self, 0, flow);
+        require.body_id = require.flow.add_functions(std::iter::once(1));
+        let mut emitted = std::collections::HashSet::new();
+        for (specifier, target, span) in requests {
+            if !emitted.insert(specifier) {
+                continue;
+            }
+            let known = require.block();
+            let next = require.block();
+            let name = require.string(specifier.as_bytes());
+            let same = require.binary("seq", "%specifier", &name);
+            let same = require.truthy(&same);
+            require.term(format!("cf.cond_br {same}, {known}, {next}"));
+            require.start(&known);
+            let value = require.require_value(target, span, true)?;
+            require.flow.connect(
+                require.value_flow(&value),
+                Flow::Global(format!("mod{id}.require.result")),
+            );
+            require.term(format!("return {value} : !dyn.value"));
+            require.start(&next);
+        }
+        require.throw_error(
+            "EvalError",
+            "require() specifier is outside the closed-world build",
+        );
+        require.emit_exception_exit();
+        require.flow.connect(
+            Flow::Exception(require.body_id, None),
+            Flow::Global(format!("mod{id}.require.exception")),
+        );
+        let _ = writeln!(
+            out,
+            "func.func @mod{id}.require(%specifier: !dyn.value) -> !dyn.value {{\n{}}}",
+            require.body
+        );
+        Ok(())
     }
 }
 
@@ -154,29 +292,5 @@ impl FnGen<'_, '_, '_> {
         let key = self.string(name.as_bytes());
         self.record_property_write("%wrapper", &key, value);
         self.op(format!("dyn.object.set %wrapper, {key}, {value}, 0"));
-    }
-
-    pub(super) fn commonjs_module_member(
-        &mut self,
-        object: &Expression<'_>,
-        property: &str,
-        span: Span,
-    ) -> Result<Option<(String, String)>> {
-        if !self.m.is_commonjs() {
-            return Ok(None);
-        }
-        if let Expression::Identifier(id) = unwrap(object)
-            && id.name == "module"
-            && self.symbol(id).is_none()
-        {
-            if property != "exports" {
-                return unsupported(span, &format!("CommonJS module.{property}"));
-            }
-            return Ok(Some((
-                self.wrapper_get("module"),
-                self.string(property.as_bytes()),
-            )));
-        }
-        Ok(None)
     }
 }

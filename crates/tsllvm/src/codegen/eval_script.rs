@@ -521,7 +521,7 @@ impl FnGen<'_, '_, '_> {
                     .as_ref()
                     .is_some_and(|entry| entry.commonjs_environment));
         if let Some(site) = direct.filter(|_| commonjs_environment) {
-            for &name in commonjs::PARAMS.iter().chain(&["require", "module"]) {
+            for &name in commonjs::PARAMS.iter().chain(&["require"]) {
                 if unresolved.contains_key(name) && !site.has_lexical_binding(name) {
                     return unsupported(
                         span,
