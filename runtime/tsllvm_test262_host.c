@@ -34,6 +34,47 @@ static tsv test262_gc(tsv self, tsv receiver, const tsv *args, uint64_t n,
   return TSV_EXCEPTION;
 }
 
+typedef struct tscompiled_script {
+  struct tscompiled_script *next;
+  tsstr *source;
+  tsmodule_entry run;
+} tscompiled_script;
+
+static tscompiled_script *test262_scripts;
+
+tsv *tsllvm_rt_test262_lexical_ref(const uint8_t *name, uint64_t length) {
+  tsrealm_lexical *binding = find_realm_lexical(str_from_wtf8(name, length));
+  if (!binding)
+    abort();
+  return &binding->value;
+}
+
+void tsllvm_rt_test262_register(const uint8_t *source, uint64_t length,
+                                tsmodule_entry run) {
+  tscompiled_script *script = heap_alloc(sizeof *script);
+  *script = (tscompiled_script){.next = test262_scripts,
+                                .source = str_from_wtf8(source, length),
+                                .run = run};
+  test262_scripts = script;
+}
+
+static tsv test262_eval_script(tsv self, tsv receiver, const tsv *args,
+                               uint64_t n, tsv new_target) {
+  (void)self;
+  (void)receiver;
+  (void)new_target;
+  tsv value = array_argument(args, n, 0);
+  if (!is_str(value)) {
+    type_error("$262.evalScript requires a string");
+    return TSV_EXCEPTION;
+  }
+  for (tscompiled_script *script = test262_scripts; script;
+       script = script->next)
+    if (str_eq(script->source, as_str(value)))
+      return script->run();
+  return reject_dynamic_source();
+}
+
 static tsv install_test262(void);
 
 static tsv test262_create_realm(tsv self, tsv receiver, const tsv *args,
@@ -62,6 +103,8 @@ static tsv install_test262(void) {
          native(test262_create_realm, "createRealm", 0), DATA_PROPERTY);
   define(as_object(host), ascii("detachArrayBuffer"),
          native(test262_detach, "detachArrayBuffer", 1), DATA_PROPERTY);
+  define(as_object(host), ascii("evalScript"),
+         native(test262_eval_script, "evalScript", 1), DATA_PROPERTY);
   define(as_object(host), ascii("gc"), native(test262_gc, "gc", 0),
          DATA_PROPERTY);
   define(as_object(global), ascii("$262"), host, WRITABLE | CONFIGURABLE);

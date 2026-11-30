@@ -11,6 +11,7 @@ use crate::intrinsic_registry::internal_intrinsic;
 pub(super) struct EvalEntry {
     globals: Vec<(SymbolId, bool)>,
     pub(super) realm_variables: bool,
+    pub(super) host_script: bool,
     pub(super) direct: Option<direct_eval::DirectEntry>,
     inherited_directive: bool,
     commonjs_environment: bool,
@@ -200,7 +201,8 @@ impl Module<'_, '_> {
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn resolves_realm_globals(&self) -> bool {
-        self.m.has_eval
+        self.m.host_script()
+            || self.m.has_eval
             || self.m.dynamic_scope.is_some()
             || self
                 .m
@@ -238,7 +240,7 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn define_eval_global(&mut self, name: &str, value: Option<&str>) {
         let key = self.string(name.as_bytes());
-        let configurable = self.m.eval_entry.is_some();
+        let configurable = self.m.eval_entry.is_some() && !self.m.host_script();
         let flag = self.bounded(format!("dyn.bool {configurable}"), 5);
         let mut args = vec![key, flag];
         if let Some(value) = value {
@@ -274,7 +276,7 @@ impl FnGen<'_, '_, '_> {
         }
     }
 
-    pub(super) fn global_script_body(&mut self, statements: &[Statement<'_>]) -> Result<()> {
+    fn global_lexicals(&mut self) -> Vec<SymbolId> {
         let mut lexicals: Vec<_> = self
             .m
             .bindings
@@ -284,11 +286,29 @@ impl FnGen<'_, '_, '_> {
             })
             .collect();
         lexicals.sort_unstable();
-        for symbol in lexicals {
+        for &symbol in &lexicals {
             self.check_global_declaration(symbol, 2);
         }
+        lexicals
+    }
+
+    fn instantiate_host_lexicals(&mut self, lexicals: &[SymbolId]) {
+        if !self.m.host_script() {
+            return;
+        }
+        for &symbol in lexicals {
+            let key = self.string(self.m.scoping.symbol_name(symbol).as_bytes());
+            let konst = self.m.scoping.symbol_flags(symbol).is_const_variable();
+            let konst = self.op(format!("dyn.bool {konst}"));
+            self.native_intrinsic_call(internal_intrinsic("script_declare_lexical"), &[key, konst]);
+        }
+    }
+
+    pub(super) fn global_script_body(&mut self, statements: &[Statement<'_>]) -> Result<()> {
+        let lexicals = self.global_lexicals();
         let declarations = self.m.realm_declarations();
         self.check_global_declarations(&declarations);
+        self.instantiate_host_lexicals(&lexicals);
         self.enter_lexicals(statements);
         self.hoist_functions(statements);
         self.instantiate_global_vars(&declarations);
@@ -330,7 +350,13 @@ impl FnGen<'_, '_, '_> {
             self.reset_eval_result();
         }
 
+        let lexicals = if entry.host_script {
+            self.global_lexicals()
+        } else {
+            vec![]
+        };
         self.check_global_declarations(&entry.globals);
+        self.instantiate_host_lexicals(&lexicals);
         if let Some(direct) = &entry.direct {
             for &symbol in &direct.declarations {
                 self.instantiate_eval_binding(symbol);
@@ -396,6 +422,16 @@ impl FnGen<'_, '_, '_> {
         source: &str,
         span: Span,
         direct: Option<&direct_eval::DirectSite>,
+    ) -> Result<String> {
+        self.compile_script_source(source, span, direct, false)
+    }
+
+    pub(super) fn compile_script_source(
+        &mut self,
+        source: &str,
+        span: Span,
+        direct: Option<&direct_eval::DirectSite>,
+        host_script: bool,
     ) -> Result<String> {
         let inherited_directive = direct.is_some_and(|site| site.strict || self.strict());
         let strict_source;
@@ -492,6 +528,7 @@ impl FnGen<'_, '_, '_> {
                         .is_some_and(|entry| entry.realm_variables)));
         let mut entry = EvalEntry {
             realm_variables,
+            host_script,
             inherited_directive,
             commonjs_environment,
             ..EvalEntry::default()
@@ -526,7 +563,11 @@ impl FnGen<'_, '_, '_> {
             entry.direct = Some(prepared);
         }
         let site = self.flow.dynamic_site.unwrap_or(span);
-        let scope = self.m.dynamic_scope();
+        let scope = if host_script {
+            Default::default()
+        } else {
+            self.m.dynamic_scope()
+        };
         let mut module = closures::analyze_program(
             &parsed.program,
             &scoping,
@@ -542,6 +583,7 @@ impl FnGen<'_, '_, '_> {
             direct.prepare_module(&mut module);
         }
         module.eval_entry = Some(entry);
+        module.test262_host = self.m.test262_host;
         let globals = module.realm_declarations();
         for &(sym, _) in &globals {
             let name = module.scoping.symbol_name(sym);

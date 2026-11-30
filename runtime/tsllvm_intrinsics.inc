@@ -332,6 +332,9 @@ tsv tsllvm_rt_realm_get(const uint8_t *name, uint64_t length,
                         uint64_t allow_missing) {
   tsv global = tsllvm_rt_realm_global();
   tsstr *key = str_from_wtf8(name, length);
+  tsrealm_lexical *lexical = find_realm_lexical(key);
+  if (lexical)
+    return lexical_value(lexical);
   tsv value = get_property_impl(global, key, global, NULL, true, NULL);
   if (value != TSV_HOLE)
     return value;

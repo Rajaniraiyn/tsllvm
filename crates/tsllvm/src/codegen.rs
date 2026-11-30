@@ -46,6 +46,7 @@ mod private_async;
 mod regexp;
 mod static_eval;
 mod switch;
+mod test262;
 mod type_hints;
 
 use crate::hints::Hints;
@@ -118,6 +119,7 @@ pub(crate) fn emit_module_with_hints<'a>(
     let mut module = closures::analyze(program, scoping, None, legacy.as_ref())?;
     module.hints = hints;
     module.test262_host = test262_host;
+    module.test262_script_globals = test262_host && module.uses_test262_eval(program);
     module.emit(program)
 }
 
@@ -133,6 +135,7 @@ struct Module<'a, 's> {
     closures: Closures,
     hints: Hints,
     test262_host: bool,
+    test262_script_globals: bool,
     linked: Option<&'s Linked<'s>>,
     function_base: usize,
     script_goal: bool,
@@ -225,7 +228,9 @@ impl Module<'_, '_> {
             .bindings
             .iter()
             .filter_map(|(&sym, binding)| match binding {
-                Binding::Global { name, lexical, .. } if !self.is_realm_variable(sym) => {
+                Binding::Global { name, lexical, .. }
+                    if !self.is_realm_variable(sym) && !self.host_lexical(sym) =>
+                {
                     Some((sym, name, *lexical))
                 }
                 _ => None,
@@ -246,13 +251,20 @@ impl Module<'_, '_> {
             self.test262_host || intrinsics::observes_realm(program, self.scoping, |_| false);
         let mut out = String::new();
         let mut flow = ErrorFlow::new(self.arities().collect());
-        if let Some(out) = self.emit_private_async_entry(program, &mut flow)? {
+        if !self.test262_host
+            && let Some(out) = self.emit_private_async_entry(program, &mut flow)?
+        {
             flow.validate().map_err(|(_, error)| error)?;
             return Ok(out);
         }
         self.emit_globals(&mut out, &mut flow);
         for idx in 0..self.fns.len() {
             out.push_str(&self.emit_fn(idx, program, &mut flow, observes_realm)?);
+        }
+        if self.test262_host {
+            out.push_str("func.func @tsjs_main() {\n");
+            test262::emit_host_start(&mut out, &flow);
+            out.push_str("    func.call @tsjs_test262_main() : () -> ()\n    return\n}\n");
         }
         out.push_str(&flow.dynamic_functions);
         flow.regexps.emit(&mut out);
@@ -337,11 +349,12 @@ impl Module<'_, '_> {
         }
         let is_main = idx == 0 && self.linked.is_none() && self.eval_entry.is_none();
         let result = if is_main { "" } else { " -> !dyn.value" };
-        let header = format!(
-            "func.func @{}({}){result} {{\n",
-            info.symbol,
-            signature.join(", ")
-        );
+        let symbol = if is_main && self.test262_host {
+            "tsjs_test262_main"
+        } else {
+            &info.symbol
+        };
+        let header = format!("func.func @{symbol}({}){result} {{\n", signature.join(", "));
 
         let drives_dispatcher = is_main
             && (self.has_dynamic_constructor
@@ -349,9 +362,6 @@ impl Module<'_, '_> {
                 || async_functions::needs_dispatcher(program, self.scoping));
         if drives_dispatcher {
             g.line("dyn.async.install".into());
-        }
-        if is_main && self.test262_host {
-            g.line("dyn.test262.install".into());
         }
         if (info.is_async() && !info.is_generator()) || self.async_module_body(idx) {
             g.async_start();
@@ -774,6 +784,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn slot(&mut self, sym: SymbolId) -> String {
+        if self.m.host_lexical(sym) {
+            let name = mlir_str(self.m.scoping.symbol_name(sym).as_bytes());
+            return self.op(format!("dyn.test262.lexical_ref {name}"));
+        }
         match &self.m.bindings[&sym] {
             Binding::Global { name, .. } => self.op(format!("dyn.global_ref @{name}")),
             _ => self.locals[&sym].clone(),
@@ -788,6 +802,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn load_binding(&mut self, sym: SymbolId) -> String {
+        if self.m.host_lexical(sym) {
+            return self.read_eval_global(self.m.scoping.symbol_name(sym), false);
+        }
         if let Some(name) = self.eval_global_name(sym) {
             return self.read_eval_global(&name, false);
         }
@@ -803,6 +820,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn store_binding(&mut self, sym: SymbolId, value: &str) {
+        if self.m.host_lexical(sym) {
+            self.store_host_lexical(sym, value);
+            return;
+        }
         if let Some(name) = self.eval_global_name(sym) {
             self.assign_eval_global(&name, value);
             return;
@@ -873,6 +894,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
         let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
             return Ok(match id.name.as_str() {
+                name if self.m.host_script() && name != "arguments" => {
+                    self.read_eval_global(name, false)
+                }
                 "undefined" => self.undefined(),
                 "NaN" => self.number(f64::NAN),
                 "Infinity" => self.number(f64::INFINITY),
@@ -951,6 +975,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
             if id.name == "arguments" {
                 return self.write_arguments(id.span, value);
+            }
+            if self.m.host_script() {
+                self.assign_eval_global(id.name.as_str(), value);
+                return Ok(());
             }
             if self.has_realm_binding(id.name.as_str()) {
                 let global = self.realm_global();
@@ -1807,6 +1835,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             None if id.name == "arguments"
                 && (self.arguments.is_some() || self.m.commonjs_goal) => {}
+            None if self.m.host_script() && id.name != "arguments" => {
+                let value = self.read_eval_global(id.name.as_str(), true);
+                return Ok(self.unary("typeof", &value));
+            }
             None if id.name.as_str() == "Array" && !self.observes_realm => {
                 return Ok(self.string(b"function"));
             }
@@ -1892,6 +1924,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if matches!(callee, Expression::Super(_)) {
             return self.super_call(c);
         }
+        self.register_test262_script(c)?;
         if let Some(result) = self.call_ffi(c)? {
             return Ok(result);
         }

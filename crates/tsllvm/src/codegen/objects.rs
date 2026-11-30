@@ -260,6 +260,13 @@ impl FnGen<'_, '_, '_> {
             let key = self.string(id.name.as_bytes());
             return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
         }
+        if self.m.host_script() && self.symbol(id).is_none() {
+            let key = self.string(id.name.as_bytes());
+            return Ok(self.native_intrinsic_call(
+                crate::intrinsic_registry::internal_intrinsic("script_delete_global"),
+                &[key],
+            ));
+        }
         if self.script_global(id).is_some() {
             return Ok(self.bounded("dyn.bool false".into(), 5));
         }

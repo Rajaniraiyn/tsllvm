@@ -48,14 +48,14 @@ impl GraphEmitter {
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
-        self.flow.validate()?;
         out.push_str("func.func @tsjs_main() {\n");
         if self.drives_dispatcher {
             out.push_str("    dyn.async.install\n");
         }
         if self.test262_host {
-            out.push_str("    dyn.test262.install\n");
+            test262::emit_host_start(out, &self.flow);
         }
+        self.flow.validate()?;
         for &id in order {
             let _ = writeln!(out, "    func.call @mod{id}.init() : () -> ()");
         }
