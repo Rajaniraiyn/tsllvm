@@ -15,6 +15,7 @@ mod annex_b;
 mod arguments;
 mod arrays;
 mod async_functions;
+pub(crate) mod async_modules;
 mod bigint;
 mod binary_loops;
 mod bindings;
@@ -345,7 +346,7 @@ impl Module<'_, '_> {
         if drives_dispatcher {
             g.line("dyn.async.install".into());
         }
-        if info.is_async() && !info.is_generator() {
+        if (info.is_async() && !info.is_generator()) || self.async_module_body(idx) {
             g.async_start();
         }
         if sloppy_receiver {

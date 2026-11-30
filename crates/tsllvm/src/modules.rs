@@ -60,6 +60,7 @@ struct Record {
     wrapper: commonjs::Wrapper,
     observes_realm: bool,
     references_eval: bool,
+    has_top_level_await: bool,
 }
 
 struct Source {
@@ -288,7 +289,9 @@ impl Graph {
             };
             return Err(self.error(id, scoping.symbol_span(sym), &message));
         }
-        let record = requests::collect(self, id, &parsed.program, semantic.semantic.scoping())?;
+        let mut record = requests::collect(self, id, &parsed.program, scoping)?;
+        record.has_top_level_await =
+            kind.is_module() && codegen::async_modules::has_top_level_await(&parsed.program);
         let Module::Source(source) = &mut self.modules[id] else {
             unreachable!()
         };
@@ -576,6 +579,31 @@ impl Graph {
             next = *target;
         }
         names
+    }
+
+    pub(crate) fn module_count(&self) -> usize {
+        self.modules.len()
+    }
+
+    pub(crate) fn has_top_level_await(&self, id: ModuleId) -> bool {
+        matches!(&self.modules[id], Module::Source(source) if source.record.has_top_level_await)
+    }
+
+    pub(crate) fn uses_async_module_evaluation(&self) -> bool {
+        (0..self.modules.len()).any(|id| self.has_top_level_await(id))
+    }
+
+    pub(crate) fn reaches_top_level_await(&self, id: ModuleId) -> bool {
+        fn visit(graph: &Graph, id: ModuleId, seen: &mut HashSet<ModuleId>) -> bool {
+            if graph.is_commonjs(id) || !seen.insert(id) {
+                return false;
+            }
+            graph.has_top_level_await(id)
+                || graph
+                    .dependencies(id)
+                    .any(|dependency| visit(graph, dependency, seen))
+        }
+        visit(self, id, &mut HashSet::new())
     }
 
     pub(crate) fn dependencies(&self, id: ModuleId) -> impl Iterator<Item = ModuleId> + '_ {

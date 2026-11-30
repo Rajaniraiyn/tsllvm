@@ -96,7 +96,7 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn await_expression(&mut self, node: &AwaitExpression<'_>) -> Result<String> {
-        if !self.m.fns[self.idx].is_async() {
+        if !self.allows_await() {
             return unsupported(node.span, "top-level await");
         }
         if let Some(prepared) = self.private_await(&node.argument)? {

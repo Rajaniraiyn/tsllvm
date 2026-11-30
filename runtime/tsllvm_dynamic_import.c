@@ -1,14 +1,12 @@
 // Closed-world modules skip filesystem retrieval. The loader still enters the
 // Promise queue at the oracle's link, instantiate, evaluate and delivery edges.
-typedef tsv (*tsmodule_entry)(void);
-
 typedef struct {
   tsjob job;
   tspromise *result;
   tsmodule_entry evaluate, namespace_entry;
   tsv value;
   unsigned link_jobs, stage;
-  bool rejected;
+  bool rejected, esm;
 } tsimport_job;
 
 enum {
@@ -35,6 +33,14 @@ static void import_namespace_delivery(void *target, bool rejected, tsv value) {
   enqueue_import(job);
 }
 
+static void import_evaluation_delivery(void *target, bool rejected, tsv value) {
+  tsimport_job *job = target;
+  job->rejected = rejected;
+  job->value = value;
+  job->stage = IMPORT_NAMESPACE;
+  enqueue_import(job);
+}
+
 static void run_import(tsjob *entry) {
   tsimport_job *job = (tsimport_job *)entry;
   if (job->link_jobs) {
@@ -44,6 +50,11 @@ static void run_import(tsjob *entry) {
   }
   switch (job->stage++) {
   case IMPORT_EVALUATE:
+    if (job->esm) {
+      tspromise *evaluation = as_promise(job->evaluate());
+      subscribe(evaluation, import_evaluation_delivery, job);
+      return;
+    }
     if (job->evaluate && job->evaluate() == TSV_EXCEPTION) {
       job->rejected = true;
       job->value = tsllvm_rt_take_exception();
@@ -76,7 +87,8 @@ static void run_import(tsjob *entry) {
 }
 
 static tsv start_import(tsmodule_entry evaluate, tsmodule_entry namespace_entry,
-                        unsigned link_jobs, bool rejected, tsv value) {
+                        unsigned link_jobs, bool rejected, tsv value,
+                        bool esm) {
   init_promise();
   tspromise *result = new_promise(promise_prototype);
   tsimport_job *job = xrealloc(NULL, sizeof *job);
@@ -86,7 +98,8 @@ static tsv start_import(tsmodule_entry evaluate, tsmodule_entry namespace_entry,
                         .namespace_entry = namespace_entry,
                         .link_jobs = link_jobs,
                         .value = value,
-                        .rejected = rejected};
+                        .rejected = rejected,
+                        .esm = esm};
   enqueue_import(job);
   return boxed_object(result);
 }
@@ -108,13 +121,20 @@ tsv tsllvm_rt_import_module(tsmodule_entry evaluate,
                             uint64_t depth) {
   unsigned link_jobs = truthy(*status) ? 1 : 4 + 2 * depth;
   return start_import(evaluate, namespace_entry, link_jobs, false,
-                      TSV_UNDEFINED);
+                      TSV_UNDEFINED, false);
+}
+
+tsv tsllvm_rt_module_import(uint64_t id, tsmodule_entry evaluate,
+                            tsmodule_entry namespace_entry, uint64_t depth) {
+  unsigned link_jobs = esm_import_started(id) ? 1 : 4 + 2 * depth;
+  return start_import(evaluate, namespace_entry, link_jobs, false,
+                      TSV_UNDEFINED, true);
 }
 
 tsv tsllvm_rt_import_builtin(tsmodule_entry namespace_entry, tsv initialized) {
   bool rejected = initialized == TSV_EXCEPTION;
   tsv reason = rejected ? tsllvm_rt_take_exception() : TSV_UNDEFINED;
-  return start_import(NULL, namespace_entry, 4, rejected, reason);
+  return start_import(NULL, namespace_entry, 4, rejected, reason, false);
 }
 
 tsv tsllvm_rt_import_missing(tsv specifier, tsv importer) {
@@ -125,5 +145,5 @@ tsv tsllvm_rt_import_missing(tsv specifier, tsv importer) {
          WRITABLE | CONFIGURABLE);
   define(as_object(error), ascii("code"),
          from_str(ascii("ERR_MODULE_NOT_FOUND")), DATA_PROPERTY);
-  return start_import(NULL, NULL, 1, true, error);
+  return start_import(NULL, NULL, 1, true, error, false);
 }
