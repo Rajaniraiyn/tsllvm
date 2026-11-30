@@ -190,6 +190,12 @@ fn compile_to_mlir_impl(
         return Err(errors);
     }
     let scoping = semantic.semantic.scoping();
-    codegen::emit_module_with_hints(&parsed.program, scoping, hints::Hints::Off, test262_host)
-        .map_err(|e| vec![at(e.span.start, "TSL1002", &e.message)])
+    codegen::emit_module_with_hints(
+        &parsed.program,
+        scoping,
+        hints::Hints::Off,
+        test262_host,
+        None,
+    )
+    .map_err(|e| vec![at(e.span.start, "TSL1002", &e.message)])
 }

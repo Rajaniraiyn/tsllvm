@@ -573,6 +573,10 @@ impl Graph {
         self.source(id).kind.is_module()
     }
 
+    pub(crate) fn source_path(&self, id: ModuleId) -> &Path {
+        &self.source(id).file.path
+    }
+
     pub(crate) fn cjs_names(&self, id: ModuleId) -> BTreeSet<String> {
         let mut names = BTreeSet::new();
         let mut next = id;
@@ -924,6 +928,7 @@ impl Graph {
                 semantic.semantic.scoping(),
                 hints,
                 test262_host,
+                Some(&entry.file.path),
             )
             .map_err(|e| self.error(0, e.span, &e.message));
         }

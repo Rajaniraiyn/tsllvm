@@ -49,6 +49,7 @@ mod source_arguments;
 mod static_eval;
 mod switch;
 mod test262;
+mod throw_sites;
 mod type_hints;
 
 use crate::hints::Hints;
@@ -108,7 +109,7 @@ impl Binding {
 }
 
 pub fn emit_module<'a>(program: &'a Program<'a>, scoping: &Scoping) -> Result<String> {
-    emit_module_with_hints(program, scoping, Hints::Off, false)
+    emit_module_with_hints(program, scoping, Hints::Off, false, None)
 }
 
 pub(crate) fn emit_module_with_hints<'a>(
@@ -116,18 +117,21 @@ pub(crate) fn emit_module_with_hints<'a>(
     scoping: &Scoping,
     hints: Hints,
     test262_host: bool,
+    commonjs_path: Option<&std::path::Path>,
 ) -> Result<String> {
     let legacy = annex_b::prepare(program, scoping);
     let mut module = closures::analyze(program, scoping, None, legacy.as_ref())?;
     module.hints = hints;
     module.test262_host = test262_host;
     module.test262_script_globals = test262_host && module.uses_test262_eval(program);
+    module.throw_sites = commonjs_path.map(throw_sites::ThrowSites::new);
     module.emit(program)
 }
 
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
+    throw_sites: Option<throw_sites::ThrowSites>,
     initializers: HashMap<SymbolId, dynamic_calls::Initializer<'a>>,
     // The dynamic call guard checks the actual value of each borrowed candidate.
     dynamic_sources: HashMap<SymbolId, dynamic_calls::Candidate>,
@@ -1438,11 +1442,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 self.complete(Completion::Return, Some(&v));
                 Ok(())
             }
-            Statement::ThrowStatement(t) => {
-                let value = self.expr(&t.argument)?;
-                self.complete(Completion::Throw, Some(&value));
-                Ok(())
-            }
+            Statement::ThrowStatement(t) => self.throw_statement(t),
             Statement::TryStatement(t) => self.try_stmt(t),
             Statement::SwitchStatement(s) => {
                 self.reset_eval_result();

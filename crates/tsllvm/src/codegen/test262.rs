@@ -174,6 +174,7 @@ mod tests {
             semantic.semantic.scoping(),
             Hints::Off,
             true,
+            None,
         )
         .expect("compile the Test262 host fixture");
         assert!(mlir.contains("dyn.test262.script \"count\", @tsjs_test262_script."));

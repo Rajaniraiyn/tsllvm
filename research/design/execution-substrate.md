@@ -129,6 +129,16 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
 
 Give each registration a terminal transition and a generation stable across enqueue, consumption and cancellation. A cancelled or aliased generation cannot invoke stale JS, including when a descriptor number is reused. Release the adapter's references only once the kernel or pool cannot reach the buffers. Keep that storage accounting separate from JS-visible liveness and from API-specific abort effects. Do not infer default-compatible ordering from raw CQ ring order. Port each API together with a source-traced callback/close and liveness contract and differential tests against controlled Node stimuli. Linux is the first delivery target.
 
+### Fatal source locations
+
+Fatal source excerpts and JavaScript stack frames have separate lifetimes.
+For a primitive thrown from CommonJS, the fatal excerpt describes the current
+throw statement. A catch discards its provenance. A finally that resumes a
+throw preserves it in an ordinary native completion slot across any nested
+work. The slot holds the address of a discardable, read-only excerpt record
+and allocates no frame snapshot. Primitive ESM startup exceptions acquire
+their fatal location at Node's loader rethrow boundary.
+
 ### Liveness and workers
 
 Count liveness tokens for referenced handles, active requests and pending close work that the Node API keeps alive. Model each source separately. A pending Promise, suspended frame, listener alone or unref'ed timer is insufficient to keep the process alive. Unref'ed work can still run while another source keeps the process live. Drain mandatory startup/checkpoint work, then decide natural exhaustion before blocking or admitting more host work. Release a liveness token at its logical host boundary, independently of when kernel storage can be retired. When exhaustion triggers `beforeExit`, run its callback and checkpoint and reread liveness. New referenced work reopens admission. Final natural exit checks stalled top-level await (status 13 where applicable) and has the oracle's final callback boundary: next ticks registered during exit are skipped, while an exit-listener microtask can affect status. Explicit exit has no additional drain, and fatal exit follows its own handler path. With asynchronous native embedding, the embedder owns external polling and must honor scope and thread ownership before entering compiled JS. [Node main loop and idle exit:23–79](https://github.com/nodejs/node/blob/e9c277643b0249c50f6e6de5413be8a88ea11b6a/src/api/embed_helpers.cc#L23-L79), [async design §2](async-lowering.md#2-node-host-scheduler)
