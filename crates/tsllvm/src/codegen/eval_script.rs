@@ -13,6 +13,7 @@ pub(super) struct EvalEntry {
     pub(super) realm_variables: bool,
     pub(super) direct: Option<direct_eval::DirectEntry>,
     inherited_directive: bool,
+    commonjs_environment: bool,
 }
 
 pub(crate) fn references_eval(program: &Program<'_>, scoping: &Scoping) -> bool {
@@ -449,17 +450,32 @@ impl FnGen<'_, '_, '_> {
                 return self.eval_syntax_error(&message, source, token, context, span);
             }
         }
+        let unresolved = semantic.semantic.scoping().root_unresolved_references();
         if syntax
             .as_ref()
             .is_some_and(direct_eval::EvalSyntax::uses_wrapper_arguments)
-            && semantic
-                .semantic
-                .scoping()
-                .root_unresolved_references()
-                .contains_key("arguments")
-            && !direct.is_some_and(|site| site.has_lexical_arguments())
+            && unresolved.contains_key("arguments")
+            && !direct.is_some_and(|site| site.has_lexical_binding("arguments"))
         {
             return unsupported(span, "CommonJS wrapper arguments in direct eval");
+        }
+        let commonjs_environment = direct.is_some()
+            && (self.m.is_commonjs()
+                || self.m.commonjs_goal
+                || self
+                    .m
+                    .eval_entry
+                    .as_ref()
+                    .is_some_and(|entry| entry.commonjs_environment));
+        if let Some(site) = direct.filter(|_| commonjs_environment) {
+            for &name in commonjs::PARAMS.iter().chain(&["require", "module"]) {
+                if unresolved.contains_key(name) && !site.has_lexical_binding(name) {
+                    return unsupported(
+                        span,
+                        &format!("CommonJS wrapper binding `{name}` in direct eval"),
+                    );
+                }
+            }
         }
         let mut scoping = semantic.semantic.into_scoping();
         let mut legacy = annex_b::prepare(&parsed.program, &scoping);
@@ -474,6 +490,7 @@ impl FnGen<'_, '_, '_> {
         let mut entry = EvalEntry {
             realm_variables,
             inherited_directive,
+            commonjs_environment,
             ..EvalEntry::default()
         };
         if let Some(direct) = direct {

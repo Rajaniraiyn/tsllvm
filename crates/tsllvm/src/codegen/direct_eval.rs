@@ -50,8 +50,8 @@ pub(super) fn parameters_end(function: &FnInfo<'_>) -> Option<u32> {
 }
 
 impl DirectSite {
-    pub(super) fn has_lexical_arguments(&self) -> bool {
-        self.visible.contains_key("arguments")
+    pub(super) fn has_lexical_binding(&self, name: &str) -> bool {
+        self.visible.contains_key(name)
     }
 
     pub(super) fn new(
