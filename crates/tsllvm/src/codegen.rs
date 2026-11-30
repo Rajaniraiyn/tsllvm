@@ -119,6 +119,7 @@ pub(crate) fn emit_module_with_hints<'a>(
     let mut module = closures::analyze(program, scoping, None, legacy.as_ref())?;
     module.hints = hints;
     module.test262_host = test262_host;
+    module.test262_script_globals = test262_host && module.uses_test262_eval(program);
     module.emit(program)
 }
 
@@ -134,6 +135,7 @@ struct Module<'a, 's> {
     closures: Closures,
     hints: Hints,
     test262_host: bool,
+    test262_script_globals: bool,
     linked: Option<&'s Linked<'s>>,
     function_base: usize,
     script_goal: bool,
@@ -782,6 +784,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn slot(&mut self, sym: SymbolId) -> String {
+        if self.m.host_lexical(sym) {
+            let name = mlir_str(self.m.scoping.symbol_name(sym).as_bytes());
+            return self.op(format!("dyn.test262.lexical_ref {name}"));
+        }
         match &self.m.bindings[&sym] {
             Binding::Global { name, .. } => self.op(format!("dyn.global_ref @{name}")),
             _ => self.locals[&sym].clone(),

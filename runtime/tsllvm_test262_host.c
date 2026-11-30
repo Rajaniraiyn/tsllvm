@@ -42,6 +42,13 @@ typedef struct tscompiled_script {
 
 static tscompiled_script *test262_scripts;
 
+tsv *tsllvm_rt_test262_lexical_ref(const uint8_t *name, uint64_t length) {
+  tsrealm_lexical *binding = find_realm_lexical(str_from_wtf8(name, length));
+  if (!binding)
+    abort();
+  return &binding->value;
+}
+
 void tsllvm_rt_test262_register(const uint8_t *source, uint64_t length,
                                 tsmodule_entry run) {
   tscompiled_script *script = heap_alloc(sizeof *script);

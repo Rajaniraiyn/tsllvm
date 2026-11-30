@@ -19,7 +19,8 @@ pub(super) struct DynamicScope {
 
 impl Module<'_, '_> {
     pub(super) fn exposes_script_bindings(&self) -> bool {
-        self.script_goal && (self.has_dynamic_constructor || self.has_eval || self.test262_host)
+        self.script_goal
+            && (self.has_dynamic_constructor || self.has_eval || self.test262_script_globals)
     }
 
     // Dynamic Function bodies can observe Script declarations that would
@@ -188,7 +189,7 @@ impl Module<'_, '_> {
     pub(super) fn dynamic_scope(&self) -> DynamicScope {
         self.dynamic_scope.clone().unwrap_or_else(|| {
             let mut scope = DynamicScope::default();
-            if self.script_goal {
+            if self.script_goal && !self.host_script() {
                 for (&id, binding) in &self.bindings {
                     if let Binding::Global {
                         name,

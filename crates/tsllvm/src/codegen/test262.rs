@@ -1,4 +1,6 @@
 //! Discover statically known source for the opt-in Test262 Script evaluator.
+use oxc_ast_visit::{Visit, walk};
+
 use super::*;
 use crate::intrinsic_registry::internal_intrinsic;
 
@@ -48,11 +50,37 @@ impl Module<'_, '_> {
         })
     }
 
+    pub(super) fn uses_test262_eval(&self, program: &Program<'_>) -> bool {
+        struct UsesEval<'m, 'a, 's> {
+            module: &'m Module<'a, 's>,
+            found: bool,
+        }
+
+        impl<'a> Visit<'a> for UsesEval<'_, 'a, '_> {
+            fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+                self.found |= self.module.test262_eval_reference(&call.callee, 0);
+                if !self.found {
+                    walk::walk_call_expression(self, call);
+                }
+            }
+        }
+
+        if !self.script_goal {
+            return false;
+        }
+        let mut visitor = UsesEval {
+            module: self,
+            found: false,
+        };
+        visitor.visit_program(program);
+        visitor.found
+    }
+
     pub(super) fn host_script(&self) -> bool {
         self.eval_entry
             .as_ref()
             .is_some_and(|entry| entry.host_script)
-            || (self.test262_host && self.script_goal && self.eval_entry.is_none())
+            || self.test262_script_globals
     }
 
     pub(super) fn host_lexical(&self, symbol: SymbolId) -> bool {

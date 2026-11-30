@@ -24,3 +24,17 @@ struct Test262ScriptLowering : RtPattern<dyn::Test262ScriptOp> {
     return success();
   }
 };
+
+struct Test262LexicalRefLowering : RtPattern<dyn::Test262LexicalRefOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::Test262LexicalRefOp op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    StringRef name = op.getName();
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_test262_lexical_ref", rt.ptr(),
+                             {rt.bytesPtr(rw, loc, name),
+                              rt.constI64(rw, loc, name.size())}));
+    return success();
+  }
+};

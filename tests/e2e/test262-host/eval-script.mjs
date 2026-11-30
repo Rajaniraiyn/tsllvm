@@ -9,6 +9,7 @@ console.log(other.evalScript("let count = 3; var exposed = 4; count + exposed"))
 console.log(evaluate("count += 2; count"), other.evalScript("count"));
 console.log(realm.global.count, realm.global.exposed);
 console.log(evaluate("delete exposed"));
+console.log(evaluate("let owned = 11; eval('owned')"));
 
 const read = evaluate("() => [count, this]");
 const pair = read();
