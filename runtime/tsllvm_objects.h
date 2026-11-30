@@ -64,6 +64,7 @@ static uint32_t array_index(tsstr *key);
 static tsstr *symbol_description_string(tsstr *symbol);
 static tsstr *well_known_toPrimitive(void);
 static tsstr *well_known_toStringTag(void);
+static tsstr *well_known_species(void);
 static tsstr *well_known_hasInstance(void);
 static tsstr *well_known_match(void);
 static tsstr *well_known_iterator(void);
@@ -616,6 +617,13 @@ static tsv native(tscode code, const char *name, uint64_t arity) {
       snprintf(text, sizeof text, "function %s() { [native code] }", name);
   return tsllvm_rt_closure(code, from_str(str_from_ascii(name, strlen(name))),
                            from_str(str_from_ascii(text, len)), arity, 0, 0);
+}
+
+static void builtin_getter(tsv owner, tsstr *key, tscode code,
+                           const char *name) {
+  tsaccessor *accessor = heap_alloc(sizeof *accessor);
+  *accessor = (tsaccessor){native(code, name, 0), TSV_UNDEFINED};
+  define(as_object(owner), key, (uintptr_t)accessor, ACCESSOR | CONFIGURABLE);
 }
 
 static tsv materialize_native(tsnative_method *method) {

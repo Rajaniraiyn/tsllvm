@@ -121,25 +121,20 @@ static tsv species_array(tsv original, uint64_t length) {
     tsv constructor = get_property(original, key_constructor());
     if (constructor == TSV_EXCEPTION)
       return constructor;
-    if (constructor != TSV_UNDEFINED && !is_object(constructor)) {
-      type_error("object.constructor[Symbol.species] is not a constructor");
-      return TSV_EXCEPTION;
+    if (is_object(constructor)) {
+      constructor = get_property(constructor, well_known_species());
+      if (constructor == TSV_EXCEPTION)
+        return constructor;
+      if (constructor == TSV_NULL)
+        constructor = TSV_UNDEFINED;
     }
-    // The inherited Array species getter returns its receiver. Programs
-    // cannot create symbol properties until the shared Symbol support lands.
-    for (tsv holder = constructor; is_object(holder);
-         holder = as_object(holder)->properties.prototype) {
-      if (holder != array_constructor)
-        continue;
+    if (constructor != TSV_UNDEFINED && constructor != array_constructor) {
       if (!is_constructor(constructor)) {
         type_error("object.constructor[Symbol.species] is not a constructor");
         return TSV_EXCEPTION;
       }
-      if (constructor != array_constructor) {
-        tsv size = from_d((double)length);
-        return construct(constructor, constructor, &size, 1);
-      }
-      break;
+      tsv size = from_d((double)length);
+      return construct(constructor, constructor, &size, 1);
     }
   }
   return fresh_array(length);
@@ -926,11 +921,20 @@ tsv tsllvm_rt_array_constructor(void) {
     define(as_object(array_prototype), key_constructor(), array_constructor,
            WRITABLE | CONFIGURABLE);
     install_array_intrinsics();
-    define(as_object(array_prototype), well_known_iterator(),
-           (uintptr_t)&array_intrinsics[ARRAY_INTR_values].method,
-           WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
-    watch_property(as_object(array_prototype), well_known_iterator(),
-                   &array_iterable);
+#define ARRAY_METHOD(owner, name, arity, entry, effects)
+#define ARRAY_PROTOTYPE_ALIAS(symbol, target, watchpoint)                      \
+  define(as_object(array_prototype), well_known_##symbol(),                    \
+         (uintptr_t)&array_intrinsics[ARRAY_INTR_##target].method,             \
+         WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);                           \
+  watch_property(as_object(array_prototype), well_known_##symbol(),            \
+                 &watchpoint);
+#define ARRAY_STATIC_GETTER(symbol, entry)                                     \
+  builtin_getter(array_constructor, well_known_##symbol(), entry,              \
+                 "get [Symbol." #symbol "]");
+#include "tsllvm_intrinsics.def"
+#undef ARRAY_STATIC_GETTER
+#undef ARRAY_PROTOTYPE_ALIAS
+#undef ARRAY_METHOD
   }
   return array_constructor;
 }

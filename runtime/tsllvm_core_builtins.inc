@@ -271,13 +271,6 @@ static tsv builtin_constructor(tscode call, tscode construct, const char *name,
   return fn;
 }
 
-static void builtin_getter(tsv owner, tsstr *key, tscode code,
-                           const char *name) {
-  tsaccessor *accessor = heap_alloc(sizeof *accessor);
-  *accessor = (tsaccessor){native(code, name, 0), TSV_UNDEFINED};
-  define(as_object(owner), key, (uintptr_t)accessor, ACCESSOR | CONFIGURABLE);
-}
-
 static void init_core_intrinsics(void) {
   builtin_ObjectPrototype = object_prototype;
   builtin_FunctionPrototype = function_prototype;
