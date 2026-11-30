@@ -41,7 +41,7 @@
 // CTOR: dyn.super.call {{.*}}, %self, %new_target, %lexthis(
 // CTOR: dyn.constructor.return
 // CTOR-LABEL: func.func @{{(mod[0-9]+\.)?}}tsjs_closure.4(
-// CTOR: %lexthis = dyn.capture %self, 0 : !dyn.ref
+// CTOR: %lexthis = dyn.capture %self, 0 {environment = @{{(mod[0-9]+\.)?}}tsjs_closure.4.entry} : !dyn.ref
 // CTOR: dyn.constructor.this
 // CTOR-LABEL: func.func @{{(mod[0-9]+\.)?}}tsjs_closure.5(
 // CTOR: dyn.super.call {{.*}}, %ctor, %new_target, %lexthis(

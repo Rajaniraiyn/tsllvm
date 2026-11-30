@@ -161,6 +161,8 @@ private:
     constexpr unsigned ordinary = ValueFacts::Ordinary;
     if (auto load = dyn_cast<dyn::LoadOp>(op))
       return loadFacts(load);
+    if (isa<arith::SelectOp>(op))
+      return ValueFacts::join(operands[1]->getValue(), operands[2]->getValue());
     if (auto capture = dyn_cast<dyn::CaptureOp>(op)) {
       const auto *field = slots.getFields().lookup(capture);
       if (!field || field->inputs.empty())
