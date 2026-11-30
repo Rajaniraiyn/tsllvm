@@ -33,7 +33,7 @@ const different = Reflect.construct(proxy, [5, 2], Other);
 console.log(different.sum, different instanceof Other, trace.join(" "));
 
 const onlyCallable = new Proxy(x => x + 1, {});
-console.log(typeof onlyCallable, onlyCallable(7), Function.prototype.toString.call(onlyCallable));
+console.log(typeof onlyCallable, onlyCallable(7), Target.toString.call(onlyCallable));
 const revocable = Proxy.revocable(Target, {});
 console.log(Proxy.name, Proxy.length, Object.hasOwn(Proxy, "prototype"), Proxy.revocable.length);
 revocable.revoke();

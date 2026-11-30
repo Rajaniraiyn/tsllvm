@@ -321,8 +321,7 @@ static tsv iterator_close(tsiterator_record *record) {
     if (record->iterator == TSV_UNDEFINED)
       return TSV_UNDEFINED;
   } else if (record->array) {
-    uint64_t slot;
-    if (!lookup(array_iterator_prototype, key_return(), &slot))
+    if (!may_have_property(array_iterator_prototype, key_return()))
       return TSV_UNDEFINED;
     record->iterator =
         native_iterator(record->array, record->index, ITER_ARRAY_VALUE);

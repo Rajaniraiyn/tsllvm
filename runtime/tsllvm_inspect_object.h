@@ -527,6 +527,9 @@ static unsigned inspect_proxy(console_line *line, tsv proxy,
   }
   unsigned max_depth = depth;
   if (!options->show_proxy) {
+    for (tsinspect_frame *frame = parent; frame; frame = frame->parent)
+      if (frame->value == target)
+        return inspect_object(line, target, options, parent, depth);
     put_cstr(line, "Proxy(");
     inspect_child(line, target, options, parent, depth - 1, &max_depth);
     put_unit(line, ')');

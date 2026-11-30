@@ -397,6 +397,13 @@ static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
   return lookup_property(current, key, index, NULL);
 }
 
+static bool may_have_property(tsv receiver, tsstr *key) {
+  uint64_t slot;
+  tsv exotic = TSV_UNDEFINED;
+  return lookup_property(receiver, key, &slot, &exotic) ||
+         exotic != TSV_UNDEFINED;
+}
+
 static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
                              uint64_t *cache, bool skip_missing,
                              bool *observable) {
@@ -1038,13 +1045,11 @@ tsv tsllvm_rt_object_own_export(tsv exports, tsv key) {
     uint64_t cache = 0;
     return tsllvm_rt_object_get(exports, key, &cache);
   }
-  if (is_function(exports))
-    init_function(exports);
-  tsobject *obj = as_object(exports);
-  uint64_t i = own_slot(obj, as_str(key));
-  if (i == MISSING_SLOT)
+  tsv value = own_descriptor(exports, as_str(key), NULL, NULL);
+  if (value == TSV_FALSE)
     return TSV_UNDEFINED;
-  tsv value = get_own(obj, i, exports);
+  if (value == TSV_TRUE)
+    value = get_property(exports, as_str(key));
   if (value != TSV_EXCEPTION)
     return value;
   tsllvm_rt_take_exception();
@@ -1199,14 +1204,15 @@ tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
   return assign_property(receiver, receiver, key, data, strict);
 }
 
-static tsv delete_property(tsv receiver, tsstr *property) {
+static tsv delete_property_impl(tsv receiver, tsstr *property, bool strict) {
   bool fixed =
       is_str(receiver) && (str_eq(property, key_length()) ||
                            array_index(property) < as_str(receiver)->len);
   if (is_object(receiver)) {
     tsobject *obj = as_object(receiver);
     if (proxy_kind(obj->header.kind))
-      return PROXY_DISPATCH(receiver, DELETE, .key = property);
+      return PROXY_DISPATCH(receiver, DELETE, .key = property,
+                            .strict = strict);
     if (is_function(receiver))
       init_function(receiver);
     uint64_t i = own_slot(obj, property);
@@ -1230,6 +1236,10 @@ static tsv delete_property(tsv receiver, tsstr *property) {
   return from_bool(!fixed);
 }
 
+static tsv delete_property(tsv receiver, tsstr *property) {
+  return delete_property_impl(receiver, property, false);
+}
+
 tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
   if (nullish(receiver)) {
     type_error("Cannot convert undefined or null to object");
@@ -1239,10 +1249,8 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
   if (key == TSV_EXCEPTION)
     return key;
   tsstr *property = as_str(key);
-  tsv result = delete_property(receiver, property);
+  tsv result = delete_property_impl(receiver, property, strict);
   if (result == TSV_FALSE && strict) {
-    if (is_proxy(receiver))
-      return proxy_falsish(PROXY_DELETE, property);
     if (is_plain_object(receiver) && is_typed_array(as_object(receiver))) {
       const char *name = typed_array_name((tsview *)as_object(receiver));
       return PROPERTY_ERROR(ascii("Cannot delete property '"), property,
@@ -1426,11 +1434,16 @@ typedef struct {
   bool failed;
 } tsforin;
 
+typedef struct {
+  tsstr *key;
+  bool candidate;
+} tsforinkey;
+
 tsforin *tsllvm_rt_for_in(tsv receiver) {
   tsforin *iterator = heap_alloc(sizeof *iterator);
   *iterator = (tsforin){.receiver = receiver};
-  tsstr **keys = NULL;
-  uint32_t capacity = 0;
+  tsforinkey *seen = NULL;
+  uint32_t count = 0, capacity = 0;
   tsv value = receiver;
   for (; is_object(value); value = get_prototype(value)) {
     tskeylist own;
@@ -1438,29 +1451,38 @@ tsforin *tsllvm_rt_for_in(tsv receiver) {
       value = TSV_EXCEPTION;
       break;
     }
+    tsobject *obj = as_object(value);
+    bool exotic = proxy_kind(obj->header.kind);
     for (uint32_t i = 0; i < own.count; ++i) {
       tsstr *key = own.keys[i].key;
       if (symbol_key(key))
         continue;
       uint32_t j = 0;
-      while (j < iterator->count && !str_eq(keys[j], key))
+      while (j < count && !str_eq(seen[j].key, key))
         ++j;
-      if (j != iterator->count)
+      if (j != count)
         continue;
-      if (iterator->count == capacity) {
+      if (count == capacity) {
         capacity = capacity ? capacity * 2 : 8;
-        keys = xrealloc(keys, capacity * sizeof *keys);
+        seen = xrealloc(seen, capacity * sizeof *seen);
       }
-      keys[iterator->count++] = key;
+      // V8 collects proxy keys before evaluating their enumerability. An
+      // ordinary non-enumerable key can shadow an inherited candidate.
+      bool candidate =
+          exotic || (slot_flags(obj, own.keys[i].slot) & ENUMERABLE);
+      seen[count++] = (tsforinkey){key, candidate};
+      iterator->count += candidate;
     }
     free(own.keys);
   }
   iterator->failed = value == TSV_EXCEPTION;
   if (!iterator->failed && iterator->count) {
-    iterator->keys = heap_alloc(iterator->count * sizeof *keys);
-    memcpy(iterator->keys, keys, iterator->count * sizeof *keys);
+    iterator->keys = heap_alloc(iterator->count * sizeof *iterator->keys);
+    for (uint32_t i = 0, out = 0; i < count; ++i)
+      if (seen[i].candidate)
+        iterator->keys[out++] = seen[i].key;
   }
-  free(keys);
+  free(seen);
   return iterator;
 }
 

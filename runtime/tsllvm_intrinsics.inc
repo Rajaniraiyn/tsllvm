@@ -301,10 +301,9 @@ tsv tsllvm_rt_realm_get(const uint8_t *name, uint64_t length,
                         uint64_t allow_missing) {
   tsv global = tsllvm_rt_realm_global();
   tsstr *key = str_from_wtf8(name, length);
-  uint64_t index;
-  tsobject *holder = lookup(global, key, &index);
-  if (holder)
-    return get_own(holder, index, global);
+  tsv value = get_property_impl(global, key, global, NULL, true, NULL);
+  if (value != TSV_HOLE)
+    return value;
   if (allow_missing)
     return TSV_UNDEFINED;
   char *message = xrealloc(NULL, length + sizeof " is not defined");

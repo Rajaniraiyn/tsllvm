@@ -518,8 +518,8 @@ materialize_collection_iterator_for_close(tsiterator_record *record) {
   tscollection_entry *anchor = record->cursor.anchor;
   if (anchor)
     collection_cursor_detach(&record->cursor);
-  uint64_t slot;
-  if (!lookup(collection_iterator_prototype(source->kind), key_return(), &slot))
+  if (!may_have_property(collection_iterator_prototype(source->kind),
+                         key_return()))
     return TSV_UNDEFINED;
   return collection_make_iterator(source, record->collection_mode, anchor);
 }

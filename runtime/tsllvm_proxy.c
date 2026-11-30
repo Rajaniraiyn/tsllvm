@@ -56,7 +56,7 @@ static tsv proxy_forward(tsv target, tsproxy_operation operation,
     return set_property(target, request->receiver, request->key, request->data,
                         request->strict);
   case PROXY_DELETE:
-    return delete_property(target, request->key);
+    return delete_property_impl(target, request->key, request->strict);
   case PROXY_KEYS:
     return own_property_keys(target, request->out) ? TSV_TRUE : TSV_EXCEPTION;
   case PROXY_APPLY:
@@ -218,7 +218,8 @@ static tsv proxy_presence_result(tsv target, tsproxy_operation operation,
   if (reported == (has ? TSV_TRUE : TSV_FALSE))
     return reported;
   unsigned flags;
-  tsv found = own_descriptor(target, key, &flags, NULL);
+  requested_descriptor current;
+  tsv found = own_descriptor(target, key, &flags, &current);
   if (found != TSV_TRUE)
     return found == TSV_EXCEPTION ? found : reported;
   if (!(flags & CONFIGURABLE))
@@ -318,7 +319,8 @@ static tsv proxy_check_keys(tsv target, tskeylist reported) {
   for (uint32_t i = 0; i < actual.count; ++i) {
     tsstr *key = actual.keys[i].key;
     unsigned flags;
-    tsv found = own_descriptor(target, key, &flags, NULL);
+    requested_descriptor current;
+    tsv found = own_descriptor(target, key, &flags, &current);
     if (found == TSV_EXCEPTION) {
       free(actual.keys);
       goto done;
@@ -381,8 +383,8 @@ static tsv proxy_keys_result(tsv target, tsv result, tskeylist *out) {
   return TSV_TRUE;
 }
 
-static RT_COLD tsv proxy_dispatch(tsv proxy, tsproxy_operation operation,
-                                  tsproxy_request request) {
+static tsv proxy_dispatch_impl(tsv proxy, tsproxy_operation operation,
+                               tsproxy_request request) {
   if (operation == PROXY_DEFINE)
     *(define_result *)request.out = DEFINE_ABRUPT;
   // Snapshot both slots *before* looking up the trap. That lookup can revoke
@@ -458,8 +460,11 @@ static RT_COLD tsv proxy_dispatch(tsv proxy, tsproxy_operation operation,
                                         ? DEFINE_PROXY_REJECTED
                                         : DEFINE_ABRUPT;
     return result;
-  case PROXY_HAS:
   case PROXY_DELETE:
+    if (request.strict && !truthy(result))
+      return proxy_falsish(operation, request.key);
+    /* fall through */
+  case PROXY_HAS:
     return proxy_presence_result(target, operation, request.key, result);
   case PROXY_GET:
   case PROXY_SET:
@@ -476,6 +481,22 @@ static RT_COLD tsv proxy_dispatch(tsv proxy, tsproxy_operation operation,
                              diagnostic_value(result), ascii("')"));
   }
   abort();
+}
+
+static RT_COLD tsv proxy_dispatch(tsv proxy, tsproxy_operation operation,
+                                  tsproxy_request request) {
+  static _Thread_local unsigned depth;
+  if (depth >= 1024) {
+    if (operation == PROXY_DEFINE)
+      *(define_result *)request.out = DEFINE_ABRUPT;
+    static const char message[] = "Maximum call stack size exceeded";
+    tsllvm_rt_throw_error("RangeError", 10, message, sizeof message - 1);
+    return TSV_EXCEPTION;
+  }
+  ++depth;
+  tsv result = proxy_dispatch_impl(proxy, operation, request);
+  --depth;
+  return result;
 }
 
 static tsv proxy_invoke(tsv self, tsv receiver, const tsv *args, uint64_t count,
