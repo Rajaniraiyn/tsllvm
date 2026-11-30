@@ -125,7 +125,7 @@ public:
 
 private:
   ValueFacts loadFacts(dyn::LoadOp load) {
-    const auto *slot = slots.lookup(load.getRef());
+    const auto *slot = slots.storage(load.getRef());
     if (!slot)
       return ValueFacts::unknown();
 
@@ -151,6 +151,21 @@ private:
     constexpr unsigned ordinary = ValueFacts::Ordinary;
     if (auto load = dyn_cast<dyn::LoadOp>(op))
       return loadFacts(load);
+    if (auto capture = dyn_cast<dyn::CaptureOp>(op)) {
+      const auto *field = slots.getFields().lookup(capture);
+      if (!field || field->inputs.empty())
+        return ValueFacts::unknown();
+      ValueFacts result;
+      for (OpOperand *input : field->inputs) {
+        if (!isa<dyn::ValueType>(input->get().getType()))
+          return ValueFacts::unknown();
+        result = ValueFacts::join(
+            result,
+            getLatticeElementFor(getProgramPointAfter(capture), input->get())
+                ->getValue());
+      }
+      return result;
+    }
     if (auto number = dyn_cast<dyn::NumberOp>(op)) {
       if (auto value = exactInt32(number.getValueAttr().getValueAsDouble()))
         return {ordinary, Kind::Number, {{*value, *value}}};
@@ -214,8 +229,9 @@ private:
 // Snapshot operand proofs before rewriting. Later consumers query the fact
 // at the original use, even if its operand has since been reboxed.
 struct LoweringFacts {
-  LogicalResult analyze(ModuleOp module) {
-    BindingSlots slots(module);
+  LogicalResult analyze(ModuleOp module, const BindingSlots &slots) {
+    values.clear();
+    operands.clear();
     DataFlowSolver solver(DataFlowConfig().setInterprocedural(false));
     solver.load<dataflow::DeadCodeAnalysis>();
     solver.load<dataflow::SparseConstantPropagation>();

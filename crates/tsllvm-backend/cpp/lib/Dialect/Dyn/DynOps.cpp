@@ -250,6 +250,8 @@ LogicalResult CaptureOp::verify() {
   if (index < 0)
     return emitOpError("capture index must be nonnegative");
   if (auto closure = getFunction().getDefiningOp<ClosureOp>()) {
+    if (getEnvironmentAttr() && getEnvironmentAttr() != closure.getEntryAttr())
+      return emitOpError("environment must match the closure entry");
     if (static_cast<uint64_t>(index) >= closure.getCaptures().size())
       return emitOpError("capture index is outside the closure environment");
     if (getResult().getType() != closure.getCaptures()[index].getType())

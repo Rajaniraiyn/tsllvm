@@ -342,7 +342,7 @@ impl Module<'_, '_> {
 
         for (i, &sym) in info.captures.iter().enumerate() {
             let ty = self.capture_type(sym);
-            let capture = g.op(format!("dyn.capture %self, {i} : {ty}"));
+            let capture = g.op(g.capture_op(i, ty));
             g.locals.insert(sym, capture);
         }
         if info.captures_this() {
@@ -352,18 +352,18 @@ impl Module<'_, '_> {
             } else {
                 ("%receiver", "!dyn.value")
             };
-            g.line(format!("{variable} = dyn.capture %self, {i} : {ty}"));
+            g.line(format!("{variable} = {}", g.capture_op(i, ty)));
         }
         if commonjs && idx != 0 {
             let i = info.captures.len() + usize::from(info.captures_this());
-            g.line(format!("%wrapper = dyn.capture %self, {i} : !dyn.value"));
+            g.line(format!("%wrapper = {}", g.capture_op(i, "!dyn.value")));
         }
         if idx == 0 && !commonjs && self.linked.is_some() && info.uses_this {
             g.line("%receiver = dyn.undefined".into());
         }
         if info.captures_arguments() {
             let i = info.captures.len() + usize::from(info.captures_this()) + usize::from(commonjs);
-            g.arguments = Some(g.op(format!("dyn.capture %self, {i} : !dyn.ref")));
+            g.arguments = Some(g.op(g.capture_op(i, "!dyn.ref")));
         }
         if let Some(sym) = info.self_name {
             g.locals.insert(sym, "%self".into());
@@ -742,10 +742,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return self.read_eval_global(&name, false);
         }
         let slot = self.slot(sym);
-        let by_value = self.m.bindings[&sym]
-            .owner()
-            .is_some_and(|owner| owner != self.idx && !self.m.closures.cells.contains(&sym));
-        let value = if by_value || matches!(self.m.bindings[&sym], Binding::SelfName { .. }) {
+        let value = if matches!(self.m.bindings[&sym], Binding::SelfName { .. }) {
             slot
         } else {
             self.op(format!("dyn.load {slot}"))

@@ -48,9 +48,12 @@ namespace {
 
 std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 
+#include "ClosureFields.inc"
+
 #include "BindingSlots.inc"
 #include "SlotFacts.inc"
 
+#include "CaptureCopies.inc"
 #include "Int32Loops.inc"
 #include "ScalarBindings.inc"
 
@@ -503,7 +506,10 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
-      if (failed(rt.bindingFacts.analyze(module))) {
+      BindingSlots slots(module);
+      if (failed(rt.bindingFacts.analyze(module, slots)) ||
+          (CaptureCopies(module, slots, rt.bindingFacts).rewrite() &&
+           failed(rt.bindingFacts.analyze(module, BindingSlots(module))))) {
         signalPassFailure();
         return;
       }
