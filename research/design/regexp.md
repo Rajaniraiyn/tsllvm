@@ -8,6 +8,13 @@ branches to the saved continuation. Character classes are constant sorted
 intervals compiled from the pattern. The matcher never parses the source or
 fetches instructions from a pattern at runtime.
 
+The Rust `tsllvm-regexp` crate owns parsing, character-set construction
+and the typed matcher graph. A matcher block contains local helper results,
+unsigned comparisons and counter operations, followed by a native control
+transfer. The compiler renders the graph as MLIR for both literal matchers
+and the current ORC backend. A standalone backend can consume the same
+graph directly.
+
 The continuation order, Unicode domains and capture initialization follow
 [ECMA-262 RegExp pattern semantics](https://tc39.es/ecma262/multipage/text-processing.html#sec-pattern-semantics).
 Optional zero-width iterations backtrack when they make no progress.

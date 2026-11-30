@@ -25,3 +25,14 @@ func.func @require_compiler() {
 // COMPUTED-DAG: dyn.object.get
 // COMPUTED-DAG: dyn.invoke {{.*}}[method]"
 // COMPUTED-DAG: dyn.construct
+
+// RUN: %tsllvm emit-mlir %e2e/regexp/regexp-shared-matcher.js | FileCheck %s --check-prefix=SHARED
+// SHARED: dyn.regexp.new @tsjs.regexp.0
+// SHARED: dyn.regexp.require
+// SHARED: dyn.construct
+// SHARED-LABEL: func.func private @tsjs.regexp.0
+// SHARED-DAG: dyn.regexp.step "truncate"
+// SHARED-DAG: dyn.regexp.step "reference"
+// SHARED-DAG: arith.cmpi ult
+// SHARED: dyn.regexp.step "pop"
+// SHARED-NEXT: cf.switch

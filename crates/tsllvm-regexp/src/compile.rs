@@ -1,10 +1,11 @@
 //! Shared parsing and native matcher construction for RegExp constructor input.
 use super::*;
 use oxc_allocator::Allocator;
+use oxc_regular_expression::ast::Pattern;
 use oxc_regular_expression::{ConstructorParser, Options};
 
-pub(super) struct CompiledMatcher {
-    pub function: String,
+pub struct CompiledMatcher {
+    pub graph: ir::Graph,
     pub registers: usize,
     pub captures: usize,
     pub states: usize,
@@ -12,7 +13,7 @@ pub(super) struct CompiledMatcher {
 }
 
 impl CompiledMatcher {
-    pub fn from_pattern(pattern: &Pattern<'_>, flags: RegExpFlags, name: &str) -> Result<Self> {
+    pub fn from_pattern(pattern: &Pattern<'_>, flags: RegExpFlags) -> Result<Self> {
         let captures = matcher::Captures::collect(&pattern.body);
         let names = captures
             .names
@@ -20,10 +21,9 @@ impl CompiledMatcher {
             .flat_map(|name| name.unwrap_or("").bytes().chain([0]))
             .collect();
         let count = captures.names.len();
-        let (function, registers, states) =
-            matcher::Matcher::compile(pattern, flags, name, captures)?;
+        let (graph, registers, states) = matcher::Matcher::compile(pattern, flags, captures)?;
         Ok(Self {
-            function,
+            graph,
             registers,
             captures: count,
             states,
@@ -32,15 +32,14 @@ impl CompiledMatcher {
     }
 }
 
-pub(super) enum ConstructorError {
+pub enum ConstructorError {
     Syntax(Vec<u16>),
-    Unsupported(CompileError),
+    Unsupported(PatternError),
 }
 
-pub(super) fn compile_constructor(
+pub fn compile_constructor(
     source: &[u16],
     flag_text: &[u16],
-    name: &str,
 ) -> std::result::Result<(RegExpFlags, CompiledMatcher), ConstructorError> {
     let Some(flags) = parse_flags(flag_text) else {
         return Err(ConstructorError::Syntax(
@@ -52,13 +51,12 @@ pub(super) fn compile_constructor(
         ));
     };
 
-    compile_pattern(source, flags, name).map(|matcher| (flags, matcher))
+    compile_pattern(source, flags).map(|matcher| (flags, matcher))
 }
 
-pub(super) fn compile_pattern(
+pub fn compile_pattern(
     source: &[u16],
     flags: RegExpFlags,
-    name: &str,
 ) -> std::result::Result<CompiledMatcher, ConstructorError> {
     let pattern_text = quote_units(source);
     let flag_units: Vec<_> = canonical_flags(flags).collect();
@@ -74,7 +72,7 @@ pub(super) fn compile_pattern(
     .map_err(|error| {
         let diagnostic = error.to_string();
         let Some(reason) = syntax_error_reason(&diagnostic, source) else {
-            return ConstructorError::Unsupported(CompileError {
+            return ConstructorError::Unsupported(PatternError {
                 span: Span::default(),
                 message: format!(
                     "not supported yet: RegExp constructor pattern syntax error ({diagnostic})"
@@ -92,7 +90,7 @@ pub(super) fn compile_pattern(
                 .collect(),
         )
     })?;
-    CompiledMatcher::from_pattern(&pattern, flags, name).map_err(ConstructorError::Unsupported)
+    CompiledMatcher::from_pattern(&pattern, flags).map_err(ConstructorError::Unsupported)
 }
 
 const FLAGS: [(u8, RegExpFlags); 8] = [
@@ -135,7 +133,7 @@ fn quote_units(units: &[u16]) -> String {
     source
 }
 
-pub(super) fn wtf8(units: &[u16]) -> Vec<u8> {
+pub fn wtf8(units: &[u16]) -> Vec<u8> {
     let mut result = Vec::new();
     for cp in char::decode_utf16(units.iter().copied()) {
         match cp {

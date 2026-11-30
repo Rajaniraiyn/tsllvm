@@ -1,0 +1,18 @@
+[package]
+name = "tsllvm-regexp"
+version = "0.0.0"
+description = "Shared ECMAScript RegExp parser and matcher compiler"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+oxc_allocator.workspace = true
+oxc_ast.workspace = true
+oxc_regular_expression = "0.160.0"
+oxc_span.workspace = true
+
+[lints]
+workspace = true

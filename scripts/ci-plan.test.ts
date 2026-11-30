@@ -44,7 +44,8 @@ test("selects across a stack and applies explicit overrides", () => {
 
 test("selects focused RegExp execution only for relevant changes", () => {
   for (const path of [
-    "crates/tsllvm/src/codegen/regexp/compile.rs",
+    "crates/tsllvm/src/codegen/regexp/mlir.rs",
+    "crates/tsllvm-regexp/src/compile.rs",
     "crates/tsllvm-backend/cpp/RegExpJit.cpp",
     "runtime/tsllvm_regexp_dynamic.c",
     "tests/e2e/regexp/regexp-computed.js",

@@ -1,6 +1,9 @@
 //! Build the ordered matcher CFG. Each choice stores a continuation and the
 //! current registers. Failure restores those registers before resuming its CFG.
-use super::*;
+use super::{
+    ir::{self, Action, Exit, Graph, Instruction, Predicate, Target, Value},
+    *,
+};
 use oxc_regular_expression::ast::*;
 use std::collections::BTreeMap;
 
@@ -123,7 +126,7 @@ pub(super) struct Matcher<'a> {
     registers: usize,
     regular: bool,
     visited_states: usize,
-    blocks: Vec<String>,
+    blocks: Vec<ir::Block>,
     resumptions: Vec<usize>,
 }
 
@@ -131,9 +134,8 @@ impl<'a> Matcher<'a> {
     pub fn compile(
         pattern: &Pattern<'a>,
         flags: RegExpFlags,
-        name: &str,
         captures: Captures<'a>,
-    ) -> Result<(String, usize, usize)> {
+    ) -> Result<(Graph, usize, usize)> {
         let mut matcher = Self {
             registers: 2 + 2 * captures.names.len(),
             regular: regular(&pattern.body),
@@ -142,7 +144,7 @@ impl<'a> Matcher<'a> {
             blocks: Vec::new(),
             resumptions: Vec::new(),
         };
-        let done = matcher.block("return %yes : i32\n".into());
+        let done = matcher.block(Block::default().finish(Exit::Match));
         let entry = matcher.disjunction(
             &pattern.body,
             done,
@@ -151,28 +153,15 @@ impl<'a> Matcher<'a> {
                 backward: false,
             },
         )?;
-        let mut out = format!(
-            "func.func private @{name}(%rx: !llvm.ptr) -> i32 {{\n    %zero = arith.constant 0 : i64\n    %yes = arith.constant 1 : i32\n    %no = arith.constant 0 : i32\n    cf.br ^r{entry}\n"
-        );
-        for (id, block) in matcher.blocks.iter().enumerate() {
-            let _ = writeln!(out, "  ^r{id}:\n{block}");
-        }
-        if matcher.resumptions.is_empty() {
-            out.push_str("  ^fail:\n    return %no : i32\n");
-        } else {
-            out.push_str(
-                "  ^fail:\n    %resume = dyn.regexp.step \"pop\" %rx, %zero, %zero\n    cf.switch %resume : i64, [\n      default: ^miss",
-            );
-            for target in matcher.resumptions {
-                let _ = write!(out, ",\n      {target}: ^r{target}");
-            }
-            out.push_str("\n    ]\n  ^miss:\n    return %no : i32\n");
-        }
-        out.push_str("}\n");
-        Ok((out, matcher.registers, matcher.visited_states))
+        let graph = Graph {
+            blocks: matcher.blocks,
+            entry,
+            resumptions: matcher.resumptions,
+        };
+        Ok((graph, matcher.registers, matcher.visited_states))
     }
 
-    fn block(&mut self, body: String) -> usize {
+    fn block(&mut self, body: ir::Block) -> usize {
         let id = self.blocks.len();
         self.blocks.push(body);
         id
@@ -213,32 +202,32 @@ impl<'a> Matcher<'a> {
 
     fn choice(&mut self, preferred: usize, other: usize) -> usize {
         self.resume_at(other);
-        let mut block = Block::new(self.blocks.len());
-        block.effect("push", other as u64, 0);
+        let mut block = Block::default();
+        block.effect(Action::Push, other as u64, 0);
         let choice = self.block(block.jump(preferred));
         if self.regular {
             let state = self.visited_states;
             self.visited_states += 1;
-            let mut visit = Block::new(self.blocks.len());
-            let first = visit.step("visit", state as u64, 0);
-            self.block(visit.test(&first, choice))
+            let mut visit = Block::default();
+            let first = visit.step(Action::Visit, state as u64, 0);
+            self.block(visit.test(first, choice))
         } else {
             choice
         }
     }
 
     fn regular_quantifier(&mut self, q: &Quantifier<'a>, next: usize, mode: Mode) -> Result<usize> {
-        let loop_entry = self.block(String::new());
+        let loop_entry = self.block(ir::Block::jump(Target::Fail));
         let after = if q.max.is_none() { loop_entry } else { next };
         let atom = self.term(&q.body, after, mode)?;
         let (preferred, other) = if q.greedy { (atom, next) } else { (next, atom) };
         let choice = self.choice(preferred, other);
-        self.blocks[loop_entry] = Block::new(loop_entry).jump(choice);
+        self.blocks[loop_entry] = Block::default().jump(choice);
         Ok(if q.min == 1 { atom } else { choice })
     }
 
     fn term(&mut self, term: &Term<'a>, next: usize, mode: Mode) -> Result<usize> {
-        let mut block = Block::new(self.blocks.len());
+        let mut block = Block::default();
         let entry = match term {
             Term::CapturingGroup(group) => {
                 let slot = self.captures.by_span[&group.span.start] * 2;
@@ -250,7 +239,7 @@ impl<'a> Matcher<'a> {
                 block.save_position(end);
                 let end_block = self.block(block.jump(next));
                 let body = self.disjunction(&group.body, end_block, mode)?;
-                let mut open = Block::new(self.blocks.len());
+                let mut open = Block::default();
                 open.save_position(start);
                 self.block(open.jump(body))
             }
@@ -276,8 +265,8 @@ impl<'a> Matcher<'a> {
             Term::Quantifier(q) => self.quantifier(q, next, mode)?,
             Term::LookAroundAssertion(look) => self.lookaround(look, next, mode)?,
             Term::IndexedReference(reference) => {
-                let test = block.step("reference", u64::from(reference.index), mode.bits());
-                self.block(block.test(&test, next))
+                let test = block.step(Action::Reference, u64::from(reference.index), mode.bits());
+                self.block(block.test(test, next))
             }
             Term::NamedReference(reference) => {
                 // Duplicate names in disjoint alternatives can have at most one
@@ -285,9 +274,9 @@ impl<'a> Matcher<'a> {
                 let mut next = next;
                 for index in (0..self.captures.names.len()).rev() {
                     if self.captures.names[index] == Some(reference.name.as_str()) {
-                        let mut block = Block::new(self.blocks.len());
-                        let test = block.step("reference", (index + 1) as u64, mode.bits());
-                        next = self.block(block.test(&test, next));
+                        let mut block = Block::default();
+                        let test = block.step(Action::Reference, (index + 1) as u64, mode.bits());
+                        next = self.block(block.test(test, next));
                     }
                 }
                 next
@@ -296,8 +285,8 @@ impl<'a> Matcher<'a> {
                 if assertion.kind as u64 > 3 {
                     return unsupported(assertion.span, "RegExp buffer assertions");
                 }
-                let test = block.step("assert", assertion.kind as u64, mode.bits());
-                self.block(block.test(&test, next))
+                let test = block.step(Action::Assert, assertion.kind as u64, mode.bits());
+                self.block(block.test(test, next))
             }
             _ => {
                 let set = super::sets::for_term(term, mode)?;
@@ -313,17 +302,17 @@ impl<'a> Matcher<'a> {
             entry = Some(next);
         }
         if !set.ranges.is_empty() {
-            let mut block = Block::new(self.blocks.len());
-            let matched = block.character(&set.ranges, mode);
+            let mut block = Block::default();
+            let matched = block.value(Instruction::Character(set.ranges, mode.bits()));
             if let Some(other) = entry {
                 self.resume_at(other);
                 // The empty alternative must restore the original index.
-                let mut choice = Block::new(self.blocks.len() + 1);
-                choice.effect("push", other as u64, 0);
-                let consume = self.block(block.test(&matched, next));
+                let mut choice = Block::default();
+                choice.effect(Action::Push, other as u64, 0);
+                let consume = self.block(block.test(matched, next));
                 entry = Some(self.block(choice.jump(consume)));
             } else {
-                entry = Some(self.block(block.test(&matched, next)));
+                entry = Some(self.block(block.test(matched, next)));
             }
         }
         if !set.strings.is_empty() {
@@ -341,7 +330,7 @@ impl<'a> Matcher<'a> {
                 None => words,
             });
         }
-        entry.unwrap_or_else(|| self.block("    cf.br ^fail\n".into()))
+        entry.unwrap_or_else(|| self.block(ir::Block::jump(Target::Fail)))
     }
 
     fn trie(&mut self, trie: Trie, next: usize, mode: Mode) -> usize {
@@ -351,16 +340,11 @@ impl<'a> Matcher<'a> {
         let children: Vec<_> = trie
             .children
             .into_iter()
-            .map(|(point, child)| (point, self.trie(child, next, mode)))
+            .map(|(point, child)| (u64::from(point), self.trie(child, next, mode)))
             .collect();
-        let mut block = Block::new(self.blocks.len());
-        let cp = block.step("read", mode.bits(), 0);
-        let _ = write!(block.text, "    cf.switch {cp} : i64, [default: ^fail");
-        for (point, target) in children {
-            let _ = write!(block.text, ", {point}: ^r{target}");
-        }
-        block.text.push_str("]\n");
-        let entry = self.block(block.text);
+        let mut block = Block::default();
+        let cp = block.step(Action::Read, mode.bits(), 0);
+        let entry = self.block(block.finish(Exit::Switch(cp, children)));
         if trie.terminal {
             self.choice(entry, next)
         } else {
@@ -379,11 +363,11 @@ impl<'a> Matcher<'a> {
         let negative = matches!(look.kind, NegativeLookahead | NegativeLookbehind);
         let position = self.register();
         let depth = self.register();
-        let mut finish = Block::new(self.blocks.len());
+        let mut finish = Block::default();
         let saved_depth = finish.load(depth);
-        finish.dynamic("truncate", &saved_depth, "%zero");
+        finish.dynamic(Action::Truncate, saved_depth, Value::Constant(0));
         let saved_position = finish.load(position);
-        finish.store(0, &saved_position);
+        finish.store(0, saved_position);
         let finish = self.block(if negative {
             finish.fail()
         } else {
@@ -393,14 +377,14 @@ impl<'a> Matcher<'a> {
         let target = if negative {
             next
         } else {
-            self.block("    cf.br ^fail\n".into())
+            self.block(ir::Block::jump(Target::Fail))
         };
         self.resume_at(target);
-        let mut begin = Block::new(self.blocks.len());
+        let mut begin = Block::default();
         begin.save_position(position);
-        let size = begin.step("depth", 0, 0);
-        begin.store(depth, &size);
-        begin.effect("push", target as u64, 0);
+        let size = begin.step(Action::Depth, 0, 0);
+        begin.store(depth, size);
+        begin.effect(Action::Push, target as u64, 0);
         Ok(self.block(begin.jump(body)))
     }
 
@@ -408,28 +392,31 @@ impl<'a> Matcher<'a> {
         let counter = self.register();
         let position = self.register();
 
-        let repeat = self.block(String::new());
-        let mut advance = Block::new(self.blocks.len());
+        let repeat = self.block(ir::Block::jump(Target::Fail));
+        let mut advance = Block::default();
         let count = advance.load(counter);
-        let min = advance.constant(q.min);
-        let required = advance.compare("ult", &count, &min);
+        let min = Value::Constant(q.min);
+        let required = advance.value(Instruction::Compare(Predicate::Less, count, min));
         let old = advance.load(position);
         let new = advance.load(0);
-        let progress = advance.compare("ne", &old, &new);
-        let can_continue = advance.value(format!("arith.ori {required}, {progress} : i1"));
-        let one = advance.constant(1);
-        let incremented = advance.value(format!("arith.addi {count}, {one} : i64"));
-        advance.store(counter, &incremented);
-        let advance = self.block(advance.branch(&can_continue, &format!("^r{repeat}"), "^fail"));
+        let progress = advance.value(Instruction::Compare(Predicate::NotEqual, old, new));
+        let can_continue = advance.value(Instruction::Or(required, progress));
+        let incremented = advance.value(Instruction::Add(count, Value::Constant(1)));
+        advance.store(counter, incremented);
+        let advance = self.block(advance.finish(Exit::Branch(
+            can_continue,
+            Target::Block(repeat),
+            Target::Fail,
+        )));
         let atom = self.term(&q.body, advance, mode)?;
 
         let mut inner_captures = Vec::new();
         visit_term_groups(&q.body, &mut |group| {
             inner_captures.push(self.captures.by_span[&group.span.start]);
         });
-        let mut attempt = Block::new(self.blocks.len());
+        let mut attempt = Block::default();
         if let (Some(first), Some(last)) = (inner_captures.first(), inner_captures.last()) {
-            attempt.effect("clear", (first * 2) as u64, (last * 2 + 2) as u64);
+            attempt.effect(Action::Clear, (first * 2) as u64, (last * 2 + 2) as u64);
         }
         attempt.save_position(position);
         let attempt = self.block(attempt.jump(atom));
@@ -440,122 +427,97 @@ impl<'a> Matcher<'a> {
             (next, attempt)
         };
         self.resume_at(other);
-        let mut choice = Block::new(self.blocks.len());
-        choice.effect("push", other as u64, 0);
+        let mut choice = Block::default();
+        choice.effect(Action::Push, other as u64, 0);
         let choice = self.block(choice.jump(preferred));
 
-        let mut decide = Block::new(self.blocks.len());
+        let mut decide = Block::default();
         let count = decide.load(counter);
-        let min = decide.constant(q.min);
-        let needs_more = decide.compare("ult", &count, &min);
-        let decide =
-            self.block(decide.branch(&needs_more, &format!("^r{attempt}"), &format!("^r{choice}")));
-        let mut check = Block::new(repeat);
+        let min = Value::Constant(q.min);
+        let needs_more = decide.value(Instruction::Compare(Predicate::Less, count, min));
+        let decide = self.block(decide.finish(Exit::Branch(
+            needs_more,
+            Target::Block(attempt),
+            Target::Block(choice),
+        )));
+        let mut check = Block::default();
         self.blocks[repeat] = if let Some(max) = q.max {
             let count = check.load(counter);
-            let max = check.constant(max);
-            let at_limit = check.compare("uge", &count, &max);
-            check.branch(&at_limit, &format!("^r{next}"), &format!("^r{decide}"))
+            let max = Value::Constant(max);
+            let at_limit = check.value(Instruction::Compare(Predicate::AtLeast, count, max));
+            check.finish(Exit::Branch(
+                at_limit,
+                Target::Block(next),
+                Target::Block(decide),
+            ))
         } else {
             check.jump(decide)
         };
 
-        let mut entry = Block::new(self.blocks.len());
-        entry.store(counter, "%zero");
+        let mut entry = Block::default();
+        entry.store(counter, Value::Constant(0));
         Ok(self.block(entry.jump(repeat)))
     }
 }
 
+#[derive(Default)]
 struct Block {
-    id: usize,
-    count: usize,
-    text: String,
+    instructions: Vec<Instruction>,
 }
 
 impl Block {
-    fn new(id: usize) -> Self {
-        Self {
-            id,
-            count: 0,
-            text: String::new(),
-        }
-    }
-
-    fn value(&mut self, op: String) -> String {
-        let result = format!("%r{}_{}", self.id, self.count);
-        self.count += 1;
-        let _ = writeln!(self.text, "    {result} = {op}");
+    fn value(&mut self, op: Instruction) -> Value {
+        let result = Value::Local(self.instructions.len());
+        self.instructions.push(op);
         result
     }
 
-    fn constant(&mut self, value: u64) -> String {
-        if value == 0 {
-            return "%zero".into();
-        }
-        self.value(format!("arith.constant {} : i64", value as i64))
+    fn dynamic(&mut self, op: Action, a: Value, b: Value) -> Value {
+        self.value(Instruction::Step(op, a, b))
     }
 
-    fn dynamic(&mut self, op: &str, a: &str, b: &str) -> String {
-        self.value(format!("dyn.regexp.step \"{op}\" %rx, {a}, {b}"))
+    fn step(&mut self, op: Action, a: u64, b: u64) -> Value {
+        self.dynamic(op, Value::Constant(a), Value::Constant(b))
     }
 
-    fn step(&mut self, op: &str, a: u64, b: u64) -> String {
-        let a = self.constant(a);
-        let b = self.constant(b);
-        self.dynamic(op, &a, &b)
-    }
-
-    fn effect(&mut self, op: &str, a: u64, b: u64) {
+    fn effect(&mut self, op: Action, a: u64, b: u64) {
         self.step(op, a, b);
     }
 
-    fn load(&mut self, register: usize) -> String {
-        self.step("get", register as u64, 0)
+    fn load(&mut self, register: usize) -> Value {
+        self.step(Action::Get, register as u64, 0)
     }
 
-    fn store(&mut self, register: usize, value: &str) {
-        let register = self.constant(register as u64);
-        self.dynamic("set", &register, value);
+    fn store(&mut self, register: usize, value: Value) {
+        self.dynamic(Action::Set, Value::Constant(register as u64), value);
     }
 
     fn save_position(&mut self, register: usize) {
         let position = self.load(0);
-        self.store(register, &position);
+        self.store(register, position);
     }
 
-    fn character(&mut self, ranges: &[(u32, u32)], mode: Mode) -> String {
-        let data: Vec<_> = ranges
-            .iter()
-            .flat_map(|(lo, hi)| lo.to_le_bytes().into_iter().chain(hi.to_le_bytes()))
-            .collect();
-        self.value(format!(
-            "dyn.regexp.character %rx, {}, {}",
-            mlir_str(&data),
-            mode.bits()
-        ))
+    fn test(mut self, value: Value, yes: usize) -> ir::Block {
+        let cond = self.value(Instruction::Compare(
+            Predicate::NotEqual,
+            value,
+            Value::Constant(0),
+        ));
+        self.finish(Exit::Branch(cond, Target::Block(yes), Target::Fail))
     }
 
-    fn compare(&mut self, predicate: &str, a: &str, b: &str) -> String {
-        self.value(format!("arith.cmpi {predicate}, {a}, {b} : i64"))
+    fn jump(self, next: usize) -> ir::Block {
+        self.finish(Exit::Jump(Target::Block(next)))
     }
 
-    fn test(mut self, value: &str, yes: usize) -> String {
-        let cond = self.compare("ne", value, "%zero");
-        self.branch(&cond, &format!("^r{yes}"), "^fail")
+    fn fail(self) -> ir::Block {
+        self.finish(Exit::Jump(Target::Fail))
     }
 
-    fn branch(mut self, cond: &str, yes: &str, no: &str) -> String {
-        let _ = writeln!(self.text, "    cf.cond_br {cond}, {yes}, {no}");
-        self.text
-    }
-
-    fn jump(mut self, next: usize) -> String {
-        let _ = writeln!(self.text, "    cf.br ^r{next}");
-        self.text
-    }
-
-    fn fail(mut self) -> String {
-        self.text.push_str("    cf.br ^fail\n");
-        self.text
+    fn finish(self, exit: Exit) -> ir::Block {
+        ir::Block {
+            instructions: self.instructions,
+            exit,
+        }
     }
 }

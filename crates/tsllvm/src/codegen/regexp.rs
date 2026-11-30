@@ -1,15 +1,11 @@
 //! Ahead-of-time compilation of ECMAScript RegExp patterns.
-use oxc_regular_expression::ast::Pattern;
-
 use super::*;
 
-mod compile;
-mod matcher;
+mod mlir;
 #[cfg(all(feature = "backend", target_os = "linux"))]
 mod orc;
-mod sets;
 
-use compile::{CompiledMatcher, ConstructorError, compile_constructor, wtf8};
+use tsllvm_regexp::{CompiledMatcher, ConstructorError, compile_constructor, wtf8};
 
 #[derive(Default)]
 pub(super) struct Regexps {
@@ -41,7 +37,11 @@ impl FnGen<'_, '_, '_> {
             })?;
         let name = self.flow.regexps.next_name();
         let flags = literal.regex.flags;
-        let matcher = CompiledMatcher::from_pattern(pattern, flags, &name)?;
+        let matcher =
+            CompiledMatcher::from_pattern(pattern, flags).map_err(|error| CompileError {
+                span: error.span,
+                message: error.message,
+            })?;
         Ok(self.emit_regexp(
             &name,
             matcher,
@@ -58,13 +58,13 @@ impl FnGen<'_, '_, '_> {
         flags: RegExpFlags,
     ) -> String {
         let CompiledMatcher {
-            function,
+            graph,
             registers,
             captures,
             states,
             names,
         } = matcher;
-        self.flow.regexps.functions.push(function);
+        self.flow.regexps.functions.push(mlir::render(graph, name));
         let source = mlir_str(source);
         let names = mlir_str(&names);
         let value = self.op(format!(
@@ -204,13 +204,16 @@ impl FnGen<'_, '_, '_> {
         let source = source.as_deref().unwrap_or_default();
         let flags = flags.as_deref().unwrap_or_default();
         let name = self.flow.regexps.next_name();
-        match compile_constructor(source, flags, &name) {
+        match compile_constructor(source, flags) {
             Ok((flags, matcher)) => Ok(self.emit_regexp(&name, matcher, &wtf8(source), flags)),
             Err(ConstructorError::Syntax(message)) => {
                 self.throw_error_wtf8("SyntaxError", &wtf8(&message));
                 Ok(self.undefined())
             }
-            Err(ConstructorError::Unsupported(error)) => Err(CompileError { span, ..error }),
+            Err(ConstructorError::Unsupported(error)) => Err(CompileError {
+                span,
+                message: error.message,
+            }),
         }
     }
 
