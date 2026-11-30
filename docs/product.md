@@ -199,9 +199,9 @@ tsllvm build example.mjs --ffi-link ./libinterop.so -L . -l dylib=interop -Xlink
 | Literal path selected by `--ffi-link` with `-l static=…` | a direct C ABI call resolved against the archive |
 | Literal path selected by `--ffi-link` with `-l dylib=…` | a direct C ABI call resolved by the platform's dynamic linker |
 | Other paths including runtime strings and `null` | `dlopen` and `dlsym` when JavaScript resolves the library and symbols, then typed calls through the returned pointers |
-| Signatures computed at runtime | a generic call path. This is like `eval` in that it's compiled when it can be resolved, otherwise it's a clear error until a generic thunk exists |
+| Signatures computed at runtime | a compile-time unsupported-signature diagnostic for direct calls |
 | `function` arguments (callbacks) | a generated C-ABI trampoline that enters the compiled JS closure |
-| Memory helpers (`getInt32`, `setFloat64`, `toBuffer`, …) | plain loads, stores and views |
+| Memory helpers (`getInt32`, `setFloat64`, `toArrayBuffer`, …) | native reads, writes, copies and borrowed views |
 
 Linked library objects expose addresses for the symbols in the literal
 definitions. Each symbol must resolve unambiguously in the native link.

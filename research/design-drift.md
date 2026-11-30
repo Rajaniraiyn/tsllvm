@@ -55,11 +55,13 @@ the conformance and performance results.
 
 ## Mistakes to fix
 
-- String `match`, `search` and `matchAll` can reach an unsupported matcher
-  through an accepted build and throw a TypeError for a valid string
-  pattern. Compile finite matcher alternatives through the existing RegExp
-  lowering and diagnose unresolved native fallback paths at build time.
-  Keep symbol-protocol overrides and coercion order. [#143](https://github.com/Rajaniraiyn/tsllvm/issues/143)
+- Dynamic String `match`, `search` and `matchAll` use the native matcher
+  compiler on Linux when the shared library is available. Static and
+  foreign targets still need build-time diagnostics for computed calls
+  that can require a runtime matcher. Use reachability for that check and
+  to omit the compiler search path from unrelated Linux executables.
+  [#143](https://github.com/Rajaniraiyn/tsllvm/issues/143),
+  [#178](https://github.com/Rajaniraiyn/tsllvm/pull/178)
 - An opaque call to the original eval or Function-family constructor can
   reach a runtime EvalError that represents a compiler limitation. Extend
   the existing target and source proofs through finite uses and reject
@@ -132,10 +134,3 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   [#150](https://github.com/Rajaniraiyn/tsllvm/pull/150)
   [borrowed backing review](https://github.com/Rajaniraiyn/tsllvm/pull/177#issuecomment-7283323197),
   [callback roots review](https://github.com/Rajaniraiyn/tsllvm/pull/196#issuecomment-7283324805)
-- The RegExp stack reuses its native matcher compiler for direct and indirect
-  constructors and String protocols. The lazy loader also adds a RegExp
-  compiler search path to unrelated Linux executables. The review proposes
-  using the same reachability contract for both link modes and for deciding
-  when to omit the loader path.
-  [#171](https://github.com/Rajaniraiyn/tsllvm/pull/171),
-  [#178 review](https://github.com/Rajaniraiyn/tsllvm/pull/178#issuecomment-7283113053)
