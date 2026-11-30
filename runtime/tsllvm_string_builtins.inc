@@ -2,11 +2,6 @@
 
 #define MAX_STRING_LENGTH ((1u << 29) - 24)
 
-static tsv string_range_error(const char *message) {
-  tsllvm_rt_throw_error("RangeError", 10, message, strlen(message));
-  return TSV_EXCEPTION;
-}
-
 static tsstr *string_receiver(tsv self, tsv receiver) {
   if (nullish(receiver)) {
     tsstr *method = as_str(as_function(self)->name);
@@ -227,11 +222,11 @@ static tsv string_repeat(tsv self, tsv receiver, const tsv *args, uint64_t n,
     int len = num_format(count, number);
     char message[80];
     snprintf(message, sizeof message, "Invalid count value: %.*s", len, number);
-    return string_range_error(message);
+    return range_error(message);
   }
   double length = count * str->len;
   if (length > MAX_STRING_LENGTH)
-    return string_range_error("Invalid string length");
+    return range_error("Invalid string length");
   if (!length)
     return from_str(empty_string());
   tsstr *out = str_alloc((uint32_t)length);
@@ -255,7 +250,7 @@ static tsv string_pad(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (!padding->len)
     return from_str(str);
   if (length > MAX_STRING_LENGTH)
-    return string_range_error("Invalid string length");
+    return range_error("Invalid string length");
   tsstr *out = str_alloc((uint32_t)length);
   uint32_t missing = out->len - str->len;
   memcpy(out->units + (start ? missing : 0), str->units,
@@ -401,7 +396,7 @@ static tsv string_case(tsv self, tsv receiver, bool upper) {
     return TSV_EXCEPTION;
   uint64_t length = map_string_case(str, NULL, upper);
   if (length > MAX_STRING_LENGTH)
-    return string_range_error("Invalid string length");
+    return range_error("Invalid string length");
   tsstr *out = str_alloc((uint32_t)length);
   map_string_case(str, out, upper);
   return from_str(out);

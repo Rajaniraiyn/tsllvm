@@ -17,25 +17,13 @@ static const char *typed_array_name(tsview *view) {
   return binary_elements[view->type].name;
 }
 
-static tsv binary_type_error(const char *message) {
-  type_error(message);
-  return TSV_EXCEPTION;
-}
-
-static tsv binary_range_error(const char *message) {
-  tsllvm_rt_throw_error("RangeError", 10, message, strlen(message));
-  return TSV_EXCEPTION;
-}
-
-static tsv binary_range_value(const char *prefix, tsv value,
-                              const char *suffix) {
+static RT_COLD tsv binary_range_value(const char *prefix, tsv value,
+                                      const char *suffix) {
   tsstr *message = str_concat(ascii(prefix), diagnostic_value(value));
   if (message && suffix)
     message = str_concat(message, ascii(suffix));
-  if (message) {
-    tsllvm_rt_error_constructor(RANGE_ERROR);
-    tsllvm_rt_raise(make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED));
-  }
+  if (message)
+    throw_boxed_error(RANGE_ERROR, from_str(message));
   return TSV_EXCEPTION;
 }
 
@@ -51,7 +39,7 @@ static bool binary_index(tsv value, uint64_t *index, const char *error) {
     return false;
   n = binary_integer(n);
   if (!binary_index_valid(n)) {
-    binary_range_error(error);
+    range_error(error);
     return false;
   }
   *index = (uint64_t)n;
@@ -404,7 +392,7 @@ static tsv binary_new_buffer(tsv proto, uint64_t length, uint64_t maximum,
   // Reserve only the current logical size. Any newly exposed bytes are zeroed.
   uint8_t *bytes = calloc(length ? length : 1, 1);
   if (!bytes)
-    return binary_range_error("Array buffer allocation failed");
+    return range_error("Array buffer allocation failed");
   return binary_wrap_buffer(proto, bytes, length, maximum, shared, variable,
                             false);
 }
@@ -430,7 +418,7 @@ static tsv binary_new_view(tsv proto, tsheapkind kind, tsv buffer,
 
 #define REQUIRE_NEW(name)                                                      \
   BINARY_NATIVE(call_##name) {                                                 \
-    return binary_type_error("Constructor " #name " requires 'new'");          \
+    return type_error("Constructor " #name " requires 'new'");                 \
   }
 
 REQUIRE_NEW(ArrayBuffer)
@@ -452,7 +440,7 @@ static tsv buffer_construct_common(const tsv *args, uint64_t n, tsv new_target,
       !binary_index(max, &maximum, "Invalid array buffer max length"))
     return TSV_EXCEPTION;
   if (length > maximum)
-    return binary_range_error("Invalid array buffer max length");
+    return range_error("Invalid array buffer max length");
   tsv proto = shared ? CONSTRUCTOR_PROTOTYPE(new_target, shared_buffer_proto)
                      : CONSTRUCTOR_PROTOTYPE(new_target, array_buffer_proto);
   return proto == TSV_EXCEPTION
@@ -471,7 +459,7 @@ BINARY_NATIVE(shared_buffer_construct) {
 BINARY_NATIVE(data_view_construct) {
   tsv buffer_value = array_argument(args, n, 0);
   if (!binary_brand(buffer_value, TSV_HEAP_BUFFER))
-    return binary_type_error(
+    return type_error(
         "First argument to DataView constructor must be an ArrayBuffer");
   tsbuffer *buffer = (tsbuffer *)as_object(buffer_value);
   double start;
@@ -484,7 +472,7 @@ BINARY_NATIVE(data_view_construct) {
   if (!binary_index_valid(start))
     return binary_range_value("Start offset ", from_d(start), offset_suffix);
   if (buffer->detached)
-    return binary_type_error(detached);
+    return type_error(detached);
   uint64_t offset = (uint64_t)start;
   uint64_t initial_length = buffer->length;
   if (offset > initial_length)
@@ -504,7 +492,7 @@ BINARY_NATIVE(data_view_construct) {
   if (proto == TSV_EXCEPTION)
     return proto;
   if (buffer->detached)
-    return binary_type_error(detached);
+    return type_error(detached);
   if (offset > buffer->length)
     return binary_range_value("Start offset ", from_d(start), offset_suffix);
   if (length != UINT64_MAX && length > buffer->length - offset)
@@ -518,7 +506,7 @@ static tsv typed_array_allocate(tsv proto, tselement_type type,
                                 uint64_t count) {
   uint64_t size = binary_element_size(type);
   if (count > MAX_SAFE_LENGTH / size)
-    return binary_range_error("Invalid typed array length");
+    return range_error("Invalid typed array length");
   uint64_t length = count * size;
   tsv buffer =
       binary_new_buffer(array_buffer_proto, length, length, false, false);
@@ -544,7 +532,7 @@ static tsv typed_array_over_buffer(tsv proto, tselement_type type, tsv value,
     char message[112];
     snprintf(message, sizeof message,
              "start offset of %s should be a multiple of %u", name, size);
-    return binary_range_error(message);
+    return range_error(message);
   }
   uint64_t count = 0;
   if (length_arg != TSV_UNDEFINED) {
@@ -558,8 +546,7 @@ static tsv typed_array_over_buffer(tsv proto, tselement_type type, tsv value,
     count = (uint64_t)length;
   }
   if (buffer->detached) {
-    return binary_type_error(
-        "Cannot perform Construct on a detached ArrayBuffer");
+    return type_error("Cannot perform Construct on a detached ArrayBuffer");
   }
   if (offset > buffer->length)
     return binary_range_value("Start offset ", offset_arg, offset_suffix);
@@ -577,7 +564,7 @@ static tsv typed_array_over_buffer(tsv proto, tselement_type type, tsv value,
       char message[112];
       snprintf(message, sizeof message,
                "byte length of %s should be a multiple of %u", name, size);
-      return binary_range_error(message);
+      return range_error(message);
     }
     length = available;
   }
@@ -625,7 +612,7 @@ static tsv typed_array_from_object(tsv proto, tselement_type type, tsv source) {
     return TSV_EXCEPTION;
   if (!nullish(method)) {
     if (!is_function(method))
-      return binary_type_error("Found non-callable @@iterator");
+      return type_error("Found non-callable @@iterator");
     source = binary_collect(source, method);
     if (source == TSV_EXCEPTION)
       return source;
@@ -716,7 +703,7 @@ static bool binary_resize(tsbuffer *buffer, uint64_t length) {
     return true;
   uint8_t *bytes = realloc(buffer->bytes, length ? length : 1);
   if (!bytes) {
-    binary_range_error("Array buffer allocation failed");
+    range_error("Array buffer allocation failed");
     return false;
   }
   if (length > buffer->length)
@@ -746,7 +733,7 @@ static tsv buffer_resize(tsv receiver, tsv size, bool shared) {
   if (buffer->detached)
     return buffer_detached_error(method);
   if (length > buffer->maximum || (shared && length < buffer->length))
-    return binary_range_error(message);
+    return range_error(message);
   return binary_resize(buffer, length) ? TSV_UNDEFINED : TSV_EXCEPTION;
 }
 
@@ -779,7 +766,7 @@ static tsv buffer_transfer(tsv receiver, tsv size, bool fixed) {
   bool variable = !fixed && source->variable;
   uint64_t maximum = variable ? source->maximum : length;
   if (length > maximum)
-    return binary_range_error("Invalid array buffer length");
+    return range_error("Invalid array buffer length");
   tsv result;
   if (source->external && length != source->length) {
     result =
@@ -814,7 +801,7 @@ static tsv binary_species(tsv value, tsv fallback) {
   if (ctor == TSV_EXCEPTION)
     return ctor;
   if (!is_object(ctor))
-    return binary_type_error("The .constructor property is not an object");
+    return type_error("The .constructor property is not an object");
   tsv species = get_property(ctor, well_known_species());
   if (nullish(species))
     return fallback;
@@ -822,7 +809,7 @@ static tsv binary_species(tsv value, tsv fallback) {
     return species;
   return is_constructor(species)
              ? species
-             : binary_type_error(
+             : type_error(
                    "object.constructor[Symbol.species] is not a constructor");
 }
 
@@ -861,10 +848,10 @@ static tsv buffer_slice(tsv receiver, const tsv *args, uint64_t n,
         ascii(" called on incompatible receiver "),
         ascii(shared ? "#<SharedArrayBuffer>" : "#<ArrayBuffer>"));
   if (target->length < count)
-    return binary_type_error(shared ? "Derived SharedArrayBuffer constructor "
-                                      "created a buffer which was too small"
-                                    : "Derived ArrayBuffer constructor created "
-                                      "a buffer which was too small");
+    return type_error(shared ? "Derived SharedArrayBuffer constructor "
+                               "created a buffer which was too small"
+                             : "Derived ArrayBuffer constructor created "
+                               "a buffer which was too small");
   if (source->detached)
     return buffer_detached_error(method);
   if (start < source->length && count) {
@@ -936,7 +923,7 @@ static tsv data_view_access(tsv receiver, const tsv *args, uint64_t n,
     return view_invalid_error(method);
   unsigned size = binary_element_size(type);
   if (offset > length || size > length - offset)
-    return binary_range_error(range);
+    return range_error(range);
   uint8_t *bytes = view_buffer(view)->bytes + view->offset + offset;
   if (!write)
     return binary_decode(type, binary_load(bytes, size, little));

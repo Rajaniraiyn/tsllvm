@@ -176,6 +176,9 @@ tsv tsllvm_rt_take_exception(void) {
   return value;
 }
 
+static RT_COLD tsv type_error(const char *message);
+static RT_COLD tsv range_error(const char *message);
+
 RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
                                    const char *msg, int64_t mlen);
 
@@ -336,10 +339,8 @@ static tsv call_js(tsv fn, tsv receiver, const tsv *args, uint64_t count) {
 }
 
 tsv tsllvm_rt_call(tsv callee, const tsv *args, uint64_t count) {
-  if (!is_function(callee)) {
-    tsllvm_rt_throw_error("TypeError", 9, "Value is not a function", 23);
-    return TSV_EXCEPTION;
-  }
+  if (!is_function(callee))
+    return type_error("Value is not a function");
   return call_js(callee, TSV_UNDEFINED, args, count);
 }
 

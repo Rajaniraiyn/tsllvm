@@ -227,7 +227,7 @@ static void put_inspect(console_line *line, tsv v) {
 /// JSON.stringify for primitives (QuoteJSONString for strings).
 static void put_json(console_line *line, tsv v) {
   if (is_bigint(v)) {
-    big_error("TypeError", "Do not know how to serialize a BigInt");
+    type_error("Do not know how to serialize a BigInt");
     return;
   }
   if (is_function(v) || is_symbol(v)) {

@@ -92,10 +92,7 @@ static tsv eval_assign_global(const tsv *args, uint64_t count) {
   uint64_t index;
   if (strict && !lookup(global, key, &index)) {
     tsstr *message = str_concat(key, ascii(" is not defined"));
-    tsllvm_rt_error_constructor(REFERENCE_ERROR);
-    tsllvm_rt_raise(
-        make_error(REFERENCE_ERROR, from_str(message), TSV_UNDEFINED));
-    return TSV_EXCEPTION;
+    return throw_boxed_error(REFERENCE_ERROR, from_str(message));
   }
   return set_property(global, global, key, args[1], strict);
 }
@@ -112,9 +109,7 @@ static tsv eval_check_global(const tsv *args, uint64_t count) {
        !(slot_flags(global, slot) & CONFIGURABLE))) {
     tsstr *message = str_concat(str_concat(ascii("Identifier '"), name),
                                 ascii("' has already been declared"));
-    tsllvm_rt_error_constructor(SYNTAX_ERROR);
-    tsllvm_rt_raise(make_error(SYNTAX_ERROR, from_str(message), TSV_UNDEFINED));
-    return TSV_EXCEPTION;
+    return throw_boxed_error(SYNTAX_ERROR, from_str(message));
   }
   if (kind == DECLARE_LEXICAL)
     return TSV_UNDEFINED;
