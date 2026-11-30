@@ -33,6 +33,7 @@ permissions:
 
 env:
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+  MISE_TASK_RUN_AUTO_INSTALL: 'false'
 
 jobs:
   execute:
