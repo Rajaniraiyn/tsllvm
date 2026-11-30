@@ -118,11 +118,16 @@ static tsv intl_read_numbering_system(tsv options) {
   return from_str(text);
 }
 
-static bool intl_append_part(tsv array, const char *type, tsv value, tsv unit) {
+static bool intl_append_part_with(tsv array, const char *type, tsv value,
+                                  const char *key, tsv extra) {
   tsv part = tsllvm_rt_object_new();
   define(as_object(part), ascii("type"), from_str(ascii(type)), DATA_PROPERTY);
   define(as_object(part), ascii("value"), value, DATA_PROPERTY);
-  if (unit != TSV_UNDEFINED)
-    define(as_object(part), ascii("unit"), unit, DATA_PROPERTY);
+  if (extra != TSV_UNDEFINED)
+    define(as_object(part), ascii(key), extra, DATA_PROPERTY);
   return tsllvm_rt_array_append(array, part) != TSV_EXCEPTION;
+}
+
+static bool intl_append_part(tsv array, const char *type, tsv value, tsv unit) {
+  return intl_append_part_with(array, type, value, "unit", unit);
 }

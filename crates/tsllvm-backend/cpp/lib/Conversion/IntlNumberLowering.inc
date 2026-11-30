@@ -9,6 +9,12 @@ struct IntlNumberConfigureLowering : RtPattern<dyn::IntlNumberConfigureOp> {
     Value skeletonSlot = rt.stackArgs(rw, op, ValueRange{undefined});
     if (!skeletonSlot)
       return rw.notifyMatchFailure(op, "expected a function body");
+    bool retain = op.getRetainPublicLocale();
+    Value publicSlot =
+        retain ? rt.stackArgs(rw, op, ValueRange{undefined})
+               : LLVM::ZeroOp::create(rw, loc, rt.ptr()).getResult();
+    if (!publicSlot)
+      return rw.notifyMatchFailure(op, "expected a function body");
     auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
                                    rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
     auto resolve =
@@ -20,12 +26,34 @@ struct IntlNumberConfigureLowering : RtPattern<dyn::IntlNumberConfigureOp> {
     Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
     Value currencySize = LLVM::AddressOfOp::create(rw, loc, digits);
     Value service = rt.bytesPtr(rw, loc, op.getService());
-    Value locale =
-        rt.call(rw, loc, "tsllvm_rt_intl_number_configure", rt.i64(),
-                {canonicalizer, resolver, currencySize, service,
-                 adaptor.getLocales(), adaptor.getOptions(), skeletonSlot});
+    Value locale = rt.call(rw, loc, "tsllvm_rt_intl_number_configure", rt.i64(),
+                           {canonicalizer, resolver, currencySize, service,
+                            adaptor.getLocales(), adaptor.getOptions(),
+                            skeletonSlot, publicSlot});
     Value skeleton = LLVM::LoadOp::create(rw, loc, rt.i64(), skeletonSlot);
-    rw.replaceOp(op, {locale, skeleton});
+    Value publicLocale = undefined;
+    if (retain)
+      publicLocale = LLVM::LoadOp::create(rw, loc, rt.i64(), publicSlot);
+    rw.replaceOp(op, {locale, skeleton, publicLocale});
+    return success();
+  }
+};
+
+struct IntlNumberRangeLowering : RtPattern<dyn::IntlNumberRangeOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlNumberRangeOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    auto format = rt.declare(rw, "tsllvm_icu_number_range", rt.i32(),
+                             {rt.ptr(), rt.ptr(), rt.ptr(), rt.ptr(), rt.ptr(),
+                              rt.i32(), rt.ptr(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, loc, format);
+    Value parts = rt.constI32(rw, loc, op.getParts());
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_number_range", rt.i64(),
+                             {provider, adaptor.getLocale(),
+                              adaptor.getPublicLocale(), adaptor.getSkeleton(),
+                              adaptor.getStart(), adaptor.getEnd(), parts}));
     return success();
   }
 };

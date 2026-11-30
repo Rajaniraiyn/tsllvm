@@ -35,7 +35,8 @@ impl FnGen<'_, '_, '_> {
             _ => None,
         };
         if arguments.len() > 2 || (arguments.len() == 2 && skeleton.is_none()) {
-            let (locale, skeleton) = self.configure_intl_number(arguments, "Intl.NumberFormat")?;
+            let (locale, skeleton, _) =
+                self.configure_intl_number(arguments, "Intl.NumberFormat", false)?;
             let mut values = self.call_arguments(&call.arguments)?.into_iter();
             let value = values.next().unwrap_or_else(|| self.undefined());
             return Ok(Some(
@@ -66,18 +67,46 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         arguments: &[Argument<'_>],
         service: &str,
-    ) -> Result<(String, String)> {
+        retain_public_locale: bool,
+    ) -> Result<(String, String, String)> {
         let mut arguments = self.call_arguments(arguments)?.into_iter();
         let locales = arguments.next().unwrap_or_else(|| self.undefined());
         let options = arguments.next().unwrap_or_else(|| self.undefined());
         let locale = self.val();
         let skeleton = self.val();
+        let public = self.val();
+        let retain = if retain_public_locale {
+            ", retain_public_locale"
+        } else {
+            ""
+        };
         let service = mlir_str(service.as_bytes());
         self.line(format!(
-            "{locale}, {skeleton} = dyn.intl.number_configure {locales}, {options} {{service = {service}}}"
+            "{locale}, {skeleton}, {public} = dyn.intl.number_configure {locales}, {options} {{service = {service}{retain}}}"
         ));
         self.check_builtin_exception(&locale);
-        Ok((locale, skeleton))
+        Ok((locale, skeleton, public))
+    }
+
+    pub(super) fn intl_number_range(
+        &mut self,
+        call: &CallExpression<'_>,
+        constructor: Span,
+        arguments: &[Argument<'_>],
+        parts: bool,
+    ) -> Result<Option<String>> {
+        if iterators::has_spread(arguments) {
+            return unsupported(constructor, "Intl.NumberFormat constructor spread");
+        }
+        let (locale, skeleton, public) =
+            self.configure_intl_number(arguments, "Intl.NumberFormat", true)?;
+        let mut values = self.call_arguments(&call.arguments)?.into_iter();
+        let start = values.next().unwrap_or_else(|| self.undefined());
+        let end = values.next().unwrap_or_else(|| self.undefined());
+        let attributes = number_attributes(None, parts);
+        Ok(Some(self.checked_object_op(format!(
+            "dyn.intl.number_range {locale}, {public}, {skeleton}, {start}, {end}{attributes}"
+        ))))
     }
 
     pub(super) fn configured_intl_number(

@@ -1,5 +1,6 @@
 #include "tsllvm_icu_number_parts.h"
 #include "tsllvm_icu_number.h"
+#include "tsllvm_icu_number_fields.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -64,7 +65,7 @@ static const char *number_part_type(int32_t field, bool is_nan, bool is_unit,
 
 static bool collect_regions(const UFormattedValue *formatted, int32_t length,
                             number_region **out, size_t *count,
-                            UErrorCode *status) {
+                            number_region *ranges, UErrorCode *status) {
   size_t capacity = 16;
   number_region *regions = malloc(capacity * sizeof *regions);
   if (!regions)
@@ -72,17 +73,22 @@ static bool collect_regions(const UFormattedValue *formatted, int32_t length,
   regions[0] = (number_region){0, length, -1};
   size_t size = 1;
   UConstrainedFieldPosition *position = ucfpos_open(status);
-  ucfpos_constrainCategory(position, UFIELD_CATEGORY_NUMBER, status);
   bool valid = true;
   while (ufmtval_nextPosition(formatted, position, status) &&
          U_SUCCESS(*status)) {
     int32_t begin, end;
     ucfpos_getIndexes(position, &begin, &end, status);
     int32_t field = ucfpos_getField(position, status);
+    int32_t category = ucfpos_getCategory(position, status);
     if (U_FAILURE(*status) || begin < 0 || end > length || begin > end) {
       valid = false;
       break;
     }
+    if (category == UFIELD_CATEGORY_NUMBER_RANGE_SPAN && ranges && field >= 0 &&
+        field < 2)
+      ranges[field] = (number_region){begin, end, field};
+    if (category != UFIELD_CATEGORY_NUMBER)
+      continue;
     if (begin == end)
       continue;
     if (size == capacity) {
@@ -112,7 +118,7 @@ static bool collect_regions(const UFormattedValue *formatted, int32_t length,
 
 static bool partition_number(number_region *regions, size_t count,
                              const UChar *text, int32_t length, bool is_nan,
-                             bool is_unit,
+                             bool is_unit, const number_region *ranges,
                              tsllvm_icu_number_part_callback append,
                              void *context) {
   qsort(regions, count, sizeof *regions, compare_regions);
@@ -133,7 +139,15 @@ static bool partition_number(number_region *regions, size_t count,
       end = regions[next].begin;
     const char *type = number_part_type(field->field, is_nan, is_unit,
                                         text + offset, end - offset);
-    if (!type || !append(context, type, text + offset, end - offset)) {
+    const char *source = NULL;
+    if (ranges) {
+      source = "shared";
+      if (ranges[0].begin <= offset && end <= ranges[0].end)
+        source = "startRange";
+      else if (ranges[1].begin <= offset && end <= ranges[1].end)
+        source = "endRange";
+    }
+    if (!type || !append(context, type, text + offset, end - offset, source)) {
       success = false;
       break;
     }
@@ -141,6 +155,27 @@ static bool partition_number(number_region *regions, size_t count,
   }
   free(active);
   return success;
+}
+
+bool tsllvm_icu_number_fields(const UFormattedValue *formatted,
+                              const char *skeleton, bool nan, bool range,
+                              tsllvm_icu_number_part_callback append,
+                              void *context, UErrorCode *status) {
+  int32_t length = 0;
+  const UChar *text = ufmtval_getString(formatted, &length, status);
+  if (U_FAILURE(*status) || length == 0)
+    return U_SUCCESS(*status);
+  number_region *regions = NULL;
+  number_region sources[2] = {0};
+  size_t count = 0;
+  bool is_unit = skeleton && strncmp(skeleton, "unit/", 5) == 0;
+  number_region *ranges = range ? sources : NULL;
+  bool valid =
+      collect_regions(formatted, length, &regions, &count, ranges, status) &&
+      partition_number(regions, count, text, length, nan, is_unit, ranges,
+                       append, context);
+  free(regions);
+  return valid;
 }
 
 static int32_t number_parts(tsllvm_icu_number_format *formatter,
@@ -158,19 +193,10 @@ static int32_t number_parts(tsllvm_icu_number_format *formatter,
   else
     unumf_formatDouble((UNumberFormatter *)formatter, value, number, &status);
   const UFormattedValue *formatted = unumf_resultAsValue(number, &status);
-  int32_t length = 0;
-  const UChar *text = ufmtval_getString(formatted, &length, &status);
-  number_region *regions = NULL;
-  size_t count = 0;
-  bool valid = U_SUCCESS(status);
-  if (valid && length > 0) {
-    bool is_unit = skeleton && strncmp(skeleton, "unit/", 5) == 0;
-    valid =
-        collect_regions(formatted, length, &regions, &count, &status) &&
-        partition_number(regions, count, text, length, !decimal && isnan(value),
-                         is_unit, append, context);
-  }
-  free(regions);
+  bool valid =
+      U_SUCCESS(status) &&
+      tsllvm_icu_number_fields(formatted, skeleton, !decimal && isnan(value),
+                               false, append, context, &status);
   unumf_closeResult(number);
   tsllvm_icu_number_close(formatter);
   return valid;
