@@ -8,7 +8,8 @@ One release compiler binary, `tsllvm`, turns JS/TS into native machine code with
 
 ```sh
 tsllvm build src/main.ts -o app                       # (now) native executable, -O2
-tsllvm build src/main.ts -O3 --target aarch64-unknown-linux-gnu -C target-cpu=neoverse-v2
+tsllvm build src/main.ts -O3 --kind=object --target aarch64-linux-gnu \
+  --sysroot=/path/to/aarch64/sysroot -C target-cpu=neoverse-v2
 tsllvm build lib.mts --kind staticlib -o libfoo.a     # (now) archive and libfoo.h
 tsllvm build lib.mts --kind dylib -o libfoo.so        # (now) shared library and libfoo.h
 tsllvm run script.js                                  # (now) build to a temp exe and run it
@@ -27,7 +28,7 @@ tsllvm check src/main.ts                              # (now) resolve modules an
 
 With one emission, `-o` gives the exact filename. With multiple emissions it
 gives a base path. When `-o` is omitted the base is the input stem in the current
-directory. The suffixes are `.tokens.json`, `.ast.json`, `.mlir`, `.llvm.mlir`,
+directory, prefixed with `lib` for a library kind. The suffixes are `.tokens.json`, `.ast.json`, `.mlir`, `.llvm.mlir`,
 `.ll`, `.bc`, `.s`, `.o` and `.exe`, respectively. The source views include
 UTF-8 byte offsets. The AST uses ESTree with TypeScript extensions when applicable.
 A build that requests only source views checks the entry file and stops before
@@ -36,8 +37,8 @@ For example, `tsllvm build hello.js --emit=llvm-ir,exe -o app` writes `app.ll` a
 `app.exe`. LLVM IR and bitcode include the linked, optimized runtime. Request
 `--emit=mlir-llvm` for the result of MLIR lowering alone.
 
-`run` accepts the same build options before the input, except `-o`, `--kind`
-and `--emit`. Arguments after the file go to the compiled program. The compiler
+`run` accepts build options before the input. `-o`, `--kind`, `--emit`, and
+`--archiver` are specific to `build`. Arguments after the file go to the compiled program. The compiler
 uses exit status 1 for compilation or link failures and 2 for usage and
 driver I/O errors. Source diagnostics report the file, 1-based line and
 UTF-8 byte column, and a diagnostic code.
@@ -50,7 +51,8 @@ and early errors without resolving dependencies.
 Run `tsllvm <command> --help` for the available options, including the
 code generation option registry in `tsllvm build --help`. Load shell completions
 with `source <(tsllvm completions bash)` in Bash or
-`tsllvm completions fish | source` in Fish.
+`tsllvm completions fish | source` in Fish. In Zsh, run
+`source <(tsllvm completions zsh)` after initializing completions with `compinit`.
 
 ### Per-stage control
 
@@ -70,6 +72,7 @@ with `source <(tsllvm completions bash)` in Bash or
 | `--print=size` | **(now)** report the size in bytes of each published artifact on stderr |
 | `--time-passes` | **(now)** report MLIR and LLVM pass timings |
 | `--print=ir-stats\|layout`, `--remarks=inline,…` | further introspection and optimizer remarks |
+| `-C intl-locales=all\|LOCALES` | planned locale selection once compiler builds can link target Intl providers |
 
 ### Linking
 
@@ -262,7 +265,7 @@ for an ELF shared library or Mach-O dylib. Select the native archiver with `--ar
 system math library. The driver writes a sibling `.h` file with every library.
 Use `--emit=h -o -` to inspect the header alone.
 
-Default, nonfunction and re-exported values, async and generator signatures,
+Anonymous default exports, nonfunction exports, re-exports, async and generator signatures,
 generic functions, and native pointer or narrow integer signatures require
 additional ABI support. Library builds also require AOT RegExp matchers.
 

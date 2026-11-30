@@ -7,6 +7,7 @@
 // DYN: dyn.box_scalar
 // DYN: dyn.invoke
 // DYN: dyn.is_exception
+// DYN: dyn.number_pair %result, %result
 // DYN: dyn.unbox_scalar
 // ABI: define{{.*}} double @tsllvm_c_add(double
 // ABI: define{{.*}} void @tsllvm_c_reset(double

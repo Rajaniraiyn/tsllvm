@@ -143,10 +143,7 @@ impl Export<'_> {
         );
         if self.returns_number {
             out.push_str(
-                "    %type = dyn.unary typeof %result\n\
-                 \x20   %number = dyn.string \"number\"\n\
-                 \x20   %same = dyn.binary seq %type, %number\n\
-                 \x20   %valid = dyn.truthy %same\n\
+                "    %valid = dyn.number_pair %result, %result\n\
                  \x20   cf.cond_br %valid, ^finish, ^mismatch\n\
                  \x20 ^mismatch:\n",
             );
