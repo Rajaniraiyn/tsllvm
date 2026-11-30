@@ -190,20 +190,40 @@ static tsv string_next(tsv self __attribute__((unused)), tsv receiver,
   return iterator_result(value, false);
 }
 
+static bool iterator_direct(tsiterator_record *record, tsv iterator) {
+  tsv next = get_property(iterator, key_next());
+  if (next == TSV_EXCEPTION)
+    return false;
+  *record = (tsiterator_record){.iterator = iterator, .next = next};
+  return true;
+}
+
 static bool iterator_from_named_method(tsiterator_record *record, tsv source,
                                        tsv method, const char *bad_result) {
-  tsv iterator = enter_callable(method, source, NULL, 0, TSV_UNDEFINED);
+  tsv iterator = call_js(method, source, NULL, 0);
   if (iterator == TSV_EXCEPTION)
     return false;
   if (!is_object(iterator)) {
     type_error(bad_result);
     return false;
   }
-  tsv next = get_property(iterator, key_next());
-  if (next == TSV_EXCEPTION)
-    return false;
-  *record = (tsiterator_record){.iterator = iterator, .next = next};
-  return true;
+  return iterator_direct(record, iterator);
+}
+
+static tsv iterator_call(tsv method, tsv receiver, const tsv *args,
+                         uint64_t count) {
+  if (!is_function(method)) {
+    array_callback_error(method);
+    return TSV_EXCEPTION;
+  }
+  return call_js(method, receiver, args, count);
+}
+
+static tsv check_iterator_result(tsv result) {
+  if (result != TSV_EXCEPTION && !is_object(result))
+    return PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
+                          ascii(" is not an object"));
+  return result;
 }
 
 static bool iterator_from_method(tsiterator_record *record, tsv source,
@@ -283,18 +303,8 @@ static tsv iterator_step(tsiterator_record *record, bool read_value) {
       record->done = true;
     return value;
   }
-  if (!is_function(record->next)) {
-    record->done = true;
-    array_callback_error(record->next);
-    return TSV_EXCEPTION;
-  }
-  tsv result =
-      enter_callable(record->next, record->iterator, NULL, 0, TSV_UNDEFINED);
-  if (result != TSV_EXCEPTION && !is_object(result)) {
-    PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
-                   ascii(" is not an object"));
-    result = TSV_EXCEPTION;
-  }
+  tsv result = check_iterator_result(
+      iterator_call(record->next, record->iterator, NULL, 0));
   tsv done =
       result == TSV_EXCEPTION ? result : get_property(result, key_done());
   if (done == TSV_EXCEPTION || truthy(done)) {
@@ -325,19 +335,9 @@ static tsv iterator_close(tsiterator_record *record) {
   tsv method = get_property(record->iterator, key_return());
   if (method == TSV_EXCEPTION || nullish(method))
     return method;
-  if (!is_function(method)) {
-    array_callback_error(method);
-    return TSV_EXCEPTION;
-  }
-  tsv result = enter_callable(method, record->iterator, NULL, 0, TSV_UNDEFINED);
-  if (result == TSV_EXCEPTION)
-    return result;
-  if (!is_object(result)) {
-    PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
-                   ascii(" is not an object"));
-    return TSV_EXCEPTION;
-  }
-  return TSV_UNDEFINED;
+  tsv result =
+      check_iterator_result(iterator_call(method, record->iterator, NULL, 0));
+  return result == TSV_EXCEPTION ? result : TSV_UNDEFINED;
 }
 
 static tsv iterator_close_throw(tsiterator_record *record, tsv exception) {

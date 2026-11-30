@@ -19,6 +19,7 @@
 // GEN-DAG: llvm.call @tsllvm_rt_async_generator_frame_ref({{.*}}) : (i64) -> !llvm.ptr
 // GEN-DAG: llvm.call @tsllvm_rt_async_iterator_open
 // GEN-DAG: llvm.call @tsllvm_rt_async_iterator_next
+// GEN-DAG: llvm.call @tsllvm_rt_async_iterator_result({{.*}}) : (i64) -> i64
 // GEN-DAG: llvm.call @tsllvm_rt_async_delegate
 // GEN-DAG: llvm.call @tsllvm_rt_async_iterator_close
 // IMPORT-DAG: llvm.mlir.addressof @mod1.load

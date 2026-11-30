@@ -57,14 +57,6 @@ ITER_NATIVE(iterator_class_construct) {
                                     : object_new(prototype, TSV_HEAP_OBJECT);
 }
 
-static bool iterator_direct(tsiterator_record *record, tsv source) {
-  tsv next = get_property(source, key_next());
-  if (next == TSV_EXCEPTION)
-    return false;
-  *record = (tsiterator_record){.iterator = source, .next = next};
-  return true;
-}
-
 static bool flatten_iterator(tsiterator_record *record, tsv source,
                              bool accept_string) {
   if (!is_object(source) && !(accept_string && is_str(source))) {
@@ -116,11 +108,7 @@ static tsv iterator_return_method(tsv source, bool ending_result) {
     return method;
   if (nullish(method))
     return ending_result ? iterator_result(TSV_UNDEFINED, true) : TSV_UNDEFINED;
-  if (!is_function(method)) {
-    array_callback_error(method);
-    return TSV_EXCEPTION;
-  }
-  tsv result = call_js(method, source, NULL, 0);
+  tsv result = iterator_call(method, source, NULL, 0);
   return result == TSV_EXCEPTION || ending_result ? result : TSV_UNDEFINED;
 }
 
@@ -132,11 +120,7 @@ ITER_NATIVE(wrapped_iterator_next) {
         diagnostic_value(receiver));
   tsiterator_record *source =
       &((tswrapped_iterator *)as_object(receiver))->source;
-  if (!is_function(source->next)) {
-    array_callback_error(source->next);
-    return TSV_EXCEPTION;
-  }
-  return call_js(source->next, source->iterator, NULL, 0);
+  return iterator_call(source->next, source->iterator, NULL, 0);
 }
 
 ITER_NATIVE(wrapped_iterator_return) {

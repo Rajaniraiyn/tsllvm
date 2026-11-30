@@ -28,30 +28,21 @@ tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source, const char *message,
       array_callback_error(method);
     return NULL;
   }
-  tsv iterator = call_js(method, source, NULL, 0);
-  if (iterator == TSV_EXCEPTION)
-    return NULL;
-  if (!is_object(iterator)) {
-    type_error(
-        synchronous
-            ? "Result of the Symbol.iterator method is not an object"
-            : "Result of the Symbol.asyncIterator method is not an object");
-    return NULL;
-  }
-  tsv next = get_property(iterator, key_next());
-  if (next == TSV_EXCEPTION)
+  tsiterator_record iterator;
+  const char *bad_result =
+      synchronous
+          ? "Result of the Symbol.iterator method is not an object"
+          : "Result of the Symbol.asyncIterator method is not an object";
+  if (!iterator_from_named_method(&iterator, source, method, bad_result))
     return NULL;
   tsasync_iterator *record = heap_alloc(sizeof *record);
-  *record = (tsasync_iterator){.iterator = {.iterator = iterator, .next = next},
-                               .synchronous = synchronous};
+  *record =
+      (tsasync_iterator){.iterator = iterator, .synchronous = synchronous};
   return record;
 }
 
 tsv tsllvm_rt_async_iterator_result(tsv result) {
-  if (!is_object(result))
-    return PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
-                          ascii(" is not an object"));
-  return result;
+  return check_iterator_result(result);
 }
 
 static tsv iterator_reject(tspromise *result, tsiterator_record *close) {
@@ -83,8 +74,7 @@ static void deliver_iterator_value(void *target, bool rejected, tsv value) {
 
 static tsv async_from_sync(tsasync_iterator *record, tsv inner,
                            tspromise *result, bool close_on_rejection) {
-  if (inner == TSV_EXCEPTION ||
-      tsllvm_rt_async_iterator_result(inner) == TSV_EXCEPTION)
+  if (check_iterator_result(inner) == TSV_EXCEPTION)
     return iterator_reject(result, NULL);
   tsv done = get_property(inner, key_done());
   if (done == TSV_EXCEPTION)
@@ -102,15 +92,6 @@ static tsv async_from_sync(tsasync_iterator *record, tsv inner,
   *delivery = (tsasync_iterator_delivery){result, close, finished};
   subscribe_await(awaitable, deliver_iterator_value, delivery);
   return boxed_object(result);
-}
-
-static tsv iterator_call(tsv method, tsv receiver, const tsv *args,
-                         uint64_t count) {
-  if (!is_function(method)) {
-    array_callback_error(method);
-    return TSV_EXCEPTION;
-  }
-  return call_js(method, receiver, args, count);
 }
 
 tsv tsllvm_rt_async_iterator_next(tsasync_iterator *record) {
