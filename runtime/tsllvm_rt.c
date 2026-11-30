@@ -384,13 +384,16 @@ static int ascii_hex_value(uint16_t digit) {
   return digit >= 'a' && digit <= 'f' ? digit - 'a' + 10 : -1;
 }
 
-static tsstr *str_alloc(uint32_t len) {
-  tsstr *s = heap_alloc(sizeof(tsstr) + (size_t)len * sizeof(uint16_t));
+RT_INLINE tsstr *str_alloc_flat(uint32_t len, bool temporary) {
+  size_t size = sizeof(tsstr) + (size_t)len * sizeof(uint16_t);
+  tsstr *s = temporary ? xrealloc(NULL, size) : heap_alloc(size);
   *s = (tsstr){.header = {0, 0, TSV_HEAP_STRING},
                .len = len,
                .units = (uint16_t *)(s + 1)};
   return s;
 }
+
+static tsstr *str_alloc(uint32_t len) { return str_alloc_flat(len, false); }
 
 RT_INLINE tsv from_str(tsstr *s) {
   tsv v = (uintptr_t)s;
@@ -416,11 +419,15 @@ static tsv from_key(tsstr *key) {
   return value;
 }
 
-static tsstr *str_from_ascii(const char *p, size_t n) {
-  tsstr *s = str_alloc((uint32_t)n);
+RT_INLINE tsstr *str_from_ascii_flat(const char *p, size_t n, bool temporary) {
+  tsstr *s = str_alloc_flat((uint32_t)n, temporary);
   for (size_t i = 0; i < n; i++)
     s->units[i] = (uint8_t)p[i];
   return s;
+}
+
+static tsstr *str_from_ascii(const char *p, size_t n) {
+  return str_from_ascii_flat(p, n, false);
 }
 
 /// Decode WTF-8 (UTF-8 that may encode lone surrogates) to UTF-16.
@@ -910,11 +917,13 @@ RT_INLINE double to_number(tsv v) {
   }
 }
 
-static tsstr *num_to_str(double d) {
+RT_INLINE tsstr *num_to_str_flat(double d, bool temporary) {
   char buf[40];
   int n = num_format(d, buf);
-  return str_from_ascii(buf, (size_t)n);
+  return str_from_ascii_flat(buf, (size_t)n, temporary);
 }
+
+static tsstr *num_to_str(double d) { return num_to_str_flat(d, false); }
 
 #include "tsllvm_bigint.c"
 

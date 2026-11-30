@@ -709,14 +709,15 @@ tsv tsllvm_rt_bigint_lit(tsv *cache, const char *bytes, uint64_t len) {
 
 static const char big_alphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz";
 
-static tsstr *bigint_string_binary(bigview big, unsigned width) {
+static tsstr *bigint_string_binary(bigview big, unsigned width,
+                                   bool temporary) {
   uint32_t count = (big_bits(big) + width - 1) / width;
   uint32_t length = count + big.negative;
   if (length > TSLLVM_MAX_STRING_LENGTH) {
     range_error("Invalid string length");
     return NULL;
   }
-  tsstr *text = str_alloc(length);
+  tsstr *text = str_alloc_flat(length, temporary);
   if (big.negative)
     text->units[0] = '-';
   uint32_t mask = (1u << width) - 1;
@@ -731,19 +732,19 @@ static tsstr *bigint_string_binary(bigview big, unsigned width) {
   return text;
 }
 
-static tsstr *bigint_string(tsv value, uint32_t radix) {
+static tsstr *bigint_string_flat(tsv value, uint32_t radix, bool temporary) {
   if (is_small_bigint(value) && radix == 10) {
     char decimal[24];
     int len = snprintf(decimal, sizeof decimal, "%lld",
                        (long long)bigint_small(value));
-    return str_from_ascii(decimal, len);
+    return str_from_ascii_flat(decimal, len, temporary);
   }
   uint32_t local[2];
   bigview big = bigint_view(value, local);
   if (!big.count)
-    return str_from_ascii("0", 1);
+    return str_from_ascii_flat("0", 1, temporary);
   if (!(radix & (radix - 1)))
-    return bigint_string_binary(big, __builtin_ctz(radix));
+    return bigint_string_binary(big, __builtin_ctz(radix), temporary);
   uint32_t *digits = big_buffer(big.count);
   memcpy(digits, big.digits, big.count * sizeof *digits);
   big.digits = digits;
@@ -770,10 +771,14 @@ static tsstr *bigint_string(tsv value, uint32_t radix) {
   if (length > TSLLVM_MAX_STRING_LENGTH)
     range_error("Invalid string length");
   else
-    result = str_from_ascii(buffer + index, length);
+    result = str_from_ascii_flat(buffer + index, length, temporary);
   free(buffer);
   free(digits);
   return result;
+}
+
+static tsstr *bigint_string(tsv value, uint32_t radix) {
+  return bigint_string_flat(value, radix, false);
 }
 
 // The integer part of any finite Number occupies at most 1024 bits. Extract

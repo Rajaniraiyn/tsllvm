@@ -195,12 +195,12 @@ static void put_inspect_function(console_line *line, tsfunction *fn,
 #include "tsllvm_inspect_object.h"
 
 static void put_bigint(console_line *line, tsv value) {
-  tsstr *text = bigint_string(value, 10);
+  tsstr *text = bigint_string_flat(value, 10, true);
+  if (!text)
+    return;
   put_str(line, text);
   put_unit(line, 'n');
-#ifndef TSLLVM_CONSOLE_COMPILER
   free(text);
-#endif
 }
 
 static void put_inspect(console_line *line, tsv v) {
@@ -345,14 +345,15 @@ static void format_args(console_line *line, const tsv *args, size_t count,
           } else if ((c == 'i' || c == 'f') && is_symbol(arg)) {
             put_number(line, NAN);
           } else if (c == 'i' || c == 'f') {
-            tsstr *text = to_string(arg);
+            bool number = is_num(arg), bigint = is_bigint(arg);
+            tsstr *text = number   ? num_to_str_flat(to_d(arg), true)
+                          : bigint ? bigint_string_flat(arg, 10, true)
+                                   : to_string(arg);
             if (!text)
               return;
             put_number(line, c == 'i' ? parse_int(text, 0) : parse_float(text));
-#ifndef TSLLVM_CONSOLE_COMPILER
-            if (is_num(arg) || is_bigint(arg))
+            if (number || bigint)
               free(text);
-#endif
           } else if (c == 'j') {
             put_json(line, arg);
           } else if (c == 'o' || c == 'O') {
@@ -609,27 +610,13 @@ static void queue_count_warning(tsstr *label, bool owns_label) {
 
 typedef tsv (*count_writer)(tsv message);
 
-// Numeric counter keys are private to the console and can be released on
-// reset. They are never published as boxed JavaScript strings.
-static tsstr *numeric_count_label(tsv value) {
-  char ascii[40];
-  uint32_t len = num_format(to_d(value), ascii);
-  tsstr *label = xrealloc(NULL, sizeof *label + len * sizeof(uint16_t));
-  *label = (tsstr){.header = {0, 0, TSV_HEAP_STRING},
-                   .len = len,
-                   .units = (uint16_t *)(label + 1)};
-  for (uint32_t i = 0; i < len; i++)
-    label->units[i] = (uint8_t)ascii[i];
-  return label;
-}
-
 static tsv count_label(tsv value, bool reset, size_t indent,
                        count_writer writer) {
   // count coerces before lookup. countReset checks the uncoerced key first.
   bool numeric = is_num(value);
   tsstr *label;
   if (numeric)
-    label = numeric_count_label(value);
+    label = num_to_str_flat(to_d(value), true);
   else
     label = value == TSV_UNDEFINED ? s_default_label() : to_string(value);
   if (!label)
