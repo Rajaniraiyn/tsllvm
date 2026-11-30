@@ -16,7 +16,7 @@ typedef enum {
 } tsllvm_relative_unit;
 
 // Returns owned length-delimited UTF-16 output, or NULL on ICU failure.
-uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit,
+uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit, int32_t options,
                                     int32_t *length);
 
 #endif

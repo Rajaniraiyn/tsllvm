@@ -1,7 +1,8 @@
 // Included by tsllvm_rt.c.
 #include "tsllvm_icu_relative.h"
 
-typedef uint16_t *(*intl_relative_format_fn)(double, int32_t, int32_t *);
+typedef uint16_t *(*intl_relative_format_fn)(double, int32_t, int32_t,
+                                             int32_t *);
 
 static int32_t relative_unit(const tsstr *unit) {
   static const char *const names[TSLLVM_REL_UNIT_COUNT] = {
@@ -23,8 +24,8 @@ static int32_t relative_unit(const tsstr *unit) {
   return -1;
 }
 
-tsv tsllvm_rt_intl_relative_en_us(intl_relative_format_fn format, tsv value,
-                                  tsv unit) {
+tsv tsllvm_rt_intl_relative_en_us(intl_relative_format_fn format,
+                                  int32_t options, tsv value, tsv unit) {
   tsv numeric = tsllvm_rt_unary_plus(value);
   if (numeric == TSV_EXCEPTION)
     return TSV_EXCEPTION;
@@ -47,7 +48,7 @@ tsv tsllvm_rt_intl_relative_en_us(intl_relative_format_fn format, tsv value,
   }
 
   int32_t length = 0;
-  uint16_t *units = format(time, kind, &length);
+  uint16_t *units = format(time, kind, options, &length);
   if (!units) {
     type_error("ICU error");
     return TSV_EXCEPTION;

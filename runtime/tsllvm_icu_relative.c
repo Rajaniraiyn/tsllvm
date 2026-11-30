@@ -5,7 +5,7 @@
 #include <string.h>
 #include <unicode/ureldatefmt.h>
 
-uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit,
+uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit, int32_t options,
                                     int32_t *length) {
   static const URelativeDateTimeUnit units[TSLLVM_REL_UNIT_COUNT] = {
       [TSLLVM_REL_SECOND] = UDAT_REL_UNIT_SECOND,
@@ -17,7 +17,11 @@ uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit,
       [TSLLVM_REL_QUARTER] = UDAT_REL_UNIT_QUARTER,
       [TSLLVM_REL_YEAR] = UDAT_REL_UNIT_YEAR,
   };
-  if (unit < 0 || unit >= TSLLVM_REL_UNIT_COUNT || !tsllvm_icu_init())
+  static const UDateRelativeDateTimeFormatterStyle styles[] = {
+      UDAT_STYLE_LONG, UDAT_STYLE_SHORT, UDAT_STYLE_NARROW};
+  unsigned style = options & 3;
+  if (unit < 0 || unit >= TSLLVM_REL_UNIT_COUNT ||
+      style >= sizeof styles / sizeof *styles || !tsllvm_icu_init())
     return NULL;
   UErrorCode status = U_ZERO_ERROR;
   UNumberFormat *number =
@@ -27,12 +31,15 @@ uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit,
   unum_setAttribute(number, UNUM_MINIMUM_GROUPING_DIGITS,
                     UNUM_MINIMUM_GROUPING_DIGITS_AUTO);
   URelativeDateTimeFormatter *format = ureldatefmt_open(
-      "en_US", number, UDAT_STYLE_LONG, UDISPCTX_CAPITALIZATION_NONE, &status);
+      "en_US", number, styles[style], UDISPCTX_CAPITALIZATION_NONE, &status);
   if (U_FAILURE(status))
     return NULL;
   UFormattedRelativeDateTime *result = ureldatefmt_openResult(&status);
-  ureldatefmt_formatNumericToResult(format, value, units[unit], result,
-                                    &status);
+  if (options & 4)
+    ureldatefmt_formatToResult(format, value, units[unit], result, &status);
+  else
+    ureldatefmt_formatNumericToResult(format, value, units[unit], result,
+                                      &status);
   const UFormattedValue *formatted = ureldatefmt_resultAsValue(result, &status);
   const UChar *text = ufmtval_getString(formatted, length, &status);
   uint16_t *copy = NULL;
