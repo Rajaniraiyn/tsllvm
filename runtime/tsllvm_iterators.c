@@ -387,16 +387,22 @@ tsv tsllvm_rt_iterator_close_abrupt(tsiterator_record *record) {
   return TSV_UNDEFINED;
 }
 
-tsv tsllvm_rt_iterator_collect(tsiterator_record *record) {
-  tsv result = tsllvm_rt_array_new();
+static tsv iterator_append_values(tsiterator_record *record, tsv target,
+                                  bool close_on_append_error) {
   while (!record->done) {
     tsv value = iterator_step(record, true);
     if (value == TSV_EXCEPTION)
       return value;
-    if (!record->done && tsllvm_rt_array_append(result, value) == TSV_EXCEPTION)
-      return iterator_close_throw(record, tsllvm_rt_take_exception());
+    if (!record->done && tsllvm_rt_array_append(target, value) == TSV_EXCEPTION)
+      return close_on_append_error
+                 ? iterator_close_throw(record, tsllvm_rt_take_exception())
+                 : TSV_EXCEPTION;
   }
-  return result;
+  return target;
+}
+
+tsv tsllvm_rt_iterator_collect(tsiterator_record *record) {
+  return iterator_append_values(record, tsllvm_rt_array_new(), true);
 }
 
 static void init_iterator_intrinsics(void) {
@@ -432,15 +438,7 @@ tsv tsllvm_rt_array_spread(tsv target, tsv source, const char *message,
   tsiterator_record record;
   if (!iterator_open(&record, source, message, message_length))
     return TSV_EXCEPTION;
-  for (;;) {
-    tsv value = iterator_step(&record, true);
-    if (value == TSV_EXCEPTION)
-      return value;
-    if (record.done)
-      return target;
-    if (tsllvm_rt_array_append(target, value) == TSV_EXCEPTION)
-      return iterator_close_throw(&record, tsllvm_rt_take_exception());
-  }
+  return iterator_append_values(&record, target, true);
 }
 
 static tsv array_from(tsv self __attribute__((unused)), tsv receiver,
