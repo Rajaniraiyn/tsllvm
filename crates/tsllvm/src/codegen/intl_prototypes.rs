@@ -1,8 +1,52 @@
 //! Conservative source checks for eliding primitive-prototype method reads.
 
 use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::scope::ScopeFlags;
 
 use super::*;
+
+pub(crate) fn observes_intl_global(program: &Program<'_>, scope: &Scoping) -> bool {
+    struct Observations<'s> {
+        scope: &'s Scoping,
+        observable: bool,
+        strict_receiver: bool,
+    }
+
+    impl<'a> Visit<'a> for Observations<'_> {
+        fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+            let enclosing = self.strict_receiver;
+            self.strict_receiver = function
+                .scope_id
+                .get()
+                .is_some_and(|id| self.scope.scope_flags(id).is_strict_mode());
+            walk::walk_function(self, function, flags);
+            self.strict_receiver = enclosing;
+        }
+
+        fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) {
+            if let Some(id) = identifier.reference_id.get() {
+                let reference = self.scope.get_reference(id);
+                if reference.symbol_id().is_none() {
+                    let name = identifier.name.as_str();
+                    self.observable |= matches!(name, "global" | "globalThis" | "$262")
+                        || (name == "Intl" && reference.is_write());
+                }
+            }
+        }
+
+        fn visit_this_expression(&mut self, _: &ThisExpression) {
+            self.observable |= !self.strict_receiver;
+        }
+    }
+
+    let mut observations = Observations {
+        scope,
+        observable: false,
+        strict_receiver: false,
+    };
+    observations.visit_program(program);
+    observations.observable
+}
 
 pub(crate) fn observes_primitive_prototypes(program: &Program<'_>, scope: &Scoping) -> bool {
     fn exposes_prototype(name: &str) -> bool {
@@ -79,6 +123,14 @@ pub(crate) fn observes_primitive_prototypes(program: &Program<'_>, scope: &Scopi
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_global_observable(&self) -> bool {
+        self.intl_dynamic_source()
+            || self.m.observes_intl_global
+            || self.m.linked.is_some_and(|linked| {
+                linked.graph.observes_intl_global() || !linked.graph.ffi_link_paths.is_empty()
+            })
+    }
+
     pub(super) fn intl_prototype_observable(&self) -> bool {
         self.intl_dynamic_source()
             || self.m.test262_host

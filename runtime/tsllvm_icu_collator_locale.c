@@ -94,9 +94,58 @@ static void apply_options(char *locale, int32_t capacity, int32_t flags,
                          locale, capacity, status);
 }
 
+static char *resolved_collator_tag(const char *icu_locale, int32_t flags,
+                                   const char *collation) {
+  char locale[ULOC_FULLNAME_CAPACITY * 2];
+  strcpy(locale, icu_locale);
+  UErrorCode status = U_ZERO_ERROR;
+  const char *tailoring = tsllvm_icu_collator_tailoring(locale, collation);
+  char keyword[32];
+  if (tailoring) {
+    int32_t length = uloc_getKeywordValue(locale, "collation", keyword,
+                                          sizeof keyword, &status);
+    if (length > 0 && U_SUCCESS(status)) {
+      const char *unicode = uloc_toUnicodeLocaleType("co", keyword);
+      if (unicode && strcmp(unicode, collation) != 0)
+        uloc_setKeywordValue("collation", NULL, locale, sizeof locale, &status);
+    } else if (!(flags & TSLLVM_ICU_COLLATOR_SEARCH)) {
+      uloc_setKeywordValue("collation", tailoring, locale, sizeof locale,
+                           &status);
+    }
+  }
+  int32_t numeric = (flags >> 5) & 3;
+  if (numeric &&
+      uloc_getKeywordValue(locale, "colnumeric", keyword, sizeof keyword,
+                           &status) > 0 &&
+      U_SUCCESS(status) &&
+      ((numeric == TSLLVM_ICU_SWITCH_ON) != (strcmp(keyword, "yes") == 0)))
+    uloc_setKeywordValue("colnumeric", NULL, locale, sizeof locale, &status);
+
+  int32_t first = (flags >> 3) & 3;
+  static const char *const case_first[] = {NULL, "no", "upper", "lower"};
+  if (first &&
+      uloc_getKeywordValue(locale, "colcasefirst", keyword, sizeof keyword,
+                           &status) > 0 &&
+      U_SUCCESS(status) && strcmp(keyword, case_first[first]) != 0)
+    uloc_setKeywordValue("colcasefirst", NULL, locale, sizeof locale, &status);
+
+  char tag[ULOC_FULLNAME_CAPACITY * 2];
+  int32_t size = uloc_toLanguageTag(locale, tag, sizeof tag, false, &status);
+  if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING ||
+      size <= 0)
+    return NULL;
+  char *result = malloc((size_t)size + 1);
+  if (result)
+    memcpy(result, tag, (size_t)size + 1);
+  return result;
+}
+
 char *tsllvm_icu_resolve_collator_options(const char *const *requests,
                                           size_t request_count, int32_t flags,
-                                          const char *collation) {
+                                          const char *collation,
+                                          char **resolved_tag) {
+  if (resolved_tag)
+    *resolved_tag = NULL;
   if (!tsllvm_icu_init())
     return NULL;
   pthread_once(&locale_profile_once, read_locale_profile);
@@ -116,17 +165,31 @@ char *tsllvm_icu_resolve_collator_options(const char *const *requests,
   UErrorCode status = U_ZERO_ERROR;
   uloc_forLanguageTag(match.locale, locale, sizeof locale, NULL, &status);
   apply_keywords(&match, locale, &status);
-  apply_options(locale, sizeof locale, flags, collation, &status);
   if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING)
     return NULL;
+  char *tag =
+      resolved_tag ? resolved_collator_tag(locale, flags, collation) : NULL;
+  if (resolved_tag && !tag)
+    return NULL;
+  apply_options(locale, sizeof locale, flags, collation, &status);
+  if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING) {
+    free(tag);
+    return NULL;
+  }
   size_t size = strlen(locale) + 1;
   char *result = malloc(size);
-  if (result)
-    memcpy(result, locale, size);
+  if (!result) {
+    free(tag);
+    return NULL;
+  }
+  memcpy(result, locale, size);
+  if (resolved_tag)
+    *resolved_tag = tag;
   return result;
 }
 
 char *tsllvm_icu_resolve_collator_locale(const char *const *requests,
                                          size_t request_count) {
-  return tsllvm_icu_resolve_collator_options(requests, request_count, 0, NULL);
+  return tsllvm_icu_resolve_collator_options(requests, request_count, 0, NULL,
+                                             NULL);
 }

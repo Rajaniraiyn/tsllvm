@@ -35,6 +35,13 @@ typedef struct {
   enum tsllvm_icu_switch ignore_punctuation;
 } tsllvm_icu_collation_options;
 
+// The caller owns the collation name after a successful query.
+typedef struct {
+  tsllvm_icu_collation_options options;
+  int32_t search;
+  char *collation;
+} tsllvm_icu_collator_info;
+
 // The resolved ICU locale includes any selected collation or search tailoring.
 tsllvm_icu_collator *
 tsllvm_icu_collator_open(const char *locale,
@@ -55,5 +62,7 @@ int32_t tsllvm_icu_collator_at_locale(const char *locale, const uint16_t *left,
                                       int32_t left_length,
                                       const uint16_t *right,
                                       int32_t right_length);
+int32_t tsllvm_icu_collator_describe(const char *locale,
+                                     tsllvm_icu_collator_info *out);
 
 #endif

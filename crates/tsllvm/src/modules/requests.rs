@@ -250,6 +250,7 @@ pub(super) fn collect(
     record.references_eval = codegen::eval_script::references_eval(program, scope);
     record.observes_primitive_prototypes =
         codegen::intl_prototypes::observes_primitive_prototypes(program, scope);
+    record.observes_intl_global = codegen::intl_prototypes::observes_intl_global(program, scope);
     record.observes_realm = record
         .dependencies
         .iter()

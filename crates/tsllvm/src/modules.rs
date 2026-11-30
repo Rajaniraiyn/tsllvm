@@ -66,6 +66,7 @@ struct Record {
     commonjs_exports: commonjs_exports::Exports,
     observes_realm: bool,
     observes_primitive_prototypes: bool,
+    observes_intl_global: bool,
     references_eval: bool,
     has_top_level_await: bool,
 }
@@ -711,6 +712,12 @@ impl Graph {
             Module::Source(source) => source.record.observes_primitive_prototypes,
             Module::Builtin(_) => true,
         })
+    }
+
+    pub(crate) fn observes_intl_global(&self) -> bool {
+        self.modules.iter().any(
+            |module| matches!(module, Module::Source(source) if source.record.observes_intl_global),
+        )
     }
 
     pub(crate) fn is_commonjs(&self, id: ModuleId) -> bool {

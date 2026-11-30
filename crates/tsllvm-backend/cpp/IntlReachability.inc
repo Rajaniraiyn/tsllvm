@@ -76,6 +76,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_resolve_collator_locale", 2048},
       {"tsllvm_icu_resolve_collator_options", 2048},
       {"tsllvm_icu_collator_at_locale", 2048},
+      {"tsllvm_icu_collator_describe", 2048},
       {"tsllvm_icu_collator_supports_locale", 2048},
       {"tsllvm_icu_resolve_date_locale", 4096},
       {"tsllvm_icu_date_at_locale", 4096},

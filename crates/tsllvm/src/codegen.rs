@@ -171,6 +171,7 @@ struct Module<'a, 's> {
     has_dynamic_constructor: bool,
     has_eval: bool,
     observes_primitive_prototypes: bool,
+    observes_intl_global: bool,
     private_number_formatters: intl_private::PrivateFormatters,
     direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
     eval_variables: eval_variables::EvalVariables,

@@ -202,7 +202,7 @@ struct IntlCollatorOptionsLowering : RtPattern<dyn::IntlCollatorOptionsOp> {
                                    rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
     auto resolve =
         rt.declare(rw, "tsllvm_icu_resolve_collator_options", rt.ptr(),
-                   {rt.ptr(), rt.i64(), rt.i32(), rt.ptr()});
+                   {rt.ptr(), rt.i64(), rt.i32(), rt.ptr(), rt.ptr()});
     Value canonicalizer =
         LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
@@ -214,6 +214,32 @@ struct IntlCollatorOptionsLowering : RtPattern<dyn::IntlCollatorOptionsOp> {
                              rt.i64(),
                              {canonicalizer, provider, method,
                               adaptor.getLocales(), adaptor.getOptions()}));
+    return success();
+  }
+};
+
+struct IntlCollatorValueLowering : RtPattern<dyn::IntlCollatorValueOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlCollatorValueOp op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
+                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto resolve =
+        rt.declare(rw, "tsllvm_icu_resolve_collator_options", rt.ptr(),
+                   {rt.ptr(), rt.i64(), rt.i32(), rt.ptr(), rt.ptr()});
+    auto compare =
+        rt.declare(rw, "tsllvm_icu_collator_at_locale", rt.i32(),
+                   {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32()});
+    auto describe = rt.declare(rw, "tsllvm_icu_collator_describe", rt.i32(),
+                               {rt.ptr(), rt.ptr()});
+    auto supports = rt.declare(rw, "tsllvm_icu_collator_supports_locale",
+                               rt.i32(), {rt.ptr()});
+    SmallVector<Value> providers;
+    for (auto function : {canonicalize, resolve, compare, describe, supports})
+      providers.push_back(LLVM::AddressOfOp::create(rw, op.getLoc(), function));
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_collator_value",
+                             rt.i64(), providers));
     return success();
   }
 };

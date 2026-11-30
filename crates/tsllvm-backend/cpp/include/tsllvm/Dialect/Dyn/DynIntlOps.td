@@ -64,6 +64,12 @@ def Dyn_IntlCollatorOptionsOp : Dyn_Op<"intl.collator_options"> {
   let assemblyFormat = "$locales `,` $options attr-dict";
 }
 
+def Dyn_IntlCollatorValueOp : Dyn_Op<"intl.collator_value"> {
+  let summary = "Get the original realm Collator constructor";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
+
 def Dyn_IntlDatePrepareOp : Dyn_Op<"intl.date_prepare"> {
   let summary = "Initialize the host zone at a fresh DateTimeFormat constructor";
   let results = (outs Dyn_ValueType:$result);
