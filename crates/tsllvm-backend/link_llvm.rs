@@ -64,7 +64,11 @@ pub fn link(cfg: &str, bindir: &Path, libdir: &Path, out: &Path) {
     println!("cargo:rustc-link-lib=static:-bundle=tsllvm_llvm");
     for flag in super::query(cfg, &["--link-static", "--system-libs"]).split_whitespace() {
         if let Some(name) = flag.strip_prefix("-l") {
-            println!("cargo:rustc-link-lib={name}");
+            if name == "zstd" && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+                println!("cargo:rustc-link-lib=static=zstd");
+            } else {
+                println!("cargo:rustc-link-lib={name}");
+            }
         } else if flag == "-pthread" {
             println!("cargo:rustc-link-lib=pthread");
         } else if let Some(dir) = flag.strip_prefix("-L") {

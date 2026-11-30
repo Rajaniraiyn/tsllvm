@@ -244,11 +244,20 @@ fn main() {
     bundle_runtime(&runtime, &out.join("runtime_sources.rs"));
     println!("cargo:rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
-    let target = Command::new(&clang)
-        .arg("-print-target-triple")
-        .output()
-        .expect("query clang target triple");
-    assert!(target.status.success(), "clang -print-target-triple failed");
+    let mut target = Command::new(&clang);
+    if let Some(sdk) = &sdk {
+        target
+            .arg("-isysroot")
+            .arg(sdk)
+            .arg("-print-effective-triple");
+    } else {
+        target.arg("-print-target-triple");
+    }
+    let target = target.output().expect("query clang target triple");
+    assert!(
+        target.status.success(),
+        "could not query the Clang runtime target triple"
+    );
     let target = String::from_utf8(target.stdout).unwrap();
     println!("cargo:rustc-env=TSLLVM_RUNTIME_TARGET={}", target.trim());
 
