@@ -20,6 +20,8 @@
 // PARAM: dyn.binding.present
 // PARAM: func.call @tsjs_eval.{{[0-9]+}}.tsjs_main(%[[BODY]], %[[PARAM]])
 // PARAM: dyn.throw_error SyntaxError, "Identifier 'value' has already been declared"
+// PARAM: %[[PARAM_ARGUMENTS:[0-9a-z]+]] = dyn.string "parameter"
+// PARAM-NEXT: dyn.store %[[PARAM_ARGUMENTS]], %eval_slot0
 
 // CATCH: dyn.throw_error SyntaxError, "Identifier 'destructured' has already been declared"
 // CATCH: dyn.invoke {{.*}} "read"
