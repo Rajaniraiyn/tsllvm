@@ -43,6 +43,6 @@
 // FAST: llvm.fcmp "uno"
 // FAST: llvm.select
 // JSC: llvm.add {{.*}} : i64
-// FAST: llvm.br
-// FAST: llvm.call @tsllvm_rt_binary_sub
-// FAST: llvm.br
+// FAST: llvm.br ^[[JOIN:bb[0-9]+]](
+// FAST: %[[GENERIC:[0-9]+]] = llvm.call @tsllvm_rt_binary_sub
+// FAST: llvm.cond_br {{.*}}, ^{{bb[0-9]+}}, ^[[JOIN]](%[[GENERIC]] : i64)
