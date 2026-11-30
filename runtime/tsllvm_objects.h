@@ -914,9 +914,8 @@ RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
       break;
     }
   }
-  tsllvm_rt_error_constructor(index);
   tsstr *message = str_from_wtf8((const uint8_t *)msg, (size_t)mlen);
-  tsllvm_rt_raise(make_error(index, from_str(message), TSV_UNDEFINED));
+  raise_error_message(index, from_str(message));
 }
 
 tsv tsllvm_rt_object_new(void) {
