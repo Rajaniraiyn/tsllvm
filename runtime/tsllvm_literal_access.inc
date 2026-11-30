@@ -17,13 +17,40 @@ static inline const tsproperty *literal_cache_field(const tsobject *obj,
   return &fields_of(obj)[(uint32_t)plan];
 }
 
-tsv tsllvm_rt_object_get_literal(tsv receiver, tsv key, uint64_t *cache) {
+static inline const tsproperty *hinted_own_field(const tsobject *obj, tsv key,
+                                                 uint64_t slot) {
+  if (!obj || obj->header.shape_id == DICTIONARY_SHAPE || !is_str(key))
+    return NULL;
+  const tsshape *shape = shape_of(obj);
+  if (slot >= shape->count || !str_eq(shape->fields[slot].key, as_str(key)))
+    return NULL;
+  return &shape->fields[slot];
+}
+
+static inline tsv get_literal(tsv receiver, tsv key, uint64_t *cache,
+                              uint64_t prediction) {
   tsobject *obj = literal_cache_object(receiver);
   uint64_t plan = *cache;
   const tsproperty *field = literal_cache_field(obj, plan);
   if (field && !(field->flags & RAW_PROPERTY))
     return decode_field(field->field, obj->properties.slots[(uint32_t)plan]);
+  if (prediction != UINT64_MAX) {
+    field = hinted_own_field(obj, key, prediction);
+    if (field && !(field->flags & RAW_PROPERTY)) {
+      *cache = (uint64_t)obj->header.shape_id << 32 | prediction;
+      return decode_field(field->field, obj->properties.slots[prediction]);
+    }
+  }
   return tsllvm_rt_object_get(receiver, key, cache);
+}
+
+tsv tsllvm_rt_object_get_literal(tsv receiver, tsv key, uint64_t *cache) {
+  return get_literal(receiver, key, cache, UINT64_MAX);
+}
+
+tsv tsllvm_rt_object_get_hinted(tsv receiver, tsv key, uint64_t *cache,
+                                uint64_t slot) {
+  return get_literal(receiver, key, cache, slot);
 }
 
 static RT_COLD tsv set_literal_miss(tsv receiver, tsv key, tsv data,

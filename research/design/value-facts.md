@@ -25,7 +25,12 @@ nonextensible ordinary object yields a permanent value fact for that
 receiver and key. The first probe must dominate all reused reads. A compatible
 definition can only provide SameValue, so reentry cannot invalidate a hit.
 On a miss, each site's generic lookup retains its effects. The option
-`-C stable-own-data=off` exercises that path.
+`-C stable-own-data=off` exercises that path. A class or interface declaration can
+predict a shape slot by field order. The literal access cache checks the
+current shape and verifies the key and ordinary data descriptor before
+seeding a plan from the predicted slot. `readonly` and `as const` also
+nominate this slot for the stable-own-data probe. The runtime still needs
+the integrity and descriptor proof before reusing a value across effects.
 [#45](https://github.com/Rajaniraiyn/tsllvm/pull/45),
 [#98](https://github.com/Rajaniraiyn/tsllvm/pull/98)
 

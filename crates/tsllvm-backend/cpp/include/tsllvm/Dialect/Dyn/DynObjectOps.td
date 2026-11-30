@@ -20,6 +20,9 @@ class Dyn_ObjectBinary<string mnemonic> : Dyn_Op<mnemonic> {
 
 def Dyn_PropertyKeyOp : Dyn_ObjectUnary<"property.key">;
 def Dyn_ObjectGetOp : Dyn_ObjectBinary<"object.get"> {
+  let arguments = (ins Dyn_ValueType:$left, Dyn_ValueType:$right,
+                       OptionalAttr<I64Attr>:$hinted_slot,
+                       UnitAttr:$readonly_hint);
   let hasCanonicalizeMethod = 1;
 }
 def Dyn_ObjectOwnExportOp : Dyn_ObjectBinary<"object.own_export">;

@@ -40,6 +40,9 @@ static void reuseStableOwnData(ModuleOp module) {
     auto proof = dyn::StableOwnDataOp::create(
         rw, first.getLoc(), first.getType(), rw.getI1Type(), first.getLeft(),
         first.getRight());
+    if (first->hasAttr("readonly_hint"))
+      if (auto slot = first->getAttrOfType<IntegerAttr>("hinted_slot"))
+        proof->setAttr("dyn.hinted_slot", slot);
 
     auto guard = [&](dyn::ObjectGetOp read) {
       Location loc = read.getLoc();
@@ -69,10 +72,16 @@ struct StableOwnDataLowering : RtPattern<dyn::StableOwnDataOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     Value hole = rt.constI64(rw, loc, rt.immediate(TSV_IMM_HOLE));
-    Value value = rt.forceIntrinsicMiss
-                      ? hole
-                      : CALL_LAYOUT(tsllvm_rt_stable_own_data,
-                                    adaptor.getObject(), adaptor.getKey());
+    Value value = hole;
+    if (!rt.forceIntrinsicMiss) {
+      if (auto slot = op->getAttrOfType<IntegerAttr>("dyn.hinted_slot"))
+        value =
+            CALL_LAYOUT(tsllvm_rt_stable_own_data_hinted, adaptor.getObject(),
+                        adaptor.getKey(), rt.constI64(rw, loc, slot.getInt()));
+      else
+        value = CALL_LAYOUT(tsllvm_rt_stable_own_data, adaptor.getObject(),
+                            adaptor.getKey());
+    }
     Value valid =
         LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::ne, value, hole);
     rw.replaceOp(op, ValueRange{value, valid});
