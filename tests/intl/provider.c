@@ -1,13 +1,13 @@
 #include "tsllvm_icu_collator.h"
 #include "tsllvm_icu_date.h"
 #include "tsllvm_icu_number.h"
+#include "tsllvm_icu_provider.h"
 #include "tsllvm_intl_locale_tag.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unicode/ucal.h>
-#include <unicode/udata.h>
 #include <unicode/ulocdata.h>
 #include <unicode/ustring.h>
 #include <unicode/uversion.h>
@@ -28,8 +28,9 @@ static int print_formatted(uint16_t *formatted, int32_t length) {
 }
 
 int main(int argc, char **argv) {
+  if (!tsllvm_icu_init())
+    return 1;
   UErrorCode status = U_ZERO_ERROR;
-  udata_setFileAccess(UDATA_NO_FILES, &status);
   UVersionInfo version;
   char text[U_MAX_VERSION_STRING_LENGTH];
   u_getVersion(version);

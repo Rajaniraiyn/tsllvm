@@ -20,11 +20,8 @@ try {
   if (bundle) assembleIcuData(resolve(bundle), data);
   execFileSync(process.env.CC ?? "cc", [
     "-DU_STATIC_IMPLEMENTATION", "-I", join(provider, "include"),
-    "-I", join(ROOT, "runtime"), join(ROOT, "tests/intl/provider.c"),
-    join(ROOT, "runtime/tsllvm_icu_number.c"), join(ROOT, "runtime/tsllvm_icu_date.c"),
-    join(ROOT, "runtime/tsllvm_icu_collator.c"),
-    join(ROOT, "runtime/tsllvm_intl_locale_tag.c"), "-Wl,--gc-sections",
-    join(library, "libicui18n.a"), join(library, "libicuuc.a"), data,
+    join(ROOT, "tests/intl/provider.c"), "-Wl,--gc-sections",
+    join(library, "libtsllvmicu.a"), join(library, "libicui18n.a"), join(library, "libicuuc.a"), data,
     "-lstdc++", "-lm", "-pthread", "-o", executable,
   ], { stdio: "inherit" });
 

@@ -114,6 +114,13 @@ would require a separate audit of every output and locale-selection rule
 against the ICU4C-backed oracle. Start with the provider Node uses and
 test the ECMA-402 adaptation separately. ICU's raw defaults are not a
 substitute for that adaptation.
+ICU 78.3's public C language-tag builder and legacy
+`uloc_canonicalize` leave `sh-RS` and `hy-SU` unchanged. Node's
+canonicalizer returns `sr-Latn-RS` and `hy-AM`, respectively. Use
+structural validation separately and apply the pinned CLDR alias
+rules before enabling JavaScript entry points. Locale matching also
+needs the service's advertised locale set, with separate lookup and
+best-fit behavior.
 [ICU4X provider model](https://icu4x.unicode.org/2_2/tutorials/data-management/) ·
 [Node ICU maintenance](https://github.com/nodejs/node/blob/v26.13.1/doc/contributing/maintaining/maintaining-icu.md)
 

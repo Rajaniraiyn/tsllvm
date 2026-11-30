@@ -1,12 +1,15 @@
 // Built with the pinned ICU provider. The ABI uses native strings and numbers
 // so JS evaluation, option reads and object layout stay in the runtime.
 #include "tsllvm_icu_number.h"
+#include "tsllvm_icu_provider.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unicode/unumberformatter.h>
 
 tsllvm_icu_number_format *tsllvm_icu_number_open(const char *locale,
                                                  const char *skeleton) {
+  if (!tsllvm_icu_init())
+    return NULL;
   size_t length = strlen(skeleton);
   if (length > INT32_MAX)
     return NULL;

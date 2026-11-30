@@ -1,4 +1,5 @@
 #include "tsllvm_icu_collator.h"
+#include "tsllvm_icu_provider.h"
 
 #include <stddef.h>
 #include <unicode/ucol.h>
@@ -6,6 +7,8 @@
 tsllvm_icu_collator *
 tsllvm_icu_collator_open(const char *locale,
                          tsllvm_icu_collation_options options) {
+  if (!tsllvm_icu_init())
+    return NULL;
   UErrorCode status = U_ZERO_ERROR;
   UCollator *collator = ucol_open(locale, &status);
   if (U_FAILURE(status)) {
