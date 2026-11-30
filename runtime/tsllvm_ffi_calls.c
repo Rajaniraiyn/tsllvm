@@ -61,11 +61,11 @@ static void ffi_destroy_callbacks(tsffi_library *library);
 static void ffi_install_callback_methods(tsobject *proto);
 
 static void ffi_close_handle(tsffi_library *library) {
-  ffi_destroy_callbacks(library);
   if (library->handle)
     dlclose(library->handle);
   library->handle = NULL;
   library->open = false;
+  ffi_destroy_callbacks(library);
   library->functions = TSV_UNDEFINED;
   library->symbols = TSV_UNDEFINED;
 }
