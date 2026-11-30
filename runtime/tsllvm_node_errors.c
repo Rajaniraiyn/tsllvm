@@ -115,7 +115,7 @@ static RT_COLD tsv node_out_of_range(const char *name, const char *range,
 static tsstr *node_text_from_units(console_line *line) {
   if (line->len > UINT32_C(0x1FFFFFE8)) {
     dispose_line(line);
-    binary_range_error("Invalid string length");
+    range_error("Invalid string length");
     return NULL;
   }
   tsstr *result = str_alloc((uint32_t)line->len);
