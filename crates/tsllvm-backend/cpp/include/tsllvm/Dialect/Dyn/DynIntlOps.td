@@ -67,8 +67,8 @@ def Dyn_IntlPluralEnUSOp : Dyn_Op<"intl.plural_en_us"> {
 }
 
 def Dyn_IntlRelativeEnUSOp : Dyn_Op<"intl.relative_en_us"> {
-  let summary = "Format a relative duration with default en-US options";
-  let arguments = (ins Dyn_ValueType:$value, Dyn_ValueType:$unit);
+  let summary = "Format a relative duration with en-US RelativeTimeFormat";
+  let arguments = (ins Dyn_ValueType:$value, Dyn_ValueType:$unit, OptionalAttr<I32Attr>:$options);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value `,` $unit attr-dict";
 }

@@ -277,9 +277,10 @@ adapter.
 [Node PluralRules](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-plural-rules.cc)
 
 Immediate default en-US RelativeTimeFormat uses the same numeric bundle.
-The adapter applies ICU's locale grouping threshold and numeric long
-patterns. The runtime preserves coercion order and validates the complete
-UTF-16 unit string before dispatching to ICU.
+The adapter applies ICU's locale grouping threshold. Unobservable literal
+options select long, short or narrow styles and can request ICU's relative
+terms. The runtime preserves coercion order and validates the complete UTF-16
+unit string before dispatching to ICU.
 [Node RelativeTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-relative-time-format.cc)
 
 Immediate default en-US Segmenter `segment(input).containing(index)`
