@@ -49,9 +49,21 @@ pub(super) fn emit_load(
     filename: &str,
     observable: bool,
     mixed_cycles: bool,
+    preserve_exports: bool,
 ) {
     let filename = mlir_str(filename.as_bytes());
     let parent = if id == 0 { "dyn.null" } else { "dyn.undefined" };
+    if preserve_exports {
+        let _ = writeln!(
+            out,
+            "func.func @mod{id}.load_snapshot() -> !dyn.value {{
+    %parent = dyn.undefined
+    %snapshot = arith.constant true
+    %result = func.call @mod{id}.activate(%parent, %snapshot) : (!dyn.value, i1) -> !dyn.value
+    return %result : !dyn.value
+}}"
+        );
+    }
     let (begin, end) = if mixed_cycles {
         (
             "    %running = dyn.bool true\n    %entered = dyn.cjs.set_executing %module, %running\n",
@@ -74,6 +86,32 @@ pub(super) fn emit_load(
     } else {
         "    cf.br ^rethrow"
     };
+    let finish = if preserve_exports {
+        r#"    cf.cond_br %updateFailed, ^evict, ^save
+  ^save:
+    %exportKey = dyn.string "exports"
+    %completed = dyn.object.get %module, %exportKey
+    %exportFailed = dyn.is_exception %completed
+    cf.cond_br %exportFailed, ^evict, ^remember
+  ^remember:
+    %saved = dyn.cjs.save_exports %module, %completed
+    cf.br ^exports(%module : !dyn.value)"#
+    } else {
+        "    cf.cond_br %updateFailed, ^evict, ^exports(%module : !dyn.value)"
+    };
+    let saved = if preserve_exports {
+        "    cf.cond_br %snapshot, ^saved, ^get
+  ^saved:
+    %captured = dyn.cjs.take_exports %record
+    %absent = dyn.binary seq %captured, %undefined
+    %read = dyn.truthy %absent
+    cf.cond_br %read, ^get, ^return_saved
+  ^return_saved:
+    return %captured : !dyn.value
+  ^get:\n"
+    } else {
+        ""
+    };
     let _ = writeln!(
         out,
         r#"func.func @mod{id}.load() -> !dyn.value {{
@@ -82,6 +120,11 @@ pub(super) fn emit_load(
     return %result : !dyn.value
 }}
 func.func @mod{id}.load_from(%parent: !dyn.value) -> !dyn.value {{
+    %snapshot = arith.constant false
+    %result = func.call @mod{id}.activate(%parent, %snapshot) : (!dyn.value, i1) -> !dyn.value
+    return %result : !dyn.value
+}}
+func.func @mod{id}.activate(%parent: !dyn.value, %snapshot: i1) -> !dyn.value {{
     %cache = func.call @cjs.cache.get() : () -> !dyn.value
     %filename = dyn.string {filename}
     %current = dyn.object.get %cache, %filename
@@ -115,7 +158,7 @@ func.func @mod{id}.load_from(%parent: !dyn.value) -> !dyn.value {{
     %yes = dyn.bool true
     %updated = dyn.object.set %module, %loadedKey, %yes, 1
     %updateFailed = dyn.is_exception %updated
-    cf.cond_br %updateFailed, ^evict, ^exports(%module : !dyn.value)
+{finish}
   ^evict:
     %thrown = dyn.take_exception
     %deleted = dyn.object.delete %cache, %filename, 1
@@ -129,7 +172,7 @@ func.func @mod{id}.load_from(%parent: !dyn.value) -> !dyn.value {{
   ^return_error(%exception: !dyn.value):
     return %exception : !dyn.value
   ^exports(%record: !dyn.value):
-    %property = dyn.string "exports"
+{saved}    %property = dyn.string "exports"
     %value = dyn.object.get %record, %property
     return %value : !dyn.value
 }}"#,

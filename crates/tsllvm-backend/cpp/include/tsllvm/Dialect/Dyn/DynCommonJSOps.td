@@ -32,4 +32,12 @@ def Dyn_CommonJSCycleOp : Dyn_ObjectUnary<"cjs.cycle"> {
   let summary = "Throw the Node mixed-module cycle error";
 }
 
+def Dyn_CommonJSSaveExportsOp : Dyn_ObjectBinary<"cjs.save_exports"> {
+  let summary = "Save the just-evaluated exports for the synthetic ESM module";
+}
+
+def Dyn_CommonJSTakeExportsOp : Dyn_ObjectUnary<"cjs.take_exports"> {
+  let summary = "Consume the CommonJS export value saved for ESM evaluation";
+}
+
 #endif // TSLLVM_DIALECT_DYN_DYNCOMMONJSOPS_TD

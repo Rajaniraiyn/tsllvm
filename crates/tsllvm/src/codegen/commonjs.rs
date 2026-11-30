@@ -176,33 +176,43 @@ impl Module<'_, '_> {
             open.body
         );
 
+        let preserve_exports = linked.graph.commonjs_has_esm_importer(id);
         commonjs_cache::emit_load(
             out,
             id,
             filename,
             observable,
             linked.graph.has_mixed_require_cycles(),
+            preserve_exports,
         );
         if observable {
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
 
         let names = linked.graph.cjs_names(id);
-        let _ = writeln!(out, "dyn.global @{default}\ndyn.global @mod{id}.imported");
+        let _ = writeln!(
+            out,
+            "dyn.global @{default}\ndyn.global @mod{id}.imported\ndyn.global @mod{id}.import_failed\ndyn.global @mod{id}.import_error"
+        );
         for index in 0..names.len() {
             let _ = writeln!(out, "dyn.global @{}", modules::commonjs_named(id, index));
         }
         let _ = writeln!(out, "func.func @mod{id}.import() -> !dyn.value {{");
         let _ = writeln!(
             out,
-            "    %seen = dyn.global_ref @mod{id}.imported\n    %status = dyn.load %seen"
+            "    %seen = dyn.global_ref @mod{id}.imported\n    %failedSlot = dyn.global_ref @mod{id}.import_failed\n    %errorSlot = dyn.global_ref @mod{id}.import_error\n    %yes = dyn.bool true\n    %status = dyn.load %seen"
         );
         out.push_str(
-            "    %done = dyn.truthy %status\n    cf.cond_br %done, ^done, ^load\n  ^load:\n",
+            "    %done = dyn.truthy %status\n    cf.cond_br %done, ^cached, ^load\n  ^load:\n",
         );
+        let entry = if preserve_exports {
+            "load_snapshot"
+        } else {
+            "load"
+        };
         let _ = writeln!(
             out,
-            "    %result = func.call @mod{id}.load() : () -> !dyn.value\n    %failed = dyn.is_exception %result\n    cf.cond_br %failed, ^error, ^save\n  ^save:"
+            "    %result = func.call @mod{id}.{entry}() : () -> !dyn.value\n    %failed = dyn.is_exception %result\n    cf.cond_br %failed, ^error, ^save\n  ^save:"
         );
         let _ = writeln!(
             out,
@@ -218,7 +228,7 @@ impl Module<'_, '_> {
     %value{index} = dyn.object.own_export %result, %key{index}
     %slot{index} = dyn.global_ref @{global}
     %bad{index} = dyn.is_exception %value{index}
-    cf.cond_br %bad{index}, ^named_error, ^save{index}
+    cf.cond_br %bad{index}, ^error, ^save{index}
   ^save{index}:
     dyn.store %value{index}, %slot{index}"#
             );
@@ -228,9 +238,29 @@ impl Module<'_, '_> {
             );
             flow.connect(Flow::DynamicProperty, Flow::Global(global));
         }
-        out.push_str("    %yes = dyn.bool true\n    dyn.store %yes, %seen\n    cf.br ^done\n  ^done:\n    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n  ^error:\n    return %result : !dyn.value\n");
+        out.push_str(
+            r#"    dyn.store %yes, %seen
+    cf.br ^done
+  ^cached:
+    %wasFailed = dyn.load %failedSlot
+    %hasError = dyn.truthy %wasFailed
+    cf.cond_br %hasError, ^rethrow, ^done
+  ^done:
+    %undefined = dyn.undefined
+    return %undefined : !dyn.value
+  ^error:
+    %thrown = dyn.take_exception
+    dyn.store %thrown, %errorSlot
+    dyn.store %yes, %failedSlot
+    dyn.store %yes, %seen
+    cf.br ^rethrow
+  ^rethrow:
+    %savedError = dyn.load %errorSlot
+    dyn.raise %savedError
+    dyn.return_exception
+"#,
+        );
         if !names.is_empty() {
-            out.push_str("  ^named_error:\n    dyn.return_exception\n");
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
         out.push_str("}\n");

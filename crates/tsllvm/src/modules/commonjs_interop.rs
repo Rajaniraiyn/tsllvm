@@ -41,6 +41,25 @@ impl Graph {
         self.mixed_require_targets.contains(&target)
     }
 
+    pub(crate) fn commonjs_has_esm_importer(&self, target: ModuleId) -> bool {
+        self.modules.iter().any(|module| {
+            let Module::Source(source) = module else {
+                return false;
+            };
+            source
+                .record
+                .dependencies
+                .iter()
+                .any(|dep| dep.id == target)
+                || source
+                    .record
+                    .dynamic_imports
+                    .values()
+                    .flatten()
+                    .any(|(_, id)| *id == target)
+        })
+    }
+
     pub(crate) fn commonjs_imports_in_esm(&self, root: ModuleId) -> Vec<CommonJSImport<'_>> {
         fn collect<'a>(
             graph: &'a Graph,
