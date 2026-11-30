@@ -78,6 +78,13 @@ attempt(() => Object.defineProperties(noPartial, {
   later: { get: getter, value: 2 },
 }));
 console.log(Object.hasOwn(noPartial, "first"));
+const partial = Object.create(null, { fixed: { value: 0 } });
+attempt(() => Object.defineProperties(partial, {
+  first: { value: 1 },
+  fixed: { value: 2 },
+  last: { value: 3 },
+}));
+console.log(partial.first, partial.fixed, Object.hasOwn(partial, "last"));
 Object.preventExtensions(target);
 console.log(Object.isExtensible(target));
 attempt(() => Object.defineProperties(target, { first: {}, missing: { value: 0 } }));

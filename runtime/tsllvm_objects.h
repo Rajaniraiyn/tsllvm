@@ -825,7 +825,7 @@ tsv tsllvm_rt_object_define(tsv value, tsv key, tsv data, uint64_t mode) {
       *pair = (tsaccessor){data, TSV_UNDEFINED};
       define(obj, as_str(key), (uintptr_t)pair, ENUMERABLE | ACCESSOR);
     } else {
-      define(obj, as_str(key), data, ENUMERABLE);
+      define(obj, as_str(key), data, ENUMERABLE | WRITABLE);
     }
     return value;
   }
