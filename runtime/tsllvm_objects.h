@@ -859,6 +859,9 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
     define(as_object(proto), key_constructor(), constructor,
            WRITABLE | CONFIGURABLE);
     define(as_object(constructor), key_prototype(), proto, 0);
+    if (!base)
+      define(as_object(constructor), ascii("stackTraceLimit"), from_d(10),
+             WRITABLE | ENUMERABLE | CONFIGURABLE);
     error_prototypes[kind] = proto;
     error_constructors[kind] = constructor;
   }
