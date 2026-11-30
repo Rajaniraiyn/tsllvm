@@ -2,7 +2,11 @@
 #include "tsllvm_icu_provider.h"
 
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 #include <unicode/ucol.h>
+#include <unicode/uenum.h>
+#include <unicode/uloc.h>
 
 tsllvm_icu_collator *
 tsllvm_icu_collator_open(const char *locale,
@@ -78,16 +82,48 @@ int32_t tsllvm_icu_collator_compare(const tsllvm_icu_collator *collator,
                       right_length);
 }
 
-int32_t tsllvm_icu_collator_en_us(int32_t flags, const uint16_t *left,
-                                  int32_t left_length, const uint16_t *right,
-                                  int32_t right_length) {
+static const char *tailoring_en_us(int32_t flags, const char *collation,
+                                   char locale[64]) {
+  if (flags & (1 << 9))
+    return "en_US@collation=search";
+  if (!collation || strcmp(collation, "standard") == 0 ||
+      strcmp(collation, "search") == 0 || !tsllvm_icu_init())
+    return "en_US";
+  const char *type = uloc_toLegacyType("collation", collation);
+  if (!type)
+    return "en_US";
+  UErrorCode status = U_ZERO_ERROR;
+  UEnumeration *values =
+      ucol_getKeywordValuesForLocale("collation", "en_US", false, &status);
+  const char *item;
+  bool supported = false;
+  while ((item = uenum_next(values, NULL, &status))) {
+    if (strcmp(type, item) == 0) {
+      supported = true;
+      break;
+    }
+  }
+  uenum_close(values);
+  if (!supported || U_FAILURE(status))
+    return "en_US";
+  int length = snprintf(locale, 64, "en_US@collation=%s", type);
+  return length >= 0 && length < 64 ? locale : "en_US";
+}
+
+int32_t tsllvm_icu_collator_en_us(int32_t flags, const char *collation,
+                                  const uint16_t *left, int32_t left_length,
+                                  const uint16_t *right, int32_t right_length) {
   tsllvm_icu_collation_options options = {
       .sensitivity = flags & 7,
       .case_first = (flags >> 3) & 3,
       .numeric = (flags >> 5) & 3,
       .ignore_punctuation = (flags >> 7) & 3,
   };
-  tsllvm_icu_collator *collator = tsllvm_icu_collator_open("en_US", options);
+  if (!(flags & (1 << 9)) && !options.sensitivity)
+    options.sensitivity = TSLLVM_ICU_SENSITIVITY_VARIANT;
+  char locale[64];
+  tsllvm_icu_collator *collator = tsllvm_icu_collator_open(
+      tailoring_en_us(flags, collation, locale), options);
   if (!collator)
     return INT32_MIN;
   int32_t result = tsllvm_icu_collator_compare(collator, left, left_length,

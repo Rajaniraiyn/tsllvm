@@ -365,10 +365,13 @@ impl FnGen<'_, '_, '_> {
                     && default_en_us(std::slice::from_ref(locale))
                     && !self.intl_prototype_observable() =>
             {
-                let Some(flags) = intl_collator::collator_options(options) else {
+                let Some((flags, collation)) = intl_collator::collator_options(options) else {
                     return unsupported(factory.span, "Intl.Collator constructor options");
                 };
-                format!(" {{options = {flags} : i32}}")
+                let collation = collation
+                    .map(|value| format!(", collation = {}", mlir_str(value.as_bytes())))
+                    .unwrap_or_default();
+                format!(" {{options = {flags} : i32{collation}}}")
             }
             [locale, Argument::ObjectExpression(options)]
                 if service == "DateTimeFormat"
