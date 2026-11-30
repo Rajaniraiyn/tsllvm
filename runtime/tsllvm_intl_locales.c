@@ -53,15 +53,14 @@ static tsv canonical_locale_name(intl_canonicalizer canonicalize, tsv value,
   if (!tag)
     return TSV_EXCEPTION;
   if (constructor && tag->len == 0)
-    return string_range_error(
+    return range_error(
         "First argument to Intl.Locale constructor can't be empty or missing");
 
   char *canonical = NULL;
   switch (canonicalize(tag->units, tag->len, &canonical)) {
   case TSLLVM_ICU_LOCALE_INVALID:
-    return constructor
-               ? string_range_error("Incorrect locale information provided")
-               : invalid_locale_tag(tag);
+    return constructor ? range_error("Incorrect locale information provided")
+                       : invalid_locale_tag(tag);
   case TSLLVM_ICU_LOCALE_ERROR:
     tsllvm_rt_throw_error("RangeError", 10, "ICU error", 9);
     return TSV_EXCEPTION;
