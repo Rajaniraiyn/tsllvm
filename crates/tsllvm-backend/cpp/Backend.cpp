@@ -22,10 +22,12 @@
 #include "mlir/Transforms/Passes.h"
 
 #include "llvm/ADT/ScopeExit.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/Attributes.h"
+#include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/LLVMContext.h"
@@ -60,6 +62,8 @@
 #include <vector>
 
 namespace {
+
+#include "IntrinsicABI.inc"
 
 int fail(char **error, llvm::StringRef msg) {
   if (error) {
@@ -456,6 +460,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       program->getDataLayout() != mod->getDataLayout())
     return fail(error,
                 "lowered program target attributes disagree with the runtime");
+  if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())
+    return fail(error, msg);
   if (opts.cpu || opts.features) {
     for (llvm::Function &fn : *program) {
       if (fn.isDeclaration())

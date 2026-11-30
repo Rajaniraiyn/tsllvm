@@ -36,3 +36,8 @@
 // NUMBER: dyn.realm.get "Number", 0
 // NUMBER: dyn.realm.get "isFinite", 0
 // NUMBER: dyn.realm.get "isNaN", 0
+// RUN: %tsllvm build %e2e/numbers/math_native_entries.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
+// ABI-DAG: llvm.call @tsllvm_rt_realm_console
+// ABI-DAG: llvm.call_intrinsic "llvm.fabs"
+// ABI-DAG: llvm.call @tsllvm_rt_math_pow
+// ABI-DAG: llvm.call @tsllvm_rt_math_max
