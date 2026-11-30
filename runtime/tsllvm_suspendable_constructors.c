@@ -8,7 +8,10 @@ static tsv empty_resume(tsresume_frame *frame, uint64_t state, uint64_t kind,
   return TSV_UNDEFINED;
 }
 
-#define SUSPENDABLE_CONSTRUCTOR(kind, name, prefix, init, run_empty)           \
+// The identity predicate only reads a constructor that has already been
+// exposed. Initializing the prototypes here would root the async runtime even
+// in synchronous programs that only call unrelated registered intrinsics.
+#define SUSPENDABLE_CONSTRUCTOR(kind, name, prefix, run_empty)                 \
   static tsv empty_##kind(tsv self, tsv receiver, const tsv *args,             \
                           uint64_t count, NATIVE_NEW_TARGET) {                 \
     (void)self;                                                                \
@@ -39,22 +42,18 @@ static tsv empty_resume(tsresume_frame *frame, uint64_t state, uint64_t kind,
     as_object(constructor)->properties.prototype = builtin_Function;           \
     return constructor;                                                        \
   }                                                                            \
-  static tsv kind##_constructor_value(const tsv *args, uint64_t count) {       \
-    (void)args;                                                                \
-    (void)count;                                                               \
-    init();                                                                    \
-    return kind##_constructor;                                                 \
+  static tsv is_##kind##_constructor(const tsv *args, uint64_t count) {        \
+    return from_bool(kind##_constructor &&                                     \
+                     tsllvm_rt_arg(args, count, 0) == kind##_constructor);     \
   }
 
 SUSPENDABLE_CONSTRUCTOR(generator_function, GeneratorFunction, "function*",
-                        init_generator_intrinsics,
                         tsllvm_rt_frame_create(self, empty_resume, 0))
 SUSPENDABLE_CONSTRUCTOR(async_function, AsyncFunction, "async function",
-                        init_async_function,
                         tsllvm_rt_async_run(tsllvm_rt_async_frame(empty_resume,
                                                                   0)))
 SUSPENDABLE_CONSTRUCTOR(async_generator_function, AsyncGeneratorFunction,
-                        "async function*", init_async_generator,
+                        "async function*",
                         tsllvm_rt_async_generator_create(self, empty_resume, 0))
 
 #undef SUSPENDABLE_CONSTRUCTOR

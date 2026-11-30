@@ -1207,9 +1207,9 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_json.c"
 #include "tsllvm_json_stringify.c"
 
-static tsv generator_function_constructor_value(const tsv *, uint64_t);
-static tsv async_function_constructor_value(const tsv *, uint64_t);
-static tsv async_generator_function_constructor_value(const tsv *, uint64_t);
+static tsv is_generator_function_constructor(const tsv *, uint64_t);
+static tsv is_async_function_constructor(const tsv *, uint64_t);
+static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
 #include "tsllvm_intrinsics.inc"
 
 #ifndef TSLLVM_CONSOLE_COMPILER

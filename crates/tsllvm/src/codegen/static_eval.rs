@@ -202,17 +202,18 @@ impl FunctionKind {
         }
     }
 
-    fn original(self, g: &mut FnGen<'_, '_, '_>) -> String {
+    fn matches_callee(self, g: &mut FnGen<'_, '_, '_>, callee: &str) -> String {
         let intrinsic = match self {
             Self::Ordinary => {
                 let id = global_constructor("Function").unwrap().id;
-                return g.op(format!("dyn.intrinsic.value {id}"));
+                let original = g.op(format!("dyn.intrinsic.value {id}"));
+                return g.binary("seq", callee, &original);
             }
-            Self::Generator => "generator_function_constructor",
-            Self::Async => "async_function_constructor",
-            Self::AsyncGenerator => "async_generator_function_constructor",
+            Self::Generator => "is_generator_function_constructor",
+            Self::Async => "is_async_function_constructor",
+            Self::AsyncGenerator => "is_async_generator_function_constructor",
         };
-        g.native_intrinsic_call(internal_intrinsic(intrinsic), &[])
+        g.native_intrinsic_call(internal_intrinsic(intrinsic), &[callee.to_owned()])
     }
 }
 
@@ -426,8 +427,7 @@ impl FnGen<'_, '_, '_> {
         let Some((params, body)) = self.constructor_strings(ast, span)? else {
             return Ok(None);
         };
-        let original = kind.original(self);
-        let same = self.binary("seq", value, &original);
+        let same = kind.matches_callee(self, value);
         let same = self.truthy(&same);
         self.guarded_value(
             &same,

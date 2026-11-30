@@ -525,9 +525,9 @@ GLOBAL_METHOD(Reflect, preventExtensions, 1, reflect_preventExtensions, WriteDes
 GLOBAL_METHOD(Reflect, set, 3, reflect_set, ReadWriteOrCall)
 GLOBAL_METHOD(Reflect, setPrototypeOf, 2, reflect_setPrototypeOf, WritePrototype)
 
-INTERNAL(generator_function_constructor, generator_function_constructor_value)
-INTERNAL(async_function_constructor, async_function_constructor_value)
-INTERNAL(async_generator_function_constructor, async_generator_function_constructor_value)
+INTERNAL(is_generator_function_constructor, is_generator_function_constructor)
+INTERNAL(is_async_function_constructor, is_async_function_constructor)
+INTERNAL(is_async_generator_function_constructor, is_async_generator_function_constructor)
 
 WELL_KNOWN(asyncIterator)
 WELL_KNOWN(hasInstance)
