@@ -28,7 +28,8 @@ def Dyn_AsyncRunOp : Dyn_Op<"async.run"> {
 }
 
 def Dyn_AsyncParkOp : Dyn_Op<"async.park"> {
-  let arguments = (ins Dyn_RefType:$frame, Dyn_ValueType:$value, I64Attr:$state);
+  let arguments = (ins Dyn_RefType:$frame, Dyn_ValueType:$value, I64Attr:$state,
+                       BoolAttr:$generator);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$frame `,` $value `,` $state attr-dict";
 }

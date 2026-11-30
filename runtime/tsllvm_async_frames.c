@@ -41,13 +41,9 @@ tsv tsllvm_rt_async_run(tsresume_frame *frame) {
 
 tsv tsllvm_rt_async_park(tsresume_frame *frame, tsv value, uint64_t state) {
   frame->state = state;
-  if (frame->async_generator) {
-    async_generator_await(frame, value);
-  } else {
-    tsasync_frame *owner =
-        (tsasync_frame *)((char *)frame - offsetof(tsasync_frame, frame));
-    subscribe_await(value, async_resume, owner);
-  }
+  tsasync_frame *owner =
+      (tsasync_frame *)((char *)frame - offsetof(tsasync_frame, frame));
+  subscribe_await(value, async_resume, owner);
   return TSV_UNDEFINED;
 }
 
