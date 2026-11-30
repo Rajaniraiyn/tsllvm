@@ -26,19 +26,6 @@ struct IteratorOpenLowering : RtPattern<dyn::IteratorOpenOp> {
   }
 };
 
-struct IteratorStepLowering : RtPattern<dyn::IteratorStepOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IteratorStepOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    Location loc = op.getLoc();
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_iterator_step", rt.i64(),
-                             {adaptor.getRecord(),
-                              rt.constI64(rw, loc, op.getReadValue())}));
-    return success();
-  }
-};
-
 template <typename Op> struct SpreadCallLowering : RtPattern<Op> {
   using RtPattern<Op>::RtPattern;
   using RtPattern<Op>::rt;
@@ -59,33 +46,24 @@ template <typename Op> struct SpreadCallLowering : RtPattern<Op> {
   }
 };
 
-struct RestLowering : RtPattern<dyn::RestOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::RestOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    Location loc = op.getLoc();
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_rest", rt.i64(),
-                             {adaptor.getArgs(), adaptor.getCount(),
-                              rt.constI64(rw, loc, op.getStart())}));
-    return success();
-  }
-};
-
 static void addIteratorLowering(RewritePatternSet &patterns,
                                 const TypeConverter &converter,
                                 MLIRContext *ctx, Runtime &rt) {
-  patterns.add<IteratorOpenLowering, IteratorStepLowering, RestLowering,
-               SpreadCallLowering<dyn::InvokeSpreadOp>,
+  patterns.add<IteratorOpenLowering, SpreadCallLowering<dyn::InvokeSpreadOp>,
                SpreadCallLowering<dyn::ConstructSpreadOp>>(converter, ctx, rt);
-  patterns.add<ObjectLowering<dyn::SuperSpreadOp>>(converter, ctx, rt,
-                                                   "tsllvm_rt_super_spread");
-  patterns.add<ObjectLowering<dyn::IteratorDoneOp>>(converter, ctx, rt,
-                                                    "tsllvm_rt_iterator_done");
-  patterns.add<ObjectLowering<dyn::IteratorCloseOp>>(
+  patterns.add<RuntimeCallLowering<dyn::IteratorStepOp,
+                                   &dyn::IteratorStepOp::getReadValue>>(
+      converter, ctx, rt, "tsllvm_rt_iterator_step");
+  patterns.add<RuntimeCallLowering<dyn::RestOp, &dyn::RestOp::getStart>>(
+      converter, ctx, rt, "tsllvm_rt_rest");
+  patterns.add<RuntimeCallLowering<dyn::SuperSpreadOp>>(
+      converter, ctx, rt, "tsllvm_rt_super_spread");
+  patterns.add<RuntimeCallLowering<dyn::IteratorDoneOp>>(
+      converter, ctx, rt, "tsllvm_rt_iterator_done");
+  patterns.add<RuntimeCallLowering<dyn::IteratorCloseOp>>(
       converter, ctx, rt, "tsllvm_rt_iterator_close");
-  patterns.add<ObjectLowering<dyn::IteratorCloseAbruptOp>>(
+  patterns.add<RuntimeCallLowering<dyn::IteratorCloseAbruptOp>>(
       converter, ctx, rt, "tsllvm_rt_iterator_close_abrupt");
-  patterns.add<ObjectLowering<dyn::IteratorCollectOp>>(
+  patterns.add<RuntimeCallLowering<dyn::IteratorCollectOp>>(
       converter, ctx, rt, "tsllvm_rt_iterator_collect");
 }
