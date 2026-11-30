@@ -55,6 +55,18 @@ impl DirectSite {
         self.visible.contains_key(name)
     }
 
+    pub(super) fn source_candidates(&self, module: &Module<'_, '_>) -> BTreeMap<String, Vec<u16>> {
+        self.visible
+            .keys()
+            .filter_map(|name| {
+                let CallerBinding::Symbol(symbol) = self.borrowable_name(module, name)? else {
+                    return None;
+                };
+                Some((name.clone(), module.binding_source_candidate(symbol)?))
+            })
+            .collect()
+    }
+
     pub(super) fn new(
         scoping: &Scoping,
         functions: &[FnInfo<'_>],
@@ -364,6 +376,7 @@ pub(super) struct DirectEntry {
     pub(super) declarations: Vec<SymbolId>,
     pub(super) self_names: HashSet<SymbolId>,
     pub(super) hoist_targets: HashMap<SymbolId, SymbolId>,
+    pub(super) source_candidates: HashMap<SymbolId, Vec<u16>>,
     variable_targets: BTreeMap<String, SymbolId>,
     lexical_conflicts: BTreeSet<String>,
     borrowed_presence: HashSet<SymbolId>,
@@ -572,6 +585,7 @@ impl DirectEntry {
             declarations: Vec::new(),
             self_names: HashSet::new(),
             hoist_targets: HashMap::new(),
+            source_candidates: HashMap::new(),
             variable_targets: BTreeMap::new(),
             lexical_conflicts: site.lexical_conflicts.clone(),
             borrowed_presence: HashSet::new(),
@@ -760,10 +774,23 @@ impl DirectEntry {
             }
         }
         for (&symbol, &source) in entry.bindings.iter().zip(&entry.sources) {
-            if let CallerBinding::Symbol(source) = source
-                && (g.m.closures.self_names.contains_key(&source) || g.borrowed_self_name(source))
-            {
+            let CallerBinding::Symbol(source) = source else {
+                continue;
+            };
+            if g.m.closures.self_names.contains_key(&source) || g.borrowed_self_name(source) {
                 entry.self_names.insert(symbol);
+            }
+            if let Some(units) = g.m.binding_source_candidate(source) {
+                entry.source_candidates.insert(symbol, units);
+            }
+        }
+        for (&symbol, binding) in &entry.conditional {
+            if let Some(units) = binding
+                .fallback
+                .and_then(|slot| entry.source_candidates.get(&slot))
+                .cloned()
+            {
+                entry.source_candidates.entry(symbol).or_insert(units);
             }
         }
         Ok(Some(entry))

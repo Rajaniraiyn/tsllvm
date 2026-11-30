@@ -782,6 +782,13 @@ impl Module<'_, '_> {
         self.infer_string(expression, depth, true)
     }
 
+    pub(super) fn binding_source_candidate(&self, symbol: SymbolId) -> Option<Vec<u16>> {
+        if let Some(units) = self.borrowed_sources.get(&symbol) {
+            return Some(units.clone());
+        }
+        self.string_candidate(self.initializers.get(&symbol)?.expression()?, 0)?
+    }
+
     fn infer_string<'a>(
         &'a self,
         expression: &'a Expression<'a>,
@@ -797,23 +804,32 @@ impl Module<'_, '_> {
         &'a self,
         id: &IdentifierReference<'a>,
         allow_initializers: bool,
-    ) -> Option<Option<&'a Expression<'a>>> {
+    ) -> Option<SourceCandidate<'a>> {
         let Some(binding) = self.symbol(id) else {
-            return (id.name == "undefined").then_some(None);
+            return (id.name == "undefined").then_some(SourceCandidate::Undefined);
         };
         let initializer = if allow_initializers {
+            if let Some(source) = self.borrowed_sources.get(&binding) {
+                return Some(SourceCandidate::String(source.clone()));
+            }
             self.initializers.get(&binding)?.expression()?
         } else {
             self.constant_initializer(binding)?
         };
-        Some(Some(initializer))
+        Some(SourceCandidate::Expression(initializer))
     }
+}
+
+pub(super) enum SourceCandidate<'a> {
+    Expression(&'a Expression<'a>),
+    String(Vec<u16>),
+    Undefined,
 }
 
 pub(super) fn infer_argument_values<'a>(
     arguments: &'a [Argument<'a>],
     limit: Option<usize>,
-    resolve: &impl Fn(&IdentifierReference<'a>) -> Option<Option<&'a Expression<'a>>>,
+    resolve: &impl Fn(&IdentifierReference<'a>) -> Option<SourceCandidate<'a>>,
 ) -> Option<Vec<Option<Vec<u16>>>> {
     let mut values = Vec::new();
     for argument in arguments {
@@ -834,7 +850,7 @@ fn infer_array_values<'a>(
     values: &mut Vec<Option<Vec<u16>>>,
     limit: Option<usize>,
     depth: usize,
-    resolve: &impl Fn(&IdentifierReference<'a>) -> Option<Option<&'a Expression<'a>>>,
+    resolve: &impl Fn(&IdentifierReference<'a>) -> Option<SourceCandidate<'a>>,
 ) -> Option<()> {
     if depth >= 64 || values.len() >= 128 {
         return None;
@@ -855,7 +871,9 @@ fn infer_array_values<'a>(
             }
         }
         Expression::Identifier(id) => {
-            let initializer = resolve(id)??;
+            let SourceCandidate::Expression(initializer) = resolve(id)? else {
+                return None;
+            };
             infer_array_values(initializer, values, limit, depth + 1, resolve)?;
         }
         _ => return None,
@@ -863,10 +881,10 @@ fn infer_array_values<'a>(
     Some(())
 }
 
-fn infer_string<'a>(
+pub(super) fn infer_string<'a>(
     expression: &'a Expression<'a>,
     depth: usize,
-    resolve: &impl Fn(&IdentifierReference<'a>) -> Option<Option<&'a Expression<'a>>>,
+    resolve: &impl Fn(&IdentifierReference<'a>) -> Option<SourceCandidate<'a>>,
 ) -> Option<Option<Vec<u16>>> {
     // This also bounds work for circular constant references.
     if depth >= 64 {
@@ -886,8 +904,9 @@ fn infer_string<'a>(
             Some(Some(result))
         }
         Expression::Identifier(id) => match resolve(id)? {
-            Some(initializer) => infer_string(initializer, depth + 1, resolve),
-            None => Some(None),
+            SourceCandidate::Expression(init) => infer_string(init, depth + 1, resolve),
+            SourceCandidate::String(units) => Some(Some(units)),
+            SourceCandidate::Undefined => Some(None),
         },
         Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::Void => Some(None),
         Expression::BinaryExpression(binary) if binary.operator == BinaryOperator::Addition => {
@@ -906,7 +925,7 @@ fn infer_string<'a>(
 fn concat_operand<'a>(
     expression: &'a Expression<'a>,
     depth: usize,
-    resolve: &impl Fn(&IdentifierReference<'a>) -> Option<Option<&'a Expression<'a>>>,
+    resolve: &impl Fn(&IdentifierReference<'a>) -> Option<SourceCandidate<'a>>,
 ) -> Option<(bool, Vec<u16>)> {
     if let Some(value) = infer_string(expression, depth, resolve) {
         return Some(match value {

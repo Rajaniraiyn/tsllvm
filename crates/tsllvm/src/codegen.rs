@@ -121,6 +121,7 @@ struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
     initializers: HashMap<SymbolId, dynamic_calls::Initializer<'a>>,
+    borrowed_sources: HashMap<SymbolId, Vec<u16>>,
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,

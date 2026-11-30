@@ -497,7 +497,13 @@ impl FnGen<'_, '_, '_> {
             let inherit_names = contains_direct_eval(&parsed.program);
             let mut nested_vars = Default::default();
             if inherit_names && !inherited_directive && !realm_variables {
-                eval_variables::nested_var_names(&parsed.program, &mut nested_vars, &scoping, 0);
+                eval_variables::nested_var_names(
+                    &parsed.program,
+                    &mut nested_vars,
+                    &scoping,
+                    &direct.source_candidates(self.m),
+                    0,
+                );
             }
             let eval_scoping = legacy
                 .as_mut()

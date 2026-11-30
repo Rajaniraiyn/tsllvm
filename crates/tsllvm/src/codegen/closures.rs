@@ -207,6 +207,9 @@ pub(super) fn analyze_program<'a, 's>(
         scoping,
         source: program.source_text,
         initializers: c.initializers,
+        borrowed_sources: eval
+            .and_then(|entry| entry.direct.as_ref())
+            .map_or_else(HashMap::new, |entry| entry.source_candidates.clone()),
         commonjs_goal: program.source_type.is_commonjs(),
         fns: c.fns,
         bindings: HashMap::new(),

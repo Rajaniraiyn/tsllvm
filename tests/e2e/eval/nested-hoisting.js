@@ -57,6 +57,27 @@ function deep() {
 }
 console.log(deep());
 
+function captureSource() {
+  const source = "var captured = " + `33`;
+  eval(`eval("eval(source)")`);
+  return captured;
+}
+console.log(captureSource());
+
+function shadowSource() {
+  const source = "var original = 9";
+  eval(`{ const source = "var inner = 17"; eval("eval(source)"); }`);
+  return [typeof original, inner];
+}
+console.log(shadowSource());
+
+function changedSource() {
+  let source = "var unobserved = 42";
+  source = 29;
+  return [eval("eval(source)"), typeof unobserved];
+}
+console.log(changedSource());
+
 const realm = eval;
 realm("eval('var nestedRealm = 42')");
 console.log(globalThis.nestedRealm, delete globalThis.nestedRealm);

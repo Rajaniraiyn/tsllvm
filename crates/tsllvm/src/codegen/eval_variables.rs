@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use oxc_allocator::Allocator;
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::SourceType;
-use oxc_syntax::scope::ScopeId;
+use oxc_syntax::scope::{ScopeFlags, ScopeId};
 
 use super::*;
 
@@ -40,16 +40,28 @@ pub(super) fn nested_var_names<'a>(
     program: &'a Program<'a>,
     names: &mut BTreeSet<String>,
     scoping: &Scoping,
+    outside: &BTreeMap<String, Vec<u16>>,
     depth: usize,
 ) {
+    use static_eval::SourceCandidate;
+
     #[derive(Default)]
     struct Sites<'a> {
-        calls: Vec<&'a CallExpression<'a>>,
+        calls: Vec<(&'a CallExpression<'a>, Option<ScopeId>)>,
         initializers: HashMap<SymbolId, &'a Expression<'a>>,
+        scopes: Vec<Option<ScopeId>>,
     }
 
     impl<'a> Visit<'a> for Sites<'a> {
-        fn visit_function(&mut self, _: &Function<'a>, _: oxc_syntax::scope::ScopeFlags) {}
+        fn enter_scope(&mut self, _: ScopeFlags, id: &std::cell::Cell<Option<ScopeId>>) {
+            self.scopes.push(id.get());
+        }
+
+        fn leave_scope(&mut self) {
+            self.scopes.pop();
+        }
+
+        fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
 
         fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
 
@@ -61,7 +73,7 @@ pub(super) fn nested_var_names<'a>(
                 && let Some(init) = &decl.init
                 && let Some(symbol) = id.symbol_id.get()
             {
-                self.initializers.entry(symbol).or_insert(init);
+                self.initializers.insert(symbol, init);
             }
             walk::walk_variable_declarator(self, decl);
         }
@@ -70,7 +82,8 @@ pub(super) fn nested_var_names<'a>(
             if !call.optional
                 && matches!(unwrap(&call.callee), Expression::Identifier(id) if id.name == "eval")
             {
-                self.calls.push(self.alloc(call));
+                self.calls
+                    .push((self.alloc(call), self.scopes.last().copied().flatten()));
             }
             walk::walk_call_expression(self, call);
         }
@@ -81,22 +94,47 @@ pub(super) fn nested_var_names<'a>(
     }
     let mut sites = Sites::default();
     sites.visit_program(program);
-    for call in sites.calls {
-        let candidate = static_eval::infer_argument_values(&call.arguments, Some(1), &|id| {
-            let symbol = scoping.get_reference(id.reference_id.get()?).symbol_id();
-            if let Some(symbol) = symbol {
-                Some(Some(sites.initializers.get(&symbol).copied()?))
-            } else {
-                (id.name == "undefined").then_some(None)
-            }
-        })
-        .and_then(|values| values.into_iter().next().flatten());
+    let resolve = |id: &IdentifierReference<'a>| {
+        let symbol = scoping.get_reference(id.reference_id.get()?).symbol_id();
+        if let Some(symbol) = symbol {
+            sites
+                .initializers
+                .get(&symbol)
+                .copied()
+                .map(SourceCandidate::Expression)
+        } else if let Some(units) = outside.get(id.name.as_str()) {
+            Some(SourceCandidate::String(units.clone()))
+        } else {
+            (id.name == "undefined").then_some(SourceCandidate::Undefined)
+        }
+    };
+    for (call, scope) in sites.calls {
+        let candidate = static_eval::infer_argument_values(&call.arguments, Some(1), &resolve)
+            .and_then(|values| values.into_iter().next().flatten());
         let Some(text) = candidate else {
             continue;
         };
         let Ok(source) = String::from_utf16(&text) else {
             continue;
         };
+        let mut visible = outside.clone();
+        let mut seen = HashSet::new();
+        for scope in scoping.scope_ancestors(scope.unwrap_or_else(|| scoping.root_scope_id())) {
+            for (name, symbol) in scoping.get_bindings(scope) {
+                if seen.insert(name.as_str()) {
+                    let candidate = sites
+                        .initializers
+                        .get(symbol)
+                        .and_then(|init| static_eval::infer_string(init, 0, &resolve))
+                        .flatten();
+                    if let Some(units) = candidate {
+                        visible.insert(name.as_str().to_owned(), units);
+                    } else {
+                        visible.remove(name.as_str());
+                    }
+                }
+            }
+        }
         let allocator = Allocator::default();
         let parsed = crate::parse_as(&allocator, &source, SourceType::script());
         if parsed.fatal_error {
@@ -116,7 +154,7 @@ pub(super) fn nested_var_names<'a>(
                 .into_iter()
                 .map(|(name, _)| name),
         );
-        nested_var_names(&parsed.program, names, scoping, depth + 1);
+        nested_var_names(&parsed.program, names, scoping, &visible, depth + 1);
     }
 }
 
@@ -171,7 +209,13 @@ impl Module<'_, '_> {
                 continue;
             }
             let mut names = vars.into_iter().map(|(name, _)| name).collect();
-            nested_var_names(&parsed.program, &mut names, scoping, 0);
+            nested_var_names(
+                &parsed.program,
+                &mut names,
+                scoping,
+                &site.source_candidates(self),
+                0,
+            );
             for name in names {
                 if site.lexical_conflicts.contains(&name) {
                     continue;
