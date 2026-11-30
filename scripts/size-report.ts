@@ -19,7 +19,8 @@ const corpus: {
 
 const probes = [
   ["hello world", "console_hello.js", 18_432],
-  ["dynamic console", "console_native.js", 540_672],
+  ["dynamic console", "console_native.js", 73_728],
+  ["wrapped console", "realm-console-link.js", 425_984],
 ] as const;
 const work = await mkdtemp(join(tmpdir(), "tsllvm-size-"));
 const rows: { name: string; bytes: number | undefined; limit: number }[] = [];
@@ -39,17 +40,17 @@ try {
 }
 
 const smokeLimits = [
-  ["hinted-subtraction", 532_480, 516_096],
-  ["bigint", 548_864, 532_480],
+  ["hinted-subtraction", 61_440],
+  ["bigint", 81_920],
 ] as const;
-for (const [name, nanbox, jsc] of smokeLimits) {
+for (const [name, limit] of smokeLimits) {
   const builds = bench.results.find((result) => result.name === name)?.builds;
-  for (const [mode, limit] of [["nanbox", nanbox], ["jsc", jsc]] as const) {
+  for (const mode of ["nanbox", "jsc"]) {
     rows.push({ name: `${name} (${mode})`, bytes: builds?.find((build) => build.mode === mode)?.binaryBytes, limit });
   }
 }
 const euclid = corpus.results.find(({ id, category }) => id === "euclid" && category === "pass");
-rows.push({ name: "euclid (corpus)", bytes: euclid?.binaryBytes, limit: 540_672 });
+rows.push({ name: "euclid (corpus)", bytes: euclid?.binaryBytes, limit: 61_440 });
 
 const report = [
   "### Executable size",

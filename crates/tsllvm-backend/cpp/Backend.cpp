@@ -5,8 +5,10 @@
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
 #include "tsllvm/Dialect/Dyn/DynOps.h"
+#include "tsllvm_builtin_module_ids.h"
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_link_features.h"
+#include "tsllvm_realm_bindings.h"
 #include "tsllvm_value.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -63,6 +65,7 @@
 #include "llvm/Transforms/Scalar/SimplifyCFG.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 
+#include <array>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -74,8 +77,7 @@
 namespace {
 
 #include "IntrinsicABI.inc"
-#include "ProgramLinkFeatures.inc"
-#include "ProxyLink.inc"
+#include "ProgramReachability.inc"
 
 int fail(char **error, llvm::StringRef msg) {
   if (error) {
@@ -359,12 +361,14 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   const bool emitsLLVM =
       opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
   unsigned linkFeatures = TSLLVM_LINK_ALL;
+  RealmBindings realmBindings = keepAllRealmBindings();
   if (emitsLLVM && !opts.pipeline &&
       !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio))) {
     if (opts.optLevel)
       linkFeatures = programLinkFeatures(*module);
-    if (!mayAccessProxy(*module))
-      linkFeatures &= ~TSLLVM_LINK_PROXY;
+    realmBindings = programRealmBindings(*module);
+    linkFeatures = (linkFeatures & ~TSLLVM_LINK_REALM_FAMILIES) |
+                   programRealmFamilies(*module, realmBindings);
   }
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
   const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();
@@ -511,6 +515,15 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   features->setInitializer(
       llvm::ConstantInt::get(features->getValueType(), linkFeatures));
   features->setConstant(true);
+  auto *realmRoots = mod->getGlobalVariable("tsllvm_rt_realm_roots");
+  auto *rootValues = llvm::ConstantDataArray::get(
+      llctx,
+      llvm::ArrayRef<uint8_t>(realmBindings.data(), realmBindings.size()));
+  if (!realmRoots || !realmRoots->hasInitializer() ||
+      realmRoots->getValueType() != rootValues->getType())
+    return fail(error, "missing runtime realm binding flags");
+  realmRoots->setInitializer(rootValues);
+  realmRoots->setConstant(true);
   llvm::internalizeModule(
       *mod, [](const llvm::GlobalValue &gv) { return gv.getName() == "main"; });
   specializeLinkFeatureLoads(*mod, *features, linkFeatures);

@@ -130,7 +130,8 @@ RT_INLINE bool binary_valid_index(tsview *view, double index) {
 static tsstr *well_known_species(void);
 
 static bool binary_brand(tsv value, tsheapkind brand) {
-  return is_plain_object(value) && as_object(value)->header.kind == brand;
+  return RT_LINKED(TSLLVM_LINK_BINARY) && is_plain_object(value) &&
+         as_object(value)->header.kind == brand;
 }
 
 static bool typed_array_validate(tsv value, uint64_t *length,

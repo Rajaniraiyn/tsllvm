@@ -36,7 +36,8 @@ typedef struct {
 } tsview;
 
 RT_INLINE bool is_typed_array(tsobject *object) {
-  return object->header.kind == TSV_HEAP_TYPED_ARRAY;
+  return RT_LINKED(TSLLVM_LINK_BINARY) &&
+         object->header.kind == TSV_HEAP_TYPED_ARRAY;
 }
 
 static const char *typed_array_name(tsview *view);

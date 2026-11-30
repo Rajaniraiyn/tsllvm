@@ -225,6 +225,7 @@ NUMBER_TEST(integer, isfinite(x) && trunc(x) == x)
 NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #undef NUMBER_TEST
 
+// clang-format off
 #include "tsllvm_object_builtins.inc"
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
@@ -232,6 +233,7 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_function_builtins.inc"
 #include "tsllvm_proxy.c"
 #include "tsllvm_reflect.inc"
+// clang-format on
 
 // Proxy has no prototype property of its own.
 static const tsv builtin_ProxyPrototype = 0;
@@ -259,6 +261,7 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #undef CONSTRUCTOR
 #undef METHOD
 
+// clang-format off
 #include "tsllvm_regexp_protocol.inc"
 
 #include "tsllvm_collections.c"
@@ -267,6 +270,7 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #include "tsllvm_intrinsic_array_results.inc"
 
 #include "tsllvm_dynamic_code.inc"
+// clang-format on
 
 // Each realm materializes these constructors once. Share the setup code across
 // the registry so adding a constructor does not duplicate it at another site.
@@ -300,6 +304,22 @@ static RT_COLD void install_builtin_method(tsv owner, const char *name,
          WRITABLE | CONFIGURABLE);
 }
 
+#include "tsllvm_binary_intrinsics.inc"
+
+RT_INLINE bool constructor_available(enum intrinsic_id id) {
+  switch (id) {
+#define REALM_BINDING(name)
+#define REALM_FAMILY(name, family)                                             \
+  case INTR_##name:                                                             \
+    return RT_LINKED(TSLLVM_LINK_##family);
+#include "tsllvm_realm_bindings.def"
+#undef REALM_FAMILY
+#undef REALM_BINDING
+  default:
+    return true;
+  }
+}
+
 static void init_core_intrinsics(void) {
   builtin_ObjectPrototype = object_prototype;
   builtin_FunctionPrototype = function_prototype;
@@ -309,74 +329,50 @@ static void init_core_intrinsics(void) {
   builtin_SymbolPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_RegExpPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_IteratorPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
-  init_collection_prototypes();
+  if (RT_LINKED(TSLLVM_LINK_COLLECTIONS))
+    init_collection_prototypes();
   builtin_RegExpStringIteratorPrototype =
       object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
-  builtin_ArrayBufferPrototype = array_buffer_proto =
-      object_new(object_prototype, TSV_HEAP_OBJECT);
-  builtin_SharedArrayBufferPrototype = shared_buffer_proto =
-      object_new(object_prototype, TSV_HEAP_OBJECT);
-  builtin_DataViewPrototype = data_view_proto =
-      object_new(object_prototype, TSV_HEAP_OBJECT);
-  builtin_TypedArrayPrototype = typed_array_proto =
-      object_new(object_prototype, TSV_HEAP_OBJECT);
-  builtin_TypedArray = typed_array_constructor = builtin_constructor(
-      ta_abstract_call, ta_abstract_call, "TypedArray", 0, typed_array_proto);
-  builtin_Int8ArrayPrototype = binary_array_prototypes[BIN_INT8] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Uint8ArrayPrototype = binary_array_prototypes[BIN_UINT8] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Uint8ClampedArrayPrototype =
-      binary_array_prototypes[BIN_UINT8_CLAMPED] =
-          object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Int16ArrayPrototype = binary_array_prototypes[BIN_INT16] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Uint16ArrayPrototype = binary_array_prototypes[BIN_UINT16] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Int32ArrayPrototype = binary_array_prototypes[BIN_INT32] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Uint32ArrayPrototype = binary_array_prototypes[BIN_UINT32] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Float16ArrayPrototype = binary_array_prototypes[BIN_FLOAT16] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Float32ArrayPrototype = binary_array_prototypes[BIN_FLOAT32] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Float64ArrayPrototype = binary_array_prototypes[BIN_FLOAT64] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_BigInt64ArrayPrototype = binary_array_prototypes[BIN_BIGINT64] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_BigUint64ArrayPrototype = binary_array_prototypes[BIN_BIGUINT64] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_BINARY))
+    init_binary_prototypes();
   builtin_BigIntPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
-  builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_DATE))
+    builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  if (intrinsic_available(INTR_##name))                                        \
+  if (constructor_available(INTR_##name))                                    \
     builtin_##name = builtin_constructor(handler, construct_handler, #name,    \
                                          arity, builtin_##name##Prototype);
 #define METHOD(owner, name, arity, handler, effects)                           \
-  install_builtin_method(builtin_##owner, #name, handler, arity);
+  if (builtin_##owner)                                                        \
+    install_builtin_method(builtin_##owner, #name, handler, arity);
 #define ALIAS(owner, name, target)                                             \
-  define(as_object(builtin_##owner), ascii(#name),                             \
-         get_property(builtin_##owner, ascii(#target)),                        \
-         WRITABLE | CONFIGURABLE);
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), ascii(#name),                           \
+           get_property(builtin_##owner, ascii(#target)),                      \
+           WRITABLE | CONFIGURABLE);
 #define SYMBOL_METHOD(owner, name, arity, handler, effects, flags)             \
-  define(as_object(builtin_##owner), well_known_##name(),                      \
-         native(handler, "[Symbol." #name "]", arity), flags);
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), well_known_##name(),                    \
+           native(handler, "[Symbol." #name "]", arity), flags);
 #define SYMBOL_ALIAS(owner, symbol, target)                                    \
-  define(as_object(builtin_##owner), well_known_##symbol(),                    \
-         get_property(builtin_##owner, ascii(#target)),                        \
-         WRITABLE | CONFIGURABLE);
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), well_known_##symbol(),                  \
+           get_property(builtin_##owner, ascii(#target)),                      \
+           WRITABLE | CONFIGURABLE);
 #define INTRINSIC_TAG(owner, tag)                                              \
-  define(as_object(builtin_##owner), well_known_toStringTag(),                 \
-         from_str(ascii(tag)), CONFIGURABLE);
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), well_known_toStringTag(),               \
+           from_str(ascii(tag)), CONFIGURABLE);
 #define NUMBER_CONSTANT(name, value)                                           \
   define(as_object(builtin_Number), ascii(#name), from_d(value), 0);
 #define GETTER(owner, name, handler, effects)                                  \
-  builtin_getter(builtin_##owner, ascii(#name), handler, "get " #name);
+  if (builtin_##owner)                                                         \
+    builtin_getter(builtin_##owner, ascii(#name), handler, "get " #name);
 #define SYMBOL_GETTER(owner, name, handler, effects)                           \
-  builtin_getter(builtin_##owner, well_known_##name(), handler,                \
-                 "get [Symbol." #name "]");
+  if (builtin_##owner)                                                         \
+    builtin_getter(builtin_##owner, well_known_##name(), handler,              \
+                   "get [Symbol." #name "]");
 #define WELL_KNOWN(name)                                                       \
   define(as_object(builtin_Symbol), ascii(#name),                              \
          from_key(well_known_##name()), 0);
@@ -396,33 +392,10 @@ static void init_core_intrinsics(void) {
   if (RT_LINKED(TSLLVM_LINK_OBJECTS))
     init_iterator_helpers();
 #endif
-  watch_collection_iterators();
-  binary_buffer_constructors[false] = builtin_ArrayBuffer;
-  binary_buffer_constructors[true] = builtin_SharedArrayBuffer;
-  binary_array_constructors[BIN_INT8] = builtin_Int8Array;
-  binary_array_constructors[BIN_UINT8] = builtin_Uint8Array;
-  binary_array_constructors[BIN_UINT8_CLAMPED] = builtin_Uint8ClampedArray;
-  binary_array_constructors[BIN_INT16] = builtin_Int16Array;
-  binary_array_constructors[BIN_UINT16] = builtin_Uint16Array;
-  binary_array_constructors[BIN_INT32] = builtin_Int32Array;
-  binary_array_constructors[BIN_UINT32] = builtin_Uint32Array;
-  binary_array_constructors[BIN_FLOAT16] = builtin_Float16Array;
-  binary_array_constructors[BIN_FLOAT32] = builtin_Float32Array;
-  binary_array_constructors[BIN_FLOAT64] = builtin_Float64Array;
-  binary_array_constructors[BIN_BIGINT64] = builtin_BigInt64Array;
-  binary_array_constructors[BIN_BIGUINT64] = builtin_BigUint64Array;
-
-  for (unsigned i = 0; i < BIN_TYPE_COUNT; i++) {
-    tsv ctor = binary_array_constructors[i];
-    as_object(ctor)->properties.prototype = typed_array_constructor;
-    tsstr *size = ascii("BYTES_PER_ELEMENT");
-    tsv bytes = from_d(binary_element_size(i));
-    define(as_object(ctor), size, bytes, 0);
-    define(as_object(binary_array_prototypes[i]), size, bytes, 0);
-  }
-  define(as_object(typed_array_proto), key_tostring(),
-         (uintptr_t)&array_intrinsics[ARRAY_INTR_toString].method,
-         WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
+  if (RT_LINKED(TSLLVM_LINK_COLLECTIONS))
+    watch_collection_iterators();
+  if (RT_LINKED(TSLLVM_LINK_BINARY))
+    finish_binary_prototypes();
   watch_property(as_object(builtin_IteratorPrototype), well_known_iterator(),
                  &iterator_identity_cell);
 }

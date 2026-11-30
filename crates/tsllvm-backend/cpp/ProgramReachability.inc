@@ -1,0 +1,195 @@
+// Included by Backend.cpp. Use dyn operations to establish which realm
+// bindings and runtime capabilities the linked program can observe.
+
+using RealmBindings = std::array<uint8_t, TSLLVM_REALM_BINDING_COUNT>;
+
+static RealmBindings keepAllRealmBindings() {
+  RealmBindings all;
+  all.fill(1);
+  return all;
+}
+
+static int realmBindingByName(llvm::StringRef name) {
+  return llvm::StringSwitch<int>(name)
+#define REALM_BINDING(name) .Case(#name, TSLLVM_REALM_##name)
+#include "tsllvm_realm_bindings.def"
+#undef REALM_BINDING
+      .Default(-1);
+}
+
+static int realmBindingForIntrinsic(uint64_t id) {
+  switch (id) {
+#define CONSOLE(name, formatter, args, effects, specialization)                \
+  case INTR_##name:                                                            \
+    return TSLLVM_REALM_console;
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
+  case INTR_##name:                                                            \
+    return TSLLVM_REALM_##name;
+#define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
+  case INTR_##owner##_##name:                                                  \
+    return TSLLVM_REALM_##owner;
+#define MATH_METHOD(name, arity, policy, entry, scalar)                        \
+  case INTR_Math_##name:                                                       \
+    return TSLLVM_REALM_Math;
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#include "tsllvm_intrinsics.def"
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef MATH_METHOD
+#undef GLOBAL_METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
+  default:
+    return -1;
+  }
+}
+
+static RealmBindings programRealmBindings(mlir::ModuleOp module) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  RealmBindings reachable{};
+  auto keep = [&](int binding) {
+    // An unknown name can invoke an inherited getter with the global object
+    // as its receiver. That getter can then observe any binding.
+    if (binding < 0)
+      return WalkResult::interrupt();
+    reachable[binding] = 1;
+    return WalkResult::advance();
+  };
+  auto keepModule = [&](uint64_t id) {
+    switch (id) {
+    case BUILTIN_MODULE_console:
+      return keep(TSLLVM_REALM_console);
+    case BUILTIN_MODULE_module:
+      return WalkResult::advance();
+    default:
+      return WalkResult::interrupt();
+    }
+  };
+  auto result = module.walk([&](Operation *op) {
+    if (isa<RealmGlobalOp, SloppyReceiverOp, AsyncInstallOp>(op) ||
+        isa<LLVM::LLVMDialect>(op->getDialect()))
+      return WalkResult::interrupt();
+    if (auto function = dyn_cast<func::FuncOp>(op);
+        function && function.isExternal())
+      return WalkResult::interrupt();
+    if (auto link = dyn_cast<BuiltinLinkOp>(op))
+      return keepModule(link.getModuleId());
+    if (auto get = dyn_cast<BuiltinGetOp>(op))
+      return keepModule(get.getModuleId());
+    if (auto lookup = dyn_cast<RealmGetOp>(op)) {
+      auto name = lookup.getName();
+      if (name == "global" || name == "globalThis")
+        return WalkResult::interrupt();
+      return keep(realmBindingByName(name));
+    }
+    // Internal entries may operate on the real realm through their native
+    // arguments, as the indirect eval binding operations do.
+    if (auto call = dyn_cast<IntrinsicCallOp>(op);
+        call && realmBindingForIntrinsic(call.getId()) < 0)
+      return WalkResult::interrupt();
+    if (auto value = dyn_cast<IntrinsicValueOp>(op))
+      return keep(realmBindingForIntrinsic(value.getId()));
+    if (auto guard = dyn_cast<IntrinsicPristineOp>(op))
+      return keep(realmBindingForIntrinsic(guard.getId()));
+    return WalkResult::advance();
+  });
+  return result.wasInterrupted() ? keepAllRealmBindings() : reachable;
+}
+
+static unsigned realmFamily(int binding) {
+  switch (binding) {
+#define REALM_BINDING(name)
+#define REALM_FAMILY(name, family)                                             \
+  case TSLLVM_REALM_##name:                                                    \
+    return TSLLVM_LINK_##family;
+#include "tsllvm_realm_bindings.def"
+#undef REALM_FAMILY
+#undef REALM_BINDING
+  default:
+    return 0;
+  }
+}
+
+static unsigned programRealmFamilies(mlir::ModuleOp module,
+                                     const RealmBindings &bindings) {
+  unsigned families = 0;
+  for (unsigned i = 0; i < bindings.size(); i++)
+    if (bindings[i])
+      families |= realmFamily(i);
+  module.walk([&](tsllvm::dyn::IntrinsicCallOp call) {
+    families |= realmFamily(realmBindingForIntrinsic(call.getId()));
+  });
+  return families;
+}
+
+static unsigned programLinkFeatures(mlir::ModuleOp module) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  unsigned features = 0;
+  // Walk every function, including callbacks and statically compiled dynamic
+  // source. A new operation is conservative until it has a transfer rule.
+  auto result = module.walk([&](Operation *op) {
+    if (isa<BigIntOp>(op)) {
+      features |= TSLLVM_LINK_BIGINT;
+      return WalkResult::advance();
+    }
+    if (auto call = dyn_cast<IntrinsicCallOp>(op))
+      return realmBindingForIntrinsic(call.getId()) == TSLLVM_REALM_console
+                 ? WalkResult::advance()
+                 : WalkResult::interrupt();
+    if (auto function = dyn_cast<func::FuncOp>(op))
+      return function.isExternal() ? WalkResult::interrupt()
+                                   : WalkResult::advance();
+    // These operations only pass through values from the same program,
+    // compute primitives, or publish exceptions to the uncaught path.
+    if (isa<ModuleOp, func::CallOp, func::ReturnOp, cf::BranchOp,
+            cf::CondBranchOp, UndefinedOp, NullOp, HoleOp, BoolOp, NumberOp,
+            StringOp, BinaryOp, UnaryOp, TypeHintOp, TruthyOp, IsNullishOp,
+            CheckInitOp, IsExceptionOp, ReturnExceptionOp, ReportExceptionOp,
+            LocalOp, GlobalOp, GlobalRefOp, LoadOp, StoreOp, NumberPairOp,
+            NumberSubOp, PrintOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp>(op))
+      return WalkResult::advance();
+    return WalkResult::interrupt();
+  });
+  return result.wasInterrupted() ? TSLLVM_LINK_ALL : features;
+}
+
+static void specializeLinkFeatureLoads(llvm::Module &module,
+                                       llvm::GlobalVariable &flag,
+                                       unsigned features) {
+  if (!llvm::all_of(flag.users(), [](llvm::User *user) {
+        return llvm::isa<llvm::LoadInst>(user);
+      }))
+    return;
+
+  llvm::SmallSetVector<llvm::Function *, 32> changed;
+  while (!flag.use_empty()) {
+    auto *load = llvm::cast<llvm::LoadInst>(*flag.user_begin());
+    changed.insert(load->getFunction());
+    load->replaceAllUsesWith(llvm::ConstantInt::get(load->getType(), features));
+    load->eraseFromParent();
+  }
+  flag.eraseFromParent();
+
+  // Remove folded edges before the inliner builds its call graph. The same
+  // cleanup at -O0 lets GlobalDCE drop unreferenced runtime handlers.
+  llvm::FunctionAnalysisManager fam;
+  llvm::PassBuilder pb;
+  pb.registerFunctionAnalyses(fam);
+  llvm::FunctionPassManager fpm;
+  fpm.addPass(llvm::SCCPPass());
+  fpm.addPass(llvm::InstSimplifyPass());
+  fpm.addPass(llvm::SimplifyCFGPass());
+  for (auto *fn : changed)
+    fpm.run(*fn, fam);
+
+  if (features != TSLLVM_LINK_ALL) {
+    llvm::ModuleAnalysisManager mam;
+    pb.registerModuleAnalyses(mam);
+    llvm::GlobalDCEPass().run(module, mam);
+  }
+}

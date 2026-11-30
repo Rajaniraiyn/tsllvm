@@ -34,11 +34,6 @@ static tsv proxy_dispatch(tsv proxy, tsproxy_operation operation,
 #define PROXY_DISPATCH(value, operation, ...)                                  \
   proxy_dispatch(value, PROXY_##operation, (tsproxy_request){__VA_ARGS__})
 
-RT_INLINE bool intrinsic_available(enum intrinsic_id id) {
-  return (id != INTR_Proxy && id != INTR_Proxy_revocable) ||
-         RT_LINKED(TSLLVM_LINK_PROXY);
-}
-
 RT_INLINE bool proxy_kind(unsigned kind) {
   return __builtin_expect(
       (kind == TSV_HEAP_PROXY || kind == TSV_HEAP_CALLABLE_PROXY) &&

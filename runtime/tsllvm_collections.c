@@ -74,7 +74,7 @@ static tsv collection_prototype(tscollection_kind kind) {
 }
 
 static tscollection *as_collection(tsv value) {
-  return is_plain_object(value) &&
+  return RT_LINKED(TSLLVM_LINK_COLLECTIONS) && is_plain_object(value) &&
                  as_object(value)->header.kind == TSV_HEAP_COLLECTION
              ? (tscollection *)as_object(value)
              : NULL;

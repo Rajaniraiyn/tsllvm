@@ -237,10 +237,12 @@ static tsinspect_entry *inspect_entries(tsobject *obj, bool hidden,
       entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_OFFSET};
       entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_BUFFER};
     }
-  } else if (obj->header.kind == TSV_HEAP_BUFFER) {
+  } else if (RT_LINKED(TSLLVM_LINK_BINARY) &&
+             obj->header.kind == TSV_HEAP_BUFFER) {
     entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_BYTES};
     entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_LENGTH};
-  } else if (obj->header.kind == TSV_HEAP_DATA_VIEW) {
+  } else if (RT_LINKED(TSLLVM_LINK_BINARY) &&
+             obj->header.kind == TSV_HEAP_DATA_VIEW) {
     entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_LENGTH};
     entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_OFFSET};
     entries[(*count)++] = (tsinspect_entry){.kind = INSPECT_BINARY_BUFFER};
@@ -600,8 +602,10 @@ static unsigned inspect_object(console_line *line, tsv value,
   bool class = is_function(value) && as_function(value)->class;
   bool typed = is_typed_array(obj);
   bool array = is_array(value) || typed;
-  bool data_view = obj->header.kind == TSV_HEAP_DATA_VIEW;
-  bool buffer = obj->header.kind == TSV_HEAP_BUFFER;
+  bool data_view =
+      RT_LINKED(TSLLVM_LINK_BINARY) && obj->header.kind == TSV_HEAP_DATA_VIEW;
+  bool buffer =
+      RT_LINKED(TSLLVM_LINK_BINARY) && obj->header.kind == TSV_HEAP_BUFFER;
   bool null_proto =
       obj->properties.prototype == TSV_NULL && value != object_prototype;
   bool regexp =
@@ -813,8 +817,9 @@ static unsigned inspect_object(console_line *line, tsv value,
         type_error("Cannot read properties of undefined (reading 'value')");
         break;
       }
-      uint8_t flags = entry->omitted || entry->kind ? 0 : slot_flags(obj, slot);
-      if (entry->kind) {
+      bool binary = RT_LINKED(TSLLVM_LINK_BINARY) && entry->kind;
+      uint8_t flags = entry->omitted || binary ? 0 : slot_flags(obj, slot);
+      if (binary) {
         numeric = false;
         if (entry->kind == INSPECT_BINARY_BYTES) {
           put_buffer_contents(line, (tsbuffer *)obj);
