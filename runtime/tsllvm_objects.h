@@ -801,7 +801,7 @@ static tsv make_error(unsigned kind, tsv message, tsv options) {
   return value;
 }
 
-tsv tsllvm_rt_error_constructor(uint64_t kind);
+static tsv error_constructor(unsigned kind);
 
 static tsv make_suppressed_error(const tsv *args, uint64_t count) {
   tsv value = make_error(SUPPRESSED_ERROR, tsllvm_rt_arg(args, count, 2),
@@ -834,7 +834,7 @@ static tsv error_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
           return TSV_EXCEPTION;
         tsrealm *saved = active_realm;
         active_realm = realm;
-        tsllvm_rt_error_constructor(kind);
+        error_constructor(kind);
         proto = error_prototypes[kind];
         active_realm = saved;
       }
