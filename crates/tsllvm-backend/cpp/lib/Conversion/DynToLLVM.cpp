@@ -607,7 +607,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
     patterns.add<IntlCanonicalizeLocalesLowering, IntlNumberEnUSLowering,
                  IntlCollatorEnUSLowering, IntlDatePrepareLowering,
-                 IntlDateEnUSLowering>(converter, ctx, rt);
+                 IntlDateEnUSLowering, IntlPluralEnUSLowering>(converter, ctx,
+                                                              rt);
     addRegExpLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))

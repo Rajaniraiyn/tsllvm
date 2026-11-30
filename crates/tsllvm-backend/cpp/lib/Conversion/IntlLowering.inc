@@ -71,3 +71,17 @@ struct IntlDateEnUSLowering : RtPattern<dyn::IntlDateEnUSOp> {
     return success();
   }
 };
+
+struct IntlPluralEnUSLowering : RtPattern<dyn::IntlPluralEnUSOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlPluralEnUSOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto select = rt.declare(rw, "tsllvm_icu_plural_en_us", rt.i32(),
+                             {rw.getF64Type(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), select);
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_plural_en_us",
+                             rt.i64(), {provider, adaptor.getValue()}));
+    return success();
+  }
+};

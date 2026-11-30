@@ -55,10 +55,10 @@ impl FnGen<'_, '_, '_> {
         let Expression::StaticMemberExpression(method) = unwrap(&call.callee) else {
             return Ok(None);
         };
-        let (factory, arguments) = match unwrap(&method.object) {
-            Expression::NewExpression(factory) => (&factory.callee, &factory.arguments),
+        let (factory, arguments, construct) = match unwrap(&method.object) {
+            Expression::NewExpression(factory) => (&factory.callee, &factory.arguments, true),
             Expression::CallExpression(factory) if !factory.optional => {
-                (&factory.callee, &factory.arguments)
+                (&factory.callee, &factory.arguments, false)
             }
             _ => return Ok(None),
         };
@@ -79,6 +79,7 @@ impl FnGen<'_, '_, '_> {
             ("NumberFormat", "format") => "dyn.intl.number_en_us",
             ("Collator", "compare") => "dyn.intl.collator_en_us",
             ("DateTimeFormat", "format") => "dyn.intl.date_en_us",
+            ("PluralRules", "select") if construct => "dyn.intl.plural_en_us",
             _ => return Ok(None),
         };
         if self.intl_lookup_observable()

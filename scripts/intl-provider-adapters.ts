@@ -6,6 +6,7 @@ import { ROOT } from "./lib.ts";
 
 const sources = [
   "tsllvm_icu_provider", "tsllvm_icu_number", "tsllvm_icu_date", "tsllvm_icu_collator",
+  "tsllvm_icu_plural",
   "tsllvm_icu_locale", "tsllvm_intl_locale_tag", "tsllvm_intl_lookup",
 ];
 
