@@ -873,7 +873,7 @@ static tsv error_constructor(unsigned kind) {
       define(as_object(proto), key_tostring(),
              native(error_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
     define(as_object(constructor), key_prototype(), proto, 0);
-    if (!base) {
+    if (!base && RT_LINKED(TSLLVM_LINK_OBJECTS)) {
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
 #define METHOD(owner, name, arity, handler, effects)
