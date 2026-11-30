@@ -522,18 +522,31 @@ fn cross_compiles_an_aarch64_object_with_target_libc_headers() {
     ]));
     let header = test.tool("readelf", &["-h", "aarch64.o"]).stdout;
     assert!(String::from_utf8(header).unwrap().contains("AArch64"));
-    checked(test.build(&[
-        "--target=aarch64-linux-gnu",
-        "--sysroot",
-        &root,
-        "--linker=aarch64-linux-gnu-gcc",
-        "--link-arg=--sysroot=/",
-        "--static",
-        "--dynamic",
-        "-O0",
-        "-o",
-        "aarch64-exe",
-    ]));
+    let Ok(archive) = std::env::var("TSLLVM_TEST_AARCH64_REGEXP_ARCHIVE") else {
+        return;
+    };
+    // An explicit linker argument preserves native-call reachability, so
+    // this foreign executable link needs the target's RegExp archive.
+    checked(
+        test.command()
+            .env("TSLLVM_REGEXP_ARCHIVE", archive)
+            .arg("build")
+            .arg(&test.input)
+            .args([
+                "--target=aarch64-linux-gnu",
+                "--sysroot",
+                &root,
+                "--linker=aarch64-linux-gnu-gcc",
+                "--link-arg=--sysroot=/",
+                "--static",
+                "--dynamic",
+                "-O0",
+                "-o",
+                "aarch64-exe",
+            ])
+            .output()
+            .unwrap(),
+    );
     let header = test.tool("readelf", &["-h", "aarch64-exe"]).stdout;
     assert!(String::from_utf8_lossy(&header).contains("AArch64"));
     let header = test.tool("readelf", &["-l", "aarch64-exe"]).stdout;
