@@ -575,16 +575,8 @@ static tsv binary_collect(tsv source, tsv method) {
   tsiterator_record iterator;
   if (!iterator_from_method(&iterator, source, method))
     return TSV_EXCEPTION;
-  tsv list = fresh_array(0);
-  for (;;) {
-    tsv value = iterator_step(&iterator, true);
-    if (value == TSV_EXCEPTION)
-      return TSV_EXCEPTION;
-    if (iterator.done)
-      return list;
-    if (tsllvm_rt_array_append(list, value) == TSV_EXCEPTION)
-      return TSV_EXCEPTION;
-  }
+  // The typed-array IterableToList path propagates failure without closing.
+  return iterator_append_values(&iterator, fresh_array(0), false);
 }
 
 static tsv typed_array_from_object(tsv proto, tselement_type type, tsv source) {
