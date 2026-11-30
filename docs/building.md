@@ -73,8 +73,9 @@ must succeed, including jobs that depend on the compiler artifact.
 Mixed changes take the union. Missing change information selects all checks.
 Pushes to `main` and merge-queue runs always select all checks.
 
-A draft skips the planner and all test jobs by default. Its `ci-ok` summary
-says `skipped: draft`. To request path-selected CI on a draft, use
+A draft skips the planner, all test jobs and `ci-ok` by default. This keeps a
+draft run from leaving a successful check on the head when it becomes ready.
+To request path-selected CI on a draft, use
 `gh pr edit <number> --add-label ci:run` or dispatch CI with
 `gh workflow run ci.yml --ref <branch>`. Dispatch uses the branch head and
 the open PR's path selection and labels. On a branch without an open PR it

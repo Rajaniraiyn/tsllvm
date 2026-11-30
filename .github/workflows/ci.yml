@@ -86,7 +86,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test262-parse
-          cache-directories: target/frontend
+          workspaces: . -> target/frontend
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Restore Test262
         id: test262
@@ -297,7 +297,7 @@ jobs:
           if-no-files-found: error
 
   ci-ok:
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:run'))
     needs: [plan, frontend, test262-parse, compiler, native-tests, filecheck, difftest, compatibility, test262-exec, workflows, bench]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
@@ -305,14 +305,11 @@ jobs:
       - name: Check results against the plan
         env:
           NEEDS: ${{ toJSON(needs) }}
-          DRAFT_SKIP: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci:run') }}
         run: |
           set -euo pipefail
-          jq -er --argjson draft "$DRAFT_SKIP" '
+          jq -er '
             . as $needs |
-            (if $draft and .plan.result == "skipped" then
-              {reason: "skipped: draft", jobs: []}
-            elif .plan.result == "success" and ($draft | not) then
+            (if .plan.result == "success" then
               {reason: .plan.outputs.reason, jobs: (.plan.outputs.jobs | fromjson)}
             else
               error("plan ended with " + .plan.result)

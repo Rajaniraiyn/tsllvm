@@ -1,7 +1,7 @@
 // Select PR checks and publish the plan for GitHub Actions.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, globSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 
 const checks = [
   "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
@@ -33,10 +33,13 @@ export function filecheckUsesFixture(fixture: string, runs: string[]) {
   return runs.some((run) => {
     const paths = [...run.matchAll(/(?:%e2e\/|tests\/e2e\/)([\w./-]+(?=[\s"'`|;)]|$))/g)];
     const mentions = run.match(/%e2e|tests\/e2e/g)?.length ?? 0;
-    return paths.length !== mentions || paths.some(([, path]) =>
-      path === fixture || path.includes("..") ||
-      (dirname(path).includes("/") && fixture.startsWith(dirname(path) + "/")),
-    );
+    return paths.length !== mentions || paths.some(([, path]) => {
+      const directory = dirname(path);
+      const packageEntry = /^main\.[cm]?[jt]s$/.test(basename(path));
+      return path === fixture || path.includes("..") ||
+        fixture.startsWith(path.replace(/\/$/, "") + "/") ||
+        ((directory.includes("/") || packageEntry) && fixture.startsWith(directory + "/"));
+    });
   });
 }
 
