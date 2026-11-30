@@ -40,4 +40,19 @@ int main(void) {
   assert(tsllvm_rt_heap_collect_explicit());
   assert(!heap_pages);
   puts("an unreachable pending cycle releases its reaction");
+
+  tsllvm_rt_module_allocate(1);
+  tsesm *module = &module_records[0];
+  module->status = MODULE_ASYNC;
+  module->evaluation = new_promise(TSV_NULL);
+  module->body_promise = new_promise(TSV_NULL);
+  subscribe(module->body_promise, DELIVER_MODULE, esm_deliver, module);
+  assert(tsllvm_rt_heap_collect_explicit());
+  settle(module->body_promise, false, TSV_UNDEFINED);
+  assert(tsllvm_rt_heap_collect_explicit());
+  drain_jobs(&microtasks);
+  assert(module->body_promise == NULL);
+  assert(module->status == MODULE_EVALUATED);
+  assert(module->evaluation->state == PROMISE_FULFILLED);
+  puts("module roots retain a pending body through delivery");
 }

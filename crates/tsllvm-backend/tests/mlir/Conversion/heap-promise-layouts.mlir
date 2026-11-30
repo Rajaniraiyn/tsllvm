@@ -3,3 +3,4 @@
 
 // CHECK: parked and ready reactions retain the result and spills
 // CHECK-NEXT: an unreachable pending cycle releases its reaction
+// CHECK-NEXT: module roots retain a pending body through delivery
