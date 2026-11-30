@@ -13,7 +13,7 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs(["tests/e2e/modules/example/dep.mjs"], runs), ["difftest", "filecheck", "compiler"]);
   assert.deepEqual(jobs(["tests/e2e/pkg/dep.mjs"], ["%tsllvm build %e2e/pkg/main.mjs"]),
     ["difftest", "filecheck", "compiler"]);
-  const all = planCI({ full: true }).jobs;
+  const all = planCI({ full: true }).jobs.filter((job) => job !== "intl-provider");
   assert.deepEqual(jobs(["runtime/core.c"]), all);
   assert.deepEqual(jobs(["new-tool.cfg"]), all);
   assert.deepEqual(jobs([".github/workflows/ci.yml"]), all);
@@ -56,4 +56,17 @@ test("selects focused RegExp execution only for relevant changes", () => {
     assert.deepEqual(planCI({ paths, child: 2 }).jobs, []);
   }
   assert.deepEqual(planCI({ paths: ["research/design/regexp.md"] }).jobs, []);
+});
+
+
+test("selects the static Intl provider for relevant stack changes", () => {
+  for (const path of [
+    "runtime/tsllvm_icu_number.c", "runtime/tsllvm_intl_lookup.c",
+    "scripts/intl-service-data.ts", "tests/intl/provider.c", "mise.lock",
+  ]) {
+    assert.ok(planCI({ paths: [path] }).jobs.includes("intl-provider"), path);
+    assert.deepEqual(planCI({ paths: [path], child: 2 }).jobs, []);
+  }
+  assert.ok(planCI({ full: true }).jobs.includes("intl-provider"));
+  assert.deepEqual(planCI({ paths: ["research/design/intl.md"] }).jobs, []);
 });
