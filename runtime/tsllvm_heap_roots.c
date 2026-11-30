@@ -92,6 +92,26 @@ static void heap_visit_address(const tsheap_index *index, uintptr_t address,
 
 static _Thread_local tsheap_roots *heap_roots;
 
+#ifdef TSLLVM_NATIVE_STACK_ROOTS
+// The compiler defines this table when the executable has managed global
+// slots. The weak reference also lets embedders omit the program module.
+extern const uint64_t *const *tsjs_heap_roots(uint64_t *boxed, uint64_t *count)
+    __attribute__((weak));
+
+static void heap_visit_program_roots(const tsheap_index *index,
+                                     tsheap_root_visitor visit, void *context) {
+  if (!tsjs_heap_roots)
+    return;
+  uint64_t boxed, count;
+  const uint64_t *const *slots = tsjs_heap_roots(&boxed, &count);
+  for (uint64_t i = 0; i < count; ++i) {
+    uint64_t word = *slots[i];
+    heap_visit_address(index, i < boxed ? heap_unbox_root(word) : word, visit,
+                       context);
+  }
+}
+#endif
+
 void tsllvm_rt_heap_push_roots(tsheap_roots *range, const void *slots,
                                size_t count, tsheap_root_rep representation) {
   *range = (tsheap_roots){heap_roots, slots, count, representation};
@@ -108,6 +128,9 @@ static void heap_visit_explicit_roots(const tsheap_index *index,
                                       tsheap_root_visitor visit,
                                       void *context) {
   heap_visit_address(index, heap_unbox_root(pending_exception), visit, context);
+#ifdef TSLLVM_NATIVE_STACK_ROOTS
+  heap_visit_program_roots(index, visit, context);
+#endif
   for (const tsheap_roots *range = heap_roots; range; range = range->previous) {
     const unsigned char *slots = range->slots;
     for (size_t i = 0; i < range->count; ++i) {

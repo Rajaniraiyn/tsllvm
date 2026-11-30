@@ -12,7 +12,7 @@ struct BigIntLowering : RtPattern<dyn::BigIntOp> {
       rw.replaceOp(op, rt.constI64(rw, loc, tag | (small & TSV_POINTER_MASK)));
       return success();
     }
-    Value cache = rt.cacheSlot(rw, loc);
+    Value cache = rt.cacheSlot(rw, loc, TSLLVM_BOXED_CACHE_PREFIX);
     Value bytes = rt.bytesPtr(rw, loc, text);
     Value length = rt.constI64(rw, loc, text.size());
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_bigint_lit", rt.i64(),
