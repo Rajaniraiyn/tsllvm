@@ -6,13 +6,15 @@ use crate::modules::{self, Binding as LinkedBinding, Linked, ModuleId};
 pub(crate) struct GraphEmitter {
     flow: ErrorFlow,
     drives_dispatcher: bool,
+    test262_host: bool,
 }
 
 impl GraphEmitter {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(test262_host: bool) -> Self {
         Self {
             flow: ErrorFlow::new(Vec::new()),
             drives_dispatcher: false,
+            test262_host,
         }
     }
 
@@ -26,6 +28,7 @@ impl GraphEmitter {
         let legacy = annex_b::prepare(program, scoping);
         let mut module = closures::analyze(program, scoping, Some(linked), legacy.as_ref())?;
         module.hints = hints;
+        module.test262_host = self.test262_host;
         self.drives_dispatcher |= module.has_dynamic_constructor
             || module.has_eval
             || async_functions::needs_dispatcher(program, scoping);
@@ -49,6 +52,9 @@ impl GraphEmitter {
         out.push_str("func.func @tsjs_main() {\n");
         if self.drives_dispatcher {
             out.push_str("    dyn.async.install\n");
+        }
+        if self.test262_host {
+            out.push_str("    dyn.test262.install\n");
         }
         for &id in order {
             let _ = writeln!(out, "    func.call @mod{id}.init() : () -> ()");

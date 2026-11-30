@@ -58,6 +58,8 @@ const runtimeLink = testRuntimeLink();
 const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const fixture = readFileSync(file, "utf8");
   const library = /^\/\/ difftest: ffi-library ([A-Za-z0-9_-]+)\r?$/m.exec(fixture)?.[1];
+  const test262Host = /^\/\/ difftest: test262-host\r?$/m.test(fixture);
+  const hostFlags = test262Host ? ["--test262-host"] : [];
   const executables = [{ name: "dlopen", args: [] as string[], path: join(work, `${i}.out`) }];
   let cwd: string | undefined;
   if (library) {
@@ -81,7 +83,7 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
     );
   }
   for (const { name, args, path } of executables) {
-    const built = await run([opts.tsllvm!, "build", file, "-o", path, `-O${opts.opt}`, ...codegen, ...args], {
+    const built = await run([opts.tsllvm!, "build", file, "-o", path, `-O${opts.opt}`, ...codegen, ...hostFlags, ...args], {
       timeoutMs: 180_000,
       env: { ...process.env, TSLLVM_HINTS: hints, TSLLVM_RUNTIME_LINK: args.length ? "bitcode" : runtimeLink },
     });
@@ -89,6 +91,7 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   }
   const seed = /^\/\/ difftest: random-seed (-?\d+)\r?$/m.exec(fixture)?.[1];
   const nodeFlags = seed === undefined ? [] : [`--random-seed=${seed}`];
+  if (test262Host) nodeFlags.push("--import", join(ROOT, "tests/e2e/test262-host/_oracle/host.mjs"));
   const zones = /^\/\/ difftest: tz ([A-Za-z0-9_+/ -]+)\r?$/m.exec(fixture)?.[1]?.split(/ +/) ?? [undefined];
   const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(fixture);
   const failures: string[] = [];

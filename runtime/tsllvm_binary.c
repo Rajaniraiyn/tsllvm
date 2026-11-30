@@ -774,6 +774,12 @@ BINARY_NATIVE(shared_buffer_grow) {
   return buffer_resize(receiver, array_argument(args, n, 0), true);
 }
 
+static void detach_buffer(tsbuffer *buffer) {
+  buffer->bytes = NULL;
+  buffer->length = 0;
+  buffer->detached = true;
+}
+
 static tsv buffer_transfer(tsv receiver, tsv size, bool fixed) {
   const char *method = fixed ? "ArrayBuffer.prototype.transferToFixedLength"
                              : "ArrayBuffer.prototype.transfer";
@@ -805,9 +811,7 @@ static tsv buffer_transfer(tsv receiver, tsv size, bool fixed) {
     result = binary_wrap_buffer(array_buffer_proto, source->bytes, length,
                                 maximum, false, variable, source->external);
   }
-  source->bytes = NULL;
-  source->length = 0;
-  source->detached = true;
+  detach_buffer(source);
   return result;
 }
 

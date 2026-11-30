@@ -219,6 +219,7 @@ pub(super) fn analyze_program<'a, 's>(
         hints: Default::default(),
         linked,
         function_base: 0,
+        test262_host: false,
         script_goal: program.source_type.is_script(),
         dynamic_scope: None,
         has_dynamic_constructor: false,

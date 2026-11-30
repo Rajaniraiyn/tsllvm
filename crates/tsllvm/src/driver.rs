@@ -127,6 +127,7 @@ pub struct BuildOptions {
     pub kind: Kind,
     pub runtime_link: RuntimeLink,
     pub script: bool,
+    pub test262_host: bool,
     pub emit: Vec<Emit>,
     pub keep_temps: Option<PathBuf>,
     pub target: Option<String>,
@@ -326,9 +327,9 @@ pub fn build_timed(
     }
     let mlir = timed(timings.as_deref_mut().map(|t| &mut t.frontend), || {
         if opts.script {
-            crate::compile_script_to_mlir(input, &source)
+            crate::compile_script_to_mlir(input, &source, opts.test262_host)
         } else {
-            crate::modules::compile(input, &source, &opts.link.ffi_paths)
+            crate::modules::compile(input, &source, &opts.link.ffi_paths, opts.test262_host)
         }
     })
     .map_err(|errs| BuildError {
