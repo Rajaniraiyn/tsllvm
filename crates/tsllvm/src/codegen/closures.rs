@@ -96,6 +96,7 @@ pub(super) enum Use {
 }
 
 pub(super) struct Collector<'a, 's> {
+    program: &'a Program<'a>,
     scoping: &'s Scoping,
     fns: Vec<FnInfo<'a>>,
     closures: Closures,
@@ -140,6 +141,7 @@ pub(super) fn analyze_program<'a, 's>(
     let scoping = legacy.map_or(scoping, |legacy| &legacy.scoping);
     let root = program.scope_id.get().expect("semantic ran");
     let mut c = Collector {
+        program,
         scoping,
         fns: vec![FnInfo {
             node: FunctionNode::Script,
