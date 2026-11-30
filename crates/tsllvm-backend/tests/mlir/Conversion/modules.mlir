@@ -76,6 +76,8 @@
 //
 // RUN: ( ! %tsllvm build %e2e/modules/_diagnostics/chain.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=CHAIN
 // CHAIN: missing-extension.mjs:1:8: error[TSL1002]: cannot resolve "./left": ERR_MODULE_NOT_FOUND
+// CHAIN-NEXT: import './left';
+// CHAIN-NEXT: ^
 // CHAIN-NEXT: imported from {{.*}}chain.mjs:1:8
 //
 // RUN: %tsllvm build %e2e/modules/_diagnostics/dynamic.mjs --emit=dyn -o - | FileCheck %s --check-prefix=DYNAMIC

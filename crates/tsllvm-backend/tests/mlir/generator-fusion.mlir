@@ -6,7 +6,7 @@
 // CHECK-NOT: llvm.call @tsllvm_rt_frame_create
 // CHECK-NOT: llvm.call @tsllvm_rt_invoke
 // CHECK: llvm.br ^[[TEST:bb[0-9]+]]({{.*}} : f64, f64)
-// CHECK: ^[[TEST]]({{.*}}: f64, {{.*}}: f64)
+// CHECK: ^[[TEST]](%{{[0-9]+}}: f64 loc({{[^)]*}}), %{{[0-9]+}}: f64 loc({{[^)]*}}))
 // CHECK: llvm.fcmp "olt"
 // CHECK: llvm.fadd
 // CHECK: llvm.fadd

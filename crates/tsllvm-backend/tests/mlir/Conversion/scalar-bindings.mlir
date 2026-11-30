@@ -64,7 +64,7 @@ func.func @loop() -> !dyn.value {
 
 // JSC-LABEL: llvm.func @tsjs_rounded_
 // JSC: llvm.br ^[[HEAD:bb[0-9]+]]({{.*}} : f64, f64)
-// JSC: ^[[HEAD]]({{.*}}: f64, {{.*}}: f64):
+// JSC: ^[[HEAD]](%{{[0-9]+}}: f64 loc({{[^)]*}}), %{{[0-9]+}}: f64 loc({{[^)]*}})):
 // JSC-NOT: llvm.bitcast
 // JSC-NOT: llvm.call
 // JSC: llvm.fcmp "olt"
