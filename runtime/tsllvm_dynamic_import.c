@@ -69,7 +69,7 @@ static void run_import(tsjob *entry) {
       else
         resolve_promise(inner, value);
       // The import wrapper adopts the loader result on distinct jobs.
-      subscribe(inner, import_namespace_delivery, job);
+      subscribe(inner, DELIVER_IMPORT, import_namespace_delivery, job);
       return;
     }
     break;

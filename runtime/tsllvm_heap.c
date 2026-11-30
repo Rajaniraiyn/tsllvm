@@ -42,6 +42,13 @@ typedef enum {
   HEAP_ASYNC_GENERATOR,
   HEAP_LISTENER,
   HEAP_TIMER,
+  HEAP_PROMISE,
+  HEAP_RESOLVING,
+  HEAP_CAPABILITY,
+  HEAP_FINALLY,
+  HEAP_FINALLY_VALUE,
+  HEAP_COMBINE,
+  HEAP_COMBINE_ELEMENT,
 } tsheap_layout;
 
 typedef struct tsheap_page {

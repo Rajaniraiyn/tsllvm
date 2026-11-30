@@ -128,8 +128,9 @@ static tsv promise_combine(tsv constructor, tsv iterable, tscombine_mode mode) {
     return combine_abrupt(cap, NULL);
   tscombine *state = NULL;
   if (mode != COMBINE_RACE) {
-    state = heap_alloc(sizeof *state);
-    *state = (tscombine){cap, tsllvm_rt_array_new(), 1, mode};
+    tsv values = tsllvm_rt_array_new();
+    state = heap_alloc_layout(sizeof *state, HEAP_COMBINE);
+    *state = (tscombine){cap, values, 1, mode};
   }
   for (;;) {
     tsv value = iterator_step(&iterator, true);
@@ -146,7 +147,8 @@ static tsv promise_combine(tsv constructor, tsv iterable, tscombine_mode mode) {
       uint32_t index = values->length;
       if (tsllvm_rt_array_append(state->values, TSV_UNDEFINED) == TSV_EXCEPTION)
         return combine_abrupt(cap, &iterator);
-      tscombine_element *element = heap_alloc(sizeof *element);
+      tscombine_element *element =
+          heap_alloc_layout(sizeof *element, HEAP_COMBINE_ELEMENT);
       *element = (tscombine_element){.state = state, .index = index};
       if (mode != COMBINE_ANY)
         callbacks[0] = promise_builtin(combine_fulfill, "", 1, element);

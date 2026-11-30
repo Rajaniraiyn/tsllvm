@@ -1,0 +1,47 @@
+// Pending and ready reactions use the same delivery ownership contract.
+static void heap_mark_capability(tsheap_marker *marker,
+                                 const tscapability *capability) {
+  heap_mark_boxed(marker, capability->promise);
+  heap_mark_boxed(marker, capability->resolve);
+  heap_mark_boxed(marker, capability->reject);
+}
+
+static void heap_mark_reaction(tsheap_marker *marker,
+                               const tsreaction *reaction) {
+  heap_mark_boxed(marker, reaction->value);
+  switch (reaction->kind) {
+  case DELIVER_THEN: {
+    const tsthen *then = reaction->target;
+    heap_mark_capability(marker, &then->cap);
+    heap_mark_boxed(marker, then->fulfilled);
+    heap_mark_boxed(marker, then->rejected);
+    break;
+  }
+  case DELIVER_IMPORT:
+    heap_mark_job(marker, &((const tsimport_job *)reaction->target)->job);
+    break;
+  case DELIVER_ASYNC_FRAME: {
+    const tsasync_frame *activation = reaction->target;
+    heap_mark_raw(marker, activation->result);
+    heap_mark_frame_slots(marker, &activation->frame);
+    break;
+  }
+  case DELIVER_GENERATOR:
+    heap_mark_raw(marker, reaction->target);
+    break;
+  case DELIVER_ITERATOR: {
+    const tsasync_iterator_delivery *delivery = reaction->target;
+    heap_mark_raw(marker, delivery->result);
+    heap_mark_raw(marker, delivery->close);
+    break;
+  }
+  }
+}
+
+static void heap_mark_promise(tsheap_marker *marker, const tspromise *promise) {
+  heap_mark_properties(marker, &promise->object);
+  heap_mark_boxed(marker, promise->value);
+  for (const tsreaction *reaction = promise->first; reaction;
+       reaction = reaction->pending_next)
+    heap_mark_reaction(marker, reaction);
+}

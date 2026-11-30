@@ -1,4 +1,7 @@
 // The ready store and native timers own managed payloads between admissions.
+static void heap_mark_reaction(tsheap_marker *marker,
+                               const tsreaction *reaction);
+
 static void heap_mark_job(tsheap_marker *marker, const tsjob *job) {
   switch (job->kind) {
   case JOB_CALLBACK: {
@@ -28,7 +31,7 @@ static void heap_mark_job(tsheap_marker *marker, const tsjob *job) {
     break;
   }
   case JOB_REACTION:
-    heap_mark_boxed(marker, ((const tsreaction *)job)->value);
+    heap_mark_reaction(marker, (const tsreaction *)job);
     break;
   case JOB_FINALIZATION:
     // The cleanup queue does not keep a registry alive.
