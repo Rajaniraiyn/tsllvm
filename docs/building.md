@@ -221,7 +221,9 @@ and the Euclid corpus program.
 The benchmark workflow runs on a weekly schedule and on manual dispatch.
 Manual runs can select a benchmark glob and supply a baseline MLIR pipeline.
 The runner alternates baseline and default executables on the same runner in
-both encodings and checks their output against Node. For example, compare
+both encodings and checks their output against Node. Both of those builds
+keep all built-ins because an explicit pipeline disables reachability
+pruning. The ordinary release measurements still use pruning. For example, compare
 direct and outlined closure argument loads with the baseline pipeline
 `builtin.module(canonicalize,tsllvm-split-suspensions,mem2reg,canonicalize,cse,tsllvm-lower-to-llvm{inline-argument-loads=false})`.
 
