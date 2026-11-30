@@ -22,6 +22,7 @@ usage: tsllvm build <file> [options]
   --linker <path>        Linker compiler driver (default cc or TSLLVM_CC)
   -L <dir>               Add a library search directory
   -l [static=|dylib=]lib Link a native library
+  --ffi-link <path>      Bind literal node:ffi opens of this path through the linker
   --link-arg <arg>       Pass an argument to the linker compiler driver
   -Xlinker <arg>         Pass an argument directly to the native linker
   --static              Link a static executable
@@ -240,6 +241,7 @@ fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
             "--linker" => opts.link.linker = Some(PathBuf::from(value()?)),
             "-L" => opts.link.inputs.push(format!("-L{}", value()?)),
             "-l" => library(&mut opts.link.inputs, value()?)?,
+            "--ffi-link" => opts.link.ffi_paths.push(value()?.into()),
             "--link-arg" => opts.link.inputs.push(value()?.into()),
             "-Xlinker" => opts
                 .link

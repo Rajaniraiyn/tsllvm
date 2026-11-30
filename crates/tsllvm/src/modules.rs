@@ -77,6 +77,7 @@ enum Module {
 }
 
 pub(crate) struct Graph {
+    pub ffi_link_paths: Vec<String>,
     modules: Vec<Module>,
     files: HashMap<File, ModuleId>,
     builtins: HashMap<String, ModuleId>,
@@ -115,9 +116,14 @@ pub(crate) fn commonjs_named(id: ModuleId, index: usize) -> String {
     format!("mod{id}.export{index}")
 }
 
-pub(crate) fn compile(path: &Path, text: &str) -> Result<String, Vec<String>> {
+pub(crate) fn compile(
+    path: &Path,
+    text: &str,
+    ffi_paths: &[String],
+) -> Result<String, Vec<String>> {
     let file = File::from_path(path).map_err(|e| vec![e])?;
     let mut graph = Graph {
+        ffi_link_paths: ffi_paths.to_vec(),
         modules: Vec::new(),
         files: HashMap::new(),
         builtins: HashMap::new(),

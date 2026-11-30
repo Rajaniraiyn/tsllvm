@@ -132,16 +132,21 @@ impl FnGen<'_, '_, '_> {
             Some(arg) => definitions(arg.as_expression().expect("no spread"))?,
             None => Vec::new(),
         };
-        let builtin = self
-            .m
-            .linked
-            .expect("FFI import")
-            .graph
-            .builtin_descriptor(*id);
+        let graph = self.m.linked.expect("FFI import").graph;
+        let linked = call.arguments.first().is_some_and(|arg| {
+            let Some(Expression::StringLiteral(path)) = arg.as_expression().map(unwrap) else {
+                return false;
+            };
+            path.value.as_str().is_some_and(|path| {
+                !path.contains('\0') && graph.ffi_link_paths.iter().any(|entry| entry == path)
+            })
+        });
+        let mode = if linked { " {linked}" } else { "" };
+        let builtin = graph.builtin_descriptor(*id);
         let callee = self.op(builtin.access(*slot));
         let args = self.call_arguments(&call.arguments)?;
         let result = self.op(format!(
-            "dyn.ffi.open {callee}({}) [{}]",
+            "dyn.ffi.open {callee}({}) [{}]{mode}",
             args.join(", "),
             entries.join(", ")
         ));

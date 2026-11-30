@@ -133,7 +133,7 @@ pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>>
 
 /// Compile a disk-backed input, using the optional checker requested by TSLLVM_HINTS.
 pub fn compile_file_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
-    modules::compile(path, source)
+    modules::compile(path, source, &[])
 }
 
 #[cfg(feature = "backend")]

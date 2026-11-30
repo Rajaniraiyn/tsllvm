@@ -61,6 +61,7 @@ UTF-8 byte column, and a diagnostic code.
 |---|---|
 | `--linker <path>`, `--link-arg <arg>`, `-Xlinker <arg>` | **(now)** select a C compiler driver (default `cc`, overridable via `TSLLVM_CC`), pass it an argument, or forward an argument to its native linker |
 | `-L <dir>`, `-l <lib>`, `-l static=<lib>`, `-l dylib=<lib>` | **(now)** native library search and linking. The qualified forms select `libNAME.a` or `libNAME.so` using GNU-compatible linker flags. |
+| `--ffi-link <path>` | **(now)** use native linker inputs for literal `node:ffi` opens matching this path |
 | `--static`, `--pie` / `--no-pie` | **(now)** executable link mode. `--static --pie` selects `-static-pie`. Explicit dynamic mode is planned. |
 | `--gc-sections`, `--strip` | **(now)** split functions/data into sections, prune unused sections at link time, or strip symbols from the executable |
 | `--lto=off\|thin\|full` | whole-program optimization across JS modules, the runtime and native bitcode inputs |
@@ -167,24 +168,39 @@ their library closes. The supported signatures cover 32- and 64-bit integers,
 floats, doubles, void and pointers. Pointer arguments borrow ArrayBuffer and
 view storage or use a temporary NUL-terminated UTF-8 copy of a string.
 
-Node 26.1 added an experimental `node:ffi` (`dlopen(path, definitions)`, signature objects like `{ arguments: ['int32','int32'], return: 'int32' }`, `ffi.types`, and pointer and memory helpers such as `getInt32` and `toBuffer`). tsllvm treats exactly that API as the source-level FFI, so the same program runs unchanged under Node. When everything is known at build time, the calls become **direct native calls with no libffi**:
+The source uses Node's experimental `node:ffi` API. For a library supplied at
+build time, pass `--ffi-link <literal-path>` together with the native linker
+inputs. For example, this source can resolve `point_translate` through the
+dynamic loader, a linked shared library, or a linked archive.
 
 ```ts
-import { dlopen, suffix } from 'node:ffi';
-const { functions } = dlopen(`libm.${suffix}`, {
-  cos: { arguments: ['float64'], return: 'float64' },
+import { dlopen } from 'node:ffi';
+const { functions } = dlopen('./libinterop.so', {
+  point_translate: { arguments: ['pointer', 'int32', 'int32'], return: 'int32' },
 });
-functions.cos(0); // compiled to: unbox f64 → call cos → box
+const point = new Int32Array([11, 20]);
+functions.point_translate(point, 3, 8);
+```
+
+```sh
+tsllvm build example.mjs --ffi-link ./libinterop.so -L . -l static=interop
+tsllvm build example.mjs --ffi-link ./libinterop.so -L . -l dylib=interop -Xlinker -rpath -Xlinker '$ORIGIN'
 ```
 
 | Case | What tsllvm emits |
 |---|---|
-| Literal path and literal signatures, `--ffi=static` | an `extern` declaration plus `-l` at link time, a direct C-ABI call, inlinable under LTO with native bitcode |
-| `--ffi=dynamic` | the same call through the normal dynamic linker (`DT_NEEDED`) |
-| `--ffi=dlopen` (the default, which matches Node's semantics) | `dlopen`/`dlsym` once at first use, then a typed call through a function pointer. The signature is still known statically, so no generic trampoline is needed |
+| Literal path selected by `--ffi-link` with `-l static=…` | a direct C ABI call resolved against the archive |
+| Literal path selected by `--ffi-link` with `-l dylib=…` | a direct C ABI call resolved by the platform's dynamic linker |
+| Other paths including runtime strings and `null` | `dlopen` and `dlsym` when JavaScript resolves the library and symbols, then typed calls through the returned pointers |
 | Signatures computed at runtime | a generic call path. This is like `eval` in that it's compiled when it can be resolved, otherwise it's a clear error until a generic thunk exists |
 | `function` arguments (callbacks) | a generated C-ABI trampoline that enters the compiled JS closure |
 | Memory helpers (`getInt32`, `setFloat64`, `toBuffer`, …) | plain loads, stores and views |
+
+Linked library objects expose addresses for the symbols in the literal
+definitions. Each symbol must resolve unambiguously in the native link.
+Closing the JS handle invalidates its wrappers. Linked libraries stay loaded
+for the life of the executable. Structs can be passed by pointer using
+caller-provided storage with the foreign library's layout and alignment.
 
 Exporting goes the other way. In a `staticlib`/`cdylib`, exported functions with C-representable TypeScript signatures (`number` as f64 or an explicit `int32` via an annotation, pointers, buffers) get C symbols plus a generated header (`--emit=h`). The TypeScript types are checked at that boundary, which is the one place they are contracts rather than hints.
 

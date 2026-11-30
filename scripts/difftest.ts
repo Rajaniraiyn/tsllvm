@@ -7,9 +7,9 @@
 //
 // usage: node scripts/difftest.ts [--shard I/N] [--opt N] [--hints off|on|lie|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
 
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { compare, nodeEnv } from "./differential.ts";
 import { fixtureEntries } from "./e2e-fixtures.ts";
@@ -56,13 +56,37 @@ const t0 = performance.now();
 const cases = files.flatMap((file) => hintModes.map((hints) => ({ file, hints })));
 const runtimeLink = testRuntimeLink();
 const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
-  const exe = join(work, `${i}.out`);
-  const built = await run([opts.tsllvm!, "build", file, "-o", exe, `-O${opts.opt}`, ...codegen], {
-    timeoutMs: 180_000,
-    env: { ...process.env, TSLLVM_HINTS: hints, TSLLVM_RUNTIME_LINK: runtimeLink },
-  });
-  if (built.code !== 0) return `compile failed:\n${built.stderr}`;
   const fixture = readFileSync(file, "utf8");
+  const library = /^\/\/ difftest: ffi-library ([A-Za-z0-9_-]+)\r?$/m.exec(fixture)?.[1];
+  const executables = [{ name: "dlopen", args: [] as string[], path: join(work, `${i}.out`) }];
+  let cwd: string | undefined;
+  if (library) {
+    cwd = join(work, String(i));
+    mkdirSync(cwd);
+    const object = join(cwd, `${library}.o`);
+    const shared = join(cwd, `lib${library}.so`);
+    const archive = join(cwd, `lib${library}.a`);
+    for (const command of [
+      ["cc", "-fPIC", "-c", join(dirname(file), `${library}.c`), "-o", object],
+      ["cc", "-shared", object, "-o", shared],
+      ["ar", "rcs", archive, object],
+    ]) {
+      const built = await run(command, { timeoutMs });
+      if (built.code !== 0) return `FFI fixture library build failed:\n${built.stderr}`;
+    }
+    const binding = ["--ffi-link", `./lib${library}.so`];
+    executables.push(
+      { name: "linked shared library", args: [...binding, "--link-arg", shared], path: join(cwd, "shared.out") },
+      { name: "linked archive", args: [...binding, "--link-arg", archive], path: join(cwd, "static.out") },
+    );
+  }
+  for (const { name, args, path } of executables) {
+    const built = await run([opts.tsllvm!, "build", file, "-o", path, `-O${opts.opt}`, ...codegen, ...args], {
+      timeoutMs: 180_000,
+      env: { ...process.env, TSLLVM_HINTS: hints, TSLLVM_RUNTIME_LINK: args.length ? "bitcode" : runtimeLink },
+    });
+    if (built.code !== 0) return `${name} compile failed:\n${built.stderr}`;
+  }
   const seed = /^\/\/ difftest: random-seed (-?\d+)\r?$/m.exec(fixture)?.[1];
   const nodeFlags = seed === undefined ? [] : [`--random-seed=${seed}`];
   const zones = /^\/\/ difftest: tz ([A-Za-z0-9_+/ -]+)\r?$/m.exec(fixture)?.[1]?.split(/ +/) ?? [undefined];
@@ -75,18 +99,21 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
       ...timezone,
       ...(seed === undefined ? {} : { TSLLVM_RANDOM_SEED: seed }),
     };
-    const [want, got] = await Promise.all([
-      run([opts.node!, ...nodeFlags, file], { timeoutMs, env: { ...nodeEnv, ...timezone } }),
-      run([exe], { timeoutMs, env }),
+    const [want, ...outputs] = await Promise.all([
+      run([opts.node!, ...nodeFlags, file], { cwd, timeoutMs, env: { ...nodeEnv, ...timezone } }),
+      ...executables.map(({ path }) => run([path], { cwd, timeoutMs, env })),
     ]);
-    const msg: string[] = [];
-    const { node, native, interrupted, stdoutDiffers } = compare(want, got);
-    if (interrupted || node !== native) msg.push(`termination: node=${node} tsllvm=${native}`);
-    if (stdoutDiffers) msg.push(lineDiff("stdout", want.stdout.toString("utf8"), got.stdout.toString("utf8")));
-    if (compareStderr && !want.stderr.equals(got.stderr))
-      msg.push(lineDiff("stderr", want.stderr.toString("utf8"), got.stderr.toString("utf8")));
-    if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${got.stderr.toString("utf8").slice(-2000)}`);
-    if (msg.length) failures.push(`${zone === undefined ? "" : `TZ=${zone}\n`}${msg.join("\n")}`);
+    for (const [index, got] of outputs.entries()) {
+      const { name } = executables[index]!;
+      const msg: string[] = [];
+      const { node, native, interrupted, stdoutDiffers } = compare(want, got);
+      if (interrupted || node !== native) msg.push(`termination: node=${node} tsllvm=${native}`);
+      if (stdoutDiffers) msg.push(lineDiff("stdout", want.stdout.toString("utf8"), got.stdout.toString("utf8")));
+      if (compareStderr && !want.stderr.equals(got.stderr))
+        msg.push(lineDiff("stderr", want.stderr.toString("utf8"), got.stderr.toString("utf8")));
+      if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${got.stderr.toString("utf8").slice(-2000)}`);
+      if (msg.length) failures.push(`${library ? `${name}\n` : ""}${zone === undefined ? "" : `TZ=${zone}\n`}${msg.join("\n")}`);
+    }
   }
   return failures.length ? failures.join("\n") : null;
 });

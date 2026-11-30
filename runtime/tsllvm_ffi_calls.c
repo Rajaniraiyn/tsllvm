@@ -6,6 +6,7 @@
 typedef struct {
   tsobject object;
   void *handle;
+  bool open;
   tsv path;
   tsv functions;
   tsv symbols;
@@ -52,10 +53,10 @@ static tsffi_library *ffi_library(tsv value) {
 }
 
 static void ffi_close_handle(tsffi_library *library) {
-  if (!library->handle)
-    return;
-  dlclose(library->handle);
+  if (library->handle)
+    dlclose(library->handle);
   library->handle = NULL;
+  library->open = false;
   library->functions = TSV_UNDEFINED;
   library->symbols = TSV_UNDEFINED;
 }
@@ -93,7 +94,7 @@ FFI_METHOD(functions) {
   tsffi_library *library = ffi_library(receiver);
   if (!library)
     return TSV_EXCEPTION;
-  if (!library->handle)
+  if (!library->open)
     return ffi_closed();
   return ffi_copy_properties(library->functions);
 }
@@ -102,12 +103,16 @@ FFI_METHOD(symbols) {
   tsffi_library *library = ffi_library(receiver);
   if (!library)
     return TSV_EXCEPTION;
-  if (!library->handle)
+  if (!library->open)
     return ffi_closed();
   return ffi_copy_properties(library->symbols);
 }
 
 static void *ffi_symbol(tsffi_library *library, const char *name) {
+  if (!library->handle) {
+    ffi_loader_error("dlsym", "symbol was not declared for the linked library");
+    return NULL;
+  }
   dlerror();
   void *pointer = dlsym(library->handle, name);
   const char *error = dlerror();
@@ -126,7 +131,7 @@ FFI_METHOD(get_symbol) {
   char *bytes = ffi_c_string(as_str(name), "Symbol name");
   if (!bytes)
     return TSV_EXCEPTION;
-  if (!library->handle) {
+  if (!library->open) {
     free(bytes);
     return ffi_closed();
   }
@@ -156,7 +161,7 @@ static void ffi_accessor(tsv value, const char *name, tscode getter,
   define(as_object(value), ascii(name), (uintptr_t)accessor, ACCESSOR | flags);
 }
 
-static tsv ffi_new_library(tsv path) {
+static tsv ffi_new_library(tsv path, bool linked) {
   char *bytes = NULL;
   if (is_str(path)) {
     bytes = ffi_c_string(as_str(path), "Library path");
@@ -165,9 +170,9 @@ static tsv ffi_new_library(tsv path) {
   } else if (path != TSV_NULL) {
     return ffi_bad_type("Library path must be a string or null");
   }
-  void *handle = dlopen(bytes, RTLD_LAZY);
+  void *handle = linked ? NULL : dlopen(bytes, RTLD_LAZY);
   free(bytes);
-  if (!handle)
+  if (!linked && !handle)
     return ffi_loader_error("dlopen", dlerror());
 
   if (!ffi_library_proto) {
@@ -188,6 +193,7 @@ static tsv ffi_new_library(tsv path) {
   tsv value =
       binary_box(&library->object, ffi_library_proto, TSV_HEAP_FFI_LIBRARY);
   library->handle = handle;
+  library->open = true;
   library->path = path == TSV_NULL ? from_str(empty_string()) : path;
   library->functions = object_new(TSV_NULL, TSV_HEAP_OBJECT);
   library->symbols = object_new(TSV_NULL, TSV_HEAP_OBJECT);
@@ -226,7 +232,7 @@ FFI_METHOD(dlopen) {
   if (tsllvm_rt_arg(args, count, 1) != TSV_UNDEFINED)
     return ffi_bad_value(
         "node:ffi function definitions require compiled signatures");
-  tsv library = ffi_new_library(tsllvm_rt_arg(args, count, 0));
+  tsv library = ffi_new_library(tsllvm_rt_arg(args, count, 0), false);
   if (library == TSV_EXCEPTION)
     return library;
   tsv functions = object_new(TSV_NULL, TSV_HEAP_OBJECT);
@@ -257,17 +263,18 @@ static void ffi_install_calls(tsv value) {
 
 #undef FFI_METHOD
 
-void *tsllvm_rt_ffi_open_begin(tsv callee, const tsv *args, uint64_t count) {
+void *tsllvm_rt_ffi_open_begin(tsv callee, const tsv *args, uint64_t count,
+                               int32_t linked) {
   tsffi_open *state = xrealloc(NULL, sizeof *state);
   *state = (tsffi_open){.library = TSV_UNDEFINED};
   if (!is_function(callee) || as_function(callee)->code != ffi_dlopen ||
-      tsllvm_rt_arg(args, count, 1) == TSV_UNDEFINED) {
+      (!linked && tsllvm_rt_arg(args, count, 1) == TSV_UNDEFINED)) {
     static const uint8_t label[] = "dlopen";
     state->result = tsllvm_rt_invoke(callee, TSV_UNDEFINED, args, count, label,
                                      sizeof label - 1);
     return state;
   }
-  state->library = ffi_new_library(tsllvm_rt_arg(args, count, 0));
+  state->library = ffi_new_library(tsllvm_rt_arg(args, count, 0), linked);
   if (state->library == TSV_EXCEPTION) {
     state->library = TSV_UNDEFINED;
     state->result = TSV_EXCEPTION;
@@ -278,12 +285,12 @@ void *tsllvm_rt_ffi_open_begin(tsv callee, const tsv *args, uint64_t count) {
 }
 
 void tsllvm_rt_ffi_open_bind(void *opaque, const char *name, tscode wrapper,
-                             uint64_t arity) {
+                             void *linked_pointer, uint64_t arity) {
   tsffi_open *state = opaque;
   if (state->library == TSV_UNDEFINED)
     return;
   tsffi_library *library = (tsffi_library *)as_object(state->library);
-  void *pointer = ffi_symbol(library, name);
+  void *pointer = linked_pointer ? linked_pointer : ffi_symbol(library, name);
   if (tsllvm_rt_console_status() == TSV_EXCEPTION) {
     ffi_close_handle(library);
     state->library = TSV_UNDEFINED;
@@ -316,7 +323,7 @@ tsv tsllvm_rt_ffi_open_finish(void *opaque) {
 void *tsllvm_rt_ffi_prepare(tsv self, uint64_t count, uint64_t expected) {
   tsv library = tsllvm_rt_capture_value(self, 0);
   uintptr_t address;
-  if (!((tsffi_library *)as_object(library))->handle) {
+  if (!((tsffi_library *)as_object(library))->open) {
     ffi_closed();
     return NULL;
   }

@@ -61,8 +61,12 @@ static Value ffiToBits(OpBuilder &builder, Location loc, Value value, char code,
 
 static LLVM::LLVMFuncOp emitFfiWrapper(ConversionPatternRewriter &rw,
                                        Location loc, StringRef signature,
-                                       Runtime &rt) {
+                                       Runtime &rt,
+                                       LLVM::LLVMFuncOp linkedSymbol) {
   std::string name = ("tsjs.ffi." + signature).str();
+  if (linkedSymbol)
+    name = ("tsjs.ffi.linked." + linkedSymbol.getSymName() + "." + signature)
+               .str();
   if (auto previous = rt.module.lookupSymbol<LLVM::LLVMFuncOp>(name))
     return previous;
 
@@ -116,7 +120,9 @@ static LLVM::LLVMFuncOp emitFfiWrapper(ConversionPatternRewriter &rw,
       ValueRange{rt.constI64(rw, loc, rt.immediate(TSV_IMM_EXCEPTION))});
 
   rw.setInsertionPointToStart(prepareArgs);
-  SmallVector<Value> nativeArgs{target};
+  SmallVector<Value> nativeArgs;
+  if (!linkedSymbol)
+    nativeArgs.push_back(target);
   SmallVector<Type> nativeTypes;
   size_t pointerIndex = 0;
   for (auto [i, code] : llvm::enumerate(arguments)) {
@@ -142,11 +148,13 @@ static LLVM::LLVMFuncOp emitFfiWrapper(ConversionPatternRewriter &rw,
   }
 
   char returnCode = signature.front();
-  auto call =
-      LLVM::CallOp::create(rw, loc,
-                           LLVM::LLVMFunctionType::get(
-                               ffiNativeType(returnCode, rt, rw), nativeTypes),
-                           nativeArgs);
+  auto call = linkedSymbol
+                  ? LLVM::CallOp::create(rw, loc, linkedSymbol, nativeArgs)
+                  : LLVM::CallOp::create(
+                        rw, loc,
+                        LLVM::LLVMFunctionType::get(
+                            ffiNativeType(returnCode, rt, rw), nativeTypes),
+                        nativeArgs);
   cleanup();
   Value result;
   if (returnCode == 'v') {
@@ -186,12 +194,30 @@ struct FfiOpenLowering : RtPattern<dyn::FfiOpenOp> {
       return op.emitOpError("requires a function body");
     Value state = rt.call(rw, loc, "tsllvm_rt_ffi_open_begin", rt.ptr(),
                           {adaptor.getCallee(), argv,
-                           rt.constI64(rw, loc, adaptor.getArgs().size())});
+                           rt.constI64(rw, loc, adaptor.getArgs().size()),
+                           rt.constI32(rw, loc, op.getLinked())});
     for (auto [name, signature] : entries) {
-      auto wrapper = emitFfiWrapper(rw, loc, signature, rt);
+      LLVM::LLVMFuncOp symbol;
+      Value pointer = LLVM::ZeroOp::create(rw, loc, rt.ptr());
+      if (op.getLinked()) {
+        if (name == "main" || name.starts_with("tsllvm_") ||
+            name.starts_with("tsjs."))
+          return op.emitOpError("reserved native symbol: ") << name;
+        SmallVector<Type> arguments;
+        for (char code : signature.drop_front())
+          arguments.push_back(ffiNativeType(code, rt, rw));
+        Type result = ffiNativeType(signature.front(), rt, rw);
+        symbol = rt.declare(rw, name, result, arguments);
+        if (symbol.getFunctionType() !=
+            LLVM::LLVMFunctionType::get(result, arguments))
+          return op.emitOpError("conflicting linked C ABI declarations for ")
+                 << name;
+        pointer = LLVM::AddressOfOp::create(rw, loc, symbol);
+      }
+      auto wrapper = emitFfiWrapper(rw, loc, signature, rt, symbol);
       Value code = LLVM::AddressOfOp::create(rw, loc, wrapper);
       rt.call(rw, loc, "tsllvm_rt_ffi_open_bind", rt.voidTy(),
-              {state, rt.bytesPtr(rw, loc, name), code,
+              {state, rt.bytesPtr(rw, loc, name), code, pointer,
                rt.constI64(rw, loc, signature.size() - 1)});
     }
     rw.replaceOp(
