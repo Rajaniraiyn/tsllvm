@@ -298,7 +298,7 @@ static tsv codec_encode(tsv receiver, tsv input, bool base64,
   uint64_t size = base64 ? ((length + 2) / 3) * 4 : length * 2;
   if (base64 && options.omit_padding && remainder)
     size -= 3 - remainder;
-  if (size > (1u << 29) - 24)
+  if (size > TSLLVM_MAX_STRING_LENGTH)
     return range_error("Invalid string length");
   tsstr *out = str_alloc((uint32_t)size);
   const uint8_t *bytes = typed_array_address((tsview *)as_object(receiver), 0);

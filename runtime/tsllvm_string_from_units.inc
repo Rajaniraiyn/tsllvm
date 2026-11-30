@@ -15,8 +15,9 @@ static tsv string_from_units(const tsv *args, uint64_t count,
     return from_str(empty_string());
 
   unsigned max_width = code_points ? 2 : 1;
-  uint64_t capacity = count > MAX_STRING_LENGTH / max_width ? MAX_STRING_LENGTH
-                                                            : count * max_width;
+  uint64_t capacity =
+      count > TSLLVM_MAX_STRING_LENGTH / max_width ? TSLLVM_MAX_STRING_LENGTH
+                                                  : count * max_width;
   uint16_t local[32];
   uint16_t *units =
       capacity <= 32 ? local : xrealloc(NULL, capacity * sizeof *units);
@@ -40,7 +41,7 @@ static tsv string_from_units(const tsv *args, uint64_t count,
     emit_utf16_point(length + width <= capacity ? units : NULL, &length, point);
   }
 
-  if (length > MAX_STRING_LENGTH) {
+  if (length > TSLLVM_MAX_STRING_LENGTH) {
     result = range_error("Invalid string length");
   } else {
     tsstr *string = str_alloc((uint32_t)length);

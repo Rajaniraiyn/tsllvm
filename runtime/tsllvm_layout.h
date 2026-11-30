@@ -6,6 +6,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+// V8's observable maximum string length in UTF-16 code units on 64-bit targets.
+#define TSLLVM_MAX_STRING_LENGTH ((1u << 29) - 24)
+
 typedef uint64_t tsv;
 typedef tsv tscell;
 

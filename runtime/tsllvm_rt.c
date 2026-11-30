@@ -434,6 +434,7 @@ static tsstr *str_from_wtf8(const uint8_t *p, size_t n) {
   return s;
 }
 
+#include "tsllvm_string_builder.inc"
 #include "tsllvm_string_concat.inc"
 
 static bool str_eq(const tsstr *a, const tsstr *b) {
