@@ -27,6 +27,7 @@ mod closures;
 mod commonjs;
 mod direct_calls;
 mod direct_eval;
+mod disposal;
 mod dynamic_calls;
 mod dynamic_import;
 use classes::{ClassContext, Classes, PropertyReference};
@@ -610,6 +611,7 @@ struct FnGen<'m, 'a, 's> {
     pending_labels: Vec<String>,
     handlers: Vec<String>,
     finalizers: Vec<Finally>,
+    disposal: Option<disposal::Scope>,
     exception_exit: Option<String>,
     flow: &'m mut ErrorFlow,
     observes_realm: bool,
@@ -635,6 +637,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             pending_labels: Vec::new(),
             handlers: Vec::new(),
             finalizers: Vec::new(),
+            disposal: None,
             exception_exit: None,
             flow,
             observes_realm: false,
@@ -1061,7 +1064,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             Binding::ClassName { .. }
             | Binding::Local { konst: true, .. }
             | Binding::Global { konst: true, .. } => {
-                self.throw_error("TypeError", "Assignment to constant variable.");
+                let message = if self.m.closures.using_bindings.contains(&sym) {
+                    "Assignment to using variable."
+                } else {
+                    "Assignment to constant variable."
+                };
+                self.throw_error("TypeError", message);
             }
             Binding::SelfName { .. } => {
                 if self.strict() {
@@ -1095,7 +1103,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     fn function_body(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
         self.enter_lexicals(stmts);
         self.hoist_functions(stmts);
-        self.emit_stmts(stmts)
+        self.emit_resource_scoped_statements(stmts)
     }
 
     fn hoist_functions(&mut self, stmts: &[Statement<'_>]) {
@@ -1583,12 +1591,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn var_decl(&mut self, d: &VariableDeclaration<'_>) -> Result<()> {
-        if matches!(
-            d.kind,
-            VariableDeclarationKind::Using | VariableDeclarationKind::AwaitUsing
-        ) {
-            return unsupported(d.span, "`using` declarations");
-        }
+        let disposal = self.disposal_for_declaration(d)?;
         for decl in &d.declarations {
             match &decl.init {
                 Some(init) => {
@@ -1597,6 +1600,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     } else {
                         self.expr(init)?
                     };
+                    if let Some(stack) = &disposal {
+                        self.checked_object_op(format!("dyn.disposal.add {stack}, {v}"));
+                    }
                     self.bind_pattern(&decl.id, &v, PatternOrigin::Expression(init))?;
                 }
                 None if d.kind == VariableDeclarationKind::Let => {

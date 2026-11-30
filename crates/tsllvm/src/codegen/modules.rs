@@ -271,7 +271,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if self.m.is_commonjs() {
             self.function_body(stmts)
         } else {
-            self.emit_stmts(stmts)
+            self.emit_resource_scoped_statements(stmts)
         }
     }
 

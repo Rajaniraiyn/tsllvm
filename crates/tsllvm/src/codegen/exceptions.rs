@@ -792,7 +792,7 @@ impl FnGen<'_, '_, '_> {
         Ok(())
     }
 
-    pub(super) fn begin_iterator_cleanup(&mut self) -> String {
+    pub(super) fn begin_cleanup(&mut self) -> String {
         let entry = self.block();
         let unwind = self.block();
         self.finalizers.push(Finally {
@@ -818,7 +818,39 @@ impl FnGen<'_, '_, '_> {
             &tag,
             &value,
             source.as_deref(),
-            Some((record, async_site)),
+            |g, completion, _| {
+                if async_site.is_some() {
+                    g.close_async_iterator(record, *completion == Completion::Throw, async_site);
+                } else if *completion == Completion::Throw {
+                    g.op(format!("dyn.iterator.close_abrupt {record}"));
+                } else {
+                    g.checked_object_op(format!("dyn.iterator.close {record}"));
+                }
+            },
+        );
+    }
+
+    pub(super) fn end_disposal_cleanup(&mut self, unwind: &str, stack: &str, persistent: bool) {
+        self.handlers.pop();
+        self.save_pending_throw(unwind);
+        let finally = self.finalizers.pop().expect("active disposal cleanup");
+        let (tag, value, source) = self.start_finally(&finally.entry);
+        self.resume_completions(
+            finally,
+            &tag,
+            &value,
+            source.as_deref(),
+            |g, completion, value| {
+                let has_pending = *completion == Completion::Throw;
+                let pending = if has_pending {
+                    value.to_owned()
+                } else {
+                    g.undefined()
+                };
+                g.checked_object_op(format!(
+                    "dyn.disposal.close {stack}, {pending}, {has_pending}, {persistent}"
+                ));
+            },
         );
     }
 
@@ -831,7 +863,7 @@ impl FnGen<'_, '_, '_> {
             if let Some(previous) = previous {
                 self.save_eval_result(&previous);
             }
-            self.resume_completions(finally, &tag, &value, source.as_deref(), None);
+            self.resume_completions(finally, &tag, &value, source.as_deref(), |_, _, _| {});
         }
         Ok(())
     }
@@ -857,7 +889,7 @@ impl FnGen<'_, '_, '_> {
         tag: &str,
         value: &str,
         source: Option<&str>,
-        iterator: Option<(&str, Option<Span>)>,
+        mut cleanup: impl FnMut(&mut Self, &Completion, &str),
     ) {
         let count = finally.resumes.len();
         for (index, completion) in finally.resumes.into_iter().enumerate() {
@@ -872,19 +904,7 @@ impl FnGen<'_, '_, '_> {
             } else {
                 None
             };
-            if let Some((iterator, async_site)) = iterator {
-                if async_site.is_some() {
-                    self.close_async_iterator(
-                        iterator,
-                        completion == Completion::Throw,
-                        async_site,
-                    );
-                } else if completion == Completion::Throw {
-                    self.op(format!("dyn.iterator.close_abrupt {iterator}"));
-                } else {
-                    self.checked_object_op(format!("dyn.iterator.close {iterator}"));
-                }
-            }
+            cleanup(self, &completion, value);
             let flow = Flow::Saved(self.body_id, finally.entry.clone(), index);
             if let Some(source) = source.filter(|_| completion == Completion::Throw) {
                 self.propagate_throw(flow, |g| {
