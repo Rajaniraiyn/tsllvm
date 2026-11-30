@@ -8,6 +8,26 @@ use super::*;
 
 type Result<T> = std::result::Result<T, Vec<String>>;
 
+pub(super) fn has_runtime_module_syntax(program: &Program<'_>) -> bool {
+    program.body.iter().any(|stmt| match stmt {
+        Statement::ImportDeclaration(decl) => decl.import_kind.is_value(),
+        Statement::ExportDeclaration(decl) => {
+            decl.export_kind().is_value()
+                && !matches!(&decl.declaration, Declaration::FunctionDeclaration(f) if f.body.is_none())
+        }
+        Statement::ExportNamedDeclaration(decl) => decl.export_kind.is_value(),
+        Statement::ExportFromDeclaration(decl) => decl.export_kind.is_value(),
+        Statement::ExportAllDeclaration(decl) => decl.export_kind.is_value(),
+        Statement::ExportDefaultDeclaration(decl) => match &decl.declaration {
+            ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => false,
+            ExportDefaultDeclarationKind::FunctionDeclaration(f) => f.body.is_some(),
+            ExportDefaultDeclarationKind::ClassDeclaration(class) => !class.declare,
+            _ => true,
+        },
+        _ => false,
+    })
+}
+
 pub(super) fn collect(
     graph: &mut Graph,
     id: ModuleId,
