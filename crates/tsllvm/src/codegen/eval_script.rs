@@ -33,6 +33,13 @@ pub(crate) fn references_eval(program: &Program<'_>, scoping: &Scoping) -> bool 
                 walk::walk_computed_member_expression(self, member);
             }
         }
+
+        fn visit_binding_property(&mut self, property: &BindingProperty<'a>) {
+            self.0 |= dynamic_calls::property_name(&property.key) == Some("eval");
+            if !self.0 {
+                walk::walk_binding_property(self, property);
+            }
+        }
     }
 
     let mut references = References(scoping.root_unresolved_references().contains_key("eval"));
@@ -127,7 +134,15 @@ impl Module<'_, '_> {
                     return true;
                 }
                 if let Some(initializer) = self.symbol(id).and_then(|s| self.initializers.get(&s)) {
-                    return self.eval_reference(initializer, depth + 1);
+                    return match initializer {
+                        dynamic_calls::Initializer::Expression(expression)
+                        | dynamic_calls::Initializer::IteratorElement(expression) => {
+                            self.eval_reference(expression, depth + 1)
+                        }
+                        dynamic_calls::Initializer::Property(base, key) => {
+                            self.eval_property(base, key)
+                        }
+                    };
                 }
                 self.unbound_name(expression) == Some("eval")
             }
@@ -135,10 +150,13 @@ impl Module<'_, '_> {
                 .expressions
                 .last()
                 .is_some_and(|last| self.eval_reference(last, depth + 1)),
-            _ => static_eval::member_key(expression).is_some_and(|(base, key)| {
-                key == "eval" && matches!(self.unbound_name(base), Some("globalThis" | "global"))
-            }),
+            _ => static_eval::member_key(expression)
+                .is_some_and(|(base, key)| self.eval_property(base, key)),
         }
+    }
+
+    fn eval_property(&self, base: &Expression<'_>, key: &str) -> bool {
+        key == "eval" && matches!(self.unbound_name(base), Some("globalThis" | "global"))
     }
 }
 

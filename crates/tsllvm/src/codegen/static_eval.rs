@@ -36,6 +36,9 @@ impl Module<'_, '_> {
                     .module
                     .dynamic_constructor_kind(&call.callee, 0)
                     .is_some()
+                    || dynamic_calls::forwarder(&call.callee).is_some_and(|(target, _)| {
+                        self.module.dynamic_constructor_kind(target, 0).is_some()
+                    })
                 {
                     self.found = true;
                 } else {
@@ -81,7 +84,7 @@ impl Module<'_, '_> {
 
     // Provenance selects the grammar to compile. The captured callee identity
     // still decides whether to execute the compiled closure or dispatch normally.
-    fn dynamic_constructor_kind(
+    pub(super) fn dynamic_constructor_kind(
         &self,
         callee: &Expression<'_>,
         depth: usize,
@@ -94,13 +97,29 @@ impl Module<'_, '_> {
         }
         if let Expression::Identifier(id) = unwrap(callee) {
             if let Some(symbol) = self.symbol(id) {
-                let initializer = self.initializers.get(&symbol)?;
-                return self.dynamic_constructor_kind(initializer, depth + 1);
+                return match self.initializers.get(&symbol)? {
+                    dynamic_calls::Initializer::Expression(expression)
+                    | dynamic_calls::Initializer::IteratorElement(expression) => {
+                        self.dynamic_constructor_kind(expression, depth + 1)
+                    }
+                    dynamic_calls::Initializer::Property(base, property) => {
+                        self.constructor_property(base, property, depth + 1)
+                    }
+                };
             }
             return (self.unbound_name(callee) == Some("Function"))
                 .then_some(FunctionKind::Ordinary);
         }
         let (base, property) = member_key(callee)?;
+        self.constructor_property(base, property, depth)
+    }
+
+    fn constructor_property(
+        &self,
+        base: &Expression<'_>,
+        property: &str,
+        depth: usize,
+    ) -> Option<FunctionKind> {
         if property == "Function"
             && matches!(self.unbound_name(base), Some("globalThis" | "global"))
         {
@@ -135,7 +154,11 @@ impl Module<'_, '_> {
             Expression::ArrowFunctionExpression(f) => FunctionNode::Arrow(f),
             Expression::Identifier(id) => {
                 let symbol = self.symbol(id)?;
-                if let Some(initializer) = self.initializers.get(&symbol) {
+                if let Some(initializer) = self
+                    .initializers
+                    .get(&symbol)
+                    .and_then(dynamic_calls::Initializer::candidate_expression)
+                {
                     return self.function_kind(initializer, depth + 1);
                 }
                 self.fns[*self.closures.declarations.get(&symbol)?].node
@@ -177,7 +200,7 @@ impl Module<'_, '_> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum FunctionKind {
+pub(super) enum FunctionKind {
     Ordinary,
     Generator,
     Async,
@@ -203,7 +226,7 @@ impl FunctionKind {
         }
     }
 
-    fn matches_callee(self, g: &mut FnGen<'_, '_, '_>, callee: &str) -> String {
+    pub(super) fn matches_callee(self, g: &mut FnGen<'_, '_, '_>, callee: &str) -> String {
         let intrinsic = match self {
             Self::Ordinary => {
                 let id = global_constructor("Function").unwrap().id;
@@ -492,7 +515,7 @@ impl FnGen<'_, '_, '_> {
         self.constructor_parts(values, span)
     }
 
-    fn constructor_parts(
+    pub(super) fn constructor_parts(
         &self,
         values: Vec<Option<Vec<u16>>>,
         span: Span,
@@ -555,79 +578,7 @@ impl FnGen<'_, '_, '_> {
         .map(Some)
     }
 
-    pub(super) fn call_dynamic_spread(
-        &mut self,
-        callee: &Expression<'_>,
-        value: &str,
-        receiver: Option<&str>,
-        ast: &[Argument<'_>],
-        list: &str,
-        span: Span,
-    ) -> Result<Option<String>> {
-        let eval = receiver.is_some() && self.m.eval_reference(callee, 0);
-        let constructor = self.m.dynamic_constructor_kind(callee, 0);
-        if !eval && constructor.is_none() {
-            return Ok(None);
-        }
-        let Some(values) = self
-            .m
-            .static_argument_values(ast, eval.then_some(1))
-            .filter(|values| !values.is_empty())
-        else {
-            return Ok(None);
-        };
-        let parts = if eval {
-            values
-                .first()
-                .cloned()
-                .flatten()
-                .map(|source| String::from_utf16(&source).map(|source| (String::new(), source)))
-                .transpose()
-                .map_err(|_| CompileError {
-                    span,
-                    message: "not supported yet: eval source containing lone surrogates".into(),
-                })?
-        } else {
-            self.constructor_parts(values.clone(), span)?
-        };
-        let Some((params, body)) = parts else {
-            return Ok(None);
-        };
-        let exact = self.bounded(format!("dyn.bool {}", !eval), 5);
-        let mut expected = vec![list.to_owned(), exact];
-        for units in &values {
-            if let Some(units) = units {
-                let Ok(text) = String::from_utf16(units) else {
-                    return Ok(None);
-                };
-                expected.push(self.string(text.as_bytes()));
-            } else {
-                expected.push(self.undefined());
-            }
-        }
-        let same_callee = if let Some(kind) = constructor {
-            kind.matches_callee(self, value)
-        } else {
-            self.matches_eval(value)
-        };
-        let same_args =
-            self.native_intrinsic_call(internal_intrinsic("matches_dynamic_arguments"), &expected);
-        let same_callee = self.truthy(&same_callee);
-        let same_args = self.truthy(&same_args);
-        let same = self.op(format!("arith.andi {same_callee}, {same_args} : i1"));
-        let direct = self.m.direct_eval_sites.get(&span.start);
-        self.guarded_value(
-            &same,
-            |g| match constructor {
-                Some(kind) => g.compile_dynamic_function(kind, &params, &body, span),
-                None => g.compile_eval_script(&body, span, direct),
-            },
-            |g| Ok(g.invoke_spread(callee, value, receiver, list, span)),
-        )
-        .map(Some)
-    }
-
-    fn compile_dynamic_function(
+    pub(super) fn compile_dynamic_function(
         &mut self,
         kind: FunctionKind,
         params: &str,
@@ -810,7 +761,7 @@ impl Module<'_, '_> {
         Some(values)
     }
 
-    fn static_array_values(
+    pub(super) fn static_array_values(
         &self,
         expression: &Expression<'_>,
         values: &mut Vec<Option<Vec<u16>>>,

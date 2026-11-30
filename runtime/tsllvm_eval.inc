@@ -97,3 +97,26 @@ static tsv matches_dynamic_arguments(const tsv *args, uint64_t count) {
       return TSV_FALSE;
   return TSV_TRUE;
 }
+
+static tsv matches_dynamic_forwarder(const tsv *args, uint64_t count) {
+  (void)count;
+  tscode entry = args[1] == TSV_TRUE ? function_apply : function_call;
+  return from_bool(is_function(args[0]) && as_function(args[0])->code == entry);
+}
+
+static tsv snapshot_apply_arguments(const tsv *args, uint64_t count) {
+  (void)count;
+  tsv *values = NULL;
+  uint64_t length = 0;
+  if (!nullish(args[0]) && !argument_list(args[0], &values, &length))
+    return TSV_EXCEPTION;
+  tsv snapshot = array_new(array_prototype, 0);
+  for (uint64_t i = 0; i < length; ++i) {
+    if (!create_element(snapshot, i, values[i])) {
+      free(values);
+      return TSV_EXCEPTION;
+    }
+  }
+  free(values);
+  return snapshot;
+}
