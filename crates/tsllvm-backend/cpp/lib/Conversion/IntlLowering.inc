@@ -71,6 +71,8 @@ struct IntlResolveLocaleLowering : RtPattern<dyn::IntlResolveLocaleOp> {
       service = "tsllvm_icu_resolve_number_locale";
     else if (op.getService() == "collator")
       service = "tsllvm_icu_resolve_collator_locale";
+    else if (op.getService() == "date")
+      service = "tsllvm_icu_resolve_date_locale";
     else
       return rw.notifyMatchFailure(op, "unknown Intl locale resolver");
     auto resolve = rt.declare(rw, service, rt.ptr(), {rt.ptr(), rt.i64()});
@@ -152,6 +154,21 @@ struct IntlDatePrepareLowering : RtPattern<dyn::IntlDatePrepareOp> {
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), prepare);
     rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_prepare",
                              rt.i64(), {provider}));
+    return success();
+  }
+};
+
+struct IntlDateAtLocaleLowering : RtPattern<dyn::IntlDateAtLocaleOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDateAtLocaleOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto format = rt.declare(rw, "tsllvm_icu_date_at_locale", rt.ptr(),
+                             {rt.ptr(), rw.getF64Type(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+    rw.replaceOp(
+        op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_at_locale", rt.i64(),
+                    {provider, adaptor.getLocale(), adaptor.getValue()}));
     return success();
   }
 };

@@ -45,11 +45,15 @@ type Service = keyof typeof services;
 const sharedTreeData = new Set(["root", "pool", "res_index"]);
 const localeName = /^[a-z]{2,3}(?:_[A-Za-z0-9]*)*$/;
 
-const localeProfileServices = ["number", "collator"] as const;
+const localeProfileServices = {
+  number: { tree: ".", constructor: Intl.NumberFormat },
+  collator: { tree: "coll", constructor: Intl.Collator },
+  date: { tree: ".", constructor: Intl.DateTimeFormat },
+} as const;
+type LocaleProfileService = keyof typeof localeProfileServices;
 
-function advertisedLocales(resources: Set<string>, service: typeof localeProfileServices[number]): string[] {
-  const tree = service === "number" ? "." : "coll";
-  const constructor = service === "number" ? Intl.NumberFormat : Intl.Collator;
+function advertisedLocales(resources: Set<string>, service: LocaleProfileService): string[] {
+  const { tree, constructor } = localeProfileServices[service];
   const candidates = new Set<string>();
   for (const resource of resources) {
     if (dirname(resource) !== tree || !resource.endsWith(".res")) continue;
@@ -144,7 +148,8 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
 
     if (basename(output) === "icudt78.o") {
       const object = join(work, "icudt78.o");
-      const profiles = localeProfileServices.filter((service) => selectedServices.includes(service)).map((service) => ({
+      const profileServices = Object.keys(localeProfileServices) as LocaleProfileService[];
+      const profiles = profileServices.filter((service) => selectedServices.includes(service)).map((service) => ({
         service, full: locales === undefined,
         tags: locales ? [...locales].sort() : advertisedLocales(available, service),
       }));

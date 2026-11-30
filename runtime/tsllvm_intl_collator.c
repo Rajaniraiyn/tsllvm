@@ -37,13 +37,9 @@ tsv tsllvm_rt_intl_collator_at_locale(intl_compare_at_locale_fn compare,
   if (!right_string)
     return TSV_EXCEPTION;
 
-  tsstr *tag = as_str(locale);
-  char *ascii_tag = malloc((size_t)tag->len + 1);
+  char *ascii_tag = copy_intl_locale(locale);
   if (!ascii_tag)
     return collator_result(INT32_MIN);
-  for (uint32_t i = 0; i < tag->len; ++i)
-    ascii_tag[i] = (char)tag->units[i];
-  ascii_tag[tag->len] = 0;
   int32_t result = compare(ascii_tag, left_string->units, left_string->len,
                            right_string->units, right_string->len);
   free(ascii_tag);
