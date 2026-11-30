@@ -33,6 +33,9 @@ tsv tsllvm_rt_object_set_number_key(tsv receiver, tsv key, tsv data,
   // Only default own data descriptors live in dense storage. Updating an
   // existing element preserves its descriptor and length, even on an array
   // whose length is read-only.
-  element_define(array, NULL, index, data);
+  tselementrep rep = dense_write_rep(array->rep, data);
+  if (rep != array->rep)
+    dense_resize(array, rep, array->capacity);
+  dense_write(array, index, data);
   return data;
 }
