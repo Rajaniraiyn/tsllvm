@@ -44,6 +44,7 @@ mod pattern_diagnostics;
 mod patterns;
 mod private_async;
 mod regexp;
+mod source_arguments;
 mod static_eval;
 mod switch;
 mod test262;

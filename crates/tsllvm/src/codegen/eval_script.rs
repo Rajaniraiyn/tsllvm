@@ -395,7 +395,11 @@ impl FnGen<'_, '_, '_> {
         };
         let same = self.matches_eval(value);
         let same = self.truthy(&same);
-        let same = self.guard_static_values(same, &[Some(units)], args);
+        let same = self.guard_static_values(
+            same,
+            &[source_arguments::StaticArgument::String(units)],
+            args,
+        );
         self.guarded_value(
             &same,
             |g| g.compile_eval_script(&source, call.span, direct),
