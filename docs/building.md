@@ -69,6 +69,10 @@ Run `mise run intl:check-provider -- /path/to/provider /path/to/icudt78l.dat en-
 to link and check the selected data against Node. The provider tools
 prepare native link inputs. Compiler service selection is separate.
 
+`mise run intl:service-data -- /path/to/icudt78.o en-US,de-DE number,date,collator`
+builds a native data object for the union of the selected services.
+Use `icudt78l.dat` as the output basename to generate the raw data package.
+
 Differential fixtures can set `// difftest: locale en_US.UTF-8 ja_JP.UTF-8`
 to run Node and the generated executable under each listed `LC_ALL` value.
 When a fixture also lists `// difftest: tz` values, difftest exercises each

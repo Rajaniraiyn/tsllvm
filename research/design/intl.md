@@ -41,25 +41,30 @@ en-US and other profiles, generate packages from ICU source with locale,
 feature and resource-key filters and preserve fallback dependencies. Measure
 the linked result before treating any row above as a release size.
 
-A prototype NumberFormat bundle prepared by `mise run intl:number-data`
-from the oracle binary weighs 1,125,712 bytes for en-US, 1,351,808 bytes
-for en-US, de-DE, fr-FR and ja-JP, and 10,503,648 bytes for all locales.
-These are packaged bytes including data headers and resource dependencies,
-with the native code archives separate. Static C probes with the first two
-bundles matched Node's decimal and exact-decimal formatting for their
-selected locales. The bundles still use whole resource trees where needed.
-They need service-specific public locale negotiation before the compiler
-can use them for a restricted available-locale profile.
+The packages emitted by `mise run intl:service-data` retain the pinned
+oracle's common alias and likely-subtag resources and ICU's transitive
+resource dependencies. Their on-disk data sizes are measured in bytes.
 
-In a stripped Linux x86-64 C probe linked with section GC, the complete
-executables for those profiles were 2,497,416, 2,722,696 and 11,873,160
-bytes, respectively. From process entry through opening an en-US formatter
-and formatting the first value, the medians across 25 fresh processes
-with a warm filesystem cache were 281, 294 and 357 microseconds. This
-probe measures provider initialization and one formatting call inside
-`main`. The figures exclude process loader time and tsllvm's runtime.
-[ICU data filters](https://unicode-org.github.io/icu/userguide/icu_data/buildtool.html) ·
-[ICU4C packaging](https://unicode-org.github.io/icu/userguide/icu4c/packaging.html)
+| Profile | en-US | en-US, de-DE, fr-FR, ja-JP | All locales |
+| --- | ---: | ---: | ---: |
+| NumberFormat | 1,198,496 | 1,424,592 | 10,576,432 |
+| DateTimeFormat | 1,095,312 | 1,214,368 | 7,207,664 |
+| Collator | 1,358,368 | 1,525,856 | 3,789,120 |
+
+A data object combining all three services for en-US, de-DE, en-IN,
+ar-EG, en-GB and sv-SE contains 3,012,608 bytes of common data. Its
+static C probe matched Node for the measured formats, comparison,
+canonicalization and time-zone data. Output sizes exclude the code
+archives. A restricted package still needs an explicit available-locale
+set in the compiled service. Dependency resources can include other locales.
+
+A stripped Linux x86-64 C experiment linked the NumberFormat data from
+an earlier profile without the likely-subtag resource. The three complete
+probe executables occupied 2,497,416, 2,722,696 and 11,873,160 bytes with
+section GC. From process entry through opening an en-US formatter and
+formatting the first value, the medians across 25 fresh processes with
+a warm filesystem cache were 281, 294 and 357 microseconds. The timings
+exclude process loader time, canonicalization and tsllvm's runtime.
 
 As a shared-library baseline, Arch Linux's ICU 78.3 libraries measure
 2,144,304 bytes for common code, 3,721,776 for internationalization code
