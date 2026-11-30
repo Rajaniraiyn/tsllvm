@@ -241,10 +241,7 @@ impl FnGen<'_, '_, '_> {
         let Some((name, constructor)) = constructor_callee(&new.callee, self.m.scoping) else {
             return Ok(None);
         };
-        if constructor.input == ConstructorInput::Runtime
-            || (constructor.input == ConstructorInput::CompiledSource
-                && iterators::has_spread(&new.arguments))
-        {
+        if constructor.input == ConstructorInput::Runtime || iterators::has_spread(&new.arguments) {
             return Ok(None);
         }
         self.dispatch_registered(

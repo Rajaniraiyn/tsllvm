@@ -1,5 +1,17 @@
 // Included by tsllvm_regexp_protocol.inc. Pattern input is already coerced
 // and the flags are validated by RegExpInitialize.
+#include <stdatomic.h>
+
+static _Atomic(tsllvm_regexp_compiler *) rx_compiler;
+
+void tsllvm_rt_regexp_require(tsllvm_regexp_compiler *compiler) {
+  atomic_store_explicit(&rx_compiler, compiler, memory_order_relaxed);
+}
+
+static tsllvm_regexp_compiler *rx_get_compiler(void) {
+  return atomic_load_explicit(&rx_compiler, memory_order_relaxed);
+}
+
 static tsv rx_compile(tsllvm_regexp_compiler *compiler, tsstr *pattern,
                       uint8_t flags, tsv prototype) {
   static const uintptr_t helpers[] = {

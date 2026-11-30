@@ -51,18 +51,17 @@ struct RegExpCharacterLowering : RtPattern<dyn::RegExpCharacterOp> {
   }
 };
 
-struct RegExpDynamicLowering : RtPattern<dyn::RegExpDynamicOp> {
+struct RegExpRequireLowering : RtPattern<dyn::RegExpRequireOp> {
   using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::RegExpDynamicOp op, OpAdaptor adaptor,
+  LogicalResult matchAndRewrite(dyn::RegExpRequireOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     auto compiler = rt.declare(
         rw, "tsllvm_regexp_compile_v1", rt.i32(),
         {rt.ptr(), rt.i64(), rw.getI8Type(), rt.ptr(), rt.i64(), rt.ptr()});
     Value entry = LLVM::AddressOfOp::create(rw, loc, compiler);
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_regexp_dynamic", rt.i64(),
-                             {entry, adaptor.getPattern(), adaptor.getFlags(),
-                              rt.constI64(rw, loc, op.getConstruct())}));
+    rt.call(rw, loc, "tsllvm_rt_regexp_require", rt.voidTy(), {entry});
+    rw.eraseOp(op);
     return success();
   }
 };
@@ -71,5 +70,5 @@ static void addRegExpLowering(RewritePatternSet &patterns,
                               const TypeConverter &converter, MLIRContext *ctx,
                               Runtime &rt) {
   patterns.add<RegExpNewLowering, RegExpStepLowering, RegExpCharacterLowering,
-               RegExpDynamicLowering>(converter, ctx, rt);
+               RegExpRequireLowering>(converter, ctx, rt);
 }

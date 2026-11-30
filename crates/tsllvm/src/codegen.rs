@@ -871,6 +871,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
                 "Array" => self.array_constructor(),
                 "arguments" => return self.read_arguments(id.span),
+                "RegExp" => {
+                    self.require_regexp_compiler();
+                    self.realm_get("RegExp", false)
+                }
                 name if intrinsics::realm_binding(name) => self.realm_get(name, false),
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));

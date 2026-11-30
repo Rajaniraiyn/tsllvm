@@ -276,7 +276,7 @@ fn regexp_requests_native_compilation_for_unbounded_arguments() {
         "function flags(x) { return RegExp('a', x); }",
     ] {
         let mlir = compile(source).unwrap();
-        assert!(mlir.contains("dyn.regexp.dynamic"), "{mlir}");
+        assert!(mlir.contains("dyn.regexp.require"), "{mlir}");
         assert!(!mlir.contains("dyn.regexp.new"), "{mlir}");
     }
 }
