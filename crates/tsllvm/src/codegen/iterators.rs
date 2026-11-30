@@ -193,7 +193,7 @@ impl FnGen<'_, '_, '_> {
                     g.reset_pattern(pattern);
                 }
                 if disposal {
-                    g.register_disposable(&value);
+                    g.register_disposable(&value, false);
                 }
                 g.bind_pattern(pattern, &value, PatternOrigin::Iteration)?;
             } else {
@@ -206,7 +206,7 @@ impl FnGen<'_, '_, '_> {
             g.stmt(&node.body)
         };
         if disposal {
-            self.with_disposal_scope(Vec::new(), emit_iteration)?;
+            self.with_disposal_scope(Vec::new(), None, emit_iteration)?;
         } else {
             emit_iteration(self)?;
         }

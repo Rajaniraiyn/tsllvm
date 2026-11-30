@@ -830,7 +830,13 @@ impl FnGen<'_, '_, '_> {
         );
     }
 
-    pub(super) fn end_disposal_cleanup(&mut self, unwind: &str, stack: &str, persistent: bool) {
+    pub(super) fn end_disposal_cleanup(
+        &mut self,
+        unwind: &str,
+        stack: &str,
+        persistent: bool,
+        asynchronous: bool,
+    ) {
         self.handlers.pop();
         self.save_pending_throw(unwind);
         let finally = self.finalizers.pop().expect("active disposal cleanup");
@@ -847,9 +853,13 @@ impl FnGen<'_, '_, '_> {
                 } else {
                     g.undefined()
                 };
-                g.checked_object_op(format!(
-                    "dyn.disposal.close {stack}, {pending}, {has_pending}, {persistent}"
-                ));
+                if asynchronous {
+                    g.dispose_async_scope(stack, &pending, has_pending);
+                } else {
+                    g.checked_object_op(format!(
+                        "dyn.disposal.close {stack}, {pending}, {has_pending}, {persistent}"
+                    ));
+                }
             },
         );
     }
