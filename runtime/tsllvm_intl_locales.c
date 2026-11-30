@@ -34,10 +34,8 @@ static tsv invalid_locale_tag(tsstr *tag) {
     }
   }
   tsstr *message = str_concat(ascii("Invalid language tag: "), display);
-  if (message) {
-    tsllvm_rt_error_constructor(RANGE_ERROR);
-    tsllvm_rt_raise(make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED));
-  }
+  if (message)
+    return throw_boxed_error(RANGE_ERROR, from_str(message));
   return TSV_EXCEPTION;
 }
 

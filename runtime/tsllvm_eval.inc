@@ -68,9 +68,7 @@ static tsv lexical_value(tsrealm_lexical *binding) {
   tsstr *message = str_concat(
       ascii("Cannot access '"),
       str_concat(binding->name, ascii("' before initialization")));
-  tsllvm_rt_error_constructor(REFERENCE_ERROR);
-  tsllvm_rt_raise(make_error(REFERENCE_ERROR, from_str(message), TSV_UNDEFINED));
-  return TSV_EXCEPTION;
+  return throw_boxed_error(REFERENCE_ERROR, from_str(message));
 }
 
 static tsv eval_assign_global(const tsv *args, uint64_t count) {
