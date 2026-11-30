@@ -60,6 +60,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_date_prime_default_zone", 16},
       {"tsllvm_icu_date_en_us", 16},
       {"tsllvm_icu_date_with_skeleton_en_us", 16},
+      {"tsllvm_icu_date_with_styles_en_us", 16},
       {"tsllvm_icu_date_method_en_us", 16},
       {"tsllvm_icu_plural_en_us", 32},
       {"tsllvm_icu_relative_en_us", 64},

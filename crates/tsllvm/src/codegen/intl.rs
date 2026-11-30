@@ -374,12 +374,19 @@ impl FnGen<'_, '_, '_> {
                     && default_en_us(std::slice::from_ref(locale))
                     && !self.intl_prototype_observable() =>
             {
-                let Some((skeleton, utc)) = intl_date::date_options(options) else {
+                let Some((pattern, utc)) = intl_date::date_options(options) else {
                     return unsupported(factory.span, "Intl.DateTimeFormat constructor options");
                 };
                 prime_default_zone = !utc;
                 let zone = if utc { ", utc" } else { "" };
-                format!(" {{skeleton = {}{zone}}}", mlir_str(skeleton.as_bytes()))
+                match pattern {
+                    intl_date::DatePattern::Fields(skeleton) => {
+                        format!(" {{skeleton = {}{zone}}}", mlir_str(skeleton.as_bytes()))
+                    }
+                    intl_date::DatePattern::Styles(styles) => {
+                        format!(" {{styles = {styles} : i32{zone}}}")
+                    }
+                }
             }
             [locale, Argument::ObjectExpression(options)]
                 if service == "RelativeTimeFormat"

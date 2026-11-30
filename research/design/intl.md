@@ -264,7 +264,9 @@ its zone redetection and retaining the captured zone on each formatter.
 Date formatting reuses TimeClip and the realtime clock from the Date runtime.
 Immediate en-US DateTimeFormat also lowers literal date and time components
 to ICU skeletons after proving the options prototype unobservable. An explicit
-UTC selection establishes the zone without querying the host default.
+UTC selection establishes the zone without querying the host default. Literal
+date and time styles use ICU's style formatters with the same zone, calendar,
+and TimeClip handling.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,

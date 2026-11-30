@@ -4,6 +4,7 @@ typedef uint16_t *(*intl_date_format_fn)(double, int32_t *);
 typedef uint16_t *(*intl_date_method_fn)(double, int32_t, int32_t *);
 typedef uint16_t *(*intl_date_skeleton_fn)(const char *, int32_t, double,
                                            int32_t *);
+typedef uint16_t *(*intl_date_styles_fn)(int32_t, int32_t, double, int32_t *);
 
 static tsv intl_date_string(uint16_t *units, int32_t length) {
   if (!units)
@@ -49,6 +50,17 @@ tsv tsllvm_rt_intl_date_with_skeleton_en_us(intl_date_skeleton_fn format,
     return time;
   int32_t length = 0;
   uint16_t *units = format(fields, utc, to_d(time), &length);
+  return intl_date_string(units, length);
+}
+
+tsv tsllvm_rt_intl_date_with_styles_en_us(intl_date_styles_fn format,
+                                          int32_t styles, int32_t utc,
+                                          tsv value) {
+  tsv time = intl_date_format_time(value);
+  if (time == TSV_EXCEPTION)
+    return time;
+  int32_t length = 0;
+  uint16_t *units = format(styles, utc, to_d(time), &length);
   return intl_date_string(units, length);
 }
 
