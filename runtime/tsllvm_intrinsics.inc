@@ -1,4 +1,15 @@
 #ifndef TSLLVM_CONSOLE_COMPILER
+#include "tsllvm_realm_bindings.h"
+
+uint8_t tsllvm_rt_realm_roots[TSLLVM_REALM_BINDING_COUNT] = {
+#define REALM_BINDING(name) [TSLLVM_REALM_##name] = 1,
+#include "tsllvm_realm_bindings.def"
+#undef REALM_BINDING
+};
+
+static bool realm_keeps(enum tsllvm_realm_binding binding) {
+  return tsllvm_rt_realm_roots[binding] != 0;
+}
 typedef struct {
   const char *name;
   enum ts_console_method formatter;
@@ -171,14 +182,16 @@ static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
 #undef CONSOLE
 
 static void install_math(tsv global) {
-  tsv math = object_new(object_prototype, TSV_HEAP_OBJECT);
+  tsv math = realm_keeps(TSLLVM_REALM_Math)
+                 ? object_new(object_prototype, TSV_HEAP_OBJECT)
+                 : 0;
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
 #define MATH_METHOD(name, arity, policy, entry, llvm)                          \
-  {                                                                            \
+  if (math) {                                                                  \
     tsstr *key = ascii(#name);                                                 \
     tsintrinsic *intrinsic = &intrinsics[INTR_Math_##name];                    \
     intrinsic->function = native(math_##name##_call, #name, arity);            \
@@ -188,10 +201,12 @@ static void install_math(tsv global) {
     watch_property(as_object(math), key, &intrinsic->slot);                    \
   }
 #define MATH_CONSTANT(name, value)                                             \
-  define(as_object(math), ascii(#name), from_d(value), 0);
+  if (math)                                                                    \
+    define(as_object(math), ascii(#name), from_d(value), 0);
 #define NUMBER_GLOBAL(name, entry)                                             \
-  define(as_object(global), ascii(#name), native(entry, #name, 1),             \
-         WRITABLE | CONFIGURABLE);
+  if (realm_keeps(TSLLVM_REALM_##name))                                        \
+    define(as_object(global), ascii(#name), native(entry, #name, 1),           \
+           WRITABLE | CONFIGURABLE);
 #include "tsllvm_intrinsics.def"
 #undef NUMBER_GLOBAL
 #undef MATH_CONSTANT
@@ -201,6 +216,8 @@ static void install_math(tsv global) {
 #undef METHOD
 #undef CONSTRUCTOR
 #undef CONSOLE
+  if (!math)
+    return;
   define(as_object(math), well_known_toStringTag(), from_str(ascii("Math")),
          CONFIGURABLE);
   tsstr *key = ascii("Math");
@@ -208,42 +225,53 @@ static void install_math(tsv global) {
   watch_property(as_object(global), key, &math_binding);
 }
 
+static tsv materialize_console(void) {
+  // Node's console has an intermediate prototype.
+  tsv console = object_new(object_new(object_prototype, TSV_HEAP_OBJECT),
+                           TSV_HEAP_OBJECT);
+  for (unsigned i = 0; i < INTRINSIC_COUNT; i++) {
+    tsintrinsic *intrinsic = &intrinsics[i];
+    if (intrinsic->binding != &console_binding)
+      continue;
+    tsstr *name = ascii(intrinsic->name);
+    intrinsic->function = tsllvm_rt_closure(native_console_call, from_str(name),
+                                            from_str(native_source()), 0, 0, 1);
+    capture_slot(intrinsic->function, 0)->value = i;
+    define(as_object(console), name, intrinsic->function, DATA_PROPERTY);
+    watch_property(as_object(console), name, &intrinsic->slot);
+  }
+  return console;
+}
+
 tsv tsllvm_rt_realm_global(void) {
   if (!realm_global) {
     init_intrinsics();
-    // Node's global and console each have an intermediate prototype.
-    tsv console = object_new(object_new(object_prototype, TSV_HEAP_OBJECT),
-                             TSV_HEAP_OBJECT);
-    for (unsigned i = 0; i < INTRINSIC_COUNT; i++) {
-      tsintrinsic *intrinsic = &intrinsics[i];
-      if (intrinsic->binding != &console_binding)
-        continue;
-      tsstr *name = ascii(intrinsic->name);
-      intrinsic->function =
-          tsllvm_rt_closure(native_console_call, from_str(name),
-                            from_str(native_source()), 0, 0, 1);
-      capture_slot(intrinsic->function, 0)->value = i;
-      define(as_object(console), name, intrinsic->function, DATA_PROPERTY);
-      watch_property(as_object(console), name, &intrinsic->slot);
-    }
+    tsv console = realm_keeps(TSLLVM_REALM_console) ? materialize_console() : 0;
     tsv global = object_new(object_new(object_prototype, TSV_HEAP_OBJECT),
                             TSV_HEAP_OBJECT);
-    define(as_object(global), console_key(), console, WRITABLE | CONFIGURABLE);
-    watch_property(as_object(global), console_key(), &console_binding);
+    if (console) {
+      define(as_object(global), console_key(), console,
+             WRITABLE | CONFIGURABLE);
+      watch_property(as_object(global), console_key(), &console_binding);
+    }
 #define CONSOLE(js_name, method, args, effects, specialization)
 #define NAMESPACE(name)                                                        \
   const tswatchpoint *binding_##name = &namespace_binding_##name;              \
-  tsv holder_##name = object_new(object_prototype, TSV_HEAP_OBJECT);           \
-  define(as_object(holder_##name), well_known_toStringTag(),                   \
-         from_str(ascii(#name)), CONFIGURABLE);                                \
-  define(as_object(global), ascii(#name), holder_##name,                       \
-         WRITABLE | CONFIGURABLE);                                             \
-  watch_property(as_object(global), ascii(#name), &namespace_binding_##name);
+  tsv holder_##name = 0;                                                       \
+  if (realm_keeps(TSLLVM_REALM_##name)) {                                      \
+    holder_##name = object_new(object_prototype, TSV_HEAP_OBJECT);             \
+    define(as_object(holder_##name), well_known_toStringTag(),                 \
+           from_str(ascii(#name)), CONFIGURABLE);                              \
+    define(as_object(global), ascii(#name), holder_##name,                     \
+           WRITABLE | CONFIGURABLE);                                           \
+    watch_property(as_object(global), ascii(#name),                            \
+                   &namespace_binding_##name);                                 \
+  }
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   const tswatchpoint *binding_##name __attribute__((unused)) =                 \
       &intrinsics[INTR_##name].slot;                                           \
   tsv holder_##name __attribute__((unused)) = builtin_##name;                  \
-  if (intrinsic_available(INTR_##name)) {                                       \
+  if (holder_##name && realm_keeps(TSLLVM_REALM_##name)) {                      \
     intrinsics[INTR_##name].function = holder_##name;                          \
     define(as_object(global), ascii(#name), holder_##name,                     \
            WRITABLE | CONFIGURABLE);                                           \
@@ -260,9 +288,10 @@ tsv tsllvm_rt_realm_global(void) {
 #define ERROR_CONSTRUCTOR(name, kind)                                          \
   REALM_VALUE(name, tsllvm_rt_error_constructor(kind), WRITABLE | CONFIGURABLE)
 #define REALM_VALUE(name, entry, flags)                                        \
-  define(as_object(global), ascii(#name), entry, flags);
+  if (realm_keeps(TSLLVM_REALM_##name))                                        \
+    define(as_object(global), ascii(#name), entry, flags);
 #define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
-  if (intrinsic_available(INTR_##owner##_##name)) {                             \
+  if (holder_##owner && realm_keeps(TSLLVM_REALM_##owner)) {                   \
     tsstr *key = ascii(#name);                                                 \
     tsintrinsic *entry = &intrinsics[INTR_##owner##_##name];                   \
     entry->function = native(handler, #name, arity);                           \

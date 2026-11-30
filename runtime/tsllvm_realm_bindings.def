@@ -1,0 +1,57 @@
+// Globals installed by the synchronous realm. ASYNC_* bindings are installed
+// by the dispatcher and stay conservative at this boundary.
+REALM_BINDING(console)
+REALM_BINDING(Math)
+#define NAMESPACE(name) REALM_BINDING(name)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects) \
+  REALM_BINDING(name)
+#define NUMBER_GLOBAL(name, entry) REALM_BINDING(name)
+#define REALM_VALUE(name, entry, flags) REALM_BINDING(name)
+#define OPTIONAL_REALM_VALUE(name, entry) REALM_BINDING(name)
+#define REALM_CONSTANT(name, entry) REALM_BINDING(name)
+#define ERROR_CONSTRUCTOR(name, kind) REALM_BINDING(name)
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#include "tsllvm_intrinsics.def"
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSOLE
+#undef ERROR_CONSTRUCTOR
+#undef REALM_CONSTANT
+#undef OPTIONAL_REALM_VALUE
+#undef REALM_VALUE
+#undef NUMBER_GLOBAL
+#undef CONSTRUCTOR
+#undef NAMESPACE
+
+// These families only obtain their first JS instance through a realm
+// constructor or its static native entry. Once rooted, keep all of the
+// family's constructors, prototypes, and initialization dependencies.
+#ifdef REALM_FAMILY
+REALM_FAMILY(Proxy, PROXY)
+REALM_FAMILY(Date, DATE)
+REALM_FAMILY(Map, COLLECTIONS)
+REALM_FAMILY(Set, COLLECTIONS)
+REALM_FAMILY(WeakMap, COLLECTIONS)
+REALM_FAMILY(WeakSet, COLLECTIONS)
+REALM_FAMILY(WeakRef, COLLECTIONS)
+REALM_FAMILY(FinalizationRegistry, COLLECTIONS)
+REALM_FAMILY(ArrayBuffer, BINARY)
+REALM_FAMILY(SharedArrayBuffer, BINARY)
+REALM_FAMILY(DataView, BINARY)
+REALM_FAMILY(Int8Array, BINARY)
+REALM_FAMILY(Uint8Array, BINARY)
+REALM_FAMILY(Uint8ClampedArray, BINARY)
+REALM_FAMILY(Int16Array, BINARY)
+REALM_FAMILY(Uint16Array, BINARY)
+REALM_FAMILY(Int32Array, BINARY)
+REALM_FAMILY(Uint32Array, BINARY)
+REALM_FAMILY(Float16Array, BINARY)
+REALM_FAMILY(Float32Array, BINARY)
+REALM_FAMILY(Float64Array, BINARY)
+REALM_FAMILY(BigInt64Array, BINARY)
+REALM_FAMILY(BigUint64Array, BINARY)
+#endif
