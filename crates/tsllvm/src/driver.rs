@@ -511,7 +511,14 @@ pub fn build_timed(
             ));
         }
         timed(timings.map(|t| &mut t.system_link), || {
-            library::archive(opts, &artifact(Emit::Obj), &artifact(last))
+            let regex = if requirements.regexp_compiler {
+                Some(regexp::archive(opts, scratch.path())?.ok_or(
+                    "runtime RegExp requires libtsllvm_regexp.a for the target; set TSLLVM_REGEXP_ARCHIVE",
+                )?)
+            } else {
+                None
+            };
+            library::archive(opts, &artifact(Emit::Obj), &artifact(last), regex.as_deref())
         })
         .map_err(|e| BuildError::failed("TSL2004", "archive", e))?;
     } else if matches!(last, Emit::Exe | Emit::Dylib) {

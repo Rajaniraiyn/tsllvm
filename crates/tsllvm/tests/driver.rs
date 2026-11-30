@@ -617,7 +617,7 @@ fn cross_compiles_an_aarch64_object_with_target_libc_headers() {
         "--link-arg=--sysroot=/",
         "--static",
         "--dynamic",
-        "-O0",
+        "-O2",
         "-o",
         "aarch64-exe",
     ]);

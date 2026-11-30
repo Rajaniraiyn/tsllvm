@@ -72,7 +72,7 @@ with `source <(tsllvm completions bash)` in Bash or
 | `--print=size` | **(now)** report the size in bytes of each published artifact on stderr |
 | `--time-passes` | **(now)** report MLIR and LLVM pass timings |
 | `--print=ir-stats\|layout`, `--remarks=inline,…` | further introspection and optimizer remarks |
-| `-C intl-locales=all\|LOCALES` | **(now)** select a prepared NumberFormat data profile for the Linux x86-64 ICU provider. Defaults to `en-US`. See [provider setup](building.md#icu-oracle-data). |
+| `-C intl-locales=all\|LOCALES` | **(now)** select a prepared service data profile for the Linux x86-64 ICU provider. Defaults to `en-US`. See [provider setup](building.md#icu-oracle-data). |
 
 ### Linking
 
@@ -268,8 +268,8 @@ Use `--emit=h -o -` to inspect the header alone.
 
 Anonymous default exports, nonfunction exports, re-exports, async and generator signatures,
 generic functions, and native pointer or narrow integer signatures require
-additional ABI support. The library profile requires synchronous module graphs,
-AOT RegExp matchers, and code that can run without the Node dispatcher. Static
+additional ABI support. The library profile requires synchronous module graphs and code that can run without the Node dispatcher.
+Linux libraries can link the native RegExp archive. Static
 archives require code that can run without the separately linked ICU provider.
 
 ## Building tsllvm itself
