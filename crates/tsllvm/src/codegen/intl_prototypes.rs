@@ -38,8 +38,12 @@ pub(crate) fn observes_primitive_prototypes(program: &Program<'_>, scope: &Scopi
                 PropertyKey::StaticIdentifier(identifier) => {
                     exposes_prototype(identifier.name.as_str())
                 }
-                PropertyKey::StringLiteral(key) => key.value.as_str().is_none_or(exposes_prototype),
-                PropertyKey::NumericLiteral(_) | PropertyKey::PrivateIdentifier(_) => false,
+                PropertyKey::StaticStringLiteral(key) | PropertyKey::StringLiteral(key) => {
+                    key.value.as_str().is_none_or(exposes_prototype)
+                }
+                PropertyKey::StaticNumericLiteral(_)
+                | PropertyKey::NumericLiteral(_)
+                | PropertyKey::PrivateIdentifier(_) => false,
                 _ => true,
             };
         }
@@ -148,6 +152,36 @@ impl FnGen<'_, '_, '_> {
             let resolved = self.resolve_number_locale(&locales);
             return Ok(Some(self.checked_object_op(format!(
                 "dyn.intl.number_at_locale {resolved}, {receiver}"
+            ))));
+        }
+        if operation == "dyn.intl.collator_en_us"
+            && call.arguments.len() <= 2
+            && !super::intl::default_en_us(call.arguments.get(1..).unwrap_or_default())
+            && !iterators::has_spread(&call.arguments)
+        {
+            let receiver = self.expr(&member.object)?;
+            let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
+            let right = arguments.next().unwrap_or_else(|| self.undefined());
+            let locales = arguments.next().unwrap_or_else(|| self.undefined());
+            let right = self.checked_object_op(format!("dyn.intl.to_string {right}"));
+            let resolved = self.resolve_collator_locale(&locales);
+            return Ok(Some(self.checked_object_op(format!(
+                "dyn.intl.collator_at_locale {resolved}, {receiver}, {right}"
+            ))));
+        }
+        if operation == "dyn.intl.collator_en_us"
+            && let [_, locale, Argument::ObjectExpression(options)] = call.arguments.as_slice()
+            && super::intl::default_en_us(std::slice::from_ref(locale))
+            && !iterators::has_spread(&call.arguments)
+        {
+            let Some(attributes) = intl_collator::collator_attributes(options) else {
+                return unsupported(call.span, "String.prototype.localeCompare options");
+            };
+            let receiver = self.expr(&member.object)?;
+            let arguments = self.call_arguments(&call.arguments[..1])?;
+            return Ok(Some(self.checked_object_op(format!(
+                "{operation} {receiver}, {}{attributes}",
+                arguments[0]
             ))));
         }
         if !super::intl::default_en_us(call.arguments.get(locale_position..).unwrap_or_default())

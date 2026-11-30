@@ -306,12 +306,12 @@ struct IntlSegmentOptionsLowering : RtPattern<dyn::IntlSegmentOptionsOp> {
   }
 };
 
-struct IntlSegmentTextLowering : RtPattern<dyn::IntlSegmentTextOp> {
+struct IntlToStringLowering : RtPattern<dyn::IntlToStringOp> {
   using RtPattern::RtPattern;
 
-  LogicalResult matchAndRewrite(dyn::IntlSegmentTextOp op, OpAdaptor adaptor,
+  LogicalResult matchAndRewrite(dyn::IntlToStringOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_segment_text",
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_to_string",
                              rt.i64(), {adaptor.getInput()}));
     return success();
   }

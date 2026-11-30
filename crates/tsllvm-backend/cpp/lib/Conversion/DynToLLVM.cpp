@@ -648,7 +648,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
              IntlDateMethodEnUSLowering, IntlPluralEnUSLowering,
              IntlRelativeEnUSLowering, IntlLocaleToStringLowering,
              IntlLocalePropertyLowering, IntlSegmentOptionsLowering,
-             IntlSegmentTextLowering, IntlSegmentContainingLowering,
+             IntlToStringLowering, IntlSegmentContainingLowering,
              IntlListOptionsLowering, IntlListEnUSLowering,
              IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(converter,
                                                                       ctx, rt);
