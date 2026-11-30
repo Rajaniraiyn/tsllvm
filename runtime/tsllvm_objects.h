@@ -1130,11 +1130,8 @@ tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
     if (str_eq(property, key_length()))
       return from_d(s->len);
     uint32_t i = array_index(property);
-    if (i < s->len) {
-      tsstr *unit = str_alloc(1);
-      unit->units[0] = s->units[i];
-      return from_str(unit);
-    }
+    if (i < s->len)
+      return from_str(str_copy_units(s->units + i, 1));
   }
   if (!is_object(receiver))
     return get_property(receiver, property);

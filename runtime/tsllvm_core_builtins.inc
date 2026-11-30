@@ -17,11 +17,9 @@ static tsv primitive_prototype(tsv value) {
 }
 
 static tsstr *string_slice(tsstr *str, uint32_t begin, uint32_t end) {
-  if (!begin && end == str->len)
-    return str;
-  tsstr *slice = str_alloc(end - begin);
-  memcpy(slice->units, str->units + begin, (end - begin) * sizeof(uint16_t));
-  return slice;
+  return !begin && end == str->len
+             ? str
+             : str_copy_units(str->units + begin, end - begin);
 }
 
 static tsv new_box(tsv value, tsv proto) {
