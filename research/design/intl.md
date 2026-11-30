@@ -100,6 +100,13 @@ relative to full Node. It is a deployment choice. Host-dependent default
 locale and default time zone are runtime inputs. Share the host time-zone
 policy with Date and test Node's handling of `TZ` changes.
 
+The ordinary Date runtime can keep libc's loaded zone while `TZ` is
+unset. Initialize at first use, refresh when an explicit `TZ` is
+present, and refresh on the transition back to the system zone. This
+preserves offset lookup for each instant, including DST transitions,
+without asking libc to load the default zone on every conversion.
+[Node timezone update hook](https://github.com/nodejs/node/blob/v26.13.1/src/node_env_var.cc#L72)
+
 Use static ICU4C code archives with function and data sections and an ICU
 common-data object assembled for the union of reachable services. Cache the
 archive and data products by provider version, target, profile and service
