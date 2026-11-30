@@ -130,7 +130,7 @@ static tsv iterator_return_method(tsv source, bool ending_result) {
 }
 
 ITER_NATIVE(wrapped_iterator_next) {
-  if (!binary_brand(receiver, TSV_HEAP_WRAPPED_ITERATOR))
+  if (!has_object_kind(receiver, TSV_HEAP_WRAPPED_ITERATOR))
     return PROPERTY_ERROR(
         ascii("Method %WrapForValidIteratorPrototype%.next called on "
               "incompatible receiver "),
@@ -145,7 +145,7 @@ ITER_NATIVE(wrapped_iterator_next) {
 }
 
 ITER_NATIVE(wrapped_iterator_return) {
-  if (!binary_brand(receiver, TSV_HEAP_WRAPPED_ITERATOR))
+  if (!has_object_kind(receiver, TSV_HEAP_WRAPPED_ITERATOR))
     return PROPERTY_ERROR(
         ascii("Method %WrapForValidIteratorPrototype%.return called on "
               "incompatible receiver "),
@@ -272,7 +272,7 @@ static tsv helper_value(tsiterator_helper *helper) {
 }
 
 static tsv resume_iterator_helper(tsv receiver, bool closing) {
-  if (!binary_brand(receiver, TSV_HEAP_ITERATOR_HELPER))
+  if (!has_object_kind(receiver, TSV_HEAP_ITERATOR_HELPER))
     return PROPERTY_ERROR(ascii("Method Iterator Helper.prototype."),
                           ascii(closing ? "return" : "next"),
                           ascii(" called on incompatible receiver "),
