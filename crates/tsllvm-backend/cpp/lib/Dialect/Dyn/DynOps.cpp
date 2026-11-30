@@ -224,6 +224,18 @@ DeletionKind StoreOp::removeBlockingUses(const MemorySlot &,
   return DeletionKind::Delete;
 }
 
+LogicalResult
+NamespaceExportOp::verifySymbolUses(SymbolTableCollection &symbols) {
+  auto reader =
+      symbols.lookupNearestSymbolFrom<func::FuncOp>(*this, getReaderAttr());
+  if (!reader || reader.isExternal() ||
+      reader.getFunctionType().getNumInputs() != 0 ||
+      reader.getFunctionType().getNumResults() != 1 ||
+      !isa<ValueType>(reader.getFunctionType().getResult(0)))
+    return emitOpError("expected a namespace reader of type () -> !dyn.value");
+  return success();
+}
+
 LogicalResult ClosureOp::verifySymbolUses(SymbolTableCollection &symbols) {
   auto entry =
       symbols.lookupNearestSymbolFrom<func::FuncOp>(*this, getEntryAttr());

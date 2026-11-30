@@ -39,9 +39,20 @@
 // RUN: %tsllvm build %e2e/modules/modules-namespace/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=NAMESPACE
 // NAMESPACE-LABEL: func.func @mod1.namespace.get
 // NAMESPACE: dyn.namespace.new
-// NAMESPACE: dyn.object.define
+// NAMESPACE: dyn.namespace.export {{.*}}, @mod1.namespace.export0
 // NAMESPACE-LABEL: func.func @mod1.namespace.export0
 // NAMESPACE: dyn.global_ref @mod1.binding
+//
+// RUN: %tsllvm build %e2e/modules/modules-namespace/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=NATIVE
+// NATIVE-LABEL: llvm.func @mod1.namespace.get
+// NATIVE: %[[NS:.*]] = llvm.call @tsllvm_rt_namespace_new() : () -> i64
+// NATIVE: %[[READER:.*]] = llvm.mlir.addressof @mod1.namespace.export0
+// NATIVE: llvm.call @tsllvm_rt_namespace_export(%[[NS]], %{{[^,]+}}, %[[READER]], %{{[^)]+}}) : (i64, i64, !llvm.ptr, i64) -> ()
+// NATIVE-NOT: llvm.call @tsllvm_rt_closure
+// NATIVE-LABEL: llvm.func @mod1.namespace.export0() -> i64
+//
+// RUN: %tsllvm build %e2e/modules/namespace-descriptors/main.cjs --emit=dyn -o - | FileCheck %s --check-prefix=MARKER
+// MARKER: dyn.namespace.marker
 //
 // RUN: %tsllvm build %e2e/modules/modules-builtins/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SAVED
 // SAVED-LABEL: llvm.func @mod0.eval

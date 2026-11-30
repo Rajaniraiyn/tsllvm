@@ -1,6 +1,7 @@
 // Included by DynToLLVM.cpp after the shared runtime ABI helpers.
 
-template <typename Op> struct ObjectLowering : RtPattern<Op> {
+template <typename Op, typename Entry = void>
+struct ObjectLowering : RtPattern<Op> {
   using RtPattern<Op>::rt;
   using typename RtPattern<Op>::OpAdaptor;
 
@@ -18,23 +19,57 @@ template <typename Op> struct ObjectLowering : RtPattern<Op> {
                   std::is_same_v<Op, dyn::ObjectSetOp> ||
                   std::is_same_v<Op, dyn::ObjectDeleteOp>)
       args.push_back(rt.constI64(rw, loc, op.getMode()));
-    rw.replaceOp(op,
-                 rt.call(rw, loc, entry,
-                         std::is_same_v<Op, dyn::ForInOp> ? rt.ptr() : rt.i64(),
-                         args));
+    if constexpr (std::is_void_v<Entry>)
+      rw.replaceOp(
+          op, rt.call(rw, loc, entry,
+                      std::is_same_v<Op, dyn::ForInOp> ? rt.ptr() : rt.i64(),
+                      args));
+    else
+      rw.replaceOp(op, callLayout(rt, rw, loc, entry,
+                                  static_cast<Entry>(nullptr), args));
     return success();
   }
 
   StringRef entry;
 };
 
+template <typename Op> struct NamespaceExportLowering : RtPattern<Op> {
+  using RtPattern<Op>::RtPattern;
+  using RtPattern<Op>::rt;
+  using typename RtPattern<Op>::OpAdaptor;
+
+  LogicalResult matchAndRewrite(Op op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    Value reader;
+    tsv_immediate marker;
+    if constexpr (std::is_same_v<Op, dyn::NamespaceExportOp>) {
+      reader = LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getReaderAttr());
+      marker = TSV_IMM_UNDEFINED;
+    } else {
+      reader = LLVM::ZeroOp::create(rw, loc, rt.ptr());
+      marker = TSV_IMM_TRUE;
+    }
+    CALL_LAYOUT(tsllvm_rt_namespace_export, adaptor.getObject(),
+                adaptor.getKey(), reader,
+                rt.constI64(rw, loc, rt.immediate(marker)));
+    rw.eraseOp(op);
+    return success();
+  }
+};
+
 static void addObjectLowering(RewritePatternSet &patterns,
                               const TypeConverter &converter, MLIRContext *ctx,
                               Runtime &rt) {
-  patterns.add<ObjectLowering<dyn::ObjectNewOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_object_new");
-  patterns.add<ObjectLowering<dyn::NamespaceNewOp>>(converter, ctx, rt,
-                                                    "tsllvm_rt_namespace_new");
+  patterns
+      .add<ObjectLowering<dyn::ObjectNewOp, decltype(&tsllvm_rt_object_new)>>(
+          converter, ctx, rt, "tsllvm_rt_object_new");
+  patterns.add<
+      ObjectLowering<dyn::NamespaceNewOp, decltype(&tsllvm_rt_namespace_new)>>(
+      converter, ctx, rt, "tsllvm_rt_namespace_new");
+  patterns.add<NamespaceExportLowering<dyn::NamespaceExportOp>,
+               NamespaceExportLowering<dyn::NamespaceMarkerOp>>(converter, ctx,
+                                                                rt);
   patterns.add<ObjectLowering<dyn::ObjectOwnExportOp>>(
       converter, ctx, rt, "tsllvm_rt_object_own_export");
   patterns.add<ObjectLowering<dyn::ForInOp>>(converter, ctx, rt,
@@ -45,8 +80,9 @@ static void addObjectLowering(RewritePatternSet &patterns,
                                                    "tsllvm_rt_property_key");
   patterns.add<ObjectLowering<dyn::ObjectGetOp>>(converter, ctx, rt,
                                                  "tsllvm_rt_object_get");
-  patterns.add<ObjectLowering<dyn::ObjectDefineOp>>(converter, ctx, rt,
-                                                    "tsllvm_rt_object_define");
+  patterns.add<
+      ObjectLowering<dyn::ObjectDefineOp, decltype(&tsllvm_rt_object_define)>>(
+      converter, ctx, rt, "tsllvm_rt_object_define");
   patterns.add<ObjectLowering<dyn::ObjectSetOp>>(converter, ctx, rt,
                                                  "tsllvm_rt_object_set");
   patterns.add<ObjectLowering<dyn::ObjectDeleteOp>>(converter, ctx, rt,
