@@ -372,6 +372,22 @@ struct IntlLocaleToStringLowering : RtPattern<dyn::IntlLocaleToStringOp> {
   }
 };
 
+struct IntlLocaleTransformLowering : RtPattern<dyn::IntlLocaleTransformOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlLocaleTransformOp op,
+                                OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto transform = rt.declare(rw, "tsllvm_icu_locale_transform", rt.ptr(),
+                                {rt.ptr(), rt.i32()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), transform);
+    Value maximize = rt.constI32(rw, op.getLoc(), op.getMaximize());
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_locale_transform",
+                             rt.i64(), {provider, adaptor.getTag(), maximize}));
+    return success();
+  }
+};
+
 struct IntlLocalePropertyLowering : RtPattern<dyn::IntlLocalePropertyOp> {
   using RtPattern::RtPattern;
 

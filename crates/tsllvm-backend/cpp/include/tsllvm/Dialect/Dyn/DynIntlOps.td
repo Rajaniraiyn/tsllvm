@@ -120,6 +120,13 @@ def Dyn_IntlLocaleToStringOp : Dyn_Op<"intl.locale_to_string"> {
   let assemblyFormat = "$tag attr-dict";
 }
 
+def Dyn_IntlLocaleTransformOp : Dyn_Op<"intl.locale_transform"> {
+  let summary = "Maximize or minimize the base of a canonical locale";
+  let arguments = (ins Dyn_ValueType:$tag, I32Attr:$maximize);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$tag `,` $maximize attr-dict";
+}
+
 def Dyn_IntlLocalePropertyOp : Dyn_Op<"intl.locale_property"> {
   let summary = "Read a property of a fresh Intl.Locale with default options";
   let arguments = (ins Dyn_ValueType:$tag, I32Attr:$property);

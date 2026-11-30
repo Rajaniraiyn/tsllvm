@@ -94,6 +94,22 @@ tsv tsllvm_rt_intl_locale_to_string(intl_canonicalizer canonicalize, tsv tag) {
   return from_str(name);
 }
 
+typedef char *(*intl_locale_transform)(const char *, int32_t);
+
+tsv tsllvm_rt_intl_locale_transform(intl_locale_transform transform, tsv tag,
+                                    int32_t maximize) {
+  char *source = copy_intl_locale(tag);
+  if (!source)
+    return range_error("ICU error");
+  char *result = transform(source, maximize);
+  free(source);
+  if (!result)
+    return range_error("Incorrect locale information provided");
+  tsstr *text = str_from_ascii(result, strlen(result));
+  free(result);
+  return from_str(text);
+}
+
 tsv tsllvm_rt_intl_locale_property(intl_locale_getter inspect, tsv value,
                                    int32_t property) {
   tsstr *tag = locale_input(value, true);

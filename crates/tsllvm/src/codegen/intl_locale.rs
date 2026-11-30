@@ -1,0 +1,60 @@
+//! Locale transformations whose resulting object is consumed immediately.
+use super::*;
+
+impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_locale_transform_call(
+        &mut self,
+        call: &CallExpression<'_>,
+    ) -> Result<Option<String>> {
+        let Expression::StaticMemberExpression(serialize) = unwrap(&call.callee) else {
+            return Ok(None);
+        };
+        if serialize.property.name != "toString" {
+            return Ok(None);
+        }
+        let Expression::CallExpression(transform) = unwrap(&serialize.object) else {
+            return Ok(None);
+        };
+        let Expression::StaticMemberExpression(method) = unwrap(&transform.callee) else {
+            return Ok(None);
+        };
+        let maximize = match method.property.name.as_str() {
+            "maximize" => 1,
+            "minimize" => 0,
+            _ => return Ok(None),
+        };
+        let Expression::NewExpression(fresh) = unwrap(&method.object) else {
+            return Ok(None);
+        };
+        let Some(factory) = unwrap(&fresh.callee).as_member_expression() else {
+            return Ok(None);
+        };
+        let Some(("Locale", optional_factory)) = self.intl_named_member(factory) else {
+            return Ok(None);
+        };
+        if self.intl_lookup_observable()
+            || optional_factory
+            || serialize.optional
+            || method.optional
+            || transform.optional
+            || call.optional
+            || fresh.arguments.len() > 1
+            || [&fresh.arguments, &transform.arguments, &call.arguments]
+                .iter()
+                .any(|args| iterators::has_spread(args))
+        {
+            return unsupported(
+                call.span,
+                &format!("Intl.Locale.prototype.{}", method.property.name),
+            );
+        }
+        let mut arguments = self.call_arguments(&fresh.arguments)?.into_iter();
+        let tag = arguments.next().unwrap_or_else(|| self.undefined());
+        let locale = self.checked_object_op(format!("dyn.intl.locale_to_string {tag}"));
+        self.call_arguments(&transform.arguments)?;
+        let result =
+            self.checked_object_op(format!("dyn.intl.locale_transform {locale}, {maximize}"));
+        self.call_arguments(&call.arguments)?;
+        Ok(Some(result))
+    }
+}
