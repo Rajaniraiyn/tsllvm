@@ -120,9 +120,9 @@ the full NumberFormat package at `lib/number/all/icudt78.o`, or supply a
 prepared profile named by the comma-separated locale list. The direct
 en-US path requires en-US in a restricted profile. DateTimeFormat and
 Collator use analogous `date` and `collator` directories. Segmenter uses
-`segmenter`. A program with
+`segmenter` and DisplayNames uses `display`. A program with
 multiple services uses their comma-separated directory in the order
-`number,date,collator,segmenter`. Pass the same service list to `intl:service-data`
+`number,date,collator,segmenter,display`. Pass the same service list to `intl:service-data`
 to prepare the union data object.
 
 Differential fixtures can set `// difftest: locale en_US.UTF-8 ja_JP.UTF-8`

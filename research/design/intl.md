@@ -247,6 +247,14 @@ resources of the numeric package and the ListFormat body links separately.
 [ECMA-402 StringListFromIterable](https://tc39.es/ecma402/#sec-stringlistfromiterable) ·
 [Node ListFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-list-format.cc)
 
+Immediate en-US DisplayNames keeps resolved constructor options in a
+native scalar. The ordinary property and conversion runtime reads the
+options in specification order before evaluating arguments to `of`. The
+adapter handles all six code categories, including Node's currency
+fallback and calendar aliases, with a separate display-resource profile.
+The en-US package occupies 1,273,216 bytes of data.
+[Node DisplayNames](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-display-names.cc)
+
 ## Runtime and implementation order
 
 Keep service adapters in runtime C. Use the shared object layout, brand
