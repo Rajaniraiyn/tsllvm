@@ -56,6 +56,7 @@ struct Record {
     stars: Vec<ModuleId>,
     dependencies: Vec<ModuleId>,
     requires: HashMap<(u32, u32), ModuleId>,
+    dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
     wrapper: commonjs::Wrapper,
     observes_realm: bool,
 }
@@ -559,6 +560,41 @@ impl Graph {
         matches!(self.modules[id], Module::Builtin(..))
     }
 
+    pub(crate) fn dynamic_targets(&self, id: ModuleId, span: Span) -> &[(String, ModuleId)] {
+        self.source(id)
+            .record
+            .dynamic_imports
+            .get(&(span.start, span.end))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn dynamic_dependency_depth(&self, id: ModuleId) -> usize {
+        fn depth(
+            graph: &Graph,
+            id: ModuleId,
+            seen: &mut HashMap<ModuleId, Option<usize>>,
+        ) -> Option<usize> {
+            if let Some(previous) = seen.get(&id) {
+                return *previous;
+            }
+            // Back edges join the existing link job.
+            seen.insert(id, None);
+            let result = if graph.builtin(id) {
+                0
+            } else {
+                graph
+                    .dependencies(id)
+                    .filter_map(|dependency| depth(graph, dependency, seen))
+                    .map(|depth| depth + 1)
+                    .max()
+                    .unwrap_or(0)
+            };
+            seen.insert(id, Some(result));
+            Some(result)
+        }
+        depth(self, id, &mut HashMap::new()).unwrap_or(0)
+    }
+
     pub(crate) fn require_target(&self, id: ModuleId, span: Span) -> Option<ModuleId> {
         self.source(id)
             .record
@@ -758,7 +794,11 @@ impl Graph {
 
     fn emit(&self) -> Result<String, Vec<String>> {
         let entry = self.source(0);
-        if self.modules.len() == 1 && entry.kind.is_commonjs() && !entry.record.wrapper.used {
+        if self.modules.len() == 1
+            && entry.kind.is_commonjs()
+            && !entry.record.wrapper.used
+            && entry.record.dynamic_imports.is_empty()
+        {
             let arena = Allocator::default();
             let parsed = parse_as(&arena, &entry.text, entry.kind);
             let semantic = analyze(&parsed);

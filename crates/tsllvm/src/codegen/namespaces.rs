@@ -12,7 +12,7 @@ pub(super) struct Namespace {
 }
 
 impl Namespace {
-    fn symbol(self) -> String {
+    pub(super) fn symbol(self) -> String {
         if self.require_facade {
             format!("mod{}.require_namespace", self.id)
         } else {

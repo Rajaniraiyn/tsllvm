@@ -16,6 +16,7 @@ pub(super) fn realm_binding(name: &str) -> bool {
     ) || numeric_global(name)
         || global_constructor(name).is_some()
         || global_namespace(name)
+        || async_functions::async_global(name)
 }
 
 fn global_member<'a, 'b>(
@@ -177,6 +178,9 @@ impl FnGen<'_, '_, '_> {
             match (owner.name.as_str(), name) {
                 ("console", _) if console_method(name).is_none() => {
                     return unsupported(member.span, &format!("console.{name}"));
+                }
+                ("process", "argv" | "argv0" | "env" | "stdin" | "stdout" | "stderr") => {
+                    return unsupported(member.span, &format!("process.{name}"));
                 }
                 _ => {}
             }

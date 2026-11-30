@@ -43,10 +43,9 @@ fn tdz_check_only_when_needed() {
 
 #[test]
 fn unsupported_is_reported_with_location() {
-    let errors = compile("const f = async () => 1;").unwrap_err();
+    let errors = compile("console.trace(0);").unwrap_err();
     assert!(errors[0].starts_with("t.js:1:"), "{errors:?}");
     for (source, construct) in [
-        ("const f = async () => 1;", "async arrow functions"),
         (
             "function f() { console.log('%o', arguments); } f();",
             "hidden arguments properties",
@@ -68,6 +67,7 @@ fn unsupported_is_reported_with_location() {
             "BigInt.prototype.toLocaleString (Intl)",
         ),
         ("console.trace('message');", "console.trace"),
+        ("console.log(process.argv);", "process.argv"),
         ("console.time();", "console.time"),
         ("console.timeLog();", "console.timeLog"),
         ("console.timeEnd();", "console.timeEnd"),
@@ -84,8 +84,11 @@ fn syntax_errors_fail() {
 
 #[test]
 fn host_globals_are_not_reported_missing() {
-    let e = compile("console.log(typeof Promise);").unwrap_err();
-    assert!(e[0].contains("the global `Promise`"), "{e:?}");
+    assert!(
+        compile("console.log(typeof Promise);")
+            .unwrap()
+            .contains("dyn.async.install")
+    );
     assert!(
         compile("console.log(Math);")
             .unwrap()

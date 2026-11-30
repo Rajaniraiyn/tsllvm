@@ -178,6 +178,9 @@ jobs:
           cache_save: false
       - name: Fuzz BigInt against Node.js
         run: mise run fuzz:bigint -- --cases 96
+      - name: Differential async schedules
+        if: ${{ !cancelled() }}
+        run: mise run --skip-deps difftest:async
       - name: Benchmark guarded subtraction and BigInt
         if: ${{ !cancelled() }}
         run: |

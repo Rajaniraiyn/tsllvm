@@ -61,8 +61,13 @@
 // CHAIN: missing-extension.mjs:1:8: cannot resolve "./left": ERR_MODULE_NOT_FOUND
 // CHAIN-NEXT: imported from {{.*}}chain.mjs:1:8
 //
-// RUN: ( ! %tsllvm build %e2e/modules-diagnostics/dynamic.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=DYNAMIC
-// DYNAMIC: dynamic import() of "./features/a.mjs", "./features/b.mjs" requires Promise support
+// RUN: %tsllvm build %e2e/modules-diagnostics/dynamic.mjs --emit=dyn -o - | FileCheck %s --check-prefix=DYNAMIC
+// DYNAMIC: dyn.async.import_string
+// DYNAMIC: dyn.string "./features/a.mjs"
+// DYNAMIC: dyn.async.import @mod1.load, @mod1.namespace.get
+// DYNAMIC: dyn.string "./features/b.mjs"
+// DYNAMIC: dyn.async.import @mod2.load, @mod2.namespace.get
+// DYNAMIC: dyn.async.import_missing
 //
 // RUN: ( ! %tsllvm build %e2e/modules-diagnostics/builtin.mjs --emit=dyn -o - 2>&1 ) | FileCheck %s --check-prefix=UNKNOWN
 // UNKNOWN: not supported yet: built-in export "impossibleExport" in node:console

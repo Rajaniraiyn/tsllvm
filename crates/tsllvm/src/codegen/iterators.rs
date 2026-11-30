@@ -55,7 +55,8 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn iterator_open(&mut self, source: &str, message: &str) -> String {
-        let persistent = self.m.fns[self.idx].is_generator();
+        let function = &self.m.fns[self.idx];
+        let persistent = function.is_generator() || function.is_async();
         let record = self.op(format!(
             "dyn.iterator.open {source}, {message}, {persistent}"
         ));
@@ -82,8 +83,8 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn for_of(&mut self, node: &ForOfStatement<'_>, labels: Vec<String>) -> Result<()> {
-        if node.r#await {
-            return unsupported(node.span, "for-await-of loops");
+        if node.r#await && !self.m.fns[self.idx].is_async() {
+            return unsupported(node.span, "top-level for await-of");
         }
         let declaration = if let ForStatementLeft::VariableDeclaration(d) = &node.left {
             if matches!(
@@ -102,20 +103,46 @@ impl FnGen<'_, '_, '_> {
             None
         };
         let exit = self.block();
-        let source = match self.fuse_for_of(node, &exit)? {
-            Some(source) => source,
-            None => self.expr(&node.right)?,
+        let fused = if node.r#await {
+            None
+        } else {
+            self.fuse_for_of(node, &exit)?
         };
-        let message = pattern_diagnostics::iterator_expression_message(&node.right);
-        let record = self.iterator_open(&source, &message);
+        let source = if let Some(source) = fused {
+            source
+        } else {
+            self.expr(&node.right)?
+        };
+        let record = if node.r#await {
+            let label = pattern_diagnostics::expression_label(&node.right);
+            self.async_iterator_open(&source, &format!("{label} is not async iterable"))
+        } else {
+            let message = pattern_diagnostics::iterator_expression_message(&node.right);
+            self.iterator_open(&source, &message)
+        };
         let next = self.block();
         let body = self.block();
         self.start(&next);
-        let value = self.iterator_step(&record, true);
-        let done = self.op(format!("dyn.iterator.done {record}"));
+        let result = if node.r#await {
+            self.async_iterator_next(&record)
+        } else {
+            self.iterator_step(&record, true)
+        };
+        let done = if node.r#await {
+            let key = self.string(b"done");
+            self.object_get(&result, &key, node.span)
+        } else {
+            self.op(format!("dyn.iterator.done {record}"))
+        };
         let done = self.truthy(&done);
         self.term(format!("cf.cond_br {done}, {exit}, {body}"));
         self.start(&body);
+        let value = if node.r#await {
+            let key = self.string(b"value");
+            self.object_get(&result, &key, node.span)
+        } else {
+            result
+        };
 
         let depth = self.finalizers.len();
         let unwind = self.begin_iterator_cleanup();
@@ -142,7 +169,7 @@ impl FnGen<'_, '_, '_> {
         self.stmt(&node.body)?;
         self.targets.pop();
         self.jump(&next);
-        self.end_iterator_cleanup(&unwind, &record);
+        self.end_iterator_cleanup(&unwind, &record, node.r#await);
         self.start(&exit);
         Ok(())
     }
@@ -165,7 +192,7 @@ impl FnGen<'_, '_, '_> {
             },
             None,
         );
-        self.end_iterator_cleanup(&unwind, &record);
+        self.end_iterator_cleanup(&unwind, &record, false);
         self.start(&exit);
         Ok(())
     }

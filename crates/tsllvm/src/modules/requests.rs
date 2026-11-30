@@ -204,10 +204,12 @@ pub(super) fn collect(
         scope,
         error: Ok(()),
         requires: HashMap::new(),
+        dynamic_imports: HashMap::new(),
     };
     scan.visit_program(program);
     scan.error?;
     record.requires = scan.requires;
+    record.dynamic_imports = scan.dynamic_imports;
     record.observes_realm = record
         .dependencies
         .iter()
@@ -275,6 +277,7 @@ struct Calls<'g, 's> {
     scope: &'s Scoping,
     error: Result<()>,
     requires: HashMap<(u32, u32), ModuleId>,
+    dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
 }
 
 impl<'a> Visit<'a> for Calls<'_, '_> {
@@ -290,27 +293,30 @@ impl<'a> Visit<'a> for Calls<'_, '_> {
                     return;
                 }
             };
-        for specifier in &specifiers {
-            if let Err(e) = self
+        if import.options.is_some() || import.phase.is_some() {
+            self.error = Err(self.graph.error(
+                self.id,
+                import.span,
+                "not supported yet: dynamic import attributes or phased imports",
+            ));
+            return;
+        }
+        let mut targets = Vec::new();
+        for specifier in specifiers {
+            match self
                 .graph
-                .request(self.id, specifier, import.span, Mode::Import)
+                .request(self.id, &specifier, import.span, Mode::Import)
             {
-                self.error = Err(e);
-                return;
+                Ok(target) => targets.push((specifier, target)),
+                Err(error) => {
+                    self.error = Err(error);
+                    return;
+                }
             }
         }
-        self.error = Err(self.graph.error(
-            self.id,
-            import.span,
-            &format!(
-                "not supported yet: dynamic import() of {} requires Promise support",
-                specifiers
-                    .iter()
-                    .map(|name| format!("{name:?}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        ));
+        self.dynamic_imports
+            .insert((import.span.start, import.span.end), targets);
+        walk::walk_import_expression(self, import);
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {

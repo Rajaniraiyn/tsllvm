@@ -595,7 +595,7 @@ impl FnGen<'_, '_, '_> {
         self.jump(&dest);
     }
 
-    fn take_exception(&mut self, landing: &str) -> String {
+    pub(super) fn take_exception(&mut self, landing: &str) -> String {
         self.start(landing);
         let value = self.op("dyn.take_exception".into());
         self.flow.connect(
@@ -748,7 +748,7 @@ impl FnGen<'_, '_, '_> {
         unwind
     }
 
-    pub(super) fn end_iterator_cleanup(&mut self, unwind: &str, record: &str) {
+    pub(super) fn end_iterator_cleanup(&mut self, unwind: &str, record: &str, asynchronous: bool) {
         self.handlers.pop();
         let exception = self.take_exception(unwind);
         self.save_completion(
@@ -757,7 +757,7 @@ impl FnGen<'_, '_, '_> {
         );
         let finally = self.finalizers.pop().expect("active iterator cleanup");
         let (tag, value) = self.start_finally(&finally.entry);
-        self.resume_completions(finally, &tag, &value, Some(record));
+        self.resume_completions(finally, &tag, &value, Some((record, asynchronous)));
     }
 
     fn emit_finally(&mut self, body: &BlockStatement<'_>, finally: Finally) -> Result<()> {
@@ -782,7 +782,7 @@ impl FnGen<'_, '_, '_> {
         finally: Finally,
         tag: &str,
         value: &str,
-        iterator: Option<&str>,
+        iterator: Option<(&str, bool)>,
     ) {
         let count = finally.resumes.len();
         for (index, completion) in finally.resumes.into_iter().enumerate() {
@@ -797,8 +797,10 @@ impl FnGen<'_, '_, '_> {
             } else {
                 None
             };
-            if let Some(iterator) = iterator {
-                if completion == Completion::Throw {
+            if let Some((iterator, asynchronous)) = iterator {
+                if asynchronous {
+                    self.close_async_iterator(iterator, completion == Completion::Throw);
+                } else if completion == Completion::Throw {
                     self.op(format!("dyn.iterator.close_abrupt {iterator}"));
                 } else {
                     self.checked_object_op(format!("dyn.iterator.close {iterator}"));
