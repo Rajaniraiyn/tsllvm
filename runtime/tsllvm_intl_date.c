@@ -2,6 +2,8 @@
 typedef int32_t (*intl_date_prepare_fn)(void);
 typedef uint16_t *(*intl_date_format_fn)(double, int32_t *);
 typedef uint16_t *(*intl_date_method_fn)(double, int32_t, int32_t *);
+typedef uint16_t *(*intl_date_skeleton_fn)(const char *, int32_t, double,
+                                           int32_t *);
 
 static tsv intl_date_string(uint16_t *units, int32_t length) {
   if (!units)
@@ -16,7 +18,7 @@ tsv tsllvm_rt_intl_date_prepare(intl_date_prepare_fn prepare) {
   return prepare() ? TSV_UNDEFINED : range_error("ICU error");
 }
 
-tsv tsllvm_rt_intl_date_en_us(intl_date_format_fn format, tsv value) {
+static tsv intl_date_format_time(tsv value) {
   double time;
   if (value == TSV_UNDEFINED) {
     time = date_now_value();
@@ -27,11 +29,26 @@ tsv tsllvm_rt_intl_date_en_us(intl_date_format_fn format, tsv value) {
     time = to_d(numeric);
   }
   time = date_clip(time);
-  if (isnan(time))
-    return range_error("Invalid time value");
+  return isnan(time) ? range_error("Invalid time value") : from_d(time);
+}
 
+tsv tsllvm_rt_intl_date_en_us(intl_date_format_fn format, tsv value) {
+  tsv time = intl_date_format_time(value);
+  if (time == TSV_EXCEPTION)
+    return time;
   int32_t length = 0;
-  uint16_t *units = format(time, &length);
+  uint16_t *units = format(to_d(time), &length);
+  return intl_date_string(units, length);
+}
+
+tsv tsllvm_rt_intl_date_with_skeleton_en_us(intl_date_skeleton_fn format,
+                                            const char *fields, int32_t utc,
+                                            tsv value) {
+  tsv time = intl_date_format_time(value);
+  if (time == TSV_EXCEPTION)
+    return time;
+  int32_t length = 0;
+  uint16_t *units = format(fields, utc, to_d(time), &length);
   return intl_date_string(units, length);
 }
 

@@ -251,6 +251,9 @@ offset for custom POSIX zones. JavaScript currently has no compiled
 `process.env` access. Supporting Node's `TZ` mutation also requires exposing
 its zone redetection and retaining the captured zone on each formatter.
 Date formatting reuses TimeClip and the realtime clock from the Date runtime.
+Immediate en-US DateTimeFormat also lowers literal date and time components
+to ICU skeletons after proving the options prototype unobservable. An explicit
+UTC selection establishes the zone without querying the host default.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,
