@@ -472,7 +472,13 @@ pub fn build_timed(
         };
         let mut codegen = opts.codegen.clone();
         codegen.target = Some(opts.target.as_deref().unwrap_or(RUNTIME_TARGET).into());
-        codegen.flush_native_stdio |= !opts.link.inputs.is_empty();
+        // A linker-only sysroot override selects the target C toolchain.
+        // Other native link arguments can introduce application code.
+        codegen.flush_native_stdio |= opts
+            .link
+            .inputs
+            .iter()
+            .any(|arg| !arg.starts_with("--sysroot="));
         codegen.separate_runtime = runtime_object.is_some();
         codegen.library = is_library;
         codegen.sections |= codegen.separate_runtime;
