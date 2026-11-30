@@ -1049,6 +1049,12 @@ static tsstr *ascii(const char *text) {
   return str_from_ascii(text, strlen(text));
 }
 
+static RT_COLD void install_builtin_method(tsv owner, const char *name,
+                                           tscode code, uint64_t arity) {
+  define(as_object(owner), ascii(name), native(code, name, arity),
+         WRITABLE | CONFIGURABLE);
+}
+
 static tsstr *diagnostic_value(tsv value) {
   if (is_symbol(value))
     return symbol_description_string(as_str(value));

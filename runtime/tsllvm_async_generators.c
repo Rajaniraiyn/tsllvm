@@ -175,12 +175,13 @@ static void init_async_generator(void) {
          async_generator_function_prototype, CONFIGURABLE);
   define(as_object(async_generator_prototype), well_known_toStringTag(),
          from_str(ascii("AsyncGenerator")), CONFIGURABLE);
-  define(as_object(async_generator_prototype), key_next(),
-         native(async_generator_next, "next", 1), WRITABLE | CONFIGURABLE);
-  define(as_object(async_generator_prototype), key_return(),
-         native(async_generator_return, "return", 1), WRITABLE | CONFIGURABLE);
-  define(as_object(async_generator_prototype), ascii("throw"),
-         native(async_generator_throw, "throw", 1), WRITABLE | CONFIGURABLE);
+#define GENERATOR_PROTOTYPE_METHODS
+#define METHOD(owner, name, arity, entry, effects)                             \
+  install_builtin_method(async_generator_prototype, #name, async_##entry,      \
+                         arity);
+#include "tsllvm_intrinsics.def"
+#undef METHOD
+#undef GENERATOR_PROTOTYPE_METHODS
 }
 
 tsv tsllvm_rt_async_generator_function(tsv function) {

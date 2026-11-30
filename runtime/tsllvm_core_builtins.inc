@@ -279,19 +279,13 @@ static tsv builtin_constructor(tscode call, tscode construct, const char *name,
 static void init_iterator_helpers(void);
 #endif
 
-static RT_COLD void install_builtin_method(tsv owner, const char *name,
-                                           tscode code, uint64_t arity) {
-  define(as_object(owner), ascii(name), native(code, name, arity),
-         WRITABLE | CONFIGURABLE);
-}
-
 #include "tsllvm_binary_intrinsics.inc"
 
 RT_INLINE bool constructor_available(enum intrinsic_id id) {
   switch (id) {
 #define REALM_BINDING(name)
 #define REALM_FAMILY(name, family)                                             \
-  case INTR_##name:                                                             \
+  case INTR_##name:                                                            \
     return RT_LINKED(TSLLVM_LINK_##family);
 #include "tsllvm_realm_bindings.def"
 #undef REALM_FAMILY
@@ -321,11 +315,11 @@ static void init_core_intrinsics(void) {
     builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  if (constructor_available(INTR_##name))                                    \
+  if (constructor_available(INTR_##name))                                      \
     builtin_##name = builtin_constructor(handler, construct_handler, #name,    \
                                          arity, builtin_##name##Prototype);
 #define METHOD(owner, name, arity, handler, effects)                           \
-  if (builtin_##owner)                                                        \
+  if (builtin_##owner)                                                         \
     install_builtin_method(builtin_##owner, #name, handler, arity);
 #ifndef TSLLVM_CONSOLE_COMPILER
 #define OPTIONAL_METHOD(owner, name, arity, handler, effects, available)       \
