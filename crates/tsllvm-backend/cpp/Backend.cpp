@@ -361,7 +361,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
                               const TsllvmCompileOptionsV1 *options,
                               TsllvmPhaseTimings *timings,
-                              uint8_t *linkRequirements, char **error) {
+                              uint32_t *requirements, char **error) {
   if (!options || options->version != 1 || options->optLevel > 5)
     return fail(error, "invalid backend options version or optimization level");
   const auto &opts = *options;
@@ -421,7 +421,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       opts.pipeline ||
       (opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio)) ||
       programMayObserveNormalization(*module);
-  if (linkRequirements) {
+  if (requirements) {
     auto locale = module->walk([](tsllvm::dyn::IntlCanonicalizeLocalesOp) {
       return mlir::WalkResult::interrupt();
     });
@@ -443,12 +443,16 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     auto relative = module->walk([](tsllvm::dyn::IntlRelativeEnUSOp) {
       return mlir::WalkResult::interrupt();
     });
-    *linkRequirements =
+    auto localeObject = module->walk([](tsllvm::dyn::IntlLocaleToStringOp) {
+      return mlir::WalkResult::interrupt();
+    });
+    *requirements =
         (needsNormalization ? 1 : 0) | (locale.wasInterrupted() ? 2 : 0) |
         (number.wasInterrupted() ? 4 : 0) |
         (collator.wasInterrupted() ? 8 : 0) | (date.wasInterrupted() ? 16 : 0) |
         (plural.wasInterrupted() ? 32 : 0) |
-        (relative.wasInterrupted() ? 64 : 0);
+        (relative.wasInterrupted() ? 64 : 0) |
+        (localeObject.wasInterrupted() ? 128 : 0);
   }
   if (needsNormalization)
     linkFeatures |= TSLLVM_LINK_NORMALIZATION;
@@ -677,11 +681,11 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     llvm::TimePassesIsEnabled = previousTiming;
   });
   optimize(*mod, *tm, opts);
-  if (linkRequirements) {
+  if (requirements) {
     const auto *compiler = mod->getFunction("tsllvm_regexp_compile_linked");
     if (compiler && !compiler->hasExternalWeakLinkage() &&
         !compiler->use_empty())
-      *linkRequirements |= TsllvmLinkRegExpCompiler;
+      *requirements |= TsllvmLinkRegExpCompiler;
   }
   timer.begin(timings ? &timings->codegen : nullptr);
 

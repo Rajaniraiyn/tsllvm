@@ -39,22 +39,28 @@ static tsv invalid_locale_tag(tsstr *tag) {
   return TSV_EXCEPTION;
 }
 
-static tsv append_locale(intl_canonicalizer canonicalize, tsv array,
-                         tsv value) {
+static tsv canonical_locale_name(intl_canonicalizer canonicalize, tsv value,
+                                 bool constructor) {
   if (value == TSV_EXCEPTION)
     return TSV_EXCEPTION;
   if (!is_str(value) && !is_object(value)) {
-    type_error("Language ID should be string or object.");
+    type_error(constructor ? "First argument to Intl.Locale constructor can't "
+                             "be empty or missing"
+                           : "Language ID should be string or object.");
     return TSV_EXCEPTION;
   }
   tsstr *tag = to_string(value);
   if (!tag)
     return TSV_EXCEPTION;
+  if (constructor && tag->len == 0)
+    return range_error(
+        "First argument to Intl.Locale constructor can't be empty or missing");
 
   char *canonical = NULL;
   switch (canonicalize(tag->units, tag->len, &canonical)) {
   case TSLLVM_ICU_LOCALE_INVALID:
-    return invalid_locale_tag(tag);
+    return constructor ? range_error("Incorrect locale information provided")
+                       : invalid_locale_tag(tag);
   case TSLLVM_ICU_LOCALE_ERROR:
     tsllvm_rt_throw_error("RangeError", 10, "ICU error", 9);
     return TSV_EXCEPTION;
@@ -64,11 +70,23 @@ static tsv append_locale(intl_canonicalizer canonicalize, tsv array,
 
   tsstr *name = str_from_ascii(canonical, strlen(canonical));
   free(canonical);
+  return from_str(name);
+}
+
+tsv tsllvm_rt_intl_locale_to_string(intl_canonicalizer canonicalize, tsv tag) {
+  return canonical_locale_name(canonicalize, tag, true);
+}
+
+static tsv append_locale(intl_canonicalizer canonicalize, tsv array,
+                         tsv value) {
+  tsv name = canonical_locale_name(canonicalize, value, false);
+  if (name == TSV_EXCEPTION)
+    return TSV_EXCEPTION;
   tsarray *seen = (tsarray *)as_object(array);
   for (uint32_t i = 0; i < seen->length; ++i)
-    if (str_eq(as_str(dense_get(seen, i)), name))
+    if (str_eq(as_str(dense_get(seen, i)), as_str(name)))
       return array;
-  return tsllvm_rt_array_append(array, from_str(name));
+  return tsllvm_rt_array_append(array, name);
 }
 
 tsv tsllvm_rt_intl_canonicalize_locales(intl_canonicalizer canonicalize,

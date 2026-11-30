@@ -182,6 +182,12 @@ present. The runtime observes HasProperty, Get and ToString in order and
 uses the common exception completion path. The provider converts one tag
 at a time and the runtime deduplicates canonical results.
 
+An immediate `new Intl.Locale(tag).toString()` shares that provider and
+keeps the Locale constructor's distinct errors. The tag is converted and
+validated before any arguments to `toString` run. The result is the
+canonical tag and no JavaScript Locale object needs to be allocated.
+[Node Locale constructor](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/builtins/builtins-intl.cc)
+
 ## Direct default NumberFormat expressions
 
 The same realm proof admits an immediate default-format call on a fresh,

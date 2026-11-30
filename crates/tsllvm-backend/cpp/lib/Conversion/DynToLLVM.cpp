@@ -623,7 +623,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<IntlCanonicalizeLocalesLowering, IntlNumberEnUSLowering,
                  IntlCollatorEnUSLowering, IntlDatePrepareLowering,
                  IntlDateEnUSLowering, IntlPluralEnUSLowering,
-                 IntlRelativeEnUSLowering>(converter, ctx, rt);
+                 IntlRelativeEnUSLowering, IntlLocaleToStringLowering>(
+        converter, ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
