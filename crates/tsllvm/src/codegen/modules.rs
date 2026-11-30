@@ -75,7 +75,11 @@ impl GraphEmitter {
         if self.drives_dispatcher {
             let _ = writeln!(out, "    dyn.async.drain {}", !graph.is_commonjs(0));
         }
-        out.push_str("    return\n  ^error:\n    dyn.report_exception\n}\n");
+        out.push_str("    return\n  ^error:\n    dyn.report_exception");
+        if graph.is_module(0) {
+            out.push_str(" {esm_startup}");
+        }
+        out.push_str("\n}\n");
         Ok(())
     }
 }

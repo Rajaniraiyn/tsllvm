@@ -212,6 +212,7 @@ def Dyn_IsExceptionOp : Dyn_Op<"is_exception", [Pure]> {
 
 def Dyn_ReportExceptionOp : Dyn_Op<"report_exception", [Terminator, MemoryEffects<[Dyn_IOWrite]>]> {
   let summary = "Report the pending uncaught exception and exit";
+  let arguments = (ins UnitAttr:$esm_startup);
   let assemblyFormat = "attr-dict";
 }
 
