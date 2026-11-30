@@ -20,7 +20,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  MISE_TASK_RUN_AUTO_INSTALL: "false"
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
   # Each job explicitly installs the pinned tools it uses.
   MISE_TASK_RUN_AUTO_INSTALL: "false"
@@ -169,7 +168,6 @@ jobs:
           shared-key: compiler-compiler
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build foreign RegExp archives
-        id: foreign-regexp
         run: |
           rustup target add aarch64-unknown-linux-gnu x86_64-unknown-linux-musl
           mise run build:regexp:aarch64
@@ -179,7 +177,7 @@ jobs:
       - name: Lint C/C++ and Clippy with backend
         run: mise run lint:backend
       - name: Workspace and AArch64 tests
-        if: ${{ !cancelled() && steps.foreign-regexp.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         env:
           TSLLVM_TEST_AARCH64_SYSROOT: /usr/aarch64-linux-gnu
           TSLLVM_TEST_AARCH64_REGEXP_ARCHIVE: ${{ github.workspace }}/target/aarch64-unknown-linux-gnu/ci/libtsllvm_regexp.a

@@ -212,9 +212,6 @@ issue is missing from the PR's Development sidebar, link it there manually.
 the pull request base and selects checks from the changed paths. The
 `ci-ok` job summary lists the selection and each result. Every selected job
 must succeed, including jobs that depend on the compiler artifact.
-CI installs each job’s toolchain in its setup steps. Add any new mise tool
-dependency to that job’s `install_args` so task execution uses those verified
-installations.
 
 | Changed paths | Checks |
 | --- | --- |
