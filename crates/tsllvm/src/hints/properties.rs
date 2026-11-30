@@ -3,12 +3,11 @@ use std::collections::HashMap;
 use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::Scoping;
-use oxc_span::Span;
 use oxc_syntax::symbol::SymbolId;
 
-use super::{Hint, PropertyHint, annotations::classify};
+use super::{ElementHint, Hint, Projections, PropertyHint, annotations::classify};
 
-pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> HashMap<Span, PropertyHint> {
+pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> Projections {
     let mut records = Records {
         scoping,
         shapes: HashMap::new(),
@@ -17,7 +16,7 @@ pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> HashMap<Span,
     records.visit_program(program);
     let mut reads = Reads {
         records,
-        hints: HashMap::new(),
+        hints: Projections::default(),
     };
     reads.visit_program(program);
     reads.hints
@@ -32,6 +31,7 @@ struct Field<'a> {
 enum Layout<'a> {
     Named(SymbolId),
     Inline(Vec<Field<'a>>),
+    Elements(ElementHint),
 }
 
 struct Records<'a, 's> {
@@ -75,6 +75,9 @@ impl<'a> Records<'a, '_> {
     }
 
     fn layout(&self, ty: &TSType<'a>) -> Option<Layout<'a>> {
+        if let Some(hint) = ElementHint::for_type(ty) {
+            return Some(Layout::Elements(hint));
+        }
         match ty {
             TSType::TSTypeReference(reference) => {
                 let TSTypeName::IdentifierReference(name) = &reference.type_name else {
@@ -111,9 +114,16 @@ impl<'a> Records<'a, '_> {
                 if !assertion.type_annotation.is_const_type_reference() {
                     return self.layout(&assertion.type_annotation);
                 }
-                let Expression::ObjectExpression(literal) =
-                    assertion.expression.without_parentheses()
-                else {
+                let expr = assertion.expression.without_parentheses();
+                if let Expression::ArrayExpression(array) = expr
+                    && array
+                        .elements
+                        .iter()
+                        .all(|e| matches!(e, ArrayExpressionElement::NumericLiteral(_)))
+                {
+                    return Some(Layout::Elements(ElementHint::NUMBERS));
+                }
+                let Expression::ObjectExpression(literal) = expr else {
                     return None;
                 };
                 let fields = literal
@@ -196,18 +206,23 @@ impl<'a> Visit<'a> for Records<'a, '_> {
 
 struct Reads<'a, 's> {
     records: Records<'a, 's>,
-    hints: HashMap<Span, PropertyHint>,
+    hints: Projections,
 }
 
 impl Reads<'_, '_> {
-    fn hint(&self, member: &StaticMemberExpression<'_>) -> Option<PropertyHint> {
-        let Expression::Identifier(receiver) = member.object.get_inner_expression() else {
+    fn layout(&self, receiver: &Expression<'_>) -> Option<&Layout<'_>> {
+        let Expression::Identifier(receiver) = receiver.get_inner_expression() else {
             return None;
         };
         let symbol = self.records.symbol(receiver)?;
-        let fields = match self.records.bindings.get(&symbol)? {
+        self.records.bindings.get(&symbol)
+    }
+
+    fn hint(&self, member: &StaticMemberExpression<'_>) -> Option<PropertyHint> {
+        let fields = match self.layout(&member.object)? {
             Layout::Named(name) => self.records.shapes.get(name)?,
             Layout::Inline(fields) => fields,
+            Layout::Elements(_) => return None,
         };
         let (slot, field) = fields
             .iter()
@@ -224,8 +239,15 @@ impl Reads<'_, '_> {
 impl<'a> Visit<'a> for Reads<'a, '_> {
     fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
         if let Some(hint) = self.hint(member) {
-            self.hints.insert(member.span, hint);
+            self.hints.properties.insert(member.span, hint);
         }
         walk::walk_static_member_expression(self, member);
+    }
+
+    fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
+        if let Some(&Layout::Elements(hint)) = self.layout(&member.object) {
+            self.hints.elements.insert(member.span, hint);
+        }
+        walk::walk_computed_member_expression(self, member);
     }
 }

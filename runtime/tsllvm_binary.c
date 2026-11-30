@@ -4,18 +4,9 @@ static const struct {
   const char *name;
   unsigned shift;
 } binary_elements[BIN_TYPE_COUNT] = {
-    [BIN_INT8] = {"Int8Array", 0},
-    [BIN_UINT8] = {"Uint8Array", 0},
-    [BIN_UINT8_CLAMPED] = {"Uint8ClampedArray", 0},
-    [BIN_INT16] = {"Int16Array", 1},
-    [BIN_UINT16] = {"Uint16Array", 1},
-    [BIN_INT32] = {"Int32Array", 2},
-    [BIN_UINT32] = {"Uint32Array", 2},
-    [BIN_FLOAT16] = {"Float16Array", 1},
-    [BIN_FLOAT32] = {"Float32Array", 2},
-    [BIN_FLOAT64] = {"Float64Array", 3},
-    [BIN_BIGINT64] = {"BigInt64Array", 3},
-    [BIN_BIGUINT64] = {"BigUint64Array", 3},
+#define TYPED_ARRAY_KIND(kind, name, shift) [BIN_##kind] = {#name, shift},
+#include "tsllvm_typed_array_kinds.def"
+#undef TYPED_ARRAY_KIND
 };
 
 RT_INLINE unsigned binary_element_size(tselement_type type) {
@@ -302,15 +293,21 @@ static uint64_t binary_encode(tselement_type type, tsv value) {
   }
 }
 
-static uint8_t *typed_array_address(tsview *view, uint64_t index) {
+static uint8_t *typed_array_address_as(tsview *view, uint64_t index,
+                                       tselement_type type) {
   return view_buffer(view)->bytes + view->offset +
-         (index << binary_elements[view->type].shift);
+         (index << binary_elements[type].shift);
+}
+
+static uint8_t *typed_array_address(tsview *view, uint64_t index) {
+  return typed_array_address_as(view, index, view->type);
 }
 
 // Constant-width copies lower to unaligned native loads and stores.
-static uint64_t typed_array_load_bits(tsview *view, uint64_t index) {
-  const uint8_t *address = typed_array_address(view, index);
-  switch (binary_element_size(view->type)) {
+static uint64_t typed_array_load_bits(tsview *view, uint64_t index,
+                                      tselement_type type) {
+  const uint8_t *address = typed_array_address_as(view, index, type);
+  switch (binary_element_size(type)) {
   case 1:
     return *address;
   case 2: {
@@ -334,7 +331,8 @@ static uint64_t typed_array_load_bits(tsview *view, uint64_t index) {
 }
 
 RT_INLINE tsv typed_array_read(tsview *view, uint64_t index) {
-  return binary_decode(view->type, typed_array_load_bits(view, index));
+  return binary_decode(view->type,
+                       typed_array_load_bits(view, index, view->type));
 }
 
 static tsv typed_array_get(tsview *view, uint64_t index) {

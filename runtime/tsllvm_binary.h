@@ -2,18 +2,9 @@
 #define TSLLVM_BINARY_H
 
 typedef enum {
-  BIN_INT8,
-  BIN_UINT8,
-  BIN_UINT8_CLAMPED,
-  BIN_INT16,
-  BIN_UINT16,
-  BIN_INT32,
-  BIN_UINT32,
-  BIN_FLOAT16,
-  BIN_FLOAT32,
-  BIN_FLOAT64,
-  BIN_BIGINT64,
-  BIN_BIGUINT64,
+#define TYPED_ARRAY_KIND(kind, name, shift) BIN_##kind,
+#include "tsllvm_typed_array_kinds.def"
+#undef TYPED_ARRAY_KIND
   BIN_TYPE_COUNT
 } tselement_type;
 

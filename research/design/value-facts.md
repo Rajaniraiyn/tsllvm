@@ -30,7 +30,11 @@ predict a shape slot by field order. The literal access cache checks the
 current shape and verifies the key and ordinary data descriptor before
 seeding a plan from the predicted slot. `readonly` and `as const` also
 nominate this slot for the stable-own-data probe. The runtime still needs
-the integrity and descriptor proof before reusing a value across effects.
+the integrity and descriptor proof before reusing a value across effects. Numeric array annotations and numeric
+`as const` tuples also nominate dense element reads. A hit needs a valid own
+index and a numeric representation. Typed-array reads check the actual
+element kind, numeric index and current view bounds before loading. The
+ordinary lookup path handles wrong brands, keys, storage or descriptors.
 [#45](https://github.com/Rajaniraiyn/tsllvm/pull/45),
 [#98](https://github.com/Rajaniraiyn/tsllvm/pull/98)
 

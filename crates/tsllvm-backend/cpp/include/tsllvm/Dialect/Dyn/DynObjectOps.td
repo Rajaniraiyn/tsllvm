@@ -22,6 +22,7 @@ def Dyn_PropertyKeyOp : Dyn_ObjectUnary<"property.key">;
 def Dyn_ObjectGetOp : Dyn_ObjectBinary<"object.get"> {
   let arguments = (ins Dyn_ValueType:$left, Dyn_ValueType:$right,
                        OptionalAttr<I64Attr>:$hinted_slot,
+                       OptionalAttr<I64Attr>:$hinted_elements,
                        UnitAttr:$readonly_hint);
   let hasCanonicalizeMethod = 1;
 }
