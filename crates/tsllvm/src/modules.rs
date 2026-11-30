@@ -197,6 +197,11 @@ impl Graph {
         } else {
             let arena = Allocator::default();
             let commonjs = parse_as(&arena, text, kind.with_commonjs(true));
+            // Oxc accepts module declarations under the CommonJS TypeScript goal.
+            // Node detects the format after type stripping.
+            if kind.is_typescript() && requests::has_runtime_module_syntax(&commonjs.program) {
+                return Ok(kind.with_module(true));
+            }
             let reparsed = if commonjs.diagnostics.is_empty() {
                 let semantic = analyze(&commonjs);
                 !semantic.diagnostics.is_empty()

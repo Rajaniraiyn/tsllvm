@@ -1262,7 +1262,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
         match s {
             Statement::ClassDeclaration(class) => self.class_decl(class),
-            Statement::EmptyStatement(_) | Statement::DebuggerStatement(_) => Ok(()),
+            Statement::EmptyStatement(_)
+            | Statement::DebuggerStatement(_)
+            | Statement::TSInterfaceDeclaration(_)
+            | Statement::TSTypeAliasDeclaration(_) => Ok(()),
             Statement::FunctionDeclaration(f) => {
                 if let Some(&(lexical, Some(alias))) = self.m.closures.legacy.get(&f.span.start) {
                     let value = self.load_binding(lexical);
