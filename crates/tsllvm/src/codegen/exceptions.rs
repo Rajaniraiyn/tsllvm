@@ -71,6 +71,7 @@ struct CallFlow {
 pub(super) struct ErrorFlow {
     pub(super) regexps: regexp::Regexps,
     pub(super) dynamic_functions: String,
+    pub(super) test262_scripts: std::collections::BTreeMap<String, String>,
     pub(super) dynamic_site: Option<Span>,
     pub(super) namespaces: std::collections::BTreeSet<namespaces::Namespace>,
     arities: Vec<usize>,
@@ -99,6 +100,7 @@ impl ErrorFlow {
         Self {
             regexps: regexp::Regexps::default(),
             dynamic_functions: String::new(),
+            test262_scripts: Default::default(),
             dynamic_site: None,
             namespaces: Default::default(),
             arities,

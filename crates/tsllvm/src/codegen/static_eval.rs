@@ -19,7 +19,7 @@ pub(super) struct DynamicScope {
 
 impl Module<'_, '_> {
     pub(super) fn exposes_script_bindings(&self) -> bool {
-        self.script_goal && (self.has_dynamic_constructor || self.has_eval)
+        self.script_goal && (self.has_dynamic_constructor || self.has_eval || self.test262_host)
     }
 
     // Dynamic Function bodies can observe Script declarations that would

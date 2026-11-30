@@ -580,7 +580,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     addSuspensionLowering(patterns, converter, ctx, rt);
     addAsyncLowering(patterns, converter, ctx, rt);
     addModuleEvaluationLowering(patterns, converter, ctx, rt);
-    patterns.add<Test262InstallLowering>(converter, ctx, rt);
+    patterns.add<Test262InstallLowering, Test262ScriptLowering>(converter, ctx,
+                                                                rt);
     addClassLowering(patterns, converter, ctx, rt);
     patterns.add<ConsoleStatusLowering>(converter, ctx, rt);
     patterns.add<BindingPresentLowering, CopyDataPropertiesLowering,

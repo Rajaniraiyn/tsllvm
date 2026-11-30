@@ -20,9 +20,73 @@ static tsv init_eval(void) {
   return realm_eval;
 }
 
+static tsrealm_lexical *find_realm_lexical(tsstr *key) {
+  if (RT_LINKED(TSLLVM_LINK_REALMS)) {
+    for (tsrealm_lexical *lexical = current_realm()->lexicals; lexical;
+         lexical = lexical->next)
+      if (str_eq(lexical->name, key))
+        return lexical;
+  }
+  return NULL;
+}
+
+static tsv script_declare_lexical(const tsv *args, uint64_t count) {
+  (void)count;
+  tsrealm *realm = current_realm();
+  tsrealm_lexical *lexical = heap_alloc(sizeof *lexical);
+  *lexical = (tsrealm_lexical){.next = realm->lexicals,
+                              .name = as_str(args[0]),
+                              .value = TSV_HOLE,
+                              .constant = args[1] == TSV_TRUE};
+  realm->lexicals = lexical;
+  // A new binding can shadow a global property while leaving its value
+  // available through globalThis. Invalidate any lookup depending on it.
+  invalidate_property(as_object(tsllvm_rt_realm_global()), lexical->name);
+  return TSV_UNDEFINED;
+}
+
+static tsv script_write_lexical(const tsv *args, uint64_t count) {
+  (void)count;
+  tsrealm_lexical *lexical = find_realm_lexical(as_str(args[0]));
+  if (!lexical)
+    abort();
+  lexical->value = args[1];
+  return TSV_UNDEFINED;
+}
+
+static tsv script_delete_global(const tsv *args, uint64_t count) {
+  (void)count;
+  tsstr *key = as_str(args[0]);
+  if (find_realm_lexical(key))
+    return TSV_FALSE;
+  return delete_property(tsllvm_rt_realm_global(), key);
+}
+
+static tsv lexical_value(tsrealm_lexical *binding) {
+  if (binding->value != TSV_HOLE)
+    return binding->value;
+  tsstr *message = str_concat(
+      ascii("Cannot access '"),
+      str_concat(binding->name, ascii("' before initialization")));
+  tsllvm_rt_error_constructor(REFERENCE_ERROR);
+  tsllvm_rt_raise(make_error(REFERENCE_ERROR, from_str(message), TSV_UNDEFINED));
+  return TSV_EXCEPTION;
+}
+
 static tsv eval_assign_global(const tsv *args, uint64_t count) {
   (void)count;
   tsstr *key = as_str(args[0]);
+  tsrealm_lexical *lexical = find_realm_lexical(key);
+  if (lexical) {
+    if (lexical_value(lexical) == TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+    if (lexical->constant) {
+      type_error("Assignment to constant variable.");
+      return TSV_EXCEPTION;
+    }
+    lexical->value = args[1];
+    return TSV_UNDEFINED;
+  }
   tsv global = tsllvm_rt_realm_global();
   bool strict = args[2] == TSV_TRUE;
   uint64_t index;
@@ -43,15 +107,17 @@ static tsv eval_check_global(const tsv *args, uint64_t count) {
   uint64_t slot = own_slot(global, name);
   enum { DECLARE_VAR, DECLARE_FUNCTION, DECLARE_LEXICAL };
   int kind = (int)to_d(args[1]);
-  if (kind == DECLARE_LEXICAL) {
-    if (slot == MISSING_SLOT || slot_flags(global, slot) & CONFIGURABLE)
-      return TSV_UNDEFINED;
+  if (find_realm_lexical(name) ||
+      (kind == DECLARE_LEXICAL && slot != MISSING_SLOT &&
+       !(slot_flags(global, slot) & CONFIGURABLE))) {
     tsstr *message = str_concat(str_concat(ascii("Identifier '"), name),
                                 ascii("' has already been declared"));
     tsllvm_rt_error_constructor(SYNTAX_ERROR);
     tsllvm_rt_raise(make_error(SYNTAX_ERROR, from_str(message), TSV_UNDEFINED));
     return TSV_EXCEPTION;
   }
+  if (kind == DECLARE_LEXICAL)
+    return TSV_UNDEFINED;
   if (slot == MISSING_SLOT) {
     if (!global->properties.nonextensible)
       return TSV_UNDEFINED;

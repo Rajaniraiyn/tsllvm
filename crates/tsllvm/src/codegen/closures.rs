@@ -289,13 +289,14 @@ pub(super) fn analyze_program<'a, 's>(
             && scoping.symbol_scope_id(sym) == root
             && linked.is_none_or(|m| !m.graph.is_commonjs(m.id))
             && eval.is_none_or(|eval| {
-                eval.realm_variables
-                    && !lexical
-                    && !m.is_strict(0)
-                    && eval
-                        .direct
-                        .as_ref()
-                        .is_none_or(|direct| !direct.bindings.contains(&sym))
+                eval.host_script
+                    || (eval.realm_variables
+                        && !lexical
+                        && !m.is_strict(0)
+                        && eval
+                            .direct
+                            .as_ref()
+                            .is_none_or(|direct| !direct.bindings.contains(&sym)))
             }) {
             Binding::Global {
                 name: linked.map_or_else(

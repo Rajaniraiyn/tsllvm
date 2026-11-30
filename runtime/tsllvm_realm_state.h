@@ -31,7 +31,15 @@ enum {
 #undef ALIAS
 #undef WELL_KNOWN
 
+typedef struct tsrealm_lexical {
+  struct tsrealm_lexical *next;
+  tsstr *name;
+  tsv value;
+  bool constant;
+} tsrealm_lexical;
+
 typedef struct tsrealm {
+  tsrealm_lexical *lexicals;
   tsv state_object_prototype, state_function_prototype;
   tsv state_error_constructors[ERROR_COUNT],
       state_error_prototypes[ERROR_COUNT];
