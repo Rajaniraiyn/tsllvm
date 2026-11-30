@@ -61,18 +61,19 @@ test jobs.
 - `filecheck`, `difftest`, `compatibility` and `test262-exec` run in
   parallel from that artifact. Difftest runs both value encodings at `-O0`
   and `-O2`, each with hints off, on and deliberately wrong. Each optimized
-  configuration is split into three fixture shards. Compatibility runs
+  configuration is split into four fixture shards. Compatibility runs
   seeded BigInt fuzzing, the benchmark smoke, and the corpus and its
   baseline ratchet.
 - `workflows` runs actionlint when workflow files change, and on main and
   merge queue runs.
 
 PR Test262 execution divides the fixed `1/64` sample into five partitions.
-One runs at `-O2` and four run at `-O0`. Every expected-pass variant
-is assigned to exactly one partition and always runs at `-O2`, including
-entries outside the sample. Pull requests also check that baseline entries
-have not been removed. To reproduce a partition, run
-`mise run test262:exec -- --shard 1/64 --partition 2/5 --opt 0`.
+A deterministic fifth of the sample runs at `-O2`, spread across all five
+runners. The rest runs at `-O0`. Every expected-pass variant is assigned to
+exactly one partition and always runs at `-O2`, including entries outside
+the sample. Pull requests also check that baseline entries have not been
+removed. To reproduce a partition, run
+`mise run test262:exec -- --shard 1/64 --partition 2/5 --opt 0 --optimized-sample 1/5`.
 
 The weekly and manually triggered **Test262 execution** workflow covers every
 variant at `-O2` across 32 partitions, with at most eight runners active at

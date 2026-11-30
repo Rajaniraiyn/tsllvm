@@ -18,12 +18,16 @@ const { values: opts, positionals: prefixes } = parseArgs({
     shard: { type: "string", default: "1/1" },
     partition: { type: "string", default: "1/1" },
     opt: { type: "string", default: "2" },
+    "optimized-sample": { type: "string" },
     "update-baseline": { type: "boolean" },
   },
 });
 const [index, count] = parseShard(opts.shard!, "--shard");
 const [partition, partitions] = parseShard(opts.partition!, "--partition");
 if (opts.opt !== "0" && opts.opt !== "2") throw new Error("--opt must be 0 or 2");
+const optimizedSample = opts["optimized-sample"]
+  ? parseShard(opts["optimized-sample"], "--optimized-sample") : undefined;
+if (optimizedSample && opts.opt !== "0") throw new Error("--optimized-sample needs --opt 0");
 if (opts["update-baseline"] && (count !== 1 || partitions !== 1 || prefixes.length || opts.opt !== "2"))
   throw new Error("--update-baseline needs a full, unsharded run at -O2");
 
@@ -101,7 +105,8 @@ try {
       if (!harnessCache.has(name)) harnessCache.set(name, readFileSync(join(test262, "harness", name), "utf8"));
       return harnessCache.get(name)!;
     });
-    const opt = baseline.has(id) ? "-O2" : `-O${opts.opt}`;
+    const optimize = baseline.has(id) || (optimizedSample && inShard(`optimized:${id}`, ...optimizedSample));
+    const opt = optimize ? "-O2" : `-O${opts.opt}`;
     const key = createHash("sha256").update(context).update(opt).update(c.input).update("\0").update(program).digest("hex");
     const entry = join(cache, key.slice(0, 2), key.slice(2));
     const executable = `${entry}.exe`;
@@ -153,6 +158,7 @@ const scope = [
   `Shard ${opts.shard}`,
   ...(partitions === 1 ? [] : [`Partition ${opts.partition}`]),
   `-O${opts.opt}`,
+  ...(optimizedSample ? [`-O2 sample ${opts["optimized-sample"]}`] : []),
   ...prefixes,
 ].join(" · ");
 const report = summarize(results, regressions, revision, scope);

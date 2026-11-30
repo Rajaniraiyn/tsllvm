@@ -14,7 +14,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-llvm
@@ -24,8 +24,9 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: compiler
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # The workspace-test job populates this existing compiler cache on main.
+          shared-key: compiler-compiler
+          save-if: false
       - name: Build compiler
         run: mise run build
       - name: Package compiler and shared libraries

@@ -40,7 +40,7 @@ depends = ["lint:frontend", "lint:backend"]
 description = "C/C++ formatting and Clippy with LLVM enabled"
 run = [
   "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 --dry-run -Werror",
-  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "cargo clippy --workspace --all-targets --profile ci --locked -- -D warnings",
 ]
 
 [tasks.fmt]

@@ -115,7 +115,7 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: compiler
+          shared-key: compiler-compiler
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Lint C/C++ and Clippy with backend
         run: mise run lint:backend
@@ -147,7 +147,7 @@ jobs:
       matrix:
         encoding: [nanbox, jsc]
         opt: [2]
-        shard: [1/3, 2/3, 3/3]
+        shard: [1/4, 2/4, 3/4, 4/4]
         include:
           - {encoding: nanbox, opt: 0, shard: 1/1}
           - {encoding: jsc, opt: 0, shard: 1/1}
@@ -218,18 +218,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {partition: 1/5, opt: 2}
-          - {partition: 2/5, opt: 0}
-          - {partition: 3/5, opt: 0}
-          - {partition: 4/5, opt: 0}
-          - {partition: 5/5, opt: 0}
+        partition: [1/5, 2/5, 3/5, 4/5, 5/5]
     uses: ./.github/workflows/run-test262-exec.yml
     with:
       shard: 1/64
       report: pr-${{ strategy.job-index }}
       partition: ${{ matrix.partition }}
-      opt: ${{ matrix.opt }}
+      opt: 0
+      optimized-sample: 1/5
       base-sha: ${{ strategy.job-index == 0 && github.event.pull_request.base.sha || '' }}
 
   workflows:
