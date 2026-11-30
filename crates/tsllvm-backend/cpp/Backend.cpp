@@ -570,8 +570,17 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     llvm::IRBuilder<> entry(&main->getEntryBlock().front());
     entry.CreateCall(flush);
   }
-  llvm::internalizeModule(
-      *mod, [](const llvm::GlobalValue &gv) { return gv.getName() == "main"; });
+  const llvm::StringRef entryName = separateRuntime ? "tsjs_main" : "main";
+  if (separateRuntime) {
+    auto *entry = mod->getFunction(entryName);
+    if (!entry || entry->isDeclaration())
+      return fail(error,
+                  "missing program entry point for the precompiled runtime");
+    entry->setVisibility(llvm::GlobalValue::HiddenVisibility);
+  }
+  llvm::internalizeModule(*mod, [&](const llvm::GlobalValue &gv) {
+    return gv.getName() == entryName;
+  });
   if (featureFlag)
     specializeLinkFeatureLoads(*mod, *featureFlag, linkFeatures);
 
