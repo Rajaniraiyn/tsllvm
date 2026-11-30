@@ -25,7 +25,7 @@ console.log(first.next().value, first.next().done, closed);
 try {
   wrapped.map(() => { throw 'callback'; }).next();
 } catch (error) {
-  console.log(error, closed);
+  console.log(error === 'callback', closed);
 }
 try {
   wrapped.drop(-1);
