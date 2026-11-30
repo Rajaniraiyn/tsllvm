@@ -693,6 +693,7 @@ ERROR_STATIC_METHOD(prepareStackTrace, make_error_prepare_stack_trace)
 GLOBAL_METHOD(String, fromCharCode, 1, string_from_char_code, CoerceOrAllocate)
 GLOBAL_METHOD(String, fromCodePoint, 1, string_from_code_point, CoerceOrAllocate)
 GLOBAL_METHOD(String, raw, 1, string_raw, ReadOrCall)
+INTERNAL(template_object, template_object)
 
 #ifdef TSLLVM_UNDEF_REALM_CONSTANT
 #undef TSLLVM_UNDEF_REALM_CONSTANT
