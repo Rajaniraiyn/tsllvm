@@ -29,8 +29,9 @@ const baseModes = [...encodings, "node", "node --jitless"] as const;
 const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
 const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as const;
 const baselineModes = ["nanbox+baseline", "jsc+baseline"] as const;
+const comparisonModes = ["nanbox+comparison", "jsc+comparison"] as const;
 const baselinePipeline = opts["baseline-pipeline"];
-type NativeMode = (typeof encodings | typeof hintModes | typeof projectionOffModes | typeof baselineModes)[number];
+type NativeMode = (typeof encodings | typeof hintModes | typeof projectionOffModes | typeof baselineModes | typeof comparisonModes)[number];
 type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes)[number] | "c";
 const env = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
@@ -82,8 +83,8 @@ async function benchmark(file: string, index: number) {
   }
   if (existsSync(cSource)) modes.push("c");
   if (baselinePipeline) {
-    modes.push(...baselineModes);
-    nativeModes.push(...baselineModes);
+    modes.push(...baselineModes, ...comparisonModes);
+    nativeModes.push(...baselineModes, ...comparisonModes);
   }
   const builds = [];
   const commands = new Map<Mode, string[]>([
@@ -104,6 +105,7 @@ async function benchmark(file: string, index: number) {
     const cmd = [compiler, "build", source, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`];
     if (mode.endsWith("+projection-off")) cmd.push("-C", "stable-own-data=off");
     if (baselinePipeline && mode.endsWith("+baseline")) cmd.push("--pipeline", baselinePipeline);
+    if (mode.endsWith("+baseline") || mode.endsWith("+comparison")) cmd.push("-C", "keep-builtins=all");
     const { ms: compileMs } = await measure(
       cmd,
       180_000,
@@ -183,14 +185,16 @@ const markdown = [
   ...(baselinePipeline ? [
     "",
     `Baseline pipeline: \`${baselinePipeline}\``,
+    "Both pipelines in this comparison keep all built-ins. The table above uses ordinary release pruning.",
     "",
     "| Benchmark | Encoding | Baseline (ms) | Default (ms) | Baseline build (ms / bytes) | Default build (ms / bytes) |",
     "| --- | --- | ---: | ---: | ---: | ---: |",
     ...results.flatMap(({ name, timings, builds }) => encodings.map((encoding, i) => {
       const baseline = baselineModes[i]!;
+      const comparison = comparisonModes[i]!;
       const timing = (mode: NativeMode) => formatTiming(timings.find((sample) => sample.mode === mode)!);
       const build = (mode: NativeMode) => formatBuild(builds.find((sample) => sample.mode === mode)!);
-      return `| ${[name, encoding, timing(baseline), timing(encoding), build(baseline), build(encoding)].join(" | ")} |`;
+      return `| ${[name, encoding, timing(baseline), timing(comparison), build(baseline), build(comparison)].join(" | ")} |`;
     })),
   ] : []),
   ...results.flatMap(({ name, timings, builds }) => {
