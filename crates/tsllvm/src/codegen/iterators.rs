@@ -127,16 +127,20 @@ impl FnGen<'_, '_, '_> {
         if node.r#await && !self.allows_await() {
             return unsupported(node.span, "top-level for await-of");
         }
+        let mut asynchronous_disposal = None;
         let declaration = if let ForStatementLeft::VariableDeclaration(d) = &node.left {
             if d.kind == VariableDeclarationKind::AwaitUsing {
-                return unsupported(d.span, "`await using` declarations in for-of");
+                if !self.m.fns[self.idx].is_async() {
+                    return unsupported(d.span, "top-level `await using` in for-of");
+                }
+                asynchronous_disposal = Some(d.span);
             }
             let pattern = &d.declarations[0].id;
             let lexical = d.kind != VariableDeclarationKind::Var;
             if lexical {
                 self.reset_pattern(pattern);
             }
-            Some((pattern, lexical, d.kind == VariableDeclarationKind::Using))
+            Some((pattern, lexical, d.kind.is_using()))
         } else {
             None
         };
@@ -205,7 +209,7 @@ impl FnGen<'_, '_, '_> {
                     g.reset_pattern(pattern);
                 }
                 if disposal {
-                    g.register_disposable(&value, false);
+                    g.register_disposable(&value, asynchronous_disposal.is_some());
                 }
                 g.bind_pattern(pattern, &value, PatternOrigin::Iteration)?;
             } else {
@@ -218,7 +222,7 @@ impl FnGen<'_, '_, '_> {
             g.stmt(&node.body)
         };
         if disposal {
-            self.with_disposal_scope(Vec::new(), None, emit_iteration)?;
+            self.with_disposal_scope(Vec::new(), asynchronous_disposal, emit_iteration)?;
         } else {
             emit_iteration(self)?;
         }
