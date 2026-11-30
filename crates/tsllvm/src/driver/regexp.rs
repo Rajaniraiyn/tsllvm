@@ -21,7 +21,9 @@ fn linux_abi(target: &str) -> Option<(&str, &str)> {
 
 pub(super) fn validate(mlir: &str, opts: &BuildOptions) -> Result<(), BuildError> {
     if linux_abi(opts.target.as_deref().unwrap_or(RUNTIME_TARGET)).is_none()
-        && mlir.lines().any(|line| line.trim() == "dyn.regexp.require")
+        && mlir
+            .lines()
+            .any(|line| line.split_ascii_whitespace().next() == Some("dyn.regexp.require"))
     {
         return Err(BuildError::usage(
             "dynamic RegExp requires an x86-64 or AArch64 Linux target",

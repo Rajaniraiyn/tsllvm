@@ -173,6 +173,7 @@ mod tests {
             &parsed.program,
             semantic.semantic.scoping(),
             Hints::Off,
+            std::path::Path::new("<input>"),
             true,
             None,
         )
