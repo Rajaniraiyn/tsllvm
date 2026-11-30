@@ -138,3 +138,18 @@ The difftests compare against **Node.js**, because Node is the behavior tsllvm p
 ## Toolchain policy
 
 The toolchain is frozen at Rust 1.100.1, LLVM/MLIR 23 and Node 26. Upgrades are deliberate PRs that change one pin at a time.
+
+## Deterministic Math tests
+
+`Math.random` seeds from system entropy by default. Set
+`TSLLVM_RANDOM_SEED=42` on the generated executable to use the same sequence
+as the pinned Node release with `--random-seed=42`. A differential fixture
+can select this mode with a `// difftest: random-seed 42` comment.
+
+The runtime includes a C port of the [pinned V8 fdlibm
+implementation](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/base/ieee754.cc).
+The [V8 license](../runtime/LICENSE.v8) and the Sun Microsystems notice in
+the source apply to the port. For general powers, Node's default V8
+configuration uses the platform's `pow` with ECMAScript edge cases handled
+separately. Math folds the platform-independent cases and evaluates general
+powers in the executable.

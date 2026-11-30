@@ -99,6 +99,52 @@ static tsstr *constructor_label(tsv value) {
   return NULL;
 }
 
+static tsstr *inspect_to_string_tag(tsv value, bool show_hidden) {
+  tsstr *key = well_known_toStringTag();
+  tsv previous_exception = pending_exception;
+  tsv tag = get_property(value, key);
+  if (tag == TSV_EXCEPTION)
+    pending_exception = previous_exception;
+  if (!is_str(tag) || !as_str(tag)->len)
+    return NULL;
+  tsobject *obj = as_object(value);
+  uint64_t slot = own_slot(obj, key);
+  if (slot != MISSING_SLOT &&
+      (show_hidden || (slot_flags(obj, slot) & ENUMERABLE)))
+    return NULL;
+  return as_str(tag);
+}
+
+static void put_object_label(console_line *line, tsv value, tsstr *label,
+                             bool null_proto, bool show_hidden) {
+  tsstr *tag = inspect_to_string_tag(value, show_hidden);
+  if (null_proto) {
+    put_cstr(line, "[Object: null prototype]");
+    if (!tag || str_eq(tag, ascii("Object")))
+      return;
+  } else if (!tag) {
+    if (label)
+      put_str(line, label);
+    return;
+  } else {
+    label = label ? label : ascii("Object");
+    uint32_t suffix = 0;
+    for (uint32_t i = 1; i < tag->len; i++)
+      if (tag->units[i] == '.')
+        suffix = i + 1;
+    if (tag->len - suffix == label->len &&
+        memcmp(tag->units + suffix, label->units,
+               label->len * sizeof *tag->units) == 0) {
+      put_str(line, tag);
+      return;
+    }
+    put_str(line, label);
+  }
+  put_cstr(line, " [");
+  put_str(line, tag);
+  put_unit(line, ']');
+}
+
 static void put_class_label(console_line *line, tsv value) {
   uint32_t index = own_index(as_object(value), key_name());
   tsv name = index == UINT32_MAX ? TSV_UNDEFINED
@@ -405,6 +451,9 @@ static void inspect_child(console_line *line, tsv child,
         inspect_object(line, child, options, frame, depth + 1);
     if (child_depth > *max_depth)
       *max_depth = child_depth;
+  } else if (options->show_hidden && is_function(child) &&
+             !as_function(child)->ordinary) {
+    put_inspect_function(line, as_function(child), true);
   } else if (is_str(child)) {
     put_inspect_string_at_indent(line, as_str(child), (depth + 1) * 2,
                                  options->break_length);
@@ -523,18 +572,10 @@ static unsigned inspect_object(console_line *line, tsv value,
     }
     if (null_proto)
       put_cstr(line, ": null prototype]");
-    tsstr *tag_key = well_known_toStringTag();
-    uint64_t tag_slot = own_slot(obj, tag_key);
-    tsv tag = get_property(value, tag_key);
-    if (tag == TSV_EXCEPTION)
-      tsllvm_rt_take_exception();
-    if (is_str(tag) && as_str(tag)->len &&
-        (tag_slot == MISSING_SLOT ||
-         (!options->show_hidden &&
-          !(slot_flags(obj, tag_slot) & ENUMERABLE))) &&
-        (!label || !str_eq(label, as_str(tag)))) {
+    tsstr *tag = inspect_to_string_tag(value, options->show_hidden);
+    if (tag && (!label || !str_eq(label, tag))) {
       put_cstr(line, " [");
-      put_str(line, as_str(tag));
+      put_str(line, tag);
       put_unit(line, ']');
     }
   } else if (class) {
@@ -599,10 +640,12 @@ static unsigned inspect_object(console_line *line, tsv value,
     put_cstr(line, "[Module: null prototype]");
   } else if (wrapped) {
     put_wrapper_label(line, obj->wrapped, null_proto);
+  } else if (obj->properties.arguments && !null_proto) {
+    put_cstr(line, "[Arguments]");
+  } else if (obj->header.kind == TSV_HEAP_OBJECT) {
+    put_object_label(line, value, label, null_proto, options->show_hidden);
   } else if (null_proto) {
     put_cstr(line, "[Object: null prototype]");
-  } else if (obj->properties.arguments) {
-    put_cstr(line, "[Arguments]");
   } else if (label && label->len) {
     put_str(line, label);
   }

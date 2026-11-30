@@ -8,6 +8,8 @@
 
 #include "tsllvm_rt.h"
 #include "tsllvm_console.h"
+#include "tsllvm_intrinsic_ids.h"
+#include "tsllvm_math.h"
 
 #include <errno.h>
 #include <math.h>
@@ -904,14 +906,25 @@ static int32_t to_int32(double d) {
   return (int32_t)(uint32_t)t;
 }
 
-static double js_pow(double b, double e) {
-  if (e != e)
-    return NAN;
-  if (e == 0)
-    return 1;
-  if ((b == 1 || b == -1) && isinf(e))
-    return NAN;
-  return pow(b, e);
+// These cases are shared with Node's optimizing compiler. The remaining
+// finite powers in Node's default V8 configuration use platform pow.
+static bool js_pow_exact(double base, double exponent, double *result) {
+  if (isnan(exponent) || ((base == 1 || base == -1) && isinf(exponent)))
+    *result = NAN;
+  else if (exponent == 0)
+    *result = 1;
+  else if (exponent == 2)
+    *result = base * base;
+  else if (exponent == 0.5)
+    *result = isinf(base) ? INFINITY : sqrt(base + 0.0);
+  else
+    return false;
+  return true;
+}
+
+static double js_pow(double base, double exponent) {
+  double result;
+  return js_pow_exact(base, exponent, &result) ? result : pow(base, exponent);
 }
 
 #include "tsllvm_binary.h"
@@ -1176,6 +1189,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 
 #define NATIVE_NEW_TARGET tsv new_target __attribute__((unused))
 #include "tsllvm_core_builtins.inc"
+#include "tsllvm_math.c"
 
 #include "tsllvm_console.inc"
 #include "tsllvm_json.c"

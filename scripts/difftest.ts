@@ -68,15 +68,19 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
     env: { ...process.env, TSLLVM_HINTS: hints },
   });
   if (built.code !== 0) return `compile failed:\n${built.stderr}`;
+  const fixture = readFileSync(file, "utf8");
+  const seed = /^\/\/ difftest: random-seed (-?\d+)\r?$/m.exec(fixture)?.[1];
+  const nodeFlags = seed === undefined ? [] : [`--random-seed=${seed}`];
+  const env = seed === undefined ? undefined : { ...process.env, TSLLVM_RANDOM_SEED: seed };
   const [want, got] = await Promise.all([
-    run([opts.node!, file], { timeoutMs, env: nodeEnv }),
-    run([exe], { timeoutMs }),
+    run([opts.node!, ...nodeFlags, file], { timeoutMs, env: nodeEnv }),
+    run([exe], { timeoutMs, env }),
   ]);
   const msg: string[] = [];
   if (want.timedOut || got.timedOut) msg.push(`timeout: node=${want.timedOut} tsllvm=${got.timedOut}`);
   if (want.code !== got.code) msg.push(`exit status: node=${want.code} tsllvm=${got.code}`);
   if (!want.stdout.equals(got.stdout)) msg.push(lineDiff("stdout", want.stdout.toString("utf8"), got.stdout.toString("utf8")));
-  const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(readFileSync(file, "utf8"));
+  const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(fixture);
   if (compareStderr && !want.stderr.equals(got.stderr))
     msg.push(lineDiff("stderr", want.stderr.toString("utf8"), got.stderr.toString("utf8")));
   if (want.code !== 0 && errorClass(want) !== errorClass(got))

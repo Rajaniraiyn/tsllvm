@@ -148,6 +148,7 @@ fn main() {
     build.compile("tsllvm_backend");
     cc::Build::new()
         .define("TSLLVM_CONSOLE_COMPILER", None)
+        .flag_if_supported("-ffp-contract=off")
         .file(runtime.join("tsllvm_rt.c"))
         .compile("tsllvm_console_compiler");
     println!("cargo:rustc-link-lib=m");
@@ -169,6 +170,7 @@ fn main() {
             .args([
                 "-O2",
                 "-fPIC",
+                "-ffp-contract=off",
                 "-emit-llvm",
                 "-c",
                 "-Wall",

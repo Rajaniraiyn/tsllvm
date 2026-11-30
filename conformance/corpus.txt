@@ -1,2 +1,3 @@
 # Passing real-world corpus program IDs
 euclid
+mini-test

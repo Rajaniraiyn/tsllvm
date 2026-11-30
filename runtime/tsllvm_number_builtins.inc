@@ -257,3 +257,21 @@ DECIMAL_METHOD(fixed, FIXED)
 DECIMAL_METHOD(precision, PRECISION)
 DECIMAL_METHOD(exponential, EXPONENTIAL)
 #undef DECIMAL_METHOD
+
+#ifndef TSLLVM_CONSOLE_COMPILER
+static tsv global_is_finite(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                            NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  tsv number = tsllvm_rt_unary_plus(tsllvm_rt_arg(args, n, 0));
+  return number == TSV_EXCEPTION ? number : from_bool(isfinite(to_d(number)));
+}
+
+static tsv global_is_nan(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                         NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  tsv number = tsllvm_rt_unary_plus(tsllvm_rt_arg(args, n, 0));
+  return number == TSV_EXCEPTION ? number : from_bool(isnan(to_d(number)));
+}
+#endif

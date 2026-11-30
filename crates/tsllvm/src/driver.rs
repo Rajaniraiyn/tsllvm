@@ -447,13 +447,29 @@ fn runtime_bitcode(
         &scratch.dir.join("tsllvm_intrinsic_array_results.inc"),
         include_str!("../../../runtime/tsllvm_intrinsic_array_results.inc"),
     )?;
+    write(
+        &scratch.dir.join("tsllvm_intrinsic_ids.h"),
+        include_str!("../../../runtime/tsllvm_intrinsic_ids.h"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_fdlibm.inc"),
+        include_str!("../../../runtime/tsllvm_fdlibm.inc"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_math.c"),
+        include_str!("../../../runtime/tsllvm_math.c"),
+    )?;
+    write(
+        &scratch.dir.join("tsllvm_math.h"),
+        include_str!("../../../runtime/tsllvm_math.h"),
+    )?;
     let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
     let mut cmd = Command::new(clang);
     cmd.arg(format!("--target={target}"));
     if let Some(root) = &opts.sysroot {
         cmd.arg("--sysroot").arg(root);
     }
-    cmd.args(["-O2", "-emit-llvm", "-c"])
+    cmd.args(["-O2", "-ffp-contract=off", "-emit-llvm", "-c"])
         .arg(match opts.codegen.value_encoding {
             ValueEncoding::Nanbox => "-DTSV_USE_JSC=0",
             ValueEncoding::Jsc => "-DTSV_USE_JSC=1",

@@ -5,6 +5,7 @@
 #include "tsllvm/Dialect/Dyn/DynOps.h"
 #include "tsllvm/Dialect/Dyn/DynTypes.h"
 #include "tsllvm/Dialect/Dyn/PrimitiveConstant.h"
+#include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_value.h"
 
 #include "mlir/Conversion/ArithToLLVM/ArithToLLVM.h"
@@ -345,6 +346,8 @@ struct CheckInitLowering : RtPattern<dyn::CheckInitOp> {
 };
 
 #include "ConsoleLowering.inc"
+#include "MathLowering.inc"
+
 #include "IntrinsicLowering.inc"
 
 struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
