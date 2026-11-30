@@ -88,3 +88,32 @@ bool tsllvm_intl_lookup(const char *const *available, size_t available_count,
   }
   return true;
 }
+
+static const char *subtag_end(const char *start, const char *end) {
+  const char *dash = memchr(start, '-', (size_t)(end - start));
+  return dash ? dash : end;
+}
+
+const char *tsllvm_intl_lookup_keyword(const tsllvm_intl_locale_match *match,
+                                       const char key[2], size_t *length) {
+  *length = 0;
+  if (!match->extension)
+    return NULL;
+  const char *end = match->extension + match->extension_length;
+  const char *at = match->extension + 3;
+  while (at < end) {
+    const char *next = subtag_end(at, end);
+    if (next - at == 2 && memcmp(at, key, 2) == 0) {
+      const char *value = next < end ? next + 1 : end;
+      for (at = value; at < end; at = next + (next < end)) {
+        next = subtag_end(at, end);
+        if (next - at == 2)
+          break;
+        *length = (size_t)(next - value);
+      }
+      return value;
+    }
+    at = next + (next < end);
+  }
+  return NULL;
+}

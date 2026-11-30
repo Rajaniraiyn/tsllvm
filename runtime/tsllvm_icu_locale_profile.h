@@ -1,0 +1,19 @@
+#ifndef TSLLVM_ICU_LOCALE_PROFILE_H
+#define TSLLVM_ICU_LOCALE_PROFILE_H
+
+#include "tsllvm_intl_lookup.h"
+#include <unicode/uloc.h>
+
+typedef struct {
+  const char **locales;
+  size_t count;
+  bool full;
+} tsllvm_icu_locale_profile;
+
+void tsllvm_icu_load_locale_profile(tsllvm_icu_locale_profile *profile,
+                                    const unsigned char *data);
+const char *tsllvm_icu_host_locale(char tag[ULOC_FULLNAME_CAPACITY]);
+const char *tsllvm_icu_profile_default(const tsllvm_icu_locale_profile *profile,
+                                       const char *host);
+
+#endif

@@ -1,4 +1,5 @@
 #include "tsllvm_icu_number_locale.h"
+#include "tsllvm_icu_locale_profile.h"
 #include "tsllvm_icu_provider.h"
 #include "tsllvm_intl_lookup.h"
 
@@ -11,53 +12,19 @@
 
 extern const unsigned char tsllvm_icu_number_locale_profile[];
 
-static const char **available;
-static size_t available_count;
+static tsllvm_icu_locale_profile profile;
 static pthread_once_t locale_profile_once = PTHREAD_ONCE_INIT;
 
 static void read_locale_profile(void) {
-  const char *start = (const char *)tsllvm_icu_number_locale_profile + 1;
-  for (const char *tag = start; *tag; tag += strlen(tag) + 1)
-    ++available_count;
-  available = malloc(available_count * sizeof(*available));
-  if (!available)
-    return;
-  for (size_t i = 0; i < available_count; ++i) {
-    available[i] = start;
-    start += strlen(start) + 1;
-  }
-}
-
-static size_t subtag_length(const char *start, const char *end) {
-  const char *dash = memchr(start, '-', (size_t)(end - start));
-  return (size_t)((dash ? dash : end) - start);
+  tsllvm_icu_load_locale_profile(&profile, tsllvm_icu_number_locale_profile);
 }
 
 static void numbering_keyword(const tsllvm_intl_locale_match *match,
                               char number_system[9]) {
-  if (!match->extension)
-    return;
-  const char *end = match->extension + match->extension_length;
-  const char *tag = match->extension + 3;
-  while (tag < end) {
-    size_t length = subtag_length(tag, end);
-    if (length == 2 && tag[0] == 'n' && tag[1] == 'u') {
-      if (tag + length == end)
-        return;
-      const char *value = tag + length + 1;
-      length = subtag_length(value, end);
-      if (length < 3 || length > 8)
-        return;
-      if (value + length < end && subtag_length(value + length + 1, end) != 2)
-        return;
-      memcpy(number_system, value, length);
-      number_system[length] = 0;
-      return;
-    }
-    if (tag + length == end)
-      return;
-    tag += length + 1;
-  }
+  size_t length;
+  const char *value = tsllvm_intl_lookup_keyword(match, "nu", &length);
+  if (value && length >= 3 && length <= 8 && !memchr(value, '-', length))
+    memcpy(number_system, value, length);
 }
 
 static int valid_numbering_system(const char *name) {
@@ -89,18 +56,8 @@ static char *with_numbering_system(const char *base,
 
 static void host_locale(char tag[ULOC_FULLNAME_CAPACITY],
                         char number_system[9]) {
-  const char *name = uloc_getDefault();
-  if (strcmp(name, "en_US_POSIX") == 0 || strcmp(name, "c") == 0) {
-    strcpy(tag, "en-US");
-    return;
-  }
+  const char *name = tsllvm_icu_host_locale(tag);
   UErrorCode status = U_ZERO_ERROR;
-  char base[ULOC_FULLNAME_CAPACITY];
-  uloc_getBaseName(name, base, sizeof base, &status);
-  uloc_toLanguageTag(base, tag, ULOC_FULLNAME_CAPACITY, false, &status);
-  if (U_FAILURE(status))
-    strcpy(tag, "und");
-  status = U_ZERO_ERROR;
   int32_t length =
       uloc_getKeywordValue(name, "numbers", number_system, 9, &status);
   if (length == 0 && U_SUCCESS(status))
@@ -114,11 +71,11 @@ char *tsllvm_icu_resolve_number_locale(const char *const *requests,
   if (!tsllvm_icu_init())
     return NULL;
   pthread_once(&locale_profile_once, read_locale_profile);
-  if (!available || !available_count)
+  if (!profile.locales || !profile.count)
     return NULL;
   tsllvm_intl_locale_match match;
-  if (!tsllvm_intl_lookup(available, available_count, requests, request_count,
-                          &match))
+  if (!tsllvm_intl_lookup(profile.locales, profile.count, requests,
+                          request_count, &match))
     return NULL;
   char number_system[9] = {0};
   if (match.locale) {
@@ -128,12 +85,6 @@ char *tsllvm_icu_resolve_number_locale(const char *const *requests,
 
   char host[ULOC_FULLNAME_CAPACITY];
   host_locale(host, number_system);
-  if (tsllvm_icu_number_locale_profile[0])
-    return with_numbering_system(host, number_system);
-
-  const char *defaults[] = {host, "en-US"};
-  if (!tsllvm_intl_lookup(available, available_count, defaults, 2, &match))
-    return NULL;
-  const char *base = match.locale ? match.locale : available[0];
-  return with_numbering_system(base, number_system);
+  const char *base = tsllvm_icu_profile_default(&profile, host);
+  return base ? with_numbering_system(base, number_system) : NULL;
 }

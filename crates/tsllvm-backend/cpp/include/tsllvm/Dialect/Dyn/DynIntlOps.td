@@ -18,11 +18,11 @@ def Dyn_IntlNumberEnUSOp : Dyn_Op<"intl.number_en_us"> {
   let assemblyFormat = "$value attr-dict";
 }
 
-def Dyn_IntlResolveNumberLocaleOp : Dyn_Op<"intl.resolve_number_locale"> {
-  let summary = "Canonicalize and resolve locales for a default NumberFormat";
-  let arguments = (ins Dyn_ValueType:$locales);
+def Dyn_IntlResolveLocaleOp : Dyn_Op<"intl.resolve_locale"> {
+  let summary = "Canonicalize and resolve locales for a native Intl service";
+  let arguments = (ins Dyn_ValueType:$locales, StrAttr:$service);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$locales attr-dict";
+  let assemblyFormat = "$locales `,` $service attr-dict";
 }
 
 def Dyn_IntlNumberAtLocaleOp : Dyn_Op<"intl.number_at_locale"> {
@@ -38,6 +38,13 @@ def Dyn_IntlCollatorEnUSOp : Dyn_Op<"intl.collator_en_us"> {
                        OptionalAttr<I32Attr>:$options, OptionalAttr<StrAttr>:$collation);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$left `,` $right attr-dict";
+}
+
+def Dyn_IntlCollatorAtLocaleOp : Dyn_Op<"intl.collator_at_locale"> {
+  let summary = "Compare strings at a resolved native locale";
+  let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$left, Dyn_ValueType:$right);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$locale `,` $left `,` $right attr-dict";
 }
 
 def Dyn_IntlDatePrepareOp : Dyn_Op<"intl.date_prepare"> {
