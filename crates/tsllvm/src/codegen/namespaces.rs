@@ -38,13 +38,6 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
     let _ = writeln!(out, "func.func @{symbol}.get() -> !dyn.value {{");
     let _ = writeln!(out, "    %slot = dyn.global_ref @{symbol}.slot");
     out.push_str("    %old = dyn.load %slot\n    %exists = dyn.truthy %old\n    cf.cond_br %exists, ^done(%old : !dyn.value), ^create\n  ^create:\n");
-    if graph.builtin(ns.id) {
-        let link = graph.builtin_descriptor(ns.id).link();
-        let _ = writeln!(
-            out,
-            "    %linked = {link}\n    %failed = dyn.is_exception %linked\n    cf.cond_br %failed, ^error, ^linked\n  ^error:\n    dyn.return_exception\n  ^linked:"
-        );
-    }
     out.push_str("    %namespace = dyn.namespace.new\n");
     for (index, (key, binding)) in entries.iter().enumerate() {
         let attr = mlir_str(key.as_bytes());

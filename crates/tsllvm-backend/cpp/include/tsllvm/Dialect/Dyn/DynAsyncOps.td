@@ -123,9 +123,9 @@ def Dyn_ImportModuleOp : Dyn_Op<"async.import"> {
 }
 
 def Dyn_ImportBuiltinOp : Dyn_Op<"async.import_builtin"> {
-  let arguments = (ins FlatSymbolRefAttr:$namespaceEntry);
+  let arguments = (ins FlatSymbolRefAttr:$namespaceEntry, Dyn_ValueType:$initialized);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$namespaceEntry attr-dict";
+  let assemblyFormat = "$namespaceEntry `,` $initialized attr-dict";
 }
 
 def Dyn_ImportMissingOp : Dyn_Op<"async.import_missing"> {

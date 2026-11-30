@@ -33,13 +33,13 @@ struct ImportModuleLowering : RtPattern<dyn::ImportModuleOp> {
 struct ImportBuiltinLowering : RtPattern<dyn::ImportBuiltinOp> {
   using RtPattern::RtPattern;
 
-  LogicalResult matchAndRewrite(dyn::ImportBuiltinOp op, OpAdaptor,
+  LogicalResult matchAndRewrite(dyn::ImportBuiltinOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     Value ns = LLVM::AddressOfOp::create(rw, loc, rt.ptr(),
                                          op.getNamespaceEntryAttr());
-    rw.replaceOp(op,
-                 rt.call(rw, loc, "tsllvm_rt_import_builtin", rt.i64(), {ns}));
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_import_builtin", rt.i64(),
+                             {ns, adaptor.getInitialized()}));
     return success();
   }
 };

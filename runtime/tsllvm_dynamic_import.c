@@ -111,8 +111,10 @@ tsv tsllvm_rt_import_module(tsmodule_entry evaluate,
                       TSV_UNDEFINED);
 }
 
-tsv tsllvm_rt_import_builtin(tsmodule_entry namespace_entry) {
-  return start_import(NULL, namespace_entry, 4, false, TSV_UNDEFINED);
+tsv tsllvm_rt_import_builtin(tsmodule_entry namespace_entry, tsv initialized) {
+  bool rejected = initialized == TSV_EXCEPTION;
+  tsv reason = rejected ? tsllvm_rt_take_exception() : TSV_UNDEFINED;
+  return start_import(NULL, namespace_entry, 4, rejected, reason);
 }
 
 tsv tsllvm_rt_import_missing(tsv specifier, tsv importer) {

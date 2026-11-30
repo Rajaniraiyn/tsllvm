@@ -48,7 +48,8 @@ impl FnGen<'_, '_, '_> {
             self.flow.namespaces.insert(namespace);
             let getter = format!("@{}.get", namespace.symbol());
             let promise = if graph.builtin(*id) {
-                self.op(format!("dyn.async.import_builtin {getter}"))
+                let initialized = self.op(graph.builtin_descriptor(*id).link());
+                self.op(format!("dyn.async.import_builtin {getter}, {initialized}"))
             } else {
                 let (loader, status) = if graph.is_commonjs(*id) {
                     ("import", "imported")
