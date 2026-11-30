@@ -43,7 +43,7 @@ export function compare(want: Outcome, got: Outcome): Verdict {
     : { category: "pass" };
 }
 
-type CaseResult = Verdict & Pick<Program, "id" | "group" | "source"> & {
+type CaseResult = Verdict & Pick<Program, "id" | "group" | "source" | "hints"> & {
   binaryBytes?: number;
   outputs?: { node: ReturnType<typeof display>; native: ReturnType<typeof display> };
 };
@@ -69,7 +69,7 @@ export async function stage(c: Program, cwd: string, upstream: Map<string, Buffe
 }
 
 async function execute(c: Program, cwd: string, compiler: string): Promise<CaseResult> {
-  const identity = { id: c.id, group: c.group, source: c.source };
+  const identity = { id: c.id, group: c.group, source: c.source, hints: c.hints };
   const options = {
     cwd,
     env: { ...process.env, TZ: "UTC", LC_ALL: "C", NODE_OPTIONS: undefined, NODE_PATH: undefined, FORCE_COLOR: undefined },
@@ -83,7 +83,11 @@ async function execute(c: Program, cwd: string, compiler: string): Promise<CaseR
   const oracleIssue = classify(want, "node");
   if (oracleIssue) return { ...identity, ...oracleIssue };
   const executable = join(cwd, ".tsllvm-program");
-  const built = await run([compiler, "build", entry, "-o", executable], { ...options, timeoutMs: 20_000 });
+  const built = await run([compiler, "build", entry, "-o", executable], {
+    ...options,
+    env: { ...options.env, TSLLVM_HINTS: c.hints ?? options.env.TSLLVM_HINTS },
+    timeoutMs: 20_000,
+  });
   const compileIssue = classify(built, "compile");
   if (compileIssue) return { ...identity, ...compileIssue };
   const got = await run([executable, ...args], options);
