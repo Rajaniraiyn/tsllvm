@@ -11,3 +11,10 @@ def Dyn_IntlNumberEnUSOp : Dyn_Op<"intl.number_en_us"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value attr-dict";
 }
+
+def Dyn_IntlCollatorEnUSOp : Dyn_Op<"intl.collator_en_us"> {
+  let summary = "Compare string coercions with default en-US Collator";
+  let arguments = (ins Dyn_ValueType:$left, Dyn_ValueType:$right);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$left `,` $right attr-dict";
+}

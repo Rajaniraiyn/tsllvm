@@ -422,9 +422,12 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     auto number = module->walk([](tsllvm::dyn::IntlNumberEnUSOp) {
       return mlir::WalkResult::interrupt();
     });
-    *requirements = (needsNormalization ? 1 : 0) |
-                    (locale.wasInterrupted() ? 2 : 0) |
-                    (number.wasInterrupted() ? 4 : 0);
+    auto collator = module->walk([](tsllvm::dyn::IntlCollatorEnUSOp) {
+      return mlir::WalkResult::interrupt();
+    });
+    *requirements =
+        (needsNormalization ? 1 : 0) | (locale.wasInterrupted() ? 2 : 0) |
+        (number.wasInterrupted() ? 4 : 0) | (collator.wasInterrupted() ? 8 : 0);
   }
   if (needsNormalization)
     linkFeatures |= TSLLVM_LINK_NORMALIZATION;
