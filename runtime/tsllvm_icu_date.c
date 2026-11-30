@@ -114,6 +114,31 @@ int32_t tsllvm_icu_date_prime_default_zone(void) {
   return U_SUCCESS(status) || status == U_BUFFER_OVERFLOW_ERROR;
 }
 
+static uint16_t *format_en_us(double milliseconds, const UChar *fields,
+                              int32_t field_count, const UChar *zone,
+                              int32_t zone_length, int32_t *length) {
+  tsllvm_icu_date_format *format = tsllvm_icu_date_open(
+      "en_US", "en_US", zone, zone_length, fields, field_count);
+  if (!format)
+    return NULL;
+  uint16_t *result = tsllvm_icu_date_format_value(format, milliseconds, length);
+  tsllvm_icu_date_close(format);
+  return result;
+}
+
+uint16_t *tsllvm_icu_date_with_skeleton_en_us(const char *fields, int32_t utc,
+                                              double milliseconds,
+                                              int32_t *length) {
+  UChar skeleton[40];
+  size_t count = strlen(fields);
+  if (count > sizeof skeleton / sizeof *skeleton)
+    return NULL;
+  for (size_t i = 0; i < count; ++i)
+    skeleton[i] = (unsigned char)fields[i];
+  return format_en_us(milliseconds, skeleton, (int32_t)count,
+                      utc ? u"UTC" : NULL, utc ? 3 : 0, length);
+}
+
 uint16_t *tsllvm_icu_date_method_en_us(double milliseconds, int32_t mode,
                                        int32_t *length) {
   static const struct {
@@ -122,14 +147,8 @@ uint16_t *tsllvm_icu_date_method_en_us(double milliseconds, int32_t mode,
   } patterns[] = {{u"yMdjms", 6}, {u"yMd", 3}, {u"jms", 3}};
   if (mode < 0 || mode >= (int32_t)(sizeof patterns / sizeof *patterns))
     return NULL;
-  tsllvm_icu_date_format *format =
-      tsllvm_icu_date_open("en_US", "en_US", NULL, 0, patterns[mode].skeleton,
-                           patterns[mode].length);
-  if (!format)
-    return NULL;
-  uint16_t *result = tsllvm_icu_date_format_value(format, milliseconds, length);
-  tsllvm_icu_date_close(format);
-  return result;
+  return format_en_us(milliseconds, patterns[mode].skeleton,
+                      patterns[mode].length, NULL, 0, length);
 }
 
 uint16_t *tsllvm_icu_date_en_us(double milliseconds, int32_t *length) {

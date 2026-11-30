@@ -1,0 +1,11 @@
+const time = 1710043200123;
+console.log(new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format(time));
+console.log(new Intl.DateTimeFormat("en-US", { year: "numeric", month: "long", day: "2-digit", weekday: "long" }).format(time));
+console.log(Intl.DateTimeFormat("en-US", { era: "short", year: "2-digit", timeZone: "UTC" }).format(-62198755200000));
+console.log(new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, hour12: false, timeZone: "UTC" }).format(time));
+console.log(new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", timeZoneName: "long", timeZone: "UTC" }).format(time));
+console.log(new Intl.DateTimeFormat("en-US", { timeZoneName: "short", timeZone: "UTC" }).format(time));
+console.log(new Intl.DateTimeFormat("en-US", { era: "narrow", timeZone: "UTC" }).format(time));
+console.log(new Intl.DateTimeFormat("en-US", { weekday: "narrow", formatMatcher: "basic", timeZone: "UTC" }).format(time));
+console.log(new Intl.DateTimeFormat("en-US", { fractionalSecondDigits: 2, timeZone: "UTC" }).format(time));
+console.log(new Intl.DateTimeFormat("en-US", { hour: "2-digit", hour12: false, timeZone: "UTC" }).format(0));
