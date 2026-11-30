@@ -12,22 +12,12 @@ pub(crate) const WRAPPER_NAMES: &[&str] =
     &["require", "module", "exports", "__filename", "__dirname"];
 
 pub(super) struct Require {
-    pub specifier: String,
-    pub target: ModuleId,
-    pub method: bool,
+    pub targets: Vec<(String, ModuleId)>,
+    pub direct: bool,
 }
 
-pub(super) fn require_kind(callee: &Expression<'_>, scope: &Scoping) -> Option<bool> {
-    match callee.without_parentheses() {
-        Expression::Identifier(id) if id.name == "require" && unresolved(scope, id) => Some(false),
-        Expression::StaticMemberExpression(member) if member.property.name == "require" => {
-            is_wrapper_module(&member.object, scope).then_some(true)
-        }
-        Expression::ComputedMemberExpression(member) if matches!(member.expression.without_parentheses(), Expression::StringLiteral(name) if name.value == "require") => {
-            is_wrapper_module(&member.object, scope).then_some(true)
-        }
-        _ => None,
-    }
+pub(super) fn is_wrapper_require(callee: &Expression<'_>, scope: &Scoping) -> bool {
+    matches!(callee.without_parentheses(), Expression::Identifier(id) if id.name == "require" && unresolved(scope, id))
 }
 
 fn is_wrapper_module(expr: &Expression<'_>, scope: &Scoping) -> bool {
@@ -72,7 +62,7 @@ fn module_exports(member: &StaticMemberExpression<'_>) -> bool {
         && matches!(&member.object, Expression::Identifier(id) if id.name == "module")
 }
 
-fn unresolved(scoping: &Scoping, id: &IdentifierReference<'_>) -> bool {
+pub(super) fn unresolved(scoping: &Scoping, id: &IdentifierReference<'_>) -> bool {
     id.reference_id
         .get()
         .is_none_or(|r| scoping.get_reference(r).symbol_id().is_none())
@@ -95,7 +85,7 @@ impl<'a> Visit<'a> for Scan<'_> {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        if require_kind(&call.callee, self.scoping) == Some(false) {
+        if is_wrapper_require(&call.callee, self.scoping) {
             self.wrapper.used = true;
             for argument in &call.arguments {
                 self.visit_argument(argument);

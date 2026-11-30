@@ -228,6 +228,10 @@ pub(super) fn collect(
         }
     }
     let mut scan = Calls {
+        aliases: program
+            .source_type
+            .is_commonjs()
+            .then(|| require_analysis::Aliases::collect(program)),
         graph,
         id,
         scope,
@@ -237,6 +241,7 @@ pub(super) fn collect(
     };
     scan.visit_program(program);
     scan.error?;
+    record.wrapper.loader_observable |= scan.requires.values().any(|request| !request.direct);
     record.requires = scan.requires;
     record.dynamic_imports = scan.dynamic_imports;
     record.references_eval = codegen::eval_script::references_eval(program, scope);
@@ -255,7 +260,7 @@ pub(super) fn collect(
             record
                 .requires
                 .get(&(span.start, span.end))
-                .is_some_and(|request| graph.builtin(request.target))
+                .is_some_and(|request| request.targets.iter().any(|target| graph.builtin(target.1)))
         });
     Ok(record)
 }
@@ -308,16 +313,17 @@ fn reference(scope: &Scoping, id: &IdentifierReference<'_>) -> Option<SymbolId> 
     scope.get_reference(id.reference_id.get()?).symbol_id()
 }
 
-struct Calls<'g, 's> {
+struct Calls<'g, 's, 'a> {
     graph: &'g mut Graph,
     id: ModuleId,
     scope: &'s Scoping,
+    aliases: Option<require_analysis::Aliases<'a>>,
     error: Result<()>,
     requires: HashMap<(u32, u32), commonjs::Require>,
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
 }
 
-impl<'a> Visit<'a> for Calls<'_, '_> {
+impl<'a> Visit<'a> for Calls<'_, '_, 'a> {
     fn visit_import_expression(&mut self, import: &ImportExpression<'a>) {
         if self.error.is_err() {
             return;
@@ -360,43 +366,36 @@ impl<'a> Visit<'a> for Calls<'_, '_> {
         if self.error.is_err() {
             return;
         }
-        if self.graph.source(self.id).kind.is_commonjs()
-            && let Some(method) = commonjs::require_kind(&call.callee, self.scope)
+        if let Some(aliases) = &self.aliases
+            && let Some(arguments) = aliases.arguments(call, self.scope)
         {
-            let [argument] = call.arguments.as_slice() else {
-                self.error = Err(self.graph.error(
-                    self.id,
-                    call.span,
-                    "require() needs one static specifier",
-                ));
-                return;
-            };
-            let Some(name) = argument
-                .as_expression()
-                .and_then(dynamic::constant_specifier)
-            else {
-                self.error = Err(self.graph.error(
-                    self.id,
-                    call.span,
-                    "not supported yet: require() without a static string specifier",
-                ));
-                return;
-            };
-            match self.graph.request(self.id, &name, call.span, Mode::Require) {
-                Ok(target) => {
-                    self.requires.insert(
-                        (call.span.start, call.span.end),
-                        commonjs::Require {
-                            specifier: name,
-                            target,
-                            method,
-                        },
-                    );
+            let argument = arguments.first().and_then(Argument::as_expression);
+            let direct = commonjs::is_wrapper_require(&call.callee, self.scope)
+                && !call.optional
+                && arguments.len() == 1
+                && argument
+                    .and_then(dynamic::constant_specifier)
+                    .is_some_and(|name| !name.is_empty());
+            let mut targets = Vec::new();
+            for name in argument
+                .and_then(|expression| aliases.candidates(expression, self.scope, 0))
+                .into_iter()
+                .flatten()
+                .filter(|name| !name.is_empty())
+            {
+                match self.graph.request(self.id, &name, call.span, Mode::Require) {
+                    Ok(target) => targets.push((name, target)),
+                    Err(error) => {
+                        self.error = Err(error);
+                        return;
+                    }
                 }
-                Err(e) => self.error = Err(e),
             }
-        } else {
-            walk::walk_call_expression(self, call);
+            self.requires.insert(
+                (call.span.start, call.span.end),
+                commonjs::Require { targets, direct },
+            );
         }
+        walk::walk_call_expression(self, call);
     }
 }

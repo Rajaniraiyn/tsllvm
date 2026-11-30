@@ -34,4 +34,3 @@ for (let i = 0; i < 2; i++) {
     console.log(Object.hasOwn(cache, failure));
   }
 }
-if (false) require("./failing.cjs");
