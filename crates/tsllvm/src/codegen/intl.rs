@@ -18,6 +18,9 @@ impl FnGen<'_, '_, '_> {
         if let Some(result) = self.intl_locale_transform_call(call)? {
             return Ok(Some(result));
         }
+        if let Some(result) = self.intl_locale_info_call(call)? {
+            return Ok(Some(result));
+        }
         if let Some(result) = self.intl_fresh_service_call(call)? {
             return Ok(Some(result));
         }

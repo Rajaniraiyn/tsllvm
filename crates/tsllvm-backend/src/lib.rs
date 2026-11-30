@@ -210,6 +210,7 @@ pub struct NativeRequirements {
     pub intl_segmenter: bool,
     pub intl_list: bool,
     pub intl_list_locale: bool,
+    pub intl_locale_week: bool,
     pub intl_display: bool,
 }
 
@@ -328,6 +329,7 @@ pub fn compile_timed(
             intl_segmenter: requirements & 256 != 0,
             intl_list: requirements & 512 != 0,
             intl_list_locale: requirements & 8192 != 0,
+            intl_locale_week: requirements & 16384 != 0,
             intl_display: requirements & 1024 != 0,
         });
     }

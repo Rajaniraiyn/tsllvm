@@ -215,6 +215,13 @@ transformation arguments, then evaluate serialization arguments after
 the transformation. [Node Locale transformations](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-locale.cc#L481)
 Immediate reads of the Locale base name, subtags, and Unicode-keyword
 properties share the constructor validation and use ICU's parsed locale.
+Immediate text and week information return ordinary result objects after
+argument evaluation. Direction comes from ICU's script inference. Week
+information uses ICU's calendar rules for territory, subdivision, the
+calendar extension and a first-day override. The 675,952-byte week-only
+profile adds root calendar resources to the locale-only profile. For calls with
+NumberFormat, DateTimeFormat or DisplayNames the selected data already
+contains those resources.
 The locale-only bundle is 382,240 bytes. Its shared timezone-type table
 adds 21,296 bytes, including alignment. ICU loads it while initializing
 all Unicode-keyword aliases, including calendars and numeric collation.

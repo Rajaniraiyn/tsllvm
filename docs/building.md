@@ -125,6 +125,12 @@ multiple services uses their comma-separated directory in the order
 `number,date,collator,segmenter,display`. Pass the same service list to `intl:service-data`
 to prepare the union data object.
 
+`Intl.Locale.prototype.getWeekInfo` also uses the calendar's root data. For
+programs using Locale alone, prepare `lib/locale-week/icudt78.o` with
+`intl:service-data -- <path> all locale-week`. Add `locale-week` as the last
+service in a Collator or Segmenter union that also uses week information.
+NumberFormat, DateTimeFormat and DisplayNames already include the root data.
+
 NumberFormat calls with dynamic locales or a host-default locale choose
 `all` by default. The number data object includes its advertised locale
 set. Use `-C intl-locales=...` with a prepared object to select a restricted

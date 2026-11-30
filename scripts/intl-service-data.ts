@@ -27,6 +27,11 @@ const services = {
     common: [],
     available: (tag: string) => Intl.getCanonicalLocales(tag),
   },
+  "locale-week": {
+    trees: [],
+    common: ["root", "pool"],
+    available: (tag: string) => Intl.getCanonicalLocales(tag),
+  },
   collator: {
     trees: ["coll"],
     common: [],
@@ -170,7 +175,7 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
 
 const [, , output, rawLocales = "all", requestedServices = "number", ...extra] = process.argv;
 if (!output || ![dataFile, "icudt78.o"].includes(basename(output)) || extra.length > 0) {
-  throw new Error(`usage: mise run intl:service-data -- <directory>/${dataFile}|icudt78.o [all|en-US,de-DE] [number,date,collator,segmenter,display,locale]`);
+  throw new Error(`usage: mise run intl:service-data -- <directory>/${dataFile}|icudt78.o [all|en-US,de-DE] [number,date,collator,segmenter,display,locale,locale-week]`);
 }
 const locales = rawLocales === "all" ? undefined : Intl.getCanonicalLocales(rawLocales.split(","));
 const selectedServices = [...new Set(requestedServices.split(","))].map((name) => {
