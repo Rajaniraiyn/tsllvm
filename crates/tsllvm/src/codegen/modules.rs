@@ -148,6 +148,9 @@ impl Module<'_, '_> {
         if linked.graph.uses_module_evaluation_table() {
             async_modules::emit_loader(&mut out, linked.graph, linked.id);
         }
+        if linked.graph.has_esm_require_record(linked.id) {
+            self.emit_esm_require_record(&mut out, flow)?;
+        }
         flow.connect(
             Flow::Exception(self.function_base, None),
             Flow::ModuleException(linked.id),
@@ -308,7 +311,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if !need_value {
             return Ok(self.undefined());
         }
-        if linked.graph.is_commonjs(target) {
+        if linked.graph.is_commonjs(target)
+            || (parent.is_some() && linked.graph.has_esm_require_record(target))
+        {
             let value = loaded.expect("CommonJS loader result");
             self.flow
                 .connect(Flow::Property(b"exports".to_vec()), self.value_flow(&value));
@@ -327,17 +332,19 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if linked.graph.builtin(target) {
             return None;
         }
-        let op = if linked.graph.require_needs_cycle_check(target) {
-            self.check_mixed_require_cycle(target);
+        let op = if let Some(parent) = parent.filter(|_| {
+            linked.graph.is_commonjs(target) || linked.graph.has_esm_require_record(target)
+        }) {
+            format!("func.call @mod{target}.load_from({parent}) : (!dyn.value) -> !dyn.value")
+        } else if linked.graph.require_needs_cycle_check(target) {
             let origin = linked
                 .graph
                 .metadata(linked.id, "filename")
                 .unwrap_or_default();
             let origin = self.string(origin.as_bytes());
+            self.check_mixed_require_cycle(target, &origin);
             let tla = linked.graph.reaches_top_level_await(target);
             format!("dyn.module.require {target}, {tla} from {origin}")
-        } else if let Some(parent) = parent.filter(|_| linked.graph.is_commonjs(target)) {
-            format!("func.call @mod{target}.load_from({parent}) : (!dyn.value) -> !dyn.value")
         } else {
             format!("func.call @mod{target}.load() : () -> !dyn.value")
         };
