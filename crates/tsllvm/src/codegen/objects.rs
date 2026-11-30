@@ -235,35 +235,55 @@ impl FnGen<'_, '_, '_> {
             let reference = self.member_reference(member)?;
             return Ok(self.delete_reference(&reference));
         }
-        let deleted = if let Expression::Identifier(id) = operand {
-            if self.script_global(id).is_some() {
-                return Ok(self.bounded("dyn.bool false".into(), 5));
-            }
-            if self.symbol(id).is_none() && intrinsics::realm_binding(id.name.as_str()) {
-                let global = self.realm_global();
-                let key = self.string(id.name.as_bytes());
-                return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
-            }
-            if self.symbol(id).is_none() && is_host_global(id.name.as_str()) {
-                return unsupported(id.span, "deleting a global property");
-            }
-            if (self.symbol(id).is_none() && self.resolves_realm_globals()
-                || self
-                    .symbol(id)
-                    .is_some_and(|sym| self.eval_global_name(sym).is_some()))
-                && !(id.name == "arguments" && self.arguments.is_some())
-            {
-                let global = self.realm_global();
-                let key = self.string(id.name.as_bytes());
-                return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
-            }
-            self.symbol(id).is_none()
-                && !(id.name == "arguments" && self.arguments.is_some())
-                && !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity")
-        } else {
-            self.expr(operand)?;
-            true
-        };
+        if let Expression::Identifier(id) = operand {
+            let plan = self.prepare_eval_reference(id);
+            return plan.dispatch(
+                self,
+                |g, symbol, _| {
+                    let absent = g.hole();
+                    g.store_binding(symbol, &absent);
+                    Ok(g.bounded("dyn.bool true".into(), 4))
+                },
+                |g, fallback| g.delete_ident(id, fallback),
+            );
+        }
+        self.expr(operand)?;
+        Ok(self.bounded("dyn.bool true".into(), 4))
+    }
+
+    fn delete_ident(&mut self, id: &IdentifierReference<'_>, fallback: Fallback) -> Result<String> {
+        if matches!(fallback, Fallback::Binding(_)) {
+            return Ok(self.bounded("dyn.bool false".into(), 5));
+        }
+        if matches!(fallback, Fallback::Realm) {
+            let global = self.realm_global();
+            let key = self.string(id.name.as_bytes());
+            return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
+        }
+        if self.script_global(id).is_some() {
+            return Ok(self.bounded("dyn.bool false".into(), 5));
+        }
+        if self.symbol(id).is_none() && intrinsics::realm_binding(id.name.as_str()) {
+            let global = self.realm_global();
+            let key = self.string(id.name.as_bytes());
+            return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
+        }
+        if self.symbol(id).is_none() && is_host_global(id.name.as_str()) {
+            return unsupported(id.span, "deleting a global property");
+        }
+        if (self.symbol(id).is_none() && self.resolves_realm_globals()
+            || self
+                .symbol(id)
+                .is_some_and(|sym| self.eval_global_name(sym).is_some()))
+            && !(id.name == "arguments" && self.arguments.is_some())
+        {
+            let global = self.realm_global();
+            let key = self.string(id.name.as_bytes());
+            return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
+        }
+        let deleted = self.symbol(id).is_none()
+            && !(id.name == "arguments" && self.arguments.is_some())
+            && !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity");
         Ok(self.bounded(format!("dyn.bool {deleted}"), 5))
     }
 

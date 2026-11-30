@@ -89,7 +89,7 @@ impl FnGen<'_, '_, '_> {
 }
 
 #[derive(Clone, Copy)]
-enum Use {
+pub(super) enum Use {
     Value,
     Call,
     Typeof,
@@ -114,6 +114,9 @@ pub(super) struct Collector<'a, 's> {
     direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
     commonjs_goal: bool,
     external_privates: HashMap<String, SymbolId>,
+    eval_calls: Vec<&'a CallExpression<'a>>,
+    eval_references: Vec<eval_variables::Reference<'a>>,
+    may_have_eval: bool,
 }
 
 pub(super) fn analyze<'a, 's>(
@@ -174,6 +177,12 @@ pub(super) fn analyze_program<'a, 's>(
         external_privates: eval
             .and_then(|entry| entry.direct.as_ref())
             .map_or_else(HashMap::new, |direct| direct.private_brands.clone()),
+        eval_calls: Vec::new(),
+        eval_references: Vec::new(),
+        may_have_eval: scoping.root_unresolved_references().contains_key("eval")
+            || scoping
+                .symbol_ids()
+                .any(|symbol| scoping.symbol_name(symbol) == "eval"),
     };
     c.mark_direct(&program.body);
     c.visit_program(program);
@@ -207,6 +216,7 @@ pub(super) fn analyze_program<'a, 's>(
         has_eval: scoping.root_unresolved_references().contains_key("eval"),
         eval_entry: None,
         direct_eval_sites: c.direct_eval_sites,
+        eval_variables: Default::default(),
     };
 
     let used_class_bindings: HashSet<_> = m
@@ -302,6 +312,31 @@ pub(super) fn analyze_program<'a, 's>(
         m.closures
             .control_flow_tdz
             .extend(direct.bindings.iter().copied());
+        m.closures.materialized.extend(
+            direct
+                .bindings
+                .iter()
+                .filter_map(|symbol| m.closures.declarations.get(symbol).copied()),
+        );
+        let inherited_uses: Vec<_> = c
+            .uses
+            .iter()
+            .flat_map(|&(user, symbol, _)| {
+                direct
+                    .conditional
+                    .get(&symbol)
+                    .into_iter()
+                    .flat_map(move |binding| {
+                        binding
+                            .outer_slots
+                            .iter()
+                            .copied()
+                            .chain(binding.fallback)
+                            .map(move |outer| (user, outer, Use::Value))
+                    })
+            })
+            .collect();
+        c.uses.extend(inherited_uses);
     }
     for sym in m
         .direct_eval_sites
@@ -312,6 +347,7 @@ pub(super) fn analyze_program<'a, 's>(
             m.closures.cells.insert(sym);
         }
     }
+    m.plan_eval_variables(&c.eval_calls, &c.eval_references, &mut c.uses);
 
     for (index, f) in m.fns.iter().enumerate() {
         if let Some(params) = f.node.params() {
@@ -455,7 +491,7 @@ pub(super) fn analyze_program<'a, 's>(
     Ok(m)
 }
 
-impl Collector<'_, '_> {
+impl<'a> Collector<'a, '_> {
     fn mark_direct(&mut self, stmts: &[Statement<'_>]) {
         for s in stmts {
             if let Some(f) = modules::hoistable(s) {
@@ -464,7 +500,8 @@ impl Collector<'_, '_> {
         }
     }
 
-    fn record(&mut self, id: &IdentifierReference<'_>, usage: Use) {
+    fn record(&mut self, id: &IdentifierReference<'a>, usage: Use) {
+        let id = self.alloc(id);
         let Some(reference) = id
             .reference_id
             .get()
@@ -473,6 +510,19 @@ impl Collector<'_, '_> {
         else {
             return;
         };
+        if self.may_have_eval {
+            let scope = self
+                .scopes
+                .last()
+                .copied()
+                .unwrap_or(self.fns[self.owner].scope);
+            self.eval_references.push(eval_variables::Reference {
+                name: id.name.as_str(),
+                span: id.span,
+                scope,
+                function: self.owner,
+            });
+        }
         if let Some(sym) = reference.symbol_id() {
             let binding = self
                 .class_stack
@@ -798,6 +848,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         } else if let Expression::Identifier(id) = unwrap(&c.callee) {
             if id.name == "eval" && !c.optional && !c.arguments.is_empty() {
                 self.record_eval_call(c.span);
+                self.eval_calls.push(self.alloc(c));
             }
             self.record(
                 id,

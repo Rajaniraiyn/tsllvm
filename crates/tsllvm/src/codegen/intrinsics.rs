@@ -209,7 +209,8 @@ impl FnGen<'_, '_, '_> {
         let base = callee
             .as_member_expression()
             .map_or(callee, |member| unwrap(member.object()));
-        if matches!(base, Expression::Identifier(id) if self.script_global(id).is_some()) {
+        if matches!(base, Expression::Identifier(id) if self.script_global(id).is_some() || self.has_eval_reference(id))
+        {
             return Ok(None);
         }
         let target = if let Some((owner, name)) = member_path(call, self.m.scoping) {
@@ -233,7 +234,7 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         new: &NewExpression<'_>,
     ) -> Result<Option<String>> {
-        if matches!(unwrap(&new.callee), Expression::Identifier(id) if self.script_global(id).is_some())
+        if matches!(unwrap(&new.callee), Expression::Identifier(id) if self.script_global(id).is_some() || self.has_eval_reference(id))
         {
             return Ok(None);
         }

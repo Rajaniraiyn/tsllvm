@@ -43,3 +43,14 @@ struct ArgumentsMapLowering : RtPattern<dyn::ArgumentsMapOp> {
     return success();
   }
 };
+struct BindingPresentLowering : RtPattern<dyn::BindingPresentOp> {
+  using RtPattern::RtPattern;
+  LogicalResult matchAndRewrite(dyn::BindingPresentOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    Value hole = rt.constI64(rw, loc, rt.immediate(TSV_IMM_HOLE));
+    rw.replaceOpWithNewOp<LLVM::ICmpOp>(op, LLVM::ICmpPredicate::ne,
+                                        adaptor.getValue(), hole);
+    return success();
+  }
+};

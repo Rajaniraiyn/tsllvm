@@ -552,8 +552,9 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     addAsyncLowering(patterns, converter, ctx, rt);
     addClassLowering(patterns, converter, ctx, rt);
     patterns.add<ConsoleStatusLowering>(converter, ctx, rt);
-    patterns.add<CopyDataPropertiesLowering, ArgumentsNewLowering,
-                 ArgumentsMapLowering>(converter, ctx, rt);
+    patterns.add<BindingPresentLowering, CopyDataPropertiesLowering,
+                 ArgumentsNewLowering, ArgumentsMapLowering>(converter, ctx,
+                                                             rt);
     addArrayLowering(patterns, converter, ctx, rt);
     patterns.add<IntrinsicLowering<dyn::IntrinsicPristineOp>,
                  IntrinsicLowering<dyn::RealmGlobalOp>,
