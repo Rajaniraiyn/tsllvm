@@ -5,8 +5,12 @@ static bool strict_eq(tsv a, tsv b);
 
 static RT_COLD void array_callback_error(tsv callback) {
   if (is_str(callback)) {
-    PROPERTY_ERROR(ascii("string \""), as_str(callback),
-                   ascii("\" is not a function"));
+    tsstr *string = as_str(callback);
+    if (string->len > 100)
+      PROPERTY_ERROR(ascii("string \""), str_copy_units(string->units, 100),
+                     ascii("<...>\" is not a function"));
+    else
+      PROPERTY_ERROR(ascii("string \""), string, ascii("\" is not a function"));
   } else if (is_num(callback) || callback == TSV_TRUE ||
              callback == TSV_FALSE || callback == TSV_NULL) {
     const char *type = is_num(callback)       ? "number "
@@ -14,6 +18,10 @@ static RT_COLD void array_callback_error(tsv callback) {
                                               : "boolean ";
     PROPERTY_ERROR(ascii(type), diagnostic_value(callback),
                    ascii(" is not a function"));
+  } else if (is_bigint(callback)) {
+    type_error("bigint is not a function");
+  } else if (is_symbol(callback)) {
+    type_error("symbol is not a function");
   } else {
     type_error(is_object(callback) ? "object is not a function"
                                    : "undefined is not a function");

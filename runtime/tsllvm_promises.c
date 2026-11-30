@@ -319,6 +319,29 @@ PROMISE_NATIVE(promise_static_reject) {
              : cap.promise;
 }
 
+PROMISE_NATIVE(promise_try) {
+  if (!is_object(receiver))
+    return type_error("Promise.try called on non-object");
+  tscapability cap;
+  if (!new_capability(receiver, &cap))
+    return TSV_EXCEPTION;
+  tsv callback = tsllvm_rt_arg(args, count, 0);
+  tsv result = TSV_EXCEPTION;
+  if (is_function(callback))
+    result = call_js(callback, TSV_UNDEFINED, count ? args + 1 : args,
+                     count ? count - 1 : 0);
+  else
+    array_callback_error(callback);
+  tsv settle = cap.resolve;
+  if (result == TSV_EXCEPTION) {
+    settle = cap.reject;
+    result = tsllvm_rt_take_exception();
+  }
+  return call_js(settle, TSV_UNDEFINED, &result, 1) == TSV_EXCEPTION
+             ? TSV_EXCEPTION
+             : cap.promise;
+}
+
 PROMISE_NATIVE(promise_with_resolvers) {
   if (!is_object(receiver)) {
     type_error("Promise.withResolvers called on non-object");
