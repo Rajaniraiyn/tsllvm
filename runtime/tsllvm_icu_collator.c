@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unicode/ucol.h>
 #include <unicode/uenum.h>
@@ -152,4 +153,83 @@ int32_t tsllvm_icu_collator_at_locale(const char *locale, const uint16_t *left,
   tsllvm_icu_collation_options options = {0};
   return compare_locale(locale, options, left, left_length, right,
                         right_length);
+}
+
+static char *copy_collation(const char *value) {
+  size_t size = strlen(value) + 1;
+  char *copy = malloc(size);
+  if (copy)
+    memcpy(copy, value, size);
+  return copy;
+}
+
+static char *describe_collation(const UCollator *collator, int32_t *search,
+                                UErrorCode *status) {
+  const char *locale =
+      ucol_getLocaleByType(collator, ULOC_VALID_LOCALE, status);
+  if (U_FAILURE(*status) || !locale)
+    return NULL;
+  char value[32];
+  int32_t length =
+      uloc_getKeywordValue(locale, "collation", value, sizeof value, status);
+  if (U_FAILURE(*status) || *status == U_STRING_NOT_TERMINATED_WARNING)
+    return NULL;
+  if (length > 0) {
+    if (strcmp(value, "search") == 0) {
+      *search = 1;
+      return copy_collation("default");
+    }
+    const char *unicode = uloc_toUnicodeLocaleType("co", value);
+    return unicode ? copy_collation(unicode) : NULL;
+  }
+
+  UEnumeration *values =
+      ucol_getKeywordValuesForLocale("collation", locale, true, status);
+  const char *item = uenum_next(values, NULL, status);
+  char *result =
+      copy_collation(item && strcmp(item, "standard") != 0 ? item : "default");
+  uenum_close(values);
+  return result;
+}
+
+int32_t tsllvm_icu_collator_describe(const char *locale,
+                                     tsllvm_icu_collator_info *out) {
+  *out = (tsllvm_icu_collator_info){0};
+  UCollator *collator = (UCollator *)tsllvm_icu_collator_open(
+      locale, (tsllvm_icu_collation_options){0});
+  if (!collator)
+    return 0;
+  UErrorCode status = U_ZERO_ERROR;
+  tsllvm_icu_collation_options *options = &out->options;
+  options->numeric =
+      ucol_getAttribute(collator, UCOL_NUMERIC_COLLATION, &status) == UCOL_ON
+          ? TSLLVM_ICU_SWITCH_ON
+          : TSLLVM_ICU_SWITCH_OFF;
+  options->ignore_punctuation =
+      ucol_getAttribute(collator, UCOL_ALTERNATE_HANDLING, &status) ==
+              UCOL_SHIFTED
+          ? TSLLVM_ICU_SWITCH_ON
+          : TSLLVM_ICU_SWITCH_OFF;
+  UColAttributeValue first =
+      ucol_getAttribute(collator, UCOL_CASE_FIRST, &status);
+  options->case_first = first == UCOL_UPPER_FIRST ? TSLLVM_ICU_CASE_FIRST_UPPER
+                        : first == UCOL_LOWER_FIRST
+                            ? TSLLVM_ICU_CASE_FIRST_LOWER
+                            : TSLLVM_ICU_CASE_FIRST_OFF;
+  UCollationStrength strength = ucol_getStrength(collator);
+  options->sensitivity = TSLLVM_ICU_SENSITIVITY_VARIANT;
+  if (strength == UCOL_PRIMARY)
+    options->sensitivity =
+        ucol_getAttribute(collator, UCOL_CASE_LEVEL, &status) == UCOL_ON
+            ? TSLLVM_ICU_SENSITIVITY_CASE
+            : TSLLVM_ICU_SENSITIVITY_BASE;
+  else if (strength == UCOL_SECONDARY)
+    options->sensitivity = TSLLVM_ICU_SENSITIVITY_ACCENT;
+  out->collation = describe_collation(collator, &out->search, &status);
+  ucol_close(collator);
+  if (U_SUCCESS(status) && out->collation)
+    return 1;
+  free(out->collation);
+  out->collation = NULL;
+  return 0;
 }

@@ -27,6 +27,20 @@ impl FnGen<'_, '_, '_> {
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
+        if name == "Collator" {
+            if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
+                return unsupported(
+                    call.span,
+                    "Intl.Collator with an observable lookup or spread",
+                );
+            }
+            let callee = self.op("dyn.intl.collator_value".to_owned());
+            let args = self.call_arguments(&call.arguments)?;
+            return Ok(Some(self.checked_object_op(format!(
+                "dyn.call {callee}({})",
+                args.join(", ")
+            ))));
+        }
         if name != "getCanonicalLocales" {
             return unsupported(member.span(), &format!("Intl.{name}"));
         }
@@ -73,7 +87,7 @@ impl FnGen<'_, '_, '_> {
         };
         let profile = match service {
             "NumberFormat" => "number",
-            "Collator" => "collator",
+            "Collator" => return Ok(None),
             "DateTimeFormat" => "date",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
@@ -136,6 +150,15 @@ impl FnGen<'_, '_, '_> {
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
+        if name == "Collator" {
+            if optional || self.intl_global_observable() {
+                return unsupported(
+                    member.span(),
+                    "Intl.Collator with an observable Intl lookup",
+                );
+            }
+            return Ok(Some(self.op("dyn.intl.collator_value".to_owned())));
+        }
         if name != "getCanonicalLocales" {
             return unsupported(member.span(), &format!("Intl.{name}"));
         }
@@ -310,6 +333,9 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let service = factory.property.name.as_str();
+        if service == "Collator" && self.intl_prototype_observable() {
+            return Ok(None);
+        }
         let (operation, binary) = match (service, method.property.name.as_str()) {
             ("NumberFormat", "format") => ("dyn.intl.number_en_us", false),
             ("Collator", "compare") => ("dyn.intl.collator_en_us", true),

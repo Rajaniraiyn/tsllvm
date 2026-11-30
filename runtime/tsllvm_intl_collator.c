@@ -7,7 +7,7 @@ typedef int32_t (*intl_compare_at_locale_fn)(const char *, const uint16_t *,
                                              int32_t, const uint16_t *,
                                              int32_t);
 typedef char *(*intl_collator_resolver)(const char *const *, size_t, int32_t,
-                                        const char *);
+                                        const char *, char **);
 
 static int32_t collation_switch(tsv options, const char *key) {
   tsv value = get_property(options, ascii(key));
@@ -73,20 +73,22 @@ static int32_t read_collator_options(tsv input, const char *method,
          (numeric << 5) | (punctuation << 7);
 }
 
-tsv tsllvm_rt_intl_collator_options(intl_canonicalizer canonicalize,
-                                    intl_collator_resolver resolve,
-                                    const char *method, tsv locales,
-                                    tsv options) {
+static tsv configure_intl_collator(intl_canonicalizer canonicalize,
+                                   intl_collator_resolver resolve,
+                                   const char *method, tsv locales, tsv options,
+                                   tsv *resolved_locale) {
   intl_locale_list list = {0};
   if (!gather_locales(canonicalize, locales, &list)) {
     free_locale_list(&list);
     return TSV_EXCEPTION;
   }
   char *collation = NULL;
+  char *tag = NULL;
   int32_t flags = read_collator_options(options, method, &collation);
-  char *locale = flags >= 0 ? resolve((const char *const *)list.tags,
-                                      list.count, flags, collation)
-                            : NULL;
+  char *locale = flags >= 0
+                     ? resolve((const char *const *)list.tags, list.count,
+                               flags, collation, resolved_locale ? &tag : NULL)
+                     : NULL;
   free_locale_list(&list);
   free(collation);
   if (flags < 0)
@@ -95,7 +97,19 @@ tsv tsllvm_rt_intl_collator_options(intl_canonicalizer canonicalize,
     return range_error("ICU error");
   tsv result = from_str(str_from_ascii(locale, strlen(locale)));
   free(locale);
+  if (resolved_locale) {
+    *resolved_locale = from_str(str_from_ascii(tag, strlen(tag)));
+    free(tag);
+  }
   return result;
+}
+
+tsv tsllvm_rt_intl_collator_options(intl_canonicalizer canonicalize,
+                                    intl_collator_resolver resolve,
+                                    const char *method, tsv locales,
+                                    tsv options) {
+  return configure_intl_collator(canonicalize, resolve, method, locales,
+                                 options, NULL);
 }
 
 static tsv collator_result(int32_t result) {

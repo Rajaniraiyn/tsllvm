@@ -341,6 +341,20 @@ represents the comparison configuration as an ICU locale ID with its
 effective settings. Collator's `compare` coerces both strings after
 construction. The `localeCompare` coercion precedes locale resolution.
 [Node Collator options](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-collator.cc#L292)
+
+An observed Collator constructor or formatter uses the realm's lazy
+native constructor and prototype. Collator instances use the shared
+traced private-element storage for their comparison configuration,
+reported locale, and cached bound comparison function. The resolved
+locale keeps the negotiated extension fields, while effective ICU
+attributes drive comparison and the remaining resolved options.
+Ordinary property operations observe mutations on the materialized
+constructor and prototype.
+The front end can load the original constructor when the linked source
+cannot reach the global object or write the Intl binding. Reflection on
+the materialized constructor and its instances uses the ordinary object
+runtime. Dynamic source and external native links still require the
+general Intl namespace implementation.
 [Node DateTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-date-time-format.cc) ·
 [Node environment updates](https://github.com/nodejs/node/blob/v26.13.1/src/node_env_var.cc)
 
