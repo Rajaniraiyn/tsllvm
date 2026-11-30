@@ -33,4 +33,8 @@ static void addCommonJSLowering(RewritePatternSet &patterns,
       converter, ctx, rt, "tsllvm_rt_cjs_save_exports");
   patterns.add<ObjectLowering<dyn::CommonJSTakeExportsOp>>(
       converter, ctx, rt, "tsllvm_rt_cjs_take_exports");
+  patterns.add<ObjectLowering<dyn::CommonJSPartialExportsOp>>(
+      converter, ctx, rt, "tsllvm_rt_cjs_partial_exports");
+  patterns.add<ObjectLowering<dyn::CommonJSRestoreExportsOp>>(
+      converter, ctx, rt, "tsllvm_rt_cjs_restore_exports");
 }

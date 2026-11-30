@@ -44,4 +44,12 @@ def Dyn_CommonJSTakeExportsOp : Dyn_ObjectUnary<"cjs.take_exports"> {
   let summary = "Consume the CommonJS export value saved for ESM evaluation";
 }
 
+def Dyn_CommonJSPartialExportsOp : Dyn_ObjectUnary<"cjs.partial_exports"> {
+  let summary = "Read partial exports with Node's circular require warning prototype";
+}
+
+def Dyn_CommonJSRestoreExportsOp : Dyn_ObjectUnary<"cjs.restore_exports"> {
+  let summary = "Restore the ordinary exports prototype after CommonJS evaluation";
+}
+
 #endif // TSLLVM_DIALECT_DYN_DYNCOMMONJSOPS_TD

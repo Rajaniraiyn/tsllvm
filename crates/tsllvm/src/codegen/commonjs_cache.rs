@@ -53,6 +53,7 @@ pub(super) fn emit_load(
     let commonjs = graph.is_commonjs(id);
     let observable = graph.commonjs_loader_observable();
     let mixed_cycles = graph.has_mixed_require_cycles();
+    let circular_exports = commonjs && graph.uses_commonjs_circular_exports();
     let filename = graph.metadata(id, "filename").unwrap_or_default();
     let filename = mlir_str(filename.as_bytes());
     let parent = if id == 0 { "dyn.null" } else { "dyn.undefined" };
@@ -88,14 +89,21 @@ pub(super) fn emit_load(
     let check_bridge = !commonjs && graph.require_needs_cycle_check(id);
     let after_loaded = if check_bridge {
         "^check_bridge"
+    } else if circular_exports {
+        "^check_partial"
     } else {
         "^exports(%current : !dyn.value)"
     };
-    let cached = if observable {
-        format!(
-            r#"    %linked = dyn.cjs.child %parent, %current, 1
+    let link = if observable {
+        "    %linked = dyn.cjs.child %parent, %current, 1
     %linkFailed = dyn.is_exception %linked
-    cf.cond_br %linkFailed, ^return_error(%linked : !dyn.value), ^cached_status
+    cf.cond_br %linkFailed, ^return_error(%linked : !dyn.value), ^cached_status"
+    } else {
+        "    cf.br ^cached_status"
+    };
+    let cached = if observable || circular_exports {
+        format!(
+            r#"{link}
   ^cached_status:
     %statusKey = dyn.string "loaded"
     %status = dyn.object.get %current, %statusKey
@@ -104,6 +112,16 @@ pub(super) fn emit_load(
         )
     } else {
         "    cf.br ^exports(%current : !dyn.value)".into()
+    };
+    let partial = if circular_exports {
+        "  ^check_partial:
+    %ready = dyn.truthy %status
+    cf.cond_br %ready, ^exports(%current : !dyn.value), ^partial
+  ^partial:
+    %parts = dyn.cjs.partial_exports %current
+    return %parts : !dyn.value\n"
+    } else {
+        ""
     };
     let check_bridge = if check_bridge {
         format!(
@@ -130,18 +148,31 @@ pub(super) fn emit_load(
     } else {
         "    cf.br ^rethrow"
     };
-    let finish = if preserve_exports {
-        r#"    cf.cond_br %updateFailed, ^evict, ^save
+    let finish = if preserve_exports || circular_exports {
+        let record = if preserve_exports {
+            "    %saved = dyn.cjs.save_exports %module, %completed\n"
+        } else {
+            ""
+        };
+        let restore = if circular_exports {
+            "    %restored = dyn.cjs.restore_exports %module
+    %restoreFailed = dyn.is_exception %restored
+    cf.cond_br %restoreFailed, ^return_error(%restored : !dyn.value), ^exports(%module : !dyn.value)"
+        } else {
+            "    cf.br ^exports(%module : !dyn.value)"
+        };
+        format!(
+            r#"    cf.cond_br %updateFailed, ^evict, ^save
   ^save:
     %exportKey = dyn.string "exports"
     %completed = dyn.object.get %module, %exportKey
     %exportFailed = dyn.is_exception %completed
     cf.cond_br %exportFailed, ^evict, ^remember
   ^remember:
-    %saved = dyn.cjs.save_exports %module, %completed
-    cf.br ^exports(%module : !dyn.value)"#
+{record}{restore}"#
+        )
     } else {
-        "    cf.cond_br %updateFailed, ^evict, ^exports(%module : !dyn.value)"
+        "    cf.cond_br %updateFailed, ^evict, ^exports(%module : !dyn.value)".into()
     };
     let saved = if preserve_exports {
         "    cf.cond_br %snapshot, ^saved, ^get
@@ -185,7 +216,7 @@ func.func @mod{id}.activate(%parent: !dyn.value, %snapshot: i1) -> !dyn.value {{
     cf.cond_br %miss, ^open, ^cached
   ^cached:
 {cached}
-{check_bridge}  ^open:
+{check_bridge}{partial}  ^open:
     %wrapper = func.call @mod{id}.open(%parent) : (!dyn.value) -> !dyn.value
     %openFailed = dyn.is_exception %wrapper
     cf.cond_br %openFailed, ^return_error(%wrapper : !dyn.value), ^publish
