@@ -343,6 +343,12 @@ static void init_core_intrinsics(void) {
 #define METHOD(owner, name, arity, handler, effects)                           \
   define(as_object(builtin_##owner), ascii(#name),                             \
          native(handler, #name, arity), WRITABLE | CONFIGURABLE);
+#define LAZY_METHOD(owner, name, arity, handler, effects)                      \
+  do {                                                                         \
+    static tsnative_method method = {#name, arity, handler, 0};                \
+    define(as_object(builtin_##owner), ascii(#name), (uintptr_t)&method,       \
+           WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);                         \
+  } while (0);
 #define ALIAS(owner, name, target)                                             \
   define(as_object(builtin_##owner), ascii(#name),                             \
          get_property(builtin_##owner, ascii(#target)),                        \
@@ -376,6 +382,7 @@ static void init_core_intrinsics(void) {
   define(as_object(builtin_Symbol), ascii(#name),                              \
          from_key(well_known_##name()), 0);
 #include "tsllvm_intrinsics.def"
+#undef LAZY_METHOD
 #undef NUMBER_CONSTANT
 #undef SYMBOL_ACCESSOR
 #undef ACCESSOR
