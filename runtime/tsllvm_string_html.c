@@ -22,8 +22,8 @@ static tsv string_create_html(tsv self, tsv receiver, tsv argument,
       if (value->units[i] == '"')
         length += 5;
   }
-  if (length > MAX_STRING_LENGTH)
-    return string_range_error("Invalid string length");
+  if (length > TSLLVM_MAX_STRING_LENGTH)
+    return range_error("Invalid string length");
 
   tsstr *result = str_alloc((uint32_t)length);
   uint16_t *out = result->units;
