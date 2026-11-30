@@ -58,22 +58,8 @@ static bool intl_unicode_type(const tsstr *text) {
   return length >= 3;
 }
 
-static int32_t intl_string_option(tsv object, const char *service,
-                                  const char *property,
-                                  const char *const *choices, size_t count,
-                                  int32_t default_value) {
-  tsv value = get_property(object, ascii(property));
-  if (value == TSV_EXCEPTION)
-    return -1;
-  if (value == TSV_UNDEFINED)
-    return default_value;
-  tsstr *text = to_string(value);
-  if (!text)
-    return -1;
-  for (size_t i = 0; i < count; ++i)
-    if (choices[i] && str_eq(text, ascii(choices[i])))
-      return (int32_t)i;
-
+static void intl_invalid_option(const char *service, const char *property,
+                                tsstr *text) {
   tsstr *message = str_concat(ascii("Value "), text);
   if (message)
     message = str_concat(message, ascii(" out of range for "));
@@ -85,6 +71,29 @@ static int32_t intl_string_option(tsv object, const char *service,
     message = str_concat(message, ascii(property));
   if (message)
     throw_boxed_error(RANGE_ERROR, from_str(message));
+}
+
+static tsv intl_get_option(tsv object, const char *key) {
+  return object == TSV_UNDEFINED ? TSV_UNDEFINED
+                                 : get_property(object, ascii(key));
+}
+
+static int32_t intl_string_option(tsv object, const char *service,
+                                  const char *property,
+                                  const char *const *choices, size_t count,
+                                  int32_t default_value) {
+  tsv value = intl_get_option(object, property);
+  if (value == TSV_EXCEPTION)
+    return -1;
+  if (value == TSV_UNDEFINED)
+    return default_value;
+  tsstr *text = to_string(value);
+  if (!text)
+    return -1;
+  for (size_t i = 0; i < count; ++i)
+    if (choices[i] && str_eq(text, ascii(choices[i])))
+      return (int32_t)i;
+  intl_invalid_option(service, property, text);
   return -1;
 }
 

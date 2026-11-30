@@ -265,8 +265,13 @@ and its part objects.
 NumberFormat and PluralRules share support for literal rounding priorities
 and increments. Combined precision uses ICU's relaxed or strict selection
 between significant and fraction digits. Increments retain the resolved
-fraction scale. Currency increments with implicit currency-dependent
-precision require runtime option resolution.
+fraction scale. The native runtime reads NumberFormat options after locale
+list canonicalization, preserving separate getter and numerical coercion
+steps for digit options. Currency defaults come from the pinned provider,
+including when an increment is applied. Dynamic immediate and primitive
+locale-method calls carry the effective locale and precision as separate
+values through lowering. They use the same formatter and parts writer as
+the constant-skeleton path and retain the same number data profile.
 
 The optionless direct NumberFormat path also accepts dynamic locale lists.
 The number data object advertises its exact locale set separately from
