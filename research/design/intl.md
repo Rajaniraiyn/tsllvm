@@ -40,6 +40,16 @@ input, even if the selected formatting locale is English. For exact
 en-US and other profiles, generate packages from ICU source with locale,
 feature and resource-key filters and preserve fallback dependencies. Measure
 the linked result before treating any row above as a release size.
+
+A prototype NumberFormat bundle prepared by `mise run intl:number-data`
+from the oracle binary weighs 1,125,712 bytes for en-US, 1,351,808 bytes
+for en-US, de-DE, fr-FR and ja-JP, and 10,503,648 bytes for all locales.
+These are packaged bytes including data headers and resource dependencies,
+with the native code archives separate. Static C probes with the first two
+bundles matched Node's decimal and exact-decimal formatting for their
+selected locales. The bundles still use whole resource trees where needed.
+They need service-specific public locale negotiation before the compiler
+can use them for a restricted available-locale profile.
 [ICU data filters](https://unicode-org.github.io/icu/userguide/icu_data/buildtool.html) ·
 [ICU4C packaging](https://unicode-org.github.io/icu/userguide/icu4c/packaging.html)
 

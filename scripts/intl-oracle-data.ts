@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { endianness } from "node:os";
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 
 const version = "26.13.1";
 export const dataFile = "icudt78l.dat";
@@ -70,6 +70,24 @@ export function extractOracleData(output: string): void {
   } finally {
     rmSync(temporary, { force: true });
   }
+}
+
+export function assembleIcuData(bundle: string, object: string): void {
+  const assembly = `
+.section .rodata.icudt78_dat,"a",@progbits
+.balign 16
+.globl icudt78_dat
+.type icudt78_dat,@object
+icudt78_dat:
+.incbin "${dataFile}"
+.size icudt78_dat, .-icudt78_dat
+.section .note.GNU-stack,"",@progbits
+`;
+  execFileSync(process.env.CC ?? "cc", ["-c", "-x", "assembler", "-o", object, "-"], {
+    cwd: dirname(bundle),
+    input: assembly,
+    stdio: ["pipe", "inherit", "inherit"],
+  });
 }
 
 if (import.meta.main) {

@@ -22,6 +22,9 @@ function localeBases(locales: string[]): Set<string> {
     if (locale.baseName !== tag) {
       throw new Error(`locale profile expects a base language tag, got ${tag}`);
     }
+    if (Intl.NumberFormat.supportedLocalesOf(tag, { localeMatcher: "lookup" }).length === 0) {
+      throw new Error(`NumberFormat has no locale data for ${tag}`);
+    }
     for (const base of [locale.baseName, locale.maximize().baseName]) {
       const parts = base.split("-");
       while (parts.length) {

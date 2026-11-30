@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { dataFile, extractOracleData } from "./intl-oracle-data.ts";
+import { assembleIcuData, dataFile, extractOracleData } from "./intl-oracle-data.ts";
 
 // Keep in sync with Node's tools/icu/current_ver.dep.
 const sourceDigest = "3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0";
@@ -57,21 +57,7 @@ async function buildProvider(destination: string, jobs: number, source: string |
     }
     cpSync(join(scratch, "icu", "LICENSE"), join(result, "LICENSE"));
 
-    const assembly = `
-.section .rodata.icudt78_dat,"a",@progbits
-.balign 16
-.globl icudt78_dat
-.type icudt78_dat,@object
-icudt78_dat:
-.incbin "${dataFile}"
-.size icudt78_dat, .-icudt78_dat
-.section .note.GNU-stack,"",@progbits
-`;
-    execFileSync(process.env.CC ?? "cc", ["-c", "-x", "assembler", "-o", "icudt78.o", "-"], {
-      cwd: library,
-      input: assembly,
-      stdio: ["pipe", "inherit", "inherit"],
-    });
+    assembleIcuData(join(library, dataFile), join(library, "icudt78.o"));
     rmSync(join(library, dataFile));
     renameSync(result, destination);
   } finally {
