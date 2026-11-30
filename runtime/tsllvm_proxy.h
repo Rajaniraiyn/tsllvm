@@ -38,6 +38,11 @@ static tsv proxy_dispatch(tsv proxy, tsproxy_operation operation,
 // the constructor. Keep it mutable here so Clang preserves the load.
 extern bool tsllvm_rt_proxy_enabled;
 
+RT_INLINE bool intrinsic_available(enum intrinsic_id id) {
+  return (id != INTR_Proxy && id != INTR_Proxy_revocable) ||
+         tsllvm_rt_proxy_enabled;
+}
+
 RT_INLINE bool proxy_kind(unsigned kind) {
   return __builtin_expect(
       (kind == TSV_HEAP_PROXY || kind == TSV_HEAP_CALLABLE_PROXY) &&
