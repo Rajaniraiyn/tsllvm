@@ -59,6 +59,7 @@ struct Record {
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
     wrapper: commonjs::Wrapper,
     observes_realm: bool,
+    references_eval: bool,
 }
 
 struct Source {
@@ -533,6 +534,12 @@ impl Graph {
         self.modules
             .iter()
             .any(|module| matches!(module, Module::Source(source) if source.record.observes_realm))
+    }
+
+    pub(crate) fn references_eval(&self) -> bool {
+        self.modules
+            .iter()
+            .any(|module| matches!(module, Module::Source(source) if source.record.references_eval))
     }
 
     pub(crate) fn is_commonjs(&self, id: ModuleId) -> bool {

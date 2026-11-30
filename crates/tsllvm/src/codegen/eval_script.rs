@@ -15,32 +15,62 @@ pub(super) struct EvalEntry {
     inherited_directive: bool,
 }
 
+pub(crate) fn references_eval(program: &Program<'_>, scoping: &Scoping) -> bool {
+    struct References(bool);
+
+    impl<'a> Visit<'a> for References {
+        fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+            self.0 |= member.property.name == "eval";
+            if !self.0 {
+                walk::walk_static_member_expression(self, member);
+            }
+        }
+
+        fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
+            self.0 |= matches!(unwrap(&member.expression),
+                Expression::StringLiteral(key) if key.value == "eval");
+            if !self.0 {
+                walk::walk_computed_member_expression(self, member);
+            }
+        }
+    }
+
+    let mut references = References(scoping.root_unresolved_references().contains_key("eval"));
+    if !references.0 {
+        references.visit_program(program);
+    }
+    references.0
+}
+
 impl Module<'_, '_> {
-    pub(super) fn references_eval(&self, program: &Program<'_>) -> bool {
-        struct References(bool);
+    pub(super) fn is_realm_variable(&self, symbol: SymbolId) -> bool {
+        (self.eval_entry.is_some() || self.exposes_script_bindings())
+            && matches!(
+                self.bindings.get(&symbol),
+                Some(Binding::Global { lexical: false, .. })
+            )
+    }
 
-        impl<'a> Visit<'a> for References {
-            fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
-                self.0 |= member.property.name == "eval";
-                if !self.0 {
-                    walk::walk_static_member_expression(self, member);
-                }
-            }
-
-            fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
-                self.0 |= matches!(unwrap(&member.expression),
-                    Expression::StringLiteral(key) if key.value == "eval");
-                if !self.0 {
-                    walk::walk_computed_member_expression(self, member);
-                }
-            }
-        }
-
-        let mut references = References(self.has_eval);
-        if !references.0 {
-            references.visit_program(program);
-        }
-        references.0
+    fn realm_declarations(&self) -> Vec<(SymbolId, bool)> {
+        let mut declarations: Vec<_> = self
+            .bindings
+            .keys()
+            .copied()
+            .filter(|&symbol| self.is_realm_variable(symbol))
+            .map(|symbol| (symbol, self.closures.declarations.contains_key(&symbol)))
+            .collect();
+        declarations.sort_unstable_by_key(|&(symbol, function)| {
+            let position = if function {
+                self.fns[self.closures.declarations[&symbol]]
+                    .node
+                    .span()
+                    .start as usize
+            } else {
+                symbol.index()
+            };
+            (!function, position)
+        });
+        declarations
     }
 
     pub(super) fn eval_reference(&self, expression: &Expression<'_>, depth: usize) -> bool {
@@ -50,6 +80,13 @@ impl Module<'_, '_> {
         let expression = unwrap(expression);
         match expression {
             Expression::Identifier(id) => {
+                if id.name == "eval"
+                    && self
+                        .symbol(id)
+                        .is_some_and(|symbol| self.is_realm_variable(symbol))
+                {
+                    return true;
+                }
                 if let Some(initializer) = self.symbol(id).and_then(|s| self.initializers.get(&s)) {
                     return self.eval_reference(initializer, depth + 1);
                 }
@@ -68,13 +105,18 @@ impl Module<'_, '_> {
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn resolves_realm_globals(&self) -> bool {
-        self.m.has_eval || self.m.dynamic_scope.is_some()
+        self.m.has_eval
+            || self.m.dynamic_scope.is_some()
+            || self
+                .m
+                .linked
+                .is_some_and(|linked| linked.graph.references_eval())
     }
 
     pub(super) fn eval_global_name(&self, symbol: SymbolId) -> Option<String> {
-        (self.m.eval_entry.is_some()
-            && matches!(self.m.bindings.get(&symbol), Some(Binding::Global { .. })))
-        .then(|| self.m.scoping.symbol_name(symbol).into())
+        self.m
+            .is_realm_variable(symbol)
+            .then(|| self.m.scoping.symbol_name(symbol).into())
     }
 
     pub(super) fn read_eval_global(&mut self, name: &str, allow_missing: bool) -> String {
@@ -99,16 +141,63 @@ impl FnGen<'_, '_, '_> {
         );
     }
 
-    pub(super) fn define_eval_global(&mut self, name: &str, value: &str) {
+    pub(super) fn define_eval_global(&mut self, name: &str, value: Option<&str>) {
         let key = self.string(name.as_bytes());
-        self.native_intrinsic_call(
-            internal_intrinsic("eval_define_global"),
-            &[key, value.to_owned()],
-        );
-        self.flow.connect(
-            self.value_flow(value),
-            Flow::Property(name.as_bytes().into()),
-        );
+        let configurable = self.m.eval_entry.is_some();
+        let flag = self.bounded(format!("dyn.bool {configurable}"), 5);
+        let mut args = vec![key, flag];
+        if let Some(value) = value {
+            args.push(value.to_owned());
+            self.flow.connect(
+                self.value_flow(value),
+                Flow::Property(name.as_bytes().into()),
+            );
+        }
+        self.native_intrinsic_call(internal_intrinsic("eval_define_global"), &args);
+    }
+
+    fn check_global_declaration(&mut self, symbol: SymbolId, kind: u8) {
+        let key = self.string(self.m.scoping.symbol_name(symbol).as_bytes());
+        let kind = self.number(f64::from(kind));
+        self.native_intrinsic_call(internal_intrinsic("eval_check_global"), &[key, kind]);
+    }
+
+    fn check_global_declarations(&mut self, declarations: &[(SymbolId, bool)]) {
+        for &(symbol, _) in declarations.iter().rev().filter(|(_, function)| *function) {
+            self.check_global_declaration(symbol, 1);
+        }
+        for &(symbol, _) in declarations.iter().filter(|(_, function)| !*function) {
+            self.check_global_declaration(symbol, 0);
+        }
+    }
+
+    fn instantiate_global_vars(&mut self, declarations: &[(SymbolId, bool)]) {
+        for &(symbol, function) in declarations {
+            if !function {
+                self.define_eval_global(self.m.scoping.symbol_name(symbol), None);
+            }
+        }
+    }
+
+    pub(super) fn global_script_body(&mut self, statements: &[Statement<'_>]) -> Result<()> {
+        let mut lexicals: Vec<_> = self
+            .m
+            .bindings
+            .iter()
+            .filter_map(|(&symbol, binding)| {
+                matches!(binding, Binding::Global { lexical: true, .. }).then_some(symbol)
+            })
+            .collect();
+        lexicals.sort_unstable();
+        for symbol in lexicals {
+            self.check_global_declaration(symbol, 2);
+        }
+        let declarations = self.m.realm_declarations();
+        self.check_global_declarations(&declarations);
+        self.enter_lexicals(statements);
+        self.hoist_functions(statements);
+        self.instantiate_global_vars(&declarations);
+        self.emit_stmts(statements)
     }
 
     pub(super) fn save_eval_result(&mut self, value: &str) {
@@ -146,11 +235,7 @@ impl FnGen<'_, '_, '_> {
             self.reset_eval_result();
         }
 
-        for &(symbol, function) in &entry.globals {
-            let key = self.string(self.m.scoping.symbol_name(symbol).as_bytes());
-            let function = self.bounded(format!("dyn.bool {function}"), 5);
-            self.native_intrinsic_call(internal_intrinsic("eval_check_global"), &[key, function]);
-        }
+        self.check_global_declarations(&entry.globals);
         if let Some(direct) = &entry.direct {
             for &symbol in &direct.declarations {
                 self.instantiate_eval_binding(symbol);
@@ -158,12 +243,7 @@ impl FnGen<'_, '_, '_> {
         }
         self.enter_lexicals(&program.body);
         self.hoist_functions(&program.body);
-        for &(symbol, function) in &entry.globals {
-            if !function {
-                let key = self.string(self.m.scoping.symbol_name(symbol).as_bytes());
-                self.native_intrinsic_call(internal_intrinsic("eval_define_global"), &[key]);
-            }
-        }
+        self.instantiate_global_vars(&entry.globals);
         self.emit_stmts(&program.body)?;
         if !self.terminated {
             let value = self.load_eval_result().unwrap();
@@ -297,24 +377,14 @@ impl FnGen<'_, '_, '_> {
             span: site,
             ..error
         })?;
-        let mut globals: Vec<_> = module
-            .bindings
-            .iter()
-            .filter_map(|(&sym, binding)| {
-                matches!(binding, Binding::Global { .. })
-                    .then_some((sym, module.closures.declarations.contains_key(&sym)))
-            })
-            .collect();
-        globals.sort_unstable_by_key(|&(sym, function)| (!function, sym.index()));
+        if let Some(direct) = &entry.direct {
+            direct.prepare_module(&mut module);
+        }
+        module.eval_entry = Some(entry);
+        let globals = module.realm_declarations();
         for &(sym, _) in &globals {
             let name = module.scoping.symbol_name(sym);
-            if let Some(binding) = scope.globals.get(name) {
-                if !binding.lexical {
-                    return unsupported(
-                        span,
-                        "eval redeclaration of an existing Script var binding",
-                    );
-                }
+            if scope.globals.contains_key(name) {
                 self.throw_error(
                     "SyntaxError",
                     &format!("Identifier '{name}' has already been declared"),
@@ -322,11 +392,7 @@ impl FnGen<'_, '_, '_> {
                 return Ok(self.undefined());
             }
         }
-        entry.globals = globals;
-        if let Some(direct) = &entry.direct {
-            direct.prepare_module(&mut module);
-        }
-        module.eval_entry = Some(entry);
+        module.eval_entry.as_mut().unwrap().globals = globals;
         module.dynamic_scope = Some(scope);
         module.script_goal = false;
         module.function_base = self.flow.add_functions(module.arities());

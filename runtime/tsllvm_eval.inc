@@ -42,10 +42,21 @@ static tsv eval_check_global(const tsv *args, uint64_t count) {
   tsobject *global = as_object(tsllvm_rt_realm_global());
   tsstr *name = as_str(args[0]);
   uint64_t slot = own_slot(global, name);
+  enum { DECLARE_VAR, DECLARE_FUNCTION, DECLARE_LEXICAL };
+  int kind = (int)to_d(args[1]);
+  if (kind == DECLARE_LEXICAL) {
+    if (slot == MISSING_SLOT || slot_flags(global, slot) & CONFIGURABLE)
+      return TSV_UNDEFINED;
+    tsstr *message = str_concat(str_concat(ascii("Identifier '"), name),
+                                ascii("' has already been declared"));
+    tsllvm_rt_error_constructor(SYNTAX_ERROR);
+    tsllvm_rt_raise(make_error(SYNTAX_ERROR, from_str(message), TSV_UNDEFINED));
+    return TSV_EXCEPTION;
+  }
   if (slot == MISSING_SLOT) {
     if (!global->properties.nonextensible)
       return TSV_UNDEFINED;
-  } else if (args[1] == TSV_FALSE) {
+  } else if (kind == DECLARE_VAR) {
     return TSV_UNDEFINED;
   } else {
     uint8_t flags = slot_flags(global, slot);
@@ -61,11 +72,14 @@ static tsv eval_define_global(const tsv *args, uint64_t count) {
   tsobject *global = as_object(tsllvm_rt_realm_global());
   tsstr *name = as_str(args[0]);
   uint64_t slot = own_slot(global, name);
+  uint8_t attributes = ENUMERABLE | WRITABLE;
+  if (args[1] == TSV_TRUE)
+    attributes |= CONFIGURABLE;
   if (slot == MISSING_SLOT) {
-    define(global, name, count == 2 ? args[1] : TSV_UNDEFINED, DATA_PROPERTY);
-  } else if (count == 2) {
+    define(global, name, count == 3 ? args[2] : TSV_UNDEFINED, attributes);
+  } else if (count == 3) {
     uint8_t flags = slot_flags(global, slot);
-    define(global, name, args[1], flags & CONFIGURABLE ? DATA_PROPERTY : flags);
+    define(global, name, args[2], flags & CONFIGURABLE ? attributes : flags);
   }
   return TSV_UNDEFINED;
 }

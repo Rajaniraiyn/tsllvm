@@ -210,6 +210,7 @@ pub(super) fn collect(
     scan.error?;
     record.requires = scan.requires;
     record.dynamic_imports = scan.dynamic_imports;
+    record.references_eval = codegen::eval_script::references_eval(program, scope);
     record.observes_realm = record
         .dependencies
         .iter()
