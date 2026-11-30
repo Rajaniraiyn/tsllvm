@@ -559,9 +559,15 @@ fn standalone_regexp_archive_is_pruned_without_reachable_regexps() {
         "if (false) new RegExp(process.argv[2]); console.log(42);",
     )
     .unwrap();
+    let literal = test.path("literal-regexp.js");
+    fs::write(
+        &literal,
+        r#"const match = /(?<word>a+)b/.exec("aab"); console.log(match.groups.word.length);"#,
+    )
+    .unwrap();
     let wrapped =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/console/realm-console-link.js");
-    for fixture in [test.input.clone(), wrapped] {
+    for fixture in [test.input.clone(), literal, wrapped] {
         test.input = fixture;
         for opt in ["-O0", "-O2"] {
             let link = checked(test.build(&[opt, "-v", "-o", "dead"]));

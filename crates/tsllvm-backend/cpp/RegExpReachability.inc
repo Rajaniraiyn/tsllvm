@@ -7,14 +7,19 @@ static bool programMayCompileRegExp(mlir::ModuleOp module) {
     if (realms[i] && i != TSLLVM_REALM_console)
       return true;
 
-  // In this closed subset only these named property paths are observable.
-  // The matcher methods can operate on a literal. Constructor and String
-  // protocol lookup, enumeration, unknown keys and open calls keep the
-  // compiler. Invoking a captured function only uses an already exposed value.
+  // Properties that expose a constructor, prototype, or String/RegExp
+  // protocol may reveal the pattern compiler. Unknown keys do the same.
+  // Ordinary named capture and match-result reads stay within the closed set
+  // of values produced in this module.
   auto localKey = [](Value key) {
     auto name = key.getDefiningOp<StringOp>();
-    return name && (name.getValue() == "log" || name.getValue() == "test" ||
-                    name.getValue() == "exec");
+    if (!name)
+      return static_cast<bool>(key.getDefiningOp<NumberOp>());
+    return llvm::StringSwitch<bool>(name.getValue())
+        .Cases("constructor", "prototype", "__proto__", false)
+        .Cases("match", "matchAll", "search", "split", "replace", "replaceAll",
+               false)
+        .Default(true);
   };
   auto result = module.walk([&](Operation *op) {
     if (auto get = dyn_cast<ObjectGetOp>(op))

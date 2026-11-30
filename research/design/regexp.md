@@ -93,8 +93,8 @@ Direct constructors, aliases, computed keys and String protocol fallbacks
 use the same linked compiler entry. The driver supplies a target-matched
 static archive containing the frontend and native emitter. After MLIR
 canonicalization, the reachability pass checks the observable realm roots
-and property paths. A closed program with only literal matchers and a
-restricted set of ordinary property paths can drop runtime compilation.
+and property paths. A closed program with only literal matchers and ordinary property paths
+can drop runtime compilation, including reads of named captures.
 Unknown property keys, exposed constructors, String protocols and open
 calls retain it. In the precompiled runtime build a weak entry allows the
 same program analysis to control archive extraction. In bitcode mode the
