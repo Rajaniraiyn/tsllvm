@@ -439,7 +439,7 @@ static void init_iterator_helpers(void) {
 #define LAZY_METHOD(owner, name, arity, handler, effects)                      \
   do {                                                                         \
     static tsnative_method method = {#name, arity, handler, 0};                \
-    if (active_realm == &primary_realm)                                        \
+    if (current_realm() == &primary_realm)                                     \
       define(as_object(builtin_##owner), ascii(#name), (uintptr_t)&method,     \
              WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);                       \
     else                                                                       \
