@@ -19,7 +19,7 @@ tsv tsllvm_rt_intl_segment_containing_en_us(intl_segment_find_fn find,
     return TSV_UNDEFINED;
   int32_t boundaries[2];
   if (!find(text->units, text->len, (int32_t)n, boundaries))
-    return string_range_error("ICU error");
+    return range_error("ICU error");
 
   uint32_t length = boundaries[1] - boundaries[0];
   tsstr *segment = str_alloc(length);
