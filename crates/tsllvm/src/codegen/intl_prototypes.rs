@@ -194,6 +194,21 @@ impl FnGen<'_, '_, '_> {
             );
         }
         if let Some(mode) = date_mode
+            && let [locale, Argument::ObjectExpression(options), ..] = call.arguments.as_slice()
+            && super::intl::default_en_us(std::slice::from_ref(locale))
+            && !iterators::has_spread(&call.arguments)
+        {
+            let defaults = match mode {
+                0 => intl_date::DateDefaults::All,
+                1 => intl_date::DateDefaults::Date,
+                2 => intl_date::DateDefaults::Time,
+                _ => unreachable!("only Date locale methods assign a defaults mode"),
+            };
+            return self
+                .intl_date_method_with_options(call, &member.object, options, defaults, construct)
+                .map(Some);
+        }
+        if let Some(mode) = date_mode
             && call.arguments.len() <= 1
             && !super::intl::default_en_us(&call.arguments)
             && !iterators::has_spread(&call.arguments)

@@ -106,10 +106,11 @@ def Dyn_IntlDateZoneOp : Dyn_Op<"intl.date_zone"> {
 }
 
 def Dyn_IntlDateEnUSOp : Dyn_Op<"intl.date_en_us"> {
-  let summary = "TimeClip and format a value with an en-US date pattern";
+  let summary = "Format a time value or Date receiver with an en-US date pattern";
   let arguments = (ins Dyn_ValueType:$value, Optional<Dyn_ValueType>:$zone,
                        OptionalAttr<StrAttr>:$skeleton,
-                       OptionalAttr<I32Attr>:$styles, UnitAttr:$utc);
+                       OptionalAttr<I32Attr>:$styles, UnitAttr:$utc,
+                       UnitAttr:$dateReceiver);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value (`zone` $zone^)? attr-dict";
 }
