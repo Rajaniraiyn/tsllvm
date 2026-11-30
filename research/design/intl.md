@@ -462,6 +462,11 @@ native option parser shares NumberFormat's precision and rounding and
 applies scientific, engineering or compact notation before category
 selection. Constructor option reads and numeric input coercion retain
 their order.
+Observed PluralRules objects use private native configuration slots.
+The same ICU precision and notation apply to both endpoints in
+`selectRange`, which reads the locale's CLDR range rule from the formatted
+operands. `resolvedOptions` creates a fresh sorted category array and
+reports the active digit criteria.
 [Node PluralRules](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-plural-rules.cc)
 
 Immediate default en-US RelativeTimeFormat uses the same numeric bundle.

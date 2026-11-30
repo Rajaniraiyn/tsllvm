@@ -8,6 +8,7 @@ impl FnGen<'_, '_, '_> {
         call: &CallExpression<'_>,
         constructor: Span,
         arguments: &[Argument<'_>],
+        range: bool,
     ) -> Result<Option<String>> {
         if iterators::has_spread(arguments) {
             return unsupported(constructor, "Intl.PluralRules constructor spread");
@@ -24,6 +25,12 @@ impl FnGen<'_, '_, '_> {
         self.check_builtin_exception(&locale);
         let mut values = self.call_arguments(&call.arguments)?.into_iter();
         let value = values.next().unwrap_or_else(|| self.undefined());
+        if range {
+            let end = values.next().unwrap_or_else(|| self.undefined());
+            return Ok(Some(self.checked_object_op(format!(
+                "dyn.intl.plural_range {locale}, {skeleton}, {ordinal}, {value}, {end}"
+            ))));
+        }
         Ok(Some(self.checked_object_op(format!(
             "dyn.intl.plural_at_locale {locale}, {skeleton}, {ordinal}, {value}"
         ))))

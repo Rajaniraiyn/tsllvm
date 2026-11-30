@@ -11,6 +11,11 @@ static void set_intl_private_slot(tsv object, const char *name, tsv value) {
               PRIVATE_FIELD, value);
 }
 
+static tsv intl_private_value(tsv object, const char *name) {
+  tsprivate *slot = intl_private_slot(object, name);
+  return slot ? slot->value : TSV_UNDEFINED;
+}
+
 STATIC_STRING_VALUE(intl_fallback_symbol, TSV_HEAP_SYMBOL,
                     SYMBOL_HAS_DESCRIPTION, "IntlLegacyConstructedSymbol")
 
