@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { programs } from "./corpus-manifest.ts";
 import { inShard } from "./test262-suite.ts";
-import { baselineUpdate, test262Passes } from "./update-ratchet.ts";
+import { baselineUpdate, corpusPasses, test262Passes } from "./update-ratchet.ts";
 
 const group = (id: string) => id.split("/")[0]!;
 
@@ -50,4 +51,14 @@ test("Test262 refresh requires all full, fresh, regression-free reports", (t) =>
   assert.throws(() => test262Passes(directory, revision), /invalid or duplicate passing ID/);
   writeReport(misassigned);
   assert.deepEqual(test262Passes(directory, revision), new Set([id]));
+});
+
+test("corpus refresh requires a full comparison against Node for known programs", () => {
+  const passes = ["euclid"];
+  const report = { total: programs.length, totals: { pass: 1 }, passes, oracleIssues: [], regressions: [] };
+  assert.deepEqual(corpusPasses(report), new Set(passes));
+  assert.throws(() => corpusPasses({ ...report, total: 1 }), /incomplete or has Node oracle failures/);
+  assert.throws(() => corpusPasses({ ...report, oracleIssues: ["cli-options"] }), /Node oracle failures/);
+  assert.throws(() => corpusPasses({ ...report, passes: ["unknown-program"] }), /invalid or duplicate passing ID/);
+  assert.throws(() => corpusPasses({ ...report, regressions: ["console-wrapper"] }), /regressed report/);
 });
