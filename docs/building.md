@@ -181,6 +181,18 @@ cross-target object and executable emission in `mise run test`. CI installs
 `libc6-dev-arm64-cross` and `gcc-aarch64-linux-gnu`. The musl test uses
 `TSLLVM_TEST_MUSL_SYSROOT` and `TSLLVM_TEST_MUSL_REGEXP_ARCHIVE`.
 
+## Contributing
+
+Check the open issues before starting a change. Use the
+[pull request template](pull_request_template.md) to describe what changed,
+why, how it was tested, and which design it follows.
+
+Put each fully fixed issue on its own line as `Closes #123` in the PR body.
+For partial work, use `Refs #123` and say what remains. In a stack, put the
+closing keyword on the PR that completes the fix. GitHub interprets closing
+keywords in PR bodies only when the PR targets the default branch. If the
+issue is missing from the PR's Development sidebar, link it there manually.
+
 ## CI selection
 
 `ci-ok` is the required check. The `plan` job compares the tested tree with
