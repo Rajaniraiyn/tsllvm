@@ -7,7 +7,14 @@ void addDebugScopes(mlir::PassManager &pm, mlir::ModuleOp module,
   // source location. Such synthetic instructions do not have a JS line.
   module.walk([&](mlir::Operation *op) {
     auto loc = llvm::dyn_cast<mlir::FileLineColLoc>(op->getLoc());
-    if (loc && loc.getFilename().getValue() == "program.mlir")
+    if (!loc || loc.getFilename().getValue() != "program.mlir")
+      return;
+    // Preparing the debug scopes also enables the LLVM dialect verifier's
+    // call-site location requirement. Keep synthetic calls at line zero.
+    if (llvm::isa<mlir::func::CallOp, mlir::LLVM::CallOp>(op))
+      op->setLoc(
+          mlir::FileLineColLoc::get(context, "<compiler-generated>", 0, 0));
+    else
       op->setLoc(mlir::UnknownLoc::get(context));
   });
 
@@ -42,6 +49,8 @@ void locateSyntheticCalls(mlir::ModuleOp module) {
     if (call.getLoc()->findInstanceOf<mlir::FileLineColLoc>())
       return;
     auto parent = call->getParentOfType<mlir::LLVM::LLVMFuncOp>();
+    if (!parent)
+      return;
     auto loc = parent.getLoc()->findInstanceOf<mlir::FileLineColLoc>();
     auto file = loc ? loc.getFilename().getValue() : "<compiler-generated>";
     call->setLoc(mlir::FileLineColLoc::get(call.getContext(), file, 0, 0));
