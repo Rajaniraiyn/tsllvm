@@ -9,6 +9,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod link_llvm;
 mod runtime_clang;
 
 const LLVM_MAJOR: &str = "23";
@@ -181,13 +182,7 @@ fn main() {
         .compile("tsllvm_console_compiler");
     println!("cargo:rustc-link-lib=m");
 
-    println!("cargo:rustc-link-search=native={libdir}");
-    println!("cargo:rustc-link-lib=dylib=MLIR");
-    for lib in query(&cfg, &["--link-shared", "--libs"]).split_whitespace() {
-        if let Some(name) = lib.strip_prefix("-l") {
-            println!("cargo:rustc-link-lib=dylib={name}");
-        }
-    }
+    link_llvm::link(&cfg, &bindir, Path::new(&libdir), &out);
 
     // --- Runtime bitcode -------------------------------------------------
     let clang = env::var("TSLLVM_CLANG")
@@ -249,6 +244,7 @@ fn main() {
     let target = String::from_utf8(target.stdout).unwrap();
     println!("cargo:rustc-env=TSLLVM_RUNTIME_TARGET={}", target.trim());
 
+    println!("cargo:rerun-if-changed=link_llvm.rs");
     println!("cargo:rerun-if-changed=runtime_clang.rs");
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");

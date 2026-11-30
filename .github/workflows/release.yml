@@ -1,0 +1,52 @@
+name: Release compiler
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'crates/tsllvm-backend/link_llvm.rs'
+      - 'scripts/package-release.ts'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'labeled') || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-llvm
+        if: runner.os == 'Linux'
+      - name: Install LLVM 23 on macOS
+        if: runner.os == 'macOS'
+        env:
+          LLVM_ARCHIVE: LLVM-23.1.4-macOS-ARM64.tar.zst
+        run: |
+          curl --fail --location --retry 3 -o "$LLVM_ARCHIVE" "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.4/$LLVM_ARCHIVE"
+          echo "0f8b0db925ab54a63028d788e85b14abaa25492e9608819728c17f6786948da4  $LLVM_ARCHIVE" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/llvm"
+          tar -xf "$LLVM_ARCHIVE" --strip-components=1 -C "$RUNNER_TEMP/llvm"
+          echo "$RUNNER_TEMP/llvm/bin" >> "$GITHUB_PATH"
+          echo "LLVM_CONFIG=$RUNNER_TEMP/llvm/bin/llvm-config" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: rust node
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the release compiler
+        run: mise run build:release
+      - name: Smoke test and package
+        run: mise run package:release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tsllvm-${{ runner.os }}-${{ runner.arch }}
+          path: out/release/*
+          if-no-files-found: error

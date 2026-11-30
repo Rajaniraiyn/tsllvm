@@ -4,7 +4,7 @@ What all the milestones add up to. This is a target, not the current state: what
 
 ## A compiler driver like `rustc` / `zig build-exe`
 
-One self-contained binary, `tsllvm`, that turns JS/TS into native machine code. Every pipeline stage can be inspected and tuned.
+One release compiler binary, `tsllvm`, turns JS/TS into native machine code with embedded LLVM, MLIR and host runtime bitcode. Linking executables uses a system compiler driver. The Linux RegExp companion is available separately for programs that compile patterns at runtime.
 
 ```sh
 tsllvm build src/main.ts -o app                       # (now) native executable, -O2
@@ -242,8 +242,8 @@ Exporting goes the other way. In a `staticlib`/`cdylib`, exported functions with
 
 ## Building tsllvm itself
 
-- The front end and driver are Rust, so the release profile uses `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, and optionally PGO/BOLT on the compiler binary.
-- The backend is C++ against LLVM/MLIR 23, statically linked into the release binary so `tsllvm` is a single file.
+- Cargo builds the Rust driver with ThinLTO in the release profile.
+- The C++ backend statically links LLVM/MLIR 23 in release builds. Development builds use shared LLVM/MLIR libraries.
 - The runtime ships inside the binary as bitcode **(now)**.
 - Which language goes where is decided by what each part needs from LLVM (`docs/building.md`, "Which language for what").
 
