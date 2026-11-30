@@ -90,3 +90,24 @@ struct IntlDateMethodOptionsLowering : RtPattern<dyn::IntlDateMethodOptionsOp> {
     return success();
   }
 };
+
+struct IntlDateRangeLowering : RtPattern<dyn::IntlDateRangeOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDateRangeOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    auto format = rt.declare(rw, "tsllvm_icu_date_range", rt.i32(),
+                             {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
+                              rw.getF64Type(), rw.getF64Type(), rt.i32(),
+                              rt.ptr(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, loc, format);
+    Value parts = rt.constI32(rw, loc, op.getParts());
+    rw.replaceOp(op,
+                 rt.call(rw, loc, "tsllvm_rt_intl_date_range", rt.i64(),
+                         {provider, adaptor.getLocale(), adaptor.getFields(),
+                          adaptor.getZone(), adaptor.getFlags(),
+                          adaptor.getStart(), adaptor.getEnd(), parts}));
+    return success();
+  }
+};

@@ -1,21 +1,6 @@
 // Included after the shared NumberFormat number and parts conversion.
 #include "tsllvm_icu_number_range.h"
 
-static int32_t copy_number_range(void *out, const char *type,
-                                 const uint16_t *units, int32_t length,
-                                 const char *source) {
-  (void)type;
-  (void)source;
-  if ((uint32_t)length > TSLLVM_MAX_STRING_LENGTH) {
-    range_error("Invalid string length");
-    return 0;
-  }
-  tsstr *text = str_alloc((uint32_t)length);
-  memcpy(text->units, units, (size_t)length * sizeof *units);
-  *(tsv *)out = from_str(text);
-  return 1;
-}
-
 static tsv intl_number_range_error(const char *endpoint, tsv value,
                                    int error_kind) {
   tsstr *description = intl_value_description(value);
@@ -56,7 +41,7 @@ tsv tsllvm_rt_intl_number_range(tsllvm_icu_number_range_fn format, tsv locale,
       tsllvm_icu_range_endpoint x = {a.number, a.decimal, a.decimal_length};
       tsllvm_icu_range_endpoint y = {b.number, b.decimal, b.decimal_length};
       if (format(effective, visible, options, &x, &y, parts,
-                 parts ? intl_append_utf16_part : copy_number_range, &out))
+                 parts ? intl_append_utf16_part : intl_copy_utf16_result, &out))
         result = out;
     }
     free(effective);

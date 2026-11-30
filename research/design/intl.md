@@ -388,6 +388,11 @@ DateTimeFormat parts use the same native formatter and ICU field iterator.
 The runtime keeps literal gaps, applies Node's space handling and writes
 UTF-16 fields including fractional seconds, related years and year names.
 Only calls that produce parts retain the Date parts adapter.
+Date ranges derive their interval skeleton from the scalar formatter's
+resolved pattern. Both endpoints use proleptic clones of the same
+calendar, zone and hour cycle. ICU interval spans label start, end and
+shared parts. If ICU finds no range at the selected precision, the
+scalar formatter supplies the text and shared parts.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,

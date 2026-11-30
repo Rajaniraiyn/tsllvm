@@ -22,3 +22,12 @@ def Dyn_IntlDateMethodOptionsOp : Dyn_Op<"intl.date_method_options"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$receiver `,` $locales `,` $options `,` $mode attr-dict";
 }
+
+def Dyn_IntlDateRangeOp : Dyn_Op<"intl.date_range"> {
+  let summary = "Format two instants with resolved DateTimeFormat options";
+  let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$fields,
+                       Dyn_ValueType:$zone, Dyn_ValueType:$flags,
+                       Dyn_ValueType:$start, Dyn_ValueType:$end, UnitAttr:$parts);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$locale `,` $fields `,` $zone `,` $flags `,` $start `,` $end attr-dict";
+}
