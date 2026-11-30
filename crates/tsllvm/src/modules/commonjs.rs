@@ -9,7 +9,7 @@ pub(crate) const WRAPPER_NAMES: &[&str] =
     &["require", "module", "exports", "__filename", "__dirname"];
 
 pub(super) struct Require {
-    pub targets: Vec<(String, Option<ModuleId>)>,
+    pub targets: Vec<(String, RequireResolution<ModuleId>)>,
     pub direct: bool,
 }
 
@@ -25,7 +25,7 @@ impl Graph {
                 .values()
                 .flat_map(|request| &request.targets)
                 .any(|(name, target)| {
-                    target.is_some_and(|target| {
+                    target.target().copied().is_some_and(|target| {
                         if self.is_commonjs(target) {
                             self.commonjs_loader_observable()
                                 || self.reaches(target, importer, &mut HashSet::new())

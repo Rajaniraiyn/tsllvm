@@ -23,7 +23,7 @@ impl Graph {
                 .requires
                 .values()
                 .flat_map(|request| &request.targets)
-                .filter_map(|(_, target)| *target)
+                .filter_map(|(_, target)| target.target().copied())
                 .any(|target| !self.builtin(target) && self.reaches_top_level_await(target))
         })
     }
@@ -39,7 +39,7 @@ impl Graph {
                 Module::Builtin(_) => None,
             })
             .flat_map(|requires| requires.values().flat_map(|request| &request.targets))
-            .filter_map(|(_, target)| *target)
+            .filter_map(|(_, target)| target.target().copied())
             .filter(|&target| !self.builtin(target) && !self.is_commonjs(target))
             .collect()
     }
@@ -53,17 +53,16 @@ impl Graph {
         id: ModuleId,
         specifier: &str,
         span: Span,
-    ) -> Result<Option<String>, Vec<String>> {
-        if specifier.is_empty() {
-            return Ok(None);
-        }
-        match self
-            .resolution
-            .resolve(&self.source(id).file, specifier, Mode::Require)
-        {
-            Ok(Target::Builtin(_)) => Ok(Some(specifier.to_owned())),
-            Ok(Target::File(file)) => Ok(Some(file.path.to_string_lossy().into_owned())),
-            Err(error) if error.starts_with("MODULE_NOT_FOUND:") => Ok(None),
+    ) -> Result<RequireResolution<String>, Vec<String>> {
+        match self.resolution.require(&self.source(id).file, specifier) {
+            Ok(RequireResolution::Found(target)) => Ok(RequireResolution::Found(match target {
+                Target::Builtin(_) => specifier.to_owned(),
+                Target::File(file) => file.path.to_string_lossy().into_owned(),
+            })),
+            Ok(RequireResolution::Missing) => Ok(RequireResolution::Missing),
+            Ok(RequireResolution::PathNotExported(message)) => {
+                Ok(RequireResolution::PathNotExported(message))
+            }
             Err(error) => {
                 Err(self.error(id, span, &format!("cannot resolve {specifier:?}: {error}")))
             }
@@ -73,12 +72,12 @@ impl Graph {
     pub(crate) fn require_resolutions(
         &self,
         id: ModuleId,
-    ) -> impl Iterator<Item = (&str, Option<&str>)> {
+    ) -> impl Iterator<Item = (&str, &RequireResolution<String>)> {
         self.source(id)
             .record
             .require_resolutions
             .iter()
-            .map(|(name, path)| (name.as_str(), path.as_deref()))
+            .map(|(name, path)| (name.as_str(), path))
     }
 
     pub(super) fn find_mixed_require_targets(&self) -> HashSet<ModuleId> {
@@ -93,7 +92,7 @@ impl Graph {
                 .values()
                 .flat_map(|request| &request.targets)
             {
-                if let Some(target) = target
+                if let Some(target) = target.target()
                     && !self.is_commonjs(*target)
                     && self.reaches(*target, id, &mut HashSet::new())
                 {

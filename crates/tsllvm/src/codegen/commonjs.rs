@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::modules;
+use crate::modules::RequireResolution;
 
 pub(super) const PARAMS: &[&str] = &["require", "module", "exports", "__filename", "__dirname"];
 
@@ -298,11 +299,21 @@ impl Module<'_, '_> {
             require.term(format!("cf.cond_br {same}, {known}, {next}"));
             require.start(&known);
             let value = match target {
-                Some(target) if linked.graph.builtin(target) && !specifier.starts_with("node:") => {
-                    require.require_bare_builtin(target, span)?
+                RequireResolution::Found(target)
+                    if linked.graph.builtin(*target) && !specifier.starts_with("node:") =>
+                {
+                    require.require_bare_builtin(*target, span)?
                 }
-                Some(target) => require.require_value(target, span, true, Some("%parent"))?,
-                None => require.op("dyn.cjs.missing %parent, %specifier".into()),
+                RequireResolution::Found(target) => {
+                    require.require_value(*target, span, true, Some("%parent"))?
+                }
+                RequireResolution::Missing => {
+                    require.op("dyn.cjs.missing %parent, %specifier".into())
+                }
+                RequireResolution::PathNotExported(message) => {
+                    let message = require.string(message.as_bytes());
+                    require.op(format!("dyn.cjs.path_not_exported {message}"))
+                }
             };
             require.flow.connect(
                 require.value_flow(&value),
