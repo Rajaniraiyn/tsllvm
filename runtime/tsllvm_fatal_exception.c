@@ -3,9 +3,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site) {
   pending_exception = value;
 }
 
-uint64_t tsllvm_rt_exception_site(void) {
-  return (uintptr_t)pending_throw_site;
-}
+uint64_t tsllvm_rt_exception_site(void) { return (uintptr_t)exception_site(); }
 
 void tsllvm_rt_resume_raise(tsv value, uint64_t site) {
   tsllvm_rt_raise_at(value, (const uint8_t *)(uintptr_t)site);
@@ -44,7 +42,7 @@ static RT_NORETURN RT_COLD void report_primitive(tsv value, const char *excerpt,
 }
 
 RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
-  const uint8_t *site = pending_throw_site;
+  const uint8_t *site = exception_site();
   tsv value = tsllvm_rt_take_exception();
   if (site && !is_object(value)) {
     // Excerpt length is little-endian, followed by raw UTF-8 bytes.

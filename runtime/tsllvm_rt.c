@@ -163,7 +163,12 @@ RT_INLINE tsv from_bool(bool b) { return b ? TSV_TRUE : TSV_FALSE; }
 // The return token selects exceptional control flow. Only that path
 // accesses the payload, which may itself be any JavaScript value.
 static _Thread_local tsv pending_exception = TSV_HOLE;
+// Borrowed from read-only program data. The value's hole state invalidates it.
 static _Thread_local const uint8_t *pending_throw_site;
+
+static inline const uint8_t *exception_site(void) {
+  return pending_exception == TSV_HOLE ? NULL : pending_throw_site;
+}
 
 RT_COLD void tsllvm_rt_raise(tsv value) {
   pending_throw_site = NULL;
@@ -176,7 +181,6 @@ tsv tsllvm_rt_console_status(void) {
 
 tsv tsllvm_rt_take_exception(void) {
   tsv value = pending_exception;
-  pending_throw_site = NULL;
   pending_exception = TSV_HOLE;
   return value;
 }

@@ -261,7 +261,7 @@ static void dispatch_uncaught(tsv error, const uint8_t *site,
 }
 
 static void host_uncaught(tsuncaught_kind kind) {
-  const uint8_t *site = pending_throw_site;
+  const uint8_t *site = exception_site();
   tsv error = tsllvm_rt_take_exception();
   dispatch_uncaught(error, site, kind);
 }
