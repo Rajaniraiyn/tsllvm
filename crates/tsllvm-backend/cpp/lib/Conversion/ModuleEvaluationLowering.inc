@@ -2,7 +2,7 @@ template <typename Op> struct ModuleEvaluationLowering : RtPattern<Op> {
   using RtPattern<Op>::RtPattern;
   using typename RtPattern<Op>::OpAdaptor;
 
-  LogicalResult matchAndRewrite(Op op, OpAdaptor,
+  LogicalResult matchAndRewrite(Op op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Runtime &rt = this->rt;
     Location loc = op.getLoc();
