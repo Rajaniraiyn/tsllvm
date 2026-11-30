@@ -43,9 +43,16 @@ export function compare(want: Outcome, got: Outcome): Verdict {
     : { category: "pass" };
 }
 
-type CaseResult = Verdict & Pick<Program, "id" | "group" | "source" | "hints"> & {
+type NativeResult = Verdict & {
   binaryBytes?: number;
+  compileMs?: number;
+  runMs?: number;
   outputs?: { node: ReturnType<typeof display>; native: ReturnType<typeof display> };
+};
+type HintMode = "off" | "ast" | "on";
+type HintResult = NativeResult & { mode: HintMode };
+type CaseResult = NativeResult & Pick<Program, "id" | "group" | "source" | "hints"> & {
+  hintComparisons?: HintResult[];
 };
 function display(outcome: Outcome) {
   return { code: outcome.code, stdout: outcome.stdout.toString(), stderr: outcome.stderr.toString() };
@@ -83,22 +90,43 @@ async function execute(c: Program, cwd: string, compiler: string): Promise<CaseR
   const want = await run([process.execPath, entry, ...args], options);
   const oracleIssue = classify(want, "node");
   if (oracleIssue) return { ...identity, ...oracleIssue };
-  const executable = join(cwd, ".tsllvm-program");
-  const built = await run([compiler, "build", entry, "-o", executable], {
-    ...options,
-    env: { ...options.env, TSLLVM_HINTS: c.hints ?? options.env.TSLLVM_HINTS },
-    timeoutMs: 20_000,
-  });
-  const compileIssue = classify(built, "compile");
-  if (compileIssue) return { ...identity, ...compileIssue };
-  const got = await run([executable, ...args], options);
-  const verdict = classify(got, "native") ?? compare(want, got);
-  return {
-    ...identity,
-    ...verdict,
-    binaryBytes: (await stat(executable)).size,
-    outputs: verdict.category === "fail" ? { node: display(want), native: display(got) } : undefined,
-  };
+  async function native(mode?: HintMode): Promise<NativeResult> {
+    const executable = join(cwd, `.tsllvm-program${mode ? `-${mode}` : ""}`);
+    const compileStart = performance.now();
+    const built = await run([compiler, "build", entry, "-o", executable], {
+      ...options,
+      env: { ...options.env, TSLLVM_HINTS: mode ?? options.env.TSLLVM_HINTS },
+      timeoutMs: 20_000,
+    });
+    const compileMs = performance.now() - compileStart;
+    const compileIssue = classify(built, "compile");
+    if (compileIssue) return { ...compileIssue, compileMs };
+    const runStart = performance.now();
+    const got = await run([executable, ...args], options);
+    const runMs = performance.now() - runStart;
+    const verdict = classify(got, "native") ?? compare(want, got);
+    return {
+      ...verdict,
+      compileMs,
+      runMs,
+      binaryBytes: (await stat(executable)).size,
+      outputs: verdict.category === "fail" ? { node: display(want), native: display(got) } : undefined,
+    };
+  }
+
+  if (!c.hints) return { ...identity, ...await native() };
+  const hintComparisons: HintResult[] = [];
+  for (const mode of ["off", "ast", c.hints] as const) {
+    hintComparisons.push({ mode, ...await native(mode) });
+  }
+  const failure = hintComparisons.find(({ category }) => category !== "pass");
+  const selected = failure ?? hintComparisons.at(-1)!;
+  const { mode, ...result } = selected;
+  if (failure) {
+    const reason = result.detail ?? result.construct;
+    result.detail = reason ? `hints=${mode}: ${reason}` : `hints=${mode}`;
+  }
+  return { ...identity, ...result, hintComparisons };
 }
 
 function totals(results: CaseResult[]) {
@@ -126,6 +154,8 @@ export function summarize(results: CaseResult[], baseline: Set<string>) {
 function markdown(report: ReturnType<typeof summarize>, elapsed: string) {
   const row = (label: string, counts: ReturnType<typeof totals>) =>
     `| ${label} | ${categories.map((category) => counts[category]).join(" | ")} |`;
+  const hinted = report.results.filter(({ hintComparisons }) => hintComparisons?.length);
+  const ms = (value?: number) => value?.toFixed(2) ?? "";
   const cell = (value: string) => value.replaceAll("|", "\\|").replaceAll("\n", " ");
   return [
     "# Real-world compatibility corpus",
@@ -151,6 +181,19 @@ function markdown(report: ReturnType<typeof summarize>, elapsed: string) {
     ...report.results.map(({ id, category, phase, detail, construct }) =>
       `| ${id} | ${category} | ${phase ?? ""} | ${cell((detail ?? construct ?? "").slice(0, 300))} |`),
     "",
+    ...(hinted.length ? [
+      "## TypeScript hint modes",
+      "",
+      "Each mode is checked against Node. Timings are single measurements including startup.",
+      "",
+      "| Program | Hints | Result | Compile (ms) | Run (ms) | Executable bytes |",
+      "| --- | --- | --- | ---: | ---: | ---: |",
+      ...hinted.flatMap(({ id, hintComparisons }) => hintComparisons!.map(
+        ({ mode, category, compileMs, runMs, binaryBytes }) =>
+          `| ${id} | ${mode} | ${category} | ${ms(compileMs)} | ${ms(runMs)} | ${binaryBytes ?? ""} |`,
+      )),
+      "",
+    ] : []),
   ].join("\n");
 }
 
