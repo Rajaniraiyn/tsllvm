@@ -64,7 +64,7 @@ static RT_COLD void finish_binary_prototypes(void) {
     define(as_object(binary_array_prototypes[i]), size, bytes, 0);
   }
   // The secondary realm owns the native descriptor for the shared method.
-  if (active_realm != &primary_realm)
+  if (current_realm() != &primary_realm)
     tsllvm_rt_array_constructor();
   define(as_object(typed_array_proto), key_tostring(),
          (uintptr_t)&realm_array_intrinsics()[ARRAY_INTR_toString].method,
