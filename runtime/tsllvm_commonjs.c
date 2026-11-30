@@ -20,6 +20,15 @@ static void cjs_set_slot(tsv receiver, tsstr *key, tsv value) {
                 PRIVATE_FIELD, value);
 }
 
+static tsv cjs_take_slot(tsv receiver, tsstr *key) {
+  tsprivate *slot = cjs_slot(receiver, key);
+  if (!slot)
+    return TSV_UNDEFINED;
+  tsv value = slot->value;
+  slot->value = TSV_UNDEFINED;
+  return value;
+}
+
 static tsv cjs_parent(tsv receiver) {
   return cjs_get_slot(receiver, ascii("CommonJS first parent"));
 }
@@ -43,12 +52,16 @@ tsv tsllvm_rt_cjs_save_exports(tsv receiver, tsv exports) {
 }
 
 tsv tsllvm_rt_cjs_take_exports(tsv receiver) {
-  tsprivate *slot = cjs_slot(receiver, ascii("CommonJS evaluated exports"));
-  if (!slot)
-    return TSV_UNDEFINED;
-  tsv exports = slot->value;
-  slot->value = TSV_UNDEFINED;
-  return exports;
+  return cjs_take_slot(receiver, ascii("CommonJS evaluated exports"));
+}
+
+tsv tsllvm_rt_cjs_stage_wrapper(tsv receiver, tsv wrapper) {
+  cjs_set_slot(receiver, ascii("CommonJS linked wrapper"), wrapper);
+  return TSV_UNDEFINED;
+}
+
+tsv tsllvm_rt_cjs_take_wrapper(tsv receiver) {
+  return cjs_take_slot(receiver, ascii("CommonJS linked wrapper"));
 }
 
 static tsv cjs_get_parent(tsv self, tsv receiver, const tsv *args, uint64_t n,

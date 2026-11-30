@@ -72,21 +72,32 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
     if graph.is_commonjs(id) {
         return;
     }
+    let prelink = !graph.commonjs_links(id).is_empty();
+    let _ = writeln!(out, "func.func @mod{id}.load() -> !dyn.value {{");
+    if prelink {
+        commonjs_prelink::emit_gate(out, id, "^link_error", "^linked");
+    }
     let _ = writeln!(
         out,
-        "func.func @mod{id}.load() -> !dyn.value {{
-    %result = dyn.module.require {id}, {}
-    return %result : !dyn.value
-}}",
+        "    %result = dyn.module.require {id}, {}\n    return %result : !dyn.value",
         graph.reaches_top_level_await(id)
     );
+    if prelink {
+        out.push_str("  ^link_error:\n    return %linkedCjs : !dyn.value\n");
+    }
+    out.push_str("}\n");
+    let _ = writeln!(out, "func.func @mod{id}.evaluate() -> !dyn.value {{");
+    if prelink {
+        commonjs_prelink::emit_gate(out, id, "^link_error", "^linked");
+    }
     let _ = writeln!(
         out,
-        "func.func @mod{id}.evaluate() -> !dyn.value {{
-    %result = dyn.module.evaluate {id}
-    return %result : !dyn.value
-}}"
+        "    %result = dyn.module.evaluate {id}\n    return %result : !dyn.value"
     );
+    if prelink {
+        out.push_str("  ^link_error:\n    %error = dyn.take_exception\n    %rejected = dyn.async.rejected %error\n    return %rejected : !dyn.value\n");
+    }
+    out.push_str("}\n");
 }
 
 impl FnGen<'_, '_, '_> {

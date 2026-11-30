@@ -745,20 +745,7 @@ impl Graph {
                         names.push(name.clone());
                     }
                 }
-                pending.extend(
-                    record
-                        .commonjs_exports
-                        .reexports
-                        .iter()
-                        .rev()
-                        .filter_map(|span| {
-                            let request = record.requires.get(&(span.start, span.end))?;
-                            let [(_, target)] = request.targets.as_slice() else {
-                                return None;
-                            };
-                            target.target().copied()
-                        }),
-                );
+                pending.extend(self.commonjs_reexports(id).rev());
             }
             names
         })
