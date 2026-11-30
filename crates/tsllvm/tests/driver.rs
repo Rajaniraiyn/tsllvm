@@ -556,7 +556,7 @@ fn standalone_regexp_archive_is_pruned_without_reachable_regexps() {
     test.input = test.path("dead-regexp.js");
     fs::write(
         &test.input,
-        "if (false) new RegExp(process.argv[2]); console.log(42);",
+        "let pattern = 'a'; if (false) new RegExp(pattern); console.log(42);",
     )
     .unwrap();
     let literal = test.path("literal-regexp.js");
@@ -592,11 +592,17 @@ fn cross_compiles_and_runs_a_static_aarch64_regexp() {
     let mut test = Test::new();
     test.input = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/e2e/regexp/regexp-shared-matcher.js");
+    let mut command = test.command();
+    command
+        .env("TSLLVM_REGEXP_ARCHIVE", archive)
+        .arg("build")
+        .arg(&test.input);
+    if root == "/usr/aarch64-linux-gnu" {
+        // Ubuntu's cross glibc link scripts name libraries under /usr.
+        command.arg("--link-arg=--sysroot=/");
+    }
     checked(
-        test.command()
-            .env("TSLLVM_REGEXP_ARCHIVE", archive)
-            .arg("build")
-            .arg(&test.input)
+        command
             .args([
                 "--target=aarch64-linux-gnu",
                 "--sysroot",

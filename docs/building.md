@@ -39,13 +39,17 @@ rustup target add aarch64-unknown-linux-gnu
 mise run build:regexp:aarch64
 TSLLVM_REGEXP_ARCHIVE="$PWD/target/aarch64-unknown-linux-gnu/ci/libtsllvm_regexp.a" \
   tsllvm build pattern.js --target=aarch64-linux-gnu --sysroot=/usr/aarch64-linux-gnu \
-  --linker=aarch64-linux-gnu-gcc --static -o pattern
+  --linker=aarch64-linux-gnu-gcc --link-arg=--sysroot=/ --static -o pattern
 ```
 
+The Ubuntu cross glibc linker scripts use absolute paths under
+`/usr/aarch64-linux-gnu`. The linker-only sysroot flag lets the installed
+cross linker resolve those paths while Clang still uses the target headers.
+
 For x86-64 musl, install the Rust `x86_64-unknown-linux-musl` target, run
-`mise run build:regexp:musl` and use a musl C toolchain and sysroot. Pass `-C target-feature=-crt-static` after `--` to
-`cargo rustc -p tsllvm-regexp --features native --crate-type staticlib --target …`
-when packaging a musl archive so the system linker supplies the target libc.
+`mise run build:regexp:musl` and use a musl C toolchain and sysroot. The task
+bundles Rust's target-provided libunwind. The system linker supplies the musl
+C runtime.
 For `--kind=obj`, supply the archive when linking an object that references
 runtime RegExp compilation. Other platforms retain AOT matcher support.
 
