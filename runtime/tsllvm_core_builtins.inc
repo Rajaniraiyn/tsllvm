@@ -262,12 +262,13 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #include "tsllvm_dynamic_code.inc"
 
 static tsv builtin_constructor(tscode call, tscode construct, const char *name,
-                               uint64_t arity, tsv prototype) {
+                               uint64_t arity, tsv prototype,
+                               unsigned constructor_attrs) {
   tsv fn = native(call, name, arity);
   as_function(fn)->construct = construct;
   init_function(fn);
   define(as_object(fn), key_prototype(), prototype, 0);
-  define(as_object(prototype), key_constructor(), fn, WRITABLE | CONFIGURABLE);
+  define(as_object(prototype), key_constructor(), fn, constructor_attrs);
   return fn;
 }
 
@@ -333,7 +334,8 @@ static void init_core_intrinsics(void) {
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   builtin_##name = builtin_constructor(handler, construct_handler, #name,      \
-                                       arity, builtin_##name##Prototype);
+                                       arity, builtin_##name##Prototype,      \
+                                       WRITABLE | CONFIGURABLE);
 #define METHOD(owner, name, arity, handler, effects)                           \
   define(as_object(builtin_##owner), ascii(#name),                             \
          native(handler, #name, arity), WRITABLE | CONFIGURABLE);

@@ -15,7 +15,8 @@ typedef struct {
 } tsasync_generator;
 
 static tsv async_generator_prototype, async_generator_function_prototype,
-    async_iterator_prototype;
+    async_iterator_prototype, async_generator_function_constructor;
+static tsv make_async_generator_function_constructor(tsv prototype);
 
 static tsasync_generator *generator_from_frame(tsresume_frame *frame) {
   return (tsasync_generator *)((char *)frame -
@@ -171,6 +172,9 @@ static void init_async_generator(void) {
   define(as_object(async_generator_function_prototype),
          well_known_toStringTag(), from_str(ascii("AsyncGeneratorFunction")),
          CONFIGURABLE);
+  async_generator_function_constructor =
+      make_async_generator_function_constructor(
+          async_generator_function_prototype);
   define(as_object(async_generator_prototype), key_constructor(),
          async_generator_function_prototype, CONFIGURABLE);
   define(as_object(async_generator_prototype), well_known_toStringTag(),

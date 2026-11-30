@@ -1,8 +1,10 @@
 //! Ahead-of-time compilation of source passed to CreateDynamicFunction.
 use oxc_allocator::Allocator;
+use oxc_ast_visit::{Visit, walk};
 use oxc_span::SourceType;
 
 use super::*;
+use crate::intrinsic_registry::{global_constructor, internal_intrinsic};
 
 #[derive(Clone)]
 pub(super) struct ScriptGlobal {
@@ -18,11 +20,131 @@ pub(super) struct DynamicScope {
 
 impl Module<'_, '_> {
     pub(super) fn exposes_script_bindings(&self) -> bool {
-        self.script_goal
-            && self
-                .scoping
-                .root_unresolved_references()
-                .contains_key("Function")
+        self.script_goal && self.has_dynamic_constructor
+    }
+
+    // Dynamic Function bodies can observe Script declarations that would
+    // otherwise only need direct entries, and can call host async APIs.
+    pub(super) fn detects_dynamic_constructor(&self, program: &Program<'_>) -> bool {
+        struct Calls<'m, 'a, 's> {
+            module: &'m Module<'a, 's>,
+            found: bool,
+        }
+
+        impl<'a> Visit<'a> for Calls<'_, '_, '_> {
+            fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+                if self
+                    .module
+                    .dynamic_constructor_kind(&call.callee, 0)
+                    .is_some()
+                {
+                    self.found = true;
+                } else {
+                    walk::walk_call_expression(self, call);
+                }
+            }
+
+            fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
+                if self
+                    .module
+                    .dynamic_constructor_kind(&new.callee, 0)
+                    .is_some()
+                {
+                    self.found = true;
+                } else {
+                    walk::walk_new_expression(self, new);
+                }
+            }
+        }
+
+        let mut calls = Calls {
+            module: self,
+            found: false,
+        };
+        calls.visit_program(program);
+        calls.found
+    }
+
+    fn unbound_name<'id>(&self, expression: &'id Expression<'_>) -> Option<&'id str> {
+        match unwrap(expression) {
+            Expression::Identifier(id)
+                if self.symbol(id).is_none()
+                    && self
+                        .dynamic_scope
+                        .as_ref()
+                        .is_none_or(|scope| !scope.globals.contains_key(id.name.as_str())) =>
+            {
+                Some(id.name.as_str())
+            }
+            _ => None,
+        }
+    }
+
+    // Provenance selects the grammar to compile. The captured callee identity
+    // still decides whether to execute the compiled closure or dispatch normally.
+    fn dynamic_constructor_kind(
+        &self,
+        callee: &Expression<'_>,
+        depth: usize,
+    ) -> Option<FunctionKind> {
+        if depth >= 64 {
+            return None;
+        }
+        if let Expression::Identifier(id) = unwrap(callee) {
+            if let Some(symbol) = self.symbol(id) {
+                let initializer = self.initializers.get(&symbol)?;
+                return self.dynamic_constructor_kind(initializer, depth + 1);
+            }
+            return (self.unbound_name(callee) == Some("Function"))
+                .then_some(FunctionKind::Ordinary);
+        }
+        let (base, property) = member_key(callee)?;
+        if property == "Function"
+            && matches!(self.unbound_name(base), Some("globalThis" | "global"))
+        {
+            return Some(FunctionKind::Ordinary);
+        }
+        if property != "constructor" {
+            return None;
+        }
+        if let Some((owner, "prototype")) = member_key(base)
+            && self.unbound_name(owner) == Some("Function")
+        {
+            return Some(FunctionKind::Ordinary);
+        }
+        if let Expression::CallExpression(call) = unwrap(base)
+            && !call.optional
+            && let Some((owner, "getPrototypeOf")) = member_key(&call.callee)
+            && self.unbound_name(owner) == Some("Object")
+            && let [argument] = call.arguments.as_slice()
+            && let Some(function) = argument.as_expression()
+        {
+            return self.function_kind(function, depth + 1);
+        }
+        self.function_kind(base, depth + 1)
+    }
+
+    fn function_kind(&self, expression: &Expression<'_>, depth: usize) -> Option<FunctionKind> {
+        if depth >= 64 {
+            return None;
+        }
+        let node = match unwrap(expression) {
+            Expression::FunctionExpression(f) => FunctionNode::Ordinary(f),
+            Expression::ArrowFunctionExpression(f) => FunctionNode::Arrow(f),
+            Expression::Identifier(id) => {
+                let symbol = self.symbol(id)?;
+                if let Some(initializer) = self.initializers.get(&symbol) {
+                    return self.function_kind(initializer, depth + 1);
+                }
+                self.fns[*self.closures.declarations.get(&symbol)?].node
+            }
+            _ => return None,
+        };
+        match node {
+            FunctionNode::Ordinary(f) => Some(FunctionKind::from_flags(f.generator, f.r#async)),
+            FunctionNode::Arrow(f) => Some(FunctionKind::from_flags(false, f.r#async)),
+            _ => None,
+        }
     }
 
     fn dynamic_scope(&self) -> DynamicScope {
@@ -53,11 +175,65 @@ impl Module<'_, '_> {
     }
 }
 
-const HEAD: &str = "(function(";
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FunctionKind {
+    Ordinary,
+    Generator,
+    Async,
+    AsyncGenerator,
+}
+
+impl FunctionKind {
+    fn from_flags(generator: bool, asynchronous: bool) -> Self {
+        match (generator, asynchronous) {
+            (false, false) => Self::Ordinary,
+            (true, false) => Self::Generator,
+            (false, true) => Self::Async,
+            (true, true) => Self::AsyncGenerator,
+        }
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Ordinary => "function",
+            Self::Generator => "function*",
+            Self::Async => "async function",
+            Self::AsyncGenerator => "async function*",
+        }
+    }
+
+    fn original(self, g: &mut FnGen<'_, '_, '_>) -> String {
+        let intrinsic = match self {
+            Self::Ordinary => {
+                let id = global_constructor("Function").unwrap().id;
+                return g.op(format!("dyn.intrinsic.value {id}"));
+            }
+            Self::Generator => "generator_function_constructor",
+            Self::Async => "async_function_constructor",
+            Self::AsyncGenerator => "async_generator_function_constructor",
+        };
+        g.native_intrinsic_call(internal_intrinsic(intrinsic), &[])
+    }
+}
+
+fn member_key<'a>(expression: &'a Expression<'_>) -> Option<(&'a Expression<'a>, &'a str)> {
+    match unwrap(expression) {
+        Expression::StaticMemberExpression(member) if !member.optional => {
+            Some((&member.object, member.property.name.as_str()))
+        }
+        Expression::ComputedMemberExpression(member) if !member.optional => {
+            let Expression::StringLiteral(key) = unwrap(&member.expression) else {
+                return None;
+            };
+            Some((&member.object, key.value.as_str()?))
+        }
+        _ => None,
+    }
+}
 const BODY: &str = "\n) {\n";
 
-fn function_source(params: &str, body: &str) -> String {
-    format!("{HEAD}{params}{BODY}{body}\n}})")
+fn function_source(head: &str, params: &str, body: &str) -> String {
+    format!("{head}{params}{BODY}{body}\n}})")
 }
 
 fn function_expression<'p, 'a>(program: &'p Program<'a>) -> Option<&'p Function<'a>> {
@@ -70,10 +246,10 @@ fn function_expression<'p, 'a>(program: &'p Program<'a>) -> Option<&'p Function<
     }
 }
 
-fn parts_are_delimited(program: &Program<'_>, params: &str, body: &str) -> bool {
+fn parts_are_delimited(program: &Program<'_>, head: &str, params: &str, body: &str) -> bool {
     function_expression(program).is_some_and(|f| {
-        let body_start = HEAD.len() + params.len() + BODY.len() - 2;
-        f.params.span.end as usize == HEAD.len() + params.len() + 2
+        let body_start = head.len() + params.len() + BODY.len() - 2;
+        f.params.span.end as usize == head.len() + params.len() + 2
             && f.body.as_ref().is_some_and(|b| {
                 b.span.start as usize == body_start
                     && b.span.end as usize == body_start + body.len() + 4
@@ -183,20 +359,30 @@ impl FnGen<'_, '_, '_> {
         }
     }
 
-    pub(super) fn compile_dynamic_function(
+    pub(super) fn compile_function_constructor(
         &mut self,
         intrinsic: usize,
         ast: &[Argument<'_>],
         args: &[String],
         span: Span,
     ) -> Result<String> {
-        if ast.is_empty() {
-            return Ok(self.native_intrinsic_call(intrinsic, args));
+        match self.constructor_strings(ast, span)? {
+            Some((params, body)) => {
+                self.compile_dynamic_function(FunctionKind::Ordinary, &params, &body, span)
+            }
+            None => Ok(self.native_intrinsic_call(intrinsic, args)),
         }
+    }
+
+    fn constructor_strings(
+        &self,
+        ast: &[Argument<'_>],
+        span: Span,
+    ) -> Result<Option<(String, String)>> {
         let mut strings = Vec::with_capacity(ast.len());
         for arg in ast {
             let Some(units) = self.static_string(arg.to_expression(), 0) else {
-                return Ok(self.native_intrinsic_call(intrinsic, args));
+                return Ok(None);
             };
             let text = units.map_or_else(|| Ok("undefined".into()), |s| String::from_utf16(&s));
             let Ok(text) = text else {
@@ -207,24 +393,79 @@ impl FnGen<'_, '_, '_> {
             };
             strings.push(text);
         }
-        let body = strings.pop().unwrap_or_default();
-        let params = strings.join(",");
+        Ok(strings.pop().map(|body| (strings.join(","), body)))
+    }
+
+    pub(super) fn call_dynamic_alias(
+        &mut self,
+        callee: &Expression<'_>,
+        value: &str,
+        receiver: Option<&str>,
+        ast: &[Argument<'_>],
+        args: &[String],
+        span: Span,
+    ) -> Result<Option<String>> {
+        if args.is_empty() {
+            return Ok(None);
+        }
+        let Some(kind) = self.m.dynamic_constructor_kind(callee, 0) else {
+            return Ok(None);
+        };
+        let Some((params, body)) = self.constructor_strings(ast, span)? else {
+            return Ok(None);
+        };
+        let original = kind.original(self);
+        let same = self.binary("seq", value, &original);
+        let same = self.truthy(&same);
+        self.guarded_value(
+            &same,
+            |g| g.compile_dynamic_function(kind, &params, &body, span),
+            |g| {
+                let label = g.callee_label(callee);
+                let operands = args.join(", ");
+                let result = if let Some(receiver) = receiver {
+                    g.op(format!(
+                        "dyn.invoke {value}, {receiver}({operands}) {label}"
+                    ))
+                } else {
+                    let result = g.op(format!("dyn.construct {value}({operands}) {label}"));
+                    g.flow.new_object(g.value_flow(&result));
+                    g.flow
+                        .seed_builtin_exception(g.body_id, g.handlers.last().cloned());
+                    result
+                };
+                g.check_call(&result, None, value, args, span);
+                Ok(result)
+            },
+        )
+        .map(Some)
+    }
+
+    fn compile_dynamic_function(
+        &mut self,
+        kind: FunctionKind,
+        params: &str,
+        body: &str,
+        span: Span,
+    ) -> Result<String> {
+        let prefix = kind.prefix();
+        let head = format!("({prefix}(");
         let allocator = Allocator::default();
         let parse = |text| crate::parse_as(&allocator, text, SourceType::script());
 
         // Guard the grammar boundaries independently. In particular, neither
         // argument can close its enclosing production and inject another one.
-        let parameters_source = function_source(&params, "");
-        let body_source = function_source("", &body);
-        let source = function_source(&params, &body);
+        let parameters_source = function_source(&head, params, "");
+        let body_source = function_source(&head, "", body);
+        let source = function_source(&head, params, body);
         for (parameters, text, params, body) in [
-            (true, parameters_source.as_str(), params.as_str(), ""),
-            (false, body_source.as_str(), "", body.as_str()),
+            (true, parameters_source.as_str(), params, ""),
+            (false, body_source.as_str(), "", body),
         ] {
             let parsed = parse(text);
             if parameters
                 && function_expression(&parsed.program).is_some_and(|function| {
-                    (function.params.span.end as usize) < HEAD.len() + params.len() + 2
+                    (function.params.span.end as usize) < head.len() + params.len() + 2
                 })
             {
                 self.throw_error("SyntaxError", "Arg string terminates parameters early");
@@ -247,7 +488,7 @@ impl FnGen<'_, '_, '_> {
                     span,
                 );
             }
-            if parsed.fatal_error || !parts_are_delimited(&parsed.program, params, body) {
+            if parsed.fatal_error || !parts_are_delimited(&parsed.program, &head, params, body) {
                 if parameters {
                     self.throw_error("SyntaxError", "Arg string terminates parameters early");
                     return Ok(self.undefined());
@@ -324,21 +565,17 @@ impl FnGen<'_, '_, '_> {
         })?;
 
         let target = module.closures.expressions[&function.span.start];
-        let symbol = &module.fns[target].symbol;
-        let name = mlir_str(b"anonymous");
-        // The runtime name and source text are observable. The synthetic
-        // name is absent from the AST so it creates no inner binding.
-        let display_source = format!("function anonymous({params}{BODY}{body}\n}}");
-        let display_source = mlir_str(display_source.as_bytes());
-        let arity = module.fns[target].length();
-        let value = self.op(format!(
-            "dyn.closure @{symbol}.entry, {name}, {display_source}, {arity}, true () : () -> !dyn.value"
-        ));
-        self.flow.seed(
-            self.value_flow(&value),
-            Fact::Function(module.function_base + target),
+        let info = &module.fns[target];
+        // The synthetic name is absent from the AST so it creates no inner binding.
+        let display_source = format!("{prefix} anonymous({params}{BODY}{body}\n}}");
+        let spec = format!(
+            "@{}.entry, \"anonymous\", {}, {}, {} () : () -> !dyn.value",
+            info.symbol,
+            mlir_str(display_source.as_bytes()),
+            info.length(),
+            kind == FunctionKind::Ordinary,
         );
-        Ok(value)
+        Ok(self.emit_closure(info, module.function_base + target, &spec))
     }
 
     fn dynamic_syntax_error(
@@ -364,7 +601,7 @@ impl FnGen<'_, '_, '_> {
         depth: usize,
     ) -> Option<Option<Vec<u16>>> {
         // This also bounds work for circular constant references.
-        if depth == 64 {
+        if depth >= 64 {
             return None;
         }
         match unwrap(expression) {
@@ -387,7 +624,7 @@ impl FnGen<'_, '_, '_> {
                 let Some(binding) = self.symbol(id) else {
                     return (id.name == "undefined").then_some(None);
                 };
-                let initializer = self.m.constant_initializers.get(&binding)?;
+                let initializer = self.m.constant_initializer(binding)?;
                 self.static_string(initializer, depth + 1)
             }
             Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::Void => {

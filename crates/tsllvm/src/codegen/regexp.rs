@@ -157,7 +157,7 @@ impl FnGen<'_, '_, '_> {
             Expression::RegExpLiteral(_) => true,
             Expression::Identifier(id) => self
                 .symbol(id)
-                .and_then(|symbol| self.m.constant_initializers.get(&symbol))
+                .and_then(|symbol| self.m.constant_initializer(symbol))
                 .is_some_and(|expression| self.compiled_regexp_value(expression, depth + 1)),
             _ => false,
         }
@@ -256,7 +256,7 @@ impl FnGen<'_, '_, '_> {
         if let Expression::Identifier(id) = unwrap(expr)
             && let Some(symbol) = self.symbol(id)
         {
-            let initializer = self.m.constant_initializers.get(&symbol)?;
+            let initializer = self.m.constant_initializer(symbol)?;
             return self.regexp_alternatives(initializer, depth + 1);
         }
         self.static_string(expr, depth).map(|value| vec![value])

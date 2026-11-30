@@ -51,14 +51,23 @@ tsv tsllvm_rt_async_park(tsresume_frame *frame, tsv value, uint64_t state) {
   return TSV_UNDEFINED;
 }
 
+static tsv async_function_prototype, async_function_constructor;
+static tsv make_async_function_constructor(tsv prototype);
+
+static void init_async_function(void) {
+  if (async_function_prototype)
+    return;
+  init_intrinsics();
+  async_function_prototype = object_new(function_prototype, TSV_HEAP_OBJECT);
+  define(as_object(async_function_prototype), well_known_toStringTag(),
+         from_str(ascii("AsyncFunction")), CONFIGURABLE);
+  async_function_constructor =
+      make_async_function_constructor(async_function_prototype);
+}
+
 tsv tsllvm_rt_async_function(tsv function) {
-  static tsv prototype;
+  init_async_function();
   init_function(function);
-  if (!prototype) {
-    prototype = object_new(function_prototype, TSV_HEAP_OBJECT);
-    define(as_object(prototype), well_known_toStringTag(),
-           from_str(ascii("AsyncFunction")), CONFIGURABLE);
-  }
-  as_object(function)->properties.prototype = prototype;
+  as_object(function)->properties.prototype = async_function_prototype;
   return function;
 }
