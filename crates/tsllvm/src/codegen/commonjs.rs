@@ -49,7 +49,13 @@ func.func @cjs.prototype.get() -> !dyn.value {
     return %value : !dyn.value
 }
 func.func @cjs.module.require(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {
-    %specifier = dyn.arg %args, %argc, 0
+    %argument = dyn.arg %args, %argc, 0
+    %specifier = dyn.cjs.validate %argument
+    %invalid = dyn.is_exception %specifier
+    cf.cond_br %invalid, ^invalid_argument, ^importer
+  ^invalid_argument:
+    return %specifier : !dyn.value
+  ^importer:
     %key = dyn.string "filename"
     %filename = dyn.object.get %receiver, %key
     %failed = dyn.is_exception %filename
@@ -246,7 +252,11 @@ impl Module<'_, '_> {
             let same = require.truthy(&same);
             require.term(format!("cf.cond_br {same}, {known}, {next}"));
             require.start(&known);
-            let value = require.require_value(target, span, true, Some("%parent"))?;
+            let value = if let Some(target) = target {
+                require.require_value(target, span, true, Some("%parent"))?
+            } else {
+                require.op("dyn.cjs.missing %parent, %specifier".into())
+            };
             require.flow.connect(
                 require.value_flow(&value),
                 Flow::Global(format!("mod{id}.require.result")),

@@ -72,3 +72,102 @@ tsv tsllvm_rt_cjs_child(tsv parent, tsv child, uint64_t mode) {
   }
   return array_push(TSV_UNDEFINED, children, &child, 1, TSV_UNDEFINED);
 }
+
+static tsv cjs_throw(unsigned kind, const char *code, console_line *text,
+                     tsv require_stack) {
+  tsstr *message = str_alloc(text->len);
+  memcpy(message->units, text->units, text->len * sizeof(uint16_t));
+  dispose_line(text);
+  tsllvm_rt_error_constructor(kind);
+  tsv error = make_error(kind, from_str(message), TSV_UNDEFINED);
+  define(as_object(error), ascii("code"), from_str(ascii(code)), DATA_PROPERTY);
+  if (require_stack != TSV_UNDEFINED)
+    define(as_object(error), ascii("requireStack"), require_stack,
+           DATA_PROPERTY);
+  tsllvm_rt_raise(error);
+  return TSV_EXCEPTION;
+}
+
+static bool cjs_describe_value(console_line *text, tsv value) {
+  if (is_function(value)) {
+    tsv name = get_property(value, key_name());
+    if (name == TSV_EXCEPTION)
+      return false;
+    tsstr *string = to_string(name);
+    if (!string)
+      return false;
+    put_cstr(text, "function ");
+    put_str(text, string);
+  } else if (is_object(value)) {
+    tsv constructor = get_property(value, key_constructor());
+    if (constructor == TSV_EXCEPTION)
+      return false;
+    tsv name = nullish(constructor) ? TSV_UNDEFINED
+                                    : get_property(constructor, key_name());
+    if (name == TSV_EXCEPTION)
+      return false;
+    if (is_str(name) && as_str(name)->len) {
+      put_cstr(text, "an instance of ");
+      put_str(text, as_str(name));
+    } else {
+      put_inspect_object(text, value, 0, 3, 80, false);
+    }
+  } else if (nullish(value)) {
+    put_str(text, diagnostic_value(value));
+  } else {
+    put_cstr(text, is_num(value)      ? "type number ("
+                   : is_bigint(value) ? "type bigint ("
+                   : is_symbol(value) ? "type symbol ("
+                                      : "type boolean (");
+    put_inspect(text, value);
+    put_unit(text, ')');
+  }
+  return true;
+}
+
+tsv tsllvm_rt_cjs_validate(tsv argument) {
+  if (is_str(argument) && as_str(argument)->len)
+    return argument;
+  CONSOLE_LINE(message);
+  if (is_str(argument)) {
+    put_cstr(&message,
+             "The argument 'id' must be a non-empty string. Received ''");
+    return cjs_throw(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", &message,
+                     TSV_UNDEFINED);
+  }
+  put_cstr(&message, "The \"id\" argument must be of type string. Received ");
+  if (!cjs_describe_value(&message, argument)) {
+    dispose_line(&message);
+    return TSV_EXCEPTION;
+  }
+  return cjs_throw(TYPE_ERROR, "ERR_INVALID_ARG_TYPE", &message, TSV_UNDEFINED);
+}
+
+tsv tsllvm_rt_cjs_missing(tsv parent, tsv request) {
+  tsv stack = tsllvm_rt_array_new();
+  for (tsv cursor = parent; truthy(cursor); cursor = cjs_parent(cursor)) {
+    tsv name = get_property(cursor, ascii("filename"));
+    if (name == TSV_EXCEPTION)
+      return name;
+    if (!truthy(name))
+      name = get_property(cursor, ascii("id"));
+    if (name == TSV_EXCEPTION ||
+        tsllvm_rt_array_append(stack, name) == TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+  }
+  CONSOLE_LINE(message);
+  put_cstr(&message, "Cannot find module '");
+  put_str(&message, as_str(request));
+  put_unit(&message, '\'');
+  if (truthy(parent)) {
+    tsv separator = from_str(ascii("\n- "));
+    tsv lines = array_join(TSV_UNDEFINED, stack, &separator, 1, TSV_UNDEFINED);
+    if (lines == TSV_EXCEPTION) {
+      dispose_line(&message);
+      return lines;
+    }
+    put_cstr(&message, "\nRequire stack:\n- ");
+    put_str(&message, as_str(lines));
+  }
+  return cjs_throw(ERROR, "MODULE_NOT_FOUND", &message, stack);
+}
