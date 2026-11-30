@@ -616,11 +616,14 @@ static tsv proto_get(tsv self, tsv receiver, const tsv *args, uint64_t n,
                              : primitive_prototype(receiver);
 }
 
-static tsv set_prototype(tsv receiver, tsv prototype) {
+static tsv set_prototype_impl(tsv receiver, tsv prototype, tsv *ordinary) {
   if (!is_object(receiver) || !(is_object(prototype) || prototype == TSV_NULL))
     return TSV_TRUE;
   if (proxy_kind(as_object(receiver)->header.kind))
-    return PROXY_DISPATCH(receiver, SET_PROTO, .data = prototype);
+    return PROXY_DISPATCH(receiver, SET_PROTO, .data = prototype,
+                          .out = ordinary);
+  if (ordinary)
+    *ordinary = receiver;
   if (as_object(receiver)->properties.module_namespace)
     return from_bool(prototype == TSV_NULL);
   if (is_function(receiver))
@@ -644,13 +647,21 @@ static tsv set_prototype(tsv receiver, tsv prototype) {
   return TSV_TRUE;
 }
 
+static tsv set_prototype(tsv receiver, tsv prototype) {
+  return set_prototype_impl(receiver, prototype, NULL);
+}
+
 static tsv proto_set(tsv self, tsv receiver, const tsv *args, uint64_t n,
                      tsv new_target __attribute__((unused))) {
   (void)self;
-  tsv result = set_prototype(receiver, tsllvm_rt_arg(args, n, 0));
+  tsv ordinary = TSV_UNDEFINED;
+  tsv result =
+      set_prototype_impl(receiver, tsllvm_rt_arg(args, n, 0), &ordinary);
   if (result == TSV_EXCEPTION)
     return result;
   if (result == TSV_FALSE) {
+    if (ordinary == TSV_UNDEFINED)
+      return proxy_falsish(PROXY_SET_PROTO, NULL);
     type_error("Cyclic __proto__ value");
     return TSV_EXCEPTION;
   }

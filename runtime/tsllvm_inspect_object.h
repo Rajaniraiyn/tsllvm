@@ -527,16 +527,28 @@ static unsigned inspect_proxy(console_line *line, tsv proxy,
   }
   unsigned max_depth = depth;
   if (!options->show_proxy) {
+    unsigned wrappers = 1;
+    while (is_proxy(target)) {
+      target = *proxy_target_slot(target);
+      if (target == TSV_NULL)
+        break;
+      ++wrappers;
+    }
     for (tsinspect_frame *frame = parent; frame; frame = frame->parent)
       if (frame->value == target)
         return inspect_object(line, target, options, parent, depth);
-    put_cstr(line, "Proxy(");
-    inspect_child(line, target, options, parent, depth - 1, &max_depth);
-    put_unit(line, ')');
+    for (unsigned i = 0; i < wrappers; ++i)
+      put_cstr(line, "Proxy(");
+    if (target == TSV_NULL)
+      put_cstr(line, "<Revoked Proxy>");
+    else
+      inspect_child(line, target, options, parent, depth - 1, &max_depth);
+    for (unsigned i = 0; i < wrappers; ++i)
+      put_unit(line, ')');
     return max_depth;
   }
   if (depth > options->depth_limit) {
-    put_cstr(line, "[Proxy]");
+    put_cstr(line, "Proxy [Array]");
     return depth;
   }
   CONSOLE_LINE(details);

@@ -61,3 +61,11 @@ for (const name of ["getPrototypeOf", "setPrototypeOf", "isExtensible", "prevent
     console.log(err.name, err.message);
   }
 }
+
+check("setPrototypeOf", false, p => { p.__proto__ = null; });
+for (const run of [
+  () => Object.setPrototypeOf(new Proxy(sealed, {}), null),
+  () => new Proxy({}, { get: 1 }).x,
+]) {
+  try { run(); } catch (err) { console.log(err.name, err.message); }
+}

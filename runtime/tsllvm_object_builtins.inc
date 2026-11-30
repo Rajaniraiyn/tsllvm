@@ -33,16 +33,17 @@ static tsv object_set_prototype(tsv self, tsv receiver, const tsv *args,
         ascii("Object prototype may only be an Object or null: "),
         diagnostic_value(prototype));
   }
-  tsv result = set_prototype(value, prototype);
+  tsv ordinary = TSV_UNDEFINED;
+  tsv result = set_prototype_impl(value, prototype, &ordinary);
   if (result == TSV_EXCEPTION)
     return result;
   if (result == TSV_FALSE) {
-    if (is_proxy(value))
-      return proxy_falsish(PROXY_SET_PROTO, NULL);
-    if (value == object_prototype)
+    if (ordinary == TSV_UNDEFINED)
+      return proxy_falsish(PROXY_SET_PROTO, ascii("undefined"));
+    if (ordinary == object_prototype)
       type_error("Immutable prototype object '#<Object>' cannot have their "
                  "prototype set");
-    else if (object_storage(value)->properties.nonextensible)
+    else if (object_storage(ordinary)->properties.nonextensible)
       type_error("#<Object> is not extensible");
     else
       type_error("Cyclic __proto__ value");
@@ -102,9 +103,9 @@ static tsv object_is_prototype(tsv self, tsv receiver, const tsv *args,
   return p == TSV_EXCEPTION ? p : TSV_FALSE;
 }
 
-static tsv prevent_extensions(tsv value) {
+static tsv prevent_extensions_impl(tsv value, bool strict) {
   if (proxy_kind(as_object(value)->header.kind))
-    return PROXY_DISPATCH(value, PREVENT_EXTENSIONS, 0);
+    return PROXY_DISPATCH(value, PREVENT_EXTENSIONS, .strict = strict);
   tsobject *obj = object_storage(value);
   if (is_typed_array(obj)) {
     tsview *view = (tsview *)obj;
@@ -116,17 +117,19 @@ static tsv prevent_extensions(tsv value) {
   return TSV_TRUE;
 }
 
+static tsv prevent_extensions(tsv value) {
+  return prevent_extensions_impl(value, false);
+}
+
 static tsv object_prevent_extensions(tsv self, tsv receiver, const tsv *args,
                                      uint64_t n, NATIVE_NEW_TARGET) {
   (void)self;
   (void)receiver;
   tsv value = tsllvm_rt_arg(args, n, 0);
-  tsv result = is_object(value) ? prevent_extensions(value) : TSV_TRUE;
+  tsv result = is_object(value) ? prevent_extensions_impl(value, true) : TSV_TRUE;
   if (result == TSV_EXCEPTION)
     return result;
   if (result == TSV_FALSE) {
-    if (is_proxy(value))
-      return proxy_falsish(PROXY_PREVENT_EXTENSIONS, NULL);
     type_error("Cannot prevent extensions");
     return TSV_EXCEPTION;
   }
@@ -156,12 +159,10 @@ static unsigned integrity_mask(unsigned flags, bool frozen) {
 static tsv set_integrity(tsv value, bool frozen) {
   if (!is_object(value))
     return value;
-  tsv locked = prevent_extensions(value);
+  tsv locked = prevent_extensions_impl(value, true);
   if (locked == TSV_EXCEPTION)
     return locked;
   if (locked == TSV_FALSE) {
-    if (is_proxy(value))
-      return proxy_falsish(PROXY_PREVENT_EXTENSIONS, NULL);
     type_error("Cannot prevent extensions");
     return TSV_EXCEPTION;
   }

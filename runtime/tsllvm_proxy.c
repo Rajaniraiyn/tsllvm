@@ -25,10 +25,10 @@ static tsv proxy_revoked_error(const char *operation) {
                  ascii("' on proxy: "), __VA_ARGS__)
 
 static tsv proxy_falsish(tsproxy_operation operation, tsstr *key) {
-  if (operation == PROXY_PREVENT_EXTENSIONS)
+  if (!key)
     return PROXY_ERROR(operation, ascii("trap returned falsish"));
   return PROXY_ERROR(operation, ascii("trap returned falsish for property '"),
-                     key ? key : undefined_string(), ascii("'"));
+                     key, ascii("'"));
 }
 
 static tsv proxy_forward(tsv target, tsproxy_operation operation,
@@ -37,11 +37,11 @@ static tsv proxy_forward(tsv target, tsproxy_operation operation,
   case PROXY_GET_PROTO:
     return get_prototype(target);
   case PROXY_SET_PROTO:
-    return set_prototype(target, request->data);
+    return set_prototype_impl(target, request->data, request->out);
   case PROXY_IS_EXTENSIBLE:
     return is_extensible(target);
   case PROXY_PREVENT_EXTENSIONS:
-    return prevent_extensions(target);
+    return prevent_extensions_impl(target, request->strict);
   case PROXY_GET_OWN:
     return own_descriptor(target, request->key, NULL, request->out);
   case PROXY_DEFINE:
@@ -400,10 +400,10 @@ static tsv proxy_dispatch_impl(tsv proxy, tsproxy_operation operation,
   if (nullish(trap))
     return proxy_forward(target, operation, &request);
   if (!is_function(trap))
-    return PROPERTY_ERROR(ascii("'"), diagnostic_value(trap),
-                          ascii("' returned for property '"), ascii(name),
-                          ascii("' of object '"), diagnostic_value(handler),
-                          ascii("' is not a function"));
+    return PROPERTY_ERROR(
+        ascii("'"), call_diagnostic_value(trap),
+        ascii("' returned for property '"), ascii(name), ascii("' of object '"),
+        call_diagnostic_value(handler), ascii("' is not a function"));
 
   tsv args[4] = {target};
   uint64_t count = 1;
@@ -447,8 +447,11 @@ static tsv proxy_dispatch_impl(tsv proxy, tsproxy_operation operation,
   case PROXY_GET_PROTO:
   case PROXY_SET_PROTO:
     return proxy_prototype_result(target, operation, result, request.data);
-  case PROXY_IS_EXTENSIBLE:
   case PROXY_PREVENT_EXTENSIONS:
+    if (request.strict && !truthy(result))
+      return proxy_falsish(operation, NULL);
+    /* fall through */
+  case PROXY_IS_EXTENSIBLE:
     return proxy_extensibility_result(target, operation, result);
   case PROXY_GET_OWN:
     return proxy_get_own_result(target, request.key, result, request.out);

@@ -66,3 +66,8 @@ const printable = new Proxy({ value: 7 }, {
 console.log(printable, { printable });
 console.log("%O", new Proxy(printable, {}));
 console.log("%o", new Proxy({ a: 1 }, {}));
+
+const cyclic = {};
+const printedCycle = new Proxy(cyclic, {});
+cyclic.self = printedCycle;
+console.log(printedCycle);
