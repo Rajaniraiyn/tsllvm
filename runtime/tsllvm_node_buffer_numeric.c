@@ -65,7 +65,8 @@ static tsv node_numeric_decode(tsnode_numeric_kind kind, unsigned width,
   if (kind == NODE_FLOAT)
     return binary_decode(width == 4 ? BIN_FLOAT32 : BIN_FLOAT64, bits);
   if (kind == NODE_BIG_SIGNED || kind == NODE_BIG_UNSIGNED)
-    return binary_decode_bigint(bits, kind == NODE_BIG_SIGNED);
+    return binary_decode(kind == NODE_BIG_SIGNED ? BIN_BIGINT64 : BIN_BIGUINT64,
+                         bits);
   unsigned shift = width * 8;
   if (kind == NODE_SIGNED && (bits & (UINT64_C(1) << (shift - 1))))
     return from_d((double)bits - (double)(UINT64_C(1) << shift));
@@ -124,9 +125,8 @@ static tsv node_numeric_range_error(tsv value, tsnode_numeric_kind kind,
 static bool node_big_numeric_range(tsv value, tsnode_numeric_kind kind,
                                    unsigned width) {
   bool sign = kind == NODE_BIG_SIGNED;
-  tsv min = sign ? binary_decode_bigint(UINT64_C(1) << 63, true)
-                 : bigint_immediate(0);
-  tsv max = binary_decode_bigint(sign ? INT64_MAX : UINT64_MAX, false);
+  tsv min = sign ? big_from_i64(INT64_MIN) : bigint_immediate(0);
+  tsv max = big_from_u64(sign ? INT64_MAX : UINT64_MAX);
   tsv above = tsllvm_rt_binary_gt(value, max);
   if (above == TSV_EXCEPTION)
     return false;
