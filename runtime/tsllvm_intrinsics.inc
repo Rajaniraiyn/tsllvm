@@ -4,7 +4,7 @@ typedef struct {
   enum ts_console_method formatter;
   tsv function;
   tswatchpoint slot;
-  tswatchpoint *binding;
+  const tswatchpoint *binding;
 } tsintrinsic;
 
 static tswatchpoint console_binding, math_binding;
@@ -260,6 +260,7 @@ tsv tsllvm_rt_realm_global(void) {
     define(as_object(global), ascii("NaN"), from_d(NAN), 0);
 #define CONSOLE(js_name, method, args, effects, specialization)
 #define NAMESPACE(name)                                                        \
+  const tswatchpoint *binding_##name = &namespace_binding_##name;              \
   tsv holder_##name = object_new(object_prototype, TSV_HEAP_OBJECT);           \
   define(as_object(holder_##name), well_known_toStringTag(),                   \
          from_str(ascii(#name)), CONFIGURABLE);                                \
@@ -267,7 +268,10 @@ tsv tsllvm_rt_realm_global(void) {
          WRITABLE | CONFIGURABLE);                                             \
   watch_property(as_object(global), ascii(#name), &namespace_binding_##name);
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  intrinsics[INTR_##name].function = builtin_##name;                           \
+  const tswatchpoint *binding_##name __attribute__((unused)) =                 \
+      &intrinsics[INTR_##name].slot;                                           \
+  tsv holder_##name __attribute__((unused)) = builtin_##name;                   \
+  intrinsics[INTR_##name].function = holder_##name;                           \
   define(as_object(global), ascii(#name), builtin_##name,                      \
          WRITABLE | CONFIGURABLE);                                             \
   watch_property(as_object(global), ascii(#name),                              \
@@ -280,7 +284,7 @@ tsv tsllvm_rt_realm_global(void) {
     tsstr *key = ascii(#name);                                                 \
     tsintrinsic *entry = &intrinsics[INTR_##owner##_##name];                   \
     entry->function = native(handler, #name, arity);                           \
-    entry->binding = &namespace_binding_##owner;                               \
+    entry->binding = binding_##owner;                               \
     define(as_object(holder_##owner), key, entry->function,                    \
            WRITABLE | CONFIGURABLE);                                           \
     watch_property(as_object(holder_##owner), key, &entry->slot);              \

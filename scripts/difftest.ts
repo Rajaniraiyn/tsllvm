@@ -74,22 +74,32 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const fixture = readFileSync(file, "utf8");
   const seed = /^\/\/ difftest: random-seed (-?\d+)\r?$/m.exec(fixture)?.[1];
   const nodeFlags = seed === undefined ? [] : [`--random-seed=${seed}`];
-  const env = seed === undefined ? undefined : { ...process.env, TSLLVM_RANDOM_SEED: seed };
-  const [want, got] = await Promise.all([
-    run([opts.node!, ...nodeFlags, file], { timeoutMs, env: nodeEnv }),
-    run([exe], { timeoutMs, env }),
-  ]);
-  const msg: string[] = [];
-  if (want.timedOut || got.timedOut) msg.push(`timeout: node=${want.timedOut} tsllvm=${got.timedOut}`);
-  if (want.code !== got.code) msg.push(`exit status: node=${want.code} tsllvm=${got.code}`);
-  if (!want.stdout.equals(got.stdout)) msg.push(lineDiff("stdout", want.stdout.toString("utf8"), got.stdout.toString("utf8")));
+  const zones = /^\/\/ difftest: tz ([A-Za-z0-9_+/ -]+)\r?$/m.exec(fixture)?.[1]?.split(/ +/) ?? [undefined];
   const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(fixture);
-  if (compareStderr && !want.stderr.equals(got.stderr))
-    msg.push(lineDiff("stderr", want.stderr.toString("utf8"), got.stderr.toString("utf8")));
-  if (want.code !== 0 && errorClass(want) !== errorClass(got))
-    msg.push(`error class: node=${errorClass(want)} tsllvm=${errorClass(got)}`);
-  if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${got.stderr.toString("utf8").slice(-2000)}`);
-  return msg.length ? msg.join("\n") : null;
+  const failures: string[] = [];
+  for (const zone of zones) {
+    const timezone = zone === undefined ? {} : { TZ: zone };
+    const env = {
+      ...process.env,
+      ...timezone,
+      ...(seed === undefined ? {} : { TSLLVM_RANDOM_SEED: seed }),
+    };
+    const [want, got] = await Promise.all([
+      run([opts.node!, ...nodeFlags, file], { timeoutMs, env: { ...nodeEnv, ...timezone } }),
+      run([exe], { timeoutMs, env }),
+    ]);
+    const msg: string[] = [];
+    if (want.timedOut || got.timedOut) msg.push(`timeout: node=${want.timedOut} tsllvm=${got.timedOut}`);
+    if (want.code !== got.code) msg.push(`exit status: node=${want.code} tsllvm=${got.code}`);
+    if (!want.stdout.equals(got.stdout)) msg.push(lineDiff("stdout", want.stdout.toString("utf8"), got.stdout.toString("utf8")));
+    if (compareStderr && !want.stderr.equals(got.stderr))
+      msg.push(lineDiff("stderr", want.stderr.toString("utf8"), got.stderr.toString("utf8")));
+    if (want.code !== 0 && errorClass(want) !== errorClass(got))
+      msg.push(`error class: node=${errorClass(want)} tsllvm=${errorClass(got)}`);
+    if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${got.stderr.toString("utf8").slice(-2000)}`);
+    if (msg.length) failures.push(`${zone === undefined ? "" : `TZ=${zone}\n`}${msg.join("\n")}`);
+  }
+  return failures.length ? failures.join("\n") : null;
 });
 
 const failed = results.flatMap((m, i) => (m ? [[`${relative(ROOT, cases[i]!.file)} [hints=${cases[i]!.hints}]`, m] as const] : []));

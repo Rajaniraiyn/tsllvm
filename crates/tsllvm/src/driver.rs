@@ -415,6 +415,10 @@ fn runtime_bitcode(
     )?;
     write(&source, include_str!("../../../runtime/tsllvm_rt.c"))?;
     write(
+        &scratch.dir.join("tsllvm_date.c"),
+        include_str!("../../../runtime/tsllvm_date.c"),
+    )?;
+    write(
         &scratch.dir.join("tsllvm_bigint.c"),
         include_str!("../../../runtime/tsllvm_bigint.c"),
     )?;

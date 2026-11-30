@@ -540,6 +540,7 @@ static unsigned inspect_object(console_line *line, tsv value,
       obj->properties.prototype == TSV_NULL && value != object_prototype;
   bool regexp =
       is_regexp(value) && (null_proto || inherits_regexp_prototype(value));
+  bool date = is_date(value);
   bool wrapped = obj->has_wrapped && value != builtin_StringPrototype &&
                  value != builtin_NumberPrototype &&
                  value != builtin_BooleanPrototype;
@@ -578,6 +579,21 @@ static unsigned inspect_object(console_line *line, tsv value,
       put_str(line, tag);
       put_unit(line, ']');
     }
+  } else if (date) {
+    if (null_proto) {
+      put_cstr(line, "[Date: null prototype] ");
+    } else if (label && !str_eq(label, ascii("Date"))) {
+      put_str(line, label);
+      put_unit(line, ' ');
+    }
+    if (depth > options->depth_limit) {
+      line->len = start;
+      put_unit(line, '[');
+      put_str(line, label ? label : ascii("Date"));
+      put_unit(line, ']');
+      return depth - 1;
+    }
+    put_str(line, date_format(((tsdate *)obj)->value, DATE_ISO));
   } else if (class) {
     put_class_label(line, value);
   } else if (typed || data_view || buffer) {
@@ -677,7 +693,7 @@ static unsigned inspect_object(console_line *line, tsv value,
         entries[used++] = entries[i];
     count = used;
   }
-  if ((class || wrapped || regexp) && !count) {
+  if ((class || wrapped || regexp || date) && !count) {
     free(entries);
     return depth;
   }
