@@ -2,13 +2,74 @@
 
 use std::collections::{HashMap, HashSet};
 
+use oxc_allocator::{Allocator, Box as ArenaBox, Dummy, ReplaceWith};
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
+use oxc_ast_visit::{Visit, VisitMut, walk, walk_mut};
 use oxc_semantic::Scoping;
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::reference::Reference;
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
 use oxc_syntax::symbol::{SymbolFlags, SymbolId};
+
+pub(crate) fn normalize_if_functions<'a>(program: &mut Program<'a>, arena: &'a Allocator) {
+    if program.source_type.is_module()
+        || program.source_type.is_typescript()
+        || program.directives.iter().any(Directive::is_use_strict)
+    {
+        return;
+    }
+    IfFunctions { arena }.visit_program(program);
+}
+
+struct IfFunctions<'a> {
+    arena: &'a Allocator,
+}
+
+impl<'a> IfFunctions<'a> {
+    fn wrap(&self, statement: &mut Statement<'a>) {
+        if matches!(statement, Statement::FunctionDeclaration(f) if !f.r#async && !f.generator) {
+            // Annex B.3.3 treats a bare declaration as a one-statement Block.
+            statement.replace_with(|declaration| {
+                let mut block = BlockStatement::dummy(self.arena);
+                block.span = declaration.span();
+                block.body.push(declaration);
+                Statement::BlockStatement(ArenaBox::new_in(block, &self.arena))
+            });
+        }
+    }
+}
+
+impl<'a> VisitMut<'a> for IfFunctions<'a> {
+    fn visit_if_statement(&mut self, statement: &mut IfStatement<'a>) {
+        self.wrap(&mut statement.consequent);
+        if let Some(otherwise) = &mut statement.alternate {
+            self.wrap(otherwise);
+        }
+        walk_mut::walk_if_statement(self, statement);
+    }
+
+    fn visit_function(&mut self, function: &mut Function<'a>, flags: ScopeFlags) {
+        if !function
+            .body
+            .as_ref()
+            .is_some_and(|body| body.directives.iter().any(Directive::is_use_strict))
+        {
+            walk_mut::walk_function(self, function, flags);
+        }
+    }
+
+    fn visit_arrow_function_expression(&mut self, function: &mut ArrowFunctionExpression<'a>) {
+        if !matches!(&function.body, ArrowFunctionBody::FunctionBody(body)
+            if body.directives.iter().any(Directive::is_use_strict))
+        {
+            walk_mut::walk_arrow_function_expression(self, function);
+        }
+    }
+
+    fn visit_class(&mut self, _: &mut Class<'a>) {
+        // The entire class definition is strict code.
+    }
+}
 
 pub(super) struct AnnexB {
     pub(super) scoping: Scoping,
@@ -203,7 +264,9 @@ fn lexical_conflict(scoping: &Scoping, sym: SymbolId, direct: &HashSet<SymbolId>
     flags.is_block_scoped()
         || flags.is_const_variable()
         || flags.is_class()
-        || (flags.is_function() && !direct.contains(&sym))
+        || (flags.is_function()
+            && !flags.is_function_scoped_declaration()
+            && !direct.contains(&sym))
 }
 
 fn parameters_bind(params: &FormalParameters<'_>, name: &str) -> bool {

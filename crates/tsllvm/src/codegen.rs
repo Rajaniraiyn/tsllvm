@@ -12,6 +12,7 @@ use oxc_syntax::operator::{
 use oxc_syntax::symbol::SymbolId;
 
 mod annex_b;
+pub(crate) use annex_b::normalize_if_functions;
 mod arguments;
 mod arrays;
 mod async_functions;
