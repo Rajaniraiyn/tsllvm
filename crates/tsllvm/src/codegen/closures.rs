@@ -117,6 +117,7 @@ pub(super) struct Collector<'a, 's> {
     external_privates: HashMap<String, SymbolId>,
     eval_context: Option<&'s direct_eval::DirectEntry>,
     eval_calls: Vec<&'a CallExpression<'a>>,
+    local_calls: Vec<&'a CallExpression<'a>>,
     eval_references: Vec<eval_variables::Reference<'a>>,
     may_have_eval: bool,
     simple_catches: HashSet<SymbolId>,
@@ -183,6 +184,7 @@ pub(super) fn analyze_program<'a, 's>(
             .map_or_else(HashMap::new, |direct| direct.private_brands.clone()),
         eval_context: eval.and_then(|entry| entry.direct.as_ref()),
         eval_calls: Vec::new(),
+        local_calls: Vec::new(),
         eval_references: Vec::new(),
         may_have_eval: scoping.root_unresolved_references().contains_key("eval")
             || scoping
@@ -209,7 +211,7 @@ pub(super) fn analyze_program<'a, 's>(
         scoping,
         source: program.source_text,
         initializers: c.initializers,
-        borrowed_sources: eval
+        dynamic_sources: eval
             .and_then(|entry| entry.direct.as_ref())
             .map_or_else(HashMap::new, |entry| entry.source_candidates.clone()),
         commonjs_goal: program.source_type.is_commonjs(),
@@ -366,6 +368,7 @@ pub(super) fn analyze_program<'a, 's>(
             m.closures.var_initializers.insert(sym);
         }
     }
+    m.plan_dynamic_parameters(&c.local_calls);
     m.plan_eval_variables(&c.eval_calls, &c.eval_references, &mut c.uses);
 
     for (index, f) in m.fns.iter().enumerate() {
@@ -866,6 +869,9 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             });
             self.visit_arguments(&c.arguments);
         } else if let Expression::Identifier(id) = unwrap(&c.callee) {
+            if !c.optional && !c.arguments.is_empty() && !iterators::has_spread(&c.arguments) {
+                self.local_calls.push(self.alloc(c));
+            }
             if id.name == "eval" && !c.optional && !c.arguments.is_empty() {
                 self.record_eval_call(c.span);
                 self.eval_calls.push(self.alloc(c));

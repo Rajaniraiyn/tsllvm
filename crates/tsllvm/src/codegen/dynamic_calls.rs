@@ -12,6 +12,70 @@ pub(super) enum Candidate {
     Constructor(FunctionKind),
 }
 
+impl<'a> Module<'a, '_> {
+    pub(super) fn plan_dynamic_parameters(&mut self, calls: &[&CallExpression<'a>]) {
+        let mut inputs = Vec::new();
+        for call in calls {
+            let Expression::Identifier(callee) = unwrap(&call.callee) else {
+                continue;
+            };
+            let Some(params) = self.local_call_parameters(callee) else {
+                continue;
+            };
+            let mut seen = std::collections::HashSet::new();
+            for (index, parameter) in params.items.iter().enumerate().rev() {
+                if let BindingPattern::BindingIdentifier(id) = &parameter.pattern
+                    && let Some(symbol) = id.symbol_id.get()
+                    && seen.insert(symbol)
+                    && let Some(argument) = call.arguments.get(index)
+                {
+                    inputs.push((symbol, argument.to_expression()));
+                }
+            }
+        }
+
+        // These are candidates, including when the function escapes or either
+        // binding is reassigned. The call inside the helper still checks the
+        // captured intrinsic identity and the actual source arguments.
+        loop {
+            let mut changed = false;
+            for &(symbol, argument) in &inputs {
+                if self.dynamic_sources.contains_key(&symbol) {
+                    continue;
+                }
+                let candidate = if self.eval_reference(argument, 0) {
+                    Some(Candidate::Eval)
+                } else {
+                    self.dynamic_constructor_kind(argument, 0)
+                        .map(Candidate::Constructor)
+                };
+                if let Some(candidate) = candidate {
+                    self.dynamic_sources.insert(symbol, candidate);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    fn local_call_parameters(
+        &self,
+        callee: &IdentifierReference<'_>,
+    ) -> Option<&'a FormalParameters<'a>> {
+        let symbol = self.symbol(callee)?;
+        if let Some(&function) = self.closures.declarations.get(&symbol) {
+            return self.fns[function].node.params();
+        }
+        match unwrap(self.initializers.get(&symbol)?.expression()?) {
+            Expression::FunctionExpression(function) => Some(&function.params),
+            Expression::ArrowFunctionExpression(function) => Some(&function.params),
+            _ => None,
+        }
+    }
+}
+
 impl Module<'_, '_> {
     pub(super) fn object_property_initializer<'a>(
         &'a self,
@@ -49,7 +113,7 @@ impl Module<'_, '_> {
     }
 
     pub(super) fn dynamic_binding_candidate(&self, symbol: SymbolId) -> Option<Candidate> {
-        self.borrowed_sources.get(&symbol).cloned().or_else(|| {
+        self.dynamic_sources.get(&symbol).cloned().or_else(|| {
             self.binding_source_candidate(symbol)
                 .map(Candidate::String)
                 .or_else(|| {

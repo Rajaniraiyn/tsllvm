@@ -112,8 +112,7 @@ impl Module<'_, '_> {
         symbol: SymbolId,
         depth: usize,
     ) -> Option<FunctionKind> {
-        if let Some(dynamic_calls::Candidate::Constructor(kind)) =
-            self.borrowed_sources.get(&symbol)
+        if let Some(dynamic_calls::Candidate::Constructor(kind)) = self.dynamic_sources.get(&symbol)
         {
             return Some(*kind);
         }
@@ -826,7 +825,7 @@ impl Module<'_, '_> {
     }
 
     pub(super) fn binding_source_candidate(&self, symbol: SymbolId) -> Option<Vec<u16>> {
-        if let Some(dynamic_calls::Candidate::String(units)) = self.borrowed_sources.get(&symbol) {
+        if let Some(dynamic_calls::Candidate::String(units)) = self.dynamic_sources.get(&symbol) {
             return Some(units.clone());
         }
         self.string_candidate(self.initializers.get(&symbol)?.expression()?, 0)?
@@ -853,7 +852,7 @@ impl Module<'_, '_> {
         };
         let initializer = if allow_initializers {
             if let Some(dynamic_calls::Candidate::String(source)) =
-                self.borrowed_sources.get(&binding)
+                self.dynamic_sources.get(&binding)
             {
                 return Some(SourceCandidate::String(source.clone()));
             }
