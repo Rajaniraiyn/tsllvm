@@ -38,8 +38,9 @@ static void enqueue_finalization(tscollection *registry) {
       registry->data.registry.active)
     return;
   tsfinalization_job *job = xrealloc(NULL, sizeof *job);
-  *job = (tsfinalization_job){.job.run = run_finalization_job,
-                              .registry = registry};
+  *job = (tsfinalization_job){
+      .job = {.run = run_finalization_job, .kind = JOB_FINALIZATION},
+      .registry = registry};
   registry->data.registry.scheduled = true;
   enqueue_job(&finalization_jobs, &job->job);
 }

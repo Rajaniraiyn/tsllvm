@@ -92,7 +92,7 @@ static tsv start_import(tsmodule_entry evaluate, tsmodule_entry namespace_entry,
   init_promise();
   tspromise *result = new_promise(promise_prototype);
   tsimport_job *job = xrealloc(NULL, sizeof *job);
-  *job = (tsimport_job){.job.run = run_import,
+  *job = (tsimport_job){.job = {.run = run_import, .kind = JOB_IMPORT},
                         .result = result,
                         .evaluate = evaluate,
                         .namespace_entry = namespace_entry,

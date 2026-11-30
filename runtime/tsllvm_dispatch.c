@@ -1,10 +1,20 @@
 // Promise reactions and queueMicrotask share one FIFO. Checkpoints admit
 // nextTick separately. Finalization uses the foreground admission phase.
 typedef struct tsjob tsjob;
+typedef enum {
+  JOB_REACTION,
+  JOB_ADOPTION,
+  JOB_CALLBACK,
+  JOB_WARNING,
+  JOB_IMPORT,
+  JOB_FINALIZATION,
+} tsjob_kind;
+
 struct tsjob {
   tsjob *next;
   tsrealm *realm;
   void (*run)(tsjob *);
+  tsjob_kind kind;
 };
 
 typedef struct {

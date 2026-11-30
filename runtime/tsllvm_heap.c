@@ -40,6 +40,8 @@ typedef enum {
   HEAP_SYMBOL_REGISTRY,
   HEAP_GENERATOR,
   HEAP_ASYNC_GENERATOR,
+  HEAP_LISTENER,
+  HEAP_TIMER,
 } tsheap_layout;
 
 typedef struct tsheap_page {

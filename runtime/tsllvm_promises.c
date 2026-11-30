@@ -63,10 +63,11 @@ static void enqueue_reaction(tsreaction *reaction, bool rejected, tsv value) {
 
 static void subscribe(tspromise *promise, tsdelivery deliver, void *target) {
   tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
-  *reaction =
-      (tsreaction){.job = {.run = run_reaction, .realm = capture_realm()},
-                   .deliver = deliver,
-                   .target = target};
+  *reaction = (tsreaction){.job = {.run = run_reaction,
+                                   .realm = capture_realm(),
+                                   .kind = JOB_REACTION},
+                           .deliver = deliver,
+                           .target = target};
   if (!promise) {
     abort();
   }
@@ -138,7 +139,7 @@ static void run_adoption(tsjob *job) {
 
 static void enqueue_adoption(tspromise *promise, tsv thenable, tsv then) {
   tsadoption *job = xrealloc(NULL, sizeof *job);
-  *job = (tsadoption){.job.run = run_adoption,
+  *job = (tsadoption){.job = {.run = run_adoption, .kind = JOB_ADOPTION},
                       .promise = promise,
                       .thenable = thenable,
                       .then = then};
@@ -511,10 +512,11 @@ static void subscribe_await(tsv value, tsdelivery deliver, void *target) {
     return;
   }
   tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
-  *reaction =
-      (tsreaction){.job = {.run = run_reaction, .realm = capture_realm()},
-                   .deliver = deliver,
-                   .target = target};
+  *reaction = (tsreaction){.job = {.run = run_reaction,
+                                   .realm = capture_realm(),
+                                   .kind = JOB_REACTION},
+                           .deliver = deliver,
+                           .target = target};
   enqueue_reaction(reaction, false, value);
 }
 
