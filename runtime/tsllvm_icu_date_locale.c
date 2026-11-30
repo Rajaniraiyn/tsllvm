@@ -69,11 +69,16 @@ char *tsllvm_icu_resolve_date_locale(const char *const *requests,
 
   char calendar[ULOC_KEYWORDS_CAPACITY] = {0};
   char numbers[9] = {0};
+  char hours[4] = {0};
   locale_keyword(&match, "ca", calendar, sizeof calendar);
   locale_keyword(&match, "nu", numbers, sizeof numbers);
+  locale_keyword(&match, "hc", hours, sizeof hours);
   calendar_keyword(locale, calendar, &status);
   if (tsllvm_icu_valid_numbering_system(numbers))
     uloc_setKeywordValue("numbers", numbers, locale, sizeof locale, &status);
+  if (strcmp(hours, "h11") == 0 || strcmp(hours, "h12") == 0 ||
+      strcmp(hours, "h23") == 0 || strcmp(hours, "h24") == 0)
+    uloc_setKeywordValue("hours", hours, locale, sizeof locale, &status);
   if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING ||
       !tsllvm_icu_date_prime_default_zone())
     return NULL;
@@ -86,12 +91,5 @@ char *tsllvm_icu_resolve_date_locale(const char *const *requests,
 
 uint16_t *tsllvm_icu_date_at_locale(const char *locale, double milliseconds,
                                     int32_t *length) {
-  static const uint16_t fields[] = {'y', 'M', 'd'};
-  tsllvm_icu_date_format *format =
-      tsllvm_icu_date_open(locale, locale, NULL, 0, fields, 3);
-  if (!format)
-    return NULL;
-  uint16_t *result = tsllvm_icu_date_format_value(format, milliseconds, length);
-  tsllvm_icu_date_close(format);
-  return result;
+  return tsllvm_icu_date_method_at_locale(locale, milliseconds, 1, length);
 }

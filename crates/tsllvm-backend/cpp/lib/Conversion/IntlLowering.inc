@@ -246,6 +246,33 @@ struct IntlDateMethodEnUSLowering : RtPattern<dyn::IntlDateMethodEnUSOp> {
   }
 };
 
+struct IntlDateMethodAtLocaleLowering
+    : RtPattern<dyn::IntlDateMethodAtLocaleOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDateMethodAtLocaleOp op,
+                                OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
+                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto resolve = rt.declare(rw, "tsllvm_icu_resolve_date_locale", rt.ptr(),
+                              {rt.ptr(), rt.i64()});
+    auto format = rt.declare(rw, "tsllvm_icu_date_method_at_locale", rt.ptr(),
+                             {rt.ptr(), rw.getF64Type(), rt.i32(), rt.ptr()});
+    Value canonicalizer =
+        LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
+    Value resolver = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+    Value mode = rt.constI32(rw, op.getLoc(), op.getMode());
+    rw.replaceOp(op,
+                 rt.call(rw, op.getLoc(),
+                         "tsllvm_rt_intl_date_method_at_locale", rt.i64(),
+                         {canonicalizer, resolver, provider,
+                          adaptor.getReceiver(), adaptor.getLocales(), mode}));
+    return success();
+  }
+};
+
 struct IntlPluralEnUSLowering : RtPattern<dyn::IntlPluralEnUSOp> {
   using RtPattern::RtPattern;
 
