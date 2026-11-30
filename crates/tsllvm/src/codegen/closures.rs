@@ -392,7 +392,7 @@ pub(super) fn analyze_program<'a, 's>(
         }
     }
 
-    m.closures.var_initializers = c.var_inits;
+    m.closures.var_initializers.extend(c.var_inits);
 
     // A direct call to a capturing declaration passes its function object as
     // the hidden environment argument. Such a call can itself make its caller
