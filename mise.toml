@@ -107,6 +107,10 @@ description = "Benchmark both value encodings against Node.js and Node.js --jitl
 depends = ["build"]
 run = "node scripts/bench.ts"
 
+[tasks."size:check"]
+description = "Check executable sizes after the benchmark smoke and corpus tasks"
+run = "node scripts/size-report.ts"
+
 [tasks."corpus:fetch"]
 description = "Fetch and verify pinned real-world corpus sources"
 run = "node scripts/corpus-fetch.ts"
