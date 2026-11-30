@@ -430,13 +430,6 @@ static tsv binary_new_view(tsv proto, tsheapkind kind, tsv buffer,
   return value;
 }
 
-static tsv binary_prototype(tsv self, tsv new_target) {
-  tsv proto = get_property(new_target, key_prototype());
-  if (proto == TSV_EXCEPTION || is_object(proto))
-    return proto;
-  return get_property(self, key_prototype());
-}
-
 #define BINARY_NATIVE(name)                                                    \
   static tsv name(tsv self __attribute__((unused)),                            \
                   tsv receiver __attribute__((unused)),                        \
@@ -453,8 +446,8 @@ REQUIRE_NEW(ArrayBuffer)
 REQUIRE_NEW(SharedArrayBuffer)
 REQUIRE_NEW(DataView)
 
-static tsv buffer_construct_common(tsv self, const tsv *args, uint64_t n,
-                                   tsv new_target, bool shared) {
+static tsv buffer_construct_common(const tsv *args, uint64_t n, tsv new_target,
+                                   bool shared) {
   uint64_t length, maximum;
   const char *message = "Invalid array buffer length";
   if (!binary_index(array_argument(args, n, 0), &length, message))
@@ -469,18 +462,19 @@ static tsv buffer_construct_common(tsv self, const tsv *args, uint64_t n,
     return TSV_EXCEPTION;
   if (length > maximum)
     return binary_range_error("Invalid array buffer max length");
-  tsv proto = binary_prototype(self, new_target);
+  tsv proto = shared ? CONSTRUCTOR_PROTOTYPE(new_target, shared_buffer_proto)
+                     : CONSTRUCTOR_PROTOTYPE(new_target, array_buffer_proto);
   return proto == TSV_EXCEPTION
              ? proto
              : binary_new_buffer(proto, length, maximum, shared, variable);
 }
 
 BINARY_NATIVE(array_buffer_construct) {
-  return buffer_construct_common(self, args, n, new_target, false);
+  return buffer_construct_common(args, n, new_target, false);
 }
 
 BINARY_NATIVE(shared_buffer_construct) {
-  return buffer_construct_common(self, args, n, new_target, true);
+  return buffer_construct_common(args, n, new_target, true);
 }
 
 BINARY_NATIVE(data_view_construct) {
@@ -515,7 +509,7 @@ BINARY_NATIVE(data_view_construct) {
       return binary_range_value("Invalid DataView length ", from_d(size), NULL);
     length = (uint64_t)size;
   }
-  tsv proto = binary_prototype(self, new_target);
+  tsv proto = CONSTRUCTOR_PROTOTYPE(new_target, data_view_proto);
   if (proto == TSV_EXCEPTION)
     return proto;
   if (buffer->detached)
@@ -657,8 +651,10 @@ static tsv typed_array_from_object(tsv proto, tselement_type type, tsv source) {
   return result;
 }
 
-static tsv typed_array_construct(tsv self, const tsv *args, uint64_t n,
-                                 tsv new_target, tselement_type type) {
+static tsv typed_array_construct(const tsv *args, uint64_t n, tsv new_target,
+                                 tselement_type type) {
+  size_t prototype_offset =
+      offsetof(tsrealm, state_binary_array_prototypes) + type * sizeof(tsv);
   tsv input = array_argument(args, n, 0);
   if (!is_object(input)) {
     double requested;
@@ -668,11 +664,13 @@ static tsv typed_array_construct(tsv self, const tsv *args, uint64_t n,
     if (!binary_index_valid(size))
       return binary_range_value("Invalid typed array length: ", input, NULL);
     uint64_t count = (uint64_t)size;
-    tsv proto = binary_prototype(self, new_target);
+    tsv proto = prototype_from_constructor(new_target, prototype_offset,
+                                           init_intrinsics);
     return proto == TSV_EXCEPTION ? proto
                                   : typed_array_allocate(proto, type, count);
   }
-  tsv proto = binary_prototype(self, new_target);
+  tsv proto =
+      prototype_from_constructor(new_target, prototype_offset, init_intrinsics);
   if (proto == TSV_EXCEPTION)
     return proto;
   if (binary_brand(input, TSV_HEAP_BUFFER))
@@ -685,7 +683,7 @@ static tsv typed_array_construct(tsv self, const tsv *args, uint64_t n,
 #define TYPED_CONSTRUCTOR(name, kind)                                          \
   REQUIRE_NEW(name)                                                            \
   BINARY_NATIVE(construct_##name) {                                            \
-    return typed_array_construct(self, args, n, new_target, kind);             \
+    return typed_array_construct(args, n, new_target, kind);                   \
   }
 TYPED_CONSTRUCTOR(Int8Array, BIN_INT8)
 TYPED_CONSTRUCTOR(Uint8Array, BIN_UINT8)

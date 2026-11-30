@@ -537,19 +537,29 @@ static tsrealm *get_function_realm(tsv function) {
   return active_realm;
 }
 
-static tsv realm_prototype(tsv constructor, size_t offset) {
+static tsv realm_prototype(tsv constructor, size_t offset,
+                           void (*initialize)(void)) {
   tsrealm *realm = get_function_realm(constructor);
   if (!realm)
     return TSV_EXCEPTION;
   tsrealm *saved = active_realm;
   active_realm = realm;
-  init_intrinsics();
+  initialize();
   active_realm = saved;
   return *(tsv *)((char *)realm + offset);
 }
 
-#define REALM_PROTOTYPE(constructor, prototype)                                \
-  realm_prototype(constructor, offsetof(tsrealm, state_##prototype))
+static tsv prototype_from_constructor(tsv constructor, size_t offset,
+                                      void (*initialize)(void)) {
+  tsv prototype = get_property(constructor, key_prototype());
+  if (is_object(prototype) || prototype == TSV_EXCEPTION)
+    return prototype;
+  return realm_prototype(constructor, offset, initialize);
+}
+
+#define CONSTRUCTOR_PROTOTYPE(constructor, prototype)                          \
+  prototype_from_constructor(                                                  \
+      constructor, offsetof(tsrealm, state_##prototype), init_intrinsics)
 
 static tsv function_tostring(tsv self, tsv receiver, const tsv *args,
                              uint64_t n,

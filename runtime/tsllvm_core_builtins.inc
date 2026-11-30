@@ -60,11 +60,7 @@ static tsv object_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)self;
   (void)receiver;
   if (new_target != TSV_UNDEFINED && new_target != self) {
-    tsv prototype = get_property(new_target, key_prototype());
-    if (prototype == TSV_EXCEPTION)
-      return prototype;
-    if (!is_object(prototype))
-      prototype = REALM_PROTOTYPE(new_target, object_prototype);
+    tsv prototype = CONSTRUCTOR_PROTOTYPE(new_target, object_prototype);
     return prototype == TSV_EXCEPTION ? prototype
                                       : object_new(prototype, TSV_HEAP_OBJECT);
   }

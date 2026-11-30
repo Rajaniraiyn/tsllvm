@@ -5,11 +5,11 @@ static tsv make_aggregate_error(tsv errors, tsv message, tsv options,
   tsv prototype = aggregate_error_prototype;
   if (new_target != TSV_UNDEFINED &&
       new_target != aggregate_error_constructor) {
-    tsv candidate = get_property(new_target, key_prototype());
-    if (candidate == TSV_EXCEPTION)
-      return candidate;
-    if (is_object(candidate))
-      prototype = candidate;
+    prototype = prototype_from_constructor(
+        new_target, offsetof(tsrealm, state_aggregate_error_prototype),
+        init_aggregate_error);
+    if (prototype == TSV_EXCEPTION)
+      return prototype;
   }
   tsv error = make_error(ERROR, message, options);
   if (error != TSV_EXCEPTION) {

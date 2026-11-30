@@ -201,11 +201,11 @@ PROMISE_NATIVE(promise_construct) {
     return PROPERTY_ERROR(ascii("Promise resolver "),
                           promise_receiver_description(executor),
                           ascii(" is not a function"));
-  tsv prototype = get_property(new_target, key_prototype());
+  tsv prototype = prototype_from_constructor(
+      new_target, offsetof(tsrealm, state_promise_prototype), init_promise);
   if (prototype == TSV_EXCEPTION)
     return prototype;
-  tspromise *promise =
-      new_promise(is_object(prototype) ? prototype : promise_prototype);
+  tspromise *promise = new_promise(prototype);
   tsv callbacks[2];
   resolving_functions(promise, &callbacks[0], &callbacks[1]);
   if (call_js(executor, TSV_UNDEFINED, callbacks, 2) == TSV_EXCEPTION) {
