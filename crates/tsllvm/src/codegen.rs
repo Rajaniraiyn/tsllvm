@@ -29,6 +29,7 @@ use classes::{ClassContext, Classes, PropertyReference};
 pub(crate) mod eval_script;
 mod eval_variables;
 mod exceptions;
+mod ffi;
 mod generator_fusion;
 mod generators;
 mod guards;
@@ -1878,6 +1879,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         let callee = unwrap(&c.callee);
         if matches!(callee, Expression::Super(_)) {
             return self.super_call(c);
+        }
+        if let Some(result) = self.call_ffi(c)? {
+            return Ok(result);
         }
         if iterators::has_spread(&c.arguments) {
             return self.call_spread(c);

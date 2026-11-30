@@ -207,6 +207,14 @@ FFI_MEMORY_TYPES
 #undef FFI_SETTER
 #undef FFI_GETTER
 
+static uintptr_t ffi_binary_address(tsbuffer *buffer, tsview *view) {
+  if (!buffer->variable && buffer->length == 0)
+    return 0;
+  uint64_t size;
+  uint64_t offset = view && view_byte_length(view, &size) ? view->offset : 0;
+  return (uintptr_t)buffer->bytes + offset;
+}
+
 FFI_ENTRY(getRawPointer) {
   tsv value = tsllvm_rt_arg(args, count, 0);
   tsbuffer *buffer;
@@ -225,19 +233,18 @@ FFI_ENTRY(getRawPointer) {
     return ffi_bad_value(
         view ? "ArrayBufferView is backed by a detached ArrayBuffer"
              : "ArrayBuffer is detached");
-  if (!buffer->variable && buffer->length == 0)
-    return ffi_box_uint64(0);
-  uint64_t size;
-  uint64_t offset = view && view_byte_length(view, &size) ? view->offset : 0;
-  return ffi_box_uint64((uintptr_t)buffer->bytes + offset);
+  return ffi_box_uint64(ffi_binary_address(buffer, view));
 }
 
 #undef FFI_ENTRY
 #undef FFI_MAX_SAFE_INTEGER
 
+static void ffi_install_calls(tsv value);
+
 static tsv load_node_ffi(void) {
   tsv value = tsllvm_rt_object_new();
   tsobject *object = as_object(value);
+  ffi_install_calls(value);
 #define FFI_INSTALL(name)                                                      \
   define(object, ascii(#name), native(ffi_##name, #name, 0), DATA_PROPERTY);
 #define FFI_INSTALL_PAIR(name) FFI_INSTALL(get##name) FFI_INSTALL(set##name)

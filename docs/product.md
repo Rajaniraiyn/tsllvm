@@ -158,6 +158,15 @@ ArrayBuffer or view, including its byte offset, and read and write unaligned
 values in native byte order. Addresses and 64-bit integer results are BigInts.
 The caller controls the lifetime of any address it keeps.
 
+Direct ESM calls to the named `dlopen` export support literal definitions with
+explicit `arguments` and `return` fields **(now)**. The library path can be a
+runtime string or `null`. The compiler emits one typed C ABI wrapper per
+signature. Library loading and symbol resolution happen when JavaScript calls
+`dlopen`. Wrappers remain ordinary callable values and become invalid when
+their library closes. The supported signatures cover 32- and 64-bit integers,
+floats, doubles, void and pointers. Pointer arguments borrow ArrayBuffer and
+view storage or use a temporary NUL-terminated UTF-8 copy of a string.
+
 Node 26.1 added an experimental `node:ffi` (`dlopen(path, definitions)`, signature objects like `{ arguments: ['int32','int32'], return: 'int32' }`, `ffi.types`, and pointer and memory helpers such as `getInt32` and `toBuffer`). tsllvm treats exactly that API as the source-level FFI, so the same program runs unchanged under Node. When everything is known at build time, the calls become **direct native calls with no libffi**:
 
 ```ts
