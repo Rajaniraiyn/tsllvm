@@ -56,10 +56,11 @@ int main(void) {
   void *small = heap_alloc(32);
   void *large = heap_alloc(2048);
   tsheap_index index = heap_index();
-  assert(heap_owner(&index, heap_unbox_root(box_root(small))) == small);
-  assert(heap_owner(&index, (uintptr_t)large + 2047) == large);
-  assert(!heap_owner(&index, (uintptr_t)large + 2048));
-  assert(!heap_owner(&index, (uintptr_t)small + 32));
+  assert(heap_slot_base(
+             heap_lookup(&index, heap_unbox_root(box_root(small)))) == small);
+  assert(heap_slot_base(heap_lookup(&index, (uintptr_t)large + 2047)) == large);
+  assert(!heap_lookup(&index, (uintptr_t)large + 2048).page);
+  assert(!heap_lookup(&index, (uintptr_t)small + 32).page);
   assert(!heap_unbox_root(TSV_UNDEFINED));
 #if !TSV_USE_JSC
   assert(!heap_unbox_root((uintptr_t)small | TSV_NANBOX_SMALL_BIGINT));

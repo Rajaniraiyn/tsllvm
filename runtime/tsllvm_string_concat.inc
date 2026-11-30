@@ -25,7 +25,8 @@ static tsstr *str_append(tsstr *left, tsstr *right, uint32_t length) {
       capacity = length;
     if (capacity > TSLLVM_MAX_STRING_LENGTH)
       capacity = TSLLVM_MAX_STRING_LENGTH;
-    buffer = heap_alloc(sizeof(*buffer) + capacity * sizeof(uint16_t));
+    buffer = heap_alloc_layout(sizeof(*buffer) + capacity * sizeof(uint16_t),
+                               HEAP_LEAF);
     buffer->capacity = capacity;
     memcpy(buffer->units, left->units, left->len * sizeof(uint16_t));
   }
@@ -33,7 +34,7 @@ static tsstr *str_append(tsstr *left, tsstr *right, uint32_t length) {
   memcpy(buffer->units + left->len, right->units,
          right->len * sizeof(uint16_t));
   buffer->used = length;
-  tsstr *result = heap_alloc(sizeof(*result));
+  tsstr *result = heap_alloc_layout(sizeof(*result), HEAP_STRING);
   *result = (tsstr){.header = {0, 0, TSV_HEAP_STRING},
                     .len = length,
                     .units = buffer->units,

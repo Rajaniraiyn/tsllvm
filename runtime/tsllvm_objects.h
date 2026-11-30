@@ -76,7 +76,7 @@ static tsv boxed_object(const void *pointer) {
 }
 
 static tsv object_new(tsv prototype, tsheapkind kind) {
-  tsobject *obj = heap_alloc(sizeof *obj);
+  tsobject *obj = heap_alloc_layout(sizeof *obj, HEAP_OBJECT);
   *obj = (tsobject){.header = {0, 0, kind},
                     .properties = {.prototype = prototype}};
   tsv value = (uintptr_t)obj;
@@ -102,7 +102,7 @@ static tsshape *transition(tsshape *old, uint32_t index, tsproperty prop) {
         p->field == prop.field && str_eq(p->key, prop.key))
       return next;
   }
-  tsshape *next = heap_alloc(sizeof *next);
+  tsshape *next = heap_alloc_layout(sizeof *next, HEAP_SHAPE);
   *next = *old;
   next->transitions = NULL;
   next->sibling = old->transitions;
@@ -713,7 +713,7 @@ static tsv native(tscode code, const char *name, uint64_t arity) {
 }
 
 static void builtin_accessor(tsv owner, tsstr *key, tsv get, tsv set) {
-  tsaccessor *accessor = heap_alloc(sizeof *accessor);
+  tsaccessor *accessor = heap_alloc_layout(sizeof *accessor, HEAP_ACCESSOR);
   *accessor = (tsaccessor){get, set};
   define(as_object(owner), key, (uintptr_t)accessor, ACCESSOR | CONFIGURABLE);
 }
@@ -752,7 +752,7 @@ static void init_intrinsics(void) {
   define(as_object(function_prototype), key_name(), from_str(empty_string()),
          CONFIGURABLE);
   define(as_object(function_prototype), key_length(), from_d(0), CONFIGURABLE);
-  tsaccessor *accessor = heap_alloc(sizeof *accessor);
+  tsaccessor *accessor = heap_alloc_layout(sizeof *accessor, HEAP_ACCESSOR);
   *accessor = (tsaccessor){native(proto_get, "get __proto__", 0),
                            native(proto_set, "set __proto__", 1)};
   define(as_object(object_prototype), key_proto(), (uintptr_t)accessor,

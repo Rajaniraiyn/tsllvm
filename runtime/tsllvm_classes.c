@@ -75,7 +75,7 @@ tsv tsllvm_rt_class_create(tsv body, tsv name, tsv source, tsv heritage,
                   ? tsllvm_rt_closure(reject_class_call, name, source, 0, 0, 0)
                   : body;
   tsfunction *fn = as_function(value);
-  tsclass *class = heap_alloc(sizeof *class);
+  tsclass *class = heap_alloc_layout(sizeof *class, HEAP_CLASS);
   tsv proto = object_new(parent, TSV_HEAP_OBJECT);
   *class = (tsclass){.body = body == TSV_UNDEFINED ? NULL : fn->code,
                      .prototype = proto,
@@ -119,7 +119,7 @@ static tsprivate *find_private(tsprivate *list, tsv brand, tsstr *key) {
 
 static tsprivate *add_private(tsprivate **list, tsv brand, tsstr *key,
                               uint8_t kind, tsv value) {
-  tsprivate *element = heap_alloc(sizeof *element);
+  tsprivate *element = heap_alloc_layout(sizeof *element, HEAP_PRIVATE_ELEMENT);
   *element = (tsprivate){.next = *list,
                          .brand = brand,
                          .key = key,

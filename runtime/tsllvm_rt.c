@@ -252,6 +252,7 @@ static __attribute__((alloc_size(1))) void *heap_alloc(size_t size) {
 #endif
   return result;
 }
+#define heap_alloc_layout(size, layout) heap_alloc(size)
 #else
 #include "tsllvm_heap.c"
 #include "tsllvm_heap_roots.c"
@@ -286,7 +287,9 @@ RT_INLINE tsfunction *as_function(tsv v) {
   return (tsfunction *)(uintptr_t)v;
 }
 
-void *tsllvm_rt_cell_alloc(void) { return heap_alloc(sizeof(tscell)); }
+void *tsllvm_rt_cell_alloc(void) {
+  return heap_alloc_layout(sizeof(tscell), HEAP_CELL);
+}
 
 tscell *tsllvm_rt_cell(tsv initial) {
   tscell *cell = tsllvm_rt_cell_alloc();
@@ -298,7 +301,8 @@ tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
                       int32_t ordinary, uint64_t count) {
   if (count > (SIZE_MAX - sizeof(tsfunction)) / sizeof(tscapture))
     fatal("closure environment too large");
-  tsfunction *fn = heap_alloc(sizeof *fn + count * sizeof(tscapture));
+  tsfunction *fn =
+      heap_alloc_layout(sizeof *fn + count * sizeof(tscapture), HEAP_FUNCTION);
   fn->object = (tsobject){.header = {0, 0, TSV_HEAP_FUNCTION}};
   fn->code = code;
   fn->construct = NULL;
@@ -310,6 +314,8 @@ tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
   fn->realm = capture_realm();
   fn->class = NULL;
   fn->count = count;
+  if (count)
+    memset(fn->captures, 0, count * sizeof(tscapture));
   tsv v = (uintptr_t)fn;
 #if !TSV_USE_JSC
   v |= TSV_NANBOX_FUNCTION;
@@ -391,7 +397,8 @@ static int ascii_hex_value(uint16_t digit) {
 
 RT_INLINE tsstr *str_alloc_flat(uint32_t len, bool temporary) {
   size_t size = sizeof(tsstr) + (size_t)len * sizeof(uint16_t);
-  tsstr *s = temporary ? xrealloc(NULL, size) : heap_alloc(size);
+  tsstr *s =
+      temporary ? xrealloc(NULL, size) : heap_alloc_layout(size, HEAP_STRING);
   *s = (tsstr){.header = {0, 0, TSV_HEAP_STRING},
                .len = len,
                .units = (uint16_t *)(s + 1)};
@@ -1321,6 +1328,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "tsllvm_ffi_memory.c"
 #include "tsllvm_ffi_calls.c"
 #include "tsllvm_builtin_modules.c"
+#include "tsllvm_heap_trace.c"
 // clang-format on
 #endif
 

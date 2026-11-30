@@ -1,0 +1,194 @@
+// Included at the end of the executable runtime so it can use the same
+// physical layouts as property access and call lowering.
+#include "tsllvm_heap_trace.h"
+
+enum { HEAP_MARKED = 0x80 };
+_Static_assert((unsigned)HEAP_SHAPE < HEAP_MARKED,
+               "heap layout must fit the side byte");
+
+typedef struct {
+  tsheap_index index;
+  tsheap_slot *work;
+  size_t count, capacity;
+  tsheap_trace_stats stats;
+} tsheap_marker;
+
+static void heap_mark_address(tsheap_marker *marker, uintptr_t address) {
+  tsheap_slot slot = heap_lookup(&marker->index, address);
+  if (!slot.page)
+    return;
+  unsigned char *layout = heap_slot_layout(slot);
+  if (*layout & HEAP_MARKED)
+    return;
+  *layout |= HEAP_MARKED;
+  if (marker->count == marker->capacity) {
+    if (marker->capacity > SIZE_MAX / 2 / sizeof *marker->work)
+      fatal("heap worklist is too large");
+    marker->capacity = marker->capacity ? marker->capacity * 2 : 64;
+    marker->work =
+        xrealloc(marker->work, marker->capacity * sizeof *marker->work);
+  }
+  marker->work[marker->count++] = slot;
+  marker->stats.live_bytes += slot.page->stride;
+}
+
+static void heap_mark_raw(tsheap_marker *marker, const void *pointer) {
+  heap_mark_address(marker, (uintptr_t)pointer);
+}
+
+static void heap_mark_boxed(tsheap_marker *marker, tsv value) {
+  heap_mark_address(marker, heap_unbox_root(value));
+}
+
+static void heap_mark_root(void *owner, void *context) {
+  heap_mark_raw(context, owner);
+}
+
+static void heap_mark_properties(tsheap_marker *marker, const tsobject *obj) {
+  const tsproperties *p = &obj->properties;
+  heap_mark_boxed(marker, p->prototype);
+  if (obj->has_wrapped)
+    heap_mark_boxed(marker, obj->wrapped);
+  heap_mark_raw(marker, obj->private_elements);
+  heap_mark_raw(marker, p->watchpoints);
+  heap_mark_raw(marker, p->slots);
+  heap_mark_raw(marker, p->dictionary);
+  heap_mark_raw(marker, p->dictionary_indices);
+  if (!p->dictionary)
+    heap_mark_raw(marker, shape_of(obj));
+
+  const tsproperty *fields = fields_of(obj);
+  for (uint32_t i = 0; i < p->count; ++i) {
+    const tsproperty *field = &fields[i];
+    uint64_t value = p->slots[i];
+    heap_mark_raw(marker, field->key);
+    if (field->flags & NATIVE_PROPERTY) {
+      const tsnative_method *method = (const tsnative_method *)(uintptr_t)value;
+      heap_mark_boxed(marker, method->value);
+    } else if (field->flags & (ACCESSOR | MAPPED)) {
+      heap_mark_address(marker, value);
+    } else if (!(field->flags & RAW_PROPERTY)) {
+      switch (tsfield_edge(field->field)) {
+      case TSLLVM_EDGE_NONE:
+        break;
+      case TSLLVM_EDGE_RAW:
+        heap_mark_address(marker, value);
+        break;
+      case TSLLVM_EDGE_BOXED:
+        heap_mark_boxed(marker, value);
+        break;
+      }
+    }
+  }
+}
+
+static void heap_mark_accessor(tsheap_marker *marker, const tsaccessor *pair) {
+  heap_mark_boxed(marker, pair->get);
+  heap_mark_boxed(marker, pair->set);
+}
+
+static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
+  void *base = heap_slot_base(slot);
+  switch ((tsheap_layout)(*heap_slot_layout(slot) & ~HEAP_MARKED)) {
+  case HEAP_OPAQUE:
+    ++marker->stats.opaque_allocations;
+    break;
+  case HEAP_LEAF:
+    break;
+  case HEAP_CELL:
+    heap_mark_boxed(marker, *(const tsv *)base);
+    break;
+  case HEAP_STRING:
+    heap_mark_raw(marker, ((const tsstr *)base)->buffer);
+    break;
+  case HEAP_OBJECT:
+    heap_mark_properties(marker, base);
+    break;
+  case HEAP_ARRAY: {
+    const tsarray *array = base;
+    heap_mark_properties(marker, &array->object);
+    if (array->rep == ELEMENT_TAGGED)
+      for (uint32_t i = 0; i < array->extent; ++i)
+        if (dense_has(array, i))
+          heap_mark_boxed(marker, ((const tsv *)array->elements)[i]);
+    break;
+  }
+  case HEAP_FUNCTION: {
+    const tsfunction *fn = base;
+    heap_mark_properties(marker, &fn->object);
+    heap_mark_boxed(marker, fn->name);
+    heap_mark_boxed(marker, fn->source);
+    heap_mark_boxed(marker, fn->home);
+    heap_mark_raw(marker, fn->class);
+    for (uint64_t i = 0; i < fn->count; ++i) {
+      // The current capture ABI stores a boxed value or a raw cell alias in
+      // the same word. Validate either representation against the index.
+      uint64_t word;
+      memcpy(&word, &fn->captures[i], sizeof word);
+      heap_mark_address(
+          marker, word <= TSV_POINTER_MASK ? word : heap_unbox_root(word));
+    }
+    break;
+  }
+  case HEAP_ACCESSOR:
+    heap_mark_accessor(marker, base);
+    break;
+  case HEAP_WATCH_LINK: {
+    const tswatchlink *link = base;
+    heap_mark_raw(marker, link->next);
+    heap_mark_raw(marker, link->point);
+    heap_mark_raw(marker, link->point->key);
+    break;
+  }
+  case HEAP_PRIVATE_ELEMENT: {
+    const tsprivate *element = base;
+    heap_mark_raw(marker, element->next);
+    heap_mark_raw(marker, element->key);
+    heap_mark_boxed(marker, element->brand);
+    heap_mark_boxed(marker, element->value);
+    heap_mark_accessor(marker, &element->accessor);
+    break;
+  }
+  case HEAP_CLASS: {
+    const tsclass *class = base;
+    heap_mark_boxed(marker, class->prototype);
+    heap_mark_boxed(marker, class->predicted_prototype);
+    heap_mark_raw(marker, class->predicted_layout);
+    heap_mark_raw(marker, class->methods);
+    for (size_t i = 0; i < class->field_count; ++i) {
+      heap_mark_raw(marker, class->fields[i].key);
+      heap_mark_boxed(marker, class->fields[i].initializer);
+    }
+    break;
+  }
+  case HEAP_SHAPE: {
+    const tsshape *shape = base;
+    heap_mark_raw(marker, shape->transitions);
+    heap_mark_raw(marker, shape->sibling);
+    for (uint32_t i = 0; i < shape->count; ++i)
+      heap_mark_raw(marker, shape->fields[i].key);
+    break;
+  }
+  }
+}
+
+static void heap_mark_closure(tsheap_marker *marker) {
+  for (size_t i = 0; i < marker->count; ++i)
+    heap_mark_children(marker, marker->work[i]);
+}
+
+static void heap_mark_dispose(tsheap_marker *marker) {
+  for (size_t i = 0; i < marker->count; ++i)
+    *heap_slot_layout(marker->work[i]) &= ~HEAP_MARKED;
+  free(marker->work);
+  free(marker->index.pages);
+}
+
+tsheap_trace_stats tsllvm_rt_heap_trace(void) {
+  tsheap_marker marker = {.index = heap_index()};
+  marker.stats.native_roots_complete =
+      heap_visit_roots(&marker.index, heap_mark_root, &marker);
+  heap_mark_closure(&marker);
+  heap_mark_dispose(&marker);
+  return marker.stats;
+}

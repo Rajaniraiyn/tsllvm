@@ -12,6 +12,11 @@ typedef struct {
   size_t count;
 } tsheap_index;
 
+typedef struct {
+  tsheap_page *page;
+  size_t offset;
+} tsheap_slot;
+
 static int heap_compare_pages(const void *left, const void *right) {
   tsheap_page *const *a = left;
   tsheap_page *const *b = right;
@@ -37,9 +42,9 @@ static tsheap_index heap_index(void) {
 
 // Accept raw addresses as well as boxed references. Resolve interior addresses
 // to their owning allocation without dereferencing any candidate word.
-static void *heap_owner(const tsheap_index *index, uintptr_t address) {
+static tsheap_slot heap_lookup(const tsheap_index *index, uintptr_t address) {
   if (address > TSV_POINTER_MASK)
-    return NULL;
+    return (tsheap_slot){0};
 
   size_t low = 0, high = index->count;
   while (low < high) {
@@ -48,13 +53,21 @@ static void *heap_owner(const tsheap_index *index, uintptr_t address) {
     uintptr_t start = (uintptr_t)page->bytes;
     if (address < start) {
       high = middle;
-    } else if (address - start >= page->used) {
+    } else if (address - start >= page->used * page->stride) {
       low = middle + 1;
     } else {
-      return page->bytes + (address - start) / page->stride * page->stride;
+      return (tsheap_slot){page, (address - start) / page->stride};
     }
   }
-  return NULL;
+  return (tsheap_slot){0};
+}
+
+static void *heap_slot_base(tsheap_slot slot) {
+  return slot.page->bytes + slot.offset * slot.page->stride;
+}
+
+static unsigned char *heap_slot_layout(tsheap_slot slot) {
+  return &slot.page->layouts[slot.offset];
 }
 
 static uintptr_t heap_unbox_root(tsv word) {
@@ -70,9 +83,9 @@ static uintptr_t heap_unbox_root(tsv word) {
 
 static void heap_visit_address(const tsheap_index *index, uintptr_t address,
                                tsheap_root_visitor visit, void *context) {
-  void *owner = address ? heap_owner(index, address) : NULL;
-  if (owner)
-    visit(owner, context);
+  tsheap_slot slot = heap_lookup(index, address);
+  if (slot.page)
+    visit(heap_slot_base(slot), context);
 }
 
 static _Thread_local tsheap_roots *heap_roots;
@@ -167,14 +180,20 @@ static RT_COLD bool heap_visit_native_roots(const tsheap_index *index,
 }
 #endif
 
+static bool heap_visit_roots(const tsheap_index *index,
+                             tsheap_root_visitor visit, void *context) {
+  heap_visit_explicit_roots(index, visit, context);
+#ifdef TSLLVM_NATIVE_STACK_ROOTS
+  return heap_visit_native_roots(index, visit, context);
+#else
+  return false;
+#endif
+}
+
 RT_COLD bool tsllvm_rt_visit_heap_roots(tsheap_root_visitor visit,
                                         void *context) {
   tsheap_index index = heap_index();
-  heap_visit_explicit_roots(&index, visit, context);
-  bool complete = false;
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
-  complete = heap_visit_native_roots(&index, visit, context);
-#endif
+  bool complete = heap_visit_roots(&index, visit, context);
   free(index.pages);
   return complete;
 }

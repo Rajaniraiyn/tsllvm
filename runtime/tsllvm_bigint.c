@@ -105,7 +105,8 @@ static tsv big_box(const uint32_t *digits, uint32_t count, bool negative) {
   }
   if (big_bits((bigview){digits, count, negative}) > BIGINT_MAX_BITS)
     return big_too_large();
-  tsbigint *result = heap_alloc(sizeof *result + count * sizeof *digits);
+  tsbigint *result =
+      heap_alloc_layout(sizeof *result + count * sizeof *digits, HEAP_LEAF);
   *result = (tsbigint){
       .header = {0, 0, TSV_HEAP_BIGINT}, .count = count, .negative = negative};
   memcpy(result->digits, digits, count * sizeof *digits);
