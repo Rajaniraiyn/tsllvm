@@ -3,6 +3,7 @@
 pub(crate) mod commonjs;
 mod dynamic;
 mod requests;
+mod require_analysis;
 mod resolution;
 
 use std::cell::OnceCell;
@@ -663,10 +664,11 @@ impl Graph {
                 .wrapper
                 .reexport
                 .and_then(|edge| record.requires.get(&edge))
+                .and_then(|require| require.targets.first())
             else {
                 break;
             };
-            next = target.target;
+            next = target.1;
         }
         names
     }
@@ -788,8 +790,8 @@ impl Graph {
             .record
             .requires
             .get(&(span.start, span.end))
-            .filter(|request| !request.method)
-            .map(|request| request.target)
+            .filter(|request| request.direct)
+            .and_then(|request| request.targets.first().map(|target| target.1))
     }
 
     pub(crate) fn module_require_requests(
@@ -798,13 +800,15 @@ impl Graph {
     ) -> impl Iterator<Item = (&str, ModuleId, Span)> {
         let mut requests: Vec<_> = self.source(id).record.requires.iter().collect();
         requests.sort_unstable_by_key(|(span, _)| **span);
-        requests.into_iter().filter_map(|(&(start, end), request)| {
-            (self.commonjs_loader_observable || request.method).then_some((
-                request.specifier.as_str(),
-                request.target,
-                Span::new(start, end),
-            ))
-        })
+        requests
+            .into_iter()
+            .filter(|(_, request)| self.commonjs_loader_observable || !request.direct)
+            .flat_map(|(&(start, end), request)| {
+                request
+                    .targets
+                    .iter()
+                    .map(move |(name, target)| (name.as_str(), *target, Span::new(start, end)))
+            })
     }
 
     pub(crate) fn esm_require_value(
@@ -980,7 +984,7 @@ impl Graph {
                     .record
                     .requires
                     .values()
-                    .map(|request| request.target),
+                    .flat_map(|request| request.targets.iter().map(|target| target.1)),
             )
             .any(|next| self.reaches(next, to, seen))
     }
@@ -993,13 +997,15 @@ impl Graph {
             let mut requires: Vec<_> = source.record.requires.iter().collect();
             requires.sort_unstable_by_key(|(span, _)| **span);
             for (&(start, end), request) in requires {
-                let target = request.target;
-                if !self.is_commonjs(target) && self.reaches(target, id, &mut HashSet::new()) {
-                    return Err(self.error(
-                        id,
-                        Span::new(start, end),
-                        "ERR_REQUIRE_CYCLE_MODULE: require() of an ES module in a cycle",
-                    ));
+                for (_, target) in &request.targets {
+                    if !self.is_commonjs(*target) && self.reaches(*target, id, &mut HashSet::new())
+                    {
+                        return Err(self.error(
+                            id,
+                            Span::new(start, end),
+                            "ERR_REQUIRE_CYCLE_MODULE: require() of an ES module in a cycle",
+                        ));
+                    }
                 }
             }
         }
