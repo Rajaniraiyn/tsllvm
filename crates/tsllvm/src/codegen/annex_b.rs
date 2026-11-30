@@ -30,7 +30,7 @@ impl<'a> IfFunctions<'a> {
         if matches!(statement, Statement::FunctionDeclaration(f) if !f.r#async && !f.generator) {
             // Annex B.3.3 treats a bare declaration as a one-statement Block.
             statement.replace_with(|declaration| {
-                let mut block = BlockStatement::dummy(&self.arena);
+                let mut block = BlockStatement::dummy(self.arena);
                 block.span = declaration.span();
                 block.body.push(declaration);
                 Statement::BlockStatement(ArenaBox::new_in(block, &self.arena))
