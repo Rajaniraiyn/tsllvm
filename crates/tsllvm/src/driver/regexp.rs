@@ -5,9 +5,7 @@ use std::{path::PathBuf, process::Command};
 const LIBRARY: &str = "libtsllvm.so";
 
 pub(super) fn needed(mlir: &str, opts: &BuildOptions) -> Result<bool, BuildError> {
-    let needed = mlir
-        .lines()
-        .any(|line| line.contains(" = dyn.regexp.dynamic "));
+    let needed = mlir.lines().any(|line| line.trim() == "dyn.regexp.require");
     if needed
         && (!cfg!(target_os = "linux")
             || opts

@@ -88,28 +88,18 @@ impl FnGen<'_, '_, '_> {
             && self.compiled_regexp_value(argument.to_expression(), 0)
             && self.regexp_argument(arguments.get(1)).as_deref() == Some(&[None])
         {
-            if !construct {
-                return Ok(self.native_intrinsic_call(intrinsic, values));
-            }
-            let callee = self.op(format!("dyn.intrinsic.value {intrinsic}"));
-            let result = self.op(format!(
-                "dyn.construct {callee}({}) \"RegExp\"",
-                values.join(", ")
-            ));
-            self.flow.new_object(self.value_flow(&result));
-            self.check_call(&result, None, &callee, values, span);
-            self.flow
-                .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
-            return Ok(result);
+            return Ok(self.regexp_call(intrinsic, values, span, construct));
         }
         let (Some(patterns), Some(flags)) = (
             self.regexp_argument(arguments.first()),
             self.regexp_argument(arguments.get(1)),
         ) else {
-            return Ok(self.regexp_dynamic(values, construct));
+            self.require_regexp_compiler();
+            return Ok(self.regexp_call(intrinsic, values, span, construct));
         };
         if patterns.len() * flags.len() > MAX_CONSTRUCTOR_VARIANTS {
-            return Ok(self.regexp_dynamic(values, construct));
+            self.require_regexp_compiler();
+            return Ok(self.regexp_call(intrinsic, values, span, construct));
         }
 
         if patterns.len() == 1 && flags.len() == 1 {
@@ -156,16 +146,29 @@ impl FnGen<'_, '_, '_> {
         Ok(result)
     }
 
-    fn regexp_dynamic(&mut self, values: &[String], construct: bool) -> String {
-        let mut operands = values.iter().take(2).cloned().collect::<Vec<_>>();
-        operands.resize_with(2, || self.undefined());
-        let result = self.checked_object_op(format!(
-            "dyn.regexp.dynamic {}, {}, {}",
-            operands[0],
-            operands[1],
-            u64::from(construct)
+    pub(super) fn require_regexp_compiler(&mut self) {
+        self.line("dyn.regexp.require".into());
+    }
+
+    fn regexp_call(
+        &mut self,
+        intrinsic: usize,
+        values: &[String],
+        span: Span,
+        construct: bool,
+    ) -> String {
+        if !construct {
+            return self.native_intrinsic_call(intrinsic, values);
+        }
+        let callee = self.op(format!("dyn.intrinsic.value {intrinsic}"));
+        let result = self.op(format!(
+            "dyn.construct {callee}({}) \"RegExp\"",
+            values.join(", ")
         ));
         self.flow.new_object(self.value_flow(&result));
+        self.check_call(&result, None, &callee, values, span);
+        self.flow
+            .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
         result
     }
 

@@ -108,8 +108,9 @@ invalid:;
   return false;
 }
 
-static tsv rx_construct(tsv self, const tsv *args, uint64_t n, tsv new_target,
-                        tsllvm_regexp_compiler *compiler) {
+static tsv rx_constructor(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                          tsv new_target) {
+  (void)receiver;
   if (self == TSV_UNDEFINED)
     self = builtin_RegExp;
   tsv pattern = tsllvm_rt_arg(args, n, 0);
@@ -126,15 +127,6 @@ static tsv rx_construct(tsv self, const tsv *args, uint64_t n, tsv new_target,
       return pattern;
   }
 
-  tsv proto = builtin_RegExpPrototype;
-  if (new_target != TSV_UNDEFINED) {
-    tsv value = get_property(new_target, key_prototype());
-    if (value == TSV_EXCEPTION)
-      return value;
-    if (is_object(value))
-      proto = value;
-  }
-
   tsregexp *original = is_regexp(pattern) ? as_regexp(pattern) : NULL;
   if (!original && regexp == TSV_TRUE) {
     tsv source = get_property(pattern, rx_source_key());
@@ -147,6 +139,15 @@ static tsv rx_construct(tsv self, const tsv *args, uint64_t n, tsv new_target,
     }
     pattern = source;
   }
+  tsv proto = builtin_RegExpPrototype;
+  if (new_target != TSV_UNDEFINED) {
+    tsv value = get_property(new_target, key_prototype());
+    if (value == TSV_EXCEPTION)
+      return value;
+    if (is_object(value))
+      proto = value;
+  }
+
   tsstr *source =
       !original && pattern != TSV_UNDEFINED ? to_string(pattern) : NULL;
   if (!original && pattern != TSV_UNDEFINED && !source)
@@ -178,26 +179,13 @@ static tsv rx_construct(tsv self, const tsv *args, uint64_t n, tsv new_target,
     as_object(value)->properties.prototype = proto;
     return value;
   }
+  tsllvm_regexp_compiler *compiler = rx_get_compiler();
   if (compiler)
     return rx_compile(compiler, original ? original->pattern : source, flags,
                       proto);
   type_error("Dynamic RegExp constructor pattern or matcher flags require a "
              "compiled matcher");
   return TSV_EXCEPTION;
-}
-
-static tsv rx_constructor(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                          tsv new_target) {
-  (void)receiver;
-  return rx_construct(self, args, n, new_target, NULL);
-}
-
-tsv tsllvm_rt_regexp_dynamic(tsllvm_regexp_compiler *compiler, tsv pattern,
-                             tsv flags, uint64_t construct) {
-  init_intrinsics();
-  tsv args[] = {pattern, flags};
-  return rx_construct(builtin_RegExp, args, 2,
-                      construct ? builtin_RegExp : TSV_UNDEFINED, compiler);
 }
 
 static tsv rx_species(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -763,11 +751,20 @@ static tsv string_pattern(tsv self, tsv receiver, tsv value, tsstr *key,
   tsstr *pattern = value == TSV_UNDEFINED ? empty_string() : to_string(value);
   if (!pattern)
     return TSV_EXCEPTION;
-  if (pattern->len) {
-    type_error("Dynamic String RegExp pattern requires a compiled matcher");
-    return TSV_EXCEPTION;
+  uint8_t flags = all ? RX_GLOBAL : 0;
+  tsv regexp;
+  if (!pattern->len) {
+    regexp = rx_new_empty(flags);
+  } else {
+    tsllvm_regexp_compiler *compiler = rx_get_compiler();
+    if (!compiler) {
+      type_error("Dynamic String RegExp pattern requires a compiled matcher");
+      return TSV_EXCEPTION;
+    }
+    regexp = rx_compile(compiler, pattern, flags, builtin_RegExpPrototype);
+    if (regexp == TSV_EXCEPTION)
+      return regexp;
   }
-  tsv regexp = rx_new_empty(all ? RX_GLOBAL : 0);
   tsv argument = from_str(text);
   method = get_property(regexp, key);
   if (method == TSV_EXCEPTION)

@@ -20,6 +20,11 @@ definitions for inlining if the native object can resolve their references.
 Set `TSLLVM_TEST_FULL_LTO=1` to run the same tests with whole-runtime bitcode
 linking at either optimization level.
 
+Linux host executables that need runtime RegExp compilation link against
+`libtsllvm.so` from the compiler build. The library and its LLVM/MLIR
+dependencies must be in the loader's search path on the deployment host.
+Static Linux builds and foreign targets support AOT RegExp matchers.
+
 ## Setup
 
 ```sh

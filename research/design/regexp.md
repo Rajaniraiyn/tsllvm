@@ -85,18 +85,20 @@ Cloning a RegExp can share the matcher whenever the changed flags affect
 only the wrapper. The Rust compiler returns syntax errors to the synchronous
 runtime exception boundary before publishing an object.
 
-The dynamic constructor lowering takes the address of a versioned compiler
-entry. A host Linux executable only needs the compiler shared library if
-native code retains a reference to that entry. The ELF driver supplies the
-library with as-needed linking. LLVM and MLIR dependencies travel with that
-library, and ORC initializes on the first cache miss. Static linking and
-foreign executables require a target-native compiler deployment strategy.
-There is no pattern bytecode or interpreter.
+The optional compiler entry is requested at unbounded direct constructor
+sites, first-class reads of RegExp, and known property reads that can
+expose RegExp or the String match, search and matchAll fallback. These
+sites share the ordinary intrinsic registry and native dispatch. They
+publish the compiler entry before any generic RegExp operation that
+depends on it. A host Linux executable needs the shared library when
+native code retains an entry reference. The ELF driver supplies it with
+as-needed linking, and ORC initializes on the first cache miss. This
+selection is conservative for named property reads. Reflective access
+through keys with no named read still needs link-view analysis.
 
-Indirect construction and String match/search fallback currently reuse
-existing matchers or build an empty one. Generic paths that require new
-matchers need the same compiler link capability. Legacy RegExp statics and
-syntax-level iterator consumers remain outside this work.
+Static linking and foreign executables require a target-native compiler
+deployment strategy. Legacy RegExp statics and syntax-level iterator
+consumers remain outside this work.
 
 ## Regular subsets and string classes
 
