@@ -77,7 +77,7 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
     SmallVector<Value> operands{adaptor.getCallee()};
     StringRef name = "tsllvm_rt_call";
     if constexpr (std::is_same_v<Op, dyn::InvokeOp>) {
-      name = "tsllvm_rt_invoke";
+      name = rt.inlineInvoke ? "tsllvm_rt_invoke" : "tsllvm_rt_invoke_outlined";
       operands.push_back(adaptor.getReceiver());
     } else if constexpr (std::is_same_v<Op, dyn::ArrayInvokeOp>) {
       name =
