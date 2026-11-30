@@ -594,6 +594,23 @@ static int num_format(double d, char *out) {
     memcpy(out + pos, "Infinity", 8);
     return pos + 8;
   }
+  // Array indices and other uint32_t magnitudes have exact decimal
+  // representations well below the exponential-notation threshold.
+  if (d <= UINT32_MAX) {
+    uint32_t value = (uint32_t)d;
+    if ((double)value == d) {
+      char digits[10];
+      char *end = digits + sizeof digits;
+      char *first = end;
+      do {
+        *--first = '0' + value % 10;
+        value /= 10;
+      } while (value);
+      size_t length = (size_t)(end - first);
+      memcpy(out + pos, first, length);
+      return pos + (int)length;
+    }
+  }
   decimal x;
   shortest_decimal(d, &x);
   int k = x.k, n = x.n;
