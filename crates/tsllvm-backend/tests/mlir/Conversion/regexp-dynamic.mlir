@@ -21,6 +21,7 @@ func.func @require_compiler() {
 
 // RUN: %tsllvm emit-mlir %e2e/regexp/regexp-computed.js | FileCheck %s --check-prefix=COMPUTED --implicit-check-not=dyn.regexp.require
 
-// COMPUTED: dyn.realm.get "globalThis"
-// COMPUTED: dyn.object.get
-// COMPUTED: dyn.construct
+// COMPUTED-DAG: dyn.realm.get "globalThis"
+// COMPUTED-DAG: dyn.object.get
+// COMPUTED-DAG: dyn.invoke {{.*}}[method]"
+// COMPUTED-DAG: dyn.construct
