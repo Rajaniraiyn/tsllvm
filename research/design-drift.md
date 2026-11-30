@@ -92,6 +92,12 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   consolidation stack is extracting. There is a shared-file integration
   edge in `static_eval.rs`. [#136](https://github.com/Rajaniraiyn/tsllvm/pull/136),
   [#137](https://github.com/Rajaniraiyn/tsllvm/pull/137)
+- The Reflect.apply specialization adds a guarded miss in the call lowering
+  that the consolidation stack extracts. Use the checked-value call helper
+  with the snapshotted method and receiver so the miss preserves the same
+  source label and exception edge.
+  [#183 review](https://github.com/Rajaniraiyn/tsllvm/pull/183#issuecomment-7283326857),
+  [#189](https://github.com/Rajaniraiyn/tsllvm/pull/189)
 - Native roots follow the layout contract. Logical stack records carry source
   positions and have no ownership role in the heap. [#122](https://github.com/Rajaniraiyn/tsllvm/pull/122),
   [#125](https://github.com/Rajaniraiyn/tsllvm/pull/125)
@@ -119,9 +125,13 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   [#141](https://github.com/Rajaniraiyn/tsllvm/pull/141),
   [#149](https://github.com/Rajaniraiyn/tsllvm/pull/149)
 - The FFI memory slice registers native exports through the built-in
-  module cells and uses existing binary backing storage. Typed calls,
-  callbacks, native-backed views and link modes remain separate slices.
+  module cells and uses existing binary backing storage. Borrowed backing
+  must stay outside the collector's owned-byte accounting and release path.
+  Native callback registrations need a traced edge to the boxed JS function
+  for the registration lifetime, and reentry uses the typed root protocol.
   [#150](https://github.com/Rajaniraiyn/tsllvm/pull/150)
+  [borrowed backing review](https://github.com/Rajaniraiyn/tsllvm/pull/177#issuecomment-7283323197),
+  [callback roots review](https://github.com/Rajaniraiyn/tsllvm/pull/196#issuecomment-7283324805)
 - The RegExp stack reuses its native matcher compiler for direct and indirect
   constructors and String protocols. The lazy loader also adds a RegExp
   compiler search path to unrelated Linux executables. The review proposes
