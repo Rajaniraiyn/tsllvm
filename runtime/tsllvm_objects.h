@@ -760,6 +760,16 @@ tsv tsllvm_rt_property_key(tsv key) {
   return string ? from_str(string) : TSV_EXCEPTION;
 }
 
+typedef struct {
+  unsigned present, flags;
+  tsv value, get, set;
+} requested_descriptor;
+
+enum { HAS_VALUE = 1 << 8, HAS_GET = 1 << 9, HAS_SET = 1 << 10 };
+
+static tsv define_own_or_throw(tsv value, tsstr *key,
+                               requested_descriptor desc);
+
 static tsv define_method(tsv target, tsstr *key, tsv function, uint64_t kind,
                          uint8_t flags, bool infer_name) {
   if (infer_name) {
@@ -781,22 +791,22 @@ static tsv define_method(tsv target, tsstr *key, tsv function, uint64_t kind,
       return TSV_EXCEPTION;
     as_function(function)->name = from_str(name);
   }
-  tsobject *obj = as_object(target);
+  requested_descriptor desc = {.present = ENUMERABLE | CONFIGURABLE,
+                               .flags = flags};
   if (kind == 2 || kind == 3) {
-    uint32_t i = own_index(obj, key);
-    tsaccessor *pair = heap_alloc(sizeof *pair);
-    *pair = (tsaccessor){TSV_UNDEFINED, TSV_UNDEFINED};
-    if (i != UINT32_MAX && fields_of(obj)[i].flags & ACCESSOR)
-      *pair = *(tsaccessor *)(uintptr_t)obj->properties.slots[i];
-    if (kind == 2)
-      pair->get = function;
-    else
-      pair->set = function;
-    define(obj, key, (uintptr_t)pair, (flags & ~WRITABLE) | ACCESSOR);
+    desc.flags &= ~WRITABLE;
+    if (kind == 2) {
+      desc.present |= HAS_GET;
+      desc.get = function;
+    } else {
+      desc.present |= HAS_SET;
+      desc.set = function;
+    }
   } else {
-    define(obj, key, function, flags);
+    desc.present |= HAS_VALUE | WRITABLE;
+    desc.value = function;
   }
-  return target;
+  return define_own_or_throw(target, key, desc);
 }
 
 tsv tsllvm_rt_object_define(tsv value, tsv key, tsv data, uint64_t mode) {
@@ -805,9 +815,21 @@ tsv tsllvm_rt_object_define(tsv value, tsv key, tsv data, uint64_t mode) {
     set_prototype(value, data);
     return value;
   }
-  uint8_t flags = as_object(value)->properties.module_namespace ? ENUMERABLE
-                                                                : DATA_PROPERTY;
-  return define_method(value, as_str(key), data, kind, flags, mode & 4);
+  tsobject *obj = as_object(value);
+  // Namespace population installs compiler-generated live export readers
+  // before publishing the namespace. JavaScript definitions use its exotic
+  // internal method after publication.
+  if (obj->properties.module_namespace) {
+    if (kind == 2) {
+      tsaccessor *pair = heap_alloc(sizeof *pair);
+      *pair = (tsaccessor){data, TSV_UNDEFINED};
+      define(obj, as_str(key), (uintptr_t)pair, ENUMERABLE | ACCESSOR);
+    } else {
+      define(obj, as_str(key), data, ENUMERABLE);
+    }
+    return value;
+  }
+  return define_method(value, as_str(key), data, kind, DATA_PROPERTY, mode & 4);
 }
 
 static bool nullish(tsv value) {
@@ -875,6 +897,8 @@ static tsv property_error(const tsstr *const *parts, size_t count) {
 #define PROPERTY_ERROR(...)                                                    \
   property_error((const tsstr *[]){__VA_ARGS__},                               \
                  sizeof((const tsstr *[]){__VA_ARGS__}) / sizeof(tsstr *))
+
+#include "tsllvm_descriptors.h"
 
 tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
   if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
@@ -1011,47 +1035,37 @@ static tsv set_property(tsv base, tsv receiver, tsv key, tsv data,
     if (is_function(receiver))
       init_function(receiver);
     tsobject *obj = as_object(receiver);
-    uint64_t existing = own_slot(obj, property);
+    uint64_t existing = holder == obj ? i : own_slot(obj, property);
     uint8_t own_flags =
         existing == MISSING_SLOT ? DATA_PROPERTY : slot_flags(obj, existing);
-    if (existing == MISSING_SLOT && obj->properties.nonextensible) {
-      if (strict)
-        return PROPERTY_ERROR(ascii("Cannot add property "), property,
-                              ascii(", object is not extensible"));
-      return data;
-    }
     if (own_flags & ACCESSOR) {
       if (strict)
         return PROPERTY_ERROR(ascii("Cannot redefine property: "), property);
       return data;
     }
     if (own_flags & WRITABLE) {
-      if (is_array(receiver)) {
-        if (str_eq(property, key_length()))
-          return set_array_length((tsarray *)obj, data, strict);
-        uint32_t index = array_index(property);
-        if (index != UINT32_MAX) {
-          tsarray *array = (tsarray *)obj;
-          if (index >= array->length && array->length_readonly) {
-            if (strict)
-              return PROPERTY_ERROR(
-                  ascii("Cannot assign to read only property 'length' of "
-                        "object '[object Array]'"));
-            return data;
-          }
-          if (array->sparse && existing != MISSING_SLOT)
-            define(obj, property, data, own_flags & ~NATIVE_PROPERTY);
-          else
-            element_define(array, property, index, data);
-          return data;
-        }
+      requested_descriptor desc = {.present = HAS_VALUE, .value = data};
+      if (existing == MISSING_SLOT) {
+        desc.present |= DATA_PROPERTY;
+        desc.flags = DATA_PROPERTY;
       }
-      if (own_flags & MAPPED)
-        *(tsv *)(uintptr_t)obj->properties.slots[existing] = data;
-      else
-        define(obj, property, data, own_flags & ~NATIVE_PROPERTY);
-
-      return data;
+      define_result result =
+          define_own_at(receiver, obj, property, existing, desc);
+      if (result == DEFINE_ABRUPT)
+        return TSV_EXCEPTION;
+      if (result == DEFINE_OK || !strict)
+        return data;
+      if (result == DEFINE_BLOCKED_LENGTH)
+        return blocked_array_length(((tsarray *)obj)->length);
+      if (result == DEFINE_NOT_EXTENSIBLE)
+        return PROPERTY_ERROR(ascii("Cannot add property "), property,
+                              ascii(", object is not extensible"));
+      if (result == DEFINE_READONLY_LENGTH || existing == LENGTH_SLOT) {
+        return PROPERTY_ERROR(
+            ascii("Cannot assign to read only property 'length' of "
+                  "object '[object Array]'"));
+      }
+      return define_error(property, result);
     }
     flags = own_flags;
   }
