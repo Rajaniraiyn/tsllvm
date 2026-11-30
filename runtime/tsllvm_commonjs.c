@@ -80,7 +80,7 @@ static tsv cjs_put_parent(tsv self, tsv receiver, const tsv *args, uint64_t n,
 }
 
 tsv tsllvm_rt_cjs_install_parent(tsv receiver) {
-  tsaccessor *accessor = heap_alloc(sizeof *accessor);
+  tsaccessor *accessor = heap_alloc_layout(sizeof *accessor, HEAP_ACCESSOR);
   *accessor = (tsaccessor){native(cjs_get_parent, "deprecated", 0),
                            native(cjs_put_parent, "deprecated", 0)};
   define(as_object(receiver), ascii("parent"), (uintptr_t)accessor, ACCESSOR);
