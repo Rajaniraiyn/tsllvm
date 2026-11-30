@@ -182,7 +182,7 @@ pub(crate) fn compile_library(
         return Err(graph.error(
             0,
             Span::default(),
-            "C libraries do not support asynchronous work or dynamic source that requires the Node dispatcher",
+            "C libraries do not support code that requires the Node dispatcher",
         ));
     }
     exports.emit(&mut mlir, &mut header);
