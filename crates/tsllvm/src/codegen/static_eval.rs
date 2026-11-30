@@ -161,7 +161,7 @@ impl FnGen<'_, '_, '_> {
         self.flow
             .connect(Flow::Global(global.slot.clone()), self.value_flow(&value));
         if global.lexical {
-            return self.check_init(&value, name);
+            return self.check_init(&value, name, true);
         }
         value
     }

@@ -543,6 +543,11 @@ fn dynamic_functions_share_script_slots() {
         &test.input,
         r#"
 var count = 10;
+try {
+  Function("return lexical")();
+} catch (error) {
+  console.log(error instanceof ReferenceError, error.message);
+}
 let lexical = 20;
 function replaceable() { return 1; }
 const update = Function("count += 1; lexical += 1; replaceable = () => 2");
