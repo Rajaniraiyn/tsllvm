@@ -127,7 +127,7 @@ locale and time-zone combination.
 ## Release compiler
 
 Run `mise run build:release` with an LLVM/MLIR 23 installation that supplies
-static archives. The release binary embeds LLVM/MLIR and the host runtime.
+static archives (including `libpolly-23-dev` for the Ubuntu packages). The release binary embeds LLVM/MLIR and the host runtime.
 Native executable builds still use a system C compiler driver. Foreign targets
 also use Clang 23 and target headers. `mise run package:release` checks dynamic
 dependencies and compares a native smoke program with Node outside the build

@@ -26,13 +26,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-llvm
         if: runner.os == 'Linux'
+      - name: Install static LLVM dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -qq --no-install-recommends libpolly-23-dev
       - name: Install LLVM 23 on macOS
         if: runner.os == 'macOS'
         env:
-          LLVM_ARCHIVE: LLVM-23.1.4-macOS-ARM64.tar.zst
+          LLVM_ARCHIVE: LLVM-23.1.4-macOS-ARM64.tar.xz
         run: |
           curl --fail --location --retry 3 -o "$LLVM_ARCHIVE" "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.4/$LLVM_ARCHIVE"
-          echo "0f8b0db925ab54a63028d788e85b14abaa25492e9608819728c17f6786948da4  $LLVM_ARCHIVE" | shasum -a 256 -c
+          echo "5d3179db39adeca5b17a34d82708fe976bc60e055b05fe557878fb3fb64d39ef  $LLVM_ARCHIVE" | shasum -a 256 -c
           mkdir "$RUNNER_TEMP/llvm"
           tar -xf "$LLVM_ARCHIVE" --strip-components=1 -C "$RUNNER_TEMP/llvm"
           echo "$RUNNER_TEMP/llvm/bin" >> "$GITHUB_PATH"
