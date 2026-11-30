@@ -244,6 +244,7 @@ impl FnGen<'_, '_, '_> {
                 "dyn.intl.number_at_locale {resolved}, {value}"
             ))));
         }
+        let mut prime_default_zone = service == "DateTimeFormat";
         let attributes = match arguments.as_slice() {
             _ if default_en_us(arguments) => String::new(),
             [locale, Argument::ObjectExpression(options)]
@@ -266,6 +267,18 @@ impl FnGen<'_, '_, '_> {
                 };
                 format!(" {{options = {flags} : i32}}")
             }
+            [locale, Argument::ObjectExpression(options)]
+                if service == "DateTimeFormat"
+                    && default_en_us(std::slice::from_ref(locale))
+                    && !self.intl_prototype_observable() =>
+            {
+                let Some((skeleton, utc)) = intl_date::date_options(options) else {
+                    return unsupported(factory.span, "Intl.DateTimeFormat constructor options");
+                };
+                prime_default_zone = !utc;
+                let zone = if utc { ", utc" } else { "" };
+                format!(" {{skeleton = {}{zone}}}", mlir_str(skeleton.as_bytes()))
+            }
             _ => {
                 return unsupported(
                     factory.span,
@@ -273,7 +286,7 @@ impl FnGen<'_, '_, '_> {
                 );
             }
         };
-        if service == "DateTimeFormat" {
+        if prime_default_zone {
             self.checked_object_op("dyn.intl.date_prepare".to_owned());
         }
         let mut arguments = self.call_arguments(&call.arguments)?.into_iter();

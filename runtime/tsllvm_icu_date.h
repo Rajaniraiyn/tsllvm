@@ -19,6 +19,9 @@ uint16_t *tsllvm_icu_date_format_value(const tsllvm_icu_date_format *format,
 
 int32_t tsllvm_icu_date_prime_default_zone(void);
 uint16_t *tsllvm_icu_date_en_us(double milliseconds, int32_t *length);
+uint16_t *tsllvm_icu_date_with_skeleton_en_us(const char *fields, int32_t utc,
+                                              double milliseconds,
+                                              int32_t *length);
 uint16_t *tsllvm_icu_date_method_en_us(double milliseconds, int32_t mode,
                                        int32_t *length);
 
