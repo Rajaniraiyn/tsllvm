@@ -62,10 +62,10 @@ pub(super) fn generate(source: &str) -> String {
                 };
                 writeln!(console, "    ({name:?}, Intrinsic {{ id: {id}, formatter: ConsoleFormatter::{formatter}, inspected: ConsoleArgs::{args} }}),").unwrap();
             }
-            ("CONSTRUCTOR", [name, _, _, _, policy]) => {
-                let input = match *policy {
-                    "CompiledMatcher" => "CompiledMatcher",
-                    "CompiledSource" => "CompiledSource",
+            ("CONSTRUCTOR", [name, _, _, _, _]) | ("TYPED_ARRAY_INTRINSIC", [name, _, _]) => {
+                let input = match fields.get(4).copied() {
+                    Some("CompiledMatcher") => "CompiledMatcher",
+                    Some("CompiledSource") => "CompiledSource",
                     _ => "Runtime",
                 };
                 writeln!(constructors, "    {name:?} => Some(Constructor {{ id: {id}, input: ConstructorInput::{input} }}),").unwrap();

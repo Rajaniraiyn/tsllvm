@@ -4,9 +4,9 @@ static const struct {
   const char *name;
   unsigned shift;
 } binary_elements[BIN_TYPE_COUNT] = {
-#define TYPED_ARRAY_KIND(kind, name, shift) [BIN_##kind] = {#name, shift},
-#include "tsllvm_typed_array_kinds.def"
-#undef TYPED_ARRAY_KIND
+#define TYPED_ARRAY_INTRINSIC(name, kind, shift) [kind] = {#name, shift},
+#include "tsllvm_typed_array_intrinsics.def"
+#undef TYPED_ARRAY_INTRINSIC
 };
 
 RT_INLINE unsigned binary_element_size(tselement_type type) {
@@ -651,24 +651,13 @@ static tsv typed_array_construct(const tsv *args, uint64_t n, tsv new_target,
   return typed_array_from_object(proto, type, input);
 }
 
-#define TYPED_CONSTRUCTOR(name, kind)                                          \
+#define TYPED_ARRAY_INTRINSIC(name, kind, shift)                               \
   REQUIRE_NEW(name)                                                            \
   BINARY_NATIVE(construct_##name) {                                            \
     return typed_array_construct(args, n, new_target, kind);                   \
   }
-TYPED_CONSTRUCTOR(Int8Array, BIN_INT8)
-TYPED_CONSTRUCTOR(Uint8Array, BIN_UINT8)
-TYPED_CONSTRUCTOR(Uint8ClampedArray, BIN_UINT8_CLAMPED)
-TYPED_CONSTRUCTOR(Int16Array, BIN_INT16)
-TYPED_CONSTRUCTOR(Uint16Array, BIN_UINT16)
-TYPED_CONSTRUCTOR(Int32Array, BIN_INT32)
-TYPED_CONSTRUCTOR(Uint32Array, BIN_UINT32)
-TYPED_CONSTRUCTOR(Float16Array, BIN_FLOAT16)
-TYPED_CONSTRUCTOR(Float32Array, BIN_FLOAT32)
-TYPED_CONSTRUCTOR(Float64Array, BIN_FLOAT64)
-TYPED_CONSTRUCTOR(BigInt64Array, BIN_BIGINT64)
-TYPED_CONSTRUCTOR(BigUint64Array, BIN_BIGUINT64)
-#undef TYPED_CONSTRUCTOR
+#include "tsllvm_typed_array_intrinsics.def"
+#undef TYPED_ARRAY_INTRINSIC
 #undef REQUIRE_NEW
 
 static bool buffer_receiver(tsv receiver, bool shared, const char *method) {

@@ -196,19 +196,9 @@ CONSTRUCTOR(FinalizationRegistry, 1, finalization_registry_constructor, finaliza
 CONSTRUCTOR(ArrayBuffer, 1, call_ArrayBuffer, array_buffer_construct, ReadWriteOrCall)
 CONSTRUCTOR(SharedArrayBuffer, 1, call_SharedArrayBuffer, shared_buffer_construct, ReadWriteOrCall)
 CONSTRUCTOR(DataView, 1, call_DataView, data_view_construct, ReadWriteOrCall)
-CONSTRUCTOR(Int8Array, 3, call_Int8Array, construct_Int8Array, ReadWriteOrCall)
-CONSTRUCTOR(Uint8Array, 3, call_Uint8Array, construct_Uint8Array, ReadWriteOrCall)
-CONSTRUCTOR(Uint8ClampedArray, 3, call_Uint8ClampedArray, construct_Uint8ClampedArray, ReadWriteOrCall)
-CONSTRUCTOR(Int16Array, 3, call_Int16Array, construct_Int16Array, ReadWriteOrCall)
-CONSTRUCTOR(Uint16Array, 3, call_Uint16Array, construct_Uint16Array, ReadWriteOrCall)
-CONSTRUCTOR(Int32Array, 3, call_Int32Array, construct_Int32Array, ReadWriteOrCall)
-CONSTRUCTOR(Uint32Array, 3, call_Uint32Array, construct_Uint32Array, ReadWriteOrCall)
-CONSTRUCTOR(Float16Array, 3, call_Float16Array, construct_Float16Array, ReadWriteOrCall)
-CONSTRUCTOR(Float32Array, 3, call_Float32Array, construct_Float32Array, ReadWriteOrCall)
-CONSTRUCTOR(Float64Array, 3, call_Float64Array, construct_Float64Array, ReadWriteOrCall)
-
-CONSTRUCTOR(BigInt64Array, 3, call_BigInt64Array, construct_BigInt64Array, ReadWriteOrCall)
-CONSTRUCTOR(BigUint64Array, 3, call_BigUint64Array, construct_BigUint64Array, ReadWriteOrCall)
+#define TYPED_ARRAY_INTRINSIC(name, kind, shift) CONSTRUCTOR(name, 3, call_##name, construct_##name, ReadWriteOrCall)
+#include "tsllvm_typed_array_intrinsics.def"
+#undef TYPED_ARRAY_INTRINSIC
 
 #ifdef NAMESPACE
 NAMESPACE(JSON)

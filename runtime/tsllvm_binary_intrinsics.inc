@@ -12,48 +12,20 @@ static RT_COLD void init_binary_prototypes(void) {
       object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_TypedArray = typed_array_constructor = builtin_constructor(
       ta_abstract_call, ta_abstract_call, "TypedArray", 0, typed_array_proto);
-  builtin_Int8ArrayPrototype = binary_array_prototypes[BIN_INT8] =
+#define TYPED_ARRAY_INTRINSIC(name, kind, shift)                               \
+  builtin_##name##Prototype = binary_array_prototypes[kind] =                  \
       object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Uint8ArrayPrototype = binary_array_prototypes[BIN_UINT8] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Uint8ClampedArrayPrototype =
-      binary_array_prototypes[BIN_UINT8_CLAMPED] =
-          object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Int16ArrayPrototype = binary_array_prototypes[BIN_INT16] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Uint16ArrayPrototype = binary_array_prototypes[BIN_UINT16] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Int32ArrayPrototype = binary_array_prototypes[BIN_INT32] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Uint32ArrayPrototype = binary_array_prototypes[BIN_UINT32] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Float16ArrayPrototype = binary_array_prototypes[BIN_FLOAT16] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Float32ArrayPrototype = binary_array_prototypes[BIN_FLOAT32] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_Float64ArrayPrototype = binary_array_prototypes[BIN_FLOAT64] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_BigInt64ArrayPrototype = binary_array_prototypes[BIN_BIGINT64] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
-  builtin_BigUint64ArrayPrototype = binary_array_prototypes[BIN_BIGUINT64] =
-      object_new(typed_array_proto, TSV_HEAP_OBJECT);
+#include "tsllvm_typed_array_intrinsics.def"
+#undef TYPED_ARRAY_INTRINSIC
 }
 
 static RT_COLD void finish_binary_prototypes(void) {
   binary_buffer_constructors[false] = builtin_ArrayBuffer;
   binary_buffer_constructors[true] = builtin_SharedArrayBuffer;
-  binary_array_constructors[BIN_INT8] = builtin_Int8Array;
-  binary_array_constructors[BIN_UINT8] = builtin_Uint8Array;
-  binary_array_constructors[BIN_UINT8_CLAMPED] = builtin_Uint8ClampedArray;
-  binary_array_constructors[BIN_INT16] = builtin_Int16Array;
-  binary_array_constructors[BIN_UINT16] = builtin_Uint16Array;
-  binary_array_constructors[BIN_INT32] = builtin_Int32Array;
-  binary_array_constructors[BIN_UINT32] = builtin_Uint32Array;
-  binary_array_constructors[BIN_FLOAT16] = builtin_Float16Array;
-  binary_array_constructors[BIN_FLOAT32] = builtin_Float32Array;
-  binary_array_constructors[BIN_FLOAT64] = builtin_Float64Array;
-  binary_array_constructors[BIN_BIGINT64] = builtin_BigInt64Array;
-  binary_array_constructors[BIN_BIGUINT64] = builtin_BigUint64Array;
+#define TYPED_ARRAY_INTRINSIC(name, kind, shift)                               \
+  binary_array_constructors[kind] = builtin_##name;
+#include "tsllvm_typed_array_intrinsics.def"
+#undef TYPED_ARRAY_INTRINSIC
 
   for (unsigned i = 0; i < BIN_TYPE_COUNT; i++) {
     tsv ctor = binary_array_constructors[i];
