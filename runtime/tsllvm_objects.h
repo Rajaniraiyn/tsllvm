@@ -1136,14 +1136,19 @@ tsv tsllvm_rt_object_own_export(tsv exports, tsv key) {
     return TSV_EXCEPTION;
   }
   if (!is_object(exports)) {
+    tsstr *name = as_str(key);
+    if (!is_str(exports) || (!str_eq(name, key_length()) &&
+                             array_index(name) >= as_str(exports)->len))
+      return TSV_UNDEFINED;
     uint64_t cache = 0;
     return tsllvm_rt_object_get(exports, key, &cache);
   }
-  tsv value = own_descriptor(exports, as_str(key), NULL, NULL);
-  if (value == TSV_FALSE)
+  tsv own = own_descriptor(exports, as_str(key), NULL, NULL);
+  if (own == TSV_EXCEPTION)
+    return own;
+  if (own == TSV_FALSE)
     return TSV_UNDEFINED;
-  if (value == TSV_TRUE)
-    value = get_property(exports, as_str(key));
+  tsv value = get_property(exports, as_str(key));
   if (value != TSV_EXCEPTION)
     return value;
   tsllvm_rt_take_exception();
