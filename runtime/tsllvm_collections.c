@@ -458,6 +458,7 @@ COLLECTION_METHOD(weak_set_delete, COLLECTION_WEAK_SET, "delete", OP_DELETE)
 #undef COLLECTION_METHOD
 
 static tswatchpoint map_iterator_next_cell, set_iterator_next_cell;
+static tswatchpoint map_iterator_absent_return, set_iterator_absent_return;
 
 static bool open_collection_iterator(tsiterator_record *record, tsv source,
                                      tsv method) {
@@ -518,7 +519,11 @@ materialize_collection_iterator_for_close(tsiterator_record *record) {
   tscollection_entry *anchor = record->cursor.anchor;
   if (anchor)
     collection_cursor_detach(&record->cursor);
-  if (!may_have_property(collection_iterator_prototype(source->kind),
+  const tswatchpoint *absence = source->kind == COLLECTION_MAP
+                                    ? &map_iterator_absent_return
+                                    : &set_iterator_absent_return;
+  if (absence->valid ||
+      !may_have_property(collection_iterator_prototype(source->kind),
                          key_return()))
     return TSV_UNDEFINED;
   return collection_make_iterator(source, record->collection_mode, anchor);
@@ -897,4 +902,8 @@ static void watch_collection_iterators(void) {
                  &map_iterator_next_cell);
   watch_property(as_object(builtin_SetIteratorPrototype), key_next(),
                  &set_iterator_next_cell);
+  watch_absent_property(builtin_MapIteratorPrototype, key_return(),
+                        &map_iterator_absent_return);
+  watch_absent_property(builtin_SetIteratorPrototype, key_return(),
+                        &set_iterator_absent_return);
 }

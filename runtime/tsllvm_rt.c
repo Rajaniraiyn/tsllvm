@@ -73,13 +73,13 @@ RT_INLINE bool is_function(tsv v) {
 typedef struct tsproperty tsproperty;
 typedef struct tsprivate tsprivate;
 typedef struct tsclass tsclass;
-typedef struct tswatchpoint tswatchpoint;
+typedef struct tswatchlink tswatchlink;
 typedef struct {
   tsv prototype;
   uint64_t *slots;
   tsproperty *dictionary;
   uint32_t *dictionary_indices;
-  tswatchpoint *watchpoints;
+  tswatchlink *watchpoints;
   uint64_t inline_slots[4];
   uint32_t count;
   uint32_t capacity;
