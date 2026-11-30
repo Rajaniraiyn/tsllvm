@@ -18,6 +18,7 @@ std::unique_ptr<mlir::Pass> createDynToLLVM(bool useJscEncoding,
                                             bool enableStableOwnData);
 
 std::unique_ptr<mlir::Pass> createSplitSuspensions();
+std::unique_ptr<mlir::Pass> createLocalizeEntrySlots();
 
 #define GEN_PASS_REGISTRATION
 #include "tsllvm/Conversion/Passes.h.inc"

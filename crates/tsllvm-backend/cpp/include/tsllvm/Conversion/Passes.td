@@ -3,6 +3,11 @@
 
 include "mlir/Pass/PassBase.td"
 
+def LocalizeEntrySlots : Pass<"tsllvm-localize-entry-slots", "::mlir::ModuleOp"> {
+  let summary = "Make private lexical bindings promotable in the process entry";
+  let constructor = "::tsllvm::createLocalizeEntrySlots()";
+}
+
 def SplitSuspensions : Pass<"tsllvm-split-suspensions", "::mlir::ModuleOp"> {
   let summary = "Split dyn suspensions into native resume functions and frame layouts";
   let dependentDialects = ["::mlir::arith::ArithDialect", "::mlir::cf::ControlFlowDialect",
