@@ -225,11 +225,12 @@ NUMBER_TEST(integer, isfinite(x) && trunc(x) == x)
 NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #undef NUMBER_TEST
 
-#include "tsllvm_function_builtins.inc"
 #include "tsllvm_object_builtins.inc"
-#include "tsllvm_reflect.inc"
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
+
+#include "tsllvm_function_builtins.inc"
+#include "tsllvm_reflect.inc"
 
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 static tsv builtin_TypedArray, builtin_TypedArrayPrototype;
@@ -254,13 +255,15 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #undef CONSTRUCTOR
 #undef METHOD
 
+#include "tsllvm_regexp_protocol.inc"
+
 #include "tsllvm_collections.c"
 #include "tsllvm_date.c"
 #include "tsllvm_iterator_helpers.c"
-#include "tsllvm_regexp_protocol.inc"
+
+#include "tsllvm_intrinsic_array_results.inc"
 
 #include "tsllvm_dynamic_code.inc"
-#include "tsllvm_intrinsic_array_results.inc"
 
 static tsv builtin_constructor_with_attrs(tscode call, tscode construct,
                                           const char *name, uint64_t arity,
