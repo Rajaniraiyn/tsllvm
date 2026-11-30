@@ -98,7 +98,7 @@ tsv tsllvm_rt_class_prototype(tsv value) {
 }
 
 tsv tsllvm_rt_function_set_name(tsv function, tsv name) {
-  as_function(function)->name = name;
+  set_function_initial_name(as_function(function), name);
   return function;
 }
 
@@ -166,8 +166,9 @@ tsv tsllvm_rt_class_method(tsv brand, tsv home, tsv key, tsv function,
   tsstr *name = as_str(key);
   tsprivate *element = find_private(*list, brand, name);
   if (kind) {
-    fn->name =
-        from_str(str_concat(kind == 2 ? get_prefix() : set_prefix(), name));
+    set_function_initial_name(
+        fn,
+        from_str(str_concat(kind == 2 ? get_prefix() : set_prefix(), name)));
     if (!element)
       element = add_private(list, brand, name, PRIVATE_ACCESSOR, TSV_UNDEFINED);
     if (kind == 2)
@@ -175,7 +176,7 @@ tsv tsllvm_rt_class_method(tsv brand, tsv home, tsv key, tsv function,
     else
       element->accessor.set = function;
   } else {
-    fn->name = key;
+    set_function_initial_name(fn, key);
     add_private(list, brand, name, PRIVATE_METHOD, function);
   }
   return home;
