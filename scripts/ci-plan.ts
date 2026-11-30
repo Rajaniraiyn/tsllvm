@@ -168,8 +168,10 @@ function main() {
   const { jobs, wide, reason } = planCI({
     paths, labels: pull?.labels.map(({ name }) => name), child, dispatch, full, filecheckRuns,
   });
+  const weakCollections = jobs.includes("test262-exec") && paths?.some((path) =>
+    /^runtime\/tsllvm_(?:heap_|weak_|finalization_|collections\.)/.test(path));
   console.log(reason, jobs);
-  appendFileSync(GITHUB_OUTPUT!, `jobs=${JSON.stringify(jobs)}\nwide=${wide}\nreason=${reason}\nbase=${base}\n`);
+  appendFileSync(GITHUB_OUTPUT!, `jobs=${JSON.stringify(jobs)}\nwide=${wide}\nreason=${reason}\nbase=${base}\nweak-collections=${Boolean(weakCollections)}\n`);
 }
 
 if (import.meta.main) main();

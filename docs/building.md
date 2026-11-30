@@ -231,6 +231,10 @@ stack. Before merging, verify the ready top PR has a successful `ci-ok` and
 contains every lower head. If a child closes and the former parent will
 merge on its own, rerun CI on that PR.
 
+Heap and weak-collection runtime changes add a focused Test262 pass to the
+first execution shard. Its report gives baseline gains and losses for
+WeakRef, FinalizationRegistry, WeakMap and WeakSet with GC stress enabled.
+
 - `frontend` runs formatting, Clippy, oxlint, and Rust and Node unit tests.
   `test262-parse` checks parse conformance. Both jobs run without LLVM.
 - `native-tests` runs C/C++ formatting, backend Clippy and Cargo workspace

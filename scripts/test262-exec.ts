@@ -200,7 +200,21 @@ const json = timePhases
   ? { ...report, timings: { wallNs: Math.round((performance.now() - t0) * 1e6), cacheHits, variants: variantTimings } }
   : report;
 await writeFile(`${reportPath}.json`, JSON.stringify(json, null, 2) + "\n");
-const summary = markdown(report);
+let summary = markdown(report);
+if (prefixes.length) {
+  const deltas = prefixes.map((prefix) => {
+    const scoped = cases.filter(({ id }) => id.startsWith(prefix));
+    const expected = scoped.filter(({ id }) => baseline.has(id)).length;
+    const gained = scoped.filter(({ id }) => !baseline.has(id) && passed.has(id)).length;
+    const lost = regressions.filter((id) => id.startsWith(prefix)).length;
+    return `| ${prefix} | ${expected} | ${gained} | ${lost} |`;
+  });
+  summary += [
+    "", "## Baseline deltas by prefix", "",
+    "| Prefix | Baseline | Gained | Lost |", "| --- | ---: | ---: | ---: |",
+    ...deltas, "",
+  ].join("\n");
+}
 await writeFile(`${reportPath}.md`, summary);
 console.log(summary);
 console.log(`${cacheHits} cached builds in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
