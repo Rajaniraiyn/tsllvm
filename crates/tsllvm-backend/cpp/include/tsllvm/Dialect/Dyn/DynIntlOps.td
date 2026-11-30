@@ -117,7 +117,7 @@ def Dyn_IntlListOptionsOp : Dyn_Op<"intl.list_options"> {
 
 def Dyn_IntlListEnUSOp : Dyn_Op<"intl.list_en_us"> {
   let summary = "Format a synchronous iterable of strings with en-US list patterns";
-  let arguments = (ins Dyn_ValueType:$options, Dyn_ValueType:$iterable);
+  let arguments = (ins Dyn_ValueType:$options, Dyn_ValueType:$iterable, UnitAttr:$parts);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$options `,` $iterable attr-dict";
 }

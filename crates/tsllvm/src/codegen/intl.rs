@@ -258,7 +258,9 @@ impl FnGen<'_, '_, '_> {
             ("PluralRules", "select") if construct => ("dyn.intl.plural_en_us", false),
             ("RelativeTimeFormat", "format") if construct => ("dyn.intl.relative_en_us", true),
             ("Locale", "toString") if construct => ("dyn.intl.locale_to_string", false),
-            ("ListFormat", "format") if construct => ("dyn.intl.list_en_us", false),
+            ("ListFormat", "format" | "formatToParts") if construct => {
+                ("dyn.intl.list_en_us", false)
+            }
             ("DisplayNames", "of") if construct => ("dyn.intl.display_name_en_us", false),
             _ => return Ok(None),
         };
@@ -290,7 +292,7 @@ impl FnGen<'_, '_, '_> {
             {
                 return unsupported(
                     factory.span,
-                    "Intl.ListFormat except the direct en-US format call",
+                    "Intl.ListFormat except direct en-US format and formatToParts calls",
                 );
             }
             let resolved = if arguments.len() == 1 {
@@ -301,9 +303,14 @@ impl FnGen<'_, '_, '_> {
             };
             let mut values = self.call_arguments(&call.arguments)?.into_iter();
             let iterable = values.next().unwrap_or_else(|| self.undefined());
-            return Ok(Some(
-                self.checked_object_op(format!("{operation} {resolved}, {iterable}")),
-            ));
+            let parts = if method.property.name == "formatToParts" {
+                " {parts}"
+            } else {
+                ""
+            };
+            return Ok(Some(self.checked_object_op(format!(
+                "{operation} {resolved}, {iterable}{parts}"
+            ))));
         }
         if service == "DisplayNames" {
             if !arguments
