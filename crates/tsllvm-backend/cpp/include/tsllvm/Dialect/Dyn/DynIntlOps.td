@@ -70,6 +70,21 @@ def Dyn_IntlCollatorValueOp : Dyn_Op<"intl.collator_value"> {
   let assemblyFormat = "attr-dict";
 }
 
+def Dyn_IntlLocaleCompareLookupOp : Dyn_Op<"intl.locale_compare_lookup"> {
+  let summary = "Resolve localeCompare before evaluating its call arguments";
+  let arguments = (ins Dyn_ValueType:$receiver);
+  let results = (outs Dyn_ValueType:$callee);
+  let assemblyFormat = "$receiver attr-dict";
+}
+
+def Dyn_IntlLocaleCompareInvokeOp : Dyn_Op<"intl.locale_compare_invoke"> {
+  let summary = "Call the original string comparison or the resolved method";
+  let arguments = (ins Dyn_ValueType:$callee, Dyn_ValueType:$receiver,
+                       Variadic<Dyn_ValueType>:$args, StrAttr:$label);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$callee `,` $receiver `(` $args `)` $label attr-dict";
+}
+
 def Dyn_IntlDatePrepareOp : Dyn_Op<"intl.date_prepare"> {
   let summary = "Initialize the host zone at a fresh DateTimeFormat constructor";
   let results = (outs Dyn_ValueType:$result);

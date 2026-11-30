@@ -272,6 +272,10 @@ the respective prototype cannot be obtained or replaced. The proof treats
 reflection, computed keys that could name a prototype path, constructor
 and prototype references, and external native links as observable. Code
 that reaches those paths requires the ordinary materialized intrinsic.
+With this proof, a named `localeCompare` call on a dynamic receiver
+checks for a primitive or boxed String. It captures any ordinary method
+value before evaluating the arguments and calls that value through the
+shared native invoke path. The String path uses the native Collator.
 The same proof permits immediate locale calls on a fresh ordinary Date.
 Read its internal time directly, preserve invalid-Date behavior, and use
 distinct date, time, and combined ICU skeletons in the host zone. The
