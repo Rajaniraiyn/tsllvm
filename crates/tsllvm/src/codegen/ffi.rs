@@ -31,6 +31,11 @@ fn kind(expression: &Expression<'_>) -> Option<char> {
     };
     Some(match name.value.as_str()? {
         "void" => 'v',
+        "char" => 'c',
+        "int8" | "i8" => 'b',
+        "uint8" | "u8" | "bool" => 'B',
+        "int16" | "i16" => 's',
+        "uint16" | "u16" => 'S',
         "int32" | "i32" => 'i',
         "uint32" | "u32" => 'I',
         "int64" | "i64" => 'l',

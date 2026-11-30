@@ -2,6 +2,7 @@
 // wrapper converts arguments and issues the typed native call.
 #include <dlfcn.h>
 #include <inttypes.h>
+#include <limits.h>
 
 typedef struct tsffi_callback tsffi_callback;
 
@@ -402,20 +403,39 @@ static int32_t ffi_pointer_argument(tsv value, uint64_t index, uint64_t *bits,
   return 1;
 }
 
+static int32_t ffi_int_argument(tsv value, uint64_t index, double min,
+                                double max, const char *description,
+                                uint64_t *bits) {
+  if (!ffi_number_in_range(value, min, max) ||
+      (max >= INT32_MAX && to_d(value) == 0 && signbit(to_d(value))))
+    return ffi_argument_error(index, description);
+  *bits = (uint64_t)(int64_t)to_d(value);
+  return 1;
+}
+
 int32_t tsllvm_rt_ffi_convert(tsv value, uint64_t kind, uint64_t index,
                               uint64_t *bits, char **temporary) {
+  if (kind == 'c')
+    kind = CHAR_MIN < 0 ? 'b' : 'B';
   switch (kind) {
+  case 'b':
+    return ffi_int_argument(value, index, INT8_MIN, INT8_MAX, "must be an int8",
+                            bits);
+  case 'B':
+    return ffi_int_argument(value, index, 0, UINT8_MAX, "must be a uint8",
+                            bits);
+  case 's':
+    return ffi_int_argument(value, index, INT16_MIN, INT16_MAX,
+                            "must be an int16", bits);
+  case 'S':
+    return ffi_int_argument(value, index, 0, UINT16_MAX, "must be a uint16",
+                            bits);
   case 'i':
-  case 'I': {
-    bool sign = kind == 'i';
-    if (!ffi_number_in_range(value, sign ? INT32_MIN : 0,
-                             sign ? (double)INT32_MAX : UINT32_MAX) ||
-        (to_d(value) == 0 && signbit(to_d(value))))
-      return ffi_argument_error(index,
-                                sign ? "must be an int32" : "must be a uint32");
-    *bits = (uint64_t)(int64_t)to_d(value);
-    return 1;
-  }
+    return ffi_int_argument(value, index, INT32_MIN, INT32_MAX,
+                            "must be an int32", bits);
+  case 'I':
+    return ffi_int_argument(value, index, 0, UINT32_MAX, "must be a uint32",
+                            bits);
   case 'l':
   case 'L': {
     bool sign = kind == 'l';
@@ -449,6 +469,16 @@ int32_t tsllvm_rt_ffi_convert(tsv value, uint64_t kind, uint64_t index,
 
 tsv tsllvm_rt_ffi_box(uint64_t kind, uint64_t bits) {
   switch (kind) {
+  case 'c':
+    return from_d((char)bits);
+  case 'b':
+    return from_d((int8_t)bits);
+  case 'B':
+    return from_d((uint8_t)bits);
+  case 's':
+    return from_d((int16_t)bits);
+  case 'S':
+    return from_d((uint16_t)bits);
   case 'i':
     return from_d((double)(int32_t)bits);
   case 'I':
