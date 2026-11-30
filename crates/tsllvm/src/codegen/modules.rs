@@ -40,6 +40,7 @@ impl GraphEmitter {
         graph: &crate::modules::Graph,
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
+        self.drives_dispatcher |= graph.uses_dispatcher_builtin();
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
