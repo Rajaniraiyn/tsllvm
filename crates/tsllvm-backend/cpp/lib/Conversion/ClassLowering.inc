@@ -1,85 +1,64 @@
-// Included by DynToLLVM.cpp after the shared runtime ABI helpers.
+struct SuperCallLowering : RtPattern<dyn::SuperCallOp> {
+  using RtPattern::RtPattern;
 
-template <typename Op> struct ClassLowering : RtPattern<Op> {
-  using RtPattern<Op>::rt;
-  using typename RtPattern<Op>::OpAdaptor;
-
-  ClassLowering(const TypeConverter &tc, MLIRContext *ctx, Runtime &rt,
-                StringRef entry)
-      : RtPattern<Op>(tc, ctx, rt), entry(entry) {}
-
-  LogicalResult matchAndRewrite(Op op, OpAdaptor adaptor,
+  LogicalResult matchAndRewrite(dyn::SuperCallOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    SmallVector<Value> args(adaptor.getOperands());
-    if constexpr (std::is_same_v<Op, dyn::ClassMethodOp> ||
-                  std::is_same_v<Op, dyn::ClassFieldOp> ||
-                  std::is_same_v<Op, dyn::ClassStaticOp> ||
-                  std::is_same_v<Op, dyn::SuperSetOp>) {
-      args.push_back(rt.constI64(rw, loc, op.getMode()));
-    }
-    if constexpr (std::is_same_v<Op, dyn::SuperCallOp>) {
-      ValueRange values = adaptor.getArgs();
-      Value buffer = rt.stackArgs(rw, op, values);
-      if (!buffer)
-        return rw.notifyMatchFailure(op, "expected a function body");
-      args.resize(4);
-      args.push_back(buffer);
-      args.push_back(rt.constI64(rw, loc, values.size()));
-    }
-    if constexpr (std::is_same_v<Op, dyn::HomeSetOp>) {
-      rt.call(rw, loc, entry, rt.voidTy(), args);
-      rw.eraseOp(op);
-    } else {
-      rw.replaceOp(op, rt.call(rw, loc, entry, rt.i64(), args));
-    }
+    ValueRange values = adaptor.getArgs();
+    Value buffer = rt.stackArgs(rw, op, values);
+    if (!buffer)
+      return rw.notifyMatchFailure(op, "expected a function body");
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_super_call", rt.i64(),
+                             {adaptor.getBase(), adaptor.getConstructor(),
+                              adaptor.getNewTarget(), adaptor.getReceiver(),
+                              buffer, rt.constI64(rw, loc, values.size())}));
     return success();
   }
-
-  StringRef entry;
 };
 
 static void addClassLowering(RewritePatternSet &patterns,
                              const TypeConverter &converter, MLIRContext *ctx,
                              Runtime &rt) {
-  patterns.add<ClassLowering<dyn::ClassParentOp>>(converter, ctx, rt,
-                                                  "tsllvm_rt_class_parent");
-  patterns.add<ClassLowering<dyn::ClassCreateOp>>(converter, ctx, rt,
-                                                  "tsllvm_rt_class_create");
-  patterns.add<ClassLowering<dyn::ClassPrototypeOp>>(
+  patterns.add<RuntimeCallLowering<dyn::ClassParentOp>>(
+      converter, ctx, rt, "tsllvm_rt_class_parent");
+  patterns.add<RuntimeCallLowering<dyn::ClassCreateOp>>(
+      converter, ctx, rt, "tsllvm_rt_class_create");
+  patterns.add<RuntimeCallLowering<dyn::ClassPrototypeOp>>(
       converter, ctx, rt, "tsllvm_rt_class_prototype");
-  patterns.add<ClassLowering<dyn::FunctionSetNameOp>>(
+  patterns.add<RuntimeCallLowering<dyn::FunctionSetNameOp>>(
       converter, ctx, rt, "tsllvm_rt_function_set_name");
-  patterns.add<ClassLowering<dyn::ClassStaticKeyOp>>(
+  patterns.add<RuntimeCallLowering<dyn::ClassStaticKeyOp>>(
       converter, ctx, rt, "tsllvm_rt_class_static_key");
-  patterns.add<ClassLowering<dyn::ClassMethodOp>>(converter, ctx, rt,
-                                                  "tsllvm_rt_class_method");
-  patterns.add<ClassLowering<dyn::ClassFieldOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_class_field");
-  patterns.add<ClassLowering<dyn::ClassStaticOp>>(converter, ctx, rt,
-                                                  "tsllvm_rt_class_static");
-  patterns.add<ClassLowering<dyn::HomeSetOp>>(converter, ctx, rt,
-                                              "tsllvm_rt_home_set");
-  patterns.add<ClassLowering<dyn::HomeGetOp>>(converter, ctx, rt,
-                                              "tsllvm_rt_home_get");
-  patterns.add<ClassLowering<dyn::HomeBaseOp>>(converter, ctx, rt,
-                                               "tsllvm_rt_home_base");
-  patterns.add<ClassLowering<dyn::PrivateHasOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_private_has");
-  patterns.add<ClassLowering<dyn::PrivateGetOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_private_get");
-  patterns.add<ClassLowering<dyn::PrivateSetOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_private_set");
-  patterns.add<ClassLowering<dyn::SuperGetOp>>(converter, ctx, rt,
-                                               "tsllvm_rt_super_get");
-  patterns.add<ClassLowering<dyn::SuperSetOp>>(converter, ctx, rt,
-                                               "tsllvm_rt_super_set");
-  patterns.add<ClassLowering<dyn::SuperDeleteOp>>(converter, ctx, rt,
-                                                  "tsllvm_rt_super_delete");
-  patterns.add<ClassLowering<dyn::SuperCallOp>>(converter, ctx, rt,
-                                                "tsllvm_rt_super_call");
-  patterns.add<ClassLowering<dyn::ConstructorThisOp>>(
+  patterns.add<
+      RuntimeCallLowering<dyn::ClassMethodOp, &dyn::ClassMethodOp::getMode>>(
+      converter, ctx, rt, "tsllvm_rt_class_method");
+  patterns
+      .add<RuntimeCallLowering<dyn::ClassFieldOp, &dyn::ClassFieldOp::getMode>>(
+          converter, ctx, rt, "tsllvm_rt_class_field");
+  patterns.add<
+      RuntimeCallLowering<dyn::ClassStaticOp, &dyn::ClassStaticOp::getMode>>(
+      converter, ctx, rt, "tsllvm_rt_class_static");
+  patterns.add<RuntimeCallLowering<dyn::HomeSetOp>>(converter, ctx, rt,
+                                                    "tsllvm_rt_home_set");
+  patterns.add<RuntimeCallLowering<dyn::HomeGetOp>>(converter, ctx, rt,
+                                                    "tsllvm_rt_home_get");
+  patterns.add<RuntimeCallLowering<dyn::HomeBaseOp>>(converter, ctx, rt,
+                                                     "tsllvm_rt_home_base");
+  patterns.add<RuntimeCallLowering<dyn::PrivateHasOp>>(converter, ctx, rt,
+                                                       "tsllvm_rt_private_has");
+  patterns.add<RuntimeCallLowering<dyn::PrivateGetOp>>(converter, ctx, rt,
+                                                       "tsllvm_rt_private_get");
+  patterns.add<RuntimeCallLowering<dyn::PrivateSetOp>>(converter, ctx, rt,
+                                                       "tsllvm_rt_private_set");
+  patterns.add<RuntimeCallLowering<dyn::SuperGetOp>>(converter, ctx, rt,
+                                                     "tsllvm_rt_super_get");
+  patterns.add<RuntimeCallLowering<dyn::SuperSetOp, &dyn::SuperSetOp::getMode>>(
+      converter, ctx, rt, "tsllvm_rt_super_set");
+  patterns.add<RuntimeCallLowering<dyn::SuperDeleteOp>>(
+      converter, ctx, rt, "tsllvm_rt_super_delete");
+  patterns.add<SuperCallLowering>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::ConstructorThisOp>>(
       converter, ctx, rt, "tsllvm_rt_constructor_this");
-  patterns.add<ClassLowering<dyn::ConstructorReturnOp>>(
+  patterns.add<RuntimeCallLowering<dyn::ConstructorReturnOp>>(
       converter, ctx, rt, "tsllvm_rt_constructor_return");
 }
