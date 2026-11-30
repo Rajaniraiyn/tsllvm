@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import type { Outcome } from "./lib.ts";
 import { compileResult, programFor, runtimeResult, takeCompileTimings } from "./test262-exec-case.ts";
@@ -16,12 +17,32 @@ test("assembles harness files in evaluation order and preserves raw source", () 
   assert.deepEqual(variants(meta).map(([mode]) => mode), ["strict"]);
   const program = programFor(source, meta, true, String);
   assert.match(program, /^"use strict";\n;\nassert\.js\n;\nsta\.js\n;\nObject\.defineProperty\(globalThis, "print"/);
-  assert.ok(program.endsWith(["doneprintHandle.js", "a.js", "dir/b.js", source].join("\n;\n")));
+  assert.match(program, /doneprintHandle\.js\n;\nif \(!Object\.prototype\.hasOwnProperty\.call\(globalThis, "\$DONE"\)\)/);
+  assert.ok(program.endsWith(["a.js", "dir/b.js", source].join("\n;\n")));
   const raw = "#!hashbang\r\n/*---\r\nflags: [module, raw]\r\n---*/\r\n";
   assert.deepEqual(variants(parseMeta(raw)), [["module", { module: true, strict: false }]]);
   assert.equal(programFor(raw, parseMeta(raw), false, () => assert.fail("raw loaded a harness")), raw);
   assert.deepEqual(variants(parseMeta("/*---\nflags: [noStrict]\n---*/")).map(([mode]) => mode), ["sloppy"]);
   assert.deepEqual(variants(parseMeta("")).map(([mode]) => mode), ["sloppy", "strict"]);
+});
+
+test("publishes the async completion callback for script and module harnesses", () => {
+  const harness = new Map([
+    ["assert.js", ""],
+    ["sta.js", ""],
+    ["doneprintHandle.js", 'function $DONE() { print("Test262:AsyncTestComplete"); }'],
+    ["asyncHelpers.js", `function asyncTest() {
+      if (!Object.prototype.hasOwnProperty.call(globalThis, "$DONE") || globalThis.$DONE !== $DONE)
+        throw new Error("missing async completion callback");
+      Promise.resolve().then($DONE);
+    }`],
+  ]);
+  for (const goal of ["commonjs", "module"]) {
+    const source = "/*---\nflags: [async]\nincludes: [asyncHelpers.js]\n---*/\nasyncTest();";
+    const program = programFor(source, parseMeta(source), true, name => harness.get(name)!);
+    const output = execFileSync(process.execPath, [`--input-type=${goal}`, "-e", program], { encoding: "utf8" });
+    assert.equal(output, "Test262:AsyncTestComplete\n");
+  }
 });
 
 test("negative results require a matching type and phase", () => {
