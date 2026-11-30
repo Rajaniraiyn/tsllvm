@@ -1,5 +1,34 @@
 // Included after the Array indexed operations.
 
+static tsv array_copy_within(tsv self, tsv receiver, const tsv *args,
+                             uint64_t n,
+                             tsv new_target __attribute__((unused))) {
+  if (!is_object(receiver))
+    receiver = box_primitive(receiver);
+  uint64_t length, to, from;
+  if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL) ||
+      !array_position(array_argument(args, n, 0), length, &to) ||
+      !array_position(array_argument(args, n, 1), length, &from))
+    return TSV_EXCEPTION;
+  uint64_t end = length;
+  tsv limit = array_argument(args, n, 2);
+  if (limit != TSV_UNDEFINED && !array_position(limit, length, &end))
+    return TSV_EXCEPTION;
+  if (from >= end)
+    return receiver;
+
+  uint64_t count = end - from;
+  if (count > length - to)
+    count = length - to;
+  bool backward = from < to && to < from + count;
+  for (uint64_t i = 0; i < count; i++) {
+    uint64_t offset = backward ? count - i - 1 : i;
+    if (!indexed_move(receiver, from + offset, to + offset))
+      return TSV_EXCEPTION;
+  }
+  return receiver;
+}
+
 static bool copy_array_element(tsv target, uint64_t to, tsv source,
                                uint64_t from) {
   tsv value = indexed_get(source, from, false);
