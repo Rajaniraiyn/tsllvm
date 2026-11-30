@@ -178,10 +178,16 @@ struct IntlPluralEnUSLowering : RtPattern<dyn::IntlPluralEnUSOp> {
   LogicalResult matchAndRewrite(dyn::IntlPluralEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     auto select = rt.declare(rw, "tsllvm_icu_plural_en_us", rt.i32(),
-                             {rw.getF64Type(), rt.ptr()});
+                             {rt.ptr(), rt.i32(), rw.getF64Type(), rt.ptr()});
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), select);
+    auto skeleton = op.getSkeletonAttr();
+    Value digits = rt.bytesPtr(rw, op.getLoc(),
+                               skeleton ? skeleton.getValue()
+                                        : ".### rounding-mode-half-up");
+    Value ordinal = rt.constI32(rw, op.getLoc(), op.getOrdinal());
     rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_plural_en_us",
-                             rt.i64(), {provider, adaptor.getValue()}));
+                             rt.i64(),
+                             {provider, digits, ordinal, adaptor.getValue()}));
     return success();
   }
 };

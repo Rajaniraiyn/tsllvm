@@ -276,11 +276,11 @@ The backend selects provider archives and data from surviving references
 after LLVM internalization and dead-code elimination. A service emitted in
 an unreachable JavaScript function carries no provider dependency.
 
-The immediate default en-US PluralRules `select` path uses the numeric
-data profile for rounding and CLDR plural rules. The adapter compares ICU's
-formatted decimal operands so V8's default digit and rounding options apply
-to the category. The service body links independently of the NumberFormat
-adapter.
+The immediate en-US PluralRules `select` path uses the numeric data profile
+for rounding and CLDR plural rules. Literal options select cardinal or
+ordinal rules and set precision before the provider reads ICU's formatted
+decimal operands. This preserves both rounding and fraction scale. The
+service body links independently of the NumberFormat adapter.
 [Node PluralRules](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-plural-rules.cc)
 
 Immediate default en-US RelativeTimeFormat uses the same numeric bundle.
