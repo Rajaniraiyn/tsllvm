@@ -119,3 +119,39 @@ tsv tsllvm_rt_intl_canonicalize_locales(intl_canonicalizer canonicalize,
   }
   return result;
 }
+
+typedef struct intl_canonical_function {
+  struct intl_canonical_function *next;
+  tsrealm *realm;
+  tsv value;
+  intl_canonicalizer canonicalize;
+} intl_canonical_function;
+
+static intl_canonical_function *intl_canonical_functions;
+
+static tsv intl_call_canonicalizer(tsv self, tsv receiver, const tsv *args,
+                                   uint64_t count, NATIVE_NEW_TARGET) {
+  (void)receiver;
+  for (const intl_canonical_function *entry = intl_canonical_functions; entry;
+       entry = entry->next) {
+    if (entry->value == self)
+      return tsllvm_rt_intl_canonicalize_locales(entry->canonicalize,
+                                                 tsllvm_rt_arg(args, count, 0));
+  }
+  fatal("missing native Intl locale-list provider");
+}
+
+tsv tsllvm_rt_intl_canonicalizer_value(intl_canonicalizer canonicalize) {
+  tsrealm *realm = current_realm();
+  for (const intl_canonical_function *entry = intl_canonical_functions; entry;
+       entry = entry->next) {
+    if (entry->realm == realm)
+      return entry->value;
+  }
+  intl_canonical_function *entry = heap_alloc(sizeof *entry);
+  *entry = (intl_canonical_function){
+      intl_canonical_functions, realm,
+      native(intl_call_canonicalizer, "getCanonicalLocales", 1), canonicalize};
+  intl_canonical_functions = entry;
+  return entry->value;
+}

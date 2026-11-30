@@ -639,7 +639,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::IntrinsicValueOp>,
                  IntrinsicLowering<dyn::IntrinsicCallOp>,
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
-    patterns.add<IntlCanonicalizeLocalesLowering, IntlNumberEnUSLowering,
+    patterns.add<IntlCanonicalizeLocalesLowering, IntlCanonicalizerValueLowering,
+                 IntlNumberEnUSLowering,
                  IntlCollatorEnUSLowering, IntlDatePrepareLowering,
                  IntlDateEnUSLowering, IntlDateMethodEnUSLowering,
                  IntlPluralEnUSLowering, IntlRelativeEnUSLowering,
