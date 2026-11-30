@@ -342,6 +342,7 @@ impl Module<'_, '_> {
             idx != 0 && direct.is_none() && info.class.new_target && !info.lexical_function();
         let takes_receiver = info.takes_receiver();
         let sloppy_receiver = takes_receiver && !self.is_strict(idx);
+        let sloppy_wrapper = commonjs && idx == 0 && info.uses_this && !self.is_strict(idx);
         let mut signature = Vec::new();
         if let Some(direct) = direct {
             direct.signature(info, &mut signature);
@@ -373,7 +374,12 @@ impl Module<'_, '_> {
         if commonjs && idx == 0 {
             signature.extend([
                 "%wrapper: !dyn.value".into(),
-                "%receiver: !dyn.value".into(),
+                if sloppy_wrapper {
+                    "%receiver_raw: !dyn.value"
+                } else {
+                    "%receiver: !dyn.value"
+                }
+                .into(),
             ]);
         }
         if takes_new_target {
@@ -412,7 +418,7 @@ impl Module<'_, '_> {
         if (info.is_async() && !info.is_generator()) || self.async_module_body(idx) {
             g.async_start();
         }
-        if sloppy_receiver {
+        if sloppy_receiver || sloppy_wrapper {
             g.line("%receiver = dyn.realm.sloppy_receiver %receiver_raw".into());
         }
         if idx == 0 && direct.is_none() && info.class.new_target {
@@ -505,6 +511,13 @@ impl Module<'_, '_> {
                 g.line(format!("dyn.store %arg{i}, {slot}{hint}"));
                 g.flow
                     .connect(Flow::Argument(g.function_id(idx), i), g.binding_flow(sym));
+            } else if commonjs
+                && idx == 0
+                && self.scoping.symbol_scope_id(sym) == self.scoping.root_scope_id()
+                && commonjs::PARAMS.contains(&self.scoping.symbol_name(sym))
+            {
+                let value = g.wrapper_get(self.scoping.symbol_name(sym));
+                g.store_binding(sym, &value);
             } else if !lexical && !self.closures.declarations.contains_key(&sym) {
                 g.flow.seed(g.binding_flow(sym), Fact::Primitive);
             }

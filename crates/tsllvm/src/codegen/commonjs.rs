@@ -5,7 +5,7 @@ use super::*;
 use crate::modules;
 use crate::modules::RequireResolution;
 
-pub(super) const PARAMS: &[&str] = &["require", "module", "exports", "__filename", "__dirname"];
+pub(super) use crate::modules::commonjs::WRAPPER_NAMES as PARAMS;
 
 pub(super) fn emit_module_prototype(
     out: &mut String,

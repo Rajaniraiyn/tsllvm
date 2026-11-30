@@ -10,6 +10,8 @@
 // CHECK: ^evaluate(%pendingWrapper, %current : !dyn.value, !dyn.value)
 // CHECK: %initial = dyn.object.get %module, %key
 // CHECK: dyn.object.set %wrapper, %key, %initial
+// CHECK-LABEL: func.func @mod3.eval(%wrapper: !dyn.value, %receiver_raw:
+// CHECK-NEXT: %receiver = dyn.realm.sloppy_receiver %receiver_raw
 // CHECK-LABEL: func.func @mod0.link_cjs()
 // CHECK: func.call @mod1.prelink()
 // CHECK: func.call @mod2.prelink()

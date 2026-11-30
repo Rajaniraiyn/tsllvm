@@ -50,7 +50,7 @@ impl<'a> Aliases<'a> {
         }
         match expression.without_parentheses() {
             Expression::Identifier(id) => {
-                if commonjs::unresolved(scope, id) {
+                if commonjs::wrapper_reference(scope, id) {
                     return match id.name.as_str() {
                         "require" => Some(Value::Require),
                         "module" => Some(Value::Module),
