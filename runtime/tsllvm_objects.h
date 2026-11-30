@@ -55,6 +55,7 @@ static void init_function(tsv function);
 STATIC_STR(key_name, "name")
 STATIC_STR(key_message, "message")
 STATIC_STR(key_cause, "cause")
+STATIC_STR(key_stack_trace_limit, "stackTraceLimit")
 STATIC_STR(get_prefix, "get ")
 STATIC_STR(set_prefix, "set ")
 STATIC_STR(key_length, "length")
@@ -860,7 +861,7 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
            WRITABLE | CONFIGURABLE);
     define(as_object(constructor), key_prototype(), proto, 0);
     if (!base)
-      define(as_object(constructor), ascii("stackTraceLimit"), from_d(10),
+      define(as_object(constructor), key_stack_trace_limit(), from_d(10),
              WRITABLE | ENUMERABLE | CONFIGURABLE);
     error_prototypes[kind] = proto;
     error_constructors[kind] = constructor;
