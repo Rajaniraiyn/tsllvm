@@ -10,6 +10,24 @@ pub(crate) struct CommonJSImport<'a> {
 }
 
 impl Graph {
+    pub(super) fn requires_async_esm(&self) -> bool {
+        if !(0..self.modules.len()).any(|id| self.has_top_level_await(id)) {
+            return false;
+        }
+        self.modules.iter().any(|module| {
+            let Module::Source(source) = module else {
+                return false;
+            };
+            source
+                .record
+                .requires
+                .values()
+                .flat_map(|request| &request.targets)
+                .filter_map(|(_, target)| *target)
+                .any(|target| !self.builtin(target) && self.reaches_top_level_await(target))
+        })
+    }
+
     pub(super) fn observable_esm_require_records(&self) -> HashSet<ModuleId> {
         if !self.commonjs_loader_observable() {
             return HashSet::new();

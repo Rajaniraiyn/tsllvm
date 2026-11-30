@@ -24,6 +24,10 @@ def Dyn_CommonJSMissingOp : Dyn_ObjectBinary<"cjs.missing"> {
   let summary = "Throw MODULE_NOT_FOUND with the importing record's require stack";
 }
 
+def Dyn_CommonJSAsyncModuleOp : Dyn_ObjectBinary<"cjs.async_module"> {
+  let summary = "Throw ERR_REQUIRE_ASYNC_MODULE with the importing record's require stack";
+}
+
 def Dyn_CommonJSExecutingOp : Dyn_ObjectUnary<"cjs.executing"> {
   let summary = "Read whether a CommonJS wrapper is currently running";
 }

@@ -21,4 +21,7 @@ try {
   require("./async.mjs");
 } catch (error) {
   console.log(error.code, Object.hasOwn(require.cache, asyncKey));
+  console.log(error.message);
+  console.log(error.requireStack.length, error.requireStack[0] === __filename);
+  console.log(Object.getOwnPropertyDescriptor(error, "requireStack").enumerable);
 }

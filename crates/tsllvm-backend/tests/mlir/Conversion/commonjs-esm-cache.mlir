@@ -11,3 +11,4 @@
 // CHECK: func.call @mod1.load()
 // CHECK: func.call @mod1.require_namespace.create()
 // CHECK: dyn.object.set
+// CHECK: dyn.cjs.async_module %parent,

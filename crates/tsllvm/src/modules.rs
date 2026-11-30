@@ -204,6 +204,7 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
             && (source.record.wrapper.loader_observable || source.record.references_eval))
     });
     graph.find_esm_components();
+    graph.commonjs_loader_observable |= graph.requires_async_esm();
     graph.mixed_require_targets = graph.find_mixed_require_targets();
     graph.esm_require_records = graph.observable_esm_require_records();
     graph.commonjs_circular_exports = graph.find_commonjs_circular_exports();

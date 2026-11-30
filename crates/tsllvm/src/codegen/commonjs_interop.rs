@@ -15,11 +15,21 @@ impl Module<'_, '_> {
         commonjs_cache::emit_load(out, linked, false);
         let mut loader = FnGen::new(self, 0, flow);
         loader.body_id = loader.flow.add_functions(std::iter::once(2));
-        let evaluation = if graph.require_needs_cycle_check(id) {
+        let tla = graph.reaches_top_level_await(id);
+        let check_cycle = graph.require_needs_cycle_check(id);
+        let origin = if check_cycle {
             let origin = loader.require_origin("%parent");
             loader.check_mixed_require_cycle(id, &origin);
-            let tla = graph.reaches_top_level_await(id);
-            format!("dyn.module.require {id}, {tla} from {origin}")
+            Some(origin)
+        } else {
+            None
+        };
+        let evaluation = if tla {
+            let filename = graph.metadata(id, "filename").unwrap_or_default();
+            let file = loader.string(filename.as_bytes());
+            format!("dyn.cjs.async_module %parent, {file}")
+        } else if let Some(origin) = origin {
+            format!("dyn.module.require {id}, false from {origin}")
         } else {
             format!("func.call @mod{id}.load() : () -> !dyn.value")
         };
