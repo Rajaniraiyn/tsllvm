@@ -9,7 +9,9 @@ struct ValueFacts {
   // A range excludes NaN, infinities, fractional numbers and negative zero.
   std::optional<std::pair<int32_t, int32_t>> range;
 
-  bool operator==(const ValueFacts &) const = default;
+  bool operator==(const ValueFacts &other) const {
+    return states == other.states && kind == other.kind && range == other.range;
+  }
 
   bool isOrdinary() const { return states == Ordinary; }
   bool is(Kind expected) const { return isOrdinary() && kind == expected; }

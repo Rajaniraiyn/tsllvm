@@ -16,7 +16,14 @@ public:
           continue;
         for (BlockArgument arg : block.getArguments()) {
           Type type = scalarType(facts.get(arg));
-          if (!type)
+          // Even a dead predecessor must provide a well-typed operand.
+          if (!type || !llvm::all_of(block.getUses(), [&](BlockOperand &edge) {
+                auto branch = cast<BranchOpInterface>(edge.getOwner());
+                auto operands =
+                    branch.getSuccessorOperands(edge.getOperandNumber());
+                return scalarType(facts.get(operands[arg.getArgNumber()])) ==
+                       type;
+              }))
             continue;
           builder.setInsertionPointToStart(&block);
           auto placeholder =
@@ -39,16 +46,13 @@ public:
         auto operands = branch.getSuccessorOperands(edge.getOperandNumber());
         unsigned index = arg.getArgNumber();
         builder.setInsertionPoint(branch);
-        // The solver can ignore dead edges, but the branch must still have
-        // the right signature there. Unboxing is a total bit-level conversion.
         Value value = unbox(operands[index], placeholder.getResult().getType());
         operands.slice(index, 1).assign(value);
       }
     }
 
     for (dyn::UnboxScalarOp unbox : pendingUnboxes) {
-      if (Value value = native.lookup(unbox.getValue());
-          value && value.getType() == unbox.getResult().getType()) {
+      if (Value value = native.lookup(unbox.getValue())) {
         unbox.getResult().replaceAllUsesWith(value);
         unbox.erase();
       }
@@ -94,7 +98,7 @@ private:
   }
 
   Value unbox(Value value, Type type) {
-    if (Value scalar = native.lookup(value); scalar && scalar.getType() == type)
+    if (Value scalar = native.lookup(value))
       return scalar;
     OpBuilder::InsertionGuard guard(builder);
     Operation *op = value.getDefiningOp();
