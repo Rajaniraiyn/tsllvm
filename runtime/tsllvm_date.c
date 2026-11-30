@@ -94,7 +94,33 @@ static struct tm date_local_info(int64_t time) {
 }
 
 static int64_t date_local_offset(int64_t time) {
-  return date_local_info(time).tm_gmtoff * INT64_C(1000);
+  // Cache exact instants so no assumption about transition spacing is needed.
+  enum { CACHE_BITS = 8 };
+  typedef struct {
+    int64_t second, offset;
+    bool valid;
+  } date_offset_entry;
+  static _Thread_local date_offset_entry cache[1U << CACHE_BITS];
+  static _Thread_local char *time_zone;
+
+  const char *zone = getenv("TZ");
+  if (zone ? !time_zone || strcmp(zone, time_zone) : time_zone != NULL) {
+    free(time_zone);
+    time_zone = NULL;
+    if (zone) {
+      size_t size = strlen(zone) + 1;
+      time_zone = xrealloc(NULL, size);
+      memcpy(time_zone, zone, size);
+    }
+    memset(cache, 0, sizeof cache);
+  }
+  int64_t second = date_floor_div(time, 1000);
+  uint64_t hash = (uint64_t)second * UINT64_C(11400714819323198485);
+  date_offset_entry *entry = &cache[hash >> (64 - CACHE_BITS)];
+  if (!entry->valid || entry->second != second)
+    *entry = (date_offset_entry){
+        second, date_local_info(time).tm_gmtoff * INT64_C(1000), true};
+  return entry->offset;
 }
 
 // Resolve ambiguous wall times to the earlier instant. For a skipped wall
