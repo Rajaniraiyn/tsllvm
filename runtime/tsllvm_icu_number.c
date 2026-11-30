@@ -1,0 +1,72 @@
+// Built with the pinned ICU provider. The ABI uses native strings and numbers
+// so JS evaluation, option reads and object layout stay in the runtime.
+#include "tsllvm_icu_number.h"
+#include <stdlib.h>
+#include <string.h>
+#include <unicode/unumberformatter.h>
+
+tsllvm_icu_number_format *tsllvm_icu_number_open(const char *locale,
+                                                 const char *skeleton) {
+  size_t length = strlen(skeleton);
+  if (length > INT32_MAX)
+    return NULL;
+  UChar *units = malloc((length ? length : 1) * sizeof *units);
+  if (!units)
+    return NULL;
+  for (size_t i = 0; i < length; ++i)
+    units[i] = (unsigned char)skeleton[i];
+  UErrorCode status = U_ZERO_ERROR;
+  UNumberFormatter *formatter =
+      unumf_openForSkeletonAndLocale(units, (int32_t)length, locale, &status);
+  free(units);
+  if (U_FAILURE(status)) {
+    unumf_close(formatter);
+    return NULL;
+  }
+  return (tsllvm_icu_number_format *)formatter;
+}
+
+void tsllvm_icu_number_close(tsllvm_icu_number_format *format) {
+  unumf_close((UNumberFormatter *)format);
+}
+
+static uint16_t *take_result(UFormattedNumber *result, UErrorCode status,
+                             int32_t *length) {
+  *length = 0;
+  uint16_t *output = NULL;
+  if (U_SUCCESS(status)) {
+    int32_t size = unumf_resultToString(result, NULL, 0, &status);
+    if (status == U_BUFFER_OVERFLOW_ERROR || U_SUCCESS(status)) {
+      status = U_ZERO_ERROR;
+      output = malloc((size_t)(size ? size : 1) * sizeof *output);
+      if (output) {
+        *length = unumf_resultToString(result, output, size, &status);
+        if (U_FAILURE(status)) {
+          free(output);
+          output = NULL;
+          *length = 0;
+        }
+      }
+    }
+  }
+  unumf_closeResult(result);
+  return output;
+}
+
+uint16_t *tsllvm_icu_number_double(const tsllvm_icu_number_format *format,
+                                   double value, int32_t *length) {
+  UErrorCode status = U_ZERO_ERROR;
+  UFormattedNumber *result = unumf_openResult(&status);
+  unumf_formatDouble((const UNumberFormatter *)format, value, result, &status);
+  return take_result(result, status, length);
+}
+
+uint16_t *tsllvm_icu_number_decimal(const tsllvm_icu_number_format *format,
+                                    const char *decimal, int32_t size,
+                                    int32_t *length) {
+  UErrorCode status = U_ZERO_ERROR;
+  UFormattedNumber *result = unumf_openResult(&status);
+  unumf_formatDecimal((const UNumberFormatter *)format, decimal, size, result,
+                      &status);
+  return take_result(result, status, length);
+}
