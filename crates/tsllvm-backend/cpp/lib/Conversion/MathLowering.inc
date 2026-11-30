@@ -1,32 +1,5 @@
 // Included by DynToLLVM.cpp before the shared intrinsic lowering.
 
-struct MathTarget {
-  StringRef runtime;
-  StringRef intrinsic;
-};
-
-static MathTarget mathTarget(uint64_t id) {
-  switch (id) {
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
-#define MATH_METHOD(name, arity, policy, entry, llvm)                          \
-  case INTR_Math_##name:                                                       \
-    return {"tsllvm_rt_math_" #name, llvm};
-#include "tsllvm_intrinsics.def"
-#undef MATH_METHOD
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-  default:
-    return {};
-  }
-}
-
 static void lowerMathUnary(dyn::IntrinsicCallOp op, Value input,
                            StringRef intrinsic, Runtime &rt,
                            ConversionPatternRewriter &rw) {

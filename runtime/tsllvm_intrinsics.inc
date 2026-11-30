@@ -53,38 +53,6 @@ int32_t tsllvm_rt_intrinsic_pristine(uint64_t id) {
                            (!intrinsic->binding || intrinsic->binding->valid));
 }
 
-static tsv dispatch_console(uint64_t id, const tsv *args, uint64_t count);
-
-tsv tsllvm_rt_intrinsic_call(uint64_t id, const tsv *args, uint64_t count) {
-  switch (id) {
-#define CONSOLE(name, method, args_policy, effects, specialization)            \
-  case INTR_##name:                                                            \
-    return dispatch_console(INTR_##name, args, count);
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  case INTR_##name:                                                            \
-    return handler(TSV_UNDEFINED, TSV_UNDEFINED, args, count, TSV_UNDEFINED);
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
-#define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
-  case INTR_##owner##_##name:                                                  \
-    return handler(TSV_UNDEFINED, TSV_UNDEFINED, args, count, TSV_UNDEFINED);
-#define INTERNAL(name, handler)                                                \
-  case INTR_##name:                                                            \
-    return handler(args, count);
-#include "tsllvm_intrinsics.def"
-#undef INTERNAL
-#undef GLOBAL_METHOD
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-  default:
-    return TSV_UNDEFINED;
-  }
-}
-
 static tsv forward_console(unsigned dependency, const tsv *args, uint64_t n,
                            bool apply) {
   tsintrinsic *target = &intrinsics[dependency];
@@ -139,8 +107,8 @@ static tsv assert_warn(const tsv *args, uint64_t n) {
   return result;
 }
 
-static tsv dispatch_console(uint64_t id, const tsv *args, uint64_t count) {
-  enum ts_console_method method = intrinsics[id].formatter;
+static tsv dispatch_console(enum ts_console_method method, const tsv *args,
+                            uint64_t count) {
   if (method == TS_CONSOLE_GROUP_END) {
     tsllvm_rt_console_group_end();
   } else if (method == TS_CONSOLE_COUNT || method == TS_CONSOLE_COUNT_RESET) {
@@ -168,8 +136,11 @@ static tsv dispatch_console(uint64_t id, const tsv *args, uint64_t count) {
 static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
                                uint64_t count, NATIVE_NEW_TARGET) {
   (void)receiver;
-  return dispatch_console(capture_slot(self, 0)->value, args, count);
+  uint64_t id = capture_slot(self, 0)->value;
+  return dispatch_console(intrinsics[id].formatter, args, count);
 }
+
+#include "tsllvm_intrinsic_entries.inc"
 
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
