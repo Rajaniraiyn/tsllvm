@@ -1,19 +1,21 @@
-// Move allocation to the initialization write when the TDZ cell was wholly
-// private before that write. This keeps the initialization protocol separate
-// from the type of its contents.
+// Move allocation to the first write when the default binding state could
+// not have been read or exposed. The proof is independent of its value type.
 static void fuseCellInitialization(ModuleOp module) {
   DominanceInfo dominance(module);
   SmallVector<std::pair<dyn::CellOp, dyn::StoreOp>> plans;
   module.walk([&](dyn::CellOp cell) {
-    if (!cell.getInitial().getDefiningOp<dyn::HoleOp>())
+    if (!isa_and_nonnull<dyn::HoleOp, dyn::UndefinedOp>(
+            cell.getInitial().getDefiningOp()))
       return;
     for (Operation *user : cell.getRef().getUsers()) {
       auto store = dyn_cast<dyn::StoreOp>(user);
-      if (!store || cellWriteRepeats(cell, store))
+      if (!store)
         continue;
-      if (!llvm::all_of(cell.getRef().getUsers(), [&](Operation *use) {
-            return dominance.dominates(store, use);
-          }))
+      if (!llvm::all_of(cell.getRef().getUsers(),
+                        [&](Operation *use) {
+                          return dominance.dominates(store, use);
+                        }) ||
+          cellWriteRepeats(cell, store))
         continue;
       plans.push_back({cell, store});
       break;

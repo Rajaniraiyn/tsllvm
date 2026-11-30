@@ -39,11 +39,12 @@ func.func @entry(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %co
 // BOXED-COUNT-4: llvm.call @tsllvm_rt_cell(
 func.func @create() -> !dyn.value {
   %hole = dyn.hole
+  %undefined = dyn.undefined
   %zero = dyn.number 0.0
   %minus_zero = dyn.number -0.0
   %no = dyn.bool false
   %empty = dyn.string ""
-  %a = dyn.cell %hole
+  %a = dyn.cell %undefined
   %b = dyn.cell %hole
   %c = dyn.cell %hole
   %d = dyn.cell %hole

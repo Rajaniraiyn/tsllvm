@@ -1,6 +1,5 @@
-// Run after mem2reg and suspension splitting. Function signatures, aliased
-// storage and frame fields keep their existing ABI; only proven ordinary
-// values can enter native SSA.
+// Run after mem2reg and suspension splitting. The generic function ABI stays
+// boxed, and only proven ordinary values enter native SSA or typed storage.
 class ScalarBindings {
 public:
   ScalarBindings(MLIRContext *ctx, const LoweringFacts &facts,
