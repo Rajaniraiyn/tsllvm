@@ -24,6 +24,8 @@ typedef enum {
   HEAP_PRIVATE_ELEMENT,
   HEAP_CLASS,
   HEAP_SHAPE,
+  HEAP_COLLECTION,
+  HEAP_COLLECTION_ITERATOR,
 } tsheap_layout;
 
 typedef struct tsheap_page {

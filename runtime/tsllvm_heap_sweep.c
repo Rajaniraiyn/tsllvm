@@ -11,6 +11,12 @@ static void heap_drop_slot(tsheap_slot slot) {
   case HEAP_CLASS:
     free(((tsclass *)heap_slot_base(slot))->fields);
     break;
+  case HEAP_COLLECTION: {
+    tscollection *collection = heap_slot_base(slot);
+    if (collection->kind <= COLLECTION_WEAK_SET)
+      collection_clear(&collection->data.table);
+    break;
+  }
   }
 }
 
@@ -71,6 +77,8 @@ RT_COLD bool tsllvm_rt_heap_collect_explicit(void) {
   tsheap_marker marker = {.index = heap_index()};
   heap_visit_explicit_roots(&marker.index, heap_mark_root, &marker);
   heap_mark_closure(&marker);
+  heap_clear_weak_entries(&marker);
+  heap_detach_dead_collection_iterators();
   heap_sweep();
   heap_mark_dispose(&marker, false);
   return true;

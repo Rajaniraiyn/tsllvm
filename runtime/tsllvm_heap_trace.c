@@ -3,7 +3,7 @@
 #include "tsllvm_heap_trace.h"
 
 enum { HEAP_MARKED = 0x80 };
-_Static_assert((unsigned)HEAP_SHAPE < HEAP_MARKED,
+_Static_assert((unsigned)HEAP_COLLECTION_ITERATOR < HEAP_MARKED,
                "heap layout must fit the side byte");
 
 typedef struct {
@@ -86,6 +86,8 @@ static void heap_mark_accessor(tsheap_marker *marker, const tsaccessor *pair) {
   heap_mark_boxed(marker, pair->get);
   heap_mark_boxed(marker, pair->set);
 }
+
+#include "tsllvm_heap_weak.c"
 
 static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   void *base = heap_slot_base(slot);
@@ -171,12 +173,26 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
       heap_mark_raw(marker, shape->fields[i].key);
     break;
   }
+  case HEAP_COLLECTION:
+    heap_mark_collection(marker, base);
+    break;
+  case HEAP_COLLECTION_ITERATOR: {
+    const tscollection_iterator *iterator = base;
+    heap_mark_properties(marker, &iterator->object);
+    heap_mark_raw(marker, iterator->source);
+    break;
+  }
   }
 }
 
 static void heap_mark_closure(tsheap_marker *marker) {
-  for (size_t i = 0; i < marker->count; ++i)
-    heap_mark_children(marker, marker->work[i]);
+  heap_mark_collection_table(marker, &weak_kept, false);
+  size_t scanned = 0;
+  do {
+    for (; scanned < marker->count; ++scanned)
+      heap_mark_children(marker, marker->work[scanned]);
+    heap_mark_ephemerons(marker);
+  } while (scanned < marker->count);
 }
 
 static void heap_mark_dispose(tsheap_marker *marker, bool clear_marks) {

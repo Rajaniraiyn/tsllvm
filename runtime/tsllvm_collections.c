@@ -1,5 +1,6 @@
 // Included by the intrinsic registry after the shared object and iterator APIs.
 #include "tsllvm_ordered_hash.h"
+#include "tsllvm_weak_kept.c"
 
 typedef enum {
   COLLECTION_MAP,
@@ -85,7 +86,9 @@ static tsv collection_object_value(tsobject *object) {
 }
 
 static tsv collection_new(tscollection_kind kind, tsv prototype) {
-  tscollection *object = heap_alloc(sizeof *object);
+  tscollection *object = heap_alloc_layout(
+      sizeof *object,
+      kind == COLLECTION_FINALIZATION_REGISTRY ? HEAP_OPAQUE : HEAP_COLLECTION);
   *object = (tscollection){.object = {.header = {0, 0, TSV_HEAP_COLLECTION},
                                       .properties = {.prototype = prototype}},
                            .kind = kind};
@@ -176,6 +179,7 @@ static tsv collection_constructor(tscollection_kind kind, tsv self,
   tscollection *object = as_collection(result);
   if (kind == COLLECTION_WEAK_REF) {
     object->data.target = argument;
+    weak_keep_during_job(argument);
     return result;
   }
   if (kind == COLLECTION_FINALIZATION_REGISTRY) {
@@ -248,7 +252,8 @@ static tsv collection_iterator_prototype(tscollection_kind kind) {
 static tsv collection_make_iterator(tscollection *source,
                                     tscollection_iteration mode,
                                     tscollection_entry *anchor) {
-  tscollection_iterator *iterator = heap_alloc(sizeof *iterator);
+  tscollection_iterator *iterator =
+      heap_alloc_layout(sizeof *iterator, HEAP_COLLECTION_ITERATOR);
   *iterator = (tscollection_iterator){
       .object = {.header = {0, 0, TSV_HEAP_COLLECTION_ITERATOR},
                  .properties = {.prototype = collection_iterator_prototype(
@@ -821,6 +826,7 @@ static tsv weak_ref_deref(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tscollection *object = as_collection(receiver);
   if (!object || object->kind != COLLECTION_WEAK_REF)
     return collection_receiver_error("WeakRef", "deref", receiver);
+  weak_keep_during_job(object->data.target);
   return object->data.target;
 }
 
