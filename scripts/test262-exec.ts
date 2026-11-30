@@ -1,5 +1,6 @@
 // Execute the pinned Test262 suite with the native compiler. The baseline stores
-// passing variants. Partial runs always include in-scope baseline variants in the selected partition.
+// passing variants. Sharded runs check the baseline entries that fall in their sample; the
+// scheduled full run checks every entry.
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -69,7 +70,7 @@ for (const rel of files) {
   if (meta.negativePhase && !meta.negativeType) throw new Error(`missing negative type in ${rel}`);
   for (const [mode, { strict, module }] of variants(meta)) {
     const id = `${rel}:${mode}`;
-    if (!inPartition(id) || (!baseline.has(id) && !inShard(id, index, count))) continue;
+    if (!inPartition(id) || !inShard(id, index, count)) continue;
     const input = join(mode, module ? rel.replace(/\.js$/, ".mjs") : rel);
     cases.push({ id, path: rel, input, meta, module, strict });
   }
@@ -153,7 +154,7 @@ try {
 }
 
 const passed = new Set(results.filter((result) => result.category === "pass").map(({ id }) => id));
-const regressions = [...baseline].filter((id) => inScope(id) && inPartition(id) && !passed.has(id)).sort();
+const regressions = [...baseline].filter((id) => inScope(id) && inPartition(id) && inShard(id, index, count) && !passed.has(id)).sort();
 const scope = [
   `Shard ${opts.shard}`,
   ...(partitions === 1 ? [] : [`Partition ${opts.partition}`]),
