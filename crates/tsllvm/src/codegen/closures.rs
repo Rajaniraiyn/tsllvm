@@ -242,6 +242,7 @@ pub(super) fn analyze_program<'a, 's>(
         has_eval: scoping.root_unresolved_references().contains_key("eval"),
         observes_primitive_prototypes: linked.is_none()
             && intl_prototypes::observes_primitive_prototypes(program, scoping),
+        private_number_formatters: intl_private::collect(program, scoping),
         eval_entry: None,
         direct_eval_sites: c.direct_eval_sites,
         eval_variables: Default::default(),

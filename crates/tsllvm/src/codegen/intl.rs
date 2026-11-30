@@ -3,6 +3,9 @@ use super::*;
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
+        if let Some(result) = self.private_number_call(call)? {
+            return Ok(Some(result));
+        }
         if let Some(result) = self.intl_primitive_method(call)? {
             return Ok(Some(result));
         }
@@ -83,7 +86,7 @@ impl FnGen<'_, '_, '_> {
         Ok(Some(self.op("dyn.intl.canonicalizer_value".to_owned())))
     }
 
-    fn intl_lookup_observable(&self) -> bool {
+    pub(super) fn intl_lookup_observable(&self) -> bool {
         self.observes_realm || self.intl_dynamic_source()
     }
 
