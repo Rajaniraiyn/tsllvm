@@ -6,7 +6,8 @@
 // DYN: dyn.print
 // LOWERED: llvm.func @tsjs_main
 // LOWERED: llvm.call @tsllvm_rt_console(
-// LLVM: target triple =
+// LLVM: target datalayout = "{{[^"]+}}"
+// LLVM-NEXT: target triple =
 // LLVM: define{{.*}} @main(
 // LLVM: ret i32 0
 // LLVM: attributes #{{[0-9]+}} = { {{.*}}minsize{{.*}}optsize

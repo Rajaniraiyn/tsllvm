@@ -9,7 +9,7 @@ There's one build system (Cargo) and one external dependency (LLVM/MLIR 23).
 | Runtime (`runtime/`) | C | the same build script compiles it to LLVM bitcode with clang and embeds a bitcode variant for each value encoding in the compiler |
 | Dev scripts (`scripts/`: test262, difftest, FileCheck runner) | TypeScript | nothing. Node 26 runs them directly via type stripping, so there's no compile step and editing a runner is instant |
 
-Host code generation runs in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the embedded runtime bitcode → internalize → optimize → object. Executables link through a C compiler driver (`cc`, `TSLLVM_CC`, or `--linker`). For foreign targets, Clang compiles the bundled C runtime with target headers before the in-process LLVM pipeline. See [product.md](product.md) for driver flags and sysroot setup.
+Host code generation runs in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the embedded runtime bitcode → internalize → optimize → object. Executables link through a C compiler driver (`cc`, `TSLLVM_CC`, or `--linker`). For foreign targets, Clang 23 preprocesses the bundled C runtime with target headers and compiles it to bitcode on a cache miss. See [product.md](product.md) for driver flags and sysroot setup.
 
 ## Setup
 
@@ -19,7 +19,7 @@ sudo apt install llvm-23-dev llvm-23-tools libmlir-23-dev mlir-23-tools clang-23
 mise install            # Rust, Node (oracle + scripts), oxlint, actionlint; checksums pinned in mise.lock
 ```
 
-On other systems, set `LLVM_CONFIG` to an LLVM 23+ `llvm-config` built with MLIR (`libMLIR.so`).
+On other systems, set `LLVM_CONFIG` to an LLVM 23 `llvm-config` built with MLIR (`libMLIR.so`).
 
 ## Tasks
 

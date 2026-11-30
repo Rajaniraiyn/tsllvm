@@ -26,7 +26,7 @@ export function classify(outcome: Outcome, phase: Phase): Verdict | undefined {
   if (phase === "compile" && outcome.code === 101 && /^thread .* panicked at /m.test(stderr))
     return { category: "crash", phase, detail: stderr };
   const construct = phase === "compile" && outcome.code === 1
-    ? /^.*:\d+:\d+: not supported yet: (.+)$/m.exec(stderr)?.[1]
+    ? /^.*:\d+:\d+: (?:error\[TSL1002\]: )?not supported yet: (.+)$/m.exec(stderr)?.[1]
     : undefined;
   if (construct) return { category: "compile-unsupported", phase, construct };
   return { category: "fail", phase, detail: stderr || `exit ${outcome.code}` };

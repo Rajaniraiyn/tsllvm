@@ -6,6 +6,7 @@ use tsllvm_backend::OptLevel;
 const HELP: &str = "\
 usage: tsllvm build <file> [options]
   -o <path>              Output file, or base path for multiple artifacts
+                         Use - for one non-executable artifact on stdout
   --script               Parse an ECMAScript script outside the Node module wrapper
   --kind exe|obj         Default output kind (exe)
   --emit=<kinds>         dyn,mlir-llvm,llvm-ir,llvm-bc,asm,obj,exe
@@ -26,30 +27,87 @@ usage: tsllvm build <file> [options]
   --pie, --no-pie        Control position-independent executable linking
   --gc-sections         Enable function/data sections and linker GC
   --strip               Strip symbols from the executable
-  --keep-temps <dir>    Save intermediate stages in this directory
+  --keep-temps <dir>    Save intermediates in a private subdirectory of <dir>
   --time-passes         Report MLIR and LLVM pass timings
   --print=passes        Print the selected MLIR and LLVM pass pipelines
-  -v                    Print build stages and tool invocations";
+  -v                    Print build stages and tool invocations
+  --                    End option processing
+  -h, --help            Show this help";
+
+const RUN_HELP: &str = "\nusage: tsllvm run [build options] <file> [args...]\n\
+Build and execute <file>. Options before <file> follow tsllvm build --help,\n\
+except -o, --kind and --emit. Arguments after <file> go to the program.";
 
 pub fn run(args: &[String]) -> ExitCode {
     if matches!(args, [arg] if arg == "-h" || arg == "--help") {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }
-    let (input, output, opts) = match parse(args) {
-        Ok(build) => build,
-        Err(e) => {
-            eprintln!("{e}\n{HELP}");
-            return ExitCode::from(2);
-        }
+    let invocation = match parse(args, false) {
+        Ok(invocation) => invocation,
+        Err(e) => return super::usage_error(&e, HELP),
     };
-    match build(&input, output.as_deref(), &opts) {
+    report(build(
+        &invocation.input,
+        invocation.output.as_deref(),
+        &invocation.opts,
+    ))
+}
+
+pub fn run_program(args: &[String]) -> ExitCode {
+    if matches!(args, [arg] if arg == "-h" || arg == "--help") {
+        println!("{RUN_HELP}");
+        return ExitCode::SUCCESS;
+    }
+    let invocation = match parse(args, true) {
+        Ok(invocation) => invocation,
+        Err(e) => return super::usage_error(&e, RUN_HELP),
+    };
+    let scratch = match tsllvm::driver::Scratch::new() {
+        Ok(scratch) => scratch,
+        Err(e) => return super::io_error(&e),
+    };
+    let exe = scratch.path().join(if cfg!(windows) {
+        "program.exe"
+    } else {
+        "program"
+    });
+    if let Err(e) = build(&invocation.input, Some(&exe), &invocation.opts) {
+        return report(Err(e));
+    }
+    match std::process::Command::new(&exe)
+        .args(invocation.program_args)
+        .status()
+    {
+        Ok(status) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::ExitStatusExt;
+                if let Some(signal) = status.signal() {
+                    return ExitCode::from((128 + signal) as u8);
+                }
+            }
+            ExitCode::from(status.code().unwrap_or(1) as u8)
+        }
+        Err(e) => super::io_error(&format!("{}: {e}", exe.display())),
+    }
+}
+
+fn report(result: Result<(), tsllvm::driver::BuildError>) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{e}");
-            ExitCode::FAILURE
+            eprintln!("{}", e.message);
+            ExitCode::from(e.status)
         }
     }
+}
+
+struct Invocation<'a> {
+    input: PathBuf,
+    output: Option<PathBuf>,
+    opts: BuildOptions,
+    program_args: &'a [String],
 }
 
 // Short options can have a joined value, while long and -X options accept
@@ -65,13 +123,15 @@ fn flag(arg: &str) -> (&str, Option<&str>) {
         .map_or((arg, None), |(name, value)| (name, Some(value)))
 }
 
-fn parse(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, BuildOptions), String> {
+fn parse(args: &[String], run: bool) -> Result<Invocation<'_>, String> {
     let mut input = None;
     let mut output = None;
     let mut opts = BuildOptions::default();
-    let mut iter = args.iter().map(String::as_str);
+    let mut iter = args.iter().enumerate();
+    let mut program_args = &args[args.len()..];
     let mut positional = false;
-    while let Some(arg) = iter.next() {
+    while let Some((index, arg)) = iter.next() {
+        let arg = arg.as_str();
         if !positional && arg == "--" {
             positional = true;
             continue;
@@ -80,14 +140,21 @@ fn parse(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, BuildOptions), St
             if input.replace(PathBuf::from(arg)).is_some() {
                 return Err("build requires exactly one input file".into());
             }
+            if run {
+                program_args = &args[index + 1..];
+                break;
+            }
             continue;
         }
 
         let (name, attached) = flag(arg);
+        if run && matches!(name, "-o" | "--kind" | "--emit") {
+            return Err(format!("{name} is only supported by build"));
+        }
         let mut value = || {
             attached
                 .or_else(|| {
-                    iter.next().filter(|next| {
+                    iter.next().map(|(_, next)| next.as_str()).filter(|next| {
                         *next == "-"
                             || !next.starts_with('-')
                             || matches!(name, "-Xmlir" | "-Xllvm" | "--link-arg" | "-Xlinker")
@@ -159,8 +226,13 @@ fn parse(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, BuildOptions), St
             _ => return Err(format!("unknown flag: {arg}")),
         }
     }
-    let input = input.ok_or("build requires an input file")?;
-    Ok((input, output, opts))
+    let input = input.ok_or("expected an input file")?;
+    Ok(Invocation {
+        input,
+        output,
+        opts,
+        program_args,
+    })
 }
 
 fn codegen_option(opts: &mut BuildOptions, option: &str) -> Result<(), String> {

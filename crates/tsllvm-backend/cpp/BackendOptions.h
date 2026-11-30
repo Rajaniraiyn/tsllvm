@@ -10,6 +10,7 @@ typedef struct TsllvmCompileOptionsV1 {
   uint32_t flags;
   uint32_t optLevel;
   const char *pipeline;
+  const char *target;
   const char *cpu;
   const char *features;
   const char *relocationModel;

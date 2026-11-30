@@ -5,6 +5,7 @@ mod dynamic;
 mod requests;
 mod resolution;
 
+use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
@@ -17,7 +18,7 @@ use oxc_syntax::symbol::SymbolId;
 
 use crate::codegen::{self, CompileError};
 use crate::intrinsic_registry::{self, Builtin, BuiltinObject, Intrinsic};
-use crate::{analyze, hints::Hints, line_col, parse_as, source_type};
+use crate::{analyze, diagnostics::LineIndex, hints::Hints, parse_as, source_type};
 use resolution::{File, Mode, Resolution, Target};
 
 pub(crate) type ModuleId = usize;
@@ -63,6 +64,7 @@ struct Record {
 struct Source {
     file: File,
     text: String,
+    lines: OnceCell<LineIndex>,
     kind: SourceType,
     record: Record,
     parent: Option<(ModuleId, Span)>,
@@ -137,12 +139,19 @@ impl Graph {
 
     fn location(&self, id: ModuleId, span: Span) -> String {
         let source = self.source(id);
-        let (line, col) = line_col(&source.text, span.start);
+        let (line, col) = source
+            .lines
+            .get_or_init(|| LineIndex::new(&source.text))
+            .location(span.start as usize);
         format!("{}:{line}:{col}", source.file.path.display())
     }
 
     fn error(&self, id: ModuleId, span: Span, message: &str) -> Vec<String> {
-        let mut result = format!("{}: {message}", self.location(id, span));
+        self.error_with_code(id, span, "TSL1002", message)
+    }
+
+    fn error_with_code(&self, id: ModuleId, span: Span, code: &str, message: &str) -> Vec<String> {
+        let mut result = format!("{}: error[{code}]: {message}", self.location(id, span));
         let mut next = self.source(id).parent;
         while let Some((parent, at)) = next {
             let _ = write!(result, "\n  imported from {}", self.location(parent, at));
@@ -220,6 +229,7 @@ impl Graph {
         self.modules.push(Module::Source(Box::new(Source {
             file,
             text,
+            lines: OnceCell::new(),
             kind: kind.as_ref().copied().unwrap_or_default(),
             record: Record::default(),
             parent,
@@ -240,12 +250,22 @@ impl Graph {
         let parsed = parse_as(&arena, &text, kind);
         if let Some(e) = parsed.diagnostics.first() {
             let start = e.labels.first().map_or(0, |l| l.offset());
-            return Err(self.error(id, Span::new(start, start), &e.to_string()));
+            return Err(self.error_with_code(
+                id,
+                Span::new(start, start),
+                "TSL1001",
+                &e.to_string(),
+            ));
         }
         let semantic = analyze(&parsed);
         if let Some(e) = semantic.diagnostics.first() {
             let start = e.labels.first().map_or(0, |l| l.offset());
-            return Err(self.error(id, Span::new(start, start), &e.to_string()));
+            return Err(self.error_with_code(
+                id,
+                Span::new(start, start),
+                "TSL1001",
+                &e.to_string(),
+            ));
         }
         let scoping = semantic.semantic.scoping();
         if kind.is_commonjs()

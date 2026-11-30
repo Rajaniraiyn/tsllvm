@@ -52,7 +52,7 @@ test("async completion requires a successful exit and the harness marker", () =>
 
 test("reports count unsupported diagnostics by variant and directory", () => {
   const meta = parseMeta("");
-  const stderr = "source.js:2:5: not supported yet: object literals\n";
+  const stderr = "source.js:2:5: error[TSL1002]: not supported yet: object literals\n";
   const result = compileResult(outcome(1, { stderr }), meta)!;
   assert.deepEqual(result, { category: "compile-unsupported", detail: "object literals" });
   assert.equal(compileResult(outcome(null, { stderr }), meta)?.category, "crash");

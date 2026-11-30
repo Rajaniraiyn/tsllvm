@@ -44,7 +44,7 @@ export function compileResult(out: Outcome, meta: Meta): Result | undefined {
   if (failed) return failed;
   const stderr = out.stderr.toString();
   if (out.code === 1) {
-    const unsupported = /^.*:\d+:\d+: not supported yet: (.+)$/m.exec(stderr)?.[1];
+    const unsupported = /^.*:\d+:\d+: (?:error\[TSL1002\]: )?not supported yet: (.+)$/m.exec(stderr)?.[1];
     if (unsupported) return { category: "compile-unsupported", detail: unsupported };
 
     // Resolution must be identified separately from parse, codegen and linker errors.

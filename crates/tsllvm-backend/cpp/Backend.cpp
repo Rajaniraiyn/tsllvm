@@ -340,6 +340,53 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (!module)
     return fail(error, "invalid MLIR from the front end:\n" + diags);
 
+  const bool emitsLLVM =
+      opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
+  const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
+  const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();
+  llvm::LLVMContext llctx;
+  std::unique_ptr<llvm::Module> mod;
+  std::unique_ptr<llvm::TargetMachine> tm;
+  if (emitsLLVM) {
+    auto buffer = llvm::MemoryBuffer::getMemBuffer(
+        llvm::StringRef(runtimeBitcode, runtimeLen), "tsllvm_rt.bc",
+        /*RequiresNullTerminator=*/false);
+    auto runtime = llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
+    if (!runtime)
+      return fail(error, "invalid runtime bitcode: " +
+                             llvm::toString(runtime.takeError()));
+    mod = std::move(*runtime);
+    const auto &triple = mod->getTargetTriple();
+    const auto &layout = mod->getDataLayout();
+    if (triple.str().empty() ||
+        (opts.target &&
+         triple.normalize() != llvm::Triple::normalize(opts.target)))
+      return fail(error, "runtime target mismatch: expected " +
+                             std::string(opts.target ? opts.target
+                                                     : "a target triple") +
+                             ", found " + triple.str());
+    if (auto msg = makeTargetMachine(opts, *mod, tm); !msg.empty())
+      return fail(error, msg);
+    if (layout.isDefault() || !tm->isCompatibleDataLayout(layout))
+      return fail(error, "runtime data layout mismatch for " + triple.str() +
+                             ": expected " +
+                             tm->createDataLayout().getStringRepresentation() +
+                             ", found " + layout.getStringRepresentation());
+
+    auto stamp = [&](llvm::StringRef attr, llvm::StringRef value) {
+      auto expected = mlir::StringAttr::get(&ctx, value);
+      if (auto existing = (*module)->getAttr(attr);
+          existing && existing != expected)
+        return false;
+      (*module)->setAttr(attr, expected);
+      return true;
+    };
+    if (!stamp(tripleAttr, triple.str()) ||
+        !stamp(layoutAttr, layout.getStringRepresentation()))
+      return fail(error,
+                  "input MLIR target attributes disagree with the runtime");
+  }
+
   {
     mlir::PassManager pm(&ctx);
     if (opts.pipeline) {
@@ -398,28 +445,17 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     if (!msg.empty())
       return fail(error, msg);
   }
-  if (!opts.llvmIR && !opts.bitcode && !opts.assembly && !opts.object)
+  if (!emitsLLVM)
     return 0;
 
   stage(opts, "translate LLVM IR and link runtime bitcode");
-  llvm::LLVMContext llctx;
   auto program = mlir::translateModuleToLLVMIR(*module, llctx, "program");
   if (!program)
     return fail(error, "translation to LLVM IR failed:\n" + diags);
-  auto buffer = llvm::MemoryBuffer::getMemBuffer(
-      llvm::StringRef(runtimeBitcode, runtimeLen), "tsllvm_rt.bc",
-      /*RequiresNullTerminator=*/false);
-  auto runtime = llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
-  if (!runtime)
+  if (program->getTargetTriple() != mod->getTargetTriple() ||
+      program->getDataLayout() != mod->getDataLayout())
     return fail(error,
-                "bad runtime bitcode: " + llvm::toString(runtime.takeError()));
-  std::unique_ptr<llvm::Module> mod = std::move(*runtime);
-  std::unique_ptr<llvm::TargetMachine> tm;
-  if (auto msg = makeTargetMachine(opts, *mod, tm); !msg.empty())
-    return fail(error, msg);
-  mod->setDataLayout(tm->createDataLayout());
-  program->setTargetTriple(mod->getTargetTriple());
-  program->setDataLayout(mod->getDataLayout());
+                "lowered program target attributes disagree with the runtime");
   if (opts.cpu || opts.features) {
     for (llvm::Function &fn : *program) {
       if (fn.isDeclaration())

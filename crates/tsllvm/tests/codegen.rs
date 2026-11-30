@@ -156,8 +156,8 @@ fn uncaught_primitive_reports_value_on_stderr() {
     use tsllvm::driver::{BuildOptions, Scratch, build};
 
     let scratch = Scratch::new().unwrap();
-    let input = scratch.dir.join("uncaught.js");
-    let output = scratch.dir.join("uncaught");
+    let input = scratch.path().join("uncaught.js");
+    let output = scratch.path().join("uncaught");
     std::fs::write(
         &input,
         "try { throw 1; } finally { console.log('before exit'); }",
