@@ -67,7 +67,7 @@ pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> PrivateFormat
                 && !iterators::has_spread(&call.arguments)
                 && let Expression::StaticMemberExpression(member) = unwrap(&call.callee)
                 && !member.optional
-                && member.property.name == "format"
+                && matches!(member.property.name.as_str(), "format" | "formatToParts")
                 && let Expression::Identifier(id) = unwrap(&member.object)
                 && let Some(reference) = id.reference_id.get()
             {
@@ -176,7 +176,10 @@ impl FnGen<'_, '_, '_> {
         let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
             return Ok(None);
         };
-        if member.property.name != "format" || member.optional || call.optional {
+        if !matches!(member.property.name.as_str(), "format" | "formatToParts")
+            || member.optional
+            || call.optional
+        {
             return Ok(None);
         }
         let Expression::Identifier(id) = unwrap(&member.object) else {
@@ -192,17 +195,14 @@ impl FnGen<'_, '_, '_> {
         let state = self.expr(&member.object)?;
         let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
         let value = arguments.next().unwrap_or_else(|| self.undefined());
+        let parts = member.property.name == "formatToParts";
         let op = match mode {
-            NumberPlan::EnUs(None) => format!("dyn.intl.number_en_us {value}"),
-            NumberPlan::EnUs(Some(skeleton)) => format!(
+            NumberPlan::EnUs(skeleton) => format!(
                 "dyn.intl.number_en_us {value}{}",
-                intl_number::skeleton_attribute(&skeleton)
+                intl_number::number_attributes(skeleton.as_deref(), parts)
             ),
             NumberPlan::Resolved(skeleton) => {
-                let attributes = skeleton
-                    .as_deref()
-                    .map(intl_number::skeleton_attribute)
-                    .unwrap_or_default();
+                let attributes = intl_number::number_attributes(skeleton.as_deref(), parts);
                 format!("dyn.intl.number_at_locale {state}, {value}{attributes}")
             }
         };

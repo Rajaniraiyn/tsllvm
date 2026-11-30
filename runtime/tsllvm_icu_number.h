@@ -8,6 +8,9 @@ typedef struct tsllvm_icu_number_format tsllvm_icu_number_format;
 // Locale and skeleton are already negotiated, validated native inputs.
 tsllvm_icu_number_format *tsllvm_icu_number_open(const char *locale,
                                                  const char *skeleton);
+tsllvm_icu_number_format *tsllvm_icu_number_open_en_us(const char *skeleton);
+tsllvm_icu_number_format *
+tsllvm_icu_number_open_at_locale(const char *locale, const char *skeleton);
 void tsllvm_icu_number_close(tsllvm_icu_number_format *format);
 
 // Each call returns a freshly allocated, length-delimited UTF-16 buffer.

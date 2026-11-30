@@ -108,3 +108,12 @@ static tsv intl_read_numbering_system(tsv options) {
   }
   return from_str(text);
 }
+
+static bool intl_append_part(tsv array, const char *type, tsv value, tsv unit) {
+  tsv part = tsllvm_rt_object_new();
+  define(as_object(part), ascii("type"), from_str(ascii(type)), DATA_PROPERTY);
+  define(as_object(part), ascii("value"), value, DATA_PROPERTY);
+  if (unit != TSV_UNDEFINED)
+    define(as_object(part), ascii("unit"), unit, DATA_PROPERTY);
+  return tsllvm_rt_array_append(array, part) != TSV_EXCEPTION;
+}

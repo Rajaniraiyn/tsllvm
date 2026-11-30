@@ -352,7 +352,7 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let (operation, binary) = match (service, method.property.name.as_str()) {
-            ("NumberFormat", "format") => ("dyn.intl.number_en_us", false),
+            ("NumberFormat", "format" | "formatToParts") => ("dyn.intl.number_en_us", false),
             ("Collator", "compare") => ("dyn.intl.collator_en_us", true),
             ("DateTimeFormat", "format") => ("dyn.intl.date_en_us", false),
             ("PluralRules", "select") if construct => ("dyn.intl.plural_en_us", false),
@@ -387,6 +387,14 @@ impl FnGen<'_, '_, '_> {
         if service == "ListFormat" {
             return self.intl_list_format(call, factory.span, arguments, method);
         }
+        if service == "NumberFormat" {
+            return self.intl_number_format(
+                call,
+                factory.span,
+                arguments,
+                method.property.name == "formatToParts",
+            );
+        }
         if service == "RelativeTimeFormat" {
             return self.intl_relative_format(
                 call,
@@ -415,24 +423,6 @@ impl FnGen<'_, '_, '_> {
                 self.checked_object_op(format!("{operation} {resolved}, {code}")),
             ));
         }
-        if service == "NumberFormat"
-            && let [locale, Argument::ObjectExpression(options)] = arguments.as_slice()
-            && !default_en_us(std::slice::from_ref(locale))
-            && !iterators::has_spread(arguments)
-            && !self.intl_prototype_observable()
-        {
-            let Some(skeleton) = intl_number::number_skeleton(options) else {
-                return unsupported(factory.span, "Intl.NumberFormat constructor options");
-            };
-            let locales = self.call_arguments(&arguments[..1])?;
-            let resolved = self.resolve_number_locale(&locales[0]);
-            let mut values = self.call_arguments(&call.arguments)?.into_iter();
-            let value = values.next().unwrap_or_else(|| self.undefined());
-            let attributes = intl_number::skeleton_attribute(&skeleton);
-            return Ok(Some(self.checked_object_op(format!(
-                "dyn.intl.number_at_locale {resolved}, {value}{attributes}"
-            ))));
-        }
         if service == "Collator"
             && arguments.len() > 1
             && !iterators::has_spread(arguments)
@@ -450,7 +440,7 @@ impl FnGen<'_, '_, '_> {
                 "dyn.intl.collator_at_locale {resolved}, {left}, {right}"
             ))));
         }
-        if matches!(service, "NumberFormat" | "Collator" | "DateTimeFormat")
+        if matches!(service, "Collator" | "DateTimeFormat")
             && arguments.len() <= 1
             && !default_en_us(arguments)
             && !iterators::has_spread(arguments)
@@ -458,14 +448,12 @@ impl FnGen<'_, '_, '_> {
             let mut locales = self.call_arguments(arguments)?.into_iter();
             let locales = locales.next().unwrap_or_else(|| self.undefined());
             let resolved = match service {
-                "NumberFormat" => self.resolve_number_locale(&locales),
                 "Collator" => self.resolve_collator_locale(&locales),
                 _ => self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"date\"")),
             };
             let mut values = self.call_arguments(&call.arguments)?.into_iter();
             let value = values.next().unwrap_or_else(|| self.undefined());
             let op = match service {
-                "NumberFormat" => format!("dyn.intl.number_at_locale {resolved}, {value}"),
                 "Collator" => {
                     let right = values.next().unwrap_or_else(|| self.undefined());
                     format!("dyn.intl.collator_at_locale {resolved}, {value}, {right}")
@@ -478,16 +466,6 @@ impl FnGen<'_, '_, '_> {
         let mut zone_operand = String::new();
         let attributes = match arguments.as_slice() {
             _ if default_en_us(arguments) => String::new(),
-            [locale, Argument::ObjectExpression(options)]
-                if service == "NumberFormat"
-                    && default_en_us(std::slice::from_ref(locale))
-                    && !self.intl_prototype_observable() =>
-            {
-                let Some(skeleton) = intl_number::number_skeleton(options) else {
-                    return unsupported(factory.span, "Intl.NumberFormat constructor options");
-                };
-                intl_number::skeleton_attribute(&skeleton)
-            }
             [locale, Argument::ObjectExpression(options)]
                 if service == "Collator"
                     && default_en_us(std::slice::from_ref(locale))

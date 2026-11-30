@@ -13,7 +13,8 @@ def Dyn_IntlCanonicalizerValueOp : Dyn_Op<"intl.canonicalizer_value"> {
 
 def Dyn_IntlNumberEnUSOp : Dyn_Op<"intl.number_en_us"> {
   let summary = "Format a mathematical value with en-US NumberFormat settings";
-  let arguments = (ins Dyn_ValueType:$value, OptionalAttr<StrAttr>:$skeleton);
+  let arguments = (ins Dyn_ValueType:$value, OptionalAttr<StrAttr>:$skeleton,
+                       UnitAttr:$parts);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$value attr-dict";
 }
@@ -36,7 +37,7 @@ def Dyn_IntlSupportedLocalesOp : Dyn_Op<"intl.supported_locales"> {
 def Dyn_IntlNumberAtLocaleOp : Dyn_Op<"intl.number_at_locale"> {
   let summary = "Format a mathematical value using a resolved native locale";
   let arguments = (ins Dyn_ValueType:$locale, Dyn_ValueType:$value,
-                       OptionalAttr<StrAttr>:$skeleton);
+                       OptionalAttr<StrAttr>:$skeleton, UnitAttr:$parts);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$locale `,` $value attr-dict";
 }

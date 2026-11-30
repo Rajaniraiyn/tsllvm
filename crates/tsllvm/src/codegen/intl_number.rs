@@ -3,7 +3,60 @@ use super::*;
 use intl_digits::{IntlDigits, option_text};
 
 pub(super) fn skeleton_attribute(skeleton: &str) -> String {
-    format!(" {{skeleton = {}}}", mlir_str(skeleton.as_bytes()))
+    number_attributes(Some(skeleton), false)
+}
+
+pub(super) fn number_attributes(skeleton: Option<&str>, parts: bool) -> String {
+    match (skeleton, parts) {
+        (Some(skeleton), true) => {
+            format!(" {{skeleton = {}, parts}}", mlir_str(skeleton.as_bytes()))
+        }
+        (Some(skeleton), false) => format!(" {{skeleton = {}}}", mlir_str(skeleton.as_bytes())),
+        (None, true) => " {parts}".to_owned(),
+        (None, false) => String::new(),
+    }
+}
+
+impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_number_format(
+        &mut self,
+        call: &CallExpression<'_>,
+        constructor: Span,
+        arguments: &[Argument<'_>],
+        parts: bool,
+    ) -> Result<Option<String>> {
+        if iterators::has_spread(arguments) {
+            return unsupported(constructor, "Intl.NumberFormat constructor spread");
+        }
+        let skeleton = match arguments {
+            [] | [_] => None,
+            [_, Argument::ObjectExpression(options)] if !self.intl_prototype_observable() => {
+                let Some(skeleton) = number_skeleton(options) else {
+                    return unsupported(constructor, "Intl.NumberFormat constructor options");
+                };
+                Some(skeleton)
+            }
+            _ => return unsupported(constructor, "Intl.NumberFormat constructor options"),
+        };
+        let operation = if arguments
+            .first()
+            .is_some_and(|locale| intl::default_en_us(std::slice::from_ref(locale)))
+        {
+            "dyn.intl.number_en_us".to_owned()
+        } else {
+            let locale_args = arguments.get(..1).unwrap_or_default();
+            let mut locales = self.call_arguments(locale_args)?.into_iter();
+            let locales = locales.next().unwrap_or_else(|| self.undefined());
+            let locale = self.resolve_number_locale(&locales);
+            format!("dyn.intl.number_at_locale {locale},")
+        };
+        let mut values = self.call_arguments(&call.arguments)?.into_iter();
+        let value = values.next().unwrap_or_else(|| self.undefined());
+        let attributes = number_attributes(skeleton.as_deref(), parts);
+        Ok(Some(self.checked_object_op(format!(
+            "{operation} {value}{attributes}"
+        ))))
+    }
 }
 
 pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> {

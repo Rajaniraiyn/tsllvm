@@ -166,11 +166,8 @@ tsv tsllvm_rt_intl_list_at_locale(intl_list_format_at_locale_fn format,
 }
 
 static bool append_list_part(tsv array, bool element, tsv text) {
-  tsv part = tsllvm_rt_object_new();
-  define(as_object(part), ascii("type"),
-         from_str(ascii(element ? "element" : "literal")), DATA_PROPERTY);
-  define(as_object(part), ascii("value"), text, DATA_PROPERTY);
-  return tsllvm_rt_array_append(array, part) != TSV_EXCEPTION;
+  return intl_append_part(array, element ? "element" : "literal", text,
+                          TSV_UNDEFINED);
 }
 
 static int32_t add_list_part(void *result, const uint16_t *units,

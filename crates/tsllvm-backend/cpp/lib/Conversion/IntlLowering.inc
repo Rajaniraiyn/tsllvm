@@ -38,6 +38,21 @@ struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlNumberEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
+    if (op.getParts()) {
+      Location loc = op.getLoc();
+      auto format = rt.declare(
+          rw, "tsllvm_icu_number_parts_en_us", rt.i32(),
+          {rt.ptr(), rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr(), rt.ptr()});
+      Value provider = LLVM::AddressOfOp::create(rw, loc, format);
+      auto skeleton = op.getSkeletonAttr();
+      Value options = skeleton
+                          ? rt.bytesPtr(rw, loc, skeleton.getValue())
+                          : LLVM::ZeroOp::create(rw, loc, rt.ptr()).getResult();
+      rw.replaceOp(op,
+                   rt.call(rw, loc, "tsllvm_rt_intl_number_parts_en_us",
+                           rt.i64(), {provider, options, adaptor.getValue()}));
+      return success();
+    }
     if (auto skeleton = op.getSkeletonAttr()) {
       auto format =
           rt.declare(rw, "tsllvm_icu_number_with_skeleton_en_us", rt.ptr(),
@@ -135,18 +150,25 @@ struct IntlNumberAtLocaleLowering : RtPattern<dyn::IntlNumberAtLocaleOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlNumberAtLocaleOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto format = rt.declare(
-        rw, "tsllvm_icu_number_at_locale", rt.ptr(),
-        {rt.ptr(), rt.ptr(), rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr()});
+    bool parts = op.getParts();
+    auto format =
+        parts ? rt.declare(rw, "tsllvm_icu_number_parts_at_locale", rt.i32(),
+                           {rt.ptr(), rt.ptr(), rw.getF64Type(), rt.ptr(),
+                            rt.i32(), rt.ptr(), rt.ptr()})
+              : rt.declare(rw, "tsllvm_icu_number_at_locale", rt.ptr(),
+                           {rt.ptr(), rt.ptr(), rw.getF64Type(), rt.ptr(),
+                            rt.i32(), rt.ptr()});
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
     auto skeleton = op.getSkeletonAttr();
     Value options =
         skeleton ? rt.bytesPtr(rw, op.getLoc(), skeleton.getValue())
                  : LLVM::ZeroOp::create(rw, op.getLoc(), rt.ptr()).getResult();
-    rw.replaceOp(
-        op,
-        rt.call(rw, op.getLoc(), "tsllvm_rt_intl_number_at_locale", rt.i64(),
-                {provider, adaptor.getLocale(), options, adaptor.getValue()}));
+    rw.replaceOp(op, rt.call(rw, op.getLoc(),
+                             parts ? "tsllvm_rt_intl_number_parts_at_locale"
+                                   : "tsllvm_rt_intl_number_at_locale",
+                             rt.i64(),
+                             {provider, adaptor.getLocale(), options,
+                              adaptor.getValue()}));
     return success();
   }
 };
