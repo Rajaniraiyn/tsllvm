@@ -404,7 +404,15 @@ impl FnGen<'_, '_, '_> {
         member: &PrivateFieldExpression<'_>,
     ) -> Result<PropertyReference> {
         let receiver = self.expr(&member.object)?;
-        let (base, key) = self.private_key(&member.field)?;
+        self.private_reference_at(receiver, &member.field)
+    }
+
+    pub(super) fn private_reference_at(
+        &mut self,
+        receiver: String,
+        field: &PrivateIdentifier<'_>,
+    ) -> Result<PropertyReference> {
+        let (base, key) = self.private_key(field)?;
         Ok(PropertyReference {
             kind: ReferenceKind::Private,
             receiver,

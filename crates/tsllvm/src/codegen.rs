@@ -53,6 +53,7 @@ mod json;
 mod modules;
 mod namespaces;
 mod objects;
+mod optional_chain;
 mod pattern_diagnostics;
 mod patterns;
 mod private_async;
@@ -1682,6 +1683,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             Expression::TemplateLiteral(t) => self.template(t),
             Expression::TaggedTemplateExpression(t) => self.tagged_template(t),
+            Expression::ChainExpression(chain) => self.chain_value(chain),
             Expression::BinaryExpression(b) => {
                 let kind = match b.operator {
                     BinaryOperator::Equality => "eq",
@@ -2002,18 +2004,32 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let (value, intrinsic) = self.get_call_reference(&reference, member.span());
                 (value, reference.receiver, intrinsic)
             }
+        } else if let Expression::ChainExpression(chain) = callee {
+            let (value, receiver) = self.chain_call_target(chain)?;
+            (value, receiver, None)
         } else {
             (self.expr(callee)?, self.undefined(), None)
         };
+        self.call_evaluated(c, callee, &value, &receiver, intrinsic)
+    }
+
+    fn call_evaluated(
+        &mut self,
+        c: &CallExpression<'_>,
+        callee: &Expression<'_>,
+        value: &str,
+        receiver: &str,
+        intrinsic: Option<usize>,
+    ) -> Result<String> {
         let args = self.call_arguments(&c.arguments)?;
-        if let Some(result) = self.call_dynamic_forwarder(c, &value, &receiver, &args)? {
+        if let Some(result) = self.call_dynamic_forwarder(c, value, receiver, &args)? {
             return Ok(result);
         }
-        if let Some(result) = self.call_eval(c, &value, &receiver, &args)? {
+        if let Some(result) = self.call_eval(c, value, receiver, &args)? {
             return Ok(result);
         }
         if let Some(result) =
-            self.call_dynamic_alias(callee, &value, Some(&receiver), &c.arguments, &args, c.span)?
+            self.call_dynamic_alias(callee, value, Some(receiver), &c.arguments, &args, c.span)?
         {
             return Ok(result);
         }
@@ -2023,7 +2039,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             Some(id) => format!("dyn.array.invoke {value}, {receiver}({args_text}) {label}, {id}"),
             None => format!("dyn.invoke {value}, {receiver}({args_text}) {label}"),
         });
-        self.check_call(&result, None, &value, &args, c.span);
+        self.check_call(&result, None, value, &args, c.span);
         Ok(result)
     }
 }

@@ -42,21 +42,33 @@ impl FnGen<'_, '_, '_> {
                     reference.receiver,
                 )
             }
+        } else if let Expression::ChainExpression(chain) = callee {
+            self.chain_call_target(chain)?
         } else {
             (self.expr(callee)?, self.undefined())
         };
+        self.call_spread_target(call, callee, &function, &receiver)
+    }
+
+    pub(super) fn call_spread_target(
+        &mut self,
+        call: &CallExpression<'_>,
+        callee: &Expression<'_>,
+        function: &str,
+        receiver: &str,
+    ) -> Result<String> {
         let list = self.spread_arguments(&call.arguments)?;
         if let Some(value) = self.call_dynamic_spread(
             callee,
-            &function,
-            Some(&receiver),
+            function,
+            Some(receiver),
             &call.arguments,
             &list,
             call.span,
         )? {
             return Ok(value);
         }
-        Ok(self.invoke_spread(callee, &function, Some(&receiver), &list, call.span))
+        Ok(self.invoke_spread(callee, function, Some(receiver), &list, call.span))
     }
 
     pub(super) fn invoke_spread(
