@@ -91,7 +91,8 @@ class SlotFacts : public dataflow::SparseForwardDataFlowAnalysis<SlotLattice> {
 
 public:
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(SlotFacts)
-  using SparseForwardDataFlowAnalysis::SparseForwardDataFlowAnalysis;
+  SlotFacts(DataFlowSolver &solver, const BindingSlots &slots)
+      : SparseForwardDataFlowAnalysis(solver), slots(slots) {}
 
   void setToEntryState(SlotLattice *lattice) override {
     propagateIfChanged(lattice, lattice->join(ValueFacts::unknown()));
@@ -111,9 +112,33 @@ public:
   }
 
 private:
-  static ValueFacts transfer(Operation *op,
-                             ArrayRef<const SlotLattice *> operands) {
+  ValueFacts loadFacts(dyn::LoadOp load) {
+    const auto *slot = slots.lookup(load.getRef());
+    if (!slot)
+      return ValueFacts::unknown();
+
+    auto *point = getProgramPointAfter(load);
+    auto read = [&](Value value) {
+      return getLatticeElementFor(point, value)->getValue();
+    };
+    if (Value reaching = slots.reachingValue(load))
+      return read(reaching);
+    if (slot->opaque)
+      return ValueFacts::unknown();
+
+    ValueFacts result = slot->initial ? read(slot->initial)
+                        : slot->startsInTDZ
+                            ? ValueFacts{ValueFacts::Hole}
+                            : ValueFacts{ValueFacts::Ordinary, Kind::Undefined};
+    for (Value store : slot->writes)
+      result = ValueFacts::join(result, read(store));
+    return result;
+  }
+
+  ValueFacts transfer(Operation *op, ArrayRef<const SlotLattice *> operands) {
     constexpr unsigned ordinary = ValueFacts::Ordinary;
+    if (auto load = dyn_cast<dyn::LoadOp>(op))
+      return loadFacts(load);
     if (auto number = dyn_cast<dyn::NumberOp>(op)) {
       double value = number.getValueAttr().getValueAsDouble();
       if (value >= INT32_MIN && value <= INT32_MAX &&
@@ -171,16 +196,19 @@ private:
     }
     return ValueFacts::unknown();
   }
+
+  const BindingSlots &slots;
 };
 
 // Snapshot operand proofs before rewriting. Later consumers query the fact
 // at the original use, even if its operand has since been reboxed.
 struct LoweringFacts {
   LogicalResult analyze(ModuleOp module) {
+    BindingSlots slots(module);
     DataFlowSolver solver(DataFlowConfig().setInterprocedural(false));
     solver.load<dataflow::DeadCodeAnalysis>();
     solver.load<dataflow::SparseConstantPropagation>();
-    solver.load<SlotFacts>();
+    solver.load<SlotFacts>(slots);
     if (failed(solver.initializeAndRun(module)))
       return failure();
 

@@ -1,4 +1,4 @@
-// RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
+// RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s
 
 // CHECK-DAG: llvm.mlir.global internal @tsjs.g.counter(-1688849860263936 : i64)
 dyn.global @counter

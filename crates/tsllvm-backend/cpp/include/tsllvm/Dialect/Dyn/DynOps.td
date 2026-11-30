@@ -118,8 +118,9 @@ def Dyn_LocalOp : Dyn_Op<"local", [DeclareOpInterfaceMethods<PromotableAllocatio
 }
 
 def Dyn_GlobalOp : Dyn_Op<"global", [Symbol]> {
-  let summary = "A script-scope binding slot";
-  let arguments = (ins SymbolNameAttr:$sym_name);
+  let summary = "A script or module binding slot";
+  let description = [{ An optional lexical marker starts the slot in its TDZ. }];
+  let arguments = (ins SymbolNameAttr:$sym_name, UnitAttr:$lexical);
   let assemblyFormat = "$sym_name attr-dict";
 }
 
