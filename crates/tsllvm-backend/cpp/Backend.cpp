@@ -389,9 +389,10 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   timer.finish();
   const bool emitsLLVM =
       opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
+  const bool separateRuntime = opts.flags & TsllvmSeparateRuntime;
   unsigned linkFeatures = TSLLVM_LINK_ALL;
   RealmBindings realmBindings = keepAllRealmBindings();
-  if (emitsLLVM && !opts.pipeline &&
+  if (emitsLLVM && !separateRuntime && !opts.pipeline &&
       !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio))) {
     if (opts.optLevel)
       linkFeatures = programLinkFeatures(*module);
@@ -409,7 +410,10 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     auto buffer = llvm::MemoryBuffer::getMemBuffer(
         llvm::StringRef(runtimeBitcode, runtimeLen), "tsllvm_rt.bc",
         /*RequiresNullTerminator=*/false);
-    auto runtime = llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
+    auto runtime =
+        separateRuntime
+            ? llvm::getOwningLazyBitcodeModule(std::move(buffer), llctx)
+            : llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
     if (!runtime)
       return fail(error, "invalid runtime bitcode: " +
                              llvm::toString(runtime.takeError()));
@@ -508,7 +512,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (!emitsLLVM)
     return 0;
 
-  stage(opts, "translate LLVM IR and link runtime bitcode");
+  stage(opts, "translate LLVM IR");
   timer.begin(timings ? &timings->llvmTranslate : nullptr);
   auto program = mlir::translateModuleToLLVMIR(*module, llctx, "program");
   if (!program)
@@ -530,8 +534,32 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     }
   }
   timer.begin(timings ? &timings->runtimeLink : nullptr);
-  if (llvm::Linker::linkModules(*mod, std::move(program)))
-    return fail(error, "linking the runtime failed");
+  llvm::GlobalVariable *featureFlag = nullptr;
+  if (separateRuntime) {
+    // The bitcode supplies the target ABI. The system linker resolves the
+    // runtime declarations against the native object built for that ABI.
+    mod = std::move(program);
+  } else {
+    stage(opts, "link runtime bitcode");
+    if (llvm::Linker::linkModules(*mod, std::move(program)))
+      return fail(error, "linking the runtime failed");
+    featureFlag = mod->getGlobalVariable("tsllvm_rt_link_features");
+    if (!featureFlag || !featureFlag->getValueType()->isIntegerTy(32) ||
+        !featureFlag->hasInitializer())
+      return fail(error, "missing runtime link feature flags");
+    featureFlag->setInitializer(
+        llvm::ConstantInt::get(featureFlag->getValueType(), linkFeatures));
+    featureFlag->setConstant(true);
+    auto *realmRoots = mod->getGlobalVariable("tsllvm_rt_realm_roots");
+    auto *rootValues = llvm::ConstantDataArray::get(
+        llctx,
+        llvm::ArrayRef<uint8_t>(realmBindings.data(), realmBindings.size()));
+    if (!realmRoots || !realmRoots->hasInitializer() ||
+        realmRoots->getValueType() != rootValues->getType())
+      return fail(error, "missing runtime realm binding flags");
+    realmRoots->setInitializer(rootValues);
+    realmRoots->setConstant(true);
+  }
   if (opts.flags & TsllvmFlushNativeStdio) {
     // Constructors in explicitly linked native inputs can buffer stdio
     // output before main. Publish it before the first direct console write.
@@ -542,25 +570,10 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     llvm::IRBuilder<> entry(&main->getEntryBlock().front());
     entry.CreateCall(flush);
   }
-  auto *features = mod->getGlobalVariable("tsllvm_rt_link_features");
-  if (!features || !features->getValueType()->isIntegerTy(32) ||
-      !features->hasInitializer())
-    return fail(error, "missing runtime link feature flags");
-  features->setInitializer(
-      llvm::ConstantInt::get(features->getValueType(), linkFeatures));
-  features->setConstant(true);
-  auto *realmRoots = mod->getGlobalVariable("tsllvm_rt_realm_roots");
-  auto *rootValues = llvm::ConstantDataArray::get(
-      llctx,
-      llvm::ArrayRef<uint8_t>(realmBindings.data(), realmBindings.size()));
-  if (!realmRoots || !realmRoots->hasInitializer() ||
-      realmRoots->getValueType() != rootValues->getType())
-    return fail(error, "missing runtime realm binding flags");
-  realmRoots->setInitializer(rootValues);
-  realmRoots->setConstant(true);
   llvm::internalizeModule(
       *mod, [](const llvm::GlobalValue &gv) { return gv.getName() == "main"; });
-  specializeLinkFeatureLoads(*mod, *features, linkFeatures);
+  if (featureFlag)
+    specializeLinkFeatureLoads(*mod, *featureFlag, linkFeatures);
 
   std::string verify;
   llvm::raw_string_ostream verifyStream(verify);

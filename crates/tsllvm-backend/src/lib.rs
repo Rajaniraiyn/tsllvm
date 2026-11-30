@@ -46,6 +46,14 @@ impl ValueEncoding {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn runtime_object(encoding: ValueEncoding) -> &'static [u8] {
+    match encoding {
+        ValueEncoding::Nanbox => include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_nanbox.o")),
+        ValueEncoding::Jsc => include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_jsc.o")),
+    }
+}
+
 impl std::str::FromStr for ValueEncoding {
     type Err = String;
 
@@ -79,6 +87,8 @@ pub struct CompileOptions {
     pub keep_builtins: bool,
     /// Native link inputs may write to C stdio in their constructors.
     pub flush_native_stdio: bool,
+    /// Emit an object to be linked against a matching precompiled runtime.
+    pub separate_runtime: bool,
 }
 
 #[derive(Default)]
@@ -225,7 +235,8 @@ pub fn compile_timed(
             | (u32::from(opts.sections) << 3)
             | (u32::from(matches!(opts.value_encoding, ValueEncoding::Jsc)) << 4)
             | (u32::from(opts.flush_native_stdio) << 5)
-            | (u32::from(opts.keep_builtins) << 6),
+            | (u32::from(opts.keep_builtins) << 6)
+            | (u32::from(opts.separate_runtime) << 7),
         opt_level: opts.optimization as u32,
         pipeline: ptr(&pipeline),
         target: ptr(&target),

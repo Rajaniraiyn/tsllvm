@@ -11,6 +11,10 @@ There's one build system (Cargo) and one external dependency (LLVM/MLIR 23).
 
 Host code generation runs in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the embedded runtime bitcode → internalize → optimize → object. Executables link through a C compiler driver (`cc`, `TSLLVM_CC`, or `--linker`). For foreign targets, Clang 23 preprocesses the bundled C runtime with target headers and compiles it to bitcode on a cache miss. See [product.md](product.md) for driver flags and sysroot setup.
 
+Ordinary host Linux `-O0` executable builds link a precompiled runtime object
+for the selected value encoding. Other builds, including optimized variants
+and builds that emit intermediate IR, use the runtime bitcode.
+
 ## Setup
 
 ```sh

@@ -152,6 +152,31 @@ fn multiple_artifacts_share_one_build_and_execute_like_node() {
 }
 
 #[test]
+fn host_o0_executable_matches_the_bitcode_build_for_both_encodings() {
+    let test = Test::new();
+    let oracle = test.oracle();
+    for encoding in ["-Cvalue-encoding=nanbox", "-Cvalue-encoding=jsc"] {
+        let build = |output: &str, emit: &str| {
+            let args = ["-O0", encoding, emit, "-o", output, "-v"];
+            let result = checked(
+                test.command()
+                    .env_remove("TSLLVM_CC")
+                    .arg("build")
+                    .arg(&test.input)
+                    .args(args)
+                    .output()
+                    .unwrap(),
+            );
+            String::from_utf8(result.stderr).unwrap()
+        };
+        assert!(build("separate", "--emit=exe").contains("runtime.o"));
+        assert!(build("linked", "--emit=llvm-ir,exe").contains("link runtime bitcode"));
+        assert_eq!(test.run("separate"), oracle);
+        assert_eq!(test.run("linked.exe"), oracle);
+    }
+}
+
+#[test]
 fn stage_only_builds_and_derived_names() {
     let test = Test::new();
     checked(test.build(&["--kind=obj", "--linker=does-not-exist", "-Oz"]));
