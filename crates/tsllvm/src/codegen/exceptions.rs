@@ -615,12 +615,23 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn take_exception(&mut self, landing: &str) -> String {
         self.start(landing);
+        self.take_pending_exception(landing)
+    }
+
+    fn take_pending_exception(&mut self, landing: &str) -> String {
         let value = self.op("dyn.take_exception".into());
         self.flow.connect(
             Flow::Exception(self.body_id, Some(landing.into())),
             self.value_flow(&value),
         );
         value
+    }
+
+    pub(super) fn propagate_throw(&mut self, flow: Flow, raise: impl FnOnce(&mut Self)) {
+        let dest = self.exception_dest();
+        self.flow.connect(flow, self.exception_flow());
+        raise(self);
+        self.jump(&dest);
     }
 
     pub(super) fn emit_exception_exit(&mut self) {
@@ -648,7 +659,7 @@ impl FnGen<'_, '_, '_> {
             Completion::Throw => self.finalizers.len(),
         };
         if self.finalizers.len() > depth {
-            self.save_completion(completion, payload);
+            self.save_completion(completion, payload, None);
             return;
         }
 
@@ -669,16 +680,18 @@ impl FnGen<'_, '_, '_> {
             }
             Completion::Throw => {
                 let (value, flow) = payload.expect("thrown value");
-                let dest = self.exception_dest();
-                self.flow.connect(flow, self.exception_flow());
-                self.line(format!("dyn.raise {value}"));
-                self.jump(&dest);
+                self.propagate_throw(flow, |g| g.line(format!("dyn.raise {value}")));
             }
         }
     }
 
     // Finally regions share one body and distinguish the completions by tag.
-    fn save_completion(&mut self, completion: Completion, payload: Option<(&str, Flow)>) {
+    fn save_completion(
+        &mut self,
+        completion: Completion,
+        payload: Option<(&str, Flow)>,
+        throw_site: Option<&str>,
+    ) {
         let finally = self.finalizers.last_mut().expect("active finally");
         let tag = finally
             .resumes
@@ -698,7 +711,31 @@ impl FnGen<'_, '_, '_> {
             None => self.undefined(),
         };
         let tag = self.op(format!("arith.constant {tag} : i32"));
-        self.term(format!("cf.br {entry}({tag}, {value} : i32, !dyn.value)"));
+        if self.m.throw_sites.is_some() {
+            let source = throw_site
+                .map(str::to_owned)
+                .unwrap_or_else(|| self.op("arith.constant 0 : i64".into()));
+            self.term(format!(
+                "cf.br {entry}({tag}, {value}, {source} : i32, !dyn.value, i64)"
+            ));
+        } else {
+            self.term(format!("cf.br {entry}({tag}, {value} : i32, !dyn.value)"));
+        }
+    }
+
+    fn save_pending_throw(&mut self, landing: &str) {
+        self.start(landing);
+        let source = self
+            .m
+            .throw_sites
+            .is_some()
+            .then(|| self.op("dyn.exception_site".into()));
+        let value = self.take_pending_exception(landing);
+        self.save_completion(
+            Completion::Throw,
+            Some((&value, self.value_flow(&value))),
+            source.as_deref(),
+        );
     }
 
     pub(super) fn try_stmt(&mut self, stmt: &TryStatement<'_>) -> Result<()> {
@@ -745,8 +782,7 @@ impl FnGen<'_, '_, '_> {
 
         if let Some((body, unwind)) = stmt.finalizer.as_ref().zip(unwind) {
             self.handlers.pop();
-            let value = self.take_exception(&unwind);
-            self.save_completion(Completion::Throw, Some((&value, self.value_flow(&value))));
+            self.save_pending_throw(&unwind);
 
             let finally = self.finalizers.pop().expect("active finally");
             self.emit_finally(body, finally)?;
@@ -774,18 +810,20 @@ impl FnGen<'_, '_, '_> {
         async_site: Option<Span>,
     ) {
         self.handlers.pop();
-        let exception = self.take_exception(unwind);
-        self.save_completion(
-            Completion::Throw,
-            Some((&exception, self.value_flow(&exception))),
-        );
+        self.save_pending_throw(unwind);
         let finally = self.finalizers.pop().expect("active iterator cleanup");
-        let (tag, value) = self.start_finally(&finally.entry);
-        self.resume_completions(finally, &tag, &value, Some((record, async_site)));
+        let (tag, value, source) = self.start_finally(&finally.entry);
+        self.resume_completions(
+            finally,
+            &tag,
+            &value,
+            source.as_deref(),
+            Some((record, async_site)),
+        );
     }
 
     fn emit_finally(&mut self, body: &BlockStatement<'_>, finally: Finally) -> Result<()> {
-        let (tag, value) = self.start_finally(&finally.entry);
+        let (tag, value, source) = self.start_finally(&finally.entry);
         let previous = self.load_eval_result();
         self.reset_eval_result();
         self.stmts(&body.body)?;
@@ -793,17 +831,24 @@ impl FnGen<'_, '_, '_> {
             if let Some(previous) = previous {
                 self.save_eval_result(&previous);
             }
-            self.resume_completions(finally, &tag, &value, None);
+            self.resume_completions(finally, &tag, &value, source.as_deref(), None);
         }
         Ok(())
     }
 
-    fn start_finally(&mut self, entry: &str) -> (String, String) {
+    fn start_finally(&mut self, entry: &str) -> (String, String, Option<String>) {
         let tag = self.val();
         let value = self.val();
-        let _ = writeln!(self.body, "  {entry}({tag}: i32, {value}: !dyn.value):");
+        let source = self.m.throw_sites.is_some().then(|| self.val());
+        let source_arg = source
+            .as_ref()
+            .map_or_else(String::new, |source| format!(", {source}: i64"));
+        let _ = writeln!(
+            self.body,
+            "  {entry}({tag}: i32, {value}: !dyn.value{source_arg}):"
+        );
         self.terminated = false;
-        (tag, value)
+        (tag, value, source)
     }
 
     fn resume_completions(
@@ -811,6 +856,7 @@ impl FnGen<'_, '_, '_> {
         finally: Finally,
         tag: &str,
         value: &str,
+        source: Option<&str>,
         iterator: Option<(&str, Option<Span>)>,
     ) {
         let count = finally.resumes.len();
@@ -840,8 +886,15 @@ impl FnGen<'_, '_, '_> {
                 }
             }
             let flow = Flow::Saved(self.body_id, finally.entry.clone(), index);
-            let payload = (!matches!(completion, Completion::Jump { .. })).then_some((value, flow));
-            self.complete_with_flow(completion, payload);
+            if let Some(source) = source.filter(|_| completion == Completion::Throw) {
+                self.propagate_throw(flow, |g| {
+                    g.line(format!("dyn.resume_raise {value}, {source}"))
+                });
+            } else {
+                let payload =
+                    (!matches!(completion, Completion::Jump { .. })).then_some((value, flow));
+                self.complete_with_flow(completion, payload);
+            }
             if let Some(other) = other {
                 self.start(&other);
             }

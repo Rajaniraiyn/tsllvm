@@ -210,6 +210,7 @@ pub(super) fn analyze_program<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
+        throw_sites: None,
         initializers: c.initializers,
         dynamic_sources: eval
             .and_then(|entry| entry.direct.as_ref())

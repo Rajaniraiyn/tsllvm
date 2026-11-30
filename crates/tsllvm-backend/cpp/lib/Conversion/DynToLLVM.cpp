@@ -461,6 +461,8 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
   }
 };
 
+#include "ThrowSiteLowering.inc"
+
 #include "BigIntLowering.inc"
 #include "BinaryLowering.inc"
 #include "BindingLowering.inc"
@@ -565,6 +567,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         TruthyLowering, IsNullishLowering, LocalLowering, GlobalLowering,
         GlobalRefLowering, LoadLowering, StoreLowering, CheckInitLowering,
         PrintLowering, PrintArgsLowering, ThrowErrorLowering, RaiseLowering,
+        RaiseAtLowering, ExceptionSiteLowering, ResumeRaiseLowering,
         TakeExceptionLowering, ReturnExceptionLowering, IsExceptionLowering,
         ReportExceptionLowering, CellLowering, ClosureLowering, CaptureLowering,
         CallLowering<dyn::CallOp>, CallLowering<dyn::InvokeOp>,
