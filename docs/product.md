@@ -72,7 +72,7 @@ with `source <(tsllvm completions bash)` in Bash or
 | `--print=size` | **(now)** report the size in bytes of each published artifact on stderr |
 | `--time-passes` | **(now)** report MLIR and LLVM pass timings |
 | `--print=ir-stats\|layout`, `--remarks=inline,…` | further introspection and optimizer remarks |
-| `-C intl-locales=all\|LOCALES` | planned locale selection once compiler builds can link target Intl providers |
+| `-C intl-locales=all\|LOCALES` | **(now)** select a prepared NumberFormat data profile for the Linux x86-64 ICU provider. Defaults to `en-US`. See [provider setup](building.md#icu-oracle-data). |
 
 ### Linking
 
@@ -267,7 +267,8 @@ Use `--emit=h -o -` to inspect the header alone.
 
 Anonymous default exports, nonfunction exports, re-exports, async and generator signatures,
 generic functions, and native pointer or narrow integer signatures require
-additional ABI support. Library builds also require AOT RegExp matchers.
+additional ABI support. Library builds also require AOT RegExp matchers. Static
+archives cannot include the separately linked ICU provider.
 
 ## Building tsllvm itself
 
