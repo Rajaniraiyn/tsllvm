@@ -304,7 +304,7 @@ static void init_core_intrinsics(void) {
       object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_TypedArray = typed_array_constructor =
       builtin_constructor(ta_abstract_call, ta_abstract_call, "TypedArray", 0,
-                          typed_array_proto);
+                          typed_array_proto, WRITABLE | CONFIGURABLE);
   builtin_Int8ArrayPrototype = binary_array_prototypes[BIN_INT8] =
       object_new(typed_array_proto, TSV_HEAP_OBJECT);
   builtin_Uint8ArrayPrototype = binary_array_prototypes[BIN_UINT8] =
