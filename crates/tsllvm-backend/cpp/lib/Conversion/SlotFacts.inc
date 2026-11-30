@@ -245,6 +245,7 @@ struct LoweringFacts {
   LogicalResult analyze(ModuleOp module, const BindingSlots &slots) {
     values.clear();
     operands.clear();
+    stringOperands.clear();
     DataFlowSolver solver(DataFlowConfig().setInterprocedural(false));
     solver.load<dataflow::DeadCodeAnalysis>();
     solver.load<dataflow::SparseConstantPropagation>();
@@ -267,6 +268,14 @@ struct LoweringFacts {
             if (isa<dyn::ValueType>(argument.getType()))
               record(argument);
 
+      if (auto binary = dyn_cast<dyn::BinaryOp>(op)) {
+        for (Value operand : binary->getOperands())
+          if (const auto *state = solver.lookupState<SlotLattice>(operand);
+              state && state->getValue().is(ValueFacts::Kind::String)) {
+            stringOperands.insert(op);
+            break;
+          }
+      }
       if (isa<dyn::NumberPairOp>(op)) {
         auto &facts = operands[op];
         for (Value operand : op->getOperands()) {
@@ -280,6 +289,10 @@ struct LoweringFacts {
 
   ValueFacts get(Value value) const { return values.lookup(value); }
 
+  bool hasStringOperand(Operation *op) const {
+    return stringOperands.contains(op);
+  }
+
   ValueFacts get(Operation *op, unsigned operand) const {
     auto it = operands.find(op);
     return it == operands.end() ? ValueFacts{} : it->second[operand];
@@ -288,4 +301,5 @@ struct LoweringFacts {
 private:
   llvm::DenseMap<Value, ValueFacts> values;
   llvm::DenseMap<Operation *, SmallVector<ValueFacts, 2>> operands;
+  llvm::DenseSet<Operation *> stringOperands;
 };

@@ -1004,14 +1004,18 @@ static bool numeric_operands(tsv *a, tsv *b) {
   return numeric_primitive(*b);
 }
 
+static tsv add_strings(tsstr *left, tsstr *right) {
+  tsstr *joined = right ? str_concat(left, right) : NULL;
+  return joined ? from_str(joined) : TSV_EXCEPTION;
+}
+
 static RT_COLD tsv add_slow(tsv a, tsv b) {
   if (!primitive_operands(&a, &b, true))
     return TSV_EXCEPTION;
   if (is_str(a) || is_str(b)) {
     tsstr *left = to_string(a);
     tsstr *right = left ? to_string(b) : NULL;
-    tsstr *joined = right ? str_concat(left, right) : NULL;
-    return joined ? from_str(joined) : TSV_EXCEPTION;
+    return add_strings(left, right);
   }
   if (!numeric_primitive(a) || !numeric_primitive(b))
     return TSV_EXCEPTION;
@@ -1025,6 +1029,12 @@ tsv tsllvm_rt_binary_add(tsv a, tsv b) {
     return from_d(to_d(a) + to_d(b));
   if (is_small_bigint(a) && is_small_bigint(b))
     return big_from_i64(bigint_small(a) + bigint_small(b));
+  return add_slow(a, b);
+}
+
+tsv tsllvm_rt_binary_add_string(tsv a, tsv b) {
+  if (is_str(a) && is_str(b))
+    return add_strings(as_str(a), as_str(b));
   return add_slow(a, b);
 }
 
@@ -1092,6 +1102,11 @@ static int less_than(tsv a, tsv b) {
   tsv tsllvm_rt_binary_##name(tsv a, tsv b) {                                  \
     if (is_num(a) && is_num(b))                                                \
       return from_bool(to_d(a) op to_d(b));                                    \
+    return compare_##name##_slow(a, b);                                        \
+  }                                                                            \
+  tsv tsllvm_rt_binary_##name##_string(tsv a, tsv b) {                         \
+    if (is_str(a) && is_str(b))                                                \
+      return from_bool(str_cmp(as_str(a), as_str(b)) op 0);                    \
     return compare_##name##_slow(a, b);                                        \
   }
 REL_BINOP(lt, <, a, b, 1)
