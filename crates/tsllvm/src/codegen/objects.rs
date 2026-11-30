@@ -1,5 +1,22 @@
 use super::*;
 
+pub(super) fn literal_member_key<'a>(
+    member: &'a MemberExpression<'a>,
+) -> Option<(&'a Expression<'a>, &'a str)> {
+    match member {
+        MemberExpression::StaticMemberExpression(member) if !member.optional => {
+            Some((&member.object, member.property.name.as_str()))
+        }
+        MemberExpression::ComputedMemberExpression(member) if !member.optional => {
+            let Expression::StringLiteral(key) = unwrap(&member.expression) else {
+                return None;
+            };
+            Some((&member.object, key.value.as_str()?))
+        }
+        _ => None,
+    }
+}
+
 impl FnInfo<'_> {
     pub(super) fn takes_receiver(&self) -> bool {
         self.uses_this

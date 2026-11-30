@@ -270,19 +270,9 @@ impl FunctionKind {
 pub(super) fn member_key<'a>(
     expression: &'a Expression<'_>,
 ) -> Option<(&'a Expression<'a>, &'a str)> {
-    match unwrap(expression) {
-        Expression::StaticMemberExpression(member) if !member.optional => {
-            Some((&member.object, member.property.name.as_str()))
-        }
-        Expression::ComputedMemberExpression(member) if !member.optional => {
-            let Expression::StringLiteral(key) = unwrap(&member.expression) else {
-                return None;
-            };
-            Some((&member.object, key.value.as_str()?))
-        }
-        _ => None,
-    }
+    objects::literal_member_key(unwrap(expression).as_member_expression()?)
 }
+
 const BODY: &str = "\n) {\n";
 
 fn function_source(head: &str, params: &str, body: &str) -> String {
