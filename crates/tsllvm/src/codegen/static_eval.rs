@@ -407,6 +407,14 @@ pub(super) fn syntax_message(
         "A rest parameter must be last in a parameter list" => {
             "Rest parameter must be last formal parameter"
         }
+        "A rest parameter or binding pattern may not have a trailing comma."
+            if context == SyntaxContext::Parameters =>
+        {
+            "Rest parameter must be last formal parameter"
+        }
+        "A rest parameter cannot have an initializer." => {
+            "Rest parameter may not have a default initializer"
+        }
         "Cannot use `yield` as an identifier in a generator context"
             if context == SyntaxContext::Parameters =>
         {
@@ -449,11 +457,32 @@ pub(super) fn syntax_message(
         }
         _ if diagnostic.starts_with("Invalid Character `") => "Invalid or unexpected token",
         _ if context == SyntaxContext::Parameters
-            && (diagnostic.starts_with("Expected `)`")
-                || diagnostic.starts_with("Expected `,` or `)`")) =>
+            && diagnostic.starts_with("Identifier expected. '")
+            && diagnostic.ends_with("' is a reserved word that cannot be used here.") =>
         {
+            return Some(if spelling == "enum" {
+                "Unexpected reserved word".into()
+            } else {
+                format!("Unexpected token '{spelling}'")
+            });
+        }
+        _ if context == SyntaxContext::Parameters
+            && (diagnostic.starts_with("Expected `)`")
+                || diagnostic.starts_with("Expected `,` or `)`")
+                || diagnostic.starts_with("Expected `{`")) =>
+        {
+            // In the parameter-only parse the synthetic `)` is immediately
+            // followed by `{`. An unexpected token at that brace check means
+            // the parser already consumed a closing paren inside the argument.
             "Arg string terminates parameters early"
         }
+        "Unexpected token" if context == SyntaxContext::Parameters => match spelling.as_bytes() {
+            [] => "Unexpected end of input",
+            [b'0'..=b'9', ..] => "Unexpected number",
+            [b'.', b'0'..=b'9', ..] => "Unexpected number",
+            [b'\'' | b'"', ..] => "Unexpected string",
+            _ => return Some(format!("Unexpected token '{spelling}'")),
+        },
         _ if diagnostic.starts_with("Expected `")
             && diagnostic.ends_with("but found `Identifier`") =>
         {
