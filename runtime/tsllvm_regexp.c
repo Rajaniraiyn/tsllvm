@@ -1,5 +1,6 @@
 // Included by tsllvm_rt.c after the shared property and array helpers.
 #include "tsllvm_regexp_case.inc"
+#include "tsllvm_regexp_jit.h"
 
 enum {
   RX_GLOBAL = 1,
@@ -35,7 +36,7 @@ typedef int32_t (*rx_matcher)(rx_state *);
 typedef struct {
   tsobject object;
   rx_matcher matcher;
-  tsstr *source;
+  tsstr *pattern, *source;
   const char *names;
   size_t registers, captures, states;
   uint8_t flags;
@@ -616,22 +617,21 @@ static tsv rx_test(tsv self, tsv receiver, const tsv *args, uint64_t n,
   return result == TSV_EXCEPTION ? result : from_bool(result != TSV_NULL);
 }
 
-tsv tsllvm_rt_regexp_new(rx_matcher matcher, const uint8_t *source,
-                         uint64_t length, uint64_t flags, uint64_t registers,
-                         uint64_t captures, uint64_t states,
-                         const char *names) {
-  init_intrinsics();
+static tsv rx_new(rx_matcher matcher, tsstr *pattern, uint8_t flags,
+                  size_t registers, size_t captures, size_t states,
+                  const char *names, tsv prototype) {
   tsregexp *regexp = heap_alloc(sizeof *regexp);
   *regexp = (tsregexp){
       .object = {.header = {0, 0, TSV_HEAP_REGEXP},
-                 .properties = {.prototype = builtin_RegExpPrototype}},
+                 .properties = {.prototype = prototype}},
       .matcher = matcher,
-      .source = rx_escape_source(str_from_wtf8(source, length)),
+      .pattern = pattern,
+      .source = rx_escape_source(pattern),
       .names = names,
       .registers = registers,
       .captures = captures,
       .states = states,
-      .flags = (uint8_t)flags,
+      .flags = flags,
   };
   define(&regexp->object, rx_last_index(), from_d(0), WRITABLE);
   tsv value = (uintptr_t)regexp;
@@ -639,4 +639,13 @@ tsv tsllvm_rt_regexp_new(rx_matcher matcher, const uint8_t *source,
   value |= TSV_NANBOX_OBJECT;
 #endif
   return value;
+}
+
+tsv tsllvm_rt_regexp_new(rx_matcher matcher, const uint8_t *source,
+                         uint64_t length, uint64_t flags, uint64_t registers,
+                         uint64_t captures, uint64_t states,
+                         const char *names) {
+  init_intrinsics();
+  return rx_new(matcher, str_from_wtf8(source, length), (uint8_t)flags,
+                registers, captures, states, names, builtin_RegExpPrototype);
 }

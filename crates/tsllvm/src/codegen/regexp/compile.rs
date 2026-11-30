@@ -52,8 +52,17 @@ pub(super) fn compile_constructor(
         ));
     };
 
+    compile_pattern(source, flags, name).map(|matcher| (flags, matcher))
+}
+
+pub(super) fn compile_pattern(
+    source: &[u16],
+    flags: RegExpFlags,
+    name: &str,
+) -> std::result::Result<CompiledMatcher, ConstructorError> {
     let pattern_text = quote_units(source);
-    let flags_text = quote_units(flag_text);
+    let flag_units: Vec<_> = canonical_flags(flags).collect();
+    let flags_text = quote_units(&flag_units);
     let allocator = Allocator::default();
     let pattern = ConstructorParser::new(
         &allocator,
@@ -83,9 +92,7 @@ pub(super) fn compile_constructor(
                 .collect(),
         )
     })?;
-    let matcher = CompiledMatcher::from_pattern(&pattern, flags, name)
-        .map_err(ConstructorError::Unsupported)?;
-    Ok((flags, matcher))
+    CompiledMatcher::from_pattern(&pattern, flags, name).map_err(ConstructorError::Unsupported)
 }
 
 const FLAGS: [(u8, RegExpFlags); 8] = [
