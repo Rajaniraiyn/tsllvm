@@ -892,23 +892,9 @@ static void init_collection_prototypes(void) {
       object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
 }
 
-static void install_collection_symbols(void) {
-  for (tscollection_kind kind = COLLECTION_MAP;
-       kind <= COLLECTION_FINALIZATION_REGISTRY; kind++)
-    define(as_object(collection_prototype(kind)), well_known_toStringTag(),
-           from_str(ascii(collection_names[kind])), CONFIGURABLE);
-  define(as_object(builtin_MapIteratorPrototype), well_known_toStringTag(),
-         from_str(ascii("Map Iterator")), CONFIGURABLE);
-  define(as_object(builtin_SetIteratorPrototype), well_known_toStringTag(),
-         from_str(ascii("Set Iterator")), CONFIGURABLE);
+static void watch_collection_iterators(void) {
   watch_property(as_object(builtin_MapIteratorPrototype), key_next(),
                  &map_iterator_next_cell);
   watch_property(as_object(builtin_SetIteratorPrototype), key_next(),
                  &set_iterator_next_cell);
-  define(as_object(builtin_MapPrototype), well_known_iterator(),
-         get_property(builtin_MapPrototype, ascii("entries")),
-         WRITABLE | CONFIGURABLE);
-  define(as_object(builtin_SetPrototype), well_known_iterator(),
-         get_property(builtin_SetPrototype, ascii("values")),
-         WRITABLE | CONFIGURABLE);
 }

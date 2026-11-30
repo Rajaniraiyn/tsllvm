@@ -20,7 +20,7 @@
 #define TSLLVM_UNDEF_GLOBAL_METHOD
 #endif
 #ifndef SYMBOL_METHOD
-#define SYMBOL_METHOD(owner, name, arity, handler, effects)
+#define SYMBOL_METHOD(owner, name, arity, handler, effects, flags)
 #define TSLLVM_UNDEF_SYMBOL_METHOD
 #endif
 #ifndef GETTER
@@ -31,6 +31,27 @@
 #define SYMBOL_GETTER(owner, name, handler, effects)
 #define TSLLVM_UNDEF_SYMBOL_GETTER
 #endif
+#ifndef SYMBOL_ALIAS
+#define SYMBOL_ALIAS(owner, symbol, target)
+#define TSLLVM_UNDEF_SYMBOL_ALIAS
+#endif
+#ifndef INTRINSIC_TAG
+#define INTRINSIC_TAG(owner, tag)
+#define TSLLVM_UNDEF_INTRINSIC_TAG
+#endif
+#ifndef NUMBER_CONSTANT
+#define NUMBER_CONSTANT(name, value)
+#define TSLLVM_UNDEF_NUMBER_CONSTANT
+#endif
+#ifndef REALM_CONSTANT
+#define REALM_CONSTANT(name, entry)
+#define TSLLVM_UNDEF_REALM_CONSTANT
+#endif
+#ifndef REALM_VALUE
+#define REALM_VALUE(name, entry, flags)
+#define TSLLVM_UNDEF_REALM_VALUE
+#endif
+
 // BUILTIN_MODULE(specifier suffix, initial object, aliases, named export policy)
 #ifdef BUILTIN_MODULE
 BUILTIN_MODULE(console, realm_console, BareAndPrefixed, Original)
@@ -123,6 +144,13 @@ CONSOLE(groupEnd, GROUP_END, None, WriteState, Direct)
 CONSOLE(count, COUNT, First, ReadWriteStateAndStream, Direct)
 CONSOLE(countReset, COUNT_RESET, First, ReadWriteStateAndStream, Direct)
 
+// Realm properties whose values exist before the constructors are installed.
+REALM_VALUE(globalThis, global, WRITABLE | CONFIGURABLE)
+REALM_VALUE(global, global, DATA_PROPERTY)
+REALM_CONSTANT(undefined, TSV_UNDEFINED)
+REALM_CONSTANT(Infinity, from_d(INFINITY))
+REALM_CONSTANT(NaN, from_d(NAN))
+
 // CONSTRUCTOR(name, arity, handler, construct_handler, effects)
 CONSTRUCTOR(Object, 1, object_call, object_call, CoerceOrAllocate)
 CONSTRUCTOR(Boolean, 1, boolean_call, primitive_construct, PureOrAllocate)
@@ -212,6 +240,7 @@ MATH_CONSTANT(SQRT2, 0x1.6a09e667f3bcdp+0)
 NUMBER_GLOBAL(isFinite, global_is_finite)
 NUMBER_GLOBAL(isNaN, global_is_nan)
 
+
 // GLOBAL_METHOD(owner, name, arity, handler, effects)
 GLOBAL_METHOD(JSON, parse, 2, json_parse, ReadOrCall)
 GLOBAL_METHOD(JSON, stringify, 3, json_stringify, ReadOrCall)
@@ -236,6 +265,9 @@ METHOD(MapPrototype, values, 0, map_values, ReadOrAllocate)
 METHOD(MapPrototype, getOrInsert, 2, map_get_or_insert, ReadOrThrow)
 METHOD(MapPrototype, getOrInsertComputed, 2, map_get_or_insert_computed, ReadOrCall)
 METHOD(MapIteratorPrototype, next, 0, map_iterator_next, ReadOrAllocate)
+INTRINSIC_TAG(MapPrototype, "Map")
+SYMBOL_ALIAS(MapPrototype, iterator, entries)
+INTRINSIC_TAG(MapIteratorPrototype, "Map Iterator")
 SYMBOL_GETTER(Set, species, collection_species, Pure)
 METHOD(SetPrototype, has, 1, set_has, ReadOrThrow)
 METHOD(SetPrototype, add, 1, set_add, ReadOrThrow)
@@ -254,6 +286,9 @@ METHOD(SetPrototype, union, 1, set_union, ReadOrCall)
 METHOD(SetPrototype, values, 0, set_values, ReadOrAllocate)
 ALIAS(SetPrototype, keys, values)
 METHOD(SetIteratorPrototype, next, 0, set_iterator_next, ReadOrAllocate)
+INTRINSIC_TAG(SetPrototype, "Set")
+SYMBOL_ALIAS(SetPrototype, iterator, values)
+INTRINSIC_TAG(SetIteratorPrototype, "Set Iterator")
 METHOD(WeakMapPrototype, delete, 1, weak_map_delete, ReadOrThrow)
 METHOD(WeakMapPrototype, get, 1, weak_map_get, ReadOrThrow)
 METHOD(WeakMapPrototype, set, 2, weak_map_set, ReadOrThrow)
@@ -266,6 +301,10 @@ METHOD(WeakSetPrototype, add, 1, weak_set_add, ReadOrThrow)
 METHOD(WeakRefPrototype, deref, 0, weak_ref_deref, ReadOrThrow)
 METHOD(FinalizationRegistryPrototype, register, 1, finalization_register, ReadOrThrow)
 METHOD(FinalizationRegistryPrototype, unregister, 1, finalization_unregister, ReadOrThrow)
+INTRINSIC_TAG(WeakMapPrototype, "WeakMap")
+INTRINSIC_TAG(WeakSetPrototype, "WeakSet")
+INTRINSIC_TAG(WeakRefPrototype, "WeakRef")
+INTRINSIC_TAG(FinalizationRegistryPrototype, "FinalizationRegistry")
 
 METHOD(Object, assign, 2, object_assign, ReadWriteOrCall)
 METHOD(Object, create, 2, object_create, ReadOrCall)
@@ -296,6 +335,7 @@ METHOD(FunctionPrototype, toString, 0, function_tostring, ReadOrThrow)
 METHOD(FunctionPrototype, apply, 2, function_apply, UnknownCall)
 METHOD(FunctionPrototype, bind, 1, function_bind, ReadOrCall)
 METHOD(FunctionPrototype, call, 1, function_call, UnknownCall)
+SYMBOL_METHOD(FunctionPrototype, hasInstance, 1, function_has_instance, ReadOrCall, 0)
 METHOD(BooleanPrototype, toString, 0, boolean_string, ReadOrThrow)
 METHOD(BooleanPrototype, valueOf, 0, boolean_value, ReadOrThrow)
 METHOD(NumberPrototype, toString, 1, number_string, ReadOrCall)
@@ -309,6 +349,14 @@ METHOD(Number, isFinite, 1, number_is_finite, Pure)
 METHOD(Number, isInteger, 1, number_is_integer, Pure)
 METHOD(Number, isNaN, 1, number_is_nan, Pure)
 METHOD(Number, isSafeInteger, 1, number_is_safe_integer, Pure)
+NUMBER_CONSTANT(EPSILON, 0x1p-52)
+NUMBER_CONSTANT(MAX_SAFE_INTEGER, 9007199254740991.0)
+NUMBER_CONSTANT(MIN_SAFE_INTEGER, -9007199254740991.0)
+NUMBER_CONSTANT(MAX_VALUE, 0x1.fffffffffffffp1023)
+NUMBER_CONSTANT(MIN_VALUE, 0x1p-1074)
+NUMBER_CONSTANT(NaN, NAN)
+NUMBER_CONSTANT(NEGATIVE_INFINITY, -INFINITY)
+NUMBER_CONSTANT(POSITIVE_INFINITY, INFINITY)
 METHOD(StringPrototype, toString, 0, string_value, ReadOrThrow)
 METHOD(StringPrototype, valueOf, 0, string_value, ReadOrThrow)
 METHOD(StringPrototype, at, 1, string_at, ReadOrCall)
@@ -340,10 +388,14 @@ METHOD(StringPrototype, trimStart, 0, string_trim_start, ReadOrCall)
 METHOD(StringPrototype, trimEnd, 0, string_trim_end, ReadOrCall)
 ALIAS(StringPrototype, trimLeft, trimStart)
 ALIAS(StringPrototype, trimRight, trimEnd)
+SYMBOL_METHOD(StringPrototype, iterator, 0, string_iterator, ReadOrAllocate, WRITABLE | CONFIGURABLE)
 METHOD(Symbol, for, 1, symbol_for, ReadWriteOrCall)
 METHOD(Symbol, keyFor, 1, symbol_key_for, ReadOrThrow)
 METHOD(SymbolPrototype, toString, 0, symbol_to_string, ReadOrThrow)
 METHOD(SymbolPrototype, valueOf, 0, symbol_value, ReadOrThrow)
+GETTER(SymbolPrototype, description, symbol_description, ReadOrAllocate)
+SYMBOL_METHOD(SymbolPrototype, toPrimitive, 1, symbol_value, ReadOrThrow, CONFIGURABLE)
+INTRINSIC_TAG(SymbolPrototype, "Symbol")
 METHOD(RegExpPrototype, exec, 1, rx_exec, ReadWriteOrCall)
 METHOD(RegExpPrototype, test, 1, rx_test, ReadWriteOrCall)
 METHOD(RegExpPrototype, toString, 0, rx_to_string, ReadOrCall)
@@ -358,28 +410,32 @@ GETTER(RegExpPrototype, unicode, rx_unicode, ReadOrThrow)
 GETTER(RegExpPrototype, unicodeSets, rx_unicodeSets, ReadOrThrow)
 GETTER(RegExpPrototype, sticky, rx_sticky, ReadOrThrow)
 SYMBOL_GETTER(RegExp, species, rx_species, Pure)
-SYMBOL_METHOD(RegExpPrototype, match, 1, rx_match, ReadWriteOrCall)
-SYMBOL_METHOD(RegExpPrototype, matchAll, 1, rx_match_all, ReadWriteOrCall)
-SYMBOL_METHOD(RegExpPrototype, replace, 2, rx_replace, ReadWriteOrCall)
-SYMBOL_METHOD(RegExpPrototype, search, 1, rx_search, ReadWriteOrCall)
-SYMBOL_METHOD(RegExpPrototype, split, 2, rx_split, ReadWriteOrCall)
-SYMBOL_METHOD(IteratorPrototype, iterator, 0, iterator_identity, Pure)
+SYMBOL_METHOD(RegExpPrototype, match, 1, rx_match, ReadWriteOrCall, WRITABLE | CONFIGURABLE)
+SYMBOL_METHOD(RegExpPrototype, matchAll, 1, rx_match_all, ReadWriteOrCall, WRITABLE | CONFIGURABLE)
+SYMBOL_METHOD(RegExpPrototype, replace, 2, rx_replace, ReadWriteOrCall, WRITABLE | CONFIGURABLE)
+SYMBOL_METHOD(RegExpPrototype, search, 1, rx_search, ReadWriteOrCall, WRITABLE | CONFIGURABLE)
+SYMBOL_METHOD(RegExpPrototype, split, 2, rx_split, ReadWriteOrCall, WRITABLE | CONFIGURABLE)
+SYMBOL_METHOD(IteratorPrototype, iterator, 0, iterator_identity, Pure, WRITABLE | CONFIGURABLE)
 METHOD(RegExpStringIteratorPrototype, next, 0, rx_iterator_next, ReadWriteOrCall)
+INTRINSIC_TAG(RegExpStringIteratorPrototype, "RegExp String Iterator")
 
 METHOD(BigInt, asIntN, 2, bigint_as_int_n, CoerceOrAllocate)
 METHOD(BigInt, asUintN, 2, bigint_as_uint_n, CoerceOrAllocate)
 METHOD(BigIntPrototype, toString, 0, bigint_to_string, ReadOrCall)
 METHOD(BigIntPrototype, valueOf, 0, bigint_value_of, ReadOrThrow)
+INTRINSIC_TAG(BigIntPrototype, "BigInt")
 METHOD(ArrayBuffer, isView, 1, array_buffer_is_view, ReadWriteOrCall)
 SYMBOL_GETTER(ArrayBuffer, species, binary_species_get, Pure)
 GETTER(ArrayBufferPrototype, byteLength, ab_byte_length, ReadOrCall)
 GETTER(ArrayBufferPrototype, maxByteLength, ab_max_length, ReadOrCall)
 GETTER(ArrayBufferPrototype, resizable, ab_resizable, ReadOrCall)
+INTRINSIC_TAG(ArrayBufferPrototype, "ArrayBuffer")
 METHOD(ArrayBufferPrototype, slice, 2, array_buffer_slice, ReadWriteOrCall)
 SYMBOL_GETTER(SharedArrayBuffer, species, binary_species_get, Pure)
 GETTER(SharedArrayBufferPrototype, byteLength, sab_byte_length, ReadOrCall)
 GETTER(SharedArrayBufferPrototype, maxByteLength, sab_max_length, ReadOrCall)
 GETTER(SharedArrayBufferPrototype, growable, sab_growable, ReadOrCall)
+INTRINSIC_TAG(SharedArrayBufferPrototype, "SharedArrayBuffer")
 METHOD(SharedArrayBufferPrototype, slice, 2, shared_buffer_slice, ReadWriteOrCall)
 METHOD(ArrayBufferPrototype, resize, 1, array_buffer_resize, ReadWriteOrCall)
 METHOD(ArrayBufferPrototype, transfer, 0, array_buffer_transfer, ReadWriteOrCall)
@@ -389,6 +445,7 @@ METHOD(SharedArrayBufferPrototype, grow, 1, shared_buffer_grow, ReadWriteOrCall)
 GETTER(DataViewPrototype, buffer, dv_buffer, ReadOrCall)
 GETTER(DataViewPrototype, byteLength, dv_byte_length, ReadOrCall)
 GETTER(DataViewPrototype, byteOffset, dv_byte_offset, ReadOrCall)
+INTRINSIC_TAG(DataViewPrototype, "DataView")
 METHOD(DataViewPrototype, getInt8, 1, dv_get_Int8, ReadWriteOrCall)
 METHOD(DataViewPrototype, setInt8, 2, dv_set_Int8, ReadWriteOrCall)
 METHOD(DataViewPrototype, getUint8, 1, dv_get_Uint8, ReadWriteOrCall)
@@ -421,6 +478,7 @@ GETTER(TypedArrayPrototype, length, ta_length, ReadOrCall)
 METHOD(TypedArrayPrototype, entries, 0, ta_entries, ReadWriteOrCall)
 METHOD(TypedArrayPrototype, keys, 0, ta_keys, ReadWriteOrCall)
 METHOD(TypedArrayPrototype, values, 0, ta_values, ReadWriteOrCall)
+SYMBOL_ALIAS(TypedArrayPrototype, iterator, values)
 METHOD(TypedArrayPrototype, at, 1, ta_at, ReadWriteOrCall)
 METHOD(TypedArrayPrototype, copyWithin, 2, ta_copy_within, ReadWriteOrCall)
 METHOD(TypedArrayPrototype, every, 1, ta_every, ReadWriteOrCall)
@@ -506,7 +564,7 @@ METHOD(DatePrototype, toJSON, 1, date_toJSON, ReadOrCall)
 METHOD(DatePrototype, toLocaleString, 0, date_toLocaleString, ReadOrThrow)
 METHOD(DatePrototype, toLocaleDateString, 0, date_toLocaleDateString, ReadOrThrow)
 METHOD(DatePrototype, toLocaleTimeString, 0, date_toLocaleTimeString, ReadOrThrow)
-SYMBOL_METHOD(DatePrototype, toPrimitive, 1, date_toPrimitive, ReadOrCall)
+SYMBOL_METHOD(DatePrototype, toPrimitive, 1, date_toPrimitive, ReadOrCall, CONFIGURABLE)
 
 #ifdef NAMESPACE
 NAMESPACE(Reflect)
@@ -544,6 +602,41 @@ WELL_KNOWN(toStringTag)
 WELL_KNOWN(unscopables)
 WELL_KNOWN(dispose)
 WELL_KNOWN(asyncDispose)
+// Realm aliases and access to lazily allocated constructors.
+REALM_VALUE(parseInt, get_property(builtin_Number, ascii("parseInt")), WRITABLE | CONFIGURABLE)
+REALM_VALUE(parseFloat, get_property(builtin_Number, ascii("parseFloat")), WRITABLE | CONFIGURABLE)
+REALM_VALUE(Array, tsllvm_rt_array_constructor(), WRITABLE | CONFIGURABLE)
+
+#ifdef ERROR_CONSTRUCTOR
+ERROR_CONSTRUCTOR(Error, ERROR)
+ERROR_CONSTRUCTOR(TypeError, TYPE_ERROR)
+ERROR_CONSTRUCTOR(RangeError, RANGE_ERROR)
+ERROR_CONSTRUCTOR(ReferenceError, REFERENCE_ERROR)
+ERROR_CONSTRUCTOR(SyntaxError, SYNTAX_ERROR)
+ERROR_CONSTRUCTOR(EvalError, EVAL_ERROR)
+ERROR_CONSTRUCTOR(URIError, URI_ERROR)
+#endif
+
+#ifdef TSLLVM_UNDEF_REALM_CONSTANT
+#undef TSLLVM_UNDEF_REALM_CONSTANT
+#undef REALM_CONSTANT
+#endif
+#ifdef TSLLVM_UNDEF_REALM_VALUE
+#undef TSLLVM_UNDEF_REALM_VALUE
+#undef REALM_VALUE
+#endif
+#ifdef TSLLVM_UNDEF_NUMBER_CONSTANT
+#undef TSLLVM_UNDEF_NUMBER_CONSTANT
+#undef NUMBER_CONSTANT
+#endif
+#ifdef TSLLVM_UNDEF_INTRINSIC_TAG
+#undef TSLLVM_UNDEF_INTRINSIC_TAG
+#undef INTRINSIC_TAG
+#endif
+#ifdef TSLLVM_UNDEF_SYMBOL_ALIAS
+#undef TSLLVM_UNDEF_SYMBOL_ALIAS
+#undef SYMBOL_ALIAS
+#endif
 #ifdef TSLLVM_UNDEF_MATH_METHOD
 #undef TSLLVM_UNDEF_MATH_METHOD
 #undef MATH_METHOD

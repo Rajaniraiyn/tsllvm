@@ -125,28 +125,3 @@ static tsv symbol_description(tsv self, tsv receiver, const tsv *args,
   memcpy(description->units, key->units, key->len * sizeof(uint16_t));
   return from_str(description);
 }
-
-static void define_symbol_properties(tsv constructor, tsv prototype) {
-#define CONSOLE(js_name, method, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)                                                       \
-  define(as_object(constructor), ascii(#name), from_key(well_known_##name()),  \
-         0);
-#include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-  tsaccessor *description = heap_alloc(sizeof *description);
-  *description = (tsaccessor){native(symbol_description, "get description", 0),
-                              TSV_UNDEFINED};
-  define(as_object(prototype), ascii("description"), (uintptr_t)description,
-         ACCESSOR | CONFIGURABLE);
-  define(as_object(prototype), well_known_toPrimitive(),
-         native(symbol_value, "[Symbol.toPrimitive]", 1), CONFIGURABLE);
-  define(as_object(prototype), well_known_toStringTag(), from_str(symbol_tag()),
-         CONFIGURABLE);
-}

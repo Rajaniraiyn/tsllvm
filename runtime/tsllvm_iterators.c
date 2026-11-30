@@ -419,12 +419,6 @@ static void init_iterator_intrinsics(void) {
                  &array_iterator_next);
 }
 
-static void install_string_iterator(tsv prototype) {
-  static tsnative_method method = {"[Symbol.iterator]", 0, string_iterator, 0};
-  define(as_object(prototype), well_known_iterator(), (uintptr_t)&method,
-         WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
-}
-
 tsv tsllvm_rt_array_spread(tsv target, tsv source, const char *message,
                            int64_t message_length) {
   tsiterator_record record;
