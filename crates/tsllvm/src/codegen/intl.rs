@@ -6,6 +6,9 @@ impl FnGen<'_, '_, '_> {
         if let Some(result) = self.private_number_call(call)? {
             return Ok(Some(result));
         }
+        if let Some(result) = self.intl_guarded_locale_compare(call)? {
+            return Ok(Some(result));
+        }
         if let Some(result) = self.intl_primitive_method(call)? {
             return Ok(Some(result));
         }

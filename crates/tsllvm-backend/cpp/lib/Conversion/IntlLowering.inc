@@ -244,6 +244,53 @@ struct IntlCollatorValueLowering : RtPattern<dyn::IntlCollatorValueOp> {
   }
 };
 
+struct IntlLocaleCompareLookupLowering
+    : RtPattern<dyn::IntlLocaleCompareLookupOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlLocaleCompareLookupOp op,
+                                OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rw.replaceOp(op, rt.call(rw, op.getLoc(),
+                             "tsllvm_rt_intl_locale_compare_lookup", rt.i64(),
+                             {adaptor.getReceiver()}));
+    return success();
+  }
+};
+
+struct IntlLocaleCompareInvokeLowering
+    : RtPattern<dyn::IntlLocaleCompareInvokeOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlLocaleCompareInvokeOp op,
+                                OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    Value args = rt.stackArgs(rw, op, adaptor.getArgs());
+    if (!args)
+      return rw.notifyMatchFailure(op, "expected a function body");
+    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
+                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto resolve =
+        rt.declare(rw, "tsllvm_icu_resolve_collator_options", rt.ptr(),
+                   {rt.ptr(), rt.i64(), rt.i32(), rt.ptr(), rt.ptr()});
+    auto compare =
+        rt.declare(rw, "tsllvm_icu_collator_at_locale", rt.i32(),
+                   {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32()});
+    Value canonicalizer = LLVM::AddressOfOp::create(rw, loc, canonicalize);
+    Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
+    Value comparator = LLVM::AddressOfOp::create(rw, loc, compare);
+    Value count = rt.constI64(rw, loc, adaptor.getArgs().size());
+    SmallVector<Value> operands{
+        canonicalizer,         resolver, comparator, adaptor.getCallee(),
+        adaptor.getReceiver(), args,     count};
+    appendRuntimeAttribute(rt, rw, loc, operands, op.getLabel());
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_locale_compare_invoke",
+                             rt.i64(), operands));
+    return success();
+  }
+};
+
 struct IntlDatePrepareLowering : RtPattern<dyn::IntlDatePrepareOp> {
   using RtPattern::RtPattern;
 

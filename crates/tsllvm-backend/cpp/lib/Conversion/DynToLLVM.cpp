@@ -645,6 +645,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
              IntlSupportedLocalesLowering, IntlNumberAtLocaleLowering,
              IntlCollatorEnUSLowering, IntlCollatorAtLocaleLowering,
              IntlCollatorOptionsLowering, IntlCollatorValueLowering,
+             IntlLocaleCompareLookupLowering, IntlLocaleCompareInvokeLowering,
              IntlDatePrepareLowering, IntlDateAtLocaleLowering,
              IntlDateZoneLowering, IntlDateEnUSLowering,
              IntlDateMethodEnUSLowering, IntlDateMethodAtLocaleLowering,
