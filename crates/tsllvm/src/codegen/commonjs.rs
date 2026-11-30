@@ -121,30 +121,31 @@ impl Module<'_, '_> {
 
         self.emit_commonjs_record(out, flow);
 
+        let mut loader = String::new();
         let preserve_exports = linked.graph.commonjs_has_esm_importer(id);
-        commonjs_cache::emit_load(out, linked, preserve_exports);
+        commonjs_cache::emit_load(&mut loader, linked, preserve_exports);
         if linked.graph.commonjs_loader_observable() {
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
 
         let names = linked.graph.cjs_names(id);
         let _ = writeln!(
-            out,
+            loader,
             "dyn.global @{default}\ndyn.global @mod{id}.imported\ndyn.global @mod{id}.import_failed\ndyn.global @mod{id}.import_error"
         );
         for index in 0..names.len() {
-            let _ = writeln!(out, "dyn.global @{}", modules::commonjs_named(id, index));
+            let _ = writeln!(loader, "dyn.global @{}", modules::commonjs_named(id, index));
         }
-        let _ = writeln!(out, "func.func @mod{id}.import() -> !dyn.value {{");
+        let _ = writeln!(loader, "func.func @mod{id}.import() -> !dyn.value {{");
         let _ = writeln!(
-            out,
+            loader,
             "    %seen = dyn.global_ref @mod{id}.imported\n    %failedSlot = dyn.global_ref @mod{id}.import_failed\n    %errorSlot = dyn.global_ref @mod{id}.import_error\n    %yes = dyn.bool true\n    %status = dyn.load %seen"
         );
-        out.push_str(
+        loader.push_str(
             "    %done = dyn.truthy %status\n    cf.cond_br %done, ^cached, ^load\n  ^load:\n",
         );
         if !linked.graph.commonjs_links(id).is_empty() {
-            commonjs_prelink::emit_gate(out, id, "^error", "^linked");
+            commonjs_prelink::emit_gate(&mut loader, id, "^error", "^linked");
         }
         let entry = if preserve_exports {
             "load_snapshot"
@@ -152,11 +153,11 @@ impl Module<'_, '_> {
             "load"
         };
         let _ = writeln!(
-            out,
+            loader,
             "    %result = func.call @mod{id}.{entry}() : () -> !dyn.value\n    %failed = dyn.is_exception %result\n    cf.cond_br %failed, ^error, ^save\n  ^save:"
         );
         let _ = writeln!(
-            out,
+            loader,
             "    %default = dyn.global_ref @{default}\n    dyn.store %result, %default"
         );
         flow.connect(Flow::Property(b"exports".to_vec()), Flow::Global(default));
@@ -164,7 +165,7 @@ impl Module<'_, '_> {
             let global = modules::commonjs_named(id, index);
             let name_attr = mlir_str(name.as_bytes());
             let _ = writeln!(
-                out,
+                loader,
                 r#"    %key{index} = dyn.string {name_attr}
     %value{index} = dyn.object.own_export %result, %key{index}
     %slot{index} = dyn.global_ref @{global}
@@ -179,7 +180,7 @@ impl Module<'_, '_> {
             );
             flow.connect(Flow::DynamicProperty, Flow::Global(global));
         }
-        out.push_str(
+        loader.push_str(
             r#"    dyn.store %yes, %seen
     cf.br ^done
   ^cached:
@@ -204,7 +205,8 @@ impl Module<'_, '_> {
         if !names.is_empty() {
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
-        out.push_str("}\n");
+        loader.push_str("}\n");
+        Location::Named("CommonJS module loader").template(out, &loader);
         self.emit_module_require(out, flow)
     }
 

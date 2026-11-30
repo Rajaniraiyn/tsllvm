@@ -24,9 +24,12 @@ impl GraphEmitter {
         scoping: &Scoping,
         hints: Hints,
         linked: &Linked<'_>,
+        path: &Path,
     ) -> Result<String> {
         let legacy = annex_b::prepare(program, scoping);
-        let mut module = closures::analyze(program, scoping, Some(linked), legacy.as_ref())?;
+        let locations = Locations::new(path, program.source_text);
+        let mut module =
+            closures::analyze(program, scoping, Some(linked), legacy.as_ref(), locations)?;
         module.hints = hints;
         module.test262_host = self.test262_host;
         let display_path = if linked.graph.is_commonjs(linked.id) {
@@ -63,46 +66,49 @@ impl GraphEmitter {
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
-        out.push_str("func.func @tsjs_main() {\n");
+        self.flow.validate()?;
+        let mut entry = String::new();
+        entry.push_str("func.func @tsjs_main() {\n");
         if self.drives_dispatcher {
-            out.push_str("    dyn.async.install\n");
+            entry.push_str("    dyn.async.install\n");
         }
         if self.test262_host {
-            test262::emit_host_start(out, &self.flow);
+            test262::emit_host_start(&mut entry, &self.flow);
         }
-        self.flow.validate()?;
         for &id in order {
-            let _ = writeln!(out, "    func.call @mod{id}.init() : () -> ()");
+            let _ = writeln!(entry, "    func.call @mod{id}.init() : () -> ()");
         }
         if async_modules {
-            async_modules::register(out, graph, order);
+            async_modules::register(&mut entry, graph, order);
             if !graph.is_commonjs(0) {
                 let prelink = !graph.commonjs_links(0).is_empty();
                 if prelink {
-                    commonjs_prelink::emit_gate(out, 0, "^link_error", "^linked");
+                    commonjs_prelink::emit_gate(&mut entry, 0, "^link_error", "^linked");
                 }
-                out.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n    return\n");
+                entry.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n    return\n");
                 if prelink {
-                    out.push_str("  ^link_error:\n    dyn.report_exception {esm_startup}\n");
+                    entry.push_str("  ^link_error:\n    dyn.report_exception {esm_startup}\n");
                 }
-                out.push_str("}\n");
+                entry.push_str("}\n");
+                Location::Named("module entry").template(out, &entry);
                 return Ok(());
             }
         }
-        out.push_str(
+        entry.push_str(
             "    %result = func.call @mod0.load() : () -> !dyn.value\n\
              \x20   %failed = dyn.is_exception %result\n\
              \x20   cf.cond_br %failed, ^error, ^done\n\
              \x20 ^done:\n",
         );
         if self.drives_dispatcher {
-            let _ = writeln!(out, "    dyn.async.drain {}", !graph.is_commonjs(0));
+            let _ = writeln!(entry, "    dyn.async.drain {}", !graph.is_commonjs(0));
         }
-        out.push_str("    return\n  ^error:\n    dyn.report_exception");
+        entry.push_str("    return\n  ^error:\n    dyn.report_exception");
         if graph.is_module(0) {
-            out.push_str(" {esm_startup}");
+            entry.push_str(" {esm_startup}");
         }
-        out.push_str("\n}\n");
+        entry.push_str("\n}\n");
+        Location::Named("module entry").template(out, &entry);
         Ok(())
     }
 }
@@ -121,16 +127,21 @@ impl Module<'_, '_> {
                 match &decl.declaration {
                     ExportDefaultDeclarationKind::FunctionDeclaration(f) if f.id.is_some() => {}
                     ExportDefaultDeclarationKind::FunctionDeclaration(f) => {
-                        let _ = writeln!(out, "dyn.global @{default}");
-                        let value =
-                            init.make_closure(self.closures.expressions[&f.span.start], "default");
+                        self.locations
+                            .at(decl.span)
+                            .op(&mut out, format_args!("dyn.global @{default}"));
+                        let value = init.with_span(f.span, |g| {
+                            g.make_closure(self.closures.expressions[&f.span.start], "default")
+                        });
                         init.store_global(&default, &value);
                     }
                     ExportDefaultDeclarationKind::ClassDeclaration(class) if class.id.is_some() => {
                     }
                     ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => {}
                     _ => {
-                        let _ = writeln!(out, "dyn.global @{default} {{lexical}}");
+                        self.locations
+                            .at(decl.span)
+                            .op(&mut out, format_args!("dyn.global @{default} {{lexical}}"));
                     }
                 }
             }
@@ -154,7 +165,9 @@ impl Module<'_, '_> {
         if commonjs {
             self.emit_commonjs_loader(&mut out, flow)?;
         } else if !linked.graph.uses_module_evaluation_table() {
-            emit_loader(&mut out, linked);
+            let mut loader = String::new();
+            emit_loader(&mut loader, linked);
+            Location::Named("ES module loader").template(&mut out, &loader);
         }
         if linked.graph.uses_module_evaluation_table() {
             async_modules::emit_loader(&mut out, linked.graph, linked.id);

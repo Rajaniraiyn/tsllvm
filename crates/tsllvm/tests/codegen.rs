@@ -97,6 +97,32 @@ fn bigint_locale_methods_use_ordinary_lookup() {
 }
 
 #[test]
+fn diagnostics_use_the_original_source_for_static_eval_and_syntax_errors() {
+    let source = "// UTF-8: α\r\n\tconsole.log(eval('Temporal.Now.instant()'));";
+    let errors = compile(source).unwrap_err();
+    assert!(
+        errors[0].starts_with("t.js:2:14: error[TSL1002]:"),
+        "{errors:?}"
+    );
+    assert!(
+        errors[0]
+            .ends_with("\n  \tconsole.log(eval('Temporal.Now.instant()'));\n  \t            ^"),
+        "{errors:?}"
+    );
+
+    let source = "let x;\u{2028}const = 0";
+    let errors = compile(source).unwrap_err();
+    assert!(
+        errors[0].starts_with("t.js:2:7: error[TSL1001]:"),
+        "{errors:?}"
+    );
+    assert!(
+        errors[0].ends_with("\n  const = 0\n        ^"),
+        "{errors:?}"
+    );
+}
+
+#[test]
 fn syntax_errors_fail() {
     assert!(compile("let = ;").is_err());
 }
@@ -197,6 +223,11 @@ fn uncaught_primitive_reports_value_on_stderr() {
 #[test]
 fn implicit_returns_end_the_block_before_exception_exits() {
     let mlir = compile("function f(x) { x + 1; } f(2);").unwrap();
+    let mlir = mlir
+        .lines()
+        .map(|line| line.split_once(" loc(").map_or(line, |(op, _)| op))
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_eq!(mlir.matches("\n    return\n  ^").count(), 1, "{mlir}");
     assert!(mlir.contains(" : !dyn.value\n  ^"), "{mlir}");
     assert!(!mlir.contains("\n    return\n    cf.br"), "{mlir}");

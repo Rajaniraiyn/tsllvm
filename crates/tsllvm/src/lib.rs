@@ -102,6 +102,7 @@ pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
         let prefix = if mode.strict { STRICT_PREFIX.len() } else { 0 };
         lines.get_or_init(|| LineIndex::new(source)).render(
             path,
+            source,
             (offset as usize).saturating_sub(prefix),
             "TSL1001",
             message,
@@ -140,7 +141,7 @@ pub fn line_col(source: &str, offset: u32) -> (usize, usize) {
 }
 
 /// Compile a source file to `dyn` dialect MLIR text. Errors are rendered as
-/// `path:line:col: error[CODE]: message`.
+/// `path:line:col: error[CODE]: message` followed by a source excerpt.
 pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
     compile_to_mlir_impl(path, source, source_type(path, false), false)
 }
@@ -177,11 +178,18 @@ fn compile_to_mlir_impl(
         &parsed.program,
         semantic.semantic.scoping(),
         hints::Hints::Off,
+        path,
         test262_host,
         None,
     )
     .map_err(|e| {
-        vec![LineIndex::new(source).render(path, e.span.start as usize, "TSL1002", &e.message)]
+        vec![LineIndex::new(source).render(
+            path,
+            source,
+            e.span.start as usize,
+            "TSL1002",
+            &e.message,
+        )]
     })
 }
 
@@ -192,9 +200,13 @@ fn validate_parsed<'a>(
 ) -> Result<SemanticBuilderReturn<'a>, Vec<String>> {
     let lines = std::cell::OnceCell::new();
     let at = |offset: u32, msg: &str| {
-        lines
-            .get_or_init(|| LineIndex::new(source))
-            .render(path, offset as usize, "TSL1001", msg)
+        lines.get_or_init(|| LineIndex::new(source)).render(
+            path,
+            source,
+            offset as usize,
+            "TSL1001",
+            msg,
+        )
     };
     let mut errors: Vec<String> = parsed
         .diagnostics

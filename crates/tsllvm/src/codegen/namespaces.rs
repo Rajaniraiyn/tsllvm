@@ -25,7 +25,9 @@ pub(super) fn emit_namespaces(out: &mut String, graph: &Graph, flow: &mut ErrorF
     let mut emitted = BTreeSet::new();
     while let Some(namespace) = flow.namespaces.difference(&emitted).next().copied() {
         emitted.insert(namespace);
-        emit_namespace(out, graph, flow, namespace);
+        let mut body = String::new();
+        emit_namespace(&mut body, graph, flow, namespace);
+        Location::Named("module namespace").template(out, &body);
     }
 }
 

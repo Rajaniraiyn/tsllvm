@@ -579,6 +579,7 @@ impl FnGen<'_, '_, '_> {
             &scoping,
             None,
             legacy.as_ref(),
+            self.m.locations.generated(site, "eval"),
             Some(&entry),
         )
         .map_err(|error| CompileError {

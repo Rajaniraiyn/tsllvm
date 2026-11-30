@@ -707,11 +707,17 @@ impl FnGen<'_, '_, '_> {
         let scoping = semantic.semantic.scoping();
         let legacy = annex_b::prepare(&parsed.program, scoping);
         let site = self.flow.dynamic_site.unwrap_or(span);
-        let mut module = closures::analyze(&parsed.program, scoping, None, legacy.as_ref())
-            .map_err(|error| CompileError {
-                span: site,
-                ..error
-            })?;
+        let mut module = closures::analyze(
+            &parsed.program,
+            scoping,
+            None,
+            legacy.as_ref(),
+            self.m.locations.generated(site, "Function constructor"),
+        )
+        .map_err(|error| CompileError {
+            span: site,
+            ..error
+        })?;
         module.dynamic_scope = Some(self.m.dynamic_scope());
         module.script_goal = false;
         module.function_base = self.flow.add_functions(module.arities());
