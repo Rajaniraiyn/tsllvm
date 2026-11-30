@@ -7,7 +7,7 @@ import { endianness } from "node:os";
 import { basename } from "node:path";
 
 const version = "26.13.1";
-const dataFile = "icudt78l.dat";
+export const dataFile = "icudt78l.dat";
 const dataSize = 33_107_952;
 const digest = "f294f56707f4bbbc669d291ff537f632eb8d363a8ea60b70b091cdf273ea0499";
 
@@ -32,7 +32,7 @@ export function oracleDataOffset(elf: string): number {
   throw new Error("Node ICU data object is outside its file-backed ELF segments");
 }
 
-function extract(output: string): void {
+export function extractOracleData(output: string): void {
   if (process.platform !== "linux" || process.arch !== "x64" || endianness() !== "LE" ||
       process.versions.node !== version || process.versions.icu !== "78.3" ||
       process.versions.cldr !== "48.0" || process.versions.unicode !== "17.0" || process.versions.tz !== "2026e") {
@@ -77,5 +77,5 @@ if (import.meta.main) {
   if (!output || extra.length > 0) {
     throw new Error(`usage: mise run intl:oracle-data -- <directory>/${dataFile}`);
   }
-  extract(output);
+  extractOracleData(output);
 }

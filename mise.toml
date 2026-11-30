@@ -80,6 +80,14 @@ run = "node scripts/test262-exec.ts"
 description = "Extract the pinned full ICU common-data input from Linux x64 Node"
 run = '''"$(mise which node)" scripts/intl-oracle-data.ts'''
 
+[tasks."intl:static-provider"]
+description = "Prepare static ICU4C archives and the pinned Node common-data object"
+run = '''"$(mise which node)" scripts/intl-static-provider.ts'''
+
+[tasks."intl:check-provider"]
+description = "Compare the statically linked provider's data versions and decimal output with Node"
+run = '''"$(mise which node)" scripts/intl-check-provider.ts'''
+
 [tasks."ratchet:update"]
 description = "Propose baseline gains from a successful full CI run and dispatch CI on the proposal"
 run = "node scripts/update-ratchet.ts"
