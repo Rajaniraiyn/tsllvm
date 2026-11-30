@@ -57,8 +57,46 @@ static void apply_keywords(const tsllvm_intl_locale_match *match, char *locale,
                          ULOC_FULLNAME_CAPACITY, status);
 }
 
-char *tsllvm_icu_resolve_collator_locale(const char *const *requests,
-                                         size_t request_count) {
+static void apply_options(char *locale, int32_t capacity, int32_t flags,
+                          const char *collation, UErrorCode *status) {
+  bool search = (flags & TSLLVM_ICU_COLLATOR_SEARCH) != 0;
+  const char *tailoring =
+      search ? "search" : tsllvm_icu_collator_tailoring(locale, collation);
+  if (tailoring)
+    uloc_setKeywordValue("collation", tailoring, locale, capacity, status);
+
+  static const char *const strengths[] = {NULL, "primary", "secondary",
+                                          "primary", "tertiary"};
+  int32_t sensitivity = flags & 7;
+  if (!search && sensitivity == TSLLVM_ICU_SENSITIVITY_DEFAULT)
+    sensitivity = TSLLVM_ICU_SENSITIVITY_VARIANT;
+  if (sensitivity && sensitivity <= TSLLVM_ICU_SENSITIVITY_VARIANT)
+    uloc_setKeywordValue("colstrength", strengths[sensitivity], locale,
+                         capacity, status);
+  if (sensitivity == TSLLVM_ICU_SENSITIVITY_CASE)
+    uloc_setKeywordValue("colcaselevel", "yes", locale, capacity, status);
+
+  static const char *const case_first[] = {NULL, "no", "upper", "lower"};
+  int32_t first = (flags >> 3) & 3;
+  if (first)
+    uloc_setKeywordValue("colcasefirst", case_first[first], locale, capacity,
+                         status);
+  int32_t numeric = (flags >> 5) & 3;
+  if (numeric)
+    uloc_setKeywordValue("colnumeric",
+                         numeric == TSLLVM_ICU_SWITCH_ON ? "yes" : "no", locale,
+                         capacity, status);
+  int32_t punctuation = (flags >> 7) & 3;
+  if (punctuation)
+    uloc_setKeywordValue("colalternate",
+                         punctuation == TSLLVM_ICU_SWITCH_ON ? "shifted"
+                                                             : "non-ignorable",
+                         locale, capacity, status);
+}
+
+char *tsllvm_icu_resolve_collator_options(const char *const *requests,
+                                          size_t request_count, int32_t flags,
+                                          const char *collation) {
   if (!tsllvm_icu_init())
     return NULL;
   pthread_once(&locale_profile_once, read_locale_profile);
@@ -74,10 +112,11 @@ char *tsllvm_icu_resolve_collator_locale(const char *const *requests,
   }
   if (!match.locale)
     return NULL;
-  char locale[ULOC_FULLNAME_CAPACITY];
+  char locale[ULOC_FULLNAME_CAPACITY * 2];
   UErrorCode status = U_ZERO_ERROR;
   uloc_forLanguageTag(match.locale, locale, sizeof locale, NULL, &status);
   apply_keywords(&match, locale, &status);
+  apply_options(locale, sizeof locale, flags, collation, &status);
   if (U_FAILURE(status) || status == U_STRING_NOT_TERMINATED_WARNING)
     return NULL;
   size_t size = strlen(locale) + 1;
@@ -85,4 +124,9 @@ char *tsllvm_icu_resolve_collator_locale(const char *const *requests,
   if (result)
     memcpy(result, locale, size);
   return result;
+}
+
+char *tsllvm_icu_resolve_collator_locale(const char *const *requests,
+                                         size_t request_count) {
+  return tsllvm_icu_resolve_collator_options(requests, request_count, 0, NULL);
 }

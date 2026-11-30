@@ -5,6 +5,8 @@
 
 typedef struct tsllvm_icu_collator tsllvm_icu_collator;
 
+enum { TSLLVM_ICU_COLLATOR_SEARCH = 1 << 9 };
+
 enum tsllvm_icu_sensitivity {
   TSLLVM_ICU_SENSITIVITY_DEFAULT,
   TSLLVM_ICU_SENSITIVITY_BASE,

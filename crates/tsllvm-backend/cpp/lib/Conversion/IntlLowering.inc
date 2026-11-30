@@ -192,6 +192,32 @@ struct IntlCollatorAtLocaleLowering : RtPattern<dyn::IntlCollatorAtLocaleOp> {
   }
 };
 
+struct IntlCollatorOptionsLowering : RtPattern<dyn::IntlCollatorOptionsOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlCollatorOptionsOp op,
+                                OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
+                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto resolve =
+        rt.declare(rw, "tsllvm_icu_resolve_collator_options", rt.ptr(),
+                   {rt.ptr(), rt.i64(), rt.i32(), rt.ptr()});
+    Value canonicalizer =
+        LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
+    Value method =
+        rt.bytesPtr(rw, op.getLoc(),
+                    op.getLocaleCompare() ? "String.prototype.localeCompare"
+                                          : "Intl.Collator");
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_collator_options",
+                             rt.i64(),
+                             {canonicalizer, provider, method,
+                              adaptor.getLocales(), adaptor.getOptions()}));
+    return success();
+  }
+};
+
 struct IntlDatePrepareLowering : RtPattern<dyn::IntlDatePrepareOp> {
   using RtPattern::RtPattern;
 

@@ -107,7 +107,7 @@ const char *tsllvm_icu_collator_tailoring(const char *locale,
 
 static const char *tailoring_en_us(int32_t flags, const char *collation,
                                    char locale[64]) {
-  if (flags & (1 << 9))
+  if (flags & TSLLVM_ICU_COLLATOR_SEARCH)
     return "en_US@collation=search";
   const char *type = tsllvm_icu_collator_tailoring("en_US", collation);
   if (!type)
@@ -138,7 +138,7 @@ int32_t tsllvm_icu_collator_en_us(int32_t flags, const char *collation,
       .numeric = (flags >> 5) & 3,
       .ignore_punctuation = (flags >> 7) & 3,
   };
-  if (!(flags & (1 << 9)) && !options.sensitivity)
+  if (!(flags & TSLLVM_ICU_COLLATOR_SEARCH) && !options.sensitivity)
     options.sensitivity = TSLLVM_ICU_SENSITIVITY_VARIANT;
   char locale[64];
   return compare_locale(tailoring_en_us(flags, collation, locale), options,
@@ -149,8 +149,7 @@ int32_t tsllvm_icu_collator_at_locale(const char *locale, const uint16_t *left,
                                       int32_t left_length,
                                       const uint16_t *right,
                                       int32_t right_length) {
-  tsllvm_icu_collation_options options = {.sensitivity =
-                                              TSLLVM_ICU_SENSITIVITY_VARIANT};
+  tsllvm_icu_collation_options options = {0};
   return compare_locale(locale, options, left, left_length, right,
                         right_length);
 }
