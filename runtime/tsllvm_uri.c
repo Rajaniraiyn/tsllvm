@@ -54,7 +54,7 @@ static tsv uri_encode(tsstr *input, bool preserve) {
   uint64_t length = uri_encode_units(input, preserve, NULL);
   if (length == UINT64_MAX)
     return malformed_uri();
-  if (length > MAX_STRING_LENGTH)
+  if (length > TSLLVM_MAX_STRING_LENGTH)
     return range_error("Invalid string length");
   if (length == input->len)
     return from_str(input);

@@ -40,7 +40,7 @@ tsv tsllvm_rt_intl_relative_en_us(intl_relative_format_fn format, tsv value,
   if (kind < 0) {
     tsstr *prefix = ascii("Invalid unit argument for "
                           "Intl.RelativeTimeFormat.prototype.format() '");
-    if (unit_name->len >= MAX_STRING_LENGTH - prefix->len)
+    if (unit_name->len >= TSLLVM_MAX_STRING_LENGTH - prefix->len)
       return range_error("Invalid string length");
     tsstr *message = str_concat(str_concat(prefix, unit_name), ascii("'"));
     return throw_boxed_error(RANGE_ERROR, from_str(message));
