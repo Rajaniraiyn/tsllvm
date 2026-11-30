@@ -93,3 +93,18 @@ static bool intl_validate_locale_matcher(tsv options, const char *service) {
   return intl_string_option(options, service, "localeMatcher", matchers, 2,
                             1) >= 0;
 }
+
+static tsv intl_read_numbering_system(tsv options) {
+  tsv value = get_property(options, ascii("numberingSystem"));
+  if (value == TSV_EXCEPTION || value == TSV_UNDEFINED)
+    return value;
+  tsstr *text = to_string(value);
+  if (!text)
+    return TSV_EXCEPTION;
+  if (!intl_unicode_type(text)) {
+    tsstr *message = str_concat(ascii("Invalid numberingSystem : "), text);
+    return message ? throw_boxed_error(RANGE_ERROR, from_str(message))
+                   : TSV_EXCEPTION;
+  }
+  return from_str(text);
+}

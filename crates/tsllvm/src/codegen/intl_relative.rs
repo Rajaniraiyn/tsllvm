@@ -1,6 +1,53 @@
 //! RelativeTimeFormat options for an unobservable literal constructor.
 use super::*;
 
+impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_relative_format(
+        &mut self,
+        call: &CallExpression<'_>,
+        constructor: Span,
+        arguments: &[Argument<'_>],
+    ) -> Result<Option<String>> {
+        if iterators::has_spread(arguments) {
+            return unsupported(constructor, "Intl.RelativeTimeFormat constructor spread");
+        }
+        let fixed = match arguments {
+            [locale] if intl::default_en_us(std::slice::from_ref(locale)) => Some(0),
+            [locale, Argument::ObjectExpression(options), ..]
+                if intl::default_en_us(std::slice::from_ref(locale))
+                    && !self.intl_prototype_observable() =>
+            {
+                relative_options(options)
+            }
+            _ => None,
+        };
+        let mut constructor_args = self.call_arguments(arguments)?.into_iter();
+        let configured = if fixed.is_none() {
+            let locales = constructor_args.next().unwrap_or_else(|| self.undefined());
+            let options = constructor_args.next().unwrap_or_else(|| self.undefined());
+            let locale = self.val();
+            let flags = self.val();
+            self.line(format!(
+                "{locale}, {flags} = dyn.intl.relative_configure {locales}, {options}"
+            ));
+            self.check_builtin_exception(&locale);
+            Some((locale, flags))
+        } else {
+            None
+        };
+        let mut values = self.call_arguments(&call.arguments)?.into_iter();
+        let value = values.next().unwrap_or_else(|| self.undefined());
+        let unit = values.next().unwrap_or_else(|| self.undefined());
+        let operation = if let Some((locale, flags)) = configured {
+            format!("dyn.intl.relative_at_locale {locale}, {flags}, {value}, {unit}")
+        } else {
+            let flags = fixed.expect("static options already selected");
+            format!("dyn.intl.relative_en_us {value}, {unit} {{options = {flags} : i32}}")
+        };
+        Ok(Some(self.checked_object_op(operation)))
+    }
+}
+
 pub(super) fn relative_options(options: &ObjectExpression<'_>) -> Option<u32> {
     let mut style = 0;
     let mut automatic = false;

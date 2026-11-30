@@ -95,6 +95,7 @@ impl FnGen<'_, '_, '_> {
             "NumberFormat" => "number",
             "Collator" | "ListFormat" => return Ok(None),
             "DateTimeFormat" => "date",
+            "RelativeTimeFormat" => "relative",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
         if self.intl_lookup_observable()
@@ -384,6 +385,9 @@ impl FnGen<'_, '_, '_> {
         if service == "ListFormat" {
             return self.intl_list_format(call, factory.span, arguments, method);
         }
+        if service == "RelativeTimeFormat" {
+            return self.intl_relative_format(call, factory.span, arguments);
+        }
         if service == "DisplayNames" {
             if !arguments
                 .first()
@@ -509,19 +513,6 @@ impl FnGen<'_, '_, '_> {
                     intl_date::DateZone::Host => "",
                 };
                 pattern.attributes(attributes)
-            }
-            [locale, Argument::ObjectExpression(options)]
-                if service == "RelativeTimeFormat"
-                    && default_en_us(std::slice::from_ref(locale))
-                    && !self.intl_prototype_observable() =>
-            {
-                let Some(flags) = intl_relative::relative_options(options) else {
-                    return unsupported(
-                        factory.span,
-                        "Intl.RelativeTimeFormat constructor options",
-                    );
-                };
-                format!(" {{options = {flags} : i32}}")
             }
             [locale, Argument::ObjectExpression(options)]
                 if service == "PluralRules"

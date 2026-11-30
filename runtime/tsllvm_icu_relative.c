@@ -3,10 +3,12 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unicode/uloc.h>
 #include <unicode/ureldatefmt.h>
 
-uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit, int32_t options,
-                                    int32_t *length) {
+uint16_t *tsllvm_icu_relative_at_locale(const char *locale, double value,
+                                        int32_t unit, int32_t options,
+                                        int32_t *length) {
   static const URelativeDateTimeUnit units[TSLLVM_REL_UNIT_COUNT] = {
       [TSLLVM_REL_SECOND] = UDAT_REL_UNIT_SECOND,
       [TSLLVM_REL_MINUTE] = UDAT_REL_UNIT_MINUTE,
@@ -25,15 +27,27 @@ uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit, int32_t options,
     return NULL;
   UErrorCode status = U_ZERO_ERROR;
   UNumberFormat *number =
-      unum_open(UNUM_DECIMAL, NULL, 0, "en_US", NULL, &status);
-  if (U_FAILURE(status))
+      unum_open(UNUM_DECIMAL, NULL, 0, locale, NULL, &status);
+  char base[ULOC_FULLNAME_CAPACITY];
+  if (status == U_MISSING_RESOURCE_ERROR) {
+    unum_close(number);
+    status = U_ZERO_ERROR;
+    uloc_getBaseName(locale, base, sizeof base, &status);
+    locale = base;
+    number = unum_open(UNUM_DECIMAL, NULL, 0, locale, NULL, &status);
+  }
+  if (U_FAILURE(status)) {
+    unum_close(number);
     return NULL;
+  }
   unum_setAttribute(number, UNUM_MINIMUM_GROUPING_DIGITS,
                     UNUM_MINIMUM_GROUPING_DIGITS_AUTO);
   URelativeDateTimeFormatter *format = ureldatefmt_open(
-      "en_US", number, styles[style], UDISPCTX_CAPITALIZATION_NONE, &status);
-  if (U_FAILURE(status))
+      locale, number, styles[style], UDISPCTX_CAPITALIZATION_NONE, &status);
+  if (U_FAILURE(status)) {
+    ureldatefmt_close(format);
     return NULL;
+  }
   UFormattedRelativeDateTime *result = ureldatefmt_openResult(&status);
   if (options & 4)
     ureldatefmt_formatToResult(format, value, units[unit], result, &status);
@@ -52,4 +66,9 @@ uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit, int32_t options,
   ureldatefmt_closeResult(result);
   ureldatefmt_close(format);
   return copy;
+}
+
+uint16_t *tsllvm_icu_relative_en_us(double value, int32_t unit, int32_t options,
+                                    int32_t *length) {
+  return tsllvm_icu_relative_at_locale("en_US", value, unit, options, length);
 }
