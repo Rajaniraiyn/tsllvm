@@ -1,0 +1,77 @@
+// Included after the marker. Free slots take their next index from the
+// payload, so only live allocations require a layout byte.
+static void heap_drop_slot(tsheap_slot slot) {
+  switch (*heap_slot_layout(slot)) {
+  case HEAP_ARRAY: {
+    tsarray *array = heap_slot_base(slot);
+    free(array->present);
+    free(array->elements);
+    break;
+  }
+  case HEAP_CLASS:
+    free(((tsclass *)heap_slot_base(slot))->fields);
+    break;
+  }
+}
+
+static bool heap_sweep_page(tsheap_page *page) {
+  bool live = false;
+  page->first_free = 0;
+  for (size_t i = 0; i < page->used; ++i) {
+    if (page->layouts[i] & HEAP_MARKED) {
+      page->layouts[i] &= ~HEAP_MARKED;
+      live = true;
+      continue;
+    }
+    tsheap_slot slot = {page, i};
+    if (page->layouts[i] != HEAP_FREE)
+      heap_drop_slot(slot);
+    page->layouts[i] = HEAP_FREE;
+    if (page->stride <= HEAP_SMALL_LIMIT) {
+      memcpy(heap_slot_base(slot), &page->first_free, sizeof page->first_free);
+      page->first_free = i + 1;
+    }
+  }
+  return live;
+}
+
+static void heap_sweep(void) {
+  memset(heap_current, 0, sizeof heap_current);
+  memset(heap_reusable, 0, sizeof heap_reusable);
+  for (tsheap_page **link = &heap_pages; *link;) {
+    tsheap_page *page = *link;
+    if (!heap_sweep_page(page)) {
+      *link = page->next;
+      free(page);
+      continue;
+    }
+    if (page->stride <= HEAP_SMALL_LIMIT &&
+        (page->first_free || page->used < page->capacity)) {
+      size_t index = page->stride / HEAP_QUANTUM - 1;
+      page->reusable_next = heap_reusable[index];
+      heap_reusable[index] = page;
+    }
+    link = &page->next;
+  }
+}
+
+// Unknown layouts may own external allocations even when unreachable. Refuse
+// reclamation until every allocation has a known tracing and drop contract.
+static bool heap_sweep_layouts_known(void) {
+  for (const tsheap_page *page = heap_pages; page; page = page->next)
+    for (size_t i = 0; i < page->used; ++i)
+      if ((page->layouts[i] & ~HEAP_MARKED) == HEAP_OPAQUE)
+        return false;
+  return true;
+}
+
+RT_COLD bool tsllvm_rt_heap_collect_explicit(void) {
+  if (!heap_sweep_layouts_known())
+    return false;
+  tsheap_marker marker = {.index = heap_index()};
+  heap_visit_explicit_roots(&marker.index, heap_mark_root, &marker);
+  heap_mark_closure(&marker);
+  heap_sweep();
+  heap_mark_dispose(&marker, false);
+  return true;
+}

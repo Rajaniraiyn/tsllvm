@@ -56,7 +56,9 @@ static tsheap_slot heap_lookup(const tsheap_index *index, uintptr_t address) {
     } else if (address - start >= page->used * page->stride) {
       low = middle + 1;
     } else {
-      return (tsheap_slot){page, (address - start) / page->stride};
+      size_t offset = (address - start) / page->stride;
+      return page->layouts[offset] == HEAP_FREE ? (tsheap_slot){0}
+                                                : (tsheap_slot){page, offset};
     }
   }
   return (tsheap_slot){0};

@@ -1329,6 +1329,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "tsllvm_ffi_calls.c"
 #include "tsllvm_builtin_modules.c"
 #include "tsllvm_heap_trace.c"
+#include "tsllvm_heap_sweep.c"
 // clang-format on
 #endif
 

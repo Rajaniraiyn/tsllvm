@@ -14,4 +14,8 @@ typedef struct {
 // and allocation state as they were on entry.
 tsheap_trace_stats tsllvm_rt_heap_trace(void);
 
+// The caller must publish every live edge into the arena as an explicit root
+// before calling this safepoint. Returns false if a layout is still opaque.
+bool tsllvm_rt_heap_collect_explicit(void);
+
 #endif

@@ -90,6 +90,8 @@ static void heap_mark_accessor(tsheap_marker *marker, const tsaccessor *pair) {
 static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   void *base = heap_slot_base(slot);
   switch ((tsheap_layout)(*heap_slot_layout(slot) & ~HEAP_MARKED)) {
+  case HEAP_FREE:
+    abort();
   case HEAP_OPAQUE:
     ++marker->stats.opaque_allocations;
     break;
@@ -177,9 +179,10 @@ static void heap_mark_closure(tsheap_marker *marker) {
     heap_mark_children(marker, marker->work[i]);
 }
 
-static void heap_mark_dispose(tsheap_marker *marker) {
-  for (size_t i = 0; i < marker->count; ++i)
-    *heap_slot_layout(marker->work[i]) &= ~HEAP_MARKED;
+static void heap_mark_dispose(tsheap_marker *marker, bool clear_marks) {
+  if (clear_marks)
+    for (size_t i = 0; i < marker->count; ++i)
+      *heap_slot_layout(marker->work[i]) &= ~HEAP_MARKED;
   free(marker->work);
   free(marker->index.pages);
 }
@@ -189,6 +192,6 @@ tsheap_trace_stats tsllvm_rt_heap_trace(void) {
   marker.stats.native_roots_complete =
       heap_visit_roots(&marker.index, heap_mark_root, &marker);
   heap_mark_closure(&marker);
-  heap_mark_dispose(&marker);
+  heap_mark_dispose(&marker, true);
   return marker.stats;
 }
