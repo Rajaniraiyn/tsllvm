@@ -1188,6 +1188,7 @@ tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
 }
 
 #include "tsllvm_dense_access.inc"
+#include "tsllvm_literal_access.inc"
 
 static tsv delete_property_impl(tsv receiver, tsstr *property, bool strict) {
   bool fixed =
