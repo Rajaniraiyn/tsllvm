@@ -100,10 +100,13 @@ static void async_generator_delivery(void *target, bool rejected, tsv value) {
   run_async_generator(generator, rejected ? RESUME_THROW : RESUME_NEXT, value);
 }
 
-static void async_generator_await(tsresume_frame *frame, tsv value) {
+tsv tsllvm_rt_async_generator_park(tsresume_frame *frame, tsv value,
+                                   uint64_t state) {
+  frame->state = state;
   tsasync_generator *generator = generator_from_frame(frame);
   generator->awaiting = true;
   subscribe_await(value, async_generator_delivery, generator);
+  return TSV_UNDEFINED;
 }
 
 static tsv request_async_generator(tsv receiver, unsigned kind, tsv value) {
@@ -207,8 +210,7 @@ tsv tsllvm_rt_async_generator_create(tsv function, tsresume resume,
   *generator =
       (tsasync_generator){.object = {.header = {0, 0, TSV_HEAP_ASYNC_GENERATOR},
                                      .properties = {.prototype = prototype}},
-                          .resume = resume,
-                          .frame.async_generator = true};
+                          .resume = resume};
   return boxed_object(generator);
 }
 

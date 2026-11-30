@@ -111,7 +111,9 @@ struct AsyncParkLowering : RtPattern<dyn::AsyncParkOp> {
   LogicalResult matchAndRewrite(dyn::AsyncParkOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_async_park", rt.i64(),
+    StringRef park = op.getGenerator() ? "tsllvm_rt_async_generator_park"
+                                       : "tsllvm_rt_async_park";
+    rw.replaceOp(op, rt.call(rw, loc, park, rt.i64(),
                              {adaptor.getFrame(), adaptor.getValue(),
                               rt.constI64(rw, loc, op.getState())}));
     return success();
