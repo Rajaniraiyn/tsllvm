@@ -196,8 +196,7 @@ CONSTRUCTOR(FinalizationRegistry, 1, finalization_registry_constructor, finaliza
 CONSTRUCTOR(ArrayBuffer, 1, call_ArrayBuffer, array_buffer_construct, ReadWriteOrCall)
 CONSTRUCTOR(SharedArrayBuffer, 1, call_SharedArrayBuffer, shared_buffer_construct, ReadWriteOrCall)
 CONSTRUCTOR(DataView, 1, call_DataView, data_view_construct, ReadWriteOrCall)
-#define TYPED_ARRAY_INTRINSIC(name, kind, shift) \
-  CONSTRUCTOR(name, 3, call_##name, construct_##name, ReadWriteOrCall)
+#define TYPED_ARRAY_INTRINSIC(name, kind, shift) CONSTRUCTOR(name, 3, call_##name, construct_##name, ReadWriteOrCall)
 #include "tsllvm_typed_array_intrinsics.def"
 #undef TYPED_ARRAY_INTRINSIC
 
