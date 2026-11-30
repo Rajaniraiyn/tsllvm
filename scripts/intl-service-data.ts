@@ -49,6 +49,7 @@ const localeProfileServices = {
   number: { tree: ".", constructor: Intl.NumberFormat },
   collator: { tree: "coll", constructor: Intl.Collator },
   date: { tree: ".", constructor: Intl.DateTimeFormat },
+  list: { tree: ".", constructor: Intl.ListFormat },
 } as const;
 type LocaleProfileService = keyof typeof localeProfileServices;
 
@@ -68,7 +69,7 @@ function advertisedLocales(resources: Set<string>, service: LocaleProfileService
     }
   }
   return [...candidates].filter((tag) =>
-    services[service].available(tag).length !== 0 &&
+    constructor.supportedLocalesOf(tag, { localeMatcher: "lookup" }).length !== 0 &&
     new constructor(tag, { localeMatcher: "lookup" }).resolvedOptions().locale === tag
   ).sort();
 }
@@ -149,7 +150,9 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
     if (basename(output) === "icudt78.o") {
       const object = join(work, "icudt78.o");
       const profileServices = Object.keys(localeProfileServices) as LocaleProfileService[];
-      const profiles = profileServices.filter((service) => selectedServices.includes(service)).map((service) => ({
+      const profiles = profileServices.filter((service) =>
+        selectedServices.includes(service === "list" ? "number" : service)
+      ).map((service) => ({
         service, full: locales === undefined,
         tags: locales ? [...locales].sort() : advertisedLocales(available, service),
       }));

@@ -35,10 +35,14 @@ pub(super) fn link(
     if requirements.intl_relative {
         names.push("Intl.RelativeTimeFormat");
     }
-    if requirements.intl_list {
+    if requirements.intl_list || requirements.intl_list_locale {
         names.push("Intl.ListFormat");
     }
-    if !number && (requirements.intl_plural || requirements.intl_relative || requirements.intl_list)
+    if !number
+        && (requirements.intl_plural
+            || requirements.intl_relative
+            || requirements.intl_list
+            || requirements.intl_list_locale)
     {
         services.insert(0, "number");
     }
@@ -74,6 +78,7 @@ pub(super) fn link(
         let default_profile = if requirements.intl_number_locale
             || requirements.intl_collator_locale
             || requirements.intl_date_locale
+            || requirements.intl_list_locale
         {
             "all"
         } else {

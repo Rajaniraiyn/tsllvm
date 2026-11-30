@@ -500,6 +500,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "Test262Lowering.inc"
 
 #include "ArrayLowering.inc"
+#include "IntlListLowering.inc"
 #include "IntlLowering.inc"
 #include "RegExpLowering.inc"
 
@@ -639,23 +640,24 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::IntrinsicValueOp>,
                  IntrinsicLowering<dyn::IntrinsicCallOp>,
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
-    patterns
-        .add<IntlCanonicalizeLocalesLowering, IntlCanonicalizerValueLowering,
-             IntlNumberEnUSLowering, IntlResolveLocaleLowering,
-             IntlSupportedLocalesLowering, IntlNumberAtLocaleLowering,
-             IntlCollatorEnUSLowering, IntlCollatorAtLocaleLowering,
-             IntlCollatorOptionsLowering, IntlCollatorValueLowering,
-             IntlLocaleCompareLookupLowering, IntlLocaleCompareInvokeLowering,
-             IntlDatePrepareLowering, IntlDateAtLocaleLowering,
-             IntlDateZoneLowering, IntlDateEnUSLowering,
-             IntlDateMethodEnUSLowering, IntlDateMethodAtLocaleLowering,
-             IntlPluralEnUSLowering, IntlRelativeEnUSLowering,
-             IntlLocaleToStringLowering, IntlLocalePropertyLowering,
-             IntlLocaleTransformLowering, IntlSegmentOptionsLowering,
-             IntlToStringLowering, IntlSegmentContainingLowering,
-             IntlListOptionsLowering, IntlListEnUSLowering,
-             IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(converter,
-                                                                      ctx, rt);
+    patterns.add<IntlCanonicalizeLocalesLowering,
+                 IntlCanonicalizerValueLowering, IntlNumberEnUSLowering,
+                 IntlResolveLocaleLowering, IntlSupportedLocalesLowering,
+                 IntlNumberAtLocaleLowering, IntlCollatorEnUSLowering,
+                 IntlCollatorAtLocaleLowering, IntlCollatorOptionsLowering,
+                 IntlCollatorValueLowering, IntlLocaleCompareLookupLowering,
+                 IntlLocaleCompareInvokeLowering, IntlDatePrepareLowering,
+                 IntlDateAtLocaleLowering, IntlDateZoneLowering,
+                 IntlDateEnUSLowering, IntlDateMethodEnUSLowering,
+                 IntlDateMethodAtLocaleLowering, IntlPluralEnUSLowering,
+                 IntlRelativeEnUSLowering, IntlLocaleToStringLowering,
+                 IntlLocalePropertyLowering, IntlLocaleTransformLowering,
+                 IntlSegmentOptionsLowering, IntlToStringLowering,
+                 IntlSegmentContainingLowering, IntlListOptionsLowering,
+                 IntlListEnUSLowering, IntlListResolveLocaleLowering,
+                 IntlListStyleLowering, IntlListAtLocaleLowering,
+                 IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(
+        converter, ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
