@@ -81,12 +81,12 @@
 
 namespace {
 
-#include "DateLocaleReachability.inc"
 #include "IntrinsicABI.inc"
 #include "ProgramHeapRoots.inc"
 #include "ProgramReachability.inc"
 #include "RegExpReachability.inc"
 
+#include "DateLocaleReachability.inc"
 #include "IntlReachability.inc"
 
 class PhaseTimer {
