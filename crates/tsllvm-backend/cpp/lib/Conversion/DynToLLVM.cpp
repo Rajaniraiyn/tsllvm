@@ -61,6 +61,7 @@ std::string globalSlotName(StringRef name) { return ("tsjs.g." + name).str(); }
 #include "EntrySlots.inc"
 
 #include "BindingSlots.inc"
+#include "CellEscape.inc"
 #include "SlotFacts.inc"
 
 #include "CaptureCopies.inc"
@@ -534,6 +535,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
       fuseCellInitialization(module);
+      stackAllocateBorrowedCells(module);
       std::optional<BindingSlots> slots(std::in_place, module);
       if (failed(rt.bindingFacts.analyze(module, *slots))) {
         signalPassFailure();
