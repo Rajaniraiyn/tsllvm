@@ -376,6 +376,13 @@ __attribute__((pure)) tsv tsllvm_rt_arg(const tsv *args, uint64_t count,
 // Strings
 //===----------------------------------------------------------------------===//
 
+static int ascii_hex_value(uint16_t digit) {
+  if (digit >= '0' && digit <= '9')
+    return digit - '0';
+  digit |= 'a' ^ 'A';
+  return digit >= 'a' && digit <= 'f' ? digit - 'a' + 10 : -1;
+}
+
 static tsstr *str_alloc(uint32_t len) {
   tsstr *s = heap_alloc(sizeof(tsstr) + (size_t)len * sizeof(uint16_t));
   *s = (tsstr){.header = {0, 0, TSV_HEAP_STRING},

@@ -666,6 +666,8 @@ REALM_VALUE(decodeURI, native(uri_decode_full, "decodeURI", 1), WRITABLE | CONFI
 REALM_VALUE(decodeURIComponent, native(uri_decode_component, "decodeURIComponent", 1), WRITABLE | CONFIGURABLE)
 REALM_VALUE(encodeURI, native(uri_encode_full, "encodeURI", 1), WRITABLE | CONFIGURABLE)
 REALM_VALUE(encodeURIComponent, native(uri_encode_component, "encodeURIComponent", 1), WRITABLE | CONFIGURABLE)
+REALM_VALUE(escape, native(annex_escape, "escape", 1), WRITABLE | CONFIGURABLE)
+REALM_VALUE(unescape, native(annex_unescape, "unescape", 1), WRITABLE | CONFIGURABLE)
 
 #ifdef ERROR_CONSTRUCTOR
 ERROR_CONSTRUCTOR(Error, ERROR)
