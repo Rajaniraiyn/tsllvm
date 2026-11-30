@@ -410,10 +410,16 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn for_in(&mut self, node: &ForInStatement<'_>, labels: Vec<String>) -> Result<()> {
         let declaration = if let ForStatementLeft::VariableDeclaration(d) = &node.left {
             let decl = &d.declarations[0];
-            if decl.init.is_some() {
-                return unsupported(decl.span, "for-in declarations with an initializer");
-            }
             let lexical = d.kind != VariableDeclarationKind::Var;
+            if decl.init.is_some() {
+                if lexical
+                    || self.strict()
+                    || !matches!(decl.id, BindingPattern::BindingIdentifier(_))
+                {
+                    return unsupported(decl.span, "for-in declarations with an initializer");
+                }
+                self.var_decl(d)?;
+            }
             if lexical {
                 self.reset_pattern(&decl.id);
             }
