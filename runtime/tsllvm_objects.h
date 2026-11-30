@@ -3,24 +3,6 @@
 #define DICTIONARY_SHAPE UINT32_MAX
 #define SHAPE_LIMIT 16
 
-enum {
-  ENUMERABLE = 1,
-  WRITABLE = 2,
-  CONFIGURABLE = 4,
-  ACCESSOR = 8,
-  MAPPED = 16,
-  NATIVE_PROPERTY = 32,
-};
-#define RAW_PROPERTY (ACCESSOR | MAPPED | NATIVE_PROPERTY)
-enum { DATA_PROPERTY = ENUMERABLE | WRITABLE | CONFIGURABLE };
-typedef enum {
-  FIELD_I32,
-  FIELD_F64,
-  FIELD_ACYCLIC,
-  FIELD_HEAP,
-  FIELD_TAGGED
-} tsfield;
-
 struct tsproperty {
   tsstr *key;
   uint8_t flags;
@@ -131,8 +113,8 @@ static tsshape *transition(tsshape *old, uint32_t index, tsproperty prop) {
   next->may_be_cyclic = false;
   for (uint32_t i = 0; i < next->count; i++) {
     tsproperty *field = &next->fields[i];
-    next->may_be_cyclic |=
-        field->field == FIELD_HEAP || field->field == FIELD_TAGGED;
+    next->may_be_cyclic |= !(field->flags & NAMESPACE_EXPORT) &&
+                           tsfield_may_be_cyclic(field->field);
   }
   if (shape_count == shape_capacity) {
     if (shape_capacity > UINT32_MAX / 2)
@@ -339,9 +321,11 @@ static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
   const tsproperty *field = &fields_of(obj)[i];
   uint64_t bits = obj->properties.slots[i];
   if (field->flags & MAPPED)
-    return *(tsv *)(uintptr_t)bits;
+    return *(tscell *)(uintptr_t)bits;
   if (field->flags & NATIVE_PROPERTY)
     return materialize_native((tsnative_method *)(uintptr_t)bits);
+  if (field->flags & NAMESPACE_EXPORT)
+    return ((tsnamespace_reader)(uintptr_t)bits)();
   if (!(field->flags & ACCESSOR))
     return decode_field(field->field, bits);
   tsv getter = ((tsaccessor *)(uintptr_t)bits)->get;
@@ -418,7 +402,7 @@ static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
   if (cache && holder == obj && slot < ELEMENT_SLOT &&
       obj->header.shape_id != DICTIONARY_SHAPE)
     *cache = (uint64_t)obj->header.shape_id << 32 | slot;
-  if (observable && (slot_flags(holder, slot) & ACCESSOR))
+  if (observable && (slot_flags(holder, slot) & (ACCESSOR | NAMESPACE_EXPORT)))
     *observable = true;
   return get_own(holder, slot, receiver);
 }
@@ -847,6 +831,15 @@ tsv tsllvm_rt_namespace_new(void) {
   return value;
 }
 
+void tsllvm_rt_namespace_export(tsv object, tsv key, tsnamespace_reader reader,
+                                tsv value) {
+  tsobject *ns = as_object(object);
+  if (!ns->properties.module_namespace)
+    fatal("invalid native module namespace");
+  define(ns, as_str(key), reader ? (uintptr_t)reader : value,
+         ENUMERABLE | WRITABLE | (reader ? NAMESPACE_EXPORT : 0));
+}
+
 tsv tsllvm_rt_property_key(tsv key) {
   if (is_object(key))
     key = object_to_primitive(key, true, false);
@@ -909,20 +902,6 @@ tsv tsllvm_rt_object_define(tsv value, tsv key, tsv data, uint64_t mode) {
   uint64_t kind = mode & 3;
   if (kind == 1) {
     set_prototype(value, data);
-    return value;
-  }
-  tsobject *obj = as_object(value);
-  // Namespace population installs compiler-generated live export readers
-  // before publishing the namespace. JavaScript definitions use its exotic
-  // internal method after publication.
-  if (obj->properties.module_namespace) {
-    if (kind == 2) {
-      tsaccessor *pair = heap_alloc(sizeof *pair);
-      *pair = (tsaccessor){data, TSV_UNDEFINED};
-      define(obj, as_str(key), (uintptr_t)pair, ENUMERABLE | ACCESSOR);
-    } else {
-      define(obj, as_str(key), data, ENUMERABLE | WRITABLE);
-    }
     return value;
   }
   return define_method(value, as_str(key), data, kind, DATA_PROPERTY, mode & 4);

@@ -70,33 +70,6 @@ RT_INLINE bool is_function(tsv v) {
 #endif
 }
 
-typedef struct tsproperty tsproperty;
-typedef struct tsprivate tsprivate;
-typedef struct tsclass tsclass;
-typedef struct tswatchlink tswatchlink;
-typedef struct {
-  tsv prototype;
-  uint64_t *slots;
-  tsproperty *dictionary;
-  uint32_t *dictionary_indices;
-  tswatchlink *watchpoints;
-  uint64_t inline_slots[4];
-  uint32_t count;
-  uint32_t capacity;
-  bool module_namespace;
-  bool arguments;
-  bool nonextensible;
-  bool raw_json;
-} tsproperties;
-
-typedef struct {
-  tsheapheader header;
-  tsproperties properties;
-  tsprivate *private_elements;
-  tsv wrapped;
-  bool has_wrapped;
-} tsobject;
-
 RT_INLINE bool is_plain_object(tsv v) {
 #if TSV_USE_JSC
   return is_heap_kind(v, TSV_HEAP_OBJECT) || is_heap_kind(v, TSV_HEAP_PROXY) ||
@@ -259,14 +232,6 @@ static void *heap_alloc(size_t size) {
 // Functions
 //===----------------------------------------------------------------------===//
 
-typedef tsv (*tscode)(tsv self, tsv receiver, const tsv *args, uint64_t count,
-                      tsv new_target);
-
-typedef union {
-  tsv value;
-  tsv *ref;
-} tscapture;
-
 typedef struct {
   tsobject object;
   tscode code;
@@ -288,10 +253,10 @@ RT_INLINE tsfunction *as_function(tsv v) {
   return (tsfunction *)(uintptr_t)v;
 }
 
-void *tsllvm_rt_cell_alloc(void) { return heap_alloc(sizeof(tsv)); }
+void *tsllvm_rt_cell_alloc(void) { return heap_alloc(sizeof(tscell)); }
 
-tsv *tsllvm_rt_cell(tsv initial) {
-  tsv *cell = tsllvm_rt_cell_alloc();
+tscell *tsllvm_rt_cell(tsv initial) {
+  tscell *cell = tsllvm_rt_cell_alloc();
   *cell = initial;
   return cell;
 }
@@ -328,7 +293,7 @@ void tsllvm_rt_capture_set_value(tsv fn, uint64_t index, tsv value) {
   capture_slot(fn, index)->value = value;
 }
 
-void tsllvm_rt_capture_set_ref(tsv fn, uint64_t index, tsv *ref) {
+void tsllvm_rt_capture_set_ref(tsv fn, uint64_t index, tscell *ref) {
   capture_slot(fn, index)->ref = ref;
 }
 
@@ -336,7 +301,7 @@ tsv tsllvm_rt_capture_value(tsv fn, uint64_t index) {
   return capture_slot(fn, index)->value;
 }
 
-tsv *tsllvm_rt_capture_ref(tsv fn, uint64_t index) {
+tscell *tsllvm_rt_capture_ref(tsv fn, uint64_t index) {
   return capture_slot(fn, index)->ref;
 }
 

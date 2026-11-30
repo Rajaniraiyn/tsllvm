@@ -7,7 +7,7 @@
 #include "tsllvm/Dialect/Dyn/PrimitiveConstant.h"
 #include "tsllvm_builtin_module_ids.h"
 #include "tsllvm_intrinsic_ids.h"
-#include "tsllvm_value.h"
+#include "tsllvm_layout.h"
 
 #include "mlir/Analysis/DataFlow/ConstantPropagationAnalysis.h"
 #include "mlir/Analysis/DataFlow/DeadCodeAnalysis.h"
@@ -32,6 +32,7 @@
 
 #include "mlir/Transforms/DialectConversion.h"
 #include "llvm/ADT/StringMap.h"
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <memory>
@@ -186,6 +187,8 @@ struct Runtime {
   }
 };
 
+#include "LayoutLowering.inc"
+
 template <typename OpTy> struct RtPattern : OpConversionPattern<OpTy> {
   RtPattern(const TypeConverter &tc, MLIRContext *ctx, Runtime &rt)
       : OpConversionPattern<OpTy>(tc, ctx), rt(rt) {}
@@ -302,8 +305,8 @@ struct LocalLowering : RtPattern<dyn::LocalOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     Value one = rt.constI64(rw, loc, 1);
-    Value slot = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.i64(), one,
-                                        /*alignment=*/8);
+    Value slot = LLVM::AllocaOp::create(
+        rw, loc, rt.ptr(), layoutType<tscell>(rt), one, alignof(tscell));
     LLVM::StoreOp::create(
         rw, loc, rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED)), slot);
     rw.replaceOp(op, slot);
@@ -316,11 +319,11 @@ struct GlobalLowering : RtPattern<dyn::GlobalOp> {
   LogicalResult matchAndRewrite(dyn::GlobalOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
     LLVM::GlobalOp::create(
-        rw, op.getLoc(), rt.i64(), /*isConstant=*/false,
+        rw, op.getLoc(), layoutType<tscell>(rt), /*isConstant=*/false,
         LLVM::Linkage::Internal, globalSlotName(op.getSymName()),
         rw.getI64IntegerAttr(static_cast<int64_t>(
             rt.immediate(op.getLexical() ? TSV_IMM_HOLE : TSV_IMM_UNDEFINED))),
-        /*alignment=*/8);
+        alignof(tscell));
     rw.eraseOp(op);
     return success();
   }
@@ -341,8 +344,9 @@ struct LoadLowering : RtPattern<dyn::LoadOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::LoadOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(
-        op, LLVM::LoadOp::create(rw, op.getLoc(), rt.i64(), adaptor.getRef()));
+    rw.replaceOp(op,
+                 LLVM::LoadOp::create(rw, op.getLoc(), layoutType<tscell>(rt),
+                                      adaptor.getRef()));
     return success();
   }
 };

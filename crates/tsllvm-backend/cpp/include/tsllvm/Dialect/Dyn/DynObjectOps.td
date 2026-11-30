@@ -6,11 +6,6 @@ def Dyn_ObjectNewOp : Dyn_Op<"object.new"> {
   let assemblyFormat = "attr-dict";
 }
 
-def Dyn_NamespaceNewOp : Dyn_Op<"namespace.new"> {
-  let results = (outs Res<Dyn_ValueType, "", [MemAlloc, MemWrite]>:$result);
-  let assemblyFormat = "attr-dict";
-}
-
 class Dyn_ObjectUnary<string mnemonic> : Dyn_Op<mnemonic> {
   let arguments = (ins Dyn_ValueType:$value);
   let results = (outs Dyn_ValueType:$result);

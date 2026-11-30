@@ -58,9 +58,7 @@ static tsv own_descriptor_at(tsv value, tsobject *obj, uint64_t slot,
                              unsigned *flags, requested_descriptor *desc) {
   if (slot == MISSING_SLOT)
     return TSV_FALSE;
-  unsigned attrs = slot_flags(obj, slot);
-  if (obj->properties.module_namespace && (attrs & ACCESSOR))
-    attrs = (attrs & ENUMERABLE) | WRITABLE;
+  unsigned attrs = slot_flags(obj, slot) & ~NAMESPACE_EXPORT;
   if (flags)
     *flags = attrs;
   if (desc) {

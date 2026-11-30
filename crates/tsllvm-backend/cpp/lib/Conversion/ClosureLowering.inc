@@ -4,8 +4,8 @@ struct CellLowering : RtPattern<dyn::CellOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::CellOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_cell", rt.ptr(),
-                             {adaptor.getInitial()}));
+    Location loc = op.getLoc();
+    rw.replaceOp(op, CALL_LAYOUT(tsllvm_rt_cell, adaptor.getInitial()));
     return success();
   }
 };
@@ -23,16 +23,15 @@ struct ClosureLowering : RtPattern<dyn::ClosureOp> {
     Value ordinary = LLVM::ConstantOp::create(
         rw, loc, rt.i32(), rw.getI32IntegerAttr(op.getOrdinary()));
     Value count = rt.constI64(rw, loc, adaptor.getCaptures().size());
-    Value fn = rt.call(rw, loc, "tsllvm_rt_closure", rt.i64(),
-                       {code, name, source, arity, ordinary, count});
+    Value fn = CALL_LAYOUT(tsllvm_rt_closure, code, name, source, arity,
+                           ordinary, count);
     for (auto [i, capture] : llvm::enumerate(adaptor.getCaptures())) {
-      bool ref = isa<dyn::RefType>(op.getCaptures()[i].getType());
-      StringRef setter =
-          ref ? "tsllvm_rt_capture_set_ref" : "tsllvm_rt_capture_set_value";
-      if (!ref)
-        capture = nativeSlotBits(rw, loc, capture, rt);
-      rt.call(rw, loc, setter, rt.voidTy(),
-              {fn, rt.constI64(rw, loc, i), capture});
+      Value index = rt.constI64(rw, loc, i);
+      if (isa<dyn::RefType>(op.getCaptures()[i].getType()))
+        CALL_LAYOUT(tsllvm_rt_capture_set_ref, fn, index, capture);
+      else
+        CALL_LAYOUT(tsllvm_rt_capture_set_value, fn, index,
+                    nativeSlotBits(rw, loc, capture, rt));
     }
     rw.replaceOp(op, fn);
     return success();
@@ -44,12 +43,11 @@ struct CaptureLowering : RtPattern<dyn::CaptureOp> {
   LogicalResult matchAndRewrite(dyn::CaptureOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    bool ref = isa<dyn::RefType>(op.getResult().getType());
-    StringRef getter =
-        ref ? "tsllvm_rt_capture_ref" : "tsllvm_rt_capture_value";
-    Value loaded =
-        rt.call(rw, loc, getter, ref ? rt.ptr() : rt.i64(),
-                {adaptor.getFunction(), rt.constI64(rw, loc, op.getIndex())});
+    Value fn = adaptor.getFunction();
+    Value index = rt.constI64(rw, loc, op.getIndex());
+    Value loaded = isa<dyn::RefType>(op.getResult().getType())
+                       ? CALL_LAYOUT(tsllvm_rt_capture_ref, fn, index)
+                       : CALL_LAYOUT(tsllvm_rt_capture_value, fn, index);
     Type type = getTypeConverter()->convertType(op.getResult().getType());
     rw.replaceOp(op, fromNativeSlotBits(rw, loc, loaded, type));
     return success();

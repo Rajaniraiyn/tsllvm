@@ -45,22 +45,16 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
         if binding.is_some() {
             let _ = writeln!(
                 out,
-                "    %getter{index} = dyn.closure @{symbol}.export{index}, \"\", \"\", 0, false () : () -> !dyn.value\n    %defined{index} = dyn.object.define %namespace, %key{index}, %getter{index}, 2"
+                "    dyn.namespace.export %namespace, %key{index}, @{symbol}.export{index}"
             );
         } else {
-            let _ = writeln!(
-                out,
-                "    %true = dyn.bool true\n    %defined{index} = dyn.object.define %namespace, %key{index}, %true, 0"
-            );
+            let _ = writeln!(out, "    dyn.namespace.marker %namespace, %key{index}");
         }
     }
     out.push_str("    dyn.store %namespace, %slot\n    cf.br ^done(%namespace : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n}\n");
     for (index, (key, binding)) in entries.iter().enumerate() {
         let Some(binding) = binding else { continue };
-        let _ = writeln!(
-            out,
-            "func.func @{symbol}.export{index}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {{"
-        );
+        let _ = writeln!(out, "func.func @{symbol}.export{index}() -> !dyn.value {{");
         let (value, value_flow) = match binding {
             LinkedBinding::Slot { name, lexical_name } => {
                 let _ = writeln!(

@@ -19,3 +19,11 @@ console.log(descriptor.value, descriptor.writable, descriptor.enumerable, descri
 console.log(Object.isExtensible(ns), Object.isSealed(ns), Object.isFrozen(ns));
 Object.defineProperty(ns, "counter", { value: ns.counter });
 try { Object.freeze(ns); } catch (error) { console.log(error.name); }
+
+
+// Defining a compatible live export leaves it linked to the original cell.
+bump();
+const updated = Object.getOwnPropertyDescriptor(alias, "counter");
+console.log(descriptor.value, updated.value, alias.counter);
+try { Object.defineProperty(alias, "counter", { value: descriptor.value }); }
+catch (error) { console.log(error.name); }
