@@ -296,7 +296,10 @@ static tsv register_timer(const tsv *args, uint64_t count, bool immediate,
   }
   unsigned skip = immediate ? 1 : 2;
   uint64_t arguments = count > skip ? count - skip : 0;
-  tstimer *timer = heap_alloc(sizeof *timer + arguments * sizeof(tsv));
+  if (arguments > (SIZE_MAX - sizeof(tstimer)) / sizeof(tsv))
+    fatal("too many timer arguments");
+  tstimer *timer =
+      heap_alloc_layout(sizeof *timer + arguments * sizeof(tsv), HEAP_TIMER);
   *timer = (tstimer){
       .object = {.header = {0, 0, TSV_HEAP_TIMER},
                  .properties = {.prototype = immediate ? immediate_prototype
@@ -338,6 +341,8 @@ static void run_immediates(void) {
   if (!batch)
     return;
   immediate_head = immediate_tail = NULL;
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, &batch, 1, HEAP_ROOT_RAW);
   while (batch) {
     tstimer *timer = batch;
     batch = timer->next;
@@ -352,6 +357,7 @@ static void run_immediates(void) {
       host_uncaught(UNCAUGHT_CALLBACK);
     checkpoint(batch != NULL);
   }
+  tsllvm_rt_heap_pop_roots(&roots);
 }
 
 static tstimer_group *earliest_group(void) {

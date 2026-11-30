@@ -39,6 +39,8 @@ static tsv emit_process(tsv event, const tsv *args, uint64_t count) {
   for (tslistener *item = listeners; item; item = item->next)
     if (same_event(item->event, event))
       snapshot[used++] = item;
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, snapshot, used, HEAP_ROOT_RAW);
   tsv result = TSV_TRUE;
   for (size_t i = 0; i < size; ++i) {
     tslistener *item = snapshot[i];
@@ -52,6 +54,7 @@ static tsv emit_process(tsv event, const tsv *args, uint64_t count) {
     if (result == TSV_EXCEPTION)
       break;
   }
+  tsllvm_rt_heap_pop_roots(&roots);
   free(snapshot);
   return result == TSV_EXCEPTION ? result : TSV_TRUE;
 }
@@ -94,7 +97,7 @@ static tsv add_listener(tsv receiver, const tsv *args, uint64_t count,
   if (!prepend)
     while (*tail)
       tail = &(*tail)->next;
-  tslistener *item = heap_alloc(sizeof *item);
+  tslistener *item = heap_alloc_layout(sizeof *item, HEAP_LISTENER);
   *item = (tslistener){
       .next = *tail, .event = event, .callback = callback, .once = once};
   *tail = item;
@@ -293,7 +296,8 @@ static void enqueue_callback(tsjobs *queue, tsv fn, const tsv *args,
   tscallback_job *callback =
       xrealloc(NULL, sizeof *callback + count * sizeof(tsv));
   *callback = (tscallback_job){
-      .job.run = queue == &microtasks ? run_queued_microtask : run_tick,
+      .job = {.run = queue == &microtasks ? run_queued_microtask : run_tick,
+              .kind = JOB_CALLBACK},
       .callback = fn,
       .count = count};
   if (count)
@@ -339,7 +343,7 @@ static void enqueue_warning(const char *name, tsstr *message) {
   define(as_object(warning), key_name(), from_str(ascii(name)),
          WRITABLE | CONFIGURABLE);
   tswarning *job = xrealloc(NULL, sizeof *job);
-  *job = (tswarning){.job.run = run_warning,
+  *job = (tswarning){.job = {.run = run_warning, .kind = JOB_WARNING},
                      .warning = warning,
                      .name = name,
                      .message = message};

@@ -3,7 +3,7 @@
 #include "tsllvm_heap_trace.h"
 
 enum { HEAP_MARKED = 0x80 };
-_Static_assert((unsigned)HEAP_ASYNC_GENERATOR < HEAP_MARKED,
+_Static_assert((unsigned)HEAP_TIMER < HEAP_MARKED,
                "heap layout must fit the side byte");
 
 typedef struct {
@@ -95,6 +95,7 @@ static void heap_mark_accessor(tsheap_marker *marker, const tsaccessor *pair) {
   heap_mark_boxed(marker, pair->set);
 }
 
+#include "tsllvm_heap_dispatch.c"
 #include "tsllvm_heap_static.c"
 #include "tsllvm_heap_weak.c"
 
@@ -317,12 +318,29 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     }
     break;
   }
+  case HEAP_LISTENER: {
+    const tslistener *listener = base;
+    heap_mark_raw(marker, listener->next);
+    heap_mark_boxed(marker, listener->event);
+    heap_mark_boxed(marker, listener->callback);
+    break;
+  }
+  case HEAP_TIMER: {
+    const tstimer *timer = base;
+    heap_mark_properties(marker, &timer->object);
+    heap_mark_raw(marker, timer->next);
+    heap_mark_boxed(marker, timer->callback);
+    for (uint64_t i = 0; i < timer->count; ++i)
+      heap_mark_boxed(marker, timer->args[i]);
+    break;
+  }
   }
 }
 
 static void heap_mark_closure(tsheap_marker *marker) {
   heap_mark_static_roots(marker);
   heap_mark_builtin_modules(marker);
+  heap_mark_dispatch_roots(marker);
   // Inline caches refer to stable shape IDs even after their last receiver
   // dies. The transition tree owns the descriptors and their keys.
   heap_mark_raw(marker, empty_shape.transitions);
