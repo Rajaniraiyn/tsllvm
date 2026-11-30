@@ -11,10 +11,13 @@ pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> 
     let mut currency = None;
     let mut display = None;
     let mut sign = None;
+    let mut unit = None;
+    let mut unit_display = None;
     let mut digits = IntlDigits::default();
     let mut grouping = "";
     let mut sign_display = "auto";
-    let mut notation = "";
+    let mut notation = "standard";
+    let mut compact_display = "short";
     for property in &options.properties {
         let (key, value) = super::intl::literal_option(property)?;
         if digits.read(key, value)? {
@@ -27,7 +30,8 @@ pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> 
                 _ => match option_text(value)? {
                     "always" => " group-on-aligned",
                     "min2" => " group-min2",
-                    "auto" | "true" | "false" => "",
+                    "auto" => " group-auto",
+                    "true" | "false" => "",
                     _ => return None,
                 },
             };
@@ -39,23 +43,62 @@ pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> 
             "currency" => currency = Some(value),
             "currencyDisplay" => display = Some(value),
             "currencySign" => sign = Some(value),
+            "unit" => unit = Some(value),
+            "unitDisplay" => unit_display = Some(value),
             "signDisplay" => sign_display = value,
-            "notation" => {
-                notation = match value {
-                    "standard" => "",
-                    "scientific" => " scientific",
-                    "engineering" => " engineering",
-                    _ => return None,
-                };
-            }
+            "notation" => notation = value,
+            "compactDisplay" if matches!(value, "short" | "long") => compact_display = value,
             "localeMatcher" if matches!(value, "lookup" | "best fit") => {}
             _ => return None,
         }
     }
+    let compact = notation == "compact";
+    let notation = match (notation, compact_display) {
+        ("standard", _) => "",
+        ("scientific", _) => " scientific",
+        ("engineering", _) => " engineering",
+        ("compact", "short") => " compact-short",
+        ("compact", "long") => " compact-long",
+        _ => return None,
+    };
+    if compact && grouping.is_empty() {
+        grouping = " group-min2";
+    }
+    let precision = |default| {
+        if compact {
+            digits.compact_skeleton(default)
+        } else {
+            digits.skeleton(default)
+        }
+    };
+    if style == "unit" && currency.is_none() && display.is_none() && sign.is_none() {
+        let unit = unit.filter(|unit| sanctioned_unit(unit))?;
+        let width = match unit_display.unwrap_or("short") {
+            "short" => "",
+            "narrow" => " unit-width-narrow",
+            "long" => " unit-width-full-name",
+            _ => return None,
+        };
+        // Node sets ICU's percent numerator and denominator separately.
+        // Only full-name output displays the denominator for percent.
+        let unit = if unit.starts_with("percent-per-") && unit_display != Some("long") {
+            "percent"
+        } else {
+            unit
+        };
+        let precision = precision(3)?;
+        let sign = sign_skeleton(sign_display, false)?;
+        return Some(format!(
+            "unit/{unit} {precision}{width}{grouping}{sign}{notation}"
+        ));
+    }
+    if unit.is_some() || unit_display.is_some() {
+        return None;
+    }
     if currency.is_none() && display.is_none() && sign.is_none() {
         let (prefix, precision) = match style {
-            "decimal" => ("", digits.skeleton(3)?),
-            "percent" => ("percent scale/100 ", digits.skeleton(0)?),
+            "decimal" => ("", precision(3)?),
+            "percent" => ("percent scale/100 ", precision(0)?),
             _ => return None,
         };
         let sign = sign_skeleton(sign_display, false)?;
@@ -81,11 +124,72 @@ pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> 
         _ => return None,
     };
     let code = code.to_ascii_uppercase();
-    let precision = digits.currency_skeleton()?;
+    let precision = if notation.is_empty() {
+        digits.currency_skeleton()?
+    } else {
+        precision(3)?
+    };
     let sign = sign_skeleton(sign_display, accounting)?;
     Some(format!(
         "currency/{code} {precision}{width}{sign}{grouping}{notation}"
     ))
+}
+
+fn sanctioned_unit(unit: &str) -> bool {
+    // Pinned Node's Intl.supportedValuesOf("unit") exposes the sanctioned bases.
+    const UNITS: &[&str] = &[
+        "acre",
+        "bit",
+        "byte",
+        "celsius",
+        "centimeter",
+        "day",
+        "degree",
+        "fahrenheit",
+        "fluid-ounce",
+        "foot",
+        "gallon",
+        "gigabit",
+        "gigabyte",
+        "gram",
+        "hectare",
+        "hour",
+        "inch",
+        "kilobit",
+        "kilobyte",
+        "kilogram",
+        "kilometer",
+        "liter",
+        "megabit",
+        "megabyte",
+        "meter",
+        "microsecond",
+        "mile",
+        "mile-scandinavian",
+        "milliliter",
+        "millimeter",
+        "millisecond",
+        "minute",
+        "month",
+        "nanosecond",
+        "ounce",
+        "percent",
+        "petabyte",
+        "pound",
+        "second",
+        "stone",
+        "terabit",
+        "terabyte",
+        "week",
+        "yard",
+        "year",
+    ];
+    match unit.split_once("-per-") {
+        Some((numerator, denominator)) => {
+            UNITS.contains(&numerator) && UNITS.contains(&denominator)
+        }
+        None => UNITS.contains(&unit),
+    }
 }
 
 fn sign_skeleton(value: &str, accounting: bool) -> Option<&'static str> {

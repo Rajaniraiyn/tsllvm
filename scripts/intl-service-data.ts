@@ -12,7 +12,9 @@ const formatDefaults = ["numberingSystems"];
 const services = {
   number: {
     trees: [".", "curr", "unit", "rbnf"],
-    common: [...formatDefaults, "units", "plurals", "pluralRanges", "currencyNumericCodes"],
+    common: [
+      ...formatDefaults, "units", "grammaticalFeatures", "plurals", "pluralRanges", "currencyNumericCodes",
+    ],
     available: (tag: string) => Intl.NumberFormat.supportedLocalesOf(tag, { localeMatcher: "lookup" }),
   },
   date: {
