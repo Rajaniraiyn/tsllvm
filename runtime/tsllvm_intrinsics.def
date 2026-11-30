@@ -109,6 +109,7 @@ PROMISE_METHOD(promise_constructor, all, 1, promise_all)
 PROMISE_METHOD(promise_constructor, allSettled, 1, promise_all_settled)
 PROMISE_METHOD(promise_constructor, any, 1, promise_any)
 PROMISE_METHOD(promise_constructor, race, 1, promise_race)
+PROMISE_METHOD(promise_constructor, try, 1, promise_try)
 PROMISE_METHOD(promise_constructor, withResolvers, 0, promise_with_resolvers)
 #endif
 #ifdef PROMISE_SYMBOL_GETTER
