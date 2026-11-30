@@ -113,13 +113,9 @@ uint64_t tsllvm_rt_regexp_visit(rx_state *state, uint64_t id, uint64_t unused) {
     if (state->states > (SIZE_MAX - 7) / positions)
       fatal("RegExp state table is too large");
     size_t bytes = (state->states * positions + 7) / 8;
-    if (bytes <= sizeof state->visited_inline) {
-      state->visited = state->visited_inline;
-    } else {
-      state->visited = calloc(bytes, 1);
-      if (!state->visited)
-        fatal("out of memory");
-    }
+    state->visited = bytes <= sizeof state->visited_inline
+                         ? state->visited_inline
+                         : xcalloc(bytes, 1);
   }
   size_t bit = id * positions + state->regs[0];
   uint8_t mask = 1u << (bit % 8);

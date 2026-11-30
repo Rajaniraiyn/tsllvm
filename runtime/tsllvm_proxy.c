@@ -296,9 +296,7 @@ static tsv proxy_check_keys(tsv target, tskeylist reported) {
   size_t capacity = 1;
   while (capacity <= (size_t)reported.count * 2)
     capacity *= 2;
-  uint32_t *table = calloc(capacity, sizeof *table);
-  if (!table)
-    fatal("out of memory");
+  uint32_t *table = xcalloc(capacity, sizeof *table);
   tsv result = TSV_EXCEPTION;
   for (uint32_t i = 0; i < reported.count; ++i) {
     uint32_t *slot = proxy_key_slot(table, capacity - 1, reported.keys,

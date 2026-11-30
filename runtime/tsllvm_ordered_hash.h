@@ -127,9 +127,7 @@ static tscollection_entry *collection_find(tsordered_table *table, tsv value) {
 static void collection_rehash(tsordered_table *table, size_t capacity) {
   if (capacity > SIZE_MAX / sizeof(*table->buckets))
     fatal("collection capacity exceeded");
-  tscollection_entry **buckets = calloc(capacity, sizeof(*buckets));
-  if (!buckets)
-    fatal("out of memory");
+  tscollection_entry **buckets = xcalloc(capacity, sizeof *buckets);
   size_t mask = capacity - 1;
   for (tscollection_entry *entry = table->order.next; entry;
        entry = entry->next) {
