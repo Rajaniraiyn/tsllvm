@@ -17,19 +17,43 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fingerprint compiler inputs
+        id: inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Hash indexed paths, modes and blobs. These directories contain
+          # fixtures and documentation; scripts/ts-hints.ts is embedded.
+          digest=$(git ls-files --stage -z -- . \
+            ':(exclude)README.md' ':(exclude)docs/' ':(exclude)research/' \
+            ':(exclude)bench/' ':(exclude)conformance/' ':(exclude)tests/e2e/' \
+            ':(exclude,glob)scripts/test262*' ':(exclude)scripts/bench.ts' | sha256sum)
+          image="${ImageOS:-ubuntu24}-${ImageVersion:-$(date -u +%G-%V)}"
+          echo "key=ci-compiler-${{ runner.os }}-${{ runner.arch }}-$image-${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Restore matching compiler package
+        id: compiler-package
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-compiler.tar.zst
+          key: ${{ steps.inputs.outputs.key }}
       - uses: ./.github/actions/setup-llvm
+        if: steps.compiler-package.outputs.cache-hit != 'true'
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        if: steps.compiler-package.outputs.cache-hit != 'true'
         with:
           install_args: rust
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.compiler-package.outputs.cache-hit != 'true'
         with:
           # The workspace-test job populates this existing compiler cache on main.
           shared-key: compiler-compiler
           save-if: false
       - name: Build compiler
+        if: steps.compiler-package.outputs.cache-hit != 'true'
         run: mise run build
       - name: Package compiler and shared libraries
+        if: steps.compiler-package.outputs.cache-hit != 'true'
         run: |
           cp "$(command -v FileCheck)" target/ci/FileCheck
           mkdir -p target/ci/lib
@@ -50,3 +74,12 @@ jobs:
           path: ${{ runner.temp }}/ci-compiler.tar.zst
           compression-level: 0
           retention-days: 3
+      - name: Save matching compiler package
+        if: >-
+          steps.compiler-package.outputs.cache-hit != 'true' &&
+          (github.ref == 'refs/heads/main' ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-compiler.tar.zst
+          key: ${{ steps.inputs.outputs.key }}
