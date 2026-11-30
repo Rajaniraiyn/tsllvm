@@ -76,7 +76,7 @@ static tsv array_with(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL) ||
       !numeric_value(index, &relative))
     return TSV_EXCEPTION;
-  relative = isnan(relative) ? 0 : trunc(relative);
+  relative = integer_or_zero(relative);
   double actual = relative < 0 ? (double)length + relative : relative;
   if (actual < 0 || actual >= (double)length)
     return array_invalid_replacement_index(index);
