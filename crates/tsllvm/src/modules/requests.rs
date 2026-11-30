@@ -240,6 +240,8 @@ pub(super) fn collect(
     record.requires = scan.requires;
     record.dynamic_imports = scan.dynamic_imports;
     record.references_eval = codegen::eval_script::references_eval(program, scope);
+    record.observes_primitive_prototypes =
+        codegen::intl_prototypes::observes_primitive_prototypes(program, scope);
     record.observes_realm = record
         .dependencies
         .iter()

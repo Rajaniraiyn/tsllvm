@@ -1,0 +1,167 @@
+//! Conservative source checks for eliding primitive-prototype method reads.
+
+use oxc_ast_visit::{Visit, walk};
+
+use super::*;
+
+pub(crate) fn observes_primitive_prototypes(program: &Program<'_>, scope: &Scoping) -> bool {
+    fn exposes_prototype(name: &str) -> bool {
+        matches!(
+            name,
+            "__proto__" | "constructor" | "prototype" | "getPrototypeOf"
+        )
+    }
+
+    struct Observations<'s>(bool, &'s Scoping);
+
+    impl<'a> Visit<'a> for Observations<'_> {
+        fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+            self.0 |= exposes_prototype(member.property.name.as_str());
+            if !self.0 {
+                walk::walk_static_member_expression(self, member);
+            }
+        }
+
+        fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
+            self.0 |= match unwrap(&member.expression) {
+                Expression::NumericLiteral(_) => false,
+                Expression::StringLiteral(key) => key.value.as_str().is_none_or(exposes_prototype),
+                _ => true,
+            };
+            if !self.0 {
+                walk::walk_computed_member_expression(self, member);
+            }
+        }
+
+        fn visit_property_key(&mut self, key: &PropertyKey<'a>) {
+            self.0 |= match key {
+                PropertyKey::StaticIdentifier(identifier) => {
+                    exposes_prototype(identifier.name.as_str())
+                }
+                PropertyKey::StringLiteral(key) => key.value.as_str().is_none_or(exposes_prototype),
+                PropertyKey::NumericLiteral(_) | PropertyKey::PrivateIdentifier(_) => false,
+                _ => true,
+            };
+        }
+
+        fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) {
+            let name = identifier.name.as_str();
+            self.0 |= matches!(
+                name,
+                "Object"
+                    | "Reflect"
+                    | "Proxy"
+                    | "global"
+                    | "globalThis"
+                    | "Function"
+                    | "eval"
+                    | "$262"
+            ) || exposes_prototype(name);
+            self.0 |= name == "Date"
+                && identifier.reference_id.get().is_some_and(|id| {
+                    let reference = self.1.get_reference(id);
+                    reference.symbol_id().is_none() && reference.is_write()
+                });
+        }
+
+        fn visit_this_expression(&mut self, _: &ThisExpression) {
+            self.0 = true;
+        }
+    }
+
+    let mut observations = Observations(false, scope);
+    observations.visit_program(program);
+    observations.0
+}
+
+impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_primitive_method(
+        &mut self,
+        call: &CallExpression<'_>,
+    ) -> Result<Option<String>> {
+        let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
+            return Ok(None);
+        };
+        let receiver = unwrap(&member.object);
+        let (construct, operation, locale_position, date_mode) =
+            match (member.property.name.as_str(), receiver) {
+                (
+                    "localeCompare",
+                    Expression::StringLiteral(_) | Expression::TemplateLiteral(_),
+                ) => (
+                    "String.prototype.localeCompare",
+                    "dyn.intl.collator_en_us",
+                    1,
+                    None,
+                ),
+                ("toLocaleString", Expression::BigIntLiteral(_)) => (
+                    "BigInt.prototype.toLocaleString",
+                    "dyn.intl.number_en_us",
+                    0,
+                    None,
+                ),
+                ("toLocaleString", _) if literal_number(receiver) => (
+                    "Number.prototype.toLocaleString",
+                    "dyn.intl.number_en_us",
+                    0,
+                    None,
+                ),
+                (method, Expression::NewExpression(new))
+                    if matches!(unwrap(&new.callee), Expression::Identifier(date)
+                        if date.name == "Date" && self.symbol(date).is_none()
+                            && self.script_global(date).is_none()) =>
+                {
+                    let (name, mode) = match method {
+                        "toLocaleString" => ("Date.prototype.toLocaleString", 0),
+                        "toLocaleDateString" => ("Date.prototype.toLocaleDateString", 1),
+                        "toLocaleTimeString" => ("Date.prototype.toLocaleTimeString", 2),
+                        _ => return Ok(None),
+                    };
+                    (name, "dyn.intl.date_method_en_us", 0, Some(mode))
+                }
+                _ => return Ok(None),
+            };
+        if self.intl_dynamic_source()
+            || self.m.test262_host
+            || self.m.observes_primitive_prototypes
+            || self.m.linked.is_some_and(|linked| {
+                linked.graph.observes_primitive_prototypes()
+                    || !linked.graph.ffi_link_paths.is_empty()
+            })
+            || member.optional
+            || call.optional
+        {
+            return unsupported(
+                member.span,
+                &format!("{construct} with an observable prototype"),
+            );
+        }
+        if !super::intl::default_en_us(call.arguments.get(locale_position..).unwrap_or_default())
+            || iterators::has_spread(&call.arguments)
+        {
+            return unsupported(
+                call.span,
+                &format!("{construct} except the direct default en-US call"),
+            );
+        }
+        let receiver = self.expr(&member.object)?;
+        let arguments = self.call_arguments(&call.arguments)?;
+        let operands = if let Some(mode) = date_mode {
+            format!("{receiver}, {mode}")
+        } else if locale_position == 1 {
+            format!("{receiver}, {}", arguments[0])
+        } else {
+            receiver
+        };
+        Ok(Some(
+            self.checked_object_op(format!("{operation} {operands}")),
+        ))
+    }
+}
+
+fn literal_number(expression: &Expression<'_>) -> bool {
+    matches!(expression, Expression::NumericLiteral(_))
+        || matches!(expression, Expression::UnaryExpression(unary)
+            if matches!(unary.operator, UnaryOperator::UnaryPlus | UnaryOperator::UnaryNegation)
+                && matches!(unwrap(&unary.argument), Expression::NumericLiteral(_)))
+}

@@ -41,6 +41,7 @@ mod generators;
 mod guards;
 mod hinted_entries;
 mod intl;
+pub(crate) mod intl_prototypes;
 pub(crate) mod intrinsics;
 mod iterators;
 mod json;
@@ -155,6 +156,7 @@ struct Module<'a, 's> {
     script_goal: bool,
     has_dynamic_constructor: bool,
     has_eval: bool,
+    observes_primitive_prototypes: bool,
     direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
     eval_variables: eval_variables::EvalVariables,
     eval_entry: Option<eval_script::EvalEntry>,

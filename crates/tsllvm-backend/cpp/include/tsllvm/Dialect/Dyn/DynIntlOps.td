@@ -32,6 +32,13 @@ def Dyn_IntlDateEnUSOp : Dyn_Op<"intl.date_en_us"> {
   let assemblyFormat = "$value attr-dict";
 }
 
+def Dyn_IntlDateMethodEnUSOp : Dyn_Op<"intl.date_method_en_us"> {
+  let summary = "Format a Date internal time with a native en-US locale method";
+  let arguments = (ins Dyn_ValueType:$receiver, I32Attr:$mode);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$receiver `,` $mode attr-dict";
+}
+
 def Dyn_IntlPluralEnUSOp : Dyn_Op<"intl.plural_en_us"> {
   let summary = "Select a default en-US cardinal plural category";
   let arguments = (ins Dyn_ValueType:$value);

@@ -59,6 +59,7 @@ struct Record {
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
     wrapper: commonjs::Wrapper,
     observes_realm: bool,
+    observes_primitive_prototypes: bool,
     references_eval: bool,
     has_top_level_await: bool,
 }
@@ -617,6 +618,13 @@ impl Graph {
         self.modules
             .iter()
             .any(|module| matches!(module, Module::Source(source) if source.record.references_eval))
+    }
+
+    pub(crate) fn observes_primitive_prototypes(&self) -> bool {
+        self.modules.iter().any(|module| match module {
+            Module::Source(source) => source.record.observes_primitive_prototypes,
+            Module::Builtin(_) => true,
+        })
     }
 
     pub(crate) fn is_commonjs(&self, id: ModuleId) -> bool {

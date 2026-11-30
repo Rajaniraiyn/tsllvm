@@ -72,6 +72,22 @@ struct IntlDateEnUSLowering : RtPattern<dyn::IntlDateEnUSOp> {
   }
 };
 
+struct IntlDateMethodEnUSLowering : RtPattern<dyn::IntlDateMethodEnUSOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDateMethodEnUSOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto format = rt.declare(rw, "tsllvm_icu_date_method_en_us", rt.ptr(),
+                             {rw.getF64Type(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
+    Value mode = rt.constI32(rw, op.getLoc(), op.getMode());
+    rw.replaceOp(op,
+                 rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_method_en_us",
+                         rt.i64(), {provider, adaptor.getReceiver(), mode}));
+    return success();
+  }
+};
+
 struct IntlPluralEnUSLowering : RtPattern<dyn::IntlPluralEnUSOp> {
   using RtPattern::RtPattern;
 

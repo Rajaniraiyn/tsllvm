@@ -200,6 +200,16 @@ default because this expression cannot observe other available locales.
 profile. The number data includes canonicalization resources, so a
 program calling both direct entries links one common-data object.
 
+The Number and Collator adapters also serve explicit en-US locale methods
+on primitive literals. This path requires a linked source graph in which
+the respective prototype cannot be obtained or replaced. The proof treats
+reflection, computed keys that could name a prototype path, constructor
+and prototype references, and external native links as observable. Code
+that reaches those paths requires the ordinary materialized intrinsic.
+The same proof permits immediate locale calls on a fresh ordinary Date.
+Read its internal time directly, preserve invalid-Date behavior, and use
+distinct date, time, and combined ICU skeletons in the host zone.
+
 ## Direct default DateTimeFormat and Collator expressions
 
 The fresh-service lookup proof also covers immediate default en-US
