@@ -36,6 +36,79 @@
 BUILTIN_MODULE(console, realm_console, BareAndPrefixed, Original)
 #endif
 
+// Dispatcher-backed globals and their native members. These records install
+// only when the program uses the dispatcher (or lazily for internal promises).
+#ifdef ASYNC_CONSTRUCTOR
+ASYNC_CONSTRUCTOR(Promise, 1, promise_call, promise_construct, init_promise, promise_constructor)
+ASYNC_CONSTRUCTOR(AggregateError, 2, aggregate_error_call, aggregate_error_call, init_aggregate_error, aggregate_error_constructor)
+#endif
+#ifdef ASYNC_FUNCTION
+ASYNC_FUNCTION(queueMicrotask, 1, queue_microtask)
+ASYNC_FUNCTION(setTimeout, 2, set_timeout)
+ASYNC_FUNCTION(setInterval, 2, set_interval)
+ASYNC_FUNCTION(setImmediate, 1, set_immediate)
+ASYNC_FUNCTION(clearTimeout, 1, clear_timeout)
+ASYNC_FUNCTION(clearInterval, 1, clear_timeout)
+ASYNC_FUNCTION(clearImmediate, 1, clear_immediate)
+#endif
+#ifdef ASYNC_VALUE
+ASYNC_VALUE(process, host_process)
+#endif
+
+#ifdef PROMISE_METHOD
+PROMISE_METHOD(promise_prototype, then, 2, promise_then)
+PROMISE_METHOD(promise_prototype, catch, 1, promise_catch)
+PROMISE_METHOD(promise_prototype, finally, 1, promise_finally)
+PROMISE_METHOD(promise_constructor, resolve, 1, promise_static_resolve)
+PROMISE_METHOD(promise_constructor, reject, 1, promise_static_reject)
+PROMISE_METHOD(promise_constructor, all, 1, promise_all)
+PROMISE_METHOD(promise_constructor, allSettled, 1, promise_all_settled)
+PROMISE_METHOD(promise_constructor, any, 1, promise_any)
+PROMISE_METHOD(promise_constructor, race, 1, promise_race)
+PROMISE_METHOD(promise_constructor, withResolvers, 0, promise_with_resolvers)
+#endif
+#ifdef PROMISE_SYMBOL_GETTER
+PROMISE_SYMBOL_GETTER(promise_constructor, species, promise_species)
+#endif
+
+#ifdef HOST_METHOD
+HOST_METHOD(timeout_prototype, ref, 0, timer_ref)
+HOST_METHOD(timeout_prototype, unref, 0, timer_unref)
+HOST_METHOD(timeout_prototype, hasRef, 0, timer_has_ref)
+HOST_METHOD(immediate_prototype, ref, 0, timer_ref)
+HOST_METHOD(immediate_prototype, unref, 0, timer_unref)
+HOST_METHOD(immediate_prototype, hasRef, 0, timer_has_ref)
+HOST_METHOD(timeout_prototype, refresh, 0, timer_refresh)
+HOST_METHOD(timeout_prototype, close, 0, timer_close)
+HOST_METHOD(host_process, nextTick, 1, process_next_tick)
+HOST_METHOD(host_process, on, 2, process_on)
+#endif
+#ifdef HOST_ALIAS
+HOST_ALIAS(host_process, addListener, on)
+#endif
+#ifdef HOST_METHOD
+HOST_METHOD(host_process, once, 2, process_once)
+HOST_METHOD(host_process, prependListener, 2, process_prepend)
+HOST_METHOD(host_process, prependOnceListener, 2, process_prepend_once)
+HOST_METHOD(host_process, removeListener, 2, process_off)
+#endif
+#ifdef HOST_ALIAS
+HOST_ALIAS(host_process, off, removeListener)
+#endif
+#ifdef HOST_METHOD
+HOST_METHOD(host_process, removeAllListeners, 1, process_remove_all)
+HOST_METHOD(host_process, emit, 1, process_emit)
+HOST_METHOD(host_process, exit, 1, process_exit)
+#endif
+#ifdef HOST_SYMBOL_METHOD
+HOST_SYMBOL_METHOD(timeout_prototype, dispose, 0, timer_dispose)
+HOST_SYMBOL_METHOD(immediate_prototype, dispose, 0, timer_dispose)
+HOST_SYMBOL_METHOD(timeout_prototype, toPrimitive, 0, timer_primitive)
+#endif
+#ifdef HOST_ACCESSOR
+HOST_ACCESSOR(host_process, exitCode, process_get_exit_code, process_set_exit_code)
+#endif
+
 // Native entry, materialization and compiler specialization share this order.
 // CONSOLE(name, formatter, inspected_args, effects, specialization)
 CONSOLE(log, LOG, All, WriteStream, PrimitiveLine)

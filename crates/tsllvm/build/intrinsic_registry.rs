@@ -8,6 +8,7 @@ pub(super) fn generate(source: &str) -> String {
     let mut internal = String::new();
     let mut array = String::new();
     let mut modules = String::new();
+    let mut async_globals = Vec::new();
     let mut id = 0;
     let mut array_id = 0;
 
@@ -80,6 +81,17 @@ pub(super) fn generate(source: &str) -> String {
                 writeln!(modules, "    {name:?} | {canonical:?} => Some(&Builtin {{ name: {canonical:?}, object: BuiltinObject::RealmConsole, exports: CONSOLE_EXPORTS }}),").unwrap();
                 continue;
             }
+            ("ASYNC_CONSTRUCTOR", [name, _, _, _, _, _])
+            | ("ASYNC_FUNCTION", [name, _, _])
+            | ("ASYNC_VALUE", [name, _]) => {
+                async_globals.push(format!("{name:?}"));
+                continue;
+            }
+            (
+                "PROMISE_METHOD" | "HOST_METHOD" | "HOST_SYMBOL_METHOD" | "HOST_ACCESSOR",
+                [_, _, _, _],
+            )
+            | ("PROMISE_SYMBOL_GETTER" | "HOST_ALIAS", [_, _, _]) => continue,
             (
                 "METHOD" | "ALIAS" | "GETTER" | "SYMBOL_GETTER" | "SYMBOL_METHOD" | "WELL_KNOWN"
                 | "MATH_CONSTANT",
@@ -96,6 +108,7 @@ pub(super) fn generate(source: &str) -> String {
         .map(|name| format!("{name:?}"))
         .collect::<Vec<_>>()
         .join(" | ");
+    let async_globals = async_globals.join(" | ");
     format!(
         r#"
 const CONSOLE_EXPORTS: &[(&str, Intrinsic)] = &[
@@ -118,6 +131,10 @@ pub(crate) fn global_member(owner: &str, name: &str) -> Option<Member> {{
 
 pub(crate) fn realm_namespace(name: &str) -> bool {{
     matches!(name, {globals})
+}}
+
+pub(crate) fn async_global(name: &str) -> bool {{
+    matches!(name, {async_globals})
 }}
 
 pub(crate) fn internal_intrinsic(name: &str) -> usize {{

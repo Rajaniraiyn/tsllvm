@@ -30,6 +30,7 @@ typedef struct {
 static tsv promise_constructor, promise_prototype;
 static tswatchpoint promise_then_cell, promise_constructor_cell;
 static void init_promise(void);
+static void init_aggregate_error(void);
 static void note_rejection(tspromise *, bool handled);
 
 static tsv boxed_object(const void *pointer) {
@@ -451,39 +452,6 @@ PROMISE_NATIVE(promise_finally) {
 
 PROMISE_NATIVE(promise_species) { return receiver; }
 
-static void define_promise_static_methods(void);
-
-static void init_promise(void) {
-  if (promise_constructor)
-    return;
-  init_intrinsics();
-  promise_constructor = native(promise_call, "Promise", 1);
-  init_function(promise_constructor);
-  as_function(promise_constructor)->construct = promise_construct;
-  promise_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
-  define(as_object(promise_constructor), key_prototype(), promise_prototype, 0);
-  define(as_object(promise_prototype), key_constructor(), promise_constructor,
-         WRITABLE | CONFIGURABLE);
-  watch_property(as_object(promise_prototype), key_constructor(),
-                 &promise_constructor_cell);
-  define(as_object(promise_prototype), well_known_toStringTag(),
-         from_str(ascii("Promise")), CONFIGURABLE);
-  define(as_object(promise_prototype), ascii("then"),
-         native(promise_then, "then", 2), WRITABLE | CONFIGURABLE);
-  watch_property(as_object(promise_prototype), ascii("then"),
-                 &promise_then_cell);
-  define(as_object(promise_prototype), ascii("catch"),
-         native(promise_catch, "catch", 1), WRITABLE | CONFIGURABLE);
-  define(as_object(promise_prototype), ascii("finally"),
-         native(promise_finally, "finally", 1), WRITABLE | CONFIGURABLE);
-  tsaccessor *species = heap_alloc(sizeof *species);
-  *species = (tsaccessor){native(promise_species, "get [Symbol.species]", 0),
-                          TSV_UNDEFINED};
-  define(as_object(promise_constructor), well_known_species(),
-         (uintptr_t)species, ACCESSOR | CONFIGURABLE);
-  define_promise_static_methods();
-}
-
 tsv tsllvm_rt_await_pristine(void) {
   init_promise();
   return from_bool(promise_constructor_cell.valid && promise_then_cell.valid);
@@ -534,3 +502,57 @@ static void subscribe_await(tsv value, tsdelivery deliver, void *target) {
 }
 
 #include "tsllvm_promise_combinators.c"
+
+#define ASYNC_CONSTRUCTOR(name, arity, call, construct, init, holder)          \
+  static tsv make_##name(tsv prototype) {                                      \
+    return builtin_constructor(call, construct, #name, arity, prototype);      \
+  }
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#include "tsllvm_intrinsics.def"
+#undef ASYNC_CONSTRUCTOR
+
+static void init_promise(void) {
+  if (promise_constructor)
+    return;
+  init_intrinsics();
+  promise_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  promise_constructor = make_Promise(promise_prototype);
+  define(as_object(promise_prototype), well_known_toStringTag(),
+         from_str(ascii("Promise")), CONFIGURABLE);
+#define PROMISE_METHOD(owner, name, arity, entry)                              \
+  define(as_object(owner), ascii(#name), native(entry, #name, arity),          \
+         WRITABLE | CONFIGURABLE);
+#define PROMISE_SYMBOL_GETTER(owner, name, entry)                              \
+  builtin_getter(owner, well_known_##name(), entry, "get [Symbol." #name "]");
+#include "tsllvm_intrinsics.def"
+#undef PROMISE_SYMBOL_GETTER
+#undef PROMISE_METHOD
+  watch_property(as_object(promise_prototype), key_constructor(),
+                 &promise_constructor_cell);
+  watch_property(as_object(promise_prototype), ascii("then"),
+                 &promise_then_cell);
+}
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
+
+static void init_aggregate_error(void) {
+  if (aggregate_error_constructor)
+    return;
+  tsv error = tsllvm_rt_error_constructor(ERROR);
+  aggregate_error_prototype =
+      object_new(error_prototypes[ERROR], TSV_HEAP_OBJECT);
+  aggregate_error_constructor = make_AggregateError(aggregate_error_prototype);
+  as_object(aggregate_error_constructor)->properties.prototype = error;
+  define(as_object(aggregate_error_prototype), key_name(),
+         as_function(aggregate_error_constructor)->name,
+         WRITABLE | CONFIGURABLE);
+  define(as_object(aggregate_error_prototype), key_message(),
+         from_str(empty_string()), WRITABLE | CONFIGURABLE);
+}

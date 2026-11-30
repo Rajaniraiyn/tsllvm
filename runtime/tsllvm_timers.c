@@ -420,35 +420,3 @@ static void timer_loop(void) {
     run_timers(monotonic_ms());
   }
 }
-
-static void define_host_method(tsv object, const char *name, tscode entry,
-                               unsigned arity);
-
-static void define_host_global(tsv object, const char *name, tscode entry,
-                               unsigned arity);
-
-static void install_timers(tsv global) {
-  timeout_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
-  immediate_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
-  const tsv prototypes[] = {timeout_prototype, immediate_prototype};
-  for (size_t i = 0; i < sizeof prototypes / sizeof *prototypes; ++i) {
-    tsv prototype = prototypes[i];
-    define_host_method(prototype, "ref", timer_ref, 0);
-    define_host_method(prototype, "unref", timer_unref, 0);
-    define_host_method(prototype, "hasRef", timer_has_ref, 0);
-    define(as_object(prototype), well_known_dispose(),
-           native(timer_dispose, "[Symbol.dispose]", 0),
-           WRITABLE | CONFIGURABLE);
-  }
-  define_host_method(timeout_prototype, "refresh", timer_refresh, 0);
-  define_host_method(timeout_prototype, "close", timer_close, 0);
-  define(as_object(timeout_prototype), well_known_toPrimitive(),
-         native(timer_primitive, "[Symbol.toPrimitive]", 0),
-         WRITABLE | CONFIGURABLE);
-  define_host_global(global, "setTimeout", set_timeout, 2);
-  define_host_global(global, "setInterval", set_interval, 2);
-  define_host_global(global, "setImmediate", set_immediate, 1);
-  define_host_global(global, "clearTimeout", clear_timeout, 1);
-  define_host_global(global, "clearInterval", clear_timeout, 1);
-  define_host_global(global, "clearImmediate", clear_immediate, 1);
-}

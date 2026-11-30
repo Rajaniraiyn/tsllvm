@@ -5,8 +5,8 @@ use oxc_syntax::scope::ScopeFlags;
 use super::*;
 
 use crate::intrinsic_registry::{
-    Constructor, ConstructorInput, Intrinsic, Member, console_method, global_constructor,
-    global_member, realm_namespace,
+    Constructor, ConstructorInput, Intrinsic, Member, async_global, console_method,
+    global_constructor, global_member, realm_namespace,
 };
 
 pub(super) fn realm_binding(name: &str) -> bool {
@@ -15,7 +15,7 @@ pub(super) fn realm_binding(name: &str) -> bool {
         "globalThis" | "global" | "parseInt" | "parseFloat" | "Array" | "EvalError"
     ) || realm_namespace(name)
         || global_constructor(name).is_some()
-        || async_functions::async_global(name)
+        || async_global(name)
 }
 
 fn member_path<'a, 'b>(

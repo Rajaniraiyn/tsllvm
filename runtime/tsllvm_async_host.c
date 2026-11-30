@@ -462,54 +462,7 @@ static void checkpoint(bool batch) {
 
 #include "tsllvm_timers.c"
 
-static void define_host_method(tsv object, const char *name, tscode entry,
-                               unsigned arity) {
-  define(as_object(object), ascii(name), native(entry, name, arity),
-         WRITABLE | CONFIGURABLE);
-}
-
-static void define_host_global(tsv object, const char *name, tscode entry,
-                               unsigned arity) {
-  define(as_object(object), ascii(name), native(entry, name, arity),
-         DATA_PROPERTY);
-}
-
-void tsllvm_rt_async_install(void) {
-  tsv global = tsllvm_rt_realm_global();
-  init_promise();
-  init_aggregate_error();
-  define(as_object(global), ascii("Promise"), promise_constructor,
-         WRITABLE | CONFIGURABLE);
-  define(as_object(global), ascii("AggregateError"),
-         aggregate_error_constructor, WRITABLE | CONFIGURABLE);
-  define_host_global(global, "queueMicrotask", queue_microtask, 1);
-  install_timers(global);
-  host_process = tsllvm_rt_object_new();
-  define(as_object(global), ascii("process"), host_process,
-         WRITABLE | CONFIGURABLE);
-  define_host_method(host_process, "nextTick", process_next_tick, 1);
-  define_host_method(host_process, "on", process_on, 2);
-  tsv add = get_property(host_process, ascii("on"));
-  define(as_object(host_process), ascii("addListener"), add,
-         WRITABLE | CONFIGURABLE);
-  define_host_method(host_process, "once", process_once, 2);
-  define_host_method(host_process, "prependListener", process_prepend, 2);
-  define_host_method(host_process, "prependOnceListener", process_prepend_once,
-                     2);
-  define_host_method(host_process, "removeListener", process_off, 2);
-  tsv remove = get_property(host_process, ascii("removeListener"));
-  define(as_object(host_process), ascii("off"), remove,
-         WRITABLE | CONFIGURABLE);
-  define_host_method(host_process, "removeAllListeners", process_remove_all, 1);
-  define_host_method(host_process, "emit", process_emit, 1);
-  watch_property(as_object(host_process), ascii("emit"), &process_emit_cell);
-  define_host_method(host_process, "exit", process_exit, 1);
-  tsaccessor *exit_code = heap_alloc(sizeof *exit_code);
-  *exit_code = (tsaccessor){native(process_get_exit_code, "get exitCode", 0),
-                            native(process_set_exit_code, "set exitCode", 1)};
-  define(as_object(host_process), ascii("exitCode"), (uintptr_t)exit_code,
-         ACCESSOR | CONFIGURABLE | ENUMERABLE);
-}
+#include "tsllvm_async_registry.inc"
 
 void tsllvm_rt_async_drain(uint64_t module_entry) {
   if (module_entry)
