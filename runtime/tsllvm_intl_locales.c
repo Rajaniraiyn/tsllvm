@@ -20,7 +20,7 @@ static tsv invalid_locale_tag(tsstr *tag) {
     if (unpaired_locale_unit(tag, i))
       length += 2;
   if (length > MAX_STRING_LENGTH)
-    return string_range_error("Invalid string length");
+    return range_error("Invalid string length");
   tsstr *display = str_alloc((uint32_t)length);
   uint32_t out = 0;
   for (uint32_t i = 0; i < tag->len; ++i) {
