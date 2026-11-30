@@ -1,8 +1,8 @@
 #include "tsllvm_icu_collator.h"
 #include "tsllvm_icu_date.h"
+#include "tsllvm_icu_locale.h"
 #include "tsllvm_icu_number.h"
 #include "tsllvm_icu_provider.h"
-#include "tsllvm_intl_locale_tag.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,8 +130,13 @@ int main(int argc, char **argv) {
     u_strFromUTF8(tag, 256, &length, argv[i], -1, &status);
     if (U_FAILURE(status))
       return 1;
-    puts(tsllvm_intl_is_locale_tag(tag, (uint32_t)length) ? "valid"
-                                                          : "invalid");
+    char *canonical;
+    enum tsllvm_icu_locale_status result =
+        tsllvm_icu_locale_canonicalize(tag, (uint32_t)length, &canonical);
+    if (result == TSLLVM_ICU_LOCALE_ERROR)
+      return 1;
+    puts(result == TSLLVM_ICU_LOCALE_OK ? canonical : "invalid");
+    free(canonical);
   }
   return 0;
 }

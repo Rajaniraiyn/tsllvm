@@ -53,13 +53,13 @@ try {
   const tags = [
     "en", "fr-Latn-FR", "es-419", "de-de-t-en-us", "en-u-ca-ca", "az-u-kf-upper-ca-islamicc",
     "en-0-an", "en-1234", "en-x-a-u-ca", "en-t-m0-ungegn-m0-foo",
+    "sh-RS", "hy-SU", "mo-MD", "iw-IL", "ja-Latn-hepburn-heploc",
     "en-aaaaaa-AAAAAA", "en-u-12", "en-GB-oed", "i-klingon", "zh-cmn", "root",
     "en--US", "en-", "en-u", "en-x", "en-u-aa-u-ab", "en-𝒰𝒮", "en-t-en-US-US", "en-t-m0",
   ];
   for (const tag of bundle ? [] : tags) {
     try {
-      Intl.getCanonicalLocales(tag);
-      expected.push("valid");
+      expected.push(Intl.getCanonicalLocales(tag)[0]!);
     } catch (error) {
       assert(error instanceof RangeError);
       expected.push("invalid");
@@ -69,7 +69,7 @@ try {
   assert.deepEqual(execFileSync(executable, args), Buffer.from(expected.join("\n") + "\n"));
   console.log(bundle
     ? "Static ICU version and NumberFormat profile output match Node"
-    : "Static ICU version, tzdata, formatting and locale tag validation match Node");
+    : "Static ICU version, tzdata, formatting and locale canonicalization match Node");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
