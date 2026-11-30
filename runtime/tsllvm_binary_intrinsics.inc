@@ -64,6 +64,6 @@ static RT_COLD void finish_binary_prototypes(void) {
     define(as_object(binary_array_prototypes[i]), size, bytes, 0);
   }
   define(as_object(typed_array_proto), key_tostring(),
-         (uintptr_t)&array_intrinsics[ARRAY_INTR_toString].method,
+         (uintptr_t)&realm_array_intrinsics()[ARRAY_INTR_toString].method,
          WRITABLE | CONFIGURABLE | NATIVE_PROPERTY);
 }

@@ -21,7 +21,6 @@ enum {
 #define DATE_DAY_MS INT64_C(86400000)
 #define DATE_MAX_MS INT64_C(8640000000000000)
 
-static tsv builtin_DatePrototype;
 STATIC_STR(date_iso_key, "toISOString")
 STATIC_STR(date_invalid, "Invalid Date")
 
@@ -665,7 +664,7 @@ static tsv date_toJSON(tsv self, tsv receiver, const tsv *args, uint64_t n,
     type_error("toISOString is not a function");
     return TSV_EXCEPTION;
   }
-  return as_function(method)->code(method, object, NULL, 0, TSV_UNDEFINED);
+  return enter_callable(method, object, NULL, 0, TSV_UNDEFINED);
 }
 
 STATIC_STR(date_hint_default, "default")

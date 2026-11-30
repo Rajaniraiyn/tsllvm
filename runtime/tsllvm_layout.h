@@ -61,6 +61,7 @@ typedef struct {
   bool arguments;
   bool nonextensible;
   bool raw_json;
+  bool immutable_prototype;
 } tsproperties;
 
 typedef struct {

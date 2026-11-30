@@ -1,7 +1,6 @@
 // RegExp and String protocol entries share native property and call dispatch.
 #include "tsllvm_regexp_dynamic.c"
 
-static tsv builtin_RegExpStringIteratorPrototype;
 
 static tsv is_regexp_value(tsv value) {
   if (!is_object(value))
@@ -580,8 +579,7 @@ static bool rx_replacement(rx_string_builder *out, tsv replacer,
     arguments[count + 1] = from_d(position);
     arguments[count + 2] = from_str(input);
     arguments[count + 3] = groups;
-    tsv value = as_function(replacer)->code(
-        replacer, TSV_UNDEFINED, arguments,
+    tsv value = enter_callable(replacer, TSV_UNDEFINED, arguments,
         count + 3 + (groups != TSV_UNDEFINED), TSV_UNDEFINED);
     replacement = value != TSV_EXCEPTION ? to_string(value) : NULL;
     if (!replacement)
@@ -742,7 +740,7 @@ static tsv string_pattern(tsv self, tsv receiver, tsv value, tsstr *key,
   if (method == TSV_EXCEPTION)
     return method;
   if (method != TSV_UNDEFINED)
-    return as_function(method)->code(method, value, &receiver, 1,
+    return enter_callable(method, value, &receiver, 1,
                                      TSV_UNDEFINED);
 
   tsstr *text = to_string(receiver);
@@ -773,7 +771,7 @@ static tsv string_pattern(tsv self, tsv receiver, tsv value, tsstr *key,
     type_error("RegExp symbol method is not callable");
     return TSV_EXCEPTION;
   }
-  return as_function(method)->code(method, regexp, &argument, 1, TSV_UNDEFINED);
+  return enter_callable(method, regexp, &argument, 1, TSV_UNDEFINED);
 }
 
 #define STRING_PATTERN(name, symbol, all)                                      \
@@ -802,7 +800,7 @@ static tsv string_replace_impl(tsv self, tsv receiver, const tsv *args,
     return method;
   if (method != TSV_UNDEFINED) {
     tsv arguments[] = {receiver, replacer};
-    return as_function(method)->code(method, search, arguments, 2,
+    return enter_callable(method, search, arguments, 2,
                                      TSV_UNDEFINED);
   }
   tsstr *input = to_string(receiver);

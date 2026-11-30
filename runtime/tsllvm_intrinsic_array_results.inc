@@ -104,7 +104,7 @@ static tsv string_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
     return method;
   if (method != TSV_UNDEFINED) {
     tsv arguments[] = {receiver, limit};
-    return as_function(method)->code(method, separator, arguments, 2,
+    return enter_callable(method, separator, arguments, 2,
                                      TSV_UNDEFINED);
   }
 

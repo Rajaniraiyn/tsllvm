@@ -1,4 +1,3 @@
-static tsv realm_eval;
 tsv tsllvm_rt_realm_global(void);
 
 static tsv eval_call(tsv self, tsv receiver, const tsv *args, uint64_t count,

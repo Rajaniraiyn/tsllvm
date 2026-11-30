@@ -139,6 +139,7 @@ static tsv function_bind(tsv self, tsv receiver, const tsv *args, uint64_t n,
       bound_call, from_str(bound_name),
       from_str(ascii("function () { [native code] }")), 0, 0, prefix + 2);
   tsfunction *function = as_function(result);
+  function->realm = NULL;
   if (is_constructor(receiver))
     function->construct = bound_call;
   function->captures[0].value = receiver;

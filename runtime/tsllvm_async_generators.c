@@ -14,8 +14,6 @@ typedef struct {
   tsresume_frame frame;
 } tsasync_generator;
 
-static tsv async_generator_prototype, async_generator_function_prototype,
-    async_generator_function_constructor;
 static tsv make_async_generator_function_constructor(tsv prototype);
 
 static tsasync_generator *generator_from_frame(tsresume_frame *frame) {
@@ -71,7 +69,8 @@ static void run_async_generator(tsasync_generator *generator, unsigned kind,
       abort();
     generator->frame.state = FRAME_RUNNING;
     generator->executing = true;
-    tsv result = generator->resume(&generator->frame, state, kind, value);
+    tsv result = resume_in_realm(generator->resume, &generator->frame, state,
+                                 kind, value);
     if (generator->awaiting)
       return;
     if (generator->frame.state == FRAME_RUNNING) {
@@ -204,7 +203,8 @@ tsv tsllvm_rt_async_generator_create(tsv function, tsresume resume,
   *generator =
       (tsasync_generator){.object = {.header = {0, 0, TSV_HEAP_ASYNC_GENERATOR},
                                      .properties = {.prototype = prototype}},
-                          .resume = resume};
+                          .resume = resume,
+                          .frame.realm = current_realm()};
   return boxed_object(generator);
 }
 

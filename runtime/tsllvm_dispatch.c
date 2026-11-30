@@ -3,6 +3,7 @@
 typedef struct tsjob tsjob;
 struct tsjob {
   tsjob *next;
+  tsrealm *realm;
   void (*run)(tsjob *);
 };
 
@@ -14,6 +15,8 @@ static tsjobs microtasks, next_ticks;
 
 static void enqueue_job(tsjobs *queue, tsjob *job) {
   job->next = NULL;
+  if (!job->realm)
+    job->realm = active_realm;
   if (queue->last)
     queue->last->next = job;
   else
@@ -27,6 +30,9 @@ static void drain_jobs(tsjobs *queue) {
     queue->first = job->next;
     if (!queue->first)
       queue->last = NULL;
+    tsrealm *saved = active_realm;
+    active_realm = job->realm;
     job->run(job);
+    active_realm = saved;
   }
 }

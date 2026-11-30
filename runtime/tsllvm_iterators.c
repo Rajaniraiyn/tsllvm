@@ -41,10 +41,6 @@ static tsv materialize_collection_iterator_for_close(tsiterator_record *record);
 tsv tsllvm_rt_array_new(void);
 tsv tsllvm_rt_array_append(tsv array, tsv value);
 
-static tsv builtin_IteratorPrototype, array_iterator_prototype,
-    string_iterator_prototype;
-static tswatchpoint array_iterable, array_iterator_next, iterator_identity_cell;
-static tswatchpoint array_iterator_absent_return;
 static tsstr *well_known_iterator(void);
 static void init_iterator_intrinsics(void);
 
@@ -196,8 +192,7 @@ static tsv string_next(tsv self __attribute__((unused)), tsv receiver,
 
 static bool iterator_from_named_method(tsiterator_record *record, tsv source,
                                        tsv method, const char *bad_result) {
-  tsv iterator =
-      as_function(method)->code(method, source, NULL, 0, TSV_UNDEFINED);
+  tsv iterator = enter_callable(method, source, NULL, 0, TSV_UNDEFINED);
   if (iterator == TSV_EXCEPTION)
     return false;
   if (!is_object(iterator)) {
@@ -294,8 +289,7 @@ static tsv iterator_step(tsiterator_record *record, bool read_value) {
     return TSV_EXCEPTION;
   }
   tsv result =
-      as_function(record->next)
-          ->code(record->next, record->iterator, NULL, 0, TSV_UNDEFINED);
+      enter_callable(record->next, record->iterator, NULL, 0, TSV_UNDEFINED);
   if (result != TSV_EXCEPTION && !is_object(result)) {
     PROPERTY_ERROR(ascii("Iterator result "), diagnostic_value(result),
                    ascii(" is not an object"));
@@ -335,8 +329,7 @@ static tsv iterator_close(tsiterator_record *record) {
     array_callback_error(method);
     return TSV_EXCEPTION;
   }
-  tsv result = as_function(method)->code(method, record->iterator, NULL, 0,
-                                         TSV_UNDEFINED);
+  tsv result = enter_callable(method, record->iterator, NULL, 0, TSV_UNDEFINED);
   if (result == TSV_EXCEPTION)
     return result;
   if (!is_object(result)) {
@@ -495,8 +488,7 @@ static tsv array_from(tsv self __attribute__((unused)), tsv receiver,
       break;
     if (mapper != TSV_UNDEFINED) {
       tsv inputs[] = {value, from_d((double)index)};
-      value =
-          as_function(mapper)->code(mapper, this_arg, inputs, 2, TSV_UNDEFINED);
+      value = enter_callable(mapper, this_arg, inputs, 2, TSV_UNDEFINED);
     }
     if (value == TSV_EXCEPTION || !create_element(result, index, value))
       return iterable

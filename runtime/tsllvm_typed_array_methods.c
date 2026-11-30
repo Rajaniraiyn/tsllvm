@@ -389,9 +389,9 @@ static tsv typed_array_callback(tsv receiver, const tsv *args, uint64_t n,
       continue;
     }
     tsv parameters[] = {result, element, from_d((double)index), receiver};
-    tsv value = as_function(callback)->code(
-        callback, this_arg, reduce ? parameters : parameters + 1,
-        reduce ? 4 : 3, TSV_UNDEFINED);
+    tsv value =
+        enter_callable(callback, this_arg, reduce ? parameters : parameters + 1,
+                       reduce ? 4 : 3, TSV_UNDEFINED);
     if (value == TSV_EXCEPTION)
       return value;
     bool selected = truthy(value);
@@ -479,8 +479,7 @@ static bool typed_sort_left(uint64_t a, uint64_t b, tselement_type type,
   tsv x = binary_decode(type, a), y = binary_decode(type, b);
   if (compare != TSV_UNDEFINED) {
     tsv args[] = {x, y};
-    tsv result = as_function(compare)->code(compare, TSV_UNDEFINED, args, 2,
-                                            TSV_UNDEFINED);
+    tsv result = enter_callable(compare, TSV_UNDEFINED, args, 2, TSV_UNDEFINED);
     double order;
     if (!numeric_value(result, &order))
       return false;
@@ -644,8 +643,7 @@ BINARY_NATIVE(ta_from) {
       return value;
     if (mapper != TSV_UNDEFINED) {
       tsv parameters[] = {value, from_d((double)i)};
-      value = as_function(mapper)->code(mapper, this_arg, parameters, 2,
-                                        TSV_UNDEFINED);
+      value = enter_callable(mapper, this_arg, parameters, 2, TSV_UNDEFINED);
     }
     if (!typed_array_write((tsview *)as_object(result), (double)i, value))
       return TSV_EXCEPTION;

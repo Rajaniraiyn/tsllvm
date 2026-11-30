@@ -202,8 +202,7 @@ static tsv define_field(tsv receiver, tsv brand, tsstr *key, tsv initializer,
   tsv value = TSV_UNDEFINED;
   if (initializer != TSV_UNDEFINED) {
     tsv name = from_str(key);
-    value = as_function(initializer)
-                ->code(initializer, receiver, &name, 1, TSV_UNDEFINED);
+    value = enter_callable(initializer, receiver, &name, 1, TSV_UNDEFINED);
   }
   if (value == TSV_EXCEPTION)
     return value;
@@ -226,8 +225,7 @@ tsv tsllvm_rt_class_static(tsv brand, tsv key, tsv initializer, uint64_t mode) {
   if (initializer != TSV_UNDEFINED)
     tsllvm_rt_home_set(initializer, brand);
   if (mode == 2)
-    return as_function(initializer)
-        ->code(initializer, brand, NULL, 0, TSV_UNDEFINED);
+    return enter_callable(initializer, brand, NULL, 0, TSV_UNDEFINED);
   return define_field(brand, brand, as_str(key), initializer, mode == 1);
 }
 
@@ -290,7 +288,7 @@ tsv tsllvm_rt_private_get(tsv receiver, tsv brand, tsv key) {
   if (getter == TSV_UNDEFINED)
     return PROPERTY_ERROR(ascii("'"), as_str(key),
                           ascii("' was defined without a getter"));
-  return as_function(getter)->code(getter, receiver, NULL, 0, TSV_UNDEFINED);
+  return enter_callable(getter, receiver, NULL, 0, TSV_UNDEFINED);
 }
 
 tsv tsllvm_rt_private_set(tsv receiver, tsv brand, tsv key, tsv value) {
@@ -313,7 +311,7 @@ tsv tsllvm_rt_private_set(tsv receiver, tsv brand, tsv key, tsv value) {
     if (setter == TSV_UNDEFINED)
       return PROPERTY_ERROR(ascii("'"), as_str(key),
                             ascii("' was defined without a setter"));
-    if (as_function(setter)->code(setter, receiver, &value, 1, TSV_UNDEFINED) ==
+    if (enter_callable(setter, receiver, &value, 1, TSV_UNDEFINED) ==
         TSV_EXCEPTION)
       return TSV_EXCEPTION;
   }
@@ -399,8 +397,8 @@ static bool predict_class_layout(void) {
   return enabled > 0;
 }
 
-static tsv construct(tsv callee, tsv new_target, const tsv *args,
-                     uint64_t count) {
+static tsv construct_body(tsv callee, tsv new_target, const tsv *args,
+                          uint64_t count) {
   tsfunction *fn = as_function(callee);
   if (fn->construct)
     return fn->construct(callee, TSV_UNDEFINED, args, count, new_target);
@@ -419,8 +417,11 @@ static tsv construct(tsv callee, tsv new_target, const tsv *args,
   tsv proto = get_property(new_target, key_prototype());
   if (proto == TSV_EXCEPTION)
     return proto;
-  if (!is_object(proto))
-    proto = object_prototype;
+  if (!is_object(proto)) {
+    proto = REALM_PROTOTYPE(new_target, object_prototype);
+    if (proto == TSV_EXCEPTION)
+      return proto;
+  }
   tsv receiver = object_new(proto, TSV_HEAP_OBJECT);
   tsclass *allocation = as_function(new_target)->class;
   tsproperties *properties = &as_object(receiver)->properties;
@@ -447,6 +448,19 @@ static tsv construct(tsv callee, tsv new_target, const tsv *args,
   tsv result =
       body ? body(callee, receiver, args, count, new_target) : TSV_UNDEFINED;
   return result == TSV_EXCEPTION || is_object(result) ? result : receiver;
+}
+
+static tsv construct(tsv callee, tsv new_target, const tsv *args,
+                     uint64_t count) {
+  if (!RT_LINKED(TSLLVM_LINK_REALMS))
+    return construct_body(callee, new_target, args, count);
+  tsrealm *saved = active_realm;
+  tsrealm *realm = as_function(callee)->realm;
+  if (realm)
+    active_realm = realm;
+  tsv result = construct_body(callee, new_target, args, count);
+  active_realm = saved;
+  return result;
 }
 
 tsv tsllvm_rt_construct(tsv callee, const tsv *args, uint64_t count,

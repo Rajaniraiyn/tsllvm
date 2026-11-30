@@ -254,7 +254,6 @@ uint64_t tsllvm_rt_regexp_reference(rx_state *state, uint64_t capture,
   return 1;
 }
 
-static tsv builtin_RegExpPrototype;
 static bool inherits_regexp_prototype(tsv value) {
   for (tsv ancestor = as_object(value)->properties.prototype;
        is_object(ancestor);
@@ -594,8 +593,7 @@ static tsv rx_regexp_exec(tsv receiver, tsstr *input, rx_exec_result mode) {
         diagnostic_value(receiver));
   }
   tsv argument = from_str(input);
-  tsv result =
-      as_function(method)->code(method, receiver, &argument, 1, TSV_UNDEFINED);
+  tsv result = enter_callable(method, receiver, &argument, 1, TSV_UNDEFINED);
   if (result != TSV_EXCEPTION && result != TSV_NULL && !is_object(result))
     return PROPERTY_ERROR(ascii(
         "RegExp exec method returned something other than an Object or null"));

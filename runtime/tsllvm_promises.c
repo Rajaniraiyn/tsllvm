@@ -27,8 +27,6 @@ typedef struct {
   tsv promise, resolve, reject;
 } tscapability;
 
-static tsv promise_constructor, promise_prototype;
-static tswatchpoint promise_then_cell, promise_constructor_cell;
 static void init_promise(void);
 static void init_aggregate_error(void);
 static void note_rejection(tspromise *, bool handled);
@@ -65,8 +63,9 @@ static void enqueue_reaction(tsreaction *reaction, bool rejected, tsv value) {
 
 static void subscribe(tspromise *promise, tsdelivery deliver, void *target) {
   tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
-  *reaction = (tsreaction){
-      .job.run = run_reaction, .deliver = deliver, .target = target};
+  *reaction = (tsreaction){.job = {.run = run_reaction, .realm = active_realm},
+                           .deliver = deliver,
+                           .target = target};
   if (!promise) {
     abort();
   }
@@ -488,8 +487,9 @@ static void subscribe_await(tsv value, tsdelivery deliver, void *target) {
     return;
   }
   tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
-  *reaction = (tsreaction){
-      .job.run = run_reaction, .deliver = deliver, .target = target};
+  *reaction = (tsreaction){.job = {.run = run_reaction, .realm = active_realm},
+                           .deliver = deliver,
+                           .target = target};
   enqueue_reaction(reaction, false, value);
 }
 

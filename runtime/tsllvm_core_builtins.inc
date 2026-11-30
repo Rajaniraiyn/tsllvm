@@ -1,8 +1,5 @@
 // Included by the registry after the ordinary object operations.
 
-static tsv builtin_BooleanPrototype, builtin_NumberPrototype;
-static tsv builtin_StringPrototype, builtin_SymbolPrototype;
-static tsv builtin_BigIntPrototype;
 
 static tsv primitive_prototype(tsv value) {
   init_intrinsics();
@@ -66,8 +63,10 @@ static tsv object_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
     tsv prototype = get_property(new_target, key_prototype());
     if (prototype == TSV_EXCEPTION)
       return prototype;
-    return object_new(is_object(prototype) ? prototype : object_prototype,
-                      TSV_HEAP_OBJECT);
+    if (!is_object(prototype))
+      prototype = REALM_PROTOTYPE(new_target, object_prototype);
+    return prototype == TSV_EXCEPTION ? prototype
+                                      : object_new(prototype, TSV_HEAP_OBJECT);
   }
   tsv value = tsllvm_rt_arg(args, n, 0);
   return nullish(value) ? tsllvm_rt_object_new() : to_object(value);
@@ -105,14 +104,23 @@ static tsv string_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
 
 static tsv primitive_construct(tsv self, tsv receiver, const tsv *args,
                                uint64_t n, NATIVE_NEW_TARGET) {
-  tsv value = as_function(self)->code(self, receiver, args, n, TSV_UNDEFINED);
+  tsv value = enter_callable(self, receiver, args, n, TSV_UNDEFINED);
   if (value == TSV_EXCEPTION)
     return value;
   tsv prototype = get_property(new_target, key_prototype());
   if (prototype == TSV_EXCEPTION)
     return prototype;
-  return new_box(value,
-                 is_object(prototype) ? prototype : primitive_prototype(value));
+  if (!is_object(prototype)) {
+    tsrealm *realm = get_function_realm(new_target);
+    if (!realm)
+      return TSV_EXCEPTION;
+    tsrealm *saved = active_realm;
+    active_realm = realm;
+    init_intrinsics();
+    prototype = primitive_prototype(value);
+    active_realm = saved;
+  }
+  return new_box(value, prototype);
 }
 
 static tsv string_construct(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -237,29 +245,6 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 
 // Proxy has no prototype property of its own.
 static const tsv builtin_ProxyPrototype = 0;
-
-static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
-static tsv builtin_TypedArray, builtin_TypedArrayPrototype;
-static tsv builtin_ArrayBufferPrototype, builtin_SharedArrayBufferPrototype,
-    builtin_DataViewPrototype;
-static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
-    builtin_Uint8ClampedArrayPrototype, builtin_Int16ArrayPrototype,
-    builtin_Uint16ArrayPrototype, builtin_Int32ArrayPrototype,
-    builtin_Uint32ArrayPrototype, builtin_Float16ArrayPrototype,
-    builtin_Float32ArrayPrototype, builtin_Float64ArrayPrototype,
-    builtin_BigInt64ArrayPrototype, builtin_BigUint64ArrayPrototype;
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
-  static tsv builtin_##name;
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
-#include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef CONSOLE
-#undef CONSTRUCTOR
-#undef METHOD
 
 // clang-format off
 #include "tsllvm_regexp_protocol.inc"

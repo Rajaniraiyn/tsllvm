@@ -523,6 +523,7 @@ static tsv proxy_create(tsv target, tsv handler) {
                               0, 0, 2);
     tsfunction *fn = as_function(proxy);
     fn->object.header.kind = TSV_HEAP_CALLABLE_PROXY;
+    fn->realm = NULL;
     fn->construct = is_constructor(target) ? proxy_invoke : NULL;
   } else {
     tsproxy *object = heap_alloc(sizeof *object);

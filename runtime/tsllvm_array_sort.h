@@ -1,8 +1,7 @@
 static bool sort_compare(tsv left, tsv right, tsv compare, double *order) {
   if (compare != TSV_UNDEFINED) {
     tsv args[] = {left, right};
-    tsv value = as_function(compare)->code(compare, TSV_UNDEFINED, args, 2,
-                                           TSV_UNDEFINED);
+    tsv value = enter_callable(compare, TSV_UNDEFINED, args, 2, TSV_UNDEFINED);
     return numeric_value(value, order);
   }
   tsstr *a = to_string(left);

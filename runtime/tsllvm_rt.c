@@ -233,6 +233,9 @@ static void *heap_alloc(size_t size) {
 // Functions
 //===----------------------------------------------------------------------===//
 
+#include "tsllvm_binary.h"
+#include "tsllvm_realm_state.h"
+
 typedef struct {
   tsobject object;
   tscode code;
@@ -242,6 +245,7 @@ typedef struct {
   uint64_t arity;
   bool ordinary;
   tsv home;
+  tsrealm *realm;
   tsclass *class;
   uint64_t count;
   tscapture captures[];
@@ -275,6 +279,7 @@ tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
   fn->arity = arity;
   fn->ordinary = ordinary != 0;
   fn->home = TSV_UNDEFINED;
+  fn->realm = current_realm();
   fn->class = NULL;
   fn->count = count;
   tsv v = (uintptr_t)fn;
@@ -306,8 +311,23 @@ tscell *tsllvm_rt_capture_ref(tsv fn, uint64_t index) {
   return capture_slot(fn, index)->ref;
 }
 
+static tsv enter_callable(tsv fn, tsv receiver, const tsv *args, uint64_t count,
+                          tsv new_target) {
+  tsfunction *function = as_function(fn);
+  if (!RT_LINKED(TSLLVM_LINK_REALMS))
+    return function->code(fn, receiver, args, count, new_target);
+  tsrealm *saved = active_realm;
+  // Proxy and bound function wrappers perform their exotic checks in the
+  // caller's execution context before entering the actual target.
+  if (function->realm)
+    active_realm = function->realm;
+  tsv result = function->code(fn, receiver, args, count, new_target);
+  active_realm = saved;
+  return result;
+}
+
 static tsv call_js(tsv fn, tsv receiver, const tsv *args, uint64_t count) {
-  return as_function(fn)->code(fn, receiver, args, count, TSV_UNDEFINED);
+  return enter_callable(fn, receiver, args, count, TSV_UNDEFINED);
 }
 
 tsv tsllvm_rt_call(tsv callee, const tsv *args, uint64_t count) {
@@ -940,7 +960,6 @@ static double js_pow(double base, double exponent) {
   return js_pow_exact(base, exponent, &result) ? result : pow(base, exponent);
 }
 
-#include "tsllvm_binary.h"
 #include "tsllvm_proxy.h"
 // Object operations share the preceding exotic dispatch entry.
 #include "tsllvm_objects.h"
@@ -1234,9 +1253,9 @@ RT_NORETURN void tsllvm_rt_report_exception(void);
 #include "tsllvm_async_frames.c"
 #include "tsllvm_suspendable_constructors.c"
 #include "tsllvm_module_evaluation.c"
-#include "tsllvm_test262_host.c"
 #include "tsllvm_dynamic_import.c"
 #include "tsllvm_async_host.c"
+#include "tsllvm_test262_host.c"
 #include "tsllvm_ffi_memory.c"
 #include "tsllvm_ffi_calls.c"
 #include "tsllvm_builtin_modules.c"

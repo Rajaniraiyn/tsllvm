@@ -1,17 +1,4 @@
 // A property assumption can depend on the same key at several holders.
-typedef struct tswatchpoint tswatchpoint;
-
-struct tswatchlink {
-  tswatchlink *next;
-  tswatchpoint *point;
-};
-
-struct tswatchpoint {
-  tswatchlink first;
-  tsstr *key;
-  bool valid;
-};
-
 static void link_watchpoint(tsobject *holder, tswatchpoint *point,
                             tswatchlink *link) {
   *link = (tswatchlink){holder->properties.watchpoints, point};
