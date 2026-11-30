@@ -800,6 +800,10 @@ ARRAY_METHOD(Prototype, entries, 0, array_entries, ReadOrAllocate)
 ARRAY_METHOD(Static, isArray, 1, array_is_array, ReadOrCall)
 ARRAY_METHOD(Static, of, 0, array_of, ReadOrWriteOrCall)
 ARRAY_METHOD(Static, from, 1, array_from, ReadOrWriteOrCall)
+ARRAY_METHOD(Prototype, toReversed, 0, array_to_reversed, ReadOrWriteOrCall)
+ARRAY_METHOD(Prototype, toSorted, 1, array_to_sorted, ReadOrWriteOrCall)
+ARRAY_METHOD(Prototype, toSpliced, 2, array_to_spliced, ReadOrWriteOrCall)
+ARRAY_METHOD(Prototype, with, 2, array_with, ReadOrWriteOrCall)
 #endif
 
 #ifdef ARRAY_PROTOTYPE_ALIAS
