@@ -37,6 +37,8 @@
 // REQUIRE: dyn.global_ref @mod4.binding0
 //
 // RUN: %tsllvm build %e2e/modules/modules-namespace/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=NAMESPACE
+// NAMESPACE-LABEL: func.func @mod0.eval
+// NAMESPACE: dyn.global_ref @mod1.binding
 // NAMESPACE-LABEL: func.func @mod1.namespace.get
 // NAMESPACE: dyn.namespace.new
 // NAMESPACE: dyn.namespace.export {{.*}}, @mod1.namespace.export0
