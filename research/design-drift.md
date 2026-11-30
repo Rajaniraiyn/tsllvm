@@ -1,7 +1,9 @@
 # Design drift audit
 
 This audit compares main at `a6e5679` with the design files reintroduced in
-[#78](https://github.com/Rajaniraiyn/tsllvm/pull/78). The [synthesis](00-synthesis.md) records the design decisions behind this audit.
+[#78](https://github.com/Rajaniraiyn/tsllvm/pull/78). The [synthesis](00-synthesis.md#implementation-on-main) records current
+implementation contracts. The [measurement record](measurements.md) links
+the conformance and performance results.
 
 ## Where main follows the design
 
@@ -9,7 +11,7 @@ This audit compares main at `a6e5679` with the design files reintroduced in
 |---|---|---|
 | Built-ins and mutation | The manifest generates stable intrinsic IDs and compiler/runtime entries. Static calls use native entries. Materialized functions and objects retain identity, and property and prototype mutation invalidate the original-state assumptions they affect. Iterator-close dependencies now follow the prototype chain. [#47](https://github.com/Rajaniraiyn/tsllvm/pull/47), [#58](https://github.com/Rajaniraiyn/tsllvm/pull/58), [#60](https://github.com/Rajaniraiyn/tsllvm/pull/60), [#78](https://github.com/Rajaniraiyn/tsllvm/pull/78) | Extend registration to remaining built-in families and share effect and escape summaries across guard consumers. |
 | Slot and value facts | Locals promote to SSA, with native scalar or String-reference storage where proven. Capture copies and shared cells use binding proofs. Exact int32 loops have checked arithmetic and a compiled f64 path. [#46](https://github.com/Rajaniraiyn/tsllvm/pull/46), [#54](https://github.com/Rajaniraiyn/tsllvm/pull/54), [#59](https://github.com/Rajaniraiyn/tsllvm/pull/59), [#82](https://github.com/Rajaniraiyn/tsllvm/pull/82), [#91](https://github.com/Rajaniraiyn/tsllvm/pull/91), [#94](https://github.com/Rajaniraiyn/tsllvm/pull/94) | Extend facts across calls, module cells and suspension. General ownership inference, scalar replacement and scoped LLVM memory contracts remain design work. |
-| Layout and link view | Cells, captures and suspension frames have shared C/C++ layout contracts. Module namespaces read module-owned slots through native readers. Timer and process exports use live built-in cells. [#90](https://github.com/Rajaniraiyn/tsllvm/pull/90), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#95](https://github.com/Rajaniraiyn/tsllvm/pull/95) | Package-level cached summaries, general layout-based tracing, mapped arguments integration and dependency-backed prototype ICs remain separate work. Weak collections still retain their targets. |
+| Layout and link view | Cells, captures and suspension frames have shared C/C++ layout contracts. Mapped arguments alias parameter cells through property descriptors. Module namespaces read module-owned slots through native readers. Timer and process exports use live built-in cells. [#90](https://github.com/Rajaniraiyn/tsllvm/pull/90), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#95](https://github.com/Rajaniraiyn/tsllvm/pull/95) | Package-level cached summaries, general layout-based tracing and dependency-backed prototype ICs remain separate work. Weak collections still retain their targets. |
 | Execution | The splitter lowers typed suspension to custom native frames and resume entries. Promise reactions and microtasks share their FIFO. Ordinary async await now selects its own native park adapter, so it can link without async generator delivery. [#40](https://github.com/Rajaniraiyn/tsllvm/pull/40), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108) | General private-frame embedding, provider-backed I/O, workers, top-level await, and logical stack capture remain open. |
 | Dynamic source | AOT emits native code for supported static eval and dynamic constructors. Caller slots, strictness and sloppy declaration instantiation now span nested direct eval. Static indirect eval uses Script semantics. [#48](https://github.com/Rajaniraiyn/tsllvm/pull/48), [#69](https://github.com/Rajaniraiyn/tsllvm/pull/69), [#73](https://github.com/Rajaniraiyn/tsllvm/pull/73), [#77](https://github.com/Rajaniraiyn/tsllvm/pull/77), [#83](https://github.com/Rajaniraiyn/tsllvm/pull/83), [#84](https://github.com/Rajaniraiyn/tsllvm/pull/84), [#89](https://github.com/Rajaniraiyn/tsllvm/pull/89), [#93](https://github.com/Rajaniraiyn/tsllvm/pull/93), [#96](https://github.com/Rajaniraiyn/tsllvm/pull/96), [#99](https://github.com/Rajaniraiyn/tsllvm/pull/99) | Unbounded source needs a native runtime compiler with an environment and realm contract. Current runtime rejection on an unresolved intrinsic path is a coverage limit. |
 
@@ -49,6 +51,12 @@ This audit compares main at `a6e5679` with the design files reintroduced in
   pattern. Compile finite matcher alternatives through the existing RegExp
   lowering and diagnose unresolved native fallback paths at build time.
   Keep symbol-protocol overrides and coercion order. [#143](https://github.com/Rajaniraiyn/tsllvm/issues/143)
+- An opaque call to the original eval or Function-family constructor can
+  reach a runtime EvalError that represents a compiler limitation. Extend
+  the existing target and source proofs through finite uses and reject
+  unresolved dynamic-source calls at build time. Preserve actual host policy
+  errors and eval's non-string identity path.
+  [#146](https://github.com/Rajaniraiyn/tsllvm/issues/146)
 
 ## Open PR review
 
@@ -67,7 +75,10 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
 - Async disposal uses the existing Promise reaction dispatcher, while
   generator registration moves the existing resume methods under the shared
   manifest. Both touch async generator code and preserve its request queue
-  as the execution owner. [#112](https://github.com/Rajaniraiyn/tsllvm/pull/112),
+  as the execution owner. The disposal review recommends a scoped manifest
+  entry inside lazy async iterator initialization so disposal keeps the same
+  install mechanism and reachability boundary.
+  [#112 review](https://github.com/Rajaniraiyn/tsllvm/pull/112#issuecomment-7282217096),
   [#139](https://github.com/Rajaniraiyn/tsllvm/pull/139)
 - CI job selection governs what runs. Artifact caching governs how a
   selected job obtains a compiler. The full-run ratchet uses the tested
@@ -75,3 +86,18 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   [#115](https://github.com/Rajaniraiyn/tsllvm/pull/115),
   [#118](https://github.com/Rajaniraiyn/tsllvm/pull/118),
   [#128](https://github.com/Rajaniraiyn/tsllvm/pull/128)
+
+- The hot-path stack uses guarded dense elements, ordinary own data slots,
+  and checked argument loads. The GC stack reads the same object and
+  capture layout to identify managed edges. The storage contracts remain
+  compatible when fast paths keep exotic and accessor cases on their
+  semantic paths. The benchmark PR adds comparable same-run controls.
+  [#134](https://github.com/Rajaniraiyn/tsllvm/pull/134),
+  [#138](https://github.com/Rajaniraiyn/tsllvm/pull/138),
+  [#140](https://github.com/Rajaniraiyn/tsllvm/pull/140),
+  [#141](https://github.com/Rajaniraiyn/tsllvm/pull/141),
+  [#149](https://github.com/Rajaniraiyn/tsllvm/pull/149)
+- The FFI memory slice registers native exports through the built-in
+  module cells and uses existing binary backing storage. Typed calls,
+  callbacks, native-backed views and link modes remain separate slices.
+  [#150](https://github.com/Rajaniraiyn/tsllvm/pull/150)
