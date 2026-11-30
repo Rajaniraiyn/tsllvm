@@ -403,18 +403,24 @@ static void init_iterator_intrinsics(void) {
   if (array_iterator_prototype)
     return;
   init_intrinsics();
-  array_iterator_prototype =
-      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
-  string_iterator_prototype =
-      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
-  define(as_object(array_iterator_prototype), key_next(),
-         native(array_next, "next", 0), WRITABLE | CONFIGURABLE);
-  define(as_object(string_iterator_prototype), key_next(),
-         native(string_next, "next", 0), WRITABLE | CONFIGURABLE);
-  define(as_object(array_iterator_prototype), well_known_toStringTag(),
-         from_str(ascii("Array Iterator")), CONFIGURABLE);
-  define(as_object(string_iterator_prototype), well_known_toStringTag(),
-         from_str(ascii("String Iterator")), CONFIGURABLE);
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#define NATIVE_ITERATOR_PROTOTYPE(holder, tag, entry)                          \
+  holder = object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);             \
+  define(as_object(holder), key_next(), native(entry, "next", 0),              \
+         WRITABLE | CONFIGURABLE);                                             \
+  define(as_object(holder), well_known_toStringTag(), from_str(ascii(tag)),    \
+         CONFIGURABLE);
+#include "tsllvm_intrinsics.def"
+#undef NATIVE_ITERATOR_PROTOTYPE
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
   watch_property(as_object(array_iterator_prototype), key_next(),
                  &array_iterator_next);
 }

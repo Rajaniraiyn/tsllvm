@@ -416,6 +416,10 @@ SYMBOL_METHOD(RegExpPrototype, replace, 2, rx_replace, ReadWriteOrCall, WRITABLE
 SYMBOL_METHOD(RegExpPrototype, search, 1, rx_search, ReadWriteOrCall, WRITABLE | CONFIGURABLE)
 SYMBOL_METHOD(RegExpPrototype, split, 2, rx_split, ReadWriteOrCall, WRITABLE | CONFIGURABLE)
 SYMBOL_METHOD(IteratorPrototype, iterator, 0, iterator_identity, Pure, WRITABLE | CONFIGURABLE)
+#ifdef NATIVE_ITERATOR_PROTOTYPE
+NATIVE_ITERATOR_PROTOTYPE(array_iterator_prototype, "Array Iterator", array_next)
+NATIVE_ITERATOR_PROTOTYPE(string_iterator_prototype, "String Iterator", string_next)
+#endif
 METHOD(RegExpStringIteratorPrototype, next, 0, rx_iterator_next, ReadWriteOrCall)
 INTRINSIC_TAG(RegExpStringIteratorPrototype, "RegExp String Iterator")
 
@@ -711,4 +715,11 @@ ARRAY_METHOD(Prototype, entries, 0, array_entries, ReadOrAllocate)
 ARRAY_METHOD(Static, isArray, 1, array_is_array, Pure)
 ARRAY_METHOD(Static, of, 0, array_of, ReadOrWriteOrCall)
 ARRAY_METHOD(Static, from, 1, array_from, ReadOrWriteOrCall)
+#endif
+
+#ifdef ARRAY_PROTOTYPE_ALIAS
+ARRAY_PROTOTYPE_ALIAS(iterator, values, array_iterable)
+#endif
+#ifdef ARRAY_STATIC_GETTER
+ARRAY_STATIC_GETTER(species, iterator_identity)
 #endif
