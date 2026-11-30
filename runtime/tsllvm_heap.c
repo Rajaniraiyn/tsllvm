@@ -38,6 +38,8 @@ typedef enum {
   HEAP_REGEXP_ITERATOR,
   HEAP_PROXY,
   HEAP_SYMBOL_REGISTRY,
+  HEAP_GENERATOR,
+  HEAP_ASYNC_GENERATOR,
 } tsheap_layout;
 
 typedef struct tsheap_page {

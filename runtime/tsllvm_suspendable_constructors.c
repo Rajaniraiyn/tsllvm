@@ -50,13 +50,14 @@ static tsv empty_resume(tsresume_frame *frame, uint64_t state, uint64_t kind,
 
 SUSPENDABLE_CONSTRUCTOR(generator_function, GeneratorFunction, "function*",
                         init_generator_intrinsics,
-                        tsllvm_rt_frame_create(self, empty_resume, 0))
+                        tsllvm_rt_frame_create(self, empty_resume, 0, NULL))
 SUSPENDABLE_CONSTRUCTOR(async_function, AsyncFunction, "async function",
                         init_async_function,
                         tsllvm_rt_async_run(tsllvm_rt_async_frame(empty_resume,
-                                                                  0)))
+                                                                  0, NULL)))
 SUSPENDABLE_CONSTRUCTOR(async_generator_function, AsyncGeneratorFunction,
                         "async function*", init_async_generator,
-                        tsllvm_rt_async_generator_create(self, empty_resume, 0))
+                        tsllvm_rt_async_generator_create(self, empty_resume, 0,
+                                                         NULL))
 
 #undef SUSPENDABLE_CONSTRUCTOR

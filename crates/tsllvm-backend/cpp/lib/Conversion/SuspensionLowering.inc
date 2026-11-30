@@ -4,11 +4,15 @@ struct FrameCreateLowering : RtPattern<dyn::FrameCreateOp> {
   LogicalResult matchAndRewrite(dyn::FrameCreateOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
+    auto edges = frameEdges(rt, rw, op, op.getLayout());
+    if (failed(edges))
+      return failure();
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_frame_create", rt.i64(),
                              {adaptor.getFunction(), entry,
-                              rt.constI64(rw, loc, op.getLayout().size())}));
+                              rt.constI64(rw, loc, op.getLayout().size()),
+                              *edges}));
     return success();
   }
 };

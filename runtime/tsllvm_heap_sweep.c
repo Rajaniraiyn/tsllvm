@@ -63,6 +63,16 @@ static void heap_drop_slot(tsheap_slot slot) {
       free(buffer->bytes);
     break;
   }
+  case HEAP_ASYNC_GENERATOR: {
+    tsasync_request *request =
+        ((tsasync_generator *)heap_slot_base(slot))->first;
+    while (request) {
+      tsasync_request *next = request->next;
+      free(request);
+      request = next;
+    }
+    break;
+  }
   case HEAP_COLLECTION: {
     tscollection *collection = heap_slot_base(slot);
     if (collection->kind <= COLLECTION_WEAK_SET)

@@ -148,6 +148,7 @@ typedef enum { TSLLVM_FIELD_LAYOUT(TSLLVM_FIELD_ENUM) } tsfield;
 #undef TSLLVM_FIELD_ENUM
 
 typedef enum { TSLLVM_EDGE_NONE, TSLLVM_EDGE_RAW, TSLLVM_EDGE_BOXED } tsedge;
+enum { TSLLVM_FRAME_EDGE_END = 0xff };
 
 static inline bool tsfield_may_be_cyclic(tsfield field) {
   switch (field) {

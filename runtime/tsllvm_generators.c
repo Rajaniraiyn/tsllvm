@@ -7,6 +7,7 @@ typedef struct {
   tsrealm *realm;
   int64_t state;
   bool forwarded_result;
+  const uint8_t *edges;
 } tsresume_frame;
 
 typedef tsv (*tsresume)(tsresume_frame *, uint64_t, uint64_t, tsv);
@@ -116,16 +117,31 @@ tsv tsllvm_rt_generator_function(tsv value) {
   return value;
 }
 
-tsv tsllvm_rt_frame_create(tsv function, tsresume resume, uint64_t slots) {
+static size_t frame_slot_bytes(uint64_t slots, size_t owner_size) {
+  if (slots > (SIZE_MAX - owner_size) / sizeof(uint64_t))
+    fatal("too many continuation slots");
+  return slots * sizeof(uint64_t);
+}
+
+static void frame_init_slots(tsresume_frame *frame, const uint8_t *edges,
+                             size_t bytes) {
+  frame->edges = edges;
+  memset(frame + 1, 0, bytes);
+}
+
+tsv tsllvm_rt_frame_create(tsv function, tsresume resume, uint64_t slots,
+                           const uint8_t *edges) {
   tsv prototype = get_property(function, key_prototype());
   if (!is_object(prototype))
     prototype = generator_prototype;
+  size_t bytes = frame_slot_bytes(slots, sizeof(tsgenerator));
   tsgenerator *generator =
-      heap_alloc(sizeof *generator + slots * sizeof(uint64_t));
+      heap_alloc_layout(sizeof *generator + bytes, HEAP_GENERATOR);
   *generator = (tsgenerator){.object = {.header = {0, 0, TSV_HEAP_GENERATOR},
                                         .properties = {.prototype = prototype}},
                              .resume = resume,
                              .frame.realm = capture_realm()};
+  frame_init_slots(&generator->frame, edges, bytes);
   tsv result = (uintptr_t)generator;
 #if !TSV_USE_JSC
   result |= TSV_NANBOX_OBJECT;

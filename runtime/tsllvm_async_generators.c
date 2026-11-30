@@ -195,17 +195,19 @@ tsv tsllvm_rt_async_generator_function(tsv function) {
 }
 
 tsv tsllvm_rt_async_generator_create(tsv function, tsresume resume,
-                                     uint64_t slots) {
+                                     uint64_t slots, const uint8_t *edges) {
   tsv prototype = get_property(function, key_prototype());
   if (!is_object(prototype))
     prototype = async_generator_prototype;
+  size_t bytes = frame_slot_bytes(slots, sizeof(tsasync_generator));
   tsasync_generator *generator =
-      heap_alloc(sizeof *generator + slots * sizeof(uint64_t));
+      heap_alloc_layout(sizeof *generator + bytes, HEAP_ASYNC_GENERATOR);
   *generator =
       (tsasync_generator){.object = {.header = {0, 0, TSV_HEAP_ASYNC_GENERATOR},
                                      .properties = {.prototype = prototype}},
                           .resume = resume,
                           .frame.realm = capture_realm()};
+  frame_init_slots(&generator->frame, edges, bytes);
   return boxed_object(generator);
 }
 

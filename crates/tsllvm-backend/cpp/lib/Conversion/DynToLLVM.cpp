@@ -479,6 +479,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "StableOwnData.inc"
 
 #include "AsyncLowering.inc"
+#include "FrameLayoutLowering.inc"
 #include "IteratorLowering.inc"
 #include "DisposalLowering.inc"
 #include "ModuleEvaluationLowering.inc"

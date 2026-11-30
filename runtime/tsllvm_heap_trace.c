@@ -3,7 +3,7 @@
 #include "tsllvm_heap_trace.h"
 
 enum { HEAP_MARKED = 0x80 };
-_Static_assert((unsigned)HEAP_SYMBOL_REGISTRY < HEAP_MARKED,
+_Static_assert((unsigned)HEAP_ASYNC_GENERATOR < HEAP_MARKED,
                "heap layout must fit the side byte");
 
 typedef struct {
@@ -104,6 +104,19 @@ static void heap_mark_iterator_record(tsheap_marker *marker,
   heap_mark_boxed(marker, record->next);
   heap_mark_boxed(marker, record->array);
   heap_mark_boxed(marker, record->collection);
+}
+
+static void heap_mark_frame_slots(tsheap_marker *marker,
+                                  const tsresume_frame *frame) {
+  if (!frame->edges || frame->state == FRAME_COMPLETED)
+    return;
+  const uint64_t *slots = (const uint64_t *)(frame + 1);
+  for (size_t i = 0; frame->edges[i] != TSLLVM_FRAME_EDGE_END; ++i) {
+    if (frame->edges[i] == TSLLVM_EDGE_BOXED)
+      heap_mark_boxed(marker, slots[i]);
+    else if (frame->edges[i] == TSLLVM_EDGE_RAW)
+      heap_mark_address(marker, slots[i]);
+  }
 }
 
 static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
@@ -285,6 +298,23 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_raw(marker, entry->next);
     heap_mark_raw(marker, entry->name);
     heap_mark_boxed(marker, entry->symbol);
+    break;
+  }
+  case HEAP_GENERATOR: {
+    const tsgenerator *generator = base;
+    heap_mark_properties(marker, &generator->object);
+    heap_mark_frame_slots(marker, &generator->frame);
+    break;
+  }
+  case HEAP_ASYNC_GENERATOR: {
+    const tsasync_generator *generator = base;
+    heap_mark_properties(marker, &generator->object);
+    heap_mark_frame_slots(marker, &generator->frame);
+    for (const tsasync_request *request = generator->first; request;
+         request = request->next) {
+      heap_mark_raw(marker, request->promise);
+      heap_mark_boxed(marker, request->value);
+    }
     break;
   }
   }
