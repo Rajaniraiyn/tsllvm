@@ -302,7 +302,12 @@ receiver of an immediate `format` call and the binding is unexported.
 Resolve a dynamic locale once at the declaration and keep it in the existing
 slot or captured cell. Literal options use a static ICU skeleton. Each
 invocation reads the binding before its arguments, preserving the TDZ.
-An observed formatter requires the ordinary materialized-object path.
+An observed formatter uses a realm-local constructor and prototype.
+Branded private slots retain its configuration and the getter caches the
+bound format function. The inherited legacy constructor wrapper uses the
+shared isolate fallback symbol. Only the format getter and resolvedOptions
+unwrap it. Range and part methods check the actual receiver. Each call to
+resolvedOptions creates a fresh ordinary object in specification order.
 [Node NumberFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-number-format.cc) ·
 [Node locale matching](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/intl-objects.cc)
 

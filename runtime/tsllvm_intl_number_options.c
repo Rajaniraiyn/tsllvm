@@ -3,8 +3,28 @@ typedef char *(*intl_number_locale_config)(const char *const *, size_t,
                                            const char *, char **);
 typedef int32_t (*intl_currency_digits)(const uint16_t *);
 
+typedef struct {
+  int style, currency_display, accounting, unit_display;
+  int notation, compact_display, grouping, sign;
+  intl_digit_options digits;
+  uint16_t currency[4];
+  char unit[40];
+} intl_number_settings;
+
 static const char *const intl_number_styles[] = {"decimal", "percent",
                                                  "currency", "unit"};
+
+static const char *const intl_number_currency_displays[] = {
+    "symbol", "narrowSymbol", "code", "name"};
+static const char *const intl_number_currency_signs[] = {"standard",
+                                                         "accounting"};
+static const char *const intl_number_unit_displays[] = {"short", "narrow",
+                                                        "long"};
+static const char *const intl_number_notations[] = {"standard", "scientific",
+                                                    "engineering", "compact"};
+static const char *const intl_number_compact_displays[] = {"short", "long"};
+static const char *const intl_number_sign_displays[] = {
+    "auto", "always", "never", "exceptZero", "negative"};
 
 enum {
   INTL_NUMBER_DECIMAL,
@@ -129,33 +149,28 @@ static int intl_read_grouping(tsv options, const char *service, bool compact) {
 }
 
 static tsv intl_number_skeleton(tsv options, const char *service,
-                                intl_currency_digits currency_size) {
+                                intl_currency_digits currency_size,
+                                intl_number_settings *settings) {
   int style = intl_string_option(options, service, "style", intl_number_styles,
                                  4, INTL_NUMBER_DECIMAL);
   uint16_t currency[4] = {0};
   if (style < 0 || !intl_read_currency(options, style, currency))
     return TSV_EXCEPTION;
-  static const char *const currency_displays[] = {"symbol", "narrowSymbol",
-                                                  "code", "name"};
-  int currency_display = intl_string_option(options, service, "currencyDisplay",
-                                            currency_displays, 4, 0);
+  int currency_display = intl_string_option(
+      options, service, "currencyDisplay", intl_number_currency_displays, 4, 0);
   if (currency_display < 0)
     return TSV_EXCEPTION;
-  static const char *const currency_signs[] = {"standard", "accounting"};
   int accounting = intl_string_option(options, service, "currencySign",
-                                      currency_signs, 2, 0);
+                                      intl_number_currency_signs, 2, 0);
   char unit[40] = {0};
   if (accounting < 0 || !intl_read_unit(options, style, unit, sizeof unit))
     return TSV_EXCEPTION;
-  static const char *const unit_displays[] = {"short", "narrow", "long"};
-  int unit_display =
-      intl_string_option(options, service, "unitDisplay", unit_displays, 3, 0);
+  int unit_display = intl_string_option(options, service, "unitDisplay",
+                                        intl_number_unit_displays, 3, 0);
   if (unit_display < 0)
     return TSV_EXCEPTION;
-  static const char *const notations[] = {"standard", "scientific",
-                                          "engineering", "compact"};
-  int notation =
-      intl_string_option(options, service, "notation", notations, 4, 0);
+  int notation = intl_string_option(options, service, "notation",
+                                    intl_number_notations, 4, 0);
   if (notation < 0)
     return TSV_EXCEPTION;
   bool compact = notation == 3;
@@ -165,20 +180,31 @@ static tsv intl_number_skeleton(tsv options, const char *service,
   intl_digit_options digits = {0};
   if (!intl_read_digits(options, service, minimum, maximum, compact, &digits))
     return TSV_EXCEPTION;
-  static const char *const compact_displays[] = {"short", "long"};
   int compact_display = intl_string_option(options, service, "compactDisplay",
-                                           compact_displays, 2, 0);
+                                           intl_number_compact_displays, 2, 0);
   if (compact_display < 0)
     return TSV_EXCEPTION;
   int grouping = intl_read_grouping(options, service, compact);
   if (grouping < 0)
     return TSV_EXCEPTION;
-  static const char *const sign_displays[] = {"auto", "always", "never",
-                                              "exceptZero", "negative"};
-  int sign =
-      intl_string_option(options, service, "signDisplay", sign_displays, 5, 0);
+  int sign = intl_string_option(options, service, "signDisplay",
+                                intl_number_sign_displays, 5, 0);
   if (sign < 0)
     return TSV_EXCEPTION;
+
+  if (settings) {
+    *settings = (intl_number_settings){.style = style,
+                                       .currency_display = currency_display,
+                                       .accounting = accounting && sign != 2,
+                                       .unit_display = unit_display,
+                                       .notation = notation,
+                                       .compact_display = compact_display,
+                                       .grouping = grouping,
+                                       .sign = sign,
+                                       .digits = digits};
+    memcpy(settings->currency, currency, sizeof currency);
+    memcpy(settings->unit, unit, sizeof unit);
+  }
 
   const char *width = "";
   char measure[48] = {0};
@@ -223,12 +249,12 @@ static tsv intl_number_skeleton(tsv options, const char *service,
   return from_str(str_from_ascii(skeleton, (size_t)length));
 }
 
-tsv tsllvm_rt_intl_number_configure(intl_canonicalizer canonicalize,
-                                    intl_number_locale_config resolve,
-                                    intl_currency_digits currency_size,
-                                    const char *service, tsv locales,
-                                    tsv options, tsv *skeleton,
-                                    tsv *public_locale) {
+static tsv configure_intl_number(intl_canonicalizer canonicalize,
+                                 intl_number_locale_config resolve,
+                                 intl_currency_digits currency_size,
+                                 const char *service, tsv locales, tsv options,
+                                 tsv *skeleton, tsv *public_locale,
+                                 intl_number_settings *settings) {
   intl_locale_list list = {0};
   if (!gather_locales(canonicalize, locales, &list)) {
     free_locale_list(&list);
@@ -255,7 +281,7 @@ tsv tsllvm_rt_intl_number_configure(intl_canonicalizer canonicalize,
   free(system);
   if (!locale)
     return range_error("ICU error");
-  *skeleton = intl_number_skeleton(object, service, currency_size);
+  *skeleton = intl_number_skeleton(object, service, currency_size, settings);
   tsv result = *skeleton == TSV_EXCEPTION
                    ? TSV_EXCEPTION
                    : from_str(str_from_ascii(locale, strlen(locale)));
@@ -264,6 +290,16 @@ tsv tsllvm_rt_intl_number_configure(intl_canonicalizer canonicalize,
     *public_locale = from_str(str_from_ascii(public_tag, strlen(public_tag)));
   free(public_tag);
   return result;
+}
+
+tsv tsllvm_rt_intl_number_configure(intl_canonicalizer canonicalize,
+                                    intl_number_locale_config resolve,
+                                    intl_currency_digits currency_size,
+                                    const char *service, tsv locales,
+                                    tsv options, tsv *skeleton,
+                                    tsv *public_locale) {
+  return configure_intl_number(canonicalize, resolve, currency_size, service,
+                               locales, options, skeleton, public_locale, NULL);
 }
 
 tsv tsllvm_rt_intl_number_configured(intl_localized_number_format format,

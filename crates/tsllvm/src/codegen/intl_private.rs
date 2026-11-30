@@ -144,18 +144,8 @@ impl FnGen<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        if self.intl_lookup_observable() {
-            return unsupported(
-                constructor.span,
-                "Intl.NumberFormat with an observable Intl lookup",
-            );
-        }
-        if matches!(
-            mode,
-            NumberPlan::EnUs(Some(_)) | NumberPlan::Resolved(Some(_))
-        ) && self.intl_prototype_observable()
-        {
-            return unsupported(constructor.span, "Intl.NumberFormat constructor options");
+        if self.intl_lookup_observable() || self.intl_prototype_observable() {
+            return Ok(None);
         }
         let value = match mode {
             NumberPlan::EnUs(_) => self.undefined(),
@@ -173,6 +163,9 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         call: &CallExpression<'_>,
     ) -> Result<Option<String>> {
+        if self.intl_lookup_observable() || self.intl_prototype_observable() {
+            return Ok(None);
+        }
         let Expression::StaticMemberExpression(member) = unwrap(&call.callee) else {
             return Ok(None);
         };
