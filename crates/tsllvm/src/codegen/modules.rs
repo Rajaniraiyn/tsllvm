@@ -66,7 +66,6 @@ impl GraphEmitter {
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
-        self.flow.validate()?;
         let mut entry = String::new();
         entry.push_str("func.func @tsjs_main() {\n");
         if self.drives_dispatcher {
@@ -75,6 +74,7 @@ impl GraphEmitter {
         if self.test262_host {
             test262::emit_host_start(&mut entry, &self.flow);
         }
+        self.flow.validate()?;
         for &id in order {
             let _ = writeln!(entry, "    func.call @mod{id}.init() : () -> ()");
         }
