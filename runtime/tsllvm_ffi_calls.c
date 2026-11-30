@@ -155,7 +155,7 @@ FFI_METHOD(get_symbol) {
   free(bytes);
   if (tsllvm_rt_console_status() == TSV_EXCEPTION)
     return TSV_EXCEPTION;
-  tsv address = ffi_box_uint64((uintptr_t)pointer);
+  tsv address = big_from_u64((uintptr_t)pointer);
   define(symbols, as_str(name), address, DATA_PROPERTY);
   return address;
 }
@@ -305,7 +305,7 @@ void tsllvm_rt_ffi_open_bind(void *opaque, const char *name, tscode wrapper,
     state->result = TSV_EXCEPTION;
     return;
   }
-  tsv address = ffi_box_uint64((uintptr_t)pointer);
+  tsv address = big_from_u64((uintptr_t)pointer);
   tsv key = from_str(ascii(name));
   tsv function = tsllvm_rt_closure(
       wrapper, key, from_str(ascii("function () { [native code] }")), arity, 0,
@@ -487,7 +487,7 @@ tsv tsllvm_rt_ffi_box(uint64_t kind, uint64_t bits) {
     return big_from_i64((int64_t)bits);
   case 'L':
   case 'p':
-    return ffi_box_uint64(bits);
+    return big_from_u64(bits);
   case 'f': {
     uint32_t raw = bits;
     float number;

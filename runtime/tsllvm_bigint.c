@@ -4,7 +4,6 @@
 STATIC_STR(s_bigint, "bigint")
 
 #define BIGINT_MAX_BITS (UINT32_C(1) << 30)
-#define BIGINT_IMMEDIATE_MIN (-(INT64_C(1) << 47))
 #define BIGINT_IMMEDIATE_MAX ((INT64_C(1) << 47) - 1)
 #if TSV_USE_JSC
 #define BIGINT_IMMEDIATE_TAG TSV_JSC_SMALL_BIGINT
@@ -129,13 +128,21 @@ static tsv big_finish(uint32_t *digits, uint32_t count, bool negative) {
   return result;
 }
 
-static tsv big_from_i64(int64_t value) {
-  if (value >= BIGINT_IMMEDIATE_MIN && value <= BIGINT_IMMEDIATE_MAX)
-    return bigint_immediate(value);
-  uint64_t magnitude = value < 0 ? -(uint64_t)value : (uint64_t)value;
+static tsv big_from_word(uint64_t bits, bool negative) {
+  uint64_t magnitude = negative ? -bits : bits;
+  if (magnitude <= (uint64_t)BIGINT_IMMEDIATE_MAX + negative) {
+    int64_t small = (int64_t)magnitude;
+    return bigint_immediate(negative ? -small : small);
+  }
   uint32_t digits[] = {(uint32_t)magnitude, (uint32_t)(magnitude >> 32)};
-  return big_box(digits, 2, value < 0);
+  return big_box(digits, 2, negative);
 }
+
+static tsv big_from_i64(int64_t value) {
+  return big_from_word((uint64_t)value, value < 0);
+}
+
+static tsv big_from_u64(uint64_t value) { return big_from_word(value, false); }
 
 static int big_cmp_mag(bigview a, bigview b) {
   if (a.count != b.count)
@@ -154,6 +161,10 @@ static int big_cmp(bigview a, bigview b) {
 
 static uint32_t big_digit(bigview value, uint32_t index) {
   return index < value.count ? value.digits[index] : 0;
+}
+
+static uint64_t big_low_magnitude(bigview value) {
+  return big_digit(value, 0) | ((uint64_t)big_digit(value, 1) << 32);
 }
 
 static void big_add_mag(uint32_t *out, bigview a, bigview b, uint32_t count) {

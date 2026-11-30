@@ -15,7 +15,7 @@
   X('i', int32_t, sint32, from_d)                                              \
   X('I', uint32_t, uint32, from_d)                                             \
   X('l', int64_t, sint64, big_from_i64)                                        \
-  X('L', uint64_t, uint64, ffi_box_uint64)                                     \
+  X('L', uint64_t, uint64, big_from_u64)                                       \
   X('f', float, float, from_d)                                                 \
   X('d', double, double, from_d)
 
@@ -115,7 +115,7 @@ static tsv ffi_callback_argument(char kind, const void *value) {
     CALLBACK_SCALARS(BOX_TYPE)
 #undef BOX_TYPE
   case 'p':
-    return ffi_box_uint64((uintptr_t)*(void *const *)value);
+    return big_from_u64((uintptr_t)*(void *const *)value);
   default:
     fatal("invalid FFI callback argument type");
   }
@@ -335,7 +335,7 @@ FFI_METHOD(register_callback) {
 
   callback->next = library->callbacks;
   library->callbacks = callback;
-  return ffi_box_uint64((uintptr_t)callback->address);
+  return big_from_u64((uintptr_t)callback->address);
 }
 
 FFI_METHOD(unregister_callback) {

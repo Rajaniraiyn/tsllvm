@@ -232,28 +232,21 @@ static tsv binary_convert(tselement_type type, tsv value) {
   return tsllvm_rt_unary_plus(value);
 }
 
-static tsv binary_decode_bigint(uint64_t bits, bool signed_value) {
-  bool negative = signed_value && (bits >> 63);
-  uint64_t magnitude = negative ? -bits : bits;
-  uint32_t digits[] = {(uint32_t)magnitude, (uint32_t)(magnitude >> 32)};
-  return big_box(digits, 2, negative);
-}
-
 static uint64_t binary_encode_bigint(tsv value) {
   if (is_small_bigint(value))
     return (uint64_t)bigint_small(value);
   uint32_t scratch[2];
   bigview v = bigint_view(value, scratch);
-  uint64_t low = big_digit(v, 0) | ((uint64_t)big_digit(v, 1) << 32);
+  uint64_t low = big_low_magnitude(v);
   return v.negative ? -low : low;
 }
 
 static tsv binary_decode(tselement_type type, uint64_t bits) {
   switch (type) {
   case BIN_BIGINT64:
-    return binary_decode_bigint(bits, true);
+    return big_from_word(bits, (bits >> 63) != 0);
   case BIN_BIGUINT64:
-    return binary_decode_bigint(bits, false);
+    return big_from_u64(bits);
   case BIN_INT8:
     return from_d((int8_t)bits);
   case BIN_UINT8:
