@@ -12,6 +12,8 @@ static bool append_raw_piece(tsstr **result, tsv piece) {
 
 static tsv string_raw(tsv self, tsv receiver, const tsv *args, uint64_t count,
                       NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
   tsv template = to_object(tsllvm_rt_arg(args, count, 0));
   if (template == TSV_EXCEPTION)
     return template;
