@@ -55,7 +55,7 @@ struct Record {
     exports: HashMap<String, (Export, Span)>,
     stars: Vec<ModuleId>,
     dependencies: Vec<ModuleId>,
-    requires: HashMap<(u32, u32), ModuleId>,
+    requires: HashMap<(u32, u32), commonjs::Require>,
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
     wrapper: commonjs::Wrapper,
     observes_realm: bool,
@@ -660,7 +660,7 @@ impl Graph {
             else {
                 break;
             };
-            next = *target;
+            next = target.target;
         }
         names
     }
@@ -779,7 +779,23 @@ impl Graph {
             .record
             .requires
             .get(&(span.start, span.end))
-            .copied()
+            .filter(|request| !request.method)
+            .map(|request| request.target)
+    }
+
+    pub(crate) fn module_require_requests(
+        &self,
+        id: ModuleId,
+    ) -> impl Iterator<Item = (&str, ModuleId, Span)> {
+        let mut requests: Vec<_> = self.source(id).record.requires.iter().collect();
+        requests.sort_unstable_by_key(|(span, _)| **span);
+        requests.into_iter().filter_map(|(&(start, end), request)| {
+            request.method.then_some((
+                request.specifier.as_str(),
+                request.target,
+                Span::new(start, end),
+            ))
+        })
     }
 
     pub(crate) fn esm_require_value(
@@ -950,7 +966,13 @@ impl Graph {
             return false;
         }
         self.dependencies(from)
-            .chain(self.source(from).record.requires.values().copied())
+            .chain(
+                self.source(from)
+                    .record
+                    .requires
+                    .values()
+                    .map(|request| request.target),
+            )
             .any(|next| self.reaches(next, to, seen))
     }
 
@@ -960,8 +982,9 @@ impl Graph {
                 continue;
             };
             let mut requires: Vec<_> = source.record.requires.iter().collect();
-            requires.sort_unstable();
-            for (&(start, end), &target) in requires {
+            requires.sort_unstable_by_key(|(span, _)| **span);
+            for (&(start, end), request) in requires {
+                let target = request.target;
                 if !self.is_commonjs(target) && self.reaches(target, id, &mut HashSet::new()) {
                     return Err(self.error(
                         id,

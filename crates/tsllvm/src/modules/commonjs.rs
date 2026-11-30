@@ -11,6 +11,29 @@ use std::collections::BTreeSet;
 pub(crate) const WRAPPER_NAMES: &[&str] =
     &["require", "module", "exports", "__filename", "__dirname"];
 
+pub(super) struct Require {
+    pub specifier: String,
+    pub target: ModuleId,
+    pub method: bool,
+}
+
+pub(super) fn require_kind(callee: &Expression<'_>, scope: &Scoping) -> Option<bool> {
+    match callee.without_parentheses() {
+        Expression::Identifier(id) if id.name == "require" && unresolved(scope, id) => Some(false),
+        Expression::StaticMemberExpression(member) if member.property.name == "require" => {
+            is_wrapper_module(&member.object, scope).then_some(true)
+        }
+        Expression::ComputedMemberExpression(member) if matches!(member.expression.without_parentheses(), Expression::StringLiteral(name) if name.value == "require") => {
+            is_wrapper_module(&member.object, scope).then_some(true)
+        }
+        _ => None,
+    }
+}
+
+fn is_wrapper_module(expr: &Expression<'_>, scope: &Scoping) -> bool {
+    matches!(expr.without_parentheses(), Expression::Identifier(id) if id.name == "module" && unresolved(scope, id))
+}
+
 pub(super) fn wrapper_declaration(scoping: &Scoping) -> Option<SymbolId> {
     scoping.symbol_ids().find(|&sym| {
         scoping.symbol_scope_id(sym) == scoping.root_scope_id()

@@ -97,11 +97,6 @@ impl FnGen<'_, '_, '_> {
                 if matches!(m.object, Expression::Super(_)) {
                     return self.super_reference(m.span, None, name);
                 }
-                if let Some(reference) =
-                    self.commonjs_module_member(&m.object, m.property.name.as_str(), m.span)?
-                {
-                    return Ok(PropertyReference::ordinary(reference.0, reference.1));
-                }
                 self.check_intrinsic_member(m)?;
                 let receiver = self.expr(&m.object)?;
                 let key = self.string(name);
@@ -110,12 +105,6 @@ impl FnGen<'_, '_, '_> {
             MemberExpression::ComputedMemberExpression(m) if !m.optional => {
                 if matches!(m.object, Expression::Super(_)) {
                     return self.super_reference(m.span, Some(&m.expression), b"");
-                }
-                if let Expression::StringLiteral(key) = unwrap(&m.expression)
-                    && let Some(name) = key.value.as_str()
-                    && let Some(reference) = self.commonjs_module_member(&m.object, name, m.span)?
-                {
-                    return Ok(PropertyReference::ordinary(reference.0, reference.1));
                 }
                 let receiver = self.expr(&m.object)?;
                 let key = self.expr(&m.expression)?;

@@ -1,0 +1,11 @@
+const alias = module;
+const descriptor = Object.getOwnPropertyDescriptor(alias, "exports");
+console.log(alias === module, alias.exports === exports, typeof alias.require);
+console.log(descriptor.value === exports, descriptor.writable, descriptor.enumerable, descriptor.configurable);
+console.log(alias.id, alias.filename === __filename, alias.path === __dirname, alias.loaded);
+const peer = module.require("./peer.cjs");
+console.log(peer.exports === peer, peer.loaded, alias.require === peer.require);
+console.log(peer.id === peer.filename, Object.hasOwn(alias, "require"));
+module = {};
+module.exports = 42;
+console.log(module !== alias, module.exports, alias.exports === exports);
