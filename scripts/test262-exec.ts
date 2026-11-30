@@ -117,8 +117,7 @@ try {
       if (!harnessCache.has(name)) harnessCache.set(name, readFileSync(join(test262, "harness", name), "utf8"));
       return harnessCache.get(name)!;
     });
-    const expectedPass = baseline.has(id);
-    const optimize = expectedPass || (optimizedSample && inShard(`optimized:${id}`, ...optimizedSample));
+    const optimize = baseline.has(id) || (optimizedSample && inShard(`optimized:${id}`, ...optimizedSample));
     const opt = optimize ? "-O2" : `-O${opts.opt}`;
     const timing: VariantTiming | undefined = timePhases ? (variantTimings[id] = { opt }) : undefined;
     const key = createHash("sha256").update(context).update(opt).update(c.input).update("\0").update(program).digest("hex");
@@ -177,11 +176,7 @@ try {
       }
     }
     const start = timing && process.hrtime.bigint();
-    const outcome = await run([executable], {
-      ...runOptions,
-      cwd: work,
-      timeoutMs: expectedPass ? 10_000 : 5_000,
-    });
+    const outcome = await run([executable], { ...runOptions, cwd: work, timeoutMs: 5_000 });
     if (timing && start !== undefined) timing.runNs = elapsedNs(start);
     return { id, ...runtimeResult(outcome, meta), phase: "runtime", compileMs, opt };
   }

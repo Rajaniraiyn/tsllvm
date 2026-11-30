@@ -2048,7 +2048,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(result);
         }
         let Some(id) = intrinsic else {
-            return Ok(self.checked_value_call(callee, value, Some(&receiver), &args, c.span));
+            return Ok(self.checked_value_call(callee, value, Some(receiver), &args, c.span));
         };
         let label = self.callee_label(callee);
         let args_text = args.join(", ");
