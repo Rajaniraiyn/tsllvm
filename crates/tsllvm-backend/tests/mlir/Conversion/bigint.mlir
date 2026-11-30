@@ -14,7 +14,7 @@ func.func @operands(%object: !dyn.value) -> !dyn.value {
   %numeric = dyn.unary tonumeric %object
   // CHECK: %[[INC:.*]] = llvm.call @tsllvm_rt_unary_inc(%[[NUMERIC]])
   %inc = dyn.unary inc %numeric
-  // CHECK: llvm.call @tsllvm_rt_binary_shr(%[[SUM]], %[[INC]])
+  // CHECK: llvm.call @tsllvm_rt_binary_shr_wide(%[[SUM]], %[[INC]])
   %r = dyn.binary shr %sum, %inc
   return %r : !dyn.value
 }
