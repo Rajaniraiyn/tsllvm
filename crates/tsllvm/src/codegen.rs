@@ -26,6 +26,7 @@ mod direct_eval;
 mod dynamic_import;
 use classes::{ClassContext, Classes, PropertyReference};
 mod eval_script;
+mod eval_variables;
 mod exceptions;
 mod generator_fusion;
 mod generators;
@@ -47,6 +48,7 @@ mod type_hints;
 use crate::hints::Hints;
 use crate::modules::Linked;
 use closures::{Closures, FnInfo, FunctionNode};
+use eval_variables::Fallback;
 use exceptions::{Completion, ErrorFlow, Fact, Finally, Flow};
 pub(crate) use modules::GraphEmitter;
 use pattern_diagnostics::PatternOrigin;
@@ -129,6 +131,7 @@ struct Module<'a, 's> {
     has_dynamic_constructor: bool,
     has_eval: bool,
     direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
+    eval_variables: eval_variables::EvalVariables,
     eval_entry: Option<eval_script::EvalEntry>,
     dynamic_scope: Option<static_eval::DynamicScope>,
 }
@@ -412,7 +415,11 @@ impl Module<'_, '_> {
                 let slot = g.op("dyn.local".into());
                 g.locals.insert(sym, slot);
             } else if !lexical {
-                let u = g.undefined();
+                let u = if self.eval_variables.owned.contains(&sym) {
+                    g.hole()
+                } else {
+                    g.undefined()
+                };
                 g.open_cell(sym, &u);
             }
             // With duplicate parameter names the last one wins.
@@ -807,6 +814,27 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn read_ident(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
+        let plan = self.prepare_eval_reference(id);
+        self.read_ident_reference(id, &plan)
+    }
+
+    fn read_ident_reference(
+        &mut self,
+        id: &IdentifierReference<'_>,
+        plan: &eval_variables::ReferencePlan,
+    ) -> Result<String> {
+        plan.dispatch(
+            self,
+            |_, _, value| Ok(value.into()),
+            |g, fallback| match fallback {
+                Fallback::Realm => Ok(g.read_eval_global(id.name.as_str(), false)),
+                Fallback::Binding(symbol) => Ok(g.read_named_binding(symbol, id)),
+                Fallback::Original => g.read_ident_base(id),
+            },
+        )
+    }
+
+    fn read_ident_base(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
             && commonjs::PARAMS.contains(&id.name.as_str())
@@ -843,20 +871,56 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
             });
         };
+        Ok(self.read_named_binding(sym, id))
+    }
+
+    fn read_named_binding(&mut self, sym: SymbolId, id: &IdentifierReference<'_>) -> String {
         let v = self.load_binding(sym);
         if self.binding_may_have_tdz(sym) {
-            return Ok(self.check_init(
+            return self.check_init(
                 &v,
                 id.name.as_str(),
                 self.tdz_exception_is_observable(sym, id.span.start),
                 None,
-            ));
+            );
         }
-        Ok(v)
+        v
     }
 
     /// Store into an existing binding (assignment, not declaration).
     fn write_ident(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
+        let plan = self.prepare_eval_reference(id);
+        self.write_ident_reference(id, value, &plan)
+    }
+
+    fn write_ident_reference(
+        &mut self,
+        id: &IdentifierReference<'_>,
+        value: &str,
+        plan: &eval_variables::ReferencePlan,
+    ) -> Result<()> {
+        plan.dispatch(
+            self,
+            |g, symbol, _| {
+                g.store_binding(symbol, value);
+                Ok(value.into())
+            },
+            |g, fallback| {
+                match fallback {
+                    Fallback::Realm => g.assign_eval_global(id.name.as_str(), value),
+                    Fallback::Binding(symbol) => g.write_named_binding(symbol, id, value),
+                    Fallback::Original if plan.is_conditional() && g.symbol(id).is_none() => {
+                        g.assign_eval_global(id.name.as_str(), value);
+                    }
+                    Fallback::Original => g.write_ident_base(id, value)?,
+                }
+                Ok(value.into())
+            },
+        )?;
+        Ok(())
+    }
+
+    fn write_ident_base(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
             && commonjs::PARAMS.contains(&id.name.as_str())
@@ -902,6 +966,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             return Ok(());
         };
+        self.write_named_binding(sym, id, value);
+        Ok(())
+    }
+
+    fn write_named_binding(&mut self, sym: SymbolId, id: &IdentifierReference<'_>, value: &str) {
         if self.binding_may_have_tdz(sym) {
             let cur = self.load_binding(sym);
             self.check_init(
@@ -924,7 +993,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             _ => self.store_binding(sym, value),
         }
-        Ok(())
     }
 
     fn strict(&self) -> bool {
@@ -1580,10 +1648,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let SimpleAssignmentTarget::AssignmentTargetIdentifier(id) = &u.argument else {
                     return unsupported(u.span, "updating a property");
                 };
-                let old = self.read_ident(id)?;
+                let plan = self.prepare_eval_reference(id);
+                let old = self.read_ident_reference(id, &plan)?;
                 let old = self.unary("tonumeric", &old);
                 let new = self.numeric_update(u.operator, &old);
-                self.write_ident(id, &new)?;
+                self.write_ident_reference(id, &new, &plan)?;
                 Ok(if u.prefix { new } else { old })
             }
             Expression::AssignmentExpression(a) => self.assign(a),
@@ -1668,46 +1737,19 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if u.operator == UnaryOperator::Typeof
             && let Expression::Identifier(id) = unwrap(&u.argument)
         {
-            if self.symbol(id).is_none()
-                && self.m.is_commonjs()
-                && commonjs::PARAMS.contains(&id.name.as_str())
-            {
-                let value = self.wrapper_get(id.name.as_str());
-                return Ok(self.unary("typeof", &value));
-            }
-            if let Some(global) = self.script_global(id).cloned() {
-                let value = self.read_script_global(&global, id.name.as_str());
-                return Ok(self.unary("typeof", &value));
-            }
-            match self.symbol(id) {
-                Some(sym) if self.direct_declaration(sym).is_some() => {
-                    return Ok(self.string(b"function"));
-                }
-                Some(sym) if let Some(name) = self.eval_global_name(sym) => {
-                    let value = self.read_eval_global(&name, true);
-                    return Ok(self.unary("typeof", &value));
-                }
-                None if id.name == "arguments"
-                    && (self.arguments.is_some() || self.m.commonjs_goal) => {}
-                None if id.name.as_str() == "Array" && !self.observes_realm => {
-                    return Ok(self.string(b"function"));
-                }
-                None if intrinsics::realm_binding(id.name.as_str()) => {
-                    let value = self.realm_get(id.name.as_str(), true);
-                    return Ok(self.unary("typeof", &value));
-                }
-                None if is_host_global(id.name.as_str()) => {
-                    return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
-                }
-                None if self.resolves_realm_globals() && id.name != "arguments" => {
-                    let value = self.read_eval_global(id.name.as_str(), true);
-                    return Ok(self.unary("typeof", &value));
-                }
-                None if !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity") => {
-                    return Ok(self.string(b"undefined"));
-                }
-                _ => {}
-            }
+            let plan = self.prepare_eval_reference(id);
+            return plan.dispatch(
+                self,
+                |g, _, value| Ok(g.unary("typeof", value)),
+                |g, fallback| {
+                    let value = match fallback {
+                        Fallback::Realm => g.read_eval_global(id.name.as_str(), true),
+                        Fallback::Binding(symbol) => g.read_named_binding(symbol, id),
+                        Fallback::Original => return g.typeof_ident(id),
+                    };
+                    Ok(g.unary("typeof", &value))
+                },
+            );
         }
         let v = self.expr(&u.argument)?;
         Ok(match u.operator {
@@ -1721,6 +1763,52 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         })
     }
 
+    fn typeof_ident(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
+        if self.symbol(id).is_none()
+            && self.m.is_commonjs()
+            && commonjs::PARAMS.contains(&id.name.as_str())
+        {
+            let value = self.wrapper_get(id.name.as_str());
+            return Ok(self.unary("typeof", &value));
+        }
+        if let Some(global) = self.script_global(id).cloned() {
+            let value = self.read_script_global(&global, id.name.as_str());
+            return Ok(self.unary("typeof", &value));
+        }
+        match self.symbol(id) {
+            Some(sym) if self.direct_declaration(sym).is_some() => {
+                return Ok(self.string(b"function"));
+            }
+            Some(sym) if let Some(name) = self.eval_global_name(sym) => {
+                let value = self.read_eval_global(&name, true);
+                return Ok(self.unary("typeof", &value));
+            }
+            None if id.name == "arguments"
+                && (self.arguments.is_some() || self.m.commonjs_goal) => {}
+            None if id.name.as_str() == "Array" && !self.observes_realm => {
+                return Ok(self.string(b"function"));
+            }
+            None if intrinsics::realm_binding(id.name.as_str()) => {
+                let value = self.realm_get(id.name.as_str(), true);
+                return Ok(self.unary("typeof", &value));
+            }
+            None if is_host_global(id.name.as_str()) => {
+                return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
+            }
+            None if self.resolves_realm_globals() && id.name != "arguments" => {
+                let value = self.read_eval_global(id.name.as_str(), true);
+                return Ok(self.unary("typeof", &value));
+            }
+            None if !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity") => {
+                return Ok(self.string(b"undefined"));
+            }
+            _ => {}
+        }
+        let value = self.read_ident_base(id)?;
+        let value = self.hint_value(value, id.span);
+        Ok(self.unary("typeof", &value))
+    }
+
     fn assign(&mut self, a: &AssignmentExpression<'_>) -> Result<String> {
         if let Some(member) = a.left.as_member_expression() {
             return self.assign_property(member, a.operator, &a.right);
@@ -1730,10 +1818,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             self.assign_target(&a.left, &value, PatternOrigin::Expression(&a.right))?;
             return Ok(value);
         };
+        let plan = self.prepare_eval_reference(id);
         let kind = match a.operator {
             AssignmentOperator::Assign => {
                 let v = self.named_expr(&a.right, id.name.as_str())?;
-                self.write_ident(id, &v)?;
+                self.write_ident_reference(id, &v, &plan)?;
                 return Ok(v);
             }
             AssignmentOperator::LogicalAnd => Some(LogicalOperator::And),
@@ -1742,10 +1831,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             _ => None,
         };
         if let Some(op) = kind {
-            let cur = self.read_ident(id)?;
+            let cur = self.read_ident_reference(id, &plan)?;
             return self.short_circuit(op, &cur, |g| {
                 let v = g.named_expr(&a.right, id.name.as_str())?;
-                g.write_ident(id, &v)?;
+                g.write_ident_reference(id, &v, &plan)?;
                 Ok(v)
             });
         }
@@ -1764,10 +1853,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             AssignmentOperator::BitwiseAnd => "bitand",
             _ => unreachable!(),
         };
-        let cur = self.read_ident(id)?;
+        let cur = self.read_ident_reference(id, &plan)?;
         let rhs = self.expr(&a.right)?;
         let v = self.binary(kind, &cur, &rhs);
-        self.write_ident(id, &v)?;
+        self.write_ident_reference(id, &v, &plan)?;
         Ok(v)
     }
 
@@ -1790,6 +1879,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
 
         if let Expression::Identifier(id) = callee
+            && !self.has_eval_reference(id)
             && let Some(sym) = self.symbol(id)
             && let Some(target) = self.direct_declaration(sym)
         {

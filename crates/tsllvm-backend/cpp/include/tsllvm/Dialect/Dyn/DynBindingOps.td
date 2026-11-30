@@ -1,6 +1,13 @@
 #ifndef TSLLVM_DIALECT_DYN_DYNBINDINGOPS_TD
 #define TSLLVM_DIALECT_DYN_DYNBINDINGOPS_TD
 
+def Dyn_BindingPresentOp : Dyn_Op<"binding.present", [Pure]> {
+  let summary = "Test whether a conditional binding slot contains a value";
+  let arguments = (ins Dyn_ValueType:$value);
+  let results = (outs I1:$result);
+  let assemblyFormat = "$value attr-dict";
+}
+
 def Dyn_CopyDataPropertiesOp : Dyn_Op<"object.copy_data_properties"> {
   let summary = "Copy enumerable own properties, excluding the given property keys";
   let arguments = (ins Dyn_ValueType:$target, Dyn_ValueType:$source,

@@ -24,8 +24,12 @@ pub(super) struct EvalContext {
 
 pub(super) struct DirectSite {
     visible: BTreeMap<String, CallerBinding>,
-    variable_scope: ScopeId,
-    lexical_conflicts: BTreeSet<String>,
+    pub(super) variable_scope: ScopeId,
+    pub(super) lexical_conflicts: BTreeSet<String>,
+    pub(super) scope: ScopeId,
+    pub(super) owner: usize,
+    pub(super) possible_vars: BTreeMap<String, Vec<SymbolId>>,
+    function_scope: ScopeId,
     private_brands: BTreeMap<String, SymbolId>,
     pub(super) strict: bool,
     pub(super) context: EvalContext,
@@ -40,6 +44,7 @@ impl DirectSite {
         commonjs: bool,
     ) -> Self {
         let variable_scope = functions[owner].scope;
+        let caller = owner;
         while functions[owner].lexical_function() {
             owner = functions[owner].parent;
         }
@@ -83,6 +88,10 @@ impl DirectSite {
             visible,
             variable_scope,
             lexical_conflicts,
+            scope,
+            owner: caller,
+            possible_vars: BTreeMap::new(),
+            function_scope: function.scope,
             private_brands: BTreeMap::new(),
             strict: scoping.scope_flags(scope).is_strict_mode(),
             context,
@@ -97,6 +106,16 @@ impl DirectSite {
                 CallerBinding::Arguments => None,
             })
             .chain(self.private_brands.values().copied())
+    }
+
+    pub(super) fn owns_name(&self, scoping: &Scoping, name: &str) -> bool {
+        self.visible.get(name).is_some_and(|source| match *source {
+            CallerBinding::Symbol(symbol) => {
+                symbol.index() < scoping.symbols_len()
+                    && scoping.symbol_scope_id(symbol) == self.variable_scope
+            }
+            CallerBinding::Arguments => self.variable_scope == self.function_scope,
+        })
     }
 
     pub(super) fn remap(&mut self, name: &str, source: SymbolId, target: SymbolId) {
@@ -212,9 +231,99 @@ pub(super) struct DirectEntry {
     sources: Vec<CallerBinding>,
     derived: bool,
     pub(super) private_brands: HashMap<String, SymbolId>,
+    pub(super) conditional: HashMap<SymbolId, ConditionalBinding>,
+    pub(super) declarations: Vec<SymbolId>,
+}
+
+pub(super) struct ConditionalBinding {
+    pub(super) outer_slots: Vec<SymbolId>,
+    pub(super) fallback: Option<SymbolId>,
 }
 
 impl DirectEntry {
+    fn borrow(&mut self, symbol: SymbolId, source: CallerBinding) {
+        self.bindings.push(symbol);
+        self.sources.push(source);
+    }
+
+    fn synthetic_binding(
+        &mut self,
+        scoping: &mut Scoping,
+        name: &str,
+        flags: SymbolFlags,
+        source: CallerBinding,
+    ) -> SymbolId {
+        let symbol = scoping.create_symbol(
+            Span::default(),
+            name.into(),
+            flags,
+            scoping.root_scope_id(),
+            NodeId::ROOT,
+        );
+        self.borrow(symbol, source);
+        symbol
+    }
+
+    fn capture_flags(
+        g: &FnGen<'_, '_, '_>,
+        source: CallerBinding,
+        span: Span,
+    ) -> Result<SymbolFlags> {
+        let CallerBinding::Symbol(symbol) = source else {
+            return Ok(SymbolFlags::FunctionScopedVariable);
+        };
+        Ok(match g.m.bindings.get(&symbol) {
+            Some(
+                Binding::Local { lexical, konst, .. } | Binding::Global { lexical, konst, .. },
+            ) => {
+                if *konst {
+                    SymbolFlags::BlockScopedVariable | SymbolFlags::ConstVariable
+                } else if *lexical {
+                    SymbolFlags::BlockScopedVariable
+                } else {
+                    SymbolFlags::FunctionScopedVariable
+                }
+            }
+            Some(Binding::ClassName { .. }) => {
+                SymbolFlags::BlockScopedVariable | SymbolFlags::ConstVariable
+            }
+            Some(Binding::SelfName { .. }) => {
+                return unsupported(span, "a named function's self binding in direct eval");
+            }
+            None => return unsupported(span, "an imported binding in direct eval"),
+        })
+    }
+
+    fn borrow_conditional(
+        &mut self,
+        scoping: &mut Scoping,
+        symbol: SymbolId,
+        slots: &[SymbolId],
+        fallback: Option<(CallerBinding, SymbolFlags)>,
+    ) {
+        self.borrow(symbol, CallerBinding::Symbol(slots[0]));
+        let outer_slots = slots[1..]
+            .iter()
+            .map(|&outer| {
+                self.synthetic_binding(
+                    scoping,
+                    "",
+                    SymbolFlags::FunctionScopedVariable,
+                    CallerBinding::Symbol(outer),
+                )
+            })
+            .collect();
+        let fallback =
+            fallback.map(|(source, flags)| self.synthetic_binding(scoping, "", flags, source));
+        self.conditional.insert(
+            symbol,
+            ConditionalBinding {
+                outer_slots,
+                fallback,
+            },
+        );
+    }
+
     pub(super) fn signature(&self, info: &FnInfo<'_>, signature: &mut Vec<String>) {
         signature
             .extend((0..self.bindings.len()).map(|index| format!("%eval_slot{index}: !dyn.ref")));
@@ -284,6 +393,8 @@ impl DirectEntry {
             sources: vec![],
             derived: site.context.super_call,
             private_brands: HashMap::new(),
+            conditional: HashMap::new(),
+            declarations: Vec::new(),
         };
         let root = scoping.root_scope_id();
         for name in private_names.values() {
@@ -305,89 +416,86 @@ impl DirectEntry {
         }
         let strict = scoping.scope_flags(root).is_strict_mode();
         if !strict {
-            let mut vars: Vec<_> = scoping
-                .get_bindings(root)
-                .iter()
-                .filter_map(|(name, &symbol)| {
-                    let flags = scoping.symbol_flags(symbol);
-                    (flags.is_function_scoped_declaration() || flags.is_function())
-                        .then_some((name.as_str().to_owned(), symbol))
-                })
-                .collect();
-            vars.sort_unstable_by_key(|(_, symbol)| symbol.index());
-            for (name, symbol) in vars {
-                if site.lexical_conflicts.contains(&name) {
+            let vars = eval_variables::var_names(scoping);
+            for (name, _) in &vars {
+                if site.lexical_conflicts.contains(name) {
                     g.throw_error(
                         "SyntaxError",
                         &format!("Identifier '{name}' has already been declared"),
                     );
                     return Ok(None);
                 }
-                let Some(source) = site
+            }
+            for (name, symbol) in vars {
+                if site.owns_name(g.m.scoping, &name) {
+                    entry.bindings.push(symbol);
+                    entry.sources.push(site.visible[&name]);
+                    continue;
+                }
+                if realm_variables {
+                    continue;
+                }
+                let Some(slots) = site
+                    .possible_vars
+                    .get(&name)
+                    .filter(|slots| g.m.bindings[&slots[0]].owner() == Some(site.owner))
+                else {
+                    return unsupported(
+                        span,
+                        "direct eval var declaration in an unplanned variable environment",
+                    );
+                };
+                let fallback = site
                     .visible
                     .get(&name)
                     .copied()
-                    .filter(|source| match source {
-                        CallerBinding::Symbol(symbol) => {
-                            g.m.scoping.symbol_scope_id(*symbol) == site.variable_scope
-                        }
-                        CallerBinding::Arguments => g.m.fns[g.idx].owns_arguments(),
-                    })
-                else {
-                    if realm_variables {
-                        continue;
-                    }
-                    return unsupported(span, "direct eval introducing a new sloppy var binding");
-                };
-                entry.bindings.push(symbol);
-                entry.sources.push(source);
+                    .map(|source| Ok((source, Self::capture_flags(g, source, span)?)))
+                    .transpose()?;
+                entry.borrow_conditional(scoping, symbol, slots, fallback);
+                entry.declarations.push(symbol);
             }
         }
 
         let names: Vec<_> = scoping
             .root_unresolved_references()
             .iter()
-            .filter_map(|(name, refs)| {
-                site.visible
-                    .get(name.as_str())
-                    .map(|source| (name.as_str().to_owned(), refs.to_vec(), *source))
+            .filter(|(name, _)| {
+                site.visible.contains_key(name.as_str())
+                    || site.possible_vars.contains_key(name.as_str())
             })
+            .map(|(name, refs)| (name.as_str().to_owned(), refs.to_vec()))
             .collect();
-        for (name, references, source) in names {
-            let flags = match source {
-                CallerBinding::Arguments => SymbolFlags::FunctionScopedVariable,
-                CallerBinding::Symbol(symbol) => match g.m.bindings.get(&symbol) {
-                    Some(
-                        Binding::Local { lexical, konst, .. }
-                        | Binding::Global { lexical, konst, .. },
-                    ) => {
-                        if *konst {
-                            SymbolFlags::BlockScopedVariable | SymbolFlags::ConstVariable
-                        } else if *lexical {
-                            SymbolFlags::BlockScopedVariable
-                        } else {
-                            SymbolFlags::FunctionScopedVariable
-                        }
-                    }
-                    Some(Binding::ClassName { .. }) => {
-                        SymbolFlags::BlockScopedVariable | SymbolFlags::ConstVariable
-                    }
-                    Some(Binding::SelfName { .. }) => {
-                        return unsupported(span, "a named function's self binding in direct eval");
-                    }
-                    None => return unsupported(span, "an imported binding in direct eval"),
-                },
+        for (name, references) in names {
+            let fallback = site.visible.get(&name).copied();
+            let key = name.as_str().into();
+            let symbol = if let Some(slots) = site.possible_vars.get(&name) {
+                let fallback = fallback
+                    .map(|source| Ok((source, Self::capture_flags(g, source, span)?)))
+                    .transpose()?;
+                let symbol = scoping.create_symbol(
+                    Span::default(),
+                    key,
+                    SymbolFlags::FunctionScopedVariable,
+                    root,
+                    NodeId::ROOT,
+                );
+                entry.borrow_conditional(scoping, symbol, slots, fallback);
+                symbol
+            } else {
+                let source = fallback.unwrap();
+                entry.synthetic_binding(
+                    scoping,
+                    &name,
+                    Self::capture_flags(g, source, span)?,
+                    source,
+                )
             };
-            let name = name.as_str().into();
-            let symbol = scoping.create_symbol(Span::default(), name, flags, root, NodeId::ROOT);
-            scoping.add_binding(root, name, symbol);
+            scoping.add_binding(root, key, symbol);
             for reference in references {
-                scoping.delete_root_unresolved_reference(name, reference);
+                scoping.delete_root_unresolved_reference(key, reference);
                 scoping.get_reference_mut(reference).set_symbol_id(symbol);
                 scoping.add_resolved_reference(symbol, reference);
             }
-            entry.bindings.push(symbol);
-            entry.sources.push(source);
         }
         Ok(Some(entry))
     }

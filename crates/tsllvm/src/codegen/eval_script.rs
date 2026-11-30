@@ -43,7 +43,7 @@ impl Module<'_, '_> {
         references.0
     }
 
-    fn eval_reference(&self, expression: &Expression<'_>, depth: usize) -> bool {
+    pub(super) fn eval_reference(&self, expression: &Expression<'_>, depth: usize) -> bool {
         if depth >= 64 {
             return false;
         }
@@ -150,6 +150,11 @@ impl FnGen<'_, '_, '_> {
             let key = self.string(self.m.scoping.symbol_name(symbol).as_bytes());
             let function = self.bounded(format!("dyn.bool {function}"), 5);
             self.native_intrinsic_call(internal_intrinsic("eval_check_global"), &[key, function]);
+        }
+        if let Some(direct) = &entry.direct {
+            for &symbol in &direct.declarations {
+                self.instantiate_eval_binding(symbol);
+            }
         }
         self.enter_lexicals(&program.body);
         self.hoist_functions(&program.body);

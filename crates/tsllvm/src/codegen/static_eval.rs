@@ -635,6 +635,16 @@ impl FnGen<'_, '_, '_> {
         expression: &Expression<'_>,
         depth: usize,
     ) -> Option<Option<Vec<u16>>> {
+        self.m.static_source_string(expression, depth)
+    }
+}
+
+impl Module<'_, '_> {
+    pub(super) fn static_source_string(
+        &self,
+        expression: &Expression<'_>,
+        depth: usize,
+    ) -> Option<Option<Vec<u16>>> {
         // This also bounds work for circular constant references.
         if depth >= 64 {
             return None;
@@ -646,7 +656,7 @@ impl FnGen<'_, '_, '_> {
                 for (i, quasi) in template.quasis.iter().enumerate() {
                     result.extend(quasi.value.cooked.as_ref()?.encode_utf16());
                     if let Some(expr) = template.expressions.get(i) {
-                        if let Some(text) = self.static_string(expr, depth + 1)? {
+                        if let Some(text) = self.static_source_string(expr, depth + 1)? {
                             result.extend(text);
                         } else {
                             result.extend("undefined".encode_utf16());
@@ -659,15 +669,15 @@ impl FnGen<'_, '_, '_> {
                 let Some(binding) = self.symbol(id) else {
                     return (id.name == "undefined").then_some(None);
                 };
-                let initializer = self.m.constant_initializer(binding)?;
-                self.static_string(initializer, depth + 1)
+                let initializer = self.constant_initializer(binding)?;
+                self.static_source_string(initializer, depth + 1)
             }
             Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::Void => {
                 Some(None)
             }
             Expression::BinaryExpression(binary) if binary.operator == BinaryOperator::Addition => {
-                let lhs = self.static_string(&binary.left, depth + 1)?;
-                let rhs = self.static_string(&binary.right, depth + 1)?;
+                let lhs = self.static_source_string(&binary.left, depth + 1)?;
+                let rhs = self.static_source_string(&binary.right, depth + 1)?;
                 match (lhs, rhs) {
                     (Some(mut lhs), Some(rhs)) => {
                         lhs.extend(rhs);
