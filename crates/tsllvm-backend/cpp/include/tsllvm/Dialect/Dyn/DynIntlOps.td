@@ -52,3 +52,17 @@ def Dyn_IntlLocaleToStringOp : Dyn_Op<"intl.locale_to_string"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$tag attr-dict";
 }
+
+def Dyn_IntlSegmentTextOp : Dyn_Op<"intl.segment_text"> {
+  let summary = "Coerce the input to an Intl.Segmenter segment call";
+  let arguments = (ins Dyn_ValueType:$input);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$input attr-dict";
+}
+
+def Dyn_IntlSegmentContainingEnUSOp : Dyn_Op<"intl.segment_containing_en_us"> {
+  let summary = "Find the default en-US grapheme containing a UTF-16 index";
+  let arguments = (ins Dyn_ValueType:$text, Dyn_ValueType:$index);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$text `,` $index attr-dict";
+}

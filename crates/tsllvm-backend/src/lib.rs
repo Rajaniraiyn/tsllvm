@@ -204,6 +204,7 @@ pub struct NativeRequirements {
     pub intl_plural: bool,
     pub intl_relative: bool,
     pub intl_locale_object: bool,
+    pub intl_segmenter: bool,
 }
 
 pub fn compile_timed(
@@ -315,6 +316,7 @@ pub fn compile_timed(
             intl_plural: requirements & 32 != 0,
             intl_relative: requirements & 64 != 0,
             intl_locale_object: requirements & 128 != 0,
+            intl_segmenter: requirements & 256 != 0,
         });
     }
     if error.is_null() {
