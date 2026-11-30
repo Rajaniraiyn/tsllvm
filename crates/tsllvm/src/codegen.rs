@@ -34,6 +34,7 @@ mod ffi;
 mod generator_fusion;
 mod generators;
 mod guards;
+mod hinted_entries;
 mod intl;
 pub(crate) mod intrinsics;
 mod iterators;
@@ -362,6 +363,7 @@ impl Module<'_, '_> {
         };
         let header = format!("func.func @{symbol}({}){result} {{\n", signature.join(", "));
 
+        let number_entry = g.emit_hinted_number_entry(&params);
         let drives_dispatcher = is_main
             && (self.has_dynamic_constructor
                 || self.has_eval
@@ -556,6 +558,9 @@ impl Module<'_, '_> {
                 args.join(", ")
             );
             output.push_str("    return %r : !dyn.value\n}\n");
+        }
+        if let Some(number_entry) = number_entry {
+            output.push_str(&number_entry);
         }
         Ok(output)
     }
