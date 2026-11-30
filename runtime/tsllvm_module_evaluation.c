@@ -9,7 +9,7 @@ struct tsesm {
   tsesm **dependencies, **parents;
   size_t dependency_count, parent_count, parent_capacity;
   tsesm *cycle_root, *stack_next;
-  tspromise *evaluation;
+  tspromise *evaluation, *body_promise;
   const char *await_warning;
   uint64_t warning_len;
   uint64_t dfs_index, ancestor_index, async_order;
@@ -25,12 +25,14 @@ typedef struct {
 } tsesm_walk;
 
 static tsesm *module_records;
+static size_t module_record_count;
 static uint64_t module_async_order;
 static tspromise *module_entry_evaluation;
 static tsesm *module_entry_record;
 
 void tsllvm_rt_module_allocate(uint64_t count) {
   module_records = calloc(count, sizeof *module_records);
+  module_record_count = count;
   if (!module_records)
     abort();
 }
@@ -118,6 +120,7 @@ static void esm_execute_async(tsesm *module);
 
 static void esm_deliver(void *target, bool rejected, tsv value) {
   tsesm *module = target;
+  module->body_promise = NULL;
   if (rejected) {
     esm_reject(module, value);
     return;
@@ -146,7 +149,8 @@ static void esm_deliver(void *target, bool rejected, tsv value) {
 static void esm_execute_async(tsesm *module) {
   // The frame factory returns an intrinsic Promise. Attaching an internal
   // reaction bypasses user-overridable then, constructor, and species.
-  subscribe(as_promise(module->body()), esm_deliver, module);
+  module->body_promise = as_promise(module->body());
+  subscribe(module->body_promise, DELIVER_MODULE, esm_deliver, module);
 }
 
 static void esm_wait_on(tsesm *module, tsesm *dependency) {

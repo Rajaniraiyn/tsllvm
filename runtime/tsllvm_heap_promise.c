@@ -26,6 +26,9 @@ static void heap_mark_reaction(tsheap_marker *marker,
     heap_mark_frame_slots(marker, &activation->frame);
     break;
   }
+  case DELIVER_MODULE:
+    // The module table owns the target and traces its entries separately.
+    break;
   case DELIVER_MANAGED:
     heap_mark_raw(marker, reaction->target);
     break;

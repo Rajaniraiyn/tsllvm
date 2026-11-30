@@ -52,7 +52,7 @@ static void run_import(tsjob *entry) {
   case IMPORT_EVALUATE:
     if (job->esm) {
       tspromise *evaluation = as_promise(job->evaluate());
-      subscribe(evaluation, import_evaluation_delivery, job);
+      subscribe(evaluation, DELIVER_IMPORT, import_evaluation_delivery, job);
       return;
     }
     if (job->evaluate && job->evaluate() == TSV_EXCEPTION) {

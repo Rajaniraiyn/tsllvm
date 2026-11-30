@@ -510,7 +510,8 @@ static void module_entry_delivery(void *target, bool rejected, tsv value) {
 void tsllvm_rt_module_entry(uint64_t id) {
   module_entry_record = &module_records[id];
   module_entry_evaluation = as_promise(tsllvm_rt_module_evaluate(id));
-  subscribe(module_entry_evaluation, module_entry_delivery, NULL);
+  subscribe(module_entry_evaluation, DELIVER_MODULE, module_entry_delivery,
+            NULL);
 }
 
 void tsllvm_rt_async_drain(uint64_t module_entry) {

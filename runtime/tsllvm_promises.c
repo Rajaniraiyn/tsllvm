@@ -8,6 +8,7 @@ typedef enum {
   DELIVER_IMPORT,
   DELIVER_ASYNC_FRAME,
   DELIVER_MANAGED,
+  DELIVER_MODULE,
   DELIVER_ITERATOR,
 } tsdelivery_kind;
 
