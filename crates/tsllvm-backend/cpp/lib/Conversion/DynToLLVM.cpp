@@ -163,14 +163,18 @@ struct Runtime {
     return LLVM::AddressOfOp::create(b, loc, newCacheSlot(b));
   }
 
-  Value stringValue(OpBuilder &b, Location loc, StringRef bytes) {
+  Value stringValue(OpBuilder &b, Location loc, StringRef bytes,
+                    bool nativeRef = false) {
     auto &global = strings[bytes].cache;
     if (!global)
       global = newCacheSlot(b);
     Value cache = LLVM::AddressOfOp::create(b, loc, global);
     Value data = bytesPtr(b, loc, bytes);
     Value len = constI64(b, loc, bytes.size());
-    return call(b, loc, "tsllvm_rt_string_lit", i64(), {cache, data, len});
+    return nativeRef ? call(b, loc, "tsllvm_rt_string_ref_lit", ptr(),
+                            {cache, data, len})
+                     : call(b, loc, "tsllvm_rt_string_lit", i64(),
+                            {cache, data, len});
   }
 };
 
@@ -520,7 +524,10 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         CallLowering<dyn::CallOp>, CallLowering<dyn::InvokeOp>,
         CallLowering<dyn::ConstructOp>, ArgLowering>(converter, ctx, rt);
     patterns.add<NumberPairLowering, NumberSubLowering, UnboxScalarLowering,
-                 BoxScalarLowering>(converter, ctx, rt);
+                 BoxScalarLowering, StringRefLiteralLowering,
+                 StringRefPredicateLowering<dyn::StringRefTruthyOp>,
+                 StringRefPredicateLowering<dyn::StringRefEqualOp>>(converter,
+                                                                    ctx, rt);
     patterns.add<BigIntLowering>(converter, ctx, rt);
     patterns.add<BinaryFloat64SpanLowering,
                  BinaryFloat64AccessLowering<dyn::BinaryFloat64LoadOp>,
