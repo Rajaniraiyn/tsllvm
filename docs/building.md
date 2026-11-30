@@ -269,6 +269,8 @@ WeakRef, FinalizationRegistry, WeakMap and WeakSet with GC stress enabled.
 - `workflows` runs actionlint.
 
 PR Test262 execution divides the fixed `1/16` sample into eight partitions.
+Expected-pass variants have a 10-second execution deadline to accommodate
+variability among hosted runners.
 A deterministic fifth of the sample runs at `-O2`, spread across all eight
 runners. The rest runs at `-O0`. Expected-pass variants inside the sample
 always run at `-O2`; entries outside it are left to the daily full run, so PR
