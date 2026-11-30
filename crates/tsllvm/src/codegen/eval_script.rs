@@ -206,15 +206,18 @@ impl Module<'_, '_> {
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn resolves_realm_globals(&self) -> bool {
-        // A reference can resolve to a property added through a realm alias.
         self.m.host_script()
-            || (self.observes_realm && !self.m.is_commonjs())
             || self.m.has_eval
             || self.m.dynamic_scope.is_some()
             || self
                 .m
                 .linked
                 .is_some_and(|linked| linked.graph.references_eval())
+    }
+
+    pub(super) fn reads_realm_globals(&self) -> bool {
+        // A read can resolve to a property added through a realm alias.
+        self.resolves_realm_globals() || (self.observes_realm && !self.m.is_commonjs())
     }
 
     pub(super) fn eval_global_name(&self, symbol: SymbolId) -> Option<String> {
