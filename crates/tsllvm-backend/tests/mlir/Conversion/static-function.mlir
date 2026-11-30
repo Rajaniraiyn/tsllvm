@@ -1,4 +1,4 @@
-// RUN: %tsllvm emit-mlir %e2e/static-function.js | FileCheck %s
+// RUN: %tsllvm emit-mlir %e2e/functions/static-function.js | FileCheck %s
 // CHECK: dyn.intrinsic.pristine [[ID:[0-9]+]]
 // CHECK: dyn.realm.get "Function", 0
 // CHECK: dyn.intrinsic.value [[ID]]
