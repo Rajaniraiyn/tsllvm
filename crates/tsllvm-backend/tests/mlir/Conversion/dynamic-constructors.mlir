@@ -22,6 +22,6 @@
 // CHECK: dyn.async.start
 // CHECK: dyn.await
 // CHECK: func.func @[[AG_BODY]](
-// CHECK: dyn.generator.start
+// CHECK: dyn.async_generator.start
 // CHECK: dyn.await
 // CHECK: dyn.suspend
