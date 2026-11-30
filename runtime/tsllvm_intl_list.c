@@ -48,7 +48,8 @@ static tsstr *list_value_description(tsv value) {
       return message_text;
     if (!message_text->len)
       return name_text;
-    if ((uint64_t)name_text->len + message_text->len + 2 > MAX_STRING_LENGTH)
+    if ((uint64_t)name_text->len + message_text->len + 2 >
+        TSLLVM_MAX_STRING_LENGTH)
       message_text = ascii("<a very large string>");
     return bracket_value(name_text, colon_space(), message_text);
   }
@@ -113,7 +114,7 @@ tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv iterable) {
                          : realloc(items, (size_t)capacity * sizeof *items);
       if (!buffer) {
         free(items);
-        string_range_error("Invalid string length");
+        range_error("Invalid string length");
         return iterator_close_throw(&record, tsllvm_rt_take_exception());
       }
       items = buffer;
@@ -134,9 +135,9 @@ tsv tsllvm_rt_intl_list_en_us(intl_list_format_fn format, tsv iterable) {
     type_error("ICU error");
     return TSV_EXCEPTION;
   }
-  if ((uint32_t)length > MAX_STRING_LENGTH) {
+  if ((uint32_t)length > TSLLVM_MAX_STRING_LENGTH) {
     free(units);
-    return string_range_error("Invalid string length");
+    return range_error("Invalid string length");
   }
   tsstr *result = str_alloc((uint32_t)length);
   memcpy(result->units, units, (size_t)length * sizeof *units);
