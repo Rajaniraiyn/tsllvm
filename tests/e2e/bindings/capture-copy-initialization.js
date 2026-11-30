@@ -3,6 +3,18 @@ function stable(flag) {
   return () => () => value;
 }
 
+function stableCatch() {
+  let initialized = 1;
+  return () => {
+    try {
+      initialized;
+      throw 2;
+    } catch (value) {
+      console.log(value);
+    }
+  };
+}
+
 function early() {
   const read = () => value;
   try {
@@ -32,6 +44,7 @@ function repeated() {
 }
 
 console.log(stable(true)()(), stable(false)()());
+stableCatch()();
 early();
 mutable();
 repeated();

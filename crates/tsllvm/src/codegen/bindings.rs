@@ -14,6 +14,7 @@ impl FnGen<'_, '_, '_> {
             Binding::Local {
                 owner, decl_end, ..
             } if owner == self.idx => use_start < decl_end,
+            Binding::Local { .. } => self.m.closures.capture_tdz_diagnostics.contains(&sym),
             Binding::Global { decl_end, .. } => self.idx != 0 || use_start < decl_end,
             _ => true,
         }
