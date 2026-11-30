@@ -51,13 +51,6 @@ impl Module<'_, '_> {
             if site.owner == 0 && self.script_goal && !self.is_commonjs() && !self.commonjs_goal {
                 continue;
             }
-            if self.fns[site.owner]
-                .node
-                .params()
-                .is_some_and(|params| call.span.start < params.span.end)
-            {
-                continue;
-            }
             let source =
                 if let Some(argument) = call.arguments.first().and_then(Argument::as_expression) {
                     self.static_source_string(argument, 0)
@@ -93,15 +86,15 @@ impl Module<'_, '_> {
                 continue;
             }
             for (name, _) in vars {
-                if !site.owns_name(self.scoping, &name) {
-                    pending.insert((site.variable_scope, name), site.owner);
+                if site.variable_binding(self.scoping, &name).is_none() {
+                    pending.insert((site.variable_scope, site.in_parameters, name), site.owner);
                 }
             }
         }
 
-        let mut by_scope: HashMap<ScopeId, BTreeMap<String, SymbolId>> = HashMap::new();
+        let mut by_scope: HashMap<(ScopeId, bool), BTreeMap<String, SymbolId>> = HashMap::new();
         let first = self.scoping.symbols_len() + self.closures.classes.bindings.len();
-        for (offset, ((scope, name), owner)) in pending.into_iter().enumerate() {
+        for (offset, ((scope, parameters, name), owner)) in pending.into_iter().enumerate() {
             let symbol = SymbolId::new(first + offset);
             self.bindings.insert(
                 symbol,
@@ -114,29 +107,53 @@ impl Module<'_, '_> {
             );
             self.closures.cells.insert(symbol);
             self.eval_variables.owned.insert(symbol);
-            by_scope.entry(scope).or_default().insert(name, symbol);
+            by_scope
+                .entry((scope, parameters))
+                .or_default()
+                .insert(name, symbol);
         }
         if by_scope.is_empty() {
             return;
         }
 
         let scopes_for = |scope, name: &str, position| {
-            let name = name.into();
-            self.scoping
-                .scope_ancestors(scope)
-                .take_while(|&scope| self.scoping.get_binding(scope, name).is_none())
-                .filter_map(|scope| {
-                    let owner = self.fns.iter().find(|function| function.scope == scope)?;
-                    if owner
-                        .node
-                        .params()
-                        .is_some_and(|params| position < params.span.end)
-                    {
-                        return None;
-                    }
-                    by_scope.get(&scope)?.get(name.as_str()).copied()
-                })
-                .collect::<Vec<_>>()
+            let mut symbols = Vec::new();
+            for scope in self.scoping.scope_ancestors(scope) {
+                let function = self.fns.iter().find(|function| function.scope == scope);
+                let parameters = function
+                    .and_then(direct_eval::parameters_end)
+                    .filter(|&end| position < end);
+                if parameters.is_none() {
+                    symbols.extend(
+                        by_scope
+                            .get(&(scope, false))
+                            .and_then(|vars| vars.get(name))
+                            .copied(),
+                    );
+                }
+                if self
+                    .scoping
+                    .get_binding(scope, name.into())
+                    .is_some_and(|symbol| {
+                        parameters.is_none_or(|end| self.scoping.symbol_span(symbol).start < end)
+                    })
+                {
+                    break;
+                }
+                symbols.extend(
+                    by_scope
+                        .get(&(scope, true))
+                        .and_then(|vars| vars.get(name))
+                        .copied(),
+                );
+                if name == "arguments"
+                    && function
+                        .is_some_and(|function| matches!(function.node, FunctionNode::Ordinary(_)))
+                {
+                    break;
+                }
+            }
+            symbols
         };
         for reference in references {
             let symbols = scopes_for(reference.scope, reference.name, reference.span.start);
@@ -156,6 +173,9 @@ impl Module<'_, '_> {
             .flat_map(|names| names.keys())
             .collect::<BTreeSet<_>>();
         for (&span, site) in &mut self.direct_eval_sites {
+            if let Some(owned) = by_scope.get(&(site.variable_scope, site.in_parameters)) {
+                site.own_vars.clone_from(owned);
+            }
             for name in &slots {
                 let symbols = scopes_for(site.scope, name, span);
                 if !symbols.is_empty() {

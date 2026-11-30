@@ -114,9 +114,11 @@ pub(super) struct Collector<'a, 's> {
     direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
     commonjs_goal: bool,
     external_privates: HashMap<String, SymbolId>,
+    eval_context: Option<direct_eval::EvalContext>,
     eval_calls: Vec<&'a CallExpression<'a>>,
     eval_references: Vec<eval_variables::Reference<'a>>,
     may_have_eval: bool,
+    simple_catches: HashSet<SymbolId>,
 }
 
 pub(super) fn analyze<'a, 's>(
@@ -177,12 +179,16 @@ pub(super) fn analyze_program<'a, 's>(
         external_privates: eval
             .and_then(|entry| entry.direct.as_ref())
             .map_or_else(HashMap::new, |direct| direct.private_brands.clone()),
+        eval_context: eval
+            .and_then(|entry| entry.direct.as_ref())
+            .map(|direct| direct.context),
         eval_calls: Vec::new(),
         eval_references: Vec::new(),
         may_have_eval: scoping.root_unresolved_references().contains_key("eval")
             || scoping
                 .symbol_ids()
                 .any(|symbol| scoping.symbol_name(symbol) == "eval"),
+        simple_catches: HashSet::new(),
     };
     c.mark_direct(&program.body);
     c.visit_program(program);
@@ -229,7 +235,7 @@ pub(super) fn analyze_program<'a, 's>(
         .chain(
             m.direct_eval_sites
                 .values()
-                .flat_map(direct_eval::DirectSite::symbols),
+                .flat_map(|site| site.symbols(scoping)),
         )
         .collect();
     for &(sym, owner) in &m.closures.classes.bindings {
@@ -318,6 +324,13 @@ pub(super) fn analyze_program<'a, 's>(
                 .iter()
                 .filter_map(|symbol| m.closures.declarations.get(symbol).copied()),
         );
+        m.closures.var_initializers.extend(
+            direct
+                .bindings
+                .iter()
+                .copied()
+                .filter(|symbol| m.closures.declarations.contains_key(symbol)),
+        );
         let inherited_uses: Vec<_> = c
             .uses
             .iter()
@@ -341,10 +354,13 @@ pub(super) fn analyze_program<'a, 's>(
     for sym in m
         .direct_eval_sites
         .values()
-        .flat_map(direct_eval::DirectSite::symbols)
+        .flat_map(|site| site.symbols(scoping))
     {
         if matches!(m.bindings.get(&sym), Some(Binding::Local { .. })) {
             m.closures.cells.insert(sym);
+        }
+        if m.closures.declarations.contains_key(&sym) {
+            m.closures.var_initializers.insert(sym);
         }
     }
     m.plan_eval_variables(&c.eval_calls, &c.eval_references, &mut c.uses);
@@ -823,6 +839,9 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
     }
 
     fn visit_catch_parameter(&mut self, param: &CatchParameter<'a>) {
+        if let BindingPattern::BindingIdentifier(id) = &param.pattern {
+            self.simple_catches.insert(id.symbol_id.get().unwrap());
+        }
         for id in param.pattern.get_binding_identifiers() {
             self.closures
                 .decl_ends
@@ -892,6 +911,8 @@ impl<'a> Collector<'a, '_> {
             owner,
             scope,
             self.commonjs_goal && owner == 0,
+            self.eval_context,
+            (span.start, &self.simple_catches),
         );
         for class in self.class_stack.iter().rev() {
             if let Some(symbol) = class.source_name {
@@ -904,12 +925,15 @@ impl<'a> Collector<'a, '_> {
         for (name, &brand) in &self.external_privates {
             site.add_private(name, brand);
         }
-        self.uses
-            .extend(site.symbols().map(|sym| (owner, sym, Use::Value)));
+        self.uses.extend(
+            site.symbols(self.scoping)
+                .map(|sym| (owner, sym, Use::Value)),
+        );
+        let inherited = self.eval_context.is_some();
         self.mark_lexical_context(|function| {
             function.uses_this = true;
-            function.class.new_target |=
-                site.context.new_target && !matches!(function.node, FunctionNode::Script);
+            function.class.new_target |= site.context.new_target
+                && (inherited || !matches!(function.node, FunctionNode::Script));
             function.class.home |= site.context.super_property;
             function.class.super_call |= site.context.super_call;
             function.uses_arguments |= site.context.ordinary;

@@ -1029,10 +1029,18 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 && self.m.fns[target].node.span() == function.span
             {
                 let v = self.make_closure(target, "");
-                if let Some(name) = self.eval_global_name(sym) {
+                let storage = self
+                    .m
+                    .eval_entry
+                    .as_ref()
+                    .and_then(|entry| entry.direct.as_ref())
+                    .and_then(|direct| direct.hoist_targets.get(&sym))
+                    .copied()
+                    .unwrap_or(sym);
+                if let Some(name) = self.eval_global_name(storage) {
                     self.define_eval_global(&name, Some(&v));
                 } else {
-                    self.store_binding(sym, &v);
+                    self.store_binding(storage, &v);
                 }
             }
         }
