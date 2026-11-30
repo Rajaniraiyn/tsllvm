@@ -11,6 +11,7 @@ _Static_assert(HEAP_SMALL_LIMIT % HEAP_QUANTUM == 0,
                "heap size classes must preserve payload alignment");
 
 typedef enum {
+  HEAP_FREE,
   HEAP_OPAQUE,
   HEAP_LEAF,
   HEAP_CELL,
@@ -27,9 +28,11 @@ typedef enum {
 
 typedef struct tsheap_page {
   struct tsheap_page *next;
+  struct tsheap_page *reusable_next;
   size_t stride;
   size_t used;
   size_t capacity;
+  size_t first_free;
   unsigned char *layouts;
   _Alignas(max_align_t) unsigned char bytes[];
 } tsheap_page;
@@ -38,6 +41,7 @@ typedef struct tsheap_page {
 // the allocation hot path needs no synchronization.
 static _Thread_local tsheap_page *heap_pages;
 static _Thread_local tsheap_page *heap_current[HEAP_SIZE_CLASSES];
+static _Thread_local tsheap_page *heap_reusable[HEAP_SIZE_CLASSES];
 
 static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
   if (stride > (SIZE_MAX - sizeof(tsheap_page) - capacity) / capacity)
@@ -68,6 +72,33 @@ static RT_COLD tsheap_page *heap_grow(size_t index, size_t stride) {
   return page;
 }
 
+RT_INLINE void *heap_bump(tsheap_page *page, size_t stride,
+                          tsheap_layout layout) {
+  void *result = page->bytes + page->used * stride;
+  page->layouts[page->used++] = (unsigned char)layout;
+  return result;
+}
+
+static RT_COLD void *heap_alloc_slow(size_t index, size_t stride,
+                                     tsheap_layout layout) {
+  tsheap_page *page = heap_reusable[index];
+  if (!page)
+    return heap_bump(heap_grow(index, stride), stride, layout);
+  if (page->first_free) {
+    size_t slot = page->first_free - 1;
+    void *result = page->bytes + slot * stride;
+    memcpy(&page->first_free, result, sizeof page->first_free);
+    page->layouts[slot] = (unsigned char)layout;
+    if (!page->first_free && page->used == page->capacity)
+      heap_reusable[index] = page->reusable_next;
+    return result;
+  }
+  // This partially used page can supply fresh slots through the usual path.
+  heap_reusable[index] = page->reusable_next;
+  heap_current[index] = page;
+  return heap_bump(page, stride, layout);
+}
+
 RT_INLINE void *heap_alloc_layout(size_t size, tsheap_layout layout) {
   if (__builtin_expect(size > HEAP_SMALL_LIMIT, 0)) {
     tsheap_page *page = heap_new_page(size, 1);
@@ -81,10 +112,8 @@ RT_INLINE void *heap_alloc_layout(size_t size, tsheap_layout layout) {
   size_t stride = (index + 1) * HEAP_QUANTUM;
   tsheap_page *page = heap_current[index];
   if (__builtin_expect(!page || page->used == page->capacity, 0))
-    page = heap_grow(index, stride);
-  void *result = page->bytes + page->used * stride;
-  page->layouts[page->used++] = (unsigned char)layout;
-  return result;
+    return heap_alloc_slow(index, stride, layout);
+  return heap_bump(page, stride, layout);
 }
 
 RT_INLINE void *heap_alloc(size_t size) {

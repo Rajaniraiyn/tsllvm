@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define RT_COLD __attribute__((cold, noinline))
 #define RT_INLINE static inline __attribute__((always_inline))

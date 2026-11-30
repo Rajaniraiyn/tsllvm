@@ -45,7 +45,7 @@ int main(void) {
   assert(!marked(&marker, numeric) && !marked(&marker, discarded));
   assert(marker.stats.opaque_allocations == 0);
   puts("fields, captures, and present elements");
-  heap_mark_dispose(&marker);
+  heap_mark_dispose(&marker, true);
 
   void *opaque = heap_alloc(8);
   marker = (tsheap_marker){.index = heap_index()};
@@ -54,5 +54,5 @@ int main(void) {
   heap_mark_closure(&marker);
   assert(marker.stats.opaque_allocations == 1);
   puts("mark reset and opaque coverage");
-  heap_mark_dispose(&marker);
+  heap_mark_dispose(&marker, true);
 }
