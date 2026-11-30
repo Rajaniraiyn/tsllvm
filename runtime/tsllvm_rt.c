@@ -1061,18 +1061,7 @@ NUMERIC_BINOP(div, x / y)
 NUMERIC_BINOP(mod, fmod(x, y))
 NUMERIC_BINOP(exp, js_pow(x, y))
 
-#define BITWISE_BINOP(name, expr)                                              \
-  RT_INLINE double bitwise_##name(double a, double b) {                        \
-    int32_t x = to_int32(a), y = to_int32(b);                                  \
-    return (double)(expr);                                                     \
-  }                                                                            \
-  NUMERIC_BINOP(name, bitwise_##name(x, y))
-BITWISE_BINOP(bitand, x &y)
-BITWISE_BINOP(bitor, x | y)
-BITWISE_BINOP(bitxor, x ^ y)
-BITWISE_BINOP(shl, (int32_t)((uint32_t)x << ((uint32_t)y & 31)))
-BITWISE_BINOP(sar, x >> ((uint32_t)y & 31))
-BITWISE_BINOP(shr, (uint32_t)x >> ((uint32_t)y & 31))
+#include "tsllvm_bitwise.inc"
 
 /// IsLessThan: 1 true, 0 false, -1 undefined (NaN involved).
 static int less_than(tsv a, tsv b) {
