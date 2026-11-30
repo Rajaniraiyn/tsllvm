@@ -21,13 +21,15 @@ struct RegExpStepLowering : RtPattern<dyn::RegExpStepOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::RegExpStepOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    static constexpr llvm::StringLiteral actions[] = {
-        "get",   "set",    "push",      "pop",   "depth", "truncate",
-        "clear", "assert", "reference", "visit", "read",
-    };
-    if (!llvm::is_contained(actions, op.getAction()))
+    llvm::StringSwitch<StringRef> action(op.getAction());
+#define REGEXP_STEP(name) action.Case(#name, "tsllvm_rt_regexp_" #name);
+#define REGEXP_CHARACTER(name)
+#include "tsllvm_regexp_helpers.def"
+#undef REGEXP_CHARACTER
+#undef REGEXP_STEP
+    StringRef entry = action.Default(StringRef());
+    if (entry.empty())
       return op.emitOpError("unknown RegExp matcher action");
-    std::string entry = ("tsllvm_rt_regexp_" + Twine(op.getAction())).str();
     rw.replaceOp(op,
                  rt.call(rw, op.getLoc(), entry, rt.i64(),
                          {adaptor.getState(), adaptor.getA(), adaptor.getB()}));
