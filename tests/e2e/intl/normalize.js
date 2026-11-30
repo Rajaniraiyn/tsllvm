@@ -1,3 +1,4 @@
+// difftest: locale C.UTF-8 ja_JP.UTF-8
 const a = "e\u0301\u0315\u0300\u0000\ud800\uac01\u212b\ufb03\u{2f800}";
 for (const form of ["NFC", "NFD", "NFKC", "NFKD"]) {
   console.log(JSON.stringify(a.normalize(form)));
