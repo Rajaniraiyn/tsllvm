@@ -141,6 +141,18 @@ impl FnGen<'_, '_, '_> {
                 &format!("{construct} with an observable prototype"),
             );
         }
+        if let Some(mode) = date_mode
+            && call.arguments.len() <= 1
+            && !super::intl::default_en_us(&call.arguments)
+            && !iterators::has_spread(&call.arguments)
+        {
+            let receiver = self.expr(&member.object)?;
+            let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
+            let locales = arguments.next().unwrap_or_else(|| self.undefined());
+            return Ok(Some(self.checked_object_op(format!(
+                "dyn.intl.date_method_at_locale {receiver}, {locales}, {mode}"
+            ))));
+        }
         if operation == "dyn.intl.number_en_us"
             && call.arguments.len() <= 1
             && !super::intl::default_en_us(&call.arguments)

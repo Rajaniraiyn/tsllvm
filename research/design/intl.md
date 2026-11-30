@@ -253,7 +253,11 @@ and prototype references, and external native links as observable. Code
 that reaches those paths requires the ordinary materialized intrinsic.
 The same proof permits immediate locale calls on a fresh ordinary Date.
 Read its internal time directly, preserve invalid-Date behavior, and use
-distinct date, time, and combined ICU skeletons in the host zone.
+distinct date, time, and combined ICU skeletons in the host zone. The
+optionless path accepts the date-service locale list, including an
+explicit hour-cycle extension. Snapshot the internal time before
+canonicalizing locales and return the invalid date string before reading
+the locale list.
 
 ## Direct default DateTimeFormat and Collator expressions
 
