@@ -16,8 +16,8 @@ static bool programMayCompileRegExp(mlir::ModuleOp module) {
     if (!name)
       return static_cast<bool>(key.getDefiningOp<NumberOp>());
     return llvm::StringSwitch<bool>(name.getValue())
-        .Cases("constructor", "prototype", "__proto__", false)
-        .Cases("match", "matchAll", "search", "split", "replace", "replaceAll",
+        .Cases({"constructor", "prototype", "__proto__", "match", "matchAll",
+                "search", "split", "replace", "replaceAll"},
                false)
         .Default(true);
   };

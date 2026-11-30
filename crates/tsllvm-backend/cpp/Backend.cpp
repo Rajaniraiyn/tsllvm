@@ -679,7 +679,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   optimize(*mod, *tm, opts);
   if (linkRequirements) {
     const auto *compiler = mod->getFunction("tsllvm_regexp_compile_linked");
-    if (compiler && !compiler->use_empty())
+    if (compiler && !compiler->hasExternalWeakLinkage() &&
+        !compiler->use_empty())
       *linkRequirements |= TsllvmLinkRegExpCompiler;
   }
   timer.begin(timings ? &timings->codegen : nullptr);
