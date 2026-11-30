@@ -244,22 +244,27 @@ fn main() {
     bundle_runtime(&runtime, &out.join("runtime_sources.rs"));
     println!("cargo:rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
-    let mut target = Command::new(&clang);
-    if let Some(sdk) = &sdk {
-        target
-            .arg("-isysroot")
-            .arg(sdk)
-            .arg("-print-effective-triple");
+    let target = if sdk.is_some() {
+        // Darwin's driver triple can differ from the deployment triple
+        // recorded in the bitcode after applying SDK settings.
+        let ir = out.join("runtime-target.ll");
+        run(Command::new(bindir.join("llvm-dis"))
+            .arg(out.join("tsllvm_rt_nanbox.bc"))
+            .arg("-o")
+            .arg(&ir));
+        let text = std::fs::read_to_string(&ir).expect("read runtime LLVM IR");
+        std::fs::remove_file(&ir).expect("remove runtime target probe");
+        text.lines()
+            .find_map(|line| line.strip_prefix("target triple = \"")?.strip_suffix('"'))
+            .expect("runtime LLVM IR has a target triple")
+            .to_owned()
     } else {
-        target.arg("-print-target-triple");
-    }
-    let target = target.output().expect("query clang target triple");
-    assert!(
-        target.status.success(),
-        "could not query the Clang runtime target triple"
-    );
-    let target = String::from_utf8(target.stdout).unwrap();
-    println!("cargo:rustc-env=TSLLVM_RUNTIME_TARGET={}", target.trim());
+        query(
+            clang.to_str().expect("UTF-8 Clang path"),
+            &["-print-target-triple"],
+        )
+    };
+    println!("cargo:rustc-env=TSLLVM_RUNTIME_TARGET={target}");
 
     println!("cargo:rerun-if-changed=link_llvm.rs");
     println!("cargo:rerun-if-changed=runtime_clang.rs");

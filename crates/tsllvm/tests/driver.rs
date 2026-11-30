@@ -885,4 +885,3 @@ fn c_consumer_links_static_and_shared_libraries_with_the_generated_header() {
         assert_eq!(test.run("consumer"), oracle);
     }
 }
-
