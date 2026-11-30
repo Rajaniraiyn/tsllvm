@@ -1,4 +1,16 @@
 // Included by tsllvm_rt.c after the ordinary object runtime.
+static tsprivate *intl_private_slot(tsv receiver, const char *name) {
+  return is_object(receiver)
+             ? find_private(as_object(receiver)->private_elements,
+                            TSV_UNDEFINED, ascii(name))
+             : NULL;
+}
+
+static void set_intl_private_slot(tsv object, const char *name, tsv value) {
+  add_private(&as_object(object)->private_elements, TSV_UNDEFINED, ascii(name),
+              PRIVATE_FIELD, value);
+}
+
 tsv tsllvm_rt_intl_to_string(tsv value) {
   tsstr *text = to_string(value);
   return text ? from_str(text) : TSV_EXCEPTION;
