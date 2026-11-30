@@ -492,6 +492,7 @@ static void checkpoint(bool batch) {
   } while (next_ticks.first || process_rejections());
 }
 
+#include "tsllvm_finalization_jobs.c"
 #include "tsllvm_timers.c"
 
 #include "tsllvm_async_registry.inc"

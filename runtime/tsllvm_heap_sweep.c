@@ -1,5 +1,13 @@
 // Included after the marker. Free slots take their next index from the
 // payload, so only live allocations require a layout byte.
+static void heap_drop_registry_cells(tsfinalization_cell *cell) {
+  while (cell) {
+    tsfinalization_cell *next = cell->next;
+    free(cell);
+    cell = next;
+  }
+}
+
 static void heap_drop_slot(tsheap_slot slot) {
   switch (*heap_slot_layout(slot)) {
   case HEAP_ARRAY: {
@@ -15,6 +23,10 @@ static void heap_drop_slot(tsheap_slot slot) {
     tscollection *collection = heap_slot_base(slot);
     if (collection->kind <= COLLECTION_WEAK_SET)
       collection_clear(&collection->data.table);
+    else if (collection->kind == COLLECTION_FINALIZATION_REGISTRY) {
+      heap_drop_registry_cells(collection->data.registry.cells);
+      heap_drop_registry_cells(collection->data.registry.cleared);
+    }
     break;
   }
   }
