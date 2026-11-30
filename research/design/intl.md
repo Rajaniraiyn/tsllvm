@@ -252,7 +252,10 @@ offset for custom POSIX zones. JavaScript currently has no compiled
 its zone redetection and retaining the captured zone on each formatter.
 Date formatting reuses TimeClip and the realtime clock from the Date runtime.
 Collator converts its two arguments to strings in order and compares
-length-delimited UTF-16.
+length-delimited UTF-16. When the options prototype is also unobservable,
+immediate en-US sort Collators accept literal sensitivity, case-first,
+numeric, and ignore-punctuation settings. The compiler passes ICU option
+fields through the same native comparison path.
 [Node DateTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-date-time-format.cc) ·
 [Node environment updates](https://github.com/nodejs/node/blob/v26.13.1/src/node_env_var.cc)
 
