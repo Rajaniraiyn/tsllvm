@@ -2,7 +2,7 @@ template <typename Op> struct ModuleEvaluationLowering : RtPattern<Op> {
   using RtPattern<Op>::RtPattern;
   using typename RtPattern<Op>::OpAdaptor;
 
-  LogicalResult matchAndRewrite(Op op, OpAdaptor,
+  LogicalResult matchAndRewrite(Op op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Runtime &rt = this->rt;
     Location loc = op.getLoc();
@@ -35,9 +35,20 @@ template <typename Op> struct ModuleEvaluationLowering : RtPattern<Op> {
                                {number(op.getId())}));
       return success();
     } else if constexpr (std::is_same_v<Op, dyn::ModuleRequireOp>) {
-      rw.replaceOp(op,
-                   rt.call(rw, loc, "tsllvm_rt_module_require", rt.i64(),
-                           {number(op.getId()), number(op.getAsynchronous())}));
+      Value origin = adaptor.getOrigin();
+      if (!origin)
+        origin = number(rt.immediate(TSV_IMM_UNDEFINED));
+      rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_module_require", rt.i64(),
+                               {number(op.getId()),
+                                number(op.getAsynchronous()), origin}));
+      return success();
+    } else if constexpr (std::is_same_v<Op, dyn::ModuleEvaluatingOp>) {
+      rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_module_evaluating", rt.i64(),
+                               {number(op.getId())}));
+      return success();
+    } else if constexpr (std::is_same_v<Op, dyn::ModuleRequireOriginOp>) {
+      rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_module_require_origin",
+                               rt.i64(), {number(op.getId())}));
       return success();
     } else if constexpr (std::is_same_v<Op, dyn::ModuleImportOp>) {
       rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_module_import", rt.i64(),
@@ -61,6 +72,8 @@ static void addModuleEvaluationLowering(RewritePatternSet &patterns,
                ModuleEvaluationLowering<dyn::ModuleEvaluateOp>,
                ModuleEvaluationLowering<dyn::ModuleAwaitLocationOp>,
                ModuleEvaluationLowering<dyn::ModuleRequireOp>,
+               ModuleEvaluationLowering<dyn::ModuleEvaluatingOp>,
+               ModuleEvaluationLowering<dyn::ModuleRequireOriginOp>,
                ModuleEvaluationLowering<dyn::ModuleImportOp>>(converter, ctx,
                                                               rt);
 }

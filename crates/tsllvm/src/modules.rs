@@ -2,6 +2,7 @@
 
 pub(crate) mod commonjs;
 mod commonjs_exports;
+mod commonjs_interop;
 mod dynamic;
 mod requests;
 mod require_analysis;
@@ -56,7 +57,7 @@ struct Record {
     imports: HashMap<SymbolId, Import>,
     exports: HashMap<String, (Export, Span)>,
     stars: Vec<ModuleId>,
-    dependencies: Vec<ModuleId>,
+    dependencies: Vec<StaticDependency>,
     requires: HashMap<(u32, u32), commonjs::Require>,
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
     wrapper: commonjs::Wrapper,
@@ -77,6 +78,11 @@ struct Source {
     parent: Option<(ModuleId, Span)>,
 }
 
+struct StaticDependency {
+    id: ModuleId,
+    specifier: String,
+}
+
 enum Module {
     Source(Box<Source>),
     Builtin(&'static Builtin),
@@ -91,6 +97,7 @@ pub(crate) struct Graph {
     esm_components: Vec<Vec<ModuleId>>,
     esm_component_ids: Vec<usize>,
     commonjs_loader_observable: bool,
+    mixed_require_targets: HashSet<ModuleId>,
 }
 
 #[derive(Debug)]
@@ -184,6 +191,7 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
         esm_components: Vec::new(),
         esm_component_ids: Vec::new(),
         commonjs_loader_observable: false,
+        mixed_require_targets: HashSet::new(),
     };
     graph.load(file, text.to_owned(), None)?;
     graph.commonjs_loader_observable = graph.modules.iter().any(|module| {
@@ -191,6 +199,7 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
             && (source.record.wrapper.loader_observable || source.record.references_eval))
     });
     graph.find_esm_components();
+    graph.mixed_require_targets = graph.find_mixed_require_targets();
     Ok(graph)
 }
 
@@ -752,8 +761,9 @@ impl Graph {
         matches!(&self.modules[id], Module::Source(source) if source.record.has_top_level_await)
     }
 
-    pub(crate) fn uses_async_module_evaluation(&self) -> bool {
-        (0..self.modules.len()).any(|id| self.has_top_level_await(id))
+    pub(crate) fn uses_module_evaluation_table(&self) -> bool {
+        self.has_mixed_require_cycles()
+            || (0..self.modules.len()).any(|id| self.has_top_level_await(id))
     }
 
     pub(crate) fn reaches_top_level_await(&self, id: ModuleId) -> bool {
@@ -774,7 +784,7 @@ impl Graph {
             .record
             .dependencies
             .iter()
-            .copied()
+            .map(|dependency| dependency.id)
             .filter(|id| matches!(self.modules[*id], Module::Source(_)))
     }
 
@@ -804,8 +814,8 @@ impl Graph {
             if graph.builtin(id) {
                 order.push(id);
             } else if !graph.is_commonjs(id) {
-                for &dependency in &graph.source(id).record.dependencies {
-                    visit(graph, dependency, seen, order);
+                for dependency in &graph.source(id).record.dependencies {
+                    visit(graph, dependency.id, seen, order);
                 }
             }
         }
@@ -1060,31 +1070,6 @@ impl Graph {
             .any(|next| self.reaches(next, to, seen))
     }
 
-    fn validate_loaders(&self) -> Result<(), Vec<String>> {
-        for (id, module) in self.modules.iter().enumerate() {
-            let Module::Source(source) = module else {
-                continue;
-            };
-            let mut requires: Vec<_> = source.record.requires.iter().collect();
-            requires.sort_unstable_by_key(|(span, _)| **span);
-            for (&(start, end), request) in requires {
-                for (_, target) in &request.targets {
-                    if let Some(target) = target
-                        && !self.is_commonjs(*target)
-                        && self.reaches(*target, id, &mut HashSet::new())
-                    {
-                        return Err(self.error(
-                            id,
-                            Span::new(start, end),
-                            "ERR_REQUIRE_CYCLE_MODULE: require() of an ES module in a cycle",
-                        ));
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
     fn emit(&self, test262_host: bool) -> Result<String, Vec<String>> {
         let entry = self.source(0);
         if self.modules.len() == 1
@@ -1124,7 +1109,6 @@ impl Graph {
         out: &mut String,
         test262_host: bool,
     ) -> Result<(codegen::GraphEmitter, Vec<ModuleId>), Vec<String>> {
-        self.validate_loaders()?;
         let order: Vec<_> = (0..self.modules.len())
             .filter(|&id| !self.builtin(id))
             .collect();

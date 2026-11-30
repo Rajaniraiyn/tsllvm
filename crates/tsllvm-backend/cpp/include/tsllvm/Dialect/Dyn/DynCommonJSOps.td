@@ -20,4 +20,16 @@ def Dyn_CommonJSMissingOp : Dyn_ObjectBinary<"cjs.missing"> {
   let summary = "Throw MODULE_NOT_FOUND with the importing record's require stack";
 }
 
+def Dyn_CommonJSExecutingOp : Dyn_ObjectUnary<"cjs.executing"> {
+  let summary = "Read whether a CommonJS wrapper is currently running";
+}
+
+def Dyn_CommonJSSetExecutingOp : Dyn_ObjectBinary<"cjs.set_executing"> {
+  let summary = "Mark entry or exit of a CommonJS wrapper";
+}
+
+def Dyn_CommonJSCycleOp : Dyn_ObjectUnary<"cjs.cycle"> {
+  let summary = "Throw the Node mixed-module cycle error";
+}
+
 #endif // TSLLVM_DIALECT_DYN_DYNCOMMONJSOPS_TD

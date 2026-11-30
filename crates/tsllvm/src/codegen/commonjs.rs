@@ -176,7 +176,13 @@ impl Module<'_, '_> {
             open.body
         );
 
-        commonjs_cache::emit_load(out, id, filename, observable);
+        commonjs_cache::emit_load(
+            out,
+            id,
+            filename,
+            observable,
+            linked.graph.has_mixed_require_cycles(),
+        );
         if observable {
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }

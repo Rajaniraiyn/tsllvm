@@ -43,9 +43,23 @@ func.func @cjs.require(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.arg
     }
 }
 
-pub(super) fn emit_load(out: &mut String, id: usize, filename: &str, observable: bool) {
+pub(super) fn emit_load(
+    out: &mut String,
+    id: usize,
+    filename: &str,
+    observable: bool,
+    mixed_cycles: bool,
+) {
     let filename = mlir_str(filename.as_bytes());
     let parent = if id == 0 { "dyn.null" } else { "dyn.undefined" };
+    let (begin, end) = if mixed_cycles {
+        (
+            "    %running = dyn.bool true\n    %entered = dyn.cjs.set_executing %module, %running\n",
+            "    %stopped = dyn.bool false\n    %left = dyn.cjs.set_executing %module, %stopped\n",
+        )
+    } else {
+        ("", "")
+    };
     let cached = if observable {
         "    %linked = dyn.cjs.child %parent, %current, 1
     %linkFailed = dyn.is_exception %linked
@@ -91,10 +105,10 @@ func.func @mod{id}.load_from(%parent: !dyn.value) -> !dyn.value {{
     %cacheFailed = dyn.is_exception %cached
     cf.cond_br %cacheFailed, ^return_error(%cached : !dyn.value), ^evaluate
   ^evaluate:
-    %key = dyn.string "exports"
+{begin}    %key = dyn.string "exports"
     %initial = dyn.object.get %wrapper, %key
     %result = func.call @mod{id}.eval(%wrapper, %initial) : (!dyn.value, !dyn.value) -> !dyn.value
-    %failed = dyn.is_exception %result
+{end}    %failed = dyn.is_exception %result
     cf.cond_br %failed, ^evict, ^finish
   ^finish:
     %loadedKey = dyn.string "loaded"

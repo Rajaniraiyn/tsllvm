@@ -27,6 +27,7 @@ mod classes;
 mod closures;
 mod commonjs;
 mod commonjs_cache;
+mod commonjs_interop;
 mod commonjs_json;
 mod direct_calls;
 mod direct_eval;
