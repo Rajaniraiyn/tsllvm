@@ -183,13 +183,15 @@ cross-target object and executable emission in `mise run test`. CI installs
 
 ## Contributing
 
-Check the open issues before starting a change. Use the pull request template
-to describe what changed, why, how it was tested, and which design it follows.
-Put each fully fixed issue on its own line as `Closes #123` so GitHub closes
-it when the change lands on the default branch. For partial work, use
-`Refs #123` and say what remains. In a stack, put the closing keyword on the
-PR that completes the fix. Check the PR's Development sidebar and link the
-issue there if the keyword did not create the link.
+Check the open issues before starting a change. Use the
+[pull request template](pull_request_template.md) to describe what changed,
+why, how it was tested, and which design it follows.
+
+Put each fully fixed issue on its own line as `Closes #123` in the PR body.
+For partial work, use `Refs #123` and say what remains. In a stack, put the
+closing keyword on the PR that completes the fix. GitHub interprets closing
+keywords in PR bodies only when the PR targets the default branch. If the
+issue is missing from the PR's Development sidebar, link it there manually.
 
 ## CI selection
 
