@@ -55,7 +55,7 @@ static tsv uri_encode(tsstr *input, bool preserve) {
   if (length == UINT64_MAX)
     return malformed_uri();
   if (length > MAX_STRING_LENGTH)
-    return string_range_error("Invalid string length");
+    return range_error("Invalid string length");
   if (length == input->len)
     return from_str(input);
   tsstr *out = str_alloc((uint32_t)length);
@@ -142,6 +142,8 @@ static tsv uri_decode(tsstr *input, bool preserve) {
 #define URI_FUNCTION(name, transform, preserve)                                \
   static tsv name(tsv self, tsv receiver, const tsv *args, uint64_t count,     \
                   NATIVE_NEW_TARGET) {                                         \
+    (void)self;                                                                \
+    (void)receiver;                                                            \
     tsstr *input = to_string(tsllvm_rt_arg(args, count, 0));                   \
     return input ? transform(input, preserve) : TSV_EXCEPTION;                 \
   }

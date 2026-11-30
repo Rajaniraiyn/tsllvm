@@ -39,7 +39,6 @@ static uint32_t shape_count, shape_capacity;
 static void init_intrinsics(void);
 static void init_core_intrinsics(void);
 static tsv box_primitive(tsv value);
-static void type_error(const char *message);
 static tsv primitive_prototype(tsv value);
 static uint32_t array_index(tsstr *key);
 static tsstr *symbol_description_string(tsstr *symbol);
@@ -426,10 +425,6 @@ static tsv has_property(tsv object, tsstr *key) {
   if (RT_LINKED(TSLLVM_LINK_PROXY) && exotic != TSV_UNDEFINED)
     return PROXY_DISPATCH(exotic, HAS, .key = key);
   return from_bool(holder != NULL);
-}
-
-static void type_error(const char *message) {
-  tsllvm_rt_throw_error("TypeError", 9, message, strlen(message));
 }
 
 static tsv ordinary_to_primitive(tsv v, bool string_first);
@@ -903,6 +898,31 @@ tsv tsllvm_rt_error_constructor(uint64_t kind) {
   return error_constructors[kind];
 }
 
+static tsv throw_error_string(unsigned kind, tsv message) {
+  tsllvm_rt_raise(make_error(kind, message, TSV_UNDEFINED));
+  return TSV_EXCEPTION;
+}
+
+static RT_COLD tsv throw_error_wtf8(unsigned kind, const char *message,
+                                    size_t length) {
+  tsllvm_rt_error_constructor(kind);
+  tsstr *text = str_from_wtf8((const uint8_t *)message, length);
+  return throw_error_string(kind, from_str(text));
+}
+
+static RT_COLD tsv throw_boxed_error(unsigned kind, tsv message) {
+  tsllvm_rt_error_constructor(kind);
+  return throw_error_string(kind, message);
+}
+
+static RT_COLD tsv type_error(const char *message) {
+  return throw_error_wtf8(TYPE_ERROR, message, strlen(message));
+}
+
+static RT_COLD tsv range_error(const char *message) {
+  return throw_error_wtf8(RANGE_ERROR, message, strlen(message));
+}
+
 RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
                                    const char *msg, int64_t mlen) {
   unsigned index = ERROR;
@@ -913,9 +933,7 @@ RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
       break;
     }
   }
-  tsllvm_rt_error_constructor(index);
-  tsstr *message = str_from_wtf8((const uint8_t *)msg, (size_t)mlen);
-  tsllvm_rt_raise(make_error(index, from_str(message), TSV_UNDEFINED));
+  throw_error_wtf8(index, msg, (size_t)mlen);
 }
 
 tsv tsllvm_rt_object_new(void) {
@@ -1010,8 +1028,8 @@ static bool nullish(tsv value) {
   return value == TSV_UNDEFINED || value == TSV_NULL;
 }
 
-static tsv property_type_error(tsv value, tsstr *key, const char *before,
-                               const char *after) {
+static RT_COLD tsv property_type_error(tsv value, tsstr *key,
+                                       const char *before, const char *after) {
   const char *name = value == TSV_NULL ? "null" : "undefined";
   tsstr *prefix = str_from_ascii(before, strlen(before));
   tsstr *suffix = after ? str_from_ascii(after, strlen(after)) : NULL;
@@ -1022,10 +1040,8 @@ static tsv property_type_error(tsv value, tsstr *key, const char *before,
     text = str_concat(text, key);
   if (text && key)
     text = str_concat(text, str_from_ascii("')", 2));
-  if (text) {
-    tsllvm_rt_error_constructor(TYPE_ERROR);
-    tsllvm_rt_raise(make_error(TYPE_ERROR, from_str(text), TSV_UNDEFINED));
-  }
+  if (text)
+    throw_boxed_error(TYPE_ERROR, from_str(text));
   return TSV_EXCEPTION;
 }
 
@@ -1043,7 +1059,7 @@ static tsstr *diagnostic_value(tsv value) {
   return to_string(value);
 }
 
-static tsv property_error(const tsstr *const *parts, size_t count) {
+static RT_COLD tsv property_error(const tsstr *const *parts, size_t count) {
   tsstr *labels[16];
   uint64_t total = 0;
   for (size_t i = 0; i < count; i++) {
@@ -1063,9 +1079,7 @@ static tsv property_error(const tsstr *const *parts, size_t count) {
            labels[i]->len * sizeof *message->units);
     offset += labels[i]->len;
   }
-  tsllvm_rt_error_constructor(TYPE_ERROR);
-  tsllvm_rt_raise(make_error(TYPE_ERROR, from_str(message), TSV_UNDEFINED));
-  return TSV_EXCEPTION;
+  return throw_boxed_error(TYPE_ERROR, from_str(message));
 }
 
 #define PROPERTY_ERROR(...)                                                    \

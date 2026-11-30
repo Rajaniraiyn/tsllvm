@@ -3,7 +3,7 @@ typedef int32_t (*intl_date_prepare_fn)(void);
 typedef uint16_t *(*intl_date_format_fn)(double, int32_t *);
 
 tsv tsllvm_rt_intl_date_prepare(intl_date_prepare_fn prepare) {
-  return prepare() ? TSV_UNDEFINED : string_range_error("ICU error");
+  return prepare() ? TSV_UNDEFINED : range_error("ICU error");
 }
 
 tsv tsllvm_rt_intl_date_en_us(intl_date_format_fn format, tsv value) {
@@ -18,12 +18,12 @@ tsv tsllvm_rt_intl_date_en_us(intl_date_format_fn format, tsv value) {
   }
   time = date_clip(time);
   if (isnan(time))
-    return string_range_error("Invalid time value");
+    return range_error("Invalid time value");
 
   int32_t length = 0;
   uint16_t *units = format(time, &length);
   if (!units)
-    return string_range_error("ICU error");
+    return range_error("ICU error");
   tsstr *result = str_alloc((uint32_t)length);
   memcpy(result->units, units, (size_t)length * sizeof(*units));
   free(units);

@@ -243,7 +243,7 @@ static tsv codec_decode(tsv receiver, tsv input, tsv options_arg, bool base64,
   if (into && !codec_receiver(receiver, name))
     return TSV_EXCEPTION;
   if (!is_str(input))
-    return binary_type_error("input argument must be a string");
+    return type_error("input argument must be a string");
   tsbase64_options options = {0};
   if (base64 && !read_base64_options(options_arg, false, &options))
     return TSV_EXCEPTION;
@@ -299,7 +299,7 @@ static tsv codec_encode(tsv receiver, tsv input, bool base64,
   if (base64 && options.omit_padding && remainder)
     size -= 3 - remainder;
   if (size > (1u << 29) - 24)
-    return binary_range_error("Invalid string length");
+    return range_error("Invalid string length");
   tsstr *out = str_alloc((uint32_t)size);
   const uint8_t *bytes = typed_array_address((tsview *)as_object(receiver), 0);
   if (!base64) {

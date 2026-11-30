@@ -41,7 +41,7 @@ static tsv string_from_units(const tsv *args, uint64_t count,
   }
 
   if (length > MAX_STRING_LENGTH) {
-    result = string_range_error("Invalid string length");
+    result = range_error("Invalid string length");
   } else {
     tsstr *string = str_alloc((uint32_t)length);
     memcpy(string->units, units, length * sizeof *units);
@@ -56,10 +56,14 @@ finish:
 
 static tsv string_from_char_code(tsv self, tsv receiver, const tsv *args,
                                  uint64_t count, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
   return string_from_units(args, count, false);
 }
 
 static tsv string_from_code_point(tsv self, tsv receiver, const tsv *args,
                                   uint64_t count, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
   return string_from_units(args, count, true);
 }

@@ -100,10 +100,8 @@ invalid:;
   tsstr *message = str_concat(
       ascii("Invalid flags supplied to RegExp constructor '"), (tsstr *)text);
   message = message ? str_concat(message, ascii("'")) : NULL;
-  if (message) {
-    tsllvm_rt_error_constructor(SYNTAX_ERROR);
-    tsllvm_rt_raise(make_error(SYNTAX_ERROR, from_str(message), TSV_UNDEFINED));
-  }
+  if (message)
+    throw_boxed_error(SYNTAX_ERROR, from_str(message));
   return false;
 }
 
@@ -428,7 +426,7 @@ static bool rx_append_range(rx_string_builder *out, const tsstr *source,
   if (!count)
     return true;
   if (count > MAX_STRING_LENGTH - out->length) {
-    string_range_error("Invalid string length");
+    range_error("Invalid string length");
     return false;
   }
   uint32_t need = out->length + count;

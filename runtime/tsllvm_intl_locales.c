@@ -20,7 +20,7 @@ static tsv invalid_locale_tag(tsstr *tag) {
     if (unpaired_locale_unit(tag, i))
       length += 2;
   if (length > MAX_STRING_LENGTH)
-    return string_range_error("Invalid string length");
+    return range_error("Invalid string length");
   tsstr *display = str_alloc((uint32_t)length);
   uint32_t out = 0;
   for (uint32_t i = 0; i < tag->len; ++i) {
@@ -34,10 +34,8 @@ static tsv invalid_locale_tag(tsstr *tag) {
     }
   }
   tsstr *message = str_concat(ascii("Invalid language tag: "), display);
-  if (message) {
-    tsllvm_rt_error_constructor(RANGE_ERROR);
-    tsllvm_rt_raise(make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED));
-  }
+  if (message)
+    return throw_boxed_error(RANGE_ERROR, from_str(message));
   return TSV_EXCEPTION;
 }
 

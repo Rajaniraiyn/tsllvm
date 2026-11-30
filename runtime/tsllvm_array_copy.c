@@ -9,6 +9,9 @@ static bool copy_array_element(tsv target, uint64_t to, tsv source,
 static tsv array_to_reversed(tsv self, tsv receiver, const tsv *args,
                              uint64_t n,
                              tsv new_target __attribute__((unused))) {
+  (void)self;
+  (void)args;
+  (void)n;
   receiver = array_copy_receiver(receiver);
   uint64_t length;
   if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL))
@@ -24,11 +27,13 @@ static tsv array_to_reversed(tsv self, tsv receiver, const tsv *args,
 
 static tsv array_to_sorted(tsv self, tsv receiver, const tsv *args, uint64_t n,
                            tsv new_target __attribute__((unused))) {
+  (void)self;
   return array_sort_mode(receiver, array_argument(args, n, 0), true);
 }
 
 static tsv array_to_spliced(tsv self, tsv receiver, const tsv *args, uint64_t n,
                             tsv new_target __attribute__((unused))) {
+  (void)self;
   receiver = array_copy_receiver(receiver);
   uint64_t length, start, removed;
   if (receiver == TSV_EXCEPTION ||
@@ -56,15 +61,14 @@ static tsv array_to_spliced(tsv self, tsv receiver, const tsv *args, uint64_t n,
 static tsv array_invalid_replacement_index(tsv value) {
   tsstr *message =
       str_concat(ascii("Invalid index : "), diagnostic_value(value));
-  if (message) {
-    tsllvm_rt_error_constructor(RANGE_ERROR);
-    tsllvm_rt_raise(make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED));
-  }
+  if (message)
+    return throw_boxed_error(RANGE_ERROR, from_str(message));
   return TSV_EXCEPTION;
 }
 
 static tsv array_with(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
+  (void)self;
   receiver = array_copy_receiver(receiver);
   tsv index = array_argument(args, n, 0);
   uint64_t length;
