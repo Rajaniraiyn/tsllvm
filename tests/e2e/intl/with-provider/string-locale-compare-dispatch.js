@@ -29,7 +29,7 @@ method = (value) => { throw value; };
 try {
   call(custom);
 } catch (error) {
-  console.log("caught", error);
+  console.log("caught", error === "input");
 }
 try {
   call(null);
