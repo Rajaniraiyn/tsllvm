@@ -264,7 +264,9 @@ fn lexical_conflict(scoping: &Scoping, sym: SymbolId, direct: &HashSet<SymbolId>
     flags.is_block_scoped()
         || flags.is_const_variable()
         || flags.is_class()
-        || (flags.is_function() && !direct.contains(&sym))
+        || (flags.is_function()
+            && !flags.is_function_scoped_declaration()
+            && !direct.contains(&sym))
 }
 
 fn parameters_bind(params: &FormalParameters<'_>, name: &str) -> bool {

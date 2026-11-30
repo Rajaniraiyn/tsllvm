@@ -4,4 +4,5 @@
 // CHECK-DAG: dyn.closure @tsjs_selected_
 // CHECK-DAG: dyn.closure @tsjs_found_
 // CHECK-DAG: dyn.closure @tsjs_escaped_
+// CHECK-DAG: dyn.closure @tsjs_alreadyDeclared_
 // STRICT: error[TSL1001]: Invalid function declaration

@@ -26,3 +26,14 @@ nested(true, false);
 
 if (true) function escaped() { return 4; }
 console.log(escaped());
+
+function existing(flag) {
+  if (flag) {
+    function alreadyDeclared() { return "block declaration"; }
+  }
+  const before = alreadyDeclared;
+  var alreadyDeclared = "var initializer";
+  console.log(before === undefined ? "undefined" : before(), alreadyDeclared);
+}
+existing(true);
+existing(false);

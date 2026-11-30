@@ -204,11 +204,13 @@ pub(super) fn analyze_program<'a, 's>(
     c.mark_direct(&program.body);
     c.visit_program(program);
     c.error?;
-    for &(_, alias) in c.closures.legacy.values() {
-        if let Some(alias) = alias {
-            c.var_inits.insert(alias);
-        }
-    }
+    let legacy_var_aliases: HashSet<_> = c
+        .closures
+        .legacy
+        .values()
+        .filter_map(|&(_, alias)| alias)
+        .collect();
+    c.var_inits.extend(legacy_var_aliases.iter().copied());
     let owners: HashMap<_, _> = c
         .fns
         .iter()
@@ -269,6 +271,8 @@ pub(super) fn analyze_program<'a, 's>(
             continue;
         }
         if declaration.is_none()
+            // Oxc can retain the Function flag on a reused var binding.
+            && !legacy_var_aliases.contains(&sym)
             && (flags.is_function() || (!flags.is_variable() && !flags.is_class()))
         {
             continue;
