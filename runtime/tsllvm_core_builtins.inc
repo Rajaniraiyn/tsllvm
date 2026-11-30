@@ -261,15 +261,22 @@ static tsv builtin_Int8ArrayPrototype, builtin_Uint8ArrayPrototype,
 #include "tsllvm_intrinsic_array_results.inc"
 #include "tsllvm_dynamic_code.inc"
 
-static tsv builtin_constructor(tscode call, tscode construct, const char *name,
-                               uint64_t arity, tsv prototype,
-                               unsigned constructor_attrs) {
+static tsv builtin_constructor_with_attrs(tscode call, tscode construct,
+                                          const char *name, uint64_t arity,
+                                          tsv prototype,
+                                          unsigned constructor_attrs) {
   tsv fn = native(call, name, arity);
   as_function(fn)->construct = construct;
   init_function(fn);
   define(as_object(fn), key_prototype(), prototype, 0);
   define(as_object(prototype), key_constructor(), fn, constructor_attrs);
   return fn;
+}
+
+static tsv builtin_constructor(tscode call, tscode construct, const char *name,
+                               uint64_t arity, tsv prototype) {
+  return builtin_constructor_with_attrs(call, construct, name, arity, prototype,
+                                        WRITABLE | CONFIGURABLE);
 }
 
 static void builtin_getter(tsv owner, tsstr *key, tscode code,
@@ -304,7 +311,7 @@ static void init_core_intrinsics(void) {
       object_new(object_prototype, TSV_HEAP_OBJECT);
   builtin_TypedArray = typed_array_constructor =
       builtin_constructor(ta_abstract_call, ta_abstract_call, "TypedArray", 0,
-                          typed_array_proto, WRITABLE | CONFIGURABLE);
+                          typed_array_proto);
   builtin_Int8ArrayPrototype = binary_array_prototypes[BIN_INT8] =
       object_new(typed_array_proto, TSV_HEAP_OBJECT);
   builtin_Uint8ArrayPrototype = binary_array_prototypes[BIN_UINT8] =
@@ -334,8 +341,7 @@ static void init_core_intrinsics(void) {
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
   builtin_##name = builtin_constructor(handler, construct_handler, #name,      \
-                                       arity, builtin_##name##Prototype,      \
-                                       WRITABLE | CONFIGURABLE);
+                                       arity, builtin_##name##Prototype);
 #define METHOD(owner, name, arity, handler, effects)                           \
   define(as_object(builtin_##owner), ascii(#name),                             \
          native(handler, #name, arity), WRITABLE | CONFIGURABLE);

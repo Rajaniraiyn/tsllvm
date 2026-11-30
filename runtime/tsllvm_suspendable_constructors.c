@@ -34,8 +34,8 @@ static tsv empty_resume(tsresume_frame *frame, uint64_t state, uint64_t kind,
     return function;                                                           \
   }                                                                            \
   static tsv make_##kind##_constructor(tsv prototype) {                        \
-    tsv constructor = builtin_constructor(create_##kind, create_##kind, #name, \
-                                          1, prototype, CONFIGURABLE);         \
+    tsv constructor = builtin_constructor_with_attrs(                          \
+        create_##kind, create_##kind, #name, 1, prototype, CONFIGURABLE);      \
     as_object(constructor)->properties.prototype = builtin_Function;           \
     return constructor;                                                        \
   }                                                                            \
