@@ -112,6 +112,7 @@ try {
     const entry = join(cache, key.slice(0, 2), key.slice(2));
     const executable = `${entry}.exe`;
     const rejected = `${entry}.unsupported`;
+    let compileMs: number | undefined;
     if (existsSync(rejected)) {
       cacheHits++;
       return { id, category: "compile-unsupported", detail: await readFile(rejected, "utf8") };
@@ -126,7 +127,11 @@ try {
         await writeFile(input, program);
         if (moduleAlias) symlinkSync(basename(input), moduleAlias);
         const goal = c.module ? [] : ["--script"];
+        const started = performance.now();
         const outcome = await run([compiler, "build", input, ...goal, opt, "-o", built], { ...runOptions, timeoutMs: 30_000 });
+        compileMs = Math.round(performance.now() - started);
+        if (process.env.CI && compileMs >= 5000)
+          console.log(`Slow compile: ${id} ${opt} ${compileMs}ms`);
         if (outcome.code === 2) throw new Error(`cannot run tsllvm build: ${outcome.stderr}`);
         const result = compileResult(outcome, meta);
         if (!result || result.category === "compile-unsupported") {
@@ -138,7 +143,7 @@ try {
             await rename(built, executable);
           }
         }
-        if (result) return { id, ...result };
+        if (result) return { id, ...result, compileMs, opt };
       } finally {
         await Promise.all([
           rm(input, { force: true }),
@@ -147,7 +152,7 @@ try {
         ]);
       }
     }
-    return { id, ...runtimeResult(await run([executable], { ...runOptions, cwd: work, timeoutMs: 5_000 }), meta) };
+    return { id, ...runtimeResult(await run([executable], { ...runOptions, cwd: work, timeoutMs: 5_000 }), meta), compileMs, opt };
   }
 } finally {
   rmSync(work, { recursive: true, force: true });
