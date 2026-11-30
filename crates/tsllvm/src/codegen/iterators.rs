@@ -112,7 +112,7 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn for_of(&mut self, node: &ForOfStatement<'_>, labels: Vec<String>) -> Result<()> {
-        if node.r#await && !self.m.fns[self.idx].is_async() {
+        if node.r#await && !self.allows_await() {
             return unsupported(node.span, "top-level for await-of");
         }
         let declaration = if let ForStatementLeft::VariableDeclaration(d) = &node.left {

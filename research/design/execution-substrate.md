@@ -135,6 +135,17 @@ Count liveness tokens for referenced handles, active requests and pending close 
 
 For parallelism, give a worker its own isolate, heap, dispatcher and observation state. Deliver mail via an ingress queue, honoring each transport's message order, clone and transfer semantics, delivery checkpoints, ref/unref, and termination. Move ownership of transferable buffers explicitly. Keep shared memory and Atomics in their own memory model and require effect summaries to account for external observation. Use per-worker scheduling and non-atomic RC on isolate-local objects. Work stealing can service native I/O or independent isolates when permitted; it must not change event order or execute a JS activation from one isolate concurrently on another worker.
 
+For a linked graph that can suspend during evaluation, each source module has a
+native evaluation record alongside its instantiated binding slots. A depth-first
+walk assigns cycle roots and counts outstanding async dependencies. The shared
+suspension transform compiles each top-level await body and the Promise dispatcher
+delivers its completion. One completion gathers all newly eligible synchronous
+ancestors and runs them by async evaluation order in that same reaction. An
+async ancestor starts its own suspendable frame. Dynamic imports wait on the
+cycle root before reading the namespace. Rejection propagates the same value
+through the pending parents. Entry evaluation is tracked separately from
+unhandled user Promises and from host liveness. [ECMA-262 cyclic module evaluation](https://tc39.es/ecma262/multipage/ecmascript-language-scripts-and-modules.html#sec-innermoduleevaluation)
+
 ## 5. Implementation and verification
 
 | Phase | Scope and release gate |

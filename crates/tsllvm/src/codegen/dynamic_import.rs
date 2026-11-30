@@ -50,6 +50,11 @@ impl FnGen<'_, '_, '_> {
             let promise = if graph.builtin(*id) {
                 let initialized = self.op(graph.builtin_descriptor(*id).link());
                 self.op(format!("dyn.async.import_builtin {getter}, {initialized}"))
+            } else if graph.uses_async_module_evaluation() && !graph.is_commonjs(*id) {
+                let depth = graph.dynamic_dependency_depth(*id);
+                self.op(format!(
+                    "dyn.module.import {id}, @mod{id}.evaluate, {getter}, {depth}"
+                ))
             } else {
                 let (loader, status) = if graph.is_commonjs(*id) {
                     ("import", "imported")

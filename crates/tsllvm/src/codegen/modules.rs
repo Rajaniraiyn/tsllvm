@@ -40,7 +40,8 @@ impl GraphEmitter {
         graph: &crate::modules::Graph,
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
-        self.drives_dispatcher |= graph.uses_dispatcher_builtin();
+        let async_modules = graph.uses_async_module_evaluation();
+        self.drives_dispatcher |= graph.uses_dispatcher_builtin() || async_modules;
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
@@ -51,6 +52,13 @@ impl GraphEmitter {
         }
         for &id in order {
             let _ = writeln!(out, "    func.call @mod{id}.init() : () -> ()");
+        }
+        if async_modules {
+            async_modules::register(out, graph, order);
+            if !graph.is_commonjs(0) {
+                out.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n    return\n}\n");
+                return Ok(());
+            }
         }
         out.push_str(
             "    %result = func.call @mod0.load() : () -> !dyn.value\n\
@@ -108,8 +116,11 @@ impl Module<'_, '_> {
         }
         if commonjs {
             self.emit_commonjs_loader(&mut out, flow);
-        } else {
+        } else if !linked.graph.uses_async_module_evaluation() {
             emit_loader(&mut out, linked);
+        }
+        if linked.graph.uses_async_module_evaluation() {
+            async_modules::emit_loader(&mut out, linked.graph, linked.id);
         }
         flow.connect(
             Flow::Exception(self.function_base, None),

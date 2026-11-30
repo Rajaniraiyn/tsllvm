@@ -1,0 +1,60 @@
+template <typename Op> struct ModuleEvaluationLowering : RtPattern<Op> {
+  using RtPattern<Op>::RtPattern;
+  using typename RtPattern<Op>::OpAdaptor;
+
+  LogicalResult matchAndRewrite(Op op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Runtime &rt = this->rt;
+    Location loc = op.getLoc();
+    auto number = [&](uint64_t value) { return rt.constI64(rw, loc, value); };
+    auto address = [&](FlatSymbolRefAttr symbol) {
+      return LLVM::AddressOfOp::create(rw, loc, rt.ptr(), symbol);
+    };
+    if constexpr (std::is_same_v<Op, dyn::ModuleAllocateOp>) {
+      rt.call(rw, loc, "tsllvm_rt_module_allocate", rt.voidTy(),
+              {number(op.getCount())});
+    } else if constexpr (std::is_same_v<Op, dyn::ModuleDefineOp>) {
+      rt.call(rw, loc, "tsllvm_rt_module_define", rt.voidTy(),
+              {number(op.getId()), address(op.getBodyAttr()),
+               address(op.getPrepareAttr()), number(op.getTla()),
+               number(op.getCommonjs()), number(op.getCount())});
+    } else if constexpr (std::is_same_v<Op, dyn::ModuleEdgeOp>) {
+      rt.call(rw, loc, "tsllvm_rt_module_edge", rt.voidTy(),
+              {number(op.getId()), number(op.getIndex()),
+               number(op.getDependency())});
+    } else if constexpr (std::is_same_v<Op, dyn::ModuleEntryOp>) {
+      rt.call(rw, loc, "tsllvm_rt_module_entry", rt.voidTy(),
+              {number(op.getId())});
+    } else if constexpr (std::is_same_v<Op, dyn::ModuleEvaluateOp>) {
+      rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_module_evaluate", rt.i64(),
+                               {number(op.getId())}));
+      return success();
+    } else if constexpr (std::is_same_v<Op, dyn::ModuleRequireOp>) {
+      rw.replaceOp(op,
+                   rt.call(rw, loc, "tsllvm_rt_module_require", rt.i64(),
+                           {number(op.getId()), number(op.getAsynchronous())}));
+      return success();
+    } else if constexpr (std::is_same_v<Op, dyn::ModuleImportOp>) {
+      rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_module_import", rt.i64(),
+                               {number(op.getId()), address(op.getLoaderAttr()),
+                                address(op.getNamespaceEntryAttr()),
+                                number(op.getDepth())}));
+      return success();
+    }
+    rw.eraseOp(op);
+    return success();
+  }
+};
+
+static void addModuleEvaluationLowering(RewritePatternSet &patterns,
+                                        const TypeConverter &converter,
+                                        MLIRContext *ctx, Runtime &rt) {
+  patterns.add<ModuleEvaluationLowering<dyn::ModuleAllocateOp>,
+               ModuleEvaluationLowering<dyn::ModuleDefineOp>,
+               ModuleEvaluationLowering<dyn::ModuleEdgeOp>,
+               ModuleEvaluationLowering<dyn::ModuleEntryOp>,
+               ModuleEvaluationLowering<dyn::ModuleEvaluateOp>,
+               ModuleEvaluationLowering<dyn::ModuleRequireOp>,
+               ModuleEvaluationLowering<dyn::ModuleImportOp>>(converter, ctx,
+                                                              rt);
+}
