@@ -601,12 +601,13 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn throw_error(&mut self, kind: &str, msg: &str) {
+        self.throw_error_wtf8(kind, msg.as_bytes());
+    }
+
+    pub(super) fn throw_error_wtf8(&mut self, kind: &str, msg: &[u8]) {
         let dest = self.exception_dest();
         self.flow.seed(self.exception_flow(), Fact::Error);
-        self.line(format!(
-            "dyn.throw_error {kind}, {}",
-            mlir_str(msg.as_bytes())
-        ));
+        self.line(format!("dyn.throw_error {kind}, {}", mlir_str(msg)));
         self.jump(&dest);
     }
 
