@@ -1,6 +1,6 @@
 import { categories, type Result } from "./test262-exec-case.ts";
 
-export type CaseResult = Result & { id: string };
+export type CaseResult = Result & { id: string; compileMs?: number; opt?: string };
 type Totals = Record<Result["category"], number>;
 
 function count(results: CaseResult[]): Totals {
@@ -28,7 +28,9 @@ export function summarize(results: CaseResult[], regressions: string[], revision
   }
   const unsupportedConstructs = [...unsupported].sort(([a, n], [b, m]) => m - n || a.localeCompare(b))
     .map(([construct, count]) => ({ construct, count }));
-  return { revision, scope, total: results.length, totals: count(results), byDirectory, unsupportedConstructs, regressions, passes, issues };
+  const compileTimings = results.flatMap(({ id, compileMs, opt }) =>
+    compileMs === undefined ? [] : [{ id, opt, compileMs }]);
+  return { revision, scope, total: results.length, totals: count(results), byDirectory, unsupportedConstructs, regressions, passes, issues, compileTimings };
 }
 
 export function markdown(report: ReturnType<typeof summarize>): string {

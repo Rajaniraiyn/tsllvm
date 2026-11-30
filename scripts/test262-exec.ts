@@ -123,6 +123,7 @@ try {
     const entry = join(cache, key.slice(0, 2), key.slice(2));
     const executable = `${entry}.exe`;
     const rejected = `${entry}.unsupported`;
+    let compileMs: number | undefined;
     if (existsSync(rejected)) {
       cacheHits++;
       return { id, category: "compile-unsupported", detail: await readFile(rejected, "utf8") };
@@ -137,19 +138,18 @@ try {
         await writeFile(input, program);
         if (moduleAlias) symlinkSync(basename(input), moduleAlias);
         const goal = c.module ? [] : ["--script"];
-        const start = timing || process.env.CI ? process.hrtime.bigint() : undefined;
+        const start = process.hrtime.bigint();
         const flags = timing ? ["--time-phases"] : [];
         const outcome = await run([compiler, "build", input, ...goal, opt, ...flags, "-o", built], { ...runOptions, timeoutMs: 30_000 });
-        if (start !== undefined) {
-          const compileNs = elapsedNs(start);
-          if (timing) {
-            timing.compileNs = compileNs;
-            const phases = takeCompileTimings(outcome);
-            if (phases) timing.phasesNs = phases;
-          }
-          if (process.env.CI && compileNs >= 5_000_000_000)
-            console.log(`Slow compile: ${id} ${opt} ${Math.round(compileNs / 1_000_000)}ms`);
+        const compileNs = elapsedNs(start);
+        compileMs = Math.round(compileNs / 1_000_000);
+        if (timing) {
+          timing.compileNs = compileNs;
+          const phases = takeCompileTimings(outcome);
+          if (phases) timing.phasesNs = phases;
         }
+        if (process.env.CI && compileMs >= 5000)
+          console.log(`Slow compile: ${id} ${opt} ${compileMs}ms`);
         if (outcome.code === 2) throw new Error(`cannot run tsllvm build: ${outcome.stderr}`);
         const result = compileResult(outcome, meta);
         if (!result || result.category === "compile-unsupported") {
@@ -161,7 +161,7 @@ try {
             await rename(built, executable);
           }
         }
-        if (result) return { id, ...result };
+        if (result) return { id, ...result, compileMs, opt };
       } finally {
         await Promise.all([
           rm(input, { force: true }),
@@ -173,7 +173,7 @@ try {
     const start = timing && process.hrtime.bigint();
     const outcome = await run([executable], { ...runOptions, cwd: work, timeoutMs: 5_000 });
     if (timing && start !== undefined) timing.runNs = elapsedNs(start);
-    return { id, ...runtimeResult(outcome, meta) };
+    return { id, ...runtimeResult(outcome, meta), compileMs, opt };
   }
 } finally {
   rmSync(work, { recursive: true, force: true });
