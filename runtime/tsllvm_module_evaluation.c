@@ -10,11 +10,13 @@ struct tsesm {
   size_t dependency_count, parent_count, parent_capacity;
   tsesm *cycle_root, *stack_next;
   tspromise *evaluation;
+  const char *await_warning;
+  uint64_t warning_len;
   uint64_t dfs_index, ancestor_index, async_order;
   size_t pending;
   tsv error;
   unsigned status;
-  bool has_tla, failed, commonjs;
+  bool has_tla, failed, commonjs, visited_for_warning;
 };
 
 typedef struct {
@@ -25,6 +27,7 @@ typedef struct {
 static tsesm *module_records;
 static uint64_t module_async_order;
 static tspromise *module_entry_evaluation;
+static tsesm *module_entry_record;
 
 void tsllvm_rt_module_allocate(uint64_t count) {
   module_records = calloc(count, sizeof *module_records);
@@ -47,6 +50,23 @@ void tsllvm_rt_module_define(uint64_t id, tsmodule_entry body,
 
 void tsllvm_rt_module_edge(uint64_t id, uint64_t index, uint64_t dependency) {
   module_records[id].dependencies[index] = &module_records[dependency];
+}
+
+void tsllvm_rt_module_await_location(uint64_t id, const char *warning,
+                                     uint64_t length) {
+  module_records[id].await_warning = warning;
+  module_records[id].warning_len = length;
+}
+
+static void esm_report_unsettled(tsesm *module) {
+  if (module->status != MODULE_ASYNC || module->visited_for_warning)
+    return;
+  module->visited_for_warning = true;
+  if (module->await_warning)
+    tsllvm_rt_console_write(STDERR_FILENO, module->await_warning,
+                            module->warning_len);
+  for (size_t i = 0; i < module->dependency_count; ++i)
+    esm_report_unsettled(module->dependencies[i]);
 }
 
 static void esm_complete(tsesm *module, bool failed, tsv error) {

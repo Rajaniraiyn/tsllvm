@@ -767,7 +767,12 @@ impl FnGen<'_, '_, '_> {
         unwind
     }
 
-    pub(super) fn end_iterator_cleanup(&mut self, unwind: &str, record: &str, asynchronous: bool) {
+    pub(super) fn end_iterator_cleanup(
+        &mut self,
+        unwind: &str,
+        record: &str,
+        async_site: Option<Span>,
+    ) {
         self.handlers.pop();
         let exception = self.take_exception(unwind);
         self.save_completion(
@@ -776,7 +781,7 @@ impl FnGen<'_, '_, '_> {
         );
         let finally = self.finalizers.pop().expect("active iterator cleanup");
         let (tag, value) = self.start_finally(&finally.entry);
-        self.resume_completions(finally, &tag, &value, Some((record, asynchronous)));
+        self.resume_completions(finally, &tag, &value, Some((record, async_site)));
     }
 
     fn emit_finally(&mut self, body: &BlockStatement<'_>, finally: Finally) -> Result<()> {
@@ -806,7 +811,7 @@ impl FnGen<'_, '_, '_> {
         finally: Finally,
         tag: &str,
         value: &str,
-        iterator: Option<(&str, bool)>,
+        iterator: Option<(&str, Option<Span>)>,
     ) {
         let count = finally.resumes.len();
         for (index, completion) in finally.resumes.into_iter().enumerate() {
@@ -821,9 +826,13 @@ impl FnGen<'_, '_, '_> {
             } else {
                 None
             };
-            if let Some((iterator, asynchronous)) = iterator {
-                if asynchronous {
-                    self.close_async_iterator(iterator, completion == Completion::Throw);
+            if let Some((iterator, async_site)) = iterator {
+                if async_site.is_some() {
+                    self.close_async_iterator(
+                        iterator,
+                        completion == Completion::Throw,
+                        async_site,
+                    );
                 } else if completion == Completion::Throw {
                     self.op(format!("dyn.iterator.close_abrupt {iterator}"));
                 } else {

@@ -38,3 +38,8 @@ def Dyn_ModuleImportOp : Dyn_Op<"module.import"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$id `,` $loader `,` $namespaceEntry `,` $depth attr-dict";
 }
+
+def Dyn_ModuleAwaitLocationOp : Dyn_Op<"module.await_location"> {
+  let arguments = (ins I64Attr:$id, StrAttr:$warning);
+  let assemblyFormat = "$id `,` $warning attr-dict";
+}

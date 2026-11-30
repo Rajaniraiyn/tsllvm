@@ -100,14 +100,22 @@ impl FnGen<'_, '_, '_> {
             return unsupported(node.span, "top-level await");
         }
         if let Some(prepared) = self.private_await(&node.argument)? {
+            self.module_await_location(node.span);
             return Ok(self.await_prepared(&prepared));
         }
         let value = self.expr(&node.argument)?;
-        Ok(self.await_value(&value))
+        Ok(self.await_value_at(&value, Some(node.span)))
     }
 
     pub(super) fn await_value(&mut self, value: &str) -> String {
+        self.await_value_at(value, None)
+    }
+
+    fn await_value_at(&mut self, value: &str, span: Option<Span>) -> String {
         let prepared = self.checked_object_op(format!("dyn.await.prepare {value}"));
+        if let Some(span) = span {
+            self.module_await_location(span);
+        }
         self.await_prepared(&prepared)
     }
 
@@ -208,13 +216,18 @@ impl FnGen<'_, '_, '_> {
         record
     }
 
-    pub(super) fn async_iterator_next(&mut self, record: &str) -> String {
+    pub(super) fn async_iterator_next(&mut self, record: &str, span: Span) -> String {
         let promise = self.checked_object_op(format!("dyn.async_iterator.next {record}"));
-        let result = self.await_value(&promise);
+        let result = self.await_value_at(&promise, Some(span));
         self.checked_object_op(format!("dyn.async_iterator.result {result}"))
     }
 
-    pub(super) fn close_async_iterator(&mut self, record: &str, already_throwing: bool) {
+    pub(super) fn close_async_iterator(
+        &mut self,
+        record: &str,
+        already_throwing: bool,
+        span: Option<Span>,
+    ) {
         let suppress = already_throwing.then(|| self.block());
         if let Some(suppress) = &suppress {
             self.handlers.push(suppress.clone());
@@ -226,7 +239,7 @@ impl FnGen<'_, '_, '_> {
         let done = self.block();
         self.term(format!("cf.cond_br {needed}, {wait}, {done}"));
         self.start(&wait);
-        let result = self.await_value(&result);
+        let result = self.await_value_at(&result, span);
         self.checked_object_op(format!("dyn.async_iterator.result {result}"));
         self.jump(&done);
         if let Some(suppress) = suppress {
@@ -270,7 +283,7 @@ impl FnGen<'_, '_, '_> {
             "cf.cond_br {missing_throw}, {close}, {await_result}"
         ));
         self.start(&close);
-        self.close_async_iterator(&record, false);
+        self.close_async_iterator(&record, false, None);
         self.throw_error(
             "TypeError",
             "The iterator does not provide a 'throw' method.",

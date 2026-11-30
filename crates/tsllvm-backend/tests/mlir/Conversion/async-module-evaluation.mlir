@@ -23,3 +23,9 @@
 //
 // IMPORT: llvm.call @tsllvm_rt_module_import
 // IMPORT: llvm.call @tsllvm_rt_module_evaluate
+//
+// RUN: %tsllvm build %e2e/modules/top-level-await-stalled/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=STALLED
+//
+// STALLED: Warning: Detected unsettled top-level await
+// STALLED: llvm.call @tsllvm_rt_module_await_location
+// STALLED: llvm.call @tsllvm_rt_async_park
