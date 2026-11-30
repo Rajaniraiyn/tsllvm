@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { programs } from "./corpus-manifest.ts";
 import { ROOT } from "./lib.ts";
 import { inShard } from "./test262-suite.ts";
 
-const test262Baseline = "conformance/test262-exec.txt";
 const partitions = 32;
 const branch = "infra/test262-baseline";
 const base = "main";
@@ -18,6 +18,11 @@ interface PassReport {
 interface Test262Report extends PassReport {
   revision: string;
   scope: string;
+}
+
+interface CorpusReport extends PassReport {
+  total: number;
+  oracleIssues: string[];
 }
 
 function passingIds(passes: Set<string>, report: PassReport, label: string, validId: (id: string) => boolean) {
@@ -44,6 +49,16 @@ export function test262Passes(directory: string, revision: string): Set<string> 
       !/[\r\n]/.test(id) && /^[^#\s].*\.js:(sloppy|strict|module)$/.test(id) &&
       inShard(`partition:${id}`, index, partitions));
   }
+  return passes;
+}
+
+const corpusGroups = new Map(programs.map(({ id, group }) => [id, group]));
+
+export function corpusPasses(report: CorpusReport) {
+  if (report.total !== corpusGroups.size || !Array.isArray(report.oracleIssues) || report.oracleIssues.length)
+    throw new Error("Corpus report is incomplete or has Node oracle failures");
+  const passes = new Set<string>();
+  passingIds(passes, report, "Corpus report", (id) => corpusGroups.has(id));
   return passes;
 }
 
@@ -84,16 +99,32 @@ function main(directory: string) {
     console.log(`${base} advanced during the run. The next full run will check its new head.`);
     return;
   }
-  const path = join(ROOT, test262Baseline);
   const revision = readFileSync(join(ROOT, "conformance/test262.revision"), "utf8").trim();
-  const passes = test262Passes(directory, revision);
-  const update = baselineUpdate(readFileSync(path, "utf8"), passes, (id) => id.split("/").slice(0, -1).join("/"));
-  if (!update) {
-    console.log("No new Test262 passes");
+  const corpusReport: CorpusReport = JSON.parse(readFileSync(join(directory, "corpus", "corpus.json"), "utf8"));
+  const baselines = [
+    {
+      name: "Test262 execution",
+      path: "conformance/test262-exec.txt",
+      passes: test262Passes(directory, revision),
+      group: (id: string) => id.split("/").slice(0, -1).join("/"),
+    },
+    {
+      name: "Real-world corpus",
+      path: "conformance/corpus.txt",
+      passes: corpusPasses(corpusReport),
+      group: (id: string) => corpusGroups.get(id)!,
+    },
+  ];
+  const updates = baselines.flatMap(({ name, path, passes, group }) => {
+    const update = baselineUpdate(readFileSync(join(ROOT, path), "utf8"), passes, group);
+    return update ? [{ name, path, ...update }] : [];
+  });
+  if (!updates.length) {
+    console.log("No new passes");
     return;
   }
-  writeFileSync(path, update.contents);
-  git("add", "--", test262Baseline);
+  for (const { path, contents } of updates) writeFileSync(join(ROOT, path), contents);
+  git("add", "--", ...updates.map(({ path }) => path));
 
   const ref = `refs/heads/${branch}`;
   const oldHead = remoteHead(ref);
@@ -114,11 +145,9 @@ function main(directory: string) {
   }
 
   const body = [
-    "### Test262 execution",
+    `[Full conformance run](${server}/${repository}/actions/runs/${run}). Test262 partitions ran at -O2.`,
     "",
-    update.summary,
-    "",
-    `Measured at -O2 with every partition passing its baseline check. [Full run](${server}/${repository}/actions/runs/${run}).`,
+    ...updates.flatMap(({ name, summary }) => [`### ${name}`, "", summary, ""]),
   ].join("\n");
   const pulls = `repos/${repository}/pulls`;
   const owner = repository.split("/")[0];

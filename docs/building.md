@@ -145,13 +145,15 @@ runner records compiler and executable wall times, plus total runner wall
 time and build cache hits. `tsllvm build --time-phases` writes the compiler
 phase record to stderr, including when a compilation returns an error.
 
-On `main`, a daily or manually dispatched full run with no regressions
-and new passes opens or updates the pull request from
-`infra/test262-baseline`. The body shows the baseline count before and
-after the run and the directories with the most gains. The updater
-requires all 32 reports for the pinned Test262 revision and skips
-publication if `main` advanced during the run. To request a refresh, use
-`gh workflow run test262-exec.yml --ref main`.
+On `main`, the daily or manually dispatched full run also compares the
+real-world corpus against Node. When both suites preserve their baselines
+and either has new passes, the updater opens or updates one pull request
+from `infra/test262-baseline`. The body shows each changed baseline's
+count before and after the run, along with gains by Test262 directory or
+corpus group. The updater requires all 32 reports for the pinned Test262
+revision and a complete corpus report with no Node oracle failures. It
+skips publication if `main` advanced during the run. To request a refresh,
+use `gh workflow run test262-exec.yml --ref main`.
 
 The updater uses the built-in Actions token and requires the repository
 setting that allows GitHub Actions to create pull requests. It dispatches
@@ -216,7 +218,8 @@ The report includes startup, compile wall time, executable size and checksums.
 The compatibility job runs `mise run size:check` after the benchmark smoke
 and corpus. Its summary tracks unstripped executable bytes with limits for
 hello world, dynamic console output, both smoke benchmarks in each encoding,
-and the Euclid corpus program.
+and the Euclid corpus program. These limits are fixed budgets, so passing
+measurements do not automatically lower them.
 The benchmark workflow runs on a weekly schedule and on manual dispatch.
 
 ## TypeScript optimization hints

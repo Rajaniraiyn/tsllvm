@@ -30,9 +30,32 @@ jobs:
       report: full-${{ matrix.shard }}
       full: true
 
+  corpus:
+    if: github.ref == 'refs/heads/main'
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/use-compiler
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: node
+          cache_save: false
+      - name: Real-world compatibility corpus
+        timeout-minutes: 2
+        run: mise run --skip-deps corpus
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: corpus-baseline
+          path: out/corpus.json
+          if-no-files-found: error
+
   update-baselines:
     if: github.ref == 'refs/heads/main'
-    needs: execute
+    needs: [execute, corpus]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -48,6 +71,10 @@ jobs:
         with:
           pattern: test262-exec-full-*
           path: out/ratchet
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: corpus-baseline
+          path: out/ratchet/corpus
       - name: Propose baseline gains and dispatch CI
         env:
           GH_TOKEN: ${{ github.token }}
