@@ -273,6 +273,11 @@ four seeds and caps comparison and reduction at 45 seconds.
 
 The difftests compare against **Node.js**, because Node is the behavior tsllvm promises to match. The same Node also runs the dev scripts, so the project needs just one JS runtime. Bun was evaluated and rejected as the oracle: on our own fixtures it departs from ECMA-262. It rejects sloppy-mode duplicate parameters and reports `const` reassignment as an early error, and its `util.format` differs from Node's.
 
+An FFI differential fixture with `// difftest: ffi-library name` builds the
+sibling `name.c` into a shared library and an archive in the fixture's scratch
+directory. CI compares Node's `dlopen` result with tsllvm's loader and both
+native link modes.
+
 ## Toolchain policy
 
 The toolchain is frozen at Rust 1.100.1, LLVM/MLIR 23 and Node 26. Upgrades are deliberate PRs that change one pin at a time.

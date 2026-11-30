@@ -1,0 +1,12 @@
+#include <stdint.h>
+
+typedef struct {
+  int32_t x;
+  int32_t y;
+} Point;
+
+int32_t point_translate(Point *point, int32_t dx, int32_t dy) {
+  point->x += dx;
+  point->y += dy;
+  return point->x + point->y;
+}

@@ -138,6 +138,7 @@ pub struct BuildOptions {
 #[derive(Default)]
 pub struct LinkOptions {
     pub linker: Option<PathBuf>,
+    pub ffi_paths: Vec<String>,
     /// Arguments added after the generated object, in command-line order.
     pub inputs: Vec<String>,
     pub static_link: bool,
@@ -327,7 +328,7 @@ pub fn build_timed(
         if opts.script {
             crate::compile_script_to_mlir(input, &source)
         } else {
-            crate::compile_file_to_mlir(input, &source)
+            crate::modules::compile(input, &source, &opts.link.ffi_paths)
         }
     })
     .map_err(|errs| BuildError {
