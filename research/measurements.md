@@ -29,6 +29,13 @@ undeclared variable (1), `node:events` (1), `node:fs` (1), and a dynamic
 RegExp constructor pattern (1).
 [Corpus artifact](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46440968330#artifacts)
 
+The expanded corpus on the open corpus stack recorded 9 passes out of 19
+programs, with zero output mismatches, crashes, timeouts or baseline
+regressions. That run includes workloads absent from the 11-program main
+snapshot, so the two pass counts cover different inputs.
+[#175](https://github.com/Rajaniraiyn/tsllvm/pull/175),
+[native CI report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46447905234)
+
 ## Executable size
 
 Unstripped Linux files in bytes from compatibility CI. Native entry and

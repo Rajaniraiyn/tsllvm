@@ -1,6 +1,6 @@
 # Design drift audit
 
-This audit compares main at `a6e5679` with the design files reintroduced in
+This audit compares main at `6771cd5` with the design files reintroduced in
 [#78](https://github.com/Rajaniraiyn/tsllvm/pull/78). The [synthesis](00-synthesis.md#implementation-on-main) records current
 implementation contracts. The [measurement record](measurements.md) links
 the conformance and performance results.
@@ -11,7 +11,8 @@ the conformance and performance results.
 |---|---|---|
 | Built-ins and mutation | The manifest generates stable intrinsic IDs and compiler/runtime entries. Static calls use native entries. Materialized functions and objects retain identity, and property and prototype mutation invalidate the original-state assumptions they affect. Iterator-close dependencies now follow the prototype chain. [#47](https://github.com/Rajaniraiyn/tsllvm/pull/47), [#58](https://github.com/Rajaniraiyn/tsllvm/pull/58), [#60](https://github.com/Rajaniraiyn/tsllvm/pull/60), [#78](https://github.com/Rajaniraiyn/tsllvm/pull/78) | Extend registration to remaining built-in families and share effect and escape summaries across guard consumers. |
 | Slot and value facts | Locals promote to SSA, with native scalar or String-reference storage where proven. Capture copies and shared cells use binding proofs. Exact int32 loops have checked arithmetic and a compiled f64 path. [#46](https://github.com/Rajaniraiyn/tsllvm/pull/46), [#54](https://github.com/Rajaniraiyn/tsllvm/pull/54), [#59](https://github.com/Rajaniraiyn/tsllvm/pull/59), [#82](https://github.com/Rajaniraiyn/tsllvm/pull/82), [#91](https://github.com/Rajaniraiyn/tsllvm/pull/91), [#94](https://github.com/Rajaniraiyn/tsllvm/pull/94) | Extend facts across calls, module cells and suspension. General ownership inference, scalar replacement and scoped LLVM memory contracts remain design work. |
-| Layout and link view | Cells, captures and suspension frames have shared C/C++ layout contracts. Mapped arguments alias parameter cells through property descriptors. Module namespaces read module-owned slots through native readers. Timer and process exports use live built-in cells. [#90](https://github.com/Rajaniraiyn/tsllvm/pull/90), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#95](https://github.com/Rajaniraiyn/tsllvm/pull/95) | Package-level cached summaries, general layout-based tracing and dependency-backed prototype ICs remain separate work. Weak collections still retain their targets. |
+| Layout and link view | Cells, captures and suspension frames have shared C/C++ layout contracts. Mapped arguments alias parameter cells through property descriptors. Module namespaces read module-owned slots through native readers. Timer and process exports use live built-in cells. [#90](https://github.com/Rajaniraiyn/tsllvm/pull/90), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#95](https://github.com/Rajaniraiyn/tsllvm/pull/95) | Package-level cached summaries and dependency-backed prototype ICs remain separate work. |
+| Heap lifetime | The native heap uses address-stable `malloc` allocations. Most JS heap values live until process exit. Storage with explicit owners, such as completed ordinary async frames, has release paths. [Heap allocation](../runtime/tsllvm_rt.c#L207), [async frame lifetime](../runtime/tsllvm_async_frames.c#L14) | General layout-driven tracing and weak-edge processing remain open on main. Weak references and collections still retain targets. |
 | Execution | The splitter lowers typed suspension to custom native frames and resume entries. Promise reactions and microtasks share their FIFO. Ordinary async await now selects its own native park adapter, so it can link without async generator delivery. [#40](https://github.com/Rajaniraiyn/tsllvm/pull/40), [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92), [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108) | General private-frame embedding, provider-backed I/O, workers, top-level await, and logical stack capture remain open. |
 | Dynamic source | AOT emits native code for supported static eval and dynamic constructors. Caller slots, strictness and sloppy declaration instantiation now span nested direct eval. Static indirect eval uses Script semantics. [#48](https://github.com/Rajaniraiyn/tsllvm/pull/48), [#69](https://github.com/Rajaniraiyn/tsllvm/pull/69), [#73](https://github.com/Rajaniraiyn/tsllvm/pull/73), [#77](https://github.com/Rajaniraiyn/tsllvm/pull/77), [#83](https://github.com/Rajaniraiyn/tsllvm/pull/83), [#84](https://github.com/Rajaniraiyn/tsllvm/pull/84), [#89](https://github.com/Rajaniraiyn/tsllvm/pull/89), [#93](https://github.com/Rajaniraiyn/tsllvm/pull/93), [#96](https://github.com/Rajaniraiyn/tsllvm/pull/96), [#99](https://github.com/Rajaniraiyn/tsllvm/pull/99) | Unbounded source needs a native runtime compiler with an environment and realm contract. Current runtime rejection on an unresolved intrinsic path is a coverage limit. |
 
@@ -43,6 +44,14 @@ the conformance and performance results.
   [#87](https://github.com/Rajaniraiyn/tsllvm/pull/87),
   [#102](https://github.com/Rajaniraiyn/tsllvm/pull/102),
   [#104](https://github.com/Rajaniraiyn/tsllvm/pull/104)
+- Path and stack selection now govern which CI jobs run. The compiler cache
+  independently keys packages on build-input blobs and runner identity.
+  The planner follows declared PR bases, so the coordinator still checks
+  that the tested top contains every lower head, especially after a lower
+  branch is pushed.
+  [#118](https://github.com/Rajaniraiyn/tsllvm/pull/118),
+  [stack ancestry review](https://github.com/Rajaniraiyn/tsllvm/pull/118#issuecomment-7283063521),
+  [#128](https://github.com/Rajaniraiyn/tsllvm/pull/128)
 
 ## Mistakes to fix
 
@@ -57,6 +66,20 @@ the conformance and performance results.
   unresolved dynamic-source calls at build time. Preserve actual host policy
   errors and eval's non-string identity path.
   [#146](https://github.com/Rajaniraiyn/tsllvm/issues/146)
+- Console format validation depends on how the intrinsic was reached. A named
+  `node:console` import can reject an object argument to the supported `%O`
+  formatter. A direct call with an unresolved format has a source path to
+  the fatal runtime branch for a numeric or JSON object substitution. Apply
+  one format-argument analysis after resolving possible intrinsic targets.
+  Keep live exports and replacement callables on their existing dispatch
+  paths.
+  [#184](https://github.com/Rajaniraiyn/tsllvm/issues/184)
+- The static member gate rejects `localeCompare` before resolving the
+  receiver. The same spelling can name an ordinary user method, a stored
+  value or a replacement on String.prototype. Resolve the receiver and
+  property first, and attach any unsupported Intl diagnostic to the
+  original String intrinsic path.
+  [#186](https://github.com/Rajaniraiyn/tsllvm/issues/186)
 
 ## Open PR review
 
@@ -69,6 +92,12 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   consolidation stack is extracting. There is a shared-file integration
   edge in `static_eval.rs`. [#136](https://github.com/Rajaniraiyn/tsllvm/pull/136),
   [#137](https://github.com/Rajaniraiyn/tsllvm/pull/137)
+- The Reflect.apply specialization adds a guarded miss in the call lowering
+  that the consolidation stack extracts. Use the checked-value call helper
+  with the snapshotted method and receiver so the miss preserves the same
+  source label and exception edge.
+  [#183 review](https://github.com/Rajaniraiyn/tsllvm/pull/183#issuecomment-7283326857),
+  [#189](https://github.com/Rajaniraiyn/tsllvm/pull/189)
 - Native roots follow the layout contract. Logical stack records carry source
   positions and have no ownership role in the heap. [#122](https://github.com/Rajaniraiyn/tsllvm/pull/122),
   [#125](https://github.com/Rajaniraiyn/tsllvm/pull/125)
@@ -80,12 +109,10 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   install mechanism and reachability boundary.
   [#112 review](https://github.com/Rajaniraiyn/tsllvm/pull/112#issuecomment-7282217096),
   [#139](https://github.com/Rajaniraiyn/tsllvm/pull/139)
-- CI job selection governs what runs. Artifact caching governs how a
-  selected job obtains a compiler. The full-run ratchet uses the tested
-  revision's reports. [#106](https://github.com/Rajaniraiyn/tsllvm/pull/106),
-  [#115](https://github.com/Rajaniraiyn/tsllvm/pull/115),
-  [#118](https://github.com/Rajaniraiyn/tsllvm/pull/118),
-  [#128](https://github.com/Rajaniraiyn/tsllvm/pull/128)
+- The full-run ratchet uses the tested revision's reports and can build on
+  the merged CI planner and compiler cache.
+  [#106](https://github.com/Rajaniraiyn/tsllvm/pull/106),
+  [#115](https://github.com/Rajaniraiyn/tsllvm/pull/115)
 
 - The hot-path stack uses guarded dense elements, ordinary own data slots,
   and checked argument loads. The GC stack reads the same object and
@@ -98,6 +125,17 @@ shared runtime helpers, and CI. The adjacent designs use these boundaries.
   [#141](https://github.com/Rajaniraiyn/tsllvm/pull/141),
   [#149](https://github.com/Rajaniraiyn/tsllvm/pull/149)
 - The FFI memory slice registers native exports through the built-in
-  module cells and uses existing binary backing storage. Typed calls,
-  callbacks, native-backed views and link modes remain separate slices.
+  module cells and uses existing binary backing storage. Borrowed backing
+  must stay outside the collector's owned-byte accounting and release path.
+  Native callback registrations need a traced edge to the boxed JS function
+  for the registration lifetime, and reentry uses the typed root protocol.
   [#150](https://github.com/Rajaniraiyn/tsllvm/pull/150)
+  [borrowed backing review](https://github.com/Rajaniraiyn/tsllvm/pull/177#issuecomment-7283323197),
+  [callback roots review](https://github.com/Rajaniraiyn/tsllvm/pull/196#issuecomment-7283324805)
+- The RegExp stack reuses its native matcher compiler for direct and indirect
+  constructors and String protocols. The lazy loader also adds a RegExp
+  compiler search path to unrelated Linux executables. The review proposes
+  using the same reachability contract for both link modes and for deciding
+  when to omit the loader path.
+  [#171](https://github.com/Rajaniraiyn/tsllvm/pull/171),
+  [#178 review](https://github.com/Rajaniraiyn/tsllvm/pull/178#issuecomment-7283113053)
