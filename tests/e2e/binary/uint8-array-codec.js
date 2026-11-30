@@ -26,6 +26,11 @@ try {
 } catch (error) {
   console.log(error.name, error.message, target.toHex());
 }
+try {
+  target.setFromHex("abＦ0");
+} catch (error) {
+  console.log(error.name, error.message, target.toHex());
+}
 
 const exact = new Uint8Array(3);
 const paddedRead = exact.setFromBase64("YWJj ");
