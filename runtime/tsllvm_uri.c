@@ -63,19 +63,12 @@ static tsv uri_encode(tsstr *input, bool preserve) {
   return from_str(out);
 }
 
-static int uri_hex_value(uint16_t digit) {
-  if (digit >= '0' && digit <= '9')
-    return digit - '0';
-  uint16_t lower = digit | 0x20;
-  return lower >= 'a' && lower <= 'f' ? lower - 'a' + 10 : -1;
-}
-
 static int uri_read_octet(const tsstr *input, uint32_t *position) {
   uint32_t i = *position;
   if (input->len - i < 3 || input->units[i] != '%')
     return -1;
-  int high = uri_hex_value(input->units[i + 1]);
-  int low = uri_hex_value(input->units[i + 2]);
+  int high = ascii_hex_value(input->units[i + 1]);
+  int low = ascii_hex_value(input->units[i + 2]);
   if (high < 0 || low < 0)
     return -1;
   *position = i + 3;

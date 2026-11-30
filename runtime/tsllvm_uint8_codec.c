@@ -30,13 +30,6 @@ static const char base64_incomplete[] =
 static const char base64_extra_bits[] =
     "The base64 input terminates with non-zero padding bits.";
 
-static int hex_value(uint16_t ch) {
-  if (ch >= '0' && ch <= '9')
-    return ch - '0';
-  ch |= 'a' ^ 'A';
-  return ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1;
-}
-
 static tsbyte_decode decode_hex(tsstr *input, uint8_t *out, uint64_t capacity) {
   tsbyte_decode result = {0};
   if (input->len & 1) {
@@ -44,8 +37,8 @@ static tsbyte_decode decode_hex(tsstr *input, uint8_t *out, uint64_t capacity) {
     return result;
   }
   while (result.read < input->len && result.written < capacity) {
-    int a = hex_value(input->units[result.read]);
-    int b = hex_value(input->units[result.read + 1]);
+    int a = ascii_hex_value(input->units[result.read]);
+    int b = ascii_hex_value(input->units[result.read + 1]);
     if (a < 0 || b < 0) {
       result.error = hex_error;
       break;
