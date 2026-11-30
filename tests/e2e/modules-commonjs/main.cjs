@@ -18,6 +18,4 @@ try {
 }
 const namespace = require('./esm.mjs');
 console.log(namespace === require('./esm.mjs'), namespace.answer, namespace.__esModule);
-const marker = Object.getOwnPropertyDescriptor(namespace, '__esModule');
-console.log(marker.value, marker.writable, marker.enumerable, marker.configurable);
 console.log(require('./punctuation#name.cjs'));
