@@ -704,7 +704,7 @@ static const char big_alphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz";
 static tsstr *bigint_string_binary(bigview big, unsigned width) {
   uint32_t count = (big_bits(big) + width - 1) / width;
   uint32_t length = count + big.negative;
-  if (length > (1u << 29) - 24) {
+  if (length > TSLLVM_MAX_STRING_LENGTH) {
     range_error("Invalid string length");
     return NULL;
   }
@@ -759,7 +759,7 @@ static tsstr *bigint_string(tsv value, uint32_t radix) {
     buffer[--index] = '-';
   size_t length = capacity - index;
   tsstr *result = NULL;
-  if (length > (1u << 29) - 24)
+  if (length > TSLLVM_MAX_STRING_LENGTH)
     range_error("Invalid string length");
   else
     result = str_from_ascii(buffer + index, length);

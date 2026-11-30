@@ -315,25 +315,21 @@ BINARY_NATIVE(ta_join) {
   if (!sep)
     return TSV_EXCEPTION;
   tsview *view = (tsview *)as_object(receiver);
-  uint16_t *buffer = NULL;
-  size_t used = 0, capacity = 0;
+  tsstr_builder builder = {0};
   tsv result = TSV_EXCEPTION;
   for (uint64_t i = 0; i < length; i++) {
-    if (i && !append_join_part(&buffer, &used, &capacity, sep))
+    if (i && !str_builder_append_string(&builder, sep))
       goto done;
     tsv value = typed_array_get(view, i);
     if (value != TSV_UNDEFINED) {
       tsstr *part = to_string(value);
-      if (!part || !append_join_part(&buffer, &used, &capacity, part))
+      if (!part || !str_builder_append_string(&builder, part))
         goto done;
     }
   }
-  tsstr *text = str_alloc((uint32_t)used);
-  if (used)
-    memcpy(text->units, buffer, used * sizeof *buffer);
-  result = from_str(text);
+  result = from_str(str_copy_units(builder.units, builder.length));
 done:
-  free(buffer);
+  free(builder.units);
   return result;
 }
 

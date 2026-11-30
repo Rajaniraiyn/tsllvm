@@ -415,53 +415,18 @@ static tsv rx_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
                                 from_str(string_slice(input, end, input->len)));
 }
 
-typedef struct {
-  uint16_t *units;
-  uint32_t length, capacity;
-} rx_string_builder;
-
-static bool rx_append_range(rx_string_builder *out, const tsstr *source,
-                            uint32_t start, uint32_t end) {
-  uint32_t count = end - start;
-  if (!count)
-    return true;
-  if (count > MAX_STRING_LENGTH - out->length) {
-    range_error("Invalid string length");
-    return false;
-  }
-  uint32_t need = out->length + count;
-  if (need > out->capacity) {
-    uint32_t capacity = out->capacity ? out->capacity * 2 : 32;
-    out->capacity = capacity < need ? need : capacity;
-    if (out->capacity > MAX_STRING_LENGTH)
-      out->capacity = MAX_STRING_LENGTH;
-    out->units = xrealloc(out->units, out->capacity * sizeof *out->units);
-  }
-  memcpy(out->units + out->length, source->units + start,
-         count * sizeof *out->units);
-  out->length = need;
-  return true;
-}
-
-static bool rx_append(rx_string_builder *out, const tsstr *value) {
-  return rx_append_range(out, value, 0, value->len);
-}
-
-static tsv rx_finish_string(rx_string_builder *out, bool success) {
+static tsv rx_finish_string(tsstr_builder *out, bool success) {
   tsv result = TSV_EXCEPTION;
-  if (success) {
-    tsstr *text = out->length ? str_alloc(out->length) : empty_string();
-    if (out->length)
-      memcpy(text->units, out->units, out->length * sizeof *out->units);
-    result = from_str(text);
-  }
+  if (success)
+    result = from_str(out->length ? str_copy_units(out->units, out->length)
+                                  : empty_string());
   free(out->units);
   return result;
 }
 
 static bool rx_is_digit(uint16_t unit) { return unit >= '0' && unit <= '9'; }
 
-static bool rx_substitution(rx_string_builder *out, tsstr *replacement,
+static bool rx_substitution(tsstr_builder *out, tsstr *replacement,
                             tsstr *matched, tsstr *input, uint32_t position,
                             const tsv *captures, uint64_t count, tsv groups) {
   uint32_t start = 0;
@@ -519,19 +484,18 @@ static bool rx_substitution(rx_string_builder *out, tsstr *replacement,
     } else {
       continue;
     }
-    if (!rx_append_range(out, replacement, start, i) ||
-        !rx_append_range(out, piece, first, last))
+    if (!str_builder_append_range(out, replacement, start, i) ||
+        !str_builder_append_range(out, piece, first, last))
       return false;
     start = end;
     i = end - 1;
   }
-  return rx_append_range(out, replacement, start, replacement->len);
+  return str_builder_append_range(out, replacement, start, replacement->len);
 }
 
-static bool rx_replacement(rx_string_builder *out, tsv replacer,
-                           tsstr *replacement, tsstr *input, tsv match,
-                           tsstr *literal, uint32_t position,
-                           uint32_t *source_position) {
+static bool rx_replacement(tsstr_builder *out, tsv replacer, tsstr *replacement,
+                           tsstr *input, tsv match, tsstr *literal,
+                           uint32_t position, uint32_t *source_position) {
   uint64_t count = 0;
   tsstr *matched = literal;
   if (!literal) {
@@ -574,9 +538,10 @@ static bool rx_replacement(rx_string_builder *out, tsv replacer,
     replacement = value != TSV_EXCEPTION ? to_string(value) : NULL;
     if (!replacement)
       goto cleanup;
-    success = position < *source_position ||
-              (rx_append_range(out, input, *source_position, position) &&
-               rx_append(out, replacement));
+    success =
+        position < *source_position ||
+        (str_builder_append_range(out, input, *source_position, position) &&
+         str_builder_append_string(out, replacement));
   } else {
     if (groups != TSV_UNDEFINED) {
       groups = to_object(groups);
@@ -584,12 +549,13 @@ static bool rx_replacement(rx_string_builder *out, tsv replacer,
         goto cleanup;
     }
     // Even an overlapping custom result can observe named capture getters.
-    rx_string_builder ignored = {0};
-    rx_string_builder *target = position < *source_position ? &ignored : out;
-    success = (target == &ignored ||
-               rx_append_range(out, input, *source_position, position)) &&
-              rx_substitution(target, replacement, matched, input, position,
-                              arguments + 1, count, groups);
+    tsstr_builder ignored = {0};
+    tsstr_builder *target = position < *source_position ? &ignored : out;
+    success =
+        (target == &ignored ||
+         str_builder_append_range(out, input, *source_position, position)) &&
+        rx_substitution(target, replacement, matched, input, position,
+                        arguments + 1, count, groups);
     free(ignored.units);
   }
   if (position >= *source_position)
@@ -649,14 +615,14 @@ static tsv rx_replace(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (!length) {
     status = from_str(input);
   } else {
-    rx_string_builder out = {0};
+    tsstr_builder out = {0};
     uint32_t position = 0;
     bool success = true;
     for (size_t i = 0; success && i < length; i++)
       success = rx_replacement(&out, replacer, replacement, input, matches[i],
                                NULL, 0, &position);
     if (success && position < input->len)
-      success = rx_append_range(&out, input, position, input->len);
+      success = str_builder_append_range(&out, input, position, input->len);
     status = rx_finish_string(&out, success);
   }
 cleanup:
@@ -793,7 +759,7 @@ static tsv string_replace_impl(tsv self, tsv receiver, const tsv *args,
   if (!replacement && !is_function(replacer))
     return TSV_EXCEPTION;
   uint32_t position = 0;
-  rx_string_builder out = {0};
+  tsstr_builder out = {0};
   bool success = true;
   if (needle->len <= input->len) {
     uint32_t step = needle->len ? needle->len : 1;
@@ -810,7 +776,7 @@ static tsv string_replace_impl(tsv self, tsv receiver, const tsv *args,
     }
   }
   if (success)
-    success = rx_append_range(&out, input, position, input->len);
+    success = str_builder_append_range(&out, input, position, input->len);
   return rx_finish_string(&out, success);
 }
 

@@ -1,6 +1,3 @@
-// V8's String::kMaxLength on 64-bit targets.
-#define STRING_LENGTH_LIMIT ((1u << 29) - 24)
-
 struct tsstr_buffer {
   uint32_t used;
   uint32_t capacity;
@@ -26,8 +23,8 @@ static tsstr *str_append(tsstr *left, tsstr *right, uint32_t length) {
     uint32_t capacity = left->len * 2;
     if (capacity < length)
       capacity = length;
-    if (capacity > STRING_LENGTH_LIMIT)
-      capacity = STRING_LENGTH_LIMIT;
+    if (capacity > TSLLVM_MAX_STRING_LENGTH)
+      capacity = TSLLVM_MAX_STRING_LENGTH;
     buffer = heap_alloc(sizeof(*buffer) + capacity * sizeof(uint16_t));
     buffer->capacity = capacity;
     memcpy(buffer->units, left->units, left->len * sizeof(uint16_t));
@@ -50,7 +47,7 @@ static tsstr *str_concat(tsstr *left, tsstr *right) {
   if (!right->len)
     return left;
   uint64_t length = (uint64_t)left->len + right->len;
-  if (length > STRING_LENGTH_LIMIT) {
+  if (length > TSLLVM_MAX_STRING_LENGTH) {
     tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
     return NULL;
   }

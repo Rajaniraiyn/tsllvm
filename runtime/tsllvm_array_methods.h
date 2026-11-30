@@ -421,24 +421,6 @@ typedef struct tsjoin_frame {
 
 static tsjoin_frame *active_join;
 
-static bool append_join_part(uint16_t **buffer, size_t *used, size_t *capacity,
-                             tsstr *part) {
-  size_t next = *used + part->len;
-  if (next > (1u << 29) - 24) {
-    tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
-    return false;
-  }
-  if (!part->len)
-    return true;
-  if (next > *capacity) {
-    *capacity = fmax(next, *capacity * 2 + 16);
-    *buffer = xrealloc(*buffer, *capacity * sizeof **buffer);
-  }
-  memcpy(*buffer + *used, part->units, part->len * sizeof **buffer);
-  *used = next;
-  return true;
-}
-
 static tsv array_join(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
   (void)self;
@@ -456,26 +438,22 @@ static tsv array_join(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tsjoin_frame frame = {active_join, receiver};
   active_join = &frame;
   tsv result = TSV_EXCEPTION;
-  uint16_t *buffer = NULL;
-  size_t used = 0, capacity = 0;
+  tsstr_builder builder = {0};
   for (uint64_t i = 0; i < length; i++) {
-    if (i && !append_join_part(&buffer, &used, &capacity, separator))
+    if (i && !str_builder_append_string(&builder, separator))
       goto done;
     tsv value = indexed_get(receiver, i, false);
     if (value == TSV_EXCEPTION)
       goto done;
     if (!nullish(value)) {
       tsstr *part = to_string(value);
-      if (!part || !append_join_part(&buffer, &used, &capacity, part))
+      if (!part || !str_builder_append_string(&builder, part))
         goto done;
     }
   }
-  tsstr *text = str_alloc((uint32_t)used);
-  if (used)
-    memcpy(text->units, buffer, used * sizeof *buffer);
-  result = from_str(text);
+  result = from_str(str_copy_units(builder.units, builder.length));
 done:
-  free(buffer);
+  free(builder.units);
   active_join = frame.parent;
   return result;
 }

@@ -8,7 +8,7 @@ typedef struct {
 } json_ancestor;
 
 typedef struct {
-  json_buffer out;
+  tsstr_builder out;
   tsv replacer;
   tsstr **properties;
   uint32_t property_count, property_capacity;
@@ -21,11 +21,11 @@ typedef struct {
   bool stack_limited;
 } json_writer;
 
-static void json_write_string(json_buffer *out, tsstr *text) {
-  json_write(out, text->units, text->len);
+static void json_write_string(tsstr_builder *out, tsstr *text) {
+  str_builder_append(out, text->units, text->len);
 }
 
-static void json_quote(json_buffer *out, tsstr *text) {
+static void json_quote(tsstr_builder *out, tsstr *text) {
   static const char hex[] = "0123456789abcdef";
   json_unit(out, '"');
   for (uint32_t i = 0; i < text->len; i++) {
@@ -57,7 +57,7 @@ static void json_quote(json_buffer *out, tsstr *text) {
       uint16_t escaped[] = {
           '\\',       'u', hex[c >> 12], hex[(c >> 8) & 15], hex[(c >> 4) & 15],
           hex[c & 15]};
-      json_write(out, escaped, sizeof escaped / sizeof *escaped);
+      str_builder_append(out, escaped, sizeof escaped / sizeof *escaped);
     } else {
       json_unit(out, c);
     }
@@ -70,7 +70,7 @@ static void json_newline(json_writer *writer, uint32_t depth) {
     return;
   json_unit(&writer->out, '\n');
   for (uint32_t i = 0; i < depth; i++)
-    json_write(&writer->out, writer->gap, writer->gap_length);
+    str_builder_append(&writer->out, writer->gap, writer->gap_length);
 }
 
 static bool json_read_replacer(json_writer *writer, tsv replacer) {
@@ -168,11 +168,11 @@ static bool json_omitted(tsv value) {
   return value == TSV_UNDEFINED || is_symbol(value) || is_function(value);
 }
 
-static void json_print_capped(json_buffer *out, tsstr *text) {
-  json_write(out, text->units, text->len < 1000 ? text->len : 1000);
+static void json_print_capped(tsstr_builder *out, tsstr *text) {
+  str_builder_append(out, text->units, text->len < 1000 ? text->len : 1000);
 }
 
-static void json_cycle_key(json_buffer *out, tsstr *key, bool element) {
+static void json_cycle_key(tsstr_builder *out, tsstr *key, bool element) {
   if (element) {
     json_ascii(out, "index ");
     json_write_string(out, key);
@@ -215,7 +215,7 @@ static tsstr *json_cycle_name(tsv value) {
   return ascii("Object");
 }
 
-static void json_cycle_constructor(json_buffer *out, tsv value) {
+static void json_cycle_constructor(tsstr_builder *out, tsv value) {
   json_unit(out, '\'');
   json_print_capped(out, json_cycle_name(value));
   json_unit(out, '\'');
@@ -223,7 +223,7 @@ static void json_cycle_constructor(json_buffer *out, tsv value) {
 
 static void json_cycle_error(json_writer *writer, uint32_t start, tsstr *key,
                              bool element) {
-  json_buffer message = {0};
+  tsstr_builder message = {0};
   json_ascii(&message, "Converting circular structure to JSON\n"
                        "    --> starting at object with constructor ");
   json_cycle_constructor(&message, writer->ancestors[start].value);
