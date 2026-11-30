@@ -57,6 +57,7 @@ const localeProfileServices = {
   collator: { tree: "coll", constructor: Intl.Collator },
   date: { tree: ".", constructor: Intl.DateTimeFormat },
   list: { tree: ".", constructor: Intl.ListFormat },
+  plural: { tree: ".", constructor: Intl.PluralRules },
 } as const;
 type LocaleProfileService = keyof typeof localeProfileServices;
 
@@ -158,11 +159,18 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
       const object = join(work, "icudt78.o");
       const profileServices = Object.keys(localeProfileServices) as LocaleProfileService[];
       const profiles = profileServices.filter((service) =>
-        selectedServices.includes(service === "list" ? "number" : service) ||
+        selectedServices.includes(service === "list" || service === "plural" ? "number" : service) ||
         (service === "date" && selectedServices.includes("number"))
       ).map((service) => ({
         service, full: locales === undefined,
-        tags: locales ? [...locales].sort() : advertisedLocales(available, service),
+        tags: locales
+          ? service === "plural"
+            ? [...new Set(locales.map((tag) =>
+              Intl.PluralRules.supportedLocalesOf(tag, { localeMatcher: "lookup" }).length
+                ? new Intl.PluralRules(tag, { localeMatcher: "lookup" }).resolvedOptions().locale
+                : "en"))].sort()
+            : [...locales].sort()
+          : advertisedLocales(available, service),
       }));
       assembleIcuData(result, object, profiles);
       renameSync(object, output);

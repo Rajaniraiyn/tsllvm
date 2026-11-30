@@ -100,6 +100,7 @@ impl FnGen<'_, '_, '_> {
             "Collator" | "ListFormat" | "RelativeTimeFormat" => return Ok(None),
             "DateTimeFormat" if self.intl_lookup_observable() => return Ok(None),
             "DateTimeFormat" => "date",
+            "PluralRules" => "plural",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
         if self.intl_lookup_observable()
@@ -436,6 +437,16 @@ impl FnGen<'_, '_, '_> {
                 arguments,
                 method.property.name == "formatToParts",
             );
+        }
+        if service == "PluralRules"
+            && !default_en_us(arguments)
+            && !(matches!(arguments.as_slice(),
+                [locale, Argument::ObjectExpression(options)]
+                    if default_en_us(std::slice::from_ref(locale))
+                        && intl_plural::plural_options(options).is_some())
+                && !self.intl_prototype_observable())
+        {
+            return self.intl_plural_at_locale(call, factory.span, arguments);
         }
         if service == "DateTimeFormat" && method.property.name == "formatToParts" {
             if iterators::has_spread(arguments) {

@@ -75,7 +75,7 @@ export function extractOracleData(output: string): void {
 export function assembleIcuData(
   bundle: string,
   object: string,
-  localeProfiles: ReadonlyArray<{ service: "number" | "collator" | "date" | "list"; full: boolean; tags: string[] }> = [],
+  localeProfiles: ReadonlyArray<{ service: "number" | "collator" | "date" | "list" | "plural"; full: boolean; tags: string[] }> = [],
 ): void {
   const locales = localeProfiles.flatMap(({ service, full, tags }) => {
     const symbol = `tsllvm_icu_${service}_locale_profile`;

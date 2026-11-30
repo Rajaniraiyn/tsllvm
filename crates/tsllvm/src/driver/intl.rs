@@ -29,7 +29,7 @@ pub(super) fn link(
         .map(|(_, service, name)| (service, name))
         .unzip();
     // These services share the number profile's decimal or locale resources.
-    if requirements.intl_plural {
+    if requirements.intl_plural || requirements.intl_plural_locale {
         names.push("Intl.PluralRules");
     }
     if requirements.intl_relative || requirements.intl_relative_locale {
@@ -40,6 +40,7 @@ pub(super) fn link(
     }
     if !number
         && (requirements.intl_plural
+            || requirements.intl_plural_locale
             || requirements.intl_relative
             || requirements.intl_relative_locale
             || requirements.intl_list
@@ -91,6 +92,7 @@ pub(super) fn link(
             || requirements.intl_date_locale
             || requirements.intl_list_locale
             || requirements.intl_relative_locale
+            || requirements.intl_plural_locale
         {
             "all"
         } else {

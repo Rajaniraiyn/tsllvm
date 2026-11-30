@@ -505,6 +505,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "IntlLocaleLowering.inc"
 #include "IntlLowering.inc"
 #include "IntlNumberLowering.inc"
+#include "IntlPluralLowering.inc"
 #include "IntlRelativeLowering.inc"
 #include "RegExpLowering.inc"
 
@@ -668,6 +669,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<IntlNumberConfigureLowering, IntlNumberConfiguredLowering,
                  IntlNumberRangeLowering, IntlNumberValueLowering>(converter,
                                                                    ctx, rt);
+    patterns.add<IntlPluralConfigureLowering, IntlPluralAtLocaleLowering>(
+        converter, ctx, rt);
     patterns.add<IntlLocaleConfigureLowering, IntlLocaleInfoLowering>(converter,
                                                                       ctx, rt);
     patterns.add<IntlDateConfigureLowering, IntlDateConfiguredLowering,
