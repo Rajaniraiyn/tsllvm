@@ -223,14 +223,10 @@ impl FnGen<'_, '_, '_> {
             "numberingSystem" => 10,
             _ => return Ok(None),
         };
-        if self.intl_lookup_observable()
-            || fresh.arguments.len() > 1
-            || iterators::has_spread(&fresh.arguments)
-        {
+        if self.intl_lookup_observable() || iterators::has_spread(&fresh.arguments) {
             return unsupported(member.span(), &format!("Intl.Locale.prototype.{key}"));
         }
-        let mut arguments = self.call_arguments(&fresh.arguments)?.into_iter();
-        let tag = arguments.next().unwrap_or_else(|| self.undefined());
+        let tag = self.intl_locale_tag(&fresh.arguments, false)?;
         Ok(Some(self.checked_object_op(format!(
             "dyn.intl.locale_property {tag}, {property}"
         ))))
@@ -375,12 +371,10 @@ impl FnGen<'_, '_, '_> {
             );
         }
         if service == "Locale" {
-            if arguments.len() > 1 || iterators::has_spread(arguments) {
-                return unsupported(factory.span, "Intl.Locale constructor options or spread");
+            if iterators::has_spread(arguments) {
+                return unsupported(factory.span, "Intl.Locale constructor spread");
             }
-            let mut tags = self.call_arguments(arguments)?.into_iter();
-            let tag = tags.next().unwrap_or_else(|| self.undefined());
-            let result = self.checked_object_op(format!("{operation} {tag}"));
+            let result = self.intl_locale_tag(arguments, true)?;
             self.call_arguments(&call.arguments)?;
             return Ok(Some(result));
         }

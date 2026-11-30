@@ -2,6 +2,22 @@
 use super::*;
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_locale_tag(
+        &mut self,
+        arguments: &[Argument<'_>],
+        canonical: bool,
+    ) -> Result<String> {
+        let mut values = self.call_arguments(arguments)?.into_iter();
+        let tag = values.next().unwrap_or_else(|| self.undefined());
+        Ok(match values.next() {
+            Some(options) => {
+                self.checked_object_op(format!("dyn.intl.locale_configure {tag}, {options}"))
+            }
+            None if canonical => self.checked_object_op(format!("dyn.intl.locale_to_string {tag}")),
+            None => tag,
+        })
+    }
+
     pub(super) fn intl_locale_transform_call(
         &mut self,
         call: &CallExpression<'_>,
@@ -38,7 +54,6 @@ impl FnGen<'_, '_, '_> {
             || method.optional
             || transform.optional
             || call.optional
-            || fresh.arguments.len() > 1
             || [&fresh.arguments, &transform.arguments, &call.arguments]
                 .iter()
                 .any(|args| iterators::has_spread(args))
@@ -48,9 +63,7 @@ impl FnGen<'_, '_, '_> {
                 &format!("Intl.Locale.prototype.{}", method.property.name),
             );
         }
-        let mut arguments = self.call_arguments(&fresh.arguments)?.into_iter();
-        let tag = arguments.next().unwrap_or_else(|| self.undefined());
-        let locale = self.checked_object_op(format!("dyn.intl.locale_to_string {tag}"));
+        let locale = self.intl_locale_tag(&fresh.arguments, true)?;
         self.call_arguments(&transform.arguments)?;
         let result =
             self.checked_object_op(format!("dyn.intl.locale_transform {locale}, {maximize}"));

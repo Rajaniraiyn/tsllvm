@@ -98,6 +98,85 @@ tsllvm_icu_locale_canonicalize(const uint16_t *input, uint32_t length,
   return status;
 }
 
+tsllvm_icu_locale_builder *tsllvm_icu_locale_builder_open(const char *tag) {
+  ULocaleBuilder *builder = ulocbld_open();
+  if (builder)
+    ulocbld_setLanguageTag(builder, tag, -1);
+  return (tsllvm_icu_locale_builder *)builder;
+}
+
+static int32_t set_locale_base_option(ULocaleBuilder *builder, int32_t option,
+                                      const char *value) {
+  if (!*value)
+    return 0;
+  switch (option) {
+  case TSLLVM_LOCALE_OPTION_LANGUAGE:
+    if (strlen(value) == 4)
+      return 0;
+    ulocbld_setLanguage(builder, value, -1);
+    break;
+  case TSLLVM_LOCALE_OPTION_SCRIPT:
+    ulocbld_setScript(builder, value, -1);
+    break;
+  case TSLLVM_LOCALE_OPTION_REGION:
+    ulocbld_setRegion(builder, value, -1);
+    break;
+  default:
+    return 0;
+  }
+  UErrorCode status = U_ZERO_ERROR;
+  ULocale *checked = ulocbld_buildULocale(builder, &status);
+  ulocale_close(checked);
+  return U_SUCCESS(status);
+}
+
+int32_t tsllvm_icu_locale_builder_set(tsllvm_icu_locale_builder *state,
+                                      int32_t option, const char *value) {
+  ULocaleBuilder *builder = (ULocaleBuilder *)state;
+  if (option <= TSLLVM_LOCALE_OPTION_REGION)
+    return set_locale_base_option(builder, option, value);
+
+  static const char *const keys[] = {
+      [TSLLVM_LOCALE_OPTION_CALENDAR] = "ca",
+      [TSLLVM_LOCALE_OPTION_COLLATION] = "co",
+      [TSLLVM_LOCALE_OPTION_FIRST_DAY] = "fw",
+      [TSLLVM_LOCALE_OPTION_HOUR_CYCLE] = "hc",
+      [TSLLVM_LOCALE_OPTION_CASE_FIRST] = "kf",
+      [TSLLVM_LOCALE_OPTION_NUMERIC] = "kn",
+      [TSLLVM_LOCALE_OPTION_NUMBERING_SYSTEM] = "nu",
+  };
+  if ((size_t)option >= sizeof keys / sizeof *keys)
+    return 0;
+  if (option == TSLLVM_LOCALE_OPTION_FIRST_DAY && value[0] >= '0' &&
+      value[0] <= '7' && !value[1]) {
+    static const char *const days[] = {"sun", "mon", "tue", "wed",
+                                       "thu", "fri", "sat", "sun"};
+    value = days[value[0] - '0'];
+  }
+  const char *key = keys[option];
+  if (!uloc_toLegacyType(uloc_toLegacyKey(key), value))
+    return 0;
+  // Keyword syntax failures recorded by ICU are reported after later options.
+  ulocbld_setUnicodeLocaleKeyword(builder, key, 2, value, -1);
+  return 1;
+}
+
+char *tsllvm_icu_locale_builder_finish(tsllvm_icu_locale_builder *state) {
+  UErrorCode status = U_ZERO_ERROR;
+  ULocale *locale = ulocbld_buildULocale((ULocaleBuilder *)state, &status);
+  if (U_SUCCESS(status) && locale)
+    pinned_locale_canonicalize(locale, &status);
+  char *tag = NULL;
+  if (U_SUCCESS(status) && locale && !ulocale_isBogus(locale))
+    to_language_tag(ulocale_getLocaleID(locale), &tag);
+  ulocale_close(locale);
+  return tag;
+}
+
+void tsllvm_icu_locale_builder_close(tsllvm_icu_locale_builder *state) {
+  ulocbld_close((ULocaleBuilder *)state);
+}
+
 static enum tsllvm_icu_locale_status copy_property(const char *text,
                                                    char **out) {
   size_t size = strlen(text) + 1;

@@ -501,6 +501,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 
 #include "ArrayLowering.inc"
 #include "IntlListLowering.inc"
+#include "IntlLocaleLowering.inc"
 #include "IntlLowering.inc"
 #include "RegExpLowering.inc"
 
@@ -659,6 +660,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(converter, ctx,
                                                                  rt);
     addRegExpLowering(patterns, converter, ctx, rt);
+    patterns.add<IntlLocaleConfigureLowering>(converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

@@ -42,7 +42,7 @@ static tsv invalid_locale_tag(tsstr *tag) {
   return TSV_EXCEPTION;
 }
 
-static tsstr *locale_input(tsv value, bool constructor) {
+static tsstr *locale_as_string(tsv value, bool constructor) {
   if (value == TSV_EXCEPTION)
     return NULL;
   if (!is_str(value) && !is_object(value)) {
@@ -51,23 +51,25 @@ static tsstr *locale_input(tsv value, bool constructor) {
                            : "Language ID should be string or object.");
     return NULL;
   }
-  tsstr *tag = to_string(value);
-  if (!tag)
-    return NULL;
-  if (constructor && tag->len == 0) {
-    range_error(
-        "First argument to Intl.Locale constructor can't be empty or missing");
-    return NULL;
-  }
-  return tag;
+  return to_string(value);
 }
 
-static char *canonical_locale_tag(intl_canonicalizer canonicalize, tsv value,
-                                  bool constructor) {
-  tsstr *tag = locale_input(value, constructor);
-  if (!tag)
-    return NULL;
+static bool locale_constructor_nonempty(const tsstr *tag) {
+  if (tag->len == 0) {
+    range_error(
+        "First argument to Intl.Locale constructor can't be empty or missing");
+    return false;
+  }
+  return true;
+}
 
+static tsstr *locale_input(tsv value, bool constructor) {
+  tsstr *tag = locale_as_string(value, constructor);
+  return tag && (!constructor || locale_constructor_nonempty(tag)) ? tag : NULL;
+}
+
+static char *canonicalize_locale_text(intl_canonicalizer canonicalize,
+                                      tsstr *tag, bool constructor) {
   char *canonical = NULL;
   switch (canonicalize(tag->units, tag->len, &canonical)) {
   case TSLLVM_ICU_LOCALE_INVALID:
@@ -83,6 +85,12 @@ static char *canonical_locale_tag(intl_canonicalizer canonicalize, tsv value,
     return canonical;
   }
   fatal("invalid ICU locale status");
+}
+
+static char *canonical_locale_tag(intl_canonicalizer canonicalize, tsv value,
+                                  bool constructor) {
+  tsstr *tag = locale_input(value, constructor);
+  return tag ? canonicalize_locale_text(canonicalize, tag, constructor) : NULL;
 }
 
 tsv tsllvm_rt_intl_locale_to_string(intl_canonicalizer canonicalize, tsv tag) {
