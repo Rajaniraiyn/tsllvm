@@ -26,3 +26,20 @@ Object.defineProperty(list, "0", {
 console.log(Build.apply(null, list)());
 console.log(Build.apply(null, list)());
 delete Build.apply;
+
+const evalList = ["23"];
+let reads = 0;
+Object.defineProperty(evalList, "0", {
+  get() {
+    reads++;
+    return 29;
+  },
+});
+console.log(indirect.apply(null, evalList), reads);
+
+function directAlias() {
+  const eval = indirect;
+  const local = 21;
+  return eval("local + 1");
+}
+console.log(directAlias());
