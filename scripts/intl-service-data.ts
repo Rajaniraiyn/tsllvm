@@ -35,6 +35,11 @@ const services = {
     common: [],
     available: (tag: string) => Intl.Segmenter.supportedLocalesOf(tag, { localeMatcher: "lookup" }),
   },
+  display: {
+    trees: [".", "lang", "region", "curr", "rbnf"],
+    common: [...formatDefaults, "dayPeriods", "currencyNumericCodes"],
+    available: (tag: string) => Intl.DisplayNames.supportedLocalesOf(tag, { localeMatcher: "lookup" }),
+  },
 } as const;
 type Service = keyof typeof services;
 const sharedTreeData = new Set(["root", "pool", "res_index"]);
@@ -125,7 +130,7 @@ function build(output: string, locales: string[] | undefined, selectedServices: 
 
 const [, , output, rawLocales = "all", requestedServices = "number", ...extra] = process.argv;
 if (!output || ![dataFile, "icudt78.o"].includes(basename(output)) || extra.length > 0) {
-  throw new Error(`usage: mise run intl:service-data -- <directory>/${dataFile}|icudt78.o [all|en-US,de-DE] [number,date,collator,segmenter,locale]`);
+  throw new Error(`usage: mise run intl:service-data -- <directory>/${dataFile}|icudt78.o [all|en-US,de-DE] [number,date,collator,segmenter,display,locale]`);
 }
 const locales = rawLocales === "all" ? undefined : Intl.getCanonicalLocales(rawLocales.split(","));
 const selectedServices = [...new Set(requestedServices.split(","))].map((name) => {

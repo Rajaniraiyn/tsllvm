@@ -141,6 +141,7 @@ impl FnGen<'_, '_, '_> {
             ("RelativeTimeFormat", "format") if construct => ("dyn.intl.relative_en_us", true),
             ("Locale", "toString") if construct => ("dyn.intl.locale_to_string", false),
             ("ListFormat", "format") if construct => ("dyn.intl.list_en_us", false),
+            ("DisplayNames", "of") if construct => ("dyn.intl.display_name_en_us", false),
             _ => return Ok(None),
         };
         if self.intl_lookup_observable()
@@ -162,6 +163,26 @@ impl FnGen<'_, '_, '_> {
             let result = self.checked_object_op(format!("{operation} {tag}"));
             self.call_arguments(&call.arguments)?;
             return Ok(Some(result));
+        }
+        if service == "DisplayNames" {
+            if !arguments
+                .first()
+                .is_some_and(|locale| default_en_us(std::slice::from_ref(locale)))
+                || iterators::has_spread(arguments)
+            {
+                return unsupported(
+                    factory.span,
+                    "Intl.DisplayNames except the direct en-US of call",
+                );
+            }
+            let mut options = self.call_arguments(arguments)?.into_iter().skip(1);
+            let options = options.next().unwrap_or_else(|| self.undefined());
+            let resolved = self.checked_object_op(format!("dyn.intl.display_options {options}"));
+            let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
+            let code = arguments.next().unwrap_or_else(|| self.undefined());
+            return Ok(Some(
+                self.checked_object_op(format!("{operation} {resolved}, {code}")),
+            ));
         }
         if !default_en_us(arguments) {
             return unsupported(

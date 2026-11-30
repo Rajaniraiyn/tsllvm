@@ -158,3 +158,32 @@ struct IntlListEnUSLowering : RtPattern<dyn::IntlListEnUSOp> {
     return success();
   }
 };
+
+struct IntlDisplayOptionsLowering : RtPattern<dyn::IntlDisplayOptionsOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDisplayOptionsOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_display_options",
+                             rt.i64(), {adaptor.getOptions()}));
+    return success();
+  }
+};
+
+struct IntlDisplayNameEnUSLowering : RtPattern<dyn::IntlDisplayNameEnUSOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlDisplayNameEnUSOp op,
+                                OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto lookup =
+        rt.declare(rw, "tsllvm_icu_display_name_en_us", rt.i32(),
+                   {rt.i32(), rt.ptr(), rt.i32(), rt.ptr(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), lookup);
+    rw.replaceOp(op,
+                 rt.call(rw, op.getLoc(), "tsllvm_rt_intl_display_name_en_us",
+                         rt.i64(),
+                         {provider, adaptor.getOptions(), adaptor.getCode()}));
+    return success();
+  }
+};
