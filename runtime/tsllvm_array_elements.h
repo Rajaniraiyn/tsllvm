@@ -109,6 +109,45 @@ static void array_use_sparse(tsarray *array) {
   array->sparse = true;
 }
 
+static tselementrep dense_write_rep(tselementrep current, tsv value) {
+  if (current == ELEMENT_TAGGED)
+    return ELEMENT_TAGGED;
+  if (current == ELEMENT_F64)
+    return is_num(value) ? ELEMENT_F64 : ELEMENT_TAGGED;
+  tsfield field = field_for(value);
+  return field == FIELD_I32   ? ELEMENT_I32
+         : field == FIELD_F64 ? ELEMENT_F64
+                              : ELEMENT_TAGGED;
+}
+
+static RT_COLD void dense_widen(tsarray *array, tselementrep rep,
+                                size_t bytes) {
+  tsarray old = *array;
+  array->elements = xrealloc(NULL, bytes);
+  array->rep = rep;
+  for (uint32_t i = 0; i < old.extent; i++)
+    if (dense_has(&old, i))
+      dense_write(array, i, dense_get(&old, i));
+  free(old.elements);
+}
+
+static void dense_resize(tsarray *array, tselementrep rep, uint32_t capacity) {
+  size_t bytes = (size_t)capacity *
+                 (rep == ELEMENT_I32 ? sizeof(int32_t) : sizeof(uint64_t));
+  if (rep == array->rep)
+    array->elements = xrealloc(array->elements, bytes);
+  else
+    dense_widen(array, rep, bytes);
+  if (array->present && capacity != array->capacity) {
+    size_t before = ((size_t)array->capacity + 63) / 64;
+    size_t after = ((size_t)capacity + 63) / 64;
+    array->present = xrealloc(array->present, after * sizeof *array->present);
+    memset(array->present + before, 0,
+           (after - before) * sizeof *array->present);
+  }
+  array->capacity = capacity;
+}
+
 static void element_define(tsarray *array, tsstr *key, uint32_t index,
                            tsv value) {
   if (!array->sparse && index >= array->capacity &&
@@ -118,12 +157,7 @@ static void element_define(tsarray *array, tsstr *key, uint32_t index,
   if (array->sparse) {
     define(&array->object, key ? key : num_to_str(index), value, DATA_PROPERTY);
   } else {
-    tsfield field = field_for(value);
-    tselementrep rep = field == FIELD_I32   ? ELEMENT_I32
-                       : field == FIELD_F64 ? ELEMENT_F64
-                                            : ELEMENT_TAGGED;
-    if (rep < array->rep)
-      rep = array->rep;
+    tselementrep rep = dense_write_rep(array->rep, value);
     uint32_t capacity = array->capacity;
     if (index >= capacity) {
       uint64_t grow = (uint64_t)capacity * 2 + 8;
@@ -131,25 +165,8 @@ static void element_define(tsarray *array, tsstr *key, uint32_t index,
         grow = (uint64_t)index + 1;
       capacity = grow > UINT32_MAX ? UINT32_MAX : (uint32_t)grow;
     }
-    if (capacity != array->capacity || rep != array->rep) {
-      tsarray old = *array;
-      array->elements =
-          xrealloc(NULL, (size_t)capacity * (rep == ELEMENT_I32 ? 4 : 8));
-      array->rep = rep;
-      for (uint32_t i = 0; i < old.extent; i++)
-        if (dense_has(&old, i))
-          dense_write(array, i, dense_get(&old, i));
-      free(old.elements);
-      if (array->present && capacity != old.capacity) {
-        size_t before = ((size_t)old.capacity + 63) / 64;
-        size_t after = ((size_t)capacity + 63) / 64;
-        array->present =
-            xrealloc(array->present, after * sizeof *array->present);
-        memset(array->present + before, 0,
-               (after - before) * sizeof *array->present);
-      }
-      array->capacity = capacity;
-    }
+    if (capacity != array->capacity || rep != array->rep)
+      dense_resize(array, rep, capacity);
     if (index > array->extent)
       dense_holes(array);
     if (array->present)
