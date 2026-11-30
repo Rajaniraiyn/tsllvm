@@ -35,6 +35,7 @@ pub(super) struct DirectSite {
     function_scope: ScopeId,
     parameters_end: Option<u32>,
     inherited_root: bool,
+    inherited_variables: BTreeMap<String, SymbolId>,
     private_brands: BTreeMap<String, SymbolId>,
     catch_names: BTreeSet<String>,
     pub(super) strict: bool,
@@ -54,13 +55,25 @@ impl DirectSite {
         self.visible.contains_key(name)
     }
 
+    pub(super) fn source_candidates(&self, module: &Module<'_, '_>) -> BTreeMap<String, Vec<u16>> {
+        self.visible
+            .keys()
+            .filter_map(|name| {
+                let CallerBinding::Symbol(symbol) = self.borrowable_name(module, name)? else {
+                    return None;
+                };
+                Some((name.clone(), module.binding_source_candidate(symbol)?))
+            })
+            .collect()
+    }
+
     pub(super) fn new(
         scoping: &Scoping,
         functions: &[FnInfo<'_>],
         mut owner: usize,
         scope: ScopeId,
         commonjs: bool,
-        inherited: Option<EvalContext>,
+        inherited: Option<&DirectEntry>,
         site: (u32, &HashSet<SymbolId>),
     ) -> Self {
         let (position, simple_catches) = site;
@@ -87,11 +100,14 @@ impl DirectSite {
             commonjs_wrapper,
         };
         let inherited = inherited.filter(|_| matches!(function.node, FunctionNode::Script));
-        let context = inherited.unwrap_or(default_context);
+        let context = inherited.map_or(default_context, |entry| entry.context);
         let inherited_root = inherited.is_some() && variable_scope == function.scope;
         let mut visible = BTreeMap::new();
-        let mut lexical_conflicts = BTreeSet::new();
-        let mut catch_names = BTreeSet::new();
+        let inherited = inherited.filter(|_| inherited_root);
+        let mut lexical_conflicts =
+            inherited.map_or_else(BTreeSet::new, |entry| entry.lexical_conflicts.clone());
+        let mut catch_names =
+            inherited.map_or_else(BTreeSet::new, |entry| entry.catch_names.clone());
         let mut within_var_scope = true;
         for current in scoping.scope_ancestors(scope) {
             let parameters = functions
@@ -111,6 +127,7 @@ impl DirectSite {
                 if within_var_scope && simple_catches.contains(&symbol) {
                     catch_names.insert(name.to_owned());
                 } else if within_var_scope
+                    && !inherited.is_some_and(|entry| entry.bindings.contains(&symbol))
                     && (current != variable_scope
                         || in_parameters
                         || flags.is_block_scoped()
@@ -141,6 +158,8 @@ impl DirectSite {
             function_scope: function.scope,
             parameters_end,
             inherited_root,
+            inherited_variables: inherited
+                .map_or_else(BTreeMap::new, |entry| entry.variable_targets.clone()),
             private_brands: BTreeMap::new(),
             catch_names,
             strict: scoping.scope_flags(scope).is_strict_mode(),
@@ -156,6 +175,7 @@ impl DirectSite {
                 CallerBinding::Arguments => None,
             })
             .chain(self.private_brands.values().copied())
+            .chain(self.inherited_variables.values().copied())
             .chain(self.catch_names.iter().filter_map(|name| {
                 match self.variable_binding(scoping, name)? {
                     CallerBinding::Symbol(symbol) => Some(symbol),
@@ -165,6 +185,13 @@ impl DirectSite {
     }
 
     pub(super) fn variable_binding(&self, scoping: &Scoping, name: &str) -> Option<CallerBinding> {
+        if self.inherited_root {
+            return self
+                .inherited_variables
+                .get(name)
+                .copied()
+                .map(CallerBinding::Symbol);
+        }
         let source = if self.catch_names.contains(name) {
             scoping
                 .get_binding(self.variable_scope, name.into())
@@ -349,6 +376,11 @@ pub(super) struct DirectEntry {
     pub(super) declarations: Vec<SymbolId>,
     pub(super) self_names: HashSet<SymbolId>,
     pub(super) hoist_targets: HashMap<SymbolId, SymbolId>,
+    pub(super) source_candidates: HashMap<SymbolId, dynamic_calls::Candidate>,
+    variable_targets: BTreeMap<String, SymbolId>,
+    lexical_conflicts: BTreeSet<String>,
+    borrowed_presence: HashSet<SymbolId>,
+    catch_names: BTreeSet<String>,
 }
 
 pub(super) struct ConditionalBinding {
@@ -541,8 +573,9 @@ impl DirectEntry {
         span: Span,
         realm_variables: bool,
         private_names: &BTreeMap<u32, String>,
-        inherit_names: bool,
+        nested: (bool, BTreeSet<String>),
     ) -> Result<Option<Self>> {
+        let (inherit_names, nested_vars) = nested;
         let mut entry = Self {
             bindings: vec![],
             sources: vec![],
@@ -552,6 +585,11 @@ impl DirectEntry {
             declarations: Vec::new(),
             self_names: HashSet::new(),
             hoist_targets: HashMap::new(),
+            source_candidates: HashMap::new(),
+            variable_targets: BTreeMap::new(),
+            lexical_conflicts: site.lexical_conflicts.clone(),
+            borrowed_presence: HashSet::new(),
+            catch_names: site.catch_names.clone(),
         };
         let root = scoping.root_scope_id();
         let private_names: BTreeSet<_> = if inherit_names {
@@ -576,9 +614,6 @@ impl DirectEntry {
         let strict = scoping.scope_flags(root).is_strict_mode();
         if !strict {
             let vars = eval_variables::var_names(scoping);
-            if site.inherited_root && !vars.is_empty() {
-                return unsupported(span, "sloppy var declarations in nested direct eval");
-            }
             for (name, _) in &vars {
                 if site.lexical_conflicts.contains(name) {
                     g.throw_error(
@@ -592,6 +627,8 @@ impl DirectEntry {
                 let existing = site.variable_binding(g.m.scoping, &name).filter(|source| {
                     !matches!(*source, CallerBinding::Symbol(symbol) if g.m.is_realm_variable(symbol))
                 });
+                let needs_instantiation = existing.is_none()
+                    || matches!(existing, Some(CallerBinding::Symbol(symbol)) if g.is_conditional_eval_slot(symbol));
                 if site.catch_names.contains(&name) {
                     let storage = if realm_variables && existing.is_none() {
                         scoping.create_symbol(
@@ -616,7 +653,7 @@ impl DirectEntry {
                             SymbolFlags::FunctionScopedVariable,
                             source,
                         );
-                        if existing.is_none() {
+                        if needs_instantiation {
                             entry.declarations.push(storage);
                         }
                         storage
@@ -626,8 +663,21 @@ impl DirectEntry {
                     continue;
                 }
                 if let Some(source) = existing {
-                    entry.bindings.push(symbol);
-                    entry.sources.push(source);
+                    if needs_instantiation && let CallerBinding::Symbol(target) = source {
+                        let (mut slots, fallback) = site.visible_slots(g.m, &name);
+                        if slots.is_empty() {
+                            slots.push(target);
+                        } else {
+                            slots[0] = target;
+                        }
+                        let fallback = fallback
+                            .map(|source| Ok((source, Self::capture_flags(g, source, span)?)))
+                            .transpose()?;
+                        entry.borrow_conditional(scoping, symbol, &slots, fallback);
+                        entry.declarations.push(symbol);
+                    } else {
+                        entry.borrow(symbol, source);
+                    }
                     continue;
                 }
                 if realm_variables {
@@ -702,11 +752,45 @@ impl DirectEntry {
                 scoping.add_resolved_reference(symbol, reference);
             }
         }
+        if inherit_names && !strict && !realm_variables {
+            for name in nested_vars {
+                let Some(source) = site
+                    .variable_binding(g.m.scoping, &name)
+                    .or_else(|| site.own_vars.get(&name).copied().map(CallerBinding::Symbol))
+                else {
+                    continue;
+                };
+                let symbol = entry.synthetic_binding(
+                    scoping,
+                    "",
+                    SymbolFlags::FunctionScopedVariable,
+                    source,
+                );
+                if matches!(source, CallerBinding::Symbol(source) if g.is_conditional_eval_slot(source))
+                {
+                    entry.borrowed_presence.insert(symbol);
+                }
+                entry.variable_targets.insert(name, symbol);
+            }
+        }
         for (&symbol, &source) in entry.bindings.iter().zip(&entry.sources) {
-            if let CallerBinding::Symbol(source) = source
-                && (g.m.closures.self_names.contains_key(&source) || g.borrowed_self_name(source))
-            {
+            let CallerBinding::Symbol(source) = source else {
+                continue;
+            };
+            if g.m.closures.self_names.contains_key(&source) || g.borrowed_self_name(source) {
                 entry.self_names.insert(symbol);
+            }
+            if let Some(candidate) = g.m.dynamic_binding_candidate(source) {
+                entry.source_candidates.insert(symbol, candidate);
+            }
+        }
+        for (&symbol, binding) in &entry.conditional {
+            if let Some(candidate) = binding
+                .fallback
+                .and_then(|slot| entry.source_candidates.get(&slot))
+                .cloned()
+            {
+                entry.source_candidates.entry(symbol).or_insert(candidate);
             }
         }
         Ok(Some(entry))
@@ -718,6 +802,19 @@ impl DirectEntry {
 }
 
 impl FnGen<'_, '_, '_> {
+    fn is_conditional_eval_slot(&self, symbol: SymbolId) -> bool {
+        self.m.eval_variables.owned.contains(&symbol)
+            || self
+                .m
+                .eval_entry
+                .as_ref()
+                .and_then(|entry| entry.direct.as_ref())
+                .is_some_and(|entry| {
+                    entry.conditional.contains_key(&symbol)
+                        || entry.borrowed_presence.contains(&symbol)
+                })
+    }
+
     pub(super) fn borrowed_self_name(&self, symbol: SymbolId) -> bool {
         self.m
             .eval_entry

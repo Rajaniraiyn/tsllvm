@@ -114,7 +114,7 @@ pub(super) struct Collector<'a, 's> {
     direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
     commonjs_goal: bool,
     external_privates: HashMap<String, SymbolId>,
-    eval_context: Option<direct_eval::EvalContext>,
+    eval_context: Option<&'s direct_eval::DirectEntry>,
     eval_calls: Vec<&'a CallExpression<'a>>,
     eval_references: Vec<eval_variables::Reference<'a>>,
     may_have_eval: bool,
@@ -179,9 +179,7 @@ pub(super) fn analyze_program<'a, 's>(
         external_privates: eval
             .and_then(|entry| entry.direct.as_ref())
             .map_or_else(HashMap::new, |direct| direct.private_brands.clone()),
-        eval_context: eval
-            .and_then(|entry| entry.direct.as_ref())
-            .map(|direct| direct.context),
+        eval_context: eval.and_then(|entry| entry.direct.as_ref()),
         eval_calls: Vec::new(),
         eval_references: Vec::new(),
         may_have_eval: scoping.root_unresolved_references().contains_key("eval")
@@ -209,6 +207,9 @@ pub(super) fn analyze_program<'a, 's>(
         scoping,
         source: program.source_text,
         initializers: c.initializers,
+        borrowed_sources: eval
+            .and_then(|entry| entry.direct.as_ref())
+            .map_or_else(HashMap::new, |entry| entry.source_candidates.clone()),
         commonjs_goal: program.source_type.is_commonjs(),
         fns: c.fns,
         bindings: HashMap::new(),

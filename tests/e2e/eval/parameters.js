@@ -33,3 +33,9 @@ function ownArguments(read = () => arguments, name = eval("arguments[0]")) {
   console.log(name, arguments === 4, read().length);
 }
 ownArguments();
+
+const separateArguments = function (value = eval("var arguments = 'parameter'")) {
+  let arguments;
+  console.log(value, arguments);
+};
+separateArguments();
