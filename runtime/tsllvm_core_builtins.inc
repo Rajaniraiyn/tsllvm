@@ -230,7 +230,11 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #include "tsllvm_symbol_builtins.inc"
 
 #include "tsllvm_function_builtins.inc"
+#include "tsllvm_proxy.c"
 #include "tsllvm_reflect.inc"
+
+// Proxy has no prototype property of its own.
+static const tsv builtin_ProxyPrototype = 0;
 
 static tsv builtin_ObjectPrototype, builtin_FunctionPrototype;
 static tsv builtin_TypedArray, builtin_TypedArrayPrototype;
@@ -271,8 +275,10 @@ static tsv builtin_constructor_with_attrs(tscode call, tscode construct,
   tsv fn = native(call, name, arity);
   as_function(fn)->construct = construct;
   init_function(fn);
-  define(as_object(fn), key_prototype(), prototype, 0);
-  define(as_object(prototype), key_constructor(), fn, constructor_attrs);
+  if (prototype) {
+    define(as_object(fn), key_prototype(), prototype, 0);
+    define(as_object(prototype), key_constructor(), fn, constructor_attrs);
+  }
   return fn;
 }
 

@@ -234,7 +234,7 @@ static tsv decode_field(tsfield field, uint64_t bits) {
   abort();
 }
 
-static size_t dictionary_index(const tsproperties *p, const tsstr *key) {
+static uint32_t key_hash(const tsstr *key) {
   uint32_t hash = 2166136261u;
   if (symbol_key(key)) {
     hash = (uintptr_t)key >> 3;
@@ -242,8 +242,12 @@ static size_t dictionary_index(const tsproperties *p, const tsstr *key) {
     for (uint32_t i = 0; i < key->len; i++)
       hash = (hash ^ key->units[i]) * 16777619u;
   }
+  return hash;
+}
+
+static size_t dictionary_index(const tsproperties *p, const tsstr *key) {
   size_t mask = (size_t)p->capacity * 2 - 1;
-  size_t i = hash & mask;
+  size_t i = key_hash(key) & mask;
   while (p->dictionary_indices[i] &&
          !str_eq(p->dictionary[p->dictionary_indices[i] - 1].key, key))
     i = (i + 1) & mask;
@@ -364,13 +368,19 @@ static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
 // exotic even when the index is invalid.
 #define INTEGER_INDEX_BARRIER (UINT64_MAX - 1)
 
-static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
+static tsobject *lookup_property(tsv current, tsstr *key, uint64_t *index,
+                                 tsv *exotic) {
   *index = MISSING_SLOT;
   for (; is_object(current);
        current = as_object(current)->properties.prototype) {
+    tsobject *obj = as_object(current);
+    if (proxy_kind(obj->header.kind)) {
+      if (exotic)
+        *exotic = current;
+      return NULL;
+    }
     if (is_function(current))
       init_function(current);
-    tsobject *obj = as_object(current);
     *index = own_slot(obj, key);
     if (*index != MISSING_SLOT)
       return obj;
@@ -383,8 +393,13 @@ static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
   return NULL;
 }
 
-static tsv get_object_property(tsv base, tsstr *key, tsv receiver,
-                               uint64_t *cache) {
+static tsobject *lookup(tsv current, tsstr *key, uint64_t *index) {
+  return lookup_property(current, key, index, NULL);
+}
+
+static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
+                             uint64_t *cache, bool skip_missing,
+                             bool *observable) {
   tsobject *obj = cache ? as_object(base) : NULL;
   if (cache && *cache && obj->header.shape_id == *cache >> 32) {
     uint32_t slot = (uint32_t)*cache;
@@ -392,13 +407,33 @@ static tsv get_object_property(tsv base, tsstr *key, tsv receiver,
       return get_own(obj, slot, receiver);
   }
   uint64_t slot;
-  tsobject *holder = lookup(base, key, &slot);
+  tsv exotic = TSV_UNDEFINED;
+  tsobject *holder = lookup_property(base, key, &slot, &exotic);
+  if (exotic != TSV_UNDEFINED) {
+    if (observable)
+      *observable = true;
+    if (skip_missing) {
+      tsv found = PROXY_DISPATCH(exotic, HAS, .key = key);
+      if (found != TSV_TRUE)
+        return found == TSV_FALSE ? TSV_HOLE : found;
+      // Get starts at the original base. The has trap can change its chain.
+      return get_property_impl(base, key, receiver, NULL, false, observable);
+    }
+    return PROXY_DISPATCH(exotic, GET, .key = key, .receiver = receiver);
+  }
   if (!holder)
-    return TSV_UNDEFINED;
+    return skip_missing ? TSV_HOLE : TSV_UNDEFINED;
   if (cache && holder == obj && slot < ELEMENT_SLOT &&
       obj->header.shape_id != DICTIONARY_SHAPE)
     *cache = (uint64_t)obj->header.shape_id << 32 | slot;
+  if (observable && (slot_flags(holder, slot) & ACCESSOR))
+    *observable = true;
   return get_own(holder, slot, receiver);
+}
+
+static tsv get_object_property(tsv base, tsstr *key, tsv receiver,
+                               uint64_t *cache) {
+  return get_property_impl(base, key, receiver, cache, false, NULL);
 }
 
 static tsv get_property(tsv receiver, tsstr *key) {
@@ -408,7 +443,10 @@ static tsv get_property(tsv receiver, tsstr *key) {
 
 static tsv has_property(tsv object, tsstr *key) {
   uint64_t slot;
-  return from_bool(lookup(object, key, &slot) != NULL);
+  tsv exotic = TSV_UNDEFINED;
+  tsobject *holder = lookup_property(object, key, &slot, &exotic);
+  return exotic == TSV_UNDEFINED ? from_bool(holder != NULL)
+                                 : PROXY_DISPATCH(exotic, HAS, .key = key);
 }
 
 static void type_error(const char *message) {
@@ -481,7 +519,10 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
                 : receiver;
   bool arguments =
       is_object(receiver) && as_object(receiver)->properties.arguments;
-  const char *fallback = is_array(receiver)                    ? "Array"
+  tsv array = is_array_exotic(receiver, "Object.prototype.toString");
+  if (array == TSV_EXCEPTION)
+    return array;
+  const char *fallback = array == TSV_TRUE                     ? "Array"
                          : arguments                           ? "Arguments"
                          : is_regexp(receiver)                 ? "RegExp"
                          : is_date(receiver)                   ? "Date"
@@ -491,10 +532,7 @@ static tsv object_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
                          : is_num(raw)                         ? "Number"
                          : raw == TSV_TRUE || raw == TSV_FALSE ? "Boolean"
                                                                : "Object";
-  tsv base = is_object(receiver) ? receiver : primitive_prototype(receiver);
-  uint64_t slot;
-  tsobject *holder = lookup(base, well_known_toStringTag(), &slot);
-  tsv tag = holder ? get_own(holder, slot, receiver) : TSV_UNDEFINED;
+  tsv tag = get_property(receiver, well_known_toStringTag());
   if (tag == TSV_EXCEPTION)
     return tag;
   tsstr *name =
@@ -555,6 +593,8 @@ static tsv error_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
 }
 
 static tsv get_prototype(tsv object) {
+  if (proxy_kind(as_object(object)->header.kind))
+    return PROXY_DISPATCH(object, GET_PROTO, 0);
   if (is_function(object))
     init_function(object);
   return as_object(object)->properties.prototype;
@@ -569,34 +609,41 @@ static tsv proto_get(tsv self, tsv receiver, const tsv *args, uint64_t n,
                              : primitive_prototype(receiver);
 }
 
-static bool set_prototype(tsv receiver, tsv prototype) {
+static tsv set_prototype(tsv receiver, tsv prototype) {
   if (!is_object(receiver) || !(is_object(prototype) || prototype == TSV_NULL))
-    return true;
+    return TSV_TRUE;
+  if (proxy_kind(as_object(receiver)->header.kind))
+    return PROXY_DISPATCH(receiver, SET_PROTO, .data = prototype);
   if (as_object(receiver)->properties.module_namespace)
-    return prototype == TSV_NULL;
+    return from_bool(prototype == TSV_NULL);
   if (is_function(receiver))
     init_function(receiver);
   if (as_object(receiver)->properties.prototype == prototype)
-    return true;
+    return TSV_TRUE;
   if (receiver == object_prototype ||
       as_object(receiver)->properties.nonextensible)
-    return false;
+    return TSV_FALSE;
   for (tsv p = prototype; is_object(p);
        p = as_object(p)->properties.prototype) {
+    if (proxy_kind(as_object(p)->header.kind))
+      break;
     if (is_function(p))
       init_function(p);
     if (p == receiver)
-      return false;
+      return TSV_FALSE;
   }
   as_object(receiver)->properties.prototype = prototype;
   invalidate_property(as_object(receiver), NULL);
-  return true;
+  return TSV_TRUE;
 }
 
 static tsv proto_set(tsv self, tsv receiver, const tsv *args, uint64_t n,
                      tsv new_target __attribute__((unused))) {
   (void)self;
-  if (!set_prototype(receiver, tsllvm_rt_arg(args, n, 0))) {
+  tsv result = set_prototype(receiver, tsllvm_rt_arg(args, n, 0));
+  if (result == TSV_EXCEPTION)
+    return result;
+  if (result == TSV_FALSE) {
     type_error("Cyclic __proto__ value");
     return TSV_EXCEPTION;
   }
@@ -705,10 +752,11 @@ static tsv make_error(unsigned kind, tsv message, tsv options) {
            WRITABLE | CONFIGURABLE);
   }
   if (is_object(options)) {
-    uint64_t i;
-    tsobject *holder = lookup(options, key_cause(), &i);
-    if (holder) {
-      tsv cause = get_own(holder, i, options);
+    tsv found = has_property(options, key_cause());
+    if (found == TSV_EXCEPTION)
+      return found;
+    if (found == TSV_TRUE) {
+      tsv cause = get_property(options, key_cause());
       if (cause == TSV_EXCEPTION)
         return cause;
       define(as_object(value), key_cause(), cause, WRITABLE | CONFIGURABLE);
@@ -804,10 +852,10 @@ tsv tsllvm_rt_property_key(tsv key) {
   return string ? from_str(string) : TSV_EXCEPTION;
 }
 
-typedef struct {
+struct requested_descriptor {
   unsigned present, flags;
   tsv value, get, set;
-} requested_descriptor;
+};
 
 enum { HAS_VALUE = 1 << 8, HAS_GET = 1 << 9, HAS_SET = 1 << 10 };
 
@@ -1016,8 +1064,13 @@ static tsv set_property(tsv base, tsv receiver, tsstr *property, tsv data,
     }
   }
   uint64_t i;
+  tsv exotic = TSV_UNDEFINED;
   tsobject *holder =
-      lookup(is_object(base) ? base : primitive_prototype(base), property, &i);
+      lookup_property(is_object(base) ? base : primitive_prototype(base),
+                      property, &i, &exotic);
+  if (exotic != TSV_UNDEFINED)
+    return PROXY_DISPATCH(exotic, SET, .key = property, .receiver = receiver,
+                          .data = data, .strict = strict);
   if (!holder && i == INTEGER_INDEX_BARRIER)
     return TSV_TRUE;
   uint8_t flags = holder ? slot_flags(holder, i) : DATA_PROPERTY;
@@ -1042,6 +1095,8 @@ static tsv set_property(tsv base, tsv receiver, tsstr *property, tsv data,
       return result == TSV_EXCEPTION ? result : TSV_TRUE;
     }
   } else if (is_object(receiver) && (flags & WRITABLE)) {
+    if (proxy_kind(as_object(receiver)->header.kind))
+      return set_exotic_receiver(receiver, property, data, strict);
     if (is_typed_array(as_object(receiver))) {
       double index;
       tsview *view = (tsview *)as_object(receiver);
@@ -1149,9 +1204,11 @@ static tsv delete_property(tsv receiver, tsstr *property) {
       is_str(receiver) && (str_eq(property, key_length()) ||
                            array_index(property) < as_str(receiver)->len);
   if (is_object(receiver)) {
+    tsobject *obj = as_object(receiver);
+    if (proxy_kind(obj->header.kind))
+      return PROXY_DISPATCH(receiver, DELETE, .key = property);
     if (is_function(receiver))
       init_function(receiver);
-    tsobject *obj = as_object(receiver);
     uint64_t i = own_slot(obj, property);
     if (i != MISSING_SLOT) {
       fixed = (i & TYPED_ELEMENT_SLOT) != 0;
@@ -1184,6 +1241,8 @@ tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
   tsstr *property = as_str(key);
   tsv result = delete_property(receiver, property);
   if (result == TSV_FALSE && strict) {
+    if (is_proxy(receiver))
+      return proxy_falsish(PROXY_DELETE, property);
     if (is_plain_object(receiver) && is_typed_array(as_object(receiver))) {
       const char *name = typed_array_name((tsview *)as_object(receiver));
       return PROPERTY_ERROR(ascii("Cannot delete property '"), property,
@@ -1228,10 +1287,11 @@ static tsv ordinary_has_instance(tsv value, tsv constructor) {
                           diagnostic_value(prototype),
                           ascii("' in instanceof check"));
   }
-  for (tsv p = get_prototype(value); is_object(p); p = get_prototype(p))
+  tsv p = get_prototype(value);
+  for (; is_object(p); p = get_prototype(p))
     if (p == prototype)
       return TSV_TRUE;
-  return TSV_FALSE;
+  return p == TSV_EXCEPTION ? p : TSV_FALSE;
 }
 
 tsv tsllvm_rt_instanceof(tsv value, tsv constructor) {
@@ -1322,10 +1382,39 @@ static tsorderedkey *ordered_keys_limited(tsobject *obj, bool enumerable_only,
   return keys;
 }
 
-static tsorderedkey *ordered_keys(tsobject *obj, bool enumerable_only,
-                                  uint32_t *count) {
-  return ordered_keys_limited(obj, enumerable_only, count,
-                              UINT32_MAX - obj->properties.count);
+typedef struct {
+  tsorderedkey *keys;
+  uint32_t count;
+} tskeylist;
+
+static bool own_property_keys(tsv value, tskeylist *list) {
+  if (proxy_kind(as_object(value)->header.kind))
+    return PROXY_DISPATCH(value, KEYS, .out = list) != TSV_EXCEPTION;
+  tsobject *obj = object_storage(value);
+  list->keys = ordered_keys_limited(obj, false, &list->count,
+                                    UINT32_MAX - obj->properties.count);
+  return true;
+}
+
+static bool enumerable_string_keys(tsv value, tskeylist *list) {
+  if (!own_property_keys(value, list))
+    return false;
+  uint32_t used = 0;
+  for (uint32_t i = 0; i < list->count; ++i) {
+    tsstr *key = list->keys[i].key;
+    if (symbol_key(key))
+      continue;
+    unsigned flags;
+    tsv found = own_descriptor(value, key, &flags, NULL);
+    if (found == TSV_EXCEPTION) {
+      free(list->keys);
+      return false;
+    }
+    if (found == TSV_TRUE && (flags & ENUMERABLE))
+      list->keys[used++] = list->keys[i];
+  }
+  list->count = used;
+  return true;
 }
 
 #include "tsllvm_binding.c"
@@ -1334,55 +1423,50 @@ typedef struct {
   tsv receiver;
   tsstr **keys;
   uint32_t pos, count;
+  bool failed;
 } tsforin;
-
-typedef struct {
-  tsstr *key;
-  bool enumerable;
-} tsforinkey;
 
 tsforin *tsllvm_rt_for_in(tsv receiver) {
   tsforin *iterator = heap_alloc(sizeof *iterator);
   *iterator = (tsforin){.receiver = receiver};
-  tsforinkey *seen = NULL;
-  uint32_t count = 0, capacity = 0;
-  for (tsv value = receiver; is_object(value);
-       value = as_object(value)->properties.prototype) {
-    if (is_function(value))
-      init_function(value);
-    tsobject *obj = as_object(value);
-    uint32_t length;
-    tsorderedkey *own = ordered_keys(obj, false, &length);
-    for (uint32_t i = 0; i < length; i++) {
-      tsstr *key = own[i].key;
+  tsstr **keys = NULL;
+  uint32_t capacity = 0;
+  tsv value = receiver;
+  for (; is_object(value); value = get_prototype(value)) {
+    tskeylist own;
+    if (!own_property_keys(value, &own)) {
+      value = TSV_EXCEPTION;
+      break;
+    }
+    for (uint32_t i = 0; i < own.count; ++i) {
+      tsstr *key = own.keys[i].key;
       if (symbol_key(key))
         continue;
       uint32_t j = 0;
-      while (j < count && !str_eq(seen[j].key, key))
-        j++;
-      if (j != count)
+      while (j < iterator->count && !str_eq(keys[j], key))
+        ++j;
+      if (j != iterator->count)
         continue;
-      if (count == capacity) {
+      if (iterator->count == capacity) {
         capacity = capacity ? capacity * 2 : 8;
-        seen = xrealloc(seen, capacity * sizeof *seen);
+        keys = xrealloc(keys, capacity * sizeof *keys);
       }
-      bool enumerable = slot_flags(obj, own[i].slot) & ENUMERABLE;
-      seen[count++] = (tsforinkey){key, enumerable};
-      iterator->count += enumerable;
+      keys[iterator->count++] = key;
     }
-    free(own);
+    free(own.keys);
   }
-  if (iterator->count) {
-    iterator->keys = heap_alloc(iterator->count * sizeof *iterator->keys);
-    for (uint32_t i = 0, out = 0; i < count; i++)
-      if (seen[i].enumerable)
-        iterator->keys[out++] = seen[i].key;
+  iterator->failed = value == TSV_EXCEPTION;
+  if (!iterator->failed && iterator->count) {
+    iterator->keys = heap_alloc(iterator->count * sizeof *keys);
+    memcpy(iterator->keys, keys, iterator->count * sizeof *keys);
   }
-  free(seen);
+  free(keys);
   return iterator;
 }
 
 tsv tsllvm_rt_for_in_next(tsforin *iterator) {
+  if (iterator->failed)
+    return TSV_EXCEPTION;
   if (is_str(iterator->receiver)) {
     if (iterator->pos >= as_str(iterator->receiver)->len)
       return TSV_UNDEFINED;
@@ -1391,14 +1475,23 @@ tsv tsllvm_rt_for_in_next(tsforin *iterator) {
   // Mutations may remove a key, or reveal an inherited one with that name.
   while (iterator->pos < iterator->count) {
     tsstr *key = iterator->keys[iterator->pos++];
-    uint64_t i;
-    tsobject *holder = lookup(iterator->receiver, key, &i);
-    if (holder && (slot_flags(holder, i) & ENUMERABLE)) {
-      if (holder->properties.module_namespace &&
-          get_own(holder, i, iterator->receiver) == TSV_EXCEPTION)
-        return TSV_EXCEPTION;
-      return from_str(key);
+    tsv value = iterator->receiver;
+    for (; is_object(value); value = get_prototype(value)) {
+      unsigned flags;
+      requested_descriptor desc;
+      tsv found = own_descriptor(
+          value, key, &flags,
+          as_object(value)->properties.module_namespace ? &desc : NULL);
+      if (found == TSV_EXCEPTION)
+        return found;
+      if (found == TSV_TRUE) {
+        if (flags & ENUMERABLE)
+          return from_str(key);
+        break;
+      }
     }
+    if (value == TSV_EXCEPTION)
+      return value;
   }
   return TSV_UNDEFINED;
 }

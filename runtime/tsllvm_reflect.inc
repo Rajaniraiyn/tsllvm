@@ -16,12 +16,13 @@ typedef enum {
 } tsreflect_operation;
 
 static tsv reflect_own_keys(tsv target) {
-  uint32_t count;
-  tsorderedkey *keys = ordered_keys(object_storage(target), false, &count);
+  tskeylist list;
+  if (!own_property_keys(target, &list))
+    return TSV_EXCEPTION;
   tsv result = tsllvm_rt_array_new();
-  for (uint32_t i = 0; i < count; ++i)
-    create_element(result, i, from_key(keys[i].key));
-  free(keys);
+  for (uint32_t i = 0; i < list.count; ++i)
+    create_element(result, i, from_key(list.keys[i].key));
+  free(list.keys);
   return result;
 }
 
@@ -35,18 +36,18 @@ static tsv reflect_property(tsreflect_operation operation, const char *name,
   case REFLECT_getPrototypeOf:
     return get_prototype(target);
   case REFLECT_isExtensible:
-    return from_bool(is_extensible(target));
+    return is_extensible(target);
   case REFLECT_ownKeys:
     return reflect_own_keys(target);
   case REFLECT_preventExtensions:
-    return from_bool(prevent_extensions(target));
+    return prevent_extensions(target);
   case REFLECT_setPrototypeOf: {
     tsv prototype = tsllvm_rt_arg(args, count, 1);
     if (!is_object(prototype) && prototype != TSV_NULL)
       return PROPERTY_ERROR(
           ascii("Object prototype may only be an Object or null: "),
           diagnostic_value(prototype));
-    return from_bool(set_prototype(target, prototype));
+    return set_prototype(target, prototype);
   }
   default:
     break;

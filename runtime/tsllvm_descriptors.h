@@ -22,6 +22,7 @@ typedef enum {
   DEFINE_READONLY_LENGTH,
   DEFINE_BLOCKED_LENGTH,
   DEFINE_ABRUPT,
+  DEFINE_PROXY_REJECTED,
 } define_result;
 
 #define DESCRIPTOR_ATTRIBUTES (ENUMERABLE | CONFIGURABLE | WRITABLE)
@@ -32,23 +33,70 @@ static tsaccessor own_accessors(tsobject *obj, uint64_t slot) {
 
 // Compare only fields present in the request. Data values on fixed properties
 // use SameValue so NaN is accepted and the signs of zero remain distinct.
-static bool compatible_descriptor(tsobject *obj, uint64_t slot, tsv receiver,
-                                  unsigned flags, requested_descriptor desc,
-                                  bool changes_kind) {
-  if (flags & CONFIGURABLE)
+static bool compatible_descriptor(requested_descriptor current,
+                                  requested_descriptor desc) {
+  if (current.flags & CONFIGURABLE)
     return true;
-  if (((flags ^ desc.flags) & desc.present & (ENUMERABLE | CONFIGURABLE)) ||
+  bool accessor = (current.present & (HAS_GET | HAS_SET)) != 0;
+  bool changes_kind = accessor ? (desc.present & (HAS_VALUE | WRITABLE))
+                               : (desc.present & (HAS_GET | HAS_SET));
+  if (((current.flags ^ desc.flags) & desc.present &
+       (ENUMERABLE | CONFIGURABLE)) ||
       changes_kind)
     return false;
-  if (flags & ACCESSOR) {
-    tsaccessor pair = own_accessors(obj, slot);
-    return (!(desc.present & HAS_GET) || pair.get == desc.get) &&
-           (!(desc.present & HAS_SET) || pair.set == desc.set);
+  if (accessor)
+    return (!(desc.present & HAS_GET) || current.get == desc.get) &&
+           (!(desc.present & HAS_SET) || current.set == desc.set);
+  return (current.flags & WRITABLE) ||
+         (!(desc.flags & WRITABLE) && (!(desc.present & HAS_VALUE) ||
+                                       same_value(current.value, desc.value)));
+}
+
+// A null record requests only attributes. Ordinary module namespaces can
+// report those without reading an uninitialized export cell.
+static tsv own_descriptor_at(tsv value, tsobject *obj, uint64_t slot,
+                             unsigned *flags, requested_descriptor *desc) {
+  if (slot == MISSING_SLOT)
+    return TSV_FALSE;
+  unsigned attrs = slot_flags(obj, slot);
+  if (obj->properties.module_namespace && (attrs & ACCESSOR))
+    attrs = (attrs & ENUMERABLE) | WRITABLE;
+  if (flags)
+    *flags = attrs;
+  if (desc) {
+    *desc = (requested_descriptor){.present = ENUMERABLE | CONFIGURABLE,
+                                   .flags = attrs & DESCRIPTOR_ATTRIBUTES};
+    if (attrs & ACCESSOR) {
+      tsaccessor pair = own_accessors(obj, slot);
+      desc->present |= HAS_GET | HAS_SET;
+      desc->get = pair.get;
+      desc->set = pair.set;
+    } else {
+      desc->present |= HAS_VALUE | WRITABLE;
+      desc->value = get_own(obj, slot, value);
+      if (desc->value == TSV_EXCEPTION)
+        return TSV_EXCEPTION;
+    }
   }
-  return (flags & WRITABLE) ||
-         (!(desc.flags & WRITABLE) &&
-          (!(desc.present & HAS_VALUE) ||
-           same_value(get_own(obj, slot, receiver), desc.value)));
+  return TSV_TRUE;
+}
+
+static tsv own_descriptor(tsv value, tsstr *key, unsigned *flags,
+                          requested_descriptor *desc) {
+  if (proxy_kind(as_object(value)->header.kind)) {
+    requested_descriptor proxy_desc;
+    tsv result = PROXY_DISPATCH(value, GET_OWN, .key = key, .out = &proxy_desc);
+    if (result == TSV_TRUE) {
+      if (flags)
+        *flags =
+            proxy_desc.flags | ((proxy_desc.present & HAS_GET) ? ACCESSOR : 0);
+      if (desc)
+        *desc = proxy_desc;
+    }
+    return result;
+  }
+  tsobject *obj = object_storage(value);
+  return own_descriptor_at(value, obj, own_slot(obj, key), flags, desc);
 }
 
 static define_result validate_and_apply_property_descriptor(
@@ -62,9 +110,12 @@ static define_result validate_and_apply_property_descriptor(
   if (slot == MISSING_SLOT) {
     if (obj->properties.nonextensible)
       return DEFINE_NOT_EXTENSIBLE;
-  } else if (!compatible_descriptor(obj, slot, receiver, old_flags, desc,
-                                    changes_kind)) {
-    return DEFINE_INCOMPATIBLE;
+  } else if (!(old_flags & CONFIGURABLE)) {
+    requested_descriptor current;
+    if (own_descriptor_at(receiver, obj, slot, NULL, &current) == TSV_EXCEPTION)
+      return DEFINE_ABRUPT;
+    if (!compatible_descriptor(current, desc))
+      return DEFINE_INCOMPATIBLE;
   }
 
   unsigned flags = old_flags & DESCRIPTOR_ATTRIBUTES;
@@ -175,6 +226,8 @@ static define_result define_own_at(tsv receiver, tsobject *obj, tsstr *key,
 static tsv define_error(tsstr *key, define_result result) {
   if (result == DEFINE_ABRUPT)
     return TSV_EXCEPTION;
+  if (result == DEFINE_PROXY_REJECTED)
+    return proxy_falsish(PROXY_DEFINE, key);
   if (result == DEFINE_INVALID_INDEX) {
     type_error("Invalid typed array index");
     return TSV_EXCEPTION;
@@ -187,6 +240,12 @@ static tsv define_error(tsstr *key, define_result result) {
 
 static define_result define_own_property(tsv value, tsstr *key,
                                          requested_descriptor desc) {
+  if (proxy_kind(as_object(value)->header.kind)) {
+    define_result result;
+    PROXY_DISPATCH(value, DEFINE, .key = key, .out = &result,
+                   .descriptor = &desc);
+    return result;
+  }
   tsobject *obj = object_storage(value);
   return define_own_at(value, obj, key, own_slot(obj, key), desc);
 }
@@ -197,6 +256,30 @@ static tsv define_own_or_throw(tsv value, tsstr *key,
   if (result == DEFINE_OK)
     return value;
   if (result == DEFINE_BLOCKED_LENGTH)
+    while (is_proxy(value))
+      value = *proxy_target_slot(value);
+  if (result == DEFINE_BLOCKED_LENGTH)
     return blocked_array_length(((tsarray *)as_object(value))->length);
   return define_error(key, result);
+}
+
+static tsv set_exotic_receiver(tsv receiver, tsstr *key, tsv data,
+                               bool strict) {
+  unsigned flags;
+  tsv found = own_descriptor(receiver, key, &flags, NULL);
+  if (found == TSV_EXCEPTION)
+    return found;
+  if (found == TSV_TRUE && ((flags & ACCESSOR) || !(flags & WRITABLE)))
+    return strict ? define_error(key, DEFINE_INCOMPATIBLE) : TSV_FALSE;
+  requested_descriptor desc = {.present = HAS_VALUE, .value = data};
+  if (found == TSV_FALSE) {
+    desc.present |= DATA_PROPERTY;
+    desc.flags = DATA_PROPERTY;
+  }
+  define_result result = define_own_property(receiver, key, desc);
+  if (result == DEFINE_OK)
+    return TSV_TRUE;
+  if (result == DEFINE_ABRUPT || strict)
+    return define_error(key, result);
+  return TSV_FALSE;
 }

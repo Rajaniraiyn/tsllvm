@@ -114,9 +114,14 @@ static tsv function_bind(tsv self, tsv receiver, const tsv *args, uint64_t n,
     return TSV_EXCEPTION;
   }
   tsv prototype = get_prototype(receiver);
+  if (prototype == TSV_EXCEPTION)
+    return prototype;
   uint64_t prefix = n ? n - 1 : 0;
   double length = 0;
-  if (own_slot(as_object(receiver), key_length()) != MISSING_SLOT) {
+  tsv found = own_descriptor(receiver, key_length(), NULL, NULL);
+  if (found == TSV_EXCEPTION)
+    return found;
+  if (found == TSV_TRUE) {
     tsv value = get_property(receiver, key_length());
     if (value == TSV_EXCEPTION)
       return value;

@@ -7,21 +7,26 @@ static tsv enumerate_own(tsv value, enumeration_mode mode) {
   if (value == TSV_EXCEPTION)
     return value;
 
-  tsobject *source = object_storage(value);
-  uint32_t count;
-  tsorderedkey *keys = ordered_keys(source, false, &count);
+  tskeylist list;
+  if (!own_property_keys(value, &list))
+    return TSV_EXCEPTION;
   tsv result = tsllvm_rt_array_new();
-  for (uint32_t i = 0; i < count; i++) {
-    tsstr *key = keys[i].key;
+  for (uint32_t i = 0; i < list.count; i++) {
+    tsstr *key = list.keys[i].key;
     if (symbol_key(key))
       continue;
     // A getter from an earlier key may have changed this descriptor.
-    uint64_t slot = own_slot(source, key);
-    if (slot == MISSING_SLOT || !(slot_flags(source, slot) & ENUMERABLE))
+    unsigned flags;
+    tsv found = own_descriptor(value, key, &flags, NULL);
+    if (found == TSV_EXCEPTION) {
+      result = found;
+      break;
+    }
+    if (found == TSV_FALSE || !(flags & ENUMERABLE))
       continue;
     tsv entry = from_str(key);
     if (mode != OWN_KEYS) {
-      tsv data = get_own(source, slot, value);
+      tsv data = get_property(value, key);
       if (data == TSV_EXCEPTION) {
         result = data;
         break;
@@ -39,7 +44,7 @@ static tsv enumerate_own(tsv value, enumeration_mode mode) {
       break;
     }
   }
-  free(keys);
+  free(list.keys);
   return result;
 }
 
@@ -54,6 +59,37 @@ ENUMERATION_METHOD(keys, OWN_KEYS)
 ENUMERATION_METHOD(values, OWN_VALUES)
 ENUMERATION_METHOD(entries, OWN_ENTRIES)
 #undef ENUMERATION_METHOD
+
+static tsv own_key_array(tsv value, bool symbols) {
+  value = to_object(value);
+  if (value == TSV_EXCEPTION)
+    return value;
+  tskeylist list;
+  if (!own_property_keys(value, &list))
+    return TSV_EXCEPTION;
+  tsv result = tsllvm_rt_array_new();
+  for (uint32_t i = 0; i < list.count; ++i) {
+    tsstr *key = list.keys[i].key;
+    if (symbol_key(key) == symbols)
+      tsllvm_rt_array_append(result, from_key(key));
+  }
+  free(list.keys);
+  return result;
+}
+
+static tsv object_property_names(tsv self, tsv receiver, const tsv *args,
+                                 uint64_t count, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  return own_key_array(tsllvm_rt_arg(args, count, 0), false);
+}
+
+static tsv object_property_symbols(tsv self, tsv receiver, const tsv *args,
+                                   uint64_t count, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  return own_key_array(tsllvm_rt_arg(args, count, 0), true);
+}
 
 static tsv string_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
                         NATIVE_NEW_TARGET) {

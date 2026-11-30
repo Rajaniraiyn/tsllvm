@@ -63,7 +63,8 @@ RT_INLINE bool is_str(tsv v) {
 
 RT_INLINE bool is_function(tsv v) {
 #if TSV_USE_JSC
-  return is_heap_kind(v, TSV_HEAP_FUNCTION);
+  return is_heap_kind(v, TSV_HEAP_FUNCTION) ||
+         is_heap_kind(v, TSV_HEAP_CALLABLE_PROXY);
 #else
   return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_FUNCTION;
 #endif
@@ -98,8 +99,8 @@ typedef struct {
 
 RT_INLINE bool is_plain_object(tsv v) {
 #if TSV_USE_JSC
-  return is_heap_kind(v, TSV_HEAP_OBJECT) || is_heap_kind(v, TSV_HEAP_ARRAY) ||
-         is_heap_kind(v, TSV_HEAP_REGEXP) ||
+  return is_heap_kind(v, TSV_HEAP_OBJECT) || is_heap_kind(v, TSV_HEAP_PROXY) ||
+         is_heap_kind(v, TSV_HEAP_ARRAY) || is_heap_kind(v, TSV_HEAP_REGEXP) ||
          is_heap_kind(v, TSV_HEAP_REGEXP_ITERATOR) ||
          is_heap_kind(v, TSV_HEAP_NATIVE_ITERATOR) ||
          is_heap_kind(v, TSV_HEAP_WRAPPED_ITERATOR) ||
@@ -945,6 +946,7 @@ static double js_pow(double base, double exponent) {
 
 #include "tsllvm_binary.h"
 #include "tsllvm_objects.h"
+#include "tsllvm_proxy.h"
 // Class operations use the preceding shared object primitives.
 #include "tsllvm_classes.c"
 
