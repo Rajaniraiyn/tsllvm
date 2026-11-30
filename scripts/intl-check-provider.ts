@@ -18,7 +18,8 @@ try {
   execFileSync(process.env.CC ?? "cc", [
     "-DU_STATIC_IMPLEMENTATION", "-I", join(provider, "include"),
     "-I", join(ROOT, "runtime"), join(ROOT, "tests/intl/provider.c"),
-    join(ROOT, "runtime/tsllvm_icu_number.c"), "-Wl,--gc-sections",
+    join(ROOT, "runtime/tsllvm_icu_number.c"),
+    join(ROOT, "runtime/tsllvm_intl_locale_tag.c"), "-Wl,--gc-sections",
     join(library, "libicui18n.a"), join(library, "libicuuc.a"), join(library, "icudt78.o"),
     "-lstdc++", "-lm", "-pthread", "-o", executable,
   ], { stdio: "inherit" });
@@ -31,8 +32,23 @@ try {
       expected.push(formatter.format(number));
     }
   }
-  assert.deepEqual(execFileSync(executable), Buffer.from(expected.join("\n") + "\n"));
-  console.log("Static ICU version, tzdata and decimal output match Node");
+  const tags = [
+    "en", "fr-Latn-FR", "es-419", "de-de-t-en-us", "en-u-ca-ca", "az-u-kf-upper-ca-islamicc",
+    "en-0-an", "en-1234", "en-x-a-u-ca", "en-t-m0-ungegn-m0-foo",
+    "en-aaaaaa-AAAAAA", "en-u-12", "en-GB-oed", "i-klingon", "zh-cmn", "root",
+    "en--US", "en-", "en-u", "en-x", "en-u-aa-u-ab", "en-𝒰𝒮", "en-t-en-US-US", "en-t-m0",
+  ];
+  for (const tag of tags) {
+    try {
+      Intl.getCanonicalLocales(tag);
+      expected.push("valid");
+    } catch (error) {
+      assert(error instanceof RangeError);
+      expected.push("invalid");
+    }
+  }
+  assert.deepEqual(execFileSync(executable, tags), Buffer.from(expected.join("\n") + "\n"));
+  console.log("Static ICU version, tzdata, decimal output and locale tag validation match Node");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
