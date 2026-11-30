@@ -1,4 +1,4 @@
-// RUN: %tsllvm build %e2e/console/console_native.js --emit=llvm-ir -O2 -o - | FileCheck %s --check-prefix=PRUNED --implicit-check-not=@init_core_intrinsics --implicit-check-not=@upper_case --implicit-check-not=@inspect_object
+// RUN: %tsllvm build %e2e/console/console_native.js --emit=llvm-ir -O2 -o - | FileCheck %s --check-prefix=PRUNED --implicit-check-not=@init_core_intrinsics --implicit-check-not=@upper_case --implicit-check-not=@inspect_object --implicit-check-not=@error_call
 // RUN: %tsllvm build %e2e/console/console_native.js --emit=llvm-ir -O2 -C keep-builtins=all -o - | FileCheck %s --check-prefix=FULL
 // RUN: %tsllvm build %e2e/modules/realm-computed-builtins.js --emit=llvm-ir -O2 -o - | FileCheck %s --check-prefix=FULL
 // RUN: %tsllvm build %e2e/bigint/bigint-closed-world.js --emit=llvm-ir -O2 -o - | FileCheck %s --check-prefix=BIGINT --implicit-check-not=@upper_case

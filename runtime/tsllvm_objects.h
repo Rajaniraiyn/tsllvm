@@ -750,16 +750,18 @@ static void init_intrinsics(void) {
   as_object(object_prototype)->properties.immutable_prototype = true;
   function_prototype = native(empty_function, "", 0);
   as_object(function_prototype)->properties.prototype = object_prototype;
-  define(as_object(function_prototype), key_name(), from_str(empty_string()),
-         CONFIGURABLE);
-  define(as_object(function_prototype), key_length(), from_d(0), CONFIGURABLE);
-  tsaccessor *accessor = heap_alloc_layout(sizeof *accessor, HEAP_ACCESSOR);
-  *accessor = (tsaccessor){native(proto_get, "get __proto__", 0),
-                           native(proto_set, "set __proto__", 1)};
-  define(as_object(object_prototype), key_proto(), (uintptr_t)accessor,
-         ACCESSOR | CONFIGURABLE);
-  if (RT_LINKED(TSLLVM_LINK_OBJECTS))
+  if (RT_LINKED(TSLLVM_LINK_OBJECTS)) {
+    define(as_object(function_prototype), key_name(), from_str(empty_string()),
+           CONFIGURABLE);
+    define(as_object(function_prototype), key_length(), from_d(0),
+           CONFIGURABLE);
+    tsaccessor *accessor = heap_alloc_layout(sizeof *accessor, HEAP_ACCESSOR);
+    *accessor = (tsaccessor){native(proto_get, "get __proto__", 0),
+                             native(proto_set, "set __proto__", 1)};
+    define(as_object(object_prototype), key_proto(), (uintptr_t)accessor,
+           ACCESSOR | CONFIGURABLE);
     init_core_intrinsics();
+  }
 }
 
 #define CONSOLE(name, formatter, args, effects, specialization)
@@ -853,27 +855,37 @@ static tsv error_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
 static tsv error_constructor(unsigned kind) {
   if (kind >= ERROR_COUNT)
     abort();
-  if (!error_constructors[kind]) {
-    tsv base = kind == ERROR ? 0 : error_constructor(ERROR);
+  if (!error_prototypes[kind]) {
+    bool base = kind == ERROR;
+    tsv parent = base ? 0 : error_constructor(ERROR);
     init_intrinsics();
-    tsv constructor =
-        native(error_call, error_names[kind], kind == SUPPRESSED_ERROR ? 3 : 1);
-    init_function(constructor);
-    if (base)
-      as_object(constructor)->properties.prototype = base;
-    tsv proto = object_new(base ? error_prototypes[ERROR] : object_prototype,
+    tsv proto = object_new(base ? object_prototype : error_prototypes[ERROR],
                            TSV_HEAP_OBJECT);
-    define(as_object(proto), key_constructor(), constructor,
-           WRITABLE | CONFIGURABLE);
-    define(as_object(proto), key_name(), as_function(constructor)->name,
-           WRITABLE | CONFIGURABLE);
+    tsv constructor = 0;
+    tsv name;
+    // Primitive-only programs can still throw and coerce an Error. They
+    // cannot read its constructor or call it through the prototype.
+    if (RT_LINKED(TSLLVM_LINK_OBJECTS)) {
+      constructor = native(error_call, error_names[kind],
+                           kind == SUPPRESSED_ERROR ? 3 : 1);
+      init_function(constructor);
+      if (parent)
+        as_object(constructor)->properties.prototype = parent;
+      name = as_function(constructor)->name;
+      define(as_object(proto), key_constructor(), constructor,
+             WRITABLE | CONFIGURABLE);
+      define(as_object(constructor), key_prototype(), proto, 0);
+    } else {
+      name = from_str(
+          str_from_ascii(error_names[kind], strlen(error_names[kind])));
+    }
+    define(as_object(proto), key_name(), name, WRITABLE | CONFIGURABLE);
     define(as_object(proto), key_message(), from_str(empty_string()),
            WRITABLE | CONFIGURABLE);
-    if (!base)
+    if (base)
       define(as_object(proto), key_tostring(),
              native(error_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
-    define(as_object(constructor), key_prototype(), proto, 0);
-    if (!base && RT_LINKED(TSLLVM_LINK_OBJECTS)) {
+    if (base && constructor) {
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
 #define METHOD(owner, name, arity, handler, effects)
