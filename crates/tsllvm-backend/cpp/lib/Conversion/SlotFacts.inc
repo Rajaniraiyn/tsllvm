@@ -114,7 +114,7 @@ public:
 private:
   ValueFacts loadFacts(dyn::LoadOp load) {
     const auto *slot = slots.lookup(load.getRef());
-    if (!slot || slot->opaque)
+    if (!slot)
       return ValueFacts::unknown();
 
     auto *point = getProgramPointAfter(load);
@@ -123,6 +123,8 @@ private:
     };
     if (Value reaching = slots.reachingValue(load))
       return read(reaching);
+    if (slot->opaque)
+      return ValueFacts::unknown();
 
     ValueFacts result = slot->initial ? read(slot->initial)
                         : slot->startsInTDZ

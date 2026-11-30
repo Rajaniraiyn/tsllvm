@@ -64,3 +64,24 @@ func.func @private_cell(%cond: i1) -> !dyn.value {
   %result = dyn.binary sub %value, %one
   return %result : !dyn.value
 }
+
+// CHECK-LABEL: llvm.func @capture_alias
+// CHECK-NOT: llvm.call @tsllvm_rt_check_init
+// CHECK: llvm.fsub
+// CHECK: llvm.call @tsllvm_rt_call
+// CHECK: llvm.call @tsllvm_rt_check_init
+// CHECK: llvm.call @tsllvm_rt_binary_add
+func.func @capture_alias(%self: !dyn.value, %update: !dyn.value) -> !dyn.value {
+  %cell = dyn.capture %self, 0 : !dyn.ref
+  %initial = dyn.number 23.0
+  dyn.store %initial, %cell
+  %before = dyn.load %cell
+  %value = dyn.check_init %before, "capture"
+  %one = dyn.number 1.0
+  %next = dyn.binary sub %value, %one
+  %outcome = dyn.call %update()
+  %after = dyn.load %cell
+  %checked = dyn.check_init %after, "capture"
+  %result = dyn.binary add %checked, %next
+  return %result : !dyn.value
+}

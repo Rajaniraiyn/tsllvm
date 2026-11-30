@@ -4,7 +4,7 @@
 class BindingSlots {
 public:
   struct Slot {
-    enum class Owner { Local, Cell, Global };
+    enum class Owner { Local, Cell, Global, Capture };
     Owner owner;
     Value initial;
     bool startsInTDZ = false;
@@ -22,10 +22,13 @@ public:
         slots.try_emplace(op, Slot{Slot::Owner::Local, {}});
       if (auto cell = dyn_cast<dyn::CellOp>(op))
         slots.try_emplace(op, Slot{Slot::Owner::Cell, cell.getInitial()});
+      if (auto capture = dyn_cast<dyn::CaptureOp>(op);
+          capture && isa<dyn::RefType>(capture.getResult().getType()))
+        slots.try_emplace(op, Slot{Slot::Owner::Capture, {}, false, true});
     });
     module.walk([&](Operation *op) {
-      if (isa<dyn::LocalOp, dyn::CellOp>(op))
-        addresses.try_emplace(op->getResult(0), &slots.find(op)->second);
+      if (auto it = slots.find(op); it != slots.end() && op->getNumResults())
+        addresses.try_emplace(op->getResult(0), &it->second);
       if (auto ref = dyn_cast<dyn::GlobalRefOp>(op))
         if (auto global = symbols.lookupNearestSymbolFrom<dyn::GlobalOp>(
                 op, ref.getNameAttr()))
@@ -44,30 +47,37 @@ public:
     }
 
     module.walk([&](Block *block) {
-      llvm::SmallDenseMap<const Slot *, Value, 4> locals, globals;
+      llvm::SmallDenseMap<const Slot *, Value, 4> locals, exposed;
       auto latest = [&](const Slot *slot) -> auto & {
-        return slot->owner == Slot::Owner::Global ? globals : locals;
+        return slot->opaque || slot->owner == Slot::Owner::Global ? exposed
+                                                                  : locals;
       };
       for (Operation &op : *block) {
         if (auto load = dyn_cast<dyn::LoadOp>(op)) {
-          if (auto *slot = lookup(load.getRef()); slot && !slot->opaque)
+          if (auto *slot = lookup(load.getRef()))
             if (auto value = latest(slot).lookup(slot))
               reaching.try_emplace(load, value);
           continue;
         }
         if (auto store = dyn_cast<dyn::StoreOp>(op)) {
-          if (auto *slot = lookup(store.getRef()))
+          auto *slot = lookup(store.getRef());
+          // An untracked reference or capture may denote any exposed slot.
+          // A direct store into an exposed slot can likewise change what a
+          // previously loaded capture points at.
+          if (!slot || &latest(slot) == &exposed)
+            exposed.clear();
+          if (slot)
             latest(slot)[slot] = store.getValue();
           continue;
         }
         if (auto cell = dyn_cast<dyn::CellOp>(op)) {
-          locals[lookup(cell.getRef())] = cell.getInitial();
+          auto *slot = lookup(cell.getRef());
+          latest(slot)[slot] = cell.getInitial();
           continue;
         }
-        // Even without a first-class address, a global can be reassigned by
-        // a synchronous callback. Private activation storage cannot.
+        // A synchronous callback can write global and escaped storage.
         if (!isMemoryEffectFree(&op))
-          globals.clear();
+          exposed.clear();
       }
     });
   }
