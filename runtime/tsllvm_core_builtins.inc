@@ -294,6 +294,12 @@ static tsv builtin_constructor(tscode call, tscode construct, const char *name,
 static void init_iterator_helpers(void);
 #endif
 
+static RT_COLD void install_builtin_method(tsv owner, const char *name,
+                                           tscode code, uint64_t arity) {
+  define(as_object(owner), ascii(name), native(code, name, arity),
+         WRITABLE | CONFIGURABLE);
+}
+
 static void init_core_intrinsics(void) {
   builtin_ObjectPrototype = object_prototype;
   builtin_FunctionPrototype = function_prototype;
@@ -349,8 +355,7 @@ static void init_core_intrinsics(void) {
     builtin_##name = builtin_constructor(handler, construct_handler, #name,    \
                                          arity, builtin_##name##Prototype);
 #define METHOD(owner, name, arity, handler, effects)                           \
-  define(as_object(builtin_##owner), ascii(#name),                             \
-         native(handler, #name, arity), WRITABLE | CONFIGURABLE);
+  install_builtin_method(builtin_##owner, #name, handler, arity);
 #define ALIAS(owner, name, target)                                             \
   define(as_object(builtin_##owner), ascii(#name),                             \
          get_property(builtin_##owner, ascii(#target)),                        \
