@@ -10,6 +10,26 @@ pub(crate) struct CommonJSImport<'a> {
 }
 
 impl Graph {
+    pub(super) fn observable_esm_require_records(&self) -> HashSet<ModuleId> {
+        if !self.commonjs_loader_observable() {
+            return HashSet::new();
+        }
+        self.modules
+            .iter()
+            .filter_map(|module| match module {
+                Module::Source(source) => Some(&source.record.requires),
+                Module::Builtin(_) => None,
+            })
+            .flat_map(|requires| requires.values().flat_map(|request| &request.targets))
+            .filter_map(|(_, target)| *target)
+            .filter(|&target| !self.builtin(target) && !self.is_commonjs(target))
+            .collect()
+    }
+
+    pub(crate) fn has_esm_require_record(&self, id: ModuleId) -> bool {
+        self.esm_require_records.contains(&id)
+    }
+
     pub(super) fn resolve_require_filename(
         &self,
         id: ModuleId,

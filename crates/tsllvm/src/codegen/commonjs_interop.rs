@@ -2,8 +2,73 @@
 
 use super::*;
 
+impl Module<'_, '_> {
+    pub(super) fn emit_esm_require_record(
+        &self,
+        out: &mut String,
+        flow: &mut ErrorFlow,
+    ) -> Result<()> {
+        let linked = self.linked.expect("ESM require record");
+        let graph = linked.graph;
+        let id = linked.id;
+        self.emit_commonjs_record(out, flow);
+        commonjs_cache::emit_load(out, linked, false);
+        let mut loader = FnGen::new(self, 0, flow);
+        loader.body_id = loader.flow.add_functions(std::iter::once(2));
+        let evaluation = if graph.require_needs_cycle_check(id) {
+            let origin = loader.require_origin("%parent");
+            loader.check_mixed_require_cycle(id, &origin);
+            let tla = graph.reaches_top_level_await(id);
+            format!("dyn.module.require {id}, {tla} from {origin}")
+        } else {
+            format!("func.call @mod{id}.load() : () -> !dyn.value")
+        };
+        let status = loader.op(evaluation);
+        loader.check_module_exception(&status, id);
+        let binding = graph.esm_require_value(id, Span::default())?;
+        let value = if matches!(binding, crate::modules::Binding::RequireNamespace(_)) {
+            loader.fresh_require_facade(id, Span::default())?
+        } else {
+            loader.read_module_binding(&binding, Span::default())?
+        };
+        let record = loader.wrapper_get("module");
+        let exports = loader.string(b"exports");
+        loader.object_set(&record, &exports, &value);
+        let empty = loader.undefined();
+        loader.term(format!("return {empty} : !dyn.value"));
+        loader.emit_exception_exit();
+        let _ = writeln!(
+            out,
+            "func.func @mod{id}.require_esm(%wrapper: !dyn.value, %parent: !dyn.value) -> !dyn.value {{\n{}}}",
+            loader.body
+        );
+        if graph.require_needs_cycle_check(id) {
+            let mut reentry = FnGen::new(self, 0, flow);
+            reentry.body_id = reentry.flow.add_functions(std::iter::once(1));
+            let origin = reentry.require_origin("%parent");
+            let file = graph.metadata(id, "filename").unwrap_or_default();
+            reentry.check_active_esm(id, file, &origin);
+            let empty = reentry.undefined();
+            reentry.term(format!("return {empty} : !dyn.value"));
+            reentry.emit_exception_exit();
+            let _ = writeln!(
+                out,
+                "func.func @mod{id}.check_esm_reentry(%parent: !dyn.value) -> !dyn.value {{\n{}}}",
+                reentry.body
+            );
+        }
+        flow.seed(Flow::ModuleException(id), Fact::Error);
+        Ok(())
+    }
+}
+
 impl FnGen<'_, '_, '_> {
-    pub(super) fn check_mixed_require_cycle(&mut self, target: usize) {
+    fn require_origin(&mut self, parent: &str) -> String {
+        let key = self.string(b"filename");
+        self.object_get(parent, &key, Span::default())
+    }
+
+    pub(super) fn check_mixed_require_cycle(&mut self, target: usize, origin: &str) {
         let linked = self.m.linked.expect("linked require");
         let graph = linked.graph;
         if !graph.require_needs_cycle_check(target) {
@@ -11,8 +76,7 @@ impl FnGen<'_, '_, '_> {
         }
 
         let filename = graph.metadata(target, "filename").unwrap_or_default();
-        let importer = graph.metadata(linked.id, "filename").unwrap_or_default();
-        self.check_active_esm(target, filename, importer);
+        self.check_active_esm(target, filename, origin);
 
         let cache = self.op("func.call @cjs.cache.get() : () -> !dyn.value".into());
         for import in graph.commonjs_imports_in_esm(target) {
@@ -41,6 +105,8 @@ impl FnGen<'_, '_, '_> {
         self.term(format!("cf.cond_br {evaluating}, {active}, {evaluate}"));
         self.start(&active);
         let origin = self.op(format!("dyn.module.require_origin {target}"));
+        let prefix = format!("Cannot require() ES Module {filename} in a cycle. (from ");
+        let prefix = self.string(prefix.as_bytes());
         let previously_required = self.truthy(&origin);
         let cached = self.block();
         let first = self.block();
@@ -48,8 +114,6 @@ impl FnGen<'_, '_, '_> {
             "cf.cond_br {previously_required}, {cached}, {first}"
         ));
         self.start(&cached);
-        let prefix = format!("Cannot require() ES Module {filename} in a cycle. (from ");
-        let prefix = self.string(prefix.as_bytes());
         let message = self.binary("add", &prefix, &origin);
         let suffix = self.string(b")");
         let message = self.binary("add", &message, &suffix);
@@ -57,13 +121,13 @@ impl FnGen<'_, '_, '_> {
         self.jump(&evaluate);
 
         self.start(&first);
-        let message = format!(
-            "Cannot require() ES Module {filename} in a cycle. (from {importer}) \
-             A cycle involving require(esm) is not allowed to maintain invariants \
-             mandated by the ECMAScript specification. Try making at least part \
-             of the dependency in the graph lazily loaded."
+        let message = self.binary("add", &prefix, importer);
+        let extra = self.string(
+            b") A cycle involving require(esm) is not allowed to maintain invariants \
+              mandated by the ECMAScript specification. Try making at least part \
+              of the dependency in the graph lazily loaded.",
         );
-        let message = self.string(message.as_bytes());
+        let message = self.binary("add", &message, &extra);
         self.checked_object_op(format!("dyn.cjs.cycle {message}"));
         self.start(&evaluate);
     }

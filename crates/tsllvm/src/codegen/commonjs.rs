@@ -118,83 +118,11 @@ impl Module<'_, '_> {
         let id = linked.id;
         let default = modules::default_name(id);
 
-        let mut open = FnGen::new(self, 0, flow);
-        // This helper is a separate activation from the JS wrapper and init.
-        open.body_id = self.function_base + self.fns.len() + 1;
-        let wrapper = open.new_object();
-        let module = open.new_object();
-        let exports = open.new_object();
-        let observable = linked.graph.commonjs_loader_observable();
-        if observable {
-            let prototype = open.op("func.call @cjs.prototype.get() : () -> !dyn.value".into());
-            let key = open.string(b"__proto__");
-            open.op(format!("dyn.object.define {module}, {key}, {prototype}, 1"));
-        }
-        let filename = linked.graph.metadata(id, "filename").unwrap_or_default();
-        let dirname = linked.graph.metadata(id, "dirname").unwrap_or_default();
-        let dir = open.string(dirname.as_bytes());
-        let file = open.string(filename.as_bytes());
-        if observable {
-            open.define_commonjs_metadata(id, &module, &file, &dir);
-        }
-        open.define_data(&module, "exports", &exports);
-        if observable {
-            open.checked_object_op(format!("dyn.cjs.child %parent, {module}, 0"));
-        }
-        open.define_data(&module, "filename", &file);
-        let unloaded = open.op("dyn.bool false".into());
-        open.define_data(&module, "loaded", &unloaded);
-        if observable {
-            let children = open.op("dyn.array.new".into());
-            open.define_data(&module, "children", &children);
-            let paths = open.commonjs_paths(dirname);
-            open.define_data(&module, "paths", &paths);
-
-            let source = mlir_str(b"function require(path) {\n    return mod.require(path);\n  }");
-            let require = open.op(format!(
-                "dyn.closure @cjs.require, \"require\", {source}, 1, true ({module}) : (!dyn.value) -> !dyn.value"
-            ));
-            open.flow.connect(
-                Flow::Global("cjs.require".into()),
-                open.value_flow(&require),
-            );
-            let resolve = open.op(format!(
-                "dyn.closure @cjs.resolve, \"resolve\", \"function resolve() {{ [native code] }}\", 2, true ({module}) : (!dyn.value) -> !dyn.value"
-            ));
-            open.flow.connect(
-                Flow::Global("cjs.resolve".into()),
-                open.value_flow(&resolve),
-            );
-            open.define_data(&require, "resolve", &resolve);
-            let cache = open.op("func.call @cjs.cache.get() : () -> !dyn.value".into());
-            let main = open.op("dyn.global_ref @cjs.main".into());
-            let main = open.op(format!("dyn.load {main}"));
-            open.define_data(&require, "main", &main);
-            open.define_data(&require, "cache", &cache);
-            open.define_data(&wrapper, "require", &require);
-        }
-        open.define_data(&wrapper, "module", &module);
-        open.define_data(&wrapper, "exports", &exports);
-        open.define_data(&wrapper, "__filename", &file);
-        open.define_data(&wrapper, "__dirname", &dir);
-        open.term(format!("return {wrapper} : !dyn.value"));
-        open.emit_exception_exit();
-        let _ = writeln!(
-            out,
-            "func.func @mod{id}.open(%parent: !dyn.value) -> !dyn.value {{\n{}}}",
-            open.body
-        );
+        self.emit_commonjs_record(out, flow);
 
         let preserve_exports = linked.graph.commonjs_has_esm_importer(id);
-        commonjs_cache::emit_load(
-            out,
-            id,
-            filename,
-            observable,
-            linked.graph.has_mixed_require_cycles(),
-            preserve_exports,
-        );
-        if observable {
+        commonjs_cache::emit_load(out, linked, preserve_exports);
+        if linked.graph.commonjs_loader_observable() {
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
 
@@ -276,6 +204,78 @@ impl Module<'_, '_> {
         self.emit_module_require(out, flow)
     }
 
+    pub(super) fn emit_commonjs_record(&self, out: &mut String, flow: &mut ErrorFlow) {
+        let linked = self.linked.expect("native module record");
+        let id = linked.id;
+        let mut open = FnGen::new(self, 0, flow);
+        // This helper is a separate activation from the JS wrapper and init.
+        open.body_id = self.function_base + self.fns.len() + 1;
+        let wrapper = open.new_object();
+        let module = open.new_object();
+        let exports = open.new_object();
+        let observable = linked.graph.commonjs_loader_observable();
+        if observable {
+            let prototype = open.op("func.call @cjs.prototype.get() : () -> !dyn.value".into());
+            let key = open.string(b"__proto__");
+            open.op(format!("dyn.object.define {module}, {key}, {prototype}, 1"));
+        }
+        let filename = linked.graph.metadata(id, "filename").unwrap_or_default();
+        let dirname = linked.graph.metadata(id, "dirname").unwrap_or_default();
+        let dir = open.string(dirname.as_bytes());
+        let file = open.string(filename.as_bytes());
+        if observable {
+            open.define_commonjs_metadata(id == 0 && self.is_commonjs(), &module, &file, &dir);
+        }
+        open.define_data(&module, "exports", &exports);
+        if observable {
+            open.checked_object_op(format!("dyn.cjs.child %parent, {module}, 0"));
+        }
+        open.define_data(&module, "filename", &file);
+        let unloaded = open.op("dyn.bool false".into());
+        open.define_data(&module, "loaded", &unloaded);
+        if observable {
+            let children = open.op("dyn.array.new".into());
+            open.define_data(&module, "children", &children);
+            let paths = open.commonjs_paths(dirname);
+            open.define_data(&module, "paths", &paths);
+        }
+        if observable && self.is_commonjs() {
+            let source = mlir_str(b"function require(path) {\n    return mod.require(path);\n  }");
+            let require = open.op(format!(
+                "dyn.closure @cjs.require, \"require\", {source}, 1, true ({module}) : (!dyn.value) -> !dyn.value"
+            ));
+            open.flow.connect(
+                Flow::Global("cjs.require".into()),
+                open.value_flow(&require),
+            );
+            let resolve = open.op(format!(
+                "dyn.closure @cjs.resolve, \"resolve\", \"function resolve() {{ [native code] }}\", 2, true ({module}) : (!dyn.value) -> !dyn.value"
+            ));
+            open.flow.connect(
+                Flow::Global("cjs.resolve".into()),
+                open.value_flow(&resolve),
+            );
+            open.define_data(&require, "resolve", &resolve);
+            let cache = open.op("func.call @cjs.cache.get() : () -> !dyn.value".into());
+            let main = open.op("dyn.global_ref @cjs.main".into());
+            let main = open.op(format!("dyn.load {main}"));
+            open.define_data(&require, "main", &main);
+            open.define_data(&require, "cache", &cache);
+            open.define_data(&wrapper, "require", &require);
+        }
+        open.define_data(&wrapper, "module", &module);
+        open.define_data(&wrapper, "exports", &exports);
+        open.define_data(&wrapper, "__filename", &file);
+        open.define_data(&wrapper, "__dirname", &dir);
+        open.term(format!("return {wrapper} : !dyn.value"));
+        open.emit_exception_exit();
+        let _ = writeln!(
+            out,
+            "func.func @mod{id}.open(%parent: !dyn.value) -> !dyn.value {{\n{}}}",
+            open.body
+        );
+    }
+
     fn emit_module_require(&self, out: &mut String, flow: &mut ErrorFlow) -> Result<()> {
         let linked = self.linked.expect("CommonJS graph");
         let id = linked.id;
@@ -297,10 +297,12 @@ impl Module<'_, '_> {
             let same = require.truthy(&same);
             require.term(format!("cf.cond_br {same}, {known}, {next}"));
             require.start(&known);
-            let value = if let Some(target) = target {
-                require.require_value(target, span, true, Some("%parent"))?
-            } else {
-                require.op("dyn.cjs.missing %parent, %specifier".into())
+            let value = match target {
+                Some(target) if linked.graph.builtin(target) && !specifier.starts_with("node:") => {
+                    require.require_bare_builtin(target, span)?
+                }
+                Some(target) => require.require_value(target, span, true, Some("%parent"))?,
+                None => require.op("dyn.cjs.missing %parent, %specifier".into()),
             };
             require.flow.connect(
                 require.value_flow(&value),
@@ -328,6 +330,35 @@ impl Module<'_, '_> {
 }
 
 impl FnGen<'_, '_, '_> {
+    fn require_bare_builtin(&mut self, target: usize, span: Span) -> Result<String> {
+        let cache = self.op("func.call @cjs.cache.get() : () -> !dyn.value".into());
+        let record = self.object_get(&cache, "%specifier", span);
+        let undefined = self.undefined();
+        let missing = self.binary("seq", &record, &undefined);
+        let missing = self.truthy(&missing);
+        let builtin = self.block();
+        let cached = self.block();
+        let result = self.block();
+        self.term(format!("cf.cond_br {missing}, {builtin}, {cached}"));
+        self.start(&cached);
+        self.checked_object_op(format!("dyn.cjs.child %parent, {record}, 1"));
+        let loaded = self.string(b"loaded");
+        self.object_get(&record, &loaded, span);
+        let exports = self.string(b"exports");
+        let value = self.object_get(&record, &exports, span);
+        self.term(format!("cf.br {result}({value} : !dyn.value)"));
+
+        self.start(&builtin);
+        let original = self.require_value(target, span, true, None)?;
+        self.term(format!("cf.br {result}({original} : !dyn.value)"));
+        let merged = self.start_with_arg(&result);
+        for source in [&value, &original] {
+            self.flow
+                .connect(self.value_flow(source), self.value_flow(&merged));
+        }
+        Ok(merged)
+    }
+
     fn commonjs_paths(&mut self, dirname: &str) -> String {
         let paths = self.op("dyn.array.new".into());
         for directory in std::path::Path::new(dirname).ancestors() {
@@ -344,8 +375,8 @@ impl FnGen<'_, '_, '_> {
         paths
     }
 
-    fn define_commonjs_metadata(&mut self, id: usize, module: &str, file: &str, dir: &str) {
-        let module_id = if id == 0 {
+    fn define_commonjs_metadata(&mut self, entry: bool, module: &str, file: &str, dir: &str) {
+        let module_id = if entry {
             let main = self.op("dyn.global_ref @cjs.main".into());
             let current = self.op(format!("dyn.load {main}"));
             let known = self.truthy(&current);

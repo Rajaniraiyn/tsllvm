@@ -34,10 +34,20 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
     let namespace_flow = Flow::Global(symbol.clone());
     flow.new_object(namespace_flow.clone());
     let entries = graph.namespace_entries(ns.id, ns.require_facade);
+    let fresh_facade = ns.require_facade && graph.has_esm_require_record(ns.id);
     let _ = writeln!(out, "dyn.global @{symbol}.slot");
     let _ = writeln!(out, "func.func @{symbol}.get() -> !dyn.value {{");
     let _ = writeln!(out, "    %slot = dyn.global_ref @{symbol}.slot");
     out.push_str("    %old = dyn.load %slot\n    %exists = dyn.truthy %old\n    cf.cond_br %exists, ^done(%old : !dyn.value), ^create\n  ^create:\n");
+    let finish = "    dyn.store %namespace, %slot\n    cf.br ^done(%namespace : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n}\n";
+    if fresh_facade {
+        let _ = writeln!(
+            out,
+            "    %namespace = func.call @{symbol}.create() : () -> !dyn.value"
+        );
+        out.push_str(finish);
+        let _ = writeln!(out, "func.func @{symbol}.create() -> !dyn.value {{");
+    }
     out.push_str("    %namespace = dyn.namespace.new\n");
     for (index, (key, binding)) in entries.iter().enumerate() {
         let attr = mlir_str(key.as_bytes());
@@ -51,7 +61,11 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
             let _ = writeln!(out, "    dyn.namespace.marker %namespace, %key{index}");
         }
     }
-    out.push_str("    dyn.store %namespace, %slot\n    cf.br ^done(%namespace : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n}\n");
+    if fresh_facade {
+        out.push_str("    return %namespace : !dyn.value\n}\n");
+    } else {
+        out.push_str(finish);
+    }
     for (index, (key, binding)) in entries.iter().enumerate() {
         let Some(binding) = binding else { continue };
         let _ = writeln!(out, "func.func @{symbol}.export{index}() -> !dyn.value {{");
@@ -110,6 +124,26 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn namespace_value(&mut self, namespace: Namespace, span: Span) -> Result<String> {
+        self.emit_namespace_call(namespace, span, "get")
+    }
+
+    pub(super) fn fresh_require_facade(&mut self, id: ModuleId, span: Span) -> Result<String> {
+        self.emit_namespace_call(
+            Namespace {
+                id,
+                require_facade: true,
+            },
+            span,
+            "create",
+        )
+    }
+
+    fn emit_namespace_call(
+        &mut self,
+        namespace: Namespace,
+        span: Span,
+        entry: &str,
+    ) -> Result<String> {
         let linked = self.m.linked.expect("linked namespace");
         if !linked
             .graph
@@ -122,7 +156,7 @@ impl FnGen<'_, '_, '_> {
         }
         self.flow.namespaces.insert(namespace);
         let symbol = namespace.symbol();
-        let value = self.op(format!("func.call @{symbol}.get() : () -> !dyn.value"));
+        let value = self.op(format!("func.call @{symbol}.{entry}() : () -> !dyn.value"));
         self.flow
             .connect(Flow::Global(symbol), self.value_flow(&value));
         Ok(value)
