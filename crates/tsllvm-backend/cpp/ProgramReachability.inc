@@ -64,6 +64,7 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
     case BUILTIN_MODULE_console:
       return keep(TSLLVM_REALM_console);
     case BUILTIN_MODULE_module:
+    case BUILTIN_MODULE_ffi:
       return WalkResult::advance();
     default:
       return WalkResult::interrupt();
