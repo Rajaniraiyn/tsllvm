@@ -158,6 +158,7 @@ flags! {
     Pipeline: NATIVE, ["--pipeline"], Some("<pipeline>"), false, false, "Replace the MLIR pass pipeline";
     Mlir: NATIVE, ["-Xmlir"], Some("<opt>"), false, true, "Pass one option to MLIR";
     Llvm: NATIVE, ["-Xllvm"], Some("<opt>"), false, true, "Pass one option to LLVM";
+    Archiver: BUILD, ["--archiver"], Some("<path>"), false, false, "Archiver for static libraries (default ar or TSLLVM_AR)";
     Linker: NATIVE, ["--linker"], Some("<path>"), false, false, "Linker compiler driver (default cc or TSLLVM_CC)";
     Search: NATIVE, ["-L"], Some("<dir>"), true, false, "Add a native library search directory";
     Library: NATIVE, ["-l"], Some("<lib>"), true, false, "Link a native library; use static= or dylib= to specify a kind";
@@ -165,6 +166,7 @@ flags! {
     LinkArg: NATIVE, ["--link-arg"], Some("<arg>"), false, true, "Pass an argument to the linker compiler driver";
     XLinker: NATIVE, ["-Xlinker"], Some("<arg>"), false, true, "Pass an argument to the native linker";
     Static: NATIVE, ["--static"], None, false, false, "Link a static executable";
+    Dynamic: NATIVE, ["--dynamic"], None, false, false, "Use dynamic linking for an executable (default)";
     Pie: NATIVE, ["--pie"], None, false, false, "Link a position-independent executable";
     NoPie: NATIVE, ["--no-pie"], None, false, false, "Disable position-independent executable linking";
     Sections: NATIVE, ["--gc-sections"], None, false, false, "Split function/data sections and prune unused sections";

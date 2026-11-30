@@ -2,7 +2,14 @@ use super::{BuildError, BuildOptions, RUNTIME_TARGET, run_tool};
 use std::{path::Path, process::Command};
 
 pub(super) fn archive(opts: &BuildOptions, obj: &Path, output: &Path) -> Result<(), String> {
-    let mut cmd = Command::new(std::env::var_os("TSLLVM_AR").unwrap_or_else(|| "ar".into()));
+    let archiver = opts
+        .link
+        .archiver
+        .as_ref()
+        .map(|path| path.as_os_str().to_owned())
+        .or_else(|| std::env::var_os("TSLLVM_AR"))
+        .unwrap_or_else(|| "ar".into());
+    let mut cmd = Command::new(archiver);
     cmd.arg("rcs").arg(output).arg(obj);
     run_tool("archive", &mut cmd, opts.codegen.verbose)
 }
