@@ -20,12 +20,20 @@ struct ObjectLowering : RtPattern<Op> {
                   std::is_same_v<Op, dyn::ObjectDeleteOp>)
       args.push_back(rt.constI64(rw, loc, op.getMode()));
     StringRef callee = entry;
-    if constexpr (std::is_same_v<Op, dyn::ObjectGetOp>)
+    if constexpr (std::is_same_v<Op, dyn::ObjectGetOp>) {
       if (rt.bindingFacts.hasNumberKey(op))
         callee = "tsllvm_rt_object_get_number_key";
-    if constexpr (std::is_same_v<Op, dyn::ObjectSetOp>)
+      else if (rt.bindingFacts.hasLiteralKey(op))
+        callee = "tsllvm_rt_object_get_literal";
+    }
+    if constexpr (std::is_same_v<Op, dyn::ObjectSetOp>) {
       if (rt.bindingFacts.hasNumberKey(op))
         callee = "tsllvm_rt_object_set_number_key";
+      else if (rt.bindingFacts.hasLiteralKey(op)) {
+        callee = "tsllvm_rt_object_set_literal";
+        args.push_back(rt.cacheSlot(rw, loc));
+      }
+    }
     if constexpr (std::is_void_v<Entry>)
       rw.replaceOp(
           op, rt.call(rw, loc, callee,
