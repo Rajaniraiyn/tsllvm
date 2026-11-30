@@ -437,6 +437,22 @@ fn cross_compiles_an_aarch64_object_with_target_libc_headers() {
     ]));
     let header = test.tool("readelf", &["-h", "aarch64.o"]).stdout;
     assert!(String::from_utf8(header).unwrap().contains("AArch64"));
+    checked(test.build(&[
+        "--target=aarch64-linux-gnu",
+        "--sysroot",
+        &root,
+        "--linker=aarch64-linux-gnu-gcc",
+        "--link-arg=--sysroot=/",
+        "--static",
+        "--dynamic",
+        "-O0",
+        "-o",
+        "aarch64-exe",
+    ]));
+    let header = test.tool("readelf", &["-h", "aarch64-exe"]).stdout;
+    assert!(String::from_utf8_lossy(&header).contains("AArch64"));
+    let header = test.tool("readelf", &["-l", "aarch64-exe"]).stdout;
+    assert!(String::from_utf8_lossy(&header).contains("INTERP"));
 }
 
 #[test]
@@ -866,7 +882,11 @@ fn c_consumer_links_static_and_shared_libraries_with_the_generated_header() {
     )
     .unwrap();
     for (kind, library) in [("staticlib", "libnumbers.a"), ("dylib", "libnumbers.so")] {
-        checked(test.build(&["--kind", kind, "-o", library, "--print=size", "-O0"]));
+        let mut args = vec!["--kind", kind, "-o", library, "--print=size", "-O0"];
+        if kind == "staticlib" {
+            args.extend(["--archiver", "ar"]);
+        }
+        checked(test.build(&args));
         test.tool(
             "cc",
             &[

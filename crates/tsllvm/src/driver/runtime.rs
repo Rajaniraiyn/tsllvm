@@ -35,9 +35,13 @@ pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, String>
     let mut target_flags = vec![std::ffi::OsString::from(format!("--target={target}"))];
     if let Some(sysroot) = &opts.sysroot {
         let path = fs::canonicalize(sysroot).map_err(|e| format!("{}: {e}", sysroot.display()))?;
-        let mut flag = std::ffi::OsString::from("--sysroot=");
-        flag.push(path);
-        target_flags.push(flag);
+        if super::library::is_macho(opts) {
+            target_flags.extend(["-isysroot".into(), path.into_os_string()]);
+        } else {
+            let mut flag = std::ffi::OsString::from("--sysroot=");
+            flag.push(path);
+            target_flags.push(flag);
+        }
     }
     foreign_bitcode(opts, &clang, &version, &scratch, &target_flags)
 }

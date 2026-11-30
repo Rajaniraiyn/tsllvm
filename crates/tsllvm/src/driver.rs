@@ -167,6 +167,7 @@ pub struct BuildOptions {
 #[derive(Default)]
 pub struct LinkOptions {
     pub linker: Option<PathBuf>,
+    pub archiver: Option<PathBuf>,
     pub ffi_paths: Vec<String>,
     /// Arguments added after the generated object, in command-line order.
     pub inputs: Vec<String>,
@@ -313,6 +314,9 @@ pub fn build_timed(
     if is_library {
         library::validate(opts)?;
     }
+    if opts.link.archiver.is_some() && opts.kind != Kind::Staticlib {
+        return Err(BuildError::usage("--archiver requires --kind=staticlib"));
+    }
     if emit.iter().any(|kind| match kind {
         Emit::Header => !is_library,
         Emit::Exe => is_library,
@@ -331,6 +335,11 @@ pub fn build_timed(
     }
     let last = *emit.iter().max().expect("at least one artifact");
     let macho = library::is_macho(opts);
+    if emit.contains(&Emit::Exe) && macho && opts.link.static_link {
+        return Err(BuildError::usage(
+            "macOS executable linking requires libSystem; --static is unavailable",
+        ));
+    }
     let stem = input
         .file_stem()
         .ok_or_else(|| BuildError::usage("the input has no filename"))?;
@@ -592,7 +601,14 @@ fn link(
     if linker.is_none() && opts.target.as_deref().is_some_and(|t| t != RUNTIME_TARGET) {
         return Err("linking an explicit foreign target requires --linker or TSLLVM_CC".into());
     }
-    let mut cmd = Command::new(linker.unwrap_or_else(|| "cc".into()));
+    let linker = linker.unwrap_or_else(|| "cc".into());
+    let mut cmd = Command::new(&linker);
+    if let Some(target) = &opts.target {
+        let name = Path::new(&linker).file_name().and_then(OsStr::to_str);
+        if name.is_some_and(|name| name == "clang" || name.starts_with("clang-")) {
+            cmd.arg(format!("--target={target}"));
+        }
+    }
     let macho = library::is_macho(opts);
     if let Some(root) = &opts.sysroot {
         cmd.arg(if macho { "-isysroot" } else { "--sysroot" })

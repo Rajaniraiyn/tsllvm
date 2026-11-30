@@ -77,7 +77,7 @@ with `source <(tsllvm completions bash)` in Bash or
 | `--linker <path>`, `--link-arg <arg>`, `-Xlinker <arg>` | **(now)** select a C compiler driver (default `cc`, overridable via `TSLLVM_CC`), pass it an argument, or forward an argument to its native linker |
 | `-L <dir>`, `-l <lib>`, `-l static=<lib>`, `-l dylib=<lib>` | **(now)** native library search and linking. The qualified forms select `libNAME.a` or `libNAME.so` using GNU-compatible linker flags. |
 | `--ffi-link <path>` | **(now)** use native linker inputs for literal `node:ffi` opens matching this path |
-| `--static`, `--pie` / `--no-pie` | **(now)** executable link mode. `--static --pie` selects `-static-pie`. Explicit dynamic mode is planned. |
+| `--static` / `--dynamic`, `--pie` / `--no-pie` | **(now)** executable link mode. `--static --pie` selects `-static-pie`. `--dynamic` restores the default executable link mode. macOS uses dynamic linking. |
 | `--gc-sections`, `--strip` | **(now)** split functions/data into sections, prune unused sections at link time, or strip symbols from the executable |
 | `--lto=off\|thin\|full` | whole-program optimization across JS modules, the runtime and native bitcode inputs |
 | `--icf`, `--strip=debuginfo\|symbols` | further linker folding and configurable stripping |
@@ -97,15 +97,20 @@ reuses bitcode under `$XDG_CACHE_HOME/tsllvm/runtime-v1` (default
 against the selected headers. The backend validates the runtime’s target triple
 and data layout before lowering. For a
 foreign executable, use `--linker` or `TSLLVM_CC` to select a suitably configured
-compiler driver, and supply its sysroot and any additional link flags. When
-using a generic Clang driver for linking, pass its target separately with
-`--link-arg=--target=TRIPLE`. With an AArch64 sysroot and cross compiler installed:
+compiler driver, and supply its sysroot and any additional link flags. The
+driver forwards the target automatically to `clang` and versioned `clang-*`
+linkers. For other generic drivers, forward the target using `--link-arg`. With an AArch64 sysroot and cross compiler installed:
 
 ```sh
 tsllvm build hello.js --kind=obj --target=aarch64-linux-gnu --sysroot=/path/to/sysroot
 tsllvm build hello.js --target=aarch64-linux-gnu --sysroot=/path/to/sysroot \
   --linker=aarch64-linux-gnu-gcc -o hello
 ```
+
+For musl, use a sysroot with musl headers and a matching linker driver, such
+as `musl-gcc` for the host architecture. Request `--static` to omit the dynamic
+loader. On macOS, use the target SDK as `--sysroot`. Mach-O section pruning
+uses the linker's `-dead_strip`.
 
 Dead-code elimination is layered:
 1. Module-graph tree shaking in the front end.
@@ -251,8 +256,8 @@ exceptions and return-type failures use the program's fatal exception boundary.
 The first call evaluates the module graph. Later calls read the current export
 binding and preserve module state. Call from one host thread without concurrent
 or reentrant entry. Choose `--kind=staticlib` for an archive or `--kind=dylib`
-for an ELF shared library or Mach-O dylib. The native archiver comes from
-`TSLLVM_AR` or defaults to `ar`. Static consumers link the archive and the
+for an ELF shared library or Mach-O dylib. Select the native archiver with `--archiver`, which overrides
+`TSLLVM_AR` and the default `ar`. Static consumers link the archive and the
 system math library. The driver writes a sibling `.h` file with every library.
 Use `--emit=h -o -` to inspect the header alone.
 
