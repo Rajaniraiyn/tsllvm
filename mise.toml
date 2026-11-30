@@ -75,7 +75,7 @@ run = "mise run test:filecheck"
 [tasks."test:native"]
 description = "Workspace tests using the optimized CI compiler"
 depends = ["build"] # Stage the pattern frontend archive beside the compiler.
-run = "cargo test --workspace --profile ci --locked"
+run = 'TSLLVM_REGEXP_ARCHIVE="${TSLLVM_REGEXP_ARCHIVE:-$PWD/target/ci/libtsllvm_regexp.a}" cargo test --workspace --profile ci --locked'
 
 [tasks."test:filecheck"]
 description = "Run the MLIR FileCheck suite"

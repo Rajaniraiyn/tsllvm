@@ -121,23 +121,30 @@ from the linked runtime, and pattern input can only supply typed operands.
 
 | Option | Footprint, latency and throughput | Deployment and security |
 | --- | --- | --- |
-| Direct native emitter | x86-64 emitter object has 2,940 bytes of text and read-only data; the separately linked parser and Unicode tables make up most of the executable increment. The single-pattern probe below measured 125 µs first compile, 30 µs per warm cache miss and 590 ns per input before output-buffer checks were tightened. | Linux x86-64 and AArch64. Small ISA and C ABI surface with writable-to-executable publication. Mach-O hardened JIT permission support needs a platform adapter. |
-| Current MLIR + LLVM ORC | The prior CI artifact contains 6,355,848 bytes of tsllvm, 117,379,672 bytes of MLIR and 153,493,256 bytes of LLVM shared libraries. The same probe measured 33.9 ms first compile, 9.86 ms per warm cache miss and 574 ns per input. | Currently Linux host dynamic linking. The matcher helper allowlist limits symbol resolution; runtime deployment includes the toolchain libraries and loader. |
-| LLVM ORC linked statically with the native target and no MLIR | Run `mise run bench:regexp:emitters` with the LLVM development archives to measure a stripped native-target `LLJIT` executable. It translates the same graph directly into LLVM IR and uses the same parser, helper ABI and system libc as the direct emitter. The prior shared-library sizes measure a different deployment. | Can target additional LLVM-supported platforms, subject to static libc, LLVM dependency packaging and executable-memory APIs. Keeps LLVM code generation and JIT linking in each reachable program. |
+| Direct native emitter | The x86-64 emitter object has 2,940 bytes of text and read-only data. The stripped probe below measured 1,058,240 bytes with the parser and runtime, 107 µs first compile, 17.8 µs per warm cache miss and 281 ns per input. | Linux x86-64 and AArch64. Small ISA and C ABI surface with writable-to-executable publication. Mach-O hardened JIT permission support needs a platform adapter. |
+| Current MLIR + LLVM ORC | The prior CI artifact contains 6,355,848 bytes of `libtsllvm.so`, 117,379,672 bytes of MLIR and 153,493,256 bytes of LLVM shared libraries. The same probe measured 33.9 ms first compile, 9.86 ms per warm cache miss and 574 ns per input. | Currently Linux host dynamic linking. The matcher helper allowlist limits symbol resolution; runtime deployment includes the toolchain libraries and loader. |
+| LLVM ORC linked statically with the native target and no MLIR | The stripped native-target `LLJIT` probe measured 31,185,856 bytes, 6.78 ms first compile, 4.21 ms per warm cache miss and 223 ns per input. Its executable was 30,127,616 bytes larger than the direct probe. It uses the same matcher graph, parser, helper ABI and system libc. | Can target additional LLVM-supported platforms, subject to static libc, LLVM dependency packaging and executable-memory APIs. Keeps LLVM code generation and JIT linking in each reachable program. |
 | Copy-and-patch native stencils | A precompiled stencil could replace an encoder operation with a byte copy and targeted relocation. No size or timing measurement is available. The current encodings are already fixed forms with immediates and branch fixups. | Requires pinned native templates and relocation verification for each OS and ABI. Uses the same executable-memory policy. |
 | Cranelift | An independent optimizing backend would require lowering and register allocation for this graph. No size or timing measurement is available. | Covers additional target configurations, with platform-specific code publication. A Rust code generator would add a second runtime implementation language to the emitter. [Cranelift codegen](https://docs.rs/cranelift-codegen/latest/cranelift_codegen/) |
 
-The probe uses a single x86-64 Linux host and Clang 23.1.3. It compiles 101
-versions of a pattern containing a named capture, alternatives, counted
-repetition and lookahead. After the first compile it averages 100 uncached
-patterns. It then alternates a passing and failing input for one million
-calls using the existing matcher helper ABI. These are single-run wall-clock
-measurements of one workload. The static native probe had no ELF dynamic
-section and matched 500,000 inputs, with 136 µs first compile, 39 µs per
-warm cache miss and 594 ns per input. The complete standalone compiler
-payload also includes the shared Rust frontend and Unicode data. The probe
-had roughly 1 MiB of loaded text and data when linked dynamically to libc,
-and 1.66 MiB when linked statically, including libc and probe code.
+The paired direct and LLVM-only measurements use the same Ubuntu 24.04
+x86-64 runner, native LLVM target and stripped executables. The LLVM probe
+links LLVM from static archives and uses the runner’s system libraries.
+Both compile 101 versions of a pattern containing a named capture,
+alternatives, counted repetition and lookahead. After the first compile
+they average 100 uncached patterns. They then alternate a passing and
+failing input for one million calls and each reports 500,000 matches.
+The comparison covers one workload. LLVM matched about 26% faster in
+this run, while the direct emitter took about 236 times less time per
+warm compile. [CI measurement](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46468561275/job/142024685130)
+
+The historical shared-ORC numbers come from a separate x86-64 Linux host
+with Clang 23.1.3 and the same workload. A separate fully static native
+probe on that host had no ELF dynamic section and matched 500,000 inputs,
+with 136 µs first compile, 39 µs per warm cache miss and 594 ns per input.
+
+Run `mise run bench:regexp:emitters` with the LLVM development archives
+to reproduce the paired comparison.
 
 Reproduce the native probe on a Linux host with these commands. Pass the path
 to an existing ORC-era `libtsllvm.so` as the argument to compare ORC, with its
