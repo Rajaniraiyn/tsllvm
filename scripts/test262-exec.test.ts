@@ -71,6 +71,15 @@ test("async completion requires a successful exit and the harness marker", () =>
   assert.equal(compileResult(outcome(null, { timedOut: true }), meta)?.category, "timeout");
 });
 
+test("runtime negatives recognize uncaught Test262Error objects", () => {
+  const meta = parseMeta("/*---\nnegative:\n  phase: runtime\n  type: Test262Error\n---*/");
+  const stderr = "Uncaught Test262Error { message: '' }\n";
+  assert.equal(runtimeResult(outcome(1, { stderr }), meta).category, "pass");
+  assert.equal(runtimeResult(outcome(0, { stderr }), meta).category, "fail");
+  assert.equal(runtimeResult(outcome(1, { stderr: "Uncaught TypeError: bad value\n" }), meta).category, "fail");
+  assert.equal(runtimeResult(outcome(1, { stderr: `other output\n${stderr}` }), meta).category, "fail");
+});
+
 test("reports count unsupported diagnostics by variant and directory", () => {
   const meta = parseMeta("");
   const stderr = "source.js:2:5: error[TSL1002]: not supported yet: object literals\n";

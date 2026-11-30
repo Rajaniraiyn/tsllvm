@@ -83,7 +83,10 @@ export function runtimeResult(out: Outcome, meta: Meta): Result {
   if (failed) return failed;
   const stderr = out.stderr.toString();
   if (meta.negativePhase === "runtime") {
-    const type = /^Uncaught (\w+):/.exec(stderr)?.[1];
+    // The harness constructs a plain Test262Error instance, so the
+    // uncaught formatter prints its object representation.
+    const type = /^Uncaught (\w+):/.exec(stderr)?.[1]
+      ?? /^Uncaught (Test262Error) \{/.exec(stderr)?.[1];
     if (out.code === 1 && type && type === meta.negativeType) return { category: "pass" };
     return { category: "fail", detail: `expected runtime ${meta.negativeType}, got ${stderr.trim() || `exit ${out.code}`}` };
   }
