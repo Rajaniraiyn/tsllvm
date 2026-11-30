@@ -1,5 +1,7 @@
 //! Advisory types from source annotations and the optional one-shot checker.
 mod annotations;
+mod elements;
+use elements::ElementHint;
 mod properties;
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -51,9 +53,15 @@ pub(crate) struct PropertyHint {
 }
 
 #[derive(Default)]
+pub(crate) struct Projections {
+    properties: HashMap<Span, PropertyHint>,
+    elements: HashMap<Span, ElementHint>,
+}
+
+#[derive(Default)]
 pub(crate) struct Predictions {
     scalar: HashMap<Span, Hint>,
-    properties: HashMap<Span, PropertyHint>,
+    projections: Projections,
 }
 
 #[derive(Default)]
@@ -62,7 +70,7 @@ pub(crate) enum Hints {
     Off,
     Predictions(Predictions),
     // Deliberately suggest Number even at sites whose type would be unknown.
-    Lie(HashMap<Span, PropertyHint>),
+    Lie(Projections),
 }
 
 impl Hints {
@@ -85,10 +93,10 @@ impl Hints {
                 }
                 Self::Predictions(Predictions {
                     scalar: table,
-                    properties: property_hints(program, scoping),
+                    projections: projection_hints(program, scoping),
                 })
             }
-            Ok("lie") => Self::Lie(property_hints(program, scoping)),
+            Ok("lie") => Self::Lie(projection_hints(program, scoping)),
             _ => Self::Off,
         }
     }
@@ -100,7 +108,8 @@ impl Hints {
                 .scalar
                 .get(&span)
                 .copied()
-                .or_else(|| self.property(span)?.value),
+                .or_else(|| self.property(span)?.value)
+                .or_else(|| Some(self.element(span)?.value)),
             Self::Lie(_) => Some(Hint::Number),
         }
     }
@@ -108,21 +117,32 @@ impl Hints {
     pub(crate) fn property(&self, span: Span) -> Option<PropertyHint> {
         match self {
             Self::Off => None,
-            Self::Predictions(hints) => hints.properties.get(&span).copied(),
-            Self::Lie(hints) => hints.get(&span).map(|_| PropertyHint {
+            Self::Predictions(hints) => hints.projections.properties.get(&span).copied(),
+            Self::Lie(hints) => hints.properties.get(&span).map(|_| PropertyHint {
                 slot: u32::MAX,
                 value: Some(Hint::Number),
                 readonly: true,
             }),
         }
     }
+
+    pub(crate) fn element(&self, span: Span) -> Option<ElementHint> {
+        match self {
+            Self::Off => None,
+            Self::Predictions(hints) => hints.projections.elements.get(&span).copied(),
+            Self::Lie(hints) => hints.elements.get(&span).map(|_| ElementHint {
+                kind: u32::MAX,
+                value: Hint::Number,
+            }),
+        }
+    }
 }
 
-fn property_hints(program: &Program<'_>, scoping: &Scoping) -> HashMap<Span, PropertyHint> {
+fn projection_hints(program: &Program<'_>, scoping: &Scoping) -> Projections {
     if program.source_type.is_typescript() {
         properties::collect(program, scoping)
     } else {
-        HashMap::new()
+        Projections::default()
     }
 }
 

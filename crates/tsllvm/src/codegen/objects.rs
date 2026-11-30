@@ -145,10 +145,14 @@ impl FnGen<'_, '_, '_> {
         let result = self.checked_object_op(match intrinsic {
             Some(id) => format!("dyn.array.method {receiver}, {key}, {id}"),
             None => {
-                let attrs = prediction.map_or_else(String::new, |hint| {
+                let attrs = if let Some(hint) = prediction {
                     let readonly = if hint.readonly { ", readonly_hint" } else { "" };
                     format!(" {{hinted_slot = {} : i64{readonly}}}", hint.slot)
-                });
+                } else if let Some(hint) = self.m.hints.element(span) {
+                    format!(" {{hinted_elements = {} : i64}}", hint.kind)
+                } else {
+                    String::new()
+                };
                 format!("dyn.object.get {receiver}, {key}{attrs}")
             }
         });

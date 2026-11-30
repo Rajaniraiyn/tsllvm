@@ -41,16 +41,20 @@ impl FnGen<'_, '_, '_> {
                 return hint.is_numeric();
             }
             let inner = unwrap(operand);
-            matches!(
+            let span = inner.span();
+            if matches!(
                 inner,
                 Expression::Identifier(_) | Expression::CallExpression(_)
-            ) && self.m.hints.get(inner.span()).is_some_and(Hint::is_numeric)
-                || self
-                    .m
+            ) {
+                self.m.hints.get(span).is_some_and(Hint::is_numeric)
+            } else {
+                self.m
                     .hints
-                    .property(inner.span())
+                    .property(span)
                     .and_then(|hint| hint.value)
+                    .or_else(|| Some(self.m.hints.element(span)?.value))
                     .is_some_and(Hint::is_numeric)
+            }
         };
         kind == "sub" && is_numeric(lhs) && is_numeric(rhs)
     }
