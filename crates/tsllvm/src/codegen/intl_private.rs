@@ -6,16 +6,16 @@ use std::collections::HashSet;
 
 use super::*;
 
-#[derive(Clone, Copy)]
-enum NumberLocale {
-    EnUs,
+#[derive(Clone)]
+enum NumberPlan {
+    EnUs(Option<String>),
     Resolved,
 }
 
 #[derive(Default)]
 pub(super) struct PrivateFormatters {
-    bindings: HashMap<SymbolId, NumberLocale>,
-    constructors: HashMap<u32, NumberLocale>,
+    bindings: HashMap<SymbolId, NumberPlan>,
+    constructors: HashMap<u32, NumberPlan>,
 }
 
 pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> PrivateFormatters {
@@ -25,7 +25,7 @@ pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> PrivateFormat
 
     struct Uses<'s> {
         scope: &'s Scoping,
-        candidates: HashMap<SymbolId, (u32, NumberLocale)>,
+        candidates: HashMap<SymbolId, (u32, NumberPlan)>,
         format_calls: HashSet<ReferenceId>,
         exported_declaration: bool,
     }
@@ -88,15 +88,15 @@ pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> PrivateFormat
     for (symbol, (start, mode)) in uses.candidates {
         let references = scoping.get_resolved_reference_ids(symbol);
         if !references.is_empty() && references.iter().all(|id| uses.format_calls.contains(id)) {
-            result.bindings.insert(symbol, mode);
+            result.bindings.insert(symbol, mode.clone());
             result.constructors.insert(start, mode);
         }
     }
     result
 }
 
-fn candidate(constructor: &NewExpression<'_>, scope: &Scoping) -> Option<NumberLocale> {
-    if constructor.arguments.len() > 1 || iterators::has_spread(&constructor.arguments) {
+fn candidate(constructor: &NewExpression<'_>, scope: &Scoping) -> Option<NumberPlan> {
+    if iterators::has_spread(&constructor.arguments) {
         return None;
     }
     let Expression::StaticMemberExpression(member) = unwrap(&constructor.callee) else {
@@ -115,11 +115,19 @@ fn candidate(constructor: &NewExpression<'_>, scope: &Scoping) -> Option<NumberL
     {
         return None;
     }
-    Some(if super::intl::default_en_us(&constructor.arguments) {
-        NumberLocale::EnUs
-    } else {
-        NumberLocale::Resolved
-    })
+    let arguments = constructor.arguments.as_slice();
+    match arguments {
+        [locale, Argument::ObjectExpression(options)]
+            if super::intl::default_en_us(std::slice::from_ref(locale)) =>
+        {
+            Some(NumberPlan::EnUs(Some(intl_number::number_skeleton(
+                options,
+            )?)))
+        }
+        _ if super::intl::default_en_us(arguments) => Some(NumberPlan::EnUs(None)),
+        [] | [_] => Some(NumberPlan::Resolved),
+        _ => None,
+    }
 }
 
 impl FnGen<'_, '_, '_> {
@@ -141,9 +149,12 @@ impl FnGen<'_, '_, '_> {
                 "Intl.NumberFormat with an observable Intl lookup",
             );
         }
+        if matches!(mode, NumberPlan::EnUs(Some(_))) && self.intl_prototype_observable() {
+            return unsupported(constructor.span, "Intl.NumberFormat constructor options");
+        }
         let value = match mode {
-            NumberLocale::EnUs => self.undefined(),
-            NumberLocale::Resolved => {
+            NumberPlan::EnUs(_) => self.undefined(),
+            NumberPlan::Resolved => {
                 let mut tags = self.call_arguments(&constructor.arguments)?.into_iter();
                 let tags = tags.next().unwrap_or_else(|| self.undefined());
                 self.resolve_number_locale(&tags)
@@ -171,13 +182,17 @@ impl FnGen<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let mode = *mode;
+        let mode = mode.clone();
         let state = self.expr(&member.object)?;
         let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
         let value = arguments.next().unwrap_or_else(|| self.undefined());
         let op = match mode {
-            NumberLocale::EnUs => format!("dyn.intl.number_en_us {value}"),
-            NumberLocale::Resolved => format!("dyn.intl.number_at_locale {state}, {value}"),
+            NumberPlan::EnUs(None) => format!("dyn.intl.number_en_us {value}"),
+            NumberPlan::EnUs(Some(skeleton)) => format!(
+                "dyn.intl.number_en_us {value} {{skeleton = {}}}",
+                mlir_str(skeleton.as_bytes())
+            ),
+            NumberPlan::Resolved => format!("dyn.intl.number_at_locale {state}, {value}"),
         };
         Ok(Some(self.checked_object_op(op)))
     }
