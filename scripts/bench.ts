@@ -2,7 +2,8 @@
 // Measure startup-inclusive wall time in fresh processes, one at a time.
 // usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH] [--cc PATH] [--baseline-pipeline PIPELINE]
 
-import { existsSync, globSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -61,6 +62,13 @@ async function benchmark(file: string, index: number) {
   const node = [process.execPath, source];
   const { stdout: expected } = await measure(node, 30_000);
   if (!expected.length) throw new Error(`${file}: Node produced no checksum`);
+  let nodeSource = source;
+  if (file.endsWith(".ts")) {
+    // Node's TypeScript loader needs WebAssembly, which --jitless disables.
+    // Time the same stripped workload in both Node modes, outside the loader.
+    nodeSource = join(work, "node-benchmark.mjs");
+    writeFileSync(nodeSource, stripTypeScriptTypes(readFileSync(source, "utf8")));
+  }
 
   const layout = basename(file) === "class-layout.js";
   const projection = basename(file).startsWith("integrity-");
@@ -89,11 +97,9 @@ async function benchmark(file: string, index: number) {
     nativeModes.push(...baselineModes, ...comparisonModes);
   }
   const builds = [];
-  // Node's type stripper requires WebAssembly, which --jitless disables.
-  const jitlessSource = annotationHints ? source.replace(/\.ts$/, ".js") : source;
   const commands = new Map<Mode, string[]>([
-    ["node", node],
-    ["node --jitless", [process.execPath, "--jitless", jitlessSource]],
+    ["node", [process.execPath, nodeSource]],
+    ["node --jitless", [process.execPath, "--jitless", nodeSource]],
   ]);
 
   // Alternate build order across workloads to balance startup and cache effects.
@@ -177,6 +183,7 @@ const markdown = [
   `${runs} fresh processes per mode on ${host.platform}/${host.arch} (${host.cpu}), Node ${report.node}, tsllvm -O2.`,
   ...(cCompiler ? [`C references built at -O2 with ${cCompiler}.`] : []),
   "Run times are median / min / population standard deviation in ms and include startup. Builds are single samples.",
+  ...(files.some((file) => file.endsWith(".ts")) ? ["Node timings for TypeScript workloads exclude type stripping."] : []),
   "",
   "| Benchmark | NaN-box (ms) | JSC (ms) | Node (ms) | Node jitless (ms) | C (ms) | NaN-box build (ms / bytes) | JSC build (ms / bytes) |",
   "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
