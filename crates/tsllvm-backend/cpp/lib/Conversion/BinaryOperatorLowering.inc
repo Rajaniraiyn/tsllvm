@@ -23,6 +23,8 @@ struct BinaryLowering : RtPattern<dyn::BinaryOp> {
     // coercion, produce an abrupt completion, or select numeric comparison.
     if (hasStringEntry(kind) && rt.bindingFacts.hasStringOperand(op))
       fn += "_string";
+    if (rt.wideBitwise && numberBitwise(kind))
+      fn += "_wide";
     rw.replaceOp(op, rt.call(rw, op.getLoc(), fn, rt.i64(),
                              {adaptor.getLhs(), adaptor.getRhs()}));
     return success();
