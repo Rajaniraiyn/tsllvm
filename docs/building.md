@@ -221,6 +221,11 @@ NaN space. Both variants are defined in `runtime/tsllvm_value.h`.
 
 `mise run bench -- --runs 21` sets the number of fresh-process samples per mode.
 The report includes startup, compile wall time, executable size and checksums.
+Benchmarks with a same-name `.c` file also report a C reference built at
+`-O2` using `--cc`, `CC`, or `cc` in that order. Its output must match Node
+byte for byte. The C references use native storage and arithmetic specific
+to each workload. Their timings show the cost of the same computation when
+these representations and effects are known ahead of time.
 The compatibility job runs `mise run size:check` after the benchmark smoke
 and corpus. Its summary tracks unstripped executable bytes with limits for
 hello world, dynamic console output, both smoke benchmarks in each encoding,
