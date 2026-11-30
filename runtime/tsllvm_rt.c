@@ -408,13 +408,6 @@ RT_INLINE tsstr *str_alloc_flat(uint32_t len, bool temporary) {
 
 static tsstr *str_alloc(uint32_t len) { return str_alloc_flat(len, false); }
 
-RT_INLINE tsstr *str_copy_units(const uint16_t *units, uint32_t count) {
-  tsstr *copy = str_alloc(count);
-  if (count)
-    memcpy(copy->units, units, (size_t)count * sizeof *units);
-  return copy;
-}
-
 RT_INLINE tsv from_str(tsstr *s) {
   tsv v = (uintptr_t)s;
 #if !TSV_USE_JSC
