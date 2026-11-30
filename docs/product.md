@@ -82,6 +82,7 @@ with `source <(tsllvm completions bash)` in Bash or
 | `-L <dir>`, `-l <lib>`, `-l static=<lib>`, `-l dylib=<lib>` | **(now)** native library search and linking. The qualified forms select `libNAME.a` or `libNAME.so` using GNU-compatible linker flags. |
 | `--ffi-link <path>` | **(now)** use native linker inputs for literal `node:ffi` opens matching this path |
 | `--static` / `--dynamic`, `--pie` / `--no-pie` | **(now)** executable link mode. `--static --pie` selects `-static-pie`. `--dynamic` restores the default executable link mode. macOS uses dynamic linking. |
+| `--runtime-link=auto\|bitcode\|precompiled` | **(now)** choose the runtime link mode. Precompiled mode applies to ordinary Linux host executables at `-O0` or `-O2`. |
 | `--gc-sections`, `--strip` | **(now)** split functions/data into sections, prune unused sections at link time, or strip symbols from the executable |
 | `--lto=off\|thin\|full` | whole-program optimization across JS modules, the runtime and native bitcode inputs |
 | `--icf`, `--strip=debuginfo\|symbols` | further linker folding and configurable stripping |
@@ -267,8 +268,9 @@ Use `--emit=h -o -` to inspect the header alone.
 
 Anonymous default exports, nonfunction exports, re-exports, async and generator signatures,
 generic functions, and native pointer or narrow integer signatures require
-additional ABI support. Library builds also require AOT RegExp matchers. Static
-archives cannot include the separately linked ICU provider.
+additional ABI support. The library profile requires synchronous module graphs,
+AOT RegExp matchers, and code that can run without the Node dispatcher. Static
+archives require code that can run without the separately linked ICU provider.
 
 ## Building tsllvm itself
 

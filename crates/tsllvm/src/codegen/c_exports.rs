@@ -88,21 +88,21 @@ impl<'a> CExports<'a> {
         Ok(Self { functions: result })
     }
 
-    pub(crate) fn emit(&self, out: &mut String, header: &mut String, drives_dispatcher: bool) {
+    pub(crate) fn emit(&self, out: &mut String, header: &mut String) {
         out.push_str(
             "func.func private @tsllvm_rt_library_enter()\n\
              func.func private @tsllvm_rt_library_leave()\n",
         );
         header.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n");
         for export in &self.functions {
-            export.emit(out, header, drives_dispatcher);
+            export.emit(out, header);
         }
         header.push_str("#ifdef __cplusplus\n}\n#endif\n");
     }
 }
 
 impl Export<'_> {
-    fn emit(&self, out: &mut String, header: &mut String, drives_dispatcher: bool) {
+    fn emit(&self, out: &mut String, header: &mut String) {
         let name = format!("{PREFIX}{}", self.name);
         let args = (0..self.arity)
             .map(|i| format!("%arg{i}: f64"))
@@ -152,9 +152,6 @@ impl Export<'_> {
                 "    dyn.throw_error TypeError, \"{name} returned a non-number\"\n    cf.br ^error\n  ^finish:"
             );
         }
-        if drives_dispatcher {
-            out.push_str("    dyn.async.drain true\n");
-        }
         out.push_str("    func.call @tsllvm_rt_library_leave() : () -> ()\n");
         if self.returns_number {
             out.push_str(
@@ -188,6 +185,15 @@ mod tests {
         assert!(
             crate::modules::compile_library(&path, &unsupported, &[]).unwrap_err()[0]
                 .contains("requires fixed, explicitly typed number parameters")
+        );
+
+        let scheduling = source.replace(
+            "total += value;",
+            "queueMicrotask(() => {}); total += value;",
+        );
+        assert!(
+            crate::modules::compile_library(&path, &scheduling, &[]).unwrap_err()[0]
+                .contains("requires the Node dispatcher")
         );
     }
 }

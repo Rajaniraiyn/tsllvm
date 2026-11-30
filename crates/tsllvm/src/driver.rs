@@ -501,12 +501,7 @@ pub fn build_timed(
     }
     let requirements = requirements.unwrap_or_default();
     if last == Emit::Staticlib {
-        if requirements.intl_number || requirements.intl_locale {
-            let construct = if requirements.intl_number {
-                "Intl.NumberFormat"
-            } else {
-                "Intl.getCanonicalLocales"
-            };
+        if let Some((_, construct)) = intl::required_services(&requirements) {
             return Err(BuildError::failed(
                 "TSL2004",
                 "archive",

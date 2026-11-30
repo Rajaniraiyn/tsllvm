@@ -46,9 +46,11 @@ impl GraphEmitter {
         module.emit_linked(program, &mut self.flow)
     }
 
-    #[cfg(any(feature = "backend", test))]
-    pub(crate) fn drives_dispatcher(&self, graph: &crate::modules::Graph) -> bool {
-        self.drives_dispatcher || graph.uses_dispatcher_builtin()
+    pub(crate) fn drives_dispatcher(&self, graph: &Graph) -> bool {
+        self.drives_dispatcher
+            || graph.uses_dispatcher_builtin()
+            || graph.uses_module_evaluation_table()
+            || graph.uses_commonjs_circular_exports()
     }
 
     pub(crate) fn finish(
@@ -58,9 +60,7 @@ impl GraphEmitter {
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
         let async_modules = graph.uses_module_evaluation_table();
-        self.drives_dispatcher |= graph.uses_dispatcher_builtin()
-            || async_modules
-            || graph.uses_commonjs_circular_exports();
+        self.drives_dispatcher = self.drives_dispatcher(graph);
         commonjs::emit_module_prototype(out, graph, order, &mut self.flow);
         commonjs_prelink::emit(out, graph, order);
         namespaces::emit_namespaces(out, graph, &mut self.flow);
