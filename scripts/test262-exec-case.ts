@@ -4,12 +4,24 @@ import type { Meta } from "./test262-meta.ts";
 export const categories = ["pass", "fail", "compile-unsupported", "crash", "timeout"] as const;
 export type Result = { category: (typeof categories)[number]; detail?: string };
 
-// Test262's async harness calls the host's print hook with its completion status.
+// Provide an identifier for concatenated harness code and the host property
+// for tests that look it up on the realm.
 const printHook = `Object.defineProperty(globalThis, "print", {
   value: function print(message) { console.log(String(message)); },
   writable: true,
   configurable: true
-});`;
+});
+const print = message => (0, globalThis.print)(message);`;
+
+// asyncHelpers.js detects async mode through an own property. A concatenated
+// top-level declaration alone cannot supply that property in modules.
+const publishDone = `if (!Object.prototype.hasOwnProperty.call(globalThis, "$DONE")) {
+  Object.defineProperty(globalThis, "$DONE", {
+    value: $DONE,
+    writable: true,
+    configurable: true
+  });
+}`;
 
 export function programFor(
   source: string,
@@ -21,7 +33,7 @@ export function programFor(
   const files = new Set(["assert.js", "sta.js"]);
   const parts = [...files].map(harness);
   if (meta.flags.has("async")) {
-    parts.push(printHook, harness("doneprintHandle.js"));
+    parts.push(printHook, harness("doneprintHandle.js"), publishDone);
     files.add("doneprintHandle.js");
   }
   for (const file of meta.includes) {
