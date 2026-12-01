@@ -7,25 +7,31 @@ static tsv enumerate_own(tsv value, enumeration_mode mode) {
   if (value == TSV_EXCEPTION)
     return value;
 
+  bool keys_only = mode == OWN_KEYS;
+  // With no getter or trap to run, enumerability comes from the key snapshot.
+  bool keys_filtered = keys_only && !proxy_kind(as_object(value)->header.kind);
   tskeylist list;
-  if (!own_property_keys(value, &list))
+  if (!(keys_filtered ? enumerable_string_keys(value, &list)
+                      : own_property_keys(value, &list)))
     return TSV_EXCEPTION;
   tsv result = tsllvm_rt_array_new();
   for (uint32_t i = 0; i < list.count; i++) {
     tsstr *key = list.keys[i].key;
-    if (symbol_key(key))
-      continue;
-    // A getter from an earlier key may have changed this descriptor.
-    unsigned flags;
-    tsv found = own_descriptor(value, key, &flags, NULL);
-    if (found == TSV_EXCEPTION) {
-      result = found;
-      break;
+    if (!keys_filtered) {
+      if (symbol_key(key))
+        continue;
+      // An earlier getter or proxy trap may have changed this descriptor.
+      unsigned flags;
+      tsv found = own_descriptor(value, key, &flags, NULL);
+      if (found == TSV_EXCEPTION) {
+        result = found;
+        break;
+      }
+      if (found == TSV_FALSE || !(flags & ENUMERABLE))
+        continue;
     }
-    if (found == TSV_FALSE || !(flags & ENUMERABLE))
-      continue;
     tsv entry = from_str(key);
-    if (mode != OWN_KEYS) {
+    if (!keys_only) {
       tsv data = get_property(value, key);
       if (data == TSV_EXCEPTION) {
         result = data;
