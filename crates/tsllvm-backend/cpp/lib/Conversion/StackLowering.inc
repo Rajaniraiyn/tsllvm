@@ -42,3 +42,40 @@ struct StackFormatFrameLowering : RtPattern<dyn::StackFormatFrameOp> {
     return success();
   }
 };
+
+struct StackEnterLowering : RtPattern<dyn::StackEnterOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::StackEnterOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto parent = op->getParentOfType<FunctionOpInterface>();
+    if (!parent)
+      return op.emitOpError("requires a native activation");
+    auto loc = op.getLoc();
+    Value frame;
+    {
+      OpBuilder::InsertionGuard guard(rw);
+      rw.setInsertionPointToStart(&parent.getFunctionBody().front());
+      // A site can execute repeatedly in a loop. Reserve the two pointer
+      // fields of tsstack_frame once per native activation.
+      auto size = rt.constI64(rw, loc, 2);
+      frame = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.ptr(), size, 0);
+    }
+    rt.call(rw, loc, "tsllvm_rt_stack_enter", rt.voidTy(),
+            {frame, adaptor.getSite()});
+    rw.replaceOp(op, frame);
+    return success();
+  }
+};
+
+struct StackLeaveLowering : RtPattern<dyn::StackLeaveOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::StackLeaveOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rt.call(rw, op.getLoc(), "tsllvm_rt_stack_leave", rt.voidTy(),
+            {adaptor.getFrame()});
+    rw.eraseOp(op);
+    return success();
+  }
+};

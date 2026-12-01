@@ -1,3 +1,30 @@
+typedef struct tsstack_frame {
+  const struct tsstack_frame *caller;
+  const uint8_t *site;
+} tsstack_frame;
+
+_Static_assert(sizeof(tsstack_frame) == 2 * sizeof(void *),
+               "logical frame allocation must match StackEnterLowering");
+
+static _Thread_local const tsstack_frame *stack_top;
+
+void tsllvm_rt_stack_enter(tsstack_frame *frame, const uint8_t *site) {
+  *frame = (tsstack_frame){stack_top, site};
+  stack_top = frame;
+}
+
+void tsllvm_rt_stack_leave(const tsstack_frame *frame) {
+  assert(stack_top == frame);
+  stack_top = frame->caller;
+}
+
+const uint8_t *tsllvm_rt_stack_site_at(uint64_t depth) {
+  const tsstack_frame *frame = stack_top;
+  for (; frame && depth; --depth)
+    frame = frame->caller;
+  return frame ? frame->site : NULL;
+}
+
 // Stack-site rows contain little-endian u32 name length, line and column,
 // followed by the WTF-8 function name and NUL-terminated display path.
 static uint32_t stack_row_field(const uint8_t *p) {

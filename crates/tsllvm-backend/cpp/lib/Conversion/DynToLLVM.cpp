@@ -543,6 +543,9 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     converter.addConversion([](dyn::StackPCType t) -> Type {
       return LLVM::LLVMPointerType::get(t.getContext());
     });
+    converter.addConversion([](dyn::StackFrameType t) -> Type {
+      return LLVM::LLVMPointerType::get(t.getContext());
+    });
 
     LLVMConversionTarget target(*ctx);
     target.addLegalOp<ModuleOp>();
@@ -691,8 +694,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<IntlDateConfigureLowering, IntlDateConfiguredLowering,
                  IntlDateMethodOptionsLowering, IntlDateRangeLowering,
                  IntlDateValueLowering>(converter, ctx, rt);
-    patterns.add<StackSiteLowering, StackFormatFrameLowering>(converter, ctx,
-                                                              rt);
+    patterns.add<StackSiteLowering, StackFormatFrameLowering,
+                 StackEnterLowering, StackLeaveLowering>(converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

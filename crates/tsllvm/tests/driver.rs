@@ -401,7 +401,7 @@ fn debug_levels_emit_dwarf_for_original_source_files() {
 }
 
 #[test]
-fn ordinary_stack_frames_match_node() {
+fn nested_logical_stack_frames_match_node() {
     use tsllvm_backend::{CompileOptions, Outputs, compile};
 
     let mut test = Test::new();
@@ -410,13 +410,30 @@ fn ordinary_stack_frames_match_node() {
     let url = url::Url::from_file_path(path).unwrap();
     let source = format!(
         r#"module {{
-          func.func @tsjs_main() {{
+          func.func private @tsllvm_rt_stack_site_at(i64) -> !dyn.stack_pc
+          func.func @capture() {{
             %named = dyn.stack.site "capture", loc("{url}":2:10)
-            %first = dyn.stack.format_frame %named
+            %inner = dyn.stack.enter %named
+            %zero = arith.constant 0 : i64
+            %one = arith.constant 1 : i64
+            %current = func.call @tsllvm_rt_stack_site_at(%zero) : (i64) -> !dyn.stack_pc
+            %caller = func.call @tsllvm_rt_stack_site_at(%one) : (i64) -> !dyn.stack_pc
+            %first = dyn.stack.format_frame %current
+            %second = dyn.stack.format_frame %caller
             dyn.print(%first)
-            %anonymous = dyn.stack.site "", loc("{url}":5:13)
-            %second = dyn.stack.format_frame %anonymous
             dyn.print(%second)
+            dyn.stack.leave %inner
+            return
+          }}
+          func.func @tsjs_main() {{
+            %anonymous = dyn.stack.site "", loc("{url}":4:16)
+            %outer = dyn.stack.enter %anonymous
+            func.call @capture() : () -> ()
+            %zero = arith.constant 0 : i64
+            %restored = func.call @tsllvm_rt_stack_site_at(%zero) : (i64) -> !dyn.stack_pc
+            %again = dyn.stack.format_frame %restored
+            dyn.print(%again)
+            dyn.stack.leave %outer
             return
           }}
         }}"#

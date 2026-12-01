@@ -13,3 +13,16 @@ def Dyn_StackFormatFrameOp : Dyn_Op<"stack.format_frame"> {
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$site attr-dict";
 }
+
+def Dyn_StackEnterOp : Dyn_Op<"stack.enter"> {
+  let summary = "Publish a source site until the call returns";
+  let arguments = (ins Dyn_StackPCType:$site);
+  let results = (outs Dyn_StackFrameType:$frame);
+  let assemblyFormat = "$site attr-dict";
+}
+
+def Dyn_StackLeaveOp : Dyn_Op<"stack.leave"> {
+  let summary = "Restore the logical caller after a call";
+  let arguments = (ins Dyn_StackFrameType:$frame);
+  let assemblyFormat = "$frame attr-dict";
+}

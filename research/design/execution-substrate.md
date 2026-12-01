@@ -112,6 +112,13 @@ and defer formatting to stack access. Async ancestry, host frames and stack
 hooks need their own capture semantics before the frontend can enable those
 stack accesses.
 
+The native call scope links its logical PC into a thread-local chain for
+the duration of a call. Lowering reserves its two pointers in the calling
+activation, including for calls in loops. Both normal and exceptional
+returns restore the caller before dispatching the completion. A suspended
+activation must release its native scope before yielding. Its async
+ancestry follows the Promise reaction records described in the async design.
+
 ## 4. Residual dispatcher and OS adapters
 
 FFI callback registration is synchronous and owned by its library handle.
