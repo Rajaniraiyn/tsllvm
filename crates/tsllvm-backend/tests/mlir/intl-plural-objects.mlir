@@ -11,4 +11,4 @@
 // RANGE: dyn.intl.plural_configure
 // RANGE: dyn.intl.plural_range
 // NATIVE: llvm.mlir.addressof @tsllvm_icu_plural_range
-// NATIVE: llvm.call @tsllvm_rt_intl_plural_range
+// NATIVE: llvm.call @tsllvm_rt_intl_plural_range({{.*}}) : (!llvm.ptr, i64, i64, i64, i64, i64) -> i64

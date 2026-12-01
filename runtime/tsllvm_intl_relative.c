@@ -107,13 +107,11 @@ static int32_t relative_unit(const tsstr *unit) {
 
 static bool relative_arguments(tsv value, tsv unit, bool parts, double *time,
                                int32_t *kind) {
-  tsv numeric = tsllvm_rt_unary_plus(value);
-  if (numeric == TSV_EXCEPTION)
+  if (!numeric_value(value, time))
     return false;
   tsstr *unit_name = to_string(unit);
   if (!unit_name)
     return false;
-  *time = to_d(numeric);
   if (!isfinite(*time)) {
     range_error(parts ? "Value need to be finite number for "
                         "Intl.RelativeTimeFormat.prototype.formatToParts()"

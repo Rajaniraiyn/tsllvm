@@ -30,14 +30,11 @@ static int intl_digit_range_error(const char *property) {
 
 static int intl_digit_option(tsv value, const char *property, int minimum,
                              int maximum, int fallback) {
-  if (value == TSV_EXCEPTION)
-    return -1;
   if (value == TSV_UNDEFINED)
     return fallback;
-  tsv number = tsllvm_rt_unary_plus(value);
-  if (number == TSV_EXCEPTION)
+  double digits;
+  if (!numeric_value(value, &digits))
     return -1;
-  double digits = to_d(number);
   if (!(digits >= minimum && digits <= maximum))
     return intl_digit_range_error(property);
   return (int)digits;

@@ -81,14 +81,14 @@ tsv tsllvm_rt_intl_plural_configure(intl_canonicalizer canonicalize,
 tsv tsllvm_rt_intl_plural_at_locale(intl_plural_select_at_locale_fn select,
                                     tsv locale, tsv skeleton, tsv ordinal,
                                     tsv value) {
-  tsv numeric = tsllvm_rt_unary_plus(value);
-  if (numeric == TSV_EXCEPTION)
+  double numeric;
+  if (!numeric_value(value, &numeric))
     return TSV_EXCEPTION;
   char *tag = copy_intl_locale(locale);
   char *digits = copy_intl_locale(skeleton);
   uint16_t category[8];
   int32_t length = tag && digits ? select(tag, digits, (int32_t)to_d(ordinal),
-                                          to_d(numeric), category)
+                                          numeric, category)
                                  : -1;
   free(tag);
   free(digits);
@@ -101,13 +101,9 @@ tsv tsllvm_rt_intl_plural_range(intl_plural_range_fn select, tsv locale,
     return type_error("Invalid startRange : undefined");
   if (end == TSV_UNDEFINED)
     return type_error("Invalid endRange : undefined");
-  tsv first = tsllvm_rt_unary_plus(start);
-  if (first == TSV_EXCEPTION)
-    return first;
-  tsv second = tsllvm_rt_unary_plus(end);
-  if (second == TSV_EXCEPTION)
-    return second;
-  double start_number = to_d(first), end_number = to_d(second);
+  double start_number, end_number;
+  if (!numeric_value(start, &start_number) || !numeric_value(end, &end_number))
+    return TSV_EXCEPTION;
   if (isnan(start_number))
     return range_error("Invalid startRange : NaN");
   if (isnan(end_number))
