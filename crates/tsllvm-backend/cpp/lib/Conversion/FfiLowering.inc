@@ -317,7 +317,7 @@ struct FfiOpenLowering : RtPattern<dyn::FfiOpenOp> {
         rt.call(rw, loc, "tsllvm_rt_ffi_open_error", rt.voidTy(),
                 {state, rt.constI32(rw, loc, name == "!type"),
                  rt.bytesPtr(rw, loc, signature)});
-        continue;
+        break;
       }
       FfiAbiAttributes abi = ffiAbiAttributes(signature, rt, rw);
       LLVM::LLVMFuncOp symbol;

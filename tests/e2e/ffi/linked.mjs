@@ -15,3 +15,12 @@ try {
 } catch (error) {
   console.log(error.code);
 }
+
+try {
+  dlopen("./libinterop.so", {
+    point_translate: { arguments: [], return: "invalid" },
+    ffi_after_invalid_signature: { arguments: [], return: "int32" },
+  });
+} catch (error) {
+  console.log(error.code, error.message);
+}
