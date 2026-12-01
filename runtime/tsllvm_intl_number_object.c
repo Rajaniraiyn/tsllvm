@@ -14,11 +14,6 @@ static struct {
 
 static void init_intl_number(void);
 
-static tsv number_private(tsv formatter, const char *key) {
-  tsprivate *slot = intl_private_slot(formatter, key);
-  return slot ? slot->value : TSV_UNDEFINED;
-}
-
 static tsv require_number_format(tsv receiver, const char *method,
                                  bool legacy) {
   if (legacy && is_object(receiver)) {
@@ -45,8 +40,8 @@ static tsv number_format_bound(tsv self, tsv receiver, const tsv *args,
   tsv formatter = tsllvm_rt_capture_value(self, 0);
   return tsllvm_rt_intl_number_configured(
       intl_number_provider.format,
-      number_private(formatter, "Intl.NumberFormat.effectiveLocale"),
-      number_private(formatter, "Intl.NumberFormat.skeleton"),
+      intl_private_value(formatter, "Intl.NumberFormat.effectiveLocale"),
+      intl_private_value(formatter, "Intl.NumberFormat.skeleton"),
       tsllvm_rt_arg(args, count, 0));
 }
 
@@ -59,7 +54,7 @@ static tsv number_format_get(tsv self, tsv receiver, const tsv *args,
       receiver, "Method get Intl.NumberFormat.prototype.format", true);
   if (formatter == TSV_EXCEPTION)
     return formatter;
-  tsv saved = number_private(formatter, "Intl.NumberFormat.boundFormat");
+  tsv saved = intl_private_value(formatter, "Intl.NumberFormat.boundFormat");
   if (saved != TSV_UNDEFINED)
     return saved;
   tsv format = tsllvm_rt_closure(
@@ -79,8 +74,8 @@ static tsv number_format_parts(tsv self, tsv receiver, const tsv *args,
     return formatter;
   return tsllvm_rt_intl_number_parts_configured(
       intl_number_provider.parts,
-      number_private(formatter, "Intl.NumberFormat.effectiveLocale"),
-      number_private(formatter, "Intl.NumberFormat.skeleton"),
+      intl_private_value(formatter, "Intl.NumberFormat.effectiveLocale"),
+      intl_private_value(formatter, "Intl.NumberFormat.skeleton"),
       tsllvm_rt_arg(args, count, 0));
 }
 
@@ -95,9 +90,9 @@ static tsv number_format_range_impl(tsv receiver, const tsv *args,
     return formatter;
   return tsllvm_rt_intl_number_range(
       intl_number_provider.range,
-      number_private(formatter, "Intl.NumberFormat.effectiveLocale"),
-      number_private(formatter, "Intl.NumberFormat.locale"),
-      number_private(formatter, "Intl.NumberFormat.skeleton"),
+      intl_private_value(formatter, "Intl.NumberFormat.effectiveLocale"),
+      intl_private_value(formatter, "Intl.NumberFormat.locale"),
+      intl_private_value(formatter, "Intl.NumberFormat.skeleton"),
       tsllvm_rt_arg(args, count, 0), tsllvm_rt_arg(args, count, 1), parts);
 }
 
@@ -174,10 +169,11 @@ static tsv number_format_resolved(tsv self, tsv receiver, const tsv *args,
       receiver, "Method Intl.NumberFormat.prototype.resolvedOptions", true);
   if (formatter == TSV_EXCEPTION)
     return formatter;
-  tsv system = number_private(formatter, "Intl.NumberFormat.numberingSystem");
+  tsv system =
+      intl_private_value(formatter, "Intl.NumberFormat.numberingSystem");
   if (system == TSV_UNDEFINED) {
     char *locale = copy_intl_locale(
-        number_private(formatter, "Intl.NumberFormat.effectiveLocale"));
+        intl_private_value(formatter, "Intl.NumberFormat.effectiveLocale"));
     if (!locale)
       return type_error("ICU error");
     char name[9];
@@ -220,7 +216,7 @@ static tsv number_format_resolved(tsv self, tsv receiver, const tsv *args,
   };
   tsv result = tsllvm_rt_object_new();
   for (size_t i = 0; i < sizeof fields / sizeof *fields; ++i) {
-    tsv value = number_private(formatter, fields[i].slot);
+    tsv value = intl_private_value(formatter, fields[i].slot);
     if (value != TSV_UNDEFINED)
       define(as_object(result), ascii(fields[i].name), value, DATA_PROPERTY);
   }

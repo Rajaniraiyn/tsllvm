@@ -17,11 +17,6 @@ static void init_intl_date_formatter(void);
 
 static const char date_brand[] = "Intl.DateTimeFormat.effectiveLocale";
 
-static tsv date_private(tsv formatter, const char *key) {
-  tsprivate *slot = intl_private_slot(formatter, key);
-  return slot ? slot->value : TSV_UNDEFINED;
-}
-
 static tsv require_date_format(tsv receiver, const char *method, bool legacy) {
   tsv formatter = receiver;
   if (legacy && is_object(receiver)) {
@@ -46,10 +41,10 @@ static tsv date_format_bound(tsv self, tsv receiver, const tsv *args,
   (void)receiver;
   tsv formatter = tsllvm_rt_capture_value(self, 0);
   return tsllvm_rt_intl_date_configured(
-      intl_date_provider.format, date_private(formatter, date_brand),
-      date_private(formatter, "Intl.DateTimeFormat.fields"),
-      date_private(formatter, "Intl.DateTimeFormat.zone"),
-      date_private(formatter, "Intl.DateTimeFormat.flags"),
+      intl_date_provider.format, intl_private_value(formatter, date_brand),
+      intl_private_value(formatter, "Intl.DateTimeFormat.fields"),
+      intl_private_value(formatter, "Intl.DateTimeFormat.zone"),
+      intl_private_value(formatter, "Intl.DateTimeFormat.flags"),
       tsllvm_rt_arg(args, count, 0));
 }
 
@@ -63,7 +58,7 @@ static tsv date_format_get(tsv self, tsv receiver, const tsv *args,
   if (formatter == TSV_EXCEPTION)
     return formatter;
   const char *key = "Intl.DateTimeFormat.boundFormat";
-  tsv saved = date_private(formatter, key);
+  tsv saved = intl_private_value(formatter, key);
   if (saved != TSV_UNDEFINED)
     return saved;
   tsv format = tsllvm_rt_closure(
@@ -82,10 +77,10 @@ static tsv date_format_parts_method(tsv self, tsv receiver, const tsv *args,
   if (formatter == TSV_EXCEPTION)
     return formatter;
   return tsllvm_rt_intl_date_parts_configured(
-      intl_date_provider.parts, date_private(formatter, date_brand),
-      date_private(formatter, "Intl.DateTimeFormat.fields"),
-      date_private(formatter, "Intl.DateTimeFormat.zone"),
-      date_private(formatter, "Intl.DateTimeFormat.flags"),
+      intl_date_provider.parts, intl_private_value(formatter, date_brand),
+      intl_private_value(formatter, "Intl.DateTimeFormat.fields"),
+      intl_private_value(formatter, "Intl.DateTimeFormat.zone"),
+      intl_private_value(formatter, "Intl.DateTimeFormat.flags"),
       tsllvm_rt_arg(args, count, 0));
 }
 
@@ -99,10 +94,10 @@ static tsv date_range_method(tsv receiver, const tsv *args, uint64_t count,
   if (formatter == TSV_EXCEPTION)
     return formatter;
   return tsllvm_rt_intl_date_range(
-      intl_date_provider.range, date_private(formatter, date_brand),
-      date_private(formatter, "Intl.DateTimeFormat.fields"),
-      date_private(formatter, "Intl.DateTimeFormat.zone"),
-      date_private(formatter, "Intl.DateTimeFormat.flags"),
+      intl_date_provider.range, intl_private_value(formatter, date_brand),
+      intl_private_value(formatter, "Intl.DateTimeFormat.fields"),
+      intl_private_value(formatter, "Intl.DateTimeFormat.zone"),
+      intl_private_value(formatter, "Intl.DateTimeFormat.flags"),
       tsllvm_rt_arg(args, count, 0), tsllvm_rt_arg(args, count, 1), parts);
 }
 
@@ -144,18 +139,20 @@ static tsv date_format_resolved(tsv self, tsv receiver, const tsv *args,
       receiver, "Method Intl.DateTimeFormat.prototype.resolvedOptions", true);
   if (formatter == TSV_EXCEPTION)
     return formatter;
-  char *locale = copy_intl_locale(date_private(formatter, date_brand));
-  char *public_locale =
-      copy_intl_locale(date_private(formatter, "Intl.DateTimeFormat.locale"));
-  char *fields =
-      copy_intl_locale(date_private(formatter, "Intl.DateTimeFormat.fields"));
+  char *locale = copy_intl_locale(intl_private_value(formatter, date_brand));
+  char *public_locale = copy_intl_locale(
+      intl_private_value(formatter, "Intl.DateTimeFormat.locale"));
+  char *fields = copy_intl_locale(
+      intl_private_value(formatter, "Intl.DateTimeFormat.fields"));
   int32_t zone_length;
-  const uint16_t *zone = date_zone_units(
-      date_private(formatter, "Intl.DateTimeFormat.zone"), 0, &zone_length);
+  const uint16_t *zone =
+      date_zone_units(intl_private_value(formatter, "Intl.DateTimeFormat.zone"),
+                      0, &zone_length);
   int32_t flags =
-      (int32_t)to_d(date_private(formatter, "Intl.DateTimeFormat.flags"));
+      (int32_t)to_d(intl_private_value(formatter, "Intl.DateTimeFormat.flags"));
   bool hour_override =
-      date_private(formatter, "Intl.DateTimeFormat.hourOverride") == TSV_TRUE;
+      intl_private_value(formatter, "Intl.DateTimeFormat.hourOverride") ==
+      TSV_TRUE;
   tsv options = tsllvm_rt_object_new();
   bool ok = locale && public_locale && fields &&
             intl_date_provider.describe(locale, public_locale, fields, flags,

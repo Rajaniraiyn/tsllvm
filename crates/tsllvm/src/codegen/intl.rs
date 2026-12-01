@@ -35,7 +35,12 @@ impl FnGen<'_, '_, '_> {
         };
         if matches!(
             name,
-            "Collator" | "DateTimeFormat" | "ListFormat" | "NumberFormat" | "RelativeTimeFormat"
+            "Collator"
+                | "DateTimeFormat"
+                | "ListFormat"
+                | "NumberFormat"
+                | "PluralRules"
+                | "RelativeTimeFormat"
         ) {
             if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
                 return unsupported(
@@ -100,6 +105,7 @@ impl FnGen<'_, '_, '_> {
             "Collator" | "ListFormat" | "RelativeTimeFormat" => return Ok(None),
             "DateTimeFormat" if self.intl_lookup_observable() => return Ok(None),
             "DateTimeFormat" => "date",
+            "PluralRules" if self.intl_lookup_observable() => return Ok(None),
             "PluralRules" => "plural",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
@@ -164,7 +170,12 @@ impl FnGen<'_, '_, '_> {
         };
         if matches!(
             name,
-            "Collator" | "DateTimeFormat" | "ListFormat" | "NumberFormat" | "RelativeTimeFormat"
+            "Collator"
+                | "DateTimeFormat"
+                | "ListFormat"
+                | "NumberFormat"
+                | "PluralRules"
+                | "RelativeTimeFormat"
         ) {
             if optional || self.intl_global_observable() {
                 return unsupported(
@@ -192,6 +203,7 @@ impl FnGen<'_, '_, '_> {
             "DateTimeFormat" => "dyn.intl.date_value",
             "ListFormat" => "dyn.intl.list_value",
             "NumberFormat" => "dyn.intl.number_value",
+            "PluralRules" => "dyn.intl.plural_value",
             "RelativeTimeFormat" => "dyn.intl.relative_value",
             _ => unreachable!("only materializable Intl formatters are recognized"),
         };
@@ -363,7 +375,7 @@ impl FnGen<'_, '_, '_> {
         }
         if matches!(
             service,
-            "Collator" | "ListFormat" | "NumberFormat" | "RelativeTimeFormat"
+            "Collator" | "ListFormat" | "NumberFormat" | "PluralRules" | "RelativeTimeFormat"
         ) && (self.intl_prototype_observable()
             || (service != "Collator" && self.intl_lookup_observable()))
         {
@@ -378,7 +390,9 @@ impl FnGen<'_, '_, '_> {
                 "DateTimeFormat",
                 "format" | "formatToParts" | "formatRange" | "formatRangeToParts",
             ) => ("dyn.intl.date_en_us", false),
-            ("PluralRules", "select") if construct => ("dyn.intl.plural_en_us", false),
+            ("PluralRules", "select" | "selectRange") if construct => {
+                ("dyn.intl.plural_en_us", false)
+            }
             ("RelativeTimeFormat", "format" | "formatToParts") if construct => {
                 ("dyn.intl.relative_en_us", true)
             }
@@ -439,14 +453,20 @@ impl FnGen<'_, '_, '_> {
             );
         }
         if service == "PluralRules"
-            && !default_en_us(arguments)
-            && !(matches!(arguments.as_slice(),
+            && (method.property.name == "selectRange"
+                || (!default_en_us(arguments)
+                    && !(matches!(arguments.as_slice(),
                 [locale, Argument::ObjectExpression(options)]
                     if default_en_us(std::slice::from_ref(locale))
                         && intl_plural::plural_options(options).is_some())
-                && !self.intl_prototype_observable())
+                        && !self.intl_prototype_observable())))
         {
-            return self.intl_plural_at_locale(call, factory.span, arguments);
+            return self.intl_plural_at_locale(
+                call,
+                factory.span,
+                arguments,
+                method.property.name == "selectRange",
+            );
         }
         if service == "DateTimeFormat" && method.property.name == "formatToParts" {
             if iterators::has_spread(arguments) {
