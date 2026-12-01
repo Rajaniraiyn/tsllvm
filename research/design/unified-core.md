@@ -88,6 +88,15 @@ loads during a getter see the partial export, and a thrown getter leaves the
 alias eligible to retry. CommonJS still applies its public-loader checks to
 the cached value. [Node win32 alias](https://github.com/nodejs/node/blob/v26.13.1/lib/path/win32.js)
 
+The realm owns a single frozen `%ThrowTypeError%` function and shares its
+accessor pair across unmapped arguments objects' `callee` properties. Adding
+the restricted `Function.prototype` properties also needs a compatibility
+decision for legacy sloppy-function observations. ECMA-262 specifies the
+same thrower on the prototype, while Node v26.13.1 supplies named accessors
+that can inspect sloppy callers and their arguments.
+[AddRestrictedFunctionProperties](https://tc39.es/ecma262/2026/multipage/ordinary-and-exotic-objects-behaviours.html#sec-addrestrictedfunctionproperties)
+and [Test262 integrity fixture](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/ThrowTypeError/frozen.js).
+
 Match explicit `--ffi-link` paths against source literals in the module graph.
 Each matching signature supplies the native external declaration, direct call
 and address used by the JS wrapper. The existing link inputs supply the

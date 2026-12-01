@@ -12,6 +12,13 @@ static void heap_mark_realm_tsv(tsheap_marker *marker, const void *storage,
     heap_mark_boxed(marker, values[i]);
 }
 
+static void heap_mark_realm_tsaccessor_ptr(tsheap_marker *marker,
+                                           const void *storage, size_t bytes) {
+  const tsaccessor_ptr *pairs = storage;
+  for (size_t i = 0; i < bytes / sizeof *pairs; ++i)
+    heap_mark_raw(marker, pairs[i]);
+}
+
 static void heap_mark_realm_tswatchpoint(tsheap_marker *marker,
                                          const void *storage, size_t bytes) {
   const tswatchpoint *points = storage;

@@ -2,6 +2,7 @@
 // in every subsequently created realm.
 REALM_FIELD(tsv, object_prototype, )
 REALM_FIELD(tsv, function_prototype, )
+REALM_FIELD(tsaccessor_ptr, restricted_function_properties, )
 REALM_FIELD(tsv, error_constructors, [ERROR_COUNT])
 REALM_FIELD(tsv, error_prototypes, [ERROR_COUNT])
 REALM_FIELD(tsv, array_prototype, )

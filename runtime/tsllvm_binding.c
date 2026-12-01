@@ -47,20 +47,6 @@ tsv tsllvm_rt_copy_data_properties(tsv target, tsv source, const tsv *excluded,
 
 STATIC_STR(key_callee, "callee")
 
-static tsv restricted_arguments_property(tsv self, tsv receiver,
-                                         const tsv *args, uint64_t count,
-                                         tsv new_target) {
-  (void)new_target;
-  (void)self;
-  (void)receiver;
-  (void)args;
-  (void)count;
-  type_error(
-      "'caller', 'callee', and 'arguments' properties may not be accessed on "
-      "strict mode functions or the arguments objects for calls to them");
-  return TSV_EXCEPTION;
-}
-
 tsv tsllvm_rt_arguments_new(tsv function, const tsv *args, uint64_t count,
                             uint64_t mapped) {
   tsv value = tsllvm_rt_object_new();
@@ -72,12 +58,8 @@ tsv tsllvm_rt_arguments_new(tsv function, const tsv *args, uint64_t count,
   if (mapped) {
     define(obj, key_callee(), function, WRITABLE | CONFIGURABLE);
   } else {
-    static tsaccessor poison;
-    if (!poison.get) {
-      tsv thrower = native(restricted_arguments_property, "", 0);
-      poison = (tsaccessor){thrower, thrower};
-    }
-    define(obj, key_callee(), (uintptr_t)&poison, ACCESSOR);
+    define(obj, key_callee(), (uintptr_t)restricted_function_accessor(),
+           ACCESSOR);
   }
   install_arguments_iterator(obj);
   return value;

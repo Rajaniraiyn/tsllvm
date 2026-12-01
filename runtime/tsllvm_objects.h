@@ -18,7 +18,7 @@ typedef struct tsshape {
   tsproperty fields[SHAPE_LIMIT];
 } tsshape;
 
-typedef struct {
+typedef struct tsaccessor {
   tsv get, set;
 } tsaccessor;
 
@@ -728,6 +728,34 @@ static tsv empty_function(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)args;
   (void)n;
   return TSV_UNDEFINED;
+}
+
+static tsv throw_type_error(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                            tsv new_target __attribute__((unused))) {
+  (void)self;
+  (void)receiver;
+  (void)args;
+  (void)n;
+  return type_error(
+      "'caller', 'callee', and 'arguments' properties may not be accessed on "
+      "strict mode functions or the arguments objects for calls to them");
+}
+
+static tsaccessor *restricted_function_accessor(void) {
+  tsaccessor *accessor = REALM_STATE(restricted_function_properties);
+  if (accessor)
+    return accessor;
+  tsv thrower = native(throw_type_error, "", 0);
+  tsobject *object = as_object(thrower);
+  object->properties.prototype = function_prototype;
+  define(object, key_length(), from_d(0), 0);
+  define(object, key_name(), from_str(empty_string()), 0);
+  object->properties.nonextensible = true;
+
+  accessor = heap_alloc_layout(sizeof *accessor, HEAP_ACCESSOR);
+  *accessor = (tsaccessor){thrower, thrower};
+  REALM_STATE(restricted_function_properties) = accessor;
+  return accessor;
 }
 
 static void init_intrinsics(void) {
