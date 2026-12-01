@@ -5,7 +5,7 @@
 
 // DYN: %[[LOCALE:[0-9a-z]+]], %[[CONFIG:[0-9a-z]+]] = dyn.intl.display_configure
 // DYN: dyn.intl.display_name %[[LOCALE]], %[[CONFIG]],
-// DYN: dyn.intl.supported_locales {{.*}}, "display"
+// DYN: dyn.intl.display_value
 // OBJ-DAG: dyn.intl.display_value
 // OBJ-DAG: dyn.construct
 // OBJ-DAG: dyn.array.invoke {{.*}} "region.of"

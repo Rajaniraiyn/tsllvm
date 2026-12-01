@@ -62,9 +62,6 @@ impl FnGen<'_, '_, '_> {
         if let Some(result) = self.intl_fresh_service_call(call)? {
             return Ok(Some(result));
         }
-        if let Some(result) = self.intl_supported_locales(call)? {
-            return Ok(Some(result));
-        }
         let Some(member) = unwrap(&call.callee).as_member_expression() else {
             return Ok(None);
         };
@@ -107,59 +104,6 @@ impl FnGen<'_, '_, '_> {
             .next()
             .unwrap_or_else(|| self.undefined());
         Ok(Some(self.checked_object_op(format!("{operation} {input}"))))
-    }
-
-    fn intl_supported_locales(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
-        let Some(method) = unwrap(&call.callee).as_member_expression() else {
-            return Ok(None);
-        };
-        let (name, optional) = match method {
-            MemberExpression::StaticMemberExpression(member) => {
-                (member.property.name.as_str(), member.optional)
-            }
-            MemberExpression::ComputedMemberExpression(member) => {
-                let Expression::StringLiteral(key) = unwrap(&member.expression) else {
-                    return Ok(None);
-                };
-                (key.value.as_str().unwrap_or_default(), member.optional)
-            }
-            MemberExpression::PrivateFieldExpression(_) => return Ok(None),
-        };
-        if name != "supportedLocalesOf" || iterators::has_spread(&call.arguments) {
-            return Ok(None);
-        }
-        let Some(factory) = unwrap(method.object()).as_member_expression() else {
-            return Ok(None);
-        };
-        let Some((service, optional_factory)) = self.intl_named_member(factory) else {
-            return Ok(None);
-        };
-        let profile = match service {
-            "NumberFormat" if self.intl_lookup_observable() => return Ok(None),
-            "NumberFormat" => "number",
-            "Collator" | "ListFormat" | "RelativeTimeFormat" => return Ok(None),
-            "DateTimeFormat" if self.intl_lookup_observable() => return Ok(None),
-            "DateTimeFormat" => "date",
-            "PluralRules" if self.intl_lookup_observable() => return Ok(None),
-            "PluralRules" => "plural",
-            "Segmenter" if self.intl_prototype_observable() => return Ok(None),
-            "Segmenter" => "segmenter",
-            "DisplayNames" if self.intl_prototype_observable() => return Ok(None),
-            "DisplayNames" => "display",
-            _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
-        };
-        if self.intl_lookup_observable() || optional || optional_factory || call.optional {
-            return unsupported(
-                method.span(),
-                &format!("Intl.{service}.supportedLocalesOf with an observable Intl lookup"),
-            );
-        }
-        let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
-        let locales = arguments.next().unwrap_or_else(|| self.undefined());
-        let options = arguments.next().unwrap_or_else(|| self.undefined());
-        Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.supported_locales {locales}, {options}, \"{profile}\""
-        ))))
     }
 
     pub(super) fn intl_named_member<'a>(
