@@ -12,7 +12,8 @@ for (const date of dates) {
   console.log(date.toLocaleString(), date.toLocaleDateString(), date.toLocaleTimeString());
 }
 const date = new Date(0);
-const datestring = Date.prototype.toLocaleDateString;
+const dateMethod = ["toLocale", "DateString"].join("");
+const datestring = Date.prototype[dateMethod];
 console.log(datestring === date.toLocaleDateString, datestring.length, datestring.name);
 console.log(datestring.call(date, "de-DE", { dateStyle: "long", timeZone: "UTC" }));
 console.log(date.toLocaleTimeString("ja-JP", { timeStyle: "short", timeZone: "+05:30" }));
