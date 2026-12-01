@@ -142,8 +142,8 @@ RT_INLINE void *heap_bump(tsheap_page *page, size_t stride,
   return result;
 }
 
-static RT_COLD void *heap_alloc_slow(size_t index, size_t stride,
-                                     tsheap_layout layout) {
+static RT_COLD_PATH void *heap_alloc_slow(size_t index, size_t stride,
+                                          tsheap_layout layout) {
   tsheap_page *page = heap_reusable[index];
   if (!page)
     return heap_bump(heap_grow(index, stride), stride, layout);
@@ -162,7 +162,8 @@ static RT_COLD void *heap_alloc_slow(size_t index, size_t stride,
   return heap_bump(page, stride, layout);
 }
 
-RT_INLINE void *heap_alloc_layout(size_t size, tsheap_layout layout) {
+RT_INLINE __attribute__((returns_nonnull, assume_aligned(HEAP_QUANTUM))) void *
+heap_alloc_layout(size_t size, tsheap_layout layout) {
 #ifdef TSLLVM_HEAP_EXPLICIT_STRESS
   if (heap_stress_allocation && !tsllvm_rt_heap_collect_explicit())
     fatal("incomplete explicit heap root set");
