@@ -402,7 +402,7 @@ fn debug_levels_emit_dwarf_for_original_source_files() {
 
 #[test]
 fn ordinary_stack_frames_match_node() {
-    use tsllvm_backend::{CompileOptions, Outputs, compile_timed};
+    use tsllvm_backend::{CompileOptions, OptLevel, Outputs, compile_timed};
 
     let mut test = Test::new();
     test.input = test.input.with_file_name("_stack").join("frames.mjs");
@@ -421,21 +421,27 @@ fn ordinary_stack_frames_match_node() {
           }}
         }}"#
     );
-    let options = CompileOptions::default();
-    let requirements = compile_timed(
-        &source,
-        options.value_encoding.runtime(),
-        &options,
-        Outputs {
-            object: Some(&test.path("frames.o")),
+    let expected = test.oracle();
+    for optimization in [OptLevel::O0, OptLevel::O2] {
+        let options = CompileOptions {
+            optimization,
             ..Default::default()
-        },
-        None,
-    )
-    .unwrap();
-    assert!(!requirements.regexp_compiler);
-    test.tool("cc", &["frames.o", "-lm", "-o", "frames"]);
-    assert_eq!(test.run("frames"), test.oracle());
+        };
+        let requirements = compile_timed(
+            &source,
+            options.value_encoding.runtime(),
+            &options,
+            Outputs {
+                object: Some(&test.path("frames.o")),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        assert!(!requirements.regexp_compiler);
+        test.tool("cc", &["frames.o", "-lm", "-o", "frames"]);
+        assert_eq!(test.run("frames"), expected);
+    }
 }
 
 #[test]

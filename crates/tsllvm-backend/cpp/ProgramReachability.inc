@@ -159,6 +159,26 @@ static unsigned programRealmFamilies(mlir::ModuleOp module,
   return families;
 }
 
+// These operations can forward program values or compute primitives without
+// introducing a new source of provider-dependent values. The walks still
+// inspect the operations that produced their inputs and defined their callees.
+static bool isLinkDemandTransparent(mlir::Operation *op) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  if (auto call = dyn_cast<IntrinsicCallOp>(op))
+    return realmBindingForIntrinsic(call.getId()) == TSLLVM_REALM_console;
+  return isa<ModuleOp, func::CallOp, func::ReturnOp, cf::BranchOp,
+             cf::CondBranchOp, UndefinedOp, NullOp, HoleOp, BoolOp, NumberOp,
+             StringOp, BinaryOp, UnaryOp, TypeHintOp, TruthyOp, IsNullishOp,
+             CheckInitOp, IsExceptionOp, ReturnExceptionOp, ReportExceptionOp,
+             LocalOp, GlobalOp, GlobalRefOp, LoadOp, StoreOp, NumberPairOp,
+             NumberSubOp, BoxScalarOp, UnboxScalarOp, arith::ConstantOp,
+             arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp,
+             PrintOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp, RaiseAtOp,
+             ExceptionSiteOp, ResumeRaiseOp, StackSiteOp, StackFormatFrameOp>(
+      op);
+}
+
 static unsigned programLinkFeatures(mlir::ModuleOp module) {
   using namespace mlir;
   using namespace tsllvm::dyn;
@@ -170,26 +190,11 @@ static unsigned programLinkFeatures(mlir::ModuleOp module) {
       features |= TSLLVM_LINK_BIGINT;
       return WalkResult::advance();
     }
-    if (auto call = dyn_cast<IntrinsicCallOp>(op))
-      return realmBindingForIntrinsic(call.getId()) == TSLLVM_REALM_console
-                 ? WalkResult::advance()
-                 : WalkResult::interrupt();
     if (auto function = dyn_cast<func::FuncOp>(op))
       return function.isExternal() ? WalkResult::interrupt()
                                    : WalkResult::advance();
-    // These operations only pass through values from the same program,
-    // compute primitives, or publish exceptions to the uncaught path.
-    if (isa<ModuleOp, func::CallOp, func::ReturnOp, cf::BranchOp,
-            cf::CondBranchOp, UndefinedOp, NullOp, HoleOp, BoolOp, NumberOp,
-            StringOp, BinaryOp, UnaryOp, TypeHintOp, TruthyOp, IsNullishOp,
-            CheckInitOp, IsExceptionOp, ReturnExceptionOp, ReportExceptionOp,
-            LocalOp, GlobalOp, GlobalRefOp, LoadOp, StoreOp, NumberPairOp,
-            NumberSubOp, BoxScalarOp, UnboxScalarOp, arith::ConstantOp,
-            arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp,
-            PrintOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp,
-            RaiseAtOp, ExceptionSiteOp, ResumeRaiseOp>(op))
-      return WalkResult::advance();
-    return WalkResult::interrupt();
+    return isLinkDemandTransparent(op) ? WalkResult::advance()
+                                       : WalkResult::interrupt();
   });
   return result.wasInterrupted() ? TSLLVM_LINK_ALL : features;
 }
