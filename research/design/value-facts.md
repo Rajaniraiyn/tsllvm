@@ -41,6 +41,13 @@ construct a runtime enum or validate the supplied value.
 [#45](https://github.com/Rajaniraiyn/tsllvm/pull/45),
 [#98](https://github.com/Rajaniraiyn/tsllvm/pull/98)
 
+LLVM lowering applies the runtime's TBAA family to binding slots only
+after proving the cell stays private. Runtime effect attributes carry
+through the precompiled-runtime import path even when a helper body
+cannot be imported. A clobber-free loop can then hoist a watchpoint
+load. Unclassified accesses retain ordinary alias behavior.
+[#307](https://github.com/Rajaniraiyn/tsllvm/pull/307)
+
 ## Starting points in the compiler
 
 | Area | Existing producer or consumer |
