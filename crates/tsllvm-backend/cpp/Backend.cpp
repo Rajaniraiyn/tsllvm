@@ -103,6 +103,7 @@ llvm::cl::opt<bool> mergeFunctions("tsllvm-merge-functions",
 #include "ProgramHeapRoots.inc"
 #include "ProgramReachability.inc"
 #include "RegExpReachability.inc"
+#include "RuntimeColdABI.inc"
 
 #include "DateLocaleReachability.inc"
 #include "IntlReachability.inc"
@@ -588,6 +589,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     return fail(error,
                 "missing program entry for native primitive locale methods");
   if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())
+    return fail(error, msg);
+  if (auto msg = bindHeapPollABI(*mod, *program); !msg.empty())
     return fail(error, msg);
   const bool hasProgramHeapRoots = !opts.pipeline &&
                                    !(opts.flags & TsllvmLibrary) &&

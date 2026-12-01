@@ -20,12 +20,19 @@ static inline const tsproperty *hinted_own_field(const tsobject *obj, tsv key,
   return &shape->fields[slot];
 }
 
+static RT_COLD_PATH tsv get_literal_miss(tsv receiver, tsv key,
+                                         uint64_t *cache) {
+  return tsllvm_rt_object_get(receiver, key, cache);
+}
+
 static inline tsv get_literal(tsv receiver, tsv key, uint64_t *cache,
                               uint64_t prediction) {
   tsobject *obj = literal_cache_object(receiver);
   uint64_t plan = *cache;
-  if (property_plan_matches(obj, plan) &&
-      !(property_plan_flags(plan) & RAW_PROPERTY))
+  if (__builtin_expect_with_probability(
+          property_plan_matches(obj, plan) &&
+              !(property_plan_flags(plan) & RAW_PROPERTY),
+          1, 2000.0 / 2001.0))
     return decode_field(property_plan_field(plan),
                         obj->properties.slots[property_plan_slot(plan)]);
   if (prediction != UINT64_MAX) {
@@ -35,7 +42,7 @@ static inline tsv get_literal(tsv receiver, tsv key, uint64_t *cache,
       return decode_field(field->field, obj->properties.slots[prediction]);
     }
   }
-  return tsllvm_rt_object_get(receiver, key, cache);
+  return get_literal_miss(receiver, key, cache);
 }
 
 tsv tsllvm_rt_object_get_literal(tsv receiver, tsv key, uint64_t *cache) {
@@ -47,8 +54,8 @@ tsv tsllvm_rt_object_get_hinted(tsv receiver, tsv key, uint64_t *cache,
   return get_literal(receiver, key, cache, slot);
 }
 
-static RT_COLD tsv set_literal_miss(tsv receiver, tsv key, tsv data,
-                                    uint64_t strict, uint64_t *cache) {
+static RT_COLD_PATH tsv set_literal_miss(tsv receiver, tsv key, tsv data,
+                                         uint64_t strict, uint64_t *cache) {
   tsv result = tsllvm_rt_object_set(receiver, key, data, strict);
   if (result != TSV_EXCEPTION) {
     tsobject *obj = literal_cache_object(receiver);
@@ -82,10 +89,13 @@ tsv tsllvm_rt_object_set_literal(tsv receiver, tsv key, tsv data,
                                  uint64_t strict, uint64_t *cache) {
   tsobject *obj = literal_cache_object(receiver);
   uint64_t plan = *cache;
-  if (property_plan_matches(obj, plan) &&
-      (property_plan_flags(plan) & (WRITABLE | RAW_PROPERTY)) == WRITABLE &&
-      !obj->properties.watchpoints &&
-      literal_field_accepts(property_plan_field(plan), data)) {
+  if (__builtin_expect_with_probability(
+          property_plan_matches(obj, plan) &&
+              (property_plan_flags(plan) & (WRITABLE | RAW_PROPERTY)) ==
+                  WRITABLE &&
+              !obj->properties.watchpoints &&
+              literal_field_accepts(property_plan_field(plan), data),
+          1, 2000.0 / 2001.0)) {
     obj->properties.slots[property_plan_slot(plan)] =
         encode_field(property_plan_field(plan), data);
     return data;

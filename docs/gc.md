@@ -66,6 +66,12 @@ The measured JSC benchmarks issued the same allocation and free counts as NaN-bo
 
 Small allocations use lazy size-class pages. Larger allocations have individual spans. The allocator keeps the allocation frontiers with allocation and mark metadata outside the JS payload. Collection reuses dead slots and releases empty pages and dead large spans. Keep ordinary native scratch allocations on libc with explicit release. Account for owned auxiliary storage such as ArrayBuffer bytes in the collection budget, and release it with the owning object.
 
+Page payloads and small slot strides preserve `max_align_t` alignment,
+including reused slots. The allocator terminates on allocation failure.
+On Linux x86-64 and AArch64, allocation misses and entry-loop heap polls use
+Clang's `preserve_most` convention. The entry loop still publishes its live
+managed references explicitly before collection.
+
 Heap edges come from the shared slot and layout contract. In particular, a shape or dictionary describes named slots, an array contributes its present elements only in the tagged representation, and frames contribute initialized live spills. Distinguish boxed values, raw managed and interior pointers, and non-pointer scalars. An opaque native code pointer and a double never provide heap edges. Audit pointer-bearing buffers and callbacks that can reenter JS before enabling reclamation. Use an explicit mark worklist so a long chain or a cycle cannot exhaust the C stack. [Layout ABI PR](https://github.com/Rajaniraiyn/tsllvm/pull/95)
 
 | Native roots | Cost and constraints |

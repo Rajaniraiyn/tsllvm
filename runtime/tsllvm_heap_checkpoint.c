@@ -73,8 +73,8 @@ static void heap_collect_at_host_boundary(void) {
 #endif
 }
 
-RT_COLD void tsllvm_rt_heap_poll(const uint64_t *slots, uint64_t boxed,
-                                 uint64_t raw) {
+RT_COLD_PATH void tsllvm_rt_heap_poll(const uint64_t *slots, uint64_t boxed,
+                                      uint64_t raw) {
   tsheap_roots values, references;
   if (boxed)
     tsllvm_rt_heap_push_roots(&values, slots, boxed, HEAP_ROOT_BOXED);
