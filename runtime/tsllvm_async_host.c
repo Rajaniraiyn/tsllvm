@@ -530,7 +530,19 @@ void tsllvm_rt_module_entry(uint64_t id) {
             NULL);
 }
 
+void tsllvm_rt_async_drain(uint64_t module_entry);
+static void (*dynamic_dispatcher)(uint64_t);
+
+// Native APIs can create a Promise through a value the compiler cannot see
+// statically. Activate the existing loop on first use and drain at main exit.
+static void activate_dynamic_dispatcher(void) {
+  if (!host_process)
+    tsllvm_rt_async_install();
+  dynamic_dispatcher = tsllvm_rt_async_drain;
+}
+
 void tsllvm_rt_async_drain(uint64_t module_entry) {
+  dynamic_dispatcher = NULL;
   heap_begin_host_collection();
   if (module_entry)
     microtask_checkpoint();
@@ -556,6 +568,7 @@ void tsllvm_rt_async_drain(uint64_t module_entry) {
   if (host_emit("exit", &status, 1) == TSV_EXCEPTION)
     host_uncaught(UNCAUGHT_CALLBACK);
   checkpoint(false);
+  dynamic_dispatcher = NULL;
   heap_report_host_collection();
   if (host_exit_code)
     exit(host_exit_code);

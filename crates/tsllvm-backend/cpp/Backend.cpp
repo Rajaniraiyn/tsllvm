@@ -426,6 +426,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                              .wasInterrupted();
     if (!createsRealms)
       linkFeatures &= ~TSLLVM_LINK_REALMS;
+    if (!programNeedsNativeDispatch(*module))
+      linkFeatures &= ~TSLLVM_LINK_NATIVE_DISPATCH;
   }
   const bool needsNormalization =
       opts.pipeline ||

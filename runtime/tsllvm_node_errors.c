@@ -111,3 +111,19 @@ static RT_COLD tsv node_out_of_range(const char *name, const char *range,
   dispose_line(&line);
   return result;
 }
+
+static tsstr *node_text_from_units(console_line *line) {
+  if (line->len > UINT32_C(0x1FFFFFE8)) {
+    dispose_line(line);
+    range_error("Invalid string length");
+    return NULL;
+  }
+  tsstr *result = str_alloc((uint32_t)line->len);
+  memcpy(result->units, line->units, line->len * sizeof(uint16_t));
+  dispose_line(line);
+  return result;
+}
+
+static tsv node_string_or_exception(tsstr *text) {
+  return text ? from_str(text) : TSV_EXCEPTION;
+}

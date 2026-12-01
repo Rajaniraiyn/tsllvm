@@ -71,6 +71,11 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
     case BUILTIN_MODULE_fs:
       keep(TSLLVM_REALM_Date);
       return keep(TSLLVM_REALM_Buffer);
+    case BUILTIN_MODULE_util:
+      keep(TSLLVM_REALM_Date);
+      keep(TSLLVM_REALM_Map);
+      keep(TSLLVM_REALM_Proxy);
+      return keep(TSLLVM_REALM_ArrayBuffer);
     case BUILTIN_MODULE_os:
     case BUILTIN_MODULE_buffer:
       return keep(TSLLVM_REALM_Buffer);
@@ -182,6 +187,21 @@ static unsigned programLinkFeatures(mlir::ModuleOp module) {
     return WalkResult::interrupt();
   });
   return result.wasInterrupted() ? TSLLVM_LINK_ALL : features;
+}
+
+static bool programNeedsNativeDispatch(mlir::ModuleOp module) {
+  using namespace tsllvm::dyn;
+  bool builtin = false;
+  bool drain = false;
+  auto needsDispatch = [](uint64_t id) { return id == BUILTIN_MODULE_util; };
+  module.walk([&](mlir::Operation *op) {
+    if (auto load = mlir::dyn_cast<BuiltinGetOp>(op))
+      builtin |= needsDispatch(load.getModuleId());
+    if (auto link = mlir::dyn_cast<BuiltinLinkOp>(op))
+      builtin |= needsDispatch(link.getModuleId());
+    drain |= mlir::isa<AsyncDrainOp>(op);
+  });
+  return builtin && !drain;
 }
 
 static void specializeLinkFeatureLoads(llvm::Module &module,
