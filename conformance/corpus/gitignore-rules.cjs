@@ -1,4 +1,4 @@
-const ignore = require("./index.js");
+const ignore = require("ignore");
 
 const rules = ignore().add([
   "/build/",

@@ -199,7 +199,14 @@ export const programs: Program[] = [
     package: "fast-json-stable-stringify",
     entry: "stable-stringify-package.cjs",
   },
-  { id: "gitignore-rules", group: "Packages", source: "ignore", entry: "gitignore-rules.cjs" },
+  {
+    id: "stable-stringify-interop",
+    group: "Packages",
+    source: "stableStringify",
+    package: "fast-json-stable-stringify",
+    entry: "stable-stringify-interop.mjs",
+  },
+  { id: "gitignore-rules", group: "Packages", source: "ignore", package: "ignore", entry: "gitignore-rules.cjs" },
   { id: "jsesc-format", group: "Packages", source: "jsesc", entry: "jsesc-format.cjs" },
   {
     id: "commander-variadic",
