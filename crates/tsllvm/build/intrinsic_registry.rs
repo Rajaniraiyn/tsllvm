@@ -151,7 +151,7 @@ pub(super) fn generate(source: &str) -> String {
             }
             ("BUILTIN_METHOD" | "NODE_BUFFER_METHOD", [_, _, _, _])
             | ("NODE_BUFFER_ALIAS" | "NODE_EVENT_METHOD", [_, _, _])
-            | ("NODE_EVENT_ALIAS", [_, _])
+            | ("NODE_EVENT_ALIAS" | "NODE_URL_PARAM_METHOD", [_, _])
             | ("NODE_BUFFER_NUMBER", [_, _, _, _, _, _, _]) => continue,
             ("ASYNC_CONSTRUCTOR", [name, _, _, _, _, _])
             | ("ASYNC_FUNCTION" | "TIMER_FUNCTION", [name, _, _])

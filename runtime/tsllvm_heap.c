@@ -53,6 +53,8 @@ typedef enum {
   HEAP_DISPOSAL_SCOPE,
   HEAP_DISPOSABLE_RESOURCE,
   HEAP_ASYNC_DISPOSAL,
+  HEAP_URL_PARAMS,
+  HEAP_URL_PARAMS_ITERATOR,
 } tsheap_layout;
 
 typedef struct tsheap_page {

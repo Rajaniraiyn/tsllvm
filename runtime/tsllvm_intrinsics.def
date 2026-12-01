@@ -71,6 +71,7 @@ BUILTIN_MODULE(fs, load_node_fs, Default)
 BUILTIN_MODULE(path, load_node_path_posix, Default)
 BUILTIN_MODULE(os, load_node_os, Default)
 BUILTIN_MODULE(util, load_node_util, Default)
+BUILTIN_MODULE(url, load_node_url, Default)
 BUILTIN_MODULE(events, load_node_events, Default)
 #define BUILTIN_MODULE_PATH(name, load, mode, path) BUILTIN_MODULE(name, load, mode)
 BUILTIN_MODULE_PATH(fs_promises, load_node_fs_promises, Dispatcher, "fs/promises")
@@ -86,6 +87,7 @@ BUILTIN_EXPORTS(timers, "setTimeout", "clearTimeout", "setImmediate", "clearImme
 BUILTIN_EXPORTS(buffer, "Buffer")
 BUILTIN_EXPORTS(events, "getEventListeners", "listenerCount", "EventEmitter", "usingDomains", "captureRejectionSymbol", "captureRejections", "errorMonitor", "defaultMaxListeners")
 BUILTIN_EXPORTS(util, "format", "inspect", "promisify", "types")
+BUILTIN_EXPORTS(url, "URLSearchParams")
 BUILTIN_EXPORTS(os, "arch", "availableParallelism", "cpus", "endianness", "freemem", "getPriority", "homedir", "hostname", "loadavg", "networkInterfaces", "platform", "release", "setPriority", "tmpdir", "totalmem", "type", "userInfo", "uptime", "version", "machine", "constants", "EOL", "devNull")
 BUILTIN_EXPORTS(path, "resolve", "normalize", "isAbsolute", "join", "relative", "toNamespacedPath", "dirname", "basename", "extname", "format", "parse", "sep", "delimiter", "win32", "posix", "_makeLong")
 BUILTIN_EXPORTS(path_posix, "resolve", "normalize", "isAbsolute", "join", "relative", "toNamespacedPath", "dirname", "basename", "extname", "format", "parse", "sep", "delimiter", "win32", "posix", "_makeLong")
@@ -184,6 +186,25 @@ NODE_EVENT_METHOD(listeners, 1, node_event_listeners)
 NODE_EVENT_METHOD(rawListeners, 1, node_event_rawListeners)
 NODE_EVENT_METHOD(listenerCount, 2, node_event_listenerCount)
 NODE_EVENT_METHOD(eventNames, 0, node_event_eventNames)
+#endif
+
+#ifdef NODE_URL_PARAM_METHOD
+NODE_URL_PARAM_METHOD(append, 2)
+NODE_URL_PARAM_METHOD(delete, 1)
+NODE_URL_PARAM_METHOD(get, 1)
+NODE_URL_PARAM_METHOD(getAll, 1)
+NODE_URL_PARAM_METHOD(has, 1)
+NODE_URL_PARAM_METHOD(set, 2)
+NODE_URL_PARAM_METHOD(sort, 0)
+NODE_URL_PARAM_METHOD(entries, 0)
+NODE_URL_PARAM_METHOD(forEach, 1)
+NODE_URL_PARAM_METHOD(keys, 0)
+NODE_URL_PARAM_METHOD(values, 0)
+NODE_URL_PARAM_METHOD(toString, 0)
+#endif
+
+#ifdef OPTIONAL_REALM_VALUE
+OPTIONAL_REALM_VALUE(URLSearchParams, RT_LINKED(TSLLVM_LINK_NODE_URL) ? node_url_params_constructor() : 0)
 #endif
 
 #ifdef REALM_ACCESSOR

@@ -150,6 +150,13 @@ static tsv load_node_os(void) {
   return module;
 }
 
+static tsv load_node_url(void) {
+  tsv module = new_builtin_module(BUILTIN_MODULE_url);
+  define(as_object(module), ascii("URLSearchParams"),
+         node_url_params_constructor(), DATA_PROPERTY);
+  return module;
+}
+
 static tsv load_node_util(void) {
   tsv module = new_builtin_module(BUILTIN_MODULE_util);
   tsv inspect = get_property(module, ascii("inspect"));

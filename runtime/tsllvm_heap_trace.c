@@ -141,6 +141,23 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   case HEAP_OBJECT:
     heap_mark_properties(marker, base);
     break;
+  case HEAP_URL_PARAMS: {
+    const tsquery_params *params = base;
+    heap_mark_properties(marker, &params->object);
+    heap_mark_raw(marker, params->pairs);
+    heap_mark_raw(marker, params->serialized);
+    for (size_t i = 0; i < params->length; ++i) {
+      heap_mark_raw(marker, params->pairs[i].name);
+      heap_mark_raw(marker, params->pairs[i].value);
+    }
+    break;
+  }
+  case HEAP_URL_PARAMS_ITERATOR: {
+    const tsquery_iterator *iterator = base;
+    heap_mark_properties(marker, &iterator->object);
+    heap_mark_raw(marker, iterator->params);
+    break;
+  }
   case HEAP_DISPOSABLE_STACK: {
     const tsdisposable_stack *stack = base;
     heap_mark_properties(marker, &stack->object);
