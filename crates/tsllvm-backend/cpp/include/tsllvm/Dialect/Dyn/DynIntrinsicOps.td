@@ -37,6 +37,10 @@ def Dyn_BuiltinLinkOp : Dyn_Op<"builtin.link"> {
 
 def Dyn_BuiltinGetOp : Dyn_Op<"builtin.get"> {
   let summary = "Read a built-in module object (slot zero) or a live named export";
+  let description = [{
+    Slot -2 loads a built-in property alias through CommonJS, which can throw
+    even when the alias result is unused.
+  }];
   let arguments = (ins I64Attr:$moduleId, I64Attr:$slot);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$moduleId `,` $slot attr-dict";

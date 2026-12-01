@@ -207,6 +207,7 @@ static bool programNeedsNativeDispatch(mlir::ModuleOp module) {
     PrefixedNamedOnly,
     Dispatcher,
     LazyDispatcher,
+    PropertyAlias,
   };
   static constexpr std::array modes{
 #define BUILTIN_MODULE(name, load, mode) BuiltinMode::mode,

@@ -94,6 +94,7 @@ pub(crate) struct Builtin {
     pub name: &'static str,
     pub id: usize,
     pub has_default: bool,
+    pub property_alias: bool,
     pub dispatcher: bool,
     pub exports: &'static [&'static str],
 }
@@ -105,6 +106,10 @@ impl Builtin {
 
     pub(crate) fn link(self) -> String {
         format!("dyn.builtin.link {}", self.id)
+    }
+
+    pub(crate) fn require_property_alias(self) -> String {
+        format!("dyn.builtin.get {}, -2", self.id)
     }
 }
 

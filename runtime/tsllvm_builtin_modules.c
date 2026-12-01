@@ -14,6 +14,9 @@ typedef struct tsbuiltin_module {
   const char *const *names;
   size_t count;
   tsbuiltin_export *cells;
+  bool loaded;
+  bool loading;
+  bool public_exports_checked;
   bool failed;
   tsv error;
 } tsbuiltin_module;
@@ -21,6 +24,8 @@ typedef struct tsbuiltin_module {
 static tsbuiltin_module *linked_builtins;
 
 static tsv refresh_builtin_exports(tsbuiltin_module *module) {
+  if (!is_object(module->object))
+    return TSV_UNDEFINED;
   tsobject *object = as_object(module->object);
   for (size_t i = 0; i < module->count; ++i) {
     uint64_t index = own_slot(object, module->cells[i].key);
@@ -34,6 +39,8 @@ static tsv refresh_builtin_exports(tsbuiltin_module *module) {
 }
 
 static tsv link_builtin_exports(tsbuiltin_module *module) {
+  if (module->object == TSV_UNDEFINED || module->object == TSV_NULL)
+    return type_error("Cannot convert undefined or null to object");
   if (module->failed) {
     tsllvm_rt_raise(module->error);
     return TSV_EXCEPTION;
@@ -129,30 +136,70 @@ static tsv load_node_fs_promises(void) {
   return new_builtin_module(BUILTIN_MODULE_fs_promises);
 }
 
-static tsv node_paths[2];
-
-static tsv load_node_path(bool windows) {
-  if (!node_paths[0]) {
-    node_paths[0] = new_builtin_module(BUILTIN_MODULE_path_posix);
-    node_paths[1] = new_builtin_module(BUILTIN_MODULE_path_win32);
-    for (unsigned i = 0; i < 2; ++i) {
-      tsv path = node_paths[i];
-      tsobject *object = as_object(path);
-      define(object, ascii("sep"), from_str(ascii(i ? "\\" : "/")),
-             DATA_PROPERTY);
-      define(object, ascii("delimiter"), from_str(ascii(i ? ";" : ":")),
-             DATA_PROPERTY);
-      define(object, ascii("win32"), node_paths[1], DATA_PROPERTY);
-      define(object, ascii("posix"), node_paths[0], DATA_PROPERTY);
-      define(object, ascii("_makeLong"),
-             get_property(path, ascii("toNamespacedPath")), DATA_PROPERTY);
-    }
+static tsv load_node_path(void) {
+  tsv posix = new_builtin_module(BUILTIN_MODULE_path_posix);
+  tsv win32 = new_builtin_module(BUILTIN_MODULE_path_win32);
+  tsv paths[] = {posix, win32};
+  for (unsigned i = 0; i < 2; ++i) {
+    tsv path = paths[i];
+    tsobject *object = as_object(path);
+    define(object, ascii("sep"), from_str(ascii(i ? "\\" : "/")),
+           DATA_PROPERTY);
+    define(object, ascii("delimiter"), from_str(ascii(i ? ";" : ":")),
+           DATA_PROPERTY);
+    define(object, ascii("win32"), win32, DATA_PROPERTY);
+    define(object, ascii("posix"), posix, DATA_PROPERTY);
+    define(object, ascii("_makeLong"),
+           get_property(path, ascii("toNamespacedPath")), DATA_PROPERTY);
   }
-  return node_paths[windows];
+  return posix;
 }
 
-static tsv load_node_path_posix(void) { return load_node_path(false); }
-static tsv load_node_path_win32(void) { return load_node_path(true); }
+tsv tsllvm_rt_builtin_path(uint64_t slot);
+static tsbuiltin_module builtin_module_path_posix;
+static tsbuiltin_module builtin_module_path_win32;
+
+static tsv load_node_path_alias(tsbuiltin_module *module, const char *key) {
+  if (module->loading) {
+    // A getter can reenter the loader before assigning the alias export.
+    if (!module->object)
+      module->object = tsllvm_rt_object_new();
+    return module->object;
+  }
+  module->loading = true;
+  tsv path = tsllvm_rt_builtin_path(0);
+  tsv value = get_property(path, ascii(key));
+  module->loading = false;
+  return value;
+}
+
+static tsv load_node_path_posix(void) {
+  return load_node_path_alias(&builtin_module_path_posix, "posix");
+}
+
+static tsv load_node_path_win32(void) {
+  return load_node_path_alias(&builtin_module_path_win32, "win32");
+}
+
+static tsv require_builtin_alias(tsbuiltin_module *module) {
+  tsv value = module->object;
+  if (!module->public_exports_checked) {
+    if (value == TSV_UNDEFINED || value == TSV_NULL)
+      return type_error("Cannot convert undefined or null to object");
+    // The public loader enumerates exports once. Only a Proxy can observe
+    // Object.keys on a replacement through its key and descriptor traps.
+    if (is_object(value) && proxy_kind(as_object(value)->header.kind)) {
+      tskeylist keys;
+      if (!enumerable_string_keys(value, &keys))
+        return TSV_EXCEPTION;
+      free(keys.keys);
+    }
+    module->public_exports_checked = true;
+  }
+  if (!truthy(value))
+    return type_error("Cannot read properties of undefined (reading 'format')");
+  return value;
+}
 
 static tsv load_node_os(void) {
   tsv module = new_builtin_module(BUILTIN_MODULE_os);
@@ -284,8 +331,8 @@ static tsv load_node_events(void) {
 #include "tsllvm_intrinsics.def"
 #undef BUILTIN_EXPORTS
 
-// Zero returns the original CommonJS value, UINT64_MAX instantiates the ESM
-// facade and positive indices read its live cells.
+// Zero reads the default, -1 links the ESM facade, -2 requires a property
+// alias, and positive indices read live named cells.
 #define BUILTIN_MODULE(name, load, mode)                                       \
   static tsbuiltin_module builtin_module_##name = {                            \
       .id = BUILTIN_MODULE_##name,                                             \
@@ -293,12 +340,21 @@ static tsv load_node_events(void) {
       .count = sizeof name##_exports / sizeof *name##_exports};                \
   tsv tsllvm_rt_builtin_##name(uint64_t slot) {                                \
     tsbuiltin_module *module = &builtin_module_##name;                         \
-    if (!module->object)                                                       \
-      module->object = load();                                                 \
+    if (!module->loaded) {                                                     \
+      tsv value = load();                                                      \
+      if (value == TSV_EXCEPTION)                                              \
+        return value;                                                          \
+      if (!module->loading) {                                                  \
+        module->object = value;                                                \
+        module->loaded = true;                                                 \
+      }                                                                        \
+    }                                                                          \
     if (!slot)                                                                 \
       return module->object;                                                   \
     if (slot == UINT64_MAX)                                                    \
       return link_builtin_exports(module);                                     \
+    if (slot == UINT64_MAX - 1)                                                \
+      return require_builtin_alias(module);                                    \
     return module->cells && slot <= module->count                              \
                ? module->cells[slot - 1].value                                 \
                : TSV_UNDEFINED;                                                \

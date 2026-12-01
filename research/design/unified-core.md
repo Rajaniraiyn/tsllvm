@@ -81,6 +81,13 @@ Use one declarative manifest with two keyed records. An **intrinsic definition**
 
 Make global, `node:`-prefixed, and permitted bare module names refer to the manifest through ordinary binding and module resolution. For `node:console`, share the default module object's identity with the original global console under the pinned Node profile. The global variable can be replaced independently of the module object. Node 26.13.1 confirms that `require('node:console')` and the ESM default are that same object, `info` and `log` are distinct functions, and a write to the default object's `log` leaves the named export unchanged until `syncBuiltinESMExports()`. Keep a separate live named-export slot that the sync entry updates. Initially shared globals and exports, such as `setTimeout`, can have distinct installation and subsequent mutation policies. Register `node:fs`, `node:timers` and `node:ffi` through this same path as their implementations land. A proven `node:ffi` signature permits a direct native call under the configured link mode. Installation, symbol resolution, failures and callback or reentry effects still apply. Generic dispatch and unavailable-construct diagnostics remain part of feature enablement. [Node built-in ESM exports](https://nodejs.org/docs/latest-v26.x/api/esm.html#built-in-modules) · [Node syncBuiltinESMExports](https://nodejs.org/docs/latest-v26.x/api/module.html#modulesyncbuiltinesmexports) · [Node v26.13.1 built-in loader](https://github.com/nodejs/node/blob/v26.13.1/lib/internal/bootstrap/realm.js) · [FFI product contract](../../docs/product.md#c-abi-interop-through-nodeffi)
 
+Built-in property aliases such as `node:path/win32` load through the ordinary
+property lookup on their parent module. Their own module record caches the
+first successful lookup, including a primitive result. Reentrant CommonJS
+loads during a getter see the partial export, and a thrown getter leaves the
+alias eligible to retry. CommonJS still applies its public-loader checks to
+the cached value. [Node win32 alias](https://github.com/nodejs/node/blob/v26.13.1/lib/path/win32.js)
+
 Match explicit `--ffi-link` paths against source literals in the module graph.
 Each matching signature supplies the native external declaration, direct call
 and address used by the JS wrapper. The existing link inputs supply the
