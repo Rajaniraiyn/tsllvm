@@ -1,35 +1,35 @@
 # Test262 execution gaps
 
-The latest full report tested compiler `ffe4975e` at `-O2` against Test262
+The latest full report tested compiler `80be0ef4` at `-O2` against Test262
 `4e4505c343d6`. All 32 JSON partitions cover the same 94,703 variant IDs as
-the preceding report. Three variants gained pass status and zero lost it.
-The net gain from the original run is 6,820 passes.
-[Latest full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46627782227),
-[preceding full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46612408955),
+the preceding report. Twenty variants gained pass status and one lost it.
+The net gain from the original run is 6,839 passes.
+[Latest full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46636542177),
+[preceding full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46627782227),
 [original full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458).
 
 | Outcome | Original | Preceding | Latest |
 | --- | ---: | ---: | ---: |
-| Pass | 67,053 | 73,870 | 73,873 |
+| Pass | 67,053 | 73,873 | 73,892 |
 | Compile unsupported | 21,656 | 18,153 | 18,153 |
-| Other failure | 5,982 | 2,662 | 2,659 |
+| Other failure | 5,982 | 2,659 | 2,640 |
 | Crash | 1 | 1 | 1 |
 | Timeout | 11 | 17 | 17 |
 | **Total** | **94,703** | **94,703** | **94,703** |
 
-All execution shards passed their expected-pass baseline. The three gains
-cover strict assignment to an unresolvable global and two sloppy assignment
-cases where the right-hand side changes which binding the same name would
-resolve to. The compiler captures the left-hand reference before evaluating
-the right-hand side. This snapshot includes the shared sort comparator and
-the checkpoint merges through the global assignment fix.
-[Global assignment fix](https://github.com/Rajaniraiyn/tsllvm/pull/568),
-[shared sort comparator](https://github.com/Rajaniraiyn/tsllvm/pull/540),
-[ECMAScript PutValue](https://tc39.es/ecma262/2026/multipage/ecmascript-data-types-and-values.html#sec-putvalue).
-
-The corpus job passed. The follow-up baseline publisher failed while
-installing an unused lint tool, after the execution reports were uploaded.
-[Baseline publishing log](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46627782227/job/142603425248).
+The preceding checkpoint run, which included the shared sort comparator,
+gained three assignment variants and lost none. In the latest run, ten
+thrower integrity variants and ten cyclic harness variants passed. The
+newly failing resolution variant, `instn-iee-err-circular-as.js:module`,
+imports a fixture whose back edge names a sibling test entry. That
+entry must be available as a raw source even when its variant falls outside
+the active partition. Main now stages these companions and restores the raw
+entry after each build. [Shared sort comparator](https://github.com/Rajaniraiyn/tsllvm/pull/540),
+[assignment fix](https://github.com/Rajaniraiyn/tsllvm/pull/568),
+[thrower fix](https://github.com/Rajaniraiyn/tsllvm/pull/576),
+[fixture staging fix](https://github.com/Rajaniraiyn/tsllvm/pull/598),
+[raw companion fix](https://github.com/Rajaniraiyn/tsllvm/pull/617),
+[failed partition](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46636542177/job/142618362869).
 
 Each failed variant contributes once at its first reported blocker.
 Compile rows use diagnostic messages. Shared harness code can produce those
@@ -63,21 +63,16 @@ where it identifies the operation. The runner truncates runtime details to
 - The missing Atomics global accounts for 782 variants. Namespace
   observability through aliases and reflection and dispatcher-backed waits
   are tracked together. [Atomics follow-up](https://github.com/Rajaniraiyn/tsllvm/issues/515).
-- The function restriction failures distinguish missing throwing properties
-  on Function.prototype from configurability and extensibility on the
-  thrower exposed by strict arguments objects. The later thrower fix passed
-  both integrity variants selected by wide CI. Prototype accessor work is
-  tracked separately. [Realm thrower fix](https://github.com/Rajaniraiyn/tsllvm/pull/576),
-  [prototype accessor issue](https://github.com/Rajaniraiyn/tsllvm/issues/585),
-  [Strict caller probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/Function/15.3.5-1gs.js),
-  [ThrowTypeError integrity probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/ThrowTypeError/frozen.js).
-- Ten cyclic module variants report that `assert` is unbound. In the tested
-  snapshot, the runner added the harness to the staged entry and symlinked
-  fixtures to the suite checkout. A fixture could then resolve its back edge
-  to the original unstaged entry. A later staging fix passed the focused native
-  cycle fixture. All ten affected variants fall outside the wide CI sample.
-  [Staging fix](https://github.com/Rajaniraiyn/tsllvm/pull/598), [Entry probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/instn-iee-bndng-cls.js),
-  [Fixture back edge](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/instn-iee-bndng-cls_FIXTURE.js).
+- The thrower integrity fix passed eight core variants and two SpiderMonkey
+  staging variants. The remaining Function.prototype accessor work needs
+  legacy caller observations. [Realm thrower fix](https://github.com/Rajaniraiyn/tsllvm/pull/576),
+  [prototype accessor issue](https://github.com/Rajaniraiyn/tsllvm/issues/585).
+- Cyclic fixture staging reached the harness in all ten variants previously
+  blocked on `assert`. Nine passed. The tenth now reports that the module
+  namespace is missing its own symbol keys. The same staging change repaired
+  the missing `$DONE` binding in the dynamic-import DFS variant.
+  [Staging fix](https://github.com/Rajaniraiyn/tsllvm/pull/598),
+  [namespace symbol issue](https://github.com/Rajaniraiyn/tsllvm/issues/618).
 - The two runtime timeouts write 32 Array elements at exponentially growing
   indices. The later occupancy-based transition passed both variants at
   `-O0` in wide CI. [Sparse growth fix](https://github.com/Rajaniraiyn/tsllvm/pull/607),
@@ -165,14 +160,13 @@ where it identifies the operation. The runner truncates runtime details to
 | Function caller and arguments properties fail to throw | 27 |
 | Harness cannot request garbage collection | 18 |
 | Missing Date.prototype.toTemporalInstant at call or reflection | 12 |
-| Imported module fixture cannot see assertion harness | 10 |
-| ThrowTypeError remains extensible or has configurable metadata | 8 |
+| Module namespace reflection misses symbol keys | 1 |
 
 ## Runtime failures grouped by observed symptom
 
 | First reported blocker | Variants |
 | --- | ---: |
-| Other assertion or thrown Test262Error | 159 |
+| Other assertion or thrown Test262Error | 157 |
 | Assertion observed no exception | 84 |
 | Other uncaught value, non-callable or non-constructible target, or runtime mismatch | 38 |
 | Property access or conversion used a nullish value | 17 |
@@ -184,6 +178,7 @@ where it identifies the operation. The runner truncates runtime details to
 | First reported blocker | Variants |
 | --- | ---: |
 | Module resolution negative receives another diagnostic | 8 |
+| A staged fixture cannot find a raw companion test entry | 1 |
 | Parser rejects Annex B call-expression assignment target | 7 |
 | timeout: compile | 2 |
 | timeout: runtime (runtime) | 2 |
@@ -208,12 +203,12 @@ The fixtures count toward Test262 totals.
 | First reported blocker | Variants |
 | --- | ---: |
 | Intl | 1,949 |
-| Async modules and dynamic import | 1,161 |
+| Async modules and dynamic import | 1,160 |
 | Policy-limited Function and eval | 732 |
 | Realms and ShadowRealm | 124 |
 | Error.stack | 100 |
 | RegExp runtime recompilation | 62 |
 | CommonJS | 5 |
 
-The tables account for 15,894 in-scope or unassigned failures, 803 variants
-covering features absent in the oracle, and 4,133 ownership exclusions.
+The tables account for 15,876 in-scope or unassigned failures, 803 variants
+covering features absent in the oracle, and 4,132 ownership exclusions.
