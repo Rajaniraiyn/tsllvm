@@ -405,7 +405,10 @@ Date and locale method lookup are both reachable. The analysis follows
 property-key conversion back to a known string or numeric operand. Saved
 methods retain their native entry and ordinary lookup observes replacement. The runtime
 snapshots the Date's internal time before locale or option getters run.
-Standalone Date formatting and arithmetic can link without ICU.
+Standalone Date formatting and arithmetic can link without ICU. An
+unrelated computed lookup on the original realm global or on a known
+array does not retain Date locale data. Unknown receivers and observable
+prototype mutation retain the provider.
 Collator converts its two arguments to strings in order and compares
 length-delimited UTF-16. When the options prototype is also unobservable,
 immediate en-US sort Collators accept literal sensitivity, case-first,
