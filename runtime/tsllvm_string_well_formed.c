@@ -1,35 +1,49 @@
-// Included after UTF-16 code point traversal.
+// UTF-16 lone-surrogate detection and repair.
 
-static tsv string_well_formed(tsv self, tsv receiver, bool repair) {
-  tsstr *source = string_receiver(self, receiver);
-  if (!source)
-    return TSV_EXCEPTION;
-  tsstr *output = NULL;
-  for (uint32_t position = 0; position < source->len;) {
-    uint32_t index = position;
-    if (!is_utf16_surrogate(string_code_point(source, &position)))
+// The search starts at a code point boundary.
+static uint32_t string_find_lone_surrogate(const tsstr *source,
+                                           uint32_t position) {
+  for (; position < source->len; ++position) {
+    uint16_t first = source->units[position];
+    if (!is_utf16_surrogate(first))
       continue;
-    if (!repair)
-      return TSV_FALSE;
-    if (!output) {
-      output = str_alloc(source->len);
-      memcpy(output->units, source->units, source->len * sizeof(uint16_t));
-    }
-    output->units[index] = 0xfffd;
+    if (first >= 0xdc00 || position + 1 == source->len)
+      return position;
+    uint16_t second = source->units[position + 1];
+    if (second < 0xdc00 || second > 0xdfff)
+      return position;
+    ++position;
   }
-  return repair ? from_str(output ? output : source) : TSV_TRUE;
+  return source->len;
+}
+
+static tsstr *string_repair_surrogates(tsstr *source) {
+  uint32_t index = string_find_lone_surrogate(source, 0);
+  if (index == source->len)
+    return source;
+  tsstr *output = str_alloc(source->len);
+  memcpy(output->units, source->units, source->len * sizeof(uint16_t));
+  do {
+    output->units[index] = 0xfffd;
+    index = string_find_lone_surrogate(source, index + 1);
+  } while (index < source->len);
+  return output;
 }
 
 static tsv string_is_well_formed(tsv self, tsv receiver, const tsv *args,
                                  uint64_t count, NATIVE_NEW_TARGET) {
   (void)args;
   (void)count;
-  return string_well_formed(self, receiver, false);
+  tsstr *source = string_receiver(self, receiver);
+  return source
+             ? from_bool(string_find_lone_surrogate(source, 0) == source->len)
+             : TSV_EXCEPTION;
 }
 
 static tsv string_to_well_formed(tsv self, tsv receiver, const tsv *args,
                                  uint64_t count, NATIVE_NEW_TARGET) {
   (void)args;
   (void)count;
-  return string_well_formed(self, receiver, true);
+  tsstr *source = string_receiver(self, receiver);
+  return source ? from_str(string_repair_surrogates(source)) : TSV_EXCEPTION;
 }
