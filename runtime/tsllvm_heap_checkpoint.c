@@ -3,7 +3,7 @@
 #ifdef TSLLVM_NATIVE_STACK_ROOTS
 #include <sys/resource.h>
 
-enum { HEAP_MIN_COLLECTION_INTERVAL = 2 * 1024 * 1024 };
+enum { HEAP_MIN_COLLECTION_INTERVAL = 8 * 1024 * 1024 };
 
 static size_t heap_collection_interval = HEAP_MIN_COLLECTION_INTERVAL;
 static size_t heap_collections, heap_last_live_bytes;
@@ -65,8 +65,10 @@ static void heap_collect_at_host_boundary(void) {
   heap_last_live_bytes = stats.external_bytes > SIZE_MAX - stats.live_bytes
                              ? SIZE_MAX
                              : stats.live_bytes + stats.external_bytes;
-  heap_collection_interval = heap_last_live_bytes > HEAP_MIN_COLLECTION_INTERVAL
-                                 ? heap_last_live_bytes
+  size_t next_interval =
+      heap_last_live_bytes > SIZE_MAX / 2 ? SIZE_MAX : 2 * heap_last_live_bytes;
+  heap_collection_interval = next_interval > HEAP_MIN_COLLECTION_INTERVAL
+                                 ? next_interval
                                  : HEAP_MIN_COLLECTION_INTERVAL;
 #endif
 }
