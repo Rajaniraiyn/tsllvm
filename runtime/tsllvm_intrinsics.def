@@ -431,6 +431,9 @@ OPTIONAL_METHOD(StringPrototype, normalize, 0, string_normalize, ReadOrCall,
 #endif
 METHOD(StringPrototype, toLowerCase, 0, string_lower, ReadOrCall)
 METHOD(StringPrototype, toUpperCase, 0, string_upper, ReadOrCall)
+#ifndef TSLLVM_CONSOLE_COMPILER
+METHOD(StringPrototype, toLocaleUpperCase, 0, string_locale_upper, ReadOrCall)
+#endif
 METHOD(StringPrototype, toWellFormed, 0, string_to_well_formed, ReadOrCall)
 METHOD(StringPrototype, trim, 0, string_trim, ReadOrCall)
 METHOD(StringPrototype, trimStart, 0, string_trim_start, ReadOrCall)

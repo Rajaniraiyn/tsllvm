@@ -12,6 +12,7 @@ const sources = [
   "tsllvm_icu_number_locale", "tsllvm_icu_collator_locale", "tsllvm_icu_date_locale", "tsllvm_icu_locale_profile",
   "tsllvm_icu_list_locale",
   "tsllvm_icu_locale", "tsllvm_icu_locale_week", "tsllvm_icu_locale_info",
+  "tsllvm_icu_locale_case",
   "tsllvm_intl_locale_tag", "tsllvm_intl_lookup",
 ];
 
