@@ -185,6 +185,7 @@ static inline void leave_realm(tsrealm *saved) {
 #define json_record_to_json REALM_STATE(json_record_to_json)
 #define namespace_binding_JSON REALM_STATE(namespace_binding_JSON)
 #define namespace_binding_Reflect REALM_STATE(namespace_binding_Reflect)
+#define namespace_binding_Atomics REALM_STATE(namespace_binding_Atomics)
 #define builtin_Object REALM_STATE(builtin_Object)
 #define builtin_Boolean REALM_STATE(builtin_Boolean)
 #define builtin_Number REALM_STATE(builtin_Number)

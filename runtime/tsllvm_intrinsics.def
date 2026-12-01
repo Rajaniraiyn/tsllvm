@@ -726,6 +726,21 @@ GLOBAL_METHOD(String, fromCodePoint, 1, string_from_code_point, CoerceOrAllocate
 GLOBAL_METHOD(String, raw, 1, string_raw, ReadOrCall)
 INTERNAL(template_object, template_object)
 
+#ifdef NAMESPACE
+NAMESPACE(Atomics)
+#endif
+GLOBAL_METHOD(Atomics, add, 3, atomics_add, ReadWriteOrCall)
+GLOBAL_METHOD(Atomics, and, 3, atomics_and, ReadWriteOrCall)
+GLOBAL_METHOD(Atomics, compareExchange, 4, atomics_compare_exchange, ReadWriteOrCall)
+GLOBAL_METHOD(Atomics, exchange, 3, atomics_exchange, ReadWriteOrCall)
+GLOBAL_METHOD(Atomics, isLockFree, 1, atomics_is_lock_free, ReadOrCall)
+GLOBAL_METHOD(Atomics, load, 2, atomics_load, ReadOrCall)
+GLOBAL_METHOD(Atomics, or, 3, atomics_or, ReadWriteOrCall)
+GLOBAL_METHOD(Atomics, pause, 0, atomics_pause, UnknownCall)
+GLOBAL_METHOD(Atomics, store, 3, atomics_store, ReadWriteOrCall)
+GLOBAL_METHOD(Atomics, sub, 3, atomics_sub, ReadWriteOrCall)
+GLOBAL_METHOD(Atomics, xor, 3, atomics_xor, ReadWriteOrCall)
+
 #ifdef TSLLVM_UNDEF_REALM_CONSTANT
 #undef TSLLVM_UNDEF_REALM_CONSTANT
 #undef REALM_CONSTANT

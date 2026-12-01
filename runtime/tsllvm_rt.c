@@ -1048,6 +1048,7 @@ static tsv typed_array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
 
 #include "tsllvm_array_methods.h"
 #include "tsllvm_binary.c"
+#include "tsllvm_atomics.c"
 #include "tsllvm_element_hints.c"
 #include "tsllvm_regexp.c"
 

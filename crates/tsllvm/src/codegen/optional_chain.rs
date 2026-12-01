@@ -163,6 +163,11 @@ impl FnGen<'_, '_, '_> {
                 PropertyReference::ordinary(receiver, key)
             }
             MemberExpression::ComputedMemberExpression(member) => {
+                if let Expression::StringLiteral(key) = unwrap(&member.expression)
+                    && let Some(name) = key.value.as_str()
+                {
+                    self.check_atomics_member(&member.object, name, member.span)?;
+                }
                 let key = self.expr(&member.expression)?;
                 PropertyReference::ordinary(receiver, key)
             }

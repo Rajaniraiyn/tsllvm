@@ -121,6 +121,11 @@ impl FnGen<'_, '_, '_> {
                 Ok(PropertyReference::ordinary(receiver, key))
             }
             MemberExpression::ComputedMemberExpression(m) if !m.optional => {
+                if let Expression::StringLiteral(key) = unwrap(&m.expression)
+                    && let Some(name) = key.value.as_str()
+                {
+                    self.check_atomics_member(&m.object, name, m.span)?;
+                }
                 if matches!(m.object, Expression::Super(_)) {
                     return self.super_reference(m.span, Some(&m.expression), b"");
                 }

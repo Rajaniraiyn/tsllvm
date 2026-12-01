@@ -161,6 +161,19 @@ Count liveness tokens for referenced handles, active requests and pending close 
 
 For parallelism, give a worker its own isolate, heap, dispatcher and observation state. Deliver mail via an ingress queue, honoring each transport's message order, clone and transfer semantics, delivery checkpoints, ref/unref, and termination. Move ownership of transferable buffers explicitly. Keep shared memory and Atomics in their own memory model and require effect summaries to account for external observation. Use per-worker scheduling and non-atomic RC on isolate-local objects. Work stealing can service native I/O or independent isolates when permitted; it must not change event order or execute a JS activation from one isolate concurrently on another worker.
 
+Native Atomics data operations validate the typed-array layout and initial
+index before value coercion. After coercion they reacquire the byte address
+from the backing buffer and use width-specific sequentially consistent
+loads, stores and read-modify-write instructions. Node v26.13.1 rejects
+fractional isLockFree sizes and reports TypeError when coercion leaves a
+length-tracking view in bounds but invalidates the selected element. Those
+observations differ from ECMA-262's integer conversion and range check.
+The current runtime uses the pinned Node behavior for both.
+Wait and notification methods require a waiter list keyed by shared block
+and byte offset, with asynchronous settlement through the dispatcher.
+[ECMA-262 Atomics](https://tc39.es/ecma262/2026/multipage/structured-data.html#sec-atomics-object),
+[Node implementation](https://raw.githubusercontent.com/nodejs/node/v26.13.1/deps/v8/src/builtins/builtins-sharedarraybuffer-gen.cc).
+
 For a linked graph that can suspend during evaluation, each source module has a
 native evaluation record alongside its instantiated binding slots. A depth-first
 walk assigns cycle roots and counts outstanding async dependencies. The shared

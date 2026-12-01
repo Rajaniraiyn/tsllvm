@@ -158,8 +158,25 @@ pub(crate) fn observes_realm(
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn check_atomics_member(
+        &self,
+        object: &Expression<'_>,
+        name: &str,
+        span: Span,
+    ) -> Result<()> {
+        if matches!(name, "wait" | "waitAsync" | "notify")
+            && matches!(unwrap(object), Expression::Identifier(id)
+                if id.name == "Atomics" && self.symbol(id).is_none()
+                && self.script_global(id).is_none() && !self.has_eval_reference(id))
+        {
+            return unsupported(span, &format!("Atomics.{name}"));
+        }
+        Ok(())
+    }
+
     pub(super) fn check_intrinsic_member(&self, member: &StaticMemberExpression<'_>) -> Result<()> {
         let name = member.property.name.as_str();
+        self.check_atomics_member(&member.object, name, member.span)?;
         if let Expression::Identifier(owner) = unwrap(&member.object)
             && self.symbol(owner).is_none()
             && self.script_global(owner).is_none()
