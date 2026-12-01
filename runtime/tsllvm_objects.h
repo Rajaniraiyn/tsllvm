@@ -985,8 +985,11 @@ tsv tsllvm_rt_object_new(void) {
 
 tsv tsllvm_rt_namespace_new(void) {
   tsv value = object_new(TSV_NULL, TSV_HEAP_OBJECT);
-  as_object(value)->properties.module_namespace = true;
-  as_object(value)->properties.nonextensible = true;
+  tsobject *ns = as_object(value);
+  // This is slot zero. The loader appends the sorted string exports later.
+  define(ns, well_known_toStringTag(), from_str(ascii("Module")), 0);
+  ns->properties.module_namespace = true;
+  ns->properties.nonextensible = true;
   return value;
 }
 
@@ -1550,7 +1553,8 @@ static tsorderedkey *ordered_keys_limited(tsobject *obj, bool enumerable_only,
   // Virtual elements arrive in index order, followed by the array's length.
   // Stored indexes (such as sparse elements) must sort before length.
   uint32_t sort_from = *count;
-  for (uint32_t i = 0; i < p->count; i++) {
+  bool ns = p->module_namespace;
+  for (uint32_t i = ns ? 1 : 0; i < p->count; i++) {
     if (!enumerable_only || (fields[i].flags & ENUMERABLE)) {
       tsstr *key = fields[i].key;
       uint32_t index = array_index(key);
@@ -1559,7 +1563,10 @@ static tsorderedkey *ordered_keys_limited(tsobject *obj, bool enumerable_only,
       keys[(*count)++] = (tsorderedkey){key, index, i};
     }
   }
-  if (*count - sort_from > 1 && !obj->properties.module_namespace)
+  // Namespace export names are already in UTF-16 order, even if numeric.
+  if (ns && !enumerable_only)
+    keys[(*count)++] = (tsorderedkey){fields[0].key, UINT32_MAX, 0};
+  if (!ns && *count - sort_from > 1)
     qsort(keys + sort_from, *count - sort_from, sizeof *keys, key_order);
   return keys;
 }
