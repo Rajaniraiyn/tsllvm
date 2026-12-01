@@ -211,8 +211,9 @@ static tsv string_iterator_next(tsstr *string, uint32_t *index) {
 static tsv array_push(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
   (void)self;
+  receiver = to_object(receiver);
   uint64_t length;
-  if (!array_length_of(receiver, &length, NULL))
+  if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL))
     return TSV_EXCEPTION;
   if (n > MAX_SAFE_LENGTH - length) {
     PROPERTY_ERROR(ascii("Pushing "), num_to_str((double)n),
@@ -228,8 +229,9 @@ static tsv array_push(tsv self, tsv receiver, const tsv *args, uint64_t n,
 }
 
 static tsv array_remove_end(tsv receiver, bool shift) {
+  receiver = to_object(receiver);
   uint64_t length;
-  if (!array_length_of(receiver, &length, NULL))
+  if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL))
     return TSV_EXCEPTION;
   if (!length)
     return put_length(receiver, 0) ? TSV_UNDEFINED : TSV_EXCEPTION;
@@ -286,8 +288,9 @@ static bool array_resize_gap(tsv receiver, uint64_t length, uint64_t start,
 static tsv array_unshift(tsv self, tsv receiver, const tsv *args, uint64_t n,
                          tsv new_target __attribute__((unused))) {
   (void)self;
+  receiver = to_object(receiver);
   uint64_t length;
-  if (!array_length_of(receiver, &length, NULL))
+  if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL))
     return TSV_EXCEPTION;
   if (n > MAX_SAFE_LENGTH - length) {
     type_error("Invalid array length");
@@ -349,8 +352,10 @@ static bool array_splice_range(tsv receiver, const tsv *args, uint64_t n,
 static tsv array_splice(tsv self, tsv receiver, const tsv *args, uint64_t n,
                         tsv new_target __attribute__((unused))) {
   (void)self;
+  receiver = to_object(receiver);
   uint64_t length, start, removed;
-  if (!array_splice_range(receiver, args, n, &length, &start, &removed))
+  if (receiver == TSV_EXCEPTION ||
+      !array_splice_range(receiver, args, n, &length, &start, &removed))
     return TSV_EXCEPTION;
   uint64_t count = n > 2 ? n - 2 : 0;
   if (count > MAX_SAFE_LENGTH - (length - removed)) {
@@ -543,8 +548,9 @@ static tsv array_reverse(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)self;
   (void)args;
   (void)n;
+  receiver = to_object(receiver);
   uint64_t length;
-  if (!array_length_of(receiver, &length, NULL))
+  if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL))
     return TSV_EXCEPTION;
   for (uint64_t i = 0; i < length / 2; i++) {
     uint64_t j = length - i - 1;
@@ -572,8 +578,9 @@ static tsv array_reverse(tsv self, tsv receiver, const tsv *args, uint64_t n,
 static tsv array_fill(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
   (void)self;
+  receiver = to_object(receiver);
   uint64_t length, start, end;
-  if (!array_length_of(receiver, &length, NULL) ||
+  if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL) ||
       !array_position(array_argument(args, n, 1), length, &start))
     return TSV_EXCEPTION;
   end = length;
@@ -842,8 +849,7 @@ static tsv array_sort_mode(tsv receiver, tsv compare, bool copy) {
         diagnostic_value(compare));
     return TSV_EXCEPTION;
   }
-  if (copy)
-    receiver = array_copy_receiver(receiver);
+  receiver = copy ? array_copy_receiver(receiver) : to_object(receiver);
   uint64_t length;
   if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL))
     return TSV_EXCEPTION;
