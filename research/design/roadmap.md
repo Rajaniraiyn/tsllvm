@@ -128,6 +128,8 @@ Evidence: [survey §16–18](../05-survey.md#16-lessons-from-perry-scriptc-j8-an
 | W.15 | Trusted-hint tiers T1–T5 with the new lie modes, under [principle 6](../../docs/principles.md#6-typescript-is-never-slower-than-its-javascript) (on ≥ stripped; lying ≈ stripped; CI-gated) ([survey §17](../05-survey.md#17-trusting-typescript-hints-more-and-automatic-parallelism)) | Mid–Hard | |
 | W.16 | Automatic parallelism P1–P3 | Mid–Hard | |
 | W.17 | Inferred regions with a strategy per region, CTRC, SCC counting for frozen graphs, sticky-mark young collection ([survey §18](../05-survey.md#18-experimental-languages-memory-and-data-structures)) | Hard | |
+| W.18 | From [survey §20](../05-survey.md#20-abandoned-proposals-we-can-do-better): identity-free flattening plus in-place construction; macrotask regions; borrowed-parameter summaries; per-function error ABI; compiler-inserted frees; per-task temporary allocator | Mid–Hard | |
+| W.19 | From survey §20: inferred SoA; composite keys and hash-consing of frozen graphs; relative-pointer heap image; TI-style definite properties and static elements kinds | Mid | |
 
 ## Phase 1: throughput and memory (the measured gaps)
 

@@ -559,3 +559,38 @@ Checked against LLVM 23.1.3 (`opt`/`llc`), the LangRef and MLIR `.td` files at `
 - Julia's AllocOpt timing, IRCE-with-cleanup and alias-scope hierarchy
 - Zig's branch hints
 - Azul Falcon's widenable guards, later
+
+## 20. Abandoned proposals we can do better
+
+Most withdrawals came from one of three obstacles:
+- open-world identity or separate compilation
+- an always-on runtime barrier or invalidation cost
+- user-facing API burden
+
+tsllvm's closed world, compile-time analysis and no-syntax rule remove all three.
+
+Status corrections:
+- Lua's generational GC was removed in 5.3 and rewritten for 5.4.
+- Odin's `#relative` moved to `core:relative`.
+- JEP 401 value classes are a preview in JDK 28.
+- P2786 was removed from C++26 and retargeted to C++29.
+- Go arenas are on hold, and regions (#70257) are still open.
+
+| Proposal | Why it stalled | tsllvm technique |
+|---|---|---|
+| [Valhalla value classes](https://openjdk.org/jeps/401), [Typed Objects](https://github.com/tschneidereit/proposal-typed-objects), BitC | Identity under separate compilation | Identity-free fixed-shape records flattened inline into arrays and parents when the closed world proves `===`, WeakMap, Map key and Proxy never observe identity; boxed on escape |
+| Jai SOA, Odin `#soa` | Annotations; interior pointers | Inferred SoA for homogeneous record arrays read by hot field loops, with an AoS fallback version |
+| Go request-oriented collector ([ISMM keynote](https://go.dev/blog/ismmkeynote)) | An always-on write barrier cost more than it saved | Macrotask regions: allocations not published to module slots or surviving closures die at task end; barriers only on unproven stores |
+| Midori [error model](https://joeduffyblog.com/2016/02/07/the-error-model/), [P0709](https://wg21.link/p0709) | Ecosystem-wide ABI change | A per-function error ABI chosen from whole-program throw analysis: an error-register return on hot throwing paths (parsers), tables on cold paths |
+| Swift [SE-0103](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0103-make-noescape-default.md), [OxCaml](https://oxcaml.org/) local modes | Annotations across boundaries | Inferred borrowed-parameter summaries put callbacks to forEach, map, sort and executors on the stack |
+| Go [arenas](https://github.com/golang/go/issues/51317), [regions](https://github.com/golang/go/discussions/70257), [freegc](https://go.googlesource.com/proposal/+/master/design/74299-runtime-freegc.md) | API pollution, dynamic barriers | Compiler-inserted frees of dead backing stores, builder scratch and intermediates |
+| [Records & Tuples](https://github.com/tc39/proposal-record-tuple), now [Composites](https://github.com/tc39/proposal-composites) | A new primitive with O(n) `===` | Internal tuple keys for `m.get(a+","+b)`-style composite keys that never escape; hash-consing of deep-frozen literal graphs whose identity is never observed |
+| Jai/Odin [relative pointers](https://www.gingerbill.org/article/2020/05/17/relative-pointers/) | Rare use; C ABI | Base-relative 32-bit references inside the heap image |
+| Singularity exchange heap | Needed linear types | `postMessage`/`structuredClone` of an unaliased, dead-after graph becomes a move |
+| Jai context temporary allocator | A language feature | A per-task temporary bump area for JSON, sort, RegExp and formatting scratch, reset at task end |
+| SpiderMonkey TI ([removed 2020](https://hacks.mozilla.org/2020/11/warp-improved-js-performance-in-firefox-83/)) | Runtime memory and invalidation | Its definite-properties analysis and type sets as compile-time facts |
+| V8 allocation mementos (ISMM 2015) | Memento overhead, deopt churn | Choose each allocation site's final elements kind statically, with no transitions |
+| Zig async removal | LLVM coroutine bugs | Async frame elision for calls that are awaited immediately |
+| Rust placement new, unsized locals; .NET 10 stack arrays | Unwinding and ABI | Construct in place in the destination slot; guarded `alloca` for non-escaping `new Array(n)` |
+| Value types / operator overloading | Syntax | BigInt unboxed to i64 or i128 under `asIntN`/`asUintN` or a proven range |
+| [Shared Structs](https://github.com/tc39/proposal-structs), [PEP 683](https://peps.python.org/pep-0683/), P2786 | Semantics, incref branches, definitions | Inferred fixed layouts; no RC code on image objects; evacuating sparse pages that the conservative stack scan doesn't pin |
