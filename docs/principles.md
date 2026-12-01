@@ -67,3 +67,18 @@ A TypeScript program must run at least as fast as the same program with its type
   - output is identical in all three builds
   - binary size stays within the budget
 
+## 7. Decisions, not dogma
+
+Every rule in these docs is a decision with applicability conditions, not a blanket law. For each technique, state when to use it, when not to, and how it combines with the alternative. Often the answer is to use both, chosen per site, per instance or per target by proof and a cost model.
+
+- **Choose where the facts are known:**
+  - per allocation site, per call, per loop, per instance or per target
+  - never one global setting when a finer choice is provable
+- **Both at once:** the specialized path where it is proven to win, and the general path everywhere else. Examples:
+  - compile-time ISA choice with `target_clones` only on hot kernels
+  - static frees with counting only where proofs fail
+  - a trusted hint with the stripped-type path on a miss
+  - a demand-linked library that is absent when unused
+- **Combinations over verdicts:** a technique that loses alone can win as part of a hybrid. Rejections record the condition that blocked them and the trigger that would revive them ([survey §21](../research/05-survey.md#21-revisiting-rejected-decisions-as-hybrids)).
+- **Bounded by budgets and measured:** code size, compile time and clone budgets keep specialization in check, and every choice has an off switch, a forced setting and a measurement, as in principle 5.
+
