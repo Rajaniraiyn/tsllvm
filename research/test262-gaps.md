@@ -1,32 +1,35 @@
 # Test262 execution gaps
 
-The [latest full report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46612408955)
-tested compiler `1f7543bc3fa2` at `-O2` against Test262 `4e4505c343d6`.
-All 32 JSON partitions cover the same 94,703 variant IDs as the
-[preceding report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46609559843).
-Eight variants gained pass status and zero lost it. The gains cover Symbol
-and BigInt constructability and Symbol class heritage. The net gain from
-the [original run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458)
-is 6,817 passes. [Constructability fix](https://github.com/Rajaniraiyn/tsllvm/pull/498).
+The latest full report tested compiler `ffe4975e` at `-O2` against Test262
+`4e4505c343d6`. All 32 JSON partitions cover the same 94,703 variant IDs as
+the preceding report. Three variants gained pass status and zero lost it.
+The net gain from the original run is 6,820 passes.
+[Latest full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46627782227),
+[preceding full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46612408955),
+[original full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458).
 
 | Outcome | Original | Preceding | Latest |
 | --- | ---: | ---: | ---: |
-| Pass | 67,053 | 73,862 | 73,870 |
+| Pass | 67,053 | 73,870 | 73,873 |
 | Compile unsupported | 21,656 | 18,153 | 18,153 |
-| Other failure | 5,982 | 2,670 | 2,662 |
+| Other failure | 5,982 | 2,662 | 2,659 |
 | Crash | 1 | 1 | 1 |
 | Timeout | 11 | 17 | 17 |
 | **Total** | **94,703** | **94,703** | **94,703** |
 
-The full run still fails the baseline variant
-`language/identifier-resolution/assign-to-global-undefined.js:strict`.
-ECMAScript evaluates the left-hand reference first and PutValue throws for
-that unresolvable strict reference after the right-hand side creates the
-global. Node v26.13.1 completes the assignment when evaluated as a Script
-with `vm.runInThisContext`. The full snapshot predates the shared sort
-comparator and subsequent checkpoint merges. [Strict assignment probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/identifier-resolution/assign-to-global-undefined.js),
-[ECMAScript PutValue](https://tc39.es/ecma262/2026/multipage/ecmascript-data-types-and-values.html#sec-putvalue),
-[shared sort comparator](https://github.com/Rajaniraiyn/tsllvm/pull/540).
+All execution shards passed their expected-pass baseline. The three gains
+cover strict assignment to an unresolvable global and two sloppy assignment
+cases where the right-hand side changes which binding the same name would
+resolve to. The compiler captures the left-hand reference before evaluating
+the right-hand side. This snapshot includes the shared sort comparator and
+the checkpoint merges through the global assignment fix.
+[Global assignment fix](https://github.com/Rajaniraiyn/tsllvm/pull/568),
+[shared sort comparator](https://github.com/Rajaniraiyn/tsllvm/pull/540),
+[ECMAScript PutValue](https://tc39.es/ecma262/2026/multipage/ecmascript-data-types-and-values.html#sec-putvalue).
+
+The corpus job passed. The follow-up baseline publisher failed while
+installing an unused lint tool, after the execution reports were uploaded.
+[Baseline publishing log](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46627782227/job/142603425248).
 
 Each failed variant contributes once at its first reported blocker.
 Compile rows use diagnostic messages. Shared harness code can produce those
@@ -62,17 +65,22 @@ where it identifies the operation. The runner truncates runtime details to
   are tracked together. [Atomics follow-up](https://github.com/Rajaniraiyn/tsllvm/issues/515).
 - The function restriction failures distinguish missing throwing properties
   on Function.prototype from configurability and extensibility on the
-  thrower exposed by strict arguments objects.
+  thrower exposed by strict arguments objects. The later thrower fix passed
+  both integrity variants selected by wide CI. Prototype accessor work is
+  tracked separately. [Realm thrower fix](https://github.com/Rajaniraiyn/tsllvm/pull/576),
+  [prototype accessor issue](https://github.com/Rajaniraiyn/tsllvm/issues/585),
   [Strict caller probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/Function/15.3.5-1gs.js),
   [ThrowTypeError integrity probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/ThrowTypeError/frozen.js).
-- Ten cyclic module variants report that `assert` is unbound. The runner
-  adds the harness to the staged entry and symlinks dependency fixtures to the
-  suite checkout. The canonical fixture path can resolve its back edge to
-  the original unstaged entry. [Entry probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/instn-iee-bndng-cls.js),
+- Ten cyclic module variants report that `assert` is unbound. In the tested
+  snapshot, the runner added the harness to the staged entry and symlinked
+  fixtures to the suite checkout. A fixture could then resolve its back edge
+  to the original unstaged entry. A later staging fix passed the focused native
+  cycle fixture. All ten affected variants fall outside the wide CI sample.
+  [Staging fix](https://github.com/Rajaniraiyn/tsllvm/pull/598), [Entry probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/instn-iee-bndng-cls.js),
   [Fixture back edge](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/instn-iee-bndng-cls_FIXTURE.js).
 - The two runtime timeouts write 32 Array elements at exponentially growing
-  indices. Verify the dense-to-sparse transition against this access pattern
-  on a snapshot with the newer presence-bitmap implementation.
+  indices. The later occupancy-based transition passed both variants at
+  `-O0` in wide CI. [Sparse growth fix](https://github.com/Rajaniraiyn/tsllvm/pull/607),
   [Array index probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/Array/S15.4_A1.1_T10.js),
   [Presence-bitmap change](https://github.com/Rajaniraiyn/tsllvm/pull/525).
 - The pinned Node oracle coerces the computed key twice in the compound
@@ -159,13 +167,12 @@ where it identifies the operation. The runner truncates runtime details to
 | Missing Date.prototype.toTemporalInstant at call or reflection | 12 |
 | Imported module fixture cannot see assertion harness | 10 |
 | ThrowTypeError remains extensible or has configurable metadata | 8 |
-| Strict global assignment re-resolves an unbound target after its RHS (matches Node) | 1 |
 
 ## Runtime failures grouped by observed symptom
 
 | First reported blocker | Variants |
 | --- | ---: |
-| Other assertion or thrown Test262Error | 161 |
+| Other assertion or thrown Test262Error | 159 |
 | Assertion observed no exception | 84 |
 | Other uncaught value, non-callable or non-constructible target, or runtime mismatch | 38 |
 | Property access or conversion used a nullish value | 17 |
@@ -208,5 +215,5 @@ The fixtures count toward Test262 totals.
 | RegExp runtime recompilation | 62 |
 | CommonJS | 5 |
 
-The tables account for 15,897 in-scope or unassigned failures, 803 variants
+The tables account for 15,894 in-scope or unassigned failures, 803 variants
 covering features absent in the oracle, and 4,133 ownership exclusions.
