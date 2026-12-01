@@ -72,22 +72,6 @@ fn unsupported_is_reported_with_location() {
             "function f() { console.log('%o', arguments); } f();",
             "hidden arguments properties",
         ),
-        (
-            "const local = BigInt.asIntN(32, -9n); local.toLocaleString();",
-            "BigInt.prototype.toLocaleString (Intl)",
-        ),
-        (
-            "const base = BigInt.prototype; base['toLocaleString']();",
-            "BigInt.prototype.toLocaleString (Intl)",
-        ),
-        (
-            "const convert = globalThis.BigInt; convert(1).toLocaleString();",
-            "BigInt.prototype.toLocaleString (Intl)",
-        ),
-        (
-            "Object(1n).toLocaleString();",
-            "BigInt.prototype.toLocaleString (Intl)",
-        ),
         ("console.trace('message');", "console.trace"),
         ("console.log(process.argv);", "process.argv"),
         ("console.time();", "console.time"),
@@ -96,6 +80,19 @@ fn unsupported_is_reported_with_location() {
     ] {
         let errors = compile(source).unwrap_err();
         assert!(errors[0].contains(construct), "{errors:?}");
+    }
+}
+
+#[test]
+fn bigint_locale_methods_use_ordinary_lookup() {
+    for source in [
+        "const local = BigInt.asIntN(32, -9n); local.toLocaleString();",
+        "const base = BigInt.prototype; base['toLocaleString']();",
+        "const convert = globalThis.BigInt; convert(1).toLocaleString();",
+        "Object(1n).toLocaleString();",
+    ] {
+        let mlir = compile(source).unwrap();
+        assert!(mlir.contains("dyn.string \"toLocaleString\""), "{mlir}");
     }
 }
 
