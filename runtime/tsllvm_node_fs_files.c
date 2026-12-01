@@ -123,15 +123,17 @@ static tsv node_fs_close_file(int fd, bool owned, int error, const char *call) {
 
 static tsv node_fs_read_result(tsv encoding, tsv buffer, uint64_t length) {
   tsview *view = node_uint8_view(buffer);
+  tsv result = length == typed_array_length(view)
+                   ? buffer
+                   : node_buffer_view(view->buffer, view->offset, length);
   if (!truthy(encoding))
-    return length == typed_array_length(view)
-               ? buffer
-               : node_buffer_view(view->buffer, view->offset, length);
-  tsnode_encoding enc = node_buffer_encoding(encoding);
-  if (!enc)
-    return node_unknown_encoding(encoding);
-  return node_buffer_decode(length ? typed_array_address(view, 0) : NULL,
-                            length, enc);
+    return result;
+  tsv method = get_property(result, key_tostring());
+  if (method == TSV_EXCEPTION)
+    return method;
+  if (!is_function(method))
+    return type_error("buffer.toString is not a function");
+  return call_js(method, result, &encoding, 1);
 }
 
 NODE_FS_NATIVE(readFileSync) {

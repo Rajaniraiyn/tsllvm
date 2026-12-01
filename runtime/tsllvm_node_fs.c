@@ -4,9 +4,10 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #ifdef __linux__
-#include <linux/stat.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
+
+#include "tsllvm_linux_statx.h"
 #endif
 
 #define NODE_FS_NATIVE(name)                                                   \

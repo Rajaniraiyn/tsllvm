@@ -186,21 +186,21 @@ static tsv node_stat_box(const tsnode_stat *info, bool big) {
 static int node_stat_at(int dir, const char *path, int flags, bool descriptor,
                         tsnode_stat *out) {
 #ifdef SYS_statx
-  struct statx statx_info;
-  int statx_flags = descriptor ? 0x1000 /* AT_EMPTY_PATH */ : flags;
+  tsstatx record;
+  int statx_flags = descriptor ? TSLLVM_STATX_EMPTY_PATH : flags;
   if (syscall(SYS_statx, dir, path, statx_flags,
-              STATX_BASIC_STATS | STATX_BTIME, &statx_info) == 0) {
-    const struct statx *s = &statx_info;
+              TSLLVM_STATX_BASIC_STATS | TSLLVM_STATX_BTIME, &record) == 0) {
+    const tsstatx *s = &record;
+    bool have_birth = s->mask & TSLLVM_STATX_BTIME;
     *out = (tsnode_stat){
-        .fields = {makedev(s->stx_dev_major, s->stx_dev_minor), s->stx_mode,
-                   s->stx_nlink, s->stx_uid, s->stx_gid,
-                   makedev(s->stx_rdev_major, s->stx_rdev_minor),
-                   s->stx_blksize, s->stx_ino, s->stx_size, s->stx_blocks},
-        .time = {{s->stx_atime.tv_sec, s->stx_atime.tv_nsec},
-                 {s->stx_mtime.tv_sec, s->stx_mtime.tv_nsec},
-                 {s->stx_ctime.tv_sec, s->stx_ctime.tv_nsec},
-                 {(s->stx_mask & STATX_BTIME) ? s->stx_btime.tv_sec : 0,
-                  (s->stx_mask & STATX_BTIME) ? s->stx_btime.tv_nsec : 0}},
+        .fields = {makedev(s->dev_major, s->dev_minor), s->mode, s->link_count,
+                   s->uid, s->gid, makedev(s->rdev_major, s->rdev_minor),
+                   s->block_size, s->inode, s->size, s->blocks},
+        .time = {{s->access.seconds, s->access.nanoseconds},
+                 {s->modify.seconds, s->modify.nanoseconds},
+                 {s->change.seconds, s->change.nanoseconds},
+                 {have_birth ? s->birth.seconds : 0,
+                  have_birth ? s->birth.nanoseconds : 0}},
     };
     return 0;
   }

@@ -12,7 +12,8 @@ struct tsworker_request {
   tsworker_request *waiting;
   tsworker_request *pending_next, **pending_link;
   void (*deliver)(tsjob *);
-  tsv retained;
+  const tsv *retained;
+  size_t retained_count;
   void (*execute)(tsworker_request *);
 };
 
@@ -101,15 +102,16 @@ static void deliver_worker(tsjob *completion) {
 
   // A delivery may submit the same request for another syscall or free it.
   // Root this value locally until delivery has finished.
-  tsv retained = request->retained;
   tsheap_roots roots;
-  tsllvm_rt_heap_push_roots(&roots, &retained, 1, HEAP_ROOT_BOXED);
+  tsllvm_rt_heap_push_roots(&roots, request->retained, request->retained_count,
+                            HEAP_ROOT_BOXED);
   completion->run = request->deliver;
   completion->run(completion);
   tsllvm_rt_heap_pop_roots(&roots);
 }
 
-static int host_submit(tsworker_request *request, tsv retained) {
+static int host_submit(tsworker_request *request, const tsv *retained,
+                       size_t retained_count) {
   int error = host_start_workers();
   if (error)
     return error;
@@ -117,6 +119,7 @@ static int host_submit(tsworker_request *request, tsv retained) {
   request->completion.next = NULL;
   request->waiting = NULL;
   request->retained = retained;
+  request->retained_count = retained_count;
   request->deliver = request->completion.run;
   request->completion.run = deliver_worker;
   request->pending_next = host_pending_workers;
