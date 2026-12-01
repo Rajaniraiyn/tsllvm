@@ -424,7 +424,10 @@ jitless Node sample uses the paired JavaScript input because the TypeScript
 stripper requires WebAssembly. Homogeneous
 ambient enums can provide Number or String predictions. Runtime enum
 declarations require TypeScript transformation and produce a compile error
-under the Node type-stripping contract.
+under the Node type-stripping contract. The corpus report compares selected
+TypeScript workloads with hints off, AST-only and checker-assisted hints.
+Each variant is compared against Node, and its report records single-sample
+compile and run times and executable size.
 
 ## C library builds
 
