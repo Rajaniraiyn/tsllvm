@@ -64,6 +64,11 @@ static tsv indexed_get(tsv receiver, uint64_t index, bool skip_missing) {
   }
   if (is_str(receiver) && index < as_str(receiver)->len)
     return from_str(str_copy_units(as_str(receiver)->units + index, 1));
+  if (is_plain_object(receiver) && is_typed_array(as_object(receiver))) {
+    // A missing integer-indexed element cannot come from the prototype.
+    tsv value = typed_array_get((tsview *)as_object(receiver), index);
+    return skip_missing && value == TSV_UNDEFINED ? TSV_HOLE : value;
+  }
   tsstr *key = num_to_str((double)index);
   tsv base = is_object(receiver) ? receiver : primitive_prototype(receiver);
   return get_property_impl(base, key, receiver, NULL, skip_missing, NULL);
