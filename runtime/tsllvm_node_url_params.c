@@ -30,19 +30,7 @@ typedef struct {
 
 static tsstr *query_usv(tsv value) {
   tsstr *str = value == TSV_EXCEPTION ? NULL : to_string(value);
-  if (!str)
-    return NULL;
-  for (uint32_t i = 0; i < str->len; ++i) {
-    if (!is_lone_surrogate(str->units, str->len, i))
-      continue;
-    tsstr *result = str_alloc(str->len);
-    memcpy(result->units, str->units, i * sizeof(uint16_t));
-    for (; i < str->len; ++i)
-      result->units[i] =
-          is_lone_surrogate(str->units, str->len, i) ? 0xFFFD : str->units[i];
-    return result;
-  }
-  return str;
+  return str ? string_repair_surrogates(str) : NULL;
 }
 
 static void query_push(tsquery_params *params, tsquery_pair pair) {
