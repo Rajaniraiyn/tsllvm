@@ -8,4 +8,4 @@ for (let i = 0; i < 2048; ++i) {
   const scratch = new ArrayBuffer(8192);
   total += scratch.byteLength;
 }
-console.log(total, keep[0], keep[keep.length - 1]);
+setImmediate(() => console.log(total, keep[0], keep[keep.length - 1]));

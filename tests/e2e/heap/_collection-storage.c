@@ -18,7 +18,7 @@ int main(void) {
   tsllvm_rt_heap_push_roots(&roots, &map, 1, HEAP_ROOT_BOXED);
   assert(!tsllvm_rt_heap_poll_due());
 
-  for (size_t i = 0; i < 40000; ++i)
+  for (size_t i = 0; i < 160000; ++i)
     collection_put(table, from_d(i), from_d(i + 1));
   assert(tsllvm_rt_heap_poll_due());
   size_t retained = table->capacity * sizeof *table->buckets +
@@ -28,7 +28,7 @@ int main(void) {
   assert(heap_allocation_debt == debt);
   heap_collect_at_host_boundary();
   assert(heap_last_live_bytes >= retained);
-  assert(heap_collection_interval == heap_last_live_bytes);
+  assert(heap_collection_interval == 2 * heap_last_live_bytes);
   assert(collection_find(table, from_d(0))->value == from_d(7));
   puts("table allocations trigger collection and live storage sets its budget");
 
