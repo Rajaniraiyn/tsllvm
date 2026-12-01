@@ -357,6 +357,7 @@ impl FnGen<'_, '_, '_> {
             return Ok(value);
         }
         let callee = self.expr(&new.callee)?;
+        self.record_text_decoder_label(&callee, new);
         if iterators::has_spread(&new.arguments) {
             let list = self.spread_arguments(&new.arguments)?;
             if let Some(value) = self.call_dynamic_spread(

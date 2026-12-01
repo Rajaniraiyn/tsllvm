@@ -81,6 +81,7 @@ mod static_eval;
 mod switch;
 mod tagged_templates;
 mod test262;
+mod text;
 mod throw_sites;
 mod type_hints;
 

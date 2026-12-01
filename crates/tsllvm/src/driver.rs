@@ -470,7 +470,8 @@ pub fn build_timed(
         } else {
             Default::default()
         };
-        let host_runtime = opts.sysroot.is_none()
+        let host_runtime = runtime_object.is_none()
+            && opts.sysroot.is_none()
             && opts.target.as_deref().unwrap_or(RUNTIME_TARGET) == RUNTIME_TARGET;
         let providers = tsllvm_backend::RuntimeBitcode {
             core: &runtime,

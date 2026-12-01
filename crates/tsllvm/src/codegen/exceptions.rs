@@ -50,6 +50,7 @@ pub(super) enum Fact {
     BigInt,
     BoxedBigInt,
     RealmGlobal,
+    TextDecoderConstructor,
     Array,
     Object(usize),
     ArgumentsObject,
@@ -89,7 +90,8 @@ pub(super) struct ErrorFlow {
     stack_reads: Vec<(Flow, usize, Span)>,
     array_prototypes: HashMap<Flow, Vec<Flow>>,
     pub(super) bigint_edges: HashMap<Flow, Vec<(Flow, Fact)>>,
-    bigint_members: HashMap<Flow, Vec<(Vec<u8>, Flow)>>,
+    builtin_members: HashMap<Flow, Vec<(Vec<u8>, Flow)>>,
+    text_decoder_labels: Vec<(Flow, usize, Span)>,
     hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
 }
@@ -116,7 +118,8 @@ impl ErrorFlow {
             stack_reads: Vec::new(),
             array_prototypes: HashMap::new(),
             bigint_edges: HashMap::new(),
-            bigint_members: HashMap::new(),
+            builtin_members: HashMap::new(),
+            text_decoder_labels: Vec::new(),
             hidden_formats: Vec::new(),
             next_object: 0,
         }
@@ -200,9 +203,15 @@ impl ErrorFlow {
         if let Some(name) = name {
             if matches!(
                 name,
-                b"prototype" | b"constructor" | b"asIntN" | b"asUintN" | b"valueOf" | b"BigInt"
+                b"prototype"
+                    | b"constructor"
+                    | b"asIntN"
+                    | b"asUintN"
+                    | b"valueOf"
+                    | b"BigInt"
+                    | b"TextDecoder"
             ) {
-                self.bigint_members
+                self.builtin_members
                     .entry(receiver.clone())
                     .or_default()
                     .push((name.into(), value.clone()));
@@ -233,6 +242,11 @@ impl ErrorFlow {
 
     pub(super) fn seed_builtin_exception(&mut self, owner: usize, handler: Option<String>) {
         self.seed(Flow::Exception(owner, handler), Fact::Error);
+    }
+
+    pub(super) fn text_decoder_label(&mut self, callee: Flow, span: Span) {
+        self.text_decoder_labels
+            .push((callee, self.module, self.dynamic_site.unwrap_or(span)));
     }
 
     fn wire_call(&mut self, target: usize, call: &CallFlow) {
@@ -327,11 +341,12 @@ impl ErrorFlow {
             {
                 self.pending.extend(outputs.iter().cloned());
             }
-            if let Some(members) = self.bigint_members.get(&value).cloned() {
+            if let Some(members) = self.builtin_members.get(&value).cloned() {
                 for (name, result) in members {
                     let output = match (fact, name.as_slice()) {
                         (Fact::BigIntConstructor, b"prototype") => Fact::BigIntPrototype,
                         (Fact::RealmGlobal, b"BigInt") => Fact::BigIntConstructor,
+                        (Fact::RealmGlobal, b"TextDecoder") => Fact::TextDecoderConstructor,
                         (
                             Fact::BigInt | Fact::BoxedBigInt | Fact::BigIntPrototype,
                             b"constructor",
@@ -397,6 +412,19 @@ impl ErrorFlow {
                         _ => self.seed(call.exception, Fact::Error),
                     }
                 }
+            }
+        }
+        for (callee, module, span) in self.text_decoder_labels {
+            if self
+                .facts
+                .get(&callee)
+                .is_some_and(|facts| facts.contains(&Fact::TextDecoderConstructor))
+            {
+                return flow_error(
+                    module,
+                    span,
+                    "TextDecoder labels other than a known UTF-8 label",
+                );
             }
         }
         for (receiver, module, span) in self.stack_reads {

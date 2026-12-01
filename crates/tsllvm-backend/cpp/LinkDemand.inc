@@ -66,7 +66,6 @@ struct InitialLinkDemand {
   RealmBindings bindings = keepAllRealmBindings();
   bool normalization = true;
   bool dateLocale = false;
-  bool webText = true;
 };
 
 static bool intrinsicNeedsNativeDispatch(uint64_t id) {
@@ -95,9 +94,7 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   if (pruneFeatures)
     demand.features = 0;
   RealmBindings bindings{};
-  // The native runtime object cannot prune its realm initialization, but
-  // it can omit the text provider when the global cannot be observed.
-  bool gatherBindings = pruneRuntime || scanNormalization;
+  bool gatherBindings = pruneRuntime;
   RealmBindings lazyBindings{};
   bool gatherLazyBindings = pruneRuntime;
   bool createsRealms = false;
@@ -143,7 +140,6 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
     });
   }
 
-  demand.webText = !scanNormalization || bindings[TSLLVM_REALM_TextEncoder];
   if (pruneRuntime) {
     demand.bindings = bindings;
 #define REALM_BINDING(name)

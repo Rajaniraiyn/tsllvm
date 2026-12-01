@@ -221,6 +221,7 @@ impl FnGen<'_, '_, '_> {
         ));
         let fact = match name {
             "BigInt" => Fact::BigIntConstructor,
+            "TextDecoder" => Fact::TextDecoderConstructor,
             "globalThis" | "global" => Fact::RealmGlobal,
             name if error_global(name) => Fact::ErrorConstructor,
             _ => return value,

@@ -1,11 +1,11 @@
 // Decode UTF-8 with replacement of each maximal malformed prefix.
-static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
-  tsstr *result = str_alloc((uint32_t)length);
+static uint32_t decode_utf8_units(const uint8_t *bytes, size_t length,
+                                  uint16_t *units, bool fatal_input) {
   uint32_t written = 0;
   for (size_t i = 0; i < length;) {
     uint8_t lead = bytes[i++];
     if (lead < 0x80) {
-      result->units[written++] = lead;
+      units[written++] = lead;
       continue;
     }
     unsigned remaining;
@@ -29,7 +29,9 @@ static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
       if (lead == 0xF4)
         max = 0x8F;
     } else {
-      result->units[written++] = 0xFFFD;
+      if (fatal_input)
+        return 0;
+      units[written++] = 0xFFFD;
       continue;
     }
     // A malformed sequence consumes only its valid prefix.
@@ -40,15 +42,22 @@ static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
       --remaining;
     }
     if (remaining) {
-      result->units[written++] = 0xFFFD;
+      if (fatal_input)
+        return 0;
+      units[written++] = 0xFFFD;
     } else if (codepoint < 0x10000) {
-      result->units[written++] = (uint16_t)codepoint;
+      units[written++] = (uint16_t)codepoint;
     } else {
       codepoint -= 0x10000;
-      result->units[written++] = (uint16_t)(0xD800 + (codepoint >> 10));
-      result->units[written++] = (uint16_t)(0xDC00 + (codepoint & 0x3FF));
+      units[written++] = (uint16_t)(0xD800 + (codepoint >> 10));
+      units[written++] = (uint16_t)(0xDC00 + (codepoint & 0x3FF));
     }
   }
-  result->len = written;
+  return written;
+}
+
+static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
+  tsstr *result = str_alloc((uint32_t)length);
+  result->len = decode_utf8_units(bytes, length, result->units, false);
   return result;
 }
