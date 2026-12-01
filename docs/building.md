@@ -452,11 +452,19 @@ byte for byte. The C references use native storage and arithmetic specific
 to each workload. Their timings show the cost of the same computation when
 these representations and effects are known ahead of time.
 The compatibility job runs `mise run size:check` after the benchmark smoke
-and corpus. Its summary tracks unstripped executable bytes with limits for
+and corpus. Its summary tracks default-linked executable bytes with limits for
 hello world, dynamic and wrapped console output, a private field loop, both
 smoke benchmarks in each encoding, and the Euclid corpus program. These
 limits are fixed budgets, so passing
 measurements do not automatically lower them.
+
+Default executable and shared library links discard DWARF from native inputs.
+Use `-g` or `-C debuginfo=1` to preserve debug information.
+At `-Oz`, the LLVM pipeline runs MergeFunctions and enables the machine
+outliner on supporting targets. Targets that normally leave outlining off
+use LLVM's conservative cold-code policy. To measure the passes independently, pass
+`-Xllvm -tsllvm-merge-functions=false` or
+`-Xllvm -enable-machine-outliner=never`.
 The benchmark workflow runs on a weekly schedule and on manual dispatch.
 Manual runs can select a benchmark glob and supply a baseline MLIR pipeline.
 The runner alternates baseline and default executables on the same runner in

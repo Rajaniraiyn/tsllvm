@@ -95,6 +95,8 @@ llvm::cl::opt<bool> loopVectorize("tsllvm-loop-vectorize", llvm::cl::init(true),
                                   llvm::cl::Hidden);
 llvm::cl::opt<bool> loopInterleave("tsllvm-loop-interleave",
                                    llvm::cl::init(true), llvm::cl::Hidden);
+llvm::cl::opt<bool> mergeFunctions("tsllvm-merge-functions",
+                                   llvm::cl::init(true), llvm::cl::Hidden);
 
 #include "DebugInfo.inc"
 #include "IntrinsicABI.inc"
@@ -337,6 +339,7 @@ void optimize(llvm::Module &mod, llvm::TargetMachine &tm,
   tuning.LoopVectorization =
       optimizeForSpeedOrSize && opts.optLevel != 5 && loopVectorize;
   tuning.LoopInterleaving = optimizeForSpeedOrSize && loopInterleave;
+  tuning.MergeFunctions |= opts.optLevel == 5 && mergeFunctions;
   llvm::PassBuilder pb(&tm, tuning, std::nullopt, &pic);
   instruments.registerCallbacks(pic, &mam);
   pb.registerModuleAnalyses(mam);
@@ -723,6 +726,24 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     if (!msg.empty())
       return fail(error, msg);
   }
+  // Unrestricted outlining can increase both link size and hot-path latency.
+  // On targets that leave it off, restrict -Oz outlining to known cold code.
+  llvm::cl::Option *sizeOutliner = nullptr;
+  if (opts.optLevel == 5 && (opts.assembly || opts.object) &&
+      tm->Options.EnableMachineOutliner &&
+      !tm->Options.SupportsDefaultOutlining) {
+    auto *flag =
+        llvm::cl::getRegisteredOptions().lookup("enable-machine-outliner");
+    if (flag && flag->getNumOccurrences() == 0) {
+      if (flag->addOccurrence(0, "enable-machine-outliner", "conservative-pgo"))
+        return fail(error, "cannot enable the LLVM machine outliner");
+      sizeOutliner = flag;
+    }
+  }
+  auto restoreOutliner = llvm::make_scope_exit([&] {
+    if (sizeOutliner)
+      sizeOutliner->reset();
+  });
   if (opts.assembly) {
     stage(opts, "emit assembly");
     // Native codegen mutates the module. Emit each format from the same IR.
