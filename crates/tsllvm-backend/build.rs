@@ -186,6 +186,59 @@ fn main() {
     } else {
         None
     };
+    let simdutf = manifest.join("../../third_party/simdutf");
+    let simdutf_sources = out.join("simdutf-sources");
+    let amalgamation = out.join("simdutf");
+    let amalgamate = simdutf.join("singleheader/amalgamate.py");
+    assert!(
+        amalgamate.is_file(),
+        "missing simdutf sources: run git submodule update --init --recursive"
+    );
+    if simdutf_sources.exists() {
+        std::fs::remove_dir_all(&simdutf_sources).unwrap();
+    }
+    std::fs::create_dir(&simdutf_sources).unwrap();
+    run(Command::new("cp")
+        .arg("-R")
+        .arg(simdutf.join("src"))
+        .arg(simdutf.join("include"))
+        .arg(&simdutf_sources));
+    let simdutf_patch =
+        manifest.join("../../third_party/patches/simdutf/0001-static-utf-dispatch.patch");
+    run(Command::new("git")
+        .current_dir(manifest.join("../.."))
+        .args(["apply", "--unsafe-paths", "--directory"])
+        .arg(&simdutf_sources)
+        .arg(&simdutf_patch));
+    run(Command::new("python3")
+        .arg(amalgamate)
+        .arg("--source-dir")
+        .arg(simdutf_sources.join("src"))
+        .arg("--include-dir")
+        .arg(simdutf_sources.join("include"))
+        .args([
+            "--with-utf8",
+            "--with-utf16",
+            "--no-zip",
+            "--no-readme",
+            "--output-dir",
+        ])
+        .arg(&amalgamation));
+    let mut codec = Command::new(&clang);
+    codec
+        .args(runtime_clang::FLAGS)
+        .args(runtime_clang::SIMDUTF_FLAGS)
+        .arg("-I")
+        .arg(&amalgamation)
+        .args(["-emit-llvm", "-c"])
+        .arg(runtime.join("tsllvm_simdutf.cpp"))
+        .arg("-o")
+        .arg(out.join("tsllvm_simdutf.bc"));
+    if let Some(sdk) = &sdk {
+        codec.arg("-isysroot").arg(sdk);
+    }
+    run(&mut codec);
+
     for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
         let compile_runtime = || {
             let mut command = Command::new(&clang);
@@ -259,6 +312,10 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");
     println!("cargo:rerun-if-changed=../../third_party/ryu/ryu");
+    println!("cargo:rerun-if-changed=../../third_party/simdutf/include");
+    println!("cargo:rerun-if-changed=../../third_party/simdutf/src");
+    println!("cargo:rerun-if-changed=../../third_party/simdutf/singleheader/amalgamate.py");
+    println!("cargo:rerun-if-changed={}", simdutf_patch.display());
     for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG", "SDKROOT"] {
         println!("cargo:rerun-if-env-changed={v}");
     }

@@ -218,6 +218,7 @@ NODE_URL_PARAM_METHOD(toString, 0)
 #ifdef OPTIONAL_REALM_VALUE
 OPTIONAL_REALM_VALUE(URLSearchParams, RT_LINKED(TSLLVM_LINK_NODE_URL) ? node_url_params_constructor() : 0)
 OPTIONAL_REALM_VALUE(Performance, RT_LINKED(TSLLVM_LINK_NODE_PERFORMANCE) ? node_performance_constructor() : 0)
+OPTIONAL_REALM_VALUE(TextEncoder, RT_LINKED(TSLLVM_LINK_WEB_TEXT) ? text_encoder_constructor() : 0)
 #endif
 
 #ifdef REALM_ACCESSOR

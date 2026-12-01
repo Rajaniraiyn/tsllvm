@@ -1812,13 +1812,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
             }
             Expression::LogicalExpression(l) => {
-                if let Some(condition) = static_conditions::boolean_literal(&l.left) {
-                    let evaluate_right = match l.operator {
-                        LogicalOperator::And => condition,
-                        LogicalOperator::Or => !condition,
-                        LogicalOperator::Coalesce => false,
-                    };
-                    return self.expr(if evaluate_right { &l.right } else { &l.left });
+                if let Some(selected) = static_conditions::literal_short_circuit(l) {
+                    return self.expr(selected);
                 }
                 let lhs = self.expr(&l.left)?;
                 self.short_circuit(l.operator, &lhs, |g| g.expr(&l.right))

@@ -21,6 +21,7 @@ try {
   await copyFile('target/release/tsllvm', binary);
   await copyFile('LICENSE', join(staging, 'LICENSE'));
   await copyFile('third_party/ryu/LICENSE-Boost', join(staging, 'LICENSE-Ryu'));
+  await copyFile('third_party/simdutf/LICENSE-MIT', join(staging, 'LICENSE-simdutf'));
   const withIntl = system === 'linux' && architecture === 'x86_64';
   if (withIntl) {
     const provider = process.env.TSLLVM_INTL_PROVIDER ?? 'target/release/intl-provider';

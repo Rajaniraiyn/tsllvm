@@ -73,16 +73,30 @@ or commit inside the submodule, check it out, then stage the submodule path and
 update the table in the same change.
 
 Ryu uses its upstream small-table configuration and builds with the C runtime
-as LLVM bitcode. Release packages include the license. The compiler embeds the
-sources needed to build foreign runtime bitcode from an installed release.
+as LLVM bitcode. The compiler embeds the sources needed to build foreign
+runtime bitcode from an installed release.
+
+The compiler build uses Python 3 to run simdutf's upstream amalgamation
+script with UTF-8 and UTF-16 enabled. Clang compiles one implementation
+to host LLVM bitcode without a C++ runtime dependency. The provider uses
+NEON on AArch64 and the portable implementation for the generic x86-64
+target. When realm reachability retains TextEncoder, the backend links the
+provider with the runtime and program before LLVM optimization. A build
+that selected the precompiled runtime uses runtime bitcode in this case.
+Foreign runtime builds use the C UTF-8 writer so installed compilers can
+continue to use C-only target sysroots. Release packages include both
+dependency licenses.
 
 Keep dependency changes in numbered `third_party/patches/<name>/` files created
 with `git format-patch` from the submodule commit that changes upstream. To
 refresh a patch, rebase those commits onto the new pin and regenerate the
 series. Drop a patch when its change lands upstream or becomes unnecessary.
-The build step for a patched dependency should apply the series in order to a
-build-directory copy, leaving the checkout at the upstream pin. Ryu uses
-upstream as-is.
+The simdutf build applies its patch to a fresh build-directory copy before
+amalgamation. The patch keeps the implementation type concrete through
+single-target selection so LLVM can discard the rest of the provider.
+When adding or dropping a patch, update the patch list in
+`crates/tsllvm-backend/build.rs` and the third-party table. The dependency
+checkouts stay at their recorded pins.
 
 ## ICU oracle data
 

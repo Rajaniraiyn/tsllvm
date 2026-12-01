@@ -468,7 +468,14 @@ pub fn build_timed(
             )
             .map_err(|e| BuildError::failed("TSL2002", "runtime bitcode", e))?
         } else {
-            std::borrow::Cow::Borrowed(&[][..])
+            Default::default()
+        };
+        let simdutf = if opts.sysroot.is_none()
+            && opts.target.as_deref().unwrap_or(RUNTIME_TARGET) == RUNTIME_TARGET
+        {
+            tsllvm_backend::SIMDUTF_BITCODE
+        } else {
+            &[]
         };
         let mut codegen = opts.codegen.clone();
         codegen.target = Some(opts.target.as_deref().unwrap_or(RUNTIME_TARGET).into());
@@ -485,7 +492,7 @@ pub fn build_timed(
         requirements = Some(
             tsllvm_backend::compile_timed(
                 &mlir,
-                &runtime,
+                (&runtime, simdutf),
                 &codegen,
                 Outputs {
                     lowered_mlir: lowered_mlir.as_deref(),
@@ -532,6 +539,7 @@ pub fn build_timed(
         };
         timed(timings.map(|t| &mut t.system_link), || {
             let runtime = runtime_object
+                .filter(|_| requirements.precompiled_runtime)
                 .map(|bytes| {
                     let path = scratch.path().join("runtime.o");
                     std::fs::write(&path, bytes).map(|()| path)

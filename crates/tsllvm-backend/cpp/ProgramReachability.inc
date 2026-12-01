@@ -193,6 +193,8 @@ static unsigned realmFamily(int binding) {
   case TSLLVM_REALM_performance:
   case TSLLVM_REALM_Performance:
     return TSLLVM_LINK_NODE_PERFORMANCE;
+  case TSLLVM_REALM_TextEncoder:
+    return TSLLVM_LINK_WEB_TEXT | TSLLVM_LINK_BINARY;
 #define REALM_BINDING(name)
 #define REALM_FAMILY(name, family)                                             \
   case TSLLVM_REALM_##name:                                                    \

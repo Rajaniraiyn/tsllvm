@@ -112,6 +112,34 @@ pub(crate) fn observes_realm(
             }
         }
 
+        fn visit_if_statement(&mut self, statement: &IfStatement<'a>) {
+            match static_conditions::boolean_literal(&statement.test) {
+                Some(true) => self.visit_statement(&statement.consequent),
+                Some(false) => {
+                    if let Some(alternate) = &statement.alternate {
+                        self.visit_statement(alternate);
+                    }
+                }
+                None => walk::walk_if_statement(self, statement),
+            }
+        }
+
+        fn visit_conditional_expression(&mut self, expression: &ConditionalExpression<'a>) {
+            match static_conditions::boolean_literal(&expression.test) {
+                Some(true) => self.visit_expression(&expression.consequent),
+                Some(false) => self.visit_expression(&expression.alternate),
+                None => walk::walk_conditional_expression(self, expression),
+            }
+        }
+
+        fn visit_logical_expression(&mut self, expression: &LogicalExpression<'a>) {
+            if let Some(selected) = static_conditions::literal_short_circuit(expression) {
+                self.visit_expression(selected);
+            } else {
+                walk::walk_logical_expression(self, expression);
+            }
+        }
+
         fn visit_this_expression(&mut self, _: &ThisExpression) {
             self.observes |= self.script || self.ordinary_depth != 0;
         }

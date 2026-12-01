@@ -41,6 +41,7 @@ enum TsllvmCompileFlags {
 };
 
 enum TsllvmLinkRequirements {
+  TsllvmLinkPrecompiledRuntime = 1U << 30,
   TsllvmLinkRegExpCompiler = 1U << 31,
 };
 
@@ -61,6 +62,7 @@ extern "C" {
 
 int tsllvm_compile(const char *mlirText, size_t mlirLen,
                    const char *runtimeBitcode, size_t runtimeLen,
+                   const char *simdutfBitcode, size_t simdutfLen,
                    const TsllvmCompileOptionsV1 *options,
                    TsllvmPhaseTimings *timings, uint32_t *requirements,
                    char **error);
