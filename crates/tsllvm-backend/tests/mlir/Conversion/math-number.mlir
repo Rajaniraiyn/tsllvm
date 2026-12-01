@@ -40,4 +40,4 @@
 // ABI-DAG: llvm.call @tsllvm_rt_builtin_console
 // ABI-DAG: llvm.call_intrinsic "llvm.fabs"
 // ABI-DAG: llvm.call @tsllvm_rt_math_pow
-// ABI-DAG: llvm.call @tsllvm_rt_math_max
+// ABI-DAG: llvm.call_intrinsic "llvm.maximum"

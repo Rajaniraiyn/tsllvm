@@ -74,8 +74,8 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicCallOp>) {
       ValueRange args = adaptor.getArgs();
       IntrinsicTarget target = intrinsicTarget(op.getId());
-      if (!target.scalar.empty() && args.size() == 1) {
-        lowerMathUnary(op, args.front(), target.scalar, rt, rw);
+      if (!rt.forceIntrinsicMiss && !target.scalar.empty()) {
+        lowerMath(op, args, target.scalar, rt, rw);
         return success();
       }
       Value data = rt.stackArgs(rw, op, args);

@@ -99,13 +99,60 @@ Value fromNativeSlotBits(OpBuilder &builder, Location loc, Value bits,
   return LLVM::TruncOp::create(builder, loc, type, bits);
 }
 
+// ToInt32 and ToUint32 produce the same word. The consumer chooses whether to
+// interpret it as signed. Outside the native range the runtime extracts the
+// low word directly from the binary64 significand.
+static Value lowerNumberToInt32(ConversionPatternRewriter &rw, Location loc,
+                                Value number, Block *before, Runtime &rt) {
+  if (rt.forceIntrinsicMiss)
+    return rt.call(rw, loc, "tsllvm_rt_number_to_int32", rt.i32(), {number});
+
+  Block *entry = rw.getInsertionBlock();
+  Block *fast = rw.createBlock(before);
+  Block *slow = rw.createBlock(before);
+  Block *join = rw.createBlock(before);
+  BlockArgument result = join->addArgument(rt.i32(), loc);
+
+  rw.setInsertionPointToEnd(entry);
+  Value bits = LLVM::BitcastOp::create(rw, loc, rt.i64(), number);
+  Value magnitude =
+      LLVM::AndOp::create(rw, loc, bits, rt.constI64(rw, loc, INT64_MAX));
+  Value limit = rt.constI64(rw, loc, UINT64_C(0x43e0000000000000));
+  Value fits =
+      LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::ult, magnitude, limit);
+  auto branch = LLVM::CondBrOp::create(rw, loc, fits, fast, ValueRange{}, slow,
+                                       ValueRange{});
+  branch.setBranchWeightsAttr(rw.getDenseI32ArrayAttr({2000, 1}));
+
+  rw.setInsertionPointToEnd(fast);
+  Value wide = LLVM::CallIntrinsicOp::create(
+                   rw, loc, rt.i64(), rw.getStringAttr("llvm.fptosi.sat"),
+                   ValueRange{number})
+                   .getResult(0);
+  Value low = LLVM::TruncOp::create(rw, loc, rt.i32(), wide);
+  LLVM::BrOp::create(rw, loc, ValueRange{low}, join);
+
+  rw.setInsertionPointToEnd(slow);
+  Value converted =
+      rt.call(rw, loc, "tsllvm_rt_number_to_int32", rt.i32(), {number});
+  LLVM::BrOp::create(rw, loc, ValueRange{converted}, join);
+
+  rw.setInsertionPointToEnd(join);
+  return result;
+}
+
 struct NumberToInt32Lowering : RtPattern<dyn::NumberToInt32Op> {
   using RtPattern::RtPattern;
 
   LogicalResult matchAndRewrite(dyn::NumberToInt32Op op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_number_to_int32",
-                             rt.i32(), {adaptor.getNumber()}));
+    Block *entry = op->getBlock();
+    Block *exit = rw.splitBlock(entry, op->getIterator());
+    rw.setInsertionPointToEnd(entry);
+    Value word =
+        lowerNumberToInt32(rw, op.getLoc(), adaptor.getNumber(), exit, rt);
+    LLVM::BrOp::create(rw, op.getLoc(), ValueRange{}, exit);
+    rw.replaceOp(op, word);
     return success();
   }
 };

@@ -145,6 +145,10 @@ native implementations. Compiler intrinsics carry the semantic knowledge
 needed to fold constants, specialize for known values and eliminate dead code.
 C runtime implementations compile to bitcode with Clang 23 and can inline
 into the caller. The host layer owns I/O and other platform interactions.
+The original Math min, max, round, sign, fround, imul and clz32 methods
+can lower directly to native scalar operations after ordered Number
+coercion. Calls through a replaced Math property retain the ordinary
+lookup and call path.
 The shared binary64 formatter uses the vendored Ryu small table for shortest
 round-trip digits and applies JavaScript notation rules for console folding,
 runtime string conversion, JSON serialization and shortest exponential output.
