@@ -139,25 +139,7 @@ static bool typed_array_iterator_length(tsv value, uint64_t *length) {
   return true;
 }
 
-static uint64_t binary_load(const uint8_t *address, unsigned size,
-                            bool little) {
-  uint64_t bits = 0;
-  for (unsigned i = 0; i < size; i++)
-    bits |= (uint64_t)address[little ? i : size - 1 - i] << (8 * i);
-  return bits;
-}
-
-static void binary_store(uint8_t *address, unsigned size, bool little,
-                         uint64_t bits) {
-  for (unsigned i = 0; i < size; i++)
-    address[little ? i : size - 1 - i] = (uint8_t)(bits >> (8 * i));
-}
-
-#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-#define NATIVE_LITTLE_ENDIAN true
-#else
-#define NATIVE_LITTLE_ENDIAN false
-#endif
+#include "tsllvm_binary_storage.inc"
 
 static double read_half(uint16_t bits) {
   unsigned exponent = (bits >> 10) & 31, fraction = bits & 1023;
@@ -254,13 +236,27 @@ static tsv binary_decode(tselement_type type, uint64_t bits) {
   }
 }
 
+// LLVM lowers these two operations natively on SSE4.1 and AArch64. Other
+// targets retain the portable tie check and need no roundeven libc symbol.
+#if defined(__clang__) && (defined(__SSE4_1__) || defined(__aarch64__))
+extern uint8_t binary_saturate_u8(double) __asm__("llvm.fptoui.sat.i8.f64");
+#endif
+
+static uint8_t binary_clamp_u8(double number) {
+#if defined(__clang__) && (defined(__SSE4_1__) || defined(__aarch64__))
+  return binary_saturate_u8(__builtin_elementwise_roundeven(number));
+#else
+  return binary_round_even(fmin(fmax(number, 0), 255));
+#endif
+}
+
 static uint64_t binary_encode(tselement_type type, tsv value) {
   if (binary_bigint_type(type))
     return binary_encode_bigint(value);
   double number = to_d(value);
   switch (type) {
   case BIN_UINT8_CLAMPED:
-    return binary_round_even(fmin(fmax(number, 0), 255));
+    return binary_clamp_u8(number);
   case BIN_FLOAT16:
     return write_half(number);
   case BIN_FLOAT32: {
@@ -289,31 +285,10 @@ static uint8_t *typed_array_address(tsview *view, uint64_t index) {
   return typed_array_address_as(view, index, view->type);
 }
 
-// Constant-width copies lower to unaligned native loads and stores.
 static uint64_t typed_array_load_bits(tsview *view, uint64_t index,
                                       tselement_type type) {
-  const uint8_t *address = typed_array_address_as(view, index, type);
-  switch (binary_element_size(type)) {
-  case 1:
-    return *address;
-  case 2: {
-    uint16_t value;
-    memcpy(&value, address, sizeof value);
-    return value;
-  }
-  case 4: {
-    uint32_t value;
-    memcpy(&value, address, sizeof value);
-    return value;
-  }
-  case 8: {
-    uint64_t value;
-    memcpy(&value, address, sizeof value);
-    return value;
-  }
-  default:
-    abort();
-  }
+  return binary_load(typed_array_address_as(view, index, type),
+                     binary_element_size(type), NATIVE_LITTLE_ENDIAN);
 }
 
 RT_INLINE tsv typed_array_read(tsview *view, uint64_t index) {
@@ -327,28 +302,9 @@ static tsv typed_array_get(tsview *view, uint64_t index) {
 }
 
 static void typed_array_store(tsview *view, uint64_t index, tsv numeric) {
-  uint8_t *address = typed_array_address(view, index);
-  uint64_t value = binary_encode(view->type, numeric);
-  switch (binary_element_size(view->type)) {
-  case 1:
-    *address = (uint8_t)value;
-    return;
-  case 2: {
-    uint16_t halfword = (uint16_t)value;
-    memcpy(address, &halfword, sizeof halfword);
-    return;
-  }
-  case 4: {
-    uint32_t word = (uint32_t)value;
-    memcpy(address, &word, sizeof word);
-    return;
-  }
-  case 8:
-    memcpy(address, &value, sizeof value);
-    return;
-  default:
-    abort();
-  }
+  binary_store(typed_array_address(view, index),
+               binary_element_size(view->type), NATIVE_LITTLE_ENDIAN,
+               binary_encode(view->type, numeric));
 }
 
 static bool typed_array_write(tsview *view, double index, tsv value) {

@@ -155,6 +155,10 @@ runtime string conversion, JSON serialization and shortest exponential output.
 On Linux, `Math.random()` gets its initial seed from `getrandom`. It falls back
 to `/dev/urandom` when the call is unavailable or fails.
 
+DataView uses unaligned native accesses with byte swaps for 16-, 32- and
+64-bit elements. TypedArray fill and search use native loops selected by
+storage width or element kind after the required coercion and bounds checks.
+
 The `node:tty` module exposes `isatty(fd)` through CommonJS and ESM.
 It queries the host for numeric, nonnegative signed 32-bit descriptors.
 

@@ -158,8 +158,10 @@ BINARY_NATIVE(ta_fill) {
   uint64_t end = start + count;
   if (end > length)
     end = length;
-  for (uint64_t i = start; i < end; i++)
-    typed_array_store(view, i, value);
+  if (start < end)
+    binary_fill(typed_array_address(view, start), end - start,
+                binary_element_size(view->type),
+                binary_encode(view->type, value));
   return receiver;
 }
 
@@ -253,6 +255,8 @@ BINARY_NATIVE(ta_with) {
   return result;
 }
 
+#include "tsllvm_typed_array_search.inc"
+
 typedef enum { TA_INCLUDES, TA_INDEX_OF, TA_LAST_INDEX_OF } tasearch;
 
 static tsv typed_array_search(tsv receiver, const tsv *args, uint64_t n,
@@ -281,19 +285,20 @@ static tsv typed_array_search(tsv receiver, const tsv *args, uint64_t n,
   }
   tsv sought = array_argument(args, n, 0);
   tsview *view = (tsview *)as_object(receiver);
-  for (int64_t i = (int64_t)position; i >= 0 && (uint64_t)i < length;
-       i += step) {
-    tsv value = typed_array_get(view, (uint64_t)i);
-    if (mode == TA_INCLUDES) {
-      if (strict_eq(sought, value) ||
-          (is_num(sought) && is_num(value) && isnan(to_d(sought)) &&
-           isnan(to_d(value))))
-        return TSV_TRUE;
-    } else if (value != TSV_UNDEFINED && strict_eq(sought, value)) {
-      return from_d((double)i);
-    }
-  }
-  return absent;
+  // fromIndex can detach, shrink or grow the backing buffer. The initial
+  // length bounds the search even if the view has grown. includes observes
+  // missing elements as undefined; indexOf and lastIndexOf skip them.
+  uint64_t available = typed_array_length(view);
+  if (available < length && mode == TA_INCLUDES && sought == TSV_UNDEFINED)
+    return TSV_TRUE;
+  uint64_t count = available < length ? available : length;
+  if (count == 0 || (step > 0 && position >= (double)count))
+    return absent;
+  int64_t first = (int64_t)fmin(position, (double)count - 1);
+  int64_t stop = step > 0 ? (int64_t)count : -1;
+  int64_t index = find_typed_array_element(view, first, stop, step, sought,
+                                           mode == TA_INCLUDES);
+  return mode == TA_INCLUDES ? from_bool(index >= 0) : from_d((double)index);
 }
 
 BINARY_NATIVE(ta_includes) {
