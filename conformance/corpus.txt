@@ -1,12 +1,26 @@
 # Passing real-world corpus program IDs
+binary-packet
+cli-diagnostics
+cli-options
 console-wrapper
 d3-bisect
 euclid
+event-listeners
+fs-async-report
+fs-roundtrip
 gitignore-rules
+host-defaults
 jetstream-nbody
+jsesc-format
 mini-test
+minimist-example
 minimist-package
 octane-deltablue
+octane-richards
+octane-splay
+path-manifest
+process-config
+query-report
 stable-stringify
 stable-stringify-interop
 stable-stringify-package
