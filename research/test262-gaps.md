@@ -25,11 +25,11 @@ The expected-pass baseline held. [Raw companion fix](https://github.com/Rajanira
 [sparse growth fix](https://github.com/Rajaniraiyn/tsllvm/pull/607),
 [Intl provider issue](https://github.com/Rajaniraiyn/tsllvm/issues/622).
 
-The earlier checkpoint run that included the shared sort comparator gained
+The earlier full run that included the shared sort comparator gained
 three assignment variants and lost none. The following snapshot passed ten
 thrower integrity variants and ten cyclic harness variants, and exposed
 the missing raw companion now verified above.
-[Checkpoint report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46627782227),
+[Full-run report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46627782227),
 [shared sort comparator](https://github.com/Rajaniraiyn/tsllvm/pull/540),
 [assignment fix](https://github.com/Rajaniraiyn/tsllvm/pull/568),
 [thrower fix](https://github.com/Rajaniraiyn/tsllvm/pull/576),

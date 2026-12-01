@@ -157,7 +157,7 @@ Systems profiles add three compile-time policies, resolved through link demand. 
 | `throw` | unwind, abort-on-uncaught |
 | `isr` | no allocation, safepoint, throw or reentry |
 
-Raw memory access goes through a `tsllvm:sys` intrinsic module, with no new syntax. The per-OS page layer, purge policy and leak rules are in [roadmap phases 1 and 6](roadmap.md) and [survey §6–7](../05-post-checkpoint-survey.md).
+Raw memory access goes through a `tsllvm:sys` intrinsic module, with no new syntax. The per-OS page layer, purge policy and leak rules are in [roadmap phases 1 and 6](roadmap.md) and [survey §6–7](../05-survey.md).
 
 [Native heap](../../docs/gc.md) · [Ownership research](../verified/12-memory-runtime-and-papers.md#d3-memory-manager) · [RegExp design](regexp.md) · [Linux huge pages](https://docs.kernel.org/admin-guide/mm/transhuge.html) · [Linux overcommit](https://docs.kernel.org/mm/overcommit-accounting.html) · [Windows large pages](https://learn.microsoft.com/en-us/windows/win32/memory/large-page-support) · [VirtualProtect](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualprotect) · [Apple JIT policy](https://developer.apple.com/documentation/apple-silicon/porting-just-in-time-compilers-to-apple-silicon)
 

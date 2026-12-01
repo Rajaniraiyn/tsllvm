@@ -1,15 +1,15 @@
-# Roadmap after the first checkpoint
+# Roadmap
 
-Plan from `v0.1.0-checkpoint` (`a370d447`). The evidence is in the [post-checkpoint survey](../05-post-checkpoint-survey.md). Work alternates **feature sprints** with **consolidation checkpoints**:
+Plan as of main at `a370d447` (2026-12-01). The evidence is in the [research survey](../05-survey.md). Status markers: **done** (merged, with PR), **partial**, or blank (open). Work alternates **feature sprints** with **consolidation passes**:
 
 - **Feature sprint:**
   - one owner per area
   - at most one open stack of at most four PRs per owner
   - no stack waits behind another
-- **Checkpoint:**
+- **Consolidation pass:**
   - merge or close every open PR, recording deferred work as issues
   - consolidate area by area, with measured PRs only
-  - cut a pre-release with the measurements
+  - record the measurements in [measurements.md](../measurements.md)
 
 Every item keeps the [principles](../../docs/principles.md):
 - observably identical to Node and ECMA-262
@@ -36,6 +36,34 @@ Every item keeps the [principles](../../docs/principles.md):
    - `using`, `await using`, `DisposableStack` and `AsyncDisposableStack` are the single lifetime mechanism.
    - The compiler treats a `using` scope as a visible end of lifetime, for deterministic release and region or stack placement.
 
+## Phase 0: use what LLVM already does
+
+Evidence: [survey §10](../05-survey.md#10-what-llvm-and-mlir-already-do).
+
+| # | Work | Status |
+|---|---|---|
+| 0.1 | `PipelineTuningOptions` as clang sets them (SLP on at O2+); FunctionSpecialization on literal constants and MergeFunctions on by default where measured | |
+| 0.2 | Intrinsic ID drift guard: generate the Rust table through the clang preprocessor, plus `_Static_assert`s | |
+| 0.3 | Emit the heap root table after optimization so GlobalOpt folds module slots | |
+| 0.4 | Attributed opaque allocation calls (`allockind`, `allocsize`, `alloc-family`) plus a port of Julia's AllocOpt; inline the bump allocator late | |
+| 0.5 | LLVM facts from DynToLLVM: TBAA for JS slots and shapes, `!invariant.group` on shape loads, `!range` on tags, `noundef`, and `cold`/`!prof` on guard and IC-miss edges, validated with Alive2 | |
+| 0.6 | LTO pre-link and post-link pipelines, ThinLTO in place of `RuntimeImport.cpp`, a shipped runtime PGO profile | |
+| 0.7 | MLIR `CallOpInterface`, `DialectInlinerInterface` and `Destructurable*` on `dyn`, then add inline, sccp and symbol-dce | |
+
+## Internal metaprogramming and build-time evaluation
+
+Evidence: [survey §11–13](../05-survey.md#11-compile-time-evaluation-no-new-syntax). Everything here is internal: no new syntax, behavior or API.
+
+| # | Work | Status |
+|---|---|---|
+| M.1 | A policy manifest (`runtime/tsllvm_policies.def`) on the existing link-feature selector. Per-site allocation attributes, per-instance strategy contexts in the runtime, a `-v` decision report, and a CI matrix that forces every value | |
+| M.2 | Generate runtime-call lowering from ODS or a `.def`; generate Node argument validation from a per-API manifest | |
+| M.3 | String, element and typed-array kernel variants by including one kernel twice (prerequisite for 1.10) | |
+| M.4 | A CacheIR-style IC `.def` generating guards, the miss recorder, lowering and later stencils (with 1.3) | |
+| M.5 | PDLL `dyn` rewrite rules with SMT or Alive2 checks; a test matrix generated from the manifests; ESMeta as a second oracle | |
+| M.6 | A build-time evaluator: purity facts in the manifest, binding-time analysis over module init, a sandboxed ORC build isolate, and a heap image in `.rodata`/`.data` (D15) | |
+| M.7 | WebIDL-generated bindings for the Phase 2 Web APIs | |
+
 ## Phase 1: throughput and memory (the measured gaps)
 
 Long object-heavy programs lose to Node by 5–14×, and garbage allocated inside functions is never collected (§1 of the survey).
@@ -56,7 +84,7 @@ Long object-heavy programs lose to Node by 5–14×, and garbage allocated insid
 
 ## Phase 2: real projects
 
-The [big-project probe](../05-post-checkpoint-survey.md#9-large-real-projects) found that with the release as shipped, 2 of 18 well-known projects build and match Node (semver and json5). Five more pass with the Intl provider or small shims. Unblock in order of projects unblocked.
+The [big-project probe](../05-survey.md#9-large-real-projects) found that with the packaged release build, 2 of 18 well-known projects build and match Node (semver and json5). Five more pass with the Intl provider or small shims. Unblock in order of projects unblocked.
 
 0. **Correctness and coverage first:**
    - **Ship the Intl provider** (1.11).

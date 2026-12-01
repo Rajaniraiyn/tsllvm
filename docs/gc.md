@@ -24,7 +24,7 @@ Planned fixes:
 - the native page layer (`tspal`) and purge policy (roadmap 1.8)
 - the leak rules (roadmap 1.9)
 
-Evidence: [survey §1 and §7](../research/05-post-checkpoint-survey.md).
+Evidence: [survey §1 and §7](../research/05-survey.md).
 
 ## Allocation audit
 

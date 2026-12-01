@@ -14,7 +14,7 @@ The run at `ea13729` predates the async completion harness change in
 | Main at `5f340279` [run 46479523138](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46479523138) | 70,309 | 3,584 | 20,795 | 1 | 14 | 94,703 |
 | Main at `c9fb2023` [run 46496451622](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46496451622) | 71,055 | 3,386 | 20,249 | 1 | 12 | 94,703 |
 
-| Main at `b35c873` (checkpoint), sum of all 32 `-O2` artifacts [run 46645806549](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46645806549) | 73,857 | 2,677 | 18,153 | 1 | 15 | 94,703 |
+| Main at `b35c873`, sum of all 32 `-O2` artifacts [run 46645806549](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46645806549) | 73,857 | 2,677 | 18,153 | 1 | 15 | 94,703 |
 
 Main at `b75d028f` requires 70,309 variants in
 [`conformance/test262-exec.txt`](../conformance/test262-exec.txt). The
@@ -198,9 +198,9 @@ comparisons with Node.
 | string-builder | 3.45 | 3.28 | 30.99 | 380,432 | 368,240 |
 | string-concat | 22.05 | 22.71 | 39.01 | 46,440 | 46,296 |
 
-## Checkpoint release `v0.1.0-checkpoint` (2026-12-01)
+## Main at `a370d447` (2026-12-01)
 
-Release packages built from `a370d447`: [release](https://github.com/Rajaniraiyn/tsllvm/releases/tag/v0.1.0-checkpoint).
+Measured on main and on a packaged release build of `a370d447`.
 
 | Measure | Result |
 |---|---|
@@ -210,7 +210,7 @@ Release packages built from `a370d447`: [release](https://github.com/Rajaniraiyn
 | Fuzz sweep at `ffe4975` | 1,024 Node comparisons, both encodings, 0 divergences |
 | Executable size, Linux `-O2` unstripped | hello world 16,072 B; dynamic console 63,600; BigInt 63,472–71,736; Euclid 51,048; wrapped console 395,536; private-field loop 386,008 |
 
-The release binary against Node 26.12 on one machine is in [survey §1](05-post-checkpoint-survey.md#1-measured-state-of-the-release-binary):
+The packaged release build against Node 26.12 on one machine is in [survey §1](05-survey.md#1-measured-state-of-the-release-binary):
 - startup 0.71 ms against 24.6 ms
 - hello-world RSS 1.9 MB against 51.8 MB
 - 5–14× slower on long object-heavy programs (Richards, DeltaBlue, Splay, n-body)
