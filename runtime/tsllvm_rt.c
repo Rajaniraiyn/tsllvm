@@ -209,9 +209,6 @@ tsv tsllvm_rt_take_exception(void) { return take_pending_exception().value; }
 static RT_COLD tsv type_error(const char *message);
 static RT_COLD tsv range_error(const char *message);
 
-RT_COLD void tsllvm_rt_throw_error(const char *kind, int64_t klen,
-                                   const char *msg, int64_t mlen);
-
 static RT_NORETURN RT_COLD void fatal(const char *what) {
   fflush(stdout);
   fprintf(stderr, "FATAL: %s\n", what);
@@ -973,8 +970,7 @@ static tsstr *to_string(tsv v) {
       return NULL;
   }
   if (is_symbol(v)) {
-    const char error[] = "Cannot convert a Symbol value to a string";
-    tsllvm_rt_throw_error("TypeError", 9, error, sizeof error - 1);
+    type_error("Cannot convert a Symbol value to a string");
     return NULL;
   }
   if (is_str(v))
@@ -1086,10 +1082,8 @@ static tsv make_generator_function_constructor(tsv prototype);
 int32_t tsllvm_rt_truthy(tsv v) { return truthy(v); }
 
 tsv tsllvm_rt_check_init(tsv v, const char *message, int64_t len) {
-  if (__builtin_expect(v == TSV_HOLE, 0)) {
-    tsllvm_rt_throw_error("ReferenceError", 14, message, len);
-    return TSV_EXCEPTION;
-  }
+  if (__builtin_expect(v == TSV_HOLE, 0))
+    return throw_error_wtf8(REFERENCE_ERROR, message, len);
   return v;
 }
 

@@ -27,16 +27,13 @@ static tsv rx_compile(tsstr *pattern, uint8_t flags, tsv prototype) {
   if (status == TSLLVM_REGEXP_JIT_OK)
     return rx_new((rx_matcher)result.matcher, pattern, flags, result.registers,
                   result.captures, result.states, result.names, prototype);
-  const char *kind =
-      status == TSLLVM_REGEXP_JIT_SYNTAX ? "SyntaxError" : "Error";
-  tsllvm_rt_throw_error(kind, strlen(kind), (const char *)result.error,
-                        result.error_len);
+  unsigned kind = status == TSLLVM_REGEXP_JIT_SYNTAX ? SYNTAX_ERROR : ERROR;
+  return throw_error_wtf8(kind, (const char *)result.error, result.error_len);
 #else
   (void)pattern;
   (void)flags;
   (void)prototype;
   const char *message = "dynamic RegExp requires x86-64 or AArch64 Linux";
-  tsllvm_rt_throw_error("Error", 5, message, strlen(message));
+  return throw_error_wtf8(ERROR, message, strlen(message));
 #endif
-  return TSV_EXCEPTION;
 }

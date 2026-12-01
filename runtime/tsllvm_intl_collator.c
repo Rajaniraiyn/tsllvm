@@ -113,10 +113,8 @@ tsv tsllvm_rt_intl_collator_options(intl_canonicalizer canonicalize,
 }
 
 static tsv collator_result(int32_t result) {
-  if (result == INT32_MIN) {
-    tsllvm_rt_throw_error("Error", 5, "ICU error", 9);
-    return TSV_EXCEPTION;
-  }
+  if (result == INT32_MIN)
+    return throw_error_wtf8(ERROR, "ICU error", 9);
   return from_d(result);
 }
 

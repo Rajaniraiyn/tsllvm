@@ -349,8 +349,8 @@ tsv tsllvm_rt_realm_get(const uint8_t *name, uint64_t length,
   char *message = xrealloc(NULL, length + sizeof " is not defined");
   memcpy(message, name, length);
   memcpy(message + length, " is not defined", sizeof " is not defined");
-  tsllvm_rt_throw_error("ReferenceError", 14, message,
-                        length + sizeof " is not defined" - 1);
+  throw_error_wtf8(REFERENCE_ERROR, message,
+                   length + sizeof " is not defined" - 1);
   free(message);
   return TSV_EXCEPTION;
 }

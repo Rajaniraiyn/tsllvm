@@ -139,8 +139,7 @@ static tsv math_random(void) {
   if (!random_remaining) {
     if (!random_state[0] && !random_state[1] && !init_random()) {
       const char message[] = "Math.random could not read system entropy";
-      tsllvm_rt_throw_error("Error", 5, message, sizeof message - 1);
-      return TSV_EXCEPTION;
+      return throw_error_wtf8(ERROR, message, sizeof message - 1);
     }
     for (unsigned i = 0; i < sizeof random_cache / sizeof *random_cache; i++) {
       uint64_t x = random_state[0];

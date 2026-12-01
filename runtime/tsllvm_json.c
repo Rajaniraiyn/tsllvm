@@ -62,7 +62,7 @@ static void json_position_error(json_parser *parser, const char *reason) {
   char message[160];
   snprintf(message, sizeof message, "%s at position %u (line %u column %u)",
            reason, parser->at, line, column);
-  tsllvm_rt_throw_error("SyntaxError", 11, message, strlen(message));
+  throw_error_wtf8(SYNTAX_ERROR, message, strlen(message));
 }
 
 static bool json_peek(json_parser *parser, uint16_t expected) {
@@ -88,7 +88,7 @@ static void json_unexpected(json_parser *parser) {
   uint32_t at = parser->at, length = text->len;
   if (at == length) {
     static const char message[] = "Unexpected end of JSON input";
-    tsllvm_rt_throw_error("SyntaxError", 11, message, sizeof message - 1);
+    throw_error_wtf8(SYNTAX_ERROR, message, sizeof message - 1);
     return;
   }
   if (json_peek(parser, '"')) {
@@ -574,8 +574,7 @@ static tsv json_raw(tsv self, tsv receiver, const tsv *args, uint64_t n,
     }
   }
   static const char message[] = "Invalid value for JSON.rawJSON";
-  tsllvm_rt_throw_error("SyntaxError", 11, message, sizeof message - 1);
-  return TSV_EXCEPTION;
+  return throw_error_wtf8(SYNTAX_ERROR, message, sizeof message - 1);
 }
 
 static bool json_is_raw_value(tsv value) {

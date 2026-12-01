@@ -263,7 +263,7 @@ tsv tsllvm_rt_module_require(uint64_t id, uint64_t asynchronous, tsv origin) {
         "require() cannot be used on an ESM graph with top-level await. "
         "Use import() instead. To see where the top-level await comes from, "
         "use --experimental-print-required-tla.";
-    tsllvm_rt_throw_error("Error", 5, message, sizeof message - 1);
+    throw_error_wtf8(ERROR, message, sizeof message - 1);
     tsv error = tsllvm_rt_take_exception();
     define(as_object(error), ascii("code"),
            from_str(ascii("ERR_REQUIRE_ASYNC_MODULE")), DATA_PROPERTY);
