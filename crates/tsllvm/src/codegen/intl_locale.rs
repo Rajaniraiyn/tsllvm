@@ -1,6 +1,17 @@
 //! Locale transformations whose resulting object is consumed immediately.
 use super::*;
 
+fn locale_values_query(method: &str) -> Option<i32> {
+    Some(match method {
+        "getCalendars" => 0,
+        "getCollations" => 1,
+        "getHourCycles" => 2,
+        "getNumberingSystems" => 3,
+        "getTimeZones" => 4,
+        _ => return None,
+    })
+}
+
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_locale_info_call(
         &mut self,
@@ -9,11 +20,11 @@ impl FnGen<'_, '_, '_> {
         let Expression::StaticMemberExpression(method) = unwrap(&call.callee) else {
             return Ok(None);
         };
-        let attributes = match method.property.name.as_str() {
-            "getTextInfo" => "",
-            "getWeekInfo" => " {week}",
-            _ => return Ok(None),
-        };
+        let name = method.property.name.as_str();
+        let query = locale_values_query(name);
+        if query.is_none() && !matches!(name, "getTextInfo" | "getWeekInfo") {
+            return Ok(None);
+        }
         let Expression::NewExpression(fresh) = unwrap(&method.object) else {
             return Ok(None);
         };
@@ -23,23 +34,24 @@ impl FnGen<'_, '_, '_> {
         let Some(("Locale", optional_factory)) = self.intl_named_member(factory) else {
             return Ok(None);
         };
-        if self.intl_lookup_observable()
+        if self.intl_global_observable()
+            || self.intl_prototype_observable()
             || optional_factory
             || method.optional
             || call.optional
             || iterators::has_spread(&fresh.arguments)
             || iterators::has_spread(&call.arguments)
         {
-            return unsupported(
-                call.span,
-                &format!("Intl.Locale.prototype.{}", method.property.name),
-            );
+            return Ok(None);
         }
         let locale = self.intl_locale_tag(&fresh.arguments, true)?;
         self.call_arguments(&call.arguments)?;
-        Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.locale_info {locale}{attributes}"
-        ))))
+        let operation = match query {
+            Some(query) => format!("dyn.intl.locale_values {locale}, {query}"),
+            None if name == "getWeekInfo" => format!("dyn.intl.locale_info {locale} {{week}}"),
+            None => format!("dyn.intl.locale_info {locale}"),
+        };
+        Ok(Some(self.checked_object_op(operation)))
     }
 
     pub(super) fn intl_locale_tag(
@@ -88,7 +100,8 @@ impl FnGen<'_, '_, '_> {
         let Some(("Locale", optional_factory)) = self.intl_named_member(factory) else {
             return Ok(None);
         };
-        if self.intl_lookup_observable()
+        if self.intl_global_observable()
+            || self.intl_prototype_observable()
             || optional_factory
             || serialize.optional
             || method.optional
@@ -98,10 +111,7 @@ impl FnGen<'_, '_, '_> {
                 .iter()
                 .any(|args| iterators::has_spread(args))
         {
-            return unsupported(
-                call.span,
-                &format!("Intl.Locale.prototype.{}", method.property.name),
-            );
+            return Ok(None);
         }
         let locale = self.intl_locale_tag(&fresh.arguments, true)?;
         self.call_arguments(&transform.arguments)?;

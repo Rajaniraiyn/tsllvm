@@ -39,6 +39,7 @@ impl FnGen<'_, '_, '_> {
                 | "DateTimeFormat"
                 | "DisplayNames"
                 | "ListFormat"
+                | "Locale"
                 | "NumberFormat"
                 | "PluralRules"
                 | "RelativeTimeFormat"
@@ -60,7 +61,7 @@ impl FnGen<'_, '_, '_> {
         if name != "getCanonicalLocales" {
             return unsupported(member.span(), &format!("Intl.{name}"));
         }
-        if self.intl_lookup_observable() || optional || iterators::has_spread(&call.arguments) {
+        if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
             return unsupported(
                 call.span,
                 "Intl.getCanonicalLocales with an observable Intl lookup",
@@ -180,6 +181,7 @@ impl FnGen<'_, '_, '_> {
                 | "DateTimeFormat"
                 | "DisplayNames"
                 | "ListFormat"
+                | "Locale"
                 | "NumberFormat"
                 | "PluralRules"
                 | "RelativeTimeFormat"
@@ -196,7 +198,7 @@ impl FnGen<'_, '_, '_> {
         if name != "getCanonicalLocales" {
             return unsupported(member.span(), &format!("Intl.{name}"));
         }
-        if optional || self.intl_lookup_observable() {
+        if optional || self.intl_global_observable() {
             return unsupported(
                 member.span(),
                 "Intl.getCanonicalLocales with an observable Intl lookup",
@@ -211,6 +213,7 @@ impl FnGen<'_, '_, '_> {
             "DateTimeFormat" => "dyn.intl.date_value",
             "DisplayNames" => "dyn.intl.display_value",
             "ListFormat" => "dyn.intl.list_value",
+            "Locale" => "dyn.intl.locale_value",
             "NumberFormat" => "dyn.intl.number_value",
             "PluralRules" => "dyn.intl.plural_value",
             "RelativeTimeFormat" => "dyn.intl.relative_value",
@@ -260,8 +263,11 @@ impl FnGen<'_, '_, '_> {
             "numberingSystem" => 10,
             _ => return Ok(None),
         };
-        if self.intl_lookup_observable() || iterators::has_spread(&fresh.arguments) {
-            return unsupported(member.span(), &format!("Intl.Locale.prototype.{key}"));
+        if self.intl_global_observable()
+            || self.intl_prototype_observable()
+            || iterators::has_spread(&fresh.arguments)
+        {
+            return Ok(None);
         }
         let tag = self.intl_locale_tag(&fresh.arguments, false)?;
         Ok(Some(self.checked_object_op(format!(
@@ -307,7 +313,7 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let service = factory.property.name.as_str();
-        if matches!(service, "DateTimeFormat" | "DisplayNames")
+        if matches!(service, "DateTimeFormat" | "DisplayNames" | "Locale")
             && (self.intl_global_observable() || self.intl_prototype_observable())
         {
             return Ok(None);

@@ -8,18 +8,13 @@ pub(super) fn link(
     requirements: NativeRequirements,
 ) -> Result<(), String> {
     let number = requirements.intl_number || requirements.intl_number_locale;
+    let date = requirements.intl_date || requirements.intl_date_locale;
+    let collator = requirements.intl_collator || requirements.intl_collator_locale;
+    let locale_values = requirements.intl_locale_values;
     let services = [
         (number, "number", "Intl.NumberFormat"),
-        (
-            requirements.intl_date || requirements.intl_date_locale,
-            "date",
-            "Intl.DateTimeFormat",
-        ),
-        (
-            requirements.intl_collator || requirements.intl_collator_locale,
-            "collator",
-            "Intl.Collator",
-        ),
+        (date || locale_values, "date", "Intl.DateTimeFormat"),
+        (collator || locale_values, "collator", "Intl.Collator"),
         (
             requirements.intl_segmenter || requirements.intl_segmenter_locale,
             "segmenter",
@@ -36,6 +31,14 @@ pub(super) fn link(
         .filter(|(required, _, _)| *required)
         .map(|(_, service, name)| (service, name))
         .unzip();
+    if locale_values {
+        names.retain(|name| match *name {
+            "Intl.DateTimeFormat" => date,
+            "Intl.Collator" => collator,
+            _ => true,
+        });
+        names.push("Intl.Locale locale information");
+    }
     // These services share the number profile's decimal or locale resources.
     if requirements.intl_plural || requirements.intl_plural_locale {
         names.push("Intl.PluralRules");
@@ -103,6 +106,7 @@ pub(super) fn link(
             || requirements.intl_plural_locale
             || requirements.intl_segmenter_locale
             || requirements.intl_display_locale
+            || locale_values
         {
             "all"
         } else {

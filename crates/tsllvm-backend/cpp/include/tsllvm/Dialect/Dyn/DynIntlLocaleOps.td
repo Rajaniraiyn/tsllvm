@@ -1,3 +1,16 @@
+def Dyn_IntlLocaleValueOp : Dyn_Op<"intl.locale_value"> {
+  let summary = "Return the realm's native Intl.Locale constructor";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
+
+def Dyn_IntlLocaleValuesOp : Dyn_Op<"intl.locale_values"> {
+  let summary = "Query preferred or available values for a canonical locale tag";
+  let arguments = (ins Dyn_ValueType:$locale, I32Attr:$query);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$locale `,` $query attr-dict";
+}
+
 def Dyn_IntlLocaleConfigureOp : Dyn_Op<"intl.locale_configure"> {
   let summary = "Read Intl.Locale options and create its canonical locale tag";
   let arguments = (ins Dyn_ValueType:$tag, Dyn_ValueType:$options);

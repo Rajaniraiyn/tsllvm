@@ -227,6 +227,15 @@ adds 21,296 bytes, including alignment. ICU loads it while initializing
 all Unicode-keyword aliases, including calendars and numeric collation.
 The original service sizes above precede this requirement. Their profiles
 without DateTimeFormat also retain the table.
+Observable Locale objects store the canonical tag in a private slot.
+Locale negotiation and other Locale constructors read that slot even
+when the object's string conversion is replaced. Transformed values use
+the realm's original Locale prototype. The five list-valued information
+methods query ICU preferences, calendar lists, collations, numbering
+systems and regional time zones. A present keyword returns a fresh
+singleton array. The full date and collation data union supplies these
+queries at 14,388,736 bytes of ICU data. Tag validation and unobservable
+scalar transformations retain the alias-only profile.
 [Node Locale constructor](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/builtins/builtins-intl.cc)
 
 ## Direct default NumberFormat expressions

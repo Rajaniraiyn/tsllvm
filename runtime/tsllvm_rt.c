@@ -1296,6 +1296,8 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_intl_locale_info.c"
 #include "tsllvm_intl_locale_options.c"
 
+#include "tsllvm_intl_locale_object.c"
+
 #include "tsllvm_intl_collator.c"
 #include "tsllvm_intl_collator_object.c"
 #include "tsllvm_intl_date.c"
