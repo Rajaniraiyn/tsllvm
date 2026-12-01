@@ -123,8 +123,10 @@ test("selects focused RegExp execution only for relevant changes", () => {
     "tests/e2e/regexp/regexp-computed.js",
   ]) {
     const paths = [path];
-    assert.ok(planCI({ paths }).jobs.includes("test262-regexp"), path);
-    assert.ok(planCI({ paths }).jobs.includes("compiler"), path);
+    const { jobs } = planCI({ paths });
+    assert.ok(jobs.includes("test262-regexp"), path);
+    assert.ok(jobs.includes("compiler"), path);
+    assert.ok(jobs.includes("intl-provider"), path);
     assert.ok(!planCI({ paths, labels: ["ci:skip-test262"] }).jobs.includes("test262-regexp"), path);
     assert.deepEqual(planCI({ paths, child: 2 }).jobs, []);
   }
