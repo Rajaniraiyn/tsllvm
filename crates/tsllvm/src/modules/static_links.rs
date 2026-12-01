@@ -12,12 +12,14 @@ pub(super) struct StaticLinks {
 #[derive(Clone, Copy, Default)]
 struct Facts {
     reaches_await: bool,
+    reaches_builtin: bool,
     reaches_commonjs: bool,
 }
 
 impl Facts {
     fn include(&mut self, other: Self) {
         self.reaches_await |= other.reaches_await;
+        self.reaches_builtin |= other.reaches_builtin;
         self.reaches_commonjs |= other.reaches_commonjs;
     }
 }
@@ -30,6 +32,7 @@ impl StaticLinks {
         let mut has_top_level_await = false;
         for id in 0..size {
             if graph.builtin(id) {
+                local[id].reaches_builtin = true;
                 continue;
             }
             if graph.is_commonjs(id) {
@@ -38,8 +41,10 @@ impl StaticLinks {
             }
             local[id].reaches_await = graph.has_top_level_await(id);
             has_top_level_await |= local[id].reaches_await;
-            for dependency in graph.dependencies(id) {
-                if graph.is_commonjs(dependency) {
+            for dependency in graph.static_dependencies(id) {
+                if graph.builtin(dependency) {
+                    local[id].reaches_builtin = true;
+                } else if graph.is_commonjs(dependency) {
                     local[id].reaches_commonjs |= graph.json_source(dependency).is_none();
                 } else {
                     forward[id].push(dependency);
@@ -83,6 +88,10 @@ impl StaticLinks {
 
     pub(super) fn reaches_await(&self, id: ModuleId) -> bool {
         self.facts[self.components.id(id)].reaches_await
+    }
+
+    pub(super) fn reaches_builtin(&self, id: ModuleId) -> bool {
+        self.facts[self.components.id(id)].reaches_builtin
     }
 
     pub(super) fn reaches_commonjs(&self, id: ModuleId) -> bool {

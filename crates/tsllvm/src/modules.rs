@@ -779,13 +779,16 @@ impl Graph {
         self.static_links.reaches_await(id)
     }
 
-    pub(crate) fn dependencies(&self, id: ModuleId) -> impl Iterator<Item = ModuleId> + '_ {
+    fn static_dependencies(&self, id: ModuleId) -> impl Iterator<Item = ModuleId> + '_ {
         self.source(id)
             .record
             .dependencies
             .iter()
             .map(|dependency| dependency.id)
-            .filter(|id| matches!(self.modules[*id], Module::Source(_)))
+    }
+
+    pub(crate) fn dependencies(&self, id: ModuleId) -> impl Iterator<Item = ModuleId> + '_ {
+        self.static_dependencies(id).filter(|&id| !self.builtin(id))
     }
 
     pub(crate) fn builtin_descriptor(&self, id: ModuleId) -> &'static Builtin {
@@ -814,13 +817,15 @@ impl Graph {
             if graph.builtin(id) {
                 order.push(id);
             } else if !graph.is_commonjs(id) {
-                for dependency in &graph.source(id).record.dependencies {
-                    visit(graph, dependency.id, seen, order);
+                for dependency in graph.static_dependencies(id) {
+                    visit(graph, dependency, seen, order);
                 }
             }
         }
         let mut builtins = Vec::new();
-        visit(self, id, &mut HashSet::new(), &mut builtins);
+        if self.static_links.reaches_builtin(id) {
+            visit(self, id, &mut HashSet::new(), &mut builtins);
+        }
         builtins
     }
 
