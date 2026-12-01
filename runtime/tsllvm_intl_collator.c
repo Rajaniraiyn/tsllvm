@@ -156,27 +156,23 @@ tsv tsllvm_rt_intl_collator_at_locale(intl_compare_at_locale_fn compare,
 tsv tsllvm_rt_intl_locale_compare_lookup(tsv receiver) {
   if (is_str(receiver))
     return TSV_HOLE;
-  tsstr *key = ascii("localeCompare");
+  tsv method =
+      tsllvm_rt_object_get(receiver, from_str(ascii("localeCompare")), NULL);
   if (is_object(receiver) && as_object(receiver)->has_wrapped &&
-      is_str(as_object(receiver)->wrapped)) {
-    tsv present = has_property(receiver, key);
-    if (present == TSV_EXCEPTION)
-      return present;
-    if (present == TSV_FALSE)
-      return TSV_HOLE;
-  }
-  return tsllvm_rt_object_get(receiver, from_str(key), NULL);
+      is_str(as_object(receiver)->wrapped) && is_function(method) &&
+      !is_proxy(method) && as_function(method)->code == string_locale_compare)
+    return TSV_HOLE;
+  return method;
 }
 
-tsv tsllvm_rt_intl_locale_compare_invoke(intl_canonicalizer canonicalize,
-                                         intl_collator_resolver resolve,
-                                         intl_compare_at_locale_fn compare,
-                                         tsv callee, tsv receiver,
-                                         const tsv *args, uint64_t count,
-                                         const uint8_t *label,
-                                         int64_t label_length) {
-  if (callee != TSV_HOLE)
-    return tsllvm_rt_invoke(callee, receiver, args, count, label, label_length);
+static tsv compare_locale_strings(intl_canonicalizer canonicalize,
+                                  intl_collator_resolver resolve,
+                                  intl_compare_at_locale_fn compare,
+                                  tsv receiver, const tsv *args,
+                                  uint64_t count) {
+  if (nullish(receiver))
+    return type_error(
+        "String.prototype.localeCompare called on null or undefined");
   tsstr *left = to_string(receiver);
   if (!left)
     return TSV_EXCEPTION;
@@ -190,4 +186,17 @@ tsv tsllvm_rt_intl_locale_compare_invoke(intl_canonicalizer canonicalize,
     return configuration;
   return tsllvm_rt_intl_collator_at_locale(compare, configuration,
                                            from_str(left), from_str(right));
+}
+
+tsv tsllvm_rt_intl_locale_compare_invoke(intl_canonicalizer canonicalize,
+                                         intl_collator_resolver resolve,
+                                         intl_compare_at_locale_fn compare,
+                                         tsv callee, tsv receiver,
+                                         const tsv *args, uint64_t count,
+                                         const uint8_t *label,
+                                         int64_t label_length) {
+  if (callee != TSV_HOLE)
+    return tsllvm_rt_invoke(callee, receiver, args, count, label, label_length);
+  return compare_locale_strings(canonicalize, resolve, compare, receiver, args,
+                                count);
 }

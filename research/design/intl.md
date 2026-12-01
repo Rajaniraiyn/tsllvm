@@ -454,6 +454,11 @@ locale keeps the negotiated extension fields, while effective ICU
 attributes drive comparison and the remaining resolved options.
 Ordinary property operations observe mutations on the materialized
 constructor and prototype.
+The ordinary String localeCompare descriptor uses the same Collator
+provider as the guarded call path. Saved methods preserve their identity,
+and the runtime checks the receiver before converting either string.
+Boxed receivers use the guarded path only when ordinary lookup returns
+the native method. Other callable results use compiled generic dispatch.
 The front end can load the original constructor when the linked source
 cannot reach the global object or write the Intl binding. Reflection on
 the materialized constructor and its instances uses the ordinary object

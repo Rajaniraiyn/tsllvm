@@ -159,12 +159,6 @@ pub(crate) fn observes_realm(
 impl FnGen<'_, '_, '_> {
     pub(super) fn check_intrinsic_member(&self, member: &StaticMemberExpression<'_>) -> Result<()> {
         let name = member.property.name.as_str();
-        if name == "localeCompare" {
-            return unsupported(
-                member.span,
-                "String.prototype.localeCompare (requires Intl)",
-            );
-        }
         if let Expression::Identifier(owner) = unwrap(&member.object)
             && self.symbol(owner).is_none()
             && self.script_global(owner).is_none()

@@ -150,14 +150,21 @@ static void init_intl_collator(void) {
          from_str(ascii("Intl.Collator")), CONFIGURABLE);
 }
 
+void tsllvm_rt_intl_install_collator_locale_provider(
+    intl_canonicalizer canonicalize, intl_collator_resolver resolve,
+    intl_compare_at_locale_fn compare) {
+  intl_collator_provider.canonicalize = canonicalize;
+  intl_collator_provider.resolve = resolve;
+  intl_collator_provider.compare = compare;
+}
+
 tsv tsllvm_rt_intl_collator_value(intl_canonicalizer canonicalize,
                                   intl_collator_resolver resolve,
                                   intl_compare_at_locale_fn compare,
                                   intl_collator_describer describe,
                                   intl_locale_support supports) {
-  intl_collator_provider.canonicalize = canonicalize;
-  intl_collator_provider.resolve = resolve;
-  intl_collator_provider.compare = compare;
+  tsllvm_rt_intl_install_collator_locale_provider(canonicalize, resolve,
+                                                  compare);
   intl_collator_provider.describe = describe;
   intl_collator_provider.supports = supports;
   init_intl_collator();

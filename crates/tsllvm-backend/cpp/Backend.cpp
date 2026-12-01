@@ -89,7 +89,7 @@ namespace {
 
 #include "DateLocaleReachability.inc"
 #include "IntlReachability.inc"
-#include "NumberLocaleReachability.inc"
+#include "PrimitiveLocaleReachability.inc"
 
 class PhaseTimer {
   using Clock = std::chrono::steady_clock;
@@ -430,7 +430,10 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       !opts.pipeline && (linkFeatures & TSLLVM_LINK_DATE) &&
       programMayObserveDateLocaleMethods(*module);
   const bool needsNumberLocaleMethods =
-      !opts.pipeline && programMayObserveNumberLocaleMethods(*module);
+      !opts.pipeline &&
+      programMayObserveLocaleMethod(*module, "toLocaleString");
+  const bool needsStringLocaleCompare =
+      !opts.pipeline && programMayObserveLocaleMethod(*module, "localeCompare");
   if (requirements)
     *requirements = needsNormalization ? 1 : 0;
   if (needsNormalization)
@@ -569,9 +572,10 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (needsDateLocaleMethods && !installDateLocaleProvider(*program))
     return fail(error,
                 "missing program entry for the native Date locale provider");
-  if (needsNumberLocaleMethods && !installNumberLocaleProvider(*program))
+  if (!installPrimitiveLocaleProviders(*program, needsNumberLocaleMethods,
+                                       needsStringLocaleCompare))
     return fail(error,
-                "missing program entry for the native Number locale provider");
+                "missing program entry for native primitive locale methods");
   if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())
     return fail(error, msg);
   const bool hasProgramHeapRoots = !opts.pipeline &&

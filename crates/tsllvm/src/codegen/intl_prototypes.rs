@@ -187,16 +187,11 @@ impl FnGen<'_, '_, '_> {
                 }
                 _ => return Ok(None),
             };
-        if self.intl_prototype_observable() || member.optional || call.optional {
-            if operation != "dyn.intl.collator_en_us" {
-                return Ok(None);
-            }
-            return unsupported(
-                member.span,
-                &format!("{construct} with an observable prototype"),
-            );
-        }
-        if operation != "dyn.intl.collator_en_us" && iterators::has_spread(&call.arguments) {
+        if self.intl_prototype_observable()
+            || member.optional
+            || call.optional
+            || iterators::has_spread(&call.arguments)
+        {
             return Ok(None);
         }
         if let Some(mode) = date_mode
