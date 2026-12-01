@@ -616,10 +616,8 @@ static tsv date_format_method(tsv receiver, tsdate_format mode,
   tsdate *date = date_require(receiver, method);
   if (!date)
     return TSV_EXCEPTION;
-  if (mode == DATE_ISO && isnan(date->value)) {
-    tsllvm_rt_throw_error("RangeError", 10, "Invalid time value", 18);
-    return TSV_EXCEPTION;
-  }
+  if (mode == DATE_ISO && isnan(date->value))
+    return range_error("Invalid time value");
   return from_str(date_format(date->value, mode));
 }
 

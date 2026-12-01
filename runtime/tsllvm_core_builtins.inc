@@ -1,6 +1,5 @@
 // Included by the registry after the ordinary object operations.
 
-
 static tsv primitive_prototype(tsv value) {
   init_intrinsics();
   if (is_str(value))
@@ -176,11 +175,8 @@ static tsv number_string(tsv self, tsv receiver, const tsv *args, uint64_t n,
     if (radix == TSV_EXCEPTION)
       return radix;
     double r = trunc(to_d(radix));
-    if (!(r >= 2 && r <= 36)) {
-      const char msg[] = "toString() radix argument must be between 2 and 36";
-      tsllvm_rt_throw_error("RangeError", 10, msg, sizeof msg - 1);
-      return TSV_EXCEPTION;
-    }
+    if (!(r >= 2 && r <= 36))
+      return range_error("toString() radix argument must be between 2 and 36");
     if (r != 10 && isfinite(to_d(value)) && to_d(value) != 0) {
       // NumberToString radix conversion is supplied by the numeric formatter.
       return number_radix_string(to_d(value), (unsigned)r);
@@ -321,7 +317,7 @@ static void init_core_intrinsics(void) {
     install_builtin_method(builtin_##owner, #name, handler, arity);
 #ifndef TSLLVM_CONSOLE_COMPILER
 #define OPTIONAL_METHOD(owner, name, arity, handler, effects, available)       \
-  if (available())                                                            \
+  if (available())                                                             \
     install_builtin_method(builtin_##owner, #name, handler, arity);
 #endif
 #define ALIAS(owner, name, target)                                             \

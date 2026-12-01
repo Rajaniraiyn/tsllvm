@@ -18,7 +18,7 @@ static tsv json_finish(tsstr_builder *buffer) {
   if (buffer->length <= TSLLVM_MAX_STRING_LENGTH)
     result = from_str(str_copy_units(buffer->units, (uint32_t)buffer->length));
   else
-    tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
+    range_error("Invalid string length");
   free(buffer->units);
   buffer->units = NULL;
   return result;
@@ -480,8 +480,7 @@ static bool json_create_data(tsv value, tsstr *key, tsv data) {
 static bool json_check_depth(uint32_t depth) {
   if (depth < 4096)
     return true;
-  static const char message[] = "Maximum call stack size exceeded";
-  tsllvm_rt_throw_error("RangeError", 10, message, sizeof message - 1);
+  range_error("Maximum call stack size exceeded");
   return false;
 }
 

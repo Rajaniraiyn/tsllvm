@@ -490,9 +490,7 @@ static RT_COLD tsv proxy_dispatch(tsv proxy, tsproxy_operation operation,
   if (depth >= 1024) {
     if (operation == PROXY_DEFINE)
       *(define_result *)request.out = DEFINE_ABRUPT;
-    static const char message[] = "Maximum call stack size exceeded";
-    tsllvm_rt_throw_error("RangeError", 10, message, sizeof message - 1);
-    return TSV_EXCEPTION;
+    return range_error("Maximum call stack size exceeded");
   }
   ++depth;
   tsv result = proxy_dispatch_impl(proxy, operation, request);

@@ -5,8 +5,7 @@ static tsv invalid_code_point(double number) {
   char message[sizeof prefix + 40];
   memcpy(message, prefix, sizeof prefix - 1);
   int length = num_format(number, message + sizeof prefix - 1);
-  tsllvm_rt_throw_error("RangeError", 10, message, sizeof prefix - 1 + length);
-  return TSV_EXCEPTION;
+  return throw_error_wtf8(RANGE_ERROR, message, sizeof prefix - 1 + length);
 }
 
 static tsv string_from_units(const tsv *args, uint64_t count,
@@ -15,9 +14,9 @@ static tsv string_from_units(const tsv *args, uint64_t count,
     return from_str(empty_string());
 
   unsigned max_width = code_points ? 2 : 1;
-  uint64_t capacity =
-      count > TSLLVM_MAX_STRING_LENGTH / max_width ? TSLLVM_MAX_STRING_LENGTH
-                                                  : count * max_width;
+  uint64_t capacity = count > TSLLVM_MAX_STRING_LENGTH / max_width
+                          ? TSLLVM_MAX_STRING_LENGTH
+                          : count * max_width;
   uint16_t local[32];
   uint16_t *units =
       capacity <= 32 ? local : xrealloc(NULL, capacity * sizeof *units);

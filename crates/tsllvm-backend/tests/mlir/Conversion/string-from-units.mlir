@@ -3,3 +3,4 @@
 
 // CHECK-DAG: llvm.call @tsllvm_rt_builtin_String_fromCharCode
 // CHECK-DAG: llvm.call @tsllvm_rt_builtin_String_fromCodePoint
+// CHECK-DAG: llvm.call @tsllvm_rt_instanceof

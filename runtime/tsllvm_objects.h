@@ -1097,10 +1097,8 @@ static RT_COLD tsv property_error(const tsstr *const *parts, size_t count) {
                     : (tsstr *)parts[i];
     total += labels[i]->len;
   }
-  if (total > TSLLVM_MAX_STRING_LENGTH) {
-    tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
-    return TSV_EXCEPTION;
-  }
+  if (total > TSLLVM_MAX_STRING_LENGTH)
+    return range_error("Invalid string length");
   tsstr *message = str_alloc((uint32_t)total);
   uint32_t offset = 0;
   for (size_t i = 0; i < count; i++) {

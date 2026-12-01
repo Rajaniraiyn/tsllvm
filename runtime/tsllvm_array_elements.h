@@ -184,8 +184,7 @@ static void element_define(tsarray *array, tsstr *key, uint32_t index,
 }
 
 static tsv invalid_array_length(void) {
-  tsllvm_rt_throw_error("RangeError", 10, "Invalid array length", 20);
-  return TSV_EXCEPTION;
+  return range_error("Invalid array length");
 }
 
 static void array_truncate(tsarray *array, uint32_t length) {

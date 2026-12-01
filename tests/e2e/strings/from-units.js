@@ -11,7 +11,7 @@ for (const bad of [NaN, Infinity, -1, 0.5, 0x110000, 1n, Symbol()]) {
       { valueOf() { console.log("late"); return 66; } },
     );
   } catch (error) {
-    console.log(error.name, error.message);
+    console.log(error.name, error.message, error instanceof RangeError, error instanceof TypeError);
   }
 }
 

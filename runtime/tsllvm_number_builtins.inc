@@ -176,9 +176,7 @@ static tsv decimal_method(tsv self, tsv receiver, const tsv *args, uint64_t n,
         "toPrecision() argument must be between 1 and 100",
         "toExponential() argument must be between 0 and 100",
     };
-    const char *error = errors[mode];
-    tsllvm_rt_throw_error("RangeError", 10, error, strlen(error));
-    return TSV_EXCEPTION;
+    return range_error(errors[mode]);
   }
   double magnitude = fabs(value);
   if (mode == FIXED && (!isfinite(value) || magnitude >= 1e21))

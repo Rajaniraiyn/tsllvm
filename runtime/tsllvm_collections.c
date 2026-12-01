@@ -566,8 +566,7 @@ static bool get_set_record(tsset_record *record, tsv other,
     message[0] = prefix[0];
     memcpy(message + 1, text, length);
     memcpy(message + 1 + length, suffix, sizeof suffix);
-    tsllvm_rt_throw_error("RangeError", 10, message,
-                          1 + length + sizeof suffix - 1);
+    throw_error_wtf8(RANGE_ERROR, message, 1 + length + sizeof suffix - 1);
     return false;
   }
   tsv has = get_property(other, collection_has_key());
