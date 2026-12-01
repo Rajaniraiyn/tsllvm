@@ -21,10 +21,30 @@ console.log(read(values, { toString() { console.log("key"); return "0"; } }));
 console.log(store(values, 2, -0), 1 / read(values, 2));
 console.log(values[0] = values[0] + 1, values[0]);
 console.log(values[0] = "packed widening", values[0]);
+console.log((values[-1] = "negative"), values[-1], values[1]);
+console.log(values[1] = "inherited setter");
+console.log(new Uint8Array([7, 8])[1]);
 
 Object.defineProperty(values, "2", { writable: false });
 try {
   store(values, 2, 4);
 } catch (error) {
   console.log(error.name, 1 / read(values, 2));
+}
+
+function checkedIndex(initialized) {
+  const array = [10];
+  switch (initialized) {
+    case true:
+      let index = 0;
+    case false:
+      return array[index] = array[index] + 1;
+  }
+}
+
+console.log(checkedIndex(true));
+try {
+  checkedIndex(false);
+} catch (error) {
+  console.log(error.name);
 }

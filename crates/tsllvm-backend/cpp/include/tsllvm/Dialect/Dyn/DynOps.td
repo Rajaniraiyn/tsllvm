@@ -218,6 +218,7 @@ def Dyn_ReportExceptionOp : Dyn_Op<"report_exception", [Terminator, MemoryEffect
 
 include "tsllvm/Dialect/Dyn/DynScalarOps.td"
 include "tsllvm/Dialect/Dyn/DynNumericBitOps.td"
+include "tsllvm/Dialect/Dyn/DynIndexedAccessOps.td"
 include "tsllvm/Dialect/Dyn/DynHeapOps.td"
 include "tsllvm/Dialect/Dyn/DynNativeStorageOps.td"
 include "tsllvm/Dialect/Dyn/DynClosureOps.td"
