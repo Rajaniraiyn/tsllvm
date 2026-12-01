@@ -63,6 +63,7 @@ STATIC_STR(key_constructor, "constructor")
 STATIC_STR(key_proto, "__proto__")
 STATIC_STR(key_valueof, "valueOf")
 STATIC_STR(key_tostring, "toString")
+STATIC_STR(native_source, "function () { [native code] }")
 STATIC_STR(empty_string, "")
 
 static tsv boxed_object(const void *pointer) {

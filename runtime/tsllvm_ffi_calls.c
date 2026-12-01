@@ -259,9 +259,9 @@ static tsv ffi_open_result(tsv library, tsv functions) {
   tsv result = tsllvm_rt_object_new();
   define(as_object(result), ascii("lib"), library, DATA_PROPERTY);
   define(as_object(result), ascii("functions"), functions, DATA_PROPERTY);
-  tsv disposer = tsllvm_rt_closure(
-      ffi_dispose_open, from_str(ascii("[Symbol.dispose]")),
-      from_str(ascii("function () { [native code] }")), 0, 0, 1);
+  tsv disposer =
+      tsllvm_rt_closure(ffi_dispose_open, from_str(ascii("[Symbol.dispose]")),
+                        from_str(native_source()), 0, 0, 1);
   tsllvm_rt_capture_set_value(disposer, 0, library);
   define(as_object(result), well_known_dispose(), disposer, DATA_PROPERTY);
   return result;
@@ -355,9 +355,8 @@ void tsllvm_rt_ffi_open_bind(void *opaque, const char *name, tscode wrapper,
   }
   tsv address = big_from_u64((uintptr_t)pointer);
   tsv key = from_str(ascii(name));
-  tsv function = tsllvm_rt_closure(
-      wrapper, key, from_str(ascii("function () { [native code] }")), arity, 0,
-      2);
+  tsv function =
+      tsllvm_rt_closure(wrapper, key, from_str(native_source()), arity, 0, 2);
   tsllvm_rt_capture_set_value(function, 0, state->library);
   tsllvm_rt_capture_set_value(function, 1, address);
   init_function(function);
