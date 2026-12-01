@@ -92,7 +92,9 @@ test("refresh reuses the tested proposal and can publish an eligible suite on it
   git("commit", "--quiet", "-m", "Tested commit");
   const tested = git("rev-parse", "HEAD");
   writeFileSync(join(checkout, "README.md"), "Docs only\n");
-  git("add", "README.md");
+  writeFileSync(join(checkout, "scripts/test262-exec.test.ts"), "// Test262 unit test change\n");
+  writeFileSync(join(checkout, "scripts/corpus.test.ts"), "// Corpus unit test change\n");
+  git("add", "README.md", "scripts/test262-exec.test.ts", "scripts/corpus.test.ts");
   git("commit", "--quiet", "-m", "Advance main");
   git("push", "--quiet", "origin", "main");
   git("checkout", "--quiet", "--detach", tested);

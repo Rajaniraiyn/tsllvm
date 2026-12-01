@@ -316,8 +316,9 @@ revision. Corpus updates require a complete report with no Node oracle
 failures. A suite must preserve every existing pass to update its baseline.
 The proposal starts at the tested commit. If `main` advances, a suite can
 still publish while that commit is in main's history and its baseline and
-inputs match. A retry reuses the proposed commit when the tested commit
-and passing sets are identical. To request a refresh, use
+execution inputs match. Suite unit tests can change during the run. A retry
+reuses the proposed commit when both the tested commit and passing sets
+match. To request a refresh, use
 `gh workflow run test262-exec.yml --ref main`.
 
 The updater uses the built-in Actions token and requires the repository

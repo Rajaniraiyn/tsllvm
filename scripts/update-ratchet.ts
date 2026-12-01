@@ -14,6 +14,7 @@ const ratchetInputs = [
   "mise.toml",
   "mise.lock",
   ".github/workflows/test262-exec.yml",
+  ":(exclude,glob)scripts/*.test.ts",
 ];
 
 interface PassReport {
