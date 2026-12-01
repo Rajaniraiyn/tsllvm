@@ -1,35 +1,39 @@
 # Test262 execution gaps
 
-The latest full report tested compiler `80be0ef4` at `-O2` against Test262
+The latest full report tested compiler `b35c873f` at `-O2` against Test262
 `4e4505c343d6`. All 32 JSON partitions cover the same 94,703 variant IDs as
-the preceding report. Twenty variants gained pass status and one lost it.
-The net gain from the original run is 6,839 passes.
-[Latest full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46636542177),
-[preceding full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46627782227),
+the preceding report. Three variants gained pass status and 38 lost it.
+The net gain from the original run is 6,804 passes.
+[Latest full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46645806549),
+[preceding full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46636542177),
 [original full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458).
 
 | Outcome | Original | Preceding | Latest |
 | --- | ---: | ---: | ---: |
-| Pass | 67,053 | 73,873 | 73,892 |
+| Pass | 67,053 | 73,892 | 73,857 |
 | Compile unsupported | 21,656 | 18,153 | 18,153 |
-| Other failure | 5,982 | 2,659 | 2,640 |
+| Other failure | 5,982 | 2,640 | 2,677 |
 | Crash | 1 | 1 | 1 |
-| Timeout | 11 | 17 | 17 |
+| Timeout | 11 | 17 | 15 |
 | **Total** | **94,703** | **94,703** | **94,703** |
 
-The preceding checkpoint run, which included the shared sort comparator,
-gained three assignment variants and lost none. In the latest run, ten
-thrower integrity variants and ten cyclic harness variants passed. The
-newly failing resolution variant, `instn-iee-err-circular-as.js:module`,
-imports a fixture whose back edge names a sibling test entry. That
-entry must be available as a raw source even when its variant falls outside
-the active partition. Main now stages these companions and restores the raw
-entry after each build. [Shared sort comparator](https://github.com/Rajaniraiyn/tsllvm/pull/540),
+The latest run restored `instn-iee-err-circular-as.js:module` and passed both
+sparse array variants that previously timed out. All 38 losses are excluded
+Intl DisplayNames cases. The compiler requests a combined
+`collator,display/all/icudt78.o` file that the pinned provider artifact lacks.
+The expected-pass baseline held. [Raw companion fix](https://github.com/Rajaniraiyn/tsllvm/pull/617),
+[sparse growth fix](https://github.com/Rajaniraiyn/tsllvm/pull/607),
+[Intl provider issue](https://github.com/Rajaniraiyn/tsllvm/issues/622).
+
+The earlier checkpoint run that included the shared sort comparator gained
+three assignment variants and lost none. The following snapshot passed ten
+thrower integrity variants and ten cyclic harness variants, and exposed
+the missing raw companion now verified above.
+[Checkpoint report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46627782227),
+[shared sort comparator](https://github.com/Rajaniraiyn/tsllvm/pull/540),
 [assignment fix](https://github.com/Rajaniraiyn/tsllvm/pull/568),
 [thrower fix](https://github.com/Rajaniraiyn/tsllvm/pull/576),
-[fixture staging fix](https://github.com/Rajaniraiyn/tsllvm/pull/598),
-[raw companion fix](https://github.com/Rajaniraiyn/tsllvm/pull/617),
-[failed partition](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46636542177/job/142618362869).
+[fixture staging fix](https://github.com/Rajaniraiyn/tsllvm/pull/598).
 
 Each failed variant contributes once at its first reported blocker.
 Compile rows use diagnostic messages. Shared harness code can produce those
@@ -73,11 +77,15 @@ where it identifies the operation. The runner truncates runtime details to
   the missing `$DONE` binding in the dynamic-import DFS variant.
   [Staging fix](https://github.com/Rajaniraiyn/tsllvm/pull/598),
   [namespace symbol issue](https://github.com/Rajaniraiyn/tsllvm/issues/618).
-- The two runtime timeouts write 32 Array elements at exponentially growing
-  indices. The later occupancy-based transition passed both variants at
-  `-O0` in wide CI. [Sparse growth fix](https://github.com/Rajaniraiyn/tsllvm/pull/607),
-  [Array index probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/Array/S15.4_A1.1_T10.js),
-  [Presence-bitmap change](https://github.com/Rajaniraiyn/tsllvm/pull/525).
+- The two exponentially growing Array index variants passed at `-O2`.
+  The runtime checks the occupied slots before growing dense storage and
+  converts sparse spans to the existing dictionary format.
+  [Sparse growth fix](https://github.com/Rajaniraiyn/tsllvm/pull/607),
+  [Array index probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/Array/S15.4_A1.1_T10.js).
+- One namespace re-export variant reaches a raw companion that calls
+  `assert`. The source now resolves and the companion needs access to
+  the assertion harness installed for the entry.
+  [Namespace re-export probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-export-star-as-from-and-import-star-as-and-export.js).
 - The pinned Node oracle coerces the computed key twice in the compound
   assignment probes. Test262 expects one coercion. The oracle also closes
   the iterator on abrupt `next`, `done` or `value` in Array.fromAsync and
@@ -161,6 +169,7 @@ where it identifies the operation. The runner truncates runtime details to
 | Harness cannot request garbage collection | 18 |
 | Missing Date.prototype.toTemporalInstant at call or reflection | 12 |
 | Module namespace reflection misses symbol keys | 1 |
+| Imported test companion cannot see the assertion harness | 1 |
 
 ## Runtime failures grouped by observed symptom
 
@@ -177,11 +186,9 @@ where it identifies the operation. The runner truncates runtime details to
 
 | First reported blocker | Variants |
 | --- | ---: |
-| Module resolution negative receives another diagnostic | 8 |
-| A staged fixture cannot find a raw companion test entry | 1 |
+| Module resolution negative receives another diagnostic | 7 |
 | Parser rejects Annex B call-expression assignment target | 7 |
 | timeout: compile | 2 |
-| timeout: runtime (runtime) | 2 |
 | crash: runtime (runtime) | 1 |
 
 ## Features absent in Node v26.13.1
@@ -202,7 +209,7 @@ The fixtures count toward Test262 totals.
 
 | First reported blocker | Variants |
 | --- | ---: |
-| Intl | 1,949 |
+| Intl | 1,987 |
 | Async modules and dynamic import | 1,160 |
 | Policy-limited Function and eval | 732 |
 | Realms and ShadowRealm | 124 |
@@ -210,5 +217,5 @@ The fixtures count toward Test262 totals.
 | RegExp runtime recompilation | 62 |
 | CommonJS | 5 |
 
-The tables account for 15,876 in-scope or unassigned failures, 803 variants
-covering features absent in the oracle, and 4,132 ownership exclusions.
+The tables account for 15,873 in-scope or unassigned failures, 803 variants
+covering features absent in the oracle, and 4,170 ownership exclusions.
