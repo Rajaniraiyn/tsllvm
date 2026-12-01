@@ -68,6 +68,10 @@ fn unsupported_is_reported_with_location() {
     for (source, construct) in [
         ("Temporal.Now.instant();", "the global `Temporal`"),
         (
+            "globalThis.marker = 1; typeof Temporal;",
+            "the global `Temporal`",
+        ),
+        (
             "function f() { console.log('%o', arguments); } f();",
             "hidden arguments properties",
         ),

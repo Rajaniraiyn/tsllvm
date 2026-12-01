@@ -117,6 +117,12 @@ pub(crate) fn observes_realm(
         }
 
         fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
+            // A direct typeof probe does not expose the binding's value.
+            if expression.operator == UnaryOperator::Typeof
+                && matches!(unwrap(&expression.argument), Expression::Identifier(_))
+            {
+                return;
+            }
             if expression.operator == UnaryOperator::Delete
                 && matches!(unwrap(&expression.argument), Expression::Identifier(id)
                     if id.name == "Array" && id.reference_id.get()
