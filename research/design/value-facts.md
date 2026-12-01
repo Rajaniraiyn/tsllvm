@@ -20,6 +20,12 @@ IEEE-754 operations and boxes its result at the JS ABI boundary.
 [#91](https://github.com/Rajaniraiyn/tsllvm/pull/91),
 [#94](https://github.com/Rajaniraiyn/tsllvm/pull/94)
 
+Binding-slot topology records reaching writes separately from the facts about
+their stored values. Native call ABI specialization preserves address uses
+and inserts only pure boxes and unboxes. Keep the topology and solve value
+facts again against the current operands. Capture copying changes cell and
+environment topology, so rebuild it before the next solve.
+
 A successful probe for a nonconfigurable, nonwritable own data slot on a
 nonextensible ordinary object yields a permanent value fact for that
 receiver and key. The first probe must dominate all reused reads. A compatible

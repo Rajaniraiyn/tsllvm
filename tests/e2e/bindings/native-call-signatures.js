@@ -7,3 +7,12 @@ function forward(value) {
 }
 console.log(forward("string"), forward(-0), forward(2n));
 console.log(((a, b) => Object.is(a + b, -0))(-0, -0));
+
+const read = (initial => {
+  let value = initial;
+  return update => {
+    if (update) value = (number => number)(29);
+    return value - 1;
+  };
+})(12);
+console.log(read(false), read(true), read(false));

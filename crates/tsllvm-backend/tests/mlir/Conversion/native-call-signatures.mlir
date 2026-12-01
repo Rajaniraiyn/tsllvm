@@ -24,6 +24,20 @@ func.func private @both_int32(%value: !dyn.value) -> !dyn.value {
   return %value : !dyn.value
 }
 
+// The initial operand is reboxed when the argument ABI narrows. The load
+// needs that proof to narrow this function's result and select a typed cell.
+// MLIR-LABEL: llvm.func @through_cell(
+// MLIR-SAME: %{{[^:]+}}: i32) -> i32
+// MLIR: llvm.call @tsllvm_rt_cell_alloc
+// MLIR: llvm.load {{.*}} : !llvm.ptr -> i32
+func.func private @through_cell(%value: !dyn.value) -> !dyn.value {
+  %cell = dyn.cell %value
+  cf.br ^read
+^read:
+  %loaded = dyn.load %cell
+  return %loaded : !dyn.value
+}
+
 // MLIR-LABEL: llvm.func @maybe_throw(
 // MLIR-SAME: -> i64
 func.func private @maybe_throw(%fail: i1) -> !dyn.value {
@@ -38,6 +52,16 @@ func.func private @maybe_throw(%fail: i1) -> !dyn.value {
 // MLIR-LABEL: llvm.func @test(
 // MLIR: llvm.call @maybe_throw({{.*}}) : (i1) -> i64
 // MLIR: llvm.call @both_int32({{.*}}) : (i32) -> i32
+// MLIR: llvm.call @through_cell({{.*}}) : (i32) -> i32
+// MLIR: llvm.call @tsllvm_rt_cell_alloc
+// MLIR: llvm.store {{.*}} : i32, !llvm.ptr
+// MLIR: llvm.load {{.*}} : !llvm.ptr -> i32
+// MLIR: llvm.fsub
+// MLIR: llvm.load {{.*}} : !llvm.ptr -> i32
+// MLIR: llvm.fsub
+// OFF-LABEL: llvm.func @test(
+// OFF: llvm.call @through_cell({{.*}}) : (i64) -> i64
+// OFF: llvm.call @tsllvm_rt_binary_sub
 func.func @test(%opaque: !dyn.value, %fail: i1) -> !dyn.value {
   %one = dyn.number 1.0
   %two = dyn.number 2.0
@@ -46,5 +70,14 @@ func.func @test(%opaque: !dyn.value, %fail: i1) -> !dyn.value {
   %exception = func.call @maybe_throw(%fail) : (i1) -> !dyn.value
   %c = func.call @both_int32(%one) : (!dyn.value) -> !dyn.value
   %d = func.call @both_int32(%two) : (!dyn.value) -> !dyn.value
-  return %d : !dyn.value
+  %value = func.call @through_cell(%two) : (!dyn.value) -> !dyn.value
+  %cell = dyn.cell %one
+  dyn.store %value, %cell
+  %reaching = dyn.load %cell
+  %delta = dyn.binary sub %reaching, %one
+  cf.br ^join
+^join:
+  %stored = dyn.load %cell
+  %result = dyn.binary sub %stored, %delta
+  return %result : !dyn.value
 }

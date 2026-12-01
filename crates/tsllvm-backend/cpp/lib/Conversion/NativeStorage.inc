@@ -57,11 +57,11 @@ public:
         return;
       const auto *slot = slots.storage(ref);
       if (!slot || slot->owner != BindingSlots::Slot::Owner::Cell ||
-          slot->opaque || !facts.get(slot->initial).isOrdinary())
+          slot->opaque || !facts.get(slot->initialValue()).isOrdinary())
         return;
       auto [it, inserted] = cellTypes.try_emplace(slot);
       if (inserted)
-        it->second = select(slot->initial, slot->writes);
+        it->second = select(slot->initialValue(), slot->storedValues());
       if (it->second)
         types.try_emplace(op, it->second);
     });

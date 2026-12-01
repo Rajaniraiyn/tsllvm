@@ -20,17 +20,25 @@ static bool cellWriteRepeats(dyn::CellOp cell, dyn::StoreOp store) {
 // A slot has one identity even when its address is taken at several sites.
 // Keep the list of all possible writes for type facts, and retain a more
 // precise reaching definition within each block where memory effects permit.
+// Record the write operands so pure reboxing can replace their values without
+// invalidating the alias and reaching-write proofs.
 class BindingSlots {
 public:
   struct Slot {
     enum class Owner { Local, Cell, Global, Field };
     Owner owner;
-    Value initial;
+    OpOperand *initial = nullptr;
     bool startsInTDZ = false;
     bool opaque = false;
     bool published = false;
-    SmallVector<Value, 2> writes;
+    SmallVector<OpOperand *, 2> writes;
     Slot *storage = nullptr;
+
+    Value initialValue() const { return initial ? initial->get() : Value{}; }
+    auto storedValues() const {
+      return llvm::map_range(writes,
+                             [](OpOperand *write) { return write->get(); });
+    }
   };
 
   explicit BindingSlots(ModuleOp module) : fields(module) {
@@ -40,9 +48,10 @@ public:
         slots.try_emplace(op,
                           Slot{Slot::Owner::Global, {}, global.getLexical()});
       if (auto local = dyn_cast<dyn::LocalOp>(op))
-        slots.try_emplace(op, Slot{Slot::Owner::Local, {}});
+        slots.try_emplace(op, Slot{Slot::Owner::Local});
       if (auto cell = dyn_cast<dyn::CellOp>(op))
-        slots.try_emplace(op, Slot{Slot::Owner::Cell, cell.getInitial()});
+        slots.try_emplace(op,
+                          Slot{Slot::Owner::Cell, &cell.getInitialMutable()});
       if (isa<dyn::CaptureOp, dyn::FrameRestoreOp>(op) &&
           isa<dyn::RefType>(op->getResult(0).getType()))
         slots.try_emplace(op, Slot{Slot::Owner::Field, {}, false, true});
@@ -68,7 +77,7 @@ public:
         if (isa<dyn::LoadOp>(user))
           continue;
         if (auto store = dyn_cast<dyn::StoreOp>(user))
-          storage->writes.push_back(store.getValue());
+          storage->writes.push_back(&store.getValueMutable());
         else if (auto *field = fields.lookup(use); field && field->cell)
           storage->published = true;
         else
@@ -77,7 +86,7 @@ public:
     }
 
     module.walk([&](Block *block) {
-      llvm::SmallDenseMap<const Slot *, Value, 4> locals, exposed;
+      llvm::SmallDenseMap<const Slot *, OpOperand *, 4> locals, exposed;
       auto latest = [&](const Slot *slot) -> auto & {
         const auto *storage = slot->storage ? slot->storage : slot;
         return storage->opaque || storage->published ||
@@ -100,12 +109,12 @@ public:
           if (!slot || &latest(slot) == &exposed)
             exposed.clear();
           if (slot)
-            latest(slot)[slot] = store.getValue();
+            latest(slot)[slot] = &store.getValueMutable();
           continue;
         }
         if (auto cell = dyn_cast<dyn::CellOp>(op)) {
           auto *slot = lookup(cell.getRef());
-          latest(slot)[slot] = cell.getInitial();
+          latest(slot)[slot] = &cell.getInitialMutable();
           continue;
         }
         // A synchronous callback can write global and escaped storage.
@@ -120,12 +129,15 @@ public:
     const auto *slot = lookup(ref);
     return slot && slot->storage ? slot->storage : slot;
   }
-  Value reachingValue(dyn::LoadOp load) const { return reaching.lookup(load); }
+  Value reachingValue(dyn::LoadOp load) const {
+    auto *write = reaching.lookup(load);
+    return write ? write->get() : Value{};
+  }
   const BindingFields &getFields() const { return fields; }
 
 private:
   BindingFields fields;
   llvm::DenseMap<Operation *, Slot> slots;
   llvm::DenseMap<Value, Slot *> addresses;
-  llvm::DenseMap<Operation *, Value> reaching;
+  llvm::DenseMap<Operation *, OpOperand *> reaching;
 };
