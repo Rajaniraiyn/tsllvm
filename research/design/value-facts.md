@@ -60,6 +60,13 @@ load. Unclassified accesses retain ordinary alias behavior.
 
 ## 1. Domains and evidence
 
+An exact signed int32 can cross a CFG join in native SSA when every incoming
+edge supplies that range. For Number bitwise conversion, an exact i32-to-f64
+conversion also witnesses the low word, including the unsigned result of
+`>>>`. Two such words can be added or subtracted exactly in f64, so a subsequent
+bitwise conversion can use the corresponding wrapping integer operation.
+Other consumers still receive the full Number.
+
 Use a product of small domains with conservative reductions between them. Unreachable is bottom. Unknown is top for each projection. At control-flow joins, union possible states, intersect guarantees and widen bounded sets or ranges when a budget is exhausted. A guarantee can survive a join when every executable predecessor establishes it, even if they establish it by different proofs. A fact about a particular memory projection also needs a single valid access plan at the join. Treat TS and profile predictions as separate inputs to the cost model.
 
 | Projection | State and merge |

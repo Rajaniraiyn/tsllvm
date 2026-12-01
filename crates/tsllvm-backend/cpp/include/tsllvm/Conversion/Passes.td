@@ -31,6 +31,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
            "Inline callable dispatch at generic invoke sites">,
     Option<"wideBitwise", "wide-bitwise", "bool", "true",
            "Use a single checked conversion for Number bitwise operands">,
+    Option<"nativeWordReuse", "native-word-reuse", "bool", "true",
+           "Keep exact int32 joins and reuse already available bitwise words">,
     Option<"literalPropertyCache", "literal-property-cache", "bool", "true",
            "Use private access plans for constant property names">,
     Option<"foldConsole", "fold-console", "bool", "true",

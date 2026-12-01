@@ -588,7 +588,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       }
       NativeStorage storage(module, *slots, rt.bindingFacts);
       ScalarBindings(ctx, rt.bindingFacts, storage, rt.wideBitwise)
-          .rewrite(module, nativeCalls);
+          .rewrite(module, nativeCalls, nativeWordReuse.getValue());
       Int32Loops(rt.bindingFacts).rewrite(module);
     }
     module.walk([](func::FuncOp fn) {

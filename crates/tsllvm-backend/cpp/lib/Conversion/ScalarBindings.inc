@@ -9,7 +9,8 @@ public:
       : builder(ctx), facts(facts), storage(storage),
         nativeBitwise(nativeBitwise) {}
 
-  void rewrite(ModuleOp module, ArrayRef<dyn::UnboxScalarOp> nativeCalls) {
+  void rewrite(ModuleOp module, ArrayRef<dyn::UnboxScalarOp> nativeCalls,
+               bool reuseWords) {
     llvm::append_range(pendingUnboxes, nativeCalls);
     module.walk([&](func::FuncOp fn) {
       for (Block &block : fn.getBody()) {
@@ -19,14 +20,19 @@ public:
             }))
           continue;
         for (BlockArgument arg : block.getArguments()) {
-          Type type = scalarType(facts.get(arg));
+          Type type =
+              nativeBitwise && reuseWords
+                  ? nativeStorageType(builder.getContext(), facts.get(arg))
+                  : scalarType(facts.get(arg));
           // Even a dead predecessor must provide a well-typed operand.
           if (!type || !llvm::all_of(block.getUses(), [&](BlockOperand &edge) {
                 auto branch = cast<BranchOpInterface>(edge.getOwner());
                 auto operands =
                     branch.getSuccessorOperands(edge.getOperandNumber());
-                return scalarType(facts.get(operands[arg.getArgNumber()])) ==
-                       type;
+                ValueFacts proof = facts.get(operands[arg.getArgNumber()]);
+                return type.isInteger(32)
+                           ? proof.is(Kind::Number) && proof.range.has_value()
+                           : scalarType(proof) == type;
               }))
             continue;
           builder.setInsertionPointToStart(&block);
@@ -63,6 +69,12 @@ public:
         unbox.erase();
       }
     }
+    if (reuseWords)
+      for (auto conversion : pendingWordConversions)
+        if (Value bits = reuseNumberWord(conversion)) {
+          conversion.getResult().replaceAllUsesWith(bits);
+          conversion.erase();
+        }
     for (auto [arg, placeholder] : arguments)
       placeholder->dropAllReferences();
     for (Operation *op : obsolete)
@@ -183,7 +195,10 @@ private:
     if (proof.range)
       return unbox(boxed, type);
     Value value = number(boxed);
-    return dyn::NumberToInt32Op::create(builder, boxed.getLoc(), type, value);
+    auto conversion =
+        dyn::NumberToInt32Op::create(builder, boxed.getLoc(), type, value);
+    pendingWordConversions.push_back(conversion);
+    return conversion.getResult();
   }
 
   Value floatConstant(Location loc, double value) {
@@ -367,6 +382,7 @@ private:
   llvm::DenseSet<Value> finite;
   SmallVector<std::pair<BlockArgument, dyn::UnboxScalarOp>> arguments;
   SmallVector<dyn::UnboxScalarOp> pendingUnboxes;
+  SmallVector<dyn::NumberToInt32Op> pendingWordConversions;
   SmallVector<Operation *> obsolete;
   SmallVector<Operation *> constants;
 };

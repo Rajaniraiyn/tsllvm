@@ -25,3 +25,33 @@ static Value emitNumberBitwise(OpBuilder &builder, Location loc,
     llvm_unreachable("expected Number bitwise operator");
   }
 }
+// Every i32-to-f64 conversion is exact, including the unsigned form used
+// for >>>. ToInt32 only needs the low word in either case.
+static Value exactNumberWord(Value number) {
+  Operation *op = number.getDefiningOp();
+  if (!isa_and_nonnull<arith::SIToFPOp, arith::UIToFPOp>(op))
+    return {};
+  Value bits = op->getOperand(0);
+  return bits.getType().isInteger(32) ? bits : Value{};
+}
+
+static Value reuseNumberWord(dyn::NumberToInt32Op conversion) {
+  Value number = conversion.getNumber();
+  if (Value bits = exactNumberWord(number))
+    return bits;
+
+  Operation *op = number.getDefiningOp();
+  if (!isa_and_nonnull<arith::AddFOp, arith::SubFOp>(op))
+    return {};
+  Value lhs = exactNumberWord(op->getOperand(0));
+  Value rhs = exactNumberWord(op->getOperand(1));
+  if (!lhs || !rhs)
+    return {};
+
+  // Two signed or unsigned words add or subtract exactly in f64. The
+  // observable conversion then reduces that exact result modulo 2^32.
+  OpBuilder builder(conversion);
+  if (isa<arith::AddFOp>(op))
+    return arith::AddIOp::create(builder, conversion.getLoc(), lhs, rhs);
+  return arith::SubIOp::create(builder, conversion.getLoc(), lhs, rhs);
+}
