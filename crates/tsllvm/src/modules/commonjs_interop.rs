@@ -151,23 +151,28 @@ impl Graph {
         self.mixed_require_targets.contains(&target)
     }
 
-    pub(crate) fn commonjs_has_esm_importer(&self, target: ModuleId) -> bool {
-        self.modules.iter().any(|module| {
+    fn find_commonjs_snapshot_targets(&self) -> HashSet<ModuleId> {
+        let mut targets = HashSet::new();
+        for module in &self.modules {
             let Module::Source(source) = module else {
-                return false;
+                continue;
             };
-            source
-                .record
-                .dependencies
-                .iter()
-                .any(|dep| dep.id == target)
-                || source
-                    .record
-                    .dynamic_imports
-                    .values()
-                    .flatten()
-                    .any(|(_, id)| *id == target)
-        })
+            let record = &source.record;
+            let static_imports = record.dependencies.iter().map(|dep| dep.id);
+            let dynamic_imports = record.dynamic_imports.values().flatten().map(|(_, id)| *id);
+            targets.extend(
+                static_imports
+                    .chain(dynamic_imports)
+                    .filter(|&id| self.is_commonjs(id)),
+            );
+        }
+        targets
+    }
+
+    pub(crate) fn commonjs_needs_export_snapshot(&self, id: ModuleId) -> bool {
+        self.commonjs_snapshot_targets
+            .get_or_init(|| self.find_commonjs_snapshot_targets())
+            .contains(&id)
     }
 
     pub(crate) fn commonjs_imports_in_esm(&self, root: ModuleId) -> Vec<CommonJSImport<'_>> {
