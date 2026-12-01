@@ -247,11 +247,7 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         run(Command::new(&clang)
             .args(runtime_clang::FLAGS)
-            .args([
-                "-c",
-                "-fvisibility=hidden",
-                "-fdata-sections",
-            ])
+            .args(["-c", "-fvisibility=hidden", "-fdata-sections"])
             .arg(runtime.join("tsllvm_normalize.c"))
             .arg("-o")
             .arg(out.join("tsllvm_normalize.o")));
