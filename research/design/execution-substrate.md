@@ -137,6 +137,14 @@ Use the [intrinsic registry and watchpoint model](../../docs/principles.md#2-bui
 
 Mutable and TDZ-sensitive captures keep stable cells. Existing immutable capture copies can become slots. Escaping closures retain environments independently of frames. Annotate roots and retain edges for frames, active jobs, listener snapshots, pending reactions, timer handles and request payloads. Settlement moves ownership from the reaction cell to ready work. RC insertion precedes reuse based on uniqueness. Use the planned tracing/trial-deletion backstop for cycles such as frame → Promise → reaction → frame, and reserve hooks for weak entries and weak-reference keep-alive boundaries. A live object can own storage without keeping the process alive. [Closure ABI](../../docs/product.md#first-class-functions-and-closures-now), [verified memory research](../verified/12-memory-runtime-and-papers.md)
 
+For switch statements with at least four distinct int32 literal labels, a
+Number predicate and an exact signed int32 round trip select native
+`cf.switch` dispatch. A mismatch can jump to the default because a
+non-Number or a Number outside this exact domain cannot match any eligible
+label. The first duplicate owns the table entry. All bodies retain source
+order and the same break and fallthrough edges. Switches with evaluated
+case expressions use the general source-ordered search.
+
 ### Logical stack sites
 
 Use a logical PC to identify a frame's current source site across inlining
