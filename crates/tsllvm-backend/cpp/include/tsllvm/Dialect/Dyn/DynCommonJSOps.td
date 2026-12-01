@@ -40,8 +40,8 @@ def Dyn_CommonJSTakeWrapperOp : Dyn_ObjectUnary<"cjs.take_wrapper"> {
   let summary = "Claim a previously linked CommonJS wrapper for evaluation";
 }
 
-def Dyn_CommonJSPathNotExportedOp : Dyn_ObjectUnary<"cjs.path_not_exported"> {
-  let summary = "Throw ERR_PACKAGE_PATH_NOT_EXPORTED for a resolved package boundary";
+def Dyn_CommonJSPackageErrorOp : Dyn_ObjectBinary<"cjs.package_error"> {
+  let summary = "Throw the recorded Node error from package resolution";
 }
 
 def Dyn_CommonJSSetExecutingOp : Dyn_ObjectBinary<"cjs.set_executing"> {

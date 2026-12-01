@@ -117,15 +117,21 @@ tsv tsllvm_rt_cjs_child(tsv parent, tsv child, uint64_t mode) {
   return array_push(TSV_UNDEFINED, children, &child, 1, TSV_UNDEFINED);
 }
 
-static tsv cjs_raise(unsigned kind, const char *code, tsv message,
-                     tsv require_stack, unsigned stack_flags) {
+static tsv cjs_raise_coded(unsigned kind, tsv code, tsv message,
+                           tsv require_stack, unsigned stack_flags) {
   error_constructor(kind);
   tsv error = make_error(kind, message, TSV_UNDEFINED);
-  define(as_object(error), ascii("code"), from_str(ascii(code)), DATA_PROPERTY);
+  define(as_object(error), ascii("code"), code, DATA_PROPERTY);
   if (require_stack != TSV_UNDEFINED)
     define(as_object(error), ascii("requireStack"), require_stack, stack_flags);
   tsllvm_rt_raise(error);
   return TSV_EXCEPTION;
+}
+
+static tsv cjs_raise(unsigned kind, const char *code, tsv message,
+                     tsv require_stack, unsigned stack_flags) {
+  return cjs_raise_coded(kind, from_str(ascii(code)), message, require_stack,
+                         stack_flags);
 }
 
 static tsv cjs_throw(unsigned kind, const char *code, console_line *text,
@@ -141,9 +147,8 @@ tsv tsllvm_rt_cjs_cycle(tsv message) {
                    0);
 }
 
-tsv tsllvm_rt_cjs_path_not_exported(tsv message) {
-  return cjs_raise(ERROR, "ERR_PACKAGE_PATH_NOT_EXPORTED", message,
-                   TSV_UNDEFINED, 0);
+tsv tsllvm_rt_cjs_package_error(tsv code, tsv message) {
+  return cjs_raise_coded(ERROR, code, message, TSV_UNDEFINED, 0);
 }
 
 static bool cjs_describe_value(console_line *text, tsv value) {

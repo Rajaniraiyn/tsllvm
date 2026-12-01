@@ -419,8 +419,8 @@ impl Graph {
                 .link_target(id, target, span, Mode::Require)
                 .map(RequireResolution::Found),
             Ok(RequireResolution::Missing) => Ok(RequireResolution::Missing),
-            Ok(RequireResolution::PathNotExported(message)) => {
-                Ok(RequireResolution::PathNotExported(message))
+            Ok(RequireResolution::PackageError { code, message }) => {
+                Ok(RequireResolution::PackageError { code, message })
             }
             Err(error) => {
                 Err(self.error(id, span, &format!("cannot resolve {specifier:?}: {error}")))
