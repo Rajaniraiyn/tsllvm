@@ -840,13 +840,8 @@ static tsv array_copy_receiver(tsv receiver) {
 }
 
 static tsv array_sort_mode(tsv receiver, tsv compare, bool copy) {
-  if (compare != TSV_UNDEFINED && !is_function(compare)) {
-    PROPERTY_ERROR(
-        ascii(
-            "The comparison function must be either a function or undefined: "),
-        diagnostic_value(compare));
-    return TSV_EXCEPTION;
-  }
+  if (compare != TSV_UNDEFINED && !is_function(compare))
+    return sort_comparator_error(compare);
   receiver = copy ? array_copy_receiver(receiver) : to_object(receiver);
   uint64_t length;
   if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL))

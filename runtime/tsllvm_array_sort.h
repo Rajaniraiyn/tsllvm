@@ -1,9 +1,19 @@
+static RT_COLD tsv sort_comparator_error(tsv compare) {
+  return PROPERTY_ERROR(
+      ascii("The comparison function must be either a function or undefined: "),
+      diagnostic_value(compare));
+}
+
+static bool sort_compare_callback(tsv compare, tsv left, tsv right,
+                                  double *order) {
+  tsv args[] = {left, right};
+  tsv value = enter_callable(compare, TSV_UNDEFINED, args, 2, TSV_UNDEFINED);
+  return numeric_value(value, order);
+}
+
 static bool sort_compare(tsv left, tsv right, tsv compare, double *order) {
-  if (compare != TSV_UNDEFINED) {
-    tsv args[] = {left, right};
-    tsv value = enter_callable(compare, TSV_UNDEFINED, args, 2, TSV_UNDEFINED);
-    return numeric_value(value, order);
-  }
+  if (compare != TSV_UNDEFINED)
+    return sort_compare_callback(compare, left, right, order);
   tsstr *a = to_string(left);
   if (!a)
     return false;
