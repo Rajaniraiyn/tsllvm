@@ -2,12 +2,14 @@
 // passing variants. Sharded runs check the baseline entries that fall in their sample; the
 // scheduled full run checks every entry.
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { createReadStream, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, parseShard, pool, ROOT, run, testRuntimeLink } from "./lib.ts";
-import { compileResult, programFor, runtimeResult, stageFixtures, takeCompileTimings } from "./test262-exec-case.ts";
+import {
+  compileResult, isFixture, programFor, runtimeResult, stageSources, takeCompileTimings, withModuleEntry,
+} from "./test262-exec-case.ts";
 import { type CaseResult, markdown, summarize } from "./test262-exec-report.ts";
 import { type Meta, parseMeta } from "./test262-meta.ts";
 import { fetchTest262, inShard, variants } from "./test262-suite.ts";
@@ -44,7 +46,7 @@ const revision = readFileSync(join(test262, ".revision"), "utf8").trim();
 const testDir = join(test262, "test");
 const allFiles = globSync("**/*", { cwd: testDir, withFileTypes: true }).filter((entry) => entry.isFile());
 const anchor = createHash("sha256").update(JSON.stringify([
-  "test262-exec-v3", revision, compiler, process.platform, process.arch, runtimeLink,
+  "test262-exec-v4", revision, compiler, process.platform, process.arch, runtimeLink,
   process.env.TSLLVM_CC, process.env.PATH, process.env.LD_LIBRARY_PATH,
 ]));
 for await (const chunk of createReadStream(compiler)) anchor.update(chunk);
@@ -64,7 +66,7 @@ const inPartition = (id: string) => inShard(`partition:${id}`, partition, partit
 const cases: Case[] = [];
 const files = allFiles.map((entry) => relative(testDir, join(entry.parentPath, entry.name))).sort();
 for (const rel of files) {
-  if (!rel.endsWith(".js") || basename(rel).includes("_FIXTURE") || !inScope(rel)) continue;
+  if (!rel.endsWith(".js") || isFixture(rel) || !inScope(rel)) continue;
   const meta = parseMeta(readFileSync(join(testDir, rel), "utf8"));
   if (meta.negativePhase === "parse" || meta.negativePhase === "early") continue;
   if (meta.negativePhase && meta.negativePhase !== "runtime" && meta.negativePhase !== "resolution")
@@ -73,7 +75,7 @@ for (const rel of files) {
   for (const [mode, { strict, module }] of variants(meta)) {
     const id = `${rel}:${mode}`;
     if (!inPartition(id) || !inShard(id, index, count)) continue;
-    const input = join(mode, module ? rel.replace(/\.js$/, ".mjs") : rel);
+    const input = join(mode, module ? `${rel}.tsllvm-entry.mjs` : rel);
     cases.push({ id, path: rel, input, meta, module, strict });
   }
 }
@@ -97,9 +99,11 @@ const elapsedNs = (start: bigint) => Number(process.hrtime.bigint() - start);
 let cacheHits = 0;
 let results: CaseResult[];
 try {
-  stageFixtures(testDir, work, files.filter((file) => basename(file).includes("_FIXTURE")), anchor);
+  stageSources(testDir, work, files, anchor, cases.some(({ module }) => module));
   const context = anchor.digest("hex");
   for (const c of cases) mkdirSync(dirname(join(work, c.input)), { recursive: true });
+  // Each module build temporarily replaces a source path in the shared tree.
+  let moduleBuild = Promise.resolve();
   results = await pool(cases, CPUS, execute);
   async function execute(c: Case): Promise<CaseResult> {
     const { id, meta } = c;
@@ -124,20 +128,26 @@ try {
       cacheHits++;
     } else {
       const input = join(work, c.input);
-      const moduleAlias = c.module ? input.replace(/\.mjs$/, ".js") : undefined;
       const built = `${input}.exe`;
       try {
-        await writeFile(input, program);
-        if (moduleAlias) symlinkSync(basename(input), moduleAlias);
+        await writeFile(input, program, { flag: "wx" });
         const goal = c.module ? [] : ["--script"];
-        const start = process.hrtime.bigint();
         const flags = timing ? ["--time-phases"] : [];
-        const outcome = await run([compiler, "build", input, "--test262-host", ...goal, opt, ...flags, "-o", built], {
-          ...runOptions,
-          timeoutMs: 30_000,
-          env: { ...process.env, TSLLVM_RUNTIME_LINK: runtimeLink },
-        });
-        const compileNs = elapsedNs(start);
+        async function build() {
+          const start = process.hrtime.bigint();
+          const outcome = await run([compiler, "build", input, "--test262-host", ...goal, opt, ...flags, "-o", built], {
+            ...runOptions,
+            timeoutMs: 30_000,
+            env: { ...process.env, TSLLVM_RUNTIME_LINK: runtimeLink },
+          });
+          return { outcome, compileNs: elapsedNs(start) };
+        }
+        function buildModule() {
+          const next = moduleBuild.then(() => withModuleEntry(input, join(work, "module", c.path), build));
+          moduleBuild = next.then(() => {}, () => {});
+          return next;
+        }
+        const { outcome, compileNs } = await (c.module ? buildModule() : build());
         compileMs = Math.round(compileNs / 1_000_000);
         if (timing) {
           timing.compileNs = compileNs;
@@ -159,11 +169,7 @@ try {
         }
         if (result) return { id, ...result, phase: "compile", compileMs, opt };
       } finally {
-        await Promise.all([
-          rm(input, { force: true }),
-          rm(built, { force: true }),
-          moduleAlias && rm(moduleAlias, { force: true }),
-        ]);
+        await Promise.all([rm(input, { force: true }), rm(built, { force: true })]);
       }
     }
     const start = timing && process.hrtime.bigint();
