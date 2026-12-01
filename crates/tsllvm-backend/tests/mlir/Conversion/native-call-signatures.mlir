@@ -25,17 +25,24 @@ func.func private @both_int32(%value: !dyn.value) -> !dyn.value {
 }
 
 // The initial operand is reboxed when the argument ABI narrows. The load
-// needs that proof to narrow this function's result and select a typed cell.
+// needs that proof to narrow the result and select a typed cell. The join
+// must keep ignoring the incompatible value from the dead edge.
 // MLIR-LABEL: llvm.func @through_cell(
 // MLIR-SAME: %{{[^:]+}}: i32) -> i32
 // MLIR: llvm.call @tsllvm_rt_cell_alloc
 // MLIR: llvm.load {{.*}} : !llvm.ptr -> i32
 func.func private @through_cell(%value: !dyn.value) -> !dyn.value {
   %cell = dyn.cell %value
-  cf.br ^read
+  %live = arith.constant true
+  cf.cond_br %live, ^read, ^dead
 ^read:
   %loaded = dyn.load %cell
-  return %loaded : !dyn.value
+  cf.br ^join(%loaded : !dyn.value)
+^dead:
+  %text = dyn.string "unreachable"
+  cf.br ^join(%text : !dyn.value)
+^join(%result: !dyn.value):
+  return %result : !dyn.value
 }
 
 // MLIR-LABEL: llvm.func @maybe_throw(

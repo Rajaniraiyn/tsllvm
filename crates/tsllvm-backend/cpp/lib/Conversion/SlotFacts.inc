@@ -284,18 +284,25 @@ private:
 // Snapshot operand proofs before rewriting. Later consumers query the fact
 // at the original use, even if its operand has since been reboxed.
 struct LoweringFacts {
-  LogicalResult analyze(ModuleOp module, const BindingSlots &slots) {
+  LogicalResult analyze(ModuleOp module, const BindingSlots &slots,
+                        std::optional<SlotControlFlow> &controlFlow) {
     values.clear();
     operands.clear();
     stringOperands.clear();
     numberKeys.clear();
     literalKeys.clear();
     DataFlowSolver solver(DataFlowConfig().setInterprocedural(false));
-    solver.load<dataflow::DeadCodeAnalysis>();
-    solver.load<dataflow::SparseConstantPropagation>();
+    if (!controlFlow) {
+      solver.load<dataflow::DeadCodeAnalysis>();
+      solver.load<dataflow::SparseConstantPropagation>();
+    }
     solver.load<SlotFacts>(slots);
+    if (controlFlow)
+      controlFlow->restore(solver);
     if (failed(solver.initializeAndRun(module)))
       return failure();
+    if (!controlFlow)
+      controlFlow = SlotControlFlow::record(module, solver);
 
     auto record = [&](Value value) {
       if (const auto *state = solver.lookupState<SlotLattice>(value);

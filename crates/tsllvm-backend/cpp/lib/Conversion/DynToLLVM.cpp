@@ -69,6 +69,7 @@ std::string globalSlotName(StringRef name) {
 #include "BindingSlots.inc"
 #include "CellEscape.inc"
 #include "PrivateSlotTbaa.inc"
+#include "SlotControlFlow.inc"
 #include "SlotFacts.inc"
 
 #include "CaptureCopies.inc"
@@ -574,13 +575,14 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       fuseCellInitialization(module);
       applyCellEscapeFacts(module, rt.privateSlots);
       std::optional<BindingSlots> slots(std::in_place, module);
-      if (failed(rt.bindingFacts.analyze(module, *slots))) {
+      std::optional<SlotControlFlow> controlFlow;
+      if (failed(rt.bindingFacts.analyze(module, *slots, controlFlow))) {
         signalPassFailure();
         return;
       }
       if (CaptureCopies(module, *slots, rt.bindingFacts).rewrite()) {
         slots.emplace(module);
-        if (failed(rt.bindingFacts.analyze(module, *slots))) {
+        if (failed(rt.bindingFacts.analyze(module, *slots, controlFlow))) {
           signalPassFailure();
           return;
         }
@@ -591,14 +593,14 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       // Native ABI rewrites preserve reference uses and reaching writes.
       // BindingSlots and BindingFields read the current operands of each write.
       if (!nativeCalls.empty()) {
-        if (failed(rt.bindingFacts.analyze(module, *slots))) {
+        if (failed(rt.bindingFacts.analyze(module, *slots, controlFlow))) {
           signalPassFailure();
           return;
         }
       }
       if (specializeNativeCallResults(ctx, callers, rt.bindingFacts,
                                       nativeCalls)) {
-        if (failed(rt.bindingFacts.analyze(module, *slots))) {
+        if (failed(rt.bindingFacts.analyze(module, *slots, controlFlow))) {
           signalPassFailure();
           return;
         }
