@@ -125,6 +125,20 @@ function command(program: string, ...args: string[]) {
   return execFileSync(program, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
 }
 
+export function mainFailure(pull: Pick<Pull, "head" | "labels">, repository: string, run = command) {
+  if (pull.head.ref.startsWith("infra/main-fix") || pull.labels.some(({ name }) => name === "main-fix")) return;
+  try {
+    const { workflow_runs } = JSON.parse(run("gh", "api",
+      `repos/${repository}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100`)) as {
+      workflow_runs: { conclusion: string; head_sha: string }[];
+    };
+    const latest = workflow_runs.find(({ conclusion }) => conclusion !== "cancelled");
+    if (latest?.conclusion === "failure") return latest.head_sha;
+  } catch {
+    console.warn("Unable to check main CI; continuing with normal CI selection");
+  }
+}
+
 function filecheckCommands() {
   const dir = "crates/tsllvm-backend/tests/mlir";
   return globSync("**/*.mlir", { cwd: dir }).flatMap((file) =>
@@ -146,6 +160,13 @@ function main() {
   let pull: Pull | undefined;
   if (!full) {
     pull = JSON.parse(readFileSync(GITHUB_EVENT_PATH!, "utf8")).pull_request;
+    if (GITHUB_EVENT_NAME === "pull_request" && pull) {
+      const failedMain = mainFailure(pull, GITHUB_REPOSITORY!);
+      if (failedMain) {
+        appendFileSync(GITHUB_OUTPUT!, `jobs=[]\nmain-red=${failedMain}\n`);
+        return;
+      }
+    }
     base = pull?.base.sha ?? "";
     try {
       const open = (JSON.parse(command("gh", "api", "--paginate", "--slurp",

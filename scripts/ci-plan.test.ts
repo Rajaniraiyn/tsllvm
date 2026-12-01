@@ -1,6 +1,41 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { planCI, stackPosition } from "./ci-plan.ts";
+import { mainFailure, planCI, stackPosition } from "./ci-plan.ts";
+
+const mainGuardPull = {
+  head: { ref: "topic", sha: "topic", repo: null },
+  labels: [],
+};
+const repository = "owner/tsllvm";
+
+test("guards PR CI on the newest completed non-cancelled main run", () => {
+  const failure = { conclusion: "failure", head_sha: "failed-sha" };
+  const success = { conclusion: "success", head_sha: "green-sha" };
+  const cancelled = { conclusion: "cancelled", head_sha: "cancelled-sha" };
+  const lookup = (...workflow_runs: object[]) => (program: string, ...args: string[]) => {
+    assert.equal(program, "gh");
+    assert.deepEqual(args, ["api",
+      `repos/${repository}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100`]);
+    return JSON.stringify({ workflow_runs });
+  };
+  assert.equal(mainFailure(mainGuardPull, repository, lookup(cancelled, failure, success)), failure.head_sha);
+  assert.equal(mainFailure(mainGuardPull, repository, lookup(cancelled, success, failure)), undefined);
+  assert.equal(mainFailure(mainGuardPull, repository, lookup(cancelled)), undefined);
+});
+
+test("allows main fixes and fails open when the Actions API errors", () => {
+  let requests = 0;
+  const unavailable = () => {
+    requests++;
+    throw new Error("API unavailable");
+  };
+  assert.equal(mainFailure({ ...mainGuardPull, labels: [{ name: "main-fix" }] }, repository, unavailable), undefined);
+  const head = { ...mainGuardPull.head, ref: "infra/main-fix-ci" };
+  assert.equal(mainFailure({ ...mainGuardPull, head }, repository, unavailable), undefined);
+  assert.equal(requests, 0);
+  assert.equal(mainFailure(mainGuardPull, repository, unavailable), undefined);
+  assert.equal(requests, 1);
+});
 
 test("selects checks by changed path and FileCheck fixture dependency", () => {
   const jobs = (paths: string[], filecheckRuns?: string[]) => planCI({ paths, filecheckRuns }).jobs;

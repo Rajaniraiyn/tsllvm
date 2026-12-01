@@ -250,6 +250,13 @@ CI on later draft updates.
 | `ci:test262-wide` | Select Test262 execution and double its sample to `1/8` across the same eight partitions. |
 | `ci:skip-test262` | Skip Test262 parse and execution, including a wide sample. `ci:full` takes precedence. |
 | `ci:bench` | Add the benchmark suite. |
+| `main-fix` | Let automatic PR CI run while main is red. Adding or removing the label triggers a new run. |
+
+If the newest completed, non-cancelled CI run on `main` failed, automatic
+PR CI skips the selected jobs and fails `ci-ok` with the failing commit SHA.
+Rerun after main is green, or use `main-fix` for a repair PR. Head branches
+starting with `infra/main-fix` also bypass the guard. If the Actions API
+lookup fails, CI uses normal job selection.
 
 Labels that request more coverage (`ci:full`, `ci:test262-wide`, `ci:bench`)
 also enable selection on a lower stack PR. Add `ci:run` or dispatch to use
