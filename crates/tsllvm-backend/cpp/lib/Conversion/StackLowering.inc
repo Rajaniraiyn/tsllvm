@@ -20,11 +20,11 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
     // Each used record has a private address that identifies the logical PC.
     // Interning gives equal frames the same address and allows LLVM to drop
     // individual rows when their uses disappear.
-    std::string row;
-    for (uint32_t field :
-         {static_cast<uint32_t>(name.size()), source.getLine(), column})
-      for (unsigned shift = 0; shift != 32; shift += 8)
-        row.push_back(static_cast<char>(field >> shift));
+    std::string row(TSLLVM_STACK_NAME, '\0');
+    auto *fields = reinterpret_cast<uint8_t *>(row.data());
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_NAME_LENGTH, name.size());
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_LINE, source.getLine());
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_COLUMN, column);
     row.append(name.data(), name.size());
     row.append(file.data(), file.size());
     rw.replaceOp(op, rt.bytesPtr(rw, source, row));

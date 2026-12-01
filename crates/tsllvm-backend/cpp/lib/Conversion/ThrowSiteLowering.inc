@@ -7,9 +7,9 @@ struct RaiseAtLowering : RtPattern<dyn::RaiseAtOp> {
     StringRef excerpt = op.getExcerpt();
     if (excerpt.size() > UINT32_MAX)
       return op.emitOpError("source excerpt is too long");
-    std::string row;
-    for (unsigned shift = 0; shift != 32; shift += 8)
-      row.push_back(static_cast<char>(excerpt.size() >> shift));
+    std::string row(TSLLVM_THROW_EXCERPT, '\0');
+    auto *fields = reinterpret_cast<uint8_t *>(row.data());
+    tsllvm_source_write_u32(fields + TSLLVM_THROW_EXCERPT_LENGTH, excerpt.size());
     row.append(excerpt.data(), excerpt.size());
     Value site = rt.bytesPtr(rw, loc, row);
     rt.call(rw, loc, "tsllvm_rt_raise_at", rt.voidTy(),

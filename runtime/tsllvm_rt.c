@@ -15,6 +15,7 @@
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_link_features.h"
 #include "tsllvm_math.h"
+#include "tsllvm_source_records.h"
 
 #include <assert.h>
 #include <errno.h>
