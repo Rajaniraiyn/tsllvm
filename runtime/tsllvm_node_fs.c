@@ -3,12 +3,6 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
-#ifdef __linux__
-#include <sys/syscall.h>
-#include <sys/sysmacros.h>
-
-#include "tsllvm_linux_statx.h"
-#endif
 
 #define NODE_FS_NATIVE(name)                                                   \
   static tsv node_fs_##name(                                                   \

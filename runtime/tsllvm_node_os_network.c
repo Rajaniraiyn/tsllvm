@@ -1,20 +1,4 @@
-static const unsigned char *node_os_mac(const struct ifaddrs *interfaces,
-                                        const char *name) {
-#ifdef __linux__
-  for (const struct ifaddrs *cursor = interfaces; cursor;
-       cursor = cursor->ifa_next) {
-    if (!cursor->ifa_addr || cursor->ifa_addr->sa_family != AF_PACKET ||
-        strcmp(cursor->ifa_name, name) != 0)
-      continue;
-    const struct sockaddr_ll *link =
-        (const struct sockaddr_ll *)cursor->ifa_addr;
-    if (link->sll_halen >= 6)
-      return link->sll_addr;
-  }
-#endif
-  static const unsigned char empty[6] = {0};
-  return empty;
-}
+#include "tsllvm_node_os_network_target.inc"
 
 static const void *node_os_address(const struct sockaddr *address, int family) {
   if (!address)

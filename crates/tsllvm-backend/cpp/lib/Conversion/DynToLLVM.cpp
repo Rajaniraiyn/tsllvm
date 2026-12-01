@@ -566,7 +566,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       module->removeAttr(tsllvm::ValueEncodingAttr);
     }
     // Assign fields: aggregate init copy-initializes the omitted members,
-    // which Apple libc++ rejects for members with explicit default constructors.
+    // which Apple libc++ rejects for members with explicit default
+    // constructors.
     Runtime rt;
     rt.module = module;
     rt.useJscEncoding = useJsc;

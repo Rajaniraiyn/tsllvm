@@ -53,6 +53,18 @@ try {
     if (!result.equals(execFileSync(process.execPath, [regex]))) {
       throw new Error('Embedded RegExp archive smoke output differs from Node');
     }
+  } else {
+    const platformSmoke = join(scratch, 'platform.mjs');
+    const sample = join(scratch, 'stat-sample');
+    await copyFile('tests/e2e/node-platform/main.mjs', platformSmoke);
+    await writeFile(sample, 'stat sample\n');
+    const expected = execFileSync(process.execPath, [platformSmoke, sample]);
+    const actual = execFileSync(binary, ['run', '--runtime-link=bitcode', platformSmoke, '--', sample], {
+      cwd: scratch, env,
+    });
+    if (!actual.equals(expected)) {
+      throw new Error(`macOS platform smoke output differs from Node\nNode:\n${expected}\nNative:\n${actual}`);
+    }
   }
 
   const output = resolve('out/release');
