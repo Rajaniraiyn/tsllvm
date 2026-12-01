@@ -106,8 +106,10 @@ struct HeapPollLowering : RtPattern<dyn::HeapPollOp> {
     Value due = rt.call(rw, loc, "tsllvm_rt_heap_poll_due", rt.i32(), {});
     Value ready = LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::ne, due,
                                        rt.constI32(rw, loc, 0));
-    LLVM::CondBrOp::create(rw, loc, ready, collect, ValueRange{}, resume,
-                           ValueRange{});
+    auto branch = LLVM::CondBrOp::create(rw, loc, ready, collect, ValueRange{},
+                                         resume, ValueRange{});
+    if (rt.coldPathWeights)
+      branch.setBranchWeightsAttr(rw.getDenseI32ArrayAttr({1, 2000}));
 
     rw.setInsertionPointToEnd(collect);
     SmallVector<Value> boxed, raw;
@@ -121,8 +123,10 @@ struct HeapPollLowering : RtPattern<dyn::HeapPollOp> {
     Value rawCount = rt.constI64(rw, loc, raw.size());
     boxed.append(raw.begin(), raw.end());
     Value data = rt.stackArgs(rw, op, boxed);
-    rt.call(rw, loc, "tsllvm_rt_heap_poll", rt.voidTy(),
-            {data, boxedCount, rawCount});
+    auto poll = rt.declare(rw, "tsllvm_rt_heap_poll", rt.voidTy(),
+                           {rt.ptr(), rt.i64(), rt.i64()});
+    poll.setColdAttr(rw.getUnitAttr());
+    LLVM::CallOp::create(rw, loc, poll, ValueRange{data, boxedCount, rawCount});
     LLVM::BrOp::create(rw, loc, ValueRange{}, resume);
     rw.eraseOp(op);
     return success();

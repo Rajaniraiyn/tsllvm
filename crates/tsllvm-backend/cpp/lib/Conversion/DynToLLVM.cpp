@@ -94,6 +94,7 @@ struct Runtime {
   bool useJscEncoding = false;
   bool groupedConsole = false;
   bool guardArrayMethods = true;
+  bool coldPathWeights = true;
   bool elideArrayGuards = false;
   bool forceIntrinsicMiss = false;
   bool exceptionBranchWeights = true;
@@ -577,6 +578,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.module = module;
     rt.useJscEncoding = useJsc;
     rt.guardArrayMethods = guardArrayMethods.getValue();
+    rt.coldPathWeights = coldPathWeights.getValue();
     rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
     rt.exceptionBranchWeights = exceptionBranchWeights.getValue();
@@ -663,14 +665,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       });
     }
     insertEntryHeapPolls(module);
-    if (rt.exceptionBranchWeights) {
-      DenseI32ArrayAttr weights = exceptionWeights(ctx);
-      module.walk([&](cf::CondBranchOp branch) {
-        if (branch.getCondition().getDefiningOp<dyn::IsExceptionOp>() &&
-            !branch.getBranchWeightsAttr())
-          branch.setBranchWeightsAttr(weights);
-      });
-    }
+    weightColdBranches(module, rt.exceptionBranchWeights,
+                       rt.coldPathWeights && !rt.forceIntrinsicMiss);
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
