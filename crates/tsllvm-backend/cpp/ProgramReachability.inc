@@ -167,6 +167,13 @@ static bool isLinkDemandTransparent(mlir::Operation *op) {
   using namespace tsllvm::dyn;
   if (auto call = dyn_cast<IntrinsicCallOp>(op))
     return realmBindingForIntrinsic(call.getId()) == TSLLVM_REALM_console;
+  if (auto define = dyn_cast<ObjectDefineOp>(op)) {
+    // Both walks visit every definition in the chain. An unknown
+    // receiver, key or definition mode widens demand at that operation.
+    return define.getMode() == 0 && define.getKey().getDefiningOp<StringOp>() &&
+           (define.getObject().getDefiningOp<ObjectNewOp>() ||
+            define.getObject().getDefiningOp<ObjectDefineOp>());
+  }
   return isa<ModuleOp, func::CallOp, func::ReturnOp, cf::BranchOp,
              cf::CondBranchOp, UndefinedOp, NullOp, HoleOp, BoolOp, NumberOp,
              StringOp, BinaryOp, UnaryOp, TypeHintOp, TruthyOp, IsNullishOp,
@@ -175,8 +182,8 @@ static bool isLinkDemandTransparent(mlir::Operation *op) {
              NumberSubOp, BoxScalarOp, UnboxScalarOp, arith::ConstantOp,
              arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp,
              PrintOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp, RaiseAtOp,
-             ExceptionSiteOp, ResumeRaiseOp, StackSiteOp, StackFormatFrameOp>(
-      op);
+             ExceptionSiteOp, ResumeRaiseOp, StackSiteOp, StackFormatFrameOp,
+             ObjectNewOp>(op);
 }
 
 static unsigned programLinkFeatures(mlir::ModuleOp module) {
@@ -190,6 +197,8 @@ static unsigned programLinkFeatures(mlir::ModuleOp module) {
       features |= TSLLVM_LINK_BIGINT;
       return WalkResult::advance();
     }
+    if (isa<ObjectNewOp>(op))
+      features |= TSLLVM_LINK_OBJECTS;
     if (auto function = dyn_cast<func::FuncOp>(op))
       return function.isExternal() ? WalkResult::interrupt()
                                    : WalkResult::advance();

@@ -49,6 +49,8 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   const runs = ["%tsllvm build %e2e/modules/example/main.mjs | FileCheck %s"];
   assert.deepEqual(jobs(["tests/e2e/modules/standalone.mjs"], runs), ["difftest", "intl-provider", "compiler"]);
   assert.deepEqual(jobs(["tests/e2e/modules/example/dep.mjs"], runs), ["difftest", "filecheck", "intl-provider", "compiler"]);
+  assert.deepEqual(jobs(["tests/e2e/objects/private-field-link.js"]),
+    ["difftest", "compatibility", "intl-provider", "compiler"]);
   assert.deepEqual(jobs(["tests/e2e/pkg/dep.mjs"], ["%tsllvm build %e2e/pkg/main.mjs"]),
     ["difftest", "filecheck", "intl-provider", "compiler"]);
   const all = planCI({ full: true }).jobs.filter((job) =>

@@ -404,8 +404,9 @@ to each workload. Their timings show the cost of the same computation when
 these representations and effects are known ahead of time.
 The compatibility job runs `mise run size:check` after the benchmark smoke
 and corpus. Its summary tracks unstripped executable bytes with limits for
-hello world, dynamic console output, both smoke benchmarks in each encoding,
-and the Euclid corpus program. These limits are fixed budgets, so passing
+hello world, dynamic and wrapped console output, a private field loop, both
+smoke benchmarks in each encoding, and the Euclid corpus program. These
+limits are fixed budgets, so passing
 measurements do not automatically lower them.
 The benchmark workflow runs on a weekly schedule and on manual dispatch.
 Manual runs can select a benchmark glob and supply a baseline MLIR pipeline.

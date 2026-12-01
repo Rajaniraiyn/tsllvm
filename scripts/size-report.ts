@@ -18,15 +18,16 @@ const corpus: {
 } = JSON.parse(await readFile(join(out, "corpus.json"), "utf8"));
 
 const probes = [
-  ["hello world", "console_hello.js", 18_432],
-  ["dynamic console", "console_native.js", 73_728],
-  ["wrapped console", "realm-console-link.js", 425_984],
+  ["hello world", "console/console_hello.js", 18_432],
+  ["dynamic console", "console/console_native.js", 73_728],
+  ["wrapped console", "console/realm-console-link.js", 425_984],
+  ["private field loop", "objects/private-field-link.js", 524_288],
 ] as const;
 const work = await mkdtemp(join(tmpdir(), "tsllvm-size-"));
 const rows: { name: string; bytes: number | undefined; limit: number }[] = [];
 try {
   for (const [name, file, limit] of probes) {
-    const source = join(ROOT, "tests/e2e/console", file);
+    const source = join(ROOT, "tests/e2e", file);
     const executable = join(work, "probe");
     const built = await run([compiler, "build", source, "-O2", "-o", executable], {
       timeoutMs: 20_000,
