@@ -8,6 +8,22 @@ pub(super) fn boolean_literal(expr: &Expression<'_>) -> Option<bool> {
     }
 }
 
+pub(super) fn literal_short_circuit<'e, 'a>(
+    expression: &'e LogicalExpression<'a>,
+) -> Option<&'e Expression<'a>> {
+    let condition = boolean_literal(&expression.left)?;
+    let evaluate_right = match expression.operator {
+        LogicalOperator::And => condition,
+        LogicalOperator::Or => !condition,
+        LogicalOperator::Coalesce => false,
+    };
+    Some(if evaluate_right {
+        &expression.right
+    } else {
+        &expression.left
+    })
+}
+
 /// Types of globals supplied by the default Node host profile.
 pub(super) fn node_global_type(name: &str) -> Option<&'static [u8]> {
     match name {
