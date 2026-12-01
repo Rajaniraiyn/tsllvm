@@ -13,37 +13,6 @@ pub(super) struct Require {
     pub direct: bool,
 }
 
-impl Graph {
-    pub(super) fn find_commonjs_circular_exports(&self) -> bool {
-        self.modules.iter().enumerate().any(|(importer, module)| {
-            let Module::Source(source) = module else {
-                return false;
-            };
-            source
-                .record
-                .requires
-                .values()
-                .flat_map(|request| &request.targets)
-                .any(|(name, target)| {
-                    target.target().copied().is_some_and(|target| {
-                        if self.is_commonjs(target) {
-                            self.commonjs_loader_observable()
-                                || self.reaches(target, importer, &mut HashSet::new())
-                        } else {
-                            self.commonjs_loader_observable()
-                                && self.builtin(target)
-                                && !name.starts_with("node:")
-                        }
-                    })
-                })
-        })
-    }
-
-    pub(crate) fn uses_commonjs_circular_exports(&self) -> bool {
-        self.commonjs_circular_exports
-    }
-}
-
 pub(super) fn is_wrapper_require(callee: &Expression<'_>, scope: &Scoping) -> bool {
     matches!(callee.without_parentheses(), Expression::Identifier(id) if id.name == "require" && unresolved(scope, id))
 }

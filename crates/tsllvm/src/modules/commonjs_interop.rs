@@ -1,5 +1,4 @@
-//! Mixed cycles keep distinct import and require edges. The graph identifies
-//! where the runtime evaluator needs to distinguish cycle reentry.
+//! CommonJS link records, import snapshots and resolution metadata.
 
 use super::*;
 
@@ -124,37 +123,6 @@ impl Graph {
             .require_resolutions
             .iter()
             .map(|(name, path)| (name.as_str(), path))
-    }
-
-    pub(super) fn find_mixed_require_targets(&self) -> HashSet<ModuleId> {
-        let mut targets = HashSet::new();
-        for (id, module) in self.modules.iter().enumerate() {
-            let Module::Source(source) = module else {
-                continue;
-            };
-            for (_, target) in source
-                .record
-                .requires
-                .values()
-                .flat_map(|request| &request.targets)
-            {
-                if let Some(target) = target.target()
-                    && !self.is_commonjs(*target)
-                    && self.reaches(*target, id, &mut HashSet::new())
-                {
-                    targets.insert(*target);
-                }
-            }
-        }
-        targets
-    }
-
-    pub(crate) fn has_mixed_require_cycles(&self) -> bool {
-        !self.mixed_require_targets.is_empty()
-    }
-
-    pub(crate) fn require_needs_cycle_check(&self, target: ModuleId) -> bool {
-        self.mixed_require_targets.contains(&target)
     }
 
     fn find_commonjs_snapshot_targets(&self) -> HashSet<ModuleId> {
