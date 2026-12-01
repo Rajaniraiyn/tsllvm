@@ -138,6 +138,8 @@ static void collection_rehash(tsordered_table *table, size_t capacity) {
   }
   free(table->buckets);
   table->buckets = buckets;
+  if (capacity > table->capacity)
+    heap_charge_allocation((capacity - table->capacity) * sizeof *buckets);
   table->capacity = capacity;
   table->occupied = table->count;
 }
@@ -174,6 +176,7 @@ static void collection_put(tsordered_table *table, tsv value, tsv payload) {
   if (!*slot)
     table->occupied++;
   tscollection_entry *entry = xrealloc(NULL, sizeof *entry);
+  heap_charge_allocation(sizeof *entry);
   tscollection_entry *tail = table->order.previous;
   *entry = (tscollection_entry){.previous = tail,
                                 .key = table->layout == KEY_BOXED ? key.value
