@@ -266,9 +266,10 @@ must succeed, including jobs that depend on the compiler artifact.
 | Intl implementation and provider fixtures | The normal path checks plus an `intl402/` Test262 shard with the pinned provider |
 
 Mixed changes take the union. Missing change information selects all checks.
-Difftest and compatibility stage the pinned provider beside the compiler
-for programs with potentially reachable Date locale methods. The dedicated
-Intl job runs the provider-specific fixtures.
+Difftest, compatibility and provider-backed Test262 jobs stage the pinned
+provider beside the compiler. The weak-collection stress pass uses the same
+provider as the main Test262 pass. The dedicated Intl job runs the
+provider-specific fixtures.
 Pushes to `main` and merge-queue runs always select all checks.
 Main pushes share the `ci-main` concurrency group. The running workflow
 finishes, and each new push replaces any pending run. The next run checks
