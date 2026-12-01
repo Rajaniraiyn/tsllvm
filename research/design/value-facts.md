@@ -162,11 +162,11 @@ proof, `nonnull` for decoded String pointers, and the half-open LLVM range
 for exact int32 values. A boxed value keeps its ordinary JS ABI. Exception
 sentinel branches carry cold-edge weights independently of these facts.
 
-Intrinsic watchpoint branches favor the pristine edge, and entry heap polls
-favor resuming without collection. These 2000-to-1 weights express expected
-frequency. Both successors remain available, and an existing branch weight
-takes precedence. The `cold-path-weights=false` lowering option disables
-these two hints.
+Intrinsic watchpoint and Number-pair guard branches favor the success edge.
+Entry heap polls favor resuming without collection. These 2000-to-1 weights
+express expected frequency. Both successors remain available, and an
+existing branch weight takes precedence. The `cold-path-weights=false`
+lowering option disables these hints.
 
 Literal property caches favor a matching read or write access plan. Miss
 thunks call the ordinary property helpers and retain the full lookup and

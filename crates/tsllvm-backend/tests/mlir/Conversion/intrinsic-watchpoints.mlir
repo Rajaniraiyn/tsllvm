@@ -9,7 +9,7 @@
 // CHECK-LABEL: llvm.func @guarded
 func.func @guarded(%arg: !dyn.value) {
   // CHECK: llvm.call @tsllvm_rt_intrinsic_pristine
-  // CHECK: llvm.cond_br
+  // CHECK: llvm.cond_br {{.*}}weights({{.*}}2000, 1
   %pristine = dyn.intrinsic.pristine 0
   cf.cond_br %pristine, ^fast, ^generic
 
@@ -48,4 +48,17 @@ func.func @constructor(%arg: !dyn.value) -> !dyn.value {
   // CHECK: llvm.call @tsllvm_rt_builtin_Boolean
   %value = dyn.intrinsic.call 12 (%arg)
   return %value : !dyn.value
+}
+
+// CHECK-LABEL: llvm.func @numbers
+func.func @numbers(%lhs: !dyn.value, %rhs: !dyn.value) -> !dyn.value {
+  %valid = dyn.number_pair %lhs, %rhs
+  // CHECK: llvm.cond_br {{.*}}weights({{.*}}2000, 1
+  cf.cond_br %valid, ^fast, ^generic
+^fast:
+  %result = dyn.number_sub %lhs, %rhs
+  return %result : !dyn.value
+^generic:
+  %result2 = dyn.binary sub %lhs, %rhs
+  return %result2 : !dyn.value
 }
