@@ -79,6 +79,12 @@ with `source <(tsllvm completions bash)` in Bash or
 | Flag | Meaning |
 |---|---|
 | `--linker <path>`, `--link-arg <arg>`, `-Xlinker <arg>` | **(now)** select a C compiler driver (default `cc`, overridable via `TSLLVM_CC`), pass it an argument, or forward an argument to its native linker |
+
+LLVM enables SLP vectorization and loop interleaving at `-O2`, `-O3`,
+`-Os`, and `-Oz`. Automatic loop vectorization uses the same levels
+except `-Oz`. To isolate one of these optimizations, pass
+`-Xllvm -tsllvm-slp-vectorize=false`, `-Xllvm -tsllvm-loop-vectorize=false`,
+or `-Xllvm -tsllvm-loop-interleave=false`.
 | `-L <dir>`, `-l <lib>`, `-l static=<lib>`, `-l dylib=<lib>` | **(now)** native library search and linking. The qualified forms select `libNAME.a` or `libNAME.so` using GNU-compatible linker flags. |
 | `--ffi-link <path>` | **(now)** use native linker inputs for literal `node:ffi` opens matching this path |
 | `--static` / `--dynamic`, `--pie` / `--no-pie` | **(now)** executable link mode. `--static --pie` selects `-static-pie`. `--dynamic` restores the default executable link mode. macOS uses dynamic linking. |
