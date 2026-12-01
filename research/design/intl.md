@@ -295,6 +295,13 @@ before reading locales or options and preserve exact decimal BigInts.
 Saved methods keep their native entry after a prototype property changes.
 The link view registers the shared provider for observable calls, while
 proven immediate calls keep their scalar operations.
+Array and TypedArray locale methods share the native join builder and
+cycle check. They capture length once and invoke each present element's
+current locale method with both arguments. Typed arrays validate the
+receiver and use integer-indexed reads, including after a callback
+detaches the backing buffer. Object's fallback invokes the receiver's
+current toString method and returns its value without conversion.
+[Node array locale joins](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/builtins/array-join.tq)
 Number ranges use ICU's automatic collapse and approximation fallback.
 They retain the public locale separately because the range formatter
 rebuilds the scalar skeleton against that locale. Mixed exact decimal and

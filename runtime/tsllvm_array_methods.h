@@ -413,17 +413,20 @@ typedef struct tsjoin_frame {
 
 static tsjoin_frame *active_join;
 
-static tsv array_join(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                      tsv new_target __attribute__((unused))) {
-  (void)self;
-  uint64_t length;
-  if (!array_length_of(receiver, &length, NULL))
+static tsv invoke_locale_property(tsv receiver, tsstr *key, const tsv *args,
+                                  uint64_t count) {
+  tsv method = get_property(receiver, key);
+  if (method == TSV_EXCEPTION)
+    return method;
+  if (!is_function(method)) {
+    array_callback_error(method);
     return TSV_EXCEPTION;
-  tsv delimiter = array_argument(args, n, 0);
-  tsstr *separator =
-      delimiter == TSV_UNDEFINED ? ascii(",") : to_string(delimiter);
-  if (!separator)
-    return TSV_EXCEPTION;
+  }
+  return call_js(method, receiver, args, count);
+}
+
+static tsv join_elements(tsv receiver, uint64_t length, tsstr *separator,
+                         const tsv *locale_args) {
   for (tsjoin_frame *frame = active_join; frame; frame = frame->parent)
     if (frame->receiver == receiver)
       return from_str(empty_string());
@@ -438,6 +441,11 @@ static tsv array_join(tsv self, tsv receiver, const tsv *args, uint64_t n,
     if (value == TSV_EXCEPTION)
       goto done;
     if (!nullish(value)) {
+      if (locale_args)
+        value = invoke_locale_property(value, ascii("toLocaleString"),
+                                       locale_args, 2);
+      if (value == TSV_EXCEPTION)
+        goto done;
       tsstr *part = to_string(value);
       if (!part || !str_builder_append_string(&builder, part))
         goto done;
@@ -448,6 +456,19 @@ done:
   free(builder.units);
   active_join = frame.parent;
   return result;
+}
+
+static tsv array_join(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                      tsv new_target __attribute__((unused))) {
+  (void)self;
+  uint64_t length;
+  if (!array_length_of(receiver, &length, NULL))
+    return TSV_EXCEPTION;
+  tsv delimiter = array_argument(args, n, 0);
+  tsstr *separator =
+      delimiter == TSV_UNDEFINED ? ascii(",") : to_string(delimiter);
+  return separator ? join_elements(receiver, length, separator, NULL)
+                   : TSV_EXCEPTION;
 }
 
 static tsv array_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,

@@ -361,6 +361,9 @@ METHOD(ObjectPrototype, __lookupSetter__, 1, object_lookup_setter, ReadOrCall)
 METHOD(ObjectPrototype, isPrototypeOf, 1, object_is_prototype, ReadOrCall)
 METHOD(ObjectPrototype, propertyIsEnumerable, 1, object_is_enumerable, ReadOrCall)
 METHOD(ObjectPrototype, toString, 0, object_tostring, ReadOrCall)
+#ifndef TSLLVM_CONSOLE_COMPILER
+METHOD(ObjectPrototype, toLocaleString, 0, object_to_locale_string, ReadOrCall)
+#endif
 METHOD(ObjectPrototype, valueOf, 0, object_valueof, ReadOrAllocate)
 METHOD(FunctionPrototype, toString, 0, function_tostring, ReadOrThrow)
 METHOD(FunctionPrototype, apply, 2, function_apply, UnknownCall)
@@ -546,6 +549,9 @@ METHOD(TypedArrayPrototype, forEach, 1, ta_for_each, ReadWriteOrCall)
 METHOD(TypedArrayPrototype, includes, 1, ta_includes, ReadWriteOrCall)
 METHOD(TypedArrayPrototype, indexOf, 1, ta_index_of, ReadWriteOrCall)
 METHOD(TypedArrayPrototype, join, 1, ta_join, ReadWriteOrCall)
+#ifndef TSLLVM_CONSOLE_COMPILER
+METHOD(TypedArrayPrototype, toLocaleString, 0, typed_array_to_locale_string, ReadOrCall)
+#endif
 METHOD(TypedArrayPrototype, lastIndexOf, 1, ta_last_index_of, ReadWriteOrCall)
 METHOD(TypedArrayPrototype, map, 1, ta_map, ReadWriteOrCall)
 METHOD(TypedArrayPrototype, reverse, 0, ta_reverse, ReadWriteOrCall)
@@ -843,6 +849,9 @@ ARRAY_METHOD(Prototype, toSorted, 1, array_to_sorted, ReadOrWriteOrCall)
 ARRAY_METHOD(Prototype, toSpliced, 2, array_to_spliced, ReadOrWriteOrCall)
 ARRAY_METHOD(Prototype, with, 2, array_with, ReadOrWriteOrCall)
 ARRAY_METHOD(Prototype, copyWithin, 2, array_copy_within, ReadOrWriteOrCall)
+#ifndef TSLLVM_CONSOLE_COMPILER
+ARRAY_METHOD(Prototype, toLocaleString, 0, array_to_locale_string, ReadOrWriteOrCall)
+#endif
 #endif
 
 #ifdef ARRAY_PROTOTYPE_ALIAS
