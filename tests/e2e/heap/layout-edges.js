@@ -17,3 +17,8 @@ function graph() {
 const root = graph();
 console.log(root.data[0]() === root, 1 in root.data, root.data[2] === root);
 console.log(root.number, root.size, root.field23.index);
+
+const shaped = { peer: "before", count: 1 };
+shaped.peer = shaped;
+shaped.count = 1.5;
+setImmediate(() => console.log(shaped.peer === shaped, shaped.count));

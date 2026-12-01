@@ -135,38 +135,27 @@ enum {
 
 #define RAW_PROPERTY (ACCESSOR | MAPPED | NATIVE_PROPERTY | NAMESPACE_EXPORT)
 
-// The descriptor records whether a slot may own a cyclic edge and how to
-// read its edges. Tagged cells and value captures own their boxed value.
+// The descriptor records how to read edges. Tagged cells and value captures
+// own their boxed value.
 // Reference captures and mapped properties alias the owning cell. Native reader
 // pointers refer to code and add no managed edge.
 #define TSLLVM_FIELD_LAYOUT(FIELD)                                             \
-  FIELD(FIELD_I32, false, TSLLVM_EDGE_NONE)                                    \
-  FIELD(FIELD_F64, false, TSLLVM_EDGE_NONE)                                    \
-  FIELD(FIELD_ACYCLIC, false, TSLLVM_EDGE_RAW)                                 \
-  FIELD(FIELD_HEAP, true, TSLLVM_EDGE_RAW)                                     \
-  FIELD(FIELD_TAGGED, true, TSLLVM_EDGE_BOXED)
+  FIELD(FIELD_I32, TSLLVM_EDGE_NONE)                                           \
+  FIELD(FIELD_F64, TSLLVM_EDGE_NONE)                                           \
+  FIELD(FIELD_ACYCLIC, TSLLVM_EDGE_RAW)                                        \
+  FIELD(FIELD_HEAP, TSLLVM_EDGE_RAW)                                           \
+  FIELD(FIELD_TAGGED, TSLLVM_EDGE_BOXED)
 
-#define TSLLVM_FIELD_ENUM(field, cyclic, edge) field,
+#define TSLLVM_FIELD_ENUM(field, edge) field,
 typedef enum { TSLLVM_FIELD_LAYOUT(TSLLVM_FIELD_ENUM) } tsfield;
 #undef TSLLVM_FIELD_ENUM
 
 typedef enum { TSLLVM_EDGE_NONE, TSLLVM_EDGE_RAW, TSLLVM_EDGE_BOXED } tsedge;
 enum { TSLLVM_FRAME_EDGE_END = 0xff };
 
-static inline bool tsfield_may_be_cyclic(tsfield field) {
-  switch (field) {
-#define TSLLVM_FIELD_CYCLIC(field, cyclic, edge)                               \
-  case field:                                                                  \
-    return cyclic;
-    TSLLVM_FIELD_LAYOUT(TSLLVM_FIELD_CYCLIC)
-#undef TSLLVM_FIELD_CYCLIC
-  }
-  return true;
-}
-
 static inline tsedge tsfield_edge(tsfield field) {
   switch (field) {
-#define TSLLVM_FIELD_EDGE(field, cyclic, edge)                                 \
+#define TSLLVM_FIELD_EDGE(field, edge)                                         \
   case field:                                                                  \
     return edge;
     TSLLVM_FIELD_LAYOUT(TSLLVM_FIELD_EDGE)
