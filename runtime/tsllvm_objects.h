@@ -1,5 +1,5 @@
 // Included by tsllvm_rt.c. All objects share the same property storage,
-// including functions and Errors. Shape IDs are stable for the isolate.
+// including functions and Errors. A shape keeps its ID for its lifetime.
 #define DICTIONARY_SHAPE UINT32_MAX
 #define SHAPE_LIMIT 16
 
@@ -31,9 +31,7 @@ typedef struct {
 
 static tsv materialize_native(tsnative_method *method);
 
-static tsshape empty_shape;
-static tsshape **shapes;
-static uint32_t shape_count, shape_capacity;
+#include "tsllvm_shape_table.inc"
 
 static void init_intrinsics(void);
 static void init_core_intrinsics(void);
@@ -87,7 +85,8 @@ static tsv object_new(tsv prototype, tsheapkind kind) {
 }
 
 static tsshape *shape_of(const tsobject *obj) {
-  return obj->header.shape_id ? shapes[obj->header.shape_id - 1] : &empty_shape;
+  uint32_t id = obj->header.shape_id;
+  return id ? shapes[shape_slot(id) - 1].shape : &empty_shape;
 }
 
 static const tsproperty *fields_of(const tsobject *obj) {
@@ -102,6 +101,9 @@ static tsshape *transition(tsshape *old, uint32_t index, tsproperty prop) {
         p->field == prop.field && str_eq(p->key, prop.key))
       return next;
   }
+  uint32_t id = claim_shape_id();
+  if (!id)
+    return NULL;
   tsshape *next = heap_alloc_layout(sizeof *next, HEAP_SHAPE);
   *next = *old;
   next->transitions = NULL;
@@ -111,14 +113,8 @@ static tsshape *transition(tsshape *old, uint32_t index, tsproperty prop) {
   next->fields[index] = prop;
   if (index == old->count)
     next->count++;
-  if (shape_count == shape_capacity) {
-    if (shape_capacity > UINT32_MAX / 2)
-      fatal("too many object shapes");
-    shape_capacity = shape_capacity ? shape_capacity * 2 : 64;
-    shapes = xrealloc(shapes, shape_capacity * sizeof *shapes);
-  }
-  shapes[shape_count++] = next;
-  next->id = shape_count;
+  next->id = id;
+  shapes[shape_slot(id) - 1].shape = next;
   return next;
 }
 
@@ -285,22 +281,29 @@ static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
     if (p->count == SHAPE_LIMIT)
       use_dictionary(obj);
     reserve_slots(p);
-    i = p->count++;
+    i = p->count;
   } else if (!(flags & RAW_PROPERTY) &&
              !(fields_of(obj)[i].flags & RAW_PROPERTY)) {
     field = widen(fields_of(obj)[i].field, field);
+  }
+  if (!p->dictionary) {
+    tsshape *shape = shape_of(obj);
+    if (i == shape->count || flags != shape->fields[i].flags ||
+        field != shape->fields[i].field) {
+      tsshape *next = transition(shape, i, (tsproperty){key, flags, field});
+      if (next)
+        obj->header.shape_id = next->id;
+      else
+        use_dictionary(obj);
+    }
   }
   if (p->dictionary) {
     size_t index = dictionary_index(p, key);
     p->dictionary[i] = (tsproperty){key, flags, field};
     p->dictionary_indices[index] = i + 1;
-  } else {
-    tsshape *shape = shape_of(obj);
-    if (i == shape->count || flags != shape->fields[i].flags ||
-        field != shape->fields[i].field)
-      obj->header.shape_id =
-          transition(shape, i, (tsproperty){key, flags, field})->id;
   }
+  if (i == p->count)
+    ++p->count;
   p->slots[i] = flags & RAW_PROPERTY ? value : encode_field(field, value);
   invalidate_property(obj, key);
 }

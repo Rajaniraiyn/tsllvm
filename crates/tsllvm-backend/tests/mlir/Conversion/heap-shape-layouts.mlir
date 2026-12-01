@@ -2,4 +2,5 @@
 
 // CHECK: true false true
 // CHECK-NEXT: 1.25 3 23
+// CHECK-NEXT: 19901 2
 // CHECK-NEXT: true 1.5

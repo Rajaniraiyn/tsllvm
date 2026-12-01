@@ -250,8 +250,6 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   }
   case HEAP_SHAPE: {
     const tsshape *shape = base;
-    heap_mark_raw(marker, shape->transitions);
-    heap_mark_raw(marker, shape->sibling);
     for (uint32_t i = 0; i < shape->count; ++i)
       heap_mark_raw(marker, shape->fields[i].key);
     break;
@@ -414,9 +412,9 @@ static void heap_mark_roots(tsheap_marker *marker) {
   heap_mark_static_roots(marker);
   heap_mark_builtin_modules(marker);
   heap_mark_dispatch_roots(marker);
-  // Inline caches refer to stable shape IDs even after their last receiver
-  // dies. The transition tree owns the descriptors and their keys.
-  heap_mark_raw(marker, empty_shape.transitions);
+  // Objects and class layouts own individual shapes. The table and
+  // transition cache do not keep those descriptors alive.
+  heap_mark_raw(marker, shapes);
   heap_account_collection_table(marker, &weak_kept);
   heap_mark_collection_table(marker, &weak_kept, false);
 }

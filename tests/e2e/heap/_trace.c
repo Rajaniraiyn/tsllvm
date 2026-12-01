@@ -10,7 +10,42 @@ static bool marked(const tsheap_marker *marker, tsv value) {
   return (*heap_slot_layout(slot) & HEAP_MARKED) != 0;
 }
 
+static void check_shape_reclamation(void) {
+  tsv live = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+  tsstr *kept = ascii("kept");
+  define(as_object(live), kept, TSV_TRUE, DATA_PROPERTY);
+  uint32_t live_id = as_object(live)->header.shape_id;
+  tsheap_roots root;
+  tsllvm_rt_heap_push_roots(&root, &live, 1, HEAP_ROOT_BOXED);
+
+  tsv first = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+  define(as_object(first), ascii("only on first"), TSV_TRUE, DATA_PROPERTY);
+  uint32_t old_id = as_object(first)->header.shape_id;
+  uint64_t cache = property_plan(as_object(first), 0);
+  assert(tsllvm_rt_heap_collect_explicit());
+
+  tsv second = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+  define(as_object(second), ascii("only on second"), TSV_FALSE, DATA_PROPERTY);
+  uint32_t new_id = as_object(second)->header.shape_id;
+  assert(shape_slot(new_id) == shape_slot(old_id) && new_id != old_id);
+  assert(!property_plan_matches(as_object(second), cache));
+  puts("recycled shape slots reject stale inline cache guards");
+
+  for (unsigned i = 0; i < 4000; ++i) {
+    tsv object = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+    define(as_object(object), num_to_str(i), TSV_TRUE, DATA_PROPERTY);
+    if (i % 100 == 99)
+      assert(tsllvm_rt_heap_collect_explicit());
+  }
+  assert(shape_capacity <= 128);
+  assert(as_object(live)->header.shape_id == live_id);
+  assert(get_property(live, kept) == TSV_TRUE);
+  tsllvm_rt_heap_pop_roots(&root);
+  puts("temporary dynamic keys leave the shape table bounded");
+}
+
 int main(void) {
+  check_shape_reclamation();
   tsv owner = object_new(TSV_NULL, TSV_HEAP_OBJECT);
   tsv cycle = object_new(owner, TSV_HEAP_OBJECT);
   tsv vector = array_new(TSV_NULL, 0);
