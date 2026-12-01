@@ -23,15 +23,19 @@ typedef struct {
 
 static tsjobs microtasks, next_ticks, finalization_jobs;
 
-static void enqueue_job(tsjobs *queue, tsjob *job) {
+static void append_job(tsjobs *queue, tsjob *job) {
   job->next = NULL;
-  if (RT_LINKED(TSLLVM_LINK_REALMS) && !job->realm)
-    job->realm = capture_realm();
   if (queue->last)
     queue->last->next = job;
   else
     queue->first = job;
   queue->last = job;
+}
+
+static void enqueue_job(tsjobs *queue, tsjob *job) {
+  if (RT_LINKED(TSLLVM_LINK_REALMS) && !job->realm)
+    job->realm = capture_realm();
+  append_job(queue, job);
 }
 
 static tsjob *take_job(tsjobs *queue) {

@@ -17,6 +17,9 @@ try {
     return storage.subarray(3);
   }});
   console.log(target.buffer === storage.buffer, target.byteOffset, target.toString('hex'));
+  const reads = [readFile(path, 'hex'), readFile(path, 'base64'),
+    readFile(path, 'hex'), readFile(path, 'base64'), readFile(path, 'hex')];
+  console.log('concurrent reads', (await Promise.all(reads)).join(' '));
   await writeFile(path, '', {flush: true});
   const empty = await readFile(path);
   console.log(empty.length, empty.buffer.byteLength);
