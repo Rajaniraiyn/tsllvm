@@ -16,7 +16,6 @@ enum { PROMISE_PENDING, PROMISE_FULFILLED, PROMISE_REJECTED };
 
 struct tsreaction {
   tsjob job;
-  tsreaction *pending_next;
   tsdelivery deliver;
   void *target;
   tsv value;
@@ -26,7 +25,7 @@ struct tsreaction {
 
 struct tspromise {
   tsobject object;
-  tsreaction *first, *last;
+  tsjobs reactions;
   tsv value;
   uint64_t rejection_id;
   unsigned state;
@@ -71,8 +70,8 @@ static void enqueue_reaction(tsreaction *reaction, bool rejected, tsv value) {
   enqueue_job(&microtasks, &reaction->job);
 }
 
-static void subscribe(tspromise *promise, tsdelivery_kind kind,
-                      tsdelivery deliver, void *target) {
+static tsreaction *new_reaction(tsdelivery_kind kind, tsdelivery deliver,
+                                void *target) {
   tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
   *reaction = (tsreaction){.job = {.run = run_reaction,
                                    .realm = capture_realm(),
@@ -80,15 +79,16 @@ static void subscribe(tspromise *promise, tsdelivery_kind kind,
                            .deliver = deliver,
                            .target = target,
                            .kind = kind};
-  if (!promise) {
+  return reaction;
+}
+
+static void subscribe(tspromise *promise, tsdelivery_kind kind,
+                      tsdelivery deliver, void *target) {
+  if (!promise)
     abort();
-  }
+  tsreaction *reaction = new_reaction(kind, deliver, target);
   if (promise->state == PROMISE_PENDING) {
-    if (promise->last)
-      promise->last->pending_next = reaction;
-    else
-      promise->first = reaction;
-    promise->last = reaction;
+    enqueue_job(&promise->reactions, &reaction->job);
   } else {
     bool rejected = promise->state == PROMISE_REJECTED;
     enqueue_reaction(reaction, rejected, promise->value);
@@ -103,12 +103,9 @@ static void settle(tspromise *promise, bool rejected, tsv value) {
   promise->value = value;
   if (rejected && !promise->handled)
     note_rejection(promise, false);
-  while (promise->first) {
-    tsreaction *reaction = promise->first;
-    promise->first = reaction->pending_next;
-    enqueue_reaction(reaction, rejected, value);
-  }
-  promise->last = NULL;
+  tsjob *job;
+  while ((job = take_job(&promise->reactions)))
+    enqueue_reaction((tsreaction *)job, rejected, value);
 }
 
 static tsv promise_builtin(tscode code, const char *name, uint64_t arity,
@@ -524,14 +521,7 @@ static void subscribe_await(tsv value, tsdelivery_kind kind, tsdelivery deliver,
     subscribe(promise, kind, deliver, target);
     return;
   }
-  tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
-  *reaction = (tsreaction){.job = {.run = run_reaction,
-                                   .realm = capture_realm(),
-                                   .kind = JOB_REACTION},
-                           .deliver = deliver,
-                           .target = target,
-                           .kind = kind};
-  enqueue_reaction(reaction, false, value);
+  enqueue_reaction(new_reaction(kind, deliver, target), false, value);
 }
 
 #include "tsllvm_async_disposable_stack.c"

@@ -8,4 +8,9 @@ async function produce(value) {
 }
 
 produce(6).then((result) => console.log(result));
-setImmediate(() => resume());
+pending.then(() => console.log("first"));
+pending.then(() => console.log("second"));
+setImmediate(() => {
+  resume();
+  pending.then(() => console.log("late"));
+});

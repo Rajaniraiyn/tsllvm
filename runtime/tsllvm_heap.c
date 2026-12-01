@@ -76,6 +76,7 @@ static _Thread_local tsheap_page *heap_reusable[HEAP_SIZE_CLASSES];
 static _Thread_local size_t heap_allocation_debt;
 static _Thread_local size_t heap_span_bytes;
 static _Thread_local size_t heap_peak_span_bytes;
+static _Thread_local bool heap_has_opaque_allocations;
 
 static void heap_charge_allocation(size_t bytes) {
   heap_allocation_debt = bytes > SIZE_MAX - heap_allocation_debt
@@ -175,5 +176,8 @@ RT_INLINE void *heap_alloc_layout(size_t size, tsheap_layout layout) {
 }
 
 RT_INLINE void *heap_alloc(size_t size) {
-  return heap_alloc_layout(size, HEAP_OPAQUE);
+  void *result = heap_alloc_layout(size, HEAP_OPAQUE);
+  // Opaque slots cannot be swept, so the first one blocks all later sweeps.
+  heap_has_opaque_allocations = true;
+  return result;
 }

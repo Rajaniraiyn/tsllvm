@@ -44,7 +44,5 @@ static void heap_mark_reaction(tsheap_marker *marker,
 static void heap_mark_promise(tsheap_marker *marker, const tspromise *promise) {
   heap_mark_properties(marker, &promise->object);
   heap_mark_boxed(marker, promise->value);
-  for (const tsreaction *reaction = promise->first; reaction;
-       reaction = reaction->pending_next)
-    heap_mark_reaction(marker, reaction);
+  heap_mark_jobs(marker, &promise->reactions);
 }
