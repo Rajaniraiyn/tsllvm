@@ -156,6 +156,8 @@ Keep the Rust resolver and its ordered module graph as the authority for source 
 
 When the CommonJS cache is observable, ESM linking publishes the CommonJS records it discovers before the first dependency evaluates. The cache entry holds the pending wrapper in private slots. Either loader can claim it and run the same native body with the exports value stored on that record when evaluation begins.
 
+On CommonJS completion, read `module.exports` for the load-time snapshot before the circular-prototype cleanup and live return. A snapshot-read failure evicts the module. A failure in the later cleanup or return read leaves the completed record cached. An ESM import that initiates the load takes the loader's returned value, while an import of a previously loaded record consumes its stored snapshot.
+
 The Node CommonJS request table keeps each discovered request string and its build-time resolution. A known missing request throws at the call site with the live first-parent chain. A filename-only `require.resolve` request adds no evaluation edge and uses the same resolver. With an observable loader, the compiled call still reads the current wrapper binding and the module's current method. A native dispatcher selects among the retained requests. Requests outside that set use the closed-world dynamic-source boundary.
 
 Initial wrapper paths supply candidates for expressions using `__dirname` and `__filename`. Keep the runtime read of these mutable bindings and dispatch on the evaluated request string.

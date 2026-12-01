@@ -168,18 +168,42 @@ pub(super) fn emit_load(
     } else {
         "    cf.br ^rethrow"
     };
-    let finish = if preserve_exports || circular_exports {
+    let finish = if observable || preserve_exports || circular_exports {
         let record = if preserve_exports {
             "    %saved = dyn.cjs.save_exports %module, %completed\n"
         } else {
             ""
         };
-        let restore = if circular_exports {
-            "    %restored = dyn.cjs.restore_exports %module
-    %restoreFailed = dyn.is_exception %restored
-    cf.cond_br %restoreFailed, ^return_error(%restored : !dyn.value), ^exports(%module : !dyn.value)"
+        let next = if preserve_exports {
+            "^read_load_result"
         } else {
-            "    cf.br ^exports(%module : !dyn.value)"
+            "^exports(%module : !dyn.value)"
+        };
+        let restore = if observable || circular_exports {
+            format!(
+                "    %restored = dyn.cjs.restore_exports %module\n    %restoreFailed = dyn.is_exception %restored\n    cf.cond_br %restoreFailed, ^return_error(%restored : !dyn.value), {next}"
+            )
+        } else {
+            format!("    cf.br {next}")
+        };
+        // The ESM translator snapshots the live return when it initiates the
+        // load. An import of an already loaded record consumes the earlier
+        // snapshot in the cached path below.
+        let read_result = if preserve_exports {
+            r#"
+  ^read_load_result:
+    %loadValue = dyn.object.get %module, %exportKey
+    %loadFailed = dyn.is_exception %loadValue
+    cf.cond_br %loadFailed, ^return_error(%loadValue : !dyn.value), ^choose_load_result
+  ^choose_load_result:
+    cf.cond_br %snapshot, ^snapshot_load_result, ^return_load_result
+  ^snapshot_load_result:
+    %remembered = dyn.cjs.save_exports %module, %loadValue
+    cf.br ^exports(%module : !dyn.value)
+  ^return_load_result:
+    return %loadValue : !dyn.value"#
+        } else {
+            ""
         };
         format!(
             r#"    cf.cond_br %updateFailed, ^evict, ^save
@@ -189,7 +213,7 @@ pub(super) fn emit_load(
     %exportFailed = dyn.is_exception %completed
     cf.cond_br %exportFailed, ^evict, ^remember
   ^remember:
-{record}{restore}"#
+{record}{restore}{read_result}"#
         )
     } else {
         "    cf.cond_br %updateFailed, ^evict, ^exports(%module : !dyn.value)".into()
