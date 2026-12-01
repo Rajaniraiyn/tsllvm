@@ -1526,14 +1526,20 @@ static tsorderedkey *ordered_keys_limited(tsobject *obj, bool enumerable_only,
       keys[(*count)++] =
           (tsorderedkey){num_to_str(i), i, TYPED_ELEMENT_SLOT | i};
   }
+  // Virtual elements arrive in index order, followed by the array's length.
+  // Stored indexes (such as sparse elements) must sort before length.
+  uint32_t sort_from = *count;
   for (uint32_t i = 0; i < p->count; i++) {
     if (!enumerable_only || (fields[i].flags & ENUMERABLE)) {
       tsstr *key = fields[i].key;
-      keys[(*count)++] = (tsorderedkey){key, array_index(key), i};
+      uint32_t index = array_index(key);
+      if (index != UINT32_MAX)
+        sort_from = 0;
+      keys[(*count)++] = (tsorderedkey){key, index, i};
     }
   }
-  if (!obj->properties.module_namespace)
-    qsort(keys, *count, sizeof *keys, key_order);
+  if (*count - sort_from > 1 && !obj->properties.module_namespace)
+    qsort(keys + sort_from, *count - sort_from, sizeof *keys, key_order);
   return keys;
 }
 
