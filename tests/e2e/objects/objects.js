@@ -31,6 +31,11 @@ const derived = {__proto__: prototype, y: 3, 10: 'ten', 2: 'two'};
 console.log(derived.inherited, 'inherited' in derived, delete derived.inherited);
 for (const k in derived) console.log(k, derived[k]);
 console.log(derived, {__proto__: null, x: 2}, {['__proto__']: 5});
+const shadow = Object.create({ inherited: 1 });
+Object.defineProperty(shadow, 'inherited', { value: 2, configurable: true });
+for (const k in shadow) console.log('unexpected key', k);
+console.log('hidden shadow', 'inherited' in shadow, delete shadow.inherited);
+for (const k in shadow) console.log('unshadowed', k);
 
 const dictionary = {
   a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9,

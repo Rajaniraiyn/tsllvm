@@ -56,12 +56,12 @@ static void addDisposalLowering(RewritePatternSet &patterns,
                                 MLIRContext *ctx, Runtime &rt) {
   patterns.add<DisposalOpenLowering, DisposalCloseLowering,
                DisposalBeginAsyncLowering>(converter, ctx, rt);
-  patterns.add<ObjectLowering<dyn::DisposalAddOp>>(
+  patterns.add<RuntimeCallLowering<dyn::DisposalAddOp>>(
       converter, ctx, rt, "tsllvm_rt_disposal_scope_add");
-  patterns.add<ObjectLowering<dyn::DisposalAddAsyncOp>>(
+  patterns.add<RuntimeCallLowering<dyn::DisposalAddAsyncOp>>(
       converter, ctx, rt, "tsllvm_rt_disposal_scope_add_async");
-  patterns.add<ObjectLowering<dyn::DisposalAdvanceOp>>(
+  patterns.add<RuntimeCallLowering<dyn::DisposalAdvanceOp>>(
       converter, ctx, rt, "tsllvm_rt_disposal_scope_advance");
-  patterns.add<ObjectLowering<dyn::DisposalDoneOp>>(
+  patterns.add<RuntimeCallLowering<dyn::DisposalDoneOp>>(
       converter, ctx, rt, "tsllvm_rt_disposal_scope_done");
 }
