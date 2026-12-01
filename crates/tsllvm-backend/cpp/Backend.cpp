@@ -440,7 +440,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   timer.finish();
   const bool emitsLLVM =
       opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
-  bool separateRuntime = opts.flags & TsllvmSeparateRuntime;
+  const bool separateRuntime = opts.flags & TsllvmSeparateRuntime;
   const bool closedWorld =
       !opts.pipeline &&
       !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio));
@@ -449,12 +449,6 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   auto initialDemand = collectInitialLinkDemand(
       *module, pruneRuntime, pruneRuntime && opts.optLevel, closedWorld,
       emitsLLVM && !opts.pipeline);
-  if (separateRuntime && initialDemand.webText && simdutfLen) {
-    separateRuntime = false;
-    initialDemand = collectInitialLinkDemand(
-        *module, closedWorld, closedWorld && opts.optLevel, closedWorld,
-        emitsLLVM && !opts.pipeline);
-  }
   unsigned linkFeatures = initialDemand.features;
   const auto &realmBindings = initialDemand.bindings;
   PrimitiveLocaleDemand primitiveLocaleDemand;
@@ -705,6 +699,11 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   llvm::internalizeModule(*mod, [&](const llvm::GlobalValue &gv) {
     if (library)
       return gv.getName().starts_with("tsllvm_c_");
+    // The precompiled runtime resolves these entries at the native link.
+    if (separateRuntime && initialDemand.webText && simdutfLen &&
+        (gv.getName() == "tsllvm_simdutf_encode" ||
+         gv.getName() == "tsllvm_simdutf_encoded_length"))
+      return true;
     return gv.getName() == entryName ||
            (separateRuntime && hasProgramHeapRoots &&
             gv.getName() == ProgramHeapRoots);

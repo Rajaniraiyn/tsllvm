@@ -103,12 +103,12 @@ fn rejects_incompatible_lowered_intrinsic_abi() {
 
 #[test]
 fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
-    use tsllvm_backend::{CompileOptions, OptLevel, Outputs, ValueEncoding, compile_timed};
+    use tsllvm_backend::{
+        CompileOptions, OptLevel, Outputs, SIMDUTF_BITCODE, ValueEncoding, compile_timed,
+    };
 
     let test = Test::new();
     let path = test.path("watchpoint.ll");
-    // Raw LLVM input conservatively keeps every realm binding. This fixture
-    // only exercises imports from the precompiled runtime, so omit simdutf.
     let requirements = compile_timed(
         r#"module {
           llvm.func @tsllvm_rt_intrinsic_pristine(i64) -> i32
@@ -146,7 +146,7 @@ fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
             llvm.return
           }
         }"#,
-        (ValueEncoding::Nanbox.runtime(), &[]),
+        (ValueEncoding::Nanbox.runtime(), SIMDUTF_BITCODE),
         &CompileOptions {
             optimization: OptLevel::O2,
             separate_runtime: true,

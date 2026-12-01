@@ -81,8 +81,9 @@ script with UTF-8 and UTF-16 enabled. Clang compiles one implementation
 to host LLVM bitcode without a C++ runtime dependency. The provider uses
 NEON on AArch64 and the portable implementation for the generic x86-64
 target. When realm reachability retains TextEncoder, the backend links the
-provider with the runtime and program before LLVM optimization. A build
-that selected the precompiled runtime uses runtime bitcode in this case.
+provider before LLVM optimization. In precompiled mode, the provider goes
+into the program object and the runtime resolves its weak references at
+the native link.
 Foreign runtime builds use the C UTF-8 writer so installed compilers can
 continue to use C-only target sysroots. Release packages include both
 dependency licenses.
