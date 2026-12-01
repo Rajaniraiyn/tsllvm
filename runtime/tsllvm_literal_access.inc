@@ -10,13 +10,6 @@ static inline tsobject *literal_cache_object(tsv receiver) {
              : NULL;
 }
 
-static inline const tsproperty *literal_cache_field(const tsobject *obj,
-                                                    uint64_t plan) {
-  if (!obj || !plan || obj->header.shape_id != plan >> 32)
-    return NULL;
-  return &fields_of(obj)[(uint32_t)plan];
-}
-
 static inline const tsproperty *hinted_own_field(const tsobject *obj, tsv key,
                                                  uint64_t slot) {
   if (!obj || obj->header.shape_id == DICTIONARY_SHAPE || !is_str(key))
@@ -31,13 +24,14 @@ static inline tsv get_literal(tsv receiver, tsv key, uint64_t *cache,
                               uint64_t prediction) {
   tsobject *obj = literal_cache_object(receiver);
   uint64_t plan = *cache;
-  const tsproperty *field = literal_cache_field(obj, plan);
-  if (field && !(field->flags & RAW_PROPERTY))
-    return decode_field(field->field, obj->properties.slots[(uint32_t)plan]);
+  if (property_plan_matches(obj, plan) &&
+      !(property_plan_flags(plan) & RAW_PROPERTY))
+    return decode_field(property_plan_field(plan),
+                        obj->properties.slots[property_plan_slot(plan)]);
   if (prediction != UINT64_MAX) {
-    field = hinted_own_field(obj, key, prediction);
+    const tsproperty *field = hinted_own_field(obj, key, prediction);
     if (field && !(field->flags & RAW_PROPERTY)) {
-      *cache = (uint64_t)obj->header.shape_id << 32 | prediction;
+      *cache = property_plan(obj, prediction);
       return decode_field(field->field, obj->properties.slots[prediction]);
     }
   }
@@ -62,7 +56,7 @@ static RT_COLD tsv set_literal_miss(tsv receiver, tsv key, tsv data,
         !obj->properties.watchpoints) {
       uint32_t slot = own_index(obj, as_str(key));
       if (slot != UINT32_MAX)
-        *cache = (uint64_t)obj->header.shape_id << 32 | slot;
+        *cache = property_plan(obj, slot);
     }
   }
   return result;
@@ -88,11 +82,12 @@ tsv tsllvm_rt_object_set_literal(tsv receiver, tsv key, tsv data,
                                  uint64_t strict, uint64_t *cache) {
   tsobject *obj = literal_cache_object(receiver);
   uint64_t plan = *cache;
-  const tsproperty *field = literal_cache_field(obj, plan);
-  if (field && (field->flags & (WRITABLE | RAW_PROPERTY)) == WRITABLE &&
+  if (property_plan_matches(obj, plan) &&
+      (property_plan_flags(plan) & (WRITABLE | RAW_PROPERTY)) == WRITABLE &&
       !obj->properties.watchpoints &&
-      literal_field_accepts(field->field, data)) {
-    obj->properties.slots[(uint32_t)plan] = encode_field(field->field, data);
+      literal_field_accepts(property_plan_field(plan), data)) {
+    obj->properties.slots[property_plan_slot(plan)] =
+        encode_field(property_plan_field(plan), data);
     return data;
   }
   return set_literal_miss(receiver, key, data, strict, cache);

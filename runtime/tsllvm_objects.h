@@ -375,12 +375,14 @@ static bool may_have_property(tsv receiver, tsstr *key) {
          (RT_LINKED(TSLLVM_LINK_PROXY) && exotic != TSV_UNDEFINED);
 }
 
+#include "tsllvm_property_plan.h"
+
 static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
                              uint64_t *cache, bool skip_missing,
                              bool *observable) {
   tsobject *obj = cache ? as_object(base) : NULL;
-  if (cache && *cache && obj->header.shape_id == *cache >> 32) {
-    uint32_t slot = (uint32_t)*cache;
+  if (cache && property_plan_matches(obj, *cache)) {
+    uint32_t slot = property_plan_slot(*cache);
     if (str_eq(fields_of(obj)[slot].key, key))
       return get_own(obj, slot, receiver);
   }
@@ -403,7 +405,7 @@ static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
     return skip_missing ? TSV_HOLE : TSV_UNDEFINED;
   if (cache && holder == obj && slot < ELEMENT_SLOT &&
       obj->header.shape_id != DICTIONARY_SHAPE)
-    *cache = (uint64_t)obj->header.shape_id << 32 | slot;
+    *cache = property_plan(obj, slot);
   if (observable && (slot_flags(holder, slot) & (ACCESSOR | NAMESPACE_EXPORT)))
     *observable = true;
   return get_own(holder, slot, receiver);
