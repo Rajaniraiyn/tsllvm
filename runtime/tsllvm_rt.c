@@ -1281,6 +1281,12 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 }
 
 #define NATIVE_NEW_TARGET tsv new_target __attribute__((unused))
+#ifndef TSLLVM_CONSOLE_COMPILER
+static tsv number_locale_string(tsv, tsv, const tsv *, uint64_t,
+                                NATIVE_NEW_TARGET);
+static tsv bigint_locale_string(tsv, tsv, const tsv *, uint64_t,
+                                NATIVE_NEW_TARGET);
+#endif
 #include "tsllvm_core_builtins.inc"
 #include "tsllvm_error_stack.c"
 #include "tsllvm_math.c"
@@ -1318,6 +1324,7 @@ tsv tsllvm_rt_unary_typeof(tsv a) {
 #include "tsllvm_intl_number_range.c"
 
 #include "tsllvm_intl_number_object.c"
+#include "tsllvm_intl_number_prototype.c"
 
 #include "tsllvm_intl_plural.c"
 

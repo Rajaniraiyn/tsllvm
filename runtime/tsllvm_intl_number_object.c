@@ -282,15 +282,22 @@ static void init_intl_number(void) {
          from_str(ascii("Intl.NumberFormat")), CONFIGURABLE);
 }
 
+void tsllvm_rt_intl_install_number_locale_provider(
+    intl_canonicalizer canonicalize, intl_number_locale_config resolve,
+    intl_currency_digits currency_size, intl_localized_number_format format) {
+  intl_number_provider.canonicalize = canonicalize;
+  intl_number_provider.resolve = resolve;
+  intl_number_provider.currency_size = currency_size;
+  intl_number_provider.format = format;
+}
+
 tsv tsllvm_rt_intl_number_value(
     intl_canonicalizer canonicalize, intl_number_locale_config resolve,
     intl_currency_digits currency_size, intl_localized_number_format format,
     intl_number_locale_parts_fn parts, tsllvm_icu_number_range_fn range,
     intl_numbering_system numbering, intl_locale_support supports) {
-  intl_number_provider.canonicalize = canonicalize;
-  intl_number_provider.resolve = resolve;
-  intl_number_provider.currency_size = currency_size;
-  intl_number_provider.format = format;
+  tsllvm_rt_intl_install_number_locale_provider(canonicalize, resolve,
+                                                currency_size, format);
   intl_number_provider.parts = parts;
   intl_number_provider.range = range;
   intl_number_provider.numbering = numbering;

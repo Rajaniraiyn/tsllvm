@@ -373,6 +373,9 @@ METHOD(NumberPrototype, toString, 1, number_string, ReadOrCall)
 METHOD(NumberPrototype, toFixed, 1, number_fixed, ReadOrCall)
 METHOD(NumberPrototype, toPrecision, 1, number_precision, ReadOrCall)
 METHOD(NumberPrototype, toExponential, 1, number_exponential, ReadOrCall)
+#ifndef TSLLVM_CONSOLE_COMPILER
+METHOD(NumberPrototype, toLocaleString, 0, number_locale_string, ReadOrCall)
+#endif
 METHOD(NumberPrototype, valueOf, 0, number_value, ReadOrThrow)
 METHOD(Number, parseInt, 2, number_parse_int, ReadOrCall)
 METHOD(Number, parseFloat, 1, number_parse_float, ReadOrCall)
@@ -467,6 +470,9 @@ INTRINSIC_TAG(RegExpStringIteratorPrototype, "RegExp String Iterator")
 METHOD(BigInt, asIntN, 2, bigint_as_int_n, CoerceOrAllocate)
 METHOD(BigInt, asUintN, 2, bigint_as_uint_n, CoerceOrAllocate)
 METHOD(BigIntPrototype, toString, 0, bigint_to_string, ReadOrCall)
+#ifndef TSLLVM_CONSOLE_COMPILER
+METHOD(BigIntPrototype, toLocaleString, 0, bigint_locale_string, ReadOrCall)
+#endif
 METHOD(BigIntPrototype, valueOf, 0, bigint_value_of, ReadOrThrow)
 INTRINSIC_TAG(BigIntPrototype, "BigInt")
 METHOD(ArrayBuffer, isView, 1, array_buffer_is_view, ReadWriteOrCall)

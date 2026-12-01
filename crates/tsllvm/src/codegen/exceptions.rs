@@ -89,7 +89,6 @@ pub(super) struct ErrorFlow {
     array_prototypes: HashMap<Flow, Vec<Flow>>,
     pub(super) bigint_edges: HashMap<Flow, Vec<(Flow, Fact)>>,
     bigint_members: HashMap<Flow, Vec<(Vec<u8>, Flow)>>,
-    gated_numeric_members: Vec<(Flow, Fact, usize, Span, &'static str)>,
     object_formats: Vec<(Flow, usize, Span)>,
     hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
@@ -118,7 +117,6 @@ impl ErrorFlow {
             array_prototypes: HashMap::new(),
             bigint_edges: HashMap::new(),
             bigint_members: HashMap::new(),
-            gated_numeric_members: Vec::new(),
             object_formats: Vec::new(),
             hidden_formats: Vec::new(),
             next_object: 0,
@@ -206,33 +204,6 @@ impl ErrorFlow {
         span: Span,
     ) {
         if let Some(name) = name {
-            for (property, fact, feature) in [
-                (
-                    b"toLocaleString".as_slice(),
-                    Fact::BigInt,
-                    "BigInt.prototype.toLocaleString (Intl)",
-                ),
-                (
-                    b"toLocaleString",
-                    Fact::BigIntPrototype,
-                    "BigInt.prototype.toLocaleString (Intl)",
-                ),
-                (
-                    b"toLocaleString",
-                    Fact::BoxedBigInt,
-                    "BigInt.prototype.toLocaleString (Intl)",
-                ),
-            ] {
-                if name == property {
-                    self.gated_numeric_members.push((
-                        receiver.clone(),
-                        fact,
-                        self.module,
-                        self.dynamic_site.unwrap_or(span),
-                        feature,
-                    ));
-                }
-            }
             if matches!(
                 name,
                 b"prototype" | b"constructor" | b"asIntN" | b"asUintN" | b"valueOf" | b"BigInt"
@@ -427,15 +398,6 @@ impl ErrorFlow {
                         _ => self.seed(call.exception, Fact::Error),
                     }
                 }
-            }
-        }
-        for (receiver, fact, module, span, feature) in self.gated_numeric_members {
-            if self
-                .facts
-                .get(&receiver)
-                .is_some_and(|facts| facts.contains(&fact))
-            {
-                return flow_error(module, span, feature);
             }
         }
         for (receiver, module, span) in self.stack_reads {

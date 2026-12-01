@@ -89,6 +89,7 @@ namespace {
 
 #include "DateLocaleReachability.inc"
 #include "IntlReachability.inc"
+#include "NumberLocaleReachability.inc"
 
 class PhaseTimer {
   using Clock = std::chrono::steady_clock;
@@ -428,6 +429,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   const bool needsDateLocaleMethods =
       !opts.pipeline && (linkFeatures & TSLLVM_LINK_DATE) &&
       programMayObserveDateLocaleMethods(*module);
+  const bool needsNumberLocaleMethods =
+      !opts.pipeline && programMayObserveNumberLocaleMethods(*module);
   if (requirements)
     *requirements = needsNormalization ? 1 : 0;
   if (needsNormalization)
@@ -566,6 +569,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (needsDateLocaleMethods && !installDateLocaleProvider(*program))
     return fail(error,
                 "missing program entry for the native Date locale provider");
+  if (needsNumberLocaleMethods && !installNumberLocaleProvider(*program))
+    return fail(error,
+                "missing program entry for the native Number locale provider");
   if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())
     return fail(error, msg);
   const bool hasProgramHeapRoots = !opts.pipeline &&
