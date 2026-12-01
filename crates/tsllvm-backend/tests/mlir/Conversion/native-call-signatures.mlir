@@ -106,5 +106,7 @@ func.func @test(%opaque: !dyn.value, %fail: i1) -> !dyn.value {
 }
 
 // WEIGHTS-LABEL: define internal {{.*}} @tsjs_main(
-// WEIGHTS: br i1 {{.*}}, !prof ![[EXCEPTION:[0-9]+]]
+// WEIGHTS: %[[RESULT:[0-9]+]] = call i64 @tsllvm_rt_realm_get(
+// WEIGHTS-NEXT: %[[THREW:[0-9]+]] = icmp eq i64 %[[RESULT]], {{-?[0-9]+}}
+// WEIGHTS-NEXT: br i1 %[[THREW]], {{.*}}, !prof ![[EXCEPTION:[0-9]+]]
 // WEIGHTS: ![[EXCEPTION]] = !{!"branch_weights", i32 1, i32 2000}

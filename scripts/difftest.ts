@@ -68,7 +68,10 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
       ["ar", "rcs", archive, object],
     ]) {
       const built = await run(command, { timeoutMs });
-      if (built.code !== 0) return `FFI fixture library build failed:\n${built.stderr}`;
+      if (built.code !== 0) {
+        const reason = built.timedOut ? "timed out" : built.signal ?? `exit ${built.code}`;
+        return `FFI fixture library build failed (${reason}):\n  $ ${command.join(" ")}\n${built.stderr}`;
+      }
     }
     const binding = ["--ffi-link", `./lib${library}.so`];
     executables.push(
