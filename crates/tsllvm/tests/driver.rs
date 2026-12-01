@@ -231,6 +231,7 @@ fn multiple_artifacts_share_one_build_and_execute_like_node() {
     assert!(text("artifact.llvm.mlir").contains("llvm.func @tsjs_main"));
     let ir = text("artifact.ll");
     assert!(ir.contains("@main(") && ir.contains("optsize") && !ir.contains("minsize"));
+    assert!(!ir.contains("tsllvm_rt_stack_format_frame"));
     assert!(text("artifact.s").contains("main:"));
     assert!(
         fs::read(test.path("artifact.bc"))
@@ -397,6 +398,42 @@ fn debug_levels_emit_dwarf_for_original_source_files() {
     let invalid = test.build(&["-C", "debuginfo=3"]);
     assert_eq!(invalid.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("debuginfo expects"));
+}
+
+#[test]
+fn ordinary_stack_frames_match_node() {
+    use tsllvm_backend::{CompileOptions, Outputs, compile};
+
+    let mut test = Test::new();
+    test.input = test.input.with_file_name("_stack").join("frames.mjs");
+    let path = test.input.canonicalize().unwrap();
+    let url = url::Url::from_file_path(path).unwrap();
+    let source = format!(
+        r#"module {{
+          func.func @tsjs_main() {{
+            %named = dyn.stack.site "capture", loc("{url}":2:10)
+            %first = dyn.stack.format_frame %named
+            dyn.print(%first)
+            %anonymous = dyn.stack.site "", loc("{url}":5:13)
+            %second = dyn.stack.format_frame %anonymous
+            dyn.print(%second)
+            return
+          }}
+        }}"#
+    );
+    let options = CompileOptions::default();
+    compile(
+        &source,
+        options.value_encoding.runtime(),
+        &options,
+        Outputs {
+            object: Some(&test.path("frames.o")),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    test.tool("cc", &["frames.o", "-lm", "-o", "frames"]);
+    assert_eq!(test.run("frames"), test.oracle());
 }
 
 #[test]

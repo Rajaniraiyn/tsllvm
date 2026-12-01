@@ -18,6 +18,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -480,6 +481,9 @@ static tsstr *str_from_wtf8(const uint8_t *p, size_t n) {
 
 #include "tsllvm_string_builder.inc"
 #include "tsllvm_string_concat.inc"
+#ifndef TSLLVM_CONSOLE_COMPILER
+#include "tsllvm_stack.c"
+#endif
 
 static bool str_eq(const tsstr *a, const tsstr *b) {
   return a == b || (!symbol_key(a) && !symbol_key(b) && a->len == b->len &&

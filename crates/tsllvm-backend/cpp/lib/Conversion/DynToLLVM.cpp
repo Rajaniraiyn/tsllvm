@@ -510,6 +510,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "IntlRelativeLowering.inc"
 #include "IntlSegmenterLowering.inc"
 #include "RegExpLowering.inc"
+#include "StackLowering.inc"
 
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
   explicit DynToLLVMPass(bool useJscEncoding = false,
@@ -537,6 +538,9 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     });
 
     converter.addConversion([](dyn::ArgsType t) -> Type {
+      return LLVM::LLVMPointerType::get(t.getContext());
+    });
+    converter.addConversion([](dyn::StackPCType t) -> Type {
       return LLVM::LLVMPointerType::get(t.getContext());
     });
 
@@ -687,6 +691,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     patterns.add<IntlDateConfigureLowering, IntlDateConfiguredLowering,
                  IntlDateMethodOptionsLowering, IntlDateRangeLowering,
                  IntlDateValueLowering>(converter, ctx, rt);
+    patterns.add<StackSiteLowering, StackFormatFrameLowering>(converter, ctx,
+                                                              rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

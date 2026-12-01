@@ -99,6 +99,19 @@ Use the [intrinsic registry and watchpoint model](../../docs/principles.md#2-bui
 
 Mutable and TDZ-sensitive captures keep stable cells. Existing immutable capture copies can become slots. Escaping closures retain environments independently of frames. Annotate roots and retain edges for frames, active jobs, listener snapshots, pending reactions, timer handles and request payloads. Settlement moves ownership from the reaction cell to ready work. RC insertion precedes reuse based on uniqueness. Use the planned tracing/trial-deletion backstop for cycles such as frame → Promise → reaction → frame, and reserve hooks for weak entries and weak-reference keep-alive boundaries. A live object can own storage without keeping the process alive. [Closure ABI](../../docs/product.md#first-class-functions-and-closures-now), [verified memory research](../verified/12-memory-runtime-and-papers.md)
 
+### Logical stack sites
+
+Use a logical PC to identify a frame's current source site across inlining
+and suspension. The LLVM lowering can represent the PC as an address into
+read-only, independently discardable records derived from MLIR locations.
+Keep the source line and column separate from the frame's display name and
+use Node's UTF-16 column when it differs from the compiler's byte column.
+The host supplies display names and paths for frames whose formatting depends
+on the calling form or the loader. Capture these PCs at Error construction
+and defer formatting to stack access. Async ancestry, host frames and stack
+hooks need their own capture semantics before the frontend can enable those
+stack accesses.
+
 ## 4. Residual dispatcher and OS adapters
 
 FFI callback registration is synchronous and owned by its library handle.
