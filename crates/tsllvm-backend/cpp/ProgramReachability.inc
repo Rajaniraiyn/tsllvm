@@ -63,6 +63,9 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
     switch (id) {
     case BUILTIN_MODULE_console:
       return keep(TSLLVM_REALM_console);
+    case BUILTIN_MODULE_path:
+    case BUILTIN_MODULE_path_posix:
+    case BUILTIN_MODULE_path_win32:
     case BUILTIN_MODULE_module:
       return WalkResult::advance();
     case BUILTIN_MODULE_fs:
