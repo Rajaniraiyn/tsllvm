@@ -1500,29 +1500,32 @@ static int key_order(const void *left, const void *right) {
 
 static tsorderedkey *ordered_keys_limited(tsobject *obj, bool enumerable_only,
                                           uint32_t *count,
-                                          uint64_t typed_limit) {
+                                          uint64_t element_limit) {
   tsproperties *p = &obj->properties;
   const tsproperty *fields = fields_of(obj);
   *count = 0;
   tsarray *array = obj->header.kind == TSV_HEAP_ARRAY ? (tsarray *)obj : NULL;
-  uint64_t typed_length =
-      is_typed_array(obj) ? typed_array_length((tsview *)obj) : 0;
-  if (typed_length > typed_limit)
-    typed_length = typed_limit;
-  size_t capacity =
-      p->count + (array ? (size_t)array->extent + 1 : typed_length);
+  uint64_t elements = array                 ? array->extent
+                      : is_typed_array(obj) ? typed_array_length((tsview *)obj)
+                                            : 0;
+  if (elements > element_limit)
+    elements = element_limit;
+  size_t capacity = p->count + elements + (array && !enumerable_only);
   if (!capacity)
     return NULL;
   tsorderedkey *keys = xrealloc(NULL, capacity * sizeof *keys);
   if (array) {
-    for (uint32_t i = 0; i < array->extent; i++)
+    // A hole can account for a display entry, but it never consumes a key.
+    for (uint32_t i = 0; i < array->extent && *count < elements; i++)
       if (dense_has(array, i))
         keys[(*count)++] = (tsorderedkey){num_to_str(i), i, ELEMENT_SLOT | i};
     if (!enumerable_only)
       keys[(*count)++] = (tsorderedkey){key_length(), UINT32_MAX, LENGTH_SLOT};
+  } else {
+    for (uint32_t i = 0; i < elements; i++)
+      keys[(*count)++] =
+          (tsorderedkey){num_to_str(i), i, TYPED_ELEMENT_SLOT | i};
   }
-  for (uint32_t i = 0; i < typed_length; i++)
-    keys[(*count)++] = (tsorderedkey){num_to_str(i), i, TYPED_ELEMENT_SLOT | i};
   for (uint32_t i = 0; i < p->count; i++) {
     if (!enumerable_only || (fields[i].flags & ENUMERABLE)) {
       tsstr *key = fields[i].key;
