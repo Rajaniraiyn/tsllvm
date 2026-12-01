@@ -1,4 +1,5 @@
 #include "tsllvm_icu_relative.h"
+#include "tsllvm_icu_formatted.h"
 #include "tsllvm_icu_provider.h"
 
 #include <stdlib.h>
@@ -98,14 +99,7 @@ uint16_t *tsllvm_icu_relative_at_locale(const char *locale, double value,
     return NULL;
   UErrorCode status = U_ZERO_ERROR;
   const UFormattedValue *formatted = ureldatefmt_resultAsValue(result, &status);
-  const UChar *text = ufmtval_getString(formatted, length, &status);
-  uint16_t *copy = NULL;
-  if (U_SUCCESS(status) && *length > 0) {
-    size_t bytes = (size_t)*length * sizeof *copy;
-    copy = malloc(bytes);
-    if (copy)
-      memcpy(copy, text, bytes);
-  }
+  UChar *copy = tsllvm_icu_copy_formatted(formatted, length, &status);
   ureldatefmt_closeResult(result);
   return copy;
 }

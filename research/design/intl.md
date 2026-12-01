@@ -147,6 +147,10 @@ copies into JS storage and releases the provider allocation. The
 service still controls its observable error conversion.
 [#321](https://github.com/Rajaniraiyn/tsllvm/pull/321)
 
+On the provider side, list and relative-time formatting and date interval
+formatting share the copy from an ICU `UFormattedValue` into owned UTF-16.
+The service keeps its own ICU result lifetime and result processing.
+
 Shared-library ICU can serve as a development probe. A consumer's installed
 ICU can have different names, collation and time-zone rules even when its
 API is compatible. ICU4X offers finer-grained baked data, but adopting it
