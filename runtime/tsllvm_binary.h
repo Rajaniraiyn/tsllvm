@@ -38,6 +38,7 @@ static bool binary_numeric_key(tsstr *key, double *index);
 RT_INLINE bool binary_valid_index(tsview *view, double index);
 RT_INLINE uint64_t typed_array_length(tsview *view);
 RT_INLINE tsv typed_array_read(tsview *view, uint64_t index);
+static tsv typed_array_get(tsview *view, uint64_t index);
 static bool typed_array_write(tsview *view, double index, tsv value);
 static bool typed_array_iterator_length(tsv value, uint64_t *length);
 
