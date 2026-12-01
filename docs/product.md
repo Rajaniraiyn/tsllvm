@@ -74,6 +74,9 @@ with `source <(tsllvm completions bash)` in Bash or
 | `--print=ir-stats\|layout`, `--remarks=inline,…` | further introspection and optimizer remarks |
 | `-C intl-locales=all\|LOCALES` | **(now)** select a prepared service data profile for the Linux x86-64 ICU provider. The default is `en-US` for fixed en-US paths and `all` for dynamically selected locales. See [provider setup](building.md#icu-oracle-data). |
 
+Generated x86-64 code targets x86-64-v2 by default. Use
+`-C target-cpu=x86-64` for deployments that require the original SSE2 baseline.
+
 ### Linking
 
 | Flag | Meaning |
