@@ -781,6 +781,17 @@ static const char *const error_names[ERROR_COUNT] = {
 #undef CONSOLE
 static tsv make_error_prepare_stack_trace(void);
 
+static tsv error_is_error(tsv self __attribute__((unused)),
+                          tsv receiver __attribute__((unused)), const tsv *args,
+                          uint64_t count,
+                          tsv new_target __attribute__((unused))) {
+  return from_bool(is_error(tsllvm_rt_arg(args, count, 0)));
+}
+
+static tsv make_error_is_error(void) {
+  return native(error_is_error, "isError", 1);
+}
+
 static tsv make_error(unsigned kind, tsv message, tsv options) {
   tsv value = object_new(error_prototypes[kind], TSV_HEAP_ERROR);
   if (message != TSV_UNDEFINED) {

@@ -717,6 +717,7 @@ ERROR_CONSTRUCTOR(SuppressedError, SUPPRESSED_ERROR)
 #endif
 
 #ifdef ERROR_STATIC_METHOD
+ERROR_STATIC_METHOD(isError, make_error_is_error)
 ERROR_STATIC_METHOD(prepareStackTrace, make_error_prepare_stack_trace)
 #endif
 
