@@ -15,11 +15,13 @@ at lowering time. Both attach through the same Promise reaction machinery.
 [#92](https://github.com/Rajaniraiyn/tsllvm/pull/92),
 [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108)
 
-One owner controls admission. The runtime uses separate intrusive FIFOs
-for microtasks and next ticks. Timer and immediate state remains in the host
-adapter. Sharing a ready store is an optional storage optimization, subject
-to measured cost and the existing checkpoints and batch rules. OS completion
-providers and worker ingress remain designs.
+One owner controls admission. Microtasks, next ticks, finalization jobs,
+and the Linux blocking-worker adapter reuse the same intrusive FIFO
+operations. Workers move the same link from a waiting queue to a completed
+queue under their mutex. The owner detaches completed batches and admits
+each entry at the existing checkpoint. Timer and immediate state remains
+in the host adapter. Sharing a ready store is an optional storage
+optimization, subject to measured cost and the existing batch rules.
 [Dispatcher](../../runtime/tsllvm_dispatch.c),
 [Host scheduler](../../runtime/tsllvm_async_host.c),
 [Timers](../../runtime/tsllvm_timers.c)

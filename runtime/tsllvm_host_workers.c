@@ -9,7 +9,6 @@
 typedef struct tsworker_request tsworker_request;
 struct tsworker_request {
   tsjob completion;
-  tsworker_request *waiting;
   tsworker_request *pending_next, **pending_link;
   void (*deliver)(tsjob *);
   const tsv *retained;
@@ -19,31 +18,24 @@ struct tsworker_request {
 
 static pthread_mutex_t worker_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t worker_ready = PTHREAD_COND_INITIALIZER;
-static tsworker_request *worker_first, *worker_last;
-static tsjobs worker_finished;
+// Both queues are protected by worker_lock. A request's job link moves from
+// waiting to finished to the owner's detached batch. GC uses the pending list.
+static tsjobs worker_waiting, worker_finished;
 static tsworker_request *host_pending_workers;
 static int worker_wake = -1;
 
 static void *host_worker(void *unused __attribute__((unused))) {
   for (;;) {
     pthread_mutex_lock(&worker_lock);
-    while (!worker_first)
+    while (!worker_waiting.first)
       pthread_cond_wait(&worker_ready, &worker_lock);
-    tsworker_request *request = worker_first;
-    worker_first = request->waiting;
-    if (!worker_first)
-      worker_last = NULL;
+    tsworker_request *request = (tsworker_request *)take_job(&worker_waiting);
     pthread_mutex_unlock(&worker_lock);
 
     request->execute(request);
 
     pthread_mutex_lock(&worker_lock);
-    tsjob *completion = &request->completion;
-    if (worker_finished.last)
-      worker_finished.last->next = completion;
-    else
-      worker_finished.first = completion;
-    worker_finished.last = completion;
+    append_job(&worker_finished, &request->completion);
     pthread_mutex_unlock(&worker_lock);
 
     uint64_t wake = 1;
@@ -116,8 +108,6 @@ static int host_submit(tsworker_request *request, const tsv *retained,
   if (error)
     return error;
   request->completion.realm = capture_realm();
-  request->completion.next = NULL;
-  request->waiting = NULL;
   request->retained = retained;
   request->retained_count = retained_count;
   request->deliver = request->completion.run;
@@ -129,11 +119,7 @@ static int host_submit(tsworker_request *request, const tsv *retained,
   host_pending_workers = request;
   ++host_request_refs;
   pthread_mutex_lock(&worker_lock);
-  if (worker_last)
-    worker_last->waiting = request;
-  else
-    worker_first = request;
-  worker_last = request;
+  append_job(&worker_waiting, &request->completion);
   pthread_cond_signal(&worker_ready);
   pthread_mutex_unlock(&worker_lock);
   return 0;
