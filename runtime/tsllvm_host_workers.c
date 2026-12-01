@@ -1,8 +1,8 @@
 // Bounded native workers for blocking operations. The worker owns only native
 // request storage. The dispatcher alone interprets the completed JS payload.
-#include <poll.h>
 #include <pthread.h>
 #ifdef __linux__
+#include <poll.h>
 #include <sys/eventfd.h>
 #endif
 
@@ -18,10 +18,13 @@ struct tsworker_request {
 
 static pthread_mutex_t worker_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t worker_ready = PTHREAD_COND_INITIALIZER;
-// Both queues are protected by worker_lock. A request's job link moves from
-// waiting to finished to the owner's detached batch. GC uses the pending list.
-static tsjobs worker_waiting, worker_finished;
+// A request's job link moves between queues under worker_lock. GC uses the
+// pending list.
+static tsjobs worker_waiting;
 static tsworker_request *host_pending_workers;
+
+#ifdef __linux__
+static tsjobs worker_finished;
 static int worker_wake = -1;
 
 static void *host_worker(void *unused __attribute__((unused))) {
@@ -63,7 +66,6 @@ static tsjob *host_worker_poll(int timeout) {
 static int host_start_workers(void) {
   if (worker_wake >= 0)
     return 0;
-#ifdef __linux__
   worker_wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
   if (worker_wake < 0)
     return errno;
@@ -81,10 +83,10 @@ static int host_start_workers(void) {
   }
   host_poll = host_worker_poll;
   return 0;
-#else
-  return ENOSYS;
-#endif
 }
+#else
+static int host_start_workers(void) { return ENOSYS; }
+#endif
 
 static void deliver_worker(tsjob *completion) {
   tsworker_request *request = (tsworker_request *)completion;
