@@ -1,0 +1,358 @@
+// Host constants in the Node Linux profile's enumeration order.
+#ifdef OS_DLOPEN
+#ifdef RTLD_LAZY
+OS_DLOPEN(RTLD_LAZY)
+#endif
+#ifdef RTLD_NOW
+OS_DLOPEN(RTLD_NOW)
+#endif
+#ifdef RTLD_GLOBAL
+OS_DLOPEN(RTLD_GLOBAL)
+#endif
+#ifdef RTLD_LOCAL
+OS_DLOPEN(RTLD_LOCAL)
+#endif
+#ifdef RTLD_DEEPBIND
+OS_DLOPEN(RTLD_DEEPBIND)
+#endif
+#endif
+#ifdef OS_ERRNO
+#ifdef E2BIG
+OS_ERRNO(E2BIG)
+#endif
+#ifdef EACCES
+OS_ERRNO(EACCES)
+#endif
+#ifdef EADDRINUSE
+OS_ERRNO(EADDRINUSE)
+#endif
+#ifdef EADDRNOTAVAIL
+OS_ERRNO(EADDRNOTAVAIL)
+#endif
+#ifdef EAFNOSUPPORT
+OS_ERRNO(EAFNOSUPPORT)
+#endif
+#ifdef EAGAIN
+OS_ERRNO(EAGAIN)
+#endif
+#ifdef EALREADY
+OS_ERRNO(EALREADY)
+#endif
+#ifdef EBADF
+OS_ERRNO(EBADF)
+#endif
+#ifdef EBADMSG
+OS_ERRNO(EBADMSG)
+#endif
+#ifdef EBUSY
+OS_ERRNO(EBUSY)
+#endif
+#ifdef ECANCELED
+OS_ERRNO(ECANCELED)
+#endif
+#ifdef ECHILD
+OS_ERRNO(ECHILD)
+#endif
+#ifdef ECONNABORTED
+OS_ERRNO(ECONNABORTED)
+#endif
+#ifdef ECONNREFUSED
+OS_ERRNO(ECONNREFUSED)
+#endif
+#ifdef ECONNRESET
+OS_ERRNO(ECONNRESET)
+#endif
+#ifdef EDEADLK
+OS_ERRNO(EDEADLK)
+#endif
+#ifdef EDESTADDRREQ
+OS_ERRNO(EDESTADDRREQ)
+#endif
+#ifdef EDOM
+OS_ERRNO(EDOM)
+#endif
+#ifdef EDQUOT
+OS_ERRNO(EDQUOT)
+#endif
+#ifdef EEXIST
+OS_ERRNO(EEXIST)
+#endif
+#ifdef EFAULT
+OS_ERRNO(EFAULT)
+#endif
+#ifdef EFBIG
+OS_ERRNO(EFBIG)
+#endif
+#ifdef EHOSTUNREACH
+OS_ERRNO(EHOSTUNREACH)
+#endif
+#ifdef EIDRM
+OS_ERRNO(EIDRM)
+#endif
+#ifdef EILSEQ
+OS_ERRNO(EILSEQ)
+#endif
+#ifdef EINPROGRESS
+OS_ERRNO(EINPROGRESS)
+#endif
+#ifdef EINTR
+OS_ERRNO(EINTR)
+#endif
+#ifdef EINVAL
+OS_ERRNO(EINVAL)
+#endif
+#ifdef EIO
+OS_ERRNO(EIO)
+#endif
+#ifdef EISCONN
+OS_ERRNO(EISCONN)
+#endif
+#ifdef EISDIR
+OS_ERRNO(EISDIR)
+#endif
+#ifdef ELOOP
+OS_ERRNO(ELOOP)
+#endif
+#ifdef EMFILE
+OS_ERRNO(EMFILE)
+#endif
+#ifdef EMLINK
+OS_ERRNO(EMLINK)
+#endif
+#ifdef EMSGSIZE
+OS_ERRNO(EMSGSIZE)
+#endif
+#ifdef EMULTIHOP
+OS_ERRNO(EMULTIHOP)
+#endif
+#ifdef ENAMETOOLONG
+OS_ERRNO(ENAMETOOLONG)
+#endif
+#ifdef ENETDOWN
+OS_ERRNO(ENETDOWN)
+#endif
+#ifdef ENETRESET
+OS_ERRNO(ENETRESET)
+#endif
+#ifdef ENETUNREACH
+OS_ERRNO(ENETUNREACH)
+#endif
+#ifdef ENFILE
+OS_ERRNO(ENFILE)
+#endif
+#ifdef ENOBUFS
+OS_ERRNO(ENOBUFS)
+#endif
+#ifdef ENODATA
+OS_ERRNO(ENODATA)
+#endif
+#ifdef ENODEV
+OS_ERRNO(ENODEV)
+#endif
+#ifdef ENOENT
+OS_ERRNO(ENOENT)
+#endif
+#ifdef ENOEXEC
+OS_ERRNO(ENOEXEC)
+#endif
+#ifdef ENOLCK
+OS_ERRNO(ENOLCK)
+#endif
+#ifdef ENOLINK
+OS_ERRNO(ENOLINK)
+#endif
+#ifdef ENOMEM
+OS_ERRNO(ENOMEM)
+#endif
+#ifdef ENOMSG
+OS_ERRNO(ENOMSG)
+#endif
+#ifdef ENOPROTOOPT
+OS_ERRNO(ENOPROTOOPT)
+#endif
+#ifdef ENOSPC
+OS_ERRNO(ENOSPC)
+#endif
+#ifdef ENOSR
+OS_ERRNO(ENOSR)
+#endif
+#ifdef ENOSTR
+OS_ERRNO(ENOSTR)
+#endif
+#ifdef ENOSYS
+OS_ERRNO(ENOSYS)
+#endif
+#ifdef ENOTCONN
+OS_ERRNO(ENOTCONN)
+#endif
+#ifdef ENOTDIR
+OS_ERRNO(ENOTDIR)
+#endif
+#ifdef ENOTEMPTY
+OS_ERRNO(ENOTEMPTY)
+#endif
+#ifdef ENOTSOCK
+OS_ERRNO(ENOTSOCK)
+#endif
+#ifdef ENOTSUP
+OS_ERRNO(ENOTSUP)
+#endif
+#ifdef ENOTTY
+OS_ERRNO(ENOTTY)
+#endif
+#ifdef ENXIO
+OS_ERRNO(ENXIO)
+#endif
+#ifdef EOPNOTSUPP
+OS_ERRNO(EOPNOTSUPP)
+#endif
+#ifdef EOVERFLOW
+OS_ERRNO(EOVERFLOW)
+#endif
+#ifdef EPERM
+OS_ERRNO(EPERM)
+#endif
+#ifdef EPIPE
+OS_ERRNO(EPIPE)
+#endif
+#ifdef EPROTO
+OS_ERRNO(EPROTO)
+#endif
+#ifdef EPROTONOSUPPORT
+OS_ERRNO(EPROTONOSUPPORT)
+#endif
+#ifdef EPROTOTYPE
+OS_ERRNO(EPROTOTYPE)
+#endif
+#ifdef ERANGE
+OS_ERRNO(ERANGE)
+#endif
+#ifdef EROFS
+OS_ERRNO(EROFS)
+#endif
+#ifdef ESPIPE
+OS_ERRNO(ESPIPE)
+#endif
+#ifdef ESRCH
+OS_ERRNO(ESRCH)
+#endif
+#ifdef ESTALE
+OS_ERRNO(ESTALE)
+#endif
+#ifdef ETIME
+OS_ERRNO(ETIME)
+#endif
+#ifdef ETIMEDOUT
+OS_ERRNO(ETIMEDOUT)
+#endif
+#ifdef ETXTBSY
+OS_ERRNO(ETXTBSY)
+#endif
+#ifdef EWOULDBLOCK
+OS_ERRNO(EWOULDBLOCK)
+#endif
+#ifdef EXDEV
+OS_ERRNO(EXDEV)
+#endif
+#endif
+#ifdef OS_SIGNALS
+#ifdef SIGHUP
+OS_SIGNALS(SIGHUP)
+#endif
+#ifdef SIGINT
+OS_SIGNALS(SIGINT)
+#endif
+#ifdef SIGQUIT
+OS_SIGNALS(SIGQUIT)
+#endif
+#ifdef SIGILL
+OS_SIGNALS(SIGILL)
+#endif
+#ifdef SIGTRAP
+OS_SIGNALS(SIGTRAP)
+#endif
+#ifdef SIGABRT
+OS_SIGNALS(SIGABRT)
+#endif
+#ifdef SIGIOT
+OS_SIGNALS(SIGIOT)
+#endif
+#ifdef SIGBUS
+OS_SIGNALS(SIGBUS)
+#endif
+#ifdef SIGFPE
+OS_SIGNALS(SIGFPE)
+#endif
+#ifdef SIGKILL
+OS_SIGNALS(SIGKILL)
+#endif
+#ifdef SIGUSR1
+OS_SIGNALS(SIGUSR1)
+#endif
+#ifdef SIGSEGV
+OS_SIGNALS(SIGSEGV)
+#endif
+#ifdef SIGUSR2
+OS_SIGNALS(SIGUSR2)
+#endif
+#ifdef SIGPIPE
+OS_SIGNALS(SIGPIPE)
+#endif
+#ifdef SIGALRM
+OS_SIGNALS(SIGALRM)
+#endif
+#ifdef SIGTERM
+OS_SIGNALS(SIGTERM)
+#endif
+#ifdef SIGCHLD
+OS_SIGNALS(SIGCHLD)
+#endif
+#ifdef SIGSTKFLT
+OS_SIGNALS(SIGSTKFLT)
+#endif
+#ifdef SIGCONT
+OS_SIGNALS(SIGCONT)
+#endif
+#ifdef SIGSTOP
+OS_SIGNALS(SIGSTOP)
+#endif
+#ifdef SIGTSTP
+OS_SIGNALS(SIGTSTP)
+#endif
+#ifdef SIGTTIN
+OS_SIGNALS(SIGTTIN)
+#endif
+#ifdef SIGTTOU
+OS_SIGNALS(SIGTTOU)
+#endif
+#ifdef SIGURG
+OS_SIGNALS(SIGURG)
+#endif
+#ifdef SIGXCPU
+OS_SIGNALS(SIGXCPU)
+#endif
+#ifdef SIGXFSZ
+OS_SIGNALS(SIGXFSZ)
+#endif
+#ifdef SIGVTALRM
+OS_SIGNALS(SIGVTALRM)
+#endif
+#ifdef SIGPROF
+OS_SIGNALS(SIGPROF)
+#endif
+#ifdef SIGWINCH
+OS_SIGNALS(SIGWINCH)
+#endif
+#ifdef SIGIO
+OS_SIGNALS(SIGIO)
+#endif
+#ifdef SIGPOLL
+OS_SIGNALS(SIGPOLL)
+#endif
+#ifdef SIGPWR
+OS_SIGNALS(SIGPWR)
+#endif
+#ifdef SIGSYS
+OS_SIGNALS(SIGSYS)
+#endif
+#endif

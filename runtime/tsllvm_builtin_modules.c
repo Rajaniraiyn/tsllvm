@@ -134,6 +134,18 @@ static tsv load_node_path(bool windows) {
 static tsv load_node_path_posix(void) { return load_node_path(false); }
 static tsv load_node_path_win32(void) { return load_node_path(true); }
 
+static tsv load_node_os(void) {
+  tsv module = new_builtin_module(BUILTIN_MODULE_os);
+  node_os_value_methods(module);
+  tsobject *object = as_object(module);
+  define(object, ascii("constants"), node_os_constants(), ENUMERABLE);
+  define(object, ascii("EOL"), from_str(ascii("\n")),
+         ENUMERABLE | CONFIGURABLE);
+  define(object, ascii("devNull"), from_str(ascii("/dev/null")),
+         ENUMERABLE | CONFIGURABLE);
+  return module;
+}
+
 #define BUILTIN_EXPORTS(owner, ...)                                            \
   static const char *const owner##_exports[] = {__VA_ARGS__};
 #include "tsllvm_intrinsics.def"
