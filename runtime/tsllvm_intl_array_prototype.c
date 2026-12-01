@@ -14,7 +14,7 @@ static tsv join_locale_elements(tsv receiver, uint64_t length, const tsv *args,
                                 uint64_t count) {
   tsv locale_args[] = {tsllvm_rt_arg(args, count, 0),
                        tsllvm_rt_arg(args, count, 1)};
-  return join_elements(receiver, length, ascii(","), locale_args);
+  return join_elements(receiver, length, array_join_separator(), locale_args);
 }
 
 static tsv array_to_locale_string(tsv self, tsv receiver, const tsv *args,

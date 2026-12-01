@@ -311,7 +311,8 @@ BINARY_NATIVE(ta_join) {
   if (!typed_array_validate(receiver, &length, "join"))
     return TSV_EXCEPTION;
   tsv separator = array_argument(args, n, 0);
-  tsstr *sep = separator == TSV_UNDEFINED ? ascii(",") : to_string(separator);
+  tsstr *sep = separator == TSV_UNDEFINED ? array_join_separator()
+                                          : to_string(separator);
   if (!sep)
     return TSV_EXCEPTION;
   tsview *view = (tsview *)as_object(receiver);
