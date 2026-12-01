@@ -291,35 +291,6 @@ static void complete_fs_file(tsjob *job) {
   finish_fs_file(file);
 }
 
-static bool node_fs_async_bytes(tsv value, tsv encoding, tsfs_file *file) {
-  if (is_str(value)) {
-    tsstr *text = as_str(value);
-    tsnode_encoding enc = node_buffer_encoding(encoding);
-    if (codec_matches(encoding, "buffer")) {
-      node_unknown_encoding(encoding);
-      return false;
-    }
-    if (!enc)
-      enc = NODE_ENCODING_UTF8;
-    size_t estimate = node_buffer_encoded_size(text, enc);
-    file->bytes = xrealloc(NULL, estimate ? estimate : 1);
-    file->expected = node_buffer_encode(file->bytes, text, enc);
-    return true;
-  }
-  tsview *view = node_fs_byte_view(value);
-  if (view) {
-    if (view_byte_length(view, &file->expected) && file->expected) {
-      file->bytes = xrealloc(NULL, file->expected);
-      memcpy(file->bytes, typed_array_address(view, 0), file->expected);
-    }
-    return true;
-  }
-  node_invalid_type("The \"data\" argument must be of type string or an "
-                    "instance of Buffer, TypedArray, or DataView",
-                    value);
-  return false;
-}
-
 static tsv submit_fs_file(const tsv *args, uint64_t count, bool write,
                           bool append) {
   activate_dynamic_dispatcher();
@@ -348,10 +319,17 @@ static tsv submit_fs_file(const tsv *args, uint64_t count, bool write,
         !node_fs_boolean(options.flush, "options.flush"))
       goto reject;
     file->flush = options.flush == TSV_TRUE;
+    tsnode_fs_write_data data;
     if (!node_fs_mode(options.mode, "mode", 0666, &file->mode) ||
-        !node_fs_async_bytes(array_argument(args, count, 1),
-                             file->roots[FS_FILE_ENCODING], file))
+        !node_fs_prepare_write_data(array_argument(args, count, 1),
+                                    options.encoding, &data))
       goto reject;
+    file->expected = data.length;
+    file->bytes = data.allocation;
+    if (!file->bytes && data.length) {
+      file->bytes = xrealloc(NULL, data.length);
+      memcpy(file->bytes, data.bytes, data.length);
+    }
   } else if (file->defer_read &&
              !node_fs_byte_view(file->roots[FS_FILE_SUPPLIED]) &&
              !is_function(file->roots[FS_FILE_SUPPLIED])) {

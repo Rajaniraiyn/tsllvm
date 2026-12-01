@@ -178,6 +178,9 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
   and Promise entry points. The isolate chooses the delivery policy. The
   synchronous adapter executes once, and the worker adapter retries EINTR
   before its existing completion admission.
+  Whole-file writes prepare the same byte span on the isolate. A synchronous
+  write can borrow a view's span for the call. A request submitted to the pool
+  owns its span, including a copy when the source is a view.
   The pool works for mounts and environments where ring operations are
   unavailable. Ring capability selection and cancellation can use the same
   admission boundary when those adapters are added.

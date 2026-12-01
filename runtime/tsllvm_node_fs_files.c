@@ -105,6 +105,43 @@ static tsview *node_fs_byte_view(tsv input) {
              : NULL;
 }
 
+typedef struct {
+  const uint8_t *bytes;
+  uint8_t *allocation;
+  uint64_t length;
+} tsnode_fs_write_data;
+
+static bool node_fs_prepare_write_data(tsv value, tsv encoding,
+                                       tsnode_fs_write_data *data) {
+  *data = (tsnode_fs_write_data){0};
+  if (is_str(value)) {
+    if (codec_matches(encoding, "buffer")) {
+      node_unknown_encoding(encoding);
+      return false;
+    }
+    tsstr *text = as_str(value);
+    tsnode_encoding codec = node_buffer_encoding(encoding);
+    if (!codec)
+      codec = NODE_ENCODING_UTF8;
+    uint64_t estimate = node_buffer_encoded_size(text, codec);
+    data->allocation = xrealloc(NULL, estimate ? estimate : 1);
+    data->length = node_buffer_encode(data->allocation, text, codec);
+    data->bytes = data->allocation;
+    return true;
+  }
+
+  tsview *view = node_fs_byte_view(value);
+  if (view) {
+    if (view_byte_length(view, &data->length) && data->length)
+      data->bytes = typed_array_address(view, 0);
+    return true;
+  }
+  node_invalid_type("The \"data\" argument must be of type string or an "
+                    "instance of Buffer, TypedArray, or DataView",
+                    value);
+  return false;
+}
+
 static ssize_t node_fs_read(int fd, uint8_t *data, size_t size) {
   ssize_t count;
   do {
@@ -297,42 +334,21 @@ static tsv node_fs_write_file(const tsv *args, uint64_t count, bool append) {
     options.flag = from_str(ascii(append ? "a" : "w"));
 
   bool fast = is_str(data_arg) && node_fs_exact_utf8(options.encoding);
-  uint8_t *temporary = NULL;
-  const uint8_t *data = NULL;
-  uint64_t length = 0;
-  if (is_str(data_arg)) {
-    tsstr *text = as_str(data_arg);
-    tsnode_encoding encoding = node_buffer_encoding(options.encoding);
-    if (!encoding)
-      encoding = NODE_ENCODING_UTF8;
-    if (codec_matches(options.encoding, "buffer"))
-      return node_unknown_encoding(options.encoding);
-    uint64_t estimate = node_buffer_encoded_size(text, encoding);
-    temporary = xrealloc(NULL, estimate ? estimate : 1);
-    length = node_buffer_encode(temporary, text, encoding);
-    data = temporary;
-  } else if (node_fs_byte_view(data_arg)) {
-    tsview *view = node_fs_byte_view(data_arg);
-    view_byte_length(view, &length);
-    if (length)
-      data = typed_array_address(view, 0);
-  } else {
-    return node_invalid_type("The \"data\" argument must be of type string or "
-                             "an instance of Buffer, TypedArray, or DataView",
-                             data_arg);
-  }
+  tsnode_fs_write_data data;
+  if (!node_fs_prepare_write_data(data_arg, options.encoding, &data))
+    return TSV_EXCEPTION;
 
   bool owned;
   int fd = node_fs_open_file(path, options.flag, mode, fast, &owned);
   if (fd < 0) {
-    free(temporary);
+    free(data.allocation);
     return owned ? TSV_EXCEPTION
                  : node_errno_exception(EBADF, "write", NULL, NULL);
   }
   int error = 0;
   const char *call = "write";
-  while (length) {
-    ssize_t written = write(fd, data, length);
+  while (data.length) {
+    ssize_t written = write(fd, data.bytes, data.length);
     if (written < 0) {
       if (errno == EINTR)
         continue;
@@ -343,10 +359,10 @@ static tsv node_fs_write_file(const tsv *args, uint64_t count, bool append) {
       error = EIO;
       break;
     }
-    data += written;
-    length -= written;
+    data.bytes += written;
+    data.length -= written;
   }
-  free(temporary);
+  free(data.allocation);
   if (!error && !fast && options.flush == TSV_TRUE) {
     call = "fsync";
     int status;
