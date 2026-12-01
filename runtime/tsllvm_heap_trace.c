@@ -187,7 +187,7 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_external(marker, (size_t)array->capacity *
                                    (array->rep == ELEMENT_I32 ? 4 : 8));
     if (array->present)
-      heap_mark_external(marker, ((size_t)array->capacity + 63) / 64 *
+      heap_mark_external(marker, array_presence_words(array->capacity) *
                                      sizeof *array->present);
     if (array->rep == ELEMENT_TAGGED)
       for (uint32_t i = 0; i < array->extent; ++i)

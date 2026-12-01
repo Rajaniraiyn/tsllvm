@@ -62,15 +62,26 @@ static void set_present(tsarray *array, uint32_t index) {
   array->present[index / 64] |= UINT64_C(1) << (index % 64);
 }
 
+static size_t array_presence_words(uint32_t count) {
+  return count / 64 + (count % 64 != 0);
+}
+
+static uint64_t presence_prefix(uint32_t count) {
+  return (UINT64_C(1) << (count % 64)) - 1;
+}
+
 static void dense_holes(tsarray *array) {
   if (array->present)
     return;
-  size_t words = ((size_t)array->capacity + 63) / 64;
-  array->present = xrealloc(NULL, words * sizeof *array->present);
-  heap_charge_allocation(words * sizeof *array->present);
-  memset(array->present, 0, words * sizeof *array->present);
-  for (uint32_t i = 0; i < array->extent; i++)
-    set_present(array, i);
+  size_t bytes = array_presence_words(array->capacity) * sizeof *array->present;
+  size_t whole_words = array->extent / 64;
+  size_t prefix_bytes = whole_words * sizeof *array->present;
+  array->present = xrealloc(NULL, bytes);
+  heap_charge_allocation(bytes);
+  memset(array->present, 0xff, prefix_bytes);
+  memset(array->present + whole_words, 0, bytes - prefix_bytes);
+  if (array->extent % 64)
+    array->present[whole_words] = presence_prefix(array->extent);
 }
 
 static void element_delete(tsarray *array, uint32_t index) {
@@ -142,8 +153,8 @@ static RT_COLD void dense_resize(tsarray *array, tselementrep rep,
     dense_widen(array, rep, capacity);
   heap_charge_allocation(bytes);
   if (array->present && capacity != array->capacity) {
-    size_t before = ((size_t)array->capacity + 63) / 64;
-    size_t after = ((size_t)capacity + 63) / 64;
+    size_t before = array_presence_words(array->capacity);
+    size_t after = array_presence_words(capacity);
     array->present = xrealloc(array->present, after * sizeof *array->present);
     heap_charge_allocation((after - before) * sizeof *array->present);
     memset(array->present + before, 0,
@@ -205,8 +216,14 @@ static void array_truncate(tsarray *array, uint32_t length) {
     }
   } else if (length < array->extent) {
     if (array->present) {
-      for (uint32_t i = length; i < array->extent; i++)
-        array->present[i / 64] &= ~(UINT64_C(1) << (i % 64));
+      // Bits beyond extent are already clear. Preserve the live prefix of
+      // the boundary word and clear every following word that held elements.
+      if (length % 64)
+        array->present[length / 64] &= presence_prefix(length);
+      size_t first = array_presence_words(length);
+      memset(array->present + first, 0,
+             (array_presence_words(array->extent) - first) *
+                 sizeof *array->present);
     }
     array->extent = length;
   }
