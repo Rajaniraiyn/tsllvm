@@ -51,3 +51,6 @@ func.func @require_compiler() {
 
 // RUN: if [ "$(uname -s)" = Linux ] && [[ $(uname -m) = x86_64 || $(uname -m) = aarch64 ]]; then work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; if env -u TSLLVM_CC TSLLVM_REGEXP_ARCHIVE="$work/missing.a" %tsllvm build %e2e/regexp/regexp-computed.js -O2 --runtime-link=precompiled -o "$work/program" >"$work/log" 2>&1; then exit 1; fi; FileCheck %s --check-prefix=NEEDS-ARCHIVE < "$work/log"; fi
 // NEEDS-ARCHIVE: TSLLVM_REGEXP_ARCHIVE: {{.*}}/missing.a is not a file
+
+// RUN: %tsllvm build %e2e/regexp/regexp-replace-with-prototype-deletions.js -O2 --emit=llvm-ir -o - | FileCheck %s --check-prefix=NO-ICU --implicit-check-not=tsllvm_icu_locale_case --implicit-check-not=tsllvm_icu_collator_at_locale
+// NO-ICU: define {{.*}}@main(
