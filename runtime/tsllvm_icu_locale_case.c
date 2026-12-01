@@ -1,3 +1,4 @@
+#include "tsllvm_icu_locale_case.h"
 #include "tsllvm_icu_provider.h"
 #include "tsllvm_layout.h"
 
