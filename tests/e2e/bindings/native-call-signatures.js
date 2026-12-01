@@ -10,6 +10,7 @@ console.log(((a, b) => Object.is(a + b, -0))(-0, -0));
 
 const read = (initial => {
   let value = initial;
+  if (false) value = "unreachable";
   return update => {
     if (update) value = (number => number)(29);
     return value - 1;

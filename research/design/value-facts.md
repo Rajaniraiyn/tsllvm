@@ -25,6 +25,9 @@ their stored values. Native call ABI specialization preserves address uses
 and inserts only pure boxes and unboxes. Keep the topology and solve value
 facts again against the current operands. Capture copying changes cell and
 environment topology, so rebuild it before the next solve.
+Both rewrites preserve the executable CFG. For explicit control flow, carry
+executable block and edge proofs from the first solve to later value solves.
+Operations with region successor mappings still use the full analysis.
 
 A successful probe for a nonconfigurable, nonwritable own data slot on a
 nonextensible ordinary object yields a permanent value fact for that
