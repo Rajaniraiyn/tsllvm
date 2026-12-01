@@ -173,6 +173,11 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
   the bounded worker pool. An eventfd wakes the isolate, which takes a single
   completion batch before its immediate fence and checkpoints each delivery.
   Requests own their native path bytes, and no worker inspects the JS heap.
+  The operation table for access, unlink and rename supplies path validation
+  metadata, the native call and the errno translation for both synchronous
+  and Promise entry points. The isolate chooses the delivery policy. The
+  synchronous adapter executes once, and the worker adapter retries EINTR
+  before its existing completion admission.
   The pool works for mounts and environments where ring operations are
   unavailable. Ring capability selection and cancellation can use the same
   admission boundary when those adapters are added.

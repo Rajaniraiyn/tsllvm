@@ -202,19 +202,11 @@ static bool node_fs_access_mode(tsv value, int *mode) {
   return true;
 }
 
-NODE_FS_NATIVE(accessSync) {
-  char *path = node_fs_path(array_argument(args, n, 0), "path");
-  if (!path)
-    return TSV_EXCEPTION;
-  int mode;
-  tsv result = TSV_EXCEPTION;
-  if (node_fs_access_mode(array_argument(args, n, 1), &mode))
-    result = access(path, mode) < 0
-                 ? node_errno_exception(errno, "access", path, NULL)
-                 : TSV_UNDEFINED;
-  free(path);
-  return result;
-}
+#include "tsllvm_node_fs_path_ops.c"
+
+NODE_FS_NATIVE(accessSync) { return fs_path_sync(FS_PATH_ACCESS, args, n); }
+NODE_FS_NATIVE(unlinkSync) { return fs_path_sync(FS_PATH_UNLINK, args, n); }
+NODE_FS_NATIVE(renameSync) { return fs_path_sync(FS_PATH_RENAME, args, n); }
 
 NODE_FS_NATIVE(existsSync) {
   char *path = node_fs_path(array_argument(args, n, 0), "path");
@@ -225,32 +217,6 @@ NODE_FS_NATIVE(existsSync) {
   bool exists = access(path, F_OK) == 0;
   free(path);
   return from_bool(exists);
-}
-
-NODE_FS_NATIVE(unlinkSync) {
-  char *path = node_fs_path(array_argument(args, n, 0), "path");
-  if (!path)
-    return TSV_EXCEPTION;
-  tsv result = unlink(path) < 0
-                   ? node_errno_exception(errno, "unlink", path, NULL)
-                   : TSV_UNDEFINED;
-  free(path);
-  return result;
-}
-
-NODE_FS_NATIVE(renameSync) {
-  char *path = node_fs_path(array_argument(args, n, 0), "oldPath");
-  if (!path)
-    return TSV_EXCEPTION;
-  char *dest = node_fs_path(array_argument(args, n, 1), "newPath");
-  tsv result = TSV_EXCEPTION;
-  if (dest)
-    result = rename(path, dest) < 0
-                 ? node_errno_exception(errno, "rename", path, dest)
-                 : TSV_UNDEFINED;
-  free(dest);
-  free(path);
-  return result;
 }
 
 // clang-format off
