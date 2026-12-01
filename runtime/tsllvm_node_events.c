@@ -121,12 +121,17 @@ NODE_EVENT_NATIVE(reject_tick) {
     return TSV_EXCEPTION;
   tsv result =
       event_emit_with_type(emitter, from_str(ascii("error")), &reason, 1);
-  tsv exception =
-      result == TSV_EXCEPTION ? tsllvm_rt_take_exception() : TSV_HOLE;
-  if (tsllvm_rt_object_set(emitter, key, saved, true) == TSV_EXCEPTION)
+  tspending_exception exception = result == TSV_EXCEPTION
+                                      ? take_pending_exception()
+                                      : (tspending_exception){TSV_HOLE, NULL};
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, &exception.value, 1, HEAP_ROOT_BOXED);
+  tsv restored = tsllvm_rt_object_set(emitter, key, saved, true);
+  tsllvm_rt_heap_pop_roots(&roots);
+  if (restored == TSV_EXCEPTION)
     return TSV_EXCEPTION;
-  if (exception != TSV_HOLE)
-    tsllvm_rt_raise(exception);
+  if (exception.value != TSV_HOLE)
+    restore_pending_exception(exception);
   return result;
 }
 
