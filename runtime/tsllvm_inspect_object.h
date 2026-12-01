@@ -426,7 +426,7 @@ inspect_collection_step(tsinspect_collection *format, bool map, tsv *key,
       if (!record->done) {
         *key = item;
         if (map && !inspect_map_entry(item, key, payload)) {
-          iterator_close_throw(record, tsllvm_rt_take_exception());
+          iterator_close_throw(record);
           return INSPECT_COLLECTION_DONE;
         }
       }
@@ -881,8 +881,7 @@ static unsigned inspect_object(console_line *line, tsv value,
   }
   if (pending_exception != TSV_HOLE) {
     if (collection_format.active)
-      iterator_close_throw(&collection_format.record,
-                           tsllvm_rt_take_exception());
+      iterator_close_throw(&collection_format.record);
     free(ends);
     free(entries);
     return depth;

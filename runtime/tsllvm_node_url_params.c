@@ -176,7 +176,7 @@ static bool query_pair_from_value(tsv input, tsquery_pair *pair) {
       break;
     tsstr *converted = query_usv(item);
     if (!converted) {
-      iterator_close_throw(&iterator, tsllvm_rt_take_exception());
+      iterator_close_throw(&iterator);
       return false;
     }
     if (length == 0)
@@ -203,7 +203,7 @@ static bool query_from_sequence(tsquery_params *params, tsv source) {
       return true;
     tsquery_pair pair;
     if (!query_pair_from_value(input, &pair)) {
-      iterator_close_throw(&iterator, tsllvm_rt_take_exception());
+      iterator_close_throw(&iterator);
       return false;
     }
     query_push(params, pair);

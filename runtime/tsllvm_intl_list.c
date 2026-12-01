@@ -92,7 +92,7 @@ static bool collect_list_values(tsv iterable, intl_list_values *values) {
       if (description)
         PROPERTY_ERROR(ascii("Iterable yielded "), description,
                        ascii(" which is not a string"));
-      iterator_close_throw(&record, tsllvm_rt_take_exception());
+      iterator_close_throw(&record);
       return false;
     }
     if (size == capacity) {
@@ -105,7 +105,7 @@ static bool collect_list_values(tsv iterable, intl_list_values *values) {
       if (!buffer) {
         free(items);
         range_error("Invalid string length");
-        iterator_close_throw(&record, tsllvm_rt_take_exception());
+        iterator_close_throw(&record);
         return false;
       }
       items = buffer;

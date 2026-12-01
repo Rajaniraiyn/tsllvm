@@ -196,7 +196,7 @@ anonymous callback location.
 Generated code uses `dyn.raise_at`, `dyn.exception_site` and
 `dyn.resume_raise`. C runtime callers take and restore the pending value
 and its borrowed source site together to preserve provenance through
-host dispatch and nested formatting.
+host dispatch, nested formatting and synchronous iterator closing.
 Full fatal object diagnostics are tracked with the JS stack work.
 [#247](https://github.com/Rajaniraiyn/tsllvm/pull/247),
 [#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),
