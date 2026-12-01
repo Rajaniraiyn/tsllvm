@@ -22,7 +22,7 @@ impl FnGen<'_, '_, '_> {
         let supported = match first {
             Argument::SpreadElement(_) => false,
             argument => match unwrap(argument.to_expression()) {
-                Expression::StringLiteral(label) => utf8_label(label.value.as_str()),
+                Expression::StringLiteral(label) => label.value.as_str().is_some_and(utf8_label),
                 Expression::Identifier(id) => {
                     id.name == "undefined"
                         && self.symbol(id).is_none()
