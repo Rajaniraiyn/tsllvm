@@ -277,14 +277,17 @@ static tsv blocked_array_length(uint32_t length) {
 #define LENGTH_SLOT (UINT64_C(1) << 33)
 #define TYPED_ELEMENT_SLOT (UINT64_C(1) << 63)
 #define MISSING_SLOT UINT64_MAX
+// An invalid canonical numeric index stops the prototype walk.
+#define INTEGER_INDEX_BARRIER (UINT64_MAX - 1)
 
-static uint64_t own_slot(tsobject *obj, tsstr *key) {
+RT_INLINE uint64_t own_slot_with_index_miss(tsobject *obj, tsstr *key,
+                                            uint64_t index_miss) {
   if (is_typed_array(obj)) {
     double index;
     if (binary_numeric_key(key, &index))
       return binary_valid_index((tsview *)obj, index)
                  ? TYPED_ELEMENT_SLOT | (uint64_t)index
-                 : MISSING_SLOT;
+                 : index_miss;
   }
   if (obj->header.kind == TSV_HEAP_ARRAY) {
     if (str_eq(key, key_length()))
@@ -295,6 +298,10 @@ static uint64_t own_slot(tsobject *obj, tsstr *key) {
   }
   uint32_t index = own_index(obj, key);
   return index == UINT32_MAX ? MISSING_SLOT : index;
+}
+
+static uint64_t own_slot(tsobject *obj, tsstr *key) {
+  return own_slot_with_index_miss(obj, key, MISSING_SLOT);
 }
 
 static uint8_t slot_flags(tsobject *obj, uint64_t slot) {
