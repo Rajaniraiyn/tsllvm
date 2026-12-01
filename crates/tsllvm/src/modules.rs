@@ -676,14 +676,6 @@ impl Graph {
         }
     }
 
-    pub(crate) fn source_location(&self, id: ModuleId, offset: usize) -> (usize, usize) {
-        let source = self.source(id);
-        source
-            .lines
-            .get_or_init(|| LineIndex::new(&source.text))
-            .location(offset)
-    }
-
     pub(crate) fn metadata(&self, id: ModuleId, name: &str) -> Option<&str> {
         let source = self.source(id);
         match name {

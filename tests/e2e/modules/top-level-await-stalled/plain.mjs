@@ -1,2 +1,2 @@
-const waiting = await new Promise(() => {});
+/* 😀 */ const waiting = await new Promise(() => {});
 console.log(waiting);

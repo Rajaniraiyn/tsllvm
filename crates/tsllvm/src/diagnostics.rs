@@ -29,6 +29,18 @@ impl LineIndex {
         Position { path, line, column }
     }
 
+    pub(crate) fn source_line<'a>(&self, source: &'a str, offset: usize) -> SourceLine<'a> {
+        let (number, column) = self.location(offset.min(source.len()));
+        let start = self.0[number - 1];
+        let end = self.0.get(number).copied().unwrap_or(source.len());
+        let text = source[start..end].trim_end_matches(['\r', '\n', '\u{2028}', '\u{2029}']);
+        SourceLine {
+            number,
+            text,
+            byte_column: column,
+        }
+    }
+
     pub(crate) fn render(
         &self,
         path: &Path,
@@ -37,16 +49,35 @@ impl LineIndex {
         code: &str,
         message: &str,
     ) -> String {
-        let position = self.position(path, offset.min(source.len()));
-        let start = self.0[position.line - 1];
-        let end = self.0.get(position.line).copied().unwrap_or(source.len());
-        let excerpt = source[start..end].trim_end_matches(['\r', '\n', '\u{2028}', '\u{2029}']);
-        let indent: String = excerpt
+        let line = self.source_line(source, offset);
+        let position = Position {
+            path,
+            line: line.number,
+            column: line.byte_column,
+        };
+        let indent: String = line
+            .text
             .char_indices()
             .take_while(|&(offset, _)| offset < position.column - 1)
             .map(|(_, ch)| if ch == '\t' { '\t' } else { ' ' })
             .collect();
-        format!("{position}: error[{code}]: {message}\n  {excerpt}\n  {indent}^")
+        format!(
+            "{position}: error[{code}]: {message}\n  {}\n  {indent}^",
+            line.text
+        )
+    }
+}
+
+pub(crate) struct SourceLine<'a> {
+    pub(crate) number: usize,
+    pub(crate) text: &'a str,
+    byte_column: usize,
+}
+
+impl<'a> SourceLine<'a> {
+    /// Text before a source span whose offset is a UTF-8 character boundary.
+    pub(crate) fn prefix(&self) -> &'a str {
+        &self.text[..(self.byte_column - 1).min(self.text.len())]
     }
 }
 
