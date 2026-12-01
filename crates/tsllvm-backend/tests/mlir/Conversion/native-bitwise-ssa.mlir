@@ -2,6 +2,7 @@
 // RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=native-word-reuse=false' | FileCheck %s --check-prefix=OFF
 
 // CHECK-LABEL: llvm.func @native(
+// CHECK: llvm.call_intrinsic "llvm.fptosi.sat"
 // CHECK: llvm.call @tsllvm_rt_number_to_int32({{.*}}) : (f64) -> i32
 // CHECK: llvm.shl
 // CHECK: llvm.ashr
@@ -49,6 +50,7 @@ func.func @checksum(%repeat: i1) -> !dyn.value {
 }
 
 // CHECK-LABEL: llvm.func @fractional(
+// CHECK: llvm.call_intrinsic "llvm.fptosi.sat"
 // CHECK: llvm.call @tsllvm_rt_number_to_int32
 func.func @fractional(%fraction: f64) -> !dyn.value {
   %box = dyn.box_scalar %fraction : f64
