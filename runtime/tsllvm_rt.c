@@ -1359,6 +1359,8 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 #include "tsllvm_json.c"
 #include "tsllvm_json_stringify.c"
 
+#include "tsllvm_console_json.c"
+
 static tsv is_generator_function_constructor(const tsv *, uint64_t);
 static tsv is_async_function_constructor(const tsv *, uint64_t);
 static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
