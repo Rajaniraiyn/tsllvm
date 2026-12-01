@@ -36,12 +36,21 @@ try {
   console.log("value getter threw");
 }
 function rest(input) { const [...values] = input; return values; }
-for (const collect of [rest, input => [...input], input => Uint8Array.from(input)]) {
+function aggregate(input) { return new AggregateError(input).errors; }
+for (const collect of [rest, input => [...input], input => Uint8Array.from(input), aggregate]) {
   try { collect(badValue); }
   catch (error) { console.log("collection value getter threw", error === 8); }
 }
 const empty = source(() => ({ done: true, get value() { throw 8; } }), badClose);
 for (const value of empty) console.log("unexpected value");
+console.log("empty aggregate", aggregate(empty).length);
+let steps = 0;
+const finite = source(() => {
+  if (steps++ === 0) return { value: undefined };
+  return { done: true, get value() { throw 8; } };
+}, badClose);
+const errors = aggregate(finite);
+console.log("aggregate exhaustion", steps, errors.length, Object.hasOwn(errors, 0));
 function early() {
   for (const item of source(next, () => { console.log("close on return"); return {}; })) {
     try {

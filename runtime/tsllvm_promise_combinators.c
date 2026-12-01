@@ -28,15 +28,9 @@ PROMISE_NATIVE(aggregate_error_call) {
   tsiterator_record iterator;
   if (!iterator_open(&iterator, tsllvm_rt_arg(args, count, 0), ":", 1))
     return TSV_EXCEPTION;
-  tsv errors = tsllvm_rt_array_new();
-  while (!iterator.done) {
-    tsv value = iterator_step(&iterator, true);
-    if (value == TSV_EXCEPTION)
-      return value;
-    if (!iterator.done &&
-        tsllvm_rt_array_append(errors, value) == TSV_EXCEPTION)
-      return iterator_close_throw(&iterator, tsllvm_rt_take_exception());
-  }
+  tsv errors = tsllvm_rt_iterator_collect(&iterator);
+  if (errors == TSV_EXCEPTION)
+    return errors;
   define(as_object(error), ascii("errors"), errors, WRITABLE | CONFIGURABLE);
   return error;
 }
