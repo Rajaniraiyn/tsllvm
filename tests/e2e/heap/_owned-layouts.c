@@ -24,7 +24,7 @@ int main(void) {
   tsheap_roots root;
   tsllvm_rt_heap_push_roots(&root, &owner, 1, HEAP_ROOT_BOXED);
   tsheap_marker marker = {.index = heap_index()};
-  heap_visit_explicit_roots(&marker.index, heap_mark_root, &marker);
+  heap_mark_roots(&marker);
   heap_mark_closure(&marker);
   assert(marker.stats.opaque_allocations == 0);
   assert(marker.stats.external_bytes == 1024);

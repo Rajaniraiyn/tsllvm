@@ -8,15 +8,15 @@ static void heap_drop_registry_cells(tsfinalization_cell *cell) {
   }
 }
 
-static void heap_drop_pending_reactions(tsreaction *reaction) {
-  while (reaction) {
-    tsreaction *next = reaction->pending_next;
+static void heap_drop_pending_reactions(tsjobs *queue) {
+  tsjob *job;
+  while ((job = take_job(queue))) {
+    tsreaction *reaction = (tsreaction *)job;
     // A managed target has its own arena lifetime. Other delivery payloads
     // are native records with one outstanding reaction or ready job owner.
     if (reaction->kind != DELIVER_MANAGED && reaction->kind != DELIVER_MODULE)
       free(reaction->target);
     free(reaction);
-    reaction = next;
   }
 }
 
@@ -80,7 +80,8 @@ static void heap_drop_slot(tsheap_slot slot) {
     break;
   }
   case HEAP_PROMISE:
-    heap_drop_pending_reactions(((tspromise *)heap_slot_base(slot))->first);
+    heap_drop_pending_reactions(
+        &((tspromise *)heap_slot_base(slot))->reactions);
     break;
   case HEAP_ASYNC_GENERATOR: {
     tsasync_request *request =
@@ -147,21 +148,11 @@ static void heap_sweep(void) {
   }
 }
 
-// Unknown layouts may own external allocations even when unreachable. Refuse
-// reclamation until every allocation has a known tracing and drop contract.
-static bool heap_sweep_layouts_known(void) {
-  for (const tsheap_page *page = heap_pages; page; page = page->next)
-    for (size_t i = 0; i < page->used; ++i)
-      if ((page->layouts[i] & ~HEAP_MARKED) == HEAP_OPAQUE)
-        return false;
-  return true;
-}
-
 static RT_COLD bool heap_collect_published(tsheap_trace_stats *stats) {
-  if (!heap_sweep_layouts_known())
+  if (heap_has_opaque_allocations)
     return false;
   tsheap_marker marker = {.index = heap_index()};
-  heap_visit_explicit_roots(&marker.index, heap_mark_root, &marker);
+  heap_mark_roots(&marker);
   heap_mark_closure(&marker);
   if (stats)
     *stats = marker.stats;

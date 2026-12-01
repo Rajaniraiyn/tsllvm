@@ -405,7 +405,8 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   }
 }
 
-static void heap_mark_closure(tsheap_marker *marker) {
+static void heap_mark_roots(tsheap_marker *marker) {
+  heap_visit_explicit_roots(&marker->index, heap_mark_root, marker);
   heap_mark_static_roots(marker);
   heap_mark_builtin_modules(marker);
   heap_mark_dispatch_roots(marker);
@@ -414,6 +415,9 @@ static void heap_mark_closure(tsheap_marker *marker) {
   heap_mark_raw(marker, empty_shape.transitions);
   heap_account_collection_table(marker, &weak_kept);
   heap_mark_collection_table(marker, &weak_kept, false);
+}
+
+static void heap_mark_closure(tsheap_marker *marker) {
   size_t scanned = 0;
   do {
     for (; scanned < marker->count; ++scanned)
@@ -432,8 +436,11 @@ static void heap_mark_dispose(tsheap_marker *marker, bool clear_marks) {
 
 tsheap_trace_stats tsllvm_rt_heap_trace(void) {
   tsheap_marker marker = {.index = heap_index()};
+  heap_mark_roots(&marker);
+#ifdef TSLLVM_NATIVE_STACK_ROOTS
   marker.stats.native_roots_complete =
-      heap_visit_roots(&marker.index, heap_mark_root, &marker);
+      heap_visit_native_roots(&marker.index, heap_mark_root, &marker);
+#endif
   heap_mark_closure(&marker);
   heap_mark_dispose(&marker, true);
   return marker.stats;

@@ -4,3 +4,10 @@
 // CHECK: parked and ready reactions retain the result and spills
 // CHECK-NEXT: an unreachable pending cycle releases its reaction
 // CHECK-NEXT: module roots retain a pending body through delivery
+
+// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && %tsllvm build %e2e/heap/promise-layouts.js -o "$temp/program" && TSLLVM_GC_STRESS=1 "$temp/program" | FileCheck %s --check-prefix=ORDER
+
+// ORDER: first
+// ORDER-NEXT: second
+// ORDER-NEXT: late
+// ORDER-NEXT: awaited 6
