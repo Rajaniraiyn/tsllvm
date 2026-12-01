@@ -422,7 +422,7 @@ impl FnGen<'_, '_, '_> {
             && (symbol.is_some_and(|symbol| self.m.is_realm_variable(symbol))
                 || (symbol.is_none()
                     && self.script_global(id).is_none()
-                    && self.resolves_realm_globals()
+                    && (self.m.script_goal || self.resolves_realm_globals())
                     && name != "arguments"
                     && !(self.m.is_commonjs() && commonjs::PARAMS.contains(&name))
                     && (!is_host_global(name) || intrinsics::realm_binding(name))))
@@ -430,6 +430,62 @@ impl FnGen<'_, '_, '_> {
             plan.fallback = Fallback::Realm;
         }
         plan
+    }
+
+    pub(super) fn write_ident_with(
+        &mut self,
+        id: &IdentifierReference<'_>,
+        evaluate: impl FnOnce(&mut Self) -> Result<String>,
+    ) -> Result<String> {
+        if !self.m.script_goal && !self.m.host_script() {
+            let value = evaluate(self)?;
+            self.write_ident(id, &value)?;
+            return Ok(value);
+        }
+        let plan = self.prepare_eval_assignment(id);
+        // A right-hand side can change the realm while the reference is live.
+        let reference = if matches!(plan.fallback, Fallback::Realm) {
+            Some(plan.dispatch(
+                self,
+                |g, _, _| Ok(g.undefined()),
+                |g, _| Ok(g.resolve_eval_global(id.name.as_str())),
+            )?)
+        } else {
+            None
+        };
+        let value = evaluate(self)?;
+        self.store_ident(id, &value, &plan, reference.as_deref())?;
+        Ok(value)
+    }
+
+    pub(super) fn write_ident(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
+        let plan = self.prepare_eval_assignment(id);
+        self.store_ident(id, value, &plan, None)
+    }
+
+    fn store_ident(
+        &mut self,
+        id: &IdentifierReference<'_>,
+        value: &str,
+        plan: &ReferencePlan,
+        reference: Option<&str>,
+    ) -> Result<()> {
+        plan.dispatch(
+            self,
+            |g, symbol, _| {
+                g.store_binding(symbol, value);
+                Ok(value.into())
+            },
+            |g, fallback| {
+                match fallback {
+                    Fallback::Realm => g.store_eval_global(id.name.as_str(), value, reference),
+                    Fallback::Binding(symbol) => g.write_named_binding(symbol, id, value),
+                    Fallback::Original => g.write_ident_base(id, value)?,
+                }
+                Ok(value.into())
+            },
+        )?;
+        Ok(())
     }
 
     fn eval_binding_candidate(&mut self, symbol: SymbolId) -> (SymbolId, String, String) {

@@ -980,6 +980,7 @@ GLOBAL_METHOD(String, fromCharCode, 1, string_from_char_code, CoerceOrAllocate)
 GLOBAL_METHOD(String, fromCodePoint, 1, string_from_code_point, CoerceOrAllocate)
 GLOBAL_METHOD(String, raw, 1, string_raw, ReadOrCall)
 INTERNAL(template_object, template_object)
+INTERNAL(eval_resolve_global, eval_resolve_global)
 
 #ifdef TSLLVM_UNDEF_REALM_CONSTANT
 #undef TSLLVM_UNDEF_REALM_CONSTANT

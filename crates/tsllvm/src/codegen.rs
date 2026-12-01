@@ -1058,27 +1058,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         v
     }
 
-    /// Store into an existing binding (assignment, not declaration).
-    fn write_ident(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
-        let plan = self.prepare_eval_assignment(id);
-        plan.dispatch(
-            self,
-            |g, symbol, _| {
-                g.store_binding(symbol, value);
-                Ok(value.into())
-            },
-            |g, fallback| {
-                match fallback {
-                    Fallback::Realm => g.assign_eval_global(id.name.as_str(), value),
-                    Fallback::Binding(symbol) => g.write_named_binding(symbol, id, value),
-                    Fallback::Original => g.write_ident_base(id, value)?,
-                }
-                Ok(value.into())
-            },
-        )?;
-        Ok(())
-    }
-
     fn write_ident_base(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
@@ -2026,9 +2005,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         };
         let kind = match a.operator {
             AssignmentOperator::Assign => {
-                let v = self.named_expr(&a.right, id.name.as_str())?;
-                self.write_ident(id, &v)?;
-                return Ok(v);
+                return self.write_ident_with(id, |g| g.named_expr(&a.right, id.name.as_str()));
             }
             AssignmentOperator::LogicalAnd => Some(LogicalOperator::And),
             AssignmentOperator::LogicalOr => Some(LogicalOperator::Or),

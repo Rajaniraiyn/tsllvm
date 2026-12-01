@@ -236,12 +236,20 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn assign_eval_global(&mut self, name: &str, value: &str) {
+        self.store_eval_global(name, value, None);
+    }
+
+    pub(super) fn resolve_eval_global(&mut self, name: &str) -> String {
+        let key = self.string(name.as_bytes());
+        self.native_intrinsic_call(internal_intrinsic("eval_resolve_global"), &[key])
+    }
+
+    pub(super) fn store_eval_global(&mut self, name: &str, value: &str, reference: Option<&str>) {
         let key = self.string(name.as_bytes());
         let strict = self.bounded(format!("dyn.bool {}", self.strict()), 5);
-        self.native_intrinsic_call(
-            internal_intrinsic("eval_assign_global"),
-            &[key, value.to_owned(), strict],
-        );
+        let mut args = vec![key, value.to_owned(), strict];
+        args.extend(reference.map(str::to_owned));
+        self.native_intrinsic_call(internal_intrinsic("eval_assign_global"), &args);
         self.flow.connect(
             self.value_flow(value),
             Flow::Property(name.as_bytes().into()),
