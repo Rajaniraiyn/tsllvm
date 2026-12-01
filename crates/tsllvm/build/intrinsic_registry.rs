@@ -1,4 +1,41 @@
-use std::fmt::Write;
+use std::{
+    fmt::Write as _,
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+fn checked_output(command: &mut Command) -> Output {
+    let output = command
+        .output()
+        .unwrap_or_else(|error| panic!("{command:?}: {error}"));
+    assert!(
+        output.status.success(),
+        "{command:?}:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
+pub(super) fn preprocess(clang: &Path, runtime: &Path, out: &Path) -> String {
+    let records = checked_output(
+        Command::new(clang)
+            .args(["-E", "-P", "-Werror", "-I"])
+            .arg(runtime)
+            .arg("build/intrinsic_registry.c"),
+    );
+    let records = String::from_utf8(records.stdout).expect("UTF-8 intrinsic registry");
+    let (rust, assertions) = generate(&records);
+    let check = out.join("intrinsic_id_check.c");
+    fs::write(&check, assertions).expect("write intrinsic ABI assertions");
+    checked_output(
+        Command::new(clang)
+            .args(["-std=c11", "-fsyntax-only", "-Werror", "-I"])
+            .arg(runtime)
+            .arg(check),
+    );
+    rust
+}
 
 pub(super) fn ffi_types(source: &str) -> String {
     let mut names = String::new();
@@ -24,7 +61,7 @@ pub(super) fn ffi_types(source: &str) -> String {
     )
 }
 
-pub(super) fn generate(source: &str) -> String {
+fn generate(source: &str) -> (String, String) {
     let mut console = String::new();
     let mut constructors = String::new();
     let mut members = String::new();
@@ -39,18 +76,25 @@ pub(super) fn generate(source: &str) -> String {
     let mut id = 0;
     let mut array_id = 0;
 
-    // Keep ID allocation in the order of runtime/tsllvm_intrinsic_ids.h and
-    // tsllvm_array_methods.h. The generated C enums use the same rows.
-    for line in source.lines() {
-        let Some((record, fields)) = line
+    let mut assertions = concat!(
+        "#include \"tsllvm_intrinsic_ids.h\"\n",
+        "#include \"tsllvm_array_intrinsic_ids.h\"\n",
+        "#include \"tsllvm_builtin_module_ids.h\"\n",
+        "#define CHECK_ID(name, id) _Static_assert(name == id, #name \" ID drift\")\n"
+    )
+    .to_owned();
+    for line in source
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let (record, fields) = line
             .split_once('(')
             .and_then(|(record, fields)| Some((record, fields.strip_suffix(')')?)))
-        else {
-            continue;
-        };
-        let fields: Vec<_> = fields.split(", ").collect();
-        match (record, fields.as_slice()) {
-            ("CONSOLE", [name, formatter, args, _, _]) => {
+            .unwrap_or_else(|| panic!("invalid preprocessed intrinsic record: {line}"));
+        let fields: Vec<_> = fields.split(',').map(str::trim).collect();
+        let enum_name = match (record, fields.as_slice()) {
+            ("RECORD_CONSOLE", [name, formatter, args]) => {
                 let formatter = match *formatter {
                     "LOG" => "Log",
                     "ERROR" => "Error",
@@ -62,16 +106,18 @@ pub(super) fn generate(source: &str) -> String {
                     _ => panic!("unknown formatter in {line}"),
                 };
                 writeln!(console, "    ({name:?}, Intrinsic {{ id: {id}, formatter: ConsoleFormatter::{formatter}, inspected: ConsoleArgs::{args} }}),").unwrap();
+                format!("INTR_{name}")
             }
-            ("CONSTRUCTOR", [name, _, _, _, _]) | ("TYPED_ARRAY_INTRINSIC", [name, _, _]) => {
-                let input = match fields.get(4).copied() {
-                    Some("CompiledMatcher") => "CompiledMatcher",
-                    Some("CompiledSource") => "CompiledSource",
+            ("RECORD_CONSTRUCTOR", [name, effects]) => {
+                let input = match *effects {
+                    "CompiledMatcher" => "CompiledMatcher",
+                    "CompiledSource" => "CompiledSource",
                     _ => "Runtime",
                 };
                 writeln!(constructors, "    {name:?} => Some(Constructor {{ id: {id}, input: ConstructorInput::{input} }}),").unwrap();
+                format!("INTR_{name}")
             }
-            ("MATH_METHOD", [name, length, policy, _, _]) => {
+            ("RECORD_MATH_METHOD", [name, length, policy]) => {
                 let limit = match *policy {
                     "Variadic" => "None".into(),
                     "Unary" | "Binary" | "Random" => format!("Some({length})"),
@@ -82,45 +128,40 @@ pub(super) fn generate(source: &str) -> String {
                     "    (\"Math\", {name:?}) => Some(Member::Math {{ id: {id}, limit: {limit} }}),"
                 )
                 .unwrap();
+                format!("INTR_Math_{name}")
             }
-            ("GLOBAL_METHOD", [owner, name, _, _, _]) => {
+            ("RECORD_GLOBAL_METHOD", [owner, name]) => {
                 writeln!(
                     members,
                     "    ({owner:?}, {name:?}) => Some(Member::Namespace({id})),"
                 )
                 .unwrap();
+                format!("INTR_{owner}_{name}")
             }
-            ("INTERNAL", [name, _]) => {
+            ("RECORD_INTERNAL", [name]) => {
                 writeln!(internal, "    {name:?} => {id},").unwrap();
+                format!("INTR_{name}")
             }
-            ("ERROR_CONSTRUCTOR", [name, _]) => {
+            ("RECORD_ERROR", [name]) => {
                 globals.push(name);
                 error_globals.push(format!("{name:?}"));
                 continue;
             }
-            (
-                "NAMESPACE"
-                | "NUMBER_GLOBAL"
-                | "REALM_VALUE"
-                | "OPTIONAL_REALM_VALUE"
-                | "REALM_ACCESSOR",
-                [name, ..],
-            ) => {
+            ("RECORD_GLOBAL", [name]) => {
                 globals.push(name);
                 continue;
             }
-            (
-                "ACCESSOR" | "SYMBOL_ACCESSOR" | "LAZY_METHOD" | "ITERATOR_CONSTRUCTOR",
-                [_, _, _, _, _],
-            ) => continue,
-            ("NATIVE_ITERATOR_PROTOTYPE" | "ARRAY_PROTOTYPE_ALIAS", [_, _, _])
-            | ("ARRAY_STATIC_GETTER" | "ERROR_STATIC_METHOD", [_, _]) => continue,
-            ("ARRAY_METHOD", ["Prototype" | "Static", name, _, _, _]) => {
+            ("RECORD_ASYNC", [name]) => {
+                async_globals.push(format!("{name:?}"));
+                continue;
+            }
+            ("RECORD_ARRAY", ["Prototype" | "Static", name]) => {
                 writeln!(array, "    b{name:?} => Some({array_id}),").unwrap();
+                writeln!(assertions, "CHECK_ID(ARRAY_INTR_{name}, {array_id});").unwrap();
                 array_id += 1;
                 continue;
             }
-            ("BUILTIN_MODULE", [name, _, mode]) | ("BUILTIN_MODULE_PATH", [name, _, mode, _])
+            ("RECORD_MODULE", [name, mode, specifier])
                 if matches!(
                     *mode,
                     "Default"
@@ -131,7 +172,7 @@ pub(super) fn generate(source: &str) -> String {
                         | "PropertyAlias"
                 ) =>
             {
-                let specifier = fields.get(3).map_or(*name, |path| path.trim_matches('"'));
+                let specifier = specifier.trim_matches('"');
                 let canonical = format!("node:{specifier}");
                 let has_default = matches!(
                     *mode,
@@ -146,10 +187,11 @@ pub(super) fn generate(source: &str) -> String {
                     format!("{specifier:?} | {canonical:?}")
                 };
                 writeln!(modules, "    {pattern} => Some(&Builtin {{ name: {canonical:?}, id: {builtin_id}, has_default: {has_default}, property_alias: {property_alias}, dispatcher: {dispatcher}, exports: BUILTIN_{exports}_EXPORTS }}),").unwrap();
+                writeln!(assertions, "CHECK_ID(BUILTIN_MODULE_{name}, {builtin_id});").unwrap();
                 builtin_id += 1;
                 continue;
             }
-            ("BUILTIN_EXPORTS", [name, exports @ ..]) => {
+            ("RECORD_EXPORTS", [name, exports @ ..]) => {
                 let name = name.to_ascii_uppercase();
                 let exports = exports.join(", ");
                 writeln!(
@@ -159,35 +201,16 @@ pub(super) fn generate(source: &str) -> String {
                 .unwrap();
                 continue;
             }
-            ("BUILTIN_METHOD" | "NODE_BUFFER_METHOD", [_, _, _, _])
-            | ("NODE_BUFFER_ALIAS" | "NODE_EVENT_METHOD", [_, _, _])
-            | ("NODE_EVENT_ALIAS" | "NODE_URL_PARAM_METHOD", [_, _])
-            | ("NODE_BUFFER_NUMBER", [_, _, _, _, _, _, _]) => continue,
-            ("ASYNC_CONSTRUCTOR", [name, _, _, _, _, _])
-            | ("ASYNC_FUNCTION" | "TIMER_FUNCTION", [name, _, _])
-            | ("ASYNC_VALUE", [name, _]) => {
-                async_globals.push(format!("{name:?}"));
-                continue;
-            }
-            (
-                "PROMISE_METHOD" | "HOST_METHOD" | "HOST_SYMBOL_METHOD" | "HOST_ACCESSOR"
-                | "HOST_EXPORT",
-                [_, _, _, _],
-            )
-            | ("PROMISE_SYMBOL_GETTER" | "HOST_ALIAS" | "ASYNC_DISPOSABLE_METHOD", [_, _, _]) => {
-                continue;
-            }
-            (
-                "METHOD" | "ALIAS" | "GETTER" | "SYMBOL_GETTER" | "SYMBOL_METHOD" | "WELL_KNOWN"
-                | "MATH_CONSTANT" | "NUMBER_CONSTANT" | "SYMBOL_ALIAS" | "INTRINSIC_TAG"
-                | "REALM_CONSTANT",
-                _,
-            ) => continue,
-            (record, _) if record.starts_with('#') || record.starts_with("//") => continue,
-            _ => panic!("unrecognized intrinsic manifest record: {line}"),
-        }
+            _ => panic!("unrecognized preprocessed intrinsic record: {line}"),
+        };
+        writeln!(assertions, "CHECK_ID({enum_name}, {id});").unwrap();
         id += 1;
     }
+    writeln!(
+        assertions,
+        "CHECK_ID(INTRINSIC_COUNT, {id});\nCHECK_ID(ARRAY_INTR_COUNT, {array_id});\nCHECK_ID(BUILTIN_MODULE_COUNT, {builtin_id});"
+    )
+    .unwrap();
 
     let globals = globals
         .iter()
@@ -196,7 +219,7 @@ pub(super) fn generate(source: &str) -> String {
         .join(" | ");
     let async_globals = async_globals.join(" | ");
     let error_globals = error_globals.join(" | ");
-    format!(
+    let rust = format!(
         r#"
 const CONSOLE_EXPORTS: &[(&str, Intrinsic)] = &[
 {console}];
@@ -247,5 +270,6 @@ pub(crate) fn builtin_module(name: &str) -> Option<&'static Builtin> {{
     }}
 }}
 "#
-    )
+    );
+    (rust, assertions)
 }

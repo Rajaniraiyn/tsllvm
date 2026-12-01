@@ -10,34 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod link_llvm;
+mod llvm_config;
+use llvm_config::{LLVM_MAJOR, clang, llvm_config, query};
 mod runtime_clang;
-
-const LLVM_MAJOR: &str = "23";
-
-fn llvm_config() -> String {
-    if let Ok(p) = env::var("LLVM_CONFIG") {
-        return p;
-    }
-    for c in ["llvm-config-23", "llvm-config"] {
-        if Command::new(c)
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
-        {
-            return c.to_string();
-        }
-    }
-    panic!("llvm-config not found: install LLVM/MLIR {LLVM_MAJOR} or set LLVM_CONFIG");
-}
-
-fn query(cfg: &str, args: &[&str]) -> String {
-    let out = Command::new(cfg)
-        .args(args)
-        .output()
-        .expect("run llvm-config");
-    assert!(out.status.success(), "llvm-config {args:?} failed");
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
-}
 
 fn run(cmd: &mut Command) {
     let status = cmd.status().unwrap_or_else(|e| panic!("{cmd:?}: {e}"));
@@ -203,9 +178,7 @@ fn main() {
     link_llvm::link(&cfg, &bindir, Path::new(&libdir), &out);
 
     // --- Runtime bitcode -------------------------------------------------
-    let clang = env::var("TSLLVM_CLANG")
-        .map(PathBuf::from)
-        .unwrap_or(bindir.join("clang"));
+    let clang = clang(|| bindir.clone());
     runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)
         .unwrap_or_else(|error| panic!("{error}"));
     let sdk = if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
@@ -281,6 +254,7 @@ fn main() {
     println!("cargo:rustc-env=TSLLVM_RUNTIME_TARGET={target}");
 
     println!("cargo:rerun-if-changed=link_llvm.rs");
+    println!("cargo:rerun-if-changed=llvm_config.rs");
     println!("cargo:rerun-if-changed=runtime_clang.rs");
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");

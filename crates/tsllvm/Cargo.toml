@@ -15,7 +15,7 @@ path = "src/main.rs"
 [features]
 default = ["backend"]
 # Native code generation (C++ MLIR/LLVM backend; needs LLVM/MLIR 23 installed).
-# Without it the crate is a pure-Rust front end (parse, check, emit MLIR).
+# Without it the crate builds the front end (parse, check, emit MLIR) without LLVM.
 backend = ["dep:tsllvm-backend", "dep:sha2"]
 
 [dependencies]

@@ -932,12 +932,7 @@ typedef struct tsarray_intrinsic {
   bool on_prototype;
 } tsarray_intrinsic;
 
-enum {
-#define ARRAY_METHOD(owner, name, arity, entry, effects) ARRAY_INTR_##name,
-#include "tsllvm_intrinsics.def"
-#undef ARRAY_METHOD
-  ARRAY_INTR_COUNT
-};
+#include "tsllvm_array_intrinsic_ids.h"
 
 static tsarray_intrinsic primary_array_intrinsics[] = {
 #define ARRAY_OWNER_Prototype true

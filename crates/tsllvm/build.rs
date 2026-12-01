@@ -3,18 +3,42 @@ use std::{env, fs, path::PathBuf};
 #[path = "build/intrinsic_registry.rs"]
 mod intrinsic_registry;
 
+#[cfg(feature = "backend")]
+#[path = "../tsllvm-backend/llvm_config.rs"]
+mod llvm_config;
+
+fn registry_preprocessor() -> PathBuf {
+    #[cfg(feature = "backend")]
+    {
+        use llvm_config::{clang, llvm_config, query};
+        for var in ["LLVM_CONFIG", "TSLLVM_CLANG"] {
+            println!("cargo:rerun-if-env-changed={var}");
+        }
+        println!("cargo:rerun-if-changed=../tsllvm-backend/llvm_config.rs");
+        clang(|| PathBuf::from(query(&llvm_config(), &["--bindir"])))
+    }
+    #[cfg(not(feature = "backend"))]
+    {
+        println!("cargo:rerun-if-env-changed=HOST_CC");
+        env::var_os("HOST_CC").map_or_else(|| PathBuf::from("cc"), PathBuf::from)
+    }
+}
+
 fn main() {
-    let manifest = "../../runtime/tsllvm_intrinsics.def";
-    let typed_arrays = "../../runtime/tsllvm_typed_array_intrinsics.def";
-    println!("cargo:rerun-if-changed={manifest}");
-    println!("cargo:rerun-if-changed={typed_arrays}");
-    let source = fs::read_to_string(manifest).expect("read intrinsic manifest");
-    let typed_arrays = fs::read_to_string(typed_arrays).expect("read typed-array intrinsics");
-    let source = source.replace(
-        "#include \"tsllvm_typed_array_intrinsics.def\"",
-        &typed_arrays,
-    );
+    let runtime = PathBuf::from("../../runtime");
+    for input in [
+        "tsllvm_intrinsics.def",
+        "tsllvm_typed_array_intrinsics.def",
+        "tsllvm_string_html.def",
+        "tsllvm_intrinsic_ids.h",
+        "tsllvm_array_intrinsic_ids.h",
+        "tsllvm_builtin_module_ids.h",
+    ] {
+        println!("cargo:rerun-if-changed={}", runtime.join(input).display());
+    }
+    println!("cargo:rerun-if-changed=build/intrinsic_registry.c");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    let registry = intrinsic_registry::preprocess(&registry_preprocessor(), &runtime, &out);
     println!("cargo:rerun-if-env-changed=TSLLVM_EMBED_REGEXP");
     let bundled = out.join("release-regexp.a");
     if let Some(archive) = env::var_os("TSLLVM_EMBED_REGEXP") {
@@ -31,7 +55,7 @@ fn main() {
     let ffi = fs::read_to_string(ffi_manifest).expect("read FFI type manifest");
     fs::write(
         out.join("intrinsic_registry.rs"),
-        intrinsic_registry::generate(&source) + &intrinsic_registry::ffi_types(&ffi),
+        registry + &intrinsic_registry::ffi_types(&ffi),
     )
     .expect("write intrinsic registry");
 }

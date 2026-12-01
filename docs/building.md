@@ -216,6 +216,9 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 
 `cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
 That binary supports `check`, `parse`, `emit-mlir`, and shell completions.
+It uses the host C compiler (`cc`, or `HOST_CC`) to preprocess the intrinsic
+manifest and check the generated IDs against the C enums. Native builds use
+the same Clang as the bitcode runtime.
 
 Replay a single corpus case with a CI compiler artifact using
 `mise run --skip-deps corpus -- --case d3-bisect --tsllvm /path/to/tsllvm`.
