@@ -1,7 +1,7 @@
 // Included by Backend.cpp after ProgramReachability.inc. Runtime-native
 // normalization has no locale data, but its Unicode tables are linked only
 // when a lookup or reflection can expose String.prototype.normalize.
-static bool programMayObserveNormalization(mlir::ModuleOp module) {
+static bool observesNormalization(mlir::Operation *op) {
   using namespace mlir;
   using namespace tsllvm::dyn;
   auto seesPrototype = [](llvm::StringRef name) {
@@ -21,27 +21,20 @@ static bool programMayObserveNormalization(mlir::ModuleOp module) {
            binding == TSLLVM_REALM_Reflect || binding == TSLLVM_REALM_Proxy ||
            binding == TSLLVM_REALM_String;
   };
-  return module
-      .walk([&](Operation *op) {
-        bool observed = false;
-        if (auto key = dyn_cast<ObjectGetOp>(op))
-          observed = inspectKey(key.getRight());
-        else if (auto key = dyn_cast<ObjectHasOp>(op))
-          observed = inspectKey(key.getRight());
-        else if (auto get = dyn_cast<RealmGetOp>(op))
-          observed = seesPrototype(get.getName());
-        else if (auto call = dyn_cast<IntrinsicCallOp>(op))
-          observed = seesIntrinsic(call.getId());
-        else if (auto value = dyn_cast<IntrinsicValueOp>(op))
-          observed = seesIntrinsic(value.getId());
-        else if (auto function = dyn_cast<func::FuncOp>(op))
-          observed = function.isExternal();
-        else
-          observed = isa<RealmGlobalOp, SloppyReceiverOp, SuperGetOp>(op) ||
-                     isa<LLVM::LLVMDialect>(op->getDialect());
-        return observed ? WalkResult::interrupt() : WalkResult::advance();
-      })
-      .wasInterrupted();
+  if (auto key = dyn_cast<ObjectGetOp>(op))
+    return inspectKey(key.getRight());
+  if (auto key = dyn_cast<ObjectHasOp>(op))
+    return inspectKey(key.getRight());
+  if (auto get = dyn_cast<RealmGetOp>(op))
+    return seesPrototype(get.getName());
+  if (auto call = dyn_cast<IntrinsicCallOp>(op))
+    return seesIntrinsic(call.getId());
+  if (auto value = dyn_cast<IntrinsicValueOp>(op))
+    return seesIntrinsic(value.getId());
+  if (auto function = dyn_cast<func::FuncOp>(op))
+    return function.isExternal();
+  return isa<RealmGlobalOp, SloppyReceiverOp, SuperGetOp>(op) ||
+         isa<LLVM::LLVMDialect>(op->getDialect());
 }
 
 // The provider entry points are external LLVM functions addressed by native

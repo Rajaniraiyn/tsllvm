@@ -65,10 +65,10 @@ static int realmBindingForIntrinsic(uint64_t id) {
   }
 }
 
-static RealmBindings programRealmBindings(mlir::ModuleOp module) {
+static mlir::WalkResult observeRealmBindings(mlir::Operation *op,
+                                             RealmBindings &reachable) {
   using namespace mlir;
   using namespace tsllvm::dyn;
-  RealmBindings reachable{};
   auto keep = [&](int binding) {
     // An unknown name can invoke an inherited getter with the global object
     // as its receiver. That getter can then observe any binding.
@@ -107,41 +107,39 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
       return WalkResult::interrupt();
     }
   };
-  auto result = module.walk([&](Operation *op) {
-    if (isa<RealmGlobalOp, SloppyReceiverOp, AsyncInstallOp, Test262InstallOp>(op) ||
-        isa<LLVM::LLVMDialect>(op->getDialect()))
+  if (isa<RealmGlobalOp, SloppyReceiverOp, AsyncInstallOp, Test262InstallOp>(
+          op) ||
+      isa<LLVM::LLVMDialect>(op->getDialect()))
+    return WalkResult::interrupt();
+  if (auto function = dyn_cast<func::FuncOp>(op);
+      function && function.isExternal()) {
+    // These C export shims only guard and call the module initializer,
+    // which this walk already visits.
+    auto name = function.getSymName();
+    if (!function.isPrivate() || (name != "tsllvm_rt_library_enter" &&
+                                  name != "tsllvm_rt_library_leave"))
       return WalkResult::interrupt();
-    if (auto function = dyn_cast<func::FuncOp>(op);
-        function && function.isExternal()) {
-      // These C export shims only guard and call the module initializer,
-      // which this walk already visits.
-      auto name = function.getSymName();
-      if (!function.isPrivate() ||
-          (name != "tsllvm_rt_library_enter" && name != "tsllvm_rt_library_leave"))
-        return WalkResult::interrupt();
-    }
-    if (auto link = dyn_cast<BuiltinLinkOp>(op))
-      return keepModule(link.getModuleId());
-    if (auto get = dyn_cast<BuiltinGetOp>(op))
-      return keepModule(get.getModuleId());
-    if (auto lookup = dyn_cast<RealmGetOp>(op)) {
-      auto name = lookup.getName();
-      if (name == "global" || name == "globalThis")
-        return WalkResult::interrupt();
-      return keep(realmBindingByName(name));
-    }
-    // Internal entries may operate on the real realm through their native
-    // arguments, as the indirect eval binding operations do.
-    if (auto call = dyn_cast<IntrinsicCallOp>(op);
-        call && realmBindingForIntrinsic(call.getId()) < 0)
+  }
+  if (auto link = dyn_cast<BuiltinLinkOp>(op))
+    return keepModule(link.getModuleId());
+  if (auto get = dyn_cast<BuiltinGetOp>(op))
+    return keepModule(get.getModuleId());
+  if (auto lookup = dyn_cast<RealmGetOp>(op)) {
+    auto name = lookup.getName();
+    if (name == "global" || name == "globalThis")
       return WalkResult::interrupt();
-    if (auto value = dyn_cast<IntrinsicValueOp>(op))
-      return keep(realmBindingForIntrinsic(value.getId()));
-    if (auto guard = dyn_cast<IntrinsicPristineOp>(op))
-      return keep(realmBindingForIntrinsic(guard.getId()));
-    return WalkResult::advance();
-  });
-  return result.wasInterrupted() ? keepAllRealmBindings() : reachable;
+    return keep(realmBindingByName(name));
+  }
+  // Internal entries may operate on the real realm through their native
+  // arguments, as the indirect eval binding operations do.
+  if (auto call = dyn_cast<IntrinsicCallOp>(op);
+      call && realmBindingForIntrinsic(call.getId()) < 0)
+    return WalkResult::interrupt();
+  if (auto value = dyn_cast<IntrinsicValueOp>(op))
+    return keep(realmBindingForIntrinsic(value.getId()));
+  if (auto guard = dyn_cast<IntrinsicPristineOp>(op))
+    return keep(realmBindingForIntrinsic(guard.getId()));
+  return WalkResult::advance();
 }
 
 static unsigned realmFamily(int binding) {
@@ -162,31 +160,16 @@ static unsigned realmFamily(int binding) {
   }
 }
 
-static unsigned programRealmFamilies(mlir::ModuleOp module,
-                                     const RealmBindings &bindings) {
-  unsigned families = 0;
-  for (unsigned i = 0; i < bindings.size(); i++)
-    if (bindings[i])
-      families |= realmFamily(i);
-  module.walk([&](tsllvm::dyn::IntrinsicCallOp call) {
-    families |= realmFamily(realmBindingForIntrinsic(call.getId()));
-  });
-  module.walk([&](tsllvm::dyn::CommonJSPartialExportsOp) {
-    families |= TSLLVM_LINK_PROXY;
-  });
-  return families;
-}
-
 // These operations can forward program values or compute primitives without
-// introducing a new source of provider-dependent values. The walks still
-// inspect the operations that produced their inputs and defined their callees.
+// introducing a new source of provider-dependent values. The walk still
+// inspects the operations that produced their inputs and defined their callees.
 static bool isLinkDemandTransparent(mlir::Operation *op) {
   using namespace mlir;
   using namespace tsllvm::dyn;
   if (auto call = dyn_cast<IntrinsicCallOp>(op))
     return realmBindingForIntrinsic(call.getId()) == TSLLVM_REALM_console;
   if (auto define = dyn_cast<ObjectDefineOp>(op)) {
-    // Both walks visit every definition in the chain. An unknown
+    // The walk visits every definition in the chain. An unknown
     // receiver, key or definition mode widens demand at that operation.
     return define.getMode() == 0 && define.getKey().getDefiningOp<StringOp>() &&
            (define.getObject().getDefiningOp<ObjectNewOp>() ||
@@ -204,30 +187,19 @@ static bool isLinkDemandTransparent(mlir::Operation *op) {
              ObjectNewOp>(op);
 }
 
-static unsigned programLinkFeatures(mlir::ModuleOp module) {
+static unsigned observeLinkFeatures(mlir::Operation *op) {
   using namespace mlir;
   using namespace tsllvm::dyn;
-  unsigned features = 0;
-  // Walk every function, including callbacks and statically compiled dynamic
-  // source. A new operation is conservative until it has a transfer rule.
-  auto result = module.walk([&](Operation *op) {
-    if (isa<BigIntOp>(op)) {
-      features |= TSLLVM_LINK_BIGINT;
-      return WalkResult::advance();
-    }
-    if (isa<ObjectNewOp>(op))
-      features |= TSLLVM_LINK_OBJECTS;
-    if (auto function = dyn_cast<func::FuncOp>(op))
-      return function.isExternal() ? WalkResult::interrupt()
-                                   : WalkResult::advance();
-    return isLinkDemandTransparent(op) ? WalkResult::advance()
-                                       : WalkResult::interrupt();
-  });
-  return result.wasInterrupted() ? TSLLVM_LINK_ALL : features;
+  if (isa<BigIntOp>(op))
+    return TSLLVM_LINK_BIGINT;
+  if (isa<ObjectNewOp>(op))
+    return TSLLVM_LINK_OBJECTS;
+  if (auto function = dyn_cast<func::FuncOp>(op))
+    return function.isExternal() ? TSLLVM_LINK_ALL : 0;
+  return isLinkDemandTransparent(op) ? 0 : TSLLVM_LINK_ALL;
 }
 
-static bool programNeedsNativeDispatch(mlir::ModuleOp module) {
-  using namespace tsllvm::dyn;
+static bool builtinNeedsNativeDispatch(uint64_t id) {
   enum class BuiltinMode {
     Default,
     NamedOnly,
@@ -252,19 +224,7 @@ static bool programNeedsNativeDispatch(mlir::ModuleOp module) {
 #undef BUILTIN_MODULE
   };
   static_assert(modes.size() == BUILTIN_MODULE_COUNT);
-  bool builtin = false;
-  bool drain = false;
-  auto needsDispatch = [](uint64_t id) {
-    return id < modes.size() && modes[id] == BuiltinMode::LazyDispatcher;
-  };
-  module.walk([&](mlir::Operation *op) {
-    if (auto load = mlir::dyn_cast<BuiltinGetOp>(op))
-      builtin |= needsDispatch(load.getModuleId());
-    if (auto link = mlir::dyn_cast<BuiltinLinkOp>(op))
-      builtin |= needsDispatch(link.getModuleId());
-    drain |= mlir::isa<AsyncDrainOp>(op);
-  });
-  return builtin && !drain;
+  return id < modes.size() && modes[id] == BuiltinMode::LazyDispatcher;
 }
 
 static void specializeLinkFeatureLoads(llvm::Module &module,

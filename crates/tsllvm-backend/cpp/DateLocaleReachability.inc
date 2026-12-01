@@ -1,57 +1,66 @@
 // Included by Backend.cpp after ProgramReachability.inc.
-static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
-  using namespace mlir;
-  using namespace tsllvm::dyn;
-  auto localeName = [](llvm::StringRef name) {
+class DateLocaleDemand {
+  static bool localeName(llvm::StringRef name) {
     return name == "toLocaleString" || name == "toLocaleDateString" ||
            name == "toLocaleTimeString";
-  };
-  auto mayChangeLookup = [](Value key) {
+  }
+  static bool mayChangeLookup(mlir::Value key) {
+    using namespace tsllvm::dyn;
     key = unwrapLookupKey(key);
     if (auto literal = key.getDefiningOp<StringOp>()) {
       auto name = literal.getValue();
       return name == "global" || name == "globalThis" || name == "__proto__";
     }
     return !key.getDefiningOp<NumberOp>();
-  };
-  auto isRealmGlobal = [](Value receiver) {
+  }
+  static bool isRealmGlobal(mlir::Value receiver) {
+    using namespace tsllvm::dyn;
     if (auto get = receiver.getDefiningOp<RealmGetOp>())
       return get.getName() == "globalThis" || get.getName() == "global";
     return static_cast<bool>(receiver.getDefiningOp<RealmGlobalOp>());
-  };
-  auto isDateConstructor = [](Value value) {
+  }
+  static bool isDateConstructor(mlir::Value value) {
+    using namespace tsllvm::dyn;
     value = unwrapLookupValue(value);
     if (auto global = value.getDefiningOp<RealmGetOp>())
       return global.getName() == "Date";
     if (auto intrinsic = value.getDefiningOp<IntrinsicValueOp>())
       return intrinsic.getId() == INTR_Date;
     return false;
-  };
-  auto isDatePrototype = [&](Value value) {
+  }
+  static bool isDatePrototype(mlir::Value value) {
+    using namespace tsllvm::dyn;
     auto get = unwrapLookupValue(value).getDefiningOp<ObjectGetOp>();
     if (!get || !isDateConstructor(get.getLeft()))
       return false;
     auto key = unwrapLookupKey(get.getRight()).getDefiningOp<StringOp>();
     return key && key.getValue() == "prototype";
-  };
+  }
   bool observesDate = false;
   bool observesLocaleMethod = false;
   bool createsDate = false;
   bool exposesDatePrototype = false;
   bool enumeratesDescriptors = false;
   bool mutableLookup = false;
-  llvm::SmallVector<Value> computedReceivers;
+  llvm::SmallVector<mlir::Value> computedReceivers;
   llvm::StringMap<bool> arrayBindings;
   llvm::StringMap<bool> datePrototypeBindings;
-  llvm::SmallVector<Value> datePrototypeRefs;
-  auto observeReflectGet = [&](ValueRange args) {
+  llvm::SmallVector<mlir::Value> datePrototypeRefs;
+  void observeReflectGet(mlir::ValueRange args) {
+    using namespace tsllvm::dyn;
     if (args.size() < 2)
       return;
-    Value key = unwrapLookupKey(args[1]);
+    mlir::Value key = unwrapLookupKey(args[1]);
     if (!key.getDefiningOp<StringOp>() && !key.getDefiningOp<NumberOp>())
       computedReceivers.push_back(unwrapLookupValue(args[0]));
-  };
-  module.walk([&](Operation *op) {
+  }
+
+public:
+  void observe(mlir::Operation *op) {
+    using namespace mlir;
+    using namespace tsllvm::dyn;
+    if (observesDate && observesLocaleMethod)
+      return;
     if (auto literal = dyn_cast<StringOp>(op)) {
       auto name = literal.getValue();
       observesDate |= name == "Date" || name == "toLocaleDateString" ||
@@ -87,8 +96,9 @@ static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
       for (Operation *user : ref.getRef().getUsers()) {
         if (!isa<LoadOp>(user)) {
           auto store = dyn_cast<StoreOp>(user);
-          bool storesArray = store && unwrapLookupValue(store.getValue())
-                                          .getDefiningOp<ArrayNewOp>();
+          bool storesArray =
+              store &&
+              unwrapLookupValue(store.getValue()).getDefiningOp<ArrayNewOp>();
           auto [entry, inserted] = arrayBindings.try_emplace(name, storesArray);
           if (!inserted)
             entry->second &= storesArray;
@@ -105,35 +115,38 @@ static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
       observesDate |=
           realmBindingForIntrinsic(value.getId()) == TSLLVM_REALM_Date;
     }
-    return observesDate && observesLocaleMethod ? WalkResult::interrupt()
-                                                : WalkResult::advance();
-  });
-  if (!observesDate)
-    return false;
-  if (observesLocaleMethod || (exposesDatePrototype && enumeratesDescriptors))
-    return true;
-  if (!createsDate && !exposesDatePrototype)
-    return false;
-  // In the original realm, neither the global object nor an array's
-  // prototype chain implements Date methods. Treat unknown receivers and
-  // code that can replace a relevant binding or prototype conservatively.
-  return llvm::any_of(computedReceivers, [&](Value receiver) {
-    auto load = receiver.getDefiningOp<LoadOp>();
-    auto ref =
-        load ? load.getRef().getDefiningOp<GlobalRefOp>() : GlobalRefOp{};
-    if (isDatePrototype(receiver) ||
-        (ref && datePrototypeBindings.lookup(ref.getName())) ||
-        (load && llvm::is_contained(datePrototypeRefs, load.getRef())))
-      return true;
-    if (!createsDate)
+  }
+
+  bool required() const {
+    using namespace mlir;
+    using namespace tsllvm::dyn;
+    if (!observesDate)
       return false;
-    if (mutableLookup)
+    if (observesLocaleMethod || (exposesDatePrototype && enumeratesDescriptors))
       return true;
-    if (isRealmGlobal(receiver) || receiver.getDefiningOp<ArrayNewOp>())
+    if (!createsDate && !exposesDatePrototype)
       return false;
-    return !ref || !arrayBindings.lookup(ref.getName());
-  });
-}
+    // In the original realm, neither the global object nor an array's
+    // prototype chain implements Date methods. Treat unknown receivers and
+    // code that can replace a relevant binding or prototype conservatively.
+    return llvm::any_of(computedReceivers, [&](Value receiver) {
+      auto load = receiver.getDefiningOp<LoadOp>();
+      auto ref =
+          load ? load.getRef().getDefiningOp<GlobalRefOp>() : GlobalRefOp{};
+      if (isDatePrototype(receiver) ||
+          (ref && datePrototypeBindings.lookup(ref.getName())) ||
+          (load && llvm::is_contained(datePrototypeRefs, load.getRef())))
+        return true;
+      if (!createsDate)
+        return false;
+      if (mutableLookup)
+        return true;
+      if (isRealmGlobal(receiver) || receiver.getDefiningOp<ArrayNewOp>())
+        return false;
+      return !ref || !arrayBindings.lookup(ref.getName());
+    });
+  }
+};
 
 static bool installDateLocaleProvider(llvm::Module &program) {
   auto *entry = program.getFunction("tsjs_main");

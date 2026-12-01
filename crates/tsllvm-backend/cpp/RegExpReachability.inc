@@ -1,12 +1,7 @@
 // Included by Backend.cpp after the shared realm reachability analysis.
-static bool programMayCompileRegExp(mlir::ModuleOp module) {
+static bool observesRegExpCompiler(mlir::Operation *op) {
   using namespace mlir;
   using namespace tsllvm::dyn;
-  const auto realms = programRealmBindings(module);
-  for (unsigned i = 0; i < realms.size(); ++i)
-    if (realms[i] && i != TSLLVM_REALM_console)
-      return true;
-
   // Properties that expose a constructor, prototype, or String/RegExp
   // protocol may reveal the pattern compiler. Unknown keys do the same.
   // Ordinary named capture and match-result reads stay within the closed set
@@ -21,42 +16,20 @@ static bool programMayCompileRegExp(mlir::ModuleOp module) {
                false)
         .Default(true);
   };
-  auto result = module.walk([&](Operation *op) {
-    if (auto get = dyn_cast<ObjectGetOp>(op))
-      return localKey(get.getRight()) ? WalkResult::advance()
-                                      : WalkResult::interrupt();
-    if (auto set = dyn_cast<ObjectSetOp>(op))
-      return localKey(set.getKey()) ? WalkResult::advance()
-                                    : WalkResult::interrupt();
-    // The realm scan above bounds the values these lookups and calls can see.
-    // Literal matchers bring their native body with them.
-    if (isLinkDemandTransparent(op) ||
-        isa<arith::ArithDialect>(op->getDialect()) ||
-        isa<func::FuncOp, cf::SwitchOp, BigIntOp, TakeExceptionOp, PrintArgsOp,
-            RealmGetOp, IntrinsicPristineOp, ClosureOp, ArgOp, InvokeOp,
-            StringRefLiteralOp, StringRefTruthyOp, StringRefEqualOp,
-            RegExpNewOp, RegExpStepOp, RegExpCharacterOp>(op))
-      return WalkResult::advance();
-    return WalkResult::interrupt();
-  });
-  return result.wasInterrupted();
+  if (auto get = dyn_cast<ObjectGetOp>(op))
+    return !localKey(get.getRight());
+  if (auto set = dyn_cast<ObjectSetOp>(op))
+    return !localKey(set.getKey());
+  // The realm scan above bounds the values these lookups and calls can see.
+  // Literal matchers bring their native body with them.
+  return !(
+      isLinkDemandTransparent(op) ||
+      isa<arith::ArithDialect>(op->getDialect()) ||
+      isa<func::FuncOp, cf::SwitchOp, BigIntOp, TakeExceptionOp, PrintArgsOp,
+          RealmGetOp, IntrinsicPristineOp, ClosureOp, ArgOp, InvokeOp,
+          StringRefLiteralOp, StringRefTruthyOp, StringRefEqualOp, RegExpNewOp,
+          RegExpStepOp, RegExpCharacterOp>(op));
 }
-
-class RegExpReachabilityPass
-    : public mlir::PassWrapper<RegExpReachabilityPass,
-                               mlir::OperationPass<mlir::ModuleOp>> {
-public:
-  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(RegExpReachabilityPass)
-  explicit RegExpReachabilityPass(bool &required) : required(&required) {}
-
-  void runOnOperation() override {
-    *required = programMayCompileRegExp(getOperation());
-    markAllAnalysesPreserved();
-  }
-
-private:
-  bool *required;
-};
 
 static void retainRegExpCompiler(llvm::Module &module) {
   const auto &triple = module.getTargetTriple();
