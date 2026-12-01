@@ -1616,14 +1616,17 @@ tsforin *tsllvm_rt_for_in(tsv receiver) {
     }
     tsobject *obj = as_object(value);
     bool exotic = proxy_kind(obj->header.kind);
+    // OwnPropertyKeys already guarantees unique keys for this object.
+    // Only keys on nearer objects in the chain can shadow them.
+    uint32_t nearer_count = count;
     for (uint32_t i = 0; i < own.count; ++i) {
       tsstr *key = own.keys[i].key;
       if (symbol_key(key))
         continue;
       uint32_t j = 0;
-      while (j < count && !str_eq(seen[j].key, key))
+      while (j < nearer_count && !str_eq(seen[j].key, key))
         ++j;
-      if (j != count)
+      if (j != nearer_count)
         continue;
       if (count == capacity) {
         capacity = capacity ? capacity * 2 : 8;
