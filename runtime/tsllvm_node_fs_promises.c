@@ -56,6 +56,7 @@ static void complete_fs_operation(tsjob *job) {
 
 static tsv submit_fs_operation(tsfs_promise_op operation, const tsv *args,
                                uint64_t count) {
+  activate_dynamic_dispatcher();
   init_promise();
   tspromise *promise = new_promise(promise_prototype);
   tsv input = array_argument(args, count, 0);

@@ -199,7 +199,8 @@ static bool programNeedsNativeDispatch(mlir::ModuleOp module) {
   bool builtin = false;
   bool drain = false;
   auto needsDispatch = [](uint64_t id) {
-    return id == BUILTIN_MODULE_util || id == BUILTIN_MODULE_events;
+    return id == BUILTIN_MODULE_util || id == BUILTIN_MODULE_events ||
+           id == BUILTIN_MODULE_fs;
   };
   module.walk([&](mlir::Operation *op) {
     if (auto load = mlir::dyn_cast<BuiltinGetOp>(op))

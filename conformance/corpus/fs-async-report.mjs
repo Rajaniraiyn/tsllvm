@@ -1,6 +1,7 @@
 // Save a CLI report without blocking the completion loop.
-import {readFile, unlink, writeFile} from 'node:fs/promises';
+import {promises} from 'node:fs';
 
+const {readFile, unlink, writeFile} = promises;
 const path = 'tsllvm-async-report-' + Date.now() + '-' + Math.random();
 await writeFile(path, 'name,value\ncafé,5\n');
 try {

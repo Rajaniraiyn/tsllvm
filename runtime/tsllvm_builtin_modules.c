@@ -102,10 +102,26 @@ static tsv load_node_module(void) {
   return new_builtin_module(BUILTIN_MODULE_module);
 }
 
+tsv tsllvm_rt_builtin_fs_promises(uint64_t slot);
+
+static tsv node_fs_promises_get(tsv self, tsv receiver, const tsv *args,
+                                uint64_t count, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  (void)args;
+  (void)count;
+  return tsllvm_rt_builtin_fs_promises(0);
+}
+
 static tsv load_node_fs(void) {
   tsv module = new_builtin_module(BUILTIN_MODULE_fs);
   define(as_object(module), ascii("Dirent"), node_fs_dirent_constructor(),
          DATA_PROPERTY);
+  tsaccessor *promises = heap_alloc_layout(sizeof *promises, HEAP_ACCESSOR);
+  *promises =
+      (tsaccessor){native(node_fs_promises_get, "get", 0), TSV_UNDEFINED};
+  define(as_object(module), ascii("promises"), (uintptr_t)promises,
+         ACCESSOR | CONFIGURABLE | ENUMERABLE);
   return module;
 }
 
