@@ -39,6 +39,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
            "Use native i32 indices when property keys have an exact range">,
     Option<"privateObjectFields", "private-object-fields", "bool", "true",
            "Replace private own data fields with promotable binding slots">,
+    Option<"privatePackedArrays", "private-packed-arrays", "bool", "true",
+           "Keep private packed int32 array literals in native stack storage">,
     Option<"foldConsole", "fold-console", "bool", "true",
            "Preformat constant console lines">,
     Option<"guardArrayMethods", "guard-array-methods", "bool", "true",

@@ -77,6 +77,7 @@ std::string globalSlotName(StringRef name) {
 #include "NativeCallSignatures.inc"
 #include "NativeStorage.inc"
 #include "PrivateObjectFields.inc"
+#include "PrivatePackedArrays.inc"
 
 #include "ScalarBindings.inc"
 
@@ -603,6 +604,23 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         if (failed(rt.bindingFacts.analyze(module, *slots, controlFlow))) {
           signalPassFailure();
           return;
+        }
+      }
+      if (privatePackedArrays.getValue()) {
+        auto changed = scalarizePrivatePackedArrays(
+            module, *slots, rt.bindingFacts, controlFlow, nativeCalls);
+        if (failed(changed)) {
+          signalPassFailure();
+          return;
+        }
+        if (*changed) {
+          slots.emplace(module);
+          // Eliminating the literal's exception tests can change live edges.
+          controlFlow.reset();
+          if (failed(rt.bindingFacts.analyze(module, *slots, controlFlow))) {
+            signalPassFailure();
+            return;
+          }
         }
       }
       NativeStorage storage(module, *slots, rt.bindingFacts);
