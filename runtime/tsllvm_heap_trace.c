@@ -422,10 +422,16 @@ static void heap_mark_roots(tsheap_marker *marker) {
 }
 
 static void heap_mark_closure(tsheap_marker *marker) {
+  enum { PREFETCH_DISTANCE = 8 };
   size_t scanned = 0;
   do {
-    for (; scanned < marker->count; ++scanned)
+    for (; scanned < marker->count; ++scanned) {
+      if (marker->count - scanned > PREFETCH_DISTANCE)
+        __builtin_prefetch(
+            heap_slot_base(marker->work[scanned + PREFETCH_DISTANCE]));
+      // Marking children may grow the worklist, so reload it each iteration.
       heap_mark_children(marker, marker->work[scanned]);
+    }
     heap_mark_ephemerons(marker);
   } while (scanned < marker->count);
 }

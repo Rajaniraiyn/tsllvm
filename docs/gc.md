@@ -91,6 +91,10 @@ The dispatcher exposes ready job payloads, pending rejection notifications, list
 
 The marker stores one side byte per allocation for its physical layout and mark bit. It walks strings and shared string backing, cells, ordinary properties, present tagged array elements, closure captures, shape keys, accessors and class state. Property traversal uses the same field and descriptor flags as runtime loads. Property owners interpret their slot and dictionary buffers. Typed-array and DataView objects trace their ArrayBuffer, which releases the bytes it still owns at sweep. An opaque allocation contributes a coverage count, and marks are cleared after a diagnostic walk. Reclamation requires coverage of native roots, static and dispatcher roots, and all reachable layouts. The marker reports arena bytes and separately counts external ArrayBuffer, array and class storage.
 
+The mark walk prefetches an already queued payload eight entries ahead when
+the worklist is deep enough. It still processes entries in discovery order
+and completes each round of ephemeron tracing before starting the next.
+
 Live objects and class layout predictions own their shape descriptors. A
 descriptor traces its keys. Transition lists and the shape table reference
 descriptors weakly. Sweep unlinks dead transitions before reclaiming
