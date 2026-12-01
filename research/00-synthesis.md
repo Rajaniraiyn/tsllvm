@@ -2,6 +2,21 @@
 
 Sources: `01-llvm-mlir-features.md`, `02-papers-2020-2026.md`, `03-projects-landscape.md`, `04-open-questions-fable.md`, `04-open-questions-codex.md`. Claims here inherit those files' citations and UNVERIFIED marks. Date: 2026-11-29.
 
+## Current plan (2026-12-01)
+
+The plan after the first checkpoint release (`v0.1.0-checkpoint`, `a370d447`) is in the [roadmap](design/roadmap.md). The [post-checkpoint survey](05-post-checkpoint-survey.md) holds its evidence:
+- release measurements against Node
+- hand-rolled code versus mature alternatives
+- Intl, Temporal and time zones
+- engine techniques and RegExp strategy
+- Web APIs and concurrency
+- systems profiles
+- the memory page layer and leak rules
+- Wasm hosting
+- large real projects
+
+Where the roadmap conflicts with the milestones below, the roadmap wins.
+
 ## 0. Revisions after source-verified research (2026-11-29)
 
 Three reports in `research/verified/` checked the earlier claims against code, git history, PR diffs, issues, Discourse threads and the full text of papers. The decisions below replace the matching ones in section 2.

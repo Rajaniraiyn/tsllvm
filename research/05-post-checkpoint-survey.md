@@ -1,0 +1,254 @@
+# Post-checkpoint research survey (2026-12-01)
+
+Research done after the `v0.1.0-checkpoint` release (`a370d447`). It covers seven threads, plus a measurement of large real projects. The plan built from it is in [design/roadmap.md](design/roadmap.md). Claims cite sources. Measurements name the binary and the method. Nothing in this survey changed code.
+
+## 1. Measured state of the release binary
+
+Method: release `v0.1.0-checkpoint` for x86-64 Linux, against Node 26.12 on the same machine. Median of 5 runs, using a fork+`wait4` harness for wall time, user+sys time and peak RSS, and a 1 kHz ptrace PC sampler. Every output matched Node byte for byte.
+
+| Workload | Wall ms (tsllvm / Node) | Peak RSS MB (tsllvm / Node) |
+|---|---|---|
+| hello world (startup) | **0.71** / 24.6 | **1.9** / 51.8 |
+| fib, collatz, float-loop, bigint, hot-closure, string-builder, json, hot-array | 1.3–40 / 27–71 (wins 1.8–22×) | 1.8–16 / 54–57 |
+| class-layout | 63.9 / **35.7** | 28.6 / 57.6 |
+| mixed-arithmetic | 41.3 / **37.3** | 2.1 / 57.2 |
+| Richards ×100 | 450 / **41** | 24.9 / 59.9 |
+| DeltaBlue ×100 | 759 / **52** | **142.8** / 71.0 |
+| Splay (real) | 457 / **96** | **307** / 142 |
+| n-body ×20 | 294 / **37** | 4.0 / 59.0 |
+| 3M small objects allocated inside a function | 539 / 33 | **1,040** / 60 (no GC ran) |
+
+tsllvm wins on startup and baseline memory. It loses 5–14× on long object-heavy programs and uses more memory where garbage is never collected.
+
+Profiled causes, in order:
+
+1. **GC coverage.**
+   - Collection runs only at host turn boundaries and at allocating loops in the generated entry ([gc.md](../docs/gc.md)).
+   - Allocation inside ordinary functions or between awaits never collects. The root table is emitted only when the program reaches a poll point.
+   - The 2 MB minimum interval collects too often where GC does run.
+2. **Property lookup: 45–75% of samples on OO code.**
+   - `own_index` (`runtime/tsllvm_objects.h`) does a linear scan with `str_eq`. Keys are not interned, so it falls back to `memcmp`.
+   - The inline cache handles one shape and only own data slots. It sits behind out-of-line calls, and prototype hits are never cached.
+3. **Construction.**
+   - Every field initializer goes through generic `define`, with a lookup plus a transition search. That makes construction O(n²) per object.
+   - Object literals and generator result objects do the same.
+4. **Number↔string conversion through libc.**
+   - `strtod` accounts for 56% of mixed-arithmetic.
+   - `shortest_decimal` (`runtime/tsllvm_rt.c`) loops up to 17 `snprintf("%.*e")` calls with `strtod` round-trips.
+5. **Boxed arithmetic on property loads**: n-body spends 17% in `tsllvm_rt_binary_*`.
+6. **Object size**: about 128 bytes for an empty object, against 24–40 bytes in V8.
+7. **Size**:
+   - Typical binaries are 3.3–3.9 MB, of which about 1.6 MB is DWARF.
+   - Rust std backtrace and gimli code and the Rust RegExp matcher are linked even without any RegExp.
+   - The release package omits the Intl provider, so `new Date() - start` fails to build (TSL2004) from the tarball, though it passes in CI.
+
+## 2. Hand-rolled components versus mature alternatives
+
+The runtime is 67K lines across 262 files. About 17K of those lines are generated tables or vendored code.
+
+| Decision | Component | Alternative | Why |
+|---|---|---|---|
+| Replace | Number→string `shortest_decimal` | [Ryu](https://github.com/ulfjack/ryu), [Dragonbox](https://github.com/jk-jeon/dragonbox), [zmij](https://github.com/vitaut/zmij) | 20–100× faster. The shortest round-trip output is unique, so behavior is unchanged. |
+| Replace | String→number `convert_decimal` (copies, then calls glibc `strtod`) | [fast_float](https://github.com/fastfloat/fast_float) (parses `char16_t`) | About 4× faster with no copy |
+| Restructure | UTF-16-only strings | One-byte (Latin-1) strings plus [simdutf](https://github.com/simdutf/simdutf), which Node and Bun use | About half the RSS for ASCII text, plus SIMD I/O and base64 |
+| Replace | Unseeded, uncached FNV-1a string hash | Hash cached in the string header, using [rapidhash](https://github.com/Nicoshev/rapidhash) or wyhash seeded by `getrandom` | Speed and HashDoS resistance |
+| Replace | GC pages from glibc `malloc` | The native page layer in §7 | RSS returns to the OS |
+| Compress | Unicode and RegExp case tables (about 6.4K lines) | Two-stage tries shared between String and RegExp | 70–80% smaller tables |
+| Keep | fdlibm, merge sort, Karatsuba BigInt, JSON (UTF-16 input), the GC, the RegExp engine | — | Exact V8 behavior, bitcode pruning, or a layout only tsllvm has |
+| Defer (no gain) | Annex B and legacy features (under 600 lines in total) | — | Each one is already a separately pruned intrinsic |
+
+## 3. Intl, Temporal and time zones
+
+**Probes:** rustc 1.100.1, opt-level `s`, LTO, stripped. Sizes are measured against a 284 KB Rust std baseline.
+
+**OS ICU:** not viable for matching Node.
+- Windows `icu.dll` versions change with each OS build ([MS docs](https://learn.microsoft.com/en-us/windows/win32/intl/international-components-for-unicode--icu-)).
+- macOS `libicucore` is private API.
+- Linux distro libicu is versioned per release.
+- Node, Chromium and Deno all bundle their own ICU.
+- The OS ICU could only ever be an opt-in "host locale" profile.
+
+**ICU4X 2.x:**
+- Much smaller than ICU4C:
+  - decimal formatting for every locale: +54 KB
+  - DateTimeFormat for all locales: +1.1 MB, against 2.5 and 4.2 MB for the ICU4C en-US probes
+- It is not byte-identical with Node. Date formatting differs in `ru`, `ko` and `sr-Latn`, and DisplayNames, RelativeTime, Duration and units are still experimental ([data management](https://github.com/unicode-org/icu4x/blob/main/tutorials/data-management.md)).
+
+**temporal_rs** ([boa-dev/temporal](https://github.com/boa-dev/temporal)):
+- V8 uses it to ship Temporal, and it passes about 99% of Test262 ([Intent to Ship](https://groups.google.com/a/chromium.org/g/blink-dev/c/s58GKzoQZFg)).
+- It supports `no_std` and has a C FFI (`temporal_capi`).
+- PlainDate costs +24 KB. ZonedDateTime with an embedded tzdb costs +384 KB.
+
+**Time-zone data:** use `ZoneInfo64TzdbProvider` over the pinned Node ICU `zoneinfo64.res`, so Date, Intl and Temporal share one source.
+
+**Rust and LTO:** rustc 1.100.1 is built on LLVM 23.1.5, and the project uses LLVM 23. Rust crates can therefore join cross-language LTO with `-Clinker-plugin-lto` ([rustc docs](https://doc.rust-lang.org/rustc/linker-plugin-lto.html)). Build them `no_std` + `alloc` so Rust std never links in opaquely.
+
+## 4. Engine techniques to adopt
+
+Mapping key: (a) ahead-of-time proof, (b) guarded fast path plus compiled generic path, (c) ORC tier.
+
+| Technique | Source | Map |
+|---|---|---|
+| One-byte strings, ropes, slices and thin strings | V8 `string.h`; JSC 8-bit strings and `JSRopeString` | a+b |
+| Heap image built at compile time with static roots (D15) | [V8 static roots](https://v8.dev/blog/static-roots); Graal image heap | a |
+| CacheIR: IC stubs stored as data, then transpiled for PGO and the JIT | [SpiderMonkey CacheIR](https://searchfox.org/mozilla-central/source/js/src/jit/CacheIR.cpp), [Warp](https://hacks.mozilla.org/2020/11/warp-improved-js-performance-in-firefox-83/) | b+c |
+| Polymorphic and megamorphic, prototype-aware inline caches, inlined into generated code | V8 stub cache; JSC | b |
+| Atoms (interned u32 keys) | QuickJS `JSAtom`; V8 internalized strings | a+b |
+| Partial escape analysis and allocation sinking | [Stadler et al., CGO 2014](https://dl.acm.org/doi/10.1145/2581122.2544157); [LuaJIT](http://wiki.luajit.org/Allocation-Sinking-Optimization) | a+b |
+| Inline allocation fast path and allocation folding | V8 Turboshaft; JSC FTL | a |
+| Sticky-mark-bit generational GC on a non-moving heap | [JSC Riptide](https://webkit.org/blog/7122/introducing-riptide-webkits-retreating-wavefront-concurrent-garbage-collector/) | a |
+| Watchpoints on user prototypes and structures | [JSC speculation](https://webkit.org/blog/10308/speculation-in-javascriptcore/); V8 constant fields | a+b |
+| Complete elements-kind lattice | [V8 elements kinds](https://v8.dev/blog/elements-kinds) | a+b |
+| Span marking and vectorized scanning | [Go Green Tea GC](https://go.dev/blog/greenteagc) | a |
+| Static profile prediction and a PGO loop | [GraalNN](https://2025.cgo.org/details/cgo-2025-papers/45/GraalNN-Context-Sensitive-Static-Profiling-with-Graph-Neural-Networks) | a |
+| Copy-and-patch baseline for runtime-compiled source | CPython JIT; [Sparkplug](https://v8.dev/blog/sparkplug) | c |
+| Typed fast entries for host and FFI calls | V8 Fast API; Deno `op2(fast)` | b |
+
+**RegExp:** keep our own engine, since ECMAScript's UTF-16, priority, capture-reset and lookbehind semantics rule out RE2, Hyperscan and PCRE2. Choose a strategy per pattern at compile time:
+1. Literal patterns become a SIMD UTF-16 search.
+2. Every pattern gets a required-literal prefilter.
+3. Backtracking that can't be observed is removed automatically ([.NET](https://devblogs.microsoft.com/dotnet/regular-expression-improvements-in-dotnet-7/)).
+4. Regular patterns get a compile-time DFA, built with `regex-automata` inside the compiler only.
+5. Dynamic patterns get a lazy DFA in front of the backtracker, with a linear-time fallback ([PLDI 2024](https://arxiv.org/abs/2311.17620)).
+
+## 5. Web APIs, workers and concurrency
+
+**Inventory:** every name below sits in `is_host_global` (`crates/tsllvm/src/codegen.rs`) and is a compile error today.
+- **Present:** timers, microtasks, EventEmitter, Buffer, URLSearchParams, util (partial), fs (partial).
+- **Missing:**
+  - URL, TextEncoder/TextDecoder, atob/btoa
+  - EventTarget, AbortController, structuredClone, performance, Web Crypto
+  - streams (WHATWG and node:stream), fetch/net/http/tls/dns
+  - child_process, process.stdin, readline, zlib
+  - worker_threads, MessageChannel, Atomics
+
+**Dependencies:** use Node's own where bytes or errors are observable.
+- [Ada](https://github.com/ada-url/ada) (URL)
+- simdutf
+- [llhttp](https://github.com/nodejs/llhttp)
+- nghttp2
+- BoringSSL (prunes under LTO; its assembly kernels stay leaf objects)
+- Node's zlib fork for deflate (compressed bytes are observable), with libdeflate for inflate
+- brotli and zstd
+- `getaddrinfo` on the blocking pool
+
+Streams run natively on the dispatcher. pipeTo between native endpoints can fuse into splice or sendfile.
+
+**Concurrency:**
+- **Isolate per worker.** Move the process-global dispatcher, timers, realm and dynamic shapes into one isolate record read through TLS. One worker is one OS thread and one isolate.
+- **postMessage** uses one structured-serialize implementation and a per-port MPSC queue. ArrayBuffer transfer is zero-copy.
+- **SharedArrayBuffer** backing stores reserve their maximum length (today `realloc` moves the bytes). Atomics lower to LLVM `seq_cst`. Possibly shared plain accesses are `unordered`.
+- **Threads JS can't observe:** blocking I/O, async crypto and zlib, parallel GC marking and sweeping, compiler passes, and proven-pure typed-array loops above a size threshold.
+- **Never parallelized:** FP reductions, multi-threaded compression output, and callbacks that may throw or use Math.random.
+
+**Blocking today:**
+- stdout and stderr to pipes loop on a blocking `write()`, with no `drain`.
+- One 4-thread pool serves both fs and future DNS.
+- Timers and workers wait separately.
+
+## 6. JS/TS as a systems language (no new syntax)
+
+The prior art points to profiles, not a dialect:
+- **Embedded Swift:** subsets by what the closed world can prove ([vision](https://github.com/swiftlang/swift-evolution/blob/main/visions/embedded-swift.md)).
+- **TinyGo:** `-gc=none` makes an allocation a link error.
+- **Moddable XS:** about 99% of Test262 on microcontrollers by preparing at compile time.
+- **GraalVM isolates** with C entry points.
+- **Kotlin/Native and Nim:** both rule out RC as the base memory model.
+
+**Profile policies** (resolved via link demand; each violation is a compile error naming the construct):
+- `alloc`: hosted GC, bounded arena, regions, or `none`
+- `throw`: `unwind` or `abort-on-uncaught`
+- `isr`: no allocation, safepoint, throw or reentry
+
+**`tsllvm:sys` intrinsic module:**
+- `map` (unowned ArrayBuffer over a raw range), volatile loads and stores, `fence` and `asm`, all lowered to LLVM primitives
+- TS interfaces as struct layouts over a DataView
+
+**Wasm32:**
+- linear memory with our own GC and shadow-stack roots (LLVM has no Wasm GC types)
+- exnref or completion lowering
+- WASI 0.3 component exports ([wasi.dev](https://wasi.dev/releases/wasi-p3))
+
+**Reuse:**
+- llvm-libc baremetal
+- compiler-rt
+- ThinLTO
+- PGO/AutoFDO
+- BOLT
+- MLIR `vector`, `affine` and `emitc`
+
+**Rejected:**
+- an AssemblyScript-style subset
+- LLVM GC statepoints
+- Wasm GC through LLVM
+- our own libc
+
+## 7. Memory
+
+**Page layer** (`tspal`, after [snmalloc's PAL](https://github.com/microsoft/snmalloc) and [mimalloc's prim](https://github.com/microsoft/mimalloc/tree/main/src/prim)):
+
+| OS | Reserve and commit | Purge |
+|---|---|---|
+| Linux | aligned `mmap(PROT_NONE, MAP_NORESERVE)` cage | `MADV_FREE`, then `MADV_DONTNEED` ([madvise](https://man7.org/linux/man-pages/man2/madvise.2.html)) |
+| macOS | `mach_vm_map` | `MADV_FREE_REUSABLE`, the only call that lowers `phys_footprint` |
+| Windows | `VirtualAlloc2` with placeholders | `MEM_DECOMMIT` |
+| Freestanding | caller-supplied arena | — |
+
+- **Extras:** `MADV_POPULATE_WRITE` prefaulting, and `mremap` or placeholder growth for large buffers.
+- **Huge pages:** opt-in and measured first. Go removed most of its huge-page use after regressions ([golang/go#63334](https://github.com/golang/go/issues/63334)).
+- **Allocator:** don't adopt mimalloc wholesale. It adds tens of KB to a 16 KB hello world, and it can't hold our GC metadata.
+
+**Leak rules:**
+1. Every native resource has a heap layout with a sweep hook, plus a Node-defined lifetime.
+2. No permanent roots.
+3. Caches are bounded or weak.
+4. All native bytes are charged to the GC.
+5. Isolate teardown is complete in leak-check builds.
+
+**CI proof:**
+- ASan/LSan runs over the runtime and corpus, with GC chunks registered as root regions.
+- RSS bound at 1× against 10× iterations under GC stress.
+- Fd and handle counts before and after.
+
+## 8. Wasm hosting, GPU and other possibilities
+
+**Running Wasm from JS (`WebAssembly`, `node:wasi`, components):**
+- Module bytes known at build time compile ahead of time into the same LLVM module, via `wasm2c` or WAMR's LLVM AOT emitted as bitcode. They join LTO with the JS and the runtime, so unused exports are pruned and imports become direct calls, with no engine linked.
+- Dynamic modules embed an existing engine (WAMR in C, or Wasmtime as `no_std` Rust), linked only when reachable.
+- WASI maps onto the platform contract and the dispatcher.
+- Components get typed bindings generated from WIT at compile time.
+
+**GPU / WebGPU, not planned:**
+- Node core has no `navigator.gpu` and no roadmap item. WebGPU in Node exists only as third-party Dawn add-ons ([npm `webgpu`](https://cdn.jsdelivr.net/npm/webgpu@0.4.0/README.md)).
+- WinterTC's common API leaves it out.
+- The feasibility notes are recorded: plain-JS kernels through the MLIR `gpu` dialect, using [Shokado](https://shokado.org/) for SPIR-V, AIR and DXIL or NVVM/ROCDL, and the offload rules on numbers and bounds.
+- Revisit if Node or WinterTC adds WebGPU.
+
+## 9. Large real projects
+
+**Method:** the `v0.1.0-checkpoint` x86-64 release compiled 18 well-known npm projects as-is. Each ran a deterministic driver task against Node, with a 10-minute compile limit. Shims were applied to copies only, to find second and third blockers.
+
+**Results:**
+- **Pass with the release as shipped:** semver (85 KB loaded) and json5 (46 KB).
+- **Pass with the CI Intl provider or small shims:**
+  - marked, markdown-it, acorn
+  - js-yaml (`atob`)
+  - lodash + date-fns (1.08 MB; 89 s compile, 764 MB)
+- **Fail:** csv-parse, uglify-js, terser, zod, yaml, diff, ajv, ejs, handlebars, less, chalk+commander+yargs, prettier, eslint, @babel/parser and TypeScript.
+  - @babel/parser: `check` exceeded 600 s at 2.1 GB on one 508 KB file.
+  - TypeScript: after shims, `check` exceeded 600 s at 5.4 GB.
+- **Speed of what passes:** passing binaries run in 0.00–0.03 s, against 0.03–0.27 s for Node.
+
+Blockers, ranked by how many projects each one blocks:
+
+| # | Blocker | Projects | Kind |
+|---|---|---|---|
+| 1 | Missing web globals: `atob`/`btoa`, `TextEncoder`/`TextDecoder`, `URL`, `performance`, `navigator`, `File` | 8 | Node API |
+| 2 | `console.log` rejects values the compiler can't prove are not an Error or `arguments` object; `console.dir` unsupported | 6 | Compiler + API |
+| 3 | Runtime code generation (`new Function`, `Function.apply`). It **fails at run time instead of compile time**, which violates principle 4 | 5 | Language |
+| 4 | Unsupported built-in modules even inside try/catch or lazy paths: `assert`, `tty`, `perf_hooks`, `crypto`, `child_process`, `worker_threads` | 5 | Node API |
+| 5 | Front-end compile time and memory grow superlinearly: about 0.5 MB of input takes 4–10 minutes | 4 hard-blocked | Compiler |
+| 6 | The Intl provider is missing from the release package | 4 | Packaging |
+| 7 | "Observable global lookup" makes Intl, JSON or console calls compile errors across the whole program: `global.x`, `globalThis[k]`, `Function('return this')()`, non-literal `require()` | 4 | Compiler |
+| 8 | Diagnostics fire in dead or `typeof`-guarded code | worsens 3 more | Compiler |
+| 9 | Singletons: reading `Error.stack`, `process.stdin`, and runtime-only gaps (`Buffer.allocUnsafe` is a run-time TypeError, a silent divergence) | 1 each | Mixed |
