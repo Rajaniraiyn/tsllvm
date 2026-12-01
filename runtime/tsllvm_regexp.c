@@ -106,23 +106,32 @@ uint64_t tsllvm_rt_regexp_pop(rx_state *state, uint64_t a, uint64_t b) {
   return *choice;
 }
 
+static inline bool rx_mark_visited(rx_state *state, uint64_t id,
+                                   size_t positions) {
+  size_t bit = id * positions + state->regs[0];
+  uint8_t mask = 1u << (bit % 8);
+  uint8_t *cell = &state->visited[bit / 8];
+  uint8_t previous = *cell;
+  *cell = previous | mask;
+  return !(previous & mask);
+}
+
+static RT_COLD uint64_t rx_first_visit(rx_state *state, uint64_t id,
+                                       size_t positions) {
+  if (state->states > (SIZE_MAX - 7) / positions)
+    fatal("RegExp state table is too large");
+  size_t bytes = (state->states * positions + 7) / 8;
+  state->visited = bytes <= sizeof state->visited_inline ? state->visited_inline
+                                                         : xcalloc(bytes, 1);
+  return rx_mark_visited(state, id, positions);
+}
+
 uint64_t tsllvm_rt_regexp_visit(rx_state *state, uint64_t id, uint64_t unused) {
   (void)unused;
   size_t positions = (size_t)state->input->len + 1;
-  if (!state->visited) {
-    if (state->states > (SIZE_MAX - 7) / positions)
-      fatal("RegExp state table is too large");
-    size_t bytes = (state->states * positions + 7) / 8;
-    state->visited = bytes <= sizeof state->visited_inline
-                         ? state->visited_inline
-                         : xcalloc(bytes, 1);
-  }
-  size_t bit = id * positions + state->regs[0];
-  uint8_t mask = 1u << (bit % 8);
-  if (state->visited[bit / 8] & mask)
-    return 0;
-  state->visited[bit / 8] |= mask;
-  return 1;
+  if (!state->visited)
+    return rx_first_visit(state, id, positions);
+  return rx_mark_visited(state, id, positions);
 }
 
 static bool rx_high(uint32_t unit) { return unit >= 0xd800 && unit <= 0xdbff; }
@@ -184,8 +193,8 @@ static uint32_t rx_read_u32(const uint8_t *data) {
          ((uint32_t)data[3] << 24);
 }
 
-uint64_t tsllvm_rt_regexp_character(rx_state *state, const uint8_t *ranges,
-                                    uint64_t count, uint64_t mode) {
+static __attribute__((noinline)) uint64_t rx_character_class(
+    rx_state *state, const uint8_t *ranges, uint64_t count, uint64_t mode) {
   uint64_t index = state->regs[0];
   uint32_t cp = rx_canonicalize(rx_read(state->input, &index, mode), mode);
   uint64_t lo = 0, hi = count;
@@ -202,6 +211,21 @@ uint64_t tsllvm_rt_regexp_character(rx_state *state, const uint8_t *ranges,
     }
   }
   return 0;
+}
+
+// Single intervals in forward UTF-16 mode can use a bounded unit load.
+uint64_t tsllvm_rt_regexp_character(rx_state *state, const uint8_t *ranges,
+                                    uint64_t count, uint64_t mode) {
+  if (count != 1 || mode != 0)
+    return rx_character_class(state, ranges, count, mode);
+  uint64_t index = state->regs[0];
+  if (index >= state->input->len)
+    return 0;
+  uint32_t unit = state->input->units[index];
+  if (unit < rx_read_u32(ranges) || unit > rx_read_u32(ranges + 4))
+    return 0;
+  state->regs[0] = index + 1;
+  return 1;
 }
 
 static bool rx_line(uint32_t cp) {
