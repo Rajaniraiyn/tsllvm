@@ -196,11 +196,33 @@ static unsigned programLinkFeatures(mlir::ModuleOp module) {
 
 static bool programNeedsNativeDispatch(mlir::ModuleOp module) {
   using namespace tsllvm::dyn;
+  enum class BuiltinMode {
+    Default,
+    NamedOnly,
+    PrefixedNamedOnly,
+    Dispatcher,
+    LazyDispatcher,
+  };
+  static constexpr std::array modes{
+#define BUILTIN_MODULE(name, load, mode) BuiltinMode::mode,
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
+#define METHOD(owner, name, arity, handler, effects)
+#define ALIAS(owner, name, target)
+#define WELL_KNOWN(name)
+#include "tsllvm_intrinsics.def"
+#undef WELL_KNOWN
+#undef ALIAS
+#undef METHOD
+#undef CONSTRUCTOR
+#undef CONSOLE
+#undef BUILTIN_MODULE
+  };
+  static_assert(modes.size() == BUILTIN_MODULE_COUNT);
   bool builtin = false;
   bool drain = false;
   auto needsDispatch = [](uint64_t id) {
-    return id == BUILTIN_MODULE_util || id == BUILTIN_MODULE_events ||
-           id == BUILTIN_MODULE_fs;
+    return id < modes.size() && modes[id] == BuiltinMode::LazyDispatcher;
   };
   module.walk([&](mlir::Operation *op) {
     if (auto load = mlir::dyn_cast<BuiltinGetOp>(op))
