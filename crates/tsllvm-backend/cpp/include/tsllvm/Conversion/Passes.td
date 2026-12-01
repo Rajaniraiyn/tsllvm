@@ -29,6 +29,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
            "Lower native call argument reads directly">,
     Option<"inlineInvoke", "inline-invoke", "bool", "true",
            "Inline callable dispatch at generic invoke sites">,
+    Option<"directClosureCalls", "direct-closure-calls", "bool", "true",
+           "Use the proved native entry of an ordinary closure">,
     Option<"wideBitwise", "wide-bitwise", "bool", "true",
            "Use a single checked conversion for Number bitwise operands">,
     Option<"nativeWordReuse", "native-word-reuse", "bool", "true",

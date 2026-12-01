@@ -77,6 +77,13 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
     SmallVector<Value> operands{adaptor.getCallee()};
     StringRef name = "tsllvm_rt_call";
     if constexpr (std::is_same_v<Op, dyn::InvokeOp>) {
+      if (auto entry = rt.knownClosureCalls.lookup(op)) {
+        Value code = LLVM::AddressOfOp::create(rw, loc, rt.ptr(), entry);
+        rw.replaceOp(op,
+                     CALL_LAYOUT(tsllvm_rt_invoke_known, adaptor.getCallee(),
+                                 adaptor.getReceiver(), data, count, code));
+        return success();
+      }
       name = rt.inlineInvoke ? "tsllvm_rt_invoke_inline" : "tsllvm_rt_invoke";
       operands.push_back(adaptor.getReceiver());
     } else if constexpr (std::is_same_v<Op, dyn::ArrayInvokeOp>) {

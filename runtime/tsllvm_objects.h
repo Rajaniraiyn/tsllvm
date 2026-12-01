@@ -1495,6 +1495,11 @@ tsllvm_rt_invoke_inline(tsv callee, tsv receiver, const tsv *args,
   return invoke_checked(callee, receiver, args, count, label, length);
 }
 
+extern inline __attribute__((always_inline)) tsv tsllvm_rt_invoke_known(
+    tsv callee, tsv receiver, const tsv *args, uint64_t count, tscode entry) {
+  return enter_callable_at(callee, receiver, args, count, TSV_UNDEFINED, entry);
+}
+
 typedef struct {
   tsstr *key;
   uint32_t index;
