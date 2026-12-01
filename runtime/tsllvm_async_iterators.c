@@ -23,7 +23,7 @@ tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source, const char *message,
     return NULL;
   if (!is_function(method)) {
     if (length)
-      tsllvm_rt_throw_error("TypeError", 9, message, length);
+      throw_error_wtf8(TYPE_ERROR, message, length);
     else
       array_callback_error(method);
     return NULL;

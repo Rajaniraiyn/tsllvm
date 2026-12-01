@@ -778,8 +778,7 @@ ARRAY_VISIT(array_flat_map, "flatMap", VISIT_FLAT_MAP)
 static bool flatten_into(tsv target, uint64_t *out, tsv source, uint64_t length,
                          double depth, unsigned nesting) {
   if (nesting >= 4096) {
-    tsllvm_rt_throw_error("RangeError", 10, "Maximum call stack size exceeded",
-                          32);
+    range_error("Maximum call stack size exceeded");
     return false;
   }
   for (uint64_t i = 0; i < length; i++) {

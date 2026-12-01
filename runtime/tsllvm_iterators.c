@@ -271,7 +271,7 @@ static bool iterator_open(tsiterator_record *record, tsv source,
     } else if (delegate || (length == 1 && message[0] == ':')) {
       iterator_bad_value(source);
     } else {
-      tsllvm_rt_throw_error("TypeError", 9, message, length);
+      throw_error_wtf8(TYPE_ERROR, message, length);
     }
     return false;
   }
