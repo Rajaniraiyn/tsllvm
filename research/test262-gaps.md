@@ -1,35 +1,40 @@
 # Test262 execution gaps
 
-The [latest full run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46593476868)
-tested compiler `e130a3dd089e` at `-O2` against Test262 `4e4505c343d6`.
-All 32 JSON partitions cover the same 94,703 variant IDs. Compared with the
-preceding report, 2,446 variants gained pass status and two lost it.
-The net gain from the original run is 6,446 passes.
-[Preceding run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46496451622),
-[original run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458).
+The [latest full report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46609559843)
+tested compiler `4b1c09acaba9` at `-O2` against Test262 `4e4505c343d6`.
+All 32 JSON partitions together cover the same 94,703 variant IDs as the
+[preceding report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46593476868).
+Since that run, 364 variants gained pass status and one lost it. The net
+gain from the [original run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458)
+is 6,809 passes.
 
 | Outcome | Original | Preceding | Latest |
 | --- | ---: | ---: | ---: |
-| Pass | 67,053 | 71,055 | 73,499 |
-| Compile unsupported | 21,656 | 20,249 | 18,395 |
-| Other failure | 5,982 | 3,386 | 2,804 |
+| Pass | 67,053 | 73,499 | 73,862 |
+| Compile unsupported | 21,656 | 18,395 | 18,153 |
+| Other failure | 5,982 | 2,804 | 2,670 |
 | Crash | 1 | 1 | 1 |
-| Timeout | 11 | 12 | 4 |
+| Timeout | 11 | 4 | 17 |
 | **Total** | **94,703** | **94,703** | **94,703** |
 
-Both lost variants are `staging/sm/String/thisv-error.js`. A null receiver
-at String.prototype.localeCompare produced a RangeError where Test262
-expects TypeError. Both are baseline regressions on the Intl path. The
-previous report's two baseline timeouts in the Date offset harness passed
-in the latest run. [Date offset cache change](https://github.com/Rajaniraiyn/tsllvm/pull/387).
+The regression is `language/identifier-resolution/assign-to-global-undefined.js:strict`.
+Its assignment finishes after the right-hand side creates the missing global.
+ECMAScript evaluates the left-hand side first and PutValue throws for that
+unresolvable strict reference after the right-hand side finishes. Node
+v26.13.1 also completes the assignment when evaluated as a Script with
+`vm.runInThisContext`. The two previous
+`String.prototype.localeCompare` regressions passed. Thirteen dynamically
+importing module variants exited without publishing async completion, which
+the runner records as timeouts. [Strict assignment probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/identifier-resolution/assign-to-global-undefined.js),
+[ECMAScript PutValue](https://tc39.es/ecma262/2026/multipage/ecmascript-data-types-and-values.html#sec-putvalue),
+[localeCompare fix](https://github.com/Rajaniraiyn/tsllvm/pull/518).
 
-Each failed variant contributes once, at the first blocker the runner
-reports. Compile rows use diagnostic messages. Shared harness code can
-produce those diagnostics before the code under test is reached. Runtime
-observations use assertion messages and thrown values, with pinned fixture
-source where it identifies the operation. The report truncates runtime
-details at 500 characters, so some signatures establish only the observed
-failure.
+Each failed variant contributes once at its first reported blocker.
+Compile rows use diagnostic messages. Shared harness code can produce those
+messages before execution reaches the operation under test. Runtime rows
+use the first assertion or thrown value and refer to pinned fixture source
+where it identifies the operation. The runner truncates runtime details to
+500 characters. The remaining ambiguous observations retain that uncertainty.
 
 ## Shared causes worth tracking
 
@@ -46,39 +51,31 @@ failure.
   dynamically assembled Function bodies and appends undefined to its lists.
   Those variants are counted under the dynamic Function policy exclusion.
   [Resizable buffer harness](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/harness/resizableArrayBufferUtils.js).
-- All 200 undeclared-assignment diagnostics are from sloppy variants.
-  Octane reaches the same blocker while installing an alert hook. The
-  proposed fix uses the shared realm assignment path. The 12 unmodeled
-  `arguments` assignments have their own diagnostic.
-  [Octane issue](https://github.com/Rajaniraiyn/tsllvm/issues/160),
-  [realm writes](https://github.com/Rajaniraiyn/tsllvm/pull/467),
-  [unbound arguments](https://github.com/Rajaniraiyn/tsllvm/pull/494).
+- Of the 200 variants previously blocked by undeclared assignment, 196
+  passed and four reached a `with` diagnostic. All 42 variants previously
+  stopped at the unhandled-rejection checkpoint passed, as did all ten
+  Boolean-receiver Array mutators blocked on writing length.
+  [Realm writes](https://github.com/Rajaniraiyn/tsllvm/pull/467),
+  [Test262 host policy](https://github.com/Rajaniraiyn/tsllvm/pull/492),
+  [Array mutator boxing](https://github.com/Rajaniraiyn/tsllvm/pull/471).
 - The missing Atomics global accounts for 782 variants. Namespace
   observability through aliases and reflection and dispatcher-backed waits
   are tracked together. [Atomics follow-up](https://github.com/Rajaniraiyn/tsllvm/issues/515).
-- Plain block-function diagnostics fell from 486 to four after the Annex B
-  lowering landed. The remaining examples include labeled function
-  declarations. The post-snapshot Error.isError implementation addresses
-  20 call or reflection failures in the latest report.
-  [Annex B lowering](https://github.com/Rajaniraiyn/tsllvm/pull/309),
-  [Error.isError](https://github.com/Rajaniraiyn/tsllvm/pull/394).
-- Ten Boolean-receiver variants reach a length write on the primitive.
-  The proposed Array mutator change uses the ToObject result for its
-  property operations.
-  [Pinned unshift probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/Array/prototype/unshift/call-with-boolean.js),
-  [mutator fix](https://github.com/Rajaniraiyn/tsllvm/pull/471).
-- Some Promise combinator fixtures discard the rejecting result and assert
-  iterator behavior synchronously. The report records an unhandled
-  rejection at the host checkpoint. It cannot show whether each assertion
-  completed before the host exited.
-  [Pinned Promise.all probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/Promise/all/iter-step-err-no-close.js),
-  [Test262 host policy](https://github.com/Rajaniraiyn/tsllvm/pull/492).
-- Ten module variants report `assert is not defined`. The runner inserts
-  the assertion harness only in the staged entry. One affected fixture
-  re-exports from the original entry filename. Check whether the cycle
-  resolves back to the staged entry or includes the original source.
-  [Main probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/instn-iee-bndng-cls.js),
-  [imported fixture](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/instn-iee-bndng-cls_FIXTURE.js).
+- The function restriction failures distinguish missing throwing properties
+  on Function.prototype from configurability and extensibility on the
+  thrower exposed by strict arguments objects.
+  [Strict caller probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/Function/15.3.5-1gs.js),
+  [ThrowTypeError integrity probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/ThrowTypeError/frozen.js).
+- Ten cyclic module variants report that `assert` is unbound. The runner
+  adds the harness to the staged entry and symlinks dependency fixtures to the
+  suite checkout. The canonical fixture path can resolve its back edge to
+  the original unstaged entry. [Entry probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/instn-iee-bndng-cls.js),
+  [Fixture back edge](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/module-code/instn-iee-bndng-cls_FIXTURE.js).
+- The two runtime timeouts write 32 Array elements at exponentially growing
+  indices. Verify the dense-to-sparse transition against this access pattern
+  on a snapshot with the newer presence-bitmap implementation.
+  [Array index probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/built-ins/Array/S15.4_A1.1_T10.js),
+  [Presence-bitmap change](https://github.com/Rajaniraiyn/tsllvm/pull/525).
 - The pinned Node oracle coerces the computed key twice in the compound
   assignment probes. Test262 expects one coercion. The oracle also closes
   the iterator on abrupt `next`, `done` or `value` in Array.fromAsync and
@@ -94,17 +91,13 @@ failure.
 | --- | ---: |
 | the global `Temporal` | 13,442 |
 | the global `Atomics` | 782 |
-| with | 341 |
-| assignment to an undeclared variable | 200 |
+| with | 345 |
 | RegExp constructor pattern syntax error (Invalid regular expression: Unknown modifiers) | 120 |
 | RegExp constructor pattern syntax error (Invalid regular expression: Character class atom range out of order) | 86 |
 | import attributes or phased imports | 35 |
 | eval syntax diagnostic: Unterminated regular expression | 34 |
 | ambient or decorated classes | 26 |
 | the global `Temporal` referenced by shared property-observer harness | 24 |
-| RegExp constructor pattern syntax error (Invalid regular expression: Invalid modifiers) | 20 |
-| assignment to an unmodeled `arguments` binding | 12 |
-| RegExp constructor pattern syntax error (Invalid regular expression: Duplicated modifier) | 12 |
 | tagged templates in dynamically compiled source | 10 |
 | class auto-accessors | 8 |
 | class method decorators | 8 |
@@ -118,9 +111,10 @@ failure.
 | --- | ---: |
 | eval source containing lone surrogates | 6 |
 | import.meta escaping as a value | 6 |
+| RegExp constructor pattern syntax error (Invalid regular expression: Invalid class atom) | 6 |
 | function declarations inside blocks | 4 |
 | RegExp constructor pattern syntax error (Invalid regular expression: Could not parse the entire pattern) | 4 |
-| RegExp constructor pattern syntax error (Invalid regular expression: Invalid class atom) | 4 |
+| assignment to a dynamically resolved global in compiled dynamic source | 2 |
 | eval syntax diagnostic: 'using' declarations are not allowed at the top level of a script | 2 |
 | eval syntax diagnostic: `for await` loops are only allowed within async functions and at the top levels of modules | 2 |
 | eval syntax diagnostic: A 'get' accessor must not have any formal parameters. | 2 |
@@ -142,9 +136,6 @@ failure.
 | Function constructor syntax diagnostic: Private identifier '#f' is not allowed outside class bodies | 2 |
 | RegExp buffer assertions | 2 |
 | RegExp constructor pattern syntax error (Invalid regular expression: Character class range with invalid atom) | 2 |
-| RegExp constructor pattern syntax error (Invalid regular expression: Empty modifiers) | 2 |
-| RegExp constructor pattern syntax error (Invalid regular expression: Invalid extended atom escape) | 2 |
-| RegExp constructor pattern syntax error (Invalid regular expression: Invalid indexed reference) | 2 |
 | RegExp constructor pattern syntax error (Invalid regular expression: Invalid surrogate pair) | 2 |
 | eval syntax diagnostic: Invalid function declaration | 1 |
 | eval syntax diagnostic: Invalid optional chain from new expression. | 1 |
@@ -158,28 +149,30 @@ failure.
 | First reported blocker | Variants |
 | --- | ---: |
 | Missing Array.fromAsync at call or reflection | 162 |
+| Direct eval accepts arguments declarations during parameter initialization | 89 |
 | Missing Object.fromEntries at call or reflection | 52 |
 | Test262 host lacks callable IsHTMLDDA | 50 |
-| Unhandled Promise rejection at host checkpoint | 42 |
+| Missing Annex B RegExp static accessor or receiver rejection | 48 |
+| Primitive String-method operand invokes inherited RegExp symbol getter | 46 |
 | Computed compound assignment converts key twice (matches Node) | 30 |
-| Missing Error.isError at call or reflection | 20 |
+| Function caller and arguments properties fail to throw | 27 |
 | Harness cannot request garbage collection | 18 |
 | Missing Date.prototype.toTemporalInstant at call or reflection | 12 |
-| Array mutator writes length on an unboxed Boolean receiver | 10 |
-| Module probe fails to resolve harness `assert` | 10 |
-| Uncaught SuppressedError from disposal | 10 |
+| Imported module fixture cannot see assertion harness | 10 |
+| ThrowTypeError remains extensible or has configurable metadata | 8 |
+| Strict global assignment re-resolves an unbound target after its RHS (matches Node) | 1 |
 
 ## Runtime failures grouped by observed symptom
 
 | First reported blocker | Variants |
 | --- | ---: |
-| Other assertion or thrown Test262Error | 304 |
-| Assertion observed no exception | 222 |
-| Property access or conversion used a nullish value | 111 |
-| Other uncaught value or runtime mismatch | 34 |
-| Runtime call or construction reached a non-callable value | 26 |
-| Runtime reference reached an unbound identifier | 18 |
+| Other assertion or thrown Test262Error | 165 |
+| Assertion observed no exception | 84 |
+| Other uncaught value or runtime mismatch | 22 |
+| Runtime call or construction reached a non-callable value | 20 |
+| Property access or conversion used a nullish value | 17 |
 | Assertion observed a different exception type | 7 |
+| Runtime reference reached an unbound identifier | 5 |
 
 ## Other compile failures, crashes and timeouts
 
@@ -209,14 +202,13 @@ The fixtures count toward Test262 totals.
 
 | First reported blocker | Variants |
 | --- | ---: |
-| Intl | 1,935 |
+| Intl | 1,949 |
 | Async modules and dynamic import | 1,161 |
-| Policy-limited Function and eval | 660 |
+| Policy-limited Function and eval | 732 |
 | Realms and ShadowRealm | 124 |
+| Error.stack | 100 |
 | RegExp runtime recompilation | 62 |
-| Error.stack | 42 |
 | CommonJS | 5 |
 
-The tables account for 16,412 in-scope or unassigned failures, 803 variants
-covering features absent in the oracle, and 3,989 identifiable ownership
-exclusions.
+The tables account for 15,905 in-scope or unassigned failures, 803 variants
+covering features absent in the oracle, and 4,133 ownership exclusions.
