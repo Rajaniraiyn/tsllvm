@@ -27,6 +27,10 @@ Every item keeps the [principles](../../docs/principles.md):
    - The allocator and panic handler route into the runtime, so Rust std never links opaquely.
    - LLVM then inlines across JS, C and Rust, internalizes, prunes, and later applies PGO to the whole program. Assembly kernels (BoringSSL perlasm) are allowed as leaf objects.
    - The opaque `libtsllvm_regexp.a` is the first violation to fix.
+   - **Vendoring:**
+     - External sources are git submodules under `third_party/<name>`, pinned to a tag or commit.
+     - Local changes are `.patch` files under `third_party/patches/<name>/`, applied in the build directory so checkouts stay pristine. Prefer the library's own configuration macros or a wrapper translation unit over patching.
+     - `third_party/README.md` lists every dependency with its pin and license.
 2. **Use a mature implementation** where keeping our own buys little, and prefer the one Node uses wherever its bytes or errors are observable: Temporal through temporal_rs, URL through Ada, HTTP through llhttp.
    - **Own** a component where tsllvm's semantics, layouts or pruning give an edge: the GC, objects and shapes, ICs, strings, the RegExp engine, JSON, the dispatcher.
 3. **Native per platform, not the lowest common denominator.** Follow [platform.md](platform.md): compile-time capability profiles and a native provider for each OS.
