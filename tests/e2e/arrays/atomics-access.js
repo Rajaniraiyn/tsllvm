@@ -46,10 +46,17 @@ try {
   console.log(error.name, error.message);
 }
 console.log(Atomics.pause(-10), Atomics.pause(0));
-try {
-  load(new Float16Array(1), 0);
-} catch (error) {
-  console.log(error.name, error.message);
+for (const invalid of [
+  new Float16Array(1),
+  new DataView(new ArrayBuffer(1)),
+  [],
+  Object.create(null),
+]) {
+  try {
+    load(invalid, 0);
+  } catch (error) {
+    console.log(error.name, error.message);
+  }
 }
 const detachable = new ArrayBuffer(4);
 try {

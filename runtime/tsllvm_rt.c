@@ -974,9 +974,6 @@ static tsv typed_array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
 
 #include "tsllvm_array_methods.h"
 #include "tsllvm_binary.c"
-#ifndef TSLLVM_CONSOLE_COMPILER
-#include "tsllvm_atomics.c"
-#endif
 #include "tsllvm_element_hints.c"
 #include "tsllvm_regexp.c"
 
@@ -1239,6 +1236,9 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_intl_diagnostics.c"
+
+#include "tsllvm_atomics.c"
+
 #include "tsllvm_intl_options.c"
 #include "tsllvm_intl_result.inc"
 

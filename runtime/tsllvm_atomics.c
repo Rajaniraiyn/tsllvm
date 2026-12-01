@@ -1,5 +1,5 @@
-// Included with typed-array storage. Coercion can detach or resize the
-// buffer, so obtain a byte address only after revalidating the view.
+// Coercion can detach or resize the buffer, so obtain a byte address only
+// after revalidating the view.
 #include <time.h>
 #ifdef __linux__
 #include <linux/futex.h>
@@ -27,7 +27,9 @@ static tsv atomic_invalid_view(tsv value, tsview *view, const char *message) {
   if (view)
     return PROPERTY_ERROR(ascii("[object "), ascii(typed_array_name(view)),
                           ascii("]"), ascii(message));
-  return PROPERTY_ERROR(diagnostic_value(value), ascii(message));
+  tsstr *description = intl_value_description(value);
+  return description ? PROPERTY_ERROR(description, ascii(message))
+                     : TSV_EXCEPTION;
 }
 
 static tsview *atomic_validate_view(tsv target, const char *method,
