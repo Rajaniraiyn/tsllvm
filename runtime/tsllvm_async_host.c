@@ -266,52 +266,66 @@ PROMISE_NATIVE(process_next_tick) {
   return TSV_UNDEFINED;
 }
 
-typedef struct tsrejection {
-  struct tsrejection *next;
-  tspromise *promise;
-  uint64_t id;
-  bool cancelled;
-} tsrejection;
-
 typedef struct {
   tsrejection *first, *last;
 } tsrejections;
 
-static tsrejections unhandled_rejections, handled_rejections;
+struct tsrejection {
+  tsrejection *prev, *next;
+  tsrejections *queue;
+  tspromise *promise;
+  uint64_t id;
+};
+
+// Swap queues at admission so reentrant listeners can only cancel reports
+// in the new pending queue. The collector traces both queues.
+static tsrejections unhandled_queues[2], handled_rejections;
+static tsrejections *unhandled_rejections = &unhandled_queues[0];
+static tsrejections *reporting_rejections = &unhandled_queues[1];
+// Cancellation must leave the checkpoint pending even when the queue empties.
+static bool rejection_checkpoint_pending;
 static uint64_t rejection_id;
 
-static void append_rejection(tsrejections *list, tspromise *promise,
-                             uint64_t id) {
+static tsrejection *append_rejection(tsrejections *list, tspromise *promise,
+                                     uint64_t id) {
   tsrejection *entry = xrealloc(NULL, sizeof *entry);
-  *entry = (tsrejection){.promise = promise, .id = id};
+  *entry = (tsrejection){
+      .prev = list->last, .queue = list, .promise = promise, .id = id};
   if (list->last)
     list->last->next = entry;
   else
     list->first = entry;
   list->last = entry;
+  return entry;
 }
 
-static tsrejection *shift_rejection(tsrejections *list) {
-  tsrejection *entry = list->first;
-  list->first = entry->next;
-  if (!list->first)
-    list->last = NULL;
-  return entry;
+static void remove_rejection(tsrejection *entry) {
+  tsrejections *list = entry->queue;
+  if (entry->prev)
+    entry->prev->next = entry->next;
+  else
+    list->first = entry->next;
+  if (entry->next)
+    entry->next->prev = entry->prev;
+  else
+    list->last = entry->prev;
+  free(entry);
 }
 
 static void note_rejection(tspromise *promise, bool handled) {
   if (!handled) {
-    promise->rejection_id = ++rejection_id;
-    append_rejection(&unhandled_rejections, promise, rejection_id);
+    promise->host_rejection.pending_rejection =
+        append_rejection(unhandled_rejections, promise, ++rejection_id);
+    rejection_checkpoint_pending = true;
   } else if (promise->reported) {
-    append_rejection(&handled_rejections, promise, promise->rejection_id);
+    append_rejection(&handled_rejections, promise,
+                     promise->host_rejection.rejection_id);
   } else {
-    for (tsrejection *entry = unhandled_rejections.first; entry;
-         entry = entry->next)
-      if (entry->promise == promise) {
-        entry->cancelled = true;
-        break;
-      }
+    tsrejection *entry = promise->host_rejection.pending_rejection;
+    if (entry && entry->queue == unhandled_rejections) {
+      promise->host_rejection.pending_rejection = NULL;
+      remove_rejection(entry);
+    }
   }
 }
 
@@ -339,7 +353,7 @@ static tsv rejection_error(tsv reason) {
 static bool process_rejections(void) {
   bool delivered = false;
   while (handled_rejections.first) {
-    tsrejection *entry = shift_rejection(&handled_rejections);
+    tsrejection *entry = handled_rejections.first;
     tsv promise = boxed_object(entry->promise);
     tsv result = host_emit("rejectionHandled", &promise, 1);
     if (result == TSV_EXCEPTION)
@@ -353,30 +367,31 @@ static bool process_rejections(void) {
       enqueue_warning("PromiseRejectionHandledWarning",
                       str_from_ascii(message, strlen(message)));
     }
-    free(entry);
+    remove_rejection(entry);
     delivered = true;
   }
-  tsrejections batch = unhandled_rejections;
-  unhandled_rejections = (tsrejections){0};
-  while (batch.first) {
-    tsrejection *entry = shift_rejection(&batch);
+  tsrejections *batch = unhandled_rejections;
+  unhandled_rejections = reporting_rejections;
+  reporting_rejections = batch;
+  rejection_checkpoint_pending = false;
+  while (batch->first) {
+    tsrejection *entry = batch->first;
     tspromise *promise = entry->promise;
-    if (!entry->cancelled) {
-      promise->reported = true;
-      tsv args[] = {promise->value, boxed_object(promise)};
-      tsv result = host_emit("unhandledRejection", args, 2);
-      if (result == TSV_EXCEPTION)
-        host_uncaught(UNCAUGHT_CALLBACK);
-      else if (result == TSV_FALSE && !host_ignore_unhandled_rejections) {
-        bool synthetic = !is_error(args[0]);
-        dispatch_uncaught(
-            (tspending_exception){
-                synthetic ? rejection_error(args[0]) : args[0], NULL},
-            synthetic ? UNCAUGHT_SYNTHETIC_REJECTION : UNCAUGHT_REJECTION);
-      }
-      delivered = true;
+    promise->host_rejection.rejection_id = entry->id;
+    promise->reported = true;
+    tsv args[] = {promise->value, boxed_object(promise)};
+    tsv result = host_emit("unhandledRejection", args, 2);
+    if (result == TSV_EXCEPTION)
+      host_uncaught(UNCAUGHT_CALLBACK);
+    else if (result == TSV_FALSE && !host_ignore_unhandled_rejections) {
+      bool synthetic = !is_error(args[0]);
+      dispatch_uncaught(
+          (tspending_exception){synthetic ? rejection_error(args[0]) : args[0],
+                                NULL},
+          synthetic ? UNCAUGHT_SYNTHETIC_REJECTION : UNCAUGHT_REJECTION);
     }
-    free(entry);
+    remove_rejection(entry);
+    delivered = true;
   }
   return delivered;
 }
@@ -388,7 +403,7 @@ static void microtask_checkpoint(void) {
 
 static void checkpoint(bool batch) {
   if (!next_ticks.first &&
-      (!batch || (!unhandled_rejections.first && !handled_rejections.first)))
+      (!batch || (!rejection_checkpoint_pending && !handled_rejections.first)))
     microtask_checkpoint();
   do {
     drain_jobs(&next_ticks);
