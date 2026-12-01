@@ -16,6 +16,8 @@ const first = atSite(1);
 const again = atSite(2);
 const separate = receiver.tag`prefix\n${2}\u{badZ}`;
 console.log(first === again, first === separate, first.raw === again.raw);
+receiver.tag(null, (events.push("argument"), 4));
+receiver.tag(...[null, (events.push("spread"), 5)]);
 console.log(events.join(","));
 console.log(JSON.stringify(first), JSON.stringify(first.raw), Object.isFrozen(first), Object.isFrozen(first.raw));
 const descriptor = Object.getOwnPropertyDescriptor(first, "raw");

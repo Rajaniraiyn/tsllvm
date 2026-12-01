@@ -2088,7 +2088,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(result);
         }
         if iterators::has_spread(&c.arguments) {
-            return self.call_spread(c);
+            let (value, receiver, _) =
+                self.evaluate_call_target(callee, calls::CallTargetUse::Property(callee.span()))?;
+            return self.call_spread_target(c, callee, &value, &receiver);
         }
         if let Some(result) = self.call_registered(c)? {
             return Ok(result);
@@ -2098,21 +2100,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(result);
         }
 
-        let (value, receiver, intrinsic) = if let Some(member) = callee.as_member_expression() {
-            if let Some(value) = self.linked_member(member)? {
-                let receiver = self.linked_receiver(member)?;
-                (value, receiver, None)
-            } else {
-                let reference = self.member_reference(member)?;
-                let (value, intrinsic) = self.get_call_reference(&reference, member.span());
-                (value, reference.receiver, intrinsic)
-            }
-        } else if let Expression::ChainExpression(chain) = callee {
-            let (value, receiver) = self.chain_call_target(chain)?;
-            (value, receiver, None)
-        } else {
-            (self.expr(callee)?, self.undefined(), None)
-        };
+        let (value, receiver, intrinsic) =
+            self.evaluate_call_target(callee, calls::CallTargetUse::Call)?;
         self.call_evaluated(c, callee, &value, &receiver, intrinsic)
     }
 

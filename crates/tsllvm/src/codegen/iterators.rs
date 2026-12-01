@@ -30,26 +30,6 @@ impl FnGen<'_, '_, '_> {
         Ok(list)
     }
 
-    pub(super) fn call_spread(&mut self, call: &CallExpression<'_>) -> Result<String> {
-        let callee = unwrap(&call.callee);
-        let (function, receiver) = if let Some(member) = callee.as_member_expression() {
-            if let Some(function) = self.linked_member(member)? {
-                (function, self.linked_receiver(member)?)
-            } else {
-                let reference = self.member_reference(member)?;
-                (
-                    self.get_reference(&reference, member.span()),
-                    reference.receiver,
-                )
-            }
-        } else if let Expression::ChainExpression(chain) = callee {
-            self.chain_call_target(chain)?
-        } else {
-            (self.expr(callee)?, self.undefined())
-        };
-        self.call_spread_target(call, callee, &function, &receiver)
-    }
-
     pub(super) fn call_spread_target(
         &mut self,
         call: &CallExpression<'_>,
