@@ -401,8 +401,9 @@ ICU locale. Resolved options read the concrete ICU calendar, zone and
 pattern and return a fresh options object.
 Ordinary Date locale prototype methods use the same registered provider as
 the immediate methods. The link view retains the Date locale adapter when
-Date and locale method lookup are both reachable. Saved methods retain
-their native entry and ordinary lookup observes replacement. The runtime
+Date and locale method lookup are both reachable. The analysis follows
+property-key conversion back to a known string or numeric operand. Saved
+methods retain their native entry and ordinary lookup observes replacement. The runtime
 snapshots the Date's internal time before locale or option getters run.
 Standalone Date formatting and arithmetic can link without ICU.
 Collator converts its two arguments to strings in order and compares

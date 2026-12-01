@@ -15,8 +15,11 @@ jobs:
   compiler:
     uses: ./.github/workflows/build-compiler.yml
 
+  intl-provider:
+    uses: ./.github/workflows/build-intl-provider.yml
+
   execute:
-    needs: compiler
+    needs: [compiler, intl-provider]
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -29,10 +32,11 @@ jobs:
       partition: ${{ matrix.shard }}/32
       report: full-${{ matrix.shard }}
       full: true
+      intl-provider: true
 
   corpus:
     if: github.ref == 'refs/heads/main'
-    needs: compiler
+    needs: [compiler, intl-provider]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -40,6 +44,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/use-compiler
+      - name: Install the pinned Intl provider
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: intl-provider
+          path: target/ci
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: node
