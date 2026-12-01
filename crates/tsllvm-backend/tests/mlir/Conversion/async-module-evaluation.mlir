@@ -6,6 +6,11 @@
 // DYN: dyn.async.start
 // DYN: dyn.async_iterator.open
 // DYN: dyn.await
+// DYN-LABEL: func.func @mod0.prepare()
+// DYN: dyn.builtin.link
+// DYN-LABEL: func.func @mod1.prepare()
+// DYN-NOT: dyn.builtin.link
+// DYN: return
 // DYN-LABEL: func.func @tsjs_main
 // DYN: dyn.module.define 0, @mod0.eval, @mod0.prepare, true, false, 2
 // DYN: dyn.module.edge 0, 0, 1
