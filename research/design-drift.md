@@ -1,6 +1,6 @@
 # Design drift audit
 
-Current review covers main through `e130a3dd`. The earlier audit below
+Current review covers main through `c1f6349c`. The earlier audit below
 records the decisions and review comments from the first integration.
 See the [synthesis](00-synthesis.md#implementation-on-main) for the current
 contracts and the [measurement record](measurements.md) for CI evidence.
@@ -13,6 +13,27 @@ contracts and the [measurement record](measurements.md) for CI evidence.
 | Heap and weak edges | Linux executables on the supported ABIs collect at host boundaries and at eligible loops in the generated entry. WeakMap runs an ephemeron fixed point. Kept objects survive through checkpoints and registry cleanup enters the foreground dispatcher. The CommonJS cache and loader records publish roots. [#159](https://github.com/Rajaniraiyn/tsllvm/pull/159), [#163](https://github.com/Rajaniraiyn/tsllvm/pull/163), [#201](https://github.com/Rajaniraiyn/tsllvm/pull/201), [#203](https://github.com/Rajaniraiyn/tsllvm/pull/203), [#382](https://github.com/Rajaniraiyn/tsllvm/pull/382) | General active-frame safepoints and FFI ownership. An opaque FFI allocation disables collection. |
 | Execution and diagnostics | Top-level await uses module evaluation state and native suspension. Lexical and loop async disposal reuse the finalizer and Promise reaction paths. Source locations survive lowering and can produce native DWARF. [#222](https://github.com/Rajaniraiyn/tsllvm/pull/222), [#389](https://github.com/Rajaniraiyn/tsllvm/pull/389), [#391](https://github.com/Rajaniraiyn/tsllvm/pull/391), [#100](https://github.com/Rajaniraiyn/tsllvm/pull/100), [#105](https://github.com/Rajaniraiyn/tsllvm/pull/105) | General completion providers, workers, broader private-frame proofs, and logical JS stack work. |
 | Link view and built-ins | Closed CommonJS requests share the compiled graph and observable cache. ESM re-exports and namespaces preserve the relevant live binding or CommonJS snapshot semantics. Typed-array constructors use the intrinsic manifest. Locale method values use ordinary lookup and native provider entries. [#267](https://github.com/Rajaniraiyn/tsllvm/pull/267), [#313](https://github.com/Rajaniraiyn/tsllvm/pull/313), [#344](https://github.com/Rajaniraiyn/tsllvm/pull/344), [#188](https://github.com/Rajaniraiyn/tsllvm/pull/188), [#452](https://github.com/Rajaniraiyn/tsllvm/pull/452), [#453](https://github.com/Rajaniraiyn/tsllvm/pull/453) | Cached package summaries, unbounded native dynamic source, and provider reachability through unknown keys. |
+
+`Error.isError` uses the Error static-method registry and the existing
+heap brand predicate. Changing an Error's prototype keeps its brand.
+A proxy wrapper has its own brand. Ordinary lookup still exposes
+replacement and lets a saved native method retain its identity.
+[#394](https://github.com/Rajaniraiyn/tsllvm/pull/394)
+
+The TypeScript corpus runner now checks hints off, AST-only hints, and
+checker-assisted hints against the same Node result for the selected
+workloads. The report records each mode's verdict, timing and size.
+This applies the value-facts design's hint-independence check to corpus
+programs alongside the differential fixture matrix.
+[#306](https://github.com/Rajaniraiyn/tsllvm/pull/306)
+
+The native Intl formatters share a length-delimited UTF-16 result
+helper which validates the result, copies into the JS string and
+releases the provider buffer. RelativeTimeFormat keeps its service's
+error conversion. The CI main-health guard extends the existing path
+planner, with an explicit override for repair PRs.
+[#321](https://github.com/Rajaniraiyn/tsllvm/pull/321),
+[#464](https://github.com/Rajaniraiyn/tsllvm/pull/464)
 
 The non-moving collector uses exact root publication at the entry-loop and
 host boundaries where sweep runs, together with typed edges from suspended
@@ -35,11 +56,12 @@ property targets include its intrinsic.
 [#186](https://github.com/Rajaniraiyn/tsllvm/issues/186),
 [#476](https://github.com/Rajaniraiyn/tsllvm/issues/476)
 
-Among the open non-draft PRs, #297 carries an independent location emitter
-and debug-info path for work now on main. The review recommends reusing the
-located `dyn` pipeline and DWARF implementation from #100 and #105 and
-keeping the independent CLI and C library work. #122's logical stack
-records serve JavaScript diagnostics and have a separate lifetime.
+The review of #297 found a second source-location emitter and DWARF
+path after #100 and #105 landed. The revised PR drops those changes
+and focuses on completions and C library linking. #122 then landed the
+first logical stack-record lowering. It adds opaque source PCs, compact
+read-only records and a frame formatter. Front-end call scopes and
+Error stack integration still need to connect to that ABI.
 [#297 review](https://github.com/Rajaniraiyn/tsllvm/pull/297#issuecomment-7303335286),
 [#122](https://github.com/Rajaniraiyn/tsllvm/pull/122)
 
