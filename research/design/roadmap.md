@@ -27,6 +27,10 @@ Every item keeps the [principles](../../docs/principles.md):
    - The allocator and panic handler route into the runtime, so Rust std never links opaquely.
    - LLVM then inlines across JS, C and Rust, internalizes, prunes, and later applies PGO to the whole program. Assembly kernels (BoringSSL perlasm) are allowed as leaf objects.
    - The opaque `libtsllvm_regexp.a` is the first violation to fix.
+   - **Vendoring:**
+     - External sources are git submodules under `third_party/<name>`, pinned to a tag or commit.
+     - Local changes are `.patch` files under `third_party/patches/<name>/`, applied in the build directory so checkouts stay pristine. Prefer the library's own configuration macros or a wrapper translation unit over patching.
+     - `third_party/README.md` lists every dependency with its pin and license.
 2. **Use a mature implementation** where keeping our own buys little, and prefer the one Node uses wherever its bytes or errors are observable: Temporal through temporal_rs, URL through Ada, HTTP through llhttp.
    - **Own** a component where tsllvm's semantics, layouts or pruning give an edge: the GC, objects and shapes, ICs, strings, the RegExp engine, JSON, the dispatcher.
 3. **Native per platform, not the lowest common denominator.** Follow [platform.md](platform.md): compile-time capability profiles and a native provider for each OS.
@@ -48,7 +52,31 @@ Evidence: [survey §10](../05-survey.md#10-what-llvm-and-mlir-already-do).
 | 0.4 | Attributed opaque allocation calls (`allockind`, `allocsize`, `alloc-family`) plus a port of Julia's AllocOpt; inline the bump allocator late | |
 | 0.5 | LLVM facts from DynToLLVM: TBAA for JS slots and shapes, `!invariant.group` on shape loads, `!range` on tags, `noundef`, and `cold`/`!prof` on guard and IC-miss edges, validated with Alive2 | |
 | 0.6 | LTO pre-link and post-link pipelines, ThinLTO in place of `RuntimeImport.cpp`, a shipped runtime PGO profile | |
+| 0.8 | Exact-semantics intrinsic lowerings ([survey §15](../05-survey.md#15-js-operations-mapped-onto-llvm-intrinsics-with-exact-semantics)): Math.max/min/round/sign/fround/imul/clz32, ToInt32 fast path, clamped stores, DataView bswap, typed-array fill/indexOf, String indexOf first-unit scan, `smul.with.overflow`; each with a Node difftest corner-case list | |
+| 0.9 | Baseline CPU decision (x86-64-v2 or inline SSE2 rounding) so floor/ceil/trunc inline; Rust-style function attributes; cold `!prof` on exception checks; MergeFunctions + machine outliner at `-Oz`; stripped or compressed DWARF by default | |
 | 0.7 | MLIR `CallOpInterface`, `DialectInlinerInterface` and `Destructurable*` on `dyn`, then add inline, sccp and symbol-dce | |
+
+## Giving LLVM every fact we have
+
+Evidence: [survey §19](../05-survey.md#19-giving-llvm-every-fact-we-have). Every fact must be provable or guard-dominated, and checked by the trap mode.
+
+| # | Work | Status |
+|---|---|---|
+| F.1 | `-C llvm-facts=check`: lower every emitted fact to a trap-on-violation check; CI difftest crossed with hint modes and encodings | |
+| F.2 | `branch_weights` (1:2000) and `cold` on exception, safepoint and IC-miss edges | |
+| F.3 | Runtime C attributes: `cold noinline preserve_most` thunks for IC misses, the allocation slow path and heap poll; `returns_nonnull`/`assume_aligned` on the allocator; `pure`/`const` on proven helpers | |
+| F.4 | HotColdSplitting through PassBuilder | |
+| F.5 | `noundef` everywhere; `range` on i32/i1/tags; `nonnull`/`dereferenceable`/`align` on decoded pointers | |
+| F.6 | A `tsllvm.llvm` translation interface for load metadata, `!callees`, `!unpredictable`, `allockind` and value-profile `!prof` | |
+| F.7 | TBAA storage families for slots, shape words, elements, cells, frames and headers | |
+| F.8 | `memory(...)`/`nounwind`/`willreturn` from effect summaries and manifest purity | |
+| F.9 | LLVM `switch` lowering for int32 switches, generator state and atom dispatch, so DFA jump threading applies | |
+| F.10 | `!invariant.load` on permanently read-only data | |
+| F.11 | The LTO pipeline for the linked unit; MergeFunctions through PTO; IPRA | |
+| F.12 | IRCE with cleanup for typed and dense array bounds | |
+| F.13 | Guarded direct calls from closed-world callees, then `!callees` | |
+| F.14 | Loop metadata and `separate_storage`/scoped noalias for proven-distinct views | |
+| F.15 | Research spike: widenable guards plus `deoptimize` lowered to a `musttail` call into the compiled generic continuation | |
 
 ## Internal metaprogramming and build-time evaluation
 
@@ -67,6 +95,41 @@ Evidence: [survey §11–13](../05-survey.md#11-compile-time-evaluation-no-new-s
 ## Memory model direction
 
 [memory.md](memory.md) designs static-first memory management: compile-time placement and deterministic release points, with a cycle reclaimer linked only when a proof fails. It starts with a heap census and a reporting-only classifier, and has kill criteria that fall back to item 1.1 below.
+
+[Survey §14](../05-survey.md#14-layered-memory-management-instead-of-a-traditional-gc) layers memory management so that most objects never reach a collector:
+
+1. **L0, compile-time placement:** sinking, stack, regions, immortal heap image.
+2. **L1, ownership RC with reuse.**
+3. **L2, a cycle-only backstop.**
+4. **L3, the existing mark-sweep** as a cold emergency path.
+
+**Gate for L1:** build a heap census first. Add RC only if most bytes sit in shapes that can't form cycles. Phase 1 items 1.1, 1.4 and 1.7–1.9 are the L0 groundwork.
+
+## Easy and mid wins from other projects and languages
+
+Evidence: [survey §16–18](../05-survey.md#16-lessons-from-perry-scriptc-j8-and-bun).
+
+| # | Work | Effort | Status |
+|---|---|---|---|
+| W.1 | SIMD/Horspool string search for indexOf, includes and lastIndexOf | Easy | |
+| W.2 | `cold`/`!prof` on guard, IC-miss and exception edges; `noinline` entry calls; `minsize` for cold and startup code; rodata NaN-box constants | Easy | |
+| W.3 | Integer fast path before Ryu; Clinger fast path before the full parser; jeaiii itoa | Easy | |
+| W.4 | Swiss-table index over dense entries for Map and Set; rapidhash cached in string headers | Easy | |
+| W.5 | Prefetching mark worklist; immortal one-unit and small-integer strings | Easy | |
+| W.6 | `fs.copyFile` clone/copy_file_range/sendfile chain; fstat-sized `readFile` | Easy | |
+| W.7 | SIMD typed-array sort; driftsort for comparator-less primitive arrays | Easy | |
+| W.8 | Object guard groups; fact-list guard elimination and guard LICM | Mid | |
+| W.9 | I32/F64/Boxed representation lattice with backward int demand; int64 loops with an exact double shadow | Mid | |
+| W.10 | Whole-program may-throw; frame records dropped when `.stack` is unread | Mid | |
+| W.11 | Append-in-place string buffers; string cursor loops; destination-passing for spreads, concatenation and templates | Mid | |
+| W.12 | JSON shape caches and stringify templates; simdjson-style indexing | Mid | |
+| W.13 | Prelinked module graph; profile-ordered text and rodata; runtime-free tiny programs | Mid | |
+| W.14 | Higher-order function cloning per inline closure; by-value captures; Map get/set fusion | Mid | |
+| W.15 | Trusted-hint tiers T1–T5 with the new lie modes, under [principle 6](../../docs/principles.md#6-typescript-is-never-slower-than-its-javascript) (on ≥ stripped; lying ≈ stripped; CI-gated) ([survey §17](../05-survey.md#17-trusting-typescript-hints-more-and-automatic-parallelism)) | Mid–Hard | |
+| W.16 | Automatic parallelism P1–P3 | Mid–Hard | |
+| W.17 | Inferred regions with a strategy per region, CTRC, SCC counting for frozen graphs, sticky-mark young collection ([survey §18](../05-survey.md#18-experimental-languages-memory-and-data-structures)) | Hard | |
+| W.18 | From [survey §20](../05-survey.md#20-abandoned-proposals-we-can-do-better): identity-free flattening plus in-place construction; macrotask regions; borrowed-parameter summaries; per-function error ABI; compiler-inserted frees; per-task temporary allocator | Mid–Hard | |
+| W.19 | From survey §20: inferred SoA; composite keys and hash-consing of frozen graphs; relative-pointer heap image; TI-style definite properties and static elements kinds | Mid | |
 
 ## Phase 1: throughput and memory (the measured gaps)
 
@@ -176,6 +239,25 @@ The [big-project probe](../05-survey.md#9-large-real-projects) found that with t
   2. Wasm32 with shadow-stack roots, exnref and WASI 0.3 component exports
   3. eBPF and emitc for allocation-free, loop-bounded code
 - Embedded ORC plugins with per-isolate heaps.
+
+## Revivals of rejected decisions
+
+Evidence: [survey §21](../05-survey.md#21-revisiting-rejected-decisions-as-hybrids). Every rejection records its blocking condition and the trigger that would revive it.
+
+| # | Revival | Status |
+|---|---|---|
+| R.1 | fast_float split: Clinger inline, Eisel–Lemire demand-linked | |
+| R.2 | Atomics completed for a single isolate (#515) | |
+| R.3 | Error.stack linked only when `.stack` is reachable (#513) | |
+| R.4 | atob/btoa and TextEncoder/TextDecoder on demand-linked simdutf | |
+| R.5 | ICU4X per service and locale when proven byte-identical | |
+| R.6 | Automatic value-encoding choice | |
+| R.7 | Swiss-table index above a size threshold | |
+| R.8 | `preserve_none` through the F.6 hook | |
+| R.9 | Outliner and HotColdSplitting driven by weights, then PGO | |
+| R.10 | Widenable guards limited to preheader-entry continuations | |
+| R.11 | AArch64 MTE/TBI check mode for static frees | |
+| R.12 | Copy-and-patch stencils from runtime bitcode | |
 
 ## Not planned
 

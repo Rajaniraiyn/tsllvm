@@ -323,3 +323,310 @@ Strategies are chosen per site, per instance and per operation, in the style of 
 - **One CacheIR-style IC description** (a `.def`) generates the guard ops, the miss recorder, the LLVM lowering and later copy-and-patch stencils.
 - **Rewrite rules:** only 10 of 252 `dyn` ops have folders. Add [PDLL](https://mlir.llvm.org/docs/PDLL/) rules verified with Alive2 or SMT, and use egglog offline to discover candidates.
 - **Tests:** a matrix generated from the manifests, a Fuzzilli-style fuzzer IR, [ESMeta](https://github.com/es-meta/esmeta) as a second oracle, and nightly mutation testing.
+
+## 14. Layered memory management instead of a traditional GC
+
+Plain JS/TS with no new syntax. Most objects never reach a collector:
+
+| Layer | Mechanism | Sources |
+|---|---|---|
+| L0, compile time (no runtime code) | Allocation sinking and scalar replacement; stack allocation for objects that don't escape; proven `using` and turn regions; an immortal build-time heap image (intrinsics, shapes, atoms, literals, frozen module-init graphs) that skips RC | [LuaJIT sinking](http://wiki.luajit.org/Allocation-Sinking-Optimization), [Julia AllocOpt](https://github.com/JuliaLang/julia/blob/master/src/llvm-alloc-opt.cpp), [PEP 683](https://peps.python.org/pep-0683/) |
+| L1, ownership RC with reuse (where escape is unknown) | Non-atomic sticky counts (D3); Perceus drop-guided reuse with frame-limited borrowing; a lazy-decrement queue bounds cascades; objects of acyclic shapes are freed when their last reference dies | [Perceus](https://www.microsoft.com/en-us/research/publication/perceus-garbage-free-reference-counting-with-reuse/), [Counting Immutable Beans](https://arxiv.org/abs/1908.05647), [Lobster](https://aardappel.github.io/lobster/memory_management.html) |
+| L2, cycle-only backstop | Trial deletion only for may-be-cyclic shapes, computed per shape from every store site in the closed world, with an adaptive threshold; needs no stack scan | [Nim ORC](https://nim-lang.org/blog/2020/12/08/introducing-orc.html), Bacon–Rajan |
+| L3, emergency | The existing non-moving mark-sweep, run cold for sticky overflow and near-OOM | [gc.md](../docs/gc.md) |
+
+**Weak references:**
+- WeakRef and FinalizationRegistry use a side-table bit. A free clears the weak slots and queues cleanup on the dispatcher.
+- WeakRef KeptAlive is a counted +1 released at the host checkpoint.
+- Ephemeron cycles fall to L2.
+- Difftests accept every spec-allowed timing.
+
+**Node's out-of-memory behavior:** live bytes are counted against Node's heap limit. Reaching the limit runs L2 and then L3, and finally prints Node's fatal message.
+
+**Runtime left:** about 4–6 KB beyond the allocator, and zero for programs that never allocate.
+
+**Predicted effects (estimates):**
+
+| Workload | Now | Predicted |
+|---|---|---|
+| 1 GB probe | 1,040 MB | a few MB |
+| Splay | 307 MB | 100–150 MB |
+| DeltaBlue | 143 MB | 70–90 MB (its cycles go to L2) |
+| class-layout | 200,800 allocations | 0 allocations |
+
+**Gate:** before adding RC, a heap-census mode records per shape how much dies within a turn and how much sits in cycles. Add RC only if most bytes are in shapes that can't form cycles. Otherwise stop at L0 plus a better tracer.
+
+**Rejected:**
+- process or request resets, because state that persists across requests is observable in Node
+- Vale, Hylo and Austral-style inference, because they need language restrictions
+- hardware tags, which NaN-boxing already uses
+- deferred RC (LXR) as the core, because it loses `rc==1` reuse
+
+## 15. JS operations mapped onto LLVM intrinsics with exact semantics
+
+Checked against [LangRef](https://llvm.org/docs/LangRef.html) and ECMA-262, including NaN, −0, infinities and rounding:
+
+| JS operation | Lowering | Notes |
+|---|---|---|
+| Math.max/min | `llvm.maximum`/`minimum` | Exact (NaN propagates, −0 < +0); never `maxnum`. Today: a variadic runtime loop |
+| Math.round | `floor`, then select on `x−floor ≥ 0.5`, then `copysign` | Exact and branch-free; avoids the 0.49999999999999994 bug |
+| Math.sign, fround, f16round, clz32 (`ctlz`, zero not poison), imul (`mul i32`) | Inline | Exact. Today: runtime calls |
+| floor, ceil, trunc, roundeven | Already intrinsics | They become libm calls because the default CPU is generic x86-64 without SSE4.1 (`Backend.cpp:269`) |
+| ToInt32/ToUint32 | `fptosi.sat.i64` then truncate, when \|x\| < 2^63; AArch64 `fjcvtzs` | Exact. Never use `fptosi.sat.i32`, which saturates instead of wrapping |
+| Uint8ClampedArray store | `roundeven` + `fptoui.sat.i8` | Exact |
+| DataView get/set | Unaligned load + `bswap` select | Today: a byte loop |
+| TypedArray fill | `memset` or a typed loop | Today: a type switch per element |
+| TypedArray indexOf/includes | Per-type loops | Mind SameValueZero vs strict equality on NaN and −0 |
+| String indexOf | First-unit scan, then memcmp | Today: naive O(n·m) |
+| Checked int32 multiply | `smul.with.overflow` | Needs a −0 guard |
+| sin, cos, exp, log, cbrt | Keep fdlibm | The LLVM intrinsics use host libm and constant folding, which differ from V8 in the last bit |
+| Math.sumPrecise | Shewchuk | Neumaier is not correctly rounded |
+
+**Never use** constrained FP intrinsics, or `reassoc`/`nsz`/`nnan` flags without proof.
+
+**Ecosystem settings to adopt:**
+- Rust-style `noundef`, `range`, `nonnull` and `dereferenceable` on generated functions.
+- Cold `!prof` on exception checks.
+- At `-Oz`: MergeFunctions plus the machine outliner.
+- Strip, or zstd-compress or split DWARF (about 1.6 MB per binary).
+- `--icf=all` with lld.
+- Julia-style `llvm.loop.parallel_accesses` on typed-array loops only when the views are proven distinct.
+- `target_clones` on hot C kernels.
+
+## 16. Lessons from Perry, scriptc, j8 and Bun
+
+Shallow clones from 2026-12-01 were read, but nothing was built. The gains below are the projects' own claims or estimates. Each project departs from JS semantics in places, and those parts are excluded.
+- **Perry:** frozen built-ins, `__proto__` as a plain store, a subset eval.
+- **scriptc:** its typed tier throws on casts, has no FinalizationRegistry, and embeds Node islands.
+- **j8:** a strong WeakRef.
+- **Bun AOT:** read-only built-ins, a trusted `sideEffects:false`, and a runtime `ERR_FEATURE_REMOVED`.
+
+**Easy:**
+
+| Win | Source |
+|---|---|
+| SIMD first/last-unit scan or Horspool for `indexOf`/`includes`/`lastIndexOf` (currently O(n·m)) | Bun PR #49637 |
+| `cold` call sites and `!prof` weights, re-applied after passes | Perry `inprocess/cold_paths.rs` |
+| `noinline` entry and module-init calls from `main` | scriptc |
+| `minsize` for cold and startup code | Perry: ≤0.8% runtime cost |
+| A rodata pool for NaN-box constants | — |
+| An integer fast path before Ryu | j8 |
+| A Clinger fast path before the full decimal parser | scriptc |
+| An `FICLONE`/`copy_file_range`/`sendfile` chain for `fs.copyFile` | Bun |
+| A GC-every-Nth-allocation and fact-validation CI lane | Bun |
+
+**Mid:**
+
+| Win | Source |
+|---|---|
+| Object guard groups: one shape check answers up to 8 constant-key loads | scriptc |
+| Fact-list redundant-guard elimination and LICM of shape guards | j8 |
+| An I32 ⊑ F64 ⊑ Boxed lattice with interval proofs plus backward "int demand" | Perry `representation.md` |
+| int64 loops with an exact double shadow | scriptc |
+| A module graph prelinked at build time | Bun |
+| Whole-program may-throw, so calls skip exception checks; frame records dropped when nothing reads `.stack` | scriptc |
+| String cursor loops (`s = s.slice(k+1)`) | scriptc |
+| JSON key-sequence→shape caches and per-shape stringify templates | j8, Perry |
+| Stable radix sort for proven-pure comparators | scriptc |
+| By-value captures for bindings assigned once | scriptc |
+| Fusing Map get/has followed by set | scriptc |
+| Append-in-place string buffers | j8 |
+| Profile-ordered text and rodata | Bun: cold start 1.67 s → 0.69 s |
+| Runtime-free tiny programs | Perry |
+| simdjson-style stage 1 for large JSON | Bun |
+
+**Hard:**
+- a post-inlining cleanup chain: closure beta-reduction, store→load forwarding, scalar replacement, CSE across guards
+- a per-function calling-convention plan (WebKit AOT)
+- short strings inline in the NaN-box
+- barrier elision once a generational GC exists
+
+**Rust bindings:** keep the C++ MLIR/LLVM backend.
+- **melior:** the MLIR C API can't define a dialect with interfaces. At most, a narrow C++ op-builder FFI could replace MLIR text parsing, if `mlir_parse` time warrants it.
+- **pliron:** would add a third IR.
+- **inkwell:** the C API lacks the pipelines, ORC and LTO APIs we use, and risks linking a second copy of LLVM.
+
+## 17. Trusting TypeScript hints more, and automatic parallelism
+
+**Model:** Luau native codegen, where a wrong annotation only costs speed, plus Grace on Moth, where transient checks become nearly free once they share existing guards.
+- **Rejected:** throwing at typed boundaries, as Static Hermes typed mode, mypyc and Sorbet do.
+- **Gradual-typing data:** Typed Racket, Reticulated and Nom favor one check at entry or the preheader, reused wherever it dominates.
+
+**Trusted-hint tiers.** Every miss falls back to compiled generic code:
+- **T1:** number versions for multiple parameters and whole loops; IntLike as int32; per-site miss counters that turn off a lying hint.
+- **T2:** class and interface types predict shapes, checked by one entry guard so field access uses fixed offsets with no inline cache.
+- **T3:** devirtualization from class types, using closed-world subclass sets and prototype watchpoints.
+- **T4:** discriminated-union jump tables, and generics cloned per actual representation.
+- **T5:** side exits for objects mutated partway through a function.
+
+**Testing:** `TSLLVM_HINTS` gains `lie-shape`, `lie-int`, `lie-tag` and `lie-callee` modes plus an adversarial corpus (`as any`, `!`, structural lookalikes, alias mutation, getters, untyped callers).
+
+**Expected:** 1.2–1.5× on typed application code, 2–5× on numeric kernels.
+
+**Guarantee:** [principle 6](../docs/principles.md#6-typescript-is-never-slower-than-its-javascript). Hints never replace the JS analysis. A miss falls back to the type-erased program's code. Lying sites switch themselves off. CI checks that each build with hints on is never slower than its type-stripped build.
+
+**Automatic parallelism.** Mozilla's River Trail and PJS were removed, so: no new API, and `-C par-report` explains decisions.
+- **P1, runtime-internal (unobservable):** GC, JSON.parse indexing, large joins, base64/UTF-8, typed-array sort, crypto and zlib.
+- **P2:** proven-pure loops over typed or packed numeric arrays, with exact reductions only (never float sums).
+- **P3:** array methods with pure callbacks, and parallel stable sort for proven pure and consistent comparators.
+- **P4:** speculation, deferred.
+
+**Never parallelized:** shared or escaping objects, getters, Proxy, `Math.random`, clocks, I/O, or anything whose first failing index is observable.
+
+**Testing:** `TSLLVM_PAR=off|on|force`, with randomized chunking, ordering and thread counts, a TSan build, and a corpus of cases that must stay serial.
+
+## 18. Experimental languages: memory and data structures
+
+**Easy:**
+- edge-order marking with a prefetch window (Garner et al., ISMM'07: 20–30% less GC time)
+- Swiss-table control bytes over a dense, insertion-ordered entry array for Map and Set, replacing per-entry nodes (Verstable, MIT, C)
+- rapidhash, cached in the string header
+- jeaiii itoa
+- immortal one-unit and small-integer string caches
+- Lean `@[specialize]`-style cloning of array higher-order functions per inline closure
+- SWAR tag tables
+- shape tries with a Bloom filter of atom ids
+- SIMD sort for comparator-less typed arrays
+- driftsort only for comparator-less all-primitive arrays (TimSort stays whenever a user comparator runs)
+
+**Mid:**
+- GoFree-style compiler-inserted frees (CGO'25)
+- OCaml locality modes with "exclave" allocation in the caller's frame (ICFP'24)
+- in-place updates for unique sources (Roc Morphic, which survives only on the `alpha4-rolling` tag)
+- Koka FBIP/FP² reuse for reducer updates
+- Futhark destination-passing for spreads, concatenation and template literals
+- CTRC lazy RC (FLOPS'24) for constant-time frees
+- Verona freeze-time SCC counting for frozen graphs (`verona-rt` `freeze.h`/`immutable.h`, MIT)
+- Vale-style generational weak references
+- sticky-mark-bit young-only collection
+- TCMalloc Temeraire hugepage filling
+- snmalloc remote-free queues
+- BEAM-style shared off-heap payloads
+- first-touch heap-image ordering
+- simdjson-style structural indexing
+
+**Hard:**
+- Verona inferred regions with a strategy per region, plus a Lungfish dynamic region-escape check
+- MaPLe hierarchical heaps for parallel loops
+- Pony ORCA for Worker-shared frozen graphs
+- automatic AoS→SoA conversion for arrays of one shape
+
+**Rejected:**
+- V autofree: unproven frees caused use-after-free bugs
+- Austral, Carp, Hylo, Inko and Clean-as-types: they need annotations
+
+**Refined design.** Regions are inferred and never declared: turn or request, loop iteration, call frame, and Worker isolate. Each picks arena, RC with reuse, or region-scoped tracing.
+- A store that escapes a region escalates through a cold path.
+- Frozen and immortal data use SCC counting.
+- Workers are isolated ORCA-style, with zero-copy immutable payloads.
+- Parallel loops use MaPLe leaf heaps.
+- The tracer becomes young-only sticky-mark collection with prefetch.
+- Collector state lives in side metadata, so the header stays at 8 bytes.
+
+## 19. Giving LLVM every fact we have
+
+Checked against LLVM 23.1.3 (`opt`/`llc`), the LangRef and MLIR `.td` files at `llvmorg-23.1.6`, plus small IR tests.
+
+**What LLVM gets from us today:**
+- TBAA on private slots, `nocapture`/`readonly` on cell arguments, one branch weight, and a cold, noreturn exception report.
+- Nothing else: no weights on the exception or safepoint branches, no `switch` lowering, no `noundef`/`range`/`memory(...)` attributes.
+- The runtime's IC miss isn't cold or `noinline`.
+
+**LLVM 23 facts verified:**
+- On by default at O2: DFA jump threading, ConstraintElimination, MergeICmps, ExpandMemCmp, LoopInterchange. CHR runs at O3.
+- Off by default: IRCE, GuardWidening, LoopPredication, HotColdSplitting.
+- Allocation removal works through an opaque `allockind`/`allocsize`/`alloc-family` call.
+- `separate_storage` assume bundles forward stores.
+- IRCE versions bounds checks on plain branches.
+- HotColdSplitting outlines from `cold` alone.
+
+**Doesn't fit as-is:**
+- LoopPredication and GuardWidening need `llvm.experimental.deoptimize`, which is a research spike.
+- `!callees` alone doesn't devirtualize, so tsllvm emits the guarded direct call.
+- MLIR 23 can't express load `!nonnull`/`!range`/`!noundef`, `!callees`, `!unpredictable`, `allockind`, value-profile `!prof` or `preserve_none`. One translation hook covers these.
+
+**Safety rules:**
+- Every fact must be provable or dominated by a guard. TS hints become facts only on a guard's success edge (principle 6).
+- Never emit `mustprogress`, since `while(true){}` must hang.
+- Never put `nofree`/`nosync` on anything that can reach the GC, finalizers or worker synchronization.
+- Never mark shape words `!invariant.load`; use `!invariant.group` with launder at transitions.
+- A calling-convention mismatch is UB, so conventions are declared on the C definition.
+- A `-C llvm-facts=check` build lowers every emitted fact to a trap-on-violation check for CI.
+
+**Borrow:**
+- rustc's universal `noundef`/`range`/`nonnull`
+- Swift's runtime-function effects table and its constant-parameterizing MergeFunctions (suits near-identical closures)
+- Julia's AllocOpt timing, IRCE-with-cleanup and alias-scope hierarchy
+- Zig's branch hints
+- Azul Falcon's widenable guards, later
+
+## 20. Abandoned proposals we can do better
+
+Most withdrawals came from one of three obstacles:
+- open-world identity or separate compilation
+- an always-on runtime barrier or invalidation cost
+- user-facing API burden
+
+tsllvm's closed world, compile-time analysis and no-syntax rule remove all three.
+
+Status corrections:
+- Lua's generational GC was removed in 5.3 and rewritten for 5.4.
+- Odin's `#relative` moved to `core:relative`.
+- JEP 401 value classes are a preview in JDK 28.
+- P2786 was removed from C++26 and retargeted to C++29.
+- Go arenas are on hold, and regions (#70257) are still open.
+
+| Proposal | Why it stalled | tsllvm technique |
+|---|---|---|
+| [Valhalla value classes](https://openjdk.org/jeps/401), [Typed Objects](https://github.com/tschneidereit/proposal-typed-objects), BitC | Identity under separate compilation | Identity-free fixed-shape records flattened inline into arrays and parents when the closed world proves `===`, WeakMap, Map key and Proxy never observe identity; boxed on escape |
+| Jai SOA, Odin `#soa` | Annotations; interior pointers | Inferred SoA for homogeneous record arrays read by hot field loops, with an AoS fallback version |
+| Go request-oriented collector ([ISMM keynote](https://go.dev/blog/ismmkeynote)) | An always-on write barrier cost more than it saved | Macrotask regions: allocations not published to module slots or surviving closures die at task end; barriers only on unproven stores |
+| Midori [error model](https://joeduffyblog.com/2016/02/07/the-error-model/), [P0709](https://wg21.link/p0709) | Ecosystem-wide ABI change | A per-function error ABI chosen from whole-program throw analysis: an error-register return on hot throwing paths (parsers), tables on cold paths |
+| Swift [SE-0103](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0103-make-noescape-default.md), [OxCaml](https://oxcaml.org/) local modes | Annotations across boundaries | Inferred borrowed-parameter summaries put callbacks to forEach, map, sort and executors on the stack |
+| Go [arenas](https://github.com/golang/go/issues/51317), [regions](https://github.com/golang/go/discussions/70257), [freegc](https://go.googlesource.com/proposal/+/master/design/74299-runtime-freegc.md) | API pollution, dynamic barriers | Compiler-inserted frees of dead backing stores, builder scratch and intermediates |
+| [Records & Tuples](https://github.com/tc39/proposal-record-tuple), now [Composites](https://github.com/tc39/proposal-composites) | A new primitive with O(n) `===` | Internal tuple keys for `m.get(a+","+b)`-style composite keys that never escape; hash-consing of deep-frozen literal graphs whose identity is never observed |
+| Jai/Odin [relative pointers](https://www.gingerbill.org/article/2020/05/17/relative-pointers/) | Rare use; C ABI | Base-relative 32-bit references inside the heap image |
+| Singularity exchange heap | Needed linear types | `postMessage`/`structuredClone` of an unaliased, dead-after graph becomes a move |
+| Jai context temporary allocator | A language feature | A per-task temporary bump area for JSON, sort, RegExp and formatting scratch, reset at task end |
+| SpiderMonkey TI ([removed 2020](https://hacks.mozilla.org/2020/11/warp-improved-js-performance-in-firefox-83/)) | Runtime memory and invalidation | Its definite-properties analysis and type sets as compile-time facts |
+| V8 allocation mementos (ISMM 2015) | Memento overhead, deopt churn | Choose each allocation site's final elements kind statically, with no transitions |
+| Zig async removal | LLVM coroutine bugs | Async frame elision for calls that are awaited immediately |
+| Rust placement new, unsized locals; .NET 10 stack arrays | Unwinding and ABI | Construct in place in the destination slot; guarded `alloca` for non-escaping `new Array(n)` |
+| Value types / operator overloading | Syntax | BigInt unboxed to i64 or i128 under `asIntN`/`asUintN` or a proven range |
+| [Shared Structs](https://github.com/tc39/proposal-structs), [PEP 683](https://peps.python.org/pep-0683/), P2786 | Semantics, incref branches, definitions | Inferred fixed layouts; no RC code on image objects; evacuating sparse pages that the conservative stack scan doesn't pin |
+
+## 21. Revisiting rejected decisions as hybrids
+
+Rule: a rejected technique is recorded with the condition that blocked it, and revisited as part of a hybrid when that condition changes. A sweep of every rejected, deferred and superseded decision in the repo found 65 items.
+
+Corrections:
+- `TZ` caching was superseded by #413, not abandoned.
+- MergeFunctions saved 0 bytes in #665.
+- Copy-and-patch remains planned for runtime eval.
+- Vale, Hylo and QTT-style grades are already revived as inferred facts in [memory.md](design/memory.md).
+
+**Revivals to schedule:**
+
+| # | Item | Hybrid | Trigger |
+|---|---|---|---|
+| 1 | fast_float (closed: 6 executables over the size gates) | Clinger fast path inline; Eisel–Lemire linked only when dynamic decimal strings with a fraction or exponent are reachable; split ToNumber(string) link demand from generic coercion | Now: 38 ms vs 76 ms (Node 68 ms) on mixed arithmetic |
+| 2 | Atomics (#515, deferred) | Complete for a single isolate: data ops; `wait` as a futex-timed sleep; `notify` returns 0; `waitAsync` on the dispatcher timer | Now: 312 Test262 variants |
+| 3 | JS-visible Error.stack (#513; #470–#506 closed) | Logical frames linked only when `.stack` is reachable; drop the records otherwise | Now: console paths in 6 of 18 projects |
+| 4 | atob/btoa, TextEncoder/TextDecoder (deferred) | simdutf as demand-linked bitcode | Now: 8 of 18 projects |
+| 5 | ICU4X as default (rejected for Node parity) | Provider chosen per service and locale when the closed world proves the locale set and the difftest shows ICU4X byte-identical; ICU4C otherwise | Literal locale set ⊆ verified table |
+| 6 | Encoding choice (open) | Pick NaN-box or JSC encoding per program from a float-density fact | Encodings differ by >10% on a category |
+| 7 | Swiss-table Map/Set (deferred) | Per instance: linear dense entries up to about 8, Swiss index above that | Map/Set lookup >5% of samples |
+| 8 | `preserve_none` (MLIR 23 lacks it) | Emit through the F.6 translation hook for resume and tail chains | F.6 lands |
+| 9 | Machine outliner, HotColdSplitting (slower or unmeasured) | Driven by branch weights, then PGO | Weights or PGO in place |
+| 10 | Deoptimize-based guard widening | Widenable conditions only where the deopt target is the loop-preheader generic entry, lowered to `musttail` | Guards >5% of hot-loop samples |
+| 11 | Hardware tagging (rejected for values) | AArch64 MTE/TBI in a `-C memory=check` build to catch an unsound static free | MTE runner available |
+| 12 | Copy-and-patch | Stencils from the runtime bitcode, reusing the RegExp emitter's W^X publication path | Unbounded eval blocks 5 of 18 projects |
+
+**Still rejected, with the blocking condition:**
+- **SVF:** AGPL in an MIT project.
+- **Statepoints and the non-integral address space:** crash bugs, and the default memory mode has no stack scan to feed them.
+- **Wasm GC through LLVM:** no LLVM types. Revive if LLVM adds GC reference types.
+- **CHERI:** a NaN-box can't hold a capability.
+- **OS ICU as the default:** no Node parity on any OS.
+- **Semantic divergences:** frozen built-ins, throwing typed boundaries, an interpreter fallback, fast-math, V autofree.
+- **Weak cases:** JSIR, tsrs in process, melior/pliron/inkwell, Cranelift, mimalloc wholesale.
