@@ -18,6 +18,7 @@ enum {
   RX_BACKWARD = 2,
   RX_FOLD = 4,
   RX_LINES = 8,
+  RX_SEARCH_START_ONLY = 16,
 };
 
 typedef struct {
@@ -29,6 +30,7 @@ typedef struct {
   uint64_t choices_inline[64];
   size_t states, positions;
   size_t width, depth, capacity;
+  bool search_start_only;
 } rx_state;
 
 typedef int32_t (*rx_matcher)(rx_state *);
@@ -254,8 +256,11 @@ static bool rx_word(uint32_t cp, unsigned mode) {
 uint64_t tsllvm_rt_regexp_assert(rx_state *state, uint64_t kind,
                                  uint64_t mode) {
   uint64_t pos = state->regs[0];
-  if (kind == 0)
+  if (kind == 0) {
+    if (mode & RX_SEARCH_START_ONLY)
+      state->search_start_only = true;
     return !pos || ((mode & RX_LINES) && rx_line(state->input->units[pos - 1]));
+  }
   if (kind == 1)
     return pos == state->input->len ||
            ((mode & RX_LINES) && rx_line(state->input->units[pos]));
@@ -578,7 +583,8 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
       }
       break;
     }
-    if ((regexp->flags & RX_STICKY) || start == input->len)
+    if (state.search_start_only || (regexp->flags & RX_STICKY) ||
+        start == input->len)
       break;
     rx_read(input, &start, unicode ? RX_CODE_POINTS : 0);
   }

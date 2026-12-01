@@ -7,6 +7,10 @@ use super::{
 use oxc_regular_expression::ast::*;
 use std::collections::BTreeMap;
 
+const BACKWARD: u64 = 1 << 1;
+const MULTILINE: u64 = 1 << 3;
+const SEARCH_START_ONLY: u64 = 1 << 4;
+
 #[derive(Clone, Copy)]
 pub(super) struct Mode {
     pub flags: RegExpFlags,
@@ -20,9 +24,9 @@ impl Mode {
 
     fn bits(self) -> u64 {
         u64::from(self.unicode())
-            | (u64::from(self.backward) << 1)
+            | (u64::from(self.backward) * BACKWARD)
             | (u64::from(self.flags.contains(RegExpFlags::I)) << 2)
-            | (u64::from(self.flags.contains(RegExpFlags::M)) << 3)
+            | (u64::from(self.flags.contains(RegExpFlags::M)) * MULTILINE)
     }
 }
 
@@ -153,6 +157,16 @@ impl<'a> Matcher<'a> {
                 backward: false,
             },
         )?;
+        // An assertion at entry sees the original candidate offset. Without
+        // multiline, a failed match can skip all later starts when this
+        // leading assertion is mandatory.
+        if let Some(Instruction::Step(Action::Assert, Value::Constant(kind), Value::Constant(mode))) =
+            matcher.blocks[entry].instructions.first_mut()
+            && *kind == BoundaryAssertionKind::Start as u64
+            && *mode & (BACKWARD | MULTILINE) == 0
+        {
+            *mode |= SEARCH_START_ONLY;
+        }
         let graph = Graph {
             blocks: matcher.blocks,
             entry,
