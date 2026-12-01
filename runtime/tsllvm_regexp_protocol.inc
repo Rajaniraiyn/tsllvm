@@ -1,7 +1,6 @@
 // RegExp and String protocol entries share native property and call dispatch.
 #include "tsllvm_regexp_dynamic.c"
 
-
 static tsv is_regexp_value(tsv value) {
   if (!is_object(value))
     return TSV_FALSE;
@@ -407,15 +406,6 @@ static tsv rx_split(tsv self, tsv receiver, const tsv *args, uint64_t n,
                                 from_str(string_slice(input, end, input->len)));
 }
 
-static tsv rx_finish_string(tsstr_builder *out, bool success) {
-  tsv result = TSV_EXCEPTION;
-  if (success)
-    result = from_str(out->length ? str_copy_units(out->units, out->length)
-                                  : empty_string());
-  free(out->units);
-  return result;
-}
-
 static bool rx_is_digit(uint16_t unit) { return unit >= '0' && unit <= '9'; }
 
 static bool rx_substitution(tsstr_builder *out, tsstr *replacement,
@@ -525,8 +515,9 @@ static bool rx_replacement(tsstr_builder *out, tsv replacer, tsstr *replacement,
     arguments[count + 1] = from_d(position);
     arguments[count + 2] = from_str(input);
     arguments[count + 3] = groups;
-    tsv value = enter_callable(replacer, TSV_UNDEFINED, arguments,
-        count + 3 + (groups != TSV_UNDEFINED), TSV_UNDEFINED);
+    tsv value =
+        enter_callable(replacer, TSV_UNDEFINED, arguments,
+                       count + 3 + (groups != TSV_UNDEFINED), TSV_UNDEFINED);
     replacement = value != TSV_EXCEPTION ? to_string(value) : NULL;
     if (!replacement)
       goto cleanup;
@@ -615,7 +606,7 @@ static tsv rx_replace(tsv self, tsv receiver, const tsv *args, uint64_t n,
                                NULL, 0, &position);
     if (success && position < input->len)
       success = str_builder_append_range(&out, input, position, input->len);
-    status = rx_finish_string(&out, success);
+    status = str_builder_finish(&out, success);
   }
 cleanup:
   if (matches != &single)
@@ -688,8 +679,7 @@ static tsv string_pattern(tsv self, tsv receiver, tsv value, tsstr *key,
   if (method == TSV_EXCEPTION)
     return method;
   if (method != TSV_UNDEFINED)
-    return enter_callable(method, value, &receiver, 1,
-                                     TSV_UNDEFINED);
+    return enter_callable(method, value, &receiver, 1, TSV_UNDEFINED);
 
   tsstr *text = to_string(receiver);
   if (!text)
@@ -740,8 +730,7 @@ static tsv string_replace_impl(tsv self, tsv receiver, const tsv *args,
     return method;
   if (method != TSV_UNDEFINED) {
     tsv arguments[] = {receiver, replacer};
-    return enter_callable(method, search, arguments, 2,
-                                     TSV_UNDEFINED);
+    return enter_callable(method, search, arguments, 2, TSV_UNDEFINED);
   }
   tsstr *input = to_string(receiver);
   tsstr *needle = input ? to_string(search) : NULL;
@@ -769,7 +758,7 @@ static tsv string_replace_impl(tsv self, tsv receiver, const tsv *args,
   }
   if (success)
     success = str_builder_append_range(&out, input, position, input->len);
-  return rx_finish_string(&out, success);
+  return str_builder_finish(&out, success);
 }
 
 static tsv string_replace(tsv self, tsv receiver, const tsv *args, uint64_t n,

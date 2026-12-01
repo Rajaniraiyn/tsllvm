@@ -39,6 +39,7 @@ func.func private @match_a(%state: !llvm.ptr) -> i32 {
 // PROTOCOL: dyn.invoke
 // PROTOCOL: dyn.string "replace"
 // PROTOCOL: dyn.invoke
+// PROTOCOL: dyn.is_exception
 // PROTOCOL: dyn.string "replaceAll"
 // PROTOCOL: dyn.invoke
 // PROTOCOL: dyn.string "matchAll"

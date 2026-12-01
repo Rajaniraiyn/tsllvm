@@ -13,19 +13,8 @@ static void json_ascii(tsstr_builder *buffer, const char *text) {
     json_unit(buffer, (uint8_t)*text);
 }
 
-static tsv json_finish(tsstr_builder *buffer) {
-  tsv result = TSV_EXCEPTION;
-  if (buffer->length <= TSLLVM_MAX_STRING_LENGTH)
-    result = from_str(str_copy_units(buffer->units, (uint32_t)buffer->length));
-  else
-    range_error("Invalid string length");
-  free(buffer->units);
-  buffer->units = NULL;
-  return result;
-}
-
 static void json_error(unsigned kind, tsstr_builder *buffer) {
-  tsv message = json_finish(buffer);
+  tsv message = str_builder_finish(buffer, true);
   if (message != TSV_EXCEPTION)
     throw_boxed_error(kind, message);
 }
@@ -189,7 +178,7 @@ static tsstr *json_read_string(json_parser *parser) {
     }
     if (*p == '"') {
       parser->at++;
-      tsv result = json_finish(&decoded);
+      tsv result = str_builder_finish(&decoded, true);
       return result == TSV_EXCEPTION ? NULL : as_str(result);
     }
     if (*p++ != '\\') {
