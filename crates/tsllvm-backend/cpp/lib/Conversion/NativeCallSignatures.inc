@@ -1,10 +1,51 @@
-static SmallVector<NamedAttribute, 2>
-nativeCallAttributes(OpBuilder &builder, Type type, const ValueFacts &proof) {
-  SmallVector<NamedAttribute, 2> attrs{
+struct NativeStringABI {
+  uint64_t extent;
+  uint64_t alignment;
+};
+
+static std::optional<NativeStringABI> nativeStringABI(ModuleOp module) {
+  auto attr = module->getAttrOfType<StringAttr>(
+      LLVM::LLVMDialect::getDataLayoutAttrName());
+  if (!attr)
+    return std::nullopt;
+  auto layout = llvm::DataLayout::parse(attr.getValue());
+  if (!layout) {
+    llvm::consumeError(layout.takeError());
+    return std::nullopt;
+  }
+
+  // The decoded String is a live tsstr. The sum of field sizes is a
+  // lower bound on the extent on any target because padding only adds bytes.
+  constexpr uint64_t fixedBytes =
+      sizeof(tsheapheader::rc) + sizeof(tsheapheader::shape_id) +
+      sizeof(tsheapheader::kind) + sizeof(tsstr::len);
+  return NativeStringABI{fixedBytes + 2 * layout->getPointerSize(),
+                         layout->getPointerABIAlignment(0).value()};
+}
+
+static SmallVector<NamedAttribute, 4>
+nativeCallAttributes(OpBuilder &builder, Type type, const ValueFacts &proof,
+                     std::optional<NativeStringABI> strings) {
+  SmallVector<NamedAttribute, 4> attrs{
       builder.getNamedAttr("llvm.noundef", builder.getUnitAttr())};
-  if (isa<LLVM::LLVMPointerType>(type))
+  if (!type)
+    return attrs;
+  if (isa<LLVM::LLVMPointerType>(type)) {
     attrs.push_back(
         builder.getNamedAttr("llvm.nonnull", builder.getUnitAttr()));
+    if (strings) {
+      attrs.push_back(builder.getNamedAttr(
+          "llvm.dereferenceable", builder.getI64IntegerAttr(strings->extent)));
+      attrs.push_back(builder.getNamedAttr(
+          "llvm.align", builder.getI64IntegerAttr(strings->alignment)));
+    }
+  }
+  if (type.isInteger(1) && proof.constantBoolean) {
+    bool value = *proof.constantBoolean;
+    attrs.push_back(builder.getNamedAttr(
+        "llvm.range",
+        LLVM::ConstantRangeAttr::get(builder.getContext(), 1, value, !value)));
+  }
   if (type.isInteger(32) && proof.range) {
     auto [lower, upper] = *proof.range;
     // LLVM uses half-open ranges on the native bits. Skip the full domain.
@@ -21,7 +62,8 @@ nativeCallAttributes(OpBuilder &builder, Type type, const ValueFacts &proof) {
 // complete set of call sites.
 static SmallVector<dyn::UnboxScalarOp>
 specializeNativeCallArguments(MLIRContext *ctx, const PrivateCallers &callers,
-                              const LoweringFacts &facts, bool contracts) {
+                              const LoweringFacts &facts, bool contracts,
+                              std::optional<NativeStringABI> strings) {
   SmallVector<dyn::UnboxScalarOp> unboxes;
   OpBuilder builder(ctx);
   for (auto &[operation, calls] : callers) {
@@ -41,11 +83,12 @@ specializeNativeCallArguments(MLIRContext *ctx, const PrivateCallers &callers,
         joined = ValueFacts::join(joined, proof);
       }
       Type type = nativeStorageType(ctx, joined);
+      if (contracts && joined.isOrdinary())
+        for (NamedAttribute attr :
+             nativeCallAttributes(builder, type, joined, strings))
+          fn.setArgAttr(index, attr.getName(), attr.getValue());
       if (!type)
         continue;
-      if (contracts)
-        for (NamedAttribute attr : nativeCallAttributes(builder, type, joined))
-          fn.setArgAttr(index, attr.getName(), attr.getValue());
 
       builder.setInsertionPointToStart(&fn.front());
       Type boxedType = arg.getType();
@@ -73,7 +116,8 @@ specializeNativeCallArguments(MLIRContext *ctx, const PrivateCallers &callers,
 // and the callee has no exceptional return using the boxed sentinel ABI.
 static bool specializeNativeCallResults(
     MLIRContext *ctx, const PrivateCallers &callers, const LoweringFacts &facts,
-    SmallVectorImpl<dyn::UnboxScalarOp> &unboxes, bool contracts) {
+    SmallVectorImpl<dyn::UnboxScalarOp> &unboxes, bool contracts,
+    std::optional<NativeStringABI> strings) {
   OpBuilder builder(ctx);
   bool changed = false;
   for (auto &[operation, calls] : callers) {
@@ -96,12 +140,13 @@ static bool specializeNativeCallResults(
       }
     }
     Type type = nativeStorageType(ctx, joined);
+    if (contracts && joined.isOrdinary())
+      for (NamedAttribute attr :
+           nativeCallAttributes(builder, type, joined, strings))
+        fn.setResultAttr(0, attr.getName(), attr.getValue());
     if (!type)
       continue;
     fn.setFunctionType(builder.getFunctionType(fn.getArgumentTypes(), {type}));
-    if (contracts)
-      for (NamedAttribute attr : nativeCallAttributes(builder, type, joined))
-        fn.setResultAttr(0, attr.getName(), attr.getValue());
     for (func::ReturnOp ret : returns) {
       builder.setInsertionPoint(ret);
       auto unbox = dyn::UnboxScalarOp::create(builder, ret.getLoc(), type,

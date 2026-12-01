@@ -36,6 +36,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/TypeSwitch.h"
+#include "llvm/IR/DataLayout.h"
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
 
@@ -609,8 +610,11 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         }
       }
       auto callers = collectPrivateCallers(module);
+      auto stringABI = nativeCallContracts.getValue() ? nativeStringABI(module)
+                                                      : std::nullopt;
       auto nativeCalls = specializeNativeCallArguments(
-          ctx, callers, rt.bindingFacts, nativeCallContracts.getValue());
+          ctx, callers, rt.bindingFacts, nativeCallContracts.getValue(),
+          stringABI);
       // Native ABI rewrites preserve reference uses and reaching writes.
       // BindingSlots and BindingFields read the current operands of each write.
       if (!nativeCalls.empty()) {
@@ -619,9 +623,9 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
           return;
         }
       }
-      if (specializeNativeCallResults(ctx, callers, rt.bindingFacts,
-                                      nativeCalls,
-                                      nativeCallContracts.getValue())) {
+      if (specializeNativeCallResults(
+              ctx, callers, rt.bindingFacts, nativeCalls,
+              nativeCallContracts.getValue(), stringABI)) {
         if (failed(rt.bindingFacts.analyze(module, *slots, controlFlow))) {
           signalPassFailure();
           return;

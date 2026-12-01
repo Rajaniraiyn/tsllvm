@@ -10,9 +10,11 @@ struct ValueFacts {
   Kind kind = Kind::Any;
   // A range excludes NaN, infinities, fractional numbers and negative zero.
   std::optional<std::pair<int32_t, int32_t>> range;
+  std::optional<bool> constantBoolean = std::nullopt;
 
   bool operator==(const ValueFacts &other) const {
-    return states == other.states && kind == other.kind && range == other.range;
+    return states == other.states && kind == other.kind &&
+           range == other.range && constantBoolean == other.constantBoolean;
   }
 
   bool isOrdinary() const { return states == Ordinary; }
@@ -25,11 +27,15 @@ struct ValueFacts {
     if (!(a.states & Ordinary)) {
       result.kind = b.kind;
       result.range = b.range;
+      result.constantBoolean = b.constantBoolean;
     } else if (!(b.states & Ordinary)) {
       result.kind = a.kind;
       result.range = a.range;
+      result.constantBoolean = a.constantBoolean;
     } else if (a.kind == b.kind) {
       result.kind = a.kind;
+      if (a.constantBoolean == b.constantBoolean)
+        result.constantBoolean = a.constantBoolean;
       if (a.range && b.range)
         result.range = {{std::min(a.range->first, b.range->first),
                          std::max(a.range->second, b.range->second)}};
@@ -166,7 +172,8 @@ public:
   }
 
 private:
-  std::optional<ValueFacts> incomingCallFacts(Value value, ProgramPoint *point) {
+  std::optional<ValueFacts> incomingCallFacts(Value value,
+                                              ProgramPoint *point) {
     if (!callInputs)
       return std::nullopt;
     auto sources = callInputs->lookup(value);
@@ -252,8 +259,8 @@ private:
           .value_or(ValueFacts{ordinary});
     if (isa<dyn::NullOp>(op))
       return {ordinary, Kind::Null};
-    if (isa<dyn::BoolOp>(op))
-      return {ordinary, Kind::Boolean};
+    if (auto boolean = dyn_cast<dyn::BoolOp>(op))
+      return {ordinary, Kind::Boolean, std::nullopt, boolean.getValue()};
     if (isa<dyn::StringOp>(op))
       return {ordinary, Kind::String};
     if (isa<dyn::TypeHintOp>(op))
@@ -317,7 +324,8 @@ private:
 // at the original use, even if its operand has since been reboxed.
 struct LoweringFacts {
   void setCallInputs(ModuleOp module) {
-    callInputs.emplace(module, collectPrivateCallers(module, /*includeClosed=*/true));
+    callInputs.emplace(module,
+                       collectPrivateCallers(module, /*includeClosed=*/true));
   }
 
   LogicalResult analyze(ModuleOp module, const BindingSlots &slots,
