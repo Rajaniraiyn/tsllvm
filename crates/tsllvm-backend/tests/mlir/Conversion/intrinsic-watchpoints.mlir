@@ -1,6 +1,6 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm="force-intrinsic-miss=true" | FileCheck %s --check-prefix=MISS --implicit-check-not=tsllvm_rt_intrinsic_pristine
-// RUN: tsllvm-opt %s --tsllvm-lower-to-llvm="cold-path-weights=false" | FileCheck %s --check-prefix=WEIGHTS-OFF --implicit-check-not=branch_weights
+// RUN: tsllvm-opt %s --tsllvm-lower-to-llvm="cold-path-weights=false" | FileCheck %s --check-prefix=WEIGHTS-OFF --implicit-check-not='weights('
 // WEIGHTS-OFF: llvm.cond_br
 // MISS-LABEL: llvm.func @guarded
 // MISS: llvm.mlir.constant(false)
