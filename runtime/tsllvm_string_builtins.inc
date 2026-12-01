@@ -108,6 +108,22 @@ static bool units_at(tsstr *str, tsstr *needle, uint32_t start) {
                  needle->len * sizeof(uint16_t));
 }
 
+static int64_t find_string_units(const tsstr *str, const tsstr *needle,
+                                 uint32_t start) {
+  if (!needle->len)
+    return start;
+  if (needle->len > str->len - start)
+    return -1;
+  const uint16_t first = needle->units[0];
+  size_t suffix_bytes = (needle->len - 1) * sizeof(uint16_t);
+  const uint16_t *end = str->units + (str->len - needle->len + 1);
+  for (const uint16_t *at = str->units + start; at != end; at++)
+    if (*at == first &&
+        (!suffix_bytes || !memcmp(at + 1, needle->units + 1, suffix_bytes)))
+      return at - str->units;
+  return -1;
+}
+
 typedef enum { INDEX, LAST_INDEX, STARTS, ENDS, INCLUDES } search_mode;
 
 static tsv string_search(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -144,20 +160,17 @@ static tsv string_search(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (mode == ENDS)
     return from_bool(needle->len <= start &&
                      units_at(str, needle, start - needle->len));
+  if (mode != LAST_INDEX) {
+    int64_t found = find_string_units(str, needle, start);
+    return mode == INCLUDES ? from_bool(found >= 0) : from_d((double)found);
+  }
   if (needle->len <= str->len) {
     uint32_t last = str->len - needle->len;
-    if (mode == LAST_INDEX) {
-      for (int64_t i = start < last ? start : last; i >= 0; i--)
-        if (units_at(str, needle, (uint32_t)i))
-          return from_d((double)i);
-    } else {
-      for (uint32_t i = start; i <= last; i++) {
-        if (units_at(str, needle, i))
-          return mode == INCLUDES ? TSV_TRUE : from_d(i);
-      }
-    }
+    for (int64_t i = start < last ? start : last; i >= 0; i--)
+      if (units_at(str, needle, (uint32_t)i))
+        return from_d((double)i);
   }
-  return mode == INCLUDES ? TSV_FALSE : from_d(-1);
+  return from_d(-1);
 }
 
 #define SEARCH_METHOD(name, mode)                                              \

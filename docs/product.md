@@ -159,6 +159,8 @@ to `/dev/urandom` when the call is unavailable or fails.
 DataView uses unaligned native accesses with byte swaps for 16-, 32- and
 64-bit elements. TypedArray fill and search use native loops selected by
 storage width or element kind after the required coercion and bounds checks.
+String `indexOf` and `includes` scan for the first UTF-16 code unit and
+compare the remaining units at each candidate.
 
 The `node:tty` module exposes `isatty(fd)` through CommonJS and ESM.
 It queries the host for numeric, nonnegative signed 32-bit descriptors.
