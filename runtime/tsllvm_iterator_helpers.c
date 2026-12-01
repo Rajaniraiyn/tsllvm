@@ -184,7 +184,7 @@ ITER_NATIVE(iterator_class_concat) {
 static tsv helper_close(tsiterator_helper *helper) {
   if (helper->inner_open && iterator_close(&helper->inner) == TSV_EXCEPTION) {
     if (helper->mode == ITER_HELP_FLAT_MAP)
-      return iterator_close_throw(&helper->source, tsllvm_rt_take_exception());
+      return iterator_close_throw(&helper->source);
     return TSV_EXCEPTION;
   }
   if (helper->mode == ITER_HELP_CONCAT)
@@ -198,8 +198,7 @@ static tsv helper_value(tsiterator_helper *helper) {
       tsv value = iterator_step(&helper->inner, true);
       if (value == TSV_EXCEPTION)
         return helper->mode == ITER_HELP_FLAT_MAP
-                   ? iterator_close_throw(&helper->source,
-                                          tsllvm_rt_take_exception())
+                   ? iterator_close_throw(&helper->source)
                    : value;
       if (!helper->inner.done)
         return iterator_result(value, false);
@@ -240,7 +239,7 @@ static tsv helper_value(tsiterator_helper *helper) {
     tsv arguments[] = {value, from_d(helper->index++)};
     tsv output = call_js(helper->callback, TSV_UNDEFINED, arguments, 2);
     if (output == TSV_EXCEPTION)
-      return iterator_close_throw(&helper->source, tsllvm_rt_take_exception());
+      return iterator_close_throw(&helper->source);
     if (helper->mode == ITER_HELP_MAP)
       return iterator_result(output, false);
     if (helper->mode == ITER_HELP_FILTER) {
@@ -248,8 +247,7 @@ static tsv helper_value(tsiterator_helper *helper) {
         return iterator_result(value, false);
     } else {
       if (!flatten_iterator(&helper->inner, output, false))
-        return iterator_close_throw(&helper->source,
-                                    tsllvm_rt_take_exception());
+        return iterator_close_throw(&helper->source);
       helper->inner_open = true;
     }
   }
@@ -299,18 +297,19 @@ static tsv apply_iterator_method(tsv receiver, const tsv *args, uint64_t n,
   double limit = 0;
   if (limited) {
     if (!numeric_value(callback, &limit))
-      return iterator_close_throw(&source, tsllvm_rt_take_exception());
+      return iterator_close_throw(&source);
     limit = trunc(limit);
     if (isnan(limit) || limit < 0) {
       tsstr *message = str_concat(diagnostic_value(from_d(limit)),
                                   ascii(" must be positive"));
       error_constructor(RANGE_ERROR);
-      tsv error = make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED);
-      return iterator_close_throw(&source, error);
+      tsllvm_rt_raise(
+          make_error(RANGE_ERROR, from_str(message), TSV_UNDEFINED));
+      return iterator_close_throw(&source);
     }
   } else if (mode != ITER_HELP_TO_ARRAY && !is_function(callback)) {
     array_callback_error(callback);
-    return iterator_close_throw(&source, tsllvm_rt_take_exception());
+    return iterator_close_throw(&source);
   }
   if (!iterator_direct(&source, receiver))
     return TSV_EXCEPTION;
@@ -348,7 +347,7 @@ static tsv apply_iterator_method(tsv receiver, const tsv *args, uint64_t n,
     tsv output =
         call_js(callback, TSV_UNDEFINED, arguments + !reduce, reduce ? 3 : 2);
     if (output == TSV_EXCEPTION)
-      return iterator_close_throw(&source, tsllvm_rt_take_exception());
+      return iterator_close_throw(&source);
     if (reduce)
       accumulator = output;
     bool hit = truthy(output);

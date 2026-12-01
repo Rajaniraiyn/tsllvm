@@ -216,17 +216,17 @@ static tsv collection_constructor(tscollection_kind kind, tsv self,
       if (!is_object(item)) {
         PROPERTY_ERROR(ascii("Iterator value "), collection_diagnostic(item),
                        ascii(" is not an entry object"));
-        return iterator_close_throw(&record, tsllvm_rt_take_exception());
+        return iterator_close_throw(&record);
       }
       inputs[0] = indexed_get(item, 0, false);
       inputs[1] = inputs[0] == TSV_EXCEPTION ? TSV_EXCEPTION
                                              : indexed_get(item, 1, false);
       if (inputs[1] == TSV_EXCEPTION)
-        return iterator_close_throw(&record, tsllvm_rt_take_exception());
+        return iterator_close_throw(&record);
     }
     if (enter_callable(adder, result, inputs, map ? 2 : 1, TSV_UNDEFINED) ==
         TSV_EXCEPTION)
-      return iterator_close_throw(&record, tsllvm_rt_take_exception());
+      return iterator_close_throw(&record);
   }
 }
 
@@ -760,7 +760,7 @@ static tsv group_by(bool map, const tsv *args, uint64_t n) {
   for (uint64_t index = 0;; index++) {
     if (index == MAX_SAFE_LENGTH) {
       type_error("Too many elements in groupBy");
-      return iterator_close_throw(&record, tsllvm_rt_take_exception());
+      return iterator_close_throw(&record);
     }
     tsv item = iterator_step(&record, true);
     if (item == TSV_EXCEPTION)
@@ -773,7 +773,7 @@ static tsv group_by(bool map, const tsv *args, uint64_t n) {
     if (!map && key != TSV_EXCEPTION)
       key = tsllvm_rt_property_key(key);
     if (key == TSV_EXCEPTION)
-      return iterator_close_throw(&record, tsllvm_rt_take_exception());
+      return iterator_close_throw(&record);
 
     tsv group;
     if (map) {
@@ -792,7 +792,7 @@ static tsv group_by(bool map, const tsv *args, uint64_t n) {
         define(object, name, group, DATA_PROPERTY);
     }
     if (tsllvm_rt_array_append(group, item) == TSV_EXCEPTION)
-      return iterator_close_throw(&record, tsllvm_rt_take_exception());
+      return iterator_close_throw(&record);
   }
 }
 

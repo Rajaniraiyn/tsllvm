@@ -341,16 +341,23 @@ static tsv iterator_close(tsiterator_record *record) {
   return result == TSV_EXCEPTION ? result : TSV_UNDEFINED;
 }
 
-// The caller saves the incoming throw before invoking return, which may reenter
-// JS and set the exception slot. The incoming throw takes precedence.
 static void iterator_close_ignoring_error(tsiterator_record *record) {
   if (iterator_close(record) == TSV_EXCEPTION)
     tsllvm_rt_take_exception();
 }
 
-static tsv iterator_close_throw(tsiterator_record *record, tsv exception) {
-  iterator_close_ignoring_error(record);
-  tsllvm_rt_raise(exception);
+// A throw from the iterator's return method cannot replace the incoming throw.
+static RT_COLD tsv iterator_close_throw(tsiterator_record *record) {
+  tspending_exception exception = take_pending_exception();
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, &exception.value, 1, HEAP_ROOT_BOXED);
+#endif
+  iterator_close(record);
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsllvm_rt_heap_pop_roots(&roots);
+#endif
+  restore_pending_exception(exception);
   return TSV_EXCEPTION;
 }
 
@@ -394,9 +401,8 @@ static tsv iterator_append_values(tsiterator_record *record, tsv target,
     if (value == TSV_EXCEPTION)
       return value;
     if (!record->done && tsllvm_rt_array_append(target, value) == TSV_EXCEPTION)
-      return close_on_append_error
-                 ? iterator_close_throw(record, tsllvm_rt_take_exception())
-                 : TSV_EXCEPTION;
+      return close_on_append_error ? iterator_close_throw(record)
+                                   : TSV_EXCEPTION;
   }
   return target;
 }
@@ -482,7 +488,7 @@ static tsv array_from(tsv self __attribute__((unused)), tsv receiver,
   for (; iterable || index < length; index++) {
     if (index == MAX_SAFE_LENGTH) {
       type_error("Array.from iterator exceeded the maximum safe integer");
-      return iterator_close_throw(&record, tsllvm_rt_take_exception());
+      return iterator_close_throw(&record);
     }
     tsv value = iterable ? iterator_step(&record, true)
                          : indexed_get(source, index, false);
@@ -495,9 +501,7 @@ static tsv array_from(tsv self __attribute__((unused)), tsv receiver,
       value = enter_callable(mapper, this_arg, inputs, 2, TSV_UNDEFINED);
     }
     if (value == TSV_EXCEPTION || !create_element(result, index, value))
-      return iterable
-                 ? iterator_close_throw(&record, tsllvm_rt_take_exception())
-                 : TSV_EXCEPTION;
+      return iterable ? iterator_close_throw(&record) : TSV_EXCEPTION;
   }
   return put_length(result, index) ? result : TSV_EXCEPTION;
 }
