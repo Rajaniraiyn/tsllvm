@@ -292,10 +292,12 @@ static void put_plain(console_line *line, tsv v) {
     put_inspect(line, v);
 }
 
-/// Node.js util.formatWithOptions for primitive arguments.
-static void format_args_with_json(console_line *line, const tsv *args,
-                                  size_t count, const char *prefix,
-                                  void (*object_json)(console_line *, tsv)) {
+#ifndef TSLLVM_CONSOLE_COMPILER
+static void put_formatted_json(console_line *line, tsv value);
+#endif
+
+static void format_args(console_line *line, const tsv *args, size_t count,
+                        const char *prefix) {
   size_t a = 0;
   if (count > 1 && is_str(args[0])) {
     tsstr *f = as_str(args[0]);
@@ -360,13 +362,13 @@ static void format_args_with_json(console_line *line, const tsv *args,
             if (number || bigint)
               free(text);
           } else if (c == 'j') {
-            if (is_object(arg)) {
-              if (!object_json)
-                fatal("JSON console format substitution for an object is unsupported");
-              object_json(line, arg);
-            } else {
+#ifndef TSLLVM_CONSOLE_COMPILER
+            if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
+                (is_object(arg) || is_bigint(arg)))
+              put_formatted_json(line, arg);
+            else
+#endif
               put_json(line, arg);
-            }
           } else if (c == 'o' || c == 'O') {
             if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
                 (is_proxy(arg) || is_plain_object(arg) ||
@@ -411,11 +413,6 @@ static void format_args_with_json(console_line *line, const tsv *args,
         return;
     }
   }
-}
-
-static void format_args(console_line *line, const tsv *args, size_t count,
-                        const char *prefix) {
-  format_args_with_json(line, args, count, prefix, NULL);
 }
 
 static void format_console(console_line *line, enum ts_console_method method,

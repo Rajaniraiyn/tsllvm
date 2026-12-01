@@ -33,6 +33,7 @@ mod commonjs_interop;
 mod commonjs_json;
 mod commonjs_prelink;
 mod commonjs_resolve;
+mod console_format;
 mod direct_calls;
 mod direct_eval;
 mod disposal;

@@ -323,41 +323,14 @@ impl FnGen<'_, '_, '_> {
         for (value, arg) in values.iter().zip(args) {
             self.flow.print(self.value_flow(value), arg.span());
         }
-        let Some(format) = values
+        let format = values
             .first()
-            .and_then(|value| self.constant_strings.get(value))
-        else {
-            for (value, arg) in values.iter().zip(args).skip(1) {
-                self.flow.hidden_format(self.value_flow(value), arg.span());
-            }
-            return;
-        };
-        let mut position = 1;
-        let mut bytes = format.iter().copied();
-        while let Some(byte) = bytes.next() {
-            if byte != b'%' {
-                continue;
-            }
-            let Some(specifier) = bytes.next() else {
-                break;
-            };
-            if position == values.len() {
-                break;
-            }
-            if specifier == b'o' {
-                self.flow
-                    .hidden_format(self.value_flow(&values[position]), args[position].span());
-            }
-            if matches!(specifier, b'd' | b'i' | b'f' | b'j') {
-                self.flow
-                    .object_format(self.value_flow(&values[position]), args[position].span());
-            }
-            if matches!(
-                specifier,
-                b'd' | b'i' | b'f' | b'j' | b's' | b'o' | b'O' | b'c'
-            ) {
-                position += 1;
-            }
+            .and_then(|value| self.constant_strings.get(value));
+        for index in
+            super::console_format::hidden_argument_indices(format.map(Vec::as_slice), values.len())
+        {
+            self.flow
+                .hidden_format(self.value_flow(&values[index]), args[index].span());
         }
     }
 

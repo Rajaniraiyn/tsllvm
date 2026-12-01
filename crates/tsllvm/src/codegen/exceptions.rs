@@ -66,6 +66,7 @@ struct CallFlow {
     spread: bool,
     exception: Flow,
     site: (usize, Span),
+    formats: Vec<(usize, Vec<u8>)>,
 }
 
 pub(super) struct ErrorFlow {
@@ -89,7 +90,6 @@ pub(super) struct ErrorFlow {
     array_prototypes: HashMap<Flow, Vec<Flow>>,
     pub(super) bigint_edges: HashMap<Flow, Vec<(Flow, Fact)>>,
     bigint_members: HashMap<Flow, Vec<(Vec<u8>, Flow)>>,
-    object_formats: Vec<(Flow, usize, Span)>,
     hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
 }
@@ -117,7 +117,6 @@ impl ErrorFlow {
             array_prototypes: HashMap::new(),
             bigint_edges: HashMap::new(),
             bigint_members: HashMap::new(),
-            object_formats: Vec::new(),
             hidden_formats: Vec::new(),
             next_object: 0,
         }
@@ -143,11 +142,6 @@ impl ErrorFlow {
 
     pub(super) fn print(&mut self, value: Flow, span: Span) {
         self.prints
-            .push((value, self.module, self.dynamic_site.unwrap_or(span)));
-    }
-
-    pub(super) fn object_format(&mut self, value: Flow, span: Span) {
-        self.object_formats
             .push((value, self.module, self.dynamic_site.unwrap_or(span)));
     }
 
@@ -367,18 +361,23 @@ impl ErrorFlow {
                             let (module, span) = call.site;
                             if call.spread {
                                 self.prints.push((Flow::ArrayElement, module, span));
-                                self.object_formats.push((Flow::ArrayElement, module, span));
+                                self.hidden_formats.push((Flow::ArrayElement, module, span));
                             }
                             let inspected = intrinsic.inspected(call.args.len());
-                            for index in inspected.clone() {
-                                self.prints.push((call.args[index].clone(), module, span));
-                                if index > inspected.start {
-                                    self.object_formats.push((
-                                        call.args[index].clone(),
-                                        module,
-                                        span,
-                                    ));
-                                }
+                            for argument in &call.args[inspected.clone()] {
+                                self.prints.push((argument.clone(), module, span));
+                            }
+                            for index in super::console_format::hidden_argument_indices(
+                                call.formats.iter().find_map(|(index, format)| {
+                                    (*index == inspected.start).then_some(format.as_slice())
+                                }),
+                                inspected.len(),
+                            ) {
+                                self.hidden_formats.push((
+                                    call.args[inspected.start + index].clone(),
+                                    module,
+                                    span,
+                                ));
                             }
                             self.seed(call.result, Fact::Primitive);
                         }
@@ -407,19 +406,6 @@ impl ErrorFlow {
                 .is_some_and(|facts| facts.contains(&Fact::Error))
             {
                 return flow_error(module, span, "reading Error.stack");
-            }
-        }
-        for (value, module, span) in self.object_formats {
-            if self.facts.get(&value).is_some_and(|facts| {
-                facts
-                    .iter()
-                    .any(|fact| matches!(fact, Fact::Object(_) | Fact::Array))
-            }) {
-                return flow_error(
-                    module,
-                    span,
-                    "numeric or JSON console format substitution for an object",
-                );
             }
         }
         for (value, module, span) in self.hidden_formats {
@@ -475,7 +461,14 @@ impl FnGen<'_, '_, '_> {
         args: Option<&[String]>,
         span: Span,
     ) {
+        let formats = args
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, arg)| self.constant_strings.get(arg).cloned().map(|s| (index, s)))
+            .collect();
         let call = CallFlow {
+            formats,
             args: args
                 .unwrap_or_default()
                 .iter()

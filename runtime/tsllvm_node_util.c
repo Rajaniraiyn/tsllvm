@@ -24,29 +24,9 @@ static tsv node_util_finish_text(console_line *line) {
   return node_string_or_exception(node_text_from_units(line));
 }
 
-static void put_json_object(console_line *line, tsv value) {
-  tsv text =
-      json_stringify(TSV_UNDEFINED, TSV_UNDEFINED, &value, 1, TSV_UNDEFINED);
-  if (text != TSV_EXCEPTION) {
-    put_str(line, is_str(text) ? as_str(text) : s_undefined());
-    return;
-  }
-  tsv reason = tsllvm_rt_take_exception();
-  tsv message =
-      is_error(reason) ? get_property(reason, key_message()) : TSV_UNDEFINED;
-  if (message == TSV_EXCEPTION)
-    return;
-  if (is_str(message) &&
-      contains_ascii(as_str(message)->units, as_str(message)->len,
-                     "Converting circular structure to JSON"))
-    put_cstr(line, "[Circular]");
-  else
-    tsllvm_rt_raise(reason);
-}
-
 NODE_UTIL_NATIVE(format) {
   CONSOLE_LINE(line);
-  format_args_with_json(&line, args, n, NULL, put_json_object);
+  format_args(&line, args, n, NULL);
   return node_util_finish_text(&line);
 }
 
