@@ -120,6 +120,10 @@ run = '''"$(mise which node)" scripts/intl-check-provider.ts'''
 description = "Prepare a Node-pinned ICU NumberFormat data bundle for selected locales"
 run = '''"$(mise which node)" scripts/intl-service-data.ts'''
 
+[tasks."intl:supported-values"]
+description = "Regenerate the pinned Intl.supportedValuesOf identifier catalog"
+run = '''"$(mise which node)" scripts/intl-supported-values.ts'''
+
 [tasks."intl:service-data"]
 description = "Prepare a Node-pinned data bundle for selected Intl services and locales"
 run = '''"$(mise which node)" scripts/intl-service-data.ts'''

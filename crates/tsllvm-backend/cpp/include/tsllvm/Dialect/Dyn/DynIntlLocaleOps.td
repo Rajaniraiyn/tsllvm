@@ -1,3 +1,16 @@
+def Dyn_IntlSupportedValuesOp : Dyn_Op<"intl.supported_values"> {
+  let summary = "Return a fresh array from the pinned Intl identifier catalog";
+  let arguments = (ins Dyn_ValueType:$key);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$key attr-dict";
+}
+
+def Dyn_IntlSupportedValuesValueOp : Dyn_Op<"intl.supported_values_value"> {
+  let summary = "Return the realm's original Intl.supportedValuesOf function";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
+
 def Dyn_IntlLocaleValueOp : Dyn_Op<"intl.locale_value"> {
   let summary = "Return the realm's native Intl.Locale constructor";
   let results = (outs Dyn_ValueType:$result);

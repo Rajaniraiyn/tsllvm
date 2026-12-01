@@ -32,12 +32,16 @@ export function oracleDataOffset(elf: string): number {
   throw new Error("Node ICU data object is outside its file-backed ELF segments");
 }
 
-export function extractOracleData(output: string): void {
+export function requirePinnedOracle(): void {
   if (process.platform !== "linux" || process.arch !== "x64" || endianness() !== "LE" ||
       process.versions.node !== version || process.versions.icu !== "78.3" ||
       process.versions.cldr !== "48.0" || process.versions.unicode !== "17.0" || process.versions.tz !== "2026e") {
     throw new Error(`use the pinned official Linux x64 Node ${version} with bundled ICU data`);
   }
+}
+
+export function extractOracleData(output: string): void {
+  requirePinnedOracle();
   if (basename(output) !== dataFile) {
     throw new Error(`output file must be named ${dataFile} for ICU common-data tools`);
   }
