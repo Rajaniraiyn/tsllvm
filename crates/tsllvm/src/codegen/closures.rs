@@ -224,7 +224,7 @@ pub(super) fn analyze_program<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
-        throw_sites: None,
+        throw_display_path: None,
         program_span: program.span,
         locations,
         initializers: c.initializers,

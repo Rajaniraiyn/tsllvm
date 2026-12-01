@@ -163,15 +163,14 @@ pub(crate) fn emit_module_with_hints<'a>(
     module.hints = hints;
     module.test262_host = test262_host;
     module.test262_script_globals = test262_host && module.uses_test262_eval(program);
-    module.throw_sites =
-        commonjs_path.map(|path| throw_sites::ThrowSites::new(path.display().to_string()));
+    module.throw_display_path = commonjs_path.map(|path| path.display().to_string());
     module.emit(program)
 }
 
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
-    throw_sites: Option<throw_sites::ThrowSites>,
+    throw_display_path: Option<String>,
     program_span: Span,
     locations: Locations,
     initializers: HashMap<SymbolId, dynamic_calls::Initializer<'a>>,
