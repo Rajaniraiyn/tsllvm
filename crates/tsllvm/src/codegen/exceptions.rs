@@ -654,7 +654,7 @@ impl FnGen<'_, '_, '_> {
             None => self.undefined(),
         };
         let tag = self.op(format!("arith.constant {tag} : i32"));
-        if self.m.throw_sites.is_some() {
+        if self.m.throw_display_path.is_some() {
             let source = throw_site
                 .map(str::to_owned)
                 .unwrap_or_else(|| self.op("arith.constant 0 : i64".into()));
@@ -670,7 +670,7 @@ impl FnGen<'_, '_, '_> {
         self.start(landing);
         let source = self
             .m
-            .throw_sites
+            .throw_display_path
             .is_some()
             .then(|| self.op("dyn.exception_site".into()));
         let value = self.take_pending_exception(landing);
@@ -824,7 +824,7 @@ impl FnGen<'_, '_, '_> {
     fn start_finally(&mut self, entry: &str) -> (String, String, Option<String>) {
         let tag = self.val();
         let value = self.val();
-        let source = self.m.throw_sites.is_some().then(|| self.val());
+        let source = self.m.throw_display_path.is_some().then(|| self.val());
         let source_arg = source
             .as_ref()
             .map_or_else(String::new, |source| format!(", {source}: i64"));

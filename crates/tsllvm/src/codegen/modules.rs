@@ -37,7 +37,7 @@ impl GraphEmitter {
         } else {
             linked.graph.metadata(linked.id, "url").map(str::to_owned)
         };
-        module.throw_sites = display_path.map(throw_sites::ThrowSites::new);
+        module.throw_display_path = display_path;
         self.drives_dispatcher |= module.has_dynamic_constructor
             || module.has_eval
             || async_functions::needs_dispatcher(program, scoping);
