@@ -20,6 +20,7 @@ typedef struct {
   tsv library;
   tsv result;
   tsv functions;
+  tsv symbols;
 } tsffi_open;
 
 static tsv ffi_closed(void) {
@@ -60,11 +61,11 @@ static void ffi_destroy_callbacks(tsffi_library *library);
 static void ffi_install_callback_methods(tsobject *proto);
 
 static void ffi_close_handle(tsffi_library *library) {
-  ffi_destroy_callbacks(library);
   if (library->handle)
     dlclose(library->handle);
   library->handle = NULL;
   library->open = false;
+  ffi_destroy_callbacks(library);
   library->functions = TSV_UNDEFINED;
   library->symbols = TSV_UNDEFINED;
 }
@@ -288,8 +289,29 @@ void *tsllvm_rt_ffi_open_begin(tsv callee, const tsv *args, uint64_t count,
     state->result = TSV_EXCEPTION;
   } else {
     state->functions = object_new(TSV_NULL, TSV_HEAP_OBJECT);
+    state->symbols = object_new(TSV_NULL, TSV_HEAP_OBJECT);
   }
   return state;
+}
+
+static void ffi_fail_open(tsffi_open *state) {
+  tsv error = tsllvm_rt_take_exception();
+  if (ffi_invoke_method(state->library, "close", NULL, 0) != TSV_EXCEPTION)
+    tsllvm_rt_raise(error);
+  state->library = TSV_UNDEFINED;
+  state->result = TSV_EXCEPTION;
+}
+
+void tsllvm_rt_ffi_open_error(void *opaque, int32_t invalid_type,
+                              const char *message) {
+  tsffi_open *state = opaque;
+  if (state->library == TSV_UNDEFINED)
+    return;
+  if (invalid_type)
+    ffi_bad_type(message);
+  else
+    ffi_bad_value(message);
+  ffi_fail_open(state);
 }
 
 void tsllvm_rt_ffi_open_bind(void *opaque, const char *name, tscode wrapper,
@@ -300,9 +322,7 @@ void tsllvm_rt_ffi_open_bind(void *opaque, const char *name, tscode wrapper,
   tsffi_library *library = (tsffi_library *)as_object(state->library);
   void *pointer = linked_pointer ? linked_pointer : ffi_symbol(library, name);
   if (tsllvm_rt_console_status() == TSV_EXCEPTION) {
-    ffi_close_handle(library);
-    state->library = TSV_UNDEFINED;
-    state->result = TSV_EXCEPTION;
+    ffi_fail_open(state);
     return;
   }
   tsv address = big_from_u64((uintptr_t)pointer);
@@ -315,15 +335,18 @@ void tsllvm_rt_ffi_open_bind(void *opaque, const char *name, tscode wrapper,
   init_function(function);
   define(as_object(function), ascii("pointer"), address, DATA_PROPERTY);
   define(as_object(state->functions), as_str(key), function, DATA_PROPERTY);
-  define(as_object(library->functions), as_str(key), function, DATA_PROPERTY);
-  define(as_object(library->symbols), as_str(key), address, DATA_PROPERTY);
+  define(as_object(state->symbols), as_str(key), address, DATA_PROPERTY);
 }
 
 tsv tsllvm_rt_ffi_open_finish(void *opaque) {
   tsffi_open *state = opaque;
-  tsv result = state->library == TSV_UNDEFINED
-                   ? state->result
-                   : ffi_open_result(state->library, state->functions);
+  tsv result = state->result;
+  if (state->library != TSV_UNDEFINED) {
+    tsffi_library *library = (tsffi_library *)as_object(state->library);
+    library->functions = ffi_copy_properties(state->functions);
+    library->symbols = state->symbols;
+    result = ffi_open_result(state->library, state->functions);
+  }
   free(state);
   return result;
 }

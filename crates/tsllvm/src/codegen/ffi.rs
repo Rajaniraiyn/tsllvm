@@ -25,44 +25,106 @@ fn properties<'p, 'a>(
     }))
 }
 
+enum SignatureError {
+    Dynamic,
+    Type(String),
+    Value(String),
+}
+
+type SignatureResult<T> = std::result::Result<T, SignatureError>;
+
+fn literal_primitive(expression: &Expression<'_>) -> bool {
+    matches!(
+        unwrap(expression),
+        Expression::StringLiteral(_)
+            | Expression::NumericLiteral(_)
+            | Expression::BooleanLiteral(_)
+            | Expression::BigIntLiteral(_)
+            | Expression::NullLiteral(_)
+    )
+}
+
+fn signature_kind<'a>(
+    expression: &Expression<'a>,
+    label: &str,
+    kind: &impl Fn(&Expression<'a>) -> Option<char>,
+) -> SignatureResult<char> {
+    if let Some(kind) = kind(expression) {
+        return Ok(kind);
+    }
+    if let Expression::StringLiteral(value) = unwrap(expression) {
+        let value = value.value.as_str().ok_or(SignatureError::Dynamic)?;
+        let message = if value.contains('\0') {
+            format!("{label} must not contain null bytes")
+        } else {
+            format!("Unsupported FFI type: {value}")
+        };
+        return Err(SignatureError::Value(message));
+    }
+    if literal_primitive(expression) {
+        return Err(SignatureError::Type(format!("{label} must be a string")));
+    }
+    Err(SignatureError::Dynamic)
+}
+
 fn signature<'a>(
     expression: &Expression<'a>,
+    name: &str,
     kind: &impl Fn(&Expression<'a>) -> Option<char>,
-) -> Option<String> {
+) -> SignatureResult<String> {
+    if literal_primitive(expression) || matches!(unwrap(expression), Expression::ArrayExpression(_))
+    {
+        return Err(SignatureError::Type(format!(
+            "Signature of function {name} must be an object"
+        )));
+    }
     let mut result = None;
     let mut arguments = None;
-    for property in properties(expression)? {
-        let (key, value) = property?;
+    for property in properties(expression).ok_or(SignatureError::Dynamic)? {
+        let (key, value) = property.ok_or(SignatureError::Dynamic)?;
         match key {
-            "return" if result.is_none() => result = Some(kind(value)?),
-            "arguments" if arguments.is_none() => {
-                let Expression::ArrayExpression(array) = unwrap(value) else {
-                    return None;
-                };
-                arguments = Some(
-                    array
-                        .elements
-                        .iter()
-                        .map(|element| {
-                            let kind = kind(element.as_expression()?)?;
-                            (kind != 'v').then_some(kind)
-                        })
-                        .collect::<Option<String>>()?,
-                );
-            }
-            _ => return None,
+            "return" if result.is_none() => result = Some(value),
+            "arguments" if arguments.is_none() => arguments = Some(value),
+            _ => return Err(SignatureError::Dynamic),
         }
     }
     // Explicit fields make the signature independent of Object.prototype.
-    let mut encoded = String::from(result?);
-    encoded.push_str(&arguments?);
-    Some(encoded)
+    let (result, arguments) = result.zip(arguments).ok_or(SignatureError::Dynamic)?;
+    let label = format!("Return value type of function {name}");
+    let mut encoded = String::from(signature_kind(result, &label, kind)?);
+    let Expression::ArrayExpression(array) = unwrap(arguments) else {
+        return Err(if literal_primitive(arguments) {
+            SignatureError::Type(format!(
+                "Arguments list of function {name} must be an array"
+            ))
+        } else {
+            SignatureError::Dynamic
+        });
+    };
+    for (index, element) in array.elements.iter().enumerate() {
+        let expression = element.as_expression().ok_or(SignatureError::Dynamic)?;
+        let label = format!("Argument {index} of function {name}");
+        let code = signature_kind(expression, &label, kind)?;
+        if code == 'v' {
+            return Err(SignatureError::Value(format!(
+                "{label} must not be 'void'; use an empty array for no-argument functions"
+            )));
+        }
+        encoded.push(code);
+    }
+    Ok(encoded)
 }
 
 fn definitions<'a>(
     expression: &Expression<'a>,
     kind: impl Fn(&Expression<'a>) -> Option<char>,
 ) -> Result<Vec<String>> {
+    if literal_primitive(expression) || matches!(unwrap(expression), Expression::ArrayExpression(_))
+    {
+        return Ok(vec![mlir_str(
+            b"!type:Functions signatures must be an object",
+        )]);
+    }
     let Some(properties) = properties(expression) else {
         return unsupported(expression.span(), "node:ffi dynamic function definitions");
     };
@@ -82,10 +144,15 @@ fn definitions<'a>(
         {
             return unsupported(value.span(), "node:ffi symbol key");
         }
-        let Some(encoded) = signature(value, &kind) else {
-            return unsupported(value.span(), &format!("node:ffi signature for {name}"));
+        let entry = match signature(value, name, &kind) {
+            Ok(encoded) => format!("{name}:{encoded}"),
+            Err(SignatureError::Type(message)) => format!("!type:{message}"),
+            Err(SignatureError::Value(message)) => format!("!value:{message}"),
+            Err(SignatureError::Dynamic) => {
+                return unsupported(value.span(), &format!("node:ffi signature for {name}"));
+            }
         };
-        entries.push(mlir_str(format!("{name}:{encoded}").as_bytes()));
+        entries.push(mlir_str(entry.as_bytes()));
     }
     Ok(entries)
 }
