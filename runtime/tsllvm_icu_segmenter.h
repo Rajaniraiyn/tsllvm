@@ -1,6 +1,7 @@
 #ifndef TSLLVM_ICU_SEGMENTER_H
 #define TSLLVM_ICU_SEGMENTER_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 typedef enum {
@@ -22,5 +23,11 @@ int32_t tsllvm_icu_segment_containing_en_us(int32_t granularity,
                                             const uint16_t *text,
                                             int32_t length, int32_t index,
                                             int32_t boundaries[2]);
+int32_t tsllvm_icu_segment_containing(const char *locale, int32_t granularity,
+                                      const uint16_t *text, int32_t length,
+                                      int32_t index, int32_t boundaries[2]);
+char *tsllvm_icu_resolve_segmenter_locale(const char *const *requests,
+                                          size_t request_count);
+int32_t tsllvm_icu_segmenter_supports_locale(const char *tag);
 
 #endif

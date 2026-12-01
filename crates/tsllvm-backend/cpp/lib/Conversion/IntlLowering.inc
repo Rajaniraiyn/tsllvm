@@ -95,6 +95,9 @@ static const IntlLocaleService *intl_locale_service(llvm::StringRef profile) {
       {"plural", "tsllvm_icu_resolve_plural_locale",
        "tsllvm_icu_plural_supports_locale",
        "Intl.PluralRules.supportedLocalesOf"},
+      {"segmenter", "tsllvm_icu_resolve_segmenter_locale",
+       "tsllvm_icu_segmenter_supports_locale",
+       "Intl.Segmenter.supportedLocalesOf"},
   };
   for (const auto &service : services)
     if (service.profile == profile)

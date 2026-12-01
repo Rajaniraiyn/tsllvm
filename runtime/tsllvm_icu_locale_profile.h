@@ -16,6 +16,9 @@ void tsllvm_icu_load_locale_profile(tsllvm_icu_locale_profile *profile,
 const char *tsllvm_icu_host_locale(char tag[ULOC_FULLNAME_CAPACITY]);
 const char *tsllvm_icu_profile_default(const tsllvm_icu_locale_profile *profile,
                                        const char *host);
+char *tsllvm_icu_resolve_base_locale(const tsllvm_icu_locale_profile *profile,
+                                     const char *const *requests,
+                                     size_t request_count);
 bool tsllvm_icu_valid_numbering_system(const char *name);
 char *tsllvm_icu_resolve_numbering_locale(
     const tsllvm_icu_locale_profile *profile, const char *const *requests,

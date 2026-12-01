@@ -58,6 +58,7 @@ mod intl_plural;
 mod intl_private;
 pub(crate) mod intl_prototypes;
 mod intl_relative;
+mod intl_segmenter;
 pub(crate) mod intrinsics;
 mod iterators;
 mod json;

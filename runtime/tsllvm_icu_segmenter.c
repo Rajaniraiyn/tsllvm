@@ -1,13 +1,36 @@
 #include "tsllvm_icu_segmenter.h"
+#include "tsllvm_icu_locale_profile.h"
 #include "tsllvm_icu_provider.h"
 
+#include <pthread.h>
 #include <unicode/ubrk.h>
 #include <unicode/utf16.h>
 
-int32_t tsllvm_icu_segment_containing_en_us(int32_t granularity,
-                                            const uint16_t *text,
-                                            int32_t length, int32_t index,
-                                            int32_t boundaries[2]) {
+extern const unsigned char tsllvm_icu_segmenter_locale_profile[];
+
+static tsllvm_icu_locale_profile profile;
+static pthread_once_t profile_once = PTHREAD_ONCE_INIT;
+
+static void load_profile(void) {
+  tsllvm_icu_load_locale_profile(&profile, tsllvm_icu_segmenter_locale_profile);
+}
+
+char *tsllvm_icu_resolve_segmenter_locale(const char *const *requests,
+                                          size_t request_count) {
+  if (!tsllvm_icu_init())
+    return NULL;
+  pthread_once(&profile_once, load_profile);
+  return tsllvm_icu_resolve_base_locale(&profile, requests, request_count);
+}
+
+int32_t tsllvm_icu_segmenter_supports_locale(const char *tag) {
+  pthread_once(&profile_once, load_profile);
+  return tsllvm_icu_profile_supports(&profile, tag);
+}
+
+int32_t tsllvm_icu_segment_containing(const char *locale, int32_t granularity,
+                                      const uint16_t *text, int32_t length,
+                                      int32_t index, int32_t boundaries[2]) {
   static const UBreakIteratorType break_types[TSLLVM_SEGMENT_COUNT] = {
       [TSLLVM_SEGMENT_GRAPHEME] = UBRK_CHARACTER,
       [TSLLVM_SEGMENT_WORD] = UBRK_WORD,
@@ -18,7 +41,7 @@ int32_t tsllvm_icu_segment_containing_en_us(int32_t granularity,
     return TSLLVM_SEGMENT_ERROR;
   UErrorCode status = U_ZERO_ERROR;
   UBreakIterator *iterator =
-      ubrk_open(break_types[granularity], "en_US", text, length, &status);
+      ubrk_open(break_types[granularity], locale, text, length, &status);
   if (U_FAILURE(status)) {
     ubrk_close(iterator);
     return TSLLVM_SEGMENT_ERROR;
@@ -38,4 +61,12 @@ int32_t tsllvm_icu_segment_containing_en_us(int32_t granularity,
       rule_status < UBRK_WORD_IDEO_LIMIT)
     return TSLLVM_SEGMENT_WORD_LIKE;
   return TSLLVM_SEGMENT_OTHER;
+}
+
+int32_t tsllvm_icu_segment_containing_en_us(int32_t granularity,
+                                            const uint16_t *text,
+                                            int32_t length, int32_t index,
+                                            int32_t boundaries[2]) {
+  return tsllvm_icu_segment_containing("en_US", granularity, text, length,
+                                       index, boundaries);
 }
