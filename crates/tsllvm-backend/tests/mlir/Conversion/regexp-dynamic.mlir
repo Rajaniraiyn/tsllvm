@@ -45,3 +45,6 @@ func.func @require_compiler() {
 
 // RUN: %tsllvm build %e2e/regexp/regexp-computed.js -O2 --emit=llvm-ir -o - | FileCheck %s --check-prefix=RETAINED
 // RETAINED: call {{.*}}@tsllvm_regexp_compile_linked(
+
+// RUN: if [ "$(uname -s)" = Linux ]; then work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; env -u TSLLVM_CC %tsllvm build %e2e/regexp/regexp-computed.js -O2 --runtime-link=precompiled -v -o "$work/program" 2>&1 | FileCheck %s --check-prefix=ARCHIVE && test -x "$work/program"; fi
+// ARCHIVE: tsllvm: link: {{.*}}runtime.o{{.*}}libtsllvm_regexp.a

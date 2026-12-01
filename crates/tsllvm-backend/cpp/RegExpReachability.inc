@@ -28,23 +28,10 @@ static bool programMayCompileRegExp(mlir::ModuleOp module) {
     if (auto set = dyn_cast<ObjectSetOp>(op))
       return localKey(set.getKey()) ? WalkResult::advance()
                                     : WalkResult::interrupt();
-    if (auto call = dyn_cast<IntrinsicCallOp>(op))
-      return realmBindingForIntrinsic(call.getId()) == TSLLVM_REALM_console
-                 ? WalkResult::advance()
-                 : WalkResult::interrupt();
-    if (isa<arith::ArithDialect>(op->getDialect()) ||
-        isa<ModuleOp, func::FuncOp, func::CallOp, func::ReturnOp, cf::BranchOp,
-            cf::CondBranchOp, cf::SwitchOp, UndefinedOp, NullOp, HoleOp, BoolOp,
-            NumberOp, BigIntOp, StringOp, BinaryOp, UnaryOp, TypeHintOp,
-            TruthyOp, IsNullishOp, CheckInitOp, IsExceptionOp, TakeExceptionOp,
-            ReturnExceptionOp, ReportExceptionOp, LocalOp, GlobalOp,
-            GlobalRefOp, LoadOp, StoreOp, NumberPairOp, NumberSubOp, PrintOp,
-            PrintArgsOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp, RaiseAtOp,
-            ExceptionSiteOp, ResumeRaiseOp, StackSiteOp, StackFormatFrameOp,
-            RealmGetOp,
-            IntrinsicPristineOp, ClosureOp, ArgOp, InvokeOp, BoxScalarOp,
-            UnboxScalarOp, StringRefLiteralOp, StringRefTruthyOp,
-            StringRefEqualOp, StackSiteOp, StackFormatFrameOp, RegExpNewOp,
+    if (isLinkDemandTransparent(op) ||
+        isa<arith::ArithDialect>(op->getDialect()) ||
+        isa<func::FuncOp, BigIntOp, PrintArgsOp, RealmGetOp,
+            IntrinsicPristineOp, ClosureOp, ArgOp, InvokeOp, RegExpNewOp,
             RegExpStepOp, RegExpCharacterOp>(op))
       return WalkResult::advance();
     return WalkResult::interrupt();
