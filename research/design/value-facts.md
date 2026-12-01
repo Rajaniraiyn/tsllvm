@@ -67,6 +67,12 @@ conversion also witnesses the low word, including the unsigned result of
 bitwise conversion can use the corresponding wrapping integer operation.
 Other consumers still receive the full Number.
 
+Private entries with only direct callers can use a native result when the
+shared facts agree on a representation across returns and the function has
+no exceptional exit using the boxed sentinel. Recompute the facts after
+changing the signature so callers can consume that result in native SSA or
+box it at a JavaScript boundary.
+
 Use a product of small domains with conservative reductions between them. Unreachable is bottom. Unknown is top for each projection. At control-flow joins, union possible states, intersect guarantees and widen bounded sets or ranges when a budget is exhausted. A guarantee can survive a join when every executable predecessor establishes it, even if they establish it by different proofs. A fact about a particular memory projection also needs a single valid access plan at the join. Treat TS and profile predictions as separate inputs to the cost model.
 
 | Projection | State and merge |

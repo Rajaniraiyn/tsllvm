@@ -62,12 +62,15 @@ public:
     }
 
     for (dyn::UnboxScalarOp unbox : pendingUnboxes) {
-      if (Value value = native.lookup(unbox.getValue())) {
-        builder.setInsertionPoint(unbox);
-        unbox.getResult().replaceAllUsesWith(
-            convertScalar(value, unbox.getResult().getType()));
-        unbox.erase();
-      }
+      Value value = native.lookup(unbox.getValue());
+      if (auto box = unbox.getValue().getDefiningOp<dyn::BoxScalarOp>())
+        value = box.getValue();
+      if (!value)
+        continue;
+      builder.setInsertionPoint(unbox);
+      unbox.getResult().replaceAllUsesWith(
+          convertScalar(value, unbox.getResult().getType()));
+      unbox.erase();
     }
     if (reuseWords)
       for (auto conversion : pendingWordConversions)

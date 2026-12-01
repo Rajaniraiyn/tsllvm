@@ -578,8 +578,18 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
           return;
         }
       }
-      auto nativeCalls = specializeNativeCalls(module, rt.bindingFacts);
+      auto callers = collectPrivateCallers(module);
+      auto nativeCalls =
+          specializeNativeCallArguments(ctx, callers, rt.bindingFacts);
       if (!nativeCalls.empty()) {
+        slots.emplace(module);
+        if (failed(rt.bindingFacts.analyze(module, *slots))) {
+          signalPassFailure();
+          return;
+        }
+      }
+      if (specializeNativeCallResults(ctx, callers, rt.bindingFacts,
+                                      nativeCalls)) {
         slots.emplace(module);
         if (failed(rt.bindingFacts.analyze(module, *slots))) {
           signalPassFailure();
