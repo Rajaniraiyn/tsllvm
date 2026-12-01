@@ -98,7 +98,12 @@ static tsv load_node_module(void) {
   return new_builtin_module(BUILTIN_MODULE_module);
 }
 
-static tsv load_node_fs(void) { return new_builtin_module(BUILTIN_MODULE_fs); }
+static tsv load_node_fs(void) {
+  tsv module = new_builtin_module(BUILTIN_MODULE_fs);
+  define(as_object(module), ascii("Dirent"), node_fs_dirent_constructor(),
+         DATA_PROPERTY);
+  return module;
+}
 
 #define BUILTIN_EXPORTS(owner, ...)                                            \
   static const char *const owner##_exports[] = {__VA_ARGS__};

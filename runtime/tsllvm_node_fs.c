@@ -1,7 +1,13 @@
 // Synchronous POSIX file descriptors. JavaScript conversion and error
 // construction stay on the isolate thread.
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <linux/stat.h>
+#include <sys/syscall.h>
+#include <sys/sysmacros.h>
+#endif
 
 #define NODE_FS_NATIVE(name)                                                   \
   static tsv node_fs_##name(                                                   \
@@ -99,7 +105,7 @@ static RT_COLD tsv node_fs_system_error(int error, const char *call,
 static RT_COLD tsv node_fs_invalid_value(const char *name, const char *reason,
                                          tsv value) {
   CONSOLE_LINE(message);
-  put_cstr(&message, "The argument '");
+  put_cstr(&message, strchr(name, '.') ? "The property '" : "The argument '");
   put_cstr(&message, name);
   put_cstr(&message, "' ");
   put_cstr(&message, reason);
@@ -201,7 +207,8 @@ static bool node_fs_flags(tsv input, int *flags) {
   return false;
 }
 
-static bool node_fs_mode(tsv input, mode_t default_mode, mode_t *mode) {
+static bool node_fs_mode(tsv input, const char *name, mode_t default_mode,
+                         mode_t *mode) {
   if (nullish(input)) {
     *mode = default_mode;
     return true;
@@ -217,14 +224,13 @@ static bool node_fs_mode(tsv input, mode_t default_mode, mode_t *mode) {
     }
     if (!valid) {
       node_fs_invalid_value(
-          "mode", "must be a 32-bit unsigned integer or an octal string",
-          input);
+          name, "must be a 32-bit unsigned integer or an octal string", input);
       return false;
     }
     input = from_d(number);
   }
   uint64_t numeric;
-  if (!node_buffer_range_arg(input, "mode", UINT32_MAX, &numeric))
+  if (!node_buffer_range_arg(input, name, UINT32_MAX, &numeric))
     return false;
   *mode = (mode_t)numeric;
   return true;
@@ -244,7 +250,7 @@ NODE_FS_NATIVE(openSync) {
   int flags;
   mode_t mode;
   if (!node_fs_flags(array_argument(args, n, 1), &flags) ||
-      !node_fs_mode(array_argument(args, n, 2), 0666, &mode))
+      !node_fs_mode(array_argument(args, n, 2), "mode", 0666, &mode))
     return TSV_EXCEPTION;
   char *path = node_fs_path(array_argument(args, n, 0), "path");
   if (!path)
@@ -336,6 +342,10 @@ NODE_FS_NATIVE(renameSync) {
   return result;
 }
 
+// clang-format off
 #include "tsllvm_node_fs_files.c"
+#include "tsllvm_node_fs_directories.c"
+#include "tsllvm_node_fs_stat.c"
+// clang-format on
 
 #undef NODE_FS_NATIVE
