@@ -165,6 +165,11 @@ compare the remaining units at each candidate.
 The `node:tty` module exposes `isatty(fd)` through CommonJS and ESM.
 It queries the host for numeric, nonnegative signed 32-bit descriptors.
 
+Under the default Node profile, a closed-world `typeof` probe can observe
+the known type of a host global without using its value. Boolean literal
+conditions skip lowering unreachable arms. A reachable use of an
+unsupported global still reports the construct at compile time.
+
 `Buffer.allocUnsafe` and `Buffer.allocUnsafeSlow` support the optional
 power-of-two alignment argument. Small `allocUnsafe` allocations share the
 Buffer pool. `allocUnsafeSlow` uses a separate backing store. Fresh backing

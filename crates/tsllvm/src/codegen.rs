@@ -76,6 +76,7 @@ mod private_async;
 mod process;
 mod regexp;
 mod source_arguments;
+mod static_conditions;
 mod static_eval;
 mod switch;
 mod tagged_templates;
@@ -1428,6 +1429,15 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(())
             }
             Statement::IfStatement(i) => {
+                if let Some(condition) = static_conditions::boolean_literal(&i.test) {
+                    self.reset_eval_result();
+                    let branch = if condition {
+                        Some(&i.consequent)
+                    } else {
+                        i.alternate.as_ref()
+                    };
+                    return branch.map_or(Ok(()), |stmt| self.stmt(stmt));
+                }
                 let t = self.expr(&i.test)?;
                 self.reset_eval_result();
                 let c = self.truthy(&t);
@@ -1802,10 +1812,25 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
             }
             Expression::LogicalExpression(l) => {
+                if let Some(condition) = static_conditions::boolean_literal(&l.left) {
+                    let evaluate_right = match l.operator {
+                        LogicalOperator::And => condition,
+                        LogicalOperator::Or => !condition,
+                        LogicalOperator::Coalesce => false,
+                    };
+                    return self.expr(if evaluate_right { &l.right } else { &l.left });
+                }
                 let lhs = self.expr(&l.left)?;
                 self.short_circuit(l.operator, &lhs, |g| g.expr(&l.right))
             }
             Expression::ConditionalExpression(c) => {
+                if let Some(condition) = static_conditions::boolean_literal(&c.test) {
+                    return self.expr(if condition {
+                        &c.consequent
+                    } else {
+                        &c.alternate
+                    });
+                }
                 let t = self.expr(&c.test)?;
                 let cond = self.truthy(&t);
                 let yes = self.block();
@@ -1983,6 +2008,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 return Ok(self.unary("typeof", &value));
             }
             None if is_host_global(id.name.as_str()) => {
+                if let Some(kind) = self.static_node_global_type(id.name.as_str()) {
+                    return Ok(self.string(kind));
+                }
                 return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
             }
             None if self.reads_realm_globals() => {
@@ -2171,11 +2199,12 @@ fn unwrap<'b, 'a>(mut e: &'b Expression<'a>) -> &'b Expression<'a> {
 /// An unresolved reference to one of these is a compile error rather than a
 /// ReferenceError, because in Node it would resolve.
 fn is_host_global(name: &str) -> bool {
-    matches!(
-        name,
-        // ECMA-262 global object properties and intrinsics
-        "globalThis" | "Object" | "Function" | "Array" | "Number" | "parseFloat" | "parseInt"
-            | "Boolean" | "String" | "Symbol" | "Date" | "Temporal" | "Promise" | "RegExp" | "Error"
+    static_conditions::node_global_type(name).is_some()
+        || matches!(
+            name,
+            // ECMA-262 global object properties and intrinsics
+            "globalThis" | "Object" | "Function" | "Array" | "Number" | "parseFloat" | "parseInt"
+            | "Boolean" | "String" | "Symbol" | "Date" | "Promise" | "RegExp" | "Error"
             | "AggregateError" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError"
             | "TypeError" | "URIError" | "JSON" | "Intl" | "ArrayBuffer" | "Atomics"
             | "Uint8Array" | "Int8Array" | "Uint16Array" | "Int16Array" | "Uint32Array"
@@ -2185,17 +2214,11 @@ fn is_host_global(name: &str) -> bool {
             | "FinalizationRegistry" | "WeakRef" | "decodeURI" | "decodeURIComponent"
             | "encodeURI" | "encodeURIComponent" | "escape" | "unescape" | "eval"
             | "Iterator" | "SharedArrayBuffer" | "DisposableStack"
-            | "AsyncDisposableStack" | "SuppressedError" | "WebAssembly"
+            | "AsyncDisposableStack" | "SuppressedError"
             // Node.js and web-platform globals
             | "console" | "process" | "Buffer" | "global" | "require" | "module" | "exports"
             | "__filename" | "__dirname" | "setTimeout" | "clearTimeout" | "setInterval"
             | "clearInterval" | "setImmediate" | "clearImmediate" | "queueMicrotask"
-            | "structuredClone" | "fetch" | "URL" | "URLSearchParams" | "TextEncoder"
-            | "TextDecoder" | "AbortController" | "AbortSignal" | "Event" | "EventTarget"
-            | "performance" | "crypto" | "navigator" | "atob" | "btoa" | "Blob" | "File"
-            | "FormData" | "Headers" | "Request" | "Response" | "WebSocket"
-            | "BroadcastChannel" | "MessageChannel" | "MessagePort" | "MessageEvent"
-            | "DOMException" | "ReadableStream" | "WritableStream" | "TransformStream"
-            | "CompressionStream" | "DecompressionStream" | "CustomEvent" | "Navigator"
-    )
+            | "URLSearchParams"
+        )
 }
