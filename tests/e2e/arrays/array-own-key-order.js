@@ -3,11 +3,13 @@ function printKeys(label, array) {
 }
 
 const packed = [10, 20, 30];
+const first = Symbol("first");
+const second = Symbol("second");
 packed.z = true;
-packed[Symbol("first")] = true;
+packed[first] = true;
 packed["4294967295"] = true;
 packed.a = true;
-packed[Symbol("second")] = true;
+packed[second] = true;
 printKeys("packed", packed);
 
 const sparse = [];
@@ -22,3 +24,17 @@ typed[Symbol("fourth")] = true;
 typed["01"] = true;
 typed.a = true;
 printKeys("typed", typed);
+
+function printSymbols(label, array) {
+  console.log(label, Object.getOwnPropertySymbols(array).map(String).join("|"));
+}
+
+printSymbols("packed symbols", packed);
+printSymbols("sparse symbols", sparse);
+printSymbols("typed symbols", typed);
+const proxy = new Proxy(packed, {
+  ownKeys() {
+    return [second, "length", first];
+  },
+});
+printSymbols("proxy symbols", proxy);
