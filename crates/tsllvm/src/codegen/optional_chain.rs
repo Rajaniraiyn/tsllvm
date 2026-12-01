@@ -127,6 +127,7 @@ impl FnGen<'_, '_, '_> {
     }
 
     fn chain_member(&mut self, member: &MemberExpression<'_>, short: &str) -> Result<Operand> {
+        self.check_intl_namespace_reference(member)?;
         if !member.optional() && !continues_chain(member.object()) {
             return if let Some(value) = self.linked_member(member)? {
                 Ok(Operand::CallTarget(value, self.linked_receiver(member)?))
