@@ -234,30 +234,6 @@ NODE_BUFFER_NATIVE(node_buffer_from) {
                                 array_argument(args, n, 2));
 }
 
-static bool node_buffer_range_arg(tsv arg, const char *name, uint64_t maximum,
-                                  uint64_t *out) {
-  if (!is_num(arg)) {
-    char description[100];
-    snprintf(description, sizeof description,
-             "The \"%s\" argument must be of type number", name);
-    node_invalid_type(description, arg);
-    return false;
-  }
-  double number = to_d(arg);
-  if (!isfinite(number) || trunc(number) != number) {
-    node_out_of_range(name, "an integer", arg);
-    return false;
-  }
-  if (number < 0 || number > maximum) {
-    char range[64];
-    snprintf(range, sizeof range, ">= 0 && <= %" PRIu64, maximum);
-    node_out_of_range(name, range, arg);
-    return false;
-  }
-  *out = (uint64_t)number;
-  return true;
-}
-
 static tsv node_buffer_fill_bytes(tsv receiver, tsv fill, tsv encoding,
                                   uint64_t start, uint64_t end) {
   tsview *view = node_uint8_view(receiver);
@@ -413,12 +389,10 @@ static tsv node_buffer_list_item(tsv list, uint64_t i) {
   tsv value = indexed_get(list, i, false);
   if (value == TSV_EXCEPTION || node_uint8_view(value))
     return value;
-  char expected[128];
-  snprintf(expected, sizeof expected,
-           "The \"list[%" PRIu64
-           "]\" argument must be an instance of Buffer or Uint8Array",
-           i);
-  return node_invalid_type(expected, value);
+  char name[32];
+  snprintf(name, sizeof name, "list[%" PRIu64 "]", i);
+  return node_invalid_named_type(name, "argument",
+                                 "an instance of Buffer or Uint8Array", value);
 }
 
 NODE_BUFFER_NATIVE(node_buffer_concat) {
@@ -437,7 +411,7 @@ NODE_BUFFER_NATIVE(node_buffer_concat) {
   tsv length_arg = array_argument(args, n, 1);
   uint64_t length = 0;
   if (length_arg != TSV_UNDEFINED &&
-      !node_buffer_range_arg(length_arg, "length", MAX_SAFE_LENGTH, &length))
+      !node_validate_uint(length_arg, "length", MAX_SAFE_LENGTH, &length))
     return TSV_EXCEPTION;
   for (uint64_t i = 0; i < count; ++i) {
     tsv item = node_buffer_list_item(list, i);

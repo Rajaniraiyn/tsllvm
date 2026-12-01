@@ -59,10 +59,7 @@ static int node_fs_mkdir_recursive(const char *path, mode_t mode,
 static bool node_fs_boolean(tsv value, const char *name) {
   if (value == TSV_TRUE || value == TSV_FALSE)
     return true;
-  char expected[128];
-  snprintf(expected, sizeof expected,
-           "The \"%s\" property must be of type boolean", name);
-  node_invalid_type(expected, value);
+  node_invalid_named_type(name, "property", "of type boolean", value);
   return false;
 }
 
@@ -202,14 +199,13 @@ NODE_FS_NATIVE(rmSync) {
     value = get_property(options, ascii("maxRetries"));
     if (value == TSV_EXCEPTION ||
         (value != TSV_UNDEFINED &&
-         !node_buffer_range_arg(value, "options.maxRetries", UINT32_MAX,
-                                &retries)))
+         !node_validate_uint(value, "options.maxRetries", UINT32_MAX,
+                             &retries)))
       return TSV_EXCEPTION;
     value = get_property(options, ascii("retryDelay"));
     if (value == TSV_EXCEPTION ||
         (value != TSV_UNDEFINED &&
-         !node_buffer_range_arg(value, "options.retryDelay", UINT32_MAX,
-                                &delay)))
+         !node_validate_uint(value, "options.retryDelay", UINT32_MAX, &delay)))
       return TSV_EXCEPTION;
   }
 

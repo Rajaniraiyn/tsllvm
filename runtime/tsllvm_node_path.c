@@ -148,10 +148,7 @@ static tsstr *node_path_clean(tsstr *path, tsnode_root root, bool windows,
 static bool node_path_string(tsv value, const char *label) {
   if (is_str(value))
     return true;
-  char message[100];
-  snprintf(message, sizeof message,
-           "The \"%s\" argument must be of type string", label);
-  node_invalid_type(message, value);
+  node_invalid_named_type(label, "argument", "of type string", value);
   return false;
 }
 

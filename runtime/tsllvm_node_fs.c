@@ -50,12 +50,9 @@ static char *node_fs_path(tsv value, const char *name) {
     }
     path[length] = '\0';
   } else {
-    char expected[128];
-    snprintf(expected, sizeof expected,
-             "The \"%s\" argument must be of type string or an instance of "
-             "Buffer or URL",
-             name);
-    node_invalid_type(expected, value);
+    node_invalid_named_type(name, "argument",
+                            "of type string or an instance of Buffer or URL",
+                            value);
     return NULL;
   }
   if (embedded_zero) {
@@ -72,18 +69,8 @@ static bool node_fs_flags(tsv input, int *flags) {
     *flags = O_RDONLY;
     return true;
   }
-  if (is_num(input)) {
-    double number = to_d(input);
-    if (!isfinite(number) || trunc(number) != number)
-      node_out_of_range("flags", "an integer", input);
-    else if (number < INT32_MIN || number > INT32_MAX)
-      node_out_of_range("flags", ">= -2147483648 && <= 2147483647", input);
-    else {
-      *flags = (int)number;
-      return true;
-    }
-    return false;
-  }
+  if (is_num(input))
+    return node_validate_int32(input, "flags", INT32_MIN, INT32_MAX, flags);
   static const struct {
     const char *name;
     int flags;
@@ -144,7 +131,7 @@ static bool node_fs_mode(tsv input, const char *name, mode_t default_mode,
     input = from_d(number);
   }
   uint64_t numeric;
-  if (!node_buffer_range_arg(input, name, UINT32_MAX, &numeric))
+  if (!node_validate_uint(input, name, UINT32_MAX, &numeric))
     return false;
   *mode = (mode_t)numeric;
   return true;
@@ -176,7 +163,7 @@ NODE_FS_NATIVE(openSync) {
 
 NODE_FS_NATIVE(closeSync) {
   uint64_t fd;
-  if (!node_buffer_range_arg(array_argument(args, n, 0), "fd", INT32_MAX, &fd))
+  if (!node_validate_uint(array_argument(args, n, 0), "fd", INT32_MAX, &fd))
     return TSV_EXCEPTION;
   return close((int)fd) < 0 ? node_errno_exception(errno, "close", NULL, NULL)
                             : TSV_UNDEFINED;
@@ -184,7 +171,7 @@ NODE_FS_NATIVE(closeSync) {
 
 NODE_FS_NATIVE(fsyncSync) {
   uint64_t fd;
-  if (!node_buffer_range_arg(array_argument(args, n, 0), "fd", INT32_MAX, &fd))
+  if (!node_validate_uint(array_argument(args, n, 0), "fd", INT32_MAX, &fd))
     return TSV_EXCEPTION;
   int result;
   do {
