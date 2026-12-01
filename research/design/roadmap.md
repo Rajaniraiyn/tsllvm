@@ -240,6 +240,25 @@ The [big-project probe](../05-survey.md#9-large-real-projects) found that with t
   3. eBPF and emitc for allocation-free, loop-bounded code
 - Embedded ORC plugins with per-isolate heaps.
 
+## Revivals of rejected decisions
+
+Evidence: [survey §21](../05-survey.md#21-revisiting-rejected-decisions-as-hybrids). Every rejection records its blocking condition and the trigger that would revive it.
+
+| # | Revival | Status |
+|---|---|---|
+| R.1 | fast_float split: Clinger inline, Eisel–Lemire demand-linked | |
+| R.2 | Atomics completed for a single isolate (#515) | |
+| R.3 | Error.stack linked only when `.stack` is reachable (#513) | |
+| R.4 | atob/btoa and TextEncoder/TextDecoder on demand-linked simdutf | |
+| R.5 | ICU4X per service and locale when proven byte-identical | |
+| R.6 | Automatic value-encoding choice | |
+| R.7 | Swiss-table index above a size threshold | |
+| R.8 | `preserve_none` through the F.6 hook | |
+| R.9 | Outliner and HotColdSplitting driven by weights, then PGO | |
+| R.10 | Widenable guards limited to preheader-entry continuations | |
+| R.11 | AArch64 MTE/TBI check mode for static frees | |
+| R.12 | Copy-and-patch stencils from runtime bitcode | |
+
 ## Not planned
 
 - **GPU, WebGPU and [Shokado](https://shokado.org/):** Node core has no `navigator.gpu` and no roadmap item for one, and WinterTC leaves it out. The feasibility notes are kept in §8 of the survey. Revisit if Node or WinterTC adds WebGPU.

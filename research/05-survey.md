@@ -594,3 +594,39 @@ Status corrections:
 | Rust placement new, unsized locals; .NET 10 stack arrays | Unwinding and ABI | Construct in place in the destination slot; guarded `alloca` for non-escaping `new Array(n)` |
 | Value types / operator overloading | Syntax | BigInt unboxed to i64 or i128 under `asIntN`/`asUintN` or a proven range |
 | [Shared Structs](https://github.com/tc39/proposal-structs), [PEP 683](https://peps.python.org/pep-0683/), P2786 | Semantics, incref branches, definitions | Inferred fixed layouts; no RC code on image objects; evacuating sparse pages that the conservative stack scan doesn't pin |
+
+## 21. Revisiting rejected decisions as hybrids
+
+Rule: a rejected technique is recorded with the condition that blocked it, and revisited as part of a hybrid when that condition changes. A sweep of every rejected, deferred and superseded decision in the repo found 65 items.
+
+Corrections:
+- `TZ` caching was superseded by #413, not abandoned.
+- MergeFunctions saved 0 bytes in #665.
+- Copy-and-patch remains planned for runtime eval.
+- Vale, Hylo and QTT-style grades are already revived as inferred facts in [memory.md](design/memory.md).
+
+**Revivals to schedule:**
+
+| # | Item | Hybrid | Trigger |
+|---|---|---|---|
+| 1 | fast_float (closed: 6 executables over the size gates) | Clinger fast path inline; Eisel–Lemire linked only when dynamic decimal strings with a fraction or exponent are reachable; split ToNumber(string) link demand from generic coercion | Now: 38 ms vs 76 ms (Node 68 ms) on mixed arithmetic |
+| 2 | Atomics (#515, deferred) | Complete for a single isolate: data ops; `wait` as a futex-timed sleep; `notify` returns 0; `waitAsync` on the dispatcher timer | Now: 312 Test262 variants |
+| 3 | JS-visible Error.stack (#513; #470–#506 closed) | Logical frames linked only when `.stack` is reachable; drop the records otherwise | Now: console paths in 6 of 18 projects |
+| 4 | atob/btoa, TextEncoder/TextDecoder (deferred) | simdutf as demand-linked bitcode | Now: 8 of 18 projects |
+| 5 | ICU4X as default (rejected for Node parity) | Provider chosen per service and locale when the closed world proves the locale set and the difftest shows ICU4X byte-identical; ICU4C otherwise | Literal locale set ⊆ verified table |
+| 6 | Encoding choice (open) | Pick NaN-box or JSC encoding per program from a float-density fact | Encodings differ by >10% on a category |
+| 7 | Swiss-table Map/Set (deferred) | Per instance: linear dense entries up to about 8, Swiss index above that | Map/Set lookup >5% of samples |
+| 8 | `preserve_none` (MLIR 23 lacks it) | Emit through the F.6 translation hook for resume and tail chains | F.6 lands |
+| 9 | Machine outliner, HotColdSplitting (slower or unmeasured) | Driven by branch weights, then PGO | Weights or PGO in place |
+| 10 | Deoptimize-based guard widening | Widenable conditions only where the deopt target is the loop-preheader generic entry, lowered to `musttail` | Guards >5% of hot-loop samples |
+| 11 | Hardware tagging (rejected for values) | AArch64 MTE/TBI in a `-C memory=check` build to catch an unsound static free | MTE runner available |
+| 12 | Copy-and-patch | Stencils from the runtime bitcode, reusing the RegExp emitter's W^X publication path | Unbounded eval blocks 5 of 18 projects |
+
+**Still rejected, with the blocking condition:**
+- **SVF:** AGPL in an MIT project.
+- **Statepoints and the non-integral address space:** crash bugs, and the default memory mode has no stack scan to feed them.
+- **Wasm GC through LLVM:** no LLVM types. Revive if LLVM adds GC reference types.
+- **CHERI:** a NaN-box can't hold a capability.
+- **OS ICU as the default:** no Node parity on any OS.
+- **Semantic divergences:** frozen built-ins, throwing typed boundaries, an interpreter fallback, fast-math, V autofree.
+- **Weak cases:** JSIR, tsrs in process, melior/pliron/inkwell, Cranelift, mimalloc wholesale.
