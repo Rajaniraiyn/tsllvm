@@ -99,6 +99,12 @@ A deep-frozen graph proof needs stable edges and immutable observable state acro
 
 For an own-data load, a shape check can establish offset and field representation. It cannot establish a particular field value across instances. Repeated value loads can use the alias/effect proof for that receiver and slot. If a call can overwrite the field, repeat the load. If it can widen the representation or move backing storage, recheck the access plan before taking a fresh address. This same lookup proof lets an IC cache a target for a replaceable built-in. For `console.log(arg())`, preserve lookup before argument evaluation. If the fast branch has resolved the original function, replacement by `arg()` affects future lookups. It does not change the function already selected for this call. Follow the same rule for user methods and preserve `this`.
 
+The shaped own-property plan keeps the field index, representation and
+descriptor flags in the same word as the shape ID. A successful shape check
+validates those facts without rereading the shape table. Read the receiver's
+current slots after the check. A write still requires an ordinary writable
+field, representation compatibility and no watchpoints on the receiver.
+
 ## 3. LLVM contracts
 
 The table uses LLVM 23 at `f4215f9f611b`, the release-branch snapshot in [verified report 11](../verified/11-llvm-mlir.md). Read the contract in the LangRef and check the LLVM dialect exporter as well as the op definition. Lower to ordinary native loads and calls first. Add a contract only when the proof covers the exact instruction, pointer, call boundary and lifetime.
