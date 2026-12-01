@@ -87,7 +87,7 @@ std::string globalSlotName(StringRef name) {
 /// Shared state for patterns: runtime declarations and interned strings.
 struct Runtime {
   ModuleOp module;
-  bool useJscEncoding;
+  bool useJscEncoding = false;
   bool groupedConsole = false;
   bool guardArrayMethods = true;
   bool elideArrayGuards = false;
@@ -565,7 +565,11 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       useJsc = attr.getValue();
       module->removeAttr(tsllvm::ValueEncodingAttr);
     }
-    Runtime rt{module, useJsc};
+    // Assign fields: aggregate init copy-initializes the omitted members,
+    // which Apple libc++ rejects for members with explicit default constructors.
+    Runtime rt;
+    rt.module = module;
+    rt.useJscEncoding = useJsc;
     rt.guardArrayMethods = guardArrayMethods.getValue();
     rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
