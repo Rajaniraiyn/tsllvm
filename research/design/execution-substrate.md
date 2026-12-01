@@ -78,6 +78,11 @@ Define the observable trace for a fixed program, host configuration, and externa
 
 A scratch probe with `mise exec -- node` on 26.13.1 combined an async prefix, two synchronous emits where the first listener removed the second, a job that scheduled a tick, early and late rejection handling, and an I/O callback. Its required prefix was `prefix → caller → first → second → first → tick → resume → job → early caught → nested tick → reported → io → immediate → late caught → handled`. The late-handler events carried the original Promise. The nested immediate and timer both followed that prefix. A separate ESM startup probe with one tick and one job printed `job → tick`.
 
+The Node performance clock records a wall-clock and monotonic origin at
+native entry when the realm binding or module is reachable. Each
+`performance.now()` samples the monotonic clock at the call site. Both
+clock operations execute synchronously in the calling activation.
+
 ### When a job can disappear
 
 Model each admitted JS entry as a run-to-completion segment, including synchronous reentry, ending at a policy boundary or by returning a result to its synchronous caller. A suspended activation gives the handler a continuation and returns control at the point required by the source. The reference semantics adds causal edges from registration to execution, from settlement to reaction, from request to response, and along each ordered admission class or batch. A physical ready record implements edges the compiler cannot encode directly. Pending subscriptions and timers are eligibility state. They do not need ready records until they can run.

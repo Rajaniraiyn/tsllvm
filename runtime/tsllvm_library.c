@@ -12,6 +12,8 @@ void tsllvm_rt_library_enter(void) {
   }
   if (!tsllvm_library_initialized) {
     tsllvm_library_initialized = true;
+    if (RT_LINKED(TSLLVM_LINK_NODE_PERFORMANCE))
+      node_performance_start();
     tsjs_main();
   }
 }

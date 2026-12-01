@@ -704,10 +704,15 @@ static tsv native(tscode code, const char *name, uint64_t arity) {
                            from_str(str_from_ascii(text, len)), arity, 0, 0);
 }
 
-static void builtin_accessor(tsv owner, tsstr *key, tsv get, tsv set) {
+static void builtin_accessor_with_attrs(tsv owner, tsstr *key, tsv get, tsv set,
+                                        unsigned attrs) {
   tsaccessor *accessor = heap_alloc_layout(sizeof *accessor, HEAP_ACCESSOR);
   *accessor = (tsaccessor){get, set};
-  define(as_object(owner), key, (uintptr_t)accessor, ACCESSOR | CONFIGURABLE);
+  define(as_object(owner), key, (uintptr_t)accessor, ACCESSOR | attrs);
+}
+
+static void builtin_accessor(tsv owner, tsstr *key, tsv get, tsv set) {
+  builtin_accessor_with_attrs(owner, key, get, set, CONFIGURABLE);
 }
 
 static void builtin_getter(tsv owner, tsstr *key, tscode code,

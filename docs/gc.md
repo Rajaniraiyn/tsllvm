@@ -82,6 +82,9 @@ On those targets the compiler exports a root table for native module storage. It
 
 Runtime roots include installed realm identities, materialized intrinsic caches, built-in module cells and the registered symbol table. Each Test262 realm already lives for the isolate lifetime. The visitor uses the shared realm field declarations to see both primary and secondary storage and also walks lexical bindings and intrinsic caches. Native literal keys and well-known symbols have stable addresses in the executable's static data. They need neither heap allocation nor tracing. Host queues and suspended continuations still require separate ownership traversal.
 
+Host singleton roots retain the original and replacement performance values
+and the symbol used to validate performance clock receivers.
+
 Generator frame allocation carries immutable edge kinds from the suspension pass's spill types. Spill words start at zero and the marker skips scalar words and completed frames. An async generator also owns its pending request values and promises. Reactions and queued jobs must publish their suspended owners before normal allocation can trigger collection.
 
 The dispatcher exposes ready job payloads, pending rejection notifications, listeners, and both timer admission lists. An immediate batch and listener snapshot are rooted while detached for delivery. Each job kind identifies its layout in the shared ready store. Finalization jobs retain their existing weak edge to the registry. Pending and ready Promise reactions use the same intrusive job queue and tracer. Settlement takes reactions from the pending queue in order and transfers them to the microtask queue. Reclaiming a pending Promise releases its abandoned native reaction records and any continuations they exclusively own.
