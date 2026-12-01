@@ -154,6 +154,7 @@ flags! {
     Test262Host: NATIVE, ["--test262-host"], None, false, false, "Install the Test262 host object before evaluating a script";
     Target: NATIVE, ["--target"], Some("<triple>"), false, false, "LLVM target triple";
     Sysroot: NATIVE, ["--sysroot"], Some("<path>"), false, false, "Target headers and libraries";
+    Debug: NATIVE, ["-g"], None, false, false, "Emit source debug information (debuginfo=2)";
     Codegen: NATIVE, ["-C"], Some("<key=value>"), true, false, "Set a code generation option listed below";
     Pipeline: NATIVE, ["--pipeline"], Some("<pipeline>"), false, false, "Replace the MLIR pass pipeline";
     Mlir: NATIVE, ["-Xmlir"], Some("<opt>"), false, true, "Pass one option to MLIR";
@@ -202,6 +203,7 @@ macro_rules! codegen {
 }
 
 codegen! {
+    DebugInfo: "debuginfo", "0|1|2", "Emit no debug info, line tables, or full debug scopes";
     IntlLocales: "intl-locales", "all|<locales>", "Select a prepared Intl locale profile";
     TargetCpu: "target-cpu", "<cpu>", "Target CPU";
     TargetFeature: "target-feature", "<features>", "Comma-separated LLVM target features, such as +avx2";

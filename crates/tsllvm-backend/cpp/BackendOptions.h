@@ -35,6 +35,8 @@ enum TsllvmCompileFlags {
   TsllvmSeparateRuntime = 128,
   TsllvmDisableStableOwnData = 256,
   TsllvmLibrary = 512,
+  TsllvmDebugLineTables = 1024,
+  TsllvmDebugFull = 2048,
 };
 
 enum TsllvmLinkRequirements {

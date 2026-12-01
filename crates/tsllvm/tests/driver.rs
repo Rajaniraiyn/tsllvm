@@ -353,6 +353,53 @@ fn pass_pipeline_and_passthrough_options() {
 }
 
 #[test]
+fn debug_levels_emit_dwarf_for_original_source_files() {
+    let mut test = Test::new();
+    test.input = test.input.with_file_name("locations").join("main.mjs");
+    for (opt, flags) in [("-O0", &["-C", "debuginfo=1"][..]), ("-O2", &["-g"][..])] {
+        let mut args = vec![opt, "--emit=obj", "-o", "debug.o"];
+        args.extend(flags);
+        checked(test.build(&args));
+        test.tool("llvm-dwarfdump", &["--verify", "debug.o"]);
+        let dump = test.tool("llvm-dwarfdump", &["--debug-line", "debug.o"]);
+        let lines = String::from_utf8(dump.stdout).unwrap();
+        assert!(lines.contains("report.mjs"), "{lines}");
+        assert!(lines.contains("main.mjs"), "{lines}");
+        let has_position = |line, column| {
+            lines.lines().any(|row| {
+                let mut columns = row.split_whitespace();
+                columns.next().is_some_and(|value| value.starts_with("0x"))
+                    && columns.next() == Some(line)
+                    && columns.next() == Some(column)
+            })
+        };
+        assert!(has_position("2", "3"), "{lines}");
+        assert!(has_position("3", "1"), "{lines}");
+    }
+
+    checked(test.build(&["-O0", "--emit=obj", "-o", "default.o"]));
+    checked(test.build(&[
+        "-O0",
+        "-g",
+        "-C",
+        "debuginfo=0",
+        "--emit=obj",
+        "-o",
+        "off.o",
+    ]));
+    assert_eq!(
+        fs::read(test.path("default.o")).unwrap(),
+        fs::read(test.path("off.o")).unwrap()
+    );
+    let dump = test.tool("llvm-dwarfdump", &["--debug-line", "off.o"]);
+    assert!(!String::from_utf8_lossy(&dump.stdout).contains("report.mjs"));
+
+    let invalid = test.build(&["-C", "debuginfo=3"]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("debuginfo expects"));
+}
+
+#[test]
 fn target_controls_and_foreign_object_use_the_runtime_for_that_triple() {
     if !RUNTIME_TARGET.starts_with("x86_64") {
         return;
