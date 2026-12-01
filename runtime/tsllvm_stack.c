@@ -1,19 +1,13 @@
-// Stack-site rows contain little-endian u32 name length, line and column,
-// followed by the WTF-8 function name and NUL-terminated display path.
-static uint32_t stack_row_field(const uint8_t *p) {
-  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
-         ((uint32_t)p[3] << 24);
-}
-
 tsv tsllvm_rt_stack_format_frame(const uint8_t *site) {
-  uint32_t name_len = stack_row_field(site);
-  const char *name = (const char *)site + 12;
+  uint32_t name_len = tsllvm_source_read_u32(site + TSLLVM_STACK_NAME_LENGTH);
+  const char *name = (const char *)site + TSLLVM_STACK_NAME;
   const char *file = name + name_len;
   size_t file_len = strlen(file);
   char coordinates[24];
   size_t coordinates_len = (size_t)snprintf(
       coordinates, sizeof(coordinates), ":%" PRIu32 ":%" PRIu32,
-      stack_row_field(site + 4), stack_row_field(site + 8));
+      tsllvm_source_read_u32(site + TSLLVM_STACK_LINE),
+      tsllvm_source_read_u32(site + TSLLVM_STACK_COLUMN));
   static const char prefix[] = "    at ";
   size_t prefix_len = sizeof(prefix) - 1;
   size_t len = prefix_len + name_len + file_len + coordinates_len;

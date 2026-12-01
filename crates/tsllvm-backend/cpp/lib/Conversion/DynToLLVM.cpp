@@ -8,6 +8,7 @@
 #include "tsllvm_builtin_module_ids.h"
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_layout.h"
+#include "tsllvm_source_records.h"
 
 #include "mlir/Analysis/DataFlow/ConstantPropagationAnalysis.h"
 #include "mlir/Analysis/DataFlow/DeadCodeAnalysis.h"

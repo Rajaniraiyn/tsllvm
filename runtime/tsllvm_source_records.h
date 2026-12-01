@@ -1,0 +1,29 @@
+#ifndef TSLLVM_SOURCE_RECORDS_H
+#define TSLLVM_SOURCE_RECORDS_H
+
+#include <stdint.h>
+
+// Private LLVM constants have byte alignment. Both kinds of source record
+// store their integer fields in little-endian order on every target.
+enum {
+  // Logical frame: name length, line, column, WTF-8 name, NUL-terminated path.
+  TSLLVM_STACK_NAME_LENGTH = 0,
+  TSLLVM_STACK_LINE = 4,
+  TSLLVM_STACK_COLUMN = 8,
+  TSLLVM_STACK_NAME = 12,
+  // Fatal throw site: excerpt length followed by UTF-8 excerpt bytes.
+  TSLLVM_THROW_EXCERPT_LENGTH = 0,
+  TSLLVM_THROW_EXCERPT = 4,
+};
+
+static inline uint32_t tsllvm_source_read_u32(const uint8_t *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+         ((uint32_t)p[3] << 24);
+}
+
+static inline void tsllvm_source_write_u32(uint8_t *p, uint32_t value) {
+  for (unsigned i = 0; i < 4; ++i)
+    p[i] = (uint8_t)(value >> (8 * i));
+}
+
+#endif

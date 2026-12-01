@@ -45,10 +45,9 @@ RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
   const uint8_t *site = exception_site();
   tsv value = tsllvm_rt_take_exception();
   if (site && !is_object(value)) {
-    // Excerpt length is little-endian, followed by raw UTF-8 bytes.
-    uint32_t length = (uint32_t)site[0] | ((uint32_t)site[1] << 8) |
-                      ((uint32_t)site[2] << 16) | ((uint32_t)site[3] << 24);
-    report_primitive(value, (const char *)site + 4, length);
+    uint32_t length =
+        tsllvm_source_read_u32(site + TSLLVM_THROW_EXCERPT_LENGTH);
+    report_primitive(value, (const char *)site + TSLLVM_THROW_EXCERPT, length);
   }
   report_exception_value(value);
 }
