@@ -364,8 +364,9 @@ the locale list.
 
 ## Direct default DateTimeFormat and Collator expressions
 
-Direct `supportedLocalesOf` calls for NumberFormat, DateTimeFormat and
-Collator query the same advertised locale profiles as their constructors.
+Each constructor's ordinary `supportedLocalesOf` method queries the
+same advertised locale profile as its constructor. Ordinary lookup
+observes writes through any alias of the constructor.
 Canonicalize and deduplicate the request list before reading the
 `localeMatcher` option. Keep each accepted canonical request intact,
 including extensions, and omit the default fallback. The pinned Node
