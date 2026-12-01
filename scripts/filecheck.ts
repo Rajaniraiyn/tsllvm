@@ -5,7 +5,7 @@
 // usage: node scripts/filecheck.ts [--opt PATH] [--compiler PATH] [--filecheck PATH]
 
 import { globSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { delimiter, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, ROOT, pool, run, which } from "./lib.ts";
 
@@ -21,6 +21,11 @@ const dir = join(ROOT, "crates/tsllvm-backend/tests/mlir");
 const files = globSync("**/*.mlir", { cwd: dir }).map((f) => join(dir, f)).sort();
 if (!files.length) throw new Error("no .mlir tests found");
 const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+const env = {
+  ...process.env,
+  C_INCLUDE_PATH: [join(ROOT, "third_party/ryu"), process.env.C_INCLUDE_PATH]
+    .filter(Boolean).join(delimiter),
+};
 const substitutions: Record<string, string> = {
   "%e2e": join(ROOT, "tests/e2e"),
   "%regexp-archive": join(dirname(opts.compiler!), "libtsllvm_regexp.a"),
@@ -46,7 +51,7 @@ const runs = (
 
 const failures = (
   await pool(runs, CPUS, async ({ file, cmd }) => {
-    const out = await run(["bash", "-o", "pipefail", "-c", cmd]);
+    const out = await run(["bash", "-o", "pipefail", "-c", cmd], { env });
     return out.code === 0
       ? null
       : `FAIL ${relative(dir, file)}\n  $ ${cmd}\n${out.stdout}${out.stderr}`;

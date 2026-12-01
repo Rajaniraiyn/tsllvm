@@ -20,6 +20,7 @@ try {
   const binary = join(staging, 'tsllvm');
   await copyFile('target/release/tsllvm', binary);
   await copyFile('LICENSE', join(staging, 'LICENSE'));
+  await copyFile('third_party/ryu/LICENSE-Boost', join(staging, 'LICENSE-Ryu'));
   const withIntl = system === 'linux' && architecture === 'x86_64';
   if (withIntl) {
     const provider = process.env.TSLLVM_INTL_PROVIDER ?? 'target/release/intl-provider';

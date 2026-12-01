@@ -1,6 +1,7 @@
 # Building
 
-There's one build system (Cargo) and one external dependency (LLVM/MLIR 23).
+Cargo builds the compiler against a system LLVM/MLIR 23 installation.
+The runtime also uses pinned third-party sources.
 
 | Piece | Language | Built by |
 |---|---|---|
@@ -62,6 +63,26 @@ mise install            # Rust, Node (oracle + scripts), oxlint, actionlint; che
 ```
 
 On other systems, set `LLVM_CONFIG` to an LLVM 23 `llvm-config` built with MLIR (`libMLIR.so`).
+
+## Third-party code
+
+The [dependency table](../third_party/README.md) lists the upstream sources,
+pins and licenses. The build tasks run `git submodule update --init --recursive`.
+Run that command before a direct Cargo build. To update a pin, fetch the new tag
+or commit inside the submodule, check it out, then stage the submodule path and
+update the table in the same change.
+
+Ryu uses its upstream small-table configuration and builds with the C runtime
+as LLVM bitcode. Release packages include the license. The compiler embeds the
+sources needed to build foreign runtime bitcode from an installed release.
+
+Keep dependency changes in numbered `third_party/patches/<name>/` files created
+with `git format-patch` from the submodule commit that changes upstream. To
+refresh a patch, rebase those commits onto the new pin and regenerate the
+series. Drop a patch when its change lands upstream or becomes unnecessary.
+The build step for a patched dependency should apply the series in order to a
+build-directory copy, leaving the checkout at the upstream pin. Ryu uses
+upstream as-is.
 
 ## ICU oracle data
 
