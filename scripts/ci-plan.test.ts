@@ -134,8 +134,11 @@ test("selects focused RegExp execution only for relevant changes", () => {
 });
 
 test("selects the Atomics execution shard for Atomics changes", () => {
-  const paths = ["runtime/tsllvm_atomics_async.c"];
-  assert.ok(planCI({ paths }).jobs.includes("test262-atomics"));
+  const paths = ["tests/e2e/arrays/atomics-wait.js"];
+  const { jobs } = planCI({ paths });
+  assert.ok(jobs.includes("test262-atomics"));
+  assert.ok(jobs.includes("compiler"));
+  assert.ok(jobs.includes("intl-provider"));
   assert.ok(!planCI({ paths, labels: ["ci:skip-test262"] }).jobs.includes("test262-atomics"));
   assert.deepEqual(planCI({ paths: ["docs/product.md"] }).jobs, []);
 });

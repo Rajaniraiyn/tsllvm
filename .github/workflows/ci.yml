@@ -383,13 +383,14 @@ jobs:
       intl-provider: true
 
   test262-atomics:
-    needs: [plan, compiler]
+    needs: [plan, compiler, intl-provider]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'test262-atomics')
     uses: ./.github/workflows/run-test262-exec.yml
     with:
       shard: 1/1
       report: pr-atomics
       prefix: built-ins/Atomics/
+      intl-provider: true
 
   workflows:
     needs: plan
