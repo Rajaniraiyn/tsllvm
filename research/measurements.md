@@ -3,19 +3,37 @@
 ## Conformance
 
 The full Test262 reports below count execution variants, including strict
-and sloppy runs. Both use Test262 revision `4e4505c343d64b3c25da2338f2594504b0728594`.
-The newer full run predates the async completion harness change in
+and sloppy runs. They use Test262 revision `4e4505c343d64b3c25da2338f2594504b0728594`.
+The run at `ea13729` predates the async completion harness change in
 [#103](https://github.com/Rajaniraiyn/tsllvm/pull/103).
 
 | Full run | Pass | Fail | Compile unsupported | Crash | Timeout | Total |
 |---|---:|---:|---:|---:|---:|---:|
 | Initial published ratchet at `8221d90` [#43](https://github.com/Rajaniraiyn/tsllvm/pull/43) | 38,155 | 13,713 | 42,828 | 1 | 6 | 94,703 |
 | Main at `ea13729`, sum of all 32 `-O2` artifacts [run 46436948259](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46436948259) | 57,798 | 15,231 | 21,656 | 1 | 17 | 94,703 |
+| Main at `5f340279` [run 46479523138](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46479523138) | 70,309 | 3,584 | 20,795 | 1 | 14 | 94,703 |
+| Main at `c9fb2023` [run 46496451622](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46496451622) | 71,055 | 3,386 | 20,249 | 1 | 12 | 94,703 |
 
-Main at `a6e5679` requires 38,166 variants in
-[`conformance/test262-exec.txt`](../conformance/test262-exec.txt).
-All expected passes held in the newer full report. The ratchet counts the
-variants checked into the repository and grows through verified proposals.
+Main at `b75d028f` requires 70,309 variants in
+[`conformance/test262-exec.txt`](../conformance/test262-exec.txt). The
+later full run measured 748 gains and two losses relative to that baseline.
+The two losses were Date offset stress timeouts. The native Date offset
+cache cleared the eight wide shards on its branch. A full run is needed to
+measure the updated all-suite total.
+[Baseline update](https://github.com/Rajaniraiyn/tsllvm/pull/362),
+[Full-run gap review](https://github.com/Rajaniraiyn/tsllvm/pull/398),
+[Date offset cache](https://github.com/Rajaniraiyn/tsllvm/pull/387)
+
+The Intl-specific CI job at `4f7c21a5` ran the fixed one-quarter
+`intl402/` sample at `-O2` with the pinned provider. It recorded 185 passes
+(180 gains over the five expected passes), 17 failures and 1,473 compile
+unsupported variants across 1,675 variants, with zero crashes or timeouts.
+The largest unsupported bucket was Temporal (1,061 variants).
+[Planner change](https://github.com/Rajaniraiyn/tsllvm/pull/399),
+[Intl shard](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46564433290/job/142361284684)
+
+The ratchet counts the variants checked into the repository and grows
+through verified proposals.
 The PR sample covers a fixed 1/16 of the suite over eight partitions, with
 a deterministic optimized subset and all sampled expected passes at `-O2`.
 [#43](https://github.com/Rajaniraiyn/tsllvm/pull/43),
@@ -42,6 +60,13 @@ timed out, or regressed against the corpus baseline. The seven compile
 blockers were `node:events` (2), `process.argv` (2), `node:fs` (1), the
 global `module` (1), and assignment to an undeclared variable (1).
 [Post-merge corpus report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46458129413#artifacts)
+
+Compatibility CI at `4f7c21a5` passed all 12 checked-in corpus workloads
+out of 21 total. Eight were compile unsupported and Lodash timed out in
+compilation. The compile blockers were `process.argv` (2), `node:events`
+(2), assignment to an undeclared variable (2), `node:fs` (1) and the
+global `Buffer` (1).
+[Compatibility job](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46564433290/job/142361284474)
 
 ## Executable size
 
@@ -93,6 +118,22 @@ fix reports demand to the driver so it supplies the archive only when needed.
 [Combined CI](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46479778267/job/142068264906),
 [RegExp reachability](https://github.com/Rajaniraiyn/tsllvm/pull/253)
 
+Compatibility CI at `4f7c21a5` confirmed that all eight size probes
+were within their gates after the realm and standalone RegExp pruning
+changes. These are unstripped Linux `-O2` executables.
+[Realm pruning](https://github.com/Rajaniraiyn/tsllvm/pull/274),
+[RegExp pruning](https://github.com/Rajaniraiyn/tsllvm/pull/253),
+[Compatibility job](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46564433290/job/142361284474)
+
+| Workload | Bytes | Gate (bytes) |
+| --- | ---: | ---: |
+| Literal hello world | 16,032 | 18,432 |
+| Dynamic console | 63,776 | 73,728 |
+| Wrapped console | 381,712 | 425,984 |
+| Hinted subtraction, NaN-box / JSC | 46,360 / 46,216 | 61,440 each |
+| BigInt, NaN-box / JSC | 71,664 / 63,400 | 81,920 each |
+| Euclid corpus program | 55,288 | 61,440 |
+
 ## Runtime and CI throughput
 
 - The shared append buffer moved the String builder benchmark from
@@ -122,3 +163,20 @@ fix reports demand to the driver so it supplies the archive only when needed.
   49 minutes. This comparison spans compiler revisions.
   [#87](https://github.com/Rajaniraiyn/tsllvm/pull/87),
   [merged run 46430246562](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46430246562)
+
+- In the compatibility smoke at `4f7c21a5`, BigInt took 5.10 ms
+  (NaN-box), 4.65 ms (JSC) and 28.19 ms (Node). Hinted subtraction
+  took 7.04 ms, 8.17 ms and 25.02 ms in the same modes, with hints off
+  for the native timings. With hints on, the medians were 7.45 ms and
+  8.32 ms. All figures include startup and are medians of seven fresh
+  processes per mode on one x86-64 Linux host. For the TypeScript workload,
+  both Node modes time the same generated JavaScript.
+  [Benchmark harness](https://github.com/Rajaniraiyn/tsllvm/pull/350),
+  [Compatibility job](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46564433290/job/142361284474)
+- The direct RegExp emitter measured 1,058,240 stripped bytes and
+  17.8 µs per warm cache miss. The LLVM-only LLJIT probe measured
+  31,185,856 bytes and 4.21 ms. Once compiled, matching took 281 ns
+  per input in the direct build and 223 ns in the LLVM build. Both
+  probes used the same graph, helper ABI and Linux runner.
+  [Emitter comparison](https://github.com/Rajaniraiyn/tsllvm/pull/243),
+  [CI measurement](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46468561275/job/142024685130)

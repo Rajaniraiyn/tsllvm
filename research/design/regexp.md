@@ -107,8 +107,8 @@ syntax-level iterator consumers remain outside this work.
 
 ## Standalone backends
 
-The replacement uses the shared pattern frontend with two target-native
-emitters. The emitters spill block-local results into fixed stack slots and
+The shipped runtime compiler uses the shared pattern frontend with
+target-native emitters for x86-64 and AArch64 Linux. The emitters spill block-local results into fixed stack slots and
 emit branches and calls to the existing matcher helpers. Switches use
 balanced comparison trees, including the backtracking continuation switch.
 Ranges live with the machine code. Linux x86-64 and AArch64 use their native
@@ -122,7 +122,7 @@ from the linked runtime, and pattern input can only supply typed operands.
 | Option | Footprint, latency and throughput | Deployment and security |
 | --- | --- | --- |
 | Direct native emitter | The x86-64 emitter object has 2,940 bytes of text and read-only data. The stripped probe below measured 1,058,240 bytes with the parser and runtime, 107 µs first compile, 17.8 µs per warm cache miss and 281 ns per input. | Linux x86-64 and AArch64. Small ISA and C ABI surface with writable-to-executable publication. Mach-O hardened JIT permission support needs a platform adapter. |
-| Current MLIR + LLVM ORC | The prior CI artifact contains 6,355,848 bytes of `libtsllvm.so`, 117,379,672 bytes of MLIR and 153,493,256 bytes of LLVM shared libraries. The same probe measured 33.9 ms first compile, 9.86 ms per warm cache miss and 574 ns per input. | Currently Linux host dynamic linking. The matcher helper allowlist limits symbol resolution; runtime deployment includes the toolchain libraries and loader. |
+| Historical MLIR + LLVM ORC | The prior CI artifact contains 6,355,848 bytes of `libtsllvm.so`, 117,379,672 bytes of MLIR and 153,493,256 bytes of LLVM shared libraries. The same probe measured 33.9 ms first compile, 9.86 ms per warm cache miss and 574 ns per input. | Used Linux host dynamic linking. The matcher helper allowlist limits symbol resolution; runtime deployment includes the toolchain libraries and loader. |
 | LLVM ORC linked statically with the native target and no MLIR | The stripped native-target `LLJIT` probe measured 31,185,856 bytes, 6.78 ms first compile, 4.21 ms per warm cache miss and 223 ns per input. Its executable was 30,127,616 bytes larger than the direct probe. It uses the same matcher graph, parser, helper ABI and system libc. | Can target additional LLVM-supported platforms, subject to static libc, LLVM dependency packaging and executable-memory APIs. Keeps LLVM code generation and JIT linking in each reachable program. |
 | Copy-and-patch native stencils | A precompiled stencil could replace an encoder operation with a byte copy and targeted relocation. No size or timing measurement is available. The current encodings are already fixed forms with immediates and branch fixups. | Requires pinned native templates and relocation verification for each OS and ABI. Uses the same executable-memory policy. |
 | Cranelift | An independent optimizing backend would require lowering and register allocation for this graph. No size or timing measurement is available. | Covers additional target configurations, with platform-specific code publication. A Rust code generator would add a second runtime implementation language to the emitter. [Cranelift codegen](https://docs.rs/cranelift-codegen/latest/cranelift_codegen/) |

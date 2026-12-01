@@ -141,6 +141,12 @@ their own receiver and key reachability scan.
 [#461](https://github.com/Rajaniraiyn/tsllvm/pull/461),
 [#476](https://github.com/Rajaniraiyn/tsllvm/issues/476)
 
+NumberFormat, DateTimeFormat and RelativeTimeFormat share native result
+handling for provider-owned UTF-16. The helper validates string length,
+copies into JS storage and releases the provider allocation. The
+service still controls its observable error conversion.
+[#321](https://github.com/Rajaniraiyn/tsllvm/pull/321)
+
 Shared-library ICU can serve as a development probe. A consumer's installed
 ICU can have different names, collation and time-zone rules even when its
 API is compatible. ICU4X offers finer-grained baked data, but adopting it
