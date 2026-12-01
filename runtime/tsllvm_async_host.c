@@ -136,22 +136,26 @@ typedef enum {
   UNCAUGHT_MODULE,
 } tsuncaught_kind;
 
-static void dispatch_uncaught(tsv error, const uint8_t *site,
+static void dispatch_uncaught(tspending_exception exception,
                               tsuncaught_kind kind) {
   bool rejection = kind == UNCAUGHT_REJECTION ||
                    kind == UNCAUGHT_SYNTHETIC_REJECTION ||
                    kind == UNCAUGHT_MODULE;
-  tsv args[] = {error, from_str(ascii(rejection ? "unhandledRejection"
-                                                : "uncaughtException"))};
+  tsv args[] = {
+      exception.value,
+      from_str(ascii(rejection ? "unhandledRejection" : "uncaughtException"))};
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, args, 2, HEAP_ROOT_BOXED);
   tsv result = host_emit("uncaughtExceptionMonitor", args, 2);
   if (result != TSV_EXCEPTION)
     result = host_emit("uncaughtException", args, 2);
+  tsllvm_rt_heap_pop_roots(&roots);
   if (result == TSV_EXCEPTION)
     tsllvm_rt_report_exception();
   if (result == TSV_FALSE) {
     if (kind == UNCAUGHT_SYNTHETIC_REJECTION)
-      fatal_rejection(error);
-    tsllvm_rt_raise_at(error, site);
+      fatal_rejection(exception.value);
+    restore_pending_exception(exception);
     if (kind == UNCAUGHT_MODULE)
       tsllvm_rt_report_esm_exception();
     if (kind == UNCAUGHT_MICROTASK)
@@ -161,9 +165,7 @@ static void dispatch_uncaught(tsv error, const uint8_t *site,
 }
 
 static void host_uncaught(tsuncaught_kind kind) {
-  const uint8_t *site = exception_site();
-  tsv error = tsllvm_rt_take_exception();
-  dispatch_uncaught(error, site, kind);
+  dispatch_uncaught(take_pending_exception(), kind);
 }
 
 typedef struct {
@@ -367,9 +369,10 @@ static bool process_rejections(void) {
         host_uncaught(UNCAUGHT_CALLBACK);
       else if (result == TSV_FALSE && !host_ignore_unhandled_rejections) {
         bool synthetic = !is_error(args[0]);
-        dispatch_uncaught(synthetic ? rejection_error(args[0]) : args[0], NULL,
-                          synthetic ? UNCAUGHT_SYNTHETIC_REJECTION
-                                    : UNCAUGHT_REJECTION);
+        dispatch_uncaught(
+            (tspending_exception){
+                synthetic ? rejection_error(args[0]) : args[0], NULL},
+            synthetic ? UNCAUGHT_SYNTHETIC_REJECTION : UNCAUGHT_REJECTION);
       }
       delivered = true;
     }
@@ -417,7 +420,7 @@ static void run_host_completions(int timeout) {
 static void module_entry_delivery(void *target, bool rejected, tsv value) {
   (void)target;
   if (rejected)
-    dispatch_uncaught(value, NULL, UNCAUGHT_MODULE);
+    dispatch_uncaught((tspending_exception){value, NULL}, UNCAUGHT_MODULE);
 }
 
 void tsllvm_rt_module_entry(uint64_t id) {

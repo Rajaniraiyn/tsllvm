@@ -172,6 +172,11 @@ RT_INLINE tsv from_bool(bool b) { return b ? TSV_TRUE : TSV_FALSE; }
 
 // The return token selects exceptional control flow. Only that path
 // accesses the payload, which may itself be any JavaScript value.
+typedef struct {
+  tsv value;
+  const uint8_t *site;
+} tspending_exception;
+
 static _Thread_local tsv pending_exception = TSV_HOLE;
 // Borrowed from read-only program data. The value's hole state invalidates it.
 static _Thread_local const uint8_t *pending_throw_site;
@@ -180,20 +185,26 @@ static inline const uint8_t *exception_site(void) {
   return pending_exception == TSV_HOLE ? NULL : pending_throw_site;
 }
 
+RT_INLINE tspending_exception take_pending_exception(void) {
+  tspending_exception exception = {pending_exception, exception_site()};
+  pending_exception = TSV_HOLE;
+  return exception;
+}
+
+RT_INLINE void restore_pending_exception(tspending_exception exception) {
+  pending_throw_site = exception.site;
+  pending_exception = exception.value;
+}
+
 RT_COLD void tsllvm_rt_raise(tsv value) {
-  pending_throw_site = NULL;
-  pending_exception = value;
+  restore_pending_exception((tspending_exception){value, NULL});
 }
 
 tsv tsllvm_rt_console_status(void) {
   return pending_exception == TSV_HOLE ? TSV_UNDEFINED : TSV_EXCEPTION;
 }
 
-tsv tsllvm_rt_take_exception(void) {
-  tsv value = pending_exception;
-  pending_exception = TSV_HOLE;
-  return value;
-}
+tsv tsllvm_rt_take_exception(void) { return take_pending_exception().value; }
 
 static RT_COLD tsv type_error(const char *message);
 static RT_COLD tsv range_error(const char *message);
