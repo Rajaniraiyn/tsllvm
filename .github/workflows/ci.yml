@@ -358,7 +358,7 @@ jobs:
       weak-collections: ${{ strategy.job-index == 0 && needs.plan.outputs.weak-collections == 'true' }}
 
   test262-regexp:
-    needs: [plan, compiler]
+    needs: [plan, compiler, intl-provider]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'test262-regexp')
     strategy:
       fail-fast: false
@@ -370,6 +370,7 @@ jobs:
       partition: ${{ matrix.partition }}
       report: pr-regexp-${{ strategy.job-index }}
       prefix: built-ins/RegExp/
+      intl-provider: true
 
   test262-intl:
     needs: [plan, compiler, intl-provider]

@@ -157,10 +157,14 @@ cell.
 
 ## 3. LLVM contracts
 
-The native ABI for private calls exports `noundef` after representation
-proof, `nonnull` for decoded String pointers, and the half-open LLVM range
-for exact int32 values. A boxed value keeps its ordinary JS ABI. Exception
-sentinel branches carry cold-edge weights independently of these facts.
+The native ABI for private calls exports `noundef` once all sources supply
+ordinary initialized values, including when mixed kinds keep the boxed ABI.
+Exact int32 intervals and known Boolean constants export half-open LLVM
+ranges. A decoded String pointer is nonnull. With the runtime target layout
+available, it also supplies a minimum `tsstr` extent and the alignment of
+its pointer fields. The extent counts the fields and allows for extra
+padding. Exception sentinel branches carry cold-edge weights independently
+of these facts.
 
 Intrinsic watchpoint and Number-pair guard branches favor the success edge.
 Entry heap polls favor resuming without collection. These 2000-to-1 weights

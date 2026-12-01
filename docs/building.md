@@ -262,7 +262,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | `tests/e2e/` | Difftest and FileCheck if a RUN command uses the fixture or its package. Executable size probes also run compatibility. |
 | `bench/` or `scripts/bench.ts` | Benchmark suite |
 | Compiler, runtime, build configuration, workflows, and other paths | All checks |
-| RegExp implementation and fixtures | The normal path checks plus all `built-ins/RegExp/` execution variants |
+| RegExp implementation and fixtures | The normal path checks plus all `built-ins/RegExp/` execution variants with the pinned Intl provider |
 | Intl implementation and provider fixtures | The normal path checks plus an `intl402/` Test262 shard with the pinned provider |
 
 Mixed changes take the union. Missing change information selects all checks.
