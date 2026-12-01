@@ -25,7 +25,11 @@ pub(super) fn link(
             "segmenter",
             "Intl.Segmenter",
         ),
-        (requirements.intl_display, "display", "Intl.DisplayNames"),
+        (
+            requirements.intl_display || requirements.intl_display_locale,
+            "display",
+            "Intl.DisplayNames",
+        ),
     ];
     let (mut services, mut names): (Vec<_>, Vec<_>) = services
         .into_iter()
@@ -98,6 +102,7 @@ pub(super) fn link(
             || requirements.intl_relative_locale
             || requirements.intl_plural_locale
             || requirements.intl_segmenter_locale
+            || requirements.intl_display_locale
         {
             "all"
         } else {

@@ -50,6 +50,7 @@ mod intl;
 mod intl_collator;
 mod intl_date;
 mod intl_digits;
+mod intl_display;
 mod intl_list;
 mod intl_locale;
 mod intl_locale_compare;

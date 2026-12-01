@@ -37,6 +37,7 @@ impl FnGen<'_, '_, '_> {
             name,
             "Collator"
                 | "DateTimeFormat"
+                | "DisplayNames"
                 | "ListFormat"
                 | "NumberFormat"
                 | "PluralRules"
@@ -110,6 +111,8 @@ impl FnGen<'_, '_, '_> {
             "PluralRules" => "plural",
             "Segmenter" if self.intl_prototype_observable() => return Ok(None),
             "Segmenter" => "segmenter",
+            "DisplayNames" if self.intl_prototype_observable() => return Ok(None),
+            "DisplayNames" => "display",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
         if self.intl_lookup_observable()
@@ -175,6 +178,7 @@ impl FnGen<'_, '_, '_> {
             name,
             "Collator"
                 | "DateTimeFormat"
+                | "DisplayNames"
                 | "ListFormat"
                 | "NumberFormat"
                 | "PluralRules"
@@ -205,6 +209,7 @@ impl FnGen<'_, '_, '_> {
         let operation = match service {
             "Collator" => "dyn.intl.collator_value",
             "DateTimeFormat" => "dyn.intl.date_value",
+            "DisplayNames" => "dyn.intl.display_value",
             "ListFormat" => "dyn.intl.list_value",
             "NumberFormat" => "dyn.intl.number_value",
             "PluralRules" => "dyn.intl.plural_value",
@@ -302,7 +307,7 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let service = factory.property.name.as_str();
-        if service == "DateTimeFormat"
+        if matches!(service, "DateTimeFormat" | "DisplayNames")
             && (self.intl_global_observable() || self.intl_prototype_observable())
         {
             return Ok(None);
@@ -435,24 +440,7 @@ impl FnGen<'_, '_, '_> {
             return self.intl_date_format_runtime(call, arguments, false);
         }
         if service == "DisplayNames" {
-            if !arguments
-                .first()
-                .is_some_and(|locale| default_en_us(std::slice::from_ref(locale)))
-                || iterators::has_spread(arguments)
-            {
-                return unsupported(
-                    factory.span,
-                    "Intl.DisplayNames except the direct en-US of call",
-                );
-            }
-            let mut options = self.call_arguments(arguments)?.into_iter().skip(1);
-            let options = options.next().unwrap_or_else(|| self.undefined());
-            let resolved = self.checked_object_op(format!("dyn.intl.display_options {options}"));
-            let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
-            let code = arguments.next().unwrap_or_else(|| self.undefined());
-            return Ok(Some(
-                self.checked_object_op(format!("{operation} {resolved}, {code}")),
-            ));
+            return self.intl_display_name(call, factory.span, arguments);
         }
         if service == "Collator"
             && arguments.len() > 1

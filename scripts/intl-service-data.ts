@@ -59,6 +59,7 @@ const localeProfileServices = {
   list: { tree: ".", constructor: Intl.ListFormat },
   plural: { tree: ".", constructor: Intl.PluralRules },
   segmenter: { tree: ".", constructor: Intl.Segmenter },
+  display: { tree: ".", constructor: Intl.DisplayNames },
 } as const;
 type LocaleProfileService = keyof typeof localeProfileServices;
 
@@ -77,10 +78,14 @@ function advertisedLocales(resources: Set<string>, service: LocaleProfileService
       // Some ICU-internal bundle names are outside Unicode locale syntax.
     }
   }
-  return [...candidates].filter((tag) =>
-    constructor.supportedLocalesOf(tag, { localeMatcher: "lookup" }).length !== 0 &&
-    new constructor(tag, { localeMatcher: "lookup" }).resolvedOptions().locale === tag
-  ).sort();
+  return [...candidates].filter((tag) => {
+    const options = { localeMatcher: "lookup" } as const;
+    if (constructor.supportedLocalesOf(tag, options).length === 0) return false;
+    const formatter = constructor === Intl.DisplayNames
+      ? new constructor(tag, { ...options, type: "dateTimeField" })
+      : new constructor(tag, options);
+    return formatter.resolvedOptions().locale === tag;
+  }).sort();
 }
 
 function localeBases(locales: string[], selected: Service[]): Set<string> {
