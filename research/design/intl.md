@@ -498,6 +498,9 @@ Bare qualified access, mutation and reflection on Intl require materialization.
 The driver selects one data object containing every needed service's
 resources for the requested locale profile. A single-service program uses
 its standalone object. Canonicalization uses locale aliases in these bundles.
+The backend collects primitive locale demand after slot promotion and
+canonicalization so method names folded from concatenations and template
+literals retain the same providers as literal method names.
 The backend selects provider archives and data from surviving references
 after LLVM internalization and dead-code elimination. A service emitted in
 an unreachable JavaScript function carries no provider dependency.

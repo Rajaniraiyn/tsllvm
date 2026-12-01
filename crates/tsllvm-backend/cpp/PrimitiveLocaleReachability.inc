@@ -1,14 +1,35 @@
 // Included by Backend.cpp. Literal-only folding paths carry their providers
 // directly. Ordinary method values need the reusable provider.
-static bool programMayObserveLocaleMethod(mlir::ModuleOp module,
-                                          llvm::StringRef name) {
-  return module
-      .walk([&](tsllvm::dyn::StringOp text) {
-        return text.getValue() == name ? mlir::WalkResult::interrupt()
-                                       : mlir::WalkResult::advance();
-      })
-      .wasInterrupted();
-}
+struct PrimitiveLocaleDemand {
+  bool numbers = false;
+  bool collator = false;
+  bool uppercase = false;
+};
+
+class PrimitiveLocaleReachabilityPass
+    : public mlir::PassWrapper<PrimitiveLocaleReachabilityPass,
+                               mlir::OperationPass<mlir::ModuleOp>> {
+public:
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(PrimitiveLocaleReachabilityPass)
+  explicit PrimitiveLocaleReachabilityPass(PrimitiveLocaleDemand &demand)
+      : demand(&demand) {}
+
+  void runOnOperation() override {
+    getOperation().walk([&](tsllvm::dyn::StringOp text) {
+      auto name = text.getValue();
+      demand->numbers |= name == "toLocaleString";
+      demand->collator |= name == "localeCompare";
+      demand->uppercase |= name == "toLocaleUpperCase";
+      return demand->numbers && demand->collator && demand->uppercase
+                 ? mlir::WalkResult::interrupt()
+                 : mlir::WalkResult::advance();
+    });
+    markAllAnalysesPreserved();
+  }
+
+private:
+  PrimitiveLocaleDemand *demand;
+};
 
 static bool installPrimitiveLocaleProviders(llvm::Module &program, bool numbers,
                                             bool strings, bool caseMapping) {
