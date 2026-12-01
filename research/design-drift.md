@@ -1,9 +1,41 @@
 # Design drift audit
 
-Current review covers main through `c1f6349c`. The earlier audit below
+Current review covers main through `3a1ce22f`. The earlier audit below
 records the decisions and review comments from the first integration.
 See the [synthesis](00-synthesis.md#implementation-on-main) for the current
 contracts and the [measurement record](measurements.md) for CI evidence.
+
+## Checkpoint follow-up
+
+- The async generator receiver fix keeps the native request Promise
+  and shared rejection machinery. The new fixtures also check diagnostic
+  text for invalid delegation methods. [#181](https://github.com/Rajaniraiyn/tsllvm/pull/181)
+- The product's exception section was behind the implementation.
+  Supported fatal primitive paths already carry source excerpts, and
+  the Error constructor has replaceable stack settings. The ordinary
+  logical frame formatter landed separately. Call scope capture,
+  lazy stack observation and fatal object diagnostics remain open.
+  [#122](https://github.com/Rajaniraiyn/tsllvm/pull/122),
+  [#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),
+  [#273](https://github.com/Rajaniraiyn/tsllvm/pull/273),
+  [#278](https://github.com/Rajaniraiyn/tsllvm/pull/278),
+  [#513](https://github.com/Rajaniraiyn/tsllvm/issues/513)
+- Three ready PRs carried the same change to RegExp link demand for
+  logical frame records. The exemption landed in #180. Its new syntax
+  diagnostics also use the parser's UTF-16 input offset in the shared
+  RegExp compiler. #517 added a direct assertion that the standalone
+  object needs no archive. Both entries now appear twice in the same
+  operation list. The C-library work can use the rule on rebase.
+  [#180](https://github.com/Rajaniraiyn/tsllvm/pull/180),
+  [#517](https://github.com/Rajaniraiyn/tsllvm/pull/517),
+  [#180 review](https://github.com/Rajaniraiyn/tsllvm/pull/180#issuecomment-7304467807),
+  [#297 review](https://github.com/Rajaniraiyn/tsllvm/pull/297#issuecomment-7304467763)
+- The general runtime-feature and RegExp link-demand scans each list
+  operations that cannot introduce provider demand. The logical stack
+  regression exposed the maintenance cost of those overlapping lists.
+  Share the facts for transparent operations and keep each provider's
+  semantic demand rules in its own analysis.
+  [#520](https://github.com/Rajaniraiyn/tsllvm/issues/520)
 
 ## December 1 review
 

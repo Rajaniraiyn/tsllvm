@@ -23,6 +23,13 @@ contract records managed spill edges for the native heap.
 [#391](https://github.com/Rajaniraiyn/tsllvm/pull/391),
 [Native heap](../../docs/gc.md)
 
+Calling async generator `next`, `return` or `throw` with an
+incompatible receiver rejects the request Promise. The request path
+uses the shared diagnostic formatter with an explicit Promise display
+case. Delegation coverage exercises invalid iterator and async
+iterator methods through the native rejection path.
+[#181](https://github.com/Rajaniraiyn/tsllvm/pull/181)
+
 ## 1. Source baseline and behavior
 
 Read-only shallow scratch checkouts were used for the line references. Node v26.13.1 is the repository's oracle and contains V8 14.6.202.34-node.40 and libuv 1.52.1. The LLVM comparison uses the 23.1.6 source tag as a concrete revision of the LLVM 23 series. ECMAScript defines promise semantics and host hook boundaries. Node defines the host behavior. [Node e9c277643b02](https://github.com/nodejs/node/tree/e9c277643b0249c50f6e6de5413be8a88ea11b6a) · [LLVM 5b10d2d74929](https://github.com/llvm/llvm-project/tree/5b10d2d74929eae78912771222c9855af97496f4) · [ECMA-262 Promise objects and abstract operations](https://tc39.es/ecma262/2026/multipage/control-abstraction-objects.html#sec-promise-objects)

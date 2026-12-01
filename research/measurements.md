@@ -180,3 +180,18 @@ changes. These are unstripped Linux `-O2` executables.
   probes used the same graph, helper ABI and Linux runner.
   [Emitter comparison](https://github.com/Rajaniraiyn/tsllvm/pull/243),
   [CI measurement](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46468561275/job/142024685130)
+
+The Benchmarks workflow at `da8cb09b` measured the following on one
+Linux x64 AMD EPYC 7763 runner. Run times are startup-inclusive medians
+of 11 fresh processes per mode at native `-O2` and Node v26.13.1.
+Sizes are the reported native executable bytes. These are same-run
+comparisons with Node.
+[Benchmarks artifact](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46599676197)
+
+| Workload | NaN-box (ms) | JSC (ms) | Node (ms) | NaN-box bytes | JSC bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hot-completion | 9.89 | 10.93 | 29.97 | 372,432 | 364,216 |
+| json | 24.58 | 23.97 | 42.09 | 11,115,296 | 11,103,080 |
+| regexp-native | 45.70 | 44.46 | 38.32 | 393,168 | 385,072 |
+| string-builder | 3.45 | 3.28 | 30.99 | 380,432 | 368,240 |
+| string-concat | 22.05 | 22.71 | 39.01 | 46,440 | 46,296 |
