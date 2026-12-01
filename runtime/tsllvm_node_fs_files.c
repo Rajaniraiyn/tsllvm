@@ -123,9 +123,9 @@ static bool node_fs_prepare_write_data(tsv value, tsv encoding,
     tsnode_encoding codec = node_buffer_encoding(encoding);
     if (!codec)
       codec = NODE_ENCODING_UTF8;
-    uint64_t estimate = node_buffer_encoded_size(text, codec);
-    data->allocation = xrealloc(NULL, estimate ? estimate : 1);
-    data->length = node_buffer_encode(data->allocation, text, codec);
+    size_t length;
+    data->allocation = node_buffer_encode_alloc(text, codec, &length);
+    data->length = length;
     data->bytes = data->allocation;
     return true;
   }

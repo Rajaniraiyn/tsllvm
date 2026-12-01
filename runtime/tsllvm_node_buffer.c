@@ -85,11 +85,10 @@ static tsv node_buffer_from_string(tsv value, tsv encoding) {
     enc = NODE_ENCODING_UTF8;
   }
 
-  uint64_t estimate = node_buffer_encoded_size(text, enc);
   // Allocation commits the actual byte count after decoding. Invalid hex
   // tails and ignored base64 characters do not reserve space in the pool.
-  uint8_t *bytes = xrealloc(NULL, estimate ? estimate : 1);
-  size_t length = node_buffer_encode(bytes, text, enc);
+  size_t length;
+  uint8_t *bytes = node_buffer_encode_alloc(text, enc, &length);
   tsv result = node_buffer_allocated(length, true);
   if (result != TSV_EXCEPTION && length)
     memcpy(typed_array_address(node_uint8_view(result), 0), bytes, length);
@@ -253,9 +252,8 @@ static tsv node_buffer_fill_bytes(tsv receiver, tsv fill, tsv encoding,
       memset(out, 0, end - start);
       return receiver;
     }
-    uint64_t estimate = node_buffer_encoded_size(text, enc);
-    uint8_t *bytes = xrealloc(NULL, estimate ? estimate : 1);
-    size_t length = node_buffer_encode(bytes, text, enc);
+    size_t length;
+    uint8_t *bytes = node_buffer_encode_alloc(text, enc, &length);
     if (!length) {
       free(bytes);
       CONSOLE_LINE(message);

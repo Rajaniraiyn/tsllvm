@@ -139,6 +139,14 @@ static size_t node_buffer_encode(uint8_t *out, tsstr *text,
   }
 }
 
+static uint8_t *node_buffer_encode_alloc(tsstr *text, tsnode_encoding encoding,
+                                         size_t *length) {
+  uint64_t capacity = node_buffer_encoded_size(text, encoding);
+  uint8_t *bytes = xrealloc(NULL, capacity ? capacity : 1);
+  *length = node_buffer_encode(bytes, text, encoding);
+  return bytes;
+}
+
 static tsv node_buffer_decode(const uint8_t *bytes, uint64_t length,
                               tsnode_encoding enc) {
   bool base64 = enc == NODE_ENCODING_BASE64 || enc == NODE_ENCODING_BASE64URL;

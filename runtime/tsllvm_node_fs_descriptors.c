@@ -253,9 +253,8 @@ NODE_FS_NATIVE(writeSync) {
     return TSV_EXCEPTION;
   if (encoding == NODE_ENCODING_UNKNOWN)
     encoding = NODE_ENCODING_UTF8;
-  uint64_t capacity = node_buffer_encoded_size(text, encoding);
-  uint8_t *bytes = xrealloc(NULL, capacity ? capacity : 1);
-  size_t length = node_buffer_encode(bytes, text, encoding);
+  size_t length;
+  uint8_t *bytes = node_buffer_encode_alloc(text, encoding, &length);
   tsv result = node_fs_transfer((int)fd, bytes, length,
                                 node_fs_write_position(io.offset), true);
   free(bytes);
