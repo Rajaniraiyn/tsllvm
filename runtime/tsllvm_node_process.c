@@ -245,10 +245,7 @@ NODE_PROCESS_NATIVE(write) {
         truthy(encoding) ? node_buffer_encoding(encoding) : NODE_ENCODING_UTF8;
     if (!codec)
       return node_unknown_encoding(encoding);
-    tsstr *text = as_str(input);
-    size_t capacity = node_buffer_encoded_size(text, codec);
-    owned = xrealloc(NULL, capacity ? capacity : 1);
-    length = node_buffer_encode(owned, text, codec);
+    owned = node_buffer_encode_alloc(as_str(input), codec, &length);
     bytes = owned;
   } else if (node_uint8_view(input)) {
     tsview *view = node_uint8_view(input);
