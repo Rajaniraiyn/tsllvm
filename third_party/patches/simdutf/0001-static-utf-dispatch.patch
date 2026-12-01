@@ -1,0 +1,65 @@
+From 55aac2c2cd9ee4b4355ea8a0d428032f63bd9f9e Mon Sep 17 00:00:00 2001
+From: Rajaniraiyn <rajaniraiyn@gmail.com>
+Date: Wed, 2 Dec 2026 01:39:38 +0530
+Subject: [PATCH] Make single-target UTF implementation statically
+ devirtualizable
+
+Keep the concrete final type through the fixed selection path and constant-initialize the supported singleton types. LLVM can then drop the unused vtable and conversion directions after internalization.
+---
+ include/simdutf/implementation.h      | 2 +-
+ src/implementation.cpp                | 4 ++--
+ src/simdutf/arm64/implementation.h    | 2 +-
+ src/simdutf/fallback/implementation.h | 2 +-
+ 4 files changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/include/simdutf/implementation.h b/include/simdutf/implementation.h
+index e936665..ee114ba 100644
+--- a/include/simdutf/implementation.h
++++ b/include/simdutf/implementation.h
+@@ -7509,5 +7509,5 @@ protected:
+    * requires
+    */
+-  simdutf_really_inline implementation(const char *name,
++  simdutf_really_inline constexpr implementation(const char *name,
+                                        const char *description,
+                                        uint32_t required_instruction_sets)
+diff --git a/src/implementation.cpp b/src/implementation.cpp
+index a6f63ee..9cb782c 100644
+--- a/src/implementation.cpp
++++ b/src/implementation.cpp
+@@ -252,5 +252,5 @@ static const fallback::implementation *get_fallback_singleton() {
+
+ #if SIMDUTF_SINGLE_IMPLEMENTATION
+-simdutf_really_inline static const implementation *get_single_implementation() {
++simdutf_really_inline static const auto *get_single_implementation() {
+   return
+   #if SIMDUTF_IMPLEMENTATION_ICELAKE
+@@ -1613,5 +1613,5 @@ get_active_implementation() {
+
+ #if SIMDUTF_SINGLE_IMPLEMENTATION
+-simdutf_really_inline const implementation *get_default_implementation() {
++simdutf_really_inline const auto *get_default_implementation() {
+   return internal::get_single_implementation();
+ }
+diff --git a/src/simdutf/arm64/implementation.h b/src/simdutf/arm64/implementation.h
+index a189e94..0afacd7 100644
+--- a/src/simdutf/arm64/implementation.h
++++ b/src/simdutf/arm64/implementation.h
+@@ -14,5 +14,5 @@ using namespace simdutf;
+ class implementation final : public simdutf::implementation {
+ public:
+-  simdutf_really_inline implementation()
++  simdutf_really_inline constexpr implementation()
+       : simdutf::implementation("arm64", "ARM NEON",
+                                 internal::instruction_set::NEON) {}
+diff --git a/src/simdutf/fallback/implementation.h b/src/simdutf/fallback/implementation.h
+index 5d26049..f0a4792 100644
+--- a/src/simdutf/fallback/implementation.h
++++ b/src/simdutf/fallback/implementation.h
+@@ -13,5 +13,5 @@ using namespace simdutf;
+ class implementation final : public simdutf::implementation {
+ public:
+-  simdutf_really_inline implementation()
++  simdutf_really_inline constexpr implementation()
+       : simdutf::implementation("fallback", "Generic fallback implementation",
+                                 0) {}

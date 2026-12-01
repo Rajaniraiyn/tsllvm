@@ -187,14 +187,35 @@ fn main() {
         None
     };
     let simdutf = manifest.join("../../third_party/simdutf");
+    let simdutf_sources = out.join("simdutf-sources");
     let amalgamation = out.join("simdutf");
     let amalgamate = simdutf.join("singleheader/amalgamate.py");
     assert!(
         amalgamate.is_file(),
         "missing simdutf sources: run git submodule update --init --recursive"
     );
+    if simdutf_sources.exists() {
+        std::fs::remove_dir_all(&simdutf_sources).unwrap();
+    }
+    std::fs::create_dir(&simdutf_sources).unwrap();
+    run(Command::new("cp")
+        .arg("-R")
+        .arg(simdutf.join("src"))
+        .arg(simdutf.join("include"))
+        .arg(&simdutf_sources));
+    let simdutf_patch =
+        manifest.join("../../third_party/patches/simdutf/0001-static-utf-dispatch.patch");
+    run(Command::new("git")
+        .current_dir(manifest.join("../.."))
+        .args(["apply", "--unsafe-paths", "--directory"])
+        .arg(&simdutf_sources)
+        .arg(&simdutf_patch));
     run(Command::new("python3")
         .arg(amalgamate)
+        .arg("--source-dir")
+        .arg(simdutf_sources.join("src"))
+        .arg("--include-dir")
+        .arg(simdutf_sources.join("include"))
         .args([
             "--with-utf8",
             "--with-utf16",
@@ -294,6 +315,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../third_party/simdutf/include");
     println!("cargo:rerun-if-changed=../../third_party/simdutf/src");
     println!("cargo:rerun-if-changed=../../third_party/simdutf/singleheader/amalgamate.py");
+    println!("cargo:rerun-if-changed={}", simdutf_patch.display());
     for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG", "SDKROOT"] {
         println!("cargo:rerun-if-env-changed={v}");
     }

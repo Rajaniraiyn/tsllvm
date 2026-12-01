@@ -91,9 +91,12 @@ Keep dependency changes in numbered `third_party/patches/<name>/` files created
 with `git format-patch` from the submodule commit that changes upstream. To
 refresh a patch, rebase those commits onto the new pin and regenerate the
 series. Drop a patch when its change lands upstream or becomes unnecessary.
-The build step for a patched dependency should apply the series in order to a
-build-directory copy, leaving the checkout at the upstream pin. Both dependencies use upstream
-as-is.
+The simdutf build applies its patch to a fresh build-directory copy before
+amalgamation. The patch keeps the implementation type concrete through
+single-target selection so LLVM can discard the rest of the provider.
+When adding or dropping a patch, update the patch list in
+`crates/tsllvm-backend/build.rs` and the third-party table. The dependency
+checkouts stay at their recorded pins.
 
 ## ICU oracle data
 
