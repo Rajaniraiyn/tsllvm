@@ -1,16 +1,6 @@
 function box(value) {
-  return value;
-}
-
-function text(value) {
-  if (value) return value;
-  return 'empty';
-}
-
-function flag(value) {
-  if (value) return false;
-  throw 'unexpected flag';
+  return (inner => inner)(value);
 }
 
 console.log(box(7), box('seven'));
-console.log(text('abc'), text(''), flag(true));
+console.log((value => value)('abc'), (flag => !flag)(true));

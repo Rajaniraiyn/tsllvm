@@ -2,9 +2,11 @@
 // RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=native-call-contracts=false' | FileCheck %s --check-prefix=OFF --implicit-check-not=llvm.noundef --implicit-check-not=llvm.dereferenceable --implicit-check-not=llvm.range
 // RUN: %tsllvm build %e2e/bindings/native-call-contracts.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=IR
 
-// IR-LABEL: define internal noundef i64 @tsjs_box_{{[0-9]+}}(i64 noundef
-// IR-LABEL: define internal {{.*}}dereferenceable(32){{.*}}ptr @tsjs_text_
-// IR-SAME: (ptr {{.*}}align 8 dereferenceable(32)
+// IR-LABEL: define internal {{.*}}dereferenceable(32){{.*}}ptr @tsjs_closure.3(
+// IR-SAME: ptr {{.*}}align 8 dereferenceable(32)
+// IR-LABEL: define internal {{.*}}@tsjs_closure.4(
+// IR-SAME: i1 noundef range(i1
+// IR-LABEL: define internal noundef i64 @tsjs_closure.2(i64 noundef
 
 module attributes {llvm.data_layout = "e-p:64:64"} {
   // CHECK-LABEL: llvm.func @boxed(
