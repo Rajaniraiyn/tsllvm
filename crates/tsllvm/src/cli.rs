@@ -212,6 +212,7 @@ codegen! {
     ValueEncoding: "value-encoding", "nanbox|jsc", "Boxed value layout (default nanbox)";
     KeepBuiltins: "keep-builtins", "reachable|all", "Runtime reachability profile (default reachable)";
     StableOwnData: "stable-own-data", "on|off", "Reuse proven stable data snapshots (default on)";
+    HotColdSplitting: "hot-cold-splitting", "on|off", "Outline cold LLVM regions in optimized builds (default off)";
 }
 
 #[cfg(feature = "backend")]

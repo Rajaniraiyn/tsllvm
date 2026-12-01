@@ -37,6 +37,7 @@ enum TsllvmCompileFlags {
   TsllvmLibrary = 512,
   TsllvmDebugLineTables = 1024,
   TsllvmDebugFull = 2048,
+  TsllvmHotColdSplitting = 4096,
 };
 
 enum TsllvmLinkRequirements {

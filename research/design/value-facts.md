@@ -174,6 +174,10 @@ mutation semantics. The C definitions select the cold calling convention.
 Before LLVM linking, the backend matches generated heap-poll calls to the
 convention on the runtime definition.
 
+The per-compilation `hot-cold-splitting` setting lets LLVM outline cold
+regions after optimization and inlining. It is opt-in while measuring the
+effect of outlining on throughput and executable size.
+
 The table uses LLVM 23 at `f4215f9f611b`, the release-branch snapshot in [verified report 11](../verified/11-llvm-mlir.md). Read the contract in the LangRef and check the LLVM dialect exporter as well as the op definition. Lower to ordinary native loads and calls first. Add a contract only when the proof covers the exact instruction, pointer, call boundary and lifetime.
 
 | Contract | Required proof and intended use | LLVM dialect and translation in 23 |
