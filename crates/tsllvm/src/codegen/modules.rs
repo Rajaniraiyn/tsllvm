@@ -1,7 +1,7 @@
 //! Emit module instantiation, evaluation and statically linked accesses.
 
 use super::*;
-use crate::modules::{self, Binding as LinkedBinding, Linked, ModuleId};
+use crate::modules::{self, Binding as LinkedBinding, Graph, Linked, ModuleId};
 
 pub(crate) struct GraphEmitter {
     flow: ErrorFlow,
@@ -56,7 +56,7 @@ impl GraphEmitter {
     pub(crate) fn finish(
         mut self,
         out: &mut String,
-        graph: &crate::modules::Graph,
+        graph: &Graph,
         order: &[ModuleId],
     ) -> std::result::Result<(), (ModuleId, CompileError)> {
         let async_modules = graph.uses_module_evaluation_table();
