@@ -73,6 +73,7 @@ mod optional_chain;
 mod pattern_diagnostics;
 mod patterns;
 mod private_async;
+mod process;
 mod regexp;
 mod source_arguments;
 mod static_eval;
@@ -147,21 +148,24 @@ pub fn emit_module<'a>(program: &'a Program<'a>, scoping: &Scoping) -> Result<St
         Path::new("<input>"),
         false,
         None,
+        None,
     )
 }
 
-pub(crate) fn emit_module_with_hints<'a>(
+pub(crate) fn emit_module_with_hints<'a, 's>(
     program: &'a Program<'a>,
-    scoping: &Scoping,
+    scoping: &'s Scoping,
     hints: Hints,
     path: &Path,
     test262_host: bool,
     commonjs_path: Option<&Path>,
+    entry_path: Option<&'s Path>,
 ) -> Result<String> {
     let legacy = annex_b::prepare(program, scoping);
     let locations = Locations::new(path, program.source_text);
     let mut module = closures::analyze(program, scoping, None, legacy.as_ref(), locations)?;
     module.hints = hints;
+    module.entry_path = entry_path;
     module.test262_host = test262_host;
     module.test262_script_globals = test262_host && module.uses_test262_eval(program);
     module.throw_sites =
@@ -175,6 +179,7 @@ struct Module<'a, 's> {
     throw_sites: Option<throw_sites::ThrowSites>,
     program_span: Span,
     locations: Locations,
+    entry_path: Option<&'s Path>,
     initializers: HashMap<SymbolId, dynamic_calls::Initializer<'a>>,
     // The dynamic call guard checks the actual value of each borrowed candidate.
     dynamic_sources: HashMap<SymbolId, dynamic_calls::Candidate>,
@@ -437,6 +442,9 @@ impl Module<'_, '_> {
                 || async_functions::needs_dispatcher(program, self.scoping));
         if drives_dispatcher {
             g.line("dyn.async.install".into());
+            if let Some(entry) = self.entry_path {
+                process::emit_entry(&mut g.body, entry);
+            }
         }
         if (info.is_async() && !info.is_generator()) || self.async_module_body(idx) {
             g.async_start();

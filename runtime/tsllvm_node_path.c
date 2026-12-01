@@ -175,6 +175,20 @@ static tsstr *node_path_workdir(void) {
   }
 }
 
+static tsstr *node_path_resolution_cwd(void) {
+  if (!host_process)
+    return node_path_workdir();
+  tsv fn = get_property(host_process, ascii("cwd"));
+  if (fn == TSV_EXCEPTION)
+    return NULL;
+  if (!is_function(fn)) {
+    type_error("process.cwd is not a function");
+    return NULL;
+  }
+  tsv result = call_js(fn, host_process, NULL, 0);
+  return result == TSV_EXCEPTION ? NULL : to_string(result);
+}
+
 static tsstr *node_path_fold(tsstr *value) {
   tsv text =
       string_lower(TSV_UNDEFINED, from_str(value), NULL, 0, TSV_UNDEFINED);
@@ -197,7 +211,7 @@ static tsv node_path_resolve(const tsv *args, uint64_t count, bool windows) {
     if (i == 1) {
       if (absolute)
         break;
-      path = node_path_workdir();
+      path = node_path_resolution_cwd();
       if (!path) {
         free(segments);
         return TSV_EXCEPTION;

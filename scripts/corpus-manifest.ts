@@ -174,6 +174,7 @@ export const programs: Program[] = [
   { id: "path-manifest", group: "Application patterns", entry: "path-manifest.cjs" },
   { id: "host-defaults", group: "Application patterns", entry: "host-defaults.cjs" },
   { id: "cli-diagnostics", group: "Application patterns", entry: "cli-diagnostics.cjs" },
+  { id: "process-config", group: "CLI", entry: "process-config.cjs", args: ["summary"] },
   { id: "cli-options", group: "CLI", entry: "options.js", args: ["--format=json", "one.txt", "two.txt"] },
   {
     id: "minimist-example",

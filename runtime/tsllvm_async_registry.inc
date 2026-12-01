@@ -15,6 +15,8 @@ static void install_async_constructors(tsv global) {
 #undef ASYNC_CONSTRUCTOR
 }
 
+static void init_node_process(void);
+
 // Included after the native host entries. Keep installation behind dispatcher
 // startup so synchronous programs can discard the host and its entry points.
 void tsllvm_rt_async_install(void) {
@@ -63,6 +65,7 @@ void tsllvm_rt_async_install(void) {
 #undef ASYNC_CONSTRUCTOR
 #undef ASYNC_VALUE
 
+  init_node_process();
   watch_property(as_object(host_process), ascii("emit"), &process_emit_cell);
 }
 

@@ -73,7 +73,7 @@ fn unsupported_is_reported_with_location() {
             "hidden arguments properties",
         ),
         ("console.trace('message');", "console.trace"),
-        ("console.log(process.argv);", "process.argv"),
+        ("console.log(process.stdin);", "process.stdin"),
         ("console.time();", "console.time"),
         ("console.timeLog();", "console.timeLog"),
         ("console.timeEnd();", "console.timeEnd"),

@@ -70,6 +70,7 @@ impl GraphEmitter {
         entry.push_str("func.func @tsjs_main() {\n");
         if self.drives_dispatcher {
             entry.push_str("    dyn.async.install\n");
+            process::emit_entry(&mut entry, graph.entry_path());
         }
         if self.test262_host {
             test262::emit_host_start(&mut entry, &self.flow);
