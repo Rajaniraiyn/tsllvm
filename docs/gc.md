@@ -24,6 +24,8 @@ Planned fixes:
 - the native page layer (`tspal`) and purge policy (roadmap 1.8)
 - the leak rules (roadmap 1.9)
 
+Direction: [static-first memory management](../research/design/memory.md) would replace this collector as the default if its measured gates pass, and keep it as a test oracle.
+
 Evidence: [survey §1 and §7](../research/05-survey.md).
 
 ## Allocation audit
