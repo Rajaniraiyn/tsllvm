@@ -281,6 +281,12 @@ including when an increment is applied. Dynamic immediate and primitive
 locale-method calls carry the effective locale and precision as separate
 values through lowering. They use the same formatter and parts writer as
 the constant-skeleton path and retain the same number data profile.
+Ordinary Number and BigInt locale methods enter the same provider through
+the intrinsic registry. They check the receiver's internal numeric value
+before reading locales or options and preserve exact decimal BigInts.
+Saved methods keep their native entry after a prototype property changes.
+The link view registers the shared provider for observable calls, while
+proven immediate calls keep their scalar operations.
 Number ranges use ICU's automatic collapse and approximation fallback.
 They retain the public locale separately because the range formatter
 rebuilds the scalar skeleton against that locale. Mixed exact decimal and
