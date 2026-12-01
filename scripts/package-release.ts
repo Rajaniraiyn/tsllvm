@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { arch, platform, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -20,11 +20,17 @@ try {
   const binary = join(staging, 'tsllvm');
   await copyFile('target/release/tsllvm', binary);
   await copyFile('LICENSE', join(staging, 'LICENSE'));
+  const withIntl = system === 'linux' && architecture === 'x86_64';
+  if (withIntl) {
+    const provider = process.env.TSLLVM_INTL_PROVIDER ?? 'target/release/intl-provider';
+    await cp(provider, join(staging, 'intl-provider'), { recursive: true });
+  }
 
   const env = { ...process.env };
   delete env.LD_LIBRARY_PATH;
   delete env.DYLD_LIBRARY_PATH;
   delete env.TSLLVM_REGEXP_ARCHIVE;
+  delete env.TSLLVM_INTL_PROVIDER;
   env.XDG_CACHE_HOME = join(scratch, 'cache');
   const inspect = (file: string) =>
     system === 'linux'
@@ -70,14 +76,27 @@ try {
 
   const output = resolve('out/release');
   await mkdir(output, { recursive: true });
-  const pack = async (name: string, directory: string) => {
-    const archive = join(output, name);
-    execFileSync('tar', ['-czf', archive, '-C', scratch, directory]);
-    const hash = createHash('sha256');
-    for await (const chunk of createReadStream(archive)) hash.update(chunk);
-    await writeFile(`${archive}.sha256`, `${hash.digest('hex')}  ${name}\n`);
-  };
-  await pack(`${label}.tar.gz`, label);
+  const name = `${label}.tar.gz`;
+  const archive = join(scratch, name);
+  execFileSync('tar', ['-czf', archive, '-C', scratch, label]);
+  if (withIntl) {
+    const extracted = join(scratch, 'extracted');
+    await mkdir(extracted);
+    execFileSync('tar', ['-xzf', archive, '-C', extracted]);
+    const source = join(scratch, 'intl.js');
+    await copyFile('tests/e2e/intl/with-provider/release-package.js', source);
+    const expected = execFileSync(process.execPath, [source], { env });
+    const actual = execFileSync(join(extracted, label, 'tsllvm'),
+      ['run', '--runtime-link=bitcode', source], { cwd: scratch, env });
+    if (!actual.equals(expected)) {
+      throw new Error(`Release Intl smoke output differs from Node\nNode:\n${expected}\nNative:\n${actual}`);
+    }
+    console.log(`Release Intl smoke matched Node (${actual.length} stdout bytes)`);
+  }
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(archive)) hash.update(chunk);
+  await copyFile(archive, join(output, name));
+  await writeFile(join(output, `${name}.sha256`), `${hash.digest('hex')}  ${name}\n`);
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

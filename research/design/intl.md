@@ -110,7 +110,9 @@ without asking libc to load the default zone on every conversion.
 Use static ICU4C code archives with function and data sections and an ICU
 common-data object assembled for the union of reachable services. Cache the
 archive and data products by provider version, target, profile and service
-set. Release toolchain builds should supply target provider artifacts.
+set. The Linux x86-64 release ships target provider artifacts beside the
+compiler. Combined service data covers unions without a dedicated object,
+using the same locale profile as the original request.
 Ordinary builds with no reachable Intl must link with neither the provider
 archives nor a data object and run no ICU initialization. Cross compilation
 uses artifacts for the selected target. Report a missing required provider
