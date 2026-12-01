@@ -54,8 +54,8 @@ static void note_owner(void *owner, void *context) {
 }
 
 int main(void) {
-  void *small = heap_alloc(32);
-  void *large = heap_alloc(2048);
+  void *small = heap_alloc_layout(32, HEAP_LEAF);
+  void *large = heap_alloc_layout(2048, HEAP_LEAF);
   tsheap_index index = heap_index();
   assert(heap_slot_base(
              heap_lookup(&index, heap_unbox_root(box_root(small)))) == small);
@@ -69,9 +69,9 @@ int main(void) {
   free(index.pages);
   puts("span membership");
 
-  void *exception = heap_alloc(32);
-  void *raw_owner = heap_alloc(32);
-  void *boxed_owner = heap_alloc(32);
+  void *exception = heap_alloc_layout(32, HEAP_LEAF);
+  void *raw_owner = heap_alloc_layout(32, HEAP_LEAF);
+  void *boxed_owner = heap_alloc_layout(32, HEAP_LEAF);
   root_probe probe = {.encoded_owners = {~(uintptr_t)small, ~(uintptr_t)large},
                       .explicit_owners = {(uintptr_t)exception,
                                           (uintptr_t)raw_owner,

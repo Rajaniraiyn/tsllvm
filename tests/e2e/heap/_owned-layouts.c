@@ -4,7 +4,8 @@
 
 void tsjs_main(void) {}
 
-int main(void) {
+int main(int argc, char **argv) {
+  assert(argc == 2);
   tsv buffer = binary_new_buffer(TSV_NULL, 1024, 1024, false, false);
   tsv view =
       binary_new_view(TSV_NULL, TSV_HEAP_TYPED_ARRAY, buffer, 8, 4, BIN_UINT16);
@@ -53,4 +54,20 @@ int main(void) {
   assert(tsllvm_rt_heap_collect_explicit());
   assert(foreign[1] == 0x42);
   puts("sweep preserves borrowed buffer storage");
+
+  owner = ffi_new_library(from_str(ascii(argv[1])), false);
+  assert(owner != TSV_EXCEPTION);
+  tsllvm_rt_heap_push_roots(&root, &owner, 1, HEAP_ROOT_BOXED);
+  tsheap_trace_stats stats;
+  assert(heap_collect_published(&stats));
+  assert(stats.external_bytes == sizeof(tsffi_resource));
+  tsv path = get_property(owner, ascii("path"));
+  assert(is_str(path) && str_eq(as_str(path), ascii(argv[1])));
+  void *handle = dlopen(argv[1], RTLD_LAZY | RTLD_NOLOAD);
+  assert(handle && dlclose(handle) == 0);
+  tsllvm_rt_heap_pop_roots(&root);
+  assert(heap_collect_published(&stats));
+  assert(stats.external_bytes == 0);
+  assert(!dlopen(argv[1], RTLD_LAZY | RTLD_NOLOAD));
+  puts("live libraries retain their native handle and sweep closes dead ones");
 }

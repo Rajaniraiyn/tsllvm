@@ -51,15 +51,17 @@ static void heap_collect_at_host_boundary(void) {
 
   uint64_t before = heap_report_stats ? heap_now_ns() : 0;
   tsheap_trace_stats stats;
+  size_t debt = heap_allocation_debt;
+  heap_allocation_debt = 0;
   if (!heap_collect_published(&stats)) {
     // An uncovered allocation can carry edges outside the known layouts.
+    heap_allocation_debt = debt;
     heap_collection_enabled = false;
     return;
   }
   if (heap_report_stats)
     heap_pause_ns += heap_now_ns() - before;
   ++heap_collections;
-  heap_allocation_debt = 0;
   heap_last_live_bytes = stats.external_bytes > SIZE_MAX - stats.live_bytes
                              ? SIZE_MAX
                              : stats.live_bytes + stats.external_bytes;

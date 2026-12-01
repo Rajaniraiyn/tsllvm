@@ -3,7 +3,7 @@
 #include "tsllvm_heap_trace.h"
 
 enum { HEAP_MARKED = 0x80 };
-_Static_assert((unsigned)HEAP_ASYNC_DISPOSAL < HEAP_MARKED,
+_Static_assert((unsigned)HEAP_FFI_LIBRARY < HEAP_MARKED,
                "heap layout must fit the side byte");
 
 typedef struct {
@@ -120,6 +120,7 @@ static void heap_mark_frame_slots(tsheap_marker *marker,
   }
 }
 
+#include "tsllvm_heap_ffi.c"
 #include "tsllvm_heap_promise.c"
 
 static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
@@ -140,6 +141,9 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     break;
   case HEAP_OBJECT:
     heap_mark_properties(marker, base);
+    break;
+  case HEAP_FFI_LIBRARY:
+    heap_mark_ffi_library(marker, base);
     break;
   case HEAP_URL_PARAMS: {
     const tsquery_params *params = base;
