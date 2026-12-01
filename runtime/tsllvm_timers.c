@@ -444,15 +444,17 @@ static void run_timers(uint64_t now) {
     checkpoint(false);
 }
 
-static void run_foreground_work(void) {
-  do {
-    install_native_timers();
-    tsjob *job = take_job(&foreground_jobs);
-    if (job) {
-      run_job(job);
-      checkpoint(false);
-    }
-  } while (pending_native_timers || foreground_jobs.first);
+static bool has_foreground_work(void) {
+  return pending_native_timers || foreground_jobs.first;
+}
+
+static void run_foreground_turn(void) {
+  install_native_timers();
+  tsjob *job = take_job(&foreground_jobs);
+  if (job) {
+    run_job(job);
+    checkpoint(false);
+  }
 }
 
 static void run_referenced_work(void) {
@@ -463,14 +465,13 @@ static void run_referenced_work(void) {
     } else if (host_request_refs) {
       tstimer_group *group = earliest_group();
       int timeout = 0;
-      if (!immediate_head && !pending_native_timers && !foreground_jobs.first) {
+      if (!immediate_head && !has_foreground_work()) {
         uint64_t now = monotonic_ms();
         uint64_t delay = group && group->expiry > now ? group->expiry - now : 0;
         timeout = group ? delay > INT32_MAX ? INT32_MAX : (int)delay : -1;
       }
       run_host_completions(timeout);
-    } else if (!immediate_head && !pending_native_timers &&
-               !foreground_jobs.first) {
+    } else if (!immediate_head && !has_foreground_work()) {
       tstimer_group *group = earliest_group();
       uint64_t now = monotonic_ms();
       if (group && group->expiry > now) {
@@ -481,7 +482,7 @@ static void run_referenced_work(void) {
         }
       }
     }
-    run_foreground_work();
+    run_foreground_turn();
     run_immediates();
     run_timers(monotonic_ms());
     heap_collect_at_host_boundary();
@@ -493,10 +494,11 @@ static void timer_loop(void) {
     heap_collect_at_host_boundary();
     if (timer_refs || host_request_refs)
       run_referenced_work();
-    run_foreground_work();
     // Foreground tasks are unref'd. The host drains them after returning
     // from its event loop and reenters the loop if they create ref'd work.
+    while (has_foreground_work())
+      run_foreground_turn();
     while (finalization_jobs.first)
       finalization_turn();
-  } while (timer_refs || host_request_refs);
+  } while (timer_refs || host_request_refs || has_foreground_work());
 }

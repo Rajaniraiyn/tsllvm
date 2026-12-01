@@ -35,15 +35,22 @@ const atomics = Atomics;
 const wait = atomics["waitAsync"];
 const one = wait(alias, 0, 0n, Infinity);
 const two = wait(words, 2, 0, 100);
-const other = wait(words, 3, 0, 5);
+const later = wait(words, 1, 0);
 console.log(one.async, one.value instanceof Promise);
-one.value.then((value) => console.log("first", value));
+one.value.then((value) => {
+  console.log("first", value);
+  console.log("notify from reaction", Atomics.notify(words, 1));
+  setImmediate(() => console.log("immediate"));
+});
 two.value.then((value) => console.log("second", value));
 const keepAlive = setTimeout(() => {}, 1000);
-other.value.then((value) => {
-  console.log("other", value, Atomics.notify(words, 3));
-  clearTimeout(keepAlive);
-  wait(words, 0, 0, 1000).value.then(() => console.log("late timeout"));
+later.value.then((value) => {
+  console.log("later", value);
+  wait(words, 3, 0, 5).value.then((value) => {
+    console.log("other", value, Atomics.notify(words, 3));
+    clearTimeout(keepAlive);
+    wait(words, 0, 0, 1000).value.then(() => console.log("late timeout"));
+  });
 });
 console.log("notify", Atomics.notify(words, 2, 0), Atomics.notify(words, 2, 1.9));
 console.log("notify", Atomics.notify(alias, 0), Atomics.notify(words, 2));
