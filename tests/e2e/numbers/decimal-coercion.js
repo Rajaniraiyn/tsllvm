@@ -15,3 +15,5 @@ for (const text of [
 ]) {
   coerce(text);
 }
+
+console.log(Number("9007199254740995"), JSON.parse("1e-23"));

@@ -451,8 +451,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       *module, pruneRuntime, pruneRuntime && opts.optLevel, closedWorld,
       emitsLLVM && !opts.pipeline);
   unsigned linkFeatures = initialDemand.features;
-  const bool linkDecimal =
-      !separateRuntime && decimalLen && (linkFeatures & TSLLVM_LINK_DECIMAL_PARSER);
+  const bool linkDecimal = !separateRuntime && decimalLen &&
+                           (linkFeatures & TSLLVM_LINK_DECIMAL_PARSER);
   if (!linkDecimal)
     linkFeatures &= ~TSLLVM_LINK_DECIMAL_PARSER;
   const auto &realmBindings = initialDemand.bindings;
@@ -673,9 +673,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   }
   auto linkProvider = [&](const char *data, size_t length,
                           llvm::StringRef name) -> llvm::Error {
-    auto buffer = llvm::MemoryBuffer::getMemBuffer(
-        llvm::StringRef(data, length), name,
-        /*RequiresNullTerminator=*/false);
+    auto buffer =
+        llvm::MemoryBuffer::getMemBuffer(llvm::StringRef(data, length), name,
+                                         /*RequiresNullTerminator=*/false);
     auto provider = llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
     if (!provider)
       return provider.takeError();
@@ -684,12 +684,14 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     return llvm::Error::success();
   };
   if (initialDemand.webText && simdutfLen) {
-    if (auto err = linkProvider(simdutfBitcode, simdutfLen, "tsllvm_simdutf.bc"))
+    if (auto err =
+            linkProvider(simdutfBitcode, simdutfLen, "tsllvm_simdutf.bc"))
       return fail(error, "linking the text provider failed: " +
                              llvm::toString(std::move(err)));
   }
   if (linkDecimal) {
-    if (auto err = linkProvider(decimalBitcode, decimalLen, "tsllvm_decimal.bc"))
+    if (auto err =
+            linkProvider(decimalBitcode, decimalLen, "tsllvm_decimal.bc"))
       return fail(error, "linking the decimal parser failed: " +
                              llvm::toString(std::move(err)));
   }

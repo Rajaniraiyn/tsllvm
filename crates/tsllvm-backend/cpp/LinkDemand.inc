@@ -15,9 +15,13 @@ static bool decimalParserValueIsUsed(mlir::Value value, llvm::StringRef name) {
   using namespace mlir;
   using namespace tsllvm::dyn;
   return lookupValueHasUse(value, [&](OpOperand &use) {
+    Operation *op = use.getOwner();
+    // A member call forwards the namespace as its receiver. The callee
+    // obtained by the property read supplies the parsing demand.
+    if (isa<InvokeOp>(op) && use.getOperandNumber() == 1)
+      return false;
     if (use.getOperandNumber() != 0)
       return true;
-    Operation *op = use.getOwner();
     if (auto get = dyn_cast<ObjectGetOp>(op)) {
       if (name != "Number" && name != "JSON")
         return true;
