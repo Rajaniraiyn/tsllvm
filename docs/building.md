@@ -343,6 +343,8 @@ parse failure starts passing, so the PR that fixes it also removes it from
 The execution runner covers runtime and resolution negatives. Script variants
 use `tsllvm build --script` for the ECMAScript script goal. The parse runner
 covers early errors. Execution still concatenates harness text with the test.
+Module runs stage the suite's source paths so imports can reach ordinary
+tests as well as fixtures. A build attaches the harness to its own entry.
 Script assignments resolve the left-hand binding before evaluating the
 right-hand side. The Node-compatible module and eval paths follow V8's
 late lookup when a right-hand side creates a previously missing global.

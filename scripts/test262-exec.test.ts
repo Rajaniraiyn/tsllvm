@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT, type Outcome } from "./lib.ts";
-import { compileResult, programFor, runtimeResult, stageFixtures, takeCompileTimings } from "./test262-exec-case.ts";
+import {
+  compileResult, programFor, runtimeResult, stageSources, takeCompileTimings, withModuleEntry,
+} from "./test262-exec-case.ts";
 import { summarize } from "./test262-exec-report.ts";
 import { parseMeta } from "./test262-meta.ts";
 import { variants } from "./test262-suite.ts";
@@ -30,25 +32,31 @@ test("assembles harness files in evaluation order and preserves raw source", () 
   assert.deepEqual(variants(parseMeta("")).map(([mode]) => mode), ["sloppy", "strict"]);
 });
 
-test("stages cyclic Test262 fixtures beside the harness entry", () => {
+test("stages cyclic Test262 fixtures through an ordinary module", async () => {
   const fixtures = join(ROOT, "tests/e2e/modules/test262-fixture-cycle");
   const work = mkdtempSync(join(tmpdir(), "test262-fixture-cycle-"));
   try {
-    stageFixtures(fixtures, work, ["peer_FIXTURE.js"], createHash("sha256"));
+    stageSources(fixtures, work, ["main.js", "peer_FIXTURE.js", "support.js"], createHash("sha256"), true);
     const source = readFileSync(join(fixtures, "main.js"), "utf8");
     const entry = join(work, "module", "main.mjs");
+    const alias = join(work, "module", "main.js");
     writeFileSync(entry, programFor(source, parseMeta(source), false, name =>
       name === "assert.js" ? 'function fixtureHarness() { return "staged harness"; }' : ""));
-    symlinkSync("main.mjs", join(work, "module", "main.js"));
-    const expected = execFileSync(process.execPath, [entry], { encoding: "utf8" });
-    assert.equal(expected, "staged harness\n");
+    await withModuleEntry(entry, alias, async () => {
+      const expected = execFileSync(process.execPath, [entry], { encoding: "utf8" });
+      assert.equal(expected, "staged harness\n");
 
-    const compiler = process.env.TSLLVM_TEST262_FIXTURE_COMPILER;
-    if (compiler) {
-      const executable = join(work, "main");
-      execFileSync(compiler, ["build", entry, "--test262-host", "-O0", "-o", executable]);
-      assert.equal(execFileSync(executable, { encoding: "utf8" }), expected);
-    }
+      const compiler = process.env.TSLLVM_TEST262_FIXTURE_COMPILER;
+      if (compiler) {
+        const executable = join(work, "main");
+        execFileSync(compiler, ["build", entry, "--test262-host", "-O0", "-o", executable]);
+        assert.equal(execFileSync(executable, { encoding: "utf8" }), expected);
+      }
+    });
+    assert.equal(readFileSync(alias, "utf8"), source);
+    const failure = new Error("build failed");
+    await assert.rejects(withModuleEntry(entry, alias, async () => { throw failure; }), failure);
+    assert.equal(readFileSync(alias, "utf8"), source);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

@@ -1,6 +1,6 @@
 import type { Hash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, linkSync, mkdirSync, readFileSync, renameSync, symlinkSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import type { Outcome } from "./lib.ts";
 import type { Meta } from "./test262-meta.ts";
 
@@ -48,16 +48,40 @@ export function programFor(
   return parts.join("\n;\n");
 }
 
-export function stageFixtures(testDir: string, work: string, fixtures: readonly string[], anchor: Hash) {
-  for (const fixture of fixtures) {
-    const bytes = readFileSync(join(testDir, fixture));
-    anchor.update(fixture).update("\0").update(bytes).update("\0");
-    for (const mode of ["sloppy", "strict", "module"]) {
-      const staged = join(work, mode, fixture);
+export function isFixture(path: string) {
+  return basename(path).includes("_FIXTURE");
+}
+
+export function stageSources(
+  testDir: string, work: string, sources: readonly string[], anchor: Hash, includeModuleSources: boolean,
+) {
+  for (const source of sources) {
+    const fixture = isFixture(source);
+    if (!fixture && !includeModuleSources) continue;
+    const original = join(testDir, source);
+    anchor.update(source).update("\0").update(readFileSync(original)).update("\0");
+    for (const mode of fixture ? ["sloppy", "strict", "module"] : ["module"]) {
+      const staged = join(work, mode, source);
       mkdirSync(dirname(staged), { recursive: true });
-      // A real file keeps canonical module back edges inside the staged tree.
-      writeFileSync(staged, bytes);
+      // Keep canonical paths in the staged tree and share immutable source bytes.
+      try {
+        linkSync(original, staged);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+        copyFileSync(original, staged);
+      }
     }
+  }
+}
+
+export async function withModuleEntry<T>(entry: string, alias: string, build: () => Promise<T>): Promise<T> {
+  const original = `${alias}.tsllvm-original`;
+  renameSync(alias, original);
+  try {
+    symlinkSync(basename(entry), alias);
+    return await build();
+  } finally {
+    renameSync(original, alias);
   }
 }
 
