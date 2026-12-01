@@ -4,6 +4,13 @@ const array = [
 ];
 console.log(array.toLocaleString("de-DE", { minimumFractionDigits: 1 }));
 
+const item = {
+  toLocaleString(locale, options) {
+    return locale + options.mark;
+  },
+};
+console.log([item, , item].toLocaleString("en-US", { mark: "!" }));
+
 const cyclic = [1];
 cyclic.push(cyclic, [123456n]);
 console.log(cyclic.toLocaleString("en-IN"));

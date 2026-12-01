@@ -418,6 +418,10 @@ typedef struct tsjoin_frame {
 
 static tsjoin_frame *active_join;
 
+STATIC_STR(array_join_separator, ",")
+STATIC_STR(array_join_key, "join")
+STATIC_STR(array_locale_string_key, "toLocaleString")
+
 static tsv invoke_locale_property(tsv receiver, tsstr *key, const tsv *args,
                                   uint64_t count) {
   tsv method = get_property(receiver, key);
@@ -447,7 +451,7 @@ static tsv join_elements(tsv receiver, uint64_t length, tsstr *separator,
       goto done;
     if (!nullish(value)) {
       if (locale_args)
-        value = invoke_locale_property(value, ascii("toLocaleString"),
+        value = invoke_locale_property(value, array_locale_string_key(),
                                        locale_args, 2);
       if (value == TSV_EXCEPTION)
         goto done;
@@ -469,8 +473,8 @@ static tsv array_join(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (!array_length_of(receiver, &length, NULL))
     return TSV_EXCEPTION;
   tsv delimiter = array_argument(args, n, 0);
-  tsstr *separator =
-      delimiter == TSV_UNDEFINED ? ascii(",") : to_string(delimiter);
+  tsstr *separator = delimiter == TSV_UNDEFINED ? array_join_separator()
+                                                : to_string(delimiter);
   return separator ? join_elements(receiver, length, separator, NULL)
                    : TSV_EXCEPTION;
 }
@@ -481,7 +485,7 @@ static tsv array_tostring(tsv self, tsv receiver, const tsv *args, uint64_t n,
     type_error("Cannot convert undefined or null to object");
     return TSV_EXCEPTION;
   }
-  tsv join = get_property(receiver, ascii("join"));
+  tsv join = get_property(receiver, array_join_key());
   if (join == TSV_EXCEPTION)
     return join;
   if (is_function(join))
