@@ -13,6 +13,27 @@ typedef struct {
   int k, n;
 } decimal;
 
+// Write an unsigned safe integer in fixed notation, two digits at a time.
+static int format_safe_integer(uint64_t value, char *out) {
+  char digits[16];
+  char *end = digits + sizeof digits;
+  char *first = end;
+  while (value >= 100) {
+    first -= 2;
+    memcpy(first, DIGIT_TABLE + 2 * (value % 100), 2);
+    value /= 100;
+  }
+  if (value >= 10) {
+    first -= 2;
+    memcpy(first, DIGIT_TABLE + 2 * value, 2);
+  } else {
+    *--first = '0' + value;
+  }
+  size_t length = (size_t)(end - first);
+  memcpy(out, first, length);
+  return (int)length;
+}
+
 /// Extract shortest digits for a positive finite nonzero binary64 value.
 /// Ryu emits D[.DDD]E[-]X without a terminating NUL.
 static void shortest_decimal(double d, decimal *out) {

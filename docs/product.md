@@ -149,9 +149,10 @@ The original Math min, max, round, sign, fround, imul and clz32 methods
 can lower directly to native scalar operations after ordered Number
 coercion. Calls through a replaced Math property retain the ordinary
 lookup and call path.
-The shared binary64 formatter uses the vendored Ryu small table for shortest
-round-trip digits and applies JavaScript notation rules for console folding,
-runtime string conversion, JSON serialization and shortest exponential output.
+The shared binary64 formatter writes safe integers directly in fixed notation
+and uses Ryu's small tables for other shortest round-trip conversions. It
+applies JavaScript notation rules for console folding, runtime string
+conversion, JSON serialization and shortest exponential output.
 On Linux, `Math.random()` gets its initial seed from `getrandom`. It falls back
 to `/dev/urandom` when the call is unavailable or fails.
 
