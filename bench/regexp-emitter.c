@@ -70,8 +70,8 @@ int main(int argc, char **argv) {
   rx_state state = {
       .regs = registers, .width = result.registers, .states = result.states};
   state.choices = state.choices_inline;
-  state.capacity =
-      sizeof state.choices_inline / sizeof(uint64_t) / (result.registers + 1);
+  state.capacity = sizeof state.choices_inline / sizeof(uint64_t) /
+                   (rx_choice_width(&state) + 1);
   start = ns();
   unsigned matched = 0;
   for (unsigned i = 0; i < 1000000; ++i) {
@@ -79,6 +79,7 @@ int main(int argc, char **argv) {
     registers[0] = 0;
     state.depth = 0;
     state.input = i & 1u ? pass : fail;
+    state.positions = (size_t)state.input->len + 1;
     matched += match(&state);
   }
   printf("match ns per input: %llu, matched %u\n",

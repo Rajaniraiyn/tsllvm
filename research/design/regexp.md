@@ -172,8 +172,10 @@ It memoizes branching states by input offset over the entire search. The first
 visit to a state has the highest priority, and a failed visit rules out that
 state for every later start. This subset supports optional, star and plus
 quantifiers. Other repetitions use the general state registers.
-The memo table is initialized on its first visit. Later visits index the
-existing table directly.
+Memoized choice frames save the input offset and continuation. General frames
+save the full register state. Small memo tables use zero-initialized storage
+in the matcher invocation. Larger tables allocate on their first visit.
+Every candidate start shares the same table for that execution.
 Unicode properties of strings and `\\q` sets compile to a trie in the matching
 direction. A terminal branch tries longer members first and can backtrack to
 the shorter terminal before trying a single-character or empty member.
