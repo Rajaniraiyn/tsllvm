@@ -4,7 +4,7 @@ typedef struct tstimer tstimer;
 typedef struct tstimer_group tstimer_group;
 struct tstimer {
   tsobject object;
-  tstimer *next, *previous, *known_next;
+  tstimer *next, *previous;
   tstimer_group *group;
   tsv callback;
   uint64_t count, start, id;
@@ -22,7 +22,9 @@ struct tstimer_group {
 };
 
 static tsv timeout_prototype, immediate_prototype;
-static tstimer *immediate_head, *immediate_tail, *known_timers;
+static tstimer *immediate_head, *immediate_tail;
+static tsordered_table known_timer_ids = {.order.previous =
+                                              &known_timer_ids.order};
 static tstimer_group *timer_groups, *running_group;
 static tstimer_group **deadline_heap;
 static size_t deadline_count, deadline_capacity;
@@ -156,12 +158,8 @@ static void insert_timer(tstimer *timer, uint64_t stamp) {
 static void forget_timer(tstimer *timer) {
   if (!timer->numeric_id)
     return;
-  tstimer **link = &known_timers;
-  while (*link != timer)
-    link = &(*link)->known_next;
-  *link = timer->known_next;
+  collection_delete(&known_timer_ids, from_d((double)timer->id));
   timer->numeric_id = false;
-  timer->known_next = NULL;
 }
 
 static void cancel_timer(tstimer *timer) {
@@ -182,10 +180,9 @@ static tstimer *timer_from_id(tsv id) {
   if (is_str(id) &&
       (!isfinite(wanted) || !str_eq(as_str(id), num_to_str(wanted))))
     return NULL;
-  for (tstimer *item = known_timers; item; item = item->known_next)
-    if ((double)item->id == wanted)
-      return item;
-  return NULL;
+  const tscollection_entry *entry =
+      collection_find(&known_timer_ids, from_d(wanted));
+  return entry ? as_timer(entry->value) : NULL;
 }
 
 PROMISE_NATIVE(clear_timeout) {
@@ -247,12 +244,12 @@ PROMISE_NATIVE(timer_primitive) {
   tstimer *timer = as_timer(receiver);
   if (!timer || timer->immediate)
     return TSV_UNDEFINED;
+  tsv id = from_d((double)timer->id);
   if (!timer->numeric_id) {
+    collection_put(&known_timer_ids, id, receiver);
     timer->numeric_id = true;
-    timer->known_next = known_timers;
-    known_timers = timer;
   }
-  return from_d((double)timer->id);
+  return id;
 }
 
 static void timeout_warning(double delay, const char *name,
