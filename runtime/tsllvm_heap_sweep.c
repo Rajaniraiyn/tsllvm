@@ -1,5 +1,9 @@
 // Included after the marker. Free slots take their next index from the
 // payload, so only live allocations require a layout byte.
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 static void heap_drop_registry_cells(tsfinalization_cell *cell) {
   while (cell) {
     tsfinalization_cell *next = cell->next;
@@ -191,8 +195,16 @@ static RT_COLD bool heap_collect_published(tsheap_trace_stats *stats) {
     *stats = marker.stats;
   heap_clear_weak_entries(&marker);
   tsffi_resource *retired = heap_detach_dead_owners(&marker.index);
+#ifdef __GLIBC__
+  size_t span_bytes_before_sweep = heap_span_bytes;
+#endif
   heap_sweep();
   heap_mark_dispose(&marker, false);
+#ifdef __GLIBC__
+  // Freeing a span may leave its pages resident in the libc arena.
+  if (heap_span_bytes < span_bytes_before_sweep)
+    malloc_trim(0);
+#endif
   // dlclose can run native destructors. Complete heap mutation first.
   while (retired) {
     tsffi_resource *resource = retired;
