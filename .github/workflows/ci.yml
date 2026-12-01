@@ -7,6 +7,11 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
+    inputs:
+      fuzz-sweep:
+        description: Run 256 differential fuzz seeds in each value encoding
+        type: boolean
+        default: false
 
 concurrency:
   group: >-
@@ -52,6 +57,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          FUZZ_SWEEP: ${{ inputs.fuzz-sweep }}
         run: node scripts/ci-plan.ts
       - name: Test Test262 script helpers
         if: contains(fromJSON(steps.plan.outputs.jobs), 'test262-parse') || contains(fromJSON(steps.plan.outputs.jobs), 'test262-exec')
@@ -238,8 +244,13 @@ jobs:
         run: mise run --skip-deps difftest:case -- --hints all --opt "$OPT" --value-encoding "$ENCODING" --shard "$SHARD"
 
   compatibility:
+    name: ${{ matrix.encoding == 'smoke' && 'compatibility' || format('compatibility fuzz ({0}, shard {1})', matrix.encoding, matrix.shard) }}
     needs: [plan, compiler, intl-provider]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'compatibility')
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(inputs.fuzz-sweep && '{"encoding":["nanbox","jsc"],"shard":[0,1,2,3,4,5,6,7]}' || '{"encoding":["smoke"],"shard":[0]}') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     steps:
@@ -251,23 +262,39 @@ jobs:
           path: target/ci
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          install_args: node npm:tsrs
+          install_args: ${{ inputs.fuzz-sweep && 'node' || 'node npm:tsrs' }}
           cache_save: false
+      - name: Sweep differential fuzz seeds
+        if: inputs.fuzz-sweep
+        env:
+          ENCODING: ${{ matrix.encoding }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mise run --skip-deps fuzz -- --seed "$((1592639710 + SHARD * 32))" --cases 32 \
+            --value-encoding "$ENCODING" --budget-ms 155000
+      - name: Upload reduced fuzz fixtures
+        if: ${{ !cancelled() && inputs.fuzz-sweep }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ matrix.encoding }}-${{ matrix.shard }}
+          path: out/fuzz/*.js
+          if-no-files-found: ignore
       - name: Fuzz BigInt against Node.js
+        if: ${{ !inputs.fuzz-sweep }}
         run: mise run fuzz:bigint -- --cases 96
       - name: Differential async schedules
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.fuzz-sweep }}
         run: mise run --skip-deps difftest:async
       - name: Fuzz generated programs against Node.js
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.fuzz-sweep }}
         run: mise run --skip-deps fuzz -- --cases 4 --budget-ms 45000 --reduce-attempts 24
       - name: Benchmark guarded subtraction and BigInt
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.fuzz-sweep }}
         run: |
           mise run --skip-deps bench -- --runs 7 --filter '{hinted-subtraction,bigint}.js'
           cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
       - name: Check heap ceiling and report collection costs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.fuzz-sweep }}
         shell: bash
         run: mise run --skip-deps test:gc | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check the corpus baseline only grows
@@ -288,15 +315,15 @@ jobs:
             fi
           fi
       - name: Real-world compatibility corpus
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.fuzz-sweep }}
         timeout-minutes: 2
         run: mise run --skip-deps corpus
       - name: Check executable sizes
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.fuzz-sweep }}
         shell: bash
         run: mise run size:check | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload corpus reports
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.fuzz-sweep }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: real-world-corpus

@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { compare, nodeEnv, termination } from "./differential.ts";
-import { fuzzTimezone, generate, generateNegative, reduce, render, stdoutWitness, type Program } from "./fuzz-program.ts";
+import { compare, describeOutputDifference, nodeEnv, termination } from "./differential.ts";
+import { fuzzTimezone, generate, generateNegative, reduce, render, type Program } from "./fuzz-program.ts";
 import { ROOT, run, testRuntimeLink } from "./lib.ts";
 
 const { values } = parseArgs({
@@ -87,15 +87,15 @@ async function check(program: Program, flags: string[], negative: boolean, initi
 
   const got = await run([executable], commandOptions(runMs));
   if (remaining() <= 0) throw new BudgetExceeded();
-  const outcome = compare(oracle, got);
-  if (outcome.interrupted || outcome.node !== outcome.native || outcome.stdoutDiffers) {
-    const detail = `Node (${outcome.node}) stdout ${JSON.stringify(oracle.stdout.toString())}\n` +
-      `Native (${outcome.native}) stdout ${JSON.stringify(got.stdout.toString())}\n${got.stderr}`;
-    const signature = outcome.node !== outcome.native || outcome.interrupted
-      ? `${outcome.node} => ${outcome.native}`
-      : `stdout ${stdoutWitness(oracle.stdout, got.stdout)}`;
-    return { signature, detail };
-  }
+  const { node: oracleStatus, native, interrupted, stdout } = compare(oracle, got);
+  const status = interrupted || oracleStatus !== native ? `${oracleStatus} => ${native}` : undefined;
+  // Keep the first mismatching pair of records even if reduction moves it.
+  const signature = status ?? (stdout && `stdout ${stdout.expected.toString("hex")}:${stdout.actual.toString("hex")}`);
+  if (signature === undefined) return;
+  const detail = [`termination: node=${oracleStatus} tsllvm=${native}`];
+  if (stdout) detail.push(describeOutputDifference("stdout", stdout));
+  if (got.stderr.length) detail.push(`tsllvm stderr:\n${got.stderr}`);
+  return { signature, detail: detail.join("\n") };
 }
 
 let done = 0;

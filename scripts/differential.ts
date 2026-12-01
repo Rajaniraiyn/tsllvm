@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import type { Outcome } from "./lib.ts";
 
 export const nodeEnv = {
@@ -19,10 +20,43 @@ export function termination(outcome: Outcome, engine: "node" | "native"): string
   return error ? `${status} (${error})` : status;
 }
 
+export function firstDifferingRecord(want: Buffer, got: Buffer) {
+  if (want.equals(got)) return;
+  let offset = 0;
+  for (let line = 1; offset < want.length || offset < got.length; line++) {
+    const record = (output: Buffer) => {
+      const newline = output.indexOf(10, offset);
+      return output.subarray(offset, newline === -1 ? output.length : newline + 1);
+    };
+    const expected = record(want);
+    const actual = record(got);
+    if (!expected.equals(actual)) {
+      let column = 0;
+      while (column < expected.length && column < actual.length && expected[column] === actual[column]) column++;
+      return { line, offset, column, expected, actual };
+    }
+    offset += expected.length;
+  }
+}
+
+export function describeOutputDifference(stream: "stdout" | "stderr", difference: NonNullable<ReturnType<typeof firstDifferingRecord>>) {
+  const { line, offset, column, expected, actual } = difference;
+  const start = Math.max(0, column - 64);
+  const end = column + 64;
+  const show = (record: Buffer) => {
+    if (!record.length) return "<EOF>";
+    const bytes = record.subarray(start, end);
+    const preview = isUtf8(bytes) ? JSON.stringify(bytes.toString("utf8")) : `hex ${bytes.toString("hex")}`;
+    return `${start ? "…" : ""}${preview}${record.length > end ? "…" : ""}`;
+  };
+  return `${stream} differs at line ${line}, byte offset ${offset + column} (zero-based):\n` +
+    `  - node   ${show(expected)}\n  + tsllvm ${show(actual)}`;
+}
+
 export function compare(want: Outcome, got: Outcome) {
   const node = termination(want, "node");
   const native = termination(got, "native");
   const interrupted = want.timedOut || got.timedOut || want.truncated || got.truncated ||
     want.signal !== null || got.signal !== null;
-  return { node, native, interrupted, stdoutDiffers: !want.stdout.equals(got.stdout) };
+  return { node, native, interrupted, stdout: firstDifferingRecord(want.stdout, got.stdout) };
 }

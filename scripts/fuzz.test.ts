@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { compare, nodeEnv } from "./differential.ts";
+import { compare, describeOutputDifference, firstDifferingRecord, nodeEnv } from "./differential.ts";
 import { fixtureEntries } from "./e2e-fixtures.ts";
-import { fuzzTimezone, generate, generateNegative, reduce, render, stdoutWitness, type Program } from "./fuzz-program.ts";
+import { fuzzTimezone, generate, generateNegative, reduce, render, type Program } from "./fuzz-program.ts";
 import { run, type Outcome } from "./lib.ts";
 
 test("seeded sources replay with bounded, valid Node executions", async (t) => {
@@ -53,13 +53,12 @@ test("reduction keeps the original mismatching stdout record", async () => {
     const lines = candidate.flat().map((statement) => statement.source);
     const expected = Buffer.from(lines.map((line) => `${line}: ok\n`).join(""));
     const actual = Buffer.from(lines.map((line) => `${line}: ${line === "unrelated" ? "ok" : "wrong"}\n`).join(""));
-    return stdoutWitness(expected, actual);
+    const difference = firstDifferingRecord(expected, actual);
+    return difference && `${difference.expected.toString("hex")}:${difference.actual.toString("hex")}`;
   };
   const original = witness(program);
   const reduced = await reduce(program, async (candidate) => witness(candidate) === original, () => true);
   assert.deepEqual(reduced, [program[1]]);
-  assert.equal(stdoutWitness(Buffer.from([0xfe]), Buffer.from([0xff])), "fe:ff");
-  assert.equal(stdoutWitness(Buffer.from("a\n"), Buffer.from("a\nb\n")), ":620a");
 });
 
 test("comparison preserves bytes, error classes, and process termination", () => {
@@ -70,11 +69,22 @@ test("comparison preserves bytes, error classes, and process termination", () =>
   const error = outcome({ code: 1, stderr: Buffer.from('input.js:1\nthrow new Error("x")\n^\n\nError: x\n') });
   const native = outcome({ code: 1, stderr: Buffer.from("Uncaught Error: y\n") });
   assert.deepEqual(compare(error, native), {
-    node: "exit 1 (Error)", native: "exit 1 (Error)", interrupted: false, stdoutDiffers: false,
+    node: "exit 1 (Error)", native: "exit 1 (Error)", interrupted: false, stdout: undefined,
   });
   assert.equal(compare(error, { ...native, stderr: Buffer.from("Uncaught TypeError: x\n") }).native,
     "exit 1 (TypeError)");
-  assert.equal(compare(outcome({ stdout: Buffer.from([0xfe]) }), outcome({ stdout: Buffer.from([0xff]) })).stdoutDiffers, true);
+  const prefix = Buffer.from("😀\n");
+  const want = Buffer.concat([prefix, Buffer.from([0xfe])]);
+  const got = Buffer.concat([prefix, Buffer.from([0xff])]);
+  const { stdout } = compare(outcome({ stdout: want }), outcome({ stdout: got }));
+  assert.ok(stdout);
+  assert.equal(describeOutputDifference("stdout", stdout),
+    "stdout differs at line 2, byte offset 5 (zero-based):\n  - node   hex fe\n  + tsllvm hex ff");
+  const extra = firstDifferingRecord(Buffer.from("a\n"), Buffer.from("a\nb\n"));
+  assert.ok(extra);
+  assert.match(describeOutputDifference("stderr", extra), /line 2, byte offset 2.*\n  - node   <EOF>\n  \+ tsllvm "b\\n"/);
+  const finalNewline = firstDifferingRecord(Buffer.from("a"), Buffer.from("a\n"));
+  assert.equal(finalNewline?.column, 1);
   assert.equal(compare(outcome(), outcome({ code: null, signal: "SIGSEGV" })).native, "SIGSEGV");
   assert.equal(compare(outcome(), outcome({ code: null, signal: "SIGKILL", timedOut: true })).native, "timeout");
 });

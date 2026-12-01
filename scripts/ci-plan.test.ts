@@ -8,14 +8,14 @@ const mainGuardPull = {
 };
 const repository = "owner/tsllvm";
 
-test("guards PR CI on the newest completed non-cancelled main run", () => {
+test("guards PR CI on the newest completed non-cancelled main push run", () => {
   const failure = { conclusion: "failure", head_sha: "failed-sha" };
   const success = { conclusion: "success", head_sha: "green-sha" };
   const cancelled = { conclusion: "cancelled", head_sha: "cancelled-sha" };
   const lookup = (...workflow_runs: object[]) => (program: string, ...args: string[]) => {
     assert.equal(program, "gh");
     assert.deepEqual(args, ["api",
-      `repos/${repository}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100`]);
+      `repos/${repository}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100`]);
     return JSON.stringify({ workflow_runs });
   };
   assert.equal(mainFailure(mainGuardPull, repository, lookup(cancelled, failure, success)), failure.head_sha);
@@ -81,6 +81,12 @@ test("a dispatch plans from the shared ancestor of the checked-out head and PR b
   };
   assert.deepEqual(changedPaths(base, repository, run), ["conformance/corpus.txt"]);
   assert.deepEqual(changedPaths(base, undefined, run), ["runtime/core.c", "conformance/corpus.txt"]);
+});
+
+test("a fuzz sweep dispatch selects only compatibility and its inputs", () => {
+  assert.deepEqual(planCI({ dispatch: true, full: true, fuzzSweep: true }).jobs,
+    ["compiler", "intl-provider", "compatibility"]);
+  assert.deepEqual(planCI({ paths: ["README.md"], fuzzSweep: true }).jobs, []);
 });
 
 test("selects across a stack and applies explicit overrides", () => {

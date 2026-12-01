@@ -255,7 +255,7 @@ CI on later draft updates.
 | `ci:bench` | Add the benchmark suite. |
 | `main-fix` | Let automatic PR CI run while main is red. Adding or removing the label triggers a new run. |
 
-If the newest completed, non-cancelled CI run on `main` failed, automatic
+If the newest completed, non-cancelled push CI run on `main` failed, automatic
 PR CI skips the selected jobs and fails `ci-ok` with the failing commit SHA.
 Rerun after main is green, or use `main-fix` for a repair PR. Head branches
 starting with `infra/main-fix` also bypass the guard. If the Actions API
@@ -498,6 +498,14 @@ The fixture records the Node version, platform and compiler options. Use
 `mise run difftest:case -- --opt 0 --value-encoding jsc out/fuzz/<fixture>.js`
 with the options recorded in the fixture header to replay it directly. CI runs
 four seeds and caps comparison and reduction at 45 seconds.
+
+Fuzz and difftest report the first differing output record with a one-based
+line number and a zero-based byte offset. Invalid UTF-8 is shown in hex.
+
+To sweep 256 consecutive seeds in each value encoding against current main,
+run `gh workflow run ci.yml --ref main -f fuzz-sweep=true`. This dispatch
+selects the compiler, Intl provider, and compatibility fuzz shards. Download
+the `fuzz-*` run artifacts for reduced fixtures when a shard finds a mismatch.
 
 ## The oracle
 
