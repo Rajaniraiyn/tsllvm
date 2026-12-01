@@ -30,7 +30,7 @@ static void dense_replace(tsarray *array, uint32_t index, tsv data) {
   // whose length is read-only.
   tselementrep rep = dense_write_rep(array->rep, data);
   if (rep != array->rep)
-    dense_widen(array, rep, array->capacity);
+    dense_resize(array, rep, array->capacity);
   dense_write(array, index, data);
 }
 

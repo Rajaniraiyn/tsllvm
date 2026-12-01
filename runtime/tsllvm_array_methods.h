@@ -70,8 +70,8 @@ static tsv indexed_get(tsv receiver, uint64_t index, bool skip_missing) {
 }
 
 static bool indexed_set(tsv receiver, uint64_t index, tsv value) {
-  tsv key = from_str(num_to_str((double)index));
-  return tsllvm_rt_object_set(receiver, key, value, 1) != TSV_EXCEPTION;
+  return tsllvm_rt_object_set_number_key(receiver, from_d((double)index), value,
+                                         1) != TSV_EXCEPTION;
 }
 
 static bool indexed_delete(tsv receiver, uint64_t index) {
