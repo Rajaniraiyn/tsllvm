@@ -55,3 +55,5 @@ func.func private @match_a(%state: !llvm.ptr) -> i32 {
 // RUN: %tsllvm emit-mlir %e2e/regexp/regexp-constructor-syntax.js | FileCheck %s --check-prefix=SYNTAX
 // SYNTAX: dyn.throw_error SyntaxError, "Invalid regular expression: /\ED\A0\80(/gi: Unterminated group"
 // SYNTAX: dyn.throw_error SyntaxError, "Invalid flags supplied to RegExp constructor '\ED\BF\BF'"
+// SYNTAX: dyn.throw_error SyntaxError, "Invalid regular expression: /(?i-i:a)/: Repeated flag in flag group"
+// SYNTAX: dyn.regexp.require

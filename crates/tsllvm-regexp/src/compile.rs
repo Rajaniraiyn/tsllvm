@@ -70,12 +70,17 @@ pub fn compile_pattern(
     )
     .parse()
     .map_err(|error| {
-        let diagnostic = error.to_string();
-        let Some(reason) = syntax_error_reason(&diagnostic, source) else {
+        // quote_units inserts an opening quote and six bytes per UTF-16 unit.
+        let unit_offset = error
+            .labels
+            .first()
+            .and_then(|label| label.offset().checked_sub(1))
+            .map(|offset| offset as usize / 6);
+        let Some(reason) = syntax_error_reason(&error.message, source, unit_offset) else {
             return ConstructorError::Unsupported(PatternError {
                 span: Span::default(),
                 message: format!(
-                    "not supported yet: RegExp constructor pattern syntax error ({diagnostic})"
+                    "not supported yet: RegExp constructor pattern syntax error ({error})"
                 ),
             });
         };
@@ -151,10 +156,18 @@ pub fn wtf8(units: &[u16]) -> Vec<u8> {
     result
 }
 
-fn syntax_error_reason(diagnostic: &str, source: &[u16]) -> Option<&'static str> {
+fn syntax_error_reason(
+    diagnostic: &str,
+    source: &[u16],
+    unit_offset: Option<usize>,
+) -> Option<&'static str> {
     let reason = diagnostic.strip_prefix("Invalid regular expression: ")?;
+    let remaining = unit_offset.and_then(|offset| source.get(offset..));
     Some(match reason {
-        "Unterminated group" | "Unterminated capturing group" => "Unterminated group",
+        "Unterminated group"
+        | "Unterminated capturing group"
+        | "Unterminated ignore group"
+        | "Unterminated lookaround assertion" => "Unterminated group",
         "Unterminated character class" => "Unterminated character class",
         "Unterminated capturing group name" | "Group specifier is empty" => {
             "Invalid capture group name"
@@ -163,10 +176,23 @@ fn syntax_error_reason(diagnostic: &str, source: &[u16]) -> Option<&'static str>
         "Character class range out of order" => "Range out of order in character class",
         "Numbers out of order in braced quantifier" => "numbers out of order in {} quantifier",
         "Invalid unicode escape sequence" => "Invalid Unicode escape",
-        "Invalid escape sequence" if source.last() == Some(&u16::from(b'\\')) => {
+        "Invalid escape sequence" | "Invalid extended atom escape"
+            if remaining == Some(&[u16::from(b'\\')]) =>
+        {
             "\\ at end of pattern"
         }
-        "Invalid escape sequence" => "Invalid escape",
+        "Invalid escape sequence" | "Invalid indexed reference" => "Invalid escape",
+        "Invalid named reference" => "Invalid named capture referenced",
+        "Duplicated modifier" | "Invalid modifiers" => "Repeated flag in flag group",
+        "Empty modifiers" => "Invalid flag group",
+        "Invalid character class with strings unicode property" => {
+            "Negated character class may contain strings"
+        }
+        "Could not parse the entire pattern"
+            if remaining.is_some_and(|units| units.starts_with(&[u16::from(b')')])) =>
+        {
+            "Unmatched ')'"
+        }
         "Invalid braced quantifier" => "Incomplete quantifier",
         reason if reason.starts_with("Lone quantifier found") => "Nothing to repeat",
         _ => return None,
