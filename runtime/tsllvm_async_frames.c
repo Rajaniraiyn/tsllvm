@@ -1,6 +1,5 @@
-// The same compiled resume ABI drives synchronous generators and async code.
+// An async function frame owns the result capability until completion.
 typedef struct {
-  tsresume resume;
   tspromise *result;
   tsresume_frame frame;
 } tsasync_frame;
@@ -10,21 +9,16 @@ tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots,
   size_t bytes = frame_slot_bytes(slots, sizeof(tsasync_frame));
   // The active continuation owns this frame until async_resume completes it.
   tsasync_frame *owner = xrealloc(NULL, sizeof *owner + bytes);
-  *owner = (tsasync_frame){.resume = resume, .frame.realm = capture_realm()};
-  frame_init_slots(&owner->frame, edges, bytes);
+  *owner = (tsasync_frame){0};
+  frame_init(&owner->frame, resume, edges, bytes);
   return &owner->frame;
 }
 
 static void async_resume(void *target, bool rejected, tsv value) {
   tsasync_frame *owner = target;
-  int64_t state = owner->frame.state;
-  if (state < 0)
-    abort();
-  owner->frame.state = FRAME_RUNNING;
-  tsv result = resume_in_realm(owner->resume, &owner->frame, state,
-                               rejected ? RESUME_THROW : RESUME_NEXT, value);
-  if (owner->frame.state == FRAME_RUNNING) {
-    owner->frame.state = FRAME_COMPLETED;
+  tsv result;
+  if (frame_resume(&owner->frame, rejected ? RESUME_THROW : RESUME_NEXT, value,
+                   &result)) {
     if (result == TSV_EXCEPTION)
       settle(owner->result, true, tsllvm_rt_take_exception());
     else

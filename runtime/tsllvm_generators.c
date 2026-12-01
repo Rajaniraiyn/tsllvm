@@ -1,28 +1,5 @@
-// The frame is owned by the branded iterator. A state is consumed before
-// entering the compiled resume function, including during reentrant calls.
-enum { RESUME_NEXT, RESUME_RETURN, RESUME_THROW };
-enum { FRAME_RUNNING = -1, FRAME_COMPLETED = -2 };
-
-typedef struct {
-  tsrealm *realm;
-  int64_t state;
-  bool forwarded_result;
-  const uint8_t *edges;
-} tsresume_frame;
-
-typedef tsv (*tsresume)(tsresume_frame *, uint64_t, uint64_t, tsv);
-
-static tsv resume_in_realm(tsresume resume, tsresume_frame *frame,
-                           uint64_t state, uint64_t kind, tsv input) {
-  tsrealm *saved = enter_realm(frame->realm);
-  tsv result = resume(frame, state, kind, input);
-  leave_realm(saved);
-  return result;
-}
-
 typedef struct {
   tsobject object;
-  tsresume resume;
   tsresume_frame frame;
 } tsgenerator;
 
@@ -55,14 +32,9 @@ static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
     return iterator_result(kind == RESUME_RETURN ? input : TSV_UNDEFINED, true);
   }
 
-  // A negative token represents an activation with no parked successor.
-  frame->state = FRAME_RUNNING;
-  tsv result = resume_in_realm(generator->resume, frame, (uint64_t)previous,
-                               kind, input);
-  if (frame->state == FRAME_RUNNING) {
-    frame->state = FRAME_COMPLETED;
+  tsv result;
+  if (frame_resume(frame, kind, input, &result))
     return result == TSV_EXCEPTION ? result : iterator_result(result, true);
-  }
   return frame->forwarded_result ? result : iterator_result(result, false);
 }
 
@@ -117,18 +89,6 @@ tsv tsllvm_rt_generator_function(tsv value) {
   return value;
 }
 
-static size_t frame_slot_bytes(uint64_t slots, size_t owner_size) {
-  if (slots > (SIZE_MAX - owner_size) / sizeof(uint64_t))
-    fatal("too many continuation slots");
-  return slots * sizeof(uint64_t);
-}
-
-static void frame_init_slots(tsresume_frame *frame, const uint8_t *edges,
-                             size_t bytes) {
-  frame->edges = edges;
-  memset(frame + 1, 0, bytes);
-}
-
 tsv tsllvm_rt_frame_create(tsv function, tsresume resume, uint64_t slots,
                            const uint8_t *edges) {
   tsv prototype = get_property(function, key_prototype());
@@ -137,11 +97,10 @@ tsv tsllvm_rt_frame_create(tsv function, tsresume resume, uint64_t slots,
   size_t bytes = frame_slot_bytes(slots, sizeof(tsgenerator));
   tsgenerator *generator =
       heap_alloc_layout(sizeof *generator + bytes, HEAP_GENERATOR);
-  *generator = (tsgenerator){.object = {.header = {0, 0, TSV_HEAP_GENERATOR},
-                                        .properties = {.prototype = prototype}},
-                             .resume = resume,
-                             .frame.realm = capture_realm()};
-  frame_init_slots(&generator->frame, edges, bytes);
+  *generator =
+      (tsgenerator){.object = {.header = {0, 0, TSV_HEAP_GENERATOR},
+                               .properties = {.prototype = prototype}}};
+  frame_init(&generator->frame, resume, edges, bytes);
   tsv result = (uintptr_t)generator;
 #if !TSV_USE_JSC
   result |= TSV_NANBOX_OBJECT;
@@ -151,22 +110,6 @@ tsv tsllvm_rt_frame_create(tsv function, tsresume resume, uint64_t slots,
 
 tsresume_frame *tsllvm_rt_frame_ref(tsv generator) {
   return &((tsgenerator *)as_object(generator))->frame;
-}
-
-uint64_t tsllvm_rt_frame_load(tsresume_frame *frame, uint64_t slot) {
-  return ((uint64_t *)(frame + 1))[slot];
-}
-
-void tsllvm_rt_frame_store(tsresume_frame *frame, uint64_t slot,
-                           uint64_t value) {
-  ((uint64_t *)(frame + 1))[slot] = value;
-}
-
-tsv tsllvm_rt_frame_suspend(tsresume_frame *frame, uint64_t state, tsv value,
-                            uint64_t forwarded_result) {
-  frame->state = state;
-  frame->forwarded_result = forwarded_result;
-  return value;
 }
 
 tsv tsllvm_rt_delegate_step(tsiterator_record *record, uint64_t kind,

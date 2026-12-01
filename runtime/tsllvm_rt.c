@@ -1056,7 +1056,10 @@ static tsv typed_array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
 #ifndef TSLLVM_CONSOLE_COMPILER
 static tsv make_generator_function_constructor(tsv prototype);
 #endif
+// clang-format off
+#include "tsllvm_resume_frame.inc"
 #include "tsllvm_generators.c"
+// clang-format on
 
 //===----------------------------------------------------------------------===//
 // Operators (compiler ABI)

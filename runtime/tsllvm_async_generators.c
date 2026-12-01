@@ -8,7 +8,6 @@ typedef struct tsasync_request {
 
 typedef struct {
   tsobject object;
-  tsresume resume;
   tsasync_request *first, *last;
   bool executing, awaiting, draining;
   tsresume_frame frame;
@@ -65,17 +64,12 @@ static void drain_generator(tsasync_generator *generator) {
 static void run_async_generator(tsasync_generator *generator, unsigned kind,
                                 tsv value) {
   do {
-    int64_t state = generator->frame.state;
-    if (state < 0)
-      abort();
-    generator->frame.state = FRAME_RUNNING;
     generator->executing = true;
-    tsv result = resume_in_realm(generator->resume, &generator->frame, state,
-                                 kind, value);
+    tsv result;
+    bool completed = frame_resume(&generator->frame, kind, value, &result);
     if (generator->awaiting)
       return;
-    if (generator->frame.state == FRAME_RUNNING) {
-      generator->frame.state = FRAME_COMPLETED;
+    if (completed) {
       generator->executing = false;
       generator->draining = true;
       bool rejected = result == TSV_EXCEPTION;
@@ -206,10 +200,8 @@ tsv tsllvm_rt_async_generator_create(tsv function, tsresume resume,
       heap_alloc_layout(sizeof *generator + bytes, HEAP_ASYNC_GENERATOR);
   *generator =
       (tsasync_generator){.object = {.header = {0, 0, TSV_HEAP_ASYNC_GENERATOR},
-                                     .properties = {.prototype = prototype}},
-                          .resume = resume,
-                          .frame.realm = capture_realm()};
-  frame_init_slots(&generator->frame, edges, bytes);
+                                     .properties = {.prototype = prototype}}};
+  frame_init(&generator->frame, resume, edges, bytes);
   return boxed_object(generator);
 }
 
