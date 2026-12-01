@@ -1,5 +1,6 @@
 #include "tsllvm_icu_date_range.h"
 #include "tsllvm_icu_date_locale.h"
+#include "tsllvm_icu_formatted.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -134,13 +135,9 @@ static bool format_interval(const UFormattedValue *formatted,
     return ok;
   }
   int32_t length;
-  const UChar *original = ufmtval_getString(formatted, &length, status);
-  if (U_FAILURE(*status) || length <= 0)
-    return false;
-  UChar *text = malloc((size_t)length * sizeof *text);
+  UChar *text = tsllvm_icu_copy_formatted(formatted, &length, status);
   if (!text)
     return false;
-  memcpy(text, original, (size_t)length * sizeof *text);
   tsllvm_icu_date_normalize_spaces(text, length);
   bool ok =
       parts ? emit_interval(formatted, text, length, append, context, status)

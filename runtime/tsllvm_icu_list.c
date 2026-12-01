@@ -1,8 +1,8 @@
 #include "tsllvm_icu_list.h"
+#include "tsllvm_icu_formatted.h"
 #include "tsllvm_icu_provider.h"
 
 #include <stdlib.h>
-#include <string.h>
 #include <unicode/ulistformatter.h>
 
 static UFormattedList *format_list(const char *locale,
@@ -53,14 +53,7 @@ uint16_t *tsllvm_icu_list_at_locale(const char *locale,
     return NULL;
   UErrorCode status = U_ZERO_ERROR;
   const UFormattedValue *formatted = ulistfmt_resultAsValue(list, &status);
-  const UChar *text = ufmtval_getString(formatted, length, &status);
-  uint16_t *copy = NULL;
-  if (U_SUCCESS(status) && *length > 0) {
-    size_t size = (size_t)*length * sizeof *copy;
-    copy = malloc(size);
-    if (copy)
-      memcpy(copy, text, size);
-  }
+  UChar *copy = tsllvm_icu_copy_formatted(formatted, length, &status);
   ulistfmt_closeResult(list);
   return copy;
 }
