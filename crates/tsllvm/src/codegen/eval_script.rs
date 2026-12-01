@@ -217,7 +217,7 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn reads_realm_globals(&self) -> bool {
         // A read can resolve to a property added through a realm alias.
-        self.resolves_realm_globals() || (self.observes_realm && !self.m.is_commonjs())
+        self.resolves_realm_globals() || self.observes_realm
     }
 
     pub(super) fn eval_global_name(&self, symbol: SymbolId) -> Option<String> {

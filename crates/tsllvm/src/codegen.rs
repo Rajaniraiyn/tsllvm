@@ -1118,8 +1118,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     "assignment to a dynamically resolved global in compiled dynamic source",
                 );
             }
-            if !self.strict() || is_host_global(name) {
+            if is_host_global(name) {
                 return unsupported(id.span, "assignment to an undeclared variable");
+            }
+            if self.reads_realm_globals() || !self.strict() {
+                self.assign_eval_global(name, value);
+                return Ok(());
             }
             if matches!(name, "undefined" | "NaN" | "Infinity") {
                 self.throw_error(

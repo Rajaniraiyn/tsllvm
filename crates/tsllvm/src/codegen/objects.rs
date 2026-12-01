@@ -295,6 +295,12 @@ impl FnGen<'_, '_, '_> {
         if self.script_global(id).is_some() {
             return Ok(self.bounded("dyn.bool false".into(), 5));
         }
+        if self.symbol(id).is_none()
+            && self.m.is_commonjs()
+            && commonjs::PARAMS.contains(&id.name.as_str())
+        {
+            return Ok(self.bounded("dyn.bool false".into(), 5));
+        }
         if self.symbol(id).is_none() && intrinsics::realm_binding(id.name.as_str()) {
             let global = self.realm_global();
             let key = self.string(id.name.as_bytes());
@@ -303,15 +309,17 @@ impl FnGen<'_, '_, '_> {
         if self.symbol(id).is_none() && is_host_global(id.name.as_str()) {
             return unsupported(id.span, "deleting a global property");
         }
-        if (self.symbol(id).is_none() && self.resolves_realm_globals()
+        if (self.symbol(id).is_none() && self.reads_realm_globals()
             || self
                 .symbol(id)
                 .is_some_and(|sym| self.eval_global_name(sym).is_some()))
             && !(id.name == "arguments" && self.arguments.is_some())
         {
-            let global = self.realm_global();
             let key = self.string(id.name.as_bytes());
-            return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
+            return Ok(self.native_intrinsic_call(
+                crate::intrinsic_registry::internal_intrinsic("script_delete_global"),
+                &[key],
+            ));
         }
         let deleted = self.symbol(id).is_none()
             && !(id.name == "arguments" && self.arguments.is_some())
