@@ -1,5 +1,6 @@
 // Lowering of the dyn dialect (plus func/cf/arith) to the LLVM dialect.
 
+#include "IntlProviderABI.h"
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
 #include "tsllvm/Dialect/Dyn/DynOps.h"
@@ -514,6 +515,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "IntlLowering.inc"
 #include "IntlNumberLowering.inc"
 #include "IntlPluralLowering.inc"
+#include "IntlProviderCalls.inc"
 #include "IntlRelativeLowering.inc"
 #include "IntlSegmenterLowering.inc"
 #include "RegExpLowering.inc"
@@ -692,42 +694,29 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::IntrinsicCallOp>,
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
     addIntlRuntimeCalls(patterns, converter, ctx, rt);
-    patterns
-        .add<IntlCanonicalizeLocalesLowering, IntlCanonicalizerValueLowering,
-             IntlNumberEnUSLowering, IntlResolveLocaleLowering,
-             IntlSupportedLocalesLowering, IntlNumberAtLocaleLowering,
-             IntlCollatorEnUSLowering, IntlCollatorAtLocaleLowering,
-             IntlCollatorOptionsLowering, IntlCollatorValueLowering,
-             IntlLocaleCompareLookupLowering, IntlLocaleCompareInvokeLowering,
-             IntlDatePrepareLowering, IntlDateAtLocaleLowering,
-             IntlDateZoneLowering, IntlDateEnUSLowering,
-             IntlDateMethodEnUSLowering, IntlDateMethodAtLocaleLowering,
-             IntlPluralEnUSLowering, IntlRelativeEnUSLowering,
-             IntlLocaleToStringLowering, IntlLocalePropertyLowering,
-             IntlLocaleTransformLowering, IntlSegmentContainingLowering,
-             IntlSegmentConfigureLowering, IntlSegmentAtLocaleLowering,
-             IntlSegmenterValueLowering, IntlListEnUSLowering,
-             IntlListResolveLocaleLowering, IntlListAtLocaleLowering,
-             IntlListValueLowering, IntlDisplayNameEnUSLowering>(converter, ctx,
-                                                                 rt);
-    patterns.add<IntlDisplayValueLowering, IntlDisplayConfigureLowering,
-                 IntlDisplayAtLocaleLowering>(converter, ctx, rt);
-    patterns.add<IntlLocaleValueLowering, IntlLocaleValuesLowering>(converter,
-                                                                    ctx, rt);
+    addIntlProviderCalls(patterns, converter, ctx, rt);
+    patterns.add<IntlNumberEnUSLowering, IntlResolveLocaleLowering,
+                 IntlSupportedLocalesLowering, IntlNumberAtLocaleLowering,
+                 IntlCollatorEnUSLowering, IntlCollatorOptionsLowering,
+                 IntlLocaleCompareInvokeLowering, IntlDateEnUSLowering,
+                 IntlDateMethodEnUSLowering, IntlDateMethodAtLocaleLowering,
+                 IntlPluralEnUSLowering, IntlRelativeEnUSLowering,
+                 IntlLocalePropertyLowering, IntlLocaleTransformLowering,
+                 IntlSegmentContainingLowering, IntlSegmentConfigureLowering,
+                 IntlListEnUSLowering, IntlListAtLocaleLowering,
+                 IntlDisplayNameEnUSLowering>(converter, ctx, rt);
+    patterns.add<IntlDisplayConfigureLowering>(converter, ctx, rt);
+    patterns.add<IntlLocaleValuesLowering>(converter, ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
-    patterns.add<IntlRelativeConfigureLowering, IntlRelativeAtLocaleLowering,
-                 IntlRelativeValueLowering>(converter, ctx, rt);
+    patterns.add<IntlRelativeConfigureLowering, IntlRelativeAtLocaleLowering>(
+        converter, ctx, rt);
     patterns.add<IntlNumberConfigureLowering, IntlNumberConfiguredLowering,
-                 IntlNumberRangeLowering, IntlNumberValueLowering>(converter,
-                                                                   ctx, rt);
-    patterns.add<IntlPluralConfigureLowering, IntlPluralAtLocaleLowering,
-                 IntlPluralRangeLowering, IntlPluralValueLowering>(converter,
-                                                                   ctx, rt);
-    patterns.add<IntlLocaleConfigureLowering, IntlLocaleInfoLowering>(converter,
-                                                                      ctx, rt);
+                 IntlNumberRangeLowering>(converter, ctx, rt);
+    patterns.add<IntlPluralConfigureLowering>(converter, ctx, rt);
+    patterns.add<IntlLocaleInfoLowering>(converter, ctx, rt);
     patterns.add<IntlDateConfigureLowering, IntlDateConfiguredLowering,
-                 IntlDateMethodOptionsLowering, IntlDateRangeLowering,
-                 IntlDateValueLowering>(converter, ctx, rt);
+                 IntlDateMethodOptionsLowering, IntlDateRangeLowering>(
+        converter, ctx, rt);
     patterns.add<StackSiteLowering, StackFormatFrameLowering>(converter, ctx,
                                                               rt);
 

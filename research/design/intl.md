@@ -129,7 +129,9 @@ absence or irrelevance of host defaults.
 [Shared core](unified-core.md) · [Value facts](value-facts.md)
 
 On main, direct provider operations carry their service references through
-LLVM lowering. The backend reads the surviving references after
+LLVM lowering. Fixed provider arguments use the shared native runtime-call
+lowering, which derives each provider declaration from its C signature and
+passes the address to the runtime entry. The backend reads the surviving references after
 internalization and dead-code elimination. Ordinary locale method values
 need startup registration for their providers. Computed reads of an
 identified primitive prototype retain the services that prototype can
