@@ -1,6 +1,21 @@
 //! Locale operations whose native provider is selected by the link view.
 use super::*;
 
+fn is_formatter(name: &str) -> bool {
+    matches!(
+        name,
+        "Collator"
+            | "DateTimeFormat"
+            | "DisplayNames"
+            | "ListFormat"
+            | "Locale"
+            | "NumberFormat"
+            | "PluralRules"
+            | "RelativeTimeFormat"
+            | "Segmenter"
+    )
+}
+
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
         if let Some(result) = self.private_number_call(call)? {
@@ -33,25 +48,25 @@ impl FnGen<'_, '_, '_> {
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
-        if matches!(
-            name,
-            "Collator"
-                | "DateTimeFormat"
-                | "DisplayNames"
-                | "ListFormat"
-                | "Locale"
-                | "NumberFormat"
-                | "PluralRules"
-                | "RelativeTimeFormat"
-                | "Segmenter"
-        ) {
-            if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
-                return unsupported(
-                    call.span,
-                    &format!("Intl.{name} with an observable lookup or spread"),
-                );
-            }
-            let callee = self.intl_formatter_value(name);
+        let constructor = is_formatter(name);
+        if !constructor && !matches!(name, "getCanonicalLocales" | "supportedValuesOf") {
+            return unsupported(member.span(), &format!("Intl.{name}"));
+        }
+        if self.intl_global_observable() || optional {
+            return unsupported(
+                call.span,
+                &format!("Intl.{name} with an observable Intl lookup"),
+            );
+        }
+        if iterators::has_spread(&call.arguments) {
+            let callee = self.intl_namespace_function(name);
+            let receiver = self.undefined();
+            return self
+                .call_spread_target(call, &call.callee, &callee, &receiver)
+                .map(Some);
+        }
+        if constructor {
+            let callee = self.intl_namespace_function(name);
             let args = self.call_arguments(&call.arguments)?;
             return Ok(Some(self.checked_object_op(format!(
                 "dyn.call {callee}({})",
@@ -61,14 +76,8 @@ impl FnGen<'_, '_, '_> {
         let operation = match name {
             "getCanonicalLocales" => "dyn.intl.canonicalize_locales",
             "supportedValuesOf" => "dyn.intl.supported_values",
-            _ => return unsupported(member.span(), &format!("Intl.{name}")),
+            _ => unreachable!("only standalone Intl functions reach this path"),
         };
-        if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
-            return unsupported(
-                call.span,
-                &format!("Intl.{name} with an observable Intl lookup"),
-            );
-        }
         let arguments = self.call_arguments(&call.arguments)?;
         let input = arguments
             .into_iter()
@@ -93,7 +102,7 @@ impl FnGen<'_, '_, '_> {
             }
             MemberExpression::PrivateFieldExpression(_) => return Ok(None),
         };
-        if name != "supportedLocalesOf" {
+        if name != "supportedLocalesOf" || iterators::has_spread(&call.arguments) {
             return Ok(None);
         }
         let Some(factory) = unwrap(method.object()).as_member_expression() else {
@@ -116,12 +125,7 @@ impl FnGen<'_, '_, '_> {
             "DisplayNames" => "display",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
-        if self.intl_lookup_observable()
-            || optional
-            || optional_factory
-            || call.optional
-            || iterators::has_spread(&call.arguments)
-        {
+        if self.intl_lookup_observable() || optional || optional_factory || call.optional {
             return unsupported(
                 method.span(),
                 &format!("Intl.{service}.supportedLocalesOf with an observable Intl lookup"),
@@ -175,42 +179,22 @@ impl FnGen<'_, '_, '_> {
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
-        if matches!(
-            name,
-            "Collator"
-                | "DateTimeFormat"
-                | "DisplayNames"
-                | "ListFormat"
-                | "Locale"
-                | "NumberFormat"
-                | "PluralRules"
-                | "RelativeTimeFormat"
-                | "Segmenter"
-        ) {
-            if optional || self.intl_global_observable() {
-                return unsupported(
-                    member.span(),
-                    &format!("Intl.{name} with an observable Intl lookup"),
-                );
-            }
-            return Ok(Some(self.intl_formatter_value(name)));
+        if !is_formatter(name) && !matches!(name, "getCanonicalLocales" | "supportedValuesOf") {
+            return unsupported(member.span(), &format!("Intl.{name}"));
         }
-        let operation = match name {
-            "getCanonicalLocales" => "dyn.intl.canonicalizer_value",
-            "supportedValuesOf" => "dyn.intl.supported_values_value",
-            _ => return unsupported(member.span(), &format!("Intl.{name}")),
-        };
         if optional || self.intl_global_observable() {
             return unsupported(
                 member.span(),
                 &format!("Intl.{name} with an observable Intl lookup"),
             );
         }
-        Ok(Some(self.op(operation.to_owned())))
+        Ok(Some(self.intl_namespace_function(name)))
     }
 
-    fn intl_formatter_value(&mut self, service: &str) -> String {
+    fn intl_namespace_function(&mut self, service: &str) -> String {
         let operation = match service {
+            "getCanonicalLocales" => "dyn.intl.canonicalizer_value",
+            "supportedValuesOf" => "dyn.intl.supported_values_value",
             "Collator" => "dyn.intl.collator_value",
             "DateTimeFormat" => "dyn.intl.date_value",
             "DisplayNames" => "dyn.intl.display_value",
@@ -220,7 +204,7 @@ impl FnGen<'_, '_, '_> {
             "PluralRules" => "dyn.intl.plural_value",
             "RelativeTimeFormat" => "dyn.intl.relative_value",
             "Segmenter" => "dyn.intl.segmenter_value",
-            _ => unreachable!("only materializable Intl formatters are recognized"),
+            _ => unreachable!("only materializable Intl functions are recognized"),
         };
         self.op(operation.to_owned())
     }
@@ -302,6 +286,9 @@ impl FnGen<'_, '_, '_> {
             }
             _ => return Ok(None),
         };
+        if iterators::has_spread(arguments) || iterators::has_spread(&call.arguments) {
+            return Ok(None);
+        }
         let Expression::StaticMemberExpression(factory) = unwrap(factory) else {
             return Ok(None);
         };
@@ -351,20 +338,13 @@ impl FnGen<'_, '_, '_> {
             _ => return Ok(None),
         };
         let observes_lookup = service != "DateTimeFormat" && self.intl_lookup_observable();
-        if observes_lookup
-            || method.optional
-            || factory.optional
-            || iterators::has_spread(&call.arguments)
-        {
+        if observes_lookup || method.optional || factory.optional {
             return unsupported(
                 call.span,
                 &format!("Intl.{service} with an observable Intl lookup"),
             );
         }
         if service == "Locale" {
-            if iterators::has_spread(arguments) {
-                return unsupported(factory.span, "Intl.Locale constructor spread");
-            }
             let result = self.intl_locale_tag(arguments, true)?;
             self.call_arguments(&call.arguments)?;
             return Ok(Some(result));
@@ -416,9 +396,6 @@ impl FnGen<'_, '_, '_> {
             );
         }
         if service == "DateTimeFormat" && method.property.name == "formatToParts" {
-            if iterators::has_spread(arguments) {
-                return unsupported(factory.span, "Intl.DateTimeFormat constructor spread");
-            }
             return self.intl_date_format_runtime(call, arguments, true);
         }
         if service == "DateTimeFormat"
@@ -427,9 +404,6 @@ impl FnGen<'_, '_, '_> {
                 "formatRange" | "formatRangeToParts"
             )
         {
-            if iterators::has_spread(arguments) {
-                return unsupported(factory.span, "Intl.DateTimeFormat constructor spread");
-            }
             return self.intl_date_range_runtime(
                 call,
                 arguments,
