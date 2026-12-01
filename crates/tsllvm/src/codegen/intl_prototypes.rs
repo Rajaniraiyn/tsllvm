@@ -5,6 +5,16 @@ use oxc_syntax::scope::ScopeFlags;
 
 use super::*;
 
+pub(super) fn intl_realm_owner<'a, 'ast>(
+    object: &'a Expression<'ast>,
+    key: &str,
+) -> Option<&'a IdentifierReference<'ast>> {
+    let Expression::Identifier(owner) = unwrap(object) else {
+        return None;
+    };
+    (key == "Intl" && matches!(owner.name.as_str(), "globalThis" | "global")).then_some(owner)
+}
+
 pub(crate) fn observes_intl_global(program: &Program<'_>, scope: &Scoping) -> bool {
     struct Observations<'s> {
         scope: &'s Scoping,
@@ -12,7 +22,46 @@ pub(crate) fn observes_intl_global(program: &Program<'_>, scope: &Scoping) -> bo
         strict_receiver: bool,
     }
 
+    impl Observations<'_> {
+        fn closed_qualified_access(&self, object: &Expression<'_>, name: &str) -> bool {
+            if !intl::is_intl_function(name) {
+                return false;
+            }
+            let Some((base, key, false)) = unwrap(object)
+                .as_member_expression()
+                .and_then(intl::intl_literal_member)
+            else {
+                return false;
+            };
+            intl_realm_owner(base, key).is_some_and(|owner| {
+                owner
+                    .reference_id
+                    .get()
+                    .is_some_and(|id| self.scope.get_reference(id).symbol_id().is_none())
+            })
+        }
+    }
+
     impl<'a> Visit<'a> for Observations<'_> {
+        fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+            if member.optional
+                || !self.closed_qualified_access(&member.object, member.property.name.as_str())
+            {
+                walk::walk_static_member_expression(self, member);
+            }
+        }
+
+        fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
+            if !member.optional
+                && let Expression::StringLiteral(name) = unwrap(&member.expression)
+                && let Some(name) = name.value.as_str()
+                && self.closed_qualified_access(&member.object, name)
+            {
+                return;
+            }
+            walk::walk_computed_member_expression(self, member);
+        }
+
         fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
             let enclosing = self.strict_receiver;
             self.strict_receiver = function
@@ -123,6 +172,20 @@ pub(crate) fn observes_primitive_prototypes(program: &Program<'_>, scope: &Scopi
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn check_intl_namespace_reference(
+        &self,
+        member: &MemberExpression<'_>,
+    ) -> Result<()> {
+        if let Some((object, key, _)) = intl::intl_literal_member(member)
+            && let Some(owner) = intl_realm_owner(object, key)
+            && self.symbol(owner).is_none()
+            && self.script_global(owner).is_none()
+        {
+            return unsupported(member.span(), "the Intl namespace object");
+        }
+        Ok(())
+    }
+
     pub(super) fn intl_global_observable(&self) -> bool {
         self.intl_dynamic_source()
             || self.m.observes_intl_global

@@ -16,6 +16,29 @@ fn is_formatter(name: &str) -> bool {
     )
 }
 
+pub(super) fn is_intl_function(name: &str) -> bool {
+    is_formatter(name) || matches!(name, "getCanonicalLocales" | "supportedValuesOf")
+}
+
+pub(super) fn intl_literal_member<'a>(
+    member: &'a MemberExpression<'_>,
+) -> Option<(&'a Expression<'a>, &'a str, bool)> {
+    match member {
+        MemberExpression::StaticMemberExpression(member) => Some((
+            &member.object,
+            member.property.name.as_str(),
+            member.optional,
+        )),
+        MemberExpression::ComputedMemberExpression(member) => {
+            let Expression::StringLiteral(name) = unwrap(&member.expression) else {
+                return None;
+            };
+            Some((&member.object, name.value.as_str()?, member.optional))
+        }
+        MemberExpression::PrivateFieldExpression(_) => None,
+    }
+}
+
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
         if let Some(result) = self.private_number_call(call)? {
@@ -49,7 +72,7 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         };
         let constructor = is_formatter(name);
-        if !constructor && !matches!(name, "getCanonicalLocales" | "supportedValuesOf") {
+        if !is_intl_function(name) {
             return unsupported(member.span(), &format!("Intl.{name}"));
         }
         if self.intl_global_observable() || optional {
@@ -143,27 +166,18 @@ impl FnGen<'_, '_, '_> {
         &self,
         member: &'a MemberExpression<'_>,
     ) -> Option<(&'a str, bool)> {
-        let (object, name, optional) = match member {
-            MemberExpression::StaticMemberExpression(member) => (
-                &member.object,
-                member.property.name.as_str(),
-                member.optional,
-            ),
-            MemberExpression::ComputedMemberExpression(member) => {
-                let Expression::StringLiteral(name) = unwrap(&member.expression) else {
+        let (object, name, optional) = intl_literal_member(member)?;
+        let owner = match unwrap(object) {
+            Expression::Identifier(owner) if owner.name == "Intl" => owner,
+            object => {
+                let (owner, key, false) = intl_literal_member(object.as_member_expression()?)?
+                else {
                     return None;
                 };
-                (&member.object, name.value.as_str()?, member.optional)
+                intl_prototypes::intl_realm_owner(owner, key)?
             }
-            MemberExpression::PrivateFieldExpression(_) => return None,
         };
-        let Expression::Identifier(owner) = unwrap(object) else {
-            return None;
-        };
-        if owner.name != "Intl"
-            || self.symbol(owner).is_some()
-            || self.script_global(owner).is_some()
-        {
+        if self.symbol(owner).is_some() || self.script_global(owner).is_some() {
             return None;
         }
         Some((name, optional))
@@ -179,7 +193,7 @@ impl FnGen<'_, '_, '_> {
         let Some((name, optional)) = self.intl_named_member(member) else {
             return Ok(None);
         };
-        if !is_formatter(name) && !matches!(name, "getCanonicalLocales" | "supportedValuesOf") {
+        if !is_intl_function(name) {
             return unsupported(member.span(), &format!("Intl.{name}"));
         }
         if optional || self.intl_global_observable() {
