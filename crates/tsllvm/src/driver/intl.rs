@@ -20,7 +20,11 @@ pub(super) fn link(
             "collator",
             "Intl.Collator",
         ),
-        (requirements.intl_segmenter, "segmenter", "Intl.Segmenter"),
+        (
+            requirements.intl_segmenter || requirements.intl_segmenter_locale,
+            "segmenter",
+            "Intl.Segmenter",
+        ),
         (requirements.intl_display, "display", "Intl.DisplayNames"),
     ];
     let (mut services, mut names): (Vec<_>, Vec<_>) = services
@@ -93,6 +97,7 @@ pub(super) fn link(
             || requirements.intl_list_locale
             || requirements.intl_relative_locale
             || requirements.intl_plural_locale
+            || requirements.intl_segmenter_locale
         {
             "all"
         } else {

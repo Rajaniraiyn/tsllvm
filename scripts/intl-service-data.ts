@@ -58,6 +58,7 @@ const localeProfileServices = {
   date: { tree: ".", constructor: Intl.DateTimeFormat },
   list: { tree: ".", constructor: Intl.ListFormat },
   plural: { tree: ".", constructor: Intl.PluralRules },
+  segmenter: { tree: ".", constructor: Intl.Segmenter },
 } as const;
 type LocaleProfileService = keyof typeof localeProfileServices;
 

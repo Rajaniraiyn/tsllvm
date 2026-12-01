@@ -47,6 +47,29 @@ const char *tsllvm_icu_profile_default(const tsllvm_icu_locale_profile *profile,
   return match.locale ? match.locale : profile->locales[0];
 }
 
+char *tsllvm_icu_resolve_base_locale(const tsllvm_icu_locale_profile *profile,
+                                     const char *const *requests,
+                                     size_t request_count) {
+  tsllvm_intl_locale_match match;
+  if (!profile->locales || !profile->count ||
+      !tsllvm_intl_lookup(profile->locales, profile->count, requests,
+                          request_count, &match))
+    return NULL;
+  const char *tag = match.locale;
+  char host[ULOC_FULLNAME_CAPACITY];
+  if (!tag) {
+    tsllvm_icu_host_locale(host);
+    tag = tsllvm_icu_profile_default(profile, host);
+  }
+  if (!tag)
+    return NULL;
+  size_t size = strlen(tag) + 1;
+  char *result = malloc(size);
+  if (result)
+    memcpy(result, tag, size);
+  return result;
+}
+
 bool tsllvm_icu_valid_numbering_system(const char *name) {
   if (!*name || strcmp(name, "native") == 0 || strcmp(name, "finance") == 0 ||
       strcmp(name, "traditio") == 0)

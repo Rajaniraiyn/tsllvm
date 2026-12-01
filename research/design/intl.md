@@ -506,6 +506,15 @@ both even for an en-US word iterator.
 [Node Segments](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-segments.cc) ·
 [ICU dictionary break engine](https://github.com/unicode-org/icu/blob/release-78.3/icu4c/source/common/dictbe.cpp)
 
+Runtime Segmenter calls use the same break engine with the selected
+locale. Segmenter advertises the pinned Node general locale set and
+ignores Unicode extension keys during resolution. The native path
+canonicalizes the list and reads localeMatcher before resolving the
+locale. It then reads granularity before evaluating the segment input.
+The full data profile uses 4,259,072 bytes of ICU data and a 5,710-byte
+locale table. The en-US profile's locale table is eight bytes.
+[Node Segmenter](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-segmenter.cc)
+
 Immediate en-US ListFormat reuses the ordinary synchronous iterator
 and abrupt-close helpers. The collected strings remain in a native vector
 until ICU formats them. Its patterns are in the common locale resources of
