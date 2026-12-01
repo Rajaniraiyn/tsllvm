@@ -1,3 +1,19 @@
+static void weightColdBranches(ModuleOp module, bool exceptions, bool guards) {
+  if (!exceptions && !guards)
+    return;
+  auto exceptional = exceptionWeights(module.getContext());
+  auto pristine = DenseI32ArrayAttr::get(module.getContext(), {2000, 1});
+  module.walk([&](cf::CondBranchOp branch) {
+    if (branch.getBranchWeightsAttr())
+      return;
+    Operation *condition = branch.getCondition().getDefiningOp();
+    if (exceptions && isa_and_nonnull<dyn::IsExceptionOp>(condition))
+      branch.setBranchWeightsAttr(exceptional);
+    else if (guards && isa_and_nonnull<dyn::IntrinsicPristineOp>(condition))
+      branch.setBranchWeightsAttr(pristine);
+  });
+}
+
 struct TypeHintLowering : RtPattern<dyn::TypeHintOp> {
   using RtPattern<dyn::TypeHintOp>::RtPattern;
   LogicalResult matchAndRewrite(dyn::TypeHintOp op, OpAdaptor adaptor,
