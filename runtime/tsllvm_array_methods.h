@@ -45,6 +45,21 @@ static bool array_length_of(tsv value, uint64_t *length, const char *method) {
   return to_length(raw, length);
 }
 
+static bool array_like_list_length(tsv value, uint64_t *length) {
+  if (!is_object(value)) {
+    type_error("CreateListFromArrayLike called on non-object");
+    return false;
+  }
+  if (!array_length_of(value, length, NULL))
+    return false;
+  // Node caps the backing list at V8's FixedArray::kMaxLength.
+  if (*length > 128 * 1024 * 1024) {
+    invalid_array_length();
+    return false;
+  }
+  return true;
+}
+
 static bool array_position(tsv value, uint64_t length, uint64_t *index) {
   double number;
   if (!numeric_value(value, &number))
