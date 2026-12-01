@@ -1,3 +1,9 @@
+def Dyn_IntlSegmenterValueOp : Dyn_Op<"intl.segmenter_value"> {
+  let summary = "Return the original realm's native Intl.Segmenter constructor";
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}
+
 // Native Segmenter operations for immediate uses of the original constructor.
 def Dyn_IntlSegmentConfigureOp : Dyn_Op<"intl.segment_configure"> {
   let summary = "Resolve Segmenter locale and granularity without materializing a formatter";

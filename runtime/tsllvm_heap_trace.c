@@ -272,6 +272,12 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_boxed(marker, iterator->source);
     break;
   }
+  case HEAP_INTL_SEGMENT_ITERATOR: {
+    const tssegment_iterator *iterator = base;
+    heap_mark_properties(marker, &iterator->object);
+    heap_mark_boxed(marker, iterator->input);
+    break;
+  }
   case HEAP_ITERATOR_RECORD:
     heap_mark_iterator_record(marker, base);
     break;
