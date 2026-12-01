@@ -1,4 +1,8 @@
 let iterator;
+function plainResult(value) {
+  return value + 4;
+}
+
 function* syncSteps() {
   try {
     iterator.next();
@@ -12,6 +16,7 @@ function* syncSteps() {
   }
 }
 iterator = syncSteps();
+console.log("plain result", plainResult(3));
 console.log(iterator.next().value);
 try {
   iterator.throw(undefined);
