@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { compare, nodeEnv } from "./differential.ts";
 import { fixtureEntries } from "./e2e-fixtures.ts";
-import { fuzzTimezone, generate, generateNegative, reduce, render } from "./fuzz-program.ts";
+import { fuzzTimezone, generate, generateNegative, reduce, render, stdoutWitness, type Program } from "./fuzz-program.ts";
 import { run, type Outcome } from "./lib.ts";
 
 test("seeded sources replay with bounded, valid Node executions", async (t) => {
@@ -45,6 +45,21 @@ test("reduction keeps declaration dependencies and drops unrelated statements", 
   assert.equal(reduced.length, 1);
   assert.equal(reduced[0]!.length, 5);
   assert.doesNotMatch(render(reduced), /console.log\("shape"/);
+});
+
+test("reduction keeps the original mismatching stdout record", async () => {
+  const program: Program = ["unrelated", "original", "different"].map((source) => [{ source, needs: [] }]);
+  const witness = (candidate: Program) => {
+    const lines = candidate.flat().map((statement) => statement.source);
+    const expected = Buffer.from(lines.map((line) => `${line}: ok\n`).join(""));
+    const actual = Buffer.from(lines.map((line) => `${line}: ${line === "unrelated" ? "ok" : "wrong"}\n`).join(""));
+    return stdoutWitness(expected, actual);
+  };
+  const original = witness(program);
+  const reduced = await reduce(program, async (candidate) => witness(candidate) === original, () => true);
+  assert.deepEqual(reduced, [program[1]]);
+  assert.equal(stdoutWitness(Buffer.from([0xfe]), Buffer.from([0xff])), "fe:ff");
+  assert.equal(stdoutWitness(Buffer.from("a\n"), Buffer.from("a\nb\n")), ":620a");
 });
 
 test("comparison preserves bytes, error classes, and process termination", () => {
