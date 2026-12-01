@@ -473,10 +473,8 @@ static bool typed_sort_left(uint64_t a, uint64_t b, tselement_type type,
                             tsv compare, bool *left) {
   tsv x = binary_decode(type, a), y = binary_decode(type, b);
   if (compare != TSV_UNDEFINED) {
-    tsv args[] = {x, y};
-    tsv result = enter_callable(compare, TSV_UNDEFINED, args, 2, TSV_UNDEFINED);
     double order;
-    if (!numeric_value(result, &order))
+    if (!sort_compare_callback(compare, x, y, &order))
       return false;
     *left = !(order > 0);
   } else if (binary_bigint_type(type)) {
@@ -522,10 +520,7 @@ static uint64_t typed_sort_writeback(tselement_type type, uint64_t bits) {
 
 static tsv typed_array_sort(tsv receiver, tsv compare, bool copy) {
   if (compare != TSV_UNDEFINED && !is_function(compare))
-    return PROPERTY_ERROR(
-        ascii(
-            "The comparison function must be either a function or undefined: "),
-        diagnostic_value(compare));
+    return sort_comparator_error(compare);
   uint64_t length;
   if (!typed_array_validate(receiver, &length, copy ? "toSorted" : "sort"))
     return TSV_EXCEPTION;
