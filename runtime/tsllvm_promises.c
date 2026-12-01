@@ -72,7 +72,7 @@ static void enqueue_reaction(tsreaction *reaction, bool rejected, tsv value) {
 
 static tsreaction *new_reaction(tsdelivery_kind kind, tsdelivery deliver,
                                 void *target) {
-  tsreaction *reaction = xrealloc(NULL, sizeof *reaction);
+  tsreaction *reaction = heap_alloc_external(sizeof *reaction);
   *reaction = (tsreaction){.job = {.run = run_reaction,
                                    .realm = capture_realm(),
                                    .kind = JOB_REACTION},
@@ -147,7 +147,7 @@ static void run_adoption(tsjob *job) {
 }
 
 static void enqueue_adoption(tspromise *promise, tsv thenable, tsv then) {
-  tsadoption *job = xrealloc(NULL, sizeof *job);
+  tsadoption *job = heap_alloc_external(sizeof *job);
   *job = (tsadoption){.job = {.run = run_adoption, .kind = JOB_ADOPTION},
                       .promise = promise,
                       .thenable = thenable,
@@ -397,7 +397,7 @@ PROMISE_NATIVE(promise_then) {
   tscapability capability;
   if (ctor == TSV_EXCEPTION || !new_capability(ctor, &capability))
     return TSV_EXCEPTION;
-  tsthen *reaction = xrealloc(NULL, sizeof *reaction);
+  tsthen *reaction = heap_alloc_external(sizeof *reaction);
   *reaction = (tsthen){capability, tsllvm_rt_arg(args, count, 0),
                        tsllvm_rt_arg(args, count, 1)};
   subscribe(promise, DELIVER_THEN, then_delivery, reaction);

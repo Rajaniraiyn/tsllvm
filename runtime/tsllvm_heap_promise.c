@@ -8,10 +8,12 @@ static void heap_mark_capability(tsheap_marker *marker,
 
 static void heap_mark_reaction(tsheap_marker *marker,
                                const tsreaction *reaction) {
+  heap_mark_external(marker, sizeof *reaction);
   heap_mark_boxed(marker, reaction->value);
   switch (reaction->kind) {
   case DELIVER_THEN: {
     const tsthen *then = reaction->target;
+    heap_mark_external(marker, sizeof *then);
     heap_mark_capability(marker, &then->cap);
     heap_mark_boxed(marker, then->fulfilled);
     heap_mark_boxed(marker, then->rejected);
@@ -22,6 +24,7 @@ static void heap_mark_reaction(tsheap_marker *marker,
     break;
   case DELIVER_ASYNC_FRAME: {
     const tsasync_frame *activation = reaction->target;
+    heap_mark_external(marker, activation->allocation_bytes);
     heap_mark_raw(marker, activation->result);
     heap_mark_frame_slots(marker, &activation->frame);
     break;
@@ -34,6 +37,7 @@ static void heap_mark_reaction(tsheap_marker *marker,
     break;
   case DELIVER_ITERATOR: {
     const tsasync_iterator_delivery *delivery = reaction->target;
+    heap_mark_external(marker, sizeof *delivery);
     heap_mark_raw(marker, delivery->result);
     heap_mark_raw(marker, delivery->close);
     break;
