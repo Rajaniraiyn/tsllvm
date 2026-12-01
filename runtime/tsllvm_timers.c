@@ -406,11 +406,20 @@ static void run_timers(uint64_t now) {
     checkpoint(false);
 }
 
-static void run_referenced_timers(void) {
+static void run_referenced_work(void) {
   run_timers(monotonic_ms());
-  while (timer_refs) {
+  while (timer_refs || host_request_refs) {
     if (finalization_jobs.first) {
       finalization_turn();
+    } else if (host_request_refs) {
+      tstimer_group *group = earliest_group();
+      int timeout = 0;
+      if (!immediate_head) {
+        uint64_t now = monotonic_ms();
+        uint64_t delay = group && group->expiry > now ? group->expiry - now : 0;
+        timeout = group ? delay > INT32_MAX ? INT32_MAX : (int)delay : -1;
+      }
+      run_host_completions(timeout);
     } else if (!immediate_head) {
       tstimer_group *group = earliest_group();
       uint64_t now = monotonic_ms();
@@ -431,11 +440,11 @@ static void run_referenced_timers(void) {
 static void timer_loop(void) {
   do {
     heap_collect_at_host_boundary();
-    if (timer_refs)
-      run_referenced_timers();
+    if (timer_refs || host_request_refs)
+      run_referenced_work();
     // Foreground tasks are unref'd. The host drains them after returning
     // from its event loop and reenters the loop if they create ref'd work.
     while (finalization_jobs.first)
       finalization_turn();
-  } while (timer_refs);
+  } while (timer_refs || host_request_refs);
 }

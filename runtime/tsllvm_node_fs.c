@@ -280,27 +280,37 @@ NODE_FS_NATIVE(fsyncSync) {
                     : TSV_UNDEFINED;
 }
 
+static bool node_fs_access_mode(tsv value, int *mode) {
+  if (nullish(value)) {
+    *mode = F_OK;
+    return true;
+  }
+  double number = is_num(value) ? to_d(value) : NAN;
+  if (!isfinite(number) || trunc(number) != number || number < INT32_MIN ||
+      number > INT32_MAX) {
+    node_error_ascii("TypeError", "ERR_INVALID_ARG_TYPE",
+                     "mode must be int32 or null/undefined");
+    return false;
+  }
+  if (number < 0 || number > 7) {
+    node_error_ascii("RangeError", "ERR_OUT_OF_RANGE",
+                     "mode is out of range: >= 0 && <= 7");
+    return false;
+  }
+  *mode = (int)number;
+  return true;
+}
+
 NODE_FS_NATIVE(accessSync) {
   char *path = node_fs_path(array_argument(args, n, 0), "path");
   if (!path)
     return TSV_EXCEPTION;
-  tsv mode_arg = array_argument(args, n, 1);
-  int mode = F_OK;
-  tsv result = TSV_UNDEFINED;
-  if (!nullish(mode_arg)) {
-    double number = is_num(mode_arg) ? to_d(mode_arg) : NAN;
-    if (!isfinite(number) || trunc(number) != number || number < INT32_MIN ||
-        number > INT32_MAX)
-      result = node_error_ascii("TypeError", "ERR_INVALID_ARG_TYPE",
-                                "mode must be int32 or null/undefined");
-    else if (number < 0 || number > 7)
-      result = node_error_ascii("RangeError", "ERR_OUT_OF_RANGE",
-                                "mode is out of range: >= 0 && <= 7");
-    else
-      mode = (int)number;
-  }
-  if (result != TSV_EXCEPTION && access(path, mode) < 0)
-    result = node_fs_system_error(errno, "access", path, NULL);
+  int mode;
+  tsv result = TSV_EXCEPTION;
+  if (node_fs_access_mode(array_argument(args, n, 1), &mode))
+    result = access(path, mode) < 0
+                 ? node_fs_system_error(errno, "access", path, NULL)
+                 : TSV_UNDEFINED;
   free(path);
   return result;
 }

@@ -40,6 +40,9 @@ static void heap_mark_job(tsheap_marker *marker, const tsjob *job) {
 }
 
 static void heap_mark_dispatch_roots(tsheap_marker *marker) {
+  for (const tsworker_request *request = host_pending_workers; request;
+       request = request->pending_next)
+    heap_mark_boxed(marker, request->retained);
   const tsjobs *queues[] = {&next_ticks, &microtasks, &finalization_jobs};
   for (size_t i = 0; i < sizeof queues / sizeof *queues; ++i)
     for (const tsjob *job = queues[i]->first; job; job = job->next)
