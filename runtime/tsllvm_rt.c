@@ -1295,6 +1295,7 @@ static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
 #include "tsllvm_utf8.c"
 #include "tsllvm_node_errors.c"
 #include "tsllvm_node_buffer.c"
+#include "tsllvm_node_performance.c"
 #include "tsllvm_node_url_params.c"
 #include "tsllvm_intrinsics.inc"
 #include "tsllvm_stable_own_data.c"
@@ -1355,6 +1356,8 @@ extern void tsjs_main(void);
 #include "tsllvm_library.c"
 
 int main(int argc, char **argv) {
+  if (RT_LINKED(TSLLVM_LINK_NODE_PERFORMANCE))
+    node_performance_start();
   native_argc = argc;
   native_argv = argv;
   tsjs_main();

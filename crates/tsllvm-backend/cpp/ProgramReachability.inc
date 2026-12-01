@@ -125,7 +125,10 @@ static mlir::WalkResult observeRealmBindings(mlir::Operation *op,
     case BUILTIN_MODULE_path_posix:
     case BUILTIN_MODULE_path_win32:
     case BUILTIN_MODULE_module:
+    case BUILTIN_MODULE_tty:
       return WalkResult::advance();
+    case BUILTIN_MODULE_perf_hooks:
+      return keep(TSLLVM_REALM_performance);
     case BUILTIN_MODULE_fs:
       keep(TSLLVM_REALM_Date);
       return keep(TSLLVM_REALM_Buffer);
@@ -187,6 +190,9 @@ static unsigned realmFamily(int binding) {
     return TSLLVM_LINK_NODE_URL;
   case TSLLVM_REALM_Buffer:
     return TSLLVM_LINK_NODE_BUFFER | TSLLVM_LINK_BINARY;
+  case TSLLVM_REALM_performance:
+  case TSLLVM_REALM_Performance:
+    return TSLLVM_LINK_NODE_PERFORMANCE;
 #define REALM_BINDING(name)
 #define REALM_FAMILY(name, family)                                             \
   case TSLLVM_REALM_##name:                                                    \

@@ -65,10 +65,11 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
                       realm->array_methods);
 
   static const tsv *const host_slots[] = {
-      &timeout_prototype, &immediate_prototype,   &host_process,
-      &ffi_library_proto, &cjs_warning_prototype, &node_buffer_ctor,
-      &node_buffer_proto, &node_fast_buffer,      &node_buffer_global,
-      &node_buffer_pool,
+      &timeout_prototype,     &immediate_prototype,   &host_process,
+      &ffi_library_proto,     &cjs_warning_prototype, &node_buffer_ctor,
+      &node_buffer_proto,     &node_fast_buffer,      &node_buffer_global,
+      &node_buffer_pool,      &node_perf_constructor, &node_perf_original,
+      &node_perf_replacement,
 #define CONSTRUCTOR(name, arity, call, construct, effects)
 #define TIMER_FUNCTION(name, arity, entry) &original_##name,
 #include "tsllvm_intrinsics.def"
@@ -77,6 +78,7 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
   };
   for (size_t i = 0; i < sizeof host_slots / sizeof *host_slots; ++i)
     heap_mark_boxed(marker, *host_slots[i]);
+  heap_mark_raw(marker, node_perf_brand);
   for (size_t i = 0; i < sizeof node_stat_proto / sizeof *node_stat_proto; ++i)
     heap_mark_boxed(marker, node_stat_proto[i]);
   for (size_t i = 0; i < FS_DATE_COUNT; ++i)

@@ -168,6 +168,10 @@ compare the remaining units at each candidate.
 The `node:tty` module exposes `isatty(fd)` through CommonJS and ESM.
 It queries the host for numeric, nonnegative signed 32-bit descriptors.
 
+The `node:perf_hooks` module shares the original global `performance`
+object. Its `now()` method measures monotonic elapsed time in milliseconds
+and `timeOrigin` reports the corresponding Unix epoch timestamp.
+
 Under the default Node profile, a closed-world `typeof` probe can observe
 the known type of a host global without using its value. Boolean literal
 conditions skip lowering unreachable arms. A reachable use of an

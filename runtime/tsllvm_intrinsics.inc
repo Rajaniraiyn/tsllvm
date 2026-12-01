@@ -282,10 +282,11 @@ tsv tsllvm_rt_realm_global(void) {
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
-#define REALM_ACCESSOR(name, get, set, family)                               \
+#define REALM_ACCESSOR(name, get, set, family, attrs, suffix)                 \
   if (RT_LINKED(TSLLVM_LINK_##family) && realm_keeps(TSLLVM_REALM_##name))     \
-    builtin_accessor(global, ascii(#name), native(get, "get", 0),             \
-                     native(set, "set", 1));
+    builtin_accessor_with_attrs(global, ascii(#name),                        \
+                                native(get, "get" suffix, 0),                \
+                                native(set, "set" suffix, 1), attrs);
 #define REALM_CONSTANT(name, entry) REALM_VALUE(name, entry, 0)
 #define OPTIONAL_REALM_VALUE(name, entry)                                      \
   if (entry)                                                                   \
