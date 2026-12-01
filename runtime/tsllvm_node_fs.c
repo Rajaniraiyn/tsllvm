@@ -356,6 +356,7 @@ NODE_FS_NATIVE(renameSync) {
 
 // clang-format off
 #include "tsllvm_node_fs_files.c"
+#include "tsllvm_node_fs_descriptors.c"
 #include "tsllvm_node_fs_directories.c"
 #include "tsllvm_node_fs_stat.c"
 // clang-format on
