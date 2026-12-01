@@ -64,6 +64,10 @@ Evidence: [survey §11–13](../05-survey.md#11-compile-time-evaluation-no-new-s
 | M.6 | A build-time evaluator: purity facts in the manifest, binding-time analysis over module init, a sandboxed ORC build isolate, and a heap image in `.rodata`/`.data` (D15) | |
 | M.7 | WebIDL-generated bindings for the Phase 2 Web APIs | |
 
+## Memory model direction
+
+[memory.md](memory.md) designs static-first memory management: compile-time placement and deterministic release points, with a cycle reclaimer linked only when a proof fails. It starts with a heap census and a reporting-only classifier, and has kill criteria that fall back to item 1.1 below.
+
 ## Phase 1: throughput and memory (the measured gaps)
 
 Long object-heavy programs lose to Node by 5–14×, and garbage allocated inside functions is never collected (§1 of the survey).
