@@ -188,6 +188,10 @@ Replay a single corpus case with a CI compiler artifact using
 Repeat `--case` to select multiple program IDs. A focused replay writes its
 report to stdout and exits with status 1 if a selected program fails to match
 Node. Full corpus runs own the reports in `out/` and baseline updates.
+Corpus source downloads retry HTTP 429 up to three times. Each retry honors
+`Retry-After` up to 15 seconds, or backs off for 1, 2, then 4 seconds when
+the response gives no usable delay. Downloaded and cached sources must match
+the SHA-256 checksums in the corpus manifest.
 
 Set `TSLLVM_TEST_AARCH64_SYSROOT` to an AArch64 Linux sysroot to include
 cross-target object and executable emission in `mise run test`. CI installs
