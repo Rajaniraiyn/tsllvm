@@ -3,7 +3,7 @@
 
 // DYN: dyn.intl.collator_options
 // DYN: dyn.intl.collator_at_locale
-// DYN: dyn.intl.to_string
+// DYN: dyn.unary tostring
 // DYN: dyn.intl.collator_options {{.*}} {locale_compare}
 // NATIVE: llvm.mlir.addressof @tsllvm_icu_resolve_collator_options
 // NATIVE: llvm.call @tsllvm_rt_intl_collator_options

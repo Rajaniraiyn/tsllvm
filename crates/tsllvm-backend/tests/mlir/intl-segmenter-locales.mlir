@@ -2,7 +2,7 @@
 // RUN: %tsllvm build %e2e/intl/with-provider/segmenter-locales.js --emit mlir-llvm -o - | FileCheck %s --check-prefix=NATIVE
 
 // DYN: %[[LOCALE:[0-9a-z]+]], %[[MODE:[0-9a-z]+]] = dyn.intl.segment_configure
-// DYN: dyn.intl.to_string
+// DYN: dyn.unary tostring
 // DYN: dyn.intl.segment_containing %[[LOCALE]], %[[MODE]],
 // DYN: dyn.intl.segmenter_value
 // NATIVE-DAG: llvm.mlir.addressof @tsllvm_icu_resolve_segmenter_locale

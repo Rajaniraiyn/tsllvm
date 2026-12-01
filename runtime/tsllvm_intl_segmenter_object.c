@@ -126,7 +126,7 @@ static tsv segmenter_segment(tsv self, tsv receiver, const tsv *args,
   if (locale == TSV_UNDEFINED)
     return segmenter_receiver_error(receiver,
                                     "Intl.Segmenter.prototype.segment");
-  tsv input = tsllvm_rt_intl_to_string(tsllvm_rt_arg(args, count, 0));
+  tsv input = tsllvm_rt_unary_tostring(tsllvm_rt_arg(args, count, 0));
   if (input == TSV_EXCEPTION)
     return input;
   tsv result =

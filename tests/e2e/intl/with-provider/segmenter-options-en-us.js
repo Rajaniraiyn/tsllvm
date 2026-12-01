@@ -22,3 +22,10 @@ try {
 } catch (error) {
   console.log(error.name, error.message);
 }
+try {
+  new Intl.Segmenter("en-US", options).segment({
+    toString() { throw "segment coercion failed"; },
+  }).containing(index());
+} catch (error) {
+  console.log(error === "segment coercion failed");
+}

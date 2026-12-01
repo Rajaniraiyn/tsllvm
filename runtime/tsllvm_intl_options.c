@@ -45,11 +45,6 @@ static tsv intl_legacy_wrap(tsv receiver, tsv constructor, tsv formatter) {
              : receiver;
 }
 
-tsv tsllvm_rt_intl_to_string(tsv value) {
-  tsstr *text = to_string(value);
-  return text ? from_str(text) : TSV_EXCEPTION;
-}
-
 static char *copy_intl_locale(tsv locale) {
   tsstr *tag = as_str(locale);
   char *text = malloc((size_t)tag->len + 1);

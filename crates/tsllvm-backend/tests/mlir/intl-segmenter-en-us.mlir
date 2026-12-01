@@ -1,8 +1,8 @@
 // RUN: %tsllvm build %e2e/intl/with-provider/segmenter-en-us.js --emit dyn -o - | FileCheck %s --check-prefix=DYN
 // RUN: %tsllvm build %e2e/intl/with-provider/segmenter-en-us.js --emit mlir-llvm -o - | FileCheck %s --check-prefix=NATIVE
 
-// DYN: dyn.intl.to_string
+// DYN: dyn.unary tostring
 // DYN: dyn.intl.segment_containing_en_us
-// NATIVE: llvm.call @tsllvm_rt_intl_to_string
+// NATIVE: llvm.call @tsllvm_rt_unary_tostring
 // NATIVE: llvm.mlir.addressof @tsllvm_icu_segment_containing_en_us
 // NATIVE: llvm.call @tsllvm_rt_intl_segment_containing_en_us
