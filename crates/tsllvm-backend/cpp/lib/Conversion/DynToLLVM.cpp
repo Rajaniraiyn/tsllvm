@@ -588,8 +588,9 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       auto callers = collectPrivateCallers(module);
       auto nativeCalls =
           specializeNativeCallArguments(ctx, callers, rt.bindingFacts);
+      // Native ABI rewrites preserve reference uses and reaching writes.
+      // BindingSlots and BindingFields read the current operands of each write.
       if (!nativeCalls.empty()) {
-        slots.emplace(module);
         if (failed(rt.bindingFacts.analyze(module, *slots))) {
           signalPassFailure();
           return;
@@ -597,7 +598,6 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       }
       if (specializeNativeCallResults(ctx, callers, rt.bindingFacts,
                                       nativeCalls)) {
-        slots.emplace(module);
         if (failed(rt.bindingFacts.analyze(module, *slots))) {
           signalPassFailure();
           return;

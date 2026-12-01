@@ -174,11 +174,12 @@ private:
     if (slot->opaque)
       return ValueFacts::unknown();
 
-    ValueFacts result = slot->initial ? read(slot->initial)
+    Value initial = slot->initialValue();
+    ValueFacts result = initial ? read(initial)
                         : slot->startsInTDZ
                             ? ValueFacts{ValueFacts::Hole}
                             : ValueFacts{ValueFacts::Ordinary, Kind::Undefined};
-    for (Value store : slot->writes)
+    for (Value store : slot->storedValues())
       result = ValueFacts::join(result, read(store));
     return result;
   }
