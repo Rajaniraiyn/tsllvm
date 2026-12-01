@@ -111,14 +111,15 @@ impl FnGen<'_, '_, '_> {
         member: &'a MemberExpression<'_>,
     ) -> Option<(&'a str, bool)> {
         let (object, name, optional) = intl_literal_member(member)?;
-        let owner = match unwrap(object) {
-            Expression::Identifier(owner) if owner.name == "Intl" => owner,
+        let (owner, optional) = match unwrap(object) {
+            Expression::Identifier(owner) if owner.name == "Intl" => (&**owner, optional),
             object => {
-                let (owner, key, false) = intl_literal_member(object.as_member_expression()?)?
-                else {
-                    return None;
-                };
-                intl_prototypes::intl_realm_owner(owner, key)?
+                let (owner, key, optional_base) =
+                    intl_literal_member(object.as_member_expression()?)?;
+                (
+                    intl_prototypes::intl_realm_owner(owner, key)?,
+                    optional || optional_base,
+                )
             }
         };
         if self.symbol(owner).is_some() || self.script_global(owner).is_some() {
@@ -134,13 +135,13 @@ impl FnGen<'_, '_, '_> {
         if let Some(value) = self.intl_locale_property(member)? {
             return Ok(Some(value));
         }
-        let Some((name, optional)) = self.intl_named_member(member) else {
+        let Some((name, _)) = self.intl_named_member(member) else {
             return Ok(None);
         };
         if !is_intl_function(name) {
             return unsupported(member.span(), &format!("Intl.{name}"));
         }
-        if optional || self.intl_global_observable() {
+        if self.intl_global_observable() {
             return unsupported(
                 member.span(),
                 &format!("Intl.{name} with an observable Intl lookup"),
