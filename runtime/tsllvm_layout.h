@@ -180,6 +180,8 @@ void *tsllvm_rt_cell_alloc(void);
 tscell *tsllvm_rt_cell(tsv initial);
 tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
                       int32_t ordinary, uint64_t count);
+tsv tsllvm_rt_invoke_known(tsv callee, tsv receiver, const tsv *args,
+                           uint64_t count, tscode entry);
 void tsllvm_rt_capture_set_value(tsv fn, uint64_t index, tsv value);
 void tsllvm_rt_capture_set_ref(tsv fn, uint64_t index, tscell *ref);
 tsv tsllvm_rt_capture_value(tsv fn, uint64_t index);

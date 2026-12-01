@@ -379,11 +379,17 @@ __attribute__((noinline)) tsv tsllvm_rt_call_in_realm(tsv fn, tsv receiver,
   return result;
 }
 
-RT_INLINE tsv enter_callable(tsv fn, tsv receiver, const tsv *args,
-                             uint64_t count, tsv new_target) {
+RT_INLINE tsv enter_callable_at(tsv fn, tsv receiver, const tsv *args,
+                                uint64_t count, tsv new_target, tscode entry) {
   if (RT_LINKED(TSLLVM_LINK_REALMS) && tsllvm_rt_multiple_realms)
     return tsllvm_rt_call_in_realm(fn, receiver, args, count, new_target);
-  return as_function(fn)->code(fn, receiver, args, count, new_target);
+  return (entry ? entry : as_function(fn)->code)(fn, receiver, args, count,
+                                                 new_target);
+}
+
+RT_INLINE tsv enter_callable(tsv fn, tsv receiver, const tsv *args,
+                             uint64_t count, tsv new_target) {
+  return enter_callable_at(fn, receiver, args, count, new_target, NULL);
 }
 
 RT_INLINE tsv call_js(tsv fn, tsv receiver, const tsv *args, uint64_t count) {

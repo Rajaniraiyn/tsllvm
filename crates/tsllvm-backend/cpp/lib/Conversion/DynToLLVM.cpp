@@ -74,6 +74,7 @@ std::string globalSlotName(StringRef name) {
 
 #include "CaptureCopies.inc"
 #include "Int32Loops.inc"
+#include "KnownClosureTargets.inc"
 #include "NativeCallSignatures.inc"
 #include "NativeStorage.inc"
 #include "PrivateObjectFields.inc"
@@ -101,6 +102,7 @@ struct Runtime {
   unsigned counter = 0;
   LoweringFacts bindingFacts;
   llvm::DenseSet<Value> privateSlots;
+  llvm::DenseMap<Operation *, FlatSymbolRefAttr> knownClosureCalls;
 
   uint64_t immediate(tsv_immediate kind) const {
     return (useJscEncoding ? TSV_JSC_SPECIAL : TSV_NANBOX_SPECIAL) + kind;
@@ -635,6 +637,13 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     });
     if (stableOwnData.getValue())
       reuseStableOwnData(module);
+    if (directClosureCalls.getValue()) {
+      SymbolTable symbols(module);
+      module.walk([&](dyn::InvokeOp invoke) {
+        if (auto entry = knownClosureEntry(invoke.getCallee(), symbols))
+          rt.knownClosureCalls.try_emplace(invoke, entry);
+      });
+    }
     insertEntryHeapPolls(module);
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
