@@ -82,7 +82,7 @@ impl GraphEmitter {
         if async_modules {
             async_modules::register(&mut entry, graph, order);
             if !graph.is_commonjs(0) {
-                let prelink = !graph.commonjs_links(0).is_empty();
+                let prelink = graph.needs_commonjs_prelink(0);
                 if prelink {
                     commonjs_prelink::emit_gate(&mut entry, 0, "^link_error", "^linked");
                 }
@@ -208,7 +208,7 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
     let _ = writeln!(out, "    %failed = dyn.global_ref @mod{id}.failed");
     out.push_str("    cf.cond_br %seen, ^cached, ^start\n");
     out.push_str("  ^start:\n    %yes = dyn.bool true\n    dyn.store %yes, %started\n");
-    if !linked.graph.commonjs_links(id).is_empty() {
+    if linked.graph.needs_commonjs_prelink(id) {
         commonjs_prelink::emit_gate(out, id, "^error", "^linked");
     }
     for (index, builtin) in linked.graph.static_builtins(id).into_iter().enumerate() {

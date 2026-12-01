@@ -24,7 +24,7 @@ impl Module<'_, '_> {
         } else {
             None
         };
-        if (tla || origin.is_some()) && !graph.commonjs_links(id).is_empty() {
+        if (tla || origin.is_some()) && graph.needs_commonjs_prelink(id) {
             let prelink = loader.op(format!("func.call @mod{id}.link_cjs() : () -> !dyn.value"));
             loader.check_module_exception(&prelink, id);
         }

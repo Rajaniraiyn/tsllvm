@@ -72,7 +72,7 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
     if graph.is_commonjs(id) {
         return;
     }
-    let prelink = !graph.commonjs_links(id).is_empty();
+    let prelink = graph.needs_commonjs_prelink(id);
     let _ = writeln!(out, "func.func @mod{id}.load() -> !dyn.value {{");
     if prelink {
         commonjs_prelink::emit_gate(out, id, "^link_error", "^linked");

@@ -1,5 +1,6 @@
 // RUN: %tsllvm build %e2e/modules/modules-cjs-prelink/main.mjs --emit=dyn -o - | FileCheck %s
 // RUN: %tsllvm build %e2e/modules/modules-cjs-prelink-async/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=ASYNC
+// RUN: %tsllvm build %e2e/modules/modules-cjs-require-async/main.cjs --emit=dyn -o - | FileCheck %s --check-prefix=REQUIRE
 
 // CHECK-LABEL: func.func @mod0.load()
 // CHECK: func.call @mod0.link_cjs()
@@ -26,3 +27,9 @@
 // ASYNC-LABEL: func.func @tsjs_main()
 // ASYNC: func.call @mod0.link_cjs()
 // ASYNC: dyn.module.entry 0
+
+// REQUIRE-LABEL: func.func @mod1.load()
+// REQUIRE: dyn.module.require 1, true
+// REQUIRE-LABEL: func.func @mod1.require_esm(
+// REQUIRE: func.call @mod1.link_cjs()
+// REQUIRE: dyn.cjs.async_module
