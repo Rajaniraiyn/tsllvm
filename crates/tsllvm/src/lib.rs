@@ -82,9 +82,13 @@ fn parse_options() -> ParseOptions {
 }
 
 fn analyze<'a>(parsed: &'a ParserReturn<'a>) -> SemanticBuilderReturn<'a> {
+    analyze_program(&parsed.program)
+}
+
+fn analyze_program<'a>(program: &'a oxc_ast::ast::Program<'a>) -> SemanticBuilderReturn<'a> {
     SemanticBuilder::new()
         .with_check_syntax_error(true)
-        .build(&parsed.program)
+        .build(program)
 }
 
 /// Parse `source` and run early-error checks. Never panics on malformed input.

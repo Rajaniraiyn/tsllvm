@@ -10,6 +10,7 @@ mod require_analysis;
 mod require_cycles;
 mod resolution;
 mod static_links;
+mod syntax;
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -24,9 +25,10 @@ use oxc_syntax::symbol::SymbolId;
 
 use crate::codegen::{self, CompileError};
 use crate::intrinsic_registry::{self, Builtin};
-use crate::{analyze, diagnostics::LineIndex, hints::Hints, parse_as, source_type};
+use crate::{diagnostics::LineIndex, hints::Hints};
 pub(crate) use resolution::RequireResolution;
 use resolution::{File, Mode, Resolution, Target};
+use syntax::Syntax;
 
 pub(crate) type ModuleId = usize;
 
@@ -74,9 +76,10 @@ struct Record {
     has_top_level_await: bool,
 }
 
-struct Source {
+struct Source<'a> {
     file: File,
-    text: String,
+    text: &'a str,
+    syntax: Option<Syntax<'a>>,
     lines: OnceCell<LineIndex>,
     commonjs_names: OnceCell<Vec<String>>,
     kind: SourceType,
@@ -89,14 +92,15 @@ struct StaticDependency {
     specifier: String,
 }
 
-enum Module {
-    Source(Box<Source>),
+enum Module<'a> {
+    Source(Box<Source<'a>>),
     Builtin(&'static Builtin),
 }
 
-pub(crate) struct Graph {
+pub(crate) struct Graph<'a> {
+    arena: &'a Allocator,
     pub ffi_link_paths: Vec<String>,
-    modules: Vec<Module>,
+    modules: Vec<Module<'a>>,
     files: HashMap<File, ModuleId>,
     builtins: HashMap<String, ModuleId>,
     resolution: Resolution,
@@ -115,7 +119,7 @@ enum Resolve {
 }
 
 pub(crate) struct Linked<'g> {
-    pub graph: &'g Graph,
+    pub graph: &'g Graph<'g>,
     pub id: ModuleId,
     pub imports: HashMap<SymbolId, Binding>,
     pub exports: HashSet<SymbolId>,
@@ -139,7 +143,8 @@ pub(crate) fn compile(
     ffi_paths: &[String],
     test262_host: bool,
 ) -> Result<String, Vec<String>> {
-    load_graph(path, text, ffi_paths)?.emit(test262_host)
+    let arena = Allocator::default();
+    load_graph(&arena, path, text, ffi_paths)?.emit(test262_host)
 }
 
 #[cfg(any(feature = "backend", test))]
@@ -148,7 +153,8 @@ pub(crate) fn compile_library(
     text: &str,
     ffi_paths: &[String],
 ) -> Result<(String, String), Vec<String>> {
-    let graph = load_graph(path, text, ffi_paths)?;
+    let arena = Allocator::default();
+    let graph = load_graph(&arena, path, text, ffi_paths)?;
     let entry = graph.source(0);
     if !entry.kind.is_module() {
         return Err(graph.error(0, Span::default(), "C exports require an ES module entry"));
@@ -172,10 +178,8 @@ pub(crate) fn compile_library(
         };
         (name.as_str(), symbol, *span)
     });
-    let arena = Allocator::default();
-    let parsed = parse_as(&arena, text, entry.kind);
-    analyze(&parsed);
-    let exports = codegen::c_exports::CExports::collect(&parsed.program, exports)
+    let syntax = entry.syntax.as_ref().expect("loaded entry");
+    let exports = codegen::c_exports::CExports::collect(syntax.program, exports)
         .map_err(|e| graph.error(0, e.span, &e.message))?;
     let mut mlir = String::new();
     let mut header = String::new();
@@ -194,9 +198,15 @@ pub(crate) fn compile_library(
     Ok((mlir, header))
 }
 
-fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Vec<String>> {
+fn load_graph<'a>(
+    arena: &'a Allocator,
+    path: &Path,
+    text: &str,
+    ffi_paths: &[String],
+) -> Result<Graph<'a>, Vec<String>> {
     let file = File::from_path(path).map_err(|e| vec![e])?;
     let mut graph = Graph {
+        arena,
         ffi_link_paths: ffi_paths.to_vec(),
         modules: Vec::new(),
         files: HashMap::new(),
@@ -208,7 +218,7 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
         require_cycles: require_cycles::RequireCycles::default(),
         esm_require_records: HashSet::new(),
     };
-    graph.load(file, text.to_owned(), None)?;
+    graph.load(file, text, None)?;
     graph.commonjs_loader_observable = graph.modules.iter().any(|module| {
         matches!(module, Module::Source(source) if source.kind.is_commonjs()
             && (source.record.wrapper.loader_observable || source.record.references_eval))
@@ -222,11 +232,12 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
 
 #[cfg(any(feature = "backend", test))]
 pub(crate) fn entry_goal(path: &Path, text: &str) -> Result<SourceType, String> {
-    Graph::goal(&File::from_path(path)?, text)
+    let arena = Allocator::default();
+    syntax::goal(&arena, &File::from_path(path)?, text).map(|(kind, _)| kind)
 }
 
-impl Graph {
-    fn source(&self, id: ModuleId) -> &Source {
+impl<'a> Graph<'a> {
+    fn source(&self, id: ModuleId) -> &Source<'a> {
         let Module::Source(source) = &self.modules[id] else {
             unreachable!()
         };
@@ -241,7 +252,7 @@ impl Graph {
         let source = self.source(id);
         source
             .lines
-            .get_or_init(|| LineIndex::new(&source.text))
+            .get_or_init(|| LineIndex::new(source.text))
             .position(&source.file.path, span.start as usize)
             .to_string()
     }
@@ -254,10 +265,10 @@ impl Graph {
         let source = self.source(id);
         let mut result = source
             .lines
-            .get_or_init(|| LineIndex::new(&source.text))
+            .get_or_init(|| LineIndex::new(source.text))
             .render(
                 &source.file.path,
-                &source.text,
+                source.text,
                 span.start as usize,
                 code,
                 message,
@@ -270,83 +281,29 @@ impl Graph {
         vec![result]
     }
 
-    fn goal(file: &File, text: &str) -> Result<SourceType, String> {
-        let module = match file.path.extension().and_then(|ext| ext.to_str()) {
-            Some("mjs" | "mts") => Some(true),
-            Some("cjs" | "cts" | "json") => Some(false),
-            Some("js" | "ts") | None => file.package_type()?,
-            Some(ext) => return Err(format!("not supported yet: module extension `.{ext}`")),
-        };
-        if file
-            .path
-            .components()
-            .any(|part| part.as_os_str() == "node_modules")
-            && matches!(
-                file.path.extension().and_then(|ext| ext.to_str()),
-                Some("ts" | "mts" | "cts")
-            )
-        {
-            return Err("ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING".into());
-        }
-        let kind = source_type(&file.path, false);
-        Ok(if let Some(module) = module {
-            if module {
-                kind.with_module(true)
-            } else {
-                kind.with_commonjs(true)
-            }
-        } else {
-            let arena = Allocator::default();
-            let commonjs = parse_as(&arena, text, kind.with_commonjs(true));
-            // Oxc accepts module declarations under the CommonJS TypeScript goal.
-            // Node detects the format after type stripping.
-            if kind.is_typescript() && requests::has_runtime_module_syntax(&commonjs.program) {
-                return Ok(kind.with_module(true));
-            }
-            let reparsed = if commonjs.diagnostics.is_empty() {
-                let semantic = analyze(&commonjs);
-                !semantic.diagnostics.is_empty()
-                    || commonjs::wrapper_lexical_declaration(semantic.semantic.scoping()).is_some()
-            } else {
-                true
-            };
-            if reparsed {
-                let module = parse_as(&arena, text, kind.with_module(true));
-                if module.diagnostics.is_empty() && analyze(&module).diagnostics.is_empty() {
-                    return Ok(kind.with_module(true));
-                }
-                let detected = parse_as(&arena, text, kind.with_unambiguous(true));
-                if detected.program.source_type.is_module() {
-                    return Ok(kind.with_module(true));
-                }
-            }
-            kind.with_commonjs(true)
-        })
-    }
-
     fn load(
         &mut self,
         file: File,
-        text: String,
+        text: &str,
         parent: Option<(ModuleId, Span)>,
     ) -> Result<ModuleId, Vec<String>> {
         let id = self.modules.len();
         self.files.insert(file.clone(), id);
-        let kind = Self::goal(&file, &text);
+        let text = self.arena.alloc_str(text);
+        let goal = syntax::goal(self.arena, &file, text);
         self.modules.push(Module::Source(Box::new(Source {
             file,
             text,
+            syntax: None,
             lines: OnceCell::new(),
             commonjs_names: OnceCell::new(),
-            kind: kind.as_ref().copied().unwrap_or_default(),
+            kind: goal.as_ref().map(|(kind, _)| *kind).unwrap_or_default(),
             record: Record::default(),
             parent,
         })));
-        let kind = kind.map_err(|e| self.error(id, Span::default(), &e))?;
-        if self.json_source(id).is_some() {
-            return Ok(id);
-        }
-        if kind.is_commonjs() {
+        let (kind, detected) = goal.map_err(|e| self.error(id, Span::default(), &e))?;
+        let json = self.json_source(id).is_some();
+        if kind.is_commonjs() && !json {
             let url = &self.source(id).file.url;
             if url.query().is_some() || url.fragment().is_some() {
                 return Err(self.error(
@@ -356,44 +313,28 @@ impl Graph {
                 ));
             }
         }
-        let arena = Allocator::default();
-        let text = self.source(id).text.clone();
-        let parsed = parse_as(&arena, &text, kind);
-        if let Some(e) = parsed.diagnostics.first() {
-            let start = e.labels.first().map_or(0, |l| l.offset());
-            return Err(self.error_with_code(
-                id,
-                Span::new(start, start),
-                "TSL1001",
-                &e.to_string(),
-            ));
+        let syntax = detected
+            .unwrap_or_else(|| Syntax::parse(self.arena, if json { "" } else { text }, kind))
+            .map_err(|e| self.error_with_code(id, e.span, "TSL1001", &e.message))?;
+        let mut record = Record::default();
+        if !json {
+            if kind.is_commonjs()
+                && let Some(sym) = commonjs::wrapper_lexical_declaration(&syntax.scoping)
+            {
+                let name = syntax.scoping.symbol_name(sym);
+                let message = format!(
+                    "SyntaxError: Identifier {name:?} has already been declared in the CommonJS wrapper"
+                );
+                return Err(self.error(id, syntax.scoping.symbol_span(sym), &message));
+            }
+            record = requests::collect(self, id, syntax.program, &syntax.scoping)?;
+            record.has_top_level_await =
+                kind.is_module() && codegen::async_modules::has_top_level_await(syntax.program);
         }
-        let semantic = analyze(&parsed);
-        if let Some(e) = semantic.diagnostics.first() {
-            let start = e.labels.first().map_or(0, |l| l.offset());
-            return Err(self.error_with_code(
-                id,
-                Span::new(start, start),
-                "TSL1001",
-                &e.to_string(),
-            ));
-        }
-        let scoping = semantic.semantic.scoping();
-        if kind.is_commonjs()
-            && let Some(sym) = commonjs::wrapper_lexical_declaration(scoping)
-        {
-            let name = scoping.symbol_name(sym);
-            let message = format!(
-                "SyntaxError: Identifier {name:?} has already been declared in the CommonJS wrapper"
-            );
-            return Err(self.error(id, scoping.symbol_span(sym), &message));
-        }
-        let mut record = requests::collect(self, id, &parsed.program, scoping)?;
-        record.has_top_level_await =
-            kind.is_module() && codegen::async_modules::has_top_level_await(&parsed.program);
         let Module::Source(source) = &mut self.modules[id] else {
             unreachable!()
         };
+        source.syntax = Some(syntax);
         source.record = record;
         Ok(id)
     }
@@ -464,7 +405,7 @@ impl Graph {
                         self.error(id, span, &format!("{}: {e}", file.path.display()))
                     })?
                 };
-                self.load(file, text, Some((id, span)))
+                self.load(file, &text, Some((id, span)))
             }
             Target::Builtin(name) => {
                 let builtin = intrinsic_registry::builtin_module(&name).ok_or_else(|| {
@@ -693,7 +634,7 @@ impl Graph {
             .path
             .extension()
             .is_some_and(|extension| extension == "json")
-            .then_some(source.text.as_str())
+            .then_some(source.text)
     }
 
     pub(crate) fn observes_realm(&self) -> bool {
@@ -803,7 +744,7 @@ impl Graph {
 
     pub(crate) fn static_builtins(&self, id: ModuleId) -> Vec<ModuleId> {
         fn visit(
-            graph: &Graph,
+            graph: &Graph<'_>,
             id: ModuleId,
             seen: &mut HashSet<ModuleId>,
             order: &mut Vec<ModuleId>,
@@ -838,7 +779,7 @@ impl Graph {
 
     pub(crate) fn dynamic_dependency_depth(&self, id: ModuleId) -> usize {
         fn depth(
-            graph: &Graph,
+            graph: &Graph<'_>,
             id: ModuleId,
             seen: &mut HashMap<ModuleId, Option<usize>>,
         ) -> Option<usize> {
@@ -1006,18 +947,16 @@ impl Graph {
             && !entry.record.wrapper.used
             && entry.record.dynamic_imports.is_empty()
         {
-            let arena = Allocator::default();
-            let parsed = parse_as(&arena, &entry.text, entry.kind);
-            let semantic = analyze(&parsed);
+            let syntax = entry.syntax.as_ref().expect("loaded entry");
             let hints = Hints::for_file(
                 &entry.file.path,
-                &entry.text,
-                &parsed.program,
-                semantic.semantic.scoping(),
+                entry.text,
+                syntax.program,
+                &syntax.scoping,
             );
             return codegen::emit_module_with_hints(
-                &parsed.program,
-                semantic.semantic.scoping(),
+                syntax.program,
+                &syntax.scoping,
                 hints,
                 &entry.file.path,
                 test262_host,
@@ -1050,24 +989,17 @@ impl Graph {
         for linked in &linked {
             let id = linked.id;
             let source = self.source(id);
-            let arena = Allocator::default();
-            let text = if self.json_source(id).is_some() {
-                ""
-            } else {
-                &source.text
-            };
-            let parsed = parse_as(&arena, text, source.kind);
-            let semantic = analyze(&parsed);
+            let syntax = source.syntax.as_ref().expect("loaded source");
             let hints = Hints::for_file(
                 &source.file.path,
-                &source.text,
-                &parsed.program,
-                semantic.semantic.scoping(),
+                source.text,
+                syntax.program,
+                &syntax.scoping,
             );
             let emitted = emitter
                 .emit(
-                    &parsed.program,
-                    semantic.semantic.scoping(),
+                    syntax.program,
+                    &syntax.scoping,
                     hints,
                     linked,
                     &source.file.path,
