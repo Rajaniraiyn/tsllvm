@@ -94,7 +94,8 @@ async function execute(c: Program, cwd: string, compiler: string): Promise<CaseR
     const built = await run([compiler, "build", entry, "-o", executable], {
       ...options,
       env: { ...options.env, TSLLVM_HINTS: mode ?? options.env.TSLLVM_HINTS },
-      timeoutMs: 20_000,
+      // Concurrent whole-runtime optimization needs headroom on CI runners.
+      timeoutMs: 30_000,
     });
     const compileMs = performance.now() - compileStart;
     const compileIssue = classify(built, "compile");
