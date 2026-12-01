@@ -179,6 +179,8 @@ static tsv compare_locale_strings(intl_canonicalizer canonicalize,
   tsstr *right = to_string(tsllvm_rt_arg(args, count, 0));
   if (!right)
     return TSV_EXCEPTION;
+  if (!compare)
+    return range_error("ICU error");
   tsv configuration = configure_intl_collator(
       canonicalize, resolve, "String.prototype.localeCompare",
       tsllvm_rt_arg(args, count, 1), tsllvm_rt_arg(args, count, 2), NULL);
