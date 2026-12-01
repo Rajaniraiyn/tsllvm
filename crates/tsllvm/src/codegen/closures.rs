@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
+mod capture_worklist;
+
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
 
@@ -436,52 +438,7 @@ pub(super) fn analyze_program<'a, 's>(
             .filter_map(|symbol| m.closures.declarations.get(symbol).copied()),
     );
 
-    // A direct call to a capturing declaration passes its function object as
-    // the hidden environment argument. Such a call can itself make its caller
-    // capture a declaration, so propagate until no new captures are found.
-    loop {
-        let mut changed = false;
-        for &(user, sym, usage) in &c.uses {
-            if let Some(&target) = m.closures.declarations.get(&sym) {
-                if !m.fns[target].block_declaration
-                    && !m.fns[target].takes_argument_vector(scoping)
-                    && !m.fns[target].is_generator()
-                    && !m.closures.var_initializers.contains(&sym)
-                    && !scoping.symbol_is_mutated(sym)
-                {
-                    match usage {
-                        Use::Typeof => continue,
-                        Use::Call
-                            if user == target
-                                || (m.fns[target].captures.is_empty() && !m.is_commonjs()) =>
-                        {
-                            continue;
-                        }
-                        _ => {}
-                    }
-                }
-                m.closures.materialized.insert(target);
-            }
-            let Some(owner) = m.bindings.get(&sym).and_then(Binding::owner) else {
-                continue;
-            };
-            let mut child = user;
-            while child != owner {
-                debug_assert_ne!(child, 0, "resolved local must be in an enclosing function");
-                if !m.fns[child].captures.contains(&sym) {
-                    m.fns[child].captures.push(sym);
-                    changed = true;
-                }
-                if !m.closures.self_names.contains_key(&sym) {
-                    m.closures.cells.insert(sym);
-                }
-                child = m.fns[child].parent;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+    capture_worklist::propagate(&mut m, c.uses);
 
     // Preserve the source-level Error.stack diagnostics until that flow
     // can consume the backend's TDZ proofs. Storage selection never reads
