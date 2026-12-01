@@ -80,7 +80,7 @@ ts_constant tsllvm_const_eval(const char *op, ts_constant lhs,
     }
   }
   ts_constant result = unbox_constant(value);
-  pending_exception = TSV_HOLE;
+  tsllvm_rt_take_exception();
   release_constants();
   return result;
 }
@@ -147,7 +147,7 @@ ts_constant tsllvm_math_const_eval(uint64_t id, const ts_constant *args,
   }
   free(values);
   ts_constant result = unbox_constant(value);
-  pending_exception = TSV_HOLE;
+  tsllvm_rt_take_exception();
   release_constants();
   return result;
 }

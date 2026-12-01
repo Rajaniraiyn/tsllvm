@@ -1,6 +1,5 @@
 void tsllvm_rt_raise_at(tsv value, const uint8_t *site) {
-  pending_throw_site = site;
-  pending_exception = value;
+  restore_pending_exception((tspending_exception){value, site});
 }
 
 uint64_t tsllvm_rt_exception_site(void) { return (uintptr_t)exception_site(); }
@@ -42,14 +41,15 @@ static RT_NORETURN RT_COLD void report_primitive(tsv value, const char *excerpt,
 }
 
 RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
-  const uint8_t *site = exception_site();
-  tsv value = tsllvm_rt_take_exception();
-  if (site && !is_object(value)) {
+  tspending_exception exception = take_pending_exception();
+  if (exception.site && !is_object(exception.value)) {
     uint32_t length =
-        tsllvm_source_read_u32(site + TSLLVM_THROW_EXCERPT_LENGTH);
-    report_primitive(value, (const char *)site + TSLLVM_THROW_EXCERPT, length);
+        tsllvm_source_read_u32(exception.site + TSLLVM_THROW_EXCERPT_LENGTH);
+    report_primitive(exception.value,
+                     (const char *)exception.site + TSLLVM_THROW_EXCERPT,
+                     length);
   }
-  report_exception_value(value);
+  report_exception_value(exception.value);
 }
 
 RT_NORETURN RT_COLD void tsllvm_rt_report_esm_exception(void) {

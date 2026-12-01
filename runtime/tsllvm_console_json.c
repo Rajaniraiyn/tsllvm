@@ -41,14 +41,14 @@ static void put_formatted_json(console_line *line, tsv value) {
     return;
   }
 
-  const uint8_t *site = exception_site();
-  tsv reason = tsllvm_rt_take_exception();
+  tspending_exception exception = take_pending_exception();
   tsheap_roots roots;
-  tsllvm_rt_heap_push_roots(&roots, &reason, 1, HEAP_ROOT_BOXED);
+  tsllvm_rt_heap_push_roots(&roots, &exception.value, 1, HEAP_ROOT_BOXED);
   if (console_check_cycle_message()) {
-    tsv name = tsllvm_rt_object_get(reason, from_str(key_name()), NULL);
+    tsv name =
+        tsllvm_rt_object_get(exception.value, from_str(key_name()), NULL);
     if (is_str(name) && str_eq(as_str(name), ascii("TypeError"))) {
-      tsv message = json_error_first_line(reason);
+      tsv message = json_error_first_line(exception.value);
       if (is_str(message) && is_str(console_cycle_message) &&
           str_eq(as_str(message), as_str(console_cycle_message))) {
         put_cstr(line, "[Circular]");
@@ -56,10 +56,8 @@ static void put_formatted_json(console_line *line, tsv value) {
         return;
       }
     }
-    if (pending_exception == TSV_HOLE) {
-      tsllvm_rt_raise(reason);
-      pending_throw_site = site;
-    }
+    if (pending_exception == TSV_HOLE)
+      restore_pending_exception(exception);
   }
   tsllvm_rt_heap_pop_roots(&roots);
 }

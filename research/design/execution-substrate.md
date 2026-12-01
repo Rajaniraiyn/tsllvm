@@ -191,9 +191,10 @@ their fatal location at Node's loader rethrow boundary, including when
 evaluation suspends. Timer and tick callbacks retain the source location
 of the throw. A primitive escaping a queued microtask follows Node's
 anonymous callback location.
-These paths use `dyn.raise_at`, `dyn.exception_site` and
-`dyn.resume_raise`. Reading the pending site before consuming the
-exception lets the scheduler preserve provenance through host dispatch.
+Generated code uses `dyn.raise_at`, `dyn.exception_site` and
+`dyn.resume_raise`. C runtime callers take and restore the pending value
+and its borrowed source site together to preserve provenance through
+host dispatch and nested formatting.
 Full fatal object diagnostics are tracked with the JS stack work.
 [#247](https://github.com/Rajaniraiyn/tsllvm/pull/247),
 [#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),

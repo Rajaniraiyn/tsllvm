@@ -102,13 +102,17 @@ static tsstr *constructor_label(tsv value) {
 
 static tsstr *inspect_to_string_tag(tsv value, bool show_hidden) {
   tsstr *key = well_known_toStringTag();
-  tsv previous_exception = pending_exception;
-  const uint8_t *previous_site = exception_site();
+  tspending_exception previous = take_pending_exception();
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, &previous.value, 1, HEAP_ROOT_BOXED);
+#endif
   tsv tag = get_property(value, key);
-  if (tag == TSV_EXCEPTION) {
-    pending_exception = previous_exception;
-    pending_throw_site = previous_site;
-  }
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsllvm_rt_heap_pop_roots(&roots);
+#endif
+  if (tag == TSV_EXCEPTION || previous.value != TSV_HOLE)
+    restore_pending_exception(previous);
   if (!is_str(tag) || !as_str(tag)->len)
     return NULL;
   tsobject *obj = as_object(value);
