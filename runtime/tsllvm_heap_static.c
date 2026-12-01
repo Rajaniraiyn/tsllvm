@@ -70,6 +70,13 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
   };
   for (size_t i = 0; i < sizeof host_slots / sizeof *host_slots; ++i)
     heap_mark_boxed(marker, *host_slots[i]);
+  for (size_t i = 0; i < sizeof node_stat_proto / sizeof *node_stat_proto; ++i)
+    heap_mark_boxed(marker, node_stat_proto[i]);
+  for (size_t i = 0; i < FS_DATE_COUNT; ++i)
+    heap_mark_raw(marker, node_stat_dates[i]);
+  heap_mark_boxed(marker, node_dirent_proto);
+  heap_mark_boxed(marker, node_dirent_ctor);
+  heap_mark_raw(marker, node_dirent_type);
   heap_mark_raw(marker, node_error_brand_symbol);
   for (const tscompiled_script *script = test262_scripts; script;
        script = script->next) {

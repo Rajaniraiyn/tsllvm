@@ -84,7 +84,7 @@ static tsv submit_fs_operation(tsfs_promise_op operation, const tsv *args,
       .operation = operation,
       .mode = mode,
   };
-  int submission_error = host_submit(&request->worker);
+  int submission_error = host_submit(&request->worker, boxed_object(promise));
   if (submission_error) {
     request->error = submission_error;
     request->worker.completion.realm = active_realm;
