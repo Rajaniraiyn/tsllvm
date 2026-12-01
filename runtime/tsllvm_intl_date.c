@@ -53,14 +53,10 @@ static const uint16_t *date_zone_units(tsv zone, int32_t utc, int32_t *length) {
 
 static tsv intl_date_format_time(tsv value) {
   double time;
-  if (value == TSV_UNDEFINED) {
+  if (value == TSV_UNDEFINED)
     time = date_now_value();
-  } else {
-    tsv numeric = tsllvm_rt_unary_plus(value);
-    if (numeric == TSV_EXCEPTION)
-      return TSV_EXCEPTION;
-    time = to_d(numeric);
-  }
+  else if (!numeric_value(value, &time))
+    return TSV_EXCEPTION;
   time = date_clip(time);
   return isnan(time) ? range_error("Invalid time value") : from_d(time);
 }

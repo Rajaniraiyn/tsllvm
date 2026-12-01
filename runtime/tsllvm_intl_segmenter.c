@@ -55,11 +55,10 @@ tsv tsllvm_rt_intl_segment_configure(intl_canonicalizer canonicalize,
 }
 
 static tsv segmenter_index(tsv index, uint32_t length) {
-  tsv number = tsllvm_rt_unary_plus(index);
-  if (number == TSV_EXCEPTION)
+  double n;
+  if (!numeric_value(index, &n))
     return TSV_EXCEPTION;
-  double n = to_d(number);
-  n = isnan(n) ? 0.0 : trunc(n);
+  n = integer_or_zero(n);
   return n < 0 || n >= length ? TSV_UNDEFINED : from_d(n);
 }
 

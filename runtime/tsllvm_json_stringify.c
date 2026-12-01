@@ -112,10 +112,9 @@ static bool json_read_replacer(json_writer *writer, tsv replacer) {
 static bool json_read_gap(json_writer *writer, tsv space) {
   tsv primitive = unbox(space);
   if (is_num(primitive)) {
-    tsv numeric = tsllvm_rt_unary_plus(space);
-    if (numeric == TSV_EXCEPTION)
+    double width;
+    if (!numeric_value(space, &width))
       return false;
-    double width = to_d(numeric);
     writer->gap_length = width > 0 ? (uint32_t)fmin(width, 10) : 0;
     for (uint32_t i = 0; i < writer->gap_length; i++)
       writer->gap[i] = ' ';

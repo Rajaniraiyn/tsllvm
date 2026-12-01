@@ -13,11 +13,11 @@ static tsv intl_plural_category(const uint16_t *category, int32_t length) {
 tsv tsllvm_rt_intl_plural_en_us(intl_plural_select_fn select,
                                 const char *digits, int32_t ordinal,
                                 tsv value) {
-  tsv numeric = tsllvm_rt_unary_plus(value);
-  if (numeric == TSV_EXCEPTION)
+  double numeric;
+  if (!numeric_value(value, &numeric))
     return TSV_EXCEPTION;
 
   uint16_t category[8];
-  int32_t length = select(digits, ordinal, to_d(numeric), category);
+  int32_t length = select(digits, ordinal, numeric, category);
   return intl_plural_category(category, length);
 }
