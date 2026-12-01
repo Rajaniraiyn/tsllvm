@@ -474,6 +474,13 @@ provider as the guarded call path. Saved methods preserve their identity,
 and the runtime checks the receiver before converting either string.
 Boxed receivers use the guarded path only when ordinary lookup returns
 the native method. Other callable results use compiled generic dispatch.
+String locale uppercase converts the receiver first and selects the first
+requested locale. An empty locale list uses the ICU host default and
+explicit or implicit undefined uses the root mapping. It uses ICU's locale mappings
+for Turkish, Azerbaijani, Lithuanian and Greek and root mappings for
+other languages. The conversion preserves UTF-16 boundaries and needs
+only the alias profile and ICU common archive.
+[Node locale case mapping](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/intl-objects.cc)
 The front end can load the original constructor when the linked source
 cannot reach the global object or write the Intl binding. Reflection on
 the materialized constructor and its instances uses the ordinary object

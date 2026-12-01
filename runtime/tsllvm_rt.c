@@ -1294,6 +1294,8 @@ static tsv bigint_locale_string(tsv, tsv, const tsv *, uint64_t,
                                 NATIVE_NEW_TARGET);
 static tsv string_locale_compare(tsv, tsv, const tsv *, uint64_t,
                                  NATIVE_NEW_TARGET);
+static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
+                               NATIVE_NEW_TARGET);
 #endif
 #include "tsllvm_core_builtins.inc"
 #include "tsllvm_error_stack.c"

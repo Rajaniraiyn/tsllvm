@@ -434,6 +434,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       programMayObserveLocaleMethod(*module, "toLocaleString");
   const bool needsStringLocaleCompare =
       !opts.pipeline && programMayObserveLocaleMethod(*module, "localeCompare");
+  const bool needsLocaleCase =
+      !opts.pipeline &&
+      programMayObserveLocaleMethod(*module, "toLocaleUpperCase");
   if (requirements)
     *requirements = needsNormalization ? 1 : 0;
   if (needsNormalization)
@@ -573,7 +576,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     return fail(error,
                 "missing program entry for the native Date locale provider");
   if (!installPrimitiveLocaleProviders(*program, needsNumberLocaleMethods,
-                                       needsStringLocaleCompare))
+                                       needsStringLocaleCompare,
+                                       needsLocaleCase))
     return fail(error,
                 "missing program entry for native primitive locale methods");
   if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())

@@ -11,8 +11,8 @@ static bool programMayObserveLocaleMethod(mlir::ModuleOp module,
 }
 
 static bool installPrimitiveLocaleProviders(llvm::Module &program, bool numbers,
-                                            bool strings) {
-  if (!numbers && !strings)
+                                            bool strings, bool caseMapping) {
+  if (!numbers && !strings && !caseMapping)
     return true;
   auto *entry = program.getFunction("tsjs_main");
   if (!entry || entry->isDeclaration())
@@ -51,6 +51,13 @@ static bool installPrimitiveLocaleProviders(llvm::Module &program, bool numbers,
                            llvm::Type::getVoidTy(context), {ptr, ptr, ptr});
     builder.CreateCall(install, {canonicalize.getCallee(), resolve.getCallee(),
                                  compare.getCallee()});
+  }
+  if (caseMapping) {
+    auto convert = declare("tsllvm_icu_locale_case", ptr, {ptr, ptr, i32, ptr});
+    auto install = declare("tsllvm_rt_intl_install_case_locale_provider",
+                           llvm::Type::getVoidTy(context), {ptr, ptr});
+    builder.CreateCall(install,
+                       {canonicalize.getCallee(), convert.getCallee()});
   }
   return true;
 }

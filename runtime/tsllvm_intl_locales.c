@@ -186,8 +186,8 @@ static bool append_locale(intl_canonicalizer canonicalize,
   return true;
 }
 
-static bool gather_locales(intl_canonicalizer canonicalize, tsv locales,
-                           intl_locale_list *list) {
+static bool gather_locale_list(intl_canonicalizer canonicalize, tsv locales,
+                               intl_locale_list *list, bool first_only) {
   if (locales == TSV_UNDEFINED)
     return true;
   if (is_str(locales) || intl_private_slot(locales, locale_tag_slot))
@@ -211,8 +211,15 @@ static bool gather_locales(intl_canonicalizer canonicalize, tsv locales,
     if (present == TSV_TRUE &&
         !append_locale(canonicalize, list, get_property(object, key)))
       return false;
+    if (first_only && list->count)
+      return true;
   }
   return true;
+}
+
+static bool gather_locales(intl_canonicalizer canonicalize, tsv locales,
+                           intl_locale_list *list) {
+  return gather_locale_list(canonicalize, locales, list, false);
 }
 
 tsv tsllvm_rt_intl_canonicalize_locales(intl_canonicalizer canonicalize,
