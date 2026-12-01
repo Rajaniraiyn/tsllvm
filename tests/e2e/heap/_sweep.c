@@ -1,7 +1,5 @@
 #define TSLLVM_HEAP_EXPLICIT_STRESS
-#define main tsllvm_runtime_main
-#include "../../../runtime/tsllvm_rt.c"
-#undef main
+#include "_runtime-probe.h"
 
 void tsjs_main(void) {}
 

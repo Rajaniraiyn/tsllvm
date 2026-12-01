@@ -1,0 +1,5 @@
+// These C-only probes use the standalone codec without the backend linker.
+#define TSLLVM_SCALAR_TEXT
+#define main tsllvm_runtime_main
+#include "../../../runtime/tsllvm_rt.c"
+#undef main
