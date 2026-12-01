@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fetchSource } from "./corpus-fetch.ts";
 import { type Program, type SourceId, programs, sources } from "./corpus-manifest.ts";
+import { describeStreamDifferences } from "./differential.ts";
 import { CPUS, type Outcome, ROOT, pool, run } from "./lib.ts";
 
 const categories = ["pass", "fail", "compile-unsupported", "crash", "timeout"] as const;
@@ -33,13 +34,10 @@ export function classify(outcome: Outcome, phase: Phase): Verdict | undefined {
 }
 
 export function compare(want: Outcome, got: Outcome): Verdict {
-  const checks = [
-    want.code !== got.code && `exit status: Node ${want.code}, native ${got.code}`,
-    !want.stdout.equals(got.stdout) && "stdout differs",
-    !want.stderr.equals(got.stderr) && "stderr differs",
-  ].filter(Boolean);
-  return checks.length
-    ? { category: "fail", phase: "native", detail: checks.join(", ") }
+  const details = describeStreamDifferences(want, got);
+  if (want.code !== got.code) details.unshift(`exit status: Node ${want.code}, native ${got.code}`);
+  return details.length
+    ? { category: "fail", phase: "native", detail: details.join("\n") }
     : { category: "pass" };
 }
 

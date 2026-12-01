@@ -500,8 +500,9 @@ The fixture records the Node version, platform and compiler options. Use
 with the options recorded in the fixture header to replay it directly. CI runs
 four seeds and caps comparison and reduction at 45 seconds.
 
-Fuzz and difftest report the first differing output record with a one-based
-line number and a zero-based byte offset. Invalid UTF-8 is shown in hex.
+Fuzz, difftest, the async schedule runner, and the corpus runner report the
+first differing output record with a one-based line number and a zero-based
+byte offset. Invalid UTF-8 is shown in hex.
 
 To sweep 256 consecutive seeds in each value encoding against current main,
 run `gh workflow run ci.yml --ref main -f fuzz-sweep=true`. This dispatch

@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { describeStreamDifferences, termination } from "./differential.ts";
 import { ROOT, run, testRuntimeLink } from "./lib.ts";
 
 const { values } = parseArgs({
@@ -85,10 +86,11 @@ try {
       run([process.execPath, path], { timeoutMs: 5000 }),
       run([binary], { timeoutMs: 5000 }),
     ]);
-    if (node.timedOut || native.timedOut || native.code !== node.code ||
-        !native.stdout.equals(node.stdout) || !native.stderr.equals(node.stderr))
-      throw new Error(`${replay}\nNode (${node.code})\n${node.stdout}${node.stderr}\n` +
-                      `Native (${native.code})\n${native.stdout}${native.stderr}`);
+    const differences = describeStreamDifferences(node, native);
+    if (node.timedOut || native.timedOut || native.code !== node.code || differences.length) {
+      const status = `Node ${termination(node, "node")}, native ${termination(native, "native")}`;
+      throw new Error([replay, status, ...differences].join("\n"));
+    }
   }
   console.log(`Compared ${runs} generated async programs against Node.`);
 } finally {
