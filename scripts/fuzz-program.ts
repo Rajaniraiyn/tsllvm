@@ -14,6 +14,23 @@ function stmt(source: string, ...needs: Statement[]): Statement {
 
 export const fuzzTimezone = "America/Los_Angeles";
 
+// Keep the first differing console record stable while unrelated statements
+// are removed. Compare bytes so invalid UTF-8 cannot hide a different failure.
+export function stdoutWitness(want: Buffer, got: Buffer): string {
+  let offset = 0;
+  while (offset < want.length || offset < got.length) {
+    const record = (output: Buffer) => {
+      const newline = output.indexOf(10, offset);
+      return output.subarray(offset, newline === -1 ? output.length : newline + 1);
+    };
+    const expected = record(want);
+    const actual = record(got);
+    if (!expected.equals(actual)) return `${expected.toString("hex")}:${actual.toString("hex")}`;
+    offset += expected.length;
+  }
+  return "";
+}
+
 export function render(program: Program): string {
   return `// difftest: tz ${fuzzTimezone}\n` + program.filter((block) => block.length).map((block) =>
     "{\n" + block.flatMap((statement) => statement.source.split("\n"))

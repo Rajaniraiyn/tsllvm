@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { compare, nodeEnv, termination } from "./differential.ts";
-import { fuzzTimezone, generate, generateNegative, reduce, render, type Program } from "./fuzz-program.ts";
+import { fuzzTimezone, generate, generateNegative, reduce, render, stdoutWitness, type Program } from "./fuzz-program.ts";
 import { ROOT, run, testRuntimeLink } from "./lib.ts";
 
 const { values } = parseArgs({
@@ -91,9 +91,9 @@ async function check(program: Program, flags: string[], negative: boolean, initi
   if (outcome.interrupted || outcome.node !== outcome.native || outcome.stdoutDiffers) {
     const detail = `Node (${outcome.node}) stdout ${JSON.stringify(oracle.stdout.toString())}\n` +
       `Native (${outcome.native}) stdout ${JSON.stringify(got.stdout.toString())}\n${got.stderr}`;
-    // Preserve the same completion mismatch. Its stdout often changes during reduction.
-    const signature = outcome.node === outcome.native ? (outcome.interrupted ? outcome.native : "stdout") :
-      `${outcome.node} => ${outcome.native}`;
+    const signature = outcome.node !== outcome.native || outcome.interrupted
+      ? `${outcome.node} => ${outcome.native}`
+      : `stdout ${stdoutWitness(oracle.stdout, got.stdout)}`;
     return { signature, detail };
   }
 }
@@ -128,7 +128,8 @@ try {
       }
       const output = resolve(values.output!, `seed-${seed}-O${opt}-${variant}${negative ? "-negative" : ""}.js`);
       mkdirSync(resolve(values.output!), { recursive: true });
-      const fixture = `// fuzz seed ${seed}, -O${opt}, ${variant}, ${probes} reduction probes\n${render(reduced)}`;
+      const fixture = `// fuzz seed ${seed}, -O${opt}, ${variant}, hints off, ${probes} reduction probes\n` +
+        `// Node ${process.version} on ${process.platform}/${process.arch}, standalone input.js\n${render(reduced)}`;
       writeFileSync(output, fixture);
       console.error(`FAIL ${relative(ROOT, output)}\n${detail}\n${fixture}`);
     }

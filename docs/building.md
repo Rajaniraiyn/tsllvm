@@ -477,7 +477,9 @@ optional overrides via `--opt` and `--value-encoding`. Both executables run in
 
 A divergent run prints its seed and writes a reduced JavaScript fixture under
 `out/fuzz/`. The reducer deletes blocks and statements while preserving their
-declaration dependencies and the observed failure category. Use
+declaration dependencies and the observed failure signature. For a stdout-only
+mismatch, it preserves the first pair of differing records byte for byte.
+The fixture records the Node version, platform and compiler options. Use
 `mise run difftest:case -- --opt 0 --value-encoding jsc out/fuzz/<fixture>.js`
 with the options recorded in the fixture header to replay it directly. CI runs
 four seeds and caps comparison and reduction at 45 seconds.
