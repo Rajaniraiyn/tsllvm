@@ -30,7 +30,6 @@ static tsintrinsic *realm_intrinsics(void) {
 #include "tsllvm_eval.inc"
 
 STATIC_STR(console_key, "console")
-STATIC_STR(native_source, "function () { [native code] }")
 
 int32_t tsllvm_rt_intrinsic_pristine(uint64_t id) {
   if (id >= INTRINSIC_COUNT)

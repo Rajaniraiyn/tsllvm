@@ -42,9 +42,9 @@ static tsv intl_collator_compare_get(tsv self, tsv receiver, const tsv *args,
   tsprivate *saved = intl_private_slot(receiver, "Intl.Collator.boundCompare");
   if (saved)
     return saved->value;
-  tsv compare = tsllvm_rt_closure(
-      intl_collator_bound_compare, from_str(empty_string()),
-      from_str(ascii("function () { [native code] }")), 2, 0, 1);
+  tsv compare =
+      tsllvm_rt_closure(intl_collator_bound_compare, from_str(empty_string()),
+                        from_str(native_source()), 2, 0, 1);
   tsllvm_rt_capture_set_value(compare, 0, receiver);
   set_intl_private_slot(receiver, "Intl.Collator.boundCompare", compare);
   return compare;

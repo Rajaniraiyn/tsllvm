@@ -57,9 +57,8 @@ static tsv number_format_get(tsv self, tsv receiver, const tsv *args,
   tsv saved = intl_private_value(formatter, "Intl.NumberFormat.boundFormat");
   if (saved != TSV_UNDEFINED)
     return saved;
-  tsv format = tsllvm_rt_closure(
-      number_format_bound, from_str(empty_string()),
-      from_str(ascii("function () { [native code] }")), 1, 0, 1);
+  tsv format = tsllvm_rt_closure(number_format_bound, from_str(empty_string()),
+                                 from_str(native_source()), 1, 0, 1);
   tsllvm_rt_capture_set_value(format, 0, formatter);
   set_intl_private_slot(formatter, "Intl.NumberFormat.boundFormat", format);
   return format;

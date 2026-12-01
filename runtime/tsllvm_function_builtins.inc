@@ -93,6 +93,8 @@ static tsv bound_target(tsv function) {
              : TSV_UNDEFINED;
 }
 
+STATIC_STR(bound_name_prefix, "bound ")
+
 static tsv function_bind(tsv self, tsv receiver, const tsv *args, uint64_t n,
                          NATIVE_NEW_TARGET) {
   (void)self;
@@ -118,13 +120,12 @@ static tsv function_bind(tsv self, tsv receiver, const tsv *args, uint64_t n,
   tsv name = get_property(receiver, key_name());
   if (name == TSV_EXCEPTION)
     return name;
-  tsstr *bound_name =
-      str_concat(ascii("bound "), is_str(name) ? as_str(name) : empty_string());
+  tsstr *bound_name = str_concat(bound_name_prefix(),
+                                 is_str(name) ? as_str(name) : empty_string());
   if (!bound_name)
     return TSV_EXCEPTION;
-  tsv result = tsllvm_rt_closure(
-      bound_call, from_str(bound_name),
-      from_str(ascii("function () { [native code] }")), 0, 0, prefix + 2);
+  tsv result = tsllvm_rt_closure(bound_call, from_str(bound_name),
+                                 from_str(native_source()), 0, 0, prefix + 2);
   tsfunction *function = as_function(result);
   function->realm = NULL;
   if (is_constructor(receiver))

@@ -509,8 +509,7 @@ static tsv proxy_create(tsv target, tsv handler) {
   tsv proxy;
   if (is_function(target)) {
     proxy = tsllvm_rt_closure(proxy_invoke, from_str(empty_string()),
-                              from_str(ascii("function () { [native code] }")),
-                              0, 0, 2);
+                              from_str(native_source()), 0, 0, 2);
     tsfunction *fn = as_function(proxy);
     fn->object.header.kind = TSV_HEAP_CALLABLE_PROXY;
     fn->realm = NULL;
@@ -563,9 +562,8 @@ static tsv proxy_revocable(tsv self, tsv receiver, const tsv *args,
                            tsllvm_rt_arg(args, count, 1));
   if (proxy == TSV_EXCEPTION)
     return proxy;
-  tsv revoke = tsllvm_rt_closure(
-      proxy_revoke, from_str(empty_string()),
-      from_str(ascii("function () { [native code] }")), 0, 0, 1);
+  tsv revoke = tsllvm_rt_closure(proxy_revoke, from_str(empty_string()),
+                                 from_str(native_source()), 0, 0, 1);
   tsllvm_rt_capture_set_value(revoke, 0, proxy);
   tsv result = tsllvm_rt_object_new();
   define(as_object(result), ascii("proxy"), proxy, DATA_PROPERTY);

@@ -114,9 +114,8 @@ static void settle(tspromise *promise, bool rejected, tsv value) {
 
 static tsv promise_builtin(tscode code, const char *name, uint64_t arity,
                            void *data) {
-  tsv function = tsllvm_rt_closure(
-      code, from_str(ascii(name)),
-      from_str(ascii("function () { [native code] }")), arity, 0, 1);
+  tsv function = tsllvm_rt_closure(code, from_str(ascii(name)),
+                                   from_str(native_source()), arity, 0, 1);
   capture_slot(function, 0)->value = (uintptr_t)data;
   return function;
 }
