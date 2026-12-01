@@ -71,8 +71,14 @@ static tsv own_key_array(tsv value, bool symbols) {
   if (value == TSV_EXCEPTION)
     return value;
   tskeylist list;
-  if (!own_property_keys(value, &list))
+  if (symbols && !proxy_kind(as_object(value)->header.kind)) {
+    // Virtual element keys are all strings. Proxy traps still report their
+    // complete key list so the runtime can check their invariants.
+    list.keys =
+        ordered_keys_limited(object_storage(value), false, &list.count, 0);
+  } else if (!own_property_keys(value, &list)) {
     return TSV_EXCEPTION;
+  }
   tsv result = tsllvm_rt_array_new();
   for (uint32_t i = 0; i < list.count; ++i) {
     tsstr *key = list.keys[i].key;
