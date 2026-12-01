@@ -18,6 +18,13 @@ double invoke_callback(double (*callback)(void *, int32_t, double), void *data,
 
 void invoke_void_callback(void (*callback)(void)) { callback(); }
 
+int8_t invoke_scalar_callback(int8_t (*callback)(int8_t, uint32_t, uint64_t,
+                                                 float),
+                              int8_t small, uint32_t word, uint64_t wide,
+                              float fraction) {
+  return callback(small, word, wide, fraction);
+}
+
 int8_t narrow8(int8_t value, uint8_t other) { return value + other; }
 
 uint16_t narrow16(int16_t value, uint16_t other) { return value + other; }

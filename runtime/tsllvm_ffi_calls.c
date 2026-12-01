@@ -441,48 +441,31 @@ int32_t tsllvm_rt_ffi_convert(tsv value, uint64_t kind, uint64_t index,
   if (kind == 'c')
     kind = CHAR_MIN < 0 ? 'b' : 'B';
   switch (kind) {
-  case 'b':
-    return ffi_int_argument(value, index, INT8_MIN, INT8_MAX, "must be an int8",
-                            bits);
-  case 'B':
-    return ffi_int_argument(value, index, 0, UINT8_MAX, "must be a uint8",
-                            bits);
-  case 's':
-    return ffi_int_argument(value, index, INT16_MIN, INT16_MAX,
-                            "must be an int16", bits);
-  case 'S':
-    return ffi_int_argument(value, index, 0, UINT16_MAX, "must be a uint16",
-                            bits);
-  case 'i':
-    return ffi_int_argument(value, index, INT32_MIN, INT32_MAX,
-                            "must be an int32", bits);
-  case 'I':
-    return ffi_int_argument(value, index, 0, UINT32_MAX, "must be a uint32",
-                            bits);
-  case 'l':
-  case 'L': {
-    bool sign = kind == 'l';
-    if (!ffi_integer64(value, sign, bits))
-      return ffi_argument_error(index,
-                                sign ? "must be an int64" : "must be a uint64");
-    return 1;
+#define FFI_CONVERT_Integer(type, min, max, description)                       \
+  return ffi_int_argument(value, index, min, max, "must be " description, bits);
+#define FFI_CONVERT_Wide(type, min, max, description)                          \
+  return ffi_integer64(value, (min) < 0, bits)                                 \
+             ? 1                                                               \
+             : ffi_argument_error(index, "must be " description);
+#define FFI_CONVERT_Float(type, raw_type, unused, description)                 \
+  {                                                                            \
+    if (!is_num(value))                                                        \
+      return ffi_argument_error(index, "must be " description);                \
+    type number = (type)to_d(value);                                           \
+    raw_type raw;                                                              \
+    memcpy(&raw, &number, sizeof raw);                                         \
+    *bits = raw;                                                               \
+    return 1;                                                                  \
   }
-  case 'f': {
-    if (!is_num(value))
-      return ffi_argument_error(index, "must be a float");
-    float number = (float)to_d(value);
-    uint32_t raw;
-    memcpy(&raw, &number, sizeof raw);
-    *bits = raw;
-    return 1;
-  }
-  case 'd': {
-    if (!is_num(value))
-      return ffi_argument_error(index, "must be a double");
-    double number = to_d(value);
-    memcpy(bits, &number, sizeof number);
-    return 1;
-  }
+#define FFI_SCALAR(js, constant, code, name, type, ffi_name, box, category, a, \
+                   b, description)                                             \
+  case code:                                                                   \
+    FFI_CONVERT_##category(type, a, b, description)
+#include "tsllvm_ffi_types.def"
+#undef FFI_SCALAR
+#undef FFI_CONVERT_Float
+#undef FFI_CONVERT_Wide
+#undef FFI_CONVERT_Integer
   case 'p':
     return ffi_pointer_argument(value, index, bits, temporary);
   default:
@@ -494,34 +477,26 @@ tsv tsllvm_rt_ffi_box(uint64_t kind, uint64_t bits) {
   switch (kind) {
   case 'c':
     return from_d((char)bits);
-  case 'b':
-    return from_d((int8_t)bits);
-  case 'B':
-    return from_d((uint8_t)bits);
-  case 's':
-    return from_d((int16_t)bits);
-  case 'S':
-    return from_d((uint16_t)bits);
-  case 'i':
-    return from_d((double)(int32_t)bits);
-  case 'I':
-    return from_d((double)(uint32_t)bits);
-  case 'l':
-    return big_from_i64((int64_t)bits);
-  case 'L':
+#define FFI_BOX_Integer(type, box, unused) return box((type)bits);
+#define FFI_BOX_Wide(type, box, unused) FFI_BOX_Integer(type, box, unused)
+#define FFI_BOX_Float(type, box, raw_type)                                     \
+  {                                                                            \
+    raw_type raw = bits;                                                       \
+    type number;                                                               \
+    memcpy(&number, &raw, sizeof number);                                      \
+    return box(number);                                                        \
+  }
+#define FFI_SCALAR(js, constant, code, name, type, ffi_name, box, category, a, \
+                   ...)                                                        \
+  case code:                                                                   \
+    FFI_BOX_##category(type, box, a)
+#include "tsllvm_ffi_types.def"
+#undef FFI_SCALAR
+#undef FFI_BOX_Float
+#undef FFI_BOX_Wide
+#undef FFI_BOX_Integer
   case 'p':
     return big_from_u64(bits);
-  case 'f': {
-    uint32_t raw = bits;
-    float number;
-    memcpy(&number, &raw, sizeof number);
-    return from_d(number);
-  }
-  case 'd': {
-    double number;
-    memcpy(&number, &bits, sizeof number);
-    return from_d(number);
-  }
   default:
     fatal("invalid compiled FFI return type");
   }

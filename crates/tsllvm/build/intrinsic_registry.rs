@@ -7,7 +7,8 @@ pub(super) fn ffi_types(source: &str) -> String {
         let (record, fields) = line.split_once('(').expect("FFI type record");
         let fields: Vec<_> = fields.trim_end_matches(')').split(", ").collect();
         match (record, fields.as_slice()) {
-            ("FFI_TYPE", [name, export, code]) => {
+            ("FFI_TYPE", [name, export, code])
+            | ("FFI_SCALAR", [name, export, code, _, _, _, _, _, _, _, _]) => {
                 writeln!(names, "        {name} => Some({code}),").unwrap();
                 writeln!(constants, "        {export:?} => Some({code}),").unwrap();
             }
