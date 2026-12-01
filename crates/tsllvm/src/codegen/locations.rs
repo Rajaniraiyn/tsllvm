@@ -6,7 +6,7 @@ use std::path::Path;
 use oxc_span::Span;
 
 use super::mlir_str;
-use crate::diagnostics::LineIndex;
+use crate::diagnostics::{LineIndex, SourceLine};
 
 pub(super) struct Locations {
     file: String,
@@ -37,6 +37,12 @@ impl Locations {
         }
         let (line, column) = self.lines.location(span.start as usize);
         Location::File(&self.file, line, column)
+    }
+
+    pub(super) fn source_line<'a>(&self, source: &'a str, span: Span) -> Option<SourceLine<'a>> {
+        self.origin
+            .is_none()
+            .then(|| self.lines.source_line(source, span.start as usize))
     }
 }
 

@@ -24,8 +24,8 @@
 // IMPORT: llvm.call @tsllvm_rt_module_import
 // IMPORT: llvm.call @tsllvm_rt_module_evaluate
 //
-// RUN: %tsllvm build %e2e/modules/top-level-await-stalled/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=STALLED
+// RUN: %tsllvm build %e2e/modules/top-level-await-stalled/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=STALLED --strict-whitespace
 //
-// STALLED: Warning: Detected unsettled top-level await
+// STALLED: Warning: Detected unsettled top-level await at {{[^"]*}}plain.mjs:1\0A/* \F0\9F\98\80 */ const waiting = await new Promise(() => {});\0A                         ^
 // STALLED: llvm.call @tsllvm_rt_module_await_location
 // STALLED: llvm.call @tsllvm_rt_async_park
