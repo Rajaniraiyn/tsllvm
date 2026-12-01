@@ -169,6 +169,14 @@ to `/dev/urandom` when the call is unavailable or fails.
 DataView uses unaligned native accesses with byte swaps for 16-, 32- and
 64-bit elements. TypedArray fill and search use native loops selected by
 storage width or element kind after the required coercion and bounds checks.
+The single-isolate Atomics namespace supports all data operations,
+`isLockFree`, `pause`, `wait`, `waitAsync` and `notify`. Data operations
+use sequentially consistent native atomics. `wait` can block the main
+thread. `notify` wakes same-isolate asynchronous waiters in registration
+order by shared backing store and byte offset. Asynchronous wait deadlines
+use the native dispatcher and allow the process to exit while a wait is
+pending.
+
 String `indexOf` and `includes` scan for the first UTF-16 code unit and
 compare the remaining units at each candidate.
 

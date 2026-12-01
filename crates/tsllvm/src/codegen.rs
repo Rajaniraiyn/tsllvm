@@ -394,7 +394,7 @@ impl Module<'_, '_> {
                 if sloppy_receiver {
                     "%receiver_raw: !dyn.value"
                 } else {
-                    "%receiver: !dyn.value"
+                    "%receiver: !dyn.value {dyn.realm_receiver}"
                 }
                 .into(),
             );

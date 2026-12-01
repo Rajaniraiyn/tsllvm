@@ -370,8 +370,10 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
   }
   case HEAP_TIMER: {
     const tstimer *timer = base;
-    heap_mark_properties(marker, &timer->object);
     heap_mark_raw(marker, timer->next);
+    if (timer->native_timer)
+      break; // The native wait list owns this timer's payload.
+    heap_mark_properties(marker, &timer->object);
     heap_mark_boxed(marker, timer->callback);
     for (uint64_t i = 0; i < timer->count; ++i)
       heap_mark_boxed(marker, timer->args[i]);

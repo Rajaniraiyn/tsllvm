@@ -6,10 +6,17 @@ struct tstimer {
   tsobject object;
   tstimer *next, *previous;
   tstimer_group *group;
-  tsv callback;
-  uint64_t count, start, id;
-  uint32_t delay;
+  union {
+    tsv callback;
+    void (*native_entry)(void *);
+  };
+  union {
+    uint64_t id;
+    void *payload;
+  };
+  uint64_t count, start, delay;
   bool active, referenced, immediate, repeat, cancelled, numeric_id;
+  bool native_timer;
   tsv args[];
 };
 
@@ -18,11 +25,13 @@ struct tstimer_group {
   tstimer *head, *tail;
   uint64_t expiry, priority;
   size_t heap_index;
-  uint32_t delay;
+  uint64_t delay;
 };
 
 static tsv timeout_prototype, immediate_prototype;
 static tstimer *immediate_head, *immediate_tail;
+static tstimer *pending_native_timers;
+static tstimer **pending_native_tail = &pending_native_timers;
 static tsordered_table known_timer_ids = {.order.previous =
                                               &known_timer_ids.order};
 static tstimer_group *timer_groups, *running_group;
@@ -171,6 +180,34 @@ static void cancel_timer(tstimer *timer) {
   forget_timer(timer);
   if (timer->immediate)
     timer->referenced = false;
+}
+
+// Node installs delayed foreground tasks when it next services its platform
+// queue. Native timers then share the deadline heap without adding a ref.
+static tstimer *stage_native_timer(uint64_t delay, void (*entry)(void *),
+                                   void *payload) {
+  tstimer *timer = heap_alloc_layout(sizeof *timer, HEAP_TIMER);
+  *timer = (tstimer){.native_entry = entry,
+                     .payload = payload,
+                     .delay = delay,
+                     .native_timer = true};
+  *pending_native_tail = timer;
+  pending_native_tail = &timer->next;
+  return timer;
+}
+
+static void install_native_timers(void) {
+  if (!pending_native_timers)
+    return;
+  uint64_t now = monotonic_ms();
+  while (pending_native_timers) {
+    tstimer *timer = pending_native_timers;
+    pending_native_timers = timer->next;
+    timer->next = NULL;
+    if (!timer->cancelled)
+      insert_timer(timer, now);
+  }
+  pending_native_tail = &pending_native_timers;
 }
 
 static tstimer *timer_from_id(tsv id) {
@@ -383,8 +420,12 @@ static void run_timers(uint64_t now) {
         continue;
       unlink_timer(timer);
       uint64_t start = timer->repeat ? monotonic_ms() : 0;
-      tsv result = call_js(timer->callback, boxed_object(timer), timer->args,
-                           timer->count);
+      tsv result = TSV_UNDEFINED;
+      if (timer->native_timer)
+        timer->native_entry(timer->payload);
+      else
+        result = call_js(timer->callback, boxed_object(timer), timer->args,
+                         timer->count);
       if (timer->repeat && !timer->cancelled)
         insert_timer(timer, start);
       if (!timer->group) {
@@ -403,6 +444,19 @@ static void run_timers(uint64_t now) {
     checkpoint(false);
 }
 
+static bool has_foreground_work(void) {
+  return pending_native_timers || foreground_jobs.first;
+}
+
+static void run_foreground_turn(void) {
+  install_native_timers();
+  tsjob *job = take_job(&foreground_jobs);
+  if (job) {
+    run_job(job);
+    checkpoint(false);
+  }
+}
+
 static void run_referenced_work(void) {
   run_timers(monotonic_ms());
   while (timer_refs || host_request_refs) {
@@ -411,13 +465,13 @@ static void run_referenced_work(void) {
     } else if (host_request_refs) {
       tstimer_group *group = earliest_group();
       int timeout = 0;
-      if (!immediate_head) {
+      if (!immediate_head && !has_foreground_work()) {
         uint64_t now = monotonic_ms();
         uint64_t delay = group && group->expiry > now ? group->expiry - now : 0;
         timeout = group ? delay > INT32_MAX ? INT32_MAX : (int)delay : -1;
       }
       run_host_completions(timeout);
-    } else if (!immediate_head) {
+    } else if (!immediate_head && !has_foreground_work()) {
       tstimer_group *group = earliest_group();
       uint64_t now = monotonic_ms();
       if (group && group->expiry > now) {
@@ -428,6 +482,7 @@ static void run_referenced_work(void) {
         }
       }
     }
+    run_foreground_turn();
     run_immediates();
     run_timers(monotonic_ms());
     heap_collect_at_host_boundary();
@@ -441,7 +496,9 @@ static void timer_loop(void) {
       run_referenced_work();
     // Foreground tasks are unref'd. The host drains them after returning
     // from its event loop and reenters the loop if they create ref'd work.
+    while (has_foreground_work())
+      run_foreground_turn();
     while (finalization_jobs.first)
       finalization_turn();
-  } while (timer_refs || host_request_refs);
+  } while (timer_refs || host_request_refs || has_foreground_work());
 }

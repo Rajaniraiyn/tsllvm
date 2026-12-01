@@ -178,12 +178,33 @@ Implement Node ordering as eligibility transitions at the few boundaries where J
 
 Use one monotonic deadline heap inside the dispatcher, keyed by delay-group expiry and the oracle's group tie-break ID. Entries within a group retain their insertion order and start timestamps. Match delay conversion and warnings, sample one time per due batch, update group expiry and ID on deferral, and sample the interval callback's start for repeat scheduling. Admit one next callback at a time, carrying the timer list/batch cursor across the between-callback checkpoint. Match when the oracle picks the next candidate relative to that checkpoint. Retain a reference if cancellation can remove the selected timer, then test its live callback state before invocation. Do not precompute a flat FIFO of all callbacks that were initially due. Preserve handle refresh, clear, disposal, primitive conversion, and receiver semantics. An unobserved handle can share the registration's native storage. A timing wheel can replace the deadline index if it preserves group ordering and sampling and wins at measured cardinalities. Sleep to the earliest eligible deadline when there is no ready work and a liveness token remains. [Node lib/internal/timers.js:215–368, 426–447, 507–722](https://github.com/nodejs/node/blob/e9c277643b0249c50f6e6de5413be8a88ea11b6a/lib/internal/timers.js#L215-L722)
 
+The single-isolate Atomics implementation keys waiters by the identity of
+the shared backing store and byte offset. A synchronous wait uses a private
+Linux futex word and a monotonic deadline. A `waitAsync` call stages its
+unreferenced deadline in the dispatcher, and `notify` cancels that deadline
+and publishes the Promise settlements as a foreground batch. The batch
+settles every selected waiter in FIFO order before running the Promise
+checkpoint. A pending asynchronous wait cannot keep Node alive.
+[Pinned Node foreground adapter](https://github.com/nodejs/node/blob/v26.13.1/src/node_platform.cc#L495-L587)
+
+The Node profile compares the Number passed to `Atomics.isLockFree`
+directly, so a fractional width returns false. ECMA-262 uses
+`ToIntegerOrInfinity` here. The pinned Node data operations snapshot view
+length before index coercion and revalidate after value coercion. Its waits
+and `notify` validate against the current length after index coercion.
+[Pinned Node Atomics built-ins](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/builtins/builtins-sharedarraybuffer.cc) · [ECMA-262 Atomics](https://tc39.es/ecma262/multipage/structured-data.html#sec-atomics-object)
+
 Native functions can create Promise work through an ordinary exported or
 aliased value. A native call that does so may activate the existing dispatcher
 on first use. The executable entry drains that dispatcher after synchronous
 module evaluation if compiled code has not already drained it. The built-in
-manifest records which modules can activate the dispatcher lazily, so the
-linker can retain that entry for programs that reach those modules. Formatting and
+manifest records which modules and realm bindings can activate the dispatcher
+lazily, so the linker can retain that entry for the programs that reach them.
+For a realm binding with a lazy entry, literal property accesses on the realm
+or a possible realm receiver retain the named binding. Unknown keys and
+escaping receivers retain the full realm. The linker includes compiled
+accessor bodies because an inherited accessor can receive the global object.
+Formatting and
 other synchronous utility entries do not activate the loop.
 
 ### Completion providers

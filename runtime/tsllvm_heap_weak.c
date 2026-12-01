@@ -112,6 +112,20 @@ static void heap_mark_ephemerons(tsheap_marker *marker) {
 
 static void heap_clear_weak_entries(const tsheap_marker *marker) {
   heap_prune_finalization_jobs(marker);
+  for (tsatomic_waiter *waiter = atomics_waiters, *next; waiter;
+       waiter = next) {
+    next = waiter->next;
+    if (waiter->location.buffer &&
+        !heap_is_live(marker, boxed_object(waiter->location.buffer))) {
+      // A collected backing store can never match a future notify, even if
+      // its allocation address is reused. Finite waiters still have a result.
+      waiter->location.buffer = NULL;
+      if (!waiter->deadline) {
+        remove_atomic_waiter(waiter);
+        free(waiter);
+      }
+    }
+  }
   for (size_t i = 0; i < marker->count; ++i) {
     tsheap_slot slot = marker->work[i];
     if (*heap_slot_layout(slot) != (HEAP_COLLECTION | HEAP_MARKED))

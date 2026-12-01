@@ -8,6 +8,7 @@ typedef enum {
   JOB_WARNING,
   JOB_IMPORT,
   JOB_FINALIZATION,
+  JOB_ATOMICS_NOTIFY,
 } tsjob_kind;
 
 struct tsjob {
@@ -21,7 +22,7 @@ typedef struct {
   tsjob *first, *last;
 } tsjobs;
 
-static tsjobs microtasks, next_ticks, finalization_jobs;
+static tsjobs microtasks, next_ticks, finalization_jobs, foreground_jobs;
 
 static void append_job(tsjobs *queue, tsjob *job) {
   job->next = NULL;

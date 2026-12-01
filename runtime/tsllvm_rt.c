@@ -1224,6 +1224,9 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_intl_diagnostics.c"
+
+#include "tsllvm_atomics.c"
+
 #include "tsllvm_intl_options.c"
 #include "tsllvm_intl_result.inc"
 
@@ -1310,6 +1313,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "tsllvm_dynamic_import.c"
 #include "tsllvm_node_events.c"
 #include "tsllvm_async_host.c"
+#include "tsllvm_atomics_async.c"
 #include "tsllvm_commonjs_cycle.c"
 #include "tsllvm_test262_host.c"
 #include "tsllvm_ffi_memory.c"
