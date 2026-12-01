@@ -21,8 +21,7 @@ static tsstr *string_repair_surrogates(tsstr *source) {
   uint32_t index = string_find_lone_surrogate(source, 0);
   if (index == source->len)
     return source;
-  tsstr *output = str_alloc(source->len);
-  memcpy(output->units, source->units, source->len * sizeof(uint16_t));
+  tsstr *output = str_copy_units(source->units, source->len);
   do {
     output->units[index] = 0xfffd;
     index = string_find_lone_surrogate(source, index + 1);

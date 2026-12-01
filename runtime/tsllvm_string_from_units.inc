@@ -40,13 +40,10 @@ static tsv string_from_units(const tsv *args, uint64_t count,
     emit_utf16_point(length + width <= capacity ? units : NULL, &length, point);
   }
 
-  if (length > TSLLVM_MAX_STRING_LENGTH) {
+  if (length > TSLLVM_MAX_STRING_LENGTH)
     result = range_error("Invalid string length");
-  } else {
-    tsstr *string = str_alloc((uint32_t)length);
-    memcpy(string->units, units, length * sizeof *units);
-    result = from_str(string);
-  }
+  else
+    result = from_str(str_copy_units(units, (uint32_t)length));
 
 finish:
   if (units != local)

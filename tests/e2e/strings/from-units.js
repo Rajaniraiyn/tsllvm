@@ -33,3 +33,5 @@ console.log(String.fromCharCode(69), saved(70, 71));
 const points = [];
 for (let i = 0; i < 64; i++) points.push(0x1f600);
 console.log(Reflect.apply(String.fromCodePoint, {}, points).length);
+const mixed = saved(0xd800, 0, 0xd83d, 0xde00, 0xdc00);
+console.log(JSON.stringify([mixed, mixed.toWellFormed(), Symbol(mixed).description]));

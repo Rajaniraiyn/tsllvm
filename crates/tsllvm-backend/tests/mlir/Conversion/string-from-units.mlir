@@ -4,3 +4,5 @@
 // CHECK-DAG: llvm.call @tsllvm_rt_builtin_String_fromCharCode
 // CHECK-DAG: llvm.call @tsllvm_rt_builtin_String_fromCodePoint
 // CHECK-DAG: llvm.call @tsllvm_rt_instanceof
+// CHECK-DAG: llvm.mlir.global private constant {{.*}}("mixed.toWellFormed\00")
+// CHECK-DAG: llvm.call @tsllvm_rt_builtin_Symbol
