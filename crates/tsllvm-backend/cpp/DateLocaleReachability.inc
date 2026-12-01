@@ -13,12 +13,6 @@ class DateLocaleDemand {
     }
     return !key.getDefiningOp<NumberOp>();
   }
-  static bool isRealmGlobal(mlir::Value receiver) {
-    using namespace tsllvm::dyn;
-    if (auto get = receiver.getDefiningOp<RealmGetOp>())
-      return get.getName() == "globalThis" || get.getName() == "global";
-    return static_cast<bool>(receiver.getDefiningOp<RealmGlobalOp>());
-  }
   static bool isDateConstructor(mlir::Value value) {
     using namespace tsllvm::dyn;
     value = unwrapLookupValue(value);
@@ -141,7 +135,7 @@ public:
         return false;
       if (mutableLookup)
         return true;
-      if (isRealmGlobal(receiver) || receiver.getDefiningOp<ArrayNewOp>())
+      if (isRealmGlobalValue(receiver) || receiver.getDefiningOp<ArrayNewOp>())
         return false;
       return !ref || !arrayBindings.lookup(ref.getName());
     });

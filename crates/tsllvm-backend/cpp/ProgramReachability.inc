@@ -21,6 +21,45 @@ static mlir::Value unwrapLookupKey(mlir::Value value) {
   return value;
 }
 
+static bool
+lookupValueHasUse(mlir::Value value,
+                  llvm::function_ref<bool(mlir::OpOperand &)> matches) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  llvm::DenseSet<Value> visited;
+  llvm::SmallVector<Value> pending{value};
+  while (!pending.empty()) {
+    Value current = pending.pop_back_val();
+    if (!visited.insert(current).second)
+      continue;
+    for (OpOperand &use : current.getUses()) {
+      Operation *user = use.getOwner();
+      if (isa<CheckInitOp, TypeHintOp>(user)) {
+        pending.push_back(user->getResult(0));
+        continue;
+      }
+      if (auto branch = dyn_cast<BranchOpInterface>(user)) {
+        if (auto argument =
+                branch.getSuccessorBlockArgument(use.getOperandNumber())) {
+          pending.push_back(*argument);
+          continue;
+        }
+      }
+      if (!isa<IsExceptionOp>(user) && matches(use))
+        return true;
+    }
+  }
+  return false;
+}
+
+static bool isRealmGlobalValue(mlir::Value receiver) {
+  using namespace tsllvm::dyn;
+  receiver = unwrapLookupValue(receiver);
+  if (auto get = receiver.getDefiningOp<RealmGetOp>())
+    return get.getName() == "globalThis" || get.getName() == "global";
+  return static_cast<bool>(receiver.getDefiningOp<RealmGlobalOp>());
+}
+
 static RealmBindings keepAllRealmBindings() {
   RealmBindings all;
   all.fill(1);

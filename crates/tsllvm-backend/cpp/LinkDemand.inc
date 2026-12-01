@@ -88,15 +88,15 @@ public:
     using namespace mlir;
     RealmBindings bindings{};
     bool regexp = !scanRegExp;
-    unsigned primitive = 0;
+    PrimitiveLocaleObserver primitive;
     // Promoted slots and folded keys are visible at this point.
     getOperation().walk([&](Operation *op) {
       if (!regexp)
         regexp = observesRegExpCompiler(op) ||
                  observeRealmBindings(op, bindings).wasInterrupted();
-      if (primitive != AllPrimitiveLocaleProviders)
-        primitive |= observePrimitiveLocaleMethods(op);
-      return regexp && primitive == AllPrimitiveLocaleProviders
+      if (!primitive.complete())
+        primitive.observe(op);
+      return regexp && primitive.complete()
                  ? WalkResult::interrupt()
                  : WalkResult::advance();
     });
@@ -104,9 +104,7 @@ public:
     *regexpRequired = regexp || llvm::any_of(bindings, [](uint8_t binding) {
                         return binding != 0;
                       });
-    *primitiveDemand = {bool(primitive & LocaleNumbers),
-                        bool(primitive & LocaleCollator),
-                        bool(primitive & LocaleUppercase)};
+    *primitiveDemand = primitive.demand();
     markAllAnalysesPreserved();
   }
 
