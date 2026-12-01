@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mainFailure, planCI, stackPosition } from "./ci-plan.ts";
+import { changedPaths, mainFailure, planCI, stackPosition } from "./ci-plan.ts";
 
 const mainGuardPull = {
   head: { ref: "topic", sha: "topic", repo: null },
@@ -42,6 +42,9 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs(["docs/building.md", "research/design/unified-core.md"]), []);
   assert.deepEqual(jobs(["scripts/test262-exec-case.ts"]), ["test262-exec", "intl-provider", "compiler"]);
   assert.deepEqual(jobs(["scripts/test262.ts"]), ["test262-parse"]);
+  assert.deepEqual(jobs(["conformance/corpus.txt"]), ["compatibility", "intl-provider", "compiler"]);
+  assert.deepEqual(jobs(["conformance/test262-exec.txt", "conformance/corpus.txt"]),
+    ["test262-exec", "compatibility", "intl-provider", "compiler"]);
   assert.deepEqual(jobs(["bench/new.js"]), ["bench", "compiler"]);
   const runs = ["%tsllvm build %e2e/modules/example/main.mjs | FileCheck %s"];
   assert.deepEqual(jobs(["tests/e2e/modules/standalone.mjs"], runs), ["difftest", "intl-provider", "compiler"]);
@@ -53,6 +56,31 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs(["runtime/core.c"]), all);
   assert.deepEqual(jobs(["new-tool.cfg"]), all);
   assert.deepEqual(jobs([".github/workflows/ci.yml"]), all);
+});
+
+test("a dispatch plans from the shared ancestor of the checked-out head and PR base", () => {
+  const mergeBase = "a".repeat(40);
+  const base = "b".repeat(40);
+  const head = "c".repeat(40);
+  const run = (program: string, ...args: string[]) => {
+    if (program === "gh") {
+      assert.deepEqual(args, ["api", "--method", "GET", `repos/${repository}/compare/${base}...${head}`,
+        "-f", "per_page=1", "--jq", ".merge_base_commit.sha"]);
+      return mergeBase + "\n";
+    }
+    switch (args[0]) {
+      case "rev-parse": return head + "\n";
+      case "fetch": return "";
+      case "diff": {
+        const start = args[4];
+        assert.ok(start === mergeBase || start === base);
+        return start === mergeBase ? "conformance/corpus.txt\0" : "runtime/core.c\0conformance/corpus.txt\0";
+      }
+      default: throw new Error(`Unexpected git command: ${args.join(" ")}`);
+    }
+  };
+  assert.deepEqual(changedPaths(base, repository, run), ["conformance/corpus.txt"]);
+  assert.deepEqual(changedPaths(base, undefined, run), ["runtime/core.c", "conformance/corpus.txt"]);
 });
 
 test("selects across a stack and applies explicit overrides", () => {
