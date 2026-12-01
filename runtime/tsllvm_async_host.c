@@ -6,6 +6,7 @@ static tswatchpoint process_emit_cell;
 static bool host_exiting;
 static int host_exit_code;
 static bool host_exit_code_set;
+static bool host_ignore_unhandled_rejections;
 
 static tsv invalid_callback(tsv callback, const char *label) {
   tsstr *actual;
@@ -364,7 +365,7 @@ static bool process_rejections(void) {
       tsv result = host_emit("unhandledRejection", args, 2);
       if (result == TSV_EXCEPTION)
         host_uncaught(UNCAUGHT_CALLBACK);
-      else if (result == TSV_FALSE) {
+      else if (result == TSV_FALSE && !host_ignore_unhandled_rejections) {
         bool synthetic = !is_error(args[0]);
         dispatch_uncaught(synthetic ? rejection_error(args[0]) : args[0], NULL,
                           synthetic ? UNCAUGHT_SYNTHETIC_REJECTION

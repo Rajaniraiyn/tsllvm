@@ -95,7 +95,7 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   }
   const seed = /^\/\/ difftest: random-seed (-?\d+)\r?$/m.exec(fixture)?.[1];
   const nodeFlags = seed === undefined ? [] : [`--random-seed=${seed}`];
-  if (test262Host) nodeFlags.push("--import", join(ROOT, "tests/e2e/test262-host/_oracle/host.mjs"));
+  if (test262Host) nodeFlags.push("--unhandled-rejections=none", "--import", join(ROOT, "tests/e2e/test262-host/_oracle/host.mjs"));
   const zones = /^\/\/ difftest: tz ([A-Za-z0-9_+/: -]+)\r?$/m.exec(fixture)?.[1]?.split(/ +/) ?? [undefined];
   const locales = /^\/\/ difftest: locale ([A-Za-z0-9_.@+ -]+)\r?$/m.exec(fixture)?.[1]?.trim().split(/ +/) ?? [undefined];
   const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(fixture);
