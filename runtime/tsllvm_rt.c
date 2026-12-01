@@ -1388,6 +1388,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "tsllvm_module_evaluation.c"
 #include "tsllvm_commonjs.c"
 #include "tsllvm_dynamic_import.c"
+#include "tsllvm_node_events.c"
 #include "tsllvm_async_host.c"
 #include "tsllvm_commonjs_cycle.c"
 #include "tsllvm_test262_host.c"

@@ -78,8 +78,7 @@ static tsv load_node_console(void) {
   return realm_console;
 }
 
-RT_INLINE tsv new_builtin_module(enum builtin_module_id id) {
-  tsv object = tsllvm_rt_object_new();
+RT_INLINE void install_builtin_exports(tsv object, enum builtin_module_id id) {
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
 #define METHOD(owner, name, arity, handler, effects)
@@ -91,6 +90,11 @@ RT_INLINE tsv new_builtin_module(enum builtin_module_id id) {
            DATA_PROPERTY);
 #include "tsllvm_intrinsics.def"
 #undef BUILTIN_METHOD
+}
+
+RT_INLINE tsv new_builtin_module(enum builtin_module_id id) {
+  tsv object = tsllvm_rt_object_new();
+  install_builtin_exports(object, id);
   return object;
 }
 
@@ -199,6 +203,57 @@ static tsv load_node_util(void) {
 #undef UTIL_TYPE
   define(as_object(module), ascii("types"), types, DATA_PROPERTY);
   return module;
+}
+
+static void define_event_setting(tsobject *object, const char *key, tscode get,
+                                 tscode set) {
+  tsaccessor *slot = heap_alloc_layout(sizeof *slot, HEAP_ACCESSOR);
+  *slot = (tsaccessor){native(get, "get", 0), native(set, "set", 1)};
+  define(object, ascii(key), (uintptr_t)slot, ENUMERABLE | ACCESSOR);
+}
+
+static tsv load_node_events(void) {
+  if (event_emitter_constructor)
+    return event_emitter_constructor;
+  init_intrinsics();
+  event_error_monitor = new_symbol(ascii("events.errorMonitor"));
+  event_capture = new_symbol(ascii("kCapture"));
+  tsv prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  event_emitter_proto = prototype;
+  tsv ctor = builtin_constructor(node_event_EventEmitter,
+                                 node_event_EventEmitter, "EventEmitter", 1, 0);
+  event_emitter_constructor = ctor;
+  define(as_object(ctor), key_prototype(), prototype, WRITABLE);
+  define(as_object(prototype), key_constructor(), ctor,
+         WRITABLE | CONFIGURABLE);
+  define(as_object(prototype), ascii("_events"), TSV_UNDEFINED, DATA_PROPERTY);
+  define(as_object(prototype), ascii("_eventsCount"), from_d(0), DATA_PROPERTY);
+  define(as_object(prototype), ascii("_maxListeners"), TSV_UNDEFINED,
+         DATA_PROPERTY);
+  define(as_object(prototype), event_capture, TSV_FALSE,
+         WRITABLE | CONFIGURABLE);
+#define NODE_EVENT_METHOD(name, arity, call)                                   \
+  define(as_object(prototype), ascii(#name), native(call, #name, arity),       \
+         DATA_PROPERTY);
+#define NODE_EVENT_ALIAS(name, original)                                       \
+  define(as_object(prototype), ascii(#name),                                   \
+         get_property(prototype, ascii(#original)), DATA_PROPERTY);
+#include "tsllvm_intrinsics.def"
+#undef NODE_EVENT_ALIAS
+#undef NODE_EVENT_METHOD
+  install_builtin_exports(ctor, BUILTIN_MODULE_events);
+  tsobject *object = as_object(ctor);
+  define(object, ascii("EventEmitter"), ctor, DATA_PROPERTY);
+  define(object, ascii("usingDomains"), TSV_FALSE, DATA_PROPERTY);
+  define(object, ascii("captureRejectionSymbol"), event_rejection_symbol(),
+         DATA_PROPERTY);
+  define_event_setting(object, "captureRejections", node_event_capture_get,
+                       node_event_capture_set);
+  define(object, ascii("errorMonitor"), from_key(event_error_monitor),
+         DATA_PROPERTY);
+  define_event_setting(object, "defaultMaxListeners",
+                       node_event_default_max_get, node_event_default_max_set);
+  return ctor;
 }
 
 #define BUILTIN_EXPORTS(owner, ...)                                            \

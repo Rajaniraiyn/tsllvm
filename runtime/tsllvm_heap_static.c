@@ -77,6 +77,10 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
   heap_mark_boxed(marker, node_dirent_proto);
   heap_mark_boxed(marker, node_dirent_ctor);
   heap_mark_raw(marker, node_dirent_type);
+  heap_mark_boxed(marker, event_emitter_constructor);
+  heap_mark_boxed(marker, event_emitter_proto);
+  heap_mark_raw(marker, event_error_monitor);
+  heap_mark_raw(marker, event_capture);
   heap_mark_boxed(marker, console_cycle_message);
   heap_mark_raw(marker, node_error_brand_symbol);
   for (const tscompiled_script *script = test262_scripts; script;

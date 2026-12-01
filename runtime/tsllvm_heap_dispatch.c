@@ -55,7 +55,6 @@ static void heap_mark_dispatch_roots(tsheap_marker *marker) {
          entry = entry->next)
       if (!entry->cancelled)
         heap_mark_raw(marker, entry->promise);
-  heap_mark_raw(marker, listeners);
   heap_mark_raw(marker, immediate_head);
   for (const tstimer_group *group = timer_groups; group; group = group->next)
     heap_mark_raw(marker, group->head);

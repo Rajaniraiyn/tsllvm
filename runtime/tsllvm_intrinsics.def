@@ -71,6 +71,7 @@ BUILTIN_MODULE(fs, load_node_fs, Default)
 BUILTIN_MODULE(path, load_node_path_posix, Default)
 BUILTIN_MODULE(os, load_node_os, Default)
 BUILTIN_MODULE(util, load_node_util, Default)
+BUILTIN_MODULE(events, load_node_events, Default)
 #define BUILTIN_MODULE_PATH(name, load, mode, path) BUILTIN_MODULE(name, load, mode)
 BUILTIN_MODULE_PATH(fs_promises, load_node_fs_promises, Dispatcher, "fs/promises")
 BUILTIN_MODULE_PATH(path_posix, load_node_path_posix, Default, "path/posix")
@@ -83,6 +84,7 @@ BUILTIN_EXPORTS(module, "syncBuiltinESMExports")
 BUILTIN_EXPORTS(process, "exitCode", "exit", "nextTick")
 BUILTIN_EXPORTS(timers, "setTimeout", "clearTimeout", "setImmediate", "clearImmediate", "setInterval", "clearInterval")
 BUILTIN_EXPORTS(buffer, "Buffer")
+BUILTIN_EXPORTS(events, "getEventListeners", "listenerCount", "EventEmitter", "usingDomains", "captureRejectionSymbol", "captureRejections", "errorMonitor", "defaultMaxListeners")
 BUILTIN_EXPORTS(util, "format", "inspect", "promisify", "types")
 BUILTIN_EXPORTS(os, "arch", "availableParallelism", "cpus", "endianness", "freemem", "getPriority", "homedir", "hostname", "loadavg", "networkInterfaces", "platform", "release", "setPriority", "tmpdir", "totalmem", "type", "userInfo", "uptime", "version", "machine", "constants", "EOL", "devNull")
 BUILTIN_EXPORTS(path, "resolve", "normalize", "isAbsolute", "join", "relative", "toNamespacedPath", "dirname", "basename", "extname", "format", "parse", "sep", "delimiter", "win32", "posix", "_makeLong")
@@ -162,6 +164,26 @@ BUILTIN_METHOD(os, machine, 0, node_os_machine)
 BUILTIN_METHOD(util, format, 0, node_util_format)
 BUILTIN_METHOD(util, inspect, 2, node_util_inspect)
 BUILTIN_METHOD(util, promisify, 1, node_util_promisify)
+BUILTIN_METHOD(events, getEventListeners, 2, node_event_getEventListeners)
+BUILTIN_METHOD(events, listenerCount, 2, node_event_static_listenerCount)
+#endif
+
+#ifdef NODE_EVENT_METHOD
+NODE_EVENT_METHOD(setMaxListeners, 1, node_event_setMaxListeners)
+NODE_EVENT_METHOD(getMaxListeners, 0, node_event_getMaxListeners)
+NODE_EVENT_METHOD(emit, 1, node_event_emit)
+NODE_EVENT_METHOD(addListener, 2, node_event_addListener)
+NODE_EVENT_ALIAS(on, addListener)
+NODE_EVENT_METHOD(prependListener, 2, node_event_prependListener)
+NODE_EVENT_METHOD(once, 2, node_event_once)
+NODE_EVENT_METHOD(prependOnceListener, 2, node_event_prependOnceListener)
+NODE_EVENT_METHOD(removeListener, 2, node_event_removeListener)
+NODE_EVENT_ALIAS(off, removeListener)
+NODE_EVENT_METHOD(removeAllListeners, 1, node_event_removeAllListeners)
+NODE_EVENT_METHOD(listeners, 1, node_event_listeners)
+NODE_EVENT_METHOD(rawListeners, 1, node_event_rawListeners)
+NODE_EVENT_METHOD(listenerCount, 2, node_event_listenerCount)
+NODE_EVENT_METHOD(eventNames, 0, node_event_eventNames)
 #endif
 
 #ifdef REALM_ACCESSOR
@@ -338,23 +360,29 @@ HOST_METHOD(immediate_prototype, unref, 0, timer_unref)
 HOST_METHOD(immediate_prototype, hasRef, 0, timer_has_ref)
 HOST_METHOD(timeout_prototype, refresh, 0, timer_refresh)
 HOST_METHOD(timeout_prototype, close, 0, timer_close)
-HOST_METHOD(host_process, on, 2, process_on)
+HOST_METHOD(host_process, on, 2, node_event_addListener)
 #endif
 #ifdef HOST_ALIAS
 HOST_ALIAS(host_process, addListener, on)
 #endif
 #ifdef HOST_METHOD
-HOST_METHOD(host_process, once, 2, process_once)
-HOST_METHOD(host_process, prependListener, 2, process_prepend)
-HOST_METHOD(host_process, prependOnceListener, 2, process_prepend_once)
-HOST_METHOD(host_process, removeListener, 2, process_off)
+HOST_METHOD(host_process, once, 2, node_event_once)
+HOST_METHOD(host_process, prependListener, 2, node_event_prependListener)
+HOST_METHOD(host_process, prependOnceListener, 2, node_event_prependOnceListener)
+HOST_METHOD(host_process, removeListener, 2, node_event_removeListener)
 #endif
 #ifdef HOST_ALIAS
 HOST_ALIAS(host_process, off, removeListener)
 #endif
 #ifdef HOST_METHOD
-HOST_METHOD(host_process, removeAllListeners, 1, process_remove_all)
-HOST_METHOD(host_process, emit, 1, process_emit)
+HOST_METHOD(host_process, removeAllListeners, 1, node_event_removeAllListeners)
+HOST_METHOD(host_process, emit, 1, node_event_emit)
+HOST_METHOD(host_process, setMaxListeners, 1, node_event_setMaxListeners)
+HOST_METHOD(host_process, getMaxListeners, 0, node_event_getMaxListeners)
+HOST_METHOD(host_process, listeners, 1, node_event_listeners)
+HOST_METHOD(host_process, rawListeners, 1, node_event_rawListeners)
+HOST_METHOD(host_process, listenerCount, 2, node_event_listenerCount)
+HOST_METHOD(host_process, eventNames, 0, node_event_eventNames)
 #endif
 #ifdef HOST_SYMBOL_METHOD
 HOST_SYMBOL_METHOD(timeout_prototype, dispose, 0, timer_dispose)
