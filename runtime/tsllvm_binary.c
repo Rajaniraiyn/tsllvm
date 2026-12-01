@@ -382,6 +382,7 @@ static tsv binary_wrap_buffer(tsv proto, uint8_t *bytes, uint64_t length,
   buffer->variable = variable;
   buffer->detached = false;
   buffer->external = external;
+  buffer->non_detachable = false;
   return value;
 }
 
@@ -747,6 +748,8 @@ static tsv buffer_transfer(tsv receiver, tsv size, bool fixed) {
     return TSV_EXCEPTION;
   if (source->detached)
     return buffer_detached_error(method);
+  if (source->non_detachable)
+    return type_error("ArrayBuffer is not detachable and could not be cloned.");
   bool variable = !fixed && source->variable;
   uint64_t maximum = variable ? source->maximum : length;
   if (length > maximum)

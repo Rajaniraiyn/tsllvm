@@ -7,6 +7,7 @@ REALM_BINDING(Math)
   REALM_BINDING(name)
 #define NUMBER_GLOBAL(name, entry) REALM_BINDING(name)
 #define REALM_VALUE(name, entry, flags) REALM_BINDING(name)
+#define REALM_ACCESSOR(name, get, set, family) REALM_BINDING(name)
 #define OPTIONAL_REALM_VALUE(name, entry) REALM_BINDING(name)
 #define REALM_CONSTANT(name, entry) REALM_BINDING(name)
 #define ERROR_CONSTRUCTOR(name, kind) REALM_BINDING(name)
@@ -22,6 +23,7 @@ REALM_BINDING(Math)
 #undef ERROR_CONSTRUCTOR
 #undef REALM_CONSTANT
 #undef OPTIONAL_REALM_VALUE
+#undef REALM_ACCESSOR
 #undef REALM_VALUE
 #undef NUMBER_GLOBAL
 #undef CONSTRUCTOR

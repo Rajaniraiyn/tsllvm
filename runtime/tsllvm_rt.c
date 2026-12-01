@@ -1362,8 +1362,13 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 static tsv is_generator_function_constructor(const tsv *, uint64_t);
 static tsv is_async_function_constructor(const tsv *, uint64_t);
 static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
+// clang-format off
+#include "tsllvm_utf8.c"
+#include "tsllvm_node_errors.c"
+#include "tsllvm_node_buffer.c"
 #include "tsllvm_intrinsics.inc"
 #include "tsllvm_stable_own_data.c"
+// clang-format on
 
 #ifndef TSLLVM_CONSOLE_COMPILER
 RT_NORETURN void tsllvm_rt_report_exception(void);

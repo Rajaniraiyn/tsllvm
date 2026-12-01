@@ -17,6 +17,7 @@ typedef struct {
   bool variable;
   bool detached;
   bool external;
+  bool non_detachable;
 } tsbuffer;
 
 typedef struct {

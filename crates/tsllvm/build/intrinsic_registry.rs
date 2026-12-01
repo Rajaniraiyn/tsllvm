@@ -98,7 +98,11 @@ pub(super) fn generate(source: &str) -> String {
                 continue;
             }
             (
-                "NAMESPACE" | "NUMBER_GLOBAL" | "REALM_VALUE" | "OPTIONAL_REALM_VALUE",
+                "NAMESPACE"
+                | "NUMBER_GLOBAL"
+                | "REALM_VALUE"
+                | "OPTIONAL_REALM_VALUE"
+                | "REALM_ACCESSOR",
                 [name, ..],
             ) => {
                 globals.push(name);
@@ -146,7 +150,8 @@ pub(super) fn generate(source: &str) -> String {
                 .unwrap();
                 continue;
             }
-            ("BUILTIN_METHOD", [_, _, _, _]) => continue,
+            ("BUILTIN_METHOD" | "NODE_BUFFER_METHOD", [_, _, _, _])
+            | ("NODE_BUFFER_ALIAS", [_, _, _]) => continue,
             ("ASYNC_CONSTRUCTOR", [name, _, _, _, _, _])
             | ("ASYNC_FUNCTION" | "TIMER_FUNCTION", [name, _, _])
             | ("ASYNC_VALUE", [name, _]) => {
