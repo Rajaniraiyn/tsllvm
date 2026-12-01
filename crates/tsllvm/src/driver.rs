@@ -470,12 +470,20 @@ pub fn build_timed(
         } else {
             Default::default()
         };
-        let simdutf = if opts.sysroot.is_none()
-            && opts.target.as_deref().unwrap_or(RUNTIME_TARGET) == RUNTIME_TARGET
-        {
-            tsllvm_backend::SIMDUTF_BITCODE
-        } else {
-            &[]
+        let host_runtime = opts.sysroot.is_none()
+            && opts.target.as_deref().unwrap_or(RUNTIME_TARGET) == RUNTIME_TARGET;
+        let providers = tsllvm_backend::RuntimeBitcode {
+            core: &runtime,
+            simdutf: if host_runtime {
+                tsllvm_backend::SIMDUTF_BITCODE
+            } else {
+                &[]
+            },
+            fast_float: if host_runtime {
+                tsllvm_backend::FAST_FLOAT_BITCODE
+            } else {
+                &[]
+            },
         };
         let mut codegen = opts.codegen.clone();
         codegen.target = Some(opts.target.as_deref().unwrap_or(RUNTIME_TARGET).into());
@@ -490,9 +498,9 @@ pub fn build_timed(
         codegen.library = is_library;
         codegen.sections |= codegen.separate_runtime;
         requirements = Some(
-            tsllvm_backend::compile_timed(
+            tsllvm_backend::compile_timed_with_providers(
                 &mlir,
-                (&runtime, simdutf),
+                providers,
                 &codegen,
                 Outputs {
                     lowered_mlir: lowered_mlir.as_deref(),

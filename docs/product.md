@@ -137,6 +137,13 @@ unused runtime code **(now)**.
 
 ## Native built-ins
 
+Number coercion, decimal `parseInt`, `parseFloat`, and JSON number parsing use
+the same native decimal converter after applying their own grammars. The
+Clinger path covers up to 15 significant digits and a net decimal exponent
+from −22 to 22. Whole-runtime linking can retain the fast_float bitcode for
+dynamic inputs to explicit decimal parsing entry points. Other inputs that
+need more precision use the runtime's compact `strtod` path.
+
 On x86-64 and AArch64 Linux, computed RegExp patterns are compiled to
 native machine code inside the executable. A `--static` build runs without
 the compiler's LLVM, MLIR or other shared libraries. AOT literals and

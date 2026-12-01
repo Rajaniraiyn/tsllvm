@@ -85,8 +85,12 @@ provider before LLVM optimization. In precompiled mode, the provider goes
 into the program object and the runtime resolves its weak references at
 the native link.
 Foreign runtime builds use the C UTF-8 writer so installed compilers can
-continue to use C-only target sysroots. Release packages include both
-dependency licenses.
+continue to use C-only target sysroots.
+
+Clang compiles the fast_float adapter to host LLVM bitcode. The backend
+links it when the program can call an explicit decimal parsing entry
+with dynamic input. Foreign and precompiled runtime builds use the C
+decimal converter. Release packages include all three dependency licenses.
 
 Keep dependency changes in numbered `third_party/patches/<name>/` files created
 with `git format-patch` from the submodule commit that changes upstream. To
@@ -97,7 +101,8 @@ amalgamation. The patch keeps the implementation type concrete through
 single-target selection so LLVM can discard the rest of the provider.
 When adding or dropping a patch, update the patch list in
 `crates/tsllvm-backend/build.rs` and the third-party table. The dependency
-checkouts stay at their recorded pins.
+checkouts stay at their recorded pins. Ryu and fast_float use upstream
+sources without patches.
 
 ## ICU oracle data
 

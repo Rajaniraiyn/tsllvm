@@ -4,3 +4,6 @@
 [submodule "third_party/simdutf"]
 	path = third_party/simdutf
 	url = https://github.com/simdutf/simdutf
+[submodule "third_party/fast_float"]
+	path = third_party/fast_float
+	url = https://github.com/fastfloat/fast_float.git
