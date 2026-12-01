@@ -27,15 +27,21 @@ impl Graph {
         })
     }
 
-    pub(crate) fn commonjs_links(&self, root: ModuleId) -> Vec<ModuleId> {
+    pub(crate) fn needs_commonjs_prelink(&self, id: ModuleId) -> bool {
+        self.commonjs_loader_observable() && self.static_links.reaches_commonjs(id)
+    }
+
+    pub(crate) fn commonjs_prelink_targets(&self, root: ModuleId) -> Vec<ModuleId> {
         let mut links = Vec::new();
-        if !self.commonjs_loader_observable() {
+        if !self.needs_commonjs_prelink(root) {
             return links;
         }
+        // Visit in source order so cache writes and their errors stay observable
+        // in the same order. SCC facts only prune branches with no records.
         let mut visited = HashSet::new();
         let mut pending = vec![root];
         while let Some(id) = pending.pop() {
-            if self.builtin(id) || self.json_source(id).is_some() || !visited.insert(id) {
+            if !self.static_links.reaches_commonjs(id) || !visited.insert(id) {
                 continue;
             }
             if self.is_commonjs(id) {
@@ -64,7 +70,7 @@ impl Graph {
                 .values()
                 .flat_map(|request| &request.targets)
                 .filter_map(|(_, target)| target.target().copied())
-                .any(|target| !self.builtin(target) && self.reaches_top_level_await(target))
+                .any(|target| self.reaches_top_level_await(target))
         })
     }
 

@@ -144,7 +144,7 @@ impl Module<'_, '_> {
         loader.push_str(
             "    %done = dyn.truthy %status\n    cf.cond_br %done, ^cached, ^load\n  ^load:\n",
         );
-        if !linked.graph.commonjs_links(id).is_empty() {
+        if linked.graph.needs_commonjs_prelink(id) {
             commonjs_prelink::emit_gate(&mut loader, id, "^error", "^linked");
         }
         let entry = if preserve_exports {

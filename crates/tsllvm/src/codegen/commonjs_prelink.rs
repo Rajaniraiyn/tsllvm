@@ -5,7 +5,7 @@ use crate::modules::{Graph, ModuleId};
 
 pub(super) fn emit(out: &mut String, graph: &Graph, order: &[ModuleId]) {
     for &id in order {
-        let targets = graph.commonjs_links(id);
+        let targets = graph.commonjs_prelink_targets(id);
         if targets.is_empty() {
             continue;
         }
