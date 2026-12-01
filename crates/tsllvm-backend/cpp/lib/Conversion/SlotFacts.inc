@@ -131,8 +131,10 @@ class SlotFacts : public dataflow::SparseForwardDataFlowAnalysis<SlotLattice> {
 
 public:
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(SlotFacts)
-  SlotFacts(DataFlowSolver &solver, const BindingSlots &slots)
-      : SparseForwardDataFlowAnalysis(solver), slots(slots) {}
+  SlotFacts(DataFlowSolver &solver, const BindingSlots &slots,
+            const llvm::DenseSet<Operation *> &packedReads)
+      : SparseForwardDataFlowAnalysis(solver), slots(slots),
+        packedReads(packedReads) {}
 
   void setToEntryState(SlotLattice *lattice) override {
     ValueFacts value = ValueFacts::unknown();
@@ -186,6 +188,8 @@ private:
 
   ValueFacts transfer(Operation *op, ArrayRef<const SlotLattice *> operands) {
     constexpr unsigned ordinary = ValueFacts::Ordinary;
+    if (packedReads.contains(op))
+      return {ordinary, Kind::Number, {{INT32_MIN, INT32_MAX}}};
     if (auto load = dyn_cast<dyn::LoadOp>(op))
       return loadFacts(load);
     if (isa<arith::SelectOp>(op))
@@ -258,6 +262,11 @@ private:
         // Arithmetic drops ranges so that loop-carried ranges never grow
         // one iteration at a time.
         if (left.is(Kind::Number) && right.is(Kind::Number)) {
+          if (binary.getKind() == BinaryKind::Bitand) {
+            for (const ValueFacts *mask : {&left, &right})
+              if (mask->range && mask->range->first >= 0)
+                return {ordinary, Kind::Number, {{0, mask->range->second}}};
+          }
           if (numberBitwise(binary.getKind()) &&
               binary.getKind() != BinaryKind::Shr)
             return {ordinary, Kind::Number, {{INT32_MIN, INT32_MAX}}};
@@ -279,13 +288,15 @@ private:
   }
 
   const BindingSlots &slots;
+  const llvm::DenseSet<Operation *> &packedReads;
 };
 
 // Snapshot operand proofs before rewriting. Later consumers query the fact
 // at the original use, even if its operand has since been reboxed.
 struct LoweringFacts {
   LogicalResult analyze(ModuleOp module, const BindingSlots &slots,
-                        std::optional<SlotControlFlow> &controlFlow) {
+                        std::optional<SlotControlFlow> &controlFlow,
+                        const llvm::DenseSet<Operation *> &packedReads = {}) {
     values.clear();
     operands.clear();
     stringOperands.clear();
@@ -296,7 +307,7 @@ struct LoweringFacts {
       solver.load<dataflow::DeadCodeAnalysis>();
       solver.load<dataflow::SparseConstantPropagation>();
     }
-    solver.load<SlotFacts>(slots);
+    solver.load<SlotFacts>(slots, packedReads);
     if (controlFlow)
       controlFlow->restore(solver);
     if (failed(solver.initializeAndRun(module)))
