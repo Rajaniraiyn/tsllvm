@@ -26,8 +26,8 @@ typedef struct {
   uint64_t *choices;
   uint8_t *visited;
   uint8_t visited_inline[64];
-  uint64_t choices_inline[32];
-  size_t states;
+  uint64_t choices_inline[64];
+  size_t states, positions;
   size_t width, depth, capacity;
 } rx_state;
 
@@ -73,10 +73,17 @@ uint64_t tsllvm_rt_regexp_truncate(rx_state *state, uint64_t depth,
   return 0;
 }
 
+// Memoized matchers have no captures, lookarounds or counter registers.
+// A choice only needs the position to resume the generated continuation.
+static inline size_t rx_choice_width(const rx_state *state) {
+  return state->states ? 1 : state->width;
+}
+
 uint64_t tsllvm_rt_regexp_push(rx_state *state, uint64_t label,
                                uint64_t unused) {
   (void)unused;
-  size_t stride = state->width + 1;
+  size_t width = rx_choice_width(state);
+  size_t stride = width + 1;
   if (state->depth == state->capacity) {
     if (state->capacity > SIZE_MAX / 2 / sizeof(uint64_t) / stride)
       fatal("RegExp backtracking state is too large");
@@ -92,7 +99,10 @@ uint64_t tsllvm_rt_regexp_push(rx_state *state, uint64_t label,
   }
   uint64_t *choice = state->choices + state->depth++ * stride;
   *choice = label;
-  memcpy(choice + 1, state->regs, state->width * sizeof *state->regs);
+  if (width == 1)
+    choice[1] = state->regs[0];
+  else
+    memcpy(choice + 1, state->regs, width * sizeof *state->regs);
   return 0;
 }
 
@@ -101,8 +111,12 @@ uint64_t tsllvm_rt_regexp_pop(rx_state *state, uint64_t a, uint64_t b) {
   (void)b;
   if (!state->depth)
     return UINT64_MAX;
-  uint64_t *choice = state->choices + --state->depth * (state->width + 1);
-  memcpy(state->regs, choice + 1, state->width * sizeof *state->regs);
+  size_t width = rx_choice_width(state);
+  uint64_t *choice = state->choices + --state->depth * (width + 1);
+  if (width == 1)
+    state->regs[0] = choice[1];
+  else
+    memcpy(state->regs, choice + 1, width * sizeof *state->regs);
   return *choice;
 }
 
@@ -118,17 +132,16 @@ static inline bool rx_mark_visited(rx_state *state, uint64_t id,
 
 static RT_COLD uint64_t rx_first_visit(rx_state *state, uint64_t id,
                                        size_t positions) {
-  if (state->states > (SIZE_MAX - 7) / positions)
+  if (!positions || state->states > (SIZE_MAX - 7) / positions)
     fatal("RegExp state table is too large");
   size_t bytes = (state->states * positions + 7) / 8;
-  state->visited = bytes <= sizeof state->visited_inline ? state->visited_inline
-                                                         : xcalloc(bytes, 1);
+  state->visited = xcalloc(bytes, 1);
   return rx_mark_visited(state, id, positions);
 }
 
 uint64_t tsllvm_rt_regexp_visit(rx_state *state, uint64_t id, uint64_t unused) {
   (void)unused;
-  size_t positions = (size_t)state->input->len + 1;
+  size_t positions = state->positions;
   if (!state->visited)
     return rx_first_visit(state, id, positions);
   return rx_mark_visited(state, id, positions);
@@ -524,13 +537,18 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
     start--;
 
   uint64_t inline_registers[16];
-  rx_state state = {
-      .input = input, .width = regexp->registers, .states = regexp->states};
+  rx_state state = {.input = input,
+                    .width = regexp->registers,
+                    .states = regexp->states,
+                    .positions = (size_t)input->len + 1};
   state.regs = state.width <= 16
                    ? inline_registers
                    : xrealloc(NULL, state.width * sizeof *state.regs);
   state.capacity = sizeof state.choices_inline / sizeof *state.choices_inline /
-                   (state.width + 1);
+                   (rx_choice_width(&state) + 1);
+  if (state.states && state.positions &&
+      state.states <= sizeof state.visited_inline * 8 / state.positions)
+    state.visited = state.visited_inline;
   state.choices = state.choices_inline;
   tsv result = TSV_NULL;
   for (; start <= input->len;) {
