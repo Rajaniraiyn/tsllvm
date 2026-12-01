@@ -438,9 +438,11 @@ compile and run times and executable size.
 
 ## C library builds
 
-Static library builds archive one position-independent native object with the
-reachable runtime already linked in. Shared library builds use the target C
-compiler driver and preserve the generated C symbols as optimization roots.
+Static library builds archive a position-independent object with the reachable
+runtime linked in. On Linux, they also include native RegExp archive members
+when the object needs runtime pattern compilation. Shared library builds
+use the target C compiler driver and preserve the generated C symbols as
+optimization roots.
 Both emit a C header. See [C exports](product.md#c-exports) for signatures and
 consumer requirements.
 

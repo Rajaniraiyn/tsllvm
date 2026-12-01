@@ -1,3 +1,6 @@
+const pattern = ["x", "+"].join("");
+if (!new RegExp(pattern).test("xxx")) throw new Error("matcher failed");
+
 let total = 10;
 console.log("init");
 

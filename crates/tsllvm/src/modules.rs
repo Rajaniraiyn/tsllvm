@@ -178,7 +178,14 @@ pub(crate) fn compile_library(
     let mut mlir = String::new();
     let mut header = String::new();
     let (emitter, order) = graph.emit_modules(&mut mlir, false)?;
-    exports.emit(&mut mlir, &mut header, emitter.drives_dispatcher(&graph));
+    if emitter.drives_dispatcher(&graph) {
+        return Err(graph.error(
+            0,
+            Span::default(),
+            "C libraries do not support code that requires the Node dispatcher",
+        ));
+    }
+    exports.emit(&mut mlir, &mut header);
     emitter
         .finish(&mut mlir, &graph, &order)
         .map_err(|(id, e)| graph.error(id, e.span, &e.message))?;

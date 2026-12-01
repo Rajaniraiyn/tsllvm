@@ -2,11 +2,9 @@
 use super::{BuildOptions, NativeRequirements, RUNTIME_TARGET};
 use std::{path::PathBuf, process::Command};
 
-pub(super) fn link(
-    cmd: &mut Command,
-    opts: &BuildOptions,
-    requirements: NativeRequirements,
-) -> Result<(), String> {
+pub(super) fn required_services(
+    requirements: &NativeRequirements,
+) -> Option<(Vec<&'static str>, String)> {
     let number = requirements.intl_number || requirements.intl_number_locale;
     let date = requirements.intl_date || requirements.intl_date_locale;
     let collator = requirements.intl_collator || requirements.intl_collator_locale;
@@ -60,7 +58,7 @@ pub(super) fn link(
         services.insert(0, "number");
     }
     if services.is_empty() && !requirements.intl_locale && !requirements.intl_locale_week {
-        return Ok(());
+        return None;
     }
     if requirements.intl_locale {
         names.push("Intl.getCanonicalLocales / Intl.Locale");
@@ -76,6 +74,17 @@ pub(super) fn link(
         }
     }
     let construct = names.join(", ");
+    Some((services, construct))
+}
+
+pub(super) fn link(
+    cmd: &mut Command,
+    opts: &BuildOptions,
+    requirements: NativeRequirements,
+) -> Result<(), String> {
+    let Some((services, construct)) = required_services(&requirements) else {
+        return Ok(());
+    };
     if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
         || opts
             .target
@@ -106,7 +115,7 @@ pub(super) fn link(
             || requirements.intl_plural_locale
             || requirements.intl_segmenter_locale
             || requirements.intl_display_locale
-            || locale_values
+            || requirements.intl_locale_values
         {
             "all"
         } else {

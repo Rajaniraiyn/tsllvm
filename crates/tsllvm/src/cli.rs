@@ -37,7 +37,7 @@ impl Command {
             Self::Run => "[options] <file> [args...]",
             Self::Check | Self::EmitMlir => "[--] <file>",
             Self::Parse => "[options] [--] <file>...",
-            Self::Completions => "<bash|fish>",
+            Self::Completions => "<bash|fish|zsh>",
         }
     }
 
@@ -145,13 +145,13 @@ flags! {
     Module: PARSE, ["--module"], None, false, false, "Parse as an ECMAScript module";
     Strict: PARSE, ["--strict"], None, false, false, "Parse in strict mode";
     Batch: PARSE, ["--batch"], None, false, false, "Read JSON lines with path, module and strict fields";
-    Output: BUILD, ["-o"], Some("<path>"), true, false, "Output path or base path; - writes one non-executable artifact to stdout";
+    Output: BUILD, ["-o"], Some("<path>"), true, false, "Output path or base path; - writes one non-linked artifact to stdout";
     Kind: BUILD, ["--kind"], Some("<kind>"), false, false, "Default artifact: exe (default), object, staticlib, dylib";
     Emit: BUILD, ["--emit"], Some("<kinds>"), false, false, "Comma-separated: tokens,ast,dyn,mlir-llvm,llvm-ir,bc,asm,obj,exe,staticlib,dylib,h";
     Optimization: NATIVE, ["-O"], Some("<level>"), true, false, "Optimization level: 0, 1, 2 (default), 3, s, z";
     RuntimeLink: NATIVE, ["--runtime-link"], Some("<mode>"), false, false, "Runtime link mode: auto (default), bitcode, precompiled";
     Script: NATIVE, ["--script"], None, false, false, "Compile an ECMAScript script outside the Node module wrapper";
-    Test262Host: NATIVE, ["--test262-host"], None, false, false, "Install the Test262 host object before evaluating a script";
+    Test262Host: NATIVE, ["--test262-host"], None, false, false, "Install the Test262 host object before evaluation";
     Target: NATIVE, ["--target"], Some("<triple>"), false, false, "LLVM target triple";
     Sysroot: NATIVE, ["--sysroot"], Some("<path>"), false, false, "Target headers and libraries";
     Debug: NATIVE, ["-g"], None, false, false, "Emit source debug information (debuginfo=2)";
@@ -316,35 +316,53 @@ impl<'a> Args<'a> {
     }
 }
 
+fn completion_options(command: Command) -> Vec<&'static str> {
+    let mut options: Vec<_> = command
+        .flags()
+        .flat_map(|flag| flag.names.iter().copied())
+        .collect();
+    if command == Command::Completions {
+        options.extend(["bash", "fish", "zsh"]);
+    }
+    options
+}
+
 pub fn completions(shell: &str) -> Result<String, String> {
     let mut script = String::new();
+    let commands = Command::ALL
+        .iter()
+        .map(|cmd| cmd.name())
+        .collect::<Vec<_>>()
+        .join(" ");
     match shell {
         "bash" => {
-            script.push_str("_tsllvm() {\n  local cur=\"${COMP_WORDS[COMP_CWORD]}\" words\n  case \"${COMP_WORDS[1]}\" in\n");
-            for command in Command::ALL {
-                let flags = command
-                    .flags()
-                    .flat_map(|flag| flag.names.iter().copied())
-                    .collect::<Vec<_>>();
-                let extra = match command {
-                    Command::Completions => " bash fish",
-                    _ => "",
-                };
+            script.push_str("_tsllvm() {\n  local cur=\"${COMP_WORDS[COMP_CWORD]}\" words candidate\n  case \"${COMP_WORDS[1]}\" in\n");
+            for &command in Command::ALL {
                 script.push_str(&format!(
-                    "    {}) words='{}{extra}' ;;\n",
+                    "    {}) words='{}' ;;\n",
                     command.name(),
-                    flags.join(" ")
+                    completion_options(command).join(" ")
                 ));
             }
             script.push_str(&format!(
-                "  esac\n  if (( COMP_CWORD == 1 )); then words='{} -h --help'; fi\n",
-                Command::ALL
-                    .iter()
-                    .map(|cmd| cmd.name())
-                    .collect::<Vec<_>>()
-                    .join(" ")
+                "  esac\n  if (( COMP_CWORD == 1 )); then words='{commands} -h --help'; fi\n",
             ));
-            script.push_str("  COMPREPLY=()\n  mapfile -t COMPREPLY < <(compgen -W \"$words\" -- \"$cur\")\n}\ncomplete -o default -F _tsllvm tsllvm\n");
+            // macOS ships Bash 3.2, which does not have mapfile.
+            script.push_str("  COMPREPLY=()\n  while IFS= read -r candidate; do COMPREPLY+=(\"$candidate\"); done < <(compgen -W \"$words\" -- \"$cur\")\n}\ncomplete -o default -F _tsllvm tsllvm\n");
+        }
+        "zsh" => {
+            script.push_str("_tsllvm() {\n  local -a subcommands candidates\n");
+            script.push_str(&format!("  subcommands=({commands} -h --help)\n"));
+            script.push_str("  if (( CURRENT == 2 )); then compadd -a subcommands; return; fi\n  case \"${words[2]}\" in\n");
+            for &command in Command::ALL {
+                script.push_str(&format!(
+                    "    {}) candidates=({}) ;;\n",
+                    command.name(),
+                    completion_options(command).join(" ")
+                ));
+            }
+            script
+                .push_str("  esac\n  compadd -a candidates || _files\n}\ncompdef _tsllvm tsllvm\n");
         }
         "fish" => {
             script.push_str("complete -c tsllvm -n '__fish_use_subcommand' -f -l help -s h\n");
@@ -373,9 +391,13 @@ pub fn completions(shell: &str) -> Result<String, String> {
                     ));
                 }
             }
-            script.push_str("complete -c tsllvm -n '__fish_seen_subcommand_from completions' -f -a 'bash fish'\n");
+            script.push_str("complete -c tsllvm -n '__fish_seen_subcommand_from completions' -f -a 'bash fish zsh'\n");
         }
-        _ => return Err(format!("unknown shell: {shell}; expected bash or fish")),
+        _ => {
+            return Err(format!(
+                "unknown shell: {shell}; expected bash, fish or zsh"
+            ));
+        }
     }
     Ok(script)
 }

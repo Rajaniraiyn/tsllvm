@@ -1,7 +1,12 @@
 use super::{BuildError, BuildOptions, RUNTIME_TARGET, run_tool};
-use std::{path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
-pub(super) fn archive(opts: &BuildOptions, obj: &Path, output: &Path) -> Result<(), String> {
+pub(super) fn archive(
+    opts: &BuildOptions,
+    obj: &Path,
+    output: &Path,
+    regexp: Option<&Path>,
+) -> Result<(), String> {
     let archiver = opts
         .link
         .archiver
@@ -9,8 +14,34 @@ pub(super) fn archive(opts: &BuildOptions, obj: &Path, output: &Path) -> Result<
         .map(|path| path.as_os_str().to_owned())
         .or_else(|| std::env::var_os("TSLLVM_AR"))
         .unwrap_or_else(|| "ar".into());
+    let archiver = if Path::new(&archiver).components().count() > 1 {
+        std::path::absolute(archiver)
+            .map_err(|e| e.to_string())?
+            .into_os_string()
+    } else {
+        archiver
+    };
     let mut cmd = Command::new(archiver);
-    cmd.arg("rcs").arg(output).arg(obj);
+    if let Some(regexp) = regexp {
+        // Merge the archive members instead of nesting an archive that the
+        // consumer's linker cannot index.
+        let dir = obj.parent().expect("object output directory");
+        let staged = dir.join("regexp-input.a");
+        fs::hard_link(regexp, &staged)
+            .or_else(|_| fs::copy(regexp, &staged).map(|_| ()))
+            .map_err(|e| format!("{}: {e}", regexp.display()))?;
+        let manifest = dir.join("archive.mri");
+        fs::write(
+            &manifest,
+            "CREATE program.a\nADDMOD program.o\nADDLIB regexp-input.a\nSAVE\nEND\n",
+        )
+        .map_err(|e| format!("{}: {e}", manifest.display()))?;
+        cmd.current_dir(dir)
+            .arg("-M")
+            .stdin(fs::File::open(manifest).map_err(|e| e.to_string())?);
+    } else {
+        cmd.arg("rcs").arg(output).arg(obj);
+    }
     run_tool("archive", &mut cmd, opts.codegen.verbose)
 }
 
