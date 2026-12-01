@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 
+#include "../../../runtime/tsllvm_cold_path.h"
 #include "../../../runtime/tsllvm_rt.h"
 
 #include <assert.h>
@@ -9,7 +10,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define RT_COLD __attribute__((cold, noinline))
 #define RT_INLINE static inline __attribute__((always_inline))
 
 static _Noreturn void fatal(const char *message) {
