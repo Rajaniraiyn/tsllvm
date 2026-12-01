@@ -279,6 +279,14 @@ NODE_FS_NATIVE(readFileSync) {
         break;
       }
       capacity = capacity ? capacity * 2 : 8192;
+      // Node tries a size hint once the UTF-8 path fills 64 KiB. Keep
+      // reading to EOF even if stat fails or the file's size changes.
+      if (fast && used == 64 * 1024) {
+        struct stat info;
+        if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) &&
+            info.st_size > (off_t)used && info.st_size < TSLLVM_MAX_STRING_LENGTH)
+          capacity = (uint64_t)info.st_size + 1;
+      }
       if (capacity > INT32_MAX)
         capacity = INT32_MAX;
       data = xrealloc(data, capacity);
