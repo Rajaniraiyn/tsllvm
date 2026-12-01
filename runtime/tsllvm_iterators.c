@@ -318,6 +318,12 @@ static tsv iterator_step(tsiterator_record *record, bool read_value) {
   return value;
 }
 
+// A false result leaves either exhaustion or TSV_EXCEPTION in the value.
+RT_INLINE bool iterator_next_value(tsiterator_record *record, tsv *value) {
+  *value = iterator_step(record, true);
+  return *value != TSV_EXCEPTION && !record->done;
+}
+
 static tsv iterator_close(tsiterator_record *record) {
   if (record->done)
     return TSV_UNDEFINED;
@@ -396,15 +402,13 @@ tsv tsllvm_rt_iterator_close_abrupt(tsiterator_record *record) {
 
 static tsv iterator_append_values(tsiterator_record *record, tsv target,
                                   bool close_on_append_error) {
-  while (!record->done) {
-    tsv value = iterator_step(record, true);
-    if (value == TSV_EXCEPTION)
-      return value;
-    if (!record->done && tsllvm_rt_array_append(target, value) == TSV_EXCEPTION)
+  tsv value;
+  while (iterator_next_value(record, &value)) {
+    if (tsllvm_rt_array_append(target, value) == TSV_EXCEPTION)
       return close_on_append_error ? iterator_close_throw(record)
                                    : TSV_EXCEPTION;
   }
-  return target;
+  return value == TSV_EXCEPTION ? value : target;
 }
 
 tsv tsllvm_rt_iterator_collect(tsiterator_record *record) {

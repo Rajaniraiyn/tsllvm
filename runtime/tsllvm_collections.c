@@ -204,13 +204,8 @@ static tsv collection_constructor(tscollection_kind kind, tsv self,
   tsiterator_record record;
   if (!iterator_open(&record, argument, ":", 1))
     return TSV_EXCEPTION;
-  for (;;) {
-    tsv item = iterator_step(&record, true);
-    if (item == TSV_EXCEPTION)
-      return item;
-    if (record.done)
-      return result;
-
+  tsv item;
+  while (iterator_next_value(&record, &item)) {
     tsv inputs[] = {item, TSV_UNDEFINED};
     if (map) {
       if (!is_object(item)) {
@@ -228,6 +223,7 @@ static tsv collection_constructor(tscollection_kind kind, tsv self,
         TSV_EXCEPTION)
       return iterator_close_throw(&record);
   }
+  return item == TSV_EXCEPTION ? item : result;
 }
 
 #define COLLECTION_CONSTRUCTOR(name, kind)                                     \
@@ -638,12 +634,8 @@ static tsv set_with_keys(tsset_operation op, tsordered_table *source,
     type_error("string \"next\" is not a function");
     return TSV_EXCEPTION;
   }
-  for (;;) {
-    tsv key = iterator_step(record, true);
-    if (key == TSV_EXCEPTION)
-      return key;
-    if (record->done)
-      return TSV_TRUE;
+  tsv key;
+  while (iterator_next_value(record, &key)) {
     switch (op) {
     case SET_UNION:
       collection_put(result, key, TSV_UNDEFINED);
@@ -671,6 +663,7 @@ static tsv set_with_keys(tsset_operation op, tsordered_table *source,
       abort();
     }
   }
+  return key == TSV_EXCEPTION ? key : TSV_TRUE;
 }
 
 static tsv set_operation(tsv receiver, tsv operand, const char *name,

@@ -21,8 +21,14 @@
 // RUN: %tsllvm build %e2e/iterators/iterator-protocol.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=CALL
 // CALL-DAG: llvm.call @tsllvm_rt_invoke_spread({{.*}}) : (i64, i64, i64, !llvm.ptr, i64) -> i64
 
-// RUN: %tsllvm build %e2e/iterators/iterator-close.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=AGGREGATE
-// AGGREGATE-LABEL: define {{.*}}@aggregate_error_call(
-// AGGREGATE-NOT: {{^}}}
-// AGGREGATE: call {{.*}}@tsllvm_rt_iterator_collect(ptr {{.*}})
-// AGGREGATE: {{^}}}
+// RUN: %tsllvm build %e2e/iterators/iterator-close.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=RUNTIME
+// RUNTIME-LABEL: define {{.*}}@tsllvm_rt_iterator_collect(
+// RUNTIME: call {{.*}}@iterator_step(ptr {{.*}}, i1 {{.*}}true)
+// RUNTIME-LABEL: define {{.*}}@collection_constructor(
+// RUNTIME: call {{.*}}@iterator_step(ptr {{.*}}, i1 {{.*}}true)
+// RUNTIME-LABEL: define {{.*}}@promise_combine(
+// RUNTIME: call {{.*}}@iterator_step(ptr {{.*}}, i1 {{.*}}true)
+// RUNTIME-LABEL: define {{.*}}@aggregate_error_call(
+// RUNTIME-NOT: {{^}}}
+// RUNTIME: call {{.*}}@tsllvm_rt_iterator_collect(ptr {{.*}})
+// RUNTIME: {{^}}}

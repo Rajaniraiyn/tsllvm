@@ -126,12 +126,8 @@ static tsv promise_combine(tsv constructor, tsv iterable, tscombine_mode mode) {
     state = heap_alloc_layout(sizeof *state, HEAP_COMBINE);
     *state = (tscombine){cap, values, 1, mode};
   }
-  for (;;) {
-    tsv value = iterator_step(&iterator, true);
-    if (value == TSV_EXCEPTION)
-      return combine_abrupt(cap, &iterator);
-    if (iterator.done)
-      break;
+  tsv value;
+  while (iterator_next_value(&iterator, &value)) {
     tsv next = call_js(resolve, constructor, &value, 1);
     if (next == TSV_EXCEPTION)
       return combine_abrupt(cap, &iterator);
@@ -153,6 +149,8 @@ static tsv promise_combine(tsv constructor, tsv iterable, tscombine_mode mode) {
     if (invoke_then(next, callbacks, 2) == TSV_EXCEPTION)
       return combine_abrupt(cap, &iterator);
   }
+  if (value == TSV_EXCEPTION)
+    return combine_abrupt(cap, &iterator);
   if (state && --state->remaining == 0 &&
       combine_finish(state) == TSV_EXCEPTION)
     return combine_abrupt(cap, NULL);
