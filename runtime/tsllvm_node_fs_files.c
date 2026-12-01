@@ -3,34 +3,27 @@ typedef struct {
   tsv encoding, flag, mode, flush, buffer;
 } tsnode_file_options;
 
-static bool node_fs_file_options(tsv input, tsnode_file_options *options,
-                                 const char *default_encoding,
-                                 const char *default_flag) {
-  *options = (tsnode_file_options){
-      .encoding =
-          default_encoding ? from_str(ascii(default_encoding)) : TSV_UNDEFINED,
-      .flag = from_str(ascii(default_flag)),
-      .mode = TSV_UNDEFINED,
-      .flush = TSV_UNDEFINED,
-      .buffer = TSV_UNDEFINED,
-  };
-  if (nullish(input) || is_function(input))
+static bool node_fs_encoding_option(tsv input, const char *default_encoding,
+                                    tsv *encoding) {
+  if (nullish(input) || is_function(input)) {
+    *encoding =
+        default_encoding ? from_str(ascii(default_encoding)) : TSV_UNDEFINED;
     return true;
+  }
   if (is_str(input)) {
-    options->encoding = input;
+    *encoding = input;
   } else if (is_object(input)) {
-    options->encoding = get_property(input, ascii("encoding"));
-    if (options->encoding == TSV_EXCEPTION)
+    *encoding = get_property(input, ascii("encoding"));
+    if (*encoding == TSV_EXCEPTION)
       return false;
   } else {
     node_invalid_type(
         "The \"options\" argument must be one of type string or object", input);
     return false;
   }
-  if (truthy(options->encoding) &&
-      !codec_matches(options->encoding, "buffer") &&
-      !node_buffer_encoding(options->encoding)) {
-    node_fs_invalid_value("encoding", "is invalid encoding", options->encoding);
+  if (truthy(*encoding) && !codec_matches(*encoding, "buffer") &&
+      !node_buffer_encoding(*encoding)) {
+    node_fs_invalid_value("encoding", "is invalid encoding", *encoding);
     return false;
   }
   if (is_object(input)) {
@@ -49,23 +42,35 @@ static bool node_fs_file_options(tsv input, tsnode_file_options *options,
         return false;
       }
     }
-    options->flag = get_property(input, ascii("flag"));
-    if (options->flag == TSV_EXCEPTION)
-      return false;
-    if (default_encoding) {
-      options->mode = get_property(input, ascii("mode"));
-      if (options->mode == TSV_EXCEPTION)
-        return false;
-      options->flush = get_property(input, ascii("flush"));
-      if (options->flush == TSV_EXCEPTION)
-        return false;
-    } else {
-      options->buffer = get_property(input, ascii("buffer"));
-      if (options->buffer == TSV_EXCEPTION)
-        return false;
-    }
   }
   return true;
+}
+
+static bool node_fs_file_options(tsv input, tsnode_file_options *options,
+                                 const char *default_encoding,
+                                 const char *default_flag) {
+  *options = (tsnode_file_options){
+      .flag = from_str(ascii(default_flag)),
+      .mode = TSV_UNDEFINED,
+      .flush = TSV_UNDEFINED,
+      .buffer = TSV_UNDEFINED,
+  };
+  if (!node_fs_encoding_option(input, default_encoding, &options->encoding))
+    return false;
+  if (!is_object(input) || is_function(input))
+    return true;
+  options->flag = get_property(input, ascii("flag"));
+  if (options->flag == TSV_EXCEPTION)
+    return false;
+  if (!default_encoding) {
+    options->buffer = get_property(input, ascii("buffer"));
+    return options->buffer != TSV_EXCEPTION;
+  }
+  options->flush = get_property(input, ascii("flush"));
+  if (options->flush == TSV_EXCEPTION)
+    return false;
+  options->mode = get_property(input, ascii("mode"));
+  return options->mode != TSV_EXCEPTION;
 }
 
 static bool node_fs_user_fd(tsv value, bool fast) {
@@ -284,7 +289,7 @@ static tsv node_fs_write_file(const tsv *args, uint64_t count, bool append) {
         "The \"options.flush\" property must be of type boolean",
         options.flush);
   mode_t mode;
-  if (!node_fs_mode(options.mode, 0666, &mode))
+  if (!node_fs_mode(options.mode, "mode", 0666, &mode))
     return TSV_EXCEPTION;
   if (!truthy(options.flag) || (append && node_fs_user_fd(path, false)))
     options.flag = from_str(ascii(append ? "a" : "w"));
