@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
@@ -38,6 +39,7 @@ jobs:
       reason: ${{ steps.plan.outputs.reason }}
       base: ${{ steps.plan.outputs.base }}
       weak-collections: ${{ steps.plan.outputs.weak-collections }}
+      main-red: ${{ steps.plan.outputs.main-red }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -394,7 +396,9 @@ jobs:
           set -euo pipefail
           jq -er '
             . as $needs |
-            (if .plan.result == "success" then
+            (if (.plan.outputs["main-red"] // "") != "" then
+              error("main is red at " + .plan.outputs["main-red"] + "; rerun after main is green, or add the main-fix label")
+            elif .plan.result == "success" then
               {reason: .plan.outputs.reason, jobs: (.plan.outputs.jobs | fromjson)}
             else
               error("plan ended with " + .plan.result)
