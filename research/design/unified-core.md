@@ -14,6 +14,25 @@ Give the three tracks a common storage contract, layout descriptors, guarded dep
 | Modules and reachability | Import aliases read the resolved exporter slot. An escaping namespace uses native readers for live exports while preserving its exotic descriptors. Built-in named cells synchronize through Node's explicit API. The backend scans program roots before runtime linking to trim intrinsic entries, realm bindings and prototype families. Package-level summaries and the semantic link cache below remain planned. [ProgramReachability.inc](../../crates/tsllvm-backend/cpp/ProgramReachability.inc), [#67](https://github.com/Rajaniraiyn/tsllvm/pull/67), [#88](https://github.com/Rajaniraiyn/tsllvm/pull/88), [#90](https://github.com/Rajaniraiyn/tsllvm/pull/90), [#95](https://github.com/Rajaniraiyn/tsllvm/pull/95) |
 | Execution | CFG completions and the sentinel/TLS synchronous ABI coexist with typed suspension and generated native resume entries. The adapter is selected during lowering. [Execution substrate](execution-substrate.md#implementation-on-main), [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108) |
 
+The non-moving heap now traces objects, cells, module storage and
+suspended frames through the storage and edge descriptions above.
+Sweeping runs at supported Linux host boundaries and eligible entry
+loops. Native module and CommonJS cache roots participate in the same
+walk. LLVM uses private slot alias metadata only where escape analysis
+proves that the access cannot alias exposed storage.
+[Native heap](../../docs/gc.md),
+[#203](https://github.com/Rajaniraiyn/tsllvm/pull/203),
+[#307](https://github.com/Rajaniraiyn/tsllvm/pull/307),
+[#382](https://github.com/Rajaniraiyn/tsllvm/pull/382)
+
+The compiled graph resolves finite CommonJS requests and publishes their
+observable cache records at native loader boundaries. CommonJS namespace
+named exports are snapshots, while ESM aliases keep live reads. Both
+use the graph's resolved module identity.
+[#267](https://github.com/Rajaniraiyn/tsllvm/pull/267),
+[#313](https://github.com/Rajaniraiyn/tsllvm/pull/313),
+[#344](https://github.com/Rajaniraiyn/tsllvm/pull/344)
+
 ## 1. Slots describe storage and aliasing
 
 A slot is a logical location with an owner, representation, and initialization contract. Its representation can be boxed, a scalar such as i32 or f64, or a managed reference with a known layout. Initialization is independent of write policy. Lexical bindings transition from uninitialized to initialized. A `const` has one initialization and subsequent assignment throws. An import is a read-only *alias* of its exporter's location, which can remain mutable. Preserve the source binding name for TDZ diagnostics even when multiple bindings refer to one location. Use a boxed hole or descriptor-managed initialization bits for slots that need them. Use SSA proof to remove those checks and bits when possible.

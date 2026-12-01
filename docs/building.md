@@ -456,8 +456,9 @@ Dynamic `import()` resolves literal specifiers, finite string alternatives, and
 relative template or concatenation patterns bounded to files in the package
 (D11). A missing statically selected dependency or an unbounded specifier is a
 build error. A resolved import evaluates through the native module cache and
-returns a Promise for the module namespace. Dynamic import attributes and
-top-level await require further module support.
+returns a Promise for the module namespace. In a graph with top-level
+await, the Promise waits for the target cycle root to finish evaluation.
+Dynamic import attributes require further module support.
 
 Group standalone fixtures and fixture packages by feature under `tests/e2e`.
 A directory with one `main.js`, `main.mjs`, `main.cjs`, `main.ts`, `main.mts`,
