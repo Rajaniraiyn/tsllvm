@@ -122,7 +122,7 @@ impl Module<'_, '_> {
         self.emit_commonjs_record(out, flow);
 
         let mut loader = String::new();
-        let preserve_exports = linked.graph.commonjs_has_esm_importer(id);
+        let preserve_exports = linked.graph.commonjs_needs_export_snapshot(id);
         commonjs_cache::emit_load(&mut loader, linked, preserve_exports);
         if linked.graph.commonjs_loader_observable() {
             flow.seed(Flow::ModuleException(id), Fact::Error);
