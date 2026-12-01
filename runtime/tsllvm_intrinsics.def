@@ -81,7 +81,7 @@ BUILTIN_MODULE_PATH(path_win32, load_node_path_win32, Default, "path/win32")
 #ifdef BUILTIN_EXPORTS
 BUILTIN_EXPORTS(console, "log", "info", "debug", "warn", "error", "assert", "count", "countReset", "group", "groupEnd", "groupCollapsed")
 BUILTIN_EXPORTS(module, "syncBuiltinESMExports")
-BUILTIN_EXPORTS(process, "exitCode", "exit", "nextTick")
+BUILTIN_EXPORTS(process, "exitCode", "exit", "nextTick", "argv", "argv0", "execPath", "env", "pid", "arch", "platform", "cwd", "hrtime", "stdout", "stderr")
 BUILTIN_EXPORTS(timers, "setTimeout", "clearTimeout", "setImmediate", "clearImmediate", "setInterval", "clearInterval")
 BUILTIN_EXPORTS(buffer, "Buffer")
 BUILTIN_EXPORTS(events, "getEventListeners", "listenerCount", "EventEmitter", "usingDomains", "captureRejectionSymbol", "captureRejections", "errorMonitor", "defaultMaxListeners")

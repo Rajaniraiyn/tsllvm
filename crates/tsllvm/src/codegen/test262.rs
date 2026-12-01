@@ -176,6 +176,7 @@ mod tests {
             std::path::Path::new("<input>"),
             true,
             None,
+            None,
         )
         .expect("compile the Test262 host fixture");
         assert!(mlir.contains("dyn.test262.script \"count\", @tsjs_test262_script."));

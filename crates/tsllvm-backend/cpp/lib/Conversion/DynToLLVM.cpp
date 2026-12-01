@@ -495,6 +495,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "HeapSafepoints.inc"
 #include "IteratorLowering.inc"
 #include "ModuleEvaluationLowering.inc"
+#include "ProcessLowering.inc"
 #include "SplitSuspensions.inc"
 #include "SuspensionLowering.inc"
 #include "Test262Lowering.inc"
@@ -634,6 +635,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     addSuspensionLowering(patterns, converter, ctx, rt);
     patterns.add<HeapPollLowering>(converter, ctx, rt);
     addAsyncLowering(patterns, converter, ctx, rt);
+    patterns.add<ProcessEntryLowering>(converter, ctx, rt);
     addModuleEvaluationLowering(patterns, converter, ctx, rt);
     patterns.add<Test262InstallLowering, Test262ScriptLowering,
                  Test262LexicalRefLowering>(converter, ctx, rt);

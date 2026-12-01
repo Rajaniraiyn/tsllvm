@@ -178,6 +178,14 @@ alive through the host checkpoint. The existing dispatcher admits registry
 cleanup after collection. Explicit unregister removes every registration for
 the matching token. [Native heap design](gc.md)
 
+## Process entry metadata
+
+The native executable supplies the original operating system arguments.
+`process.argv[0]` and `process.execPath` identify the native executable,
+`process.argv[1]` identifies the absolute source entry selected at build time,
+and the remaining entries carry the caller's arguments. `process.argv0`
+preserves the original executable argument supplied by the caller.
+
 ## C ABI interop through `node:ffi`
 
 Named imports of `getRawPointer`, the numeric `get*` and `set*` helpers, and

@@ -59,13 +59,26 @@ static bool set_exit_code(tsv value) {
     host_exit_code_set = false;
     return true;
   }
-  if ((!is_num(value) && (!is_str(value) || !as_str(value)->len)) ||
-      !isfinite(to_number(value)) ||
-      trunc(to_number(value)) != to_number(value)) {
-    type_error("The \"code\" argument must be of type number");
+  if (is_str(value) && as_str(value)->len) {
+    double converted = to_number(value);
+    if (!isnan(converted))
+      value = from_d(converted);
+  }
+  if (!is_num(value)) {
+    node_invalid_type("The \"code\" argument must be of type number", value);
     return false;
   }
-  host_exit_code = to_int32(to_number(value));
+  double number = to_d(value);
+  if (!isfinite(number) || trunc(number) != number) {
+    node_out_of_range("code", "an integer", value);
+    return false;
+  }
+  if (fabs(number) > MAX_SAFE_LENGTH) {
+    node_out_of_range("code", ">= -9007199254740991 && <= 9007199254740991",
+                      value);
+    return false;
+  }
+  host_exit_code = to_int32(number);
   host_exit_code_set = true;
   return true;
 }

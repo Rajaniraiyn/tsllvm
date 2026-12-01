@@ -167,7 +167,7 @@ impl FnGen<'_, '_, '_> {
                 ("console", _) if console_method(name).is_none() => {
                     return unsupported(member.span, &format!("console.{name}"));
                 }
-                ("process", "argv" | "argv0" | "env" | "stdin" | "stdout" | "stderr") => {
+                ("process", "stdin") => {
                     return unsupported(member.span, &format!("process.{name}"));
                 }
                 _ => {}

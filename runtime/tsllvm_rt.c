@@ -1399,6 +1399,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "tsllvm_node_fs_promises.c"
 #include "tsllvm_node_path.c"
 #include "tsllvm_node_os.c"
+#include "tsllvm_node_process.c"
 #include "tsllvm_node_util.c"
 #include "tsllvm_builtin_modules.c"
 #include "tsllvm_heap_trace.c"
@@ -1423,7 +1424,9 @@ extern void tsjs_main(void);
 
 #include "tsllvm_library.c"
 
-int main(void) {
+int main(int argc, char **argv) {
+  native_argc = argc;
+  native_argv = argv;
   tsjs_main();
   if (RT_LINKED(TSLLVM_LINK_NATIVE_DISPATCH) && dynamic_dispatcher)
     dynamic_dispatcher(0);

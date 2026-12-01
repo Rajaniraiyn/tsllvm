@@ -143,7 +143,7 @@ pub fn line_col(source: &str, offset: u32) -> (usize, usize) {
 /// Compile a source file to `dyn` dialect MLIR text. Errors are rendered as
 /// `path:line:col: error[CODE]: message` followed by a source excerpt.
 pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
-    compile_to_mlir_impl(path, source, source_type(path, false), false)
+    compile_to_mlir_impl(path, source, source_type(path, false), false, None)
 }
 
 /// Compile a disk-backed input, using the optional checker requested by TSLLVM_HINTS.
@@ -157,11 +157,16 @@ pub(crate) fn compile_script_to_mlir(
     source: &str,
     test262_host: bool,
 ) -> Result<String, Vec<String>> {
+    let entry = path
+        .canonicalize()
+        .or_else(|_| std::path::absolute(path))
+        .unwrap_or_else(|_| path.to_owned());
     compile_to_mlir_impl(
         path,
         source,
         source_type(path, false).with_script(true),
         test262_host,
+        Some(&entry),
     )
 }
 
@@ -170,6 +175,7 @@ fn compile_to_mlir_impl(
     source: &str,
     goal: SourceType,
     test262_host: bool,
+    entry_path: Option<&Path>,
 ) -> Result<String, Vec<String>> {
     let allocator = Allocator::default();
     let parsed = parse_as(&allocator, source, goal);
@@ -181,6 +187,7 @@ fn compile_to_mlir_impl(
         path,
         test262_host,
         None,
+        entry_path,
     )
     .map_err(|e| {
         vec![LineIndex::new(source).render(

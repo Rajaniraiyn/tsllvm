@@ -226,6 +226,10 @@ impl Graph {
         source
     }
 
+    pub(crate) fn entry_path(&self) -> &Path {
+        &self.source(0).file.path
+    }
+
     fn location(&self, id: ModuleId, span: Span) -> String {
         let source = self.source(id);
         source
@@ -1104,6 +1108,7 @@ impl Graph {
                 hints,
                 &entry.file.path,
                 test262_host,
+                Some(&entry.file.path),
                 Some(&entry.file.path),
             )
             .map_err(|e| self.error(0, e.span, &e.message));

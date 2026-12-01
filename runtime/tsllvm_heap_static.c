@@ -77,6 +77,10 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
   heap_mark_boxed(marker, node_dirent_proto);
   heap_mark_boxed(marker, node_dirent_ctor);
   heap_mark_raw(marker, node_dirent_type);
+  heap_mark_boxed(marker, process_exec_path);
+  for (size_t i = 0; i < sizeof process_output / sizeof *process_output; ++i)
+    heap_mark_boxed(marker, process_output[i]);
+  heap_mark_raw(marker, process_emit_cell.key);
   heap_mark_boxed(marker, event_emitter_constructor);
   heap_mark_boxed(marker, event_emitter_proto);
   heap_mark_raw(marker, event_error_monitor);

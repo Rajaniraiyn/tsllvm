@@ -250,6 +250,7 @@ pub(super) fn analyze_program<'a, 's>(
             && intl_prototypes::observes_intl_global(program, scoping),
         private_number_formatters: intl_private::collect(program, scoping),
         eval_entry: None,
+        entry_path: None,
         direct_eval_sites: c.direct_eval_sites,
         eval_variables: Default::default(),
     };
