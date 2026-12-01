@@ -116,6 +116,12 @@ validates those facts without rereading the shape table. Read the receiver's
 current slots after the check. A write still requires an ordinary writable
 field, representation compatibility and no watchpoints on the receiver.
 
+An ordinary literal with one statically named own data definition can be
+represented by a promoted slot when every use of the allocation is a load or
+store of that same field. Preserve the initializer's position and repeat it
+on each execution. Unknown keys, descriptor changes, calls receiving the
+record and other observable uses retain the ordinary allocation and lookup.
+
 A private direct-call formal borrows a cell when its transitive uses are
 loads, stores or forwarding to another proved private formal. Export that
 proof as LLVM `captures(none)` and include parameter `readonly` when no

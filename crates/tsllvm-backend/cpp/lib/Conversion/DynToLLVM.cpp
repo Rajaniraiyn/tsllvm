@@ -11,6 +11,7 @@
 
 #include "mlir/Analysis/DataFlow/ConstantPropagationAnalysis.h"
 #include "mlir/Analysis/DataFlow/DeadCodeAnalysis.h"
+#include "mlir/Analysis/DataLayoutAnalysis.h"
 #include "mlir/Analysis/Liveness.h"
 #include "mlir/Conversion/ArithToLLVM/ArithToLLVM.h"
 #include "mlir/Conversion/ControlFlowToLLVM/ControlFlowToLLVM.h"
@@ -37,6 +38,7 @@
 #include "llvm/TargetParser/Triple.h"
 
 #include "mlir/Transforms/DialectConversion.h"
+#include "mlir/Transforms/Mem2Reg.h"
 #include "llvm/ADT/StringMap.h"
 #include <climits>
 #include <cmath>
@@ -72,6 +74,7 @@ std::string globalSlotName(StringRef name) {
 #include "Int32Loops.inc"
 #include "NativeCallSignatures.inc"
 #include "NativeStorage.inc"
+#include "PrivateObjectFields.inc"
 
 #include "ScalarBindings.inc"
 
@@ -563,6 +566,9 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.literalPropertyCache = literalPropertyCache.getValue();
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
+      if (privateObjectFields.getValue())
+        scalarizePrivateObjectFields(
+            module, getAnalysis<DataLayoutAnalysis>().getAtOrAbove(module));
       fuseCellInitialization(module);
       applyCellEscapeFacts(module, rt.privateSlots);
       std::optional<BindingSlots> slots(std::in_place, module);
