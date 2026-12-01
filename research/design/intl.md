@@ -513,6 +513,11 @@ canonicalizes the list and reads localeMatcher before resolving the
 locale. It then reads granularity before evaluating the segment input.
 The full data profile uses 4,259,072 bytes of ICU data and a 5,710-byte
 locale table. The en-US profile's locale table is eight bytes.
+Observed Segmenter instances and Segments use private slots. Each
+Segment Iterator owns an independent ICU cursor and traces the original
+UTF-16 string it borrows. It closes the cursor at exhaustion. The
+collector closes an abandoned cursor before sweeping that string.
+Iterator results use the ordinary iterator protocol and prototype.
 [Node Segmenter](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-segmenter.cc)
 
 Immediate en-US ListFormat reuses the ordinary synchronous iterator

@@ -34,6 +34,7 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         if self.intl_global_observable()
+            || self.intl_prototype_observable()
             || call.optional
             || containing.optional
             || segment_call.optional
@@ -42,7 +43,7 @@ impl FnGen<'_, '_, '_> {
             || iterators::has_spread(&segment_call.arguments)
             || iterators::has_spread(&call.arguments)
         {
-            return unsupported(call.span, "Intl.Segmenter with an observable Intl lookup");
+            return Ok(None);
         }
         if iterators::has_spread(&fresh.arguments) {
             return unsupported(factory.span, "Intl.Segmenter constructor spread");

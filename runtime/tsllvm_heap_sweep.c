@@ -54,6 +54,10 @@ static void heap_detach_dead_iterators(void) {
       case HEAP_ASYNC_ITERATOR:
         heap_detach_record(&((tsasync_iterator *)base)->iterator);
         break;
+      case HEAP_INTL_SEGMENT_ITERATOR:
+        // ICU borrows the input buffer. Close before dead strings are swept.
+        segment_iterator_close(base);
+        break;
       }
     }
 }

@@ -41,6 +41,7 @@ impl FnGen<'_, '_, '_> {
                 | "NumberFormat"
                 | "PluralRules"
                 | "RelativeTimeFormat"
+                | "Segmenter"
         ) {
             if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
                 return unsupported(
@@ -107,6 +108,7 @@ impl FnGen<'_, '_, '_> {
             "DateTimeFormat" => "date",
             "PluralRules" if self.intl_lookup_observable() => return Ok(None),
             "PluralRules" => "plural",
+            "Segmenter" if self.intl_prototype_observable() => return Ok(None),
             "Segmenter" => "segmenter",
             _ => return unsupported(method.span(), &format!("Intl.{service}.supportedLocalesOf")),
         };
@@ -177,6 +179,7 @@ impl FnGen<'_, '_, '_> {
                 | "NumberFormat"
                 | "PluralRules"
                 | "RelativeTimeFormat"
+                | "Segmenter"
         ) {
             if optional || self.intl_global_observable() {
                 return unsupported(
@@ -206,6 +209,7 @@ impl FnGen<'_, '_, '_> {
             "NumberFormat" => "dyn.intl.number_value",
             "PluralRules" => "dyn.intl.plural_value",
             "RelativeTimeFormat" => "dyn.intl.relative_value",
+            "Segmenter" => "dyn.intl.segmenter_value",
             _ => unreachable!("only materializable Intl formatters are recognized"),
         };
         self.op(operation.to_owned())

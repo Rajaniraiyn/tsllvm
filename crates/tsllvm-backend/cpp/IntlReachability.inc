@@ -112,6 +112,9 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_resolve_segmenter_locale", 131072},
       {"tsllvm_icu_segment_containing", 131072},
       {"tsllvm_icu_segmenter_supports_locale", 131072},
+      {"tsllvm_icu_segment_iterator_open", 131072},
+      {"tsllvm_icu_segment_iterator_next", 131072},
+      {"tsllvm_icu_segment_iterator_close", 131072},
   };
   unsigned requirements = 0;
   for (const auto &provider : providers)
