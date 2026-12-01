@@ -6,9 +6,10 @@
 
 static tsv node_buffer_ctor, node_buffer_proto, node_fast_buffer;
 static tsv node_buffer_global, node_buffer_pool;
-static uint64_t node_pool_offset, node_pool_end;
+static uint64_t node_pool_base, node_pool_size;
+static double node_pool_offset;
 static bool node_buffer_global_set;
-static const uint64_t node_pool_alignment = 64;
+enum { NODE_POOL_ALIGNMENT = 64, NODE_DEFAULT_POOL_SIZE = 65536 };
 
 #define NODE_BUFFER_NATIVE(name)                                               \
   static tsv name(tsv self __attribute__((unused)),                            \
@@ -31,38 +32,77 @@ static tsv node_buffer_view(tsv buffer, uint64_t offset, uint64_t length) {
                          offset, length, BIN_UINT8);
 }
 
-static tsv node_buffer_allocated(uint64_t size, bool pooled) {
+static uint64_t node_buffer_aligned_offset(tsv buffer, uint64_t alignment) {
+  tsbuffer *store = (tsbuffer *)as_object(buffer);
+  return (-(uintptr_t)store->bytes) & (alignment - 1);
+}
+
+static bool node_buffer_new_pool(uint64_t size) {
+  uint64_t capacity = size + NODE_POOL_ALIGNMENT;
+  tsv buffer =
+      binary_new_buffer(array_buffer_proto, capacity, capacity, false, false);
+  if (buffer == TSV_EXCEPTION)
+    return false;
+  ((tsbuffer *)as_object(buffer))->non_detachable = true;
+  node_buffer_pool = buffer;
+  node_pool_base = node_buffer_aligned_offset(buffer, NODE_POOL_ALIGNMENT);
+  node_pool_size = size;
+  node_pool_offset = 0;
+  return true;
+}
+
+static tsv node_buffer_allocate(double requested, bool pooled,
+                                uint64_t alignment) {
   node_buffer_constructor();
-  if (size && pooled) {
+  uint64_t size = (uint64_t)requested;
+  if (requested > 0 && pooled && alignment <= NODE_POOL_ALIGNMENT) {
     tsv configured = get_property(node_buffer_ctor, ascii("poolSize"));
     double number;
     if (!numeric_value(configured, &number))
       return TSV_EXCEPTION;
     uint32_t pool_size = (uint32_t)to_int32(number);
-    if (size < (pool_size >> 1)) {
-      if (!node_buffer_pool || node_pool_offset > node_pool_end ||
-          size > node_pool_end - node_pool_offset) {
-        uint64_t capacity = (uint64_t)pool_size + node_pool_alignment;
-        tsv fresh = binary_new_buffer(array_buffer_proto, capacity, capacity,
-                                      false, false);
-        if (fresh == TSV_EXCEPTION)
-          return fresh;
-        tsbuffer *store = (tsbuffer *)as_object(fresh);
-        store->non_detachable = true;
-        node_buffer_pool = fresh;
+    if (requested < (pool_size >> 1)) {
+      if (!node_buffer_pool && !node_buffer_new_pool(NODE_DEFAULT_POOL_SIZE))
+        return TSV_EXCEPTION;
+      if (alignment)
         node_pool_offset =
-            (-(uintptr_t)store->bytes) & (node_pool_alignment - 1);
-        node_pool_end = node_pool_offset + pool_size;
+            ((uint64_t)node_pool_offset + alignment - 1) & ~(alignment - 1);
+      if (requested > node_pool_size - node_pool_offset) {
+        configured = get_property(node_buffer_ctor, ascii("poolSize"));
+        if (!numeric_value(configured, &number))
+          return TSV_EXCEPTION;
+        if (!node_buffer_new_pool((uint32_t)to_int32(number)))
+          return TSV_EXCEPTION;
       }
-      uint64_t offset = node_pool_offset;
-      node_pool_offset = (offset + size + 7) & ~UINT64_C(7);
+      uint64_t offset = node_pool_base + (uint64_t)node_pool_offset;
+      tsbuffer *store = (tsbuffer *)as_object(node_buffer_pool);
+      if (offset > store->length || size > store->length - offset)
+        return binary_range_value(
+            "Invalid typed array length: ", from_d(requested), NULL);
+      node_pool_offset += requested;
+      uint64_t end = (uint64_t)node_pool_offset;
+      if (end & 7)
+        node_pool_offset = (end + 7) & ~UINT64_C(7);
       return node_buffer_view(node_buffer_pool, offset, size);
     }
+  }
+  if (requested > 0 && alignment) {
+    uint64_t capacity = size + (alignment < 8 ? 8 : alignment);
+    tsv buffer =
+        binary_new_buffer(array_buffer_proto, capacity, capacity, false, false);
+    if (buffer == TSV_EXCEPTION)
+      return buffer;
+    return node_buffer_view(
+        buffer, node_buffer_aligned_offset(buffer, alignment), size);
   }
   return typed_array_allocate(node_buffer_proto, BIN_UINT8, size);
 }
 
-static bool node_buffer_size(tsv arg, uint64_t *size) {
+static tsv node_buffer_allocated(uint64_t size, bool pooled) {
+  return node_buffer_allocate(size, pooled, 0);
+}
+
+static bool node_buffer_size(tsv arg, double *size) {
   if (!is_num(arg)) {
     node_invalid_type("The \"size\" argument must be of type number", arg);
     return false;
@@ -72,7 +112,7 @@ static bool node_buffer_size(tsv arg, uint64_t *size) {
     node_out_of_range("size", ">= 0 && <= 9007199254740991", arg);
     return false;
   }
-  *size = (uint64_t)number;
+  *size = number;
   return true;
 }
 
@@ -294,9 +334,10 @@ static tsv node_buffer_fill_bytes(tsv receiver, tsv fill, tsv encoding,
 }
 
 NODE_BUFFER_NATIVE(node_buffer_alloc) {
-  uint64_t size;
-  if (!node_buffer_size(array_argument(args, n, 0), &size))
+  double requested;
+  if (!node_buffer_size(array_argument(args, n, 0), &requested))
     return TSV_EXCEPTION;
+  uint64_t size = (uint64_t)requested;
   tsv result = node_buffer_allocated(size, false);
   tsv fill = array_argument(args, n, 1);
   if (result == TSV_EXCEPTION || !size || fill == TSV_UNDEFINED)
@@ -304,6 +345,8 @@ NODE_BUFFER_NATIVE(node_buffer_alloc) {
   return node_buffer_fill_bytes(result, fill, array_argument(args, n, 2), 0,
                                 size);
 }
+
+#include "tsllvm_node_buffer_unsafe.c"
 
 NODE_BUFFER_NATIVE(node_buffer_call) {
   tsv arg = array_argument(args, n, 0);
@@ -586,8 +629,8 @@ static tsv node_buffer_constructor(void) {
   define(as_object(node_fast_buffer), key_prototype(), node_buffer_proto, 0);
   builtin_getter(node_buffer_ctor, well_known_species(), node_buffer_species,
                  "get");
-  define(as_object(node_buffer_ctor), ascii("poolSize"), from_d(65536),
-         DATA_PROPERTY);
+  define(as_object(node_buffer_ctor), ascii("poolSize"),
+         from_d(NODE_DEFAULT_POOL_SIZE), DATA_PROPERTY);
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
 #define METHOD(owner, name, arity, handler, effects)
@@ -596,6 +639,13 @@ static tsv node_buffer_constructor(void) {
 #define NODE_BUFFER_METHOD(owner, name, arity, call)                           \
   define(as_object(node_buffer_##owner), ascii(#name),                         \
          native(call, #name, arity), DATA_PROPERTY);
+#define NODE_BUFFER_FACTORY(name, arity, call)                                 \
+  {                                                                            \
+    tsv function = native(call, #name, arity);                                 \
+    as_function(function)->ordinary = true;                                    \
+    define(as_object(node_buffer_ctor), ascii(#name), function,                \
+           DATA_PROPERTY);                                                     \
+  }
 #define NODE_BUFFER_NUMBER(name, arity, label, kind, width, little, write)     \
   define(as_object(node_buffer_proto), ascii(#name),                           \
          native(node_buf_##name, label, arity), DATA_PROPERTY);
@@ -605,6 +655,7 @@ static tsv node_buffer_constructor(void) {
 #include "tsllvm_intrinsics.def"
 #undef NODE_BUFFER_ALIAS
 #undef NODE_BUFFER_METHOD
+#undef NODE_BUFFER_FACTORY
 #undef NODE_BUFFER_NUMBER
 #undef WELL_KNOWN
 #undef ALIAS
