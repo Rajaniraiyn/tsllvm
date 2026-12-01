@@ -109,6 +109,7 @@ pub struct CompileOptions {
     pub sections: bool,
     pub keep_builtins: bool,
     pub disable_stable_own_data: bool,
+    pub hot_cold_splitting: bool,
     /// Native link inputs may write to C stdio in their constructors.
     pub flush_native_stdio: bool,
     /// Emit an object to be linked against a matching precompiled runtime.
@@ -291,6 +292,7 @@ pub fn compile_timed(
             | (u32::from(opts.separate_runtime) << 7)
             | (u32::from(opts.disable_stable_own_data) << 8)
             | (u32::from(opts.library) << 9)
+            | (u32::from(opts.hot_cold_splitting) << 12)
             | match opts.debug_info {
                 DebugInfo::None => 0,
                 DebugInfo::LineTables => 1 << 10,

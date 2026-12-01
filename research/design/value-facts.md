@@ -162,17 +162,21 @@ proof, `nonnull` for decoded String pointers, and the half-open LLVM range
 for exact int32 values. A boxed value keeps its ordinary JS ABI. Exception
 sentinel branches carry cold-edge weights independently of these facts.
 
-Intrinsic watchpoint branches favor the pristine edge, and entry heap polls
-favor resuming without collection. These 2000-to-1 weights express expected
-frequency. Both successors remain available, and an existing branch weight
-takes precedence. The `cold-path-weights=false` lowering option disables
-these two hints.
+Intrinsic watchpoint and Number-pair guard branches favor the success edge.
+Entry heap polls favor resuming without collection. These 2000-to-1 weights
+express expected frequency. Both successors remain available, and an
+existing branch weight takes precedence. The `cold-path-weights=false`
+lowering option disables these hints.
 
 Literal property caches favor a matching read or write access plan. Miss
 thunks call the ordinary property helpers and retain the full lookup and
 mutation semantics. The C definitions select the cold calling convention.
 Before LLVM linking, the backend matches generated heap-poll calls to the
 convention on the runtime definition.
+
+The per-compilation `hot-cold-splitting` setting lets LLVM outline cold
+regions after optimization and inlining. It is opt-in while measuring the
+effect of outlining on throughput and executable size.
 
 The table uses LLVM 23 at `f4215f9f611b`, the release-branch snapshot in [verified report 11](../verified/11-llvm-mlir.md). Read the contract in the LangRef and check the LLVM dialect exporter as well as the op definition. Lower to ordinary native loads and calls first. Add a contract only when the proof covers the exact instruction, pointer, call boundary and lifetime.
 

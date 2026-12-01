@@ -223,6 +223,13 @@ fn codegen_option(opts: &mut BuildOptions, option: &str) -> Result<(), String> {
                 _ => return Err("-C stable-own-data expects on or off".into()),
             };
         }
+        Codegen::HotColdSplitting => {
+            codegen.hot_cold_splitting = match value {
+                "on" => true,
+                "off" => false,
+                _ => return Err("-C hot-cold-splitting expects on or off".into()),
+            };
+        }
         Codegen::KeepBuiltins => {
             codegen.keep_builtins = match value {
                 "all" => true,

@@ -447,6 +447,9 @@ NaN space. Both variants are defined in `runtime/tsllvm_value.h`.
 
 `mise run bench -- --runs 21` sets the number of fresh-process samples per mode.
 The report includes startup, compile wall time, executable size and checksums.
+Use `-C hot-cold-splitting=on` to compare LLVM's cold-region outlining with
+the default pipeline. The pass runs after the main optimizer at `-O1` and
+higher, including `-Os` and `-Oz`.
 Benchmarks with a same-name `.c` file also report a C reference built at
 `-O2` using `--cc`, `CC`, or `cc` in that order. Its output must match Node
 byte for byte. The C references use native storage and arithmetic specific

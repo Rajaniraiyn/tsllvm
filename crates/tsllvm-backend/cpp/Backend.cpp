@@ -70,6 +70,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/IPO/GlobalDCE.h"
+#include "llvm/Transforms/IPO/HotColdSplitting.h"
 #include "llvm/Transforms/IPO/Internalize.h"
 #include "llvm/Transforms/Scalar/InstSimplifyPass.h"
 #include "llvm/Transforms/Scalar/SCCP.h"
@@ -342,6 +343,12 @@ void optimize(llvm::Module &mod, llvm::TargetMachine &tm,
   tuning.LoopInterleaving = optimizeForSpeedOrSize && loopInterleave;
   tuning.MergeFunctions |= opts.optLevel == 5 && mergeFunctions;
   llvm::PassBuilder pb(&tm, tuning, std::nullopt, &pic);
+  if (opts.optLevel != 0 && (opts.flags & TsllvmHotColdSplitting))
+    pb.registerOptimizerLastEPCallback([](llvm::ModulePassManager &mpm,
+                                          llvm::OptimizationLevel,
+                                          llvm::ThinOrFullLTOPhase) {
+      mpm.addPass(llvm::HotColdSplittingPass());
+    });
   instruments.registerCallbacks(pic, &mam);
   pb.registerModuleAnalyses(mam);
   pb.registerCGSCCAnalyses(cgam);
