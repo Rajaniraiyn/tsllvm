@@ -7,6 +7,20 @@ struct InitialLinkDemand {
   bool webText = true;
 };
 
+static bool intrinsicNeedsNativeDispatch(uint64_t id) {
+  switch (id) {
+#define REALM_BINDING(name)
+#define REALM_NATIVE_DISPATCH(name, entry)                                     \
+  case INTR_##name##_##entry:                                                  \
+    return true;
+#include "tsllvm_realm_bindings.def"
+#undef REALM_NATIVE_DISPATCH
+#undef REALM_BINDING
+  default:
+    return false;
+  }
+}
+
 static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
                                                   bool pruneRuntime,
                                                   bool pruneFeatures,
@@ -23,7 +37,7 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   // it can omit the text provider when the global cannot be observed.
   bool gatherBindings = pruneRuntime || scanNormalization;
   bool createsRealms = false;
-  bool dispatchModule = false;
+  bool nativeDispatch = false;
   bool asyncDrain = false;
   unsigned families = 0;
   DateLocaleDemand date;
@@ -38,15 +52,17 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
       if (pruneRuntime) {
         if (demand.features != TSLLVM_LINK_ALL)
           demand.features |= observeLinkFeatures(op);
-        if (auto call = dyn_cast<IntrinsicCallOp>(op))
+        if (auto call = dyn_cast<IntrinsicCallOp>(op)) {
           families |= realmFamily(realmBindingForIntrinsic(call.getId()));
+          nativeDispatch |= intrinsicNeedsNativeDispatch(call.getId());
+        }
         if (isa<CommonJSPartialExportsOp>(op))
           families |= TSLLVM_LINK_PROXY;
         createsRealms |= isa<Test262InstallOp>(op);
         if (auto get = dyn_cast<BuiltinGetOp>(op))
-          dispatchModule |= builtinNeedsNativeDispatch(get.getModuleId());
+          nativeDispatch |= builtinNeedsNativeDispatch(get.getModuleId());
         else if (auto link = dyn_cast<BuiltinLinkOp>(op))
-          dispatchModule |= builtinNeedsNativeDispatch(link.getModuleId());
+          nativeDispatch |= builtinNeedsNativeDispatch(link.getModuleId());
         asyncDrain |= isa<AsyncDrainOp>(op);
       }
       if (!demand.normalization)
@@ -60,8 +76,8 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   if (pruneRuntime) {
     demand.bindings = bindings;
 #define REALM_BINDING(name)
-#define REALM_NATIVE_DISPATCH(name)                                            \
-  dispatchModule |= demand.bindings[TSLLVM_REALM_##name] != 0;
+#define REALM_NATIVE_DISPATCH(name, entry)                                     \
+  nativeDispatch |= demand.bindings[TSLLVM_REALM_##name] != 0;
 #include "tsllvm_realm_bindings.def"
 #undef REALM_NATIVE_DISPATCH
 #undef REALM_BINDING
@@ -72,7 +88,7 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
         (demand.features & ~TSLLVM_LINK_REALM_FAMILIES) | families;
     if (!createsRealms)
       demand.features &= ~TSLLVM_LINK_REALMS;
-    if (!dispatchModule || asyncDrain)
+    if (!nativeDispatch || asyncDrain)
       demand.features &= ~TSLLVM_LINK_NATIVE_DISPATCH;
   }
   demand.dateLocale =
