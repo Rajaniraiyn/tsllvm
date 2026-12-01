@@ -335,6 +335,14 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         parent: Option<&str>,
     ) -> Result<String> {
         let linked = self.m.linked.expect("linked require");
+        if linked.graph.builtin(target) {
+            let builtin = linked.graph.builtin_descriptor(target);
+            if builtin.property_alias {
+                let value = self.op(builtin.require_property_alias());
+                self.check_builtin_exception(&value);
+                return Ok(value);
+            }
+        }
         let loaded = self.load_required_module(target, parent);
         if !need_value {
             return Ok(self.undefined());

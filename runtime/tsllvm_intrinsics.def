@@ -68,15 +68,15 @@ BUILTIN_MODULE(timers, load_node_timers, Dispatcher)
 BUILTIN_MODULE(ffi, load_node_ffi, PrefixedNamedOnly)
 BUILTIN_MODULE(buffer, load_node_buffer, Default)
 BUILTIN_MODULE(fs, load_node_fs, LazyDispatcher)
-BUILTIN_MODULE(path, load_node_path_posix, Default)
+BUILTIN_MODULE(path, load_node_path, Default)
 BUILTIN_MODULE(os, load_node_os, Default)
 BUILTIN_MODULE(util, load_node_util, LazyDispatcher)
 BUILTIN_MODULE(url, load_node_url, Default)
 BUILTIN_MODULE(events, load_node_events, LazyDispatcher)
 #define BUILTIN_MODULE_PATH(name, load, mode, path) BUILTIN_MODULE(name, load, mode)
 BUILTIN_MODULE_PATH(fs_promises, load_node_fs_promises, Dispatcher, "fs/promises")
-BUILTIN_MODULE_PATH(path_posix, load_node_path_posix, Default, "path/posix")
-BUILTIN_MODULE_PATH(path_win32, load_node_path_win32, Default, "path/win32")
+BUILTIN_MODULE_PATH(path_posix, load_node_path_posix, PropertyAlias, "path/posix")
+BUILTIN_MODULE_PATH(path_win32, load_node_path_win32, PropertyAlias, "path/win32")
 #undef BUILTIN_MODULE_PATH
 #endif
 #ifdef BUILTIN_EXPORTS

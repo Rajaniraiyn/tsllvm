@@ -122,12 +122,21 @@ pub(super) fn generate(source: &str) -> String {
             ("BUILTIN_MODULE", [name, _, mode]) | ("BUILTIN_MODULE_PATH", [name, _, mode, _])
                 if matches!(
                     *mode,
-                    "Default" | "NamedOnly" | "Dispatcher" | "LazyDispatcher" | "PrefixedNamedOnly"
+                    "Default"
+                        | "NamedOnly"
+                        | "Dispatcher"
+                        | "LazyDispatcher"
+                        | "PrefixedNamedOnly"
+                        | "PropertyAlias"
                 ) =>
             {
                 let specifier = fields.get(3).map_or(*name, |path| path.trim_matches('"'));
                 let canonical = format!("node:{specifier}");
-                let has_default = matches!(*mode, "Default" | "Dispatcher" | "LazyDispatcher");
+                let has_default = matches!(
+                    *mode,
+                    "Default" | "Dispatcher" | "LazyDispatcher" | "PropertyAlias"
+                );
+                let property_alias = *mode == "PropertyAlias";
                 let dispatcher = *mode == "Dispatcher";
                 let exports = name.to_ascii_uppercase();
                 let pattern = if *mode == "PrefixedNamedOnly" {
@@ -135,7 +144,7 @@ pub(super) fn generate(source: &str) -> String {
                 } else {
                     format!("{specifier:?} | {canonical:?}")
                 };
-                writeln!(modules, "    {pattern} => Some(&Builtin {{ name: {canonical:?}, id: {builtin_id}, has_default: {has_default}, dispatcher: {dispatcher}, exports: BUILTIN_{exports}_EXPORTS }}),").unwrap();
+                writeln!(modules, "    {pattern} => Some(&Builtin {{ name: {canonical:?}, id: {builtin_id}, has_default: {has_default}, property_alias: {property_alias}, dispatcher: {dispatcher}, exports: BUILTIN_{exports}_EXPORTS }}),").unwrap();
                 builtin_id += 1;
                 continue;
             }
