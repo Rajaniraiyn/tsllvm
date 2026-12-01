@@ -13,6 +13,8 @@ static JSC_RUNTIME_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ts
 #[path = "../runtime_clang.rs"]
 pub mod runtime_clang;
 
+pub static SIMDUTF_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_simdutf.bc"));
+
 pub const RUNTIME_SOURCES: &[(&str, &[u8])] =
     include!(concat!(env!("OUT_DIR"), "/runtime_sources.rs"));
 pub const LLVM_MAJOR: &str = env!("TSLLVM_LLVM_MAJOR");
@@ -167,6 +169,8 @@ unsafe extern "C" {
         mlir_len: usize,
         runtime: *const c_char,
         runtime_len: usize,
+        simdutf: *const c_char,
+        simdutf_len: usize,
         options: *const CompileOptionsV1,
         timings: *mut PhaseTimings,
         requirements: *mut u32,
@@ -201,7 +205,7 @@ pub fn compile(
     opts: &CompileOptions,
     outputs: Outputs<'_>,
 ) -> Result<(), String> {
-    compile_timed(mlir, runtime, opts, outputs, None).map(|_| ())
+    compile_timed(mlir, (runtime, SIMDUTF_BITCODE), opts, outputs, None).map(|_| ())
 }
 
 #[derive(Default)]
@@ -231,7 +235,7 @@ pub struct NativeRequirements {
 
 pub fn compile_timed(
     mlir: &str,
-    runtime: &[u8],
+    runtime: (&[u8], &[u8]),
     opts: &CompileOptions,
     outputs: Outputs<'_>,
     timings: Option<&mut PhaseTimings>,
@@ -326,8 +330,10 @@ pub fn compile_timed(
         tsllvm_compile(
             mlir.as_ptr().cast(),
             mlir.len(),
-            runtime.as_ptr().cast(),
-            runtime.len(),
+            runtime.0.as_ptr().cast(),
+            runtime.0.len(),
+            runtime.1.as_ptr().cast(),
+            runtime.1.len(),
             &options,
             timings.map_or(std::ptr::null_mut(), std::ptr::from_mut),
             &mut requirements,

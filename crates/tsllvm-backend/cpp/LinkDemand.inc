@@ -4,6 +4,7 @@ struct InitialLinkDemand {
   RealmBindings bindings = keepAllRealmBindings();
   bool normalization = true;
   bool dateLocale = false;
+  bool webText = true;
 };
 
 static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
@@ -15,11 +16,12 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   using namespace tsllvm::dyn;
   InitialLinkDemand demand;
   demand.normalization = !scanNormalization;
-  if (pruneRuntime)
-    demand.bindings = {};
   if (pruneFeatures)
     demand.features = 0;
-  bool gatherBindings = pruneRuntime;
+  RealmBindings bindings{};
+  // The native runtime object cannot prune its realm initialization, but
+  // it can omit the text provider when the global cannot be observed.
+  bool gatherBindings = pruneRuntime || scanNormalization;
   bool createsRealms = false;
   bool dispatchModule = false;
   bool asyncDrain = false;
@@ -28,14 +30,14 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   if (pruneRuntime || scanNormalization || scanDate) {
     // Visit callback bodies and statically compiled dynamic source too.
     module.walk([&](Operation *op) {
+      if (gatherBindings &&
+          observeRealmBindings(op, bindings).wasInterrupted()) {
+        bindings = keepAllRealmBindings();
+        gatherBindings = false;
+      }
       if (pruneRuntime) {
         if (demand.features != TSLLVM_LINK_ALL)
           demand.features |= observeLinkFeatures(op);
-        if (gatherBindings &&
-            observeRealmBindings(op, demand.bindings).wasInterrupted()) {
-          demand.bindings = keepAllRealmBindings();
-          gatherBindings = false;
-        }
         if (auto call = dyn_cast<IntrinsicCallOp>(op))
           families |= realmFamily(realmBindingForIntrinsic(call.getId()));
         if (isa<CommonJSPartialExportsOp>(op))
@@ -54,7 +56,9 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
     });
   }
 
+  demand.webText = !scanNormalization || bindings[TSLLVM_REALM_TextEncoder];
   if (pruneRuntime) {
+    demand.bindings = bindings;
     for (unsigned i = 0; i < demand.bindings.size(); ++i)
       if (demand.bindings[i])
         families |= realmFamily(i);
@@ -96,9 +100,8 @@ public:
                  observeRealmBindings(op, bindings).wasInterrupted();
       if (!primitive.complete())
         primitive.observe(op);
-      return regexp && primitive.complete()
-                 ? WalkResult::interrupt()
-                 : WalkResult::advance();
+      return regexp && primitive.complete() ? WalkResult::interrupt()
+                                            : WalkResult::advance();
     });
     bindings[TSLLVM_REALM_console] = 0;
     *regexpRequired = regexp || llvm::any_of(bindings, [](uint8_t binding) {

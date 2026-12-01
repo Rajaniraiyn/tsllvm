@@ -14,6 +14,13 @@ pub const FLAGS: &[&str] = &[
     "-Werror",
 ];
 
+pub const SIMDUTF_FLAGS: &[&str] = &[
+    "-std=c++17",
+    "-DSIMDUTF_NO_LIBCXX=1",
+    "-fno-strict-aliasing",
+    "-Wno-error",
+];
+
 pub fn version(clang: &mut Command, llvm_major: &str) -> Result<String, String> {
     let out = clang
         .arg("--version")

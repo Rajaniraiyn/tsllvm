@@ -165,6 +165,12 @@ storage width or element kind after the required coercion and bounds checks.
 String `indexOf` and `includes` scan for the first UTF-16 code unit and
 compare the remaining units at each candidate.
 
+The global `TextEncoder` encodes UTF-16 strings as UTF-8. `encode()`
+returns a new Uint8Array. `encodeInto()` writes complete code points into
+the supplied Uint8Array view and returns the code units read and bytes
+written. An unpaired surrogate encodes as U+FFFD. Host builds reach simdutf
+through the native realm binding, which remains replaceable.
+
 The `node:tty` module exposes `isatty(fd)` through CommonJS and ESM.
 It queries the host for numeric, nonnegative signed 32-bit descriptors.
 

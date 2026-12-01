@@ -402,6 +402,7 @@ extern "C" void tsllvm_free(char *p) { std::free(p); }
 // Returns 0 on success. On failure, free *error with tsllvm_free.
 extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
+                              const char *simdutfBitcode, size_t simdutfLen,
                               const TsllvmCompileOptionsV1 *options,
                               TsllvmPhaseTimings *timings,
                               uint32_t *requirements, char **error) {
@@ -662,6 +663,17 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     realmRoots->setInitializer(rootValues);
     realmRoots->setConstant(true);
   }
+  if (initialDemand.webText && simdutfLen) {
+    auto buffer = llvm::MemoryBuffer::getMemBuffer(
+        llvm::StringRef(simdutfBitcode, simdutfLen), "tsllvm_simdutf.bc",
+        /*RequiresNullTerminator=*/false);
+    auto provider = llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
+    if (!provider)
+      return fail(error, "invalid text provider bitcode: " +
+                             llvm::toString(provider.takeError()));
+    if (llvm::Linker::linkModules(*mod, std::move(*provider)))
+      return fail(error, "linking the text provider failed");
+  }
   const bool library = opts.flags & TsllvmLibrary;
   if (opts.flags & TsllvmFlushNativeStdio) {
     // Constructors in explicitly linked native inputs can buffer stdio
@@ -684,6 +696,10 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   llvm::internalizeModule(*mod, [&](const llvm::GlobalValue &gv) {
     if (library)
       return gv.getName().starts_with("tsllvm_c_");
+    // The separate runtime object reaches the provider through its C ABI.
+    if (separateRuntime && initialDemand.webText &&
+        gv.getName().starts_with("tsllvm_simdutf_"))
+      return true;
     return gv.getName() == entryName ||
            (separateRuntime && hasProgramHeapRoots &&
             gv.getName() == ProgramHeapRoots);

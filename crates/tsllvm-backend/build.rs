@@ -186,6 +186,38 @@ fn main() {
     } else {
         None
     };
+    let simdutf = manifest.join("../../third_party/simdutf");
+    let amalgamation = out.join("simdutf");
+    let amalgamate = simdutf.join("singleheader/amalgamate.py");
+    assert!(
+        amalgamate.is_file(),
+        "missing simdutf sources: run git submodule update --init --recursive"
+    );
+    run(Command::new("python3")
+        .arg(amalgamate)
+        .args([
+            "--with-utf8",
+            "--with-utf16",
+            "--no-zip",
+            "--no-readme",
+            "--output-dir",
+        ])
+        .arg(&amalgamation));
+    let mut codec = Command::new(&clang);
+    codec
+        .args(runtime_clang::FLAGS)
+        .args(runtime_clang::SIMDUTF_FLAGS)
+        .arg("-I")
+        .arg(&amalgamation)
+        .args(["-emit-llvm", "-c"])
+        .arg(runtime.join("tsllvm_simdutf.cpp"))
+        .arg("-o")
+        .arg(out.join("tsllvm_simdutf.bc"));
+    if let Some(sdk) = &sdk {
+        codec.arg("-isysroot").arg(sdk);
+    }
+    run(&mut codec);
+
     for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
         let compile_runtime = || {
             let mut command = Command::new(&clang);
@@ -259,6 +291,9 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");
     println!("cargo:rerun-if-changed=../../third_party/ryu/ryu");
+    println!("cargo:rerun-if-changed=../../third_party/simdutf/include");
+    println!("cargo:rerun-if-changed=../../third_party/simdutf/src");
+    println!("cargo:rerun-if-changed=../../third_party/simdutf/singleheader/amalgamate.py");
     for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG", "SDKROOT"] {
         println!("cargo:rerun-if-env-changed={v}");
     }

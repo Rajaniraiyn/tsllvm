@@ -73,16 +73,24 @@ or commit inside the submodule, check it out, then stage the submodule path and
 update the table in the same change.
 
 Ryu uses its upstream small-table configuration and builds with the C runtime
-as LLVM bitcode. Release packages include the license. The compiler embeds the
-sources needed to build foreign runtime bitcode from an installed release.
+as LLVM bitcode. The compiler embeds the sources needed to build foreign
+runtime bitcode from an installed release.
+
+The compiler build uses Python 3 to run simdutf's upstream amalgamation
+script with UTF-8 and UTF-16 enabled. Clang compiles it to host LLVM bitcode
+without a C++ runtime dependency. The backend links the bitcode when realm
+reachability retains TextEncoder, including with the precompiled runtime.
+Foreign runtime builds use the C UTF-8 writer so installed compilers can
+continue to use C-only target sysroots. Release packages include both
+dependency licenses.
 
 Keep dependency changes in numbered `third_party/patches/<name>/` files created
 with `git format-patch` from the submodule commit that changes upstream. To
 refresh a patch, rebase those commits onto the new pin and regenerate the
 series. Drop a patch when its change lands upstream or becomes unnecessary.
 The build step for a patched dependency should apply the series in order to a
-build-directory copy, leaving the checkout at the upstream pin. Ryu uses
-upstream as-is.
+build-directory copy, leaving the checkout at the upstream pin. Both dependencies use upstream
+as-is.
 
 ## ICU oracle data
 

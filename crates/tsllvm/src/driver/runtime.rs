@@ -68,7 +68,15 @@ fn foreign_bitcode(
     let preprocessed = scratch.dir.join("runtime.i");
     run_tool(
         "preprocess runtime",
-        command().args([encoding_flag, "-I.", "-E", "tsllvm_rt.c", "-o", "runtime.i"]),
+        command().args([
+            encoding_flag,
+            "-DTSLLVM_SCALAR_TEXT",
+            "-I.",
+            "-E",
+            "tsllvm_rt.c",
+            "-o",
+            "runtime.i",
+        ]),
         verbose,
     )?;
 
