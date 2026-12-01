@@ -40,7 +40,9 @@ static tsv bigint_convert(tsv value, bool allow_number) {
 
 static tsv bigint_call(tsv self __attribute__((unused)),
                        tsv receiver __attribute__((unused)), const tsv *args,
-                       uint64_t n, tsv new_target __attribute__((unused))) {
+                       uint64_t n, tsv new_target) {
+  if (new_target != TSV_UNDEFINED)
+    return type_error("BigInt is not a constructor");
   return bigint_convert(tsllvm_rt_arg(args, n, 0), true);
 }
 
