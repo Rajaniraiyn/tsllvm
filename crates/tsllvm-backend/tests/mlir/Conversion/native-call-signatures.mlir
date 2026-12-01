@@ -1,10 +1,13 @@
 // RUN: %tsllvm build %e2e/bindings/native-call-signatures.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=SOURCE
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=MLIR
 // RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s --check-prefix=OFF
+// RUN: %tsllvm build %e2e/bindings/native-call-signatures.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=WEIGHTS
+// RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=native-call-contracts=false exception-branch-weights=false' | FileCheck %s --check-prefix=CONTRACTS-OFF --implicit-check-not=llvm.noundef --implicit-check-not=weights
 
 // SOURCE-LABEL: llvm.func @tsjs_main(
 // SOURCE: llvm.call @tsjs_closure.1({{.*}}) : (i32, f64, i1, !llvm.ptr) -> i64
 // SOURCE-LABEL: llvm.func @tsjs_closure.1(
+// SOURCE-SAME: !llvm.ptr {llvm.nonnull, llvm.noundef}
 // SOURCE: llvm.fadd
 // SOURCE-LABEL: llvm.func @tsjs_forward_{{[0-9]+}}(
 // SOURCE: llvm.call @tsjs_closure.3({{.*}}) : (i64, i1) -> i64
@@ -16,8 +19,10 @@ func.func private @mixed(%value: !dyn.value) -> !dyn.value {
 }
 
 // MLIR-LABEL: llvm.func @both_int32(
-// MLIR-SAME: %{{[^:]+}}: i32) -> i32
+// MLIR-SAME: %{{[^:]+}}: i32 {llvm.noundef, llvm.range = #llvm.constant_range<i32 1, 3>}) -> (i32 {llvm.noundef})
 // MLIR-NEXT: llvm.return %{{[^ ]+}} : i32
+// CONTRACTS-OFF-LABEL: llvm.func @both_int32(
+// CONTRACTS-OFF-SAME: %{{[^:]+}}: i32) -> i32
 // OFF-LABEL: llvm.func @both_int32(
 // OFF-SAME: %{{[^:]+}}: i64) -> i64
 func.func private @both_int32(%value: !dyn.value) -> !dyn.value {
@@ -28,7 +33,7 @@ func.func private @both_int32(%value: !dyn.value) -> !dyn.value {
 // needs that proof to narrow the result and select a typed cell. The join
 // must keep ignoring the incompatible value from the dead edge.
 // MLIR-LABEL: llvm.func @through_cell(
-// MLIR-SAME: %{{[^:]+}}: i32) -> i32
+// MLIR-SAME: %{{[^:]+}}: i32 {llvm.noundef{{.*}}) -> (i32 {llvm.noundef})
 // MLIR: llvm.call @tsllvm_rt_cell_alloc
 // MLIR: llvm.load {{.*}} : !llvm.ptr -> i32
 func.func private @through_cell(%value: !dyn.value) -> !dyn.value {
@@ -54,6 +59,17 @@ func.func private @maybe_throw(%fail: i1) -> !dyn.value {
 ^normal:
   %two = dyn.number 2.0
   return %two : !dyn.value
+}
+
+// MLIR-LABEL: llvm.func @exception_edge(
+// MLIR: llvm.cond_br {{.*}}weights({{.*}}1, 2000
+func.func @exception_edge(%value: !dyn.value) -> !dyn.value {
+  %failed = dyn.is_exception %value
+  cf.cond_br %failed, ^exception, ^normal
+^exception:
+  dyn.return_exception
+^normal:
+  return %value : !dyn.value
 }
 
 // MLIR-LABEL: llvm.func @test(
@@ -88,3 +104,7 @@ func.func @test(%opaque: !dyn.value, %fail: i1) -> !dyn.value {
   %result = dyn.binary sub %stored, %delta
   return %result : !dyn.value
 }
+
+// WEIGHTS-LABEL: define internal {{.*}} @tsjs_main(
+// WEIGHTS: br i1 {{.*}}, !prof ![[EXCEPTION:[0-9]+]]
+// WEIGHTS: ![[EXCEPTION]] = !{!"branch_weights", i32 1, i32 2000}

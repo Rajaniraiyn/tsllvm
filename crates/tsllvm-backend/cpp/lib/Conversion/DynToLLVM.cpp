@@ -64,6 +64,10 @@ std::string globalSlotName(StringRef name) {
   return (TSLLVM_GLOBAL_SLOT_PREFIX + name).str();
 }
 
+static DenseI32ArrayAttr exceptionWeights(MLIRContext *ctx) {
+  return DenseI32ArrayAttr::get(ctx, {1, 2000});
+}
+
 #include "BindingFields.inc"
 #include "EntrySlots.inc"
 
@@ -92,6 +96,7 @@ struct Runtime {
   bool guardArrayMethods = true;
   bool elideArrayGuards = false;
   bool forceIntrinsicMiss = false;
+  bool exceptionBranchWeights = true;
   bool inlineArgumentLoads = true;
   bool inlineInvoke = true;
   bool wideBitwise = true;
@@ -574,6 +579,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     rt.guardArrayMethods = guardArrayMethods.getValue();
     rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
     rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
+    rt.exceptionBranchWeights = exceptionBranchWeights.getValue();
     rt.inlineArgumentLoads = inlineArgumentLoads.getValue();
     rt.inlineInvoke = inlineInvoke.getValue();
     rt.wideBitwise = wideBitwise.getValue();
@@ -601,8 +607,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         }
       }
       auto callers = collectPrivateCallers(module);
-      auto nativeCalls =
-          specializeNativeCallArguments(ctx, callers, rt.bindingFacts);
+      auto nativeCalls = specializeNativeCallArguments(
+          ctx, callers, rt.bindingFacts, nativeCallContracts.getValue());
       // Native ABI rewrites preserve reference uses and reaching writes.
       // BindingSlots and BindingFields read the current operands of each write.
       if (!nativeCalls.empty()) {
@@ -612,7 +618,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         }
       }
       if (specializeNativeCallResults(ctx, callers, rt.bindingFacts,
-                                      nativeCalls)) {
+                                      nativeCalls,
+                                      nativeCallContracts.getValue())) {
         if (failed(rt.bindingFacts.analyze(module, *slots, controlFlow))) {
           signalPassFailure();
           return;
@@ -656,6 +663,14 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       });
     }
     insertEntryHeapPolls(module);
+    if (rt.exceptionBranchWeights) {
+      DenseI32ArrayAttr weights = exceptionWeights(ctx);
+      module.walk([&](cf::CondBranchOp branch) {
+        if (branch.getCondition().getDefiningOp<dyn::IsExceptionOp>() &&
+            !branch.getBranchWeightsAttr())
+          branch.setBranchWeightsAttr(weights);
+      });
+    }
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);

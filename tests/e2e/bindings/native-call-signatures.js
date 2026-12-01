@@ -17,3 +17,11 @@ const read = (initial => {
   };
 })(12);
 console.log(read(false), read(true), read(false));
+
+for (const value of ["2.5", Symbol("cannot coerce")]) {
+  try {
+    console.log(+value);
+  } catch (error) {
+    console.log(error.name);
+  }
+}

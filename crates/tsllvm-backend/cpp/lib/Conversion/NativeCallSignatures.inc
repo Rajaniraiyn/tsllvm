@@ -1,8 +1,27 @@
+static SmallVector<NamedAttribute, 2>
+nativeCallAttributes(OpBuilder &builder, Type type, const ValueFacts &proof) {
+  SmallVector<NamedAttribute, 2> attrs{
+      builder.getNamedAttr("llvm.noundef", builder.getUnitAttr())};
+  if (isa<LLVM::LLVMPointerType>(type))
+    attrs.push_back(
+        builder.getNamedAttr("llvm.nonnull", builder.getUnitAttr()));
+  if (type.isInteger(32) && proof.range) {
+    auto [lower, upper] = *proof.range;
+    // LLVM uses half-open ranges on the native bits. Skip the full domain.
+    if (lower != INT32_MIN || upper != INT32_MAX)
+      attrs.push_back(builder.getNamedAttr(
+          "llvm.range",
+          LLVM::ConstantRangeAttr::get(builder.getContext(), 32, lower,
+                                       static_cast<int64_t>(upper) + 1)));
+  }
+  return attrs;
+}
+
 // Each formal independently joins the representations supplied by the
 // complete set of call sites.
 static SmallVector<dyn::UnboxScalarOp>
 specializeNativeCallArguments(MLIRContext *ctx, const PrivateCallers &callers,
-                              const LoweringFacts &facts) {
+                              const LoweringFacts &facts, bool contracts) {
   SmallVector<dyn::UnboxScalarOp> unboxes;
   OpBuilder builder(ctx);
   for (auto &[operation, calls] : callers) {
@@ -24,6 +43,9 @@ specializeNativeCallArguments(MLIRContext *ctx, const PrivateCallers &callers,
       Type type = nativeStorageType(ctx, joined);
       if (!type)
         continue;
+      if (contracts)
+        for (NamedAttribute attr : nativeCallAttributes(builder, type, joined))
+          fn.setArgAttr(index, attr.getName(), attr.getValue());
 
       builder.setInsertionPointToStart(&fn.front());
       Type boxedType = arg.getType();
@@ -49,10 +71,9 @@ specializeNativeCallArguments(MLIRContext *ctx, const PrivateCallers &callers,
 
 // Narrow a private result only when every return has a native representation
 // and the callee has no exceptional return using the boxed sentinel ABI.
-static bool
-specializeNativeCallResults(MLIRContext *ctx, const PrivateCallers &callers,
-                            const LoweringFacts &facts,
-                            SmallVectorImpl<dyn::UnboxScalarOp> &unboxes) {
+static bool specializeNativeCallResults(
+    MLIRContext *ctx, const PrivateCallers &callers, const LoweringFacts &facts,
+    SmallVectorImpl<dyn::UnboxScalarOp> &unboxes, bool contracts) {
   OpBuilder builder(ctx);
   bool changed = false;
   for (auto &[operation, calls] : callers) {
@@ -78,6 +99,9 @@ specializeNativeCallResults(MLIRContext *ctx, const PrivateCallers &callers,
     if (!type)
       continue;
     fn.setFunctionType(builder.getFunctionType(fn.getArgumentTypes(), {type}));
+    if (contracts)
+      for (NamedAttribute attr : nativeCallAttributes(builder, type, joined))
+        fn.setResultAttr(0, attr.getName(), attr.getValue());
     for (func::ReturnOp ret : returns) {
       builder.setInsertionPoint(ret);
       auto unbox = dyn::UnboxScalarOp::create(builder, ret.getLoc(), type,
