@@ -1,11 +1,51 @@
 # Design drift audit
 
-This audit compares main at `6771cd5` with the design files reintroduced in
-[#78](https://github.com/Rajaniraiyn/tsllvm/pull/78). The [synthesis](00-synthesis.md#implementation-on-main) records current
-implementation contracts. The [measurement record](measurements.md) links
-the conformance and performance results.
+Current review covers main through `e130a3dd`. The earlier audit below
+records the decisions and review comments from the first integration.
+See the [synthesis](00-synthesis.md#implementation-on-main) for the current
+contracts and the [measurement record](measurements.md) for CI evidence.
 
-## Where main follows the design
+## December 1 review
+
+| Area | What landed on main | Work still open |
+|---|---|---|
+| Shared slots and layouts | Private binding slots get LLVM TBAA after escape analysis. Runtime call attributes also survive the precompiled-runtime boundary, so LLVM can hoist a watchpoint read out of a loop proven free of clobbers. The heap traces storage through the existing object, slot and frame contracts. [#307](https://github.com/Rajaniraiyn/tsllvm/pull/307), [#141](https://github.com/Rajaniraiyn/tsllvm/pull/141), [#195](https://github.com/Rajaniraiyn/tsllvm/pull/195) | Broader interprocedural facts, general ownership inference, and dependency-backed prototype caching. |
+| Heap and weak edges | Linux executables on the supported ABIs collect at host boundaries and at eligible loops in the generated entry. WeakMap runs an ephemeron fixed point. Kept objects survive through checkpoints and registry cleanup enters the foreground dispatcher. The CommonJS cache and loader records publish roots. [#159](https://github.com/Rajaniraiyn/tsllvm/pull/159), [#163](https://github.com/Rajaniraiyn/tsllvm/pull/163), [#201](https://github.com/Rajaniraiyn/tsllvm/pull/201), [#203](https://github.com/Rajaniraiyn/tsllvm/pull/203), [#382](https://github.com/Rajaniraiyn/tsllvm/pull/382) | General active-frame safepoints and FFI ownership. An opaque FFI allocation disables collection. |
+| Execution and diagnostics | Top-level await uses module evaluation state and native suspension. Lexical and loop async disposal reuse the finalizer and Promise reaction paths. Source locations survive lowering and can produce native DWARF. [#222](https://github.com/Rajaniraiyn/tsllvm/pull/222), [#389](https://github.com/Rajaniraiyn/tsllvm/pull/389), [#391](https://github.com/Rajaniraiyn/tsllvm/pull/391), [#100](https://github.com/Rajaniraiyn/tsllvm/pull/100), [#105](https://github.com/Rajaniraiyn/tsllvm/pull/105) | General completion providers, workers, broader private-frame proofs, and logical JS stack work. |
+| Link view and built-ins | Closed CommonJS requests share the compiled graph and observable cache. ESM re-exports and namespaces preserve the relevant live binding or CommonJS snapshot semantics. Typed-array constructors use the intrinsic manifest. Locale method values use ordinary lookup and native provider entries. [#267](https://github.com/Rajaniraiyn/tsllvm/pull/267), [#313](https://github.com/Rajaniraiyn/tsllvm/pull/313), [#344](https://github.com/Rajaniraiyn/tsllvm/pull/344), [#188](https://github.com/Rajaniraiyn/tsllvm/pull/188), [#452](https://github.com/Rajaniraiyn/tsllvm/pull/452), [#453](https://github.com/Rajaniraiyn/tsllvm/pull/453) | Cached package summaries, unbounded native dynamic source, and provider reachability through unknown keys. |
+
+The non-moving collector uses exact root publication at the entry-loop and
+host boundaries where sweep runs, together with typed edges from suspended
+owners. The conservative native stack visitor is available for supported
+Linux ABIs. It cannot replace the compiler's root publication at an
+arbitrary LLVM call site. Restricting sweep to certified boundaries gives
+weak references and reclamation before general active-frame safepoints.
+[Native heap design](../docs/gc.md)
+
+The old unconditional `localeCompare` spelling gate is gone. The guarded
+call lowers an ordinary lookup and invoke for other receivers. Issue #186
+also tracks the separate console spelling gate, which still exists.
+The new locale coverage has a different reachability gap: #461 detects
+literal computed keys for primitive locale methods, while runtime keys or
+reflection can expose the same registered methods without retaining the
+provider. Follow the shared link view and retain a service if the possible
+property targets include its intrinsic.
+[#415](https://github.com/Rajaniraiyn/tsllvm/pull/415),
+[#461](https://github.com/Rajaniraiyn/tsllvm/pull/461),
+[#186](https://github.com/Rajaniraiyn/tsllvm/issues/186),
+[#476](https://github.com/Rajaniraiyn/tsllvm/issues/476)
+
+Among the open non-draft PRs, #297 carries an independent location emitter
+and debug-info path for work now on main. The review recommends reusing the
+located `dyn` pipeline and DWARF implementation from #100 and #105 and
+keeping the independent CLI and C library work. #122's logical stack
+records serve JavaScript diagnostics and have a separate lifetime.
+[#297 review](https://github.com/Rajaniraiyn/tsllvm/pull/297#issuecomment-7303335286),
+[#122](https://github.com/Rajaniraiyn/tsllvm/pull/122)
+
+## Earlier audit at `6771cd5`
+
+### Implementation at that snapshot
 
 | Area | Evidence on main | Remaining design work |
 |---|---|---|
@@ -16,7 +56,7 @@ the conformance and performance results.
 | Execution | The splitter lowers typed suspension to native frames and resume entries. Promise reactions and microtasks share their FIFO. Ordinary async await selects its own park adapter. Top-level await uses the same splitter and dispatcher, with evaluation order and cycle roots tracked by the module graph. [#40](https://github.com/Rajaniraiyn/tsllvm/pull/40), [#108](https://github.com/Rajaniraiyn/tsllvm/pull/108), [#222](https://github.com/Rajaniraiyn/tsllvm/pull/222), [#248](https://github.com/Rajaniraiyn/tsllvm/pull/248) | General private-frame embedding, provider-backed I/O, and workers remain open. |
 | Dynamic source | AOT emits native code for supported static eval and dynamic constructors. Caller slots, strictness and sloppy declaration instantiation now span nested direct eval. Static indirect eval uses Script semantics. [#48](https://github.com/Rajaniraiyn/tsllvm/pull/48), [#69](https://github.com/Rajaniraiyn/tsllvm/pull/69), [#73](https://github.com/Rajaniraiyn/tsllvm/pull/73), [#77](https://github.com/Rajaniraiyn/tsllvm/pull/77), [#83](https://github.com/Rajaniraiyn/tsllvm/pull/83), [#84](https://github.com/Rajaniraiyn/tsllvm/pull/84), [#89](https://github.com/Rajaniraiyn/tsllvm/pull/89), [#93](https://github.com/Rajaniraiyn/tsllvm/pull/93), [#96](https://github.com/Rajaniraiyn/tsllvm/pull/96), [#99](https://github.com/Rajaniraiyn/tsllvm/pull/99) | Unbounded source needs a native runtime compiler with an environment and realm contract. Current runtime rejection on an unresolved intrinsic path is a coverage limit. |
 
-## Design decisions to carry forward
+### Design decisions to carry forward
 
 - A nonextensible ordinary receiver's own nonconfigurable, nonwritable data
   property admits a monotonic value proof. One dominating snapshot can feed
@@ -53,7 +93,7 @@ the conformance and performance results.
   [stack ancestry review](https://github.com/Rajaniraiyn/tsllvm/pull/118#issuecomment-7283063521),
   [#128](https://github.com/Rajaniraiyn/tsllvm/pull/128)
 
-## Mistakes to fix
+### Previously filed issues
 
 - Dynamic String `match`, `search` and `matchAll` and the RegExp constructor
   use the linked native matcher compiler on x86-64 and AArch64 Linux.
@@ -84,7 +124,7 @@ the conformance and performance results.
   original String intrinsic path.
   [#186](https://github.com/Rajaniraiyn/tsllvm/issues/186)
 
-## Open PR review
+### Earlier PR review
 
 At this snapshot, the non-draft PRs form complementary stacks for native
 heap roots, source locations, static source recognition, async behavior,

@@ -1,6 +1,15 @@
 # Native heap and collection
 
-The runtime currently releases temporary native storage where it has an explicit owner. Most JavaScript values have process lifetime. Introduce a per-isolate, stop-the-mutator, non-moving mark-sweep collector for the allocations that escape. This preserves the boxed ABI and the addresses of captured cells, iterator records, and frame interiors. It also lets the compiler continue promoting local slots to SSA and fusing private generator frames. [Shared core](../research/design/unified-core.md) · [Execution substrate](../research/design/execution-substrate.md)
+The compiler and runtime use a non-moving mark-sweep heap with typed roots
+and layout-driven tracing. On x86-64 and AArch64 Linux, eligible
+executables collect at host turn boundaries and at eligible allocating
+loops in the generated entry. A collection can traverse suspended
+continuations through the objects and queues that own them. General
+active-frame safepoints and FFI ownership remain open. Non-moving
+allocation preserves the boxed ABI and addresses of captured cells and
+frame interiors. The compiler can still promote local slots to SSA and
+fuse private generator frames.
+[Shared core](../research/design/unified-core.md) · [Execution substrate](../research/design/execution-substrate.md)
 
 ## Allocation audit
 
@@ -40,7 +49,7 @@ The measured JSC benchmarks issued the same allocation and free counts as NaN-bo
 
 ## Collector
 
-Small allocations use lazy size-class pages. Larger allocations have individual spans. The allocator keeps the allocation frontiers and the collector will add allocation and mark metadata outside the JS payload. Collection will reuse dead slots and release empty pages and dead large spans. Keep ordinary native scratch allocations on libc with explicit release. Account for owned auxiliary storage such as ArrayBuffer bytes in the collection budget, and release it with the owning object. Keep shape IDs stable in the first collector. Bound or reclaim shape metadata separately if dynamic-key workloads show that it dominates retention.
+Small allocations use lazy size-class pages. Larger allocations have individual spans. The allocator keeps the allocation frontiers with allocation and mark metadata outside the JS payload. Collection reuses dead slots and releases empty pages and dead large spans. Keep ordinary native scratch allocations on libc with explicit release. Account for owned auxiliary storage such as ArrayBuffer bytes in the collection budget, and release it with the owning object. Keep shape IDs stable in the first collector. Bound or reclaim shape metadata separately if dynamic-key workloads show that it dominates retention.
 
 Heap edges come from the shared slot and layout contract. In particular, a shape or dictionary describes named slots, an array contributes its present elements only in the tagged representation, and frames contribute initialized live spills. Distinguish boxed values, raw managed and interior pointers, and non-pointer scalars. An opaque native code pointer and a double never provide heap edges. Audit pointer-bearing buffers and callbacks that can reenter JS before enabling reclamation. Use an explicit mark worklist so a long chain or a cycle cannot exhaust the C stack. [Layout ABI PR](https://github.com/Rajaniraiyn/tsllvm/pull/95)
 
@@ -74,7 +83,7 @@ Page growth and owned binary, array and class storage contribute to the next col
 
 NaN-box scanning has to accept the heap tags and decode the low 48 bits while excluding small BigInts and immediates. Both encodings also use raw pointers in specialized slots. JSC's boxed references are raw addresses in the pointer range. Its low immediates, small BigInts, and offset doubles are excluded by the layout. For conservative words, heap membership is the authority after decoding. Never dereference a candidate based on tag bits or address range alone.
 
-Use a threshold proportional to bytes that survive collection, with a minimum interval to amortize initialization. Stress mode should request collection before every managed allocation. Track requested and live bytes, collection count and pause time, and compare a long-running allocation loop against a memory ceiling. Measure allocator throughput and binary size in both encodings, including the allocation-free control. Use layout and escape proofs to omit private allocations and root stores whenever identity, aliasing, suspension, and reentry cannot expose them.
+The collection threshold grows with the bytes that survive collection, with a minimum interval to amortize initialization. Scheduled stress collects at every eligible poll. The isolated allocator probe can collect before every allocation with its complete root set. Track requested and live bytes, collection count and pause time, and compare a long-running allocation loop against a memory ceiling. Measure allocator throughput and binary size in both encodings, including the allocation-free control. Use layout and escape proofs to omit private allocations and root stores whenever identity, aliasing, suspension, and reentry cannot expose them.
 
 ### Collection measurements
 
