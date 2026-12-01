@@ -67,7 +67,7 @@ test("corpus refresh requires a full comparison against Node for known programs"
   assert.throws(() => corpusPasses({ ...report, regressions: ["console-wrapper"] }), /regressed report/);
 });
 
-test("refresh publishes the tested commit once and skips changed suite inputs", (t) => {
+test("refresh reuses the tested proposal and can publish an eligible suite on its own", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "tsllvm-publish-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const checkout = join(directory, "checkout");
@@ -111,19 +111,19 @@ const existing = fs.readFileSync(log, "utf8").includes('"POST"');
 fs.appendFileSync(log, JSON.stringify(args) + "\\n");
 if (args[2] === "GET" && existing) console.log(17);
 `, { mode: 0o755 });
-  const refresh = () => execFileSync(process.execPath, ["scripts/update-ratchet.ts", reports], {
+  const refresh = (...suites: string[]) => execFileSync(process.execPath, ["scripts/update-ratchet.ts", reports, ...suites], {
     cwd: checkout, encoding: "utf8", env: {
       ...process.env, PATH: `${directory}:${process.env.PATH}`, RATCHET_GH_LOG: ghLog,
       GITHUB_REPOSITORY: "example/tsllvm", GITHUB_SERVER_URL: "https://github.example", GITHUB_RUN_ID: "42",
     },
   });
-  refresh();
+  refresh("test262", "corpus");
   const branch = "refs/heads/infra/test262-baseline";
   const proposal = git("ls-remote", "origin", branch).split("\t")[0]!;
   assert.equal(git("rev-parse", `${proposal}^`), tested);
   assert.match(git("show", `${proposal}:${testBaseline}`), /language\/example\.js:strict/);
   assert.match(git("show", `${proposal}:conformance/corpus.txt`), /euclid/);
-  refresh();
+  refresh("test262", "corpus");
   assert.equal(git("ls-remote", "origin", branch).split("\t")[0], proposal);
   const published = readFileSync(ghLog, "utf8");
   assert.match(published, /"POST"/);
@@ -135,6 +135,13 @@ if (args[2] === "GET" && existing) console.log(17);
   git("commit", "--quiet", "-am", "Change suite inputs");
   git("push", "--quiet", "origin", "main");
   git("checkout", "--quiet", "--detach", tested);
-  assert.match(refresh(), /Ratchet inputs changed on main/);
+  assert.match(refresh("test262"), /Test262 execution: ratchet inputs changed on main/);
   assert.equal(readFileSync(ghLog, "utf8"), published);
+
+  rmSync(join(reports, "test262-exec-full-1"), { recursive: true });
+  refresh("corpus");
+  const corpusProposal = git("ls-remote", "origin", branch).split("\t")[0]!;
+  assert.equal(git("rev-parse", `${corpusProposal}^`), tested);
+  assert.equal(git("diff", "--name-only", tested, corpusProposal), "conformance/corpus.txt");
+  assert.match(readFileSync(ghLog, "utf8").slice(published.length), /Real-world corpus/);
 });
