@@ -24,9 +24,41 @@ impl LineIndex {
         (line, offset - self.0[line - 1] + 1)
     }
 
-    pub(crate) fn render(&self, path: &Path, offset: usize, code: &str, message: &str) -> String {
-        let (line, col) = self.location(offset);
-        format!("{}:{line}:{col}: error[{code}]: {message}", path.display())
+    pub(crate) fn position<'a>(&self, path: &'a Path, offset: usize) -> Position<'a> {
+        let (line, column) = self.location(offset);
+        Position { path, line, column }
+    }
+
+    pub(crate) fn render(
+        &self,
+        path: &Path,
+        source: &str,
+        offset: usize,
+        code: &str,
+        message: &str,
+    ) -> String {
+        let position = self.position(path, offset.min(source.len()));
+        let start = self.0[position.line - 1];
+        let end = self.0.get(position.line).copied().unwrap_or(source.len());
+        let excerpt = source[start..end].trim_end_matches(['\r', '\n', '\u{2028}', '\u{2029}']);
+        let indent: String = excerpt
+            .char_indices()
+            .take_while(|&(offset, _)| offset < position.column - 1)
+            .map(|(_, ch)| if ch == '\t' { '\t' } else { ' ' })
+            .collect();
+        format!("{position}: error[{code}]: {message}\n  {excerpt}\n  {indent}^")
+    }
+}
+
+pub(crate) struct Position<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+impl std::fmt::Display for Position<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.path.display(), self.line, self.column)
     }
 }
 

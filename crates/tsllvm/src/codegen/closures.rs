@@ -138,8 +138,9 @@ pub(super) fn analyze<'a, 's>(
     scoping: &'s Scoping,
     linked: Option<&'s Linked<'s>>,
     legacy: Option<&'s annex_b::AnnexB>,
+    locations: Locations,
 ) -> Result<Module<'a, 's>> {
-    analyze_program(program, scoping, linked, legacy, None)
+    analyze_program(program, scoping, linked, legacy, locations, None)
 }
 
 pub(super) fn analyze_program<'a, 's>(
@@ -147,6 +148,7 @@ pub(super) fn analyze_program<'a, 's>(
     scoping: &'s Scoping,
     linked: Option<&'s Linked<'s>>,
     legacy: Option<&'s annex_b::AnnexB>,
+    locations: Locations,
     eval: Option<&eval_script::EvalEntry>,
 ) -> Result<Module<'a, 's>> {
     let scoping = legacy.map_or(scoping, |legacy| &legacy.scoping);
@@ -223,6 +225,8 @@ pub(super) fn analyze_program<'a, 's>(
         scoping,
         source: program.source_text,
         throw_sites: None,
+        program_span: program.span,
+        locations,
         initializers: c.initializers,
         dynamic_sources: eval
             .and_then(|entry| entry.direct.as_ref())

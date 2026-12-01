@@ -548,7 +548,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (opts.loweredMLIR) {
     stage(opts, "emit LLVM dialect MLIR");
     auto msg = writeArtifact(opts.loweredMLIR, [&](llvm::raw_fd_ostream &out) {
-      (*module)->print(out);
+      (*module)->print(out, mlir::OpPrintingFlags().enableDebugInfo());
       out << '\n';
       return std::string();
     });

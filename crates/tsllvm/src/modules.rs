@@ -228,11 +228,11 @@ impl Graph {
 
     fn location(&self, id: ModuleId, span: Span) -> String {
         let source = self.source(id);
-        let (line, col) = source
+        source
             .lines
             .get_or_init(|| LineIndex::new(&source.text))
-            .location(span.start as usize);
-        format!("{}:{line}:{col}", source.file.path.display())
+            .position(&source.file.path, span.start as usize)
+            .to_string()
     }
 
     fn error(&self, id: ModuleId, span: Span, message: &str) -> Vec<String> {
@@ -240,8 +240,18 @@ impl Graph {
     }
 
     fn error_with_code(&self, id: ModuleId, span: Span, code: &str, message: &str) -> Vec<String> {
-        let mut result = format!("{}: error[{code}]: {message}", self.location(id, span));
-        let mut next = self.source(id).parent;
+        let source = self.source(id);
+        let mut result = source
+            .lines
+            .get_or_init(|| LineIndex::new(&source.text))
+            .render(
+                &source.file.path,
+                &source.text,
+                span.start as usize,
+                code,
+                message,
+            );
+        let mut next = source.parent;
         while let Some((parent, at)) = next {
             let _ = write!(result, "\n  imported from {}", self.location(parent, at));
             next = self.source(parent).parent;
@@ -1092,6 +1102,7 @@ impl Graph {
                 &parsed.program,
                 semantic.semantic.scoping(),
                 hints,
+                &entry.file.path,
                 test262_host,
                 Some(&entry.file.path),
             )
@@ -1136,7 +1147,13 @@ impl Graph {
                 semantic.semantic.scoping(),
             );
             let emitted = emitter
-                .emit(&parsed.program, semantic.semantic.scoping(), hints, linked)
+                .emit(
+                    &parsed.program,
+                    semantic.semantic.scoping(),
+                    hints,
+                    linked,
+                    &source.file.path,
+                )
                 .map_err(|e| self.error(id, e.span, &e.message))?;
             out.push_str(&emitted);
         }

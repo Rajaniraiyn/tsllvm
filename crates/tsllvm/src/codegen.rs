@@ -2,6 +2,7 @@
 //!
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use oxc_ast::ast::*;
 use oxc_semantic::Scoping;
@@ -63,6 +64,7 @@ mod intl_segmenter;
 pub(crate) mod intrinsics;
 mod iterators;
 mod json;
+mod locations;
 mod modules;
 mod namespaces;
 mod objects;
@@ -84,6 +86,7 @@ use crate::modules::Linked;
 use closures::{Closures, FnInfo, FunctionNode};
 use eval_variables::Fallback;
 use exceptions::{Completion, ErrorFlow, Fact, Finally, Flow};
+use locations::{Location, Locations};
 pub(crate) use modules::GraphEmitter;
 use pattern_diagnostics::PatternOrigin;
 
@@ -136,18 +139,27 @@ impl Binding {
 }
 
 pub fn emit_module<'a>(program: &'a Program<'a>, scoping: &Scoping) -> Result<String> {
-    emit_module_with_hints(program, scoping, Hints::Off, false, None)
+    emit_module_with_hints(
+        program,
+        scoping,
+        Hints::Off,
+        Path::new("<input>"),
+        false,
+        None,
+    )
 }
 
 pub(crate) fn emit_module_with_hints<'a>(
     program: &'a Program<'a>,
     scoping: &Scoping,
     hints: Hints,
+    path: &Path,
     test262_host: bool,
-    commonjs_path: Option<&std::path::Path>,
+    commonjs_path: Option<&Path>,
 ) -> Result<String> {
     let legacy = annex_b::prepare(program, scoping);
-    let mut module = closures::analyze(program, scoping, None, legacy.as_ref())?;
+    let locations = Locations::new(path, program.source_text);
+    let mut module = closures::analyze(program, scoping, None, legacy.as_ref(), locations)?;
     module.hints = hints;
     module.test262_host = test262_host;
     module.test262_script_globals = test262_host && module.uses_test262_eval(program);
@@ -160,6 +172,8 @@ struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
     throw_sites: Option<throw_sites::ThrowSites>,
+    program_span: Span,
+    locations: Locations,
     initializers: HashMap<SymbolId, dynamic_calls::Initializer<'a>>,
     // The dynamic call guard checks the actual value of each borrowed candidate.
     dynamic_sources: HashMap<SymbolId, dynamic_calls::Candidate>,
@@ -276,7 +290,9 @@ impl Module<'_, '_> {
         globals.sort_unstable_by_key(|(sym, _, _)| sym.index());
         for (sym, name, lexical) in globals {
             let initial = if lexical { " {lexical}" } else { "" };
-            let _ = writeln!(out, "dyn.global @{name}{initial}");
+            self.locations
+                .at(self.scoping.symbol_span(sym))
+                .op(out, format_args!("dyn.global @{name}{initial}"));
             if !lexical && !self.closures.declarations.contains_key(&sym) {
                 flow.seed(Flow::Global(name.clone()), Fact::Primitive);
             }
@@ -580,7 +596,8 @@ impl Module<'_, '_> {
             }
         }
         g.emit_exception_exit();
-        let mut output = format!("{header}{}}}\n", g.body);
+        let mut output = format!("{header}{}", g.body);
+        g.location().op(&mut output, "}");
         if idx != 0
             && !direct_literal
             && (!info.declaration || self.closures.materialized.contains(&idx))
@@ -601,11 +618,15 @@ impl Module<'_, '_> {
                 args.push("%new_target".into());
             }
             if field_initializer {
-                output.push_str("    %field_key = dyn.arg %args, %argc, 0\n");
+                g.location()
+                    .op(&mut output, "    %field_key = dyn.arg %args, %argc, 0");
                 args.push("%field_key".into());
             }
             for i in 0..arg_count {
-                let _ = writeln!(output, "    %a{i} = dyn.arg %args, %argc, {i}");
+                g.location().op(
+                    &mut output,
+                    format_args!("    %a{i} = dyn.arg %args, %argc, {i}"),
+                );
                 args.push(format!("%a{i}"));
             }
             let mut types = vec!["!dyn.value"; args.len()];
@@ -620,7 +641,8 @@ impl Module<'_, '_> {
                 info.symbol,
                 args.join(", ")
             );
-            output.push_str("    return %r : !dyn.value\n}\n");
+            output.push_str("    return %r : !dyn.value\n");
+            g.location().op(&mut output, "}");
         }
         if let Some(number_entry) = number_entry {
             output.push_str(&number_entry);
@@ -643,6 +665,7 @@ struct FnGen<'m, 'a, 's> {
     idx: usize,
     body_id: usize,
     body: String,
+    span: Span,
     next_val: u32,
     next_blk: u32,
     terminated: bool,
@@ -669,6 +692,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             idx,
             body_id: m.function_base + idx,
             body: String::new(),
+            span: match m.fns[idx].node {
+                FunctionNode::Script => m.program_span,
+                node => node.span(),
+            },
             next_val: 0,
             next_blk: 0,
             terminated: false,
@@ -689,6 +716,17 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
     }
 
+    fn location(&self) -> Location<'_> {
+        self.m.locations.at(self.span)
+    }
+
+    fn with_span<T>(&mut self, span: Span, emit: impl FnOnce(&mut Self) -> T) -> T {
+        let previous = std::mem::replace(&mut self.span, span);
+        let result = emit(self);
+        self.span = previous;
+        result
+    }
+
     fn val(&mut self) -> String {
         self.next_val += 1;
         format!("%v{}", self.next_val)
@@ -707,7 +745,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             let _ = writeln!(self.body, "  {b}:");
             self.terminated = false;
         }
-        let _ = writeln!(self.body, "    {s}");
+        self.m
+            .locations
+            .at(self.span)
+            .op(&mut self.body, format_args!("    {s}"));
     }
 
     fn term(&mut self, s: String) {
@@ -725,7 +766,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     /// Open block `b`, falling through into it from the current block.
     fn start(&mut self, b: &str) {
         if !self.terminated {
-            let _ = writeln!(self.body, "    cf.br {b}");
+            self.line(format!("cf.br {b}"));
         }
         let _ = writeln!(self.body, "  {b}:");
         self.terminated = false;
@@ -1254,6 +1295,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn named_expr(&mut self, e: &Expression<'_>, name: &str) -> Result<String> {
+        self.with_span(e.span(), |g| g.named_expr_at(e, name))
+    }
+
+    fn named_expr_at(&mut self, e: &Expression<'_>, name: &str) -> Result<String> {
         match unwrap(e) {
             e @ (Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)) => {
                 Ok(self.make_closure(self.m.closures.expressions[&e.span().start], name))
@@ -1302,6 +1347,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn stmt(&mut self, s: &Statement<'_>) -> Result<()> {
+        self.with_span(s.span(), |g| g.stmt_at(s))
+    }
+
+    fn stmt_at(&mut self, s: &Statement<'_>) -> Result<()> {
         let labels = std::mem::take(&mut self.pending_labels);
         let is_loop = matches!(
             s,
@@ -1668,6 +1717,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     // ---------------------------------------------------------------------
 
     fn expr(&mut self, e: &Expression<'_>) -> Result<String> {
+        self.with_span(e.span(), |g| g.expr_at(e))
+    }
+
+    fn expr_at(&mut self, e: &Expression<'_>) -> Result<String> {
         match e {
             Expression::RegExpLiteral(literal) => self.regexp_literal(literal),
             Expression::NumericLiteral(n) => Ok(self.number(n.value)),
@@ -2004,6 +2057,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn call(&mut self, c: &CallExpression<'_>) -> Result<String> {
+        self.with_span(c.span(), |g| g.call_at(c))
+    }
+
+    fn call_at(&mut self, c: &CallExpression<'_>) -> Result<String> {
         if let Some(value) = self.require_call(c, true)? {
             return Ok(value);
         }

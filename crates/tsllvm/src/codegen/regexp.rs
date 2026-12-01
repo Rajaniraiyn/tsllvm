@@ -62,7 +62,12 @@ impl FnGen<'_, '_, '_> {
             states,
             names,
         } = matcher;
-        self.flow.regexps.functions.push(mlir::render(graph, name));
+        let mut located = String::new();
+        self.m
+            .locations
+            .at(self.span)
+            .template(&mut located, &mlir::render(graph, name));
+        self.flow.regexps.functions.push(located);
         let source = mlir_str(source);
         let names = mlir_str(&names);
         let value = self.op(format!(
