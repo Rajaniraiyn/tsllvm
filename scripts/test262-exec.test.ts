@@ -32,11 +32,12 @@ test("assembles harness files in evaluation order and preserves raw source", () 
   assert.deepEqual(variants(parseMeta("")).map(([mode]) => mode), ["sloppy", "strict"]);
 });
 
-test("stages cyclic Test262 fixtures through an ordinary module", async () => {
+test("stages cyclic Test262 fixtures through an ordinary module", async (t) => {
   const fixtures = join(ROOT, "tests/e2e/modules/test262-fixture-cycle");
   const work = mkdtempSync(join(tmpdir(), "test262-fixture-cycle-"));
   try {
-    stageSources(fixtures, work, ["main.js", "peer_FIXTURE.js", "support.js"], createHash("sha256"), true);
+    stageSources(fixtures, work, ["main.js", "peer_FIXTURE.js", "sibling.js", "support.js"], createHash("sha256"), true);
+    const compiler = process.env.TSLLVM_TEST262_FIXTURE_COMPILER;
     const source = readFileSync(join(fixtures, "main.js"), "utf8");
     const entry = join(work, "module", "main.mjs");
     const alias = join(work, "module", "main.js");
@@ -46,7 +47,6 @@ test("stages cyclic Test262 fixtures through an ordinary module", async () => {
       const expected = execFileSync(process.execPath, [entry], { encoding: "utf8" });
       assert.equal(expected, "staged harness\n");
 
-      const compiler = process.env.TSLLVM_TEST262_FIXTURE_COMPILER;
       if (compiler) {
         const executable = join(work, "main");
         execFileSync(compiler, ["build", entry, "--test262-host", "-O0", "-o", executable]);
@@ -57,6 +57,19 @@ test("stages cyclic Test262 fixtures through an ordinary module", async () => {
     const failure = new Error("build failed");
     await assert.rejects(withModuleEntry(entry, alias, async () => { throw failure; }), failure);
     assert.equal(readFileSync(alias, "utf8"), source);
+    await t.test("checks indirect exports after resolving the raw companion", async () => {
+      const siblingAlias = join(work, "module", "sibling.js");
+      const siblingEntry = `${siblingAlias}.tsllvm-entry.mjs`;
+      writeFileSync(siblingEntry, readFileSync(siblingAlias), { flag: "wx" });
+      await withModuleEntry(siblingEntry, siblingAlias, async () => {
+        assert.throws(() => execFileSync(process.execPath, [siblingEntry], { stdio: "pipe" }),
+          /does not provide an export named 'missing'/);
+        if (compiler) {
+          const build = ["build", siblingEntry, "--test262-host", "-O0", "-o", join(work, "sibling")];
+          assert.throws(() => execFileSync(compiler, build, { stdio: "pipe" }), /ResolutionError: SyntaxError:/);
+        }
+      });
+    });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
