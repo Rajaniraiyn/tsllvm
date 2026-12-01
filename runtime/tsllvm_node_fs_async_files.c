@@ -243,7 +243,7 @@ static tsv node_fs_complete_read(tsfs_file *file) {
 
 static void finish_fs_file(tsfs_file *file) {
   if (file->error) {
-    node_fs_system_error(file->error, file->call,
+    node_errno_exception(file->error, file->call,
                          strcmp(file->call, "open") == 0 ? file->path : NULL,
                          NULL);
     tsv reason = tsllvm_rt_take_exception();
@@ -374,7 +374,7 @@ static tsv submit_fs_file(const tsv *args, uint64_t count, bool write,
   int error = host_submit(&file->worker, file->roots, FS_FILE_ROOT_COUNT);
   if (!error)
     return boxed_object(promise);
-  node_fs_system_error(error, "open", file->path, NULL);
+  node_errno_exception(error, "open", file->path, NULL);
 
 reject:
   settle(promise, true, tsllvm_rt_take_exception());

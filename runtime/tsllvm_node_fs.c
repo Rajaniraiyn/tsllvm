@@ -16,94 +16,6 @@
       const tsv *args __attribute__((unused)),                                 \
       uint64_t n __attribute__((unused)), NATIVE_NEW_TARGET)
 
-typedef struct {
-  const char *name;
-  const char *description;
-} tsnode_errno;
-
-static tsnode_errno node_fs_errno(int error) {
-  switch (error) {
-#define NODE_ERRNO(name, text)                                                 \
-  case name:                                                                   \
-    return (tsnode_errno){#name, text};
-    NODE_ERRNO(EACCES, "permission denied")
-    NODE_ERRNO(EAGAIN, "resource temporarily unavailable")
-    NODE_ERRNO(EBADF, "bad file descriptor")
-    NODE_ERRNO(EBUSY, "resource busy or locked")
-    NODE_ERRNO(EEXIST, "file already exists")
-    NODE_ERRNO(EFAULT, "bad address in system call argument")
-    NODE_ERRNO(EFBIG, "file too large")
-    NODE_ERRNO(EINTR, "interrupted system call")
-    NODE_ERRNO(EINVAL, "invalid argument")
-    NODE_ERRNO(EIO, "i/o error")
-    NODE_ERRNO(EISDIR, "illegal operation on a directory")
-    NODE_ERRNO(ELOOP, "too many symbolic links encountered")
-    NODE_ERRNO(EMFILE, "too many open files")
-    NODE_ERRNO(ENAMETOOLONG, "name too long")
-    NODE_ERRNO(ENFILE, "file table overflow")
-    NODE_ERRNO(ENODEV, "no such device")
-    NODE_ERRNO(ENOENT, "no such file or directory")
-    NODE_ERRNO(ENOMEM, "not enough memory")
-    NODE_ERRNO(ENOSPC, "no space left on device")
-    NODE_ERRNO(ENOSYS, "function not implemented")
-    NODE_ERRNO(ENOTDIR, "not a directory")
-    NODE_ERRNO(ENOTEMPTY, "directory not empty")
-    NODE_ERRNO(ENOTSUP, "operation not supported on socket")
-    NODE_ERRNO(ENXIO, "no such device or address")
-    NODE_ERRNO(EOVERFLOW, "value too large for defined data type")
-    NODE_ERRNO(EPERM, "operation not permitted")
-    NODE_ERRNO(EPIPE, "broken pipe")
-    NODE_ERRNO(EROFS, "read-only file system")
-    NODE_ERRNO(ESPIPE, "invalid seek")
-    NODE_ERRNO(ESRCH, "no such process")
-    NODE_ERRNO(ETXTBSY, "text file is busy")
-    NODE_ERRNO(EXDEV, "cross-device link not permitted")
-#undef NODE_ERRNO
-  default:
-    return (tsnode_errno){"UNKNOWN", "unknown error"};
-  }
-}
-
-static RT_COLD tsv node_fs_system_error(int error, const char *call,
-                                        const char *path, const char *dest) {
-  tsnode_errno detail = node_fs_errno(error);
-  CONSOLE_LINE(message);
-  put_cstr(&message, detail.name);
-  put_cstr(&message, ": ");
-  put_cstr(&message, detail.description);
-  put_cstr(&message, ", ");
-  put_cstr(&message, call);
-  tsstr *source =
-      path ? decode_utf8((const uint8_t *)path, strlen(path)) : NULL;
-  tsstr *target =
-      dest ? decode_utf8((const uint8_t *)dest, strlen(dest)) : NULL;
-  if (source) {
-    put_cstr(&message, " '");
-    put_str(&message, source);
-    put_unit(&message, '\'');
-  }
-  if (target) {
-    put_cstr(&message, " -> '");
-    put_str(&message, target);
-    put_unit(&message, '\'');
-  }
-  error_constructor(ERROR);
-  tsstr *text = str_alloc((uint32_t)message.len);
-  memcpy(text->units, message.units, message.len * sizeof *text->units);
-  dispose_line(&message);
-  tsv result = make_error(ERROR, from_str(text), TSV_UNDEFINED);
-  tsobject *object = as_object(result);
-  define(object, ascii("errno"), from_d(-error), DATA_PROPERTY);
-  define(object, ascii("code"), from_str(ascii(detail.name)), DATA_PROPERTY);
-  define(object, ascii("syscall"), from_str(ascii(call)), DATA_PROPERTY);
-  if (source)
-    define(object, ascii("path"), from_str(source), DATA_PROPERTY);
-  if (target)
-    define(object, ascii("dest"), from_str(target), DATA_PROPERTY);
-  tsllvm_rt_raise(result);
-  return TSV_EXCEPTION;
-}
-
 static RT_COLD tsv node_fs_invalid_value(const char *name, const char *reason,
                                          tsv value) {
   CONSOLE_LINE(message);
@@ -244,7 +156,7 @@ static int node_fs_open(const char *path, int flags, mode_t mode) {
     fd = open(path, flags | O_CLOEXEC, mode);
   } while (fd < 0 && errno == EINTR);
   if (fd < 0)
-    node_fs_system_error(errno, "open", path, NULL);
+    node_errno_exception(errno, "open", path, NULL);
   return fd;
 }
 
@@ -266,7 +178,7 @@ NODE_FS_NATIVE(closeSync) {
   uint64_t fd;
   if (!node_buffer_range_arg(array_argument(args, n, 0), "fd", INT32_MAX, &fd))
     return TSV_EXCEPTION;
-  return close((int)fd) < 0 ? node_fs_system_error(errno, "close", NULL, NULL)
+  return close((int)fd) < 0 ? node_errno_exception(errno, "close", NULL, NULL)
                             : TSV_UNDEFINED;
 }
 
@@ -278,7 +190,7 @@ NODE_FS_NATIVE(fsyncSync) {
   do {
     result = fsync((int)fd);
   } while (result < 0 && errno == EINTR);
-  return result < 0 ? node_fs_system_error(errno, "fsync", NULL, NULL)
+  return result < 0 ? node_errno_exception(errno, "fsync", NULL, NULL)
                     : TSV_UNDEFINED;
 }
 
@@ -311,7 +223,7 @@ NODE_FS_NATIVE(accessSync) {
   tsv result = TSV_EXCEPTION;
   if (node_fs_access_mode(array_argument(args, n, 1), &mode))
     result = access(path, mode) < 0
-                 ? node_fs_system_error(errno, "access", path, NULL)
+                 ? node_errno_exception(errno, "access", path, NULL)
                  : TSV_UNDEFINED;
   free(path);
   return result;
@@ -333,7 +245,7 @@ NODE_FS_NATIVE(unlinkSync) {
   if (!path)
     return TSV_EXCEPTION;
   tsv result = unlink(path) < 0
-                   ? node_fs_system_error(errno, "unlink", path, NULL)
+                   ? node_errno_exception(errno, "unlink", path, NULL)
                    : TSV_UNDEFINED;
   free(path);
   return result;
@@ -347,7 +259,7 @@ NODE_FS_NATIVE(renameSync) {
   tsv result = TSV_EXCEPTION;
   if (dest)
     result = rename(path, dest) < 0
-                 ? node_fs_system_error(errno, "rename", path, dest)
+                 ? node_errno_exception(errno, "rename", path, dest)
                  : TSV_UNDEFINED;
   free(dest);
   free(path);

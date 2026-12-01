@@ -46,7 +46,7 @@ static int node_os_subnet_length(const uint8_t *mask, unsigned bytes) {
 NODE_OS_NATIVE(networkInterfaces) {
   struct ifaddrs *all;
   if (getifaddrs(&all) < 0)
-    return node_os_system_error(errno, "uv_interface_addresses");
+    return node_system_error(errno, "uv_interface_addresses");
   tsv output = tsllvm_rt_object_new();
   for (struct ifaddrs *entry = all; entry; entry = entry->ifa_next) {
     if (!entry->ifa_addr || !(entry->ifa_flags & IFF_UP) ||

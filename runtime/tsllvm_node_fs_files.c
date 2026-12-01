@@ -118,7 +118,7 @@ static tsv node_fs_close_file(int fd, bool owned, int error, const char *call) {
     error = errno;
     call = "close";
   }
-  return error ? node_fs_system_error(error, call, NULL, NULL) : TSV_UNDEFINED;
+  return error ? node_errno_exception(error, call, NULL, NULL) : TSV_UNDEFINED;
 }
 
 static tsv node_fs_read_result(tsv encoding, tsv buffer, uint64_t length) {
@@ -153,7 +153,7 @@ NODE_FS_NATIVE(readFileSync) {
                              fast, &owned);
   if (fd < 0)
     return owned ? TSV_EXCEPTION
-                 : node_fs_system_error(EBADF, "read", NULL, NULL);
+                 : node_errno_exception(EBADF, "read", NULL, NULL);
 
   uint64_t expected = 0;
   if (!fast) {
@@ -327,7 +327,7 @@ static tsv node_fs_write_file(const tsv *args, uint64_t count, bool append) {
   if (fd < 0) {
     free(temporary);
     return owned ? TSV_EXCEPTION
-                 : node_fs_system_error(EBADF, "write", NULL, NULL);
+                 : node_errno_exception(EBADF, "write", NULL, NULL);
   }
   int error = 0;
   const char *call = "write";

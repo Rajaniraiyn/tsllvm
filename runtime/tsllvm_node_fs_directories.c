@@ -94,7 +94,7 @@ NODE_FS_NATIVE(mkdirSync) {
   int error = recursive ? node_fs_mkdir_recursive(path, mode, &first)
               : mkdir(path, mode) == 0 ? 0
                                        : errno;
-  tsv outcome = error   ? node_fs_system_error(error, "mkdir", path, NULL)
+  tsv outcome = error   ? node_errno_exception(error, "mkdir", path, NULL)
                 : first ? from_str(first)
                         : TSV_UNDEFINED;
   free(path);
@@ -106,7 +106,7 @@ NODE_FS_NATIVE(rmdirSync) {
   if (!path)
     return TSV_EXCEPTION;
   tsv outcome = rmdir(path) < 0
-                    ? node_fs_system_error(errno, "rmdir", path, NULL)
+                    ? node_errno_exception(errno, "rmdir", path, NULL)
                     : TSV_UNDEFINED;
   free(path);
   return outcome;
@@ -232,7 +232,7 @@ NODE_FS_NATIVE(rmSync) {
   if (error == EISDIR && !recursive)
     result = node_fs_rm_directory_error(path);
   else if (error && !(force && error == ENOENT))
-    result = node_fs_system_error(error, error == ENOENT ? "lstat" : "rm", path,
+    result = node_errno_exception(error, error == ENOENT ? "lstat" : "rm", path,
                                   NULL);
   free(path);
   return result;
@@ -401,7 +401,7 @@ NODE_FS_NATIVE(readdirSync) {
     struct dirent **entries;
     int count = scandir(full, &entries, NULL, node_fs_order_names);
     if (count < 0)
-      output = node_fs_system_error(errno, "scandir", full, NULL);
+      output = node_errno_exception(errno, "scandir", full, NULL);
     for (int i = 0; i < count; ++i) {
       struct dirent *entry = entries[i];
       const char *name = entry->d_name;

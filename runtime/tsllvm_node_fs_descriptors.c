@@ -118,7 +118,7 @@ static tsv node_fs_transfer(int fd, uint8_t *bytes, size_t length,
                              : pread(fd, bytes, length, position);
     } while (count < 0 && errno == EINTR);
     if (count < 0 && !total)
-      return node_fs_system_error(errno, writing ? "write" : "read", NULL,
+      return node_errno_exception(errno, writing ? "write" : "read", NULL,
                                   NULL);
     if (count <= 0)
       break;

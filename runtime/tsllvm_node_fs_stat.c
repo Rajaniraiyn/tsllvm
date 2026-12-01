@@ -251,7 +251,7 @@ static tsv node_stat_sync(tsv source, tsv options, const char *call, int flags,
     else if (error == ENOENT && throw_if_missing == TSV_FALSE)
       result = TSV_UNDEFINED;
     else
-      result = node_fs_system_error(error, call, path, NULL);
+      result = node_errno_exception(error, call, path, NULL);
   }
   free(path);
   return result;
