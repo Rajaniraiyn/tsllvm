@@ -89,6 +89,13 @@
 
 namespace {
 
+llvm::cl::opt<bool> slpVectorize("tsllvm-slp-vectorize", llvm::cl::init(true),
+                                 llvm::cl::Hidden);
+llvm::cl::opt<bool> loopVectorize("tsllvm-loop-vectorize", llvm::cl::init(true),
+                                  llvm::cl::Hidden);
+llvm::cl::opt<bool> loopInterleave("tsllvm-loop-interleave",
+                                   llvm::cl::init(true), llvm::cl::Hidden);
+
 #include "DebugInfo.inc"
 #include "IntrinsicABI.inc"
 #include "ProgramHeapRoots.inc"
@@ -320,7 +327,14 @@ void optimize(llvm::Module &mod, llvm::TargetMachine &tm,
   llvm::FunctionAnalysisManager fam;
   llvm::CGSCCAnalysisManager cgam;
   llvm::ModuleAnalysisManager mam;
-  llvm::PassBuilder pb(&tm, {}, std::nullopt, &pic);
+  // Match Clang's default vectorizer settings, including -Os and -Oz.
+  llvm::PipelineTuningOptions tuning;
+  const bool optimizeForSpeedOrSize = opts.optLevel >= 2;
+  tuning.SLPVectorization = optimizeForSpeedOrSize && slpVectorize;
+  tuning.LoopVectorization =
+      optimizeForSpeedOrSize && opts.optLevel != 5 && loopVectorize;
+  tuning.LoopInterleaving = optimizeForSpeedOrSize && loopInterleave;
+  llvm::PassBuilder pb(&tm, tuning, std::nullopt, &pic);
   instruments.registerCallbacks(pic, &mam);
   pb.registerModuleAnalyses(mam);
   pb.registerCGSCCAnalyses(cgam);
