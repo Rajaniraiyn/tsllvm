@@ -8,7 +8,7 @@ pub(super) struct RequireCycles {
     commonjs_exports: bool,
 }
 
-impl Graph {
+impl Graph<'_> {
     pub(super) fn find_require_cycles(&self) -> RequireCycles {
         let mut cycles = RequireCycles::default();
         let observable = self.commonjs_loader_observable();

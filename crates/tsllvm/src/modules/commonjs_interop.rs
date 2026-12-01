@@ -8,7 +8,7 @@ pub(crate) struct CommonJSImport<'a> {
     pub specifier: &'a str,
 }
 
-impl Graph {
+impl Graph<'_> {
     pub(super) fn commonjs_reexports(
         &self,
         id: ModuleId,
@@ -151,7 +151,7 @@ impl Graph {
 
     pub(crate) fn commonjs_imports_in_esm(&self, root: ModuleId) -> Vec<CommonJSImport<'_>> {
         fn collect<'a>(
-            graph: &'a Graph,
+            graph: &'a Graph<'_>,
             id: ModuleId,
             visited: &mut HashSet<ModuleId>,
             imports: &mut Vec<CommonJSImport<'a>>,

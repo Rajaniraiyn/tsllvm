@@ -30,7 +30,7 @@ pub(super) fn has_runtime_module_syntax(program: &Program<'_>) -> bool {
 }
 
 pub(super) fn collect(
-    graph: &mut Graph,
+    graph: &mut Graph<'_>,
     id: ModuleId,
     program: &Program<'_>,
     scope: &Scoping,
@@ -294,7 +294,7 @@ fn local_export(
 }
 
 fn request(
-    graph: &mut Graph,
+    graph: &mut Graph<'_>,
     id: ModuleId,
     record: &mut Record,
     source: &StringLiteral<'_>,
@@ -326,8 +326,8 @@ fn reference(scope: &Scoping, id: &IdentifierReference<'_>) -> Option<SymbolId> 
     scope.get_reference(id.reference_id.get()?).symbol_id()
 }
 
-struct Calls<'g, 's, 'a> {
-    graph: &'g mut Graph,
+struct Calls<'g, 'm, 's, 'a> {
+    graph: &'g mut Graph<'m>,
     id: ModuleId,
     scope: &'s Scoping,
     aliases: Option<require_analysis::Aliases<'a>>,
@@ -337,7 +337,7 @@ struct Calls<'g, 's, 'a> {
     dynamic_imports: HashMap<(u32, u32), Vec<(String, ModuleId)>>,
 }
 
-impl<'a> Visit<'a> for Calls<'_, '_, 'a> {
+impl<'a> Visit<'a> for Calls<'_, '_, '_, 'a> {
     fn visit_import_expression(&mut self, import: &ImportExpression<'a>) {
         if self.error.is_err() {
             return;
