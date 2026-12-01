@@ -19,6 +19,10 @@ impl FnInfo<'_> {
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn has_arguments_binding(&self) -> bool {
+        self.arguments.is_some() || self.m.commonjs_goal
+    }
+
     pub(super) fn initialize_arguments(&mut self, params: &[(SymbolId, Span)]) {
         let mapped = !self.m.is_strict(self.idx)
             && patterns::simple_parameters(self.m.fns[self.idx].node.params().unwrap());
@@ -64,10 +68,6 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn read_arguments(&mut self, span: Span) -> Result<String> {
         let Some(slot) = &self.arguments else {
-            if !self.m.commonjs_goal {
-                self.throw_error("ReferenceError", "arguments is not defined");
-                return Ok(self.undefined());
-            }
             return unsupported(span, "top-level CommonJS `arguments`");
         };
         let value = self.op(format!("dyn.load {slot}"));

@@ -1020,9 +1020,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
         let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
             return Ok(match id.name.as_str() {
-                name if self.m.host_script() && name != "arguments" => {
-                    self.read_eval_global(name, false)
-                }
+                "arguments" if self.has_arguments_binding() => return self.read_arguments(id.span),
+                name if self.m.host_script() => self.read_eval_global(name, false),
                 "undefined" => self.undefined(),
                 "NaN" => self.number(f64::NAN),
                 "Infinity" => self.number(f64::INFINITY),
@@ -1033,7 +1032,6 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     ctor
                 }
                 "Array" => self.array_constructor(),
-                "arguments" => return self.read_arguments(id.span),
                 name if self.has_realm_binding(name) => self.realm_get(name, false),
                 name if is_host_global(name) => {
                     return unsupported(id.span, &format!("the global `{name}`"));
@@ -1099,7 +1097,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             return Ok(());
         }
         let Some(sym) = self.symbol(id).filter(|s| self.m.bindings.contains_key(s)) else {
-            if id.name == "arguments" {
+            if id.name == "arguments" && self.has_arguments_binding() {
                 return self.write_arguments(id.span, value);
             }
             if self.m.host_script() {
@@ -1989,9 +1987,8 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 let value = self.read_eval_global(&name, true);
                 return Ok(self.unary("typeof", &value));
             }
-            None if id.name == "arguments"
-                && (self.arguments.is_some() || self.m.commonjs_goal) => {}
-            None if self.m.host_script() && id.name != "arguments" => {
+            None if id.name == "arguments" && self.has_arguments_binding() => {}
+            None if self.m.host_script() => {
                 let value = self.read_eval_global(id.name.as_str(), true);
                 return Ok(self.unary("typeof", &value));
             }
@@ -2005,7 +2002,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             None if is_host_global(id.name.as_str()) => {
                 return unsupported(id.span, &format!("the global `{}`", id.name.as_str()));
             }
-            None if self.reads_realm_globals() && id.name != "arguments" => {
+            None if self.reads_realm_globals() => {
                 let value = self.read_eval_global(id.name.as_str(), true);
                 return Ok(self.unary("typeof", &value));
             }
