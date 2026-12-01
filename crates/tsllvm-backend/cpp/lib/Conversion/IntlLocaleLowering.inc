@@ -1,28 +1,3 @@
-struct IntlSupportedValuesLowering : RtPattern<dyn::IntlSupportedValuesOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlSupportedValuesOp op,
-                                OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_supported_values",
-                             rt.i64(), {adaptor.getKey()}));
-    return success();
-  }
-};
-
-struct IntlSupportedValuesValueLowering
-    : RtPattern<dyn::IntlSupportedValuesValueOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlSupportedValuesValueOp op, OpAdaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(),
-                             "tsllvm_rt_intl_supported_values_value", rt.i64(),
-                             {}));
-    return success();
-  }
-};
-
 struct IntlLocaleValueLowering : RtPattern<dyn::IntlLocaleValueOp> {
   using RtPattern::RtPattern;
 

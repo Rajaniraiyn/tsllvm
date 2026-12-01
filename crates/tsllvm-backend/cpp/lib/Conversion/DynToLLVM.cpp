@@ -651,32 +651,29 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntrinsicLowering<dyn::IntrinsicValueOp>,
                  IntrinsicLowering<dyn::IntrinsicCallOp>,
                  IntrinsicLowering<dyn::SloppyReceiverOp>>(converter, ctx, rt);
-    patterns.add<IntlCanonicalizeLocalesLowering,
-                 IntlCanonicalizerValueLowering, IntlNumberEnUSLowering,
-                 IntlResolveLocaleLowering, IntlSupportedLocalesLowering,
-                 IntlNumberAtLocaleLowering, IntlCollatorEnUSLowering,
-                 IntlCollatorAtLocaleLowering, IntlCollatorOptionsLowering,
-                 IntlCollatorValueLowering, IntlLocaleCompareLookupLowering,
-                 IntlLocaleCompareInvokeLowering, IntlDatePrepareLowering,
-                 IntlDateAtLocaleLowering, IntlDateZoneLowering,
-                 IntlDateEnUSLowering, IntlDateMethodEnUSLowering,
-                 IntlDateMethodAtLocaleLowering, IntlPluralEnUSLowering,
-                 IntlRelativeEnUSLowering, IntlLocaleToStringLowering,
-                 IntlLocalePropertyLowering, IntlLocaleTransformLowering,
-                 IntlSegmentOptionsLowering, IntlToStringLowering,
-                 IntlSegmentContainingLowering, IntlSegmentConfigureLowering,
-                 IntlSegmentAtLocaleLowering, IntlSegmenterValueLowering,
-                 IntlListOptionsLowering, IntlListEnUSLowering,
-                 IntlListResolveLocaleLowering, IntlListStyleLowering,
-                 IntlListAtLocaleLowering, IntlListValueLowering,
-                 IntlDisplayOptionsLowering, IntlDisplayNameEnUSLowering>(
-        converter, ctx, rt);
+    addIntlRuntimeCalls(patterns, converter, ctx, rt);
+    patterns
+        .add<IntlCanonicalizeLocalesLowering, IntlCanonicalizerValueLowering,
+             IntlNumberEnUSLowering, IntlResolveLocaleLowering,
+             IntlSupportedLocalesLowering, IntlNumberAtLocaleLowering,
+             IntlCollatorEnUSLowering, IntlCollatorAtLocaleLowering,
+             IntlCollatorOptionsLowering, IntlCollatorValueLowering,
+             IntlLocaleCompareLookupLowering, IntlLocaleCompareInvokeLowering,
+             IntlDatePrepareLowering, IntlDateAtLocaleLowering,
+             IntlDateZoneLowering, IntlDateEnUSLowering,
+             IntlDateMethodEnUSLowering, IntlDateMethodAtLocaleLowering,
+             IntlPluralEnUSLowering, IntlRelativeEnUSLowering,
+             IntlLocaleToStringLowering, IntlLocalePropertyLowering,
+             IntlLocaleTransformLowering, IntlSegmentContainingLowering,
+             IntlSegmentConfigureLowering, IntlSegmentAtLocaleLowering,
+             IntlSegmenterValueLowering, IntlListEnUSLowering,
+             IntlListResolveLocaleLowering, IntlListAtLocaleLowering,
+             IntlListValueLowering, IntlDisplayNameEnUSLowering>(converter, ctx,
+                                                                 rt);
     patterns.add<IntlDisplayValueLowering, IntlDisplayConfigureLowering,
                  IntlDisplayAtLocaleLowering>(converter, ctx, rt);
     patterns.add<IntlLocaleValueLowering, IntlLocaleValuesLowering>(converter,
                                                                     ctx, rt);
-    patterns.add<IntlSupportedValuesLowering, IntlSupportedValuesValueLowering>(
-        converter, ctx, rt);
     addRegExpLowering(patterns, converter, ctx, rt);
     patterns.add<IntlRelativeConfigureLowering, IntlRelativeAtLocaleLowering,
                  IntlRelativeValueLowering>(converter, ctx, rt);

@@ -19,17 +19,6 @@ struct IntlListResolveLocaleLowering : RtPattern<dyn::IntlListResolveLocaleOp> {
   }
 };
 
-struct IntlListStyleLowering : RtPattern<dyn::IntlListStyleOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlListStyleOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_list_style",
-                             rt.i64(), {adaptor.getOptions()}));
-    return success();
-  }
-};
-
 struct IntlListAtLocaleLowering : RtPattern<dyn::IntlListAtLocaleOp> {
   using RtPattern::RtPattern;
 
