@@ -160,15 +160,16 @@ Give each registration a terminal transition and a generation stable across enqu
 ### Fatal source locations
 
 Fatal source excerpts and JavaScript stack frames have separate lifetimes.
-For a primitive thrown from CommonJS, the fatal excerpt describes the current
+For a non-Error value thrown from CommonJS, the fatal excerpt describes the current
 throw statement. A catch discards its provenance. A finally that resumes a
 throw preserves it in an ordinary native completion slot across any nested
 work. The slot holds the address of a discardable, read-only excerpt record
 and allocates no frame snapshot. Primitive ESM startup exceptions acquire
 their fatal location at Node's loader rethrow boundary, including when
 evaluation suspends. Timer and tick callbacks retain the source location
-of the throw. A primitive escaping a queued microtask follows Node's
-anonymous callback location.
+of the throw. A non-Error value escaping a queued microtask follows Node's
+anonymous callback location. The fatal boundary prints ordinary objects
+through the shared inspector after Node's two observable `stack` reads.
 
 ### Liveness and workers
 
