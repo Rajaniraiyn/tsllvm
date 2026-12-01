@@ -40,13 +40,11 @@ impl FnGen<'_, '_, '_> {
             || segment_call.optional
             || segment.optional
             || factory.optional
+            || iterators::has_spread(&fresh.arguments)
             || iterators::has_spread(&segment_call.arguments)
             || iterators::has_spread(&call.arguments)
         {
             return Ok(None);
-        }
-        if iterators::has_spread(&fresh.arguments) {
-            return unsupported(factory.span, "Intl.Segmenter constructor spread");
         }
         let explicit_en_us = fresh
             .arguments

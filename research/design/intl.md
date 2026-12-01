@@ -484,8 +484,10 @@ only the alias profile and ICU common archive.
 The front end can load the original constructor when the linked source
 cannot reach the global object or write the Intl binding. Reflection on
 the materialized constructor and its instances uses the ordinary object
-runtime. Dynamic source and external native links still require the
-general Intl namespace implementation.
+runtime. Constructor or method arguments with spread use materialized
+functions and the shared native iterator and invocation paths. Dynamic
+source and external native links still require the general Intl namespace
+implementation.
 [Node DateTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-date-time-format.cc) ·
 [Node environment updates](https://github.com/nodejs/node/blob/v26.13.1/src/node_env_var.cc)
 
