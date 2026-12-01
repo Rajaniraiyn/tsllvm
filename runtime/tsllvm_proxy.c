@@ -351,18 +351,12 @@ done:
 }
 
 static tsv proxy_keys_result(tsv target, tsv result, tskeylist *out) {
-  if (!is_object(result)) {
-    type_error("CreateListFromArrayLike called on non-object");
-    return TSV_EXCEPTION;
-  }
   uint64_t count;
-  if (!array_length_of(result, &count, NULL))
+  if (!array_like_list_length(result, &count))
     return TSV_EXCEPTION;
-  if (count > 128 * 1024 * 1024)
-    return invalid_array_length();
   tsorderedkey *keys = count ? xrealloc(NULL, count * sizeof *keys) : NULL;
   for (uint64_t i = 0; i < count; ++i) {
-    tsv value = get_property(result, num_to_str((double)i));
+    tsv value = indexed_get(result, i, false);
     if (!is_str(value) && !is_symbol(value)) {
       free(keys);
       return value == TSV_EXCEPTION

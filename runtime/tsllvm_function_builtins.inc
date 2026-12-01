@@ -26,25 +26,12 @@ static tsv function_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
                  n ? n - 1 : 0);
 }
 
-// The default Node build caps the backing list at V8's FixedArray::kMaxLength.
 static bool argument_list(tsv source, tsv **args, uint64_t *count) {
-  if (!is_object(source)) {
-    type_error("CreateListFromArrayLike called on non-object");
+  if (!array_like_list_length(source, count))
     return false;
-  }
-  tsv length = get_property(source, key_length());
-  double number;
-  if (length == TSV_EXCEPTION || !numeric_value(length, &number))
-    return false;
-  number = number > 0 ? trunc(number) : 0;
-  if (number > 128 * 1024 * 1024) {
-    invalid_array_length();
-    return false;
-  }
-  *count = (uint64_t)number;
   *args = *count ? xrealloc(NULL, *count * sizeof **args) : NULL;
   for (uint64_t i = 0; i < *count; ++i) {
-    tsv value = get_property(source, num_to_str((double)i));
+    tsv value = indexed_get(source, i, false);
     if (value == TSV_EXCEPTION) {
       free(*args);
       return false;
