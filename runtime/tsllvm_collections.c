@@ -857,6 +857,7 @@ static tsv finalization_register(tsv self, tsv receiver, const tsv *args,
   if (token != TSV_UNDEFINED && !can_be_held_weakly(token))
     return invalid_unregister_token(token);
   tsfinalization_cell *cell = xrealloc(NULL, sizeof *cell);
+  heap_charge_allocation(sizeof *cell);
   *cell = (tsfinalization_cell){object->data.registry.cells, target, holdings,
                                 token};
   object->data.registry.cells = cell;

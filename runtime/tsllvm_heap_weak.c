@@ -13,20 +13,38 @@ static void heap_mark_collection_table(tsheap_marker *marker,
 
 static void heap_mark_registry_cells(tsheap_marker *marker,
                                      const tsfinalization_cell *cell) {
-  for (; cell; cell = cell->next)
+  for (; cell; cell = cell->next) {
+    heap_mark_external(marker, sizeof *cell);
     heap_mark_boxed(marker, cell->holdings);
+  }
+}
+
+static void heap_account_collection_table(tsheap_marker *marker,
+                                          const tsordered_table *table) {
+  heap_mark_external(marker, table->capacity * sizeof *table->buckets);
+  heap_mark_external(marker, table->count * sizeof(tscollection_entry));
 }
 
 static void heap_mark_collection(tsheap_marker *marker,
                                  const tscollection *collection) {
   heap_mark_properties(marker, &collection->object);
-  if (collection->kind == COLLECTION_MAP || collection->kind == COLLECTION_SET)
+  switch (collection->kind) {
+  case COLLECTION_MAP:
+  case COLLECTION_SET:
     heap_mark_collection_table(marker, &collection->data.table,
                                collection->kind == COLLECTION_MAP);
-  else if (collection->kind == COLLECTION_FINALIZATION_REGISTRY) {
+    // fall through
+  case COLLECTION_WEAK_MAP:
+  case COLLECTION_WEAK_SET:
+    heap_account_collection_table(marker, &collection->data.table);
+    break;
+  case COLLECTION_FINALIZATION_REGISTRY:
     heap_mark_boxed(marker, collection->data.registry.cleanup);
     heap_mark_registry_cells(marker, collection->data.registry.cells);
     heap_mark_registry_cells(marker, collection->data.registry.cleared);
+    break;
+  case COLLECTION_WEAK_REF:
+    break;
   }
 }
 

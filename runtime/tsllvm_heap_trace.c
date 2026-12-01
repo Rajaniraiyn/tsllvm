@@ -412,6 +412,7 @@ static void heap_mark_closure(tsheap_marker *marker) {
   // Inline caches refer to stable shape IDs even after their last receiver
   // dies. The transition tree owns the descriptors and their keys.
   heap_mark_raw(marker, empty_shape.transitions);
+  heap_account_collection_table(marker, &weak_kept);
   heap_mark_collection_table(marker, &weak_kept, false);
   size_t scanned = 0;
   do {
