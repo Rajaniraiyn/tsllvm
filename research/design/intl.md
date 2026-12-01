@@ -238,6 +238,14 @@ queries at 14,388,736 bytes of ICU data. Tag validation and unobservable
 scalar transformations retain the alias-only profile.
 [Node Locale constructor](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/builtins/builtins-intl.cc)
 
+`Intl.supportedValuesOf` uses a generated catalog from the pinned
+Node distribution. Its six ordered lists occupy 8,523 bytes of packed
+ASCII with terminators. The native runtime converts the key once and
+creates a fresh array for each call. The catalog links independently of
+ICU and locale profiles. A direct call can elide the native function
+object, which materializes on observation.
+[ECMA-402 supportedValuesOf](https://tc39.es/ecma402/#sec-intl.supportedvaluesof)
+
 ## Direct default NumberFormat expressions
 
 The same realm proof admits an immediate default-format call on a fresh,

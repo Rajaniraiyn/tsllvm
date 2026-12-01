@@ -1339,6 +1339,7 @@ static tsv string_locale_compare(tsv, tsv, const tsv *, uint64_t,
 #include "tsllvm_intl_segmenter.c"
 #include "tsllvm_intl_segmenter_object.c"
 #include "tsllvm_intl_string_prototype.c"
+#include "tsllvm_intl_supported_values.c"
 #include "tsllvm_iterator_helpers.c"
 #include "tsllvm_json.c"
 #include "tsllvm_json_stringify.c"

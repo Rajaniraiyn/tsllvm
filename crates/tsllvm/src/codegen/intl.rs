@@ -58,23 +58,23 @@ impl FnGen<'_, '_, '_> {
                 args.join(", ")
             ))));
         }
-        if name != "getCanonicalLocales" {
-            return unsupported(member.span(), &format!("Intl.{name}"));
-        }
+        let operation = match name {
+            "getCanonicalLocales" => "dyn.intl.canonicalize_locales",
+            "supportedValuesOf" => "dyn.intl.supported_values",
+            _ => return unsupported(member.span(), &format!("Intl.{name}")),
+        };
         if self.intl_global_observable() || optional || iterators::has_spread(&call.arguments) {
             return unsupported(
                 call.span,
-                "Intl.getCanonicalLocales with an observable Intl lookup",
+                &format!("Intl.{name} with an observable Intl lookup"),
             );
         }
         let arguments = self.call_arguments(&call.arguments)?;
-        let locales = arguments
+        let input = arguments
             .into_iter()
             .next()
             .unwrap_or_else(|| self.undefined());
-        Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.canonicalize_locales {locales}"
-        ))))
+        Ok(Some(self.checked_object_op(format!("{operation} {input}"))))
     }
 
     fn intl_supported_locales(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
@@ -195,16 +195,18 @@ impl FnGen<'_, '_, '_> {
             }
             return Ok(Some(self.intl_formatter_value(name)));
         }
-        if name != "getCanonicalLocales" {
-            return unsupported(member.span(), &format!("Intl.{name}"));
-        }
+        let operation = match name {
+            "getCanonicalLocales" => "dyn.intl.canonicalizer_value",
+            "supportedValuesOf" => "dyn.intl.supported_values_value",
+            _ => return unsupported(member.span(), &format!("Intl.{name}")),
+        };
         if optional || self.intl_global_observable() {
             return unsupported(
                 member.span(),
-                "Intl.getCanonicalLocales with an observable Intl lookup",
+                &format!("Intl.{name} with an observable Intl lookup"),
             );
         }
-        Ok(Some(self.op("dyn.intl.canonicalizer_value".to_owned())))
+        Ok(Some(self.op(operation.to_owned())))
     }
 
     fn intl_formatter_value(&mut self, service: &str) -> String {
