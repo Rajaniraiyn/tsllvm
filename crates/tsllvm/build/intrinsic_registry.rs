@@ -151,7 +151,8 @@ pub(super) fn generate(source: &str) -> String {
                 continue;
             }
             ("BUILTIN_METHOD" | "NODE_BUFFER_METHOD", [_, _, _, _])
-            | ("NODE_BUFFER_ALIAS", [_, _, _]) => continue,
+            | ("NODE_BUFFER_ALIAS", [_, _, _])
+            | ("NODE_BUFFER_NUMBER", [_, _, _, _, _, _, _]) => continue,
             ("ASYNC_CONSTRUCTOR", [name, _, _, _, _, _])
             | ("ASYNC_FUNCTION" | "TIMER_FUNCTION", [name, _, _])
             | ("ASYNC_VALUE", [name, _]) => {

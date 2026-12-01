@@ -592,6 +592,8 @@ NODE_BUFFER_NATIVE(node_buffer_set) {
   return TSV_UNDEFINED;
 }
 
+#include "tsllvm_node_buffer_numeric.c"
+
 static tsv node_buffer_constructor(void) {
   if (node_buffer_ctor)
     return node_buffer_ctor;
@@ -622,12 +624,16 @@ static tsv node_buffer_constructor(void) {
 #define NODE_BUFFER_METHOD(owner, name, arity, call)                           \
   define(as_object(node_buffer_##owner), ascii(#name),                         \
          native(call, #name, arity), DATA_PROPERTY);
+#define NODE_BUFFER_NUMBER(name, arity, label, kind, width, little, write)     \
+  define(as_object(node_buffer_proto), ascii(#name),                           \
+         native(node_buf_##name, label, arity), DATA_PROPERTY);
 #define NODE_BUFFER_ALIAS(owner, name, original)                               \
   define(as_object(node_buffer_##owner), ascii(#name),                         \
          get_property(node_buffer_##owner, ascii(#original)), DATA_PROPERTY);
 #include "tsllvm_intrinsics.def"
 #undef NODE_BUFFER_ALIAS
 #undef NODE_BUFFER_METHOD
+#undef NODE_BUFFER_NUMBER
 #undef WELL_KNOWN
 #undef ALIAS
 #undef METHOD

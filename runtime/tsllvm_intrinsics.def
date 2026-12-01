@@ -83,6 +83,106 @@ BUILTIN_METHOD(module, syncBuiltinESMExports, 0, sync_builtin_esm_exports)
 #ifdef REALM_ACCESSOR
 REALM_ACCESSOR(Buffer, node_buffer_get, node_buffer_set, NODE_BUFFER)
 #endif
+#ifdef NODE_BUFFER_NUMBER
+NODE_BUFFER_NUMBER(readBigUInt64LE, 0, "readBigUInt64LE", BIG_UNSIGNED, 8, true, false)
+NODE_BUFFER_NUMBER(readBigUInt64BE, 0, "readBigUInt64BE", BIG_UNSIGNED, 8, false, false)
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, readBigUint64LE, readBigUInt64LE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, readBigUint64BE, readBigUInt64BE)
+#endif
+NODE_BUFFER_NUMBER(readBigInt64LE, 0, "readBigInt64LE", BIG_SIGNED, 8, true, false)
+NODE_BUFFER_NUMBER(readBigInt64BE, 0, "readBigInt64BE", BIG_SIGNED, 8, false, false)
+NODE_BUFFER_NUMBER(writeBigUInt64LE, 1, "writeBigUInt64LE", BIG_UNSIGNED, 8, true, true)
+NODE_BUFFER_NUMBER(writeBigUInt64BE, 1, "writeBigUInt64BE", BIG_UNSIGNED, 8, false, true)
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, writeBigUint64LE, writeBigUInt64LE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, writeBigUint64BE, writeBigUInt64BE)
+#endif
+NODE_BUFFER_NUMBER(writeBigInt64LE, 1, "writeBigInt64LE", BIG_SIGNED, 8, true, true)
+NODE_BUFFER_NUMBER(writeBigInt64BE, 1, "writeBigInt64BE", BIG_SIGNED, 8, false, true)
+NODE_BUFFER_NUMBER(readUIntLE, 2, "readUIntLE", UNSIGNED, 0, true, false)
+NODE_BUFFER_NUMBER(readUInt32LE, 1, "", UNSIGNED, 4, true, false)
+NODE_BUFFER_NUMBER(readUInt16LE, 1, "", UNSIGNED, 2, true, false)
+NODE_BUFFER_NUMBER(readUInt8, 1, "", UNSIGNED, 1, true, false)
+NODE_BUFFER_NUMBER(readUIntBE, 2, "readUIntBE", UNSIGNED, 0, false, false)
+NODE_BUFFER_NUMBER(readUInt32BE, 1, "", UNSIGNED, 4, false, false)
+NODE_BUFFER_NUMBER(readUInt16BE, 1, "", UNSIGNED, 2, false, false)
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, readUintLE, readUIntLE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, readUint32LE, readUInt32LE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, readUint16LE, readUInt16LE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, readUint8, readUInt8)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, readUintBE, readUIntBE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, readUint32BE, readUInt32BE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, readUint16BE, readUInt16BE)
+#endif
+NODE_BUFFER_NUMBER(readIntLE, 2, "readIntLE", SIGNED, 0, true, false)
+NODE_BUFFER_NUMBER(readInt32LE, 1, "", SIGNED, 4, true, false)
+NODE_BUFFER_NUMBER(readInt16LE, 1, "", SIGNED, 2, true, false)
+NODE_BUFFER_NUMBER(readInt8, 1, "", SIGNED, 1, true, false)
+NODE_BUFFER_NUMBER(readIntBE, 2, "readIntBE", SIGNED, 0, false, false)
+NODE_BUFFER_NUMBER(readInt32BE, 1, "", SIGNED, 4, false, false)
+NODE_BUFFER_NUMBER(readInt16BE, 1, "", SIGNED, 2, false, false)
+NODE_BUFFER_NUMBER(writeUIntLE, 3, "writeUIntLE", UNSIGNED, 0, true, true)
+NODE_BUFFER_NUMBER(writeUInt32LE, 1, "writeUInt32LE", UNSIGNED, 4, true, true)
+NODE_BUFFER_NUMBER(writeUInt16LE, 1, "writeUInt16LE", UNSIGNED, 2, true, true)
+NODE_BUFFER_NUMBER(writeUInt8, 1, "writeUInt8", UNSIGNED, 1, true, true)
+NODE_BUFFER_NUMBER(writeUIntBE, 3, "writeUIntBE", UNSIGNED, 0, false, true)
+NODE_BUFFER_NUMBER(writeUInt32BE, 1, "writeUInt32BE", UNSIGNED, 4, false, true)
+NODE_BUFFER_NUMBER(writeUInt16BE, 1, "writeUInt16BE", UNSIGNED, 2, false, true)
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, writeUintLE, writeUIntLE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, writeUint32LE, writeUInt32LE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, writeUint16LE, writeUInt16LE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, writeUint8, writeUInt8)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, writeUintBE, writeUIntBE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, writeUint32BE, writeUInt32BE)
+#endif
+#ifdef NODE_BUFFER_ALIAS
+NODE_BUFFER_ALIAS(proto, writeUint16BE, writeUInt16BE)
+#endif
+NODE_BUFFER_NUMBER(writeIntLE, 3, "writeIntLE", SIGNED, 0, true, true)
+NODE_BUFFER_NUMBER(writeInt32LE, 1, "writeInt32LE", SIGNED, 4, true, true)
+NODE_BUFFER_NUMBER(writeInt16LE, 1, "writeInt16LE", SIGNED, 2, true, true)
+NODE_BUFFER_NUMBER(writeInt8, 1, "writeInt8", SIGNED, 1, true, true)
+NODE_BUFFER_NUMBER(writeIntBE, 3, "writeIntBE", SIGNED, 0, false, true)
+NODE_BUFFER_NUMBER(writeInt32BE, 1, "writeInt32BE", SIGNED, 4, false, true)
+NODE_BUFFER_NUMBER(writeInt16BE, 1, "writeInt16BE", SIGNED, 2, false, true)
+NODE_BUFFER_NUMBER(readFloatLE, 0, "readFloatForwards", FLOAT, 4, true, false)
+NODE_BUFFER_NUMBER(readFloatBE, 0, "readFloatBackwards", FLOAT, 4, false, false)
+NODE_BUFFER_NUMBER(readDoubleLE, 0, "readDoubleForwards", FLOAT, 8, true, false)
+NODE_BUFFER_NUMBER(readDoubleBE, 0, "readDoubleBackwards", FLOAT, 8, false, false)
+NODE_BUFFER_NUMBER(writeFloatLE, 1, "writeFloatForwards", FLOAT, 4, true, true)
+NODE_BUFFER_NUMBER(writeFloatBE, 1, "writeFloatBackwards", FLOAT, 4, false, true)
+NODE_BUFFER_NUMBER(writeDoubleLE, 1, "writeDoubleForwards", FLOAT, 8, true, true)
+NODE_BUFFER_NUMBER(writeDoubleBE, 1, "writeDoubleBackwards", FLOAT, 8, false, true)
+#endif
 #ifdef NODE_BUFFER_METHOD
 NODE_BUFFER_METHOD(ctor, from, 3, node_buffer_from)
 NODE_BUFFER_METHOD(ctor, alloc, 3, node_buffer_alloc)
