@@ -14,15 +14,6 @@ typedef uint16_t *(*intl_date_skeleton_fn)(const char *, const uint16_t *,
 typedef uint16_t *(*intl_date_styles_fn)(int32_t, const uint16_t *, int32_t,
                                          double, int32_t *);
 
-static tsv intl_date_string(uint16_t *units, int32_t length) {
-  if (!units)
-    return range_error("ICU error");
-  tsstr *result = str_alloc((uint32_t)length);
-  memcpy(result->units, units, (size_t)length * sizeof(*units));
-  free(units);
-  return from_str(result);
-}
-
 tsv tsllvm_rt_intl_date_prepare(intl_date_prepare_fn prepare) {
   return prepare() ? TSV_UNDEFINED : range_error("ICU error");
 }
@@ -80,7 +71,7 @@ tsv tsllvm_rt_intl_date_en_us(intl_date_format_fn format, tsv value) {
     return time;
   int32_t length = 0;
   uint16_t *units = format(to_d(time), &length);
-  return intl_date_string(units, length);
+  return intl_format_result(units, length);
 }
 
 tsv tsllvm_rt_intl_date_at_locale(intl_date_locale_format_fn format, tsv locale,
@@ -94,7 +85,7 @@ tsv tsllvm_rt_intl_date_at_locale(intl_date_locale_format_fn format, tsv locale,
   int32_t length = 0;
   uint16_t *units = format(tag, to_d(time), &length);
   free(tag);
-  return intl_date_string(units, length);
+  return intl_format_result(units, length);
 }
 
 tsv tsllvm_rt_intl_date_with_skeleton_en_us(intl_date_skeleton_fn format,
@@ -107,7 +98,7 @@ tsv tsllvm_rt_intl_date_with_skeleton_en_us(intl_date_skeleton_fn format,
   int32_t zone_length;
   const uint16_t *id = date_zone_units(zone, utc, &zone_length);
   uint16_t *units = format(fields, id, zone_length, to_d(time), &length);
-  return intl_date_string(units, length);
+  return intl_format_result(units, length);
 }
 
 tsv tsllvm_rt_intl_date_with_styles_en_us(intl_date_styles_fn format,
@@ -120,7 +111,7 @@ tsv tsllvm_rt_intl_date_with_styles_en_us(intl_date_styles_fn format,
   int32_t zone_length;
   const uint16_t *id = date_zone_units(zone, utc, &zone_length);
   uint16_t *units = format(styles, id, zone_length, to_d(time), &length);
-  return intl_date_string(units, length);
+  return intl_format_result(units, length);
 }
 
 static tsv date_method_format_time(intl_date_zone_fn resolve, tsv receiver,
@@ -171,7 +162,7 @@ tsv tsllvm_rt_intl_date_method_en_us(intl_date_method_fn format, tsv receiver,
 
   int32_t length = 0;
   uint16_t *units = format(date->value, mode, &length);
-  return intl_date_string(units, length);
+  return intl_format_result(units, length);
 }
 
 tsv tsllvm_rt_intl_date_method_at_locale(intl_canonicalizer canonicalize,
@@ -195,5 +186,5 @@ tsv tsllvm_rt_intl_date_method_at_locale(intl_canonicalizer canonicalize,
   int32_t length = 0;
   uint16_t *units = format(tag, time, mode, &length);
   free(tag);
-  return intl_date_string(units, length);
+  return intl_format_result(units, length);
 }

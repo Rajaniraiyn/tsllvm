@@ -270,7 +270,7 @@ tsv tsllvm_rt_intl_date_configured(intl_date_configured_format format,
                         : NULL;
   free(tag);
   free(pattern);
-  return intl_date_string(units, length);
+  return intl_format_result(units, length);
 }
 
 tsv tsllvm_rt_intl_date_parts_configured(tsllvm_icu_date_parts_fn format,

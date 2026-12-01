@@ -1310,6 +1310,7 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_intl_diagnostics.c"
 #include "tsllvm_intl_options.c"
+#include "tsllvm_intl_result.inc"
 
 #include "tsllvm_intl_array_prototype.c"
 

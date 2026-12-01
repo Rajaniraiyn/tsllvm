@@ -144,10 +144,7 @@ static tsv relative_string(uint16_t *units, int32_t length) {
     type_error("ICU error");
     return TSV_EXCEPTION;
   }
-  tsstr *result = str_alloc((uint32_t)length);
-  memcpy(result->units, units, (size_t)length * sizeof(*units));
-  free(units);
-  return from_str(result);
+  return intl_format_result(units, length);
 }
 
 tsv tsllvm_rt_intl_relative_en_us(intl_relative_format_fn format,

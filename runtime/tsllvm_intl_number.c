@@ -80,19 +80,6 @@ static bool prepare_intl_number(tsv input, intl_number_input *prepared) {
   return true;
 }
 
-static tsv finish_intl_number(uint16_t *units, int32_t length) {
-  if (!units)
-    return range_error("ICU error");
-  if (length < 0 || (uint32_t)length > TSLLVM_MAX_STRING_LENGTH) {
-    free(units);
-    return range_error("Invalid string length");
-  }
-  tsstr *result = str_alloc((uint32_t)length);
-  memcpy(result->units, units, (size_t)length * sizeof(*units));
-  free(units);
-  return from_str(result);
-}
-
 static tsv format_intl_number(intl_default_number_format standard,
                               intl_number_skeleton_format custom,
                               const char *skeleton, tsv input) {
@@ -105,7 +92,7 @@ static tsv format_intl_number(intl_default_number_format standard,
                              : standard(data.number, data.decimal,
                                         data.decimal_length, &length);
   free(data.decimal);
-  return finish_intl_number(units, length);
+  return intl_format_result(units, length);
 }
 
 tsv tsllvm_rt_intl_number_en_us(intl_default_number_format format, tsv input) {
@@ -133,5 +120,5 @@ tsv tsllvm_rt_intl_number_at_locale(intl_localized_number_format format,
                            data.decimal_length, &length);
   free(data.decimal);
   free(ascii_tag);
-  return finish_intl_number(units, length);
+  return intl_format_result(units, length);
 }
