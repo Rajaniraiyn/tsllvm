@@ -402,6 +402,10 @@ labels, cycles, and null prototypes. Pending coverage includes Error stacks,
 numeric and JSON substitutions for objects, custom object coercions in
 format substitutions, and hidden properties on custom prototype chains.
 
+Switches with at least four distinct signed 32-bit numeric literal cases
+can use native integer dispatch. Exact Number matching, duplicate labels,
+default placement and case-body fallthrough follow JavaScript semantics.
+
 ## Exceptions (now)
 
 Native code supports `throw`, `catch`, and `finally` with direct and indirect

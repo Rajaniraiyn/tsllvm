@@ -139,6 +139,14 @@ Mutable and TDZ-sensitive captures keep stable cells. Existing immutable capture
 
 ### Logical stack sites
 
+For switch statements with at least four distinct int32 literal labels, a
+Number predicate and an exact signed int32 round trip select native
+`cf.switch` dispatch. A mismatch can jump to the default because a
+non-Number or a Number outside this exact domain cannot match any eligible
+label. The first duplicate owns the table entry. All bodies retain source
+order and the same break and fallthrough edges. Switches with evaluated
+case expressions use the general source-ordered search.
+
 Use a logical PC to identify a frame's current source site across inlining
 and suspension. The LLVM lowering can represent the PC as an address into
 read-only, independently discardable records derived from MLIR locations.

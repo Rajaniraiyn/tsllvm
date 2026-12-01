@@ -1,6 +1,66 @@
 use super::*;
+use std::collections::BTreeMap;
+
+fn int32_case(expression: &Expression<'_>) -> Option<i32> {
+    let number = match unwrap(expression) {
+        Expression::NumericLiteral(literal) => literal.value,
+        Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::UnaryNegation => {
+            let Expression::NumericLiteral(literal) = unwrap(&unary.argument) else {
+                return None;
+            };
+            -literal.value
+        }
+        _ => return None,
+    };
+    let integer = number as i32;
+    (f64::from(integer) == number).then_some(integer)
+}
 
 impl FnGen<'_, '_, '_> {
+    fn int32_switch_dispatch(
+        &mut self,
+        statement: &SwitchStatement<'_>,
+        discriminant: &str,
+        bodies: &[String],
+        fallback: &str,
+    ) -> bool {
+        if std::env::var_os("TSLLVM_DISABLE_INT32_SWITCH").is_some() {
+            return false;
+        }
+        let mut targets = BTreeMap::new();
+        for (case, body) in statement.cases.iter().zip(bodies) {
+            let Some(test) = &case.test else { continue };
+            let Some(key) = int32_case(test) else {
+                return false;
+            };
+            // Strict equality selects the first duplicate, including ±0.
+            targets.entry(key).or_insert(body);
+        }
+        if targets.len() < 4 {
+            return false;
+        }
+
+        let numeric = self.block();
+        let dispatch = self.block();
+        let is_number = self.op(format!("dyn.number_pair {discriminant}, {discriminant}"));
+        self.term(format!("cf.cond_br {is_number}, {numeric}, {fallback}"));
+        self.start(&numeric);
+        let number = self.op(format!("dyn.unbox_scalar {discriminant} : f64"));
+        let word = self.op(format!("dyn.number_to_int32 {number}"));
+        let roundtrip = self.op(format!("arith.sitofp {word} : i32 to f64"));
+        // ToInt32 can truncate or wrap. Only an exact round trip can match.
+        let exact = self.op(format!("arith.cmpf oeq, {number}, {roundtrip} : f64"));
+        self.term(format!("cf.cond_br {exact}, {dispatch}, {fallback}"));
+        self.start(&dispatch);
+        let mut switch = format!("cf.switch {word} : i32, [default: {fallback}");
+        for (key, body) in targets {
+            let _ = write!(switch, ", {key}: {body}");
+        }
+        switch.push(']');
+        self.term(switch);
+        true
+    }
+
     pub(super) fn switch_stmt(
         &mut self,
         statement: &SwitchStatement<'_>,
@@ -16,22 +76,24 @@ impl FnGen<'_, '_, '_> {
 
         let exit = self.block();
         let bodies: Vec<_> = statement.cases.iter().map(|_| self.block()).collect();
-        let mut fallback = &exit;
-        // Search all non-default clauses in source order. Once a case matches,
-        // control goes straight to its body and skips every remaining test.
-        for (case, body) in statement.cases.iter().zip(&bodies) {
-            if let Some(test) = &case.test {
+        let fallback = statement
+            .cases
+            .iter()
+            .position(|case| case.test.is_none())
+            .map_or(&exit, |index| &bodies[index]);
+        if !self.int32_switch_dispatch(statement, &discriminant, &bodies, fallback) {
+            // Search non-default clauses in source order until one matches.
+            for (case, body) in statement.cases.iter().zip(&bodies) {
+                let Some(test) = &case.test else { continue };
                 let candidate = self.expr(test)?;
                 let equal = self.binary("seq", &discriminant, &candidate);
                 let matched = self.truthy(&equal);
                 let next = self.block();
                 self.term(format!("cf.cond_br {matched}, {body}, {next}"));
                 self.start(&next);
-            } else {
-                fallback = body;
             }
+            self.jump(fallback);
         }
-        self.jump(fallback);
 
         self.targets.push(LoopTarget {
             labels,
