@@ -724,19 +724,7 @@ static const uint16_t *scan_decimal(const uint16_t *p, const uint16_t *end,
   return q;
 }
 
-/// Convert a validated ASCII decimal span with strtod.
-static double convert_decimal(const uint16_t *p, const uint16_t *end) {
-  size_t n = (size_t)(end - p);
-  char stack[256];
-  char *buf = n < sizeof stack ? stack : xrealloc(NULL, n + 1);
-  for (size_t i = 0; i < n; i++)
-    buf[i] = (char)p[i];
-  buf[n] = 0;
-  double d = strtod(buf, NULL);
-  if (buf != stack)
-    free(buf);
-  return d;
-}
+#include "tsllvm_decimal.inc"
 
 /// StringToNumber (ECMA-262 7.1.4.1.1).
 static double str_to_num(tsstr *s) {

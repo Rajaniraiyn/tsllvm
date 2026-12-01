@@ -403,6 +403,7 @@ extern "C" void tsllvm_free(char *p) { std::free(p); }
 extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
                               const char *simdutfBitcode, size_t simdutfLen,
+                              const char *decimalBitcode, size_t decimalLen,
                               const TsllvmCompileOptionsV1 *options,
                               TsllvmPhaseTimings *timings,
                               uint32_t *requirements, char **error) {
@@ -450,6 +451,10 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       *module, pruneRuntime, pruneRuntime && opts.optLevel, closedWorld,
       emitsLLVM && !opts.pipeline);
   unsigned linkFeatures = initialDemand.features;
+  const bool linkDecimal =
+      !separateRuntime && decimalLen && (linkFeatures & TSLLVM_LINK_DECIMAL_PARSER);
+  if (!linkDecimal)
+    linkFeatures &= ~TSLLVM_LINK_DECIMAL_PARSER;
   const auto &realmBindings = initialDemand.bindings;
   PrimitiveLocaleDemand primitiveLocaleDemand;
   if (requirements) {
@@ -666,16 +671,27 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     realmRoots->setInitializer(rootValues);
     realmRoots->setConstant(true);
   }
-  if (initialDemand.webText && simdutfLen) {
+  auto linkProvider = [&](const char *data, size_t length,
+                          llvm::StringRef name) -> llvm::Error {
     auto buffer = llvm::MemoryBuffer::getMemBuffer(
-        llvm::StringRef(simdutfBitcode, simdutfLen), "tsllvm_simdutf.bc",
+        llvm::StringRef(data, length), name,
         /*RequiresNullTerminator=*/false);
     auto provider = llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
     if (!provider)
-      return fail(error, "invalid text provider bitcode: " +
-                             llvm::toString(provider.takeError()));
+      return provider.takeError();
     if (llvm::Linker::linkModules(*mod, std::move(*provider)))
-      return fail(error, "linking the text provider failed");
+      return llvm::createStringError("could not link bitcode");
+    return llvm::Error::success();
+  };
+  if (initialDemand.webText && simdutfLen) {
+    if (auto err = linkProvider(simdutfBitcode, simdutfLen, "tsllvm_simdutf.bc"))
+      return fail(error, "linking the text provider failed: " +
+                             llvm::toString(std::move(err)));
+  }
+  if (linkDecimal) {
+    if (auto err = linkProvider(decimalBitcode, decimalLen, "tsllvm_decimal.bc"))
+      return fail(error, "linking the decimal parser failed: " +
+                             llvm::toString(std::move(err)));
   }
   const bool library = opts.flags & TsllvmLibrary;
   if (opts.flags & TsllvmFlushNativeStdio) {

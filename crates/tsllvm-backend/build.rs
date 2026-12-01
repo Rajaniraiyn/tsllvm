@@ -73,9 +73,14 @@ fn main() {
     let cpp = manifest.join("cpp");
     let runtime = manifest.join("../../runtime");
     let ryu = manifest.join("../../third_party/ryu");
+    let fast_float = manifest.join("../../third_party/fast_float/include");
     assert!(
         ryu.join("ryu/d2s.c").is_file(),
         "missing Ryu sources: run git submodule update --init --recursive"
+    );
+    assert!(
+        fast_float.join("fast_float/fast_float.h").is_file(),
+        "missing fast_float sources: run git submodule update --init --recursive"
     );
     let inc = cpp.join("include");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
@@ -239,6 +244,21 @@ fn main() {
     }
     run(&mut codec);
 
+    let mut decimal = Command::new(&clang);
+    decimal
+        .args(runtime_clang::FLAGS)
+        .args(["-std=c++17", "-fno-strict-aliasing", "-fvisibility=hidden"])
+        .arg("-I")
+        .arg(&fast_float)
+        .args(["-emit-llvm", "-c"])
+        .arg(runtime.join("tsllvm_decimal.cpp"))
+        .arg("-o")
+        .arg(out.join("tsllvm_decimal.bc"));
+    if let Some(sdk) = &sdk {
+        decimal.arg("-isysroot").arg(sdk);
+    }
+    run(&mut decimal);
+
     for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
         let compile_runtime = || {
             let mut command = Command::new(&clang);
@@ -255,7 +275,7 @@ fn main() {
             command
         };
         run(compile_runtime()
-            .arg("-emit-llvm")
+            .args(["-emit-llvm", "-DTSLLVM_WITH_FAST_FLOAT"])
             .arg("-o")
             .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
         if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
@@ -312,6 +332,7 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");
     println!("cargo:rerun-if-changed=../../third_party/ryu/ryu");
+    println!("cargo:rerun-if-changed=../../third_party/fast_float/include");
     println!("cargo:rerun-if-changed=../../third_party/simdutf/include");
     println!("cargo:rerun-if-changed=../../third_party/simdutf/src");
     println!("cargo:rerun-if-changed=../../third_party/simdutf/singleheader/amalgamate.py");

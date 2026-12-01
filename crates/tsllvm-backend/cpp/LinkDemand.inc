@@ -1,4 +1,62 @@
 // Included by Backend.cpp after the individual realm and provider rules.
+static bool isDecimalParserBinding(llvm::StringRef name) {
+  return name == "Number" || name == "parseFloat" || name == "isFinite" ||
+         name == "isNaN" || name == "JSON";
+}
+
+static bool needsDynamicDecimalParser(mlir::Value input) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  return !isa_and_nonnull<StringOp, NumberOp, BoolOp, NullOp, UndefinedOp>(
+      unwrapLookupValue(input).getDefiningOp());
+}
+
+static bool decimalParserValueIsUsed(mlir::Value value, llvm::StringRef name) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  return lookupValueHasUse(value, [&](OpOperand &use) {
+    if (use.getOperandNumber() != 0)
+      return true;
+    Operation *op = use.getOwner();
+    if (auto get = dyn_cast<ObjectGetOp>(op)) {
+      if (name != "Number" && name != "JSON")
+        return true;
+      auto key = unwrapLookupKey(get.getRight()).getDefiningOp<StringOp>();
+      if (!key)
+        return true;
+      if (name == "Number" && key.getValue() != "parseFloat")
+        return false;
+      if (name == "JSON" && key.getValue() != "parse" &&
+          key.getValue() != "rawJSON")
+        return false;
+      return decimalParserValueIsUsed(get.getResult(), key.getValue());
+    }
+    if (auto invoke = dyn_cast<InvokeOp>(op))
+      return !invoke.getArgs().empty() &&
+             needsDynamicDecimalParser(invoke.getArgs().front());
+    if (auto construct = dyn_cast<ConstructOp>(op))
+      return !construct.getArgs().empty() &&
+             needsDynamicDecimalParser(construct.getArgs().front());
+    return true;
+  });
+}
+
+static bool observesDecimalParser(mlir::Operation *op) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  if (auto get = dyn_cast<RealmGetOp>(op)) {
+    auto name = get.getName();
+    return isDecimalParserBinding(name) &&
+           decimalParserValueIsUsed(get.getResult(), name);
+  }
+  if (auto call = dyn_cast<IntrinsicCallOp>(op))
+    return (call.getId() == INTR_Number || call.getId() == INTR_JSON_parse ||
+            call.getId() == INTR_JSON_rawJSON) &&
+           !call.getArgs().empty() &&
+           needsDynamicDecimalParser(call.getArgs().front());
+  return false;
+}
+
 struct InitialLinkDemand {
   unsigned features = TSLLVM_LINK_ALL;
   RealmBindings bindings = keepAllRealmBindings();
@@ -25,6 +83,7 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   bool createsRealms = false;
   bool dispatchModule = false;
   bool asyncDrain = false;
+  bool decimalParser = !pruneRuntime;
   unsigned families = 0;
   DateLocaleDemand date;
   if (pruneRuntime || scanNormalization || scanDate) {
@@ -48,6 +107,8 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
         else if (auto link = dyn_cast<BuiltinLinkOp>(op))
           dispatchModule |= builtinNeedsNativeDispatch(link.getModuleId());
         asyncDrain |= isa<AsyncDrainOp>(op);
+        if (!decimalParser)
+          decimalParser = observesDecimalParser(op);
       }
       if (!demand.normalization)
         demand.normalization = observesNormalization(op);
@@ -75,6 +136,10 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
     demand.features |= TSLLVM_LINK_NORMALIZATION;
   else
     demand.features &= ~TSLLVM_LINK_NORMALIZATION;
+  if (decimalParser)
+    demand.features |= TSLLVM_LINK_DECIMAL_PARSER;
+  else
+    demand.features &= ~TSLLVM_LINK_DECIMAL_PARSER;
   return demand;
 }
 
