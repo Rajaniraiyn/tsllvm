@@ -39,6 +39,7 @@ static uint32_t shape_count, shape_capacity;
 static void init_intrinsics(void);
 static void init_core_intrinsics(void);
 static tsv box_primitive(tsv value);
+static tsv to_object(tsv value);
 static tsv primitive_prototype(tsv value);
 static uint32_t array_index(tsstr *key);
 static tsstr *symbol_description_string(tsstr *symbol);
