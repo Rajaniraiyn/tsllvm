@@ -16,7 +16,7 @@ console.log("a".search(sticky), sticky.lastIndex);
 console.log("a".replace(sticky, "!"), sticky.lastIndex);
 
 console.log("zab a".replace(rx, "[$&][$1][$02][$<name>][$<other>]$$"));
-console.log("abc".replace(/b/, "($`|$')"));
+console.log("abc".replace(/b/, "($`|$')"), "abc".replace(/abc/, "").length);
 console.log("😀".replaceAll(/(?:)/gu, "!"));
 console.log("abc".replaceAll("", "-"));
 console.log("a a".replaceAll(/(a)/g, (match, capture, index, input) => {

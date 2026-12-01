@@ -48,3 +48,19 @@ static tsstr *str_copy_units(const uint16_t *units, uint32_t count) {
     memcpy(result->units, units, (size_t)count * sizeof *units);
   return result;
 }
+
+static tsstr *empty_string(void);
+
+// Consume the scratch buffer, propagating an earlier abrupt completion.
+static tsv str_builder_finish(tsstr_builder *builder, bool success) {
+  uint32_t length = builder->length;
+  tsv result = TSV_EXCEPTION;
+  if (success && length > TSLLVM_MAX_STRING_LENGTH)
+    result = range_error("Invalid string length");
+  else if (success)
+    result = from_str(length ? str_copy_units(builder->units, length)
+                             : empty_string());
+  free(builder->units);
+  *builder = (tsstr_builder){0};
+  return result;
+}

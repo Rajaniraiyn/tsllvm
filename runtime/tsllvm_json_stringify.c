@@ -429,7 +429,7 @@ static tsv json_stringify(tsv self, tsv receiver, const tsv *args, uint64_t n,
       if (json_omitted(value))
         result = TSV_UNDEFINED;
       else if (json_serialize(&writer, value, key))
-        result = json_finish(&writer.out);
+        result = str_builder_finish(&writer.out, true);
     }
   }
   return json_writer_finish(&writer, result);
@@ -473,5 +473,5 @@ static tsv json_stringify_record(const tsv *fields, uint64_t count) {
     written = true;
   }
   json_unit(&writer.out, '}');
-  return json_writer_finish(&writer, json_finish(&writer.out));
+  return json_writer_finish(&writer, str_builder_finish(&writer.out, true));
 }

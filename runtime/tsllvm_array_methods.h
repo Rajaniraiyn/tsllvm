@@ -432,7 +432,7 @@ static tsv join_elements(tsv receiver, uint64_t length, tsstr *separator,
       return from_str(empty_string());
   tsjoin_frame frame = {active_join, receiver};
   active_join = &frame;
-  tsv result = TSV_EXCEPTION;
+  bool success = false;
   tsstr_builder builder = {0};
   for (uint64_t i = 0; i < length; i++) {
     if (i && !str_builder_append_string(&builder, separator))
@@ -451,11 +451,10 @@ static tsv join_elements(tsv receiver, uint64_t length, tsstr *separator,
         goto done;
     }
   }
-  result = from_str(str_copy_units(builder.units, builder.length));
+  success = true;
 done:
-  free(builder.units);
   active_join = frame.parent;
-  return result;
+  return str_builder_finish(&builder, success);
 }
 
 static tsv array_join(tsv self, tsv receiver, const tsv *args, uint64_t n,

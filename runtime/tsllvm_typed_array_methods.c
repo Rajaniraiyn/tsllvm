@@ -316,7 +316,7 @@ BINARY_NATIVE(ta_join) {
     return TSV_EXCEPTION;
   tsview *view = (tsview *)as_object(receiver);
   tsstr_builder builder = {0};
-  tsv result = TSV_EXCEPTION;
+  bool success = false;
   for (uint64_t i = 0; i < length; i++) {
     if (i && !str_builder_append_string(&builder, sep))
       goto done;
@@ -327,10 +327,9 @@ BINARY_NATIVE(ta_join) {
         goto done;
     }
   }
-  result = from_str(str_copy_units(builder.units, builder.length));
+  success = true;
 done:
-  free(builder.units);
-  return result;
+  return str_builder_finish(&builder, success);
 }
 
 typedef enum {
