@@ -1,4 +1,5 @@
 // Node name, JS constant, and native signature code.
+#ifdef FFI_TYPE
 FFI_TYPE("void", VOID, 'v')
 FFI_TYPE("pointer", POINTER, 'p')
 FFI_TYPE("buffer", BUFFER, 'p')
@@ -9,17 +10,26 @@ FFI_TYPE("char", CHAR, 'c')
 FFI_TYPE("string", STRING, 'p')
 FFI_TYPE("float", FLOAT, 'f')
 FFI_TYPE("double", DOUBLE, 'd')
-FFI_TYPE("int8", INT_8, 'b')
-FFI_TYPE("uint8", UINT_8, 'B')
-FFI_TYPE("int16", INT_16, 's')
-FFI_TYPE("uint16", UINT_16, 'S')
-FFI_TYPE("int32", INT_32, 'i')
-FFI_TYPE("uint32", UINT_32, 'I')
-FFI_TYPE("int64", INT_64, 'l')
-FFI_TYPE("uint64", UINT_64, 'L')
-FFI_TYPE("float32", FLOAT_32, 'f')
-FFI_TYPE("float64", FLOAT_64, 'd')
+#endif
 
+// The runtime expands scalar metadata at each ABI boundary. Small integer
+// bounds are inclusive. Wide integer bounds are handled as BigInt magnitudes.
+#ifdef FFI_SCALAR
+// Node name, constant, code, memory suffix, C type, libffi type, boxing,
+// conversion class, bounds (or raw float type), and diagnostic spelling.
+FFI_SCALAR("int8", INT_8, 'b', Int8, int8_t, sint8, from_d, Integer, INT8_MIN, INT8_MAX, "an int8")
+FFI_SCALAR("uint8", UINT_8, 'B', Uint8, uint8_t, uint8, from_d, Integer, 0, UINT8_MAX, "a uint8")
+FFI_SCALAR("int16", INT_16, 's', Int16, int16_t, sint16, from_d, Integer, INT16_MIN, INT16_MAX, "an int16")
+FFI_SCALAR("uint16", UINT_16, 'S', Uint16, uint16_t, uint16, from_d, Integer, 0, UINT16_MAX, "a uint16")
+FFI_SCALAR("int32", INT_32, 'i', Int32, int32_t, sint32, from_d, Integer, INT32_MIN, INT32_MAX, "an int32")
+FFI_SCALAR("uint32", UINT_32, 'I', Uint32, uint32_t, uint32, from_d, Integer, 0, UINT32_MAX, "a uint32")
+FFI_SCALAR("int64", INT_64, 'l', Int64, int64_t, sint64, big_from_i64, Wide, INT64_MIN, INT64_MAX, "an int64")
+FFI_SCALAR("uint64", UINT_64, 'L', Uint64, uint64_t, uint64, big_from_u64, Wide, 0, UINT64_MAX, "a uint64")
+FFI_SCALAR("float32", FLOAT_32, 'f', Float32, float, float, from_d, Float, uint32_t, 0, "a float")
+FFI_SCALAR("float64", FLOAT_64, 'd', Float64, double, double, from_d, Float, uint64_t, 0, "a double")
+#endif
+
+#ifdef FFI_ALIAS
 FFI_ALIAS("i8", 'b')
 FFI_ALIAS("u8", 'B')
 FFI_ALIAS("i16", 's')
@@ -32,3 +42,4 @@ FFI_ALIAS("f32", 'f')
 FFI_ALIAS("f64", 'd')
 FFI_ALIAS("ptr", 'p')
 FFI_ALIAS("str", 'p')
+#endif

@@ -149,14 +149,15 @@ static bool ffi_integer64(tsv value, bool sign, uint64_t *bits) {
                         uint64_t count, NATIVE_NEW_TARGET)
 
 #define FFI_GETTER(name, type, box)                                            \
-  FFI_ENTRY(get##name) {                                                       \
+  static tsv ffi_read_##name(const void *address) {                            \
     type number;                                                               \
-    const void *address =                                                      \
-        ffi_memory_address(args, count, sizeof number, false);                 \
-    if (!address)                                                              \
-      return TSV_EXCEPTION;                                                    \
     memcpy(&number, address, sizeof number);                                   \
     return box(number);                                                        \
+  }                                                                            \
+  FFI_ENTRY(get##name) {                                                       \
+    const void *address =                                                      \
+        ffi_memory_address(args, count, sizeof(type), false);                  \
+    return address ? ffi_read_##name(address) : TSV_EXCEPTION;                 \
   }
 
 #define FFI_SETTER(name, type, check, message)                                 \
@@ -173,44 +174,33 @@ static bool ffi_integer64(tsv value, bool sign, uint64_t *bits) {
     return TSV_UNDEFINED;                                                      \
   }
 
-#define FFI_SMALL_INTEGER(name, type, min, max, spelling)                      \
-  FFI_GETTER(name, type, from_d)                                               \
+#define FFI_SET_Integer(name, type, min, max, description)                     \
   FFI_SETTER(name, type, ffi_number_in_range(value, min, max),                 \
-             "Value must be " spelling)
+             "Value must be " description)
 
-#define FFI_INT64(name, type, sign, box)                                       \
-  FFI_GETTER(name, type, box)                                                  \
+#define FFI_SET_Wide(name, type, min, max, description)                        \
   FFI_ENTRY(set##name) {                                                       \
     uint64_t bits;                                                             \
     void *address = ffi_memory_address(args, count, sizeof bits, true);        \
     if (!address ||                                                            \
-        !ffi_integer64(tsllvm_rt_arg(args, count, 2), sign, &bits))            \
+        !ffi_integer64(tsllvm_rt_arg(args, count, 2), (min) < 0, &bits))       \
       return TSV_EXCEPTION;                                                    \
     memcpy(address, &bits, sizeof bits);                                       \
     return TSV_UNDEFINED;                                                      \
   }
 
-#define FFI_FLOAT(name, type, spelling)                                        \
-  FFI_GETTER(name, type, from_d)                                               \
-  FFI_SETTER(name, type, is_num(value), "Value must be a " spelling)
+#define FFI_SET_Float(name, type, raw, unused, description)                    \
+  FFI_SETTER(name, type, is_num(value), "Value must be " description)
 
-#define FFI_MEMORY_TYPES                                                       \
-  FFI_SMALL_INTEGER(Int8, int8_t, INT8_MIN, INT8_MAX, "an int8")               \
-  FFI_SMALL_INTEGER(Uint8, uint8_t, 0, UINT8_MAX, "a uint8")                   \
-  FFI_SMALL_INTEGER(Int16, int16_t, INT16_MIN, INT16_MAX, "an int16")          \
-  FFI_SMALL_INTEGER(Uint16, uint16_t, 0, UINT16_MAX, "a uint16")               \
-  FFI_SMALL_INTEGER(Int32, int32_t, INT32_MIN, INT32_MAX, "an int32")          \
-  FFI_SMALL_INTEGER(Uint32, uint32_t, 0, UINT32_MAX, "a uint32")               \
-  FFI_INT64(Int64, int64_t, true, big_from_i64)                                \
-  FFI_INT64(Uint64, uint64_t, false, big_from_u64)                             \
-  FFI_FLOAT(Float32, float, "float")                                           \
-  FFI_FLOAT(Float64, double, "double")
-
-FFI_MEMORY_TYPES
-
-#undef FFI_FLOAT
-#undef FFI_INT64
-#undef FFI_SMALL_INTEGER
+#define FFI_SCALAR(js, constant, code, name, type, ffi_name, box, category, a, \
+                   b, description)                                             \
+  FFI_GETTER(name, type, box)                                                  \
+  FFI_SET_##category(name, type, a, b, description)
+#include "tsllvm_ffi_types.def"
+#undef FFI_SCALAR
+#undef FFI_SET_Float
+#undef FFI_SET_Wide
+#undef FFI_SET_Integer
 #undef FFI_SETTER
 #undef FFI_GETTER
 
@@ -255,9 +245,9 @@ static tsv ffi_type_constants(void) {
   tsobject *types = as_object(value);
 #define FFI_TYPE(name, constant, kind)                                         \
   define(types, ascii(#constant), from_str(ascii(name)), ENUMERABLE);
-#define FFI_ALIAS(name, kind)
+#define FFI_SCALAR(name, constant, kind, ...) FFI_TYPE(name, constant, kind)
 #include "tsllvm_ffi_types.def"
-#undef FFI_ALIAS
+#undef FFI_SCALAR
 #undef FFI_TYPE
   types->properties.nonextensible = true;
   return value;
@@ -270,20 +260,14 @@ static tsv load_node_ffi(void) {
   define(object, ascii("types"), ffi_type_constants(), DATA_PROPERTY);
 #define FFI_INSTALL(name)                                                      \
   define(object, ascii(#name), native(ffi_##name, #name, 0), DATA_PROPERTY);
-#define FFI_INSTALL_PAIR(name) FFI_INSTALL(get##name) FFI_INSTALL(set##name)
-#define FFI_SMALL_INTEGER(name, ...) FFI_INSTALL_PAIR(name)
-#define FFI_INT64(name, ...) FFI_INSTALL_PAIR(name)
-#define FFI_FLOAT(name, ...) FFI_INSTALL_PAIR(name)
-  FFI_MEMORY_TYPES
+#define FFI_SCALAR(js, constant, code, name, ...)                              \
+  FFI_INSTALL(get##name) FFI_INSTALL(set##name)
+#include "tsllvm_ffi_types.def"
+#undef FFI_SCALAR
   FFI_INSTALL(getRawPointer)
   FFI_INSTALL(toArrayBuffer)
   FFI_INSTALL(toString)
-#undef FFI_FLOAT
-#undef FFI_INT64
-#undef FFI_SMALL_INTEGER
-#undef FFI_INSTALL_PAIR
 #undef FFI_INSTALL
-#undef FFI_MEMORY_TYPES
 #if defined(__APPLE__)
   const char *suffix = "dylib";
 #elif defined(_WIN32)

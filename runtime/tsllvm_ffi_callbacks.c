@@ -7,18 +7,6 @@
 #if defined(FFI_CLOSURES) && FFI_CLOSURES
 #include <limits.h>
 
-#define CALLBACK_SCALARS(X)                                                    \
-  X('b', int8_t, sint8, from_d)                                                \
-  X('B', uint8_t, uint8, from_d)                                               \
-  X('s', int16_t, sint16, from_d)                                              \
-  X('S', uint16_t, uint16, from_d)                                             \
-  X('i', int32_t, sint32, from_d)                                              \
-  X('I', uint32_t, uint32, from_d)                                             \
-  X('l', int64_t, sint64, big_from_i64)                                        \
-  X('L', uint64_t, uint64, big_from_u64)                                       \
-  X('f', float, float, from_d)                                                 \
-  X('d', double, double, from_d)
-
 static struct {
   void *handle;
   __typeof__(&ffi_prep_cif) prepare;
@@ -61,11 +49,14 @@ static bool ffi_load_callbacks(void) {
     dlclose(handle);
     return false;
   }
-#define LOAD_TYPE(kind, type, ffi_name, box)                                   \
+#define LOAD_TYPE(kind, ffi_name)                                              \
   ffi_callbacks.types[kind] = dlsym(handle, "ffi_type_" #ffi_name);
-  CALLBACK_SCALARS(LOAD_TYPE)
-  LOAD_TYPE('p', void *, pointer, unused)
-  LOAD_TYPE('v', void, void, unused)
+#define FFI_SCALAR(js, constant, code, name, type, ffi_name, box, ...)         \
+  LOAD_TYPE(code, ffi_name)
+#include "tsllvm_ffi_types.def"
+#undef FFI_SCALAR
+  LOAD_TYPE('p', pointer)
+  LOAD_TYPE('v', void)
 #undef LOAD_TYPE
   ffi_callbacks.handle = handle;
   return true;
@@ -87,7 +78,9 @@ static char ffi_callback_kind(tsv value, const char *label) {
   } types[] = {
 #define FFI_TYPE(name, constant, kind) {name, kind},
 #define FFI_ALIAS(name, kind) {name, kind},
+#define FFI_SCALAR(name, constant, kind, ...) FFI_TYPE(name, constant, kind)
 #include "tsllvm_ffi_types.def"
+#undef FFI_SCALAR
 #undef FFI_ALIAS
 #undef FFI_TYPE
   };
@@ -109,11 +102,11 @@ static char ffi_callback_kind(tsv value, const char *label) {
 
 static tsv ffi_callback_argument(char kind, const void *value) {
   switch (kind) {
-#define BOX_TYPE(kind, type, ffi_name, box)                                    \
-  case kind:                                                                   \
-    return box(*(const type *)value);
-    CALLBACK_SCALARS(BOX_TYPE)
-#undef BOX_TYPE
+#define FFI_SCALAR(js, constant, code, name, ...)                              \
+  case code:                                                                   \
+    return ffi_read_##name(value);
+#include "tsllvm_ffi_types.def"
+#undef FFI_SCALAR
   case 'p':
     return big_from_u64((uintptr_t)*(void *const *)value);
   default:
@@ -131,37 +124,38 @@ static bool ffi_callback_result(char kind, tsv value, void *result) {
     *(void **)result = (void *)pointer;
     return true;
   }
-  uint64_t bits;
   switch (kind) {
-#define RETURN_INTEGER(code, type, min, max)                                   \
-  case code:                                                                   \
-    if (!ffi_number_in_range(value, min, max))                                 \
+#define FFI_RETURN_Integer(type, min, max)                                     \
+  if (!ffi_number_in_range(value, min, max))                                   \
+    return false;                                                              \
+  /* libffi requires register-sized storage for narrow integral results. */    \
+  if ((min) < 0)                                                               \
+    *(ffi_sarg *)result = (ffi_sarg)to_d(value);                               \
+  else                                                                         \
+    *(ffi_arg *)result = (ffi_arg)to_d(value);                                 \
+  return true;
+#define FFI_RETURN_Wide(type, min, max)                                        \
+  {                                                                            \
+    uint64_t bits;                                                             \
+    if (!is_bigint(value) || !ffi_integer64(value, (min) < 0, &bits))          \
       return false;                                                            \
-    *(type *)result = (type)to_d(value);                                       \
-    return true;
-    RETURN_INTEGER('b', ffi_sarg, INT8_MIN, INT8_MAX)
-    RETURN_INTEGER('B', ffi_arg, 0, UINT8_MAX)
-    RETURN_INTEGER('s', ffi_sarg, INT16_MIN, INT16_MAX)
-    RETURN_INTEGER('S', ffi_arg, 0, UINT16_MAX)
-    RETURN_INTEGER('i', ffi_sarg, INT32_MIN, INT32_MAX)
-    RETURN_INTEGER('I', ffi_arg, 0, UINT32_MAX)
-#undef RETURN_INTEGER
-  case 'l':
-  case 'L':
-    if (!is_bigint(value) || !ffi_integer64(value, kind == 'l', &bits))
-      return false;
-    memcpy(result, &bits, sizeof bits);
-    return true;
-  case 'f':
-    if (!is_num(value))
-      return false;
-    *(float *)result = (float)to_d(value);
-    return true;
-  case 'd':
-    if (!is_num(value))
-      return false;
-    *(double *)result = to_d(value);
-    return true;
+    memcpy(result, &bits, sizeof bits);                                        \
+    return true;                                                               \
+  }
+#define FFI_RETURN_Float(type, raw, unused)                                    \
+  if (!is_num(value))                                                          \
+    return false;                                                              \
+  *(type *)result = (type)to_d(value);                                         \
+  return true;
+#define FFI_SCALAR(js, constant, code, name, type, ffi_name, box, category, a, \
+                   b, description)                                             \
+  case code:                                                                   \
+    FFI_RETURN_##category(type, a, b)
+#include "tsllvm_ffi_types.def"
+#undef FFI_SCALAR
+#undef FFI_RETURN_Float
+#undef FFI_RETURN_Wide
+#undef FFI_RETURN_Integer
   default:
     fatal("invalid FFI callback return type");
   }
@@ -367,7 +361,6 @@ static void ffi_install_callback_methods(tsobject *proto) {
          DATA_PROPERTY);
 }
 
-#undef CALLBACK_SCALARS
 #else
 static void ffi_destroy_callbacks(tsffi_library *library) { (void)library; }
 static void ffi_install_callback_methods(tsobject *proto) { (void)proto; }

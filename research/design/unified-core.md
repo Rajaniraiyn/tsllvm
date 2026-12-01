@@ -87,6 +87,12 @@ and address used by the JS wrapper. The existing link inputs supply the
 implementation. The linker's symbol namespace and lifetime apply to these
 libraries, while JS still owns the lifetime of each wrapper and library handle.
 
+The FFI signature manifest also defines the C scalar types, conversion bounds,
+and libffi type names used by call wrappers, memory access and callbacks. Each
+entry point applies its own validation and error contract. In particular,
+callbacks return narrow integers in libffi register-sized storage, while
+memory access copies exactly the declared width.
+
 **Payoff and cost.** Reuse one native function identity and dispatch contract for saved methods, dynamic calls and imports. A proven direct call can collapse to a constant console write, unboxed Math operation or direct native FFI call. Guard and IC metadata consume memory, and overly broad invalidation can erase hot paths. Precise facts and monotone invalidation keep initial bookkeeping small. JSC watchpoints and V8 protectors motivate invalidating shared assumptions. tsllvm's consequence is a branch to compiled native generic code, with no VM tier required. [JavaScriptCore speculation and watchpoints](https://webkit.org/blog/10308/speculation-in-javascriptcore/) · [V8 protectors](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/execution/protectors.h) · [Verified Deoptless analysis §B2](../verified/12-memory-runtime-and-papers.md#b2-deoptless-pldi-2022)
 
 **Coverage.** Ratchet test262 replacement of prototype methods, array iteration, species and receiver checks, and reentrant coercions. Difftest an Ink-style saved console method and wrapper through both global and imported access, named export synchronization, a replacement during argument evaluation, and repatching during an await. FileCheck a shared registry ID, a guard hit and miss with the same evaluated arguments, and guard elimination under a closed-world proof. Run the existing off, on and deliberately wrong hint matrix and exercise forced watchpoint misses after mutation.
