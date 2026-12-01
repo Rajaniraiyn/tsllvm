@@ -402,7 +402,7 @@ fn debug_levels_emit_dwarf_for_original_source_files() {
 
 #[test]
 fn nested_logical_stack_frames_match_node() {
-    use tsllvm_backend::{CompileOptions, Outputs, compile};
+    use tsllvm_backend::{CompileOptions, Outputs, compile_timed};
 
     let mut test = Test::new();
     test.input = test.input.with_file_name("_stack").join("frames.mjs");
@@ -439,7 +439,7 @@ fn nested_logical_stack_frames_match_node() {
         }}"#
     );
     let options = CompileOptions::default();
-    compile(
+    let requirements = compile_timed(
         &source,
         options.value_encoding.runtime(),
         &options,
@@ -447,10 +447,26 @@ fn nested_logical_stack_frames_match_node() {
             object: Some(&test.path("frames.o")),
             ..Default::default()
         },
+        None,
     )
     .unwrap();
-    test.tool("cc", &["frames.o", "-lm", "-o", "frames"]);
+    link_stack_program(&test, requirements.regexp_compiler);
     assert_eq!(test.run("frames"), test.oracle());
+}
+
+fn link_stack_program(test: &Test, needs_regexp: bool) {
+    let mut link = Command::new("cc");
+    link.current_dir(test.scratch.path())
+        .args(["frames.o", "-lm", "-o", "frames"]);
+    if needs_regexp {
+        let archive = std::env::var_os("TSLLVM_REGEXP_ARCHIVE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_BIN_EXE_tsllvm")).with_file_name("libtsllvm_regexp.a")
+            });
+        link.arg(archive).args(["-pthread", "-ldl"]);
+    }
+    checked(link.output().unwrap());
 }
 
 #[test]
