@@ -81,6 +81,11 @@ access helper. The fast path requires a nonnegative key and a present own
 dense element. The miss boxes the same Number for ordinary lookup or
 assignment, preserving prototype and exotic behavior.
 
+When a dense array with holes needs more capacity, the runtime checks the
+presence bitmap against the prospective extent. Repeated low-density
+growth uses the existing indexed dictionary. Compiler layout facts still
+require their ordinary guards on each observable access.
+
 Private entries with only direct callers can use a native result when the
 shared facts agree on a representation across returns and the function has
 no exceptional exit using the boxed sentinel. Recompute the facts after

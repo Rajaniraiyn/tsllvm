@@ -163,10 +163,28 @@ static RT_COLD void dense_resize(tsarray *array, tselementrep rep,
   array->capacity = capacity;
 }
 
+static bool sparse_growth(const tsarray *array, uint32_t index) {
+  if ((uint64_t)index >= (uint64_t)array->capacity * 2 + 256)
+    return true;
+  if (index < 256 || !array->present)
+    return false;
+  // Repeated gaps can outrun the population even when each write fits the
+  // next geometric allocation. Count only enough occupied slots to stay dense.
+  uint32_t minimum = index / 8;
+  uint32_t present = 0;
+  size_t words = array_presence_words(array->extent);
+  for (size_t i = 0; i < words; ++i) {
+    present += __builtin_popcountll(array->present[i]);
+    if (present >= minimum)
+      return false;
+  }
+  return true;
+}
+
 static void element_define(tsarray *array, tsstr *key, uint32_t index,
                            tsv value) {
   if (!array->sparse && index >= array->capacity &&
-      (uint64_t)index >= (uint64_t)array->capacity * 2 + 256) {
+      sparse_growth(array, index)) {
     array_use_sparse(array);
   }
   if (array->sparse) {
