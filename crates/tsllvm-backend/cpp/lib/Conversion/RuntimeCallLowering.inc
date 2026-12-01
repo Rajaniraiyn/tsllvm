@@ -11,21 +11,41 @@ static void appendRuntimeAttribute(Runtime &rt, OpBuilder &builder,
   args.push_back(rt.constI64(builder, loc, value.size()));
 }
 
-// Lower operations whose operands already match the native ABI, optionally
-// appending an integer or a string span from an attribute.
+struct RuntimeCallProvider {
+  StringRef symbol;
+  LLVM::LLVMFuncOp (*declare)(Runtime &, OpBuilder &, StringRef);
+};
+
+template <typename Signature>
+static constexpr RuntimeCallProvider runtimeCallProvider(StringRef symbol) {
+  return {symbol, [](Runtime &rt, OpBuilder &builder, StringRef name) {
+            return declareLayout(rt, builder, name,
+                                 static_cast<Signature>(nullptr));
+          }};
+}
+
+// Lower operations whose operands already match the native ABI. Prepend
+// fixed provider addresses or append an attribute when the call requires it.
 template <typename Op, auto Attribute = nullptr, typename Entry = void>
 struct RuntimeCallLowering : RtPattern<Op> {
   using RtPattern<Op>::rt;
   using typename RtPattern<Op>::OpAdaptor;
 
   RuntimeCallLowering(const TypeConverter &converter, MLIRContext *ctx,
-                      Runtime &rt, StringRef entry)
-      : RtPattern<Op>(converter, ctx, rt), entry(entry) {}
+                      Runtime &rt, StringRef entry,
+                      ArrayRef<RuntimeCallProvider> providers = {})
+      : RtPattern<Op>(converter, ctx, rt), entry(entry), providers(providers) {}
 
   LogicalResult matchAndRewrite(Op op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    SmallVector<Value> args(adaptor.getOperands());
+    SmallVector<Value> args;
+    for (const auto &provider : providers) {
+      auto function = provider.declare(rt, rw, provider.symbol);
+      args.push_back(LLVM::AddressOfOp::create(rw, loc, function));
+    }
+    auto operands = adaptor.getOperands();
+    args.append(operands.begin(), operands.end());
     if constexpr (Attribute != nullptr)
       appendRuntimeAttribute(rt, rw, loc, args, (op.*Attribute)());
 
@@ -48,4 +68,5 @@ struct RuntimeCallLowering : RtPattern<Op> {
   }
 
   StringRef entry;
+  SmallVector<RuntimeCallProvider, 0> providers;
 };

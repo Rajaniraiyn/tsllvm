@@ -122,28 +122,3 @@ struct IntlDateRangeLowering : RtPattern<dyn::IntlDateRangeOp> {
     return success();
   }
 };
-
-struct IntlDateValueLowering : RtPattern<dyn::IntlDateValueOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlDateValueOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    (void)adaptor;
-    Location loc = op.getLoc();
-    auto describe =
-        rt.declare(rw, "tsllvm_icu_date_describe", rt.i32(),
-                   {rt.ptr(), rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
-                    rt.i32(), rt.ptr(), rt.ptr()});
-    auto supports =
-        rt.declare(rw, "tsllvm_icu_date_supports_locale", rt.i32(), {rt.ptr()});
-    SmallVector<Value> providers = date_configuration_providers(rt, rw, loc);
-    providers.append({date_options_provider(rt, rw, loc),
-                      date_parts_provider(rt, rw, loc),
-                      date_range_provider(rt, rw, loc),
-                      LLVM::AddressOfOp::create(rw, loc, describe),
-                      LLVM::AddressOfOp::create(rw, loc, supports)});
-    rw.replaceOp(
-        op, rt.call(rw, loc, "tsllvm_rt_intl_date_value", rt.i64(), providers));
-    return success();
-  }
-};

@@ -1,38 +1,3 @@
-struct IntlCanonicalizeLocalesLowering
-    : RtPattern<dyn::IntlCanonicalizeLocalesOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlCanonicalizeLocalesOp op,
-                                OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    auto locale = rt.declare(rw, "tsllvm_icu_locale_canonicalize", rt.i32(),
-                             {rt.ptr(), rt.i32(), rt.ptr()});
-    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), locale);
-    rw.replaceOp(op,
-                 rt.call(rw, op.getLoc(), "tsllvm_rt_intl_canonicalize_locales",
-                         rt.i64(), {provider, adaptor.getLocales()}));
-    return success();
-  }
-};
-
-struct IntlCanonicalizerValueLowering
-    : RtPattern<dyn::IntlCanonicalizerValueOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlCanonicalizerValueOp op,
-                                OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    (void)adaptor;
-    auto locale = rt.declare(rw, "tsllvm_icu_locale_canonicalize", rt.i32(),
-                             {rt.ptr(), rt.i32(), rt.ptr()});
-    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), locale);
-    rw.replaceOp(op,
-                 rt.call(rw, op.getLoc(), "tsllvm_rt_intl_canonicalizer_value",
-                         rt.i64(), {provider}));
-    return success();
-  }
-};
-
 struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
   using RtPattern::RtPattern;
 
@@ -205,24 +170,6 @@ struct IntlCollatorEnUSLowering : RtPattern<dyn::IntlCollatorEnUSOp> {
   }
 };
 
-struct IntlCollatorAtLocaleLowering : RtPattern<dyn::IntlCollatorAtLocaleOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlCollatorAtLocaleOp op,
-                                OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    auto compare =
-        rt.declare(rw, "tsllvm_icu_collator_at_locale", rt.i32(),
-                   {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32()});
-    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), compare);
-    rw.replaceOp(op, rt.call(rw, op.getLoc(),
-                             "tsllvm_rt_intl_collator_at_locale", rt.i64(),
-                             {provider, adaptor.getLocale(), adaptor.getLeft(),
-                              adaptor.getRight()}));
-    return success();
-  }
-};
-
 struct IntlCollatorOptionsLowering : RtPattern<dyn::IntlCollatorOptionsOp> {
   using RtPattern::RtPattern;
 
@@ -245,46 +192,6 @@ struct IntlCollatorOptionsLowering : RtPattern<dyn::IntlCollatorOptionsOp> {
                              rt.i64(),
                              {canonicalizer, provider, method,
                               adaptor.getLocales(), adaptor.getOptions()}));
-    return success();
-  }
-};
-
-struct IntlCollatorValueLowering : RtPattern<dyn::IntlCollatorValueOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlCollatorValueOp op, OpAdaptor,
-                                ConversionPatternRewriter &rw) const override {
-    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
-                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
-    auto resolve =
-        rt.declare(rw, "tsllvm_icu_resolve_collator_options", rt.ptr(),
-                   {rt.ptr(), rt.i64(), rt.i32(), rt.ptr(), rt.ptr()});
-    auto compare =
-        rt.declare(rw, "tsllvm_icu_collator_at_locale", rt.i32(),
-                   {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32()});
-    auto describe = rt.declare(rw, "tsllvm_icu_collator_describe", rt.i32(),
-                               {rt.ptr(), rt.ptr()});
-    auto supports = rt.declare(rw, "tsllvm_icu_collator_supports_locale",
-                               rt.i32(), {rt.ptr()});
-    SmallVector<Value> providers;
-    for (auto function : {canonicalize, resolve, compare, describe, supports})
-      providers.push_back(LLVM::AddressOfOp::create(rw, op.getLoc(), function));
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_collator_value",
-                             rt.i64(), providers));
-    return success();
-  }
-};
-
-struct IntlLocaleCompareLookupLowering
-    : RtPattern<dyn::IntlLocaleCompareLookupOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlLocaleCompareLookupOp op,
-                                OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(),
-                             "tsllvm_rt_intl_locale_compare_lookup", rt.i64(),
-                             {adaptor.getReceiver()}));
     return success();
   }
 };
@@ -318,49 +225,6 @@ struct IntlLocaleCompareInvokeLowering
     appendRuntimeAttribute(rt, rw, loc, operands, op.getLabel());
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_locale_compare_invoke",
                              rt.i64(), operands));
-    return success();
-  }
-};
-
-struct IntlDatePrepareLowering : RtPattern<dyn::IntlDatePrepareOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlDatePrepareOp op, OpAdaptor,
-                                ConversionPatternRewriter &rw) const override {
-    auto prepare =
-        rt.declare(rw, "tsllvm_icu_date_prime_default_zone", rt.i32(), {});
-    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), prepare);
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_prepare",
-                             rt.i64(), {provider}));
-    return success();
-  }
-};
-
-struct IntlDateAtLocaleLowering : RtPattern<dyn::IntlDateAtLocaleOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlDateAtLocaleOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    auto format = rt.declare(rw, "tsllvm_icu_date_at_locale", rt.ptr(),
-                             {rt.ptr(), rw.getF64Type(), rt.ptr()});
-    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
-    rw.replaceOp(
-        op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_at_locale", rt.i64(),
-                    {provider, adaptor.getLocale(), adaptor.getValue()}));
-    return success();
-  }
-};
-
-struct IntlDateZoneLowering : RtPattern<dyn::IntlDateZoneOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlDateZoneOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    auto resolve = rt.declare(rw, "tsllvm_icu_resolve_date_zone", rt.i32(),
-                              {rt.ptr(), rt.i32(), rt.ptr()});
-    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_zone",
-                             rt.i64(), {provider, adaptor.getName()}));
     return success();
   }
 };
@@ -513,20 +377,6 @@ struct IntlRelativeEnUSLowering : RtPattern<dyn::IntlRelativeEnUSOp> {
   }
 };
 
-struct IntlLocaleToStringLowering : RtPattern<dyn::IntlLocaleToStringOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlLocaleToStringOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    auto locale = rt.declare(rw, "tsllvm_icu_locale_canonicalize", rt.i32(),
-                             {rt.ptr(), rt.i32(), rt.ptr()});
-    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), locale);
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_locale_to_string",
-                             rt.i64(), {provider, adaptor.getTag()}));
-    return success();
-  }
-};
-
 struct IntlLocaleTransformLowering : RtPattern<dyn::IntlLocaleTransformOp> {
   using RtPattern::RtPattern;
 
@@ -625,6 +475,8 @@ struct IntlDisplayNameEnUSLowering : RtPattern<dyn::IntlDisplayNameEnUSOp> {
 static void addIntlRuntimeCalls(RewritePatternSet &patterns,
                                 const TypeConverter &converter,
                                 MLIRContext *ctx, Runtime &rt) {
+  patterns.add<RuntimeCallLowering<dyn::IntlLocaleCompareLookupOp>>(
+      converter, ctx, rt, "tsllvm_rt_intl_locale_compare_lookup");
   patterns.add<RuntimeCallLowering<dyn::IntlSegmentOptionsOp>>(
       converter, ctx, rt, "tsllvm_rt_intl_segment_options");
   patterns.add<RuntimeCallLowering<dyn::IntlListOptionsOp>>(
