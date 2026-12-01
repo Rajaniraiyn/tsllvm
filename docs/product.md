@@ -139,6 +139,9 @@ native implementations. Compiler intrinsics carry the semantic knowledge
 needed to fold constants, specialize for known values and eliminate dead code.
 C runtime implementations compile to bitcode with Clang 23 and can inline
 into the caller. The host layer owns I/O and other platform interactions.
+The shared binary64 formatter uses the vendored Ryu small table for shortest
+round-trip digits and applies JavaScript notation rules for console folding,
+runtime string conversion, JSON serialization and shortest exponential output.
 
 Choose C, C++ or Rust based on how the component integrates and optimizes.
 Use C for the bitcode runtime and C++ for MLIR and LLVM passes. Native C++
