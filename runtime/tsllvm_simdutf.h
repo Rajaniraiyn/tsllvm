@@ -8,11 +8,7 @@
 extern "C" {
 #endif
 
-#ifdef TSLLVM_PRECOMPILED_RUNTIME
-#define TSLLVM_SIMDUTF_LINKAGE __attribute__((weak, visibility("hidden")))
-#else
 #define TSLLVM_SIMDUTF_LINKAGE __attribute__((visibility("hidden")))
-#endif
 
 size_t tsllvm_simdutf_encoded_length(const uint16_t *units,
                                      size_t length) TSLLVM_SIMDUTF_LINKAGE;

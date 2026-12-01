@@ -41,7 +41,6 @@ enum TsllvmCompileFlags {
 };
 
 enum TsllvmLinkRequirements {
-  TsllvmLinkPrecompiledRuntime = 1U << 30,
   TsllvmLinkRegExpCompiler = 1U << 31,
 };
 

@@ -282,6 +282,7 @@ fn main() {
             run(compile_runtime()
                 .args([
                     "-DTSLLVM_PRECOMPILED_RUNTIME",
+                    "-DTSLLVM_SCALAR_TEXT",
                     "-fvisibility=hidden",
                     "-fdata-sections",
                 ])

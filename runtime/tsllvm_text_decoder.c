@@ -1,7 +1,4 @@
 // UTF-8 TextDecoder keeps at most three unfinished bytes across calls.
-#ifdef TSLLVM_PRECOMPILED_RUNTIME
-static tsv text_decoder_constructor(void) { return 0; }
-#else
 #ifndef TSLLVM_SCALAR_TEXT
 #include "tsllvm_simdutf.h"
 #endif
@@ -352,4 +349,3 @@ static tsv text_decoder_constructor(void) {
 }
 
 #undef TEXT_DECODER_NATIVE
-#endif

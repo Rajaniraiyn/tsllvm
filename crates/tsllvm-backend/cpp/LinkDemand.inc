@@ -66,7 +66,6 @@ struct InitialLinkDemand {
   RealmBindings bindings = keepAllRealmBindings();
   bool normalization = true;
   bool dateLocale = false;
-  bool webText = true;
 };
 
 static bool intrinsicNeedsNativeDispatch(uint64_t id) {
@@ -143,8 +142,6 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
     });
   }
 
-  demand.webText = !scanNormalization || bindings[TSLLVM_REALM_TextEncoder] ||
-                   bindings[TSLLVM_REALM_TextDecoder];
   if (pruneRuntime) {
     demand.bindings = bindings;
 #define REALM_BINDING(name)

@@ -447,7 +447,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio));
   bool regexpRequired = true;
   const bool pruneRuntime = emitsLLVM && !separateRuntime && closedWorld;
-  auto initialDemand = collectInitialLinkDemand(
+  const auto initialDemand = collectInitialLinkDemand(
       *module, pruneRuntime, pruneRuntime && opts.optLevel, closedWorld,
       emitsLLVM && !opts.pipeline);
   unsigned linkFeatures = initialDemand.features;
@@ -457,11 +457,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     linkFeatures &= ~TSLLVM_LINK_DECIMAL_PARSER;
   const auto &realmBindings = initialDemand.bindings;
   PrimitiveLocaleDemand primitiveLocaleDemand;
-  if (requirements) {
+  if (requirements)
     *requirements = initialDemand.normalization ? 1 : 0;
-    if (separateRuntime)
-      *requirements |= TsllvmLinkPrecompiledRuntime;
-  }
 
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
   const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();
@@ -683,7 +680,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       return llvm::createStringError("could not link bitcode");
     return llvm::Error::success();
   };
-  if (initialDemand.webText && simdutfLen) {
+  if (!separateRuntime && simdutfLen &&
+      (linkFeatures & (TSLLVM_LINK_WEB_TEXT | TSLLVM_LINK_WEB_TEXT_DECODER))) {
     if (auto err =
             linkProvider(simdutfBitcode, simdutfLen, "tsllvm_simdutf.bc"))
       return fail(error, "linking the text provider failed: " +
@@ -717,11 +715,6 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   llvm::internalizeModule(*mod, [&](const llvm::GlobalValue &gv) {
     if (library)
       return gv.getName().starts_with("tsllvm_c_");
-    // The precompiled runtime resolves these entries at the native link.
-    if (separateRuntime && initialDemand.webText && simdutfLen &&
-        (gv.getName() == "tsllvm_simdutf_encode" ||
-         gv.getName() == "tsllvm_simdutf_encoded_length"))
-      return true;
     return gv.getName() == entryName ||
            (separateRuntime && hasProgramHeapRoots &&
             gv.getName() == ProgramHeapRoots);

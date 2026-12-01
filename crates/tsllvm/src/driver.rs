@@ -470,7 +470,8 @@ pub fn build_timed(
         } else {
             Default::default()
         };
-        let host_runtime = opts.sysroot.is_none()
+        let host_runtime = runtime_object.is_none()
+            && opts.sysroot.is_none()
             && opts.target.as_deref().unwrap_or(RUNTIME_TARGET) == RUNTIME_TARGET;
         let providers = tsllvm_backend::RuntimeBitcode {
             core: &runtime,
@@ -547,7 +548,6 @@ pub fn build_timed(
         };
         timed(timings.map(|t| &mut t.system_link), || {
             let runtime = runtime_object
-                .filter(|_| requirements.precompiled_runtime)
                 .map(|bytes| {
                     let path = scratch.path().join("runtime.o");
                     std::fs::write(&path, bytes).map(|()| path)
