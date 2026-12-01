@@ -489,8 +489,9 @@ runtime. Constructor or method arguments with spread use materialized
 functions and the shared native iterator and invocation paths. Dynamic
 source and external native links still require the general Intl namespace
 implementation. Named reads through an unshadowed globalThis or global
-use the same closed-world proof. Bare qualified access, mutation and
-reflection on the Intl namespace require materialization.
+use the same closed-world proof. The proof also establishes presence for
+`typeof Intl` and for optional reads and calls on named native functions.
+Bare qualified access, mutation and reflection on Intl require materialization.
 [Node DateTimeFormat](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-date-time-format.cc) ·
 [Node environment updates](https://github.com/nodejs/node/blob/v26.13.1/src/node_env_var.cc)
 

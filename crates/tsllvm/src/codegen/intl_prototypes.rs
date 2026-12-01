@@ -27,7 +27,7 @@ pub(crate) fn observes_intl_global(program: &Program<'_>, scope: &Scoping) -> bo
             if !intl::is_intl_function(name) {
                 return false;
             }
-            let Some((base, key, false)) = unwrap(object)
+            let Some((base, key, _)) = unwrap(object)
                 .as_member_expression()
                 .and_then(intl::intl_literal_member)
             else {
@@ -44,16 +44,13 @@ pub(crate) fn observes_intl_global(program: &Program<'_>, scope: &Scoping) -> bo
 
     impl<'a> Visit<'a> for Observations<'_> {
         fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
-            if member.optional
-                || !self.closed_qualified_access(&member.object, member.property.name.as_str())
-            {
+            if !self.closed_qualified_access(&member.object, member.property.name.as_str()) {
                 walk::walk_static_member_expression(self, member);
             }
         }
 
         fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
-            if !member.optional
-                && let Expression::StringLiteral(name) = unwrap(&member.expression)
+            if let Expression::StringLiteral(name) = unwrap(&member.expression)
                 && let Some(name) = name.value.as_str()
                 && self.closed_qualified_access(&member.object, name)
             {
@@ -172,6 +169,19 @@ pub(crate) fn observes_primitive_prototypes(program: &Program<'_>, scope: &Scopi
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn intl_namespace_typeof(
+        &mut self,
+        id: &IdentifierReference<'_>,
+    ) -> Result<Option<String>> {
+        if id.name != "Intl" || self.symbol(id).is_some() || self.script_global(id).is_some() {
+            return Ok(None);
+        }
+        if self.intl_global_observable() {
+            return unsupported(id.span, "typeof Intl with an observable Intl lookup");
+        }
+        Ok(Some(self.string(b"object")))
+    }
+
     pub(super) fn check_intl_namespace_reference(
         &self,
         member: &MemberExpression<'_>,

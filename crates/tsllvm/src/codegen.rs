@@ -1901,6 +1901,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn typeof_ident(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
+        if let Some(value) = self.intl_namespace_typeof(id)? {
+            return Ok(value);
+        }
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
             && commonjs::PARAMS.contains(&id.name.as_str())

@@ -56,7 +56,14 @@ impl FnGen<'_, '_, '_> {
             ChainElement::TSNonNullExpression(assertion) => {
                 self.chain_operand(&assertion.expression, &short)?
             }
-            member => self.chain_member(member.to_member_expression(), &short)?,
+            member => {
+                let member = member.to_member_expression();
+                if matches!(use_, ChainUse::Delete) {
+                    self.chain_member(member, &short)?
+                } else {
+                    self.chain_member_read(member, &short)?
+                }
+            }
         };
         let (value, receiver) = match use_ {
             ChainUse::Value => (self.chain_read(operand, chain.span), None),
@@ -112,7 +119,7 @@ impl FnGen<'_, '_, '_> {
     fn chain_operand(&mut self, expression: &Expression<'_>, short: &str) -> Result<Operand> {
         let expression = unwrap(expression);
         if let Some(member) = expression.as_member_expression() {
-            return self.chain_member(member, short);
+            return self.chain_member_read(member, short);
         }
         Ok(match expression {
             Expression::ChainExpression(chain) => {
@@ -124,6 +131,15 @@ impl FnGen<'_, '_, '_> {
             }
             expression => Operand::Value(self.expr(expression)?),
         })
+    }
+
+    fn chain_member_read(&mut self, member: &MemberExpression<'_>, short: &str) -> Result<Operand> {
+        if self.intl_named_member(member).is_some()
+            && let Some(value) = self.intl_function_value(member)?
+        {
+            return Ok(Operand::CallTarget(value, self.undefined()));
+        }
+        self.chain_member(member, short)
     }
 
     fn chain_member(&mut self, member: &MemberExpression<'_>, short: &str) -> Result<Operand> {
