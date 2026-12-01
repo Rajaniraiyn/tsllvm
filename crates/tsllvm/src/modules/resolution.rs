@@ -198,15 +198,35 @@ impl Resolution {
                 );
             }
         }
+        let directory_only =
+            matches!(name, "." | "..") || name.ends_with("/.") || name.ends_with("/..");
         if !import && relative && name.contains(['?', '#']) {
             // CommonJS paths are filesystem names. The package resolver
             // normally interprets these characters as URL suffixes.
             let path = parent.path.parent().unwrap().join(name);
-            return Self::require_file(&path)
+            // Node normalizes the pathname before checking whether it exists.
+            let mut normalized = PathBuf::new();
+            for component in path.components() {
+                match component {
+                    std::path::Component::ParentDir => {
+                        normalized.pop();
+                    }
+                    component => normalized.push(component),
+                }
+            }
+            return Self::require_file(&normalized, directory_only || name.ends_with('/'))
                 .ok_or_else(|| format!("MODULE_NOT_FOUND: {name:?}").into());
         }
         let resolver = if import { &self.import } else { &self.require };
-        match resolver.resolve(parent.path.parent().expect("absolute input path"), name) {
+        // The resolver checks for a trailing slash before probing file extensions.
+        let directory_request;
+        let request = if !import && relative && directory_only {
+            directory_request = format!("{name}/");
+            &directory_request
+        } else {
+            name
+        };
+        match resolver.resolve(parent.path.parent().expect("absolute input path"), request) {
             Ok(resolved) => {
                 let mut file = File::from_path(resolved.path())?;
                 if import {
@@ -248,7 +268,7 @@ impl Resolution {
         }
     }
 
-    fn require_file(path: &Path) -> Option<Target> {
+    fn require_file(path: &Path, directory_only: bool) -> Option<Target> {
         fn extensions(path: &Path) -> Option<Target> {
             [".js", ".json", ".node"].iter().find_map(|extension| {
                 let mut filename = path.as_os_str().to_os_string();
@@ -266,21 +286,22 @@ impl Resolution {
             }
             extensions(path)
         }
-        load_file(path).or_else(|| {
-            if !path.is_dir() {
-                return None;
+        if !directory_only && let Some(target) = load_file(path) {
+            return Some(target);
+        }
+        if !path.is_dir() {
+            return None;
+        }
+        if let Ok(text) = fs::read_to_string(path.join("package.json"))
+            && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+            && let Some(main) = value.get("main").and_then(serde_json::Value::as_str)
+        {
+            let main = path.join(main);
+            if let Some(target) = load_file(&main).or_else(|| extensions(&main.join("index"))) {
+                return Some(target);
             }
-            if let Ok(text) = fs::read_to_string(path.join("package.json"))
-                && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
-                && let Some(main) = value.get("main").and_then(serde_json::Value::as_str)
-            {
-                let main = path.join(main);
-                if let Some(target) = load_file(&main).or_else(|| extensions(&main.join("index"))) {
-                    return Some(target);
-                }
-            }
-            extensions(&path.join("index"))
-        })
+        }
+        extensions(&path.join("index"))
     }
 
     fn file_url(url: Url) -> Result<Target, String> {
