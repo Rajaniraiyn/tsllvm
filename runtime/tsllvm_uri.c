@@ -11,8 +11,7 @@ static bool uri_unescaped(uint32_t point) {
 }
 
 static tsv malformed_uri(void) {
-  tsllvm_rt_throw_error("URIError", 8, "URI malformed", 13);
-  return TSV_EXCEPTION;
+  return throw_error_wtf8(URI_ERROR, "URI malformed", 13);
 }
 
 static uint64_t uri_encode_units(tsstr *input, bool preserve, uint16_t *out) {

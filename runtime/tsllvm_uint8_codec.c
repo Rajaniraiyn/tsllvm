@@ -256,9 +256,7 @@ static tsv codec_decode(tsv receiver, tsv input, tsv options_arg, bool base64,
   if (decoded.error) {
     if (!into)
       free(out);
-    tsllvm_rt_throw_error("SyntaxError", 11, decoded.error,
-                          strlen(decoded.error));
-    return TSV_EXCEPTION;
+    return throw_error_wtf8(SYNTAX_ERROR, decoded.error, strlen(decoded.error));
   }
   if (!into) {
     tsv result = typed_array_allocate(binary_array_prototypes[BIN_UINT8],

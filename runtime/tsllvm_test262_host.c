@@ -30,8 +30,7 @@ static tsv test262_gc(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)new_target;
   static const char message[] =
       "The runtime does not expose garbage collection";
-  tsllvm_rt_throw_error("Error", 5, message, sizeof message - 1);
-  return TSV_EXCEPTION;
+  return throw_error_wtf8(ERROR, message, sizeof message - 1);
 }
 
 typedef struct tscompiled_script {

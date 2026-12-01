@@ -1,8 +1,7 @@
 static tsv reject_dynamic_source(void) {
   static const char message[] =
       "Code generation from strings disallowed for this context";
-  tsllvm_rt_throw_error("EvalError", 9, message, sizeof message - 1);
-  return TSV_EXCEPTION;
+  return throw_error_wtf8(EVAL_ERROR, message, sizeof message - 1);
 }
 
 // CreateDynamicFunction coerces each argument before consulting host policy.

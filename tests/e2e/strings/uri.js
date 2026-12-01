@@ -23,6 +23,15 @@ for (const value of ["\ud800", "\udc00", Symbol()]) {
   }
 }
 
+const originalURIError = URIError;
+globalThis.URIError = function Replacement() {};
+try {
+  decodeURI("%");
+} catch (error) {
+  console.log(error instanceof originalURIError, error instanceof URIError);
+}
+globalThis.URIError = originalURIError;
+
 const original = encodeURIComponent;
 globalThis.encodeURIComponent = value => "wrapped " + original(value);
 const input = { toString() { console.log("coerce"); return "€+"; } };

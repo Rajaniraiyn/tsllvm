@@ -49,7 +49,7 @@ static tsstr *str_concat(tsstr *left, tsstr *right) {
     return left;
   uint64_t length = (uint64_t)left->len + right->len;
   if (length > TSLLVM_MAX_STRING_LENGTH) {
-    tsllvm_rt_throw_error("RangeError", 10, "Invalid string length", 21);
+    range_error("Invalid string length");
     return NULL;
   }
   if (left->buffer ||

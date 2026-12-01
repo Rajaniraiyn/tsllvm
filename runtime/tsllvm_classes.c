@@ -337,9 +337,8 @@ tsv tsllvm_rt_super_set(tsv receiver, tsv base, tsv key, tsv value,
 
 tsv tsllvm_rt_super_delete(tsv key) {
   (void)key;
-  tsllvm_rt_throw_error("ReferenceError", 14,
-                        "Unsupported reference to 'super'", 32);
-  return TSV_EXCEPTION;
+  return throw_error_wtf8(REFERENCE_ERROR, "Unsupported reference to 'super'",
+                          32);
 }
 
 tsv tsllvm_rt_constructor_this(tsv value) {
@@ -348,8 +347,7 @@ tsv tsllvm_rt_constructor_this(tsv value) {
   static const char message[] =
       "Must call super constructor in derived class before accessing 'this' or "
       "returning from derived constructor";
-  tsllvm_rt_throw_error("ReferenceError", 14, message, sizeof message - 1);
-  return TSV_EXCEPTION;
+  return throw_error_wtf8(REFERENCE_ERROR, message, sizeof message - 1);
 }
 
 tsv tsllvm_rt_constructor_return(tsv receiver, tsv value) {
@@ -384,8 +382,7 @@ tsv tsllvm_rt_super_call(tsv base, tsv constructor, tsv new_target,
     return value;
   if (*receiver != TSV_HOLE) {
     static const char message[] = "Super constructor may only be called once";
-    tsllvm_rt_throw_error("ReferenceError", 14, message, sizeof message - 1);
-    return TSV_EXCEPTION;
+    return throw_error_wtf8(REFERENCE_ERROR, message, sizeof message - 1);
   }
   *receiver = value;
   return initialize_instance(value, constructor);
