@@ -98,6 +98,9 @@ static const IntlLocaleService *intl_locale_service(llvm::StringRef profile) {
       {"segmenter", "tsllvm_icu_resolve_segmenter_locale",
        "tsllvm_icu_segmenter_supports_locale",
        "Intl.Segmenter.supportedLocalesOf"},
+      {"display", "tsllvm_icu_resolve_display_locale",
+       "tsllvm_icu_display_supports_locale",
+       "Intl.DisplayNames.supportedLocalesOf"},
   };
   for (const auto &service : services)
     if (service.profile == profile)

@@ -215,6 +215,7 @@ pub struct NativeRequirements {
     pub intl_list_locale: bool,
     pub intl_locale_week: bool,
     pub intl_display: bool,
+    pub intl_display_locale: bool,
 }
 
 pub fn compile_timed(
@@ -337,6 +338,7 @@ pub fn compile_timed(
             intl_list_locale: requirements & 8192 != 0,
             intl_locale_week: requirements & 16384 != 0,
             intl_display: requirements & 1024 != 0,
+            intl_display_locale: requirements & 262144 != 0,
         });
     }
     if error.is_null() {

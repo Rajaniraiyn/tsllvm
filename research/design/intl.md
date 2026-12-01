@@ -549,7 +549,13 @@ native scalar. The ordinary property and conversion runtime reads the
 options in specification order before evaluating arguments to `of`. The
 adapter handles all six code categories, including Node's currency
 fallback and calendar aliases, with a separate display-resource profile.
-The en-US package occupies 1,273,216 bytes of data.
+Runtime locale lists use the DisplayNames calendar-capable locale table.
+The constructor resolves the locale after reading localeMatcher and
+before reading style, type, fallback and languageDisplay. Observed
+instances store the effective locale, ICU's reported locale and the
+scalar options in private slots. The full package uses 11,807,088 bytes
+of ICU data and a 5,698-byte locale table. The en-US package uses
+1,294,512 bytes of ICU data and an eight-byte locale table.
 [Node DisplayNames](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-display-names.cc)
 
 ## Runtime and implementation order
