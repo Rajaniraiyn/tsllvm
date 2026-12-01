@@ -162,6 +162,11 @@ storage width or element kind after the required coercion and bounds checks.
 The `node:tty` module exposes `isatty(fd)` through CommonJS and ESM.
 It queries the host for numeric, nonnegative signed 32-bit descriptors.
 
+`Buffer.allocUnsafe` and `Buffer.allocUnsafeSlow` support the optional
+power-of-two alignment argument. Small `allocUnsafe` allocations share the
+Buffer pool. `allocUnsafeSlow` uses a separate backing store. Fresh backing
+stores use zeroed native memory.
+
 Choose C, C++ or Rust based on how the component integrates and optimizes.
 Use C for the bitcode runtime and C++ for MLIR and LLVM passes. Native C++
 can also participate in program LTO when built with Clang 23 and an

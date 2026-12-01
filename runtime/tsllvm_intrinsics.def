@@ -323,6 +323,10 @@ NODE_BUFFER_NUMBER(writeDoubleBE, 1, "writeDoubleBackwards", FLOAT, 8, false, tr
 #ifdef NODE_BUFFER_METHOD
 NODE_BUFFER_METHOD(ctor, from, 3, node_buffer_from)
 NODE_BUFFER_METHOD(ctor, alloc, 3, node_buffer_alloc)
+#ifdef NODE_BUFFER_FACTORY
+NODE_BUFFER_FACTORY(allocUnsafe, 2, node_buffer_alloc_unsafe)
+NODE_BUFFER_FACTORY(allocUnsafeSlow, 2, node_buffer_alloc_unsafe_slow)
+#endif
 NODE_BUFFER_METHOD(ctor, isBuffer, 1, node_buffer_is_buffer)
 NODE_BUFFER_METHOD(ctor, compare, 2, node_buffer_compare)
 NODE_BUFFER_METHOD(ctor, isEncoding, 1, node_buffer_is_encoding)
