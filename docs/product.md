@@ -168,6 +168,9 @@ power-of-two alignment argument. Small `allocUnsafe` allocations share the
 Buffer pool. `allocUnsafeSlow` uses a separate backing store. Fresh backing
 stores use zeroed native memory.
 
+The synchronous UTF-8 `node:fs` whole-file read uses a regular file's size
+as an allocation hint after its initial reads. It reads through EOF.
+
 Choose C, C++ or Rust based on how the component integrates and optimizes.
 Use C for the bitcode runtime and C++ for MLIR and LLVM passes. Native C++
 can also participate in program LTO when built with Clang 23 and an
