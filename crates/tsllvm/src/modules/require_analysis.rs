@@ -1,5 +1,7 @@
 //! Discover a finite set of requests through wrapper references and const aliases.
 
+use std::path::PathBuf;
+
 use super::*;
 use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
@@ -24,12 +26,14 @@ pub(super) enum Operation {
 
 pub(super) struct Aliases<'a> {
     initializers: HashMap<SymbolId, &'a Expression<'a>>,
+    filename: PathBuf,
 }
 
 impl<'a> Aliases<'a> {
-    pub(super) fn collect(program: &Program<'a>) -> Self {
+    pub(super) fn collect(program: &Program<'a>, filename: &Path) -> Self {
         let mut aliases = Self {
             initializers: HashMap::new(),
+            filename: filename.to_owned(),
         };
         aliases.visit_program(program);
         aliases
@@ -125,6 +129,16 @@ impl<'a> Aliases<'a> {
             return Some(vec![text]);
         }
         let mut result = match expression.without_parentheses() {
+            Expression::Identifier(id)
+                if id.name == "__filename" && commonjs::unresolved(scope, id) =>
+            {
+                vec![self.filename.to_str()?.into()]
+            }
+            Expression::Identifier(id)
+                if id.name == "__dirname" && commonjs::unresolved(scope, id) =>
+            {
+                vec![self.filename.parent()?.to_str()?.into()]
+            }
             Expression::Identifier(id) => {
                 self.candidates(self.initializer(scope, id)?, scope, depth + 1)?
             }
