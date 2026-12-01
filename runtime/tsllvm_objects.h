@@ -15,7 +15,6 @@ typedef struct tsshape {
   uint32_t id;
   uint32_t changed;
   uint32_t count;
-  bool may_be_cyclic;
   tsproperty fields[SHAPE_LIMIT];
 } tsshape;
 
@@ -112,12 +111,6 @@ static tsshape *transition(tsshape *old, uint32_t index, tsproperty prop) {
   next->fields[index] = prop;
   if (index == old->count)
     next->count++;
-  next->may_be_cyclic = false;
-  for (uint32_t i = 0; i < next->count; i++) {
-    tsproperty *field = &next->fields[i];
-    next->may_be_cyclic |= !(field->flags & NAMESPACE_EXPORT) &&
-                           tsfield_may_be_cyclic(field->field);
-  }
   if (shape_count == shape_capacity) {
     if (shape_capacity > UINT32_MAX / 2)
       fatal("too many object shapes");
