@@ -78,7 +78,7 @@ static tsv load_node_console(void) {
   return realm_console;
 }
 
-static tsv load_node_module(void) {
+RT_INLINE tsv new_builtin_module(enum builtin_module_id id) {
   tsv object = tsllvm_rt_object_new();
 #define CONSOLE(name, formatter, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
@@ -86,12 +86,19 @@ static tsv load_node_module(void) {
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
 #define BUILTIN_METHOD(owner, name, arity, entry)                              \
-  define(as_object(object), ascii(#name), native(entry, #name, arity),         \
-         DATA_PROPERTY);
+  if (id == BUILTIN_MODULE_##owner)                                            \
+    define(as_object(object), ascii(#name), native(entry, #name, arity),       \
+           DATA_PROPERTY);
 #include "tsllvm_intrinsics.def"
 #undef BUILTIN_METHOD
   return object;
 }
+
+static tsv load_node_module(void) {
+  return new_builtin_module(BUILTIN_MODULE_module);
+}
+
+static tsv load_node_fs(void) { return new_builtin_module(BUILTIN_MODULE_fs); }
 
 #define BUILTIN_EXPORTS(owner, ...)                                            \
   static const char *const owner##_exports[] = {__VA_ARGS__};

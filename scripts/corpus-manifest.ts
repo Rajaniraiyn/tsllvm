@@ -169,6 +169,7 @@ export const programs: Program[] = [
   { id: "stream-checksum", group: "Algorithms", entry: "stream-checksum.js" },
   { id: "d3-bisect", group: "Algorithms", source: "d3Array", entry: "d3-bisect.mjs" },
   { id: "binary-packet", group: "Application patterns", entry: "binary-packet.cjs" },
+  { id: "fs-roundtrip", group: "Application patterns", entry: "fs-roundtrip.cjs" },
   { id: "cli-options", group: "CLI", entry: "options.js", args: ["--format=json", "one.txt", "two.txt"] },
   {
     id: "minimist-example",
