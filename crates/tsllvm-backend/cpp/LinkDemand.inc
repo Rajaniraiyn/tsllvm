@@ -36,6 +36,8 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   // The native runtime object cannot prune its realm initialization, but
   // it can omit the text provider when the global cannot be observed.
   bool gatherBindings = pruneRuntime || scanNormalization;
+  RealmBindings lazyBindings{};
+  bool gatherLazyBindings = pruneRuntime;
   bool createsRealms = false;
   bool nativeDispatch = false;
   bool asyncDrain = false;
@@ -50,6 +52,10 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
         gatherBindings = false;
       }
       if (pruneRuntime) {
+        if (gatherLazyBindings &&
+            observeRealmBindings(op, lazyBindings, /*allowNamedUses=*/true)
+                .wasInterrupted())
+          gatherLazyBindings = false;
         if (demand.features != TSLLVM_LINK_ALL)
           demand.features |= observeLinkFeatures(op);
         if (auto call = dyn_cast<IntrinsicCallOp>(op)) {
@@ -77,6 +83,8 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
     demand.bindings = bindings;
 #define REALM_BINDING(name)
 #define REALM_NATIVE_DISPATCH(name, entry)                                     \
+  if (gatherLazyBindings)                                                     \
+    demand.bindings[TSLLVM_REALM_##name] = lazyBindings[TSLLVM_REALM_##name];    \
   nativeDispatch |= demand.bindings[TSLLVM_REALM_##name] != 0;
 #include "tsllvm_realm_bindings.def"
 #undef REALM_NATIVE_DISPATCH

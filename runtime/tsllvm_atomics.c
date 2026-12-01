@@ -2,8 +2,11 @@
 // after revalidating the view.
 #include <time.h>
 #ifdef __linux__
-#include <linux/futex.h>
 #include <sys/syscall.h>
+
+// Linux futex UAPI values. The musl sysroot can provide SYS_futex without
+// shipping the kernel headers.
+enum { FUTEX_WAIT_BITSET_OP = 9, FUTEX_PRIVATE_FLAG_VALUE = 128 };
 #endif
 
 typedef enum {
@@ -232,9 +235,9 @@ static void atomics_sleep(int64_t nanoseconds) {
     }
   }
   for (;;) {
-    long result = syscall(SYS_futex, &word, FUTEX_WAIT_BITSET_PRIVATE, 0,
-                          nanoseconds < 0 ? NULL : &deadline, NULL,
-                          FUTEX_BITSET_MATCH_ANY);
+    long result = syscall(SYS_futex, &word,
+                          FUTEX_WAIT_BITSET_OP | FUTEX_PRIVATE_FLAG_VALUE, 0,
+                          nanoseconds < 0 ? NULL : &deadline, NULL, UINT32_MAX);
     if (!result || errno == EINTR)
       continue;
     if (errno == ETIMEDOUT)

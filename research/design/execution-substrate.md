@@ -199,7 +199,12 @@ aliased value. A native call that does so may activate the existing dispatcher
 on first use. The executable entry drains that dispatcher after synchronous
 module evaluation if compiled code has not already drained it. The built-in
 manifest records which modules and realm bindings can activate the dispatcher
-lazily, so the linker can retain that entry for the programs that reach them. Formatting and
+lazily, so the linker can retain that entry for the programs that reach them.
+For a realm binding with a lazy entry, literal property accesses on the realm
+or a possible realm receiver retain the named binding. Unknown keys and
+escaping receivers retain the full realm. The linker includes compiled
+accessor bodies because an inherited accessor can receive the global object.
+Formatting and
 other synchronous utility entries do not activate the loop.
 
 ### Completion providers

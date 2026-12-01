@@ -104,15 +104,44 @@ static int realmBindingForIntrinsic(uint64_t id) {
   }
 }
 
+static mlir::WalkResult
+observeNamedRealmUses(mlir::Value value, RealmBindings &reachable) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  bool escapes = lookupValueHasUse(value, [&](OpOperand &use) {
+    if (use.getOperandNumber() != 0)
+      return true;
+    Operation *owner = use.getOwner();
+    Value key;
+    if (auto get = dyn_cast<ObjectGetOp>(owner))
+      key = get.getRight();
+    else if (auto set = dyn_cast<ObjectSetOp>(owner))
+      key = set.getKey();
+    else if (auto remove = dyn_cast<ObjectDeleteOp>(owner))
+      key = remove.getKey();
+    else
+      return true;
+    auto literal = unwrapLookupKey(key).getDefiningOp<StringOp>();
+    if (!literal || literal.getValue() == "global" ||
+        literal.getValue() == "globalThis")
+      return true;
+    if (int binding = realmBindingByName(literal.getValue()); binding >= 0)
+      reachable[binding] = 1;
+    return false;
+  });
+  return escapes ? WalkResult::interrupt() : WalkResult::advance();
+}
+
 static mlir::WalkResult observeRealmBindings(mlir::Operation *op,
-                                             RealmBindings &reachable) {
+                                             RealmBindings &reachable,
+                                             bool allowNamedUses = false) {
   using namespace mlir;
   using namespace tsllvm::dyn;
   auto keep = [&](int binding) {
-    // An unknown name can invoke an inherited getter with the global object
-    // as its receiver. That getter can then observe any binding.
+    // An unknown binding can invoke an inherited getter. Named-use analysis
+    // separately checks the getter's possible uses of its receiver.
     if (binding < 0)
-      return WalkResult::interrupt();
+      return allowNamedUses ? WalkResult::advance() : WalkResult::interrupt();
     reachable[binding] = 1;
     return WalkResult::advance();
   };
@@ -149,10 +178,12 @@ static mlir::WalkResult observeRealmBindings(mlir::Operation *op,
       return WalkResult::interrupt();
     }
   };
-  if (isa<RealmGlobalOp, SloppyReceiverOp, AsyncInstallOp, Test262InstallOp>(
-          op) ||
+  if (isa<Test262InstallOp>(op) || (!allowNamedUses && isa<AsyncInstallOp>(op)) ||
       isa<LLVM::LLVMDialect>(op->getDialect()))
     return WalkResult::interrupt();
+  if (isa<RealmGlobalOp, SloppyReceiverOp>(op))
+    return allowNamedUses ? observeNamedRealmUses(op->getResult(0), reachable)
+                          : WalkResult::interrupt();
   if (auto function = dyn_cast<func::FuncOp>(op);
       function && function.isExternal()) {
     // These C export shims only guard and call the module initializer,
@@ -162,6 +193,16 @@ static mlir::WalkResult observeRealmBindings(mlir::Operation *op,
                                   name != "tsllvm_rt_library_leave"))
       return WalkResult::interrupt();
   }
+  if (auto function = dyn_cast<func::FuncOp>(op);
+      allowNamedUses && function && !function.isExternal()) {
+    // An inherited accessor can receive the realm even when its caller
+    // uses a literal key. Check the compiled strict this uses too.
+    for (unsigned i = 0; i < function.getNumArguments(); ++i)
+      if (function.getArgAttr(i, "dyn.realm_receiver") &&
+          observeNamedRealmUses(function.getArgument(i), reachable)
+              .wasInterrupted())
+        return WalkResult::interrupt();
+  }
   if (auto link = dyn_cast<BuiltinLinkOp>(op))
     return keepModule(link.getModuleId());
   if (auto get = dyn_cast<BuiltinGetOp>(op))
@@ -169,7 +210,8 @@ static mlir::WalkResult observeRealmBindings(mlir::Operation *op,
   if (auto lookup = dyn_cast<RealmGetOp>(op)) {
     auto name = lookup.getName();
     if (name == "global" || name == "globalThis")
-      return WalkResult::interrupt();
+      return allowNamedUses ? observeNamedRealmUses(lookup.getResult(), reachable)
+                            : WalkResult::interrupt();
     return keep(realmBindingByName(name));
   }
   // Internal entries may operate on the real realm through their native
