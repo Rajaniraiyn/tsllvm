@@ -32,17 +32,6 @@ pub(super) struct PropertyReference {
     base: String,
 }
 
-impl PropertyReference {
-    pub(super) fn ordinary(receiver: String, key: String) -> Self {
-        Self {
-            kind: ReferenceKind::Ordinary,
-            receiver,
-            key,
-            base: String::new(),
-        }
-    }
-}
-
 impl FnInfo<'_> {
     pub(super) fn uses_self(&self) -> bool {
         !self.captures.is_empty() || self.needs_function_object()
@@ -392,25 +381,31 @@ impl FnGen<'_, '_, '_> {
         })
     }
 
-    pub(super) fn private_reference(
+    pub(super) fn member_reference_at(
         &mut self,
-        member: &PrivateFieldExpression<'_>,
-    ) -> Result<PropertyReference> {
-        let receiver = self.expr(&member.object)?;
-        self.private_reference_at(receiver, &member.field)
-    }
-
-    pub(super) fn private_reference_at(
-        &mut self,
+        member: &MemberExpression<'_>,
         receiver: String,
-        field: &PrivateIdentifier<'_>,
     ) -> Result<PropertyReference> {
-        let (base, key) = self.private_key(field)?;
+        let key = match member {
+            MemberExpression::StaticMemberExpression(member) => {
+                self.string(member.property.name.as_js_str().as_bytes())
+            }
+            MemberExpression::ComputedMemberExpression(member) => self.expr(&member.expression)?,
+            MemberExpression::PrivateFieldExpression(member) => {
+                let (base, key) = self.private_key(&member.field)?;
+                return Ok(PropertyReference {
+                    kind: ReferenceKind::Private,
+                    receiver,
+                    key,
+                    base,
+                });
+            }
+        };
         Ok(PropertyReference {
-            kind: ReferenceKind::Private,
+            kind: ReferenceKind::Ordinary,
             receiver,
             key,
-            base,
+            base: String::new(),
         })
     }
 

@@ -156,21 +156,11 @@ impl FnGen<'_, '_, '_> {
         if member.optional() {
             self.chain_guard(&receiver, short);
         }
-        let reference = match member {
-            MemberExpression::StaticMemberExpression(member) => {
-                self.check_intrinsic_member(member)?;
-                let key = self.string(member.property.name.as_js_str().as_bytes());
-                PropertyReference::ordinary(receiver, key)
-            }
-            MemberExpression::ComputedMemberExpression(member) => {
-                let key = self.expr(&member.expression)?;
-                PropertyReference::ordinary(receiver, key)
-            }
-            MemberExpression::PrivateFieldExpression(member) => {
-                self.private_reference_at(receiver, &member.field)?
-            }
-        };
-        Ok(Operand::Property(reference))
+        if let MemberExpression::StaticMemberExpression(member) = member {
+            self.check_intrinsic_member(member)?;
+        }
+        self.member_reference_at(member, receiver)
+            .map(Operand::Property)
     }
 
     fn chain_call(&mut self, call: &CallExpression<'_>, short: &str) -> Result<String> {

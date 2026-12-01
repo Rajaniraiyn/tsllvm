@@ -29,3 +29,10 @@ class C {
 }
 const instance = new C();
 console.log(instance.call(null), instance.call(instance));
+
+function readMember(target, optional) {
+  if (optional) return target?.[key()];
+  return target[key()];
+}
+console.log(readMember(null, true));
+console.log(typeof readMember(object, true), typeof readMember(object, false));
