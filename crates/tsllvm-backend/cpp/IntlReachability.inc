@@ -119,6 +119,7 @@ static unsigned programIntlRequirements(const llvm::Module &module) {
       {"tsllvm_icu_display_name", 262144},
       {"tsllvm_icu_display_supports_locale", 262144},
       {"tsllvm_icu_display_resolved_locale", 262144},
+      {"tsllvm_icu_locale_values", 524288},
   };
   unsigned requirements = 0;
   for (const auto &provider : providers)

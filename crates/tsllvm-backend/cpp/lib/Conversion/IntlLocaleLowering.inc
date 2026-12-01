@@ -1,3 +1,54 @@
+struct IntlLocaleValueLowering : RtPattern<dyn::IntlLocaleValueOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlLocaleValueOp op, OpAdaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
+                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto open =
+        rt.declare(rw, "tsllvm_icu_locale_builder_open", rt.ptr(), {rt.ptr()});
+    auto set = rt.declare(rw, "tsllvm_icu_locale_builder_set", rt.i32(),
+                          {rt.ptr(), rt.i32(), rt.ptr()});
+    auto finish = rt.declare(rw, "tsllvm_icu_locale_builder_finish", rt.ptr(),
+                             {rt.ptr()});
+    auto close = rt.declare(rw, "tsllvm_icu_locale_builder_close", rt.voidTy(),
+                            {rt.ptr()});
+    auto inspect = rt.declare(rw, "tsllvm_icu_locale_property", rt.i32(),
+                              {rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+    auto transform = rt.declare(rw, "tsllvm_icu_locale_transform", rt.ptr(),
+                                {rt.ptr(), rt.i32()});
+    auto direction = rt.declare(rw, "tsllvm_icu_locale_text_direction",
+                                rt.i32(), {rt.ptr()});
+    auto week = rt.declare(rw, "tsllvm_icu_locale_week", rt.i32(),
+                           {rt.ptr(), rt.ptr()});
+    auto values = rt.declare(rw, "tsllvm_icu_locale_values", rt.i32(),
+                             {rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+    SmallVector<Value> providers;
+    for (auto entry : {canonicalize, open, set, finish, close, inspect,
+                       transform, direction, week, values})
+      providers.push_back(LLVM::AddressOfOp::create(rw, op.getLoc(), entry));
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_locale_value",
+                             rt.i64(), providers));
+    return success();
+  }
+};
+
+struct IntlLocaleValuesLowering : RtPattern<dyn::IntlLocaleValuesOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::IntlLocaleValuesOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    auto values = rt.declare(rw, "tsllvm_icu_locale_values", rt.i32(),
+                             {rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+    Value provider = LLVM::AddressOfOp::create(rw, loc, values);
+    Value query = rt.constI32(rw, loc, op.getQuery());
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_locale_values", rt.i64(),
+                             {provider, adaptor.getLocale(), query}));
+    return success();
+  }
+};
+
 struct IntlLocaleConfigureLowering : RtPattern<dyn::IntlLocaleConfigureOp> {
   using RtPattern::RtPattern;
 

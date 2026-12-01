@@ -7,6 +7,8 @@ typedef enum tsllvm_icu_locale_status (*intl_locale_getter)(const uint16_t *,
                                                             uint32_t, int32_t,
                                                             char **);
 
+static const char locale_tag_slot[] = "Intl.Locale.tag";
+
 static bool unpaired_locale_unit(const tsstr *tag, uint32_t index) {
   uint16_t unit = tag->units[index];
   if (unit >= 0xd800 && unit < 0xdc00)
@@ -51,7 +53,8 @@ static tsstr *locale_as_string(tsv value, bool constructor) {
                            : "Language ID should be string or object.");
     return NULL;
   }
-  return to_string(value);
+  tsv tag = intl_private_value(value, locale_tag_slot);
+  return tag == TSV_UNDEFINED ? to_string(value) : as_str(tag);
 }
 
 static bool locale_constructor_nonempty(const tsstr *tag) {
@@ -187,7 +190,7 @@ static bool gather_locales(intl_canonicalizer canonicalize, tsv locales,
                            intl_locale_list *list) {
   if (locales == TSV_UNDEFINED)
     return true;
-  if (is_str(locales))
+  if (is_str(locales) || intl_private_slot(locales, locale_tag_slot))
     return append_locale(canonicalize, list, locales);
   if (locales == TSV_NULL) {
     type_error("Cannot convert undefined or null to object");
