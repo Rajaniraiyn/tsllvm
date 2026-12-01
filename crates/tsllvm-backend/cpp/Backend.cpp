@@ -429,14 +429,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   const bool needsDateLocaleMethods =
       !opts.pipeline && (linkFeatures & TSLLVM_LINK_DATE) &&
       programMayObserveDateLocaleMethods(*module);
-  const bool needsNumberLocaleMethods =
-      !opts.pipeline &&
-      programMayObserveLocaleMethod(*module, "toLocaleString");
-  const bool needsStringLocaleCompare =
-      !opts.pipeline && programMayObserveLocaleMethod(*module, "localeCompare");
-  const bool needsLocaleCase =
-      !opts.pipeline &&
-      programMayObserveLocaleMethod(*module, "toLocaleUpperCase");
+  PrimitiveLocaleDemand primitiveLocaleDemand;
   if (requirements)
     *requirements = needsNormalization ? 1 : 0;
   if (needsNormalization)
@@ -517,6 +510,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       pm.addPass(mlir::createMem2Reg());
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
+      if (emitsLLVM)
+        pm.addPass(std::make_unique<PrimitiveLocaleReachabilityPass>(
+            primitiveLocaleDemand));
       if (emitsLLVM && closedWorld)
         pm.addPass(std::make_unique<RegExpReachabilityPass>(regexpRequired));
       pm.addPass(
@@ -575,9 +571,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (needsDateLocaleMethods && !installDateLocaleProvider(*program))
     return fail(error,
                 "missing program entry for the native Date locale provider");
-  if (!installPrimitiveLocaleProviders(*program, needsNumberLocaleMethods,
-                                       needsStringLocaleCompare,
-                                       needsLocaleCase))
+  if (!installPrimitiveLocaleProviders(*program, primitiveLocaleDemand.numbers,
+                                       primitiveLocaleDemand.collator,
+                                       primitiveLocaleDemand.uppercase))
     return fail(error,
                 "missing program entry for native primitive locale methods");
   if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())
