@@ -522,3 +522,40 @@ Shallow clones from 2026-12-01 were read, but nothing was built. The gains below
 - Parallel loops use MaPLe leaf heaps.
 - The tracer becomes young-only sticky-mark collection with prefetch.
 - Collector state lives in side metadata, so the header stays at 8 bytes.
+
+## 19. Giving LLVM every fact we have
+
+Checked against LLVM 23.1.3 (`opt`/`llc`), the LangRef and MLIR `.td` files at `llvmorg-23.1.6`, plus small IR tests.
+
+**What LLVM gets from us today:**
+- TBAA on private slots, `nocapture`/`readonly` on cell arguments, one branch weight, and a cold, noreturn exception report.
+- Nothing else: no weights on the exception or safepoint branches, no `switch` lowering, no `noundef`/`range`/`memory(...)` attributes.
+- The runtime's IC miss isn't cold or `noinline`.
+
+**LLVM 23 facts verified:**
+- On by default at O2: DFA jump threading, ConstraintElimination, MergeICmps, ExpandMemCmp, LoopInterchange. CHR runs at O3.
+- Off by default: IRCE, GuardWidening, LoopPredication, HotColdSplitting.
+- Allocation removal works through an opaque `allockind`/`allocsize`/`alloc-family` call.
+- `separate_storage` assume bundles forward stores.
+- IRCE versions bounds checks on plain branches.
+- HotColdSplitting outlines from `cold` alone.
+
+**Doesn't fit as-is:**
+- LoopPredication and GuardWidening need `llvm.experimental.deoptimize`, which is a research spike.
+- `!callees` alone doesn't devirtualize, so tsllvm emits the guarded direct call.
+- MLIR 23 can't express load `!nonnull`/`!range`/`!noundef`, `!callees`, `!unpredictable`, `allockind`, value-profile `!prof` or `preserve_none`. One translation hook covers these.
+
+**Safety rules:**
+- Every fact must be provable or dominated by a guard. TS hints become facts only on a guard's success edge (principle 6).
+- Never emit `mustprogress`, since `while(true){}` must hang.
+- Never put `nofree`/`nosync` on anything that can reach the GC, finalizers or worker synchronization.
+- Never mark shape words `!invariant.load`; use `!invariant.group` with launder at transitions.
+- A calling-convention mismatch is UB, so conventions are declared on the C definition.
+- A `-C llvm-facts=check` build lowers every emitted fact to a trap-on-violation check for CI.
+
+**Borrow:**
+- rustc's universal `noundef`/`range`/`nonnull`
+- Swift's runtime-function effects table and its constant-parameterizing MergeFunctions (suits near-identical closures)
+- Julia's AllocOpt timing, IRCE-with-cleanup and alias-scope hierarchy
+- Zig's branch hints
+- Azul Falcon's widenable guards, later

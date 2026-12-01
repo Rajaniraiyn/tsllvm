@@ -56,6 +56,28 @@ Evidence: [survey §10](../05-survey.md#10-what-llvm-and-mlir-already-do).
 | 0.9 | Baseline CPU decision (x86-64-v2 or inline SSE2 rounding) so floor/ceil/trunc inline; Rust-style function attributes; cold `!prof` on exception checks; MergeFunctions + machine outliner at `-Oz`; stripped or compressed DWARF by default | |
 | 0.7 | MLIR `CallOpInterface`, `DialectInlinerInterface` and `Destructurable*` on `dyn`, then add inline, sccp and symbol-dce | |
 
+## Giving LLVM every fact we have
+
+Evidence: [survey §19](../05-survey.md#19-giving-llvm-every-fact-we-have). Every fact must be provable or guard-dominated, and checked by the trap mode.
+
+| # | Work | Status |
+|---|---|---|
+| F.1 | `-C llvm-facts=check`: lower every emitted fact to a trap-on-violation check; CI difftest crossed with hint modes and encodings | |
+| F.2 | `branch_weights` (1:2000) and `cold` on exception, safepoint and IC-miss edges | |
+| F.3 | Runtime C attributes: `cold noinline preserve_most` thunks for IC misses, the allocation slow path and heap poll; `returns_nonnull`/`assume_aligned` on the allocator; `pure`/`const` on proven helpers | |
+| F.4 | HotColdSplitting through PassBuilder | |
+| F.5 | `noundef` everywhere; `range` on i32/i1/tags; `nonnull`/`dereferenceable`/`align` on decoded pointers | |
+| F.6 | A `tsllvm.llvm` translation interface for load metadata, `!callees`, `!unpredictable`, `allockind` and value-profile `!prof` | |
+| F.7 | TBAA storage families for slots, shape words, elements, cells, frames and headers | |
+| F.8 | `memory(...)`/`nounwind`/`willreturn` from effect summaries and manifest purity | |
+| F.9 | LLVM `switch` lowering for int32 switches, generator state and atom dispatch, so DFA jump threading applies | |
+| F.10 | `!invariant.load` on permanently read-only data | |
+| F.11 | The LTO pipeline for the linked unit; MergeFunctions through PTO; IPRA | |
+| F.12 | IRCE with cleanup for typed and dense array bounds | |
+| F.13 | Guarded direct calls from closed-world callees, then `!callees` | |
+| F.14 | Loop metadata and `separate_storage`/scoped noalias for proven-distinct views | |
+| F.15 | Research spike: widenable guards plus `deoptimize` lowered to a `musttail` call into the compiled generic continuation | |
+
 ## Internal metaprogramming and build-time evaluation
 
 Evidence: [survey §11–13](../05-survey.md#11-compile-time-evaluation-no-new-syntax). Everything here is internal: no new syntax, behavior or API.
