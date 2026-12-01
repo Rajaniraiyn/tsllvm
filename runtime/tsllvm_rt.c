@@ -1036,6 +1036,12 @@ static double js_pow(double base, double exponent) {
 // Class operations use the preceding shared object primitives.
 #include "tsllvm_classes.c"
 
+#ifndef TSLLVM_CONSOLE_COMPILER
+static tsv array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
+static tsv object_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
+static tsv typed_array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
+#endif
+
 #include "tsllvm_array_methods.h"
 #include "tsllvm_binary.c"
 #include "tsllvm_element_hints.c"
@@ -1298,6 +1304,8 @@ static tsv string_locale_compare(tsv, tsv, const tsv *, uint64_t,
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_intl_diagnostics.c"
 #include "tsllvm_intl_options.c"
+
+#include "tsllvm_intl_array_prototype.c"
 
 #include "tsllvm_intl_locales.c"
 
