@@ -232,7 +232,7 @@ pub(super) fn collect(
         aliases: program
             .source_type
             .is_commonjs()
-            .then(|| require_analysis::Aliases::collect(program)),
+            .then(|| require_analysis::Aliases::collect(program, &graph.source(id).file.path)),
         graph,
         id,
         scope,
