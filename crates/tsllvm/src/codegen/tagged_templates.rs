@@ -1,5 +1,6 @@
-use oxc_ast::ast::{Expression, TaggedTemplateExpression};
+use oxc_ast::ast::TaggedTemplateExpression;
 
+use super::calls::CallTargetUse;
 use super::{FnGen, Result, unsupported, unwrap};
 use crate::intrinsic_registry::internal_intrinsic;
 
@@ -16,21 +17,8 @@ impl FnGen<'_, '_, '_> {
         }
 
         let tag = unwrap(&tagged.tag);
-        let (callee, receiver) = if let Some(member) = tag.as_member_expression() {
-            if let Some(value) = self.linked_member(member)? {
-                (value, self.linked_receiver(member)?)
-            } else {
-                let reference = self.member_reference(member)?;
-                (
-                    self.get_reference(&reference, tagged.span),
-                    reference.receiver,
-                )
-            }
-        } else if let Expression::ChainExpression(chain) = tag {
-            self.chain_call_target(chain)?
-        } else {
-            (self.expr(tag)?, self.undefined())
-        };
+        let (callee, receiver, _) =
+            self.evaluate_call_target(tag, CallTargetUse::Property(tagged.span))?;
 
         // Function indices are unique across linked source modules. Repeated
         // calls and specialized entries use the same source-site identity.
