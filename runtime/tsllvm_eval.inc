@@ -87,8 +87,7 @@ static tsv eval_assign_global(const tsv *args, uint64_t count) {
   }
   tsv global = tsllvm_rt_realm_global();
   bool strict = args[2] == TSV_TRUE;
-  uint64_t index;
-  if (strict && !lookup(global, key, &index)) {
+  if (strict && !may_have_property(global, key)) {
     tsstr *message = str_concat(key, ascii(" is not defined"));
     return throw_boxed_error(REFERENCE_ERROR, from_str(message));
   }

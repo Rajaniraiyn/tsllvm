@@ -140,6 +140,7 @@ pub(crate) fn observes_realm(
                     reference.is_write()
                 } else {
                     realm_binding(name)
+                        || (reference.is_write() && name != "arguments" && !is_host_global(name))
                 };
             }
         }
