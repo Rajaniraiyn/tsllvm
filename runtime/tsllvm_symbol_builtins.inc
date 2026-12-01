@@ -26,7 +26,7 @@ static tsstr *symbol_description_string(tsstr *symbol) {
 }
 
 #define WELL_KNOWN(name)                                                       \
-  STATIC_STRING_VALUE(well_known_##name, TSV_HEAP_SYMBOL,                       \
+  STATIC_STRING_VALUE(well_known_##name, TSV_HEAP_SYMBOL,                      \
                       SYMBOL_HAS_DESCRIPTION, "Symbol." #name)
 #define CONSOLE(js_name, method, args, effects, specialization)
 #define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
@@ -40,9 +40,11 @@ static tsstr *symbol_description_string(tsstr *symbol) {
 #undef ALIAS
 
 static tsv symbol_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                       NATIVE_NEW_TARGET) {
+                       tsv new_target) {
   (void)self;
   (void)receiver;
+  if (new_target != TSV_UNDEFINED)
+    return type_error("Symbol is not a constructor");
   tsv argument = tsllvm_rt_arg(args, n, 0);
   if (argument == TSV_UNDEFINED)
     return from_key(new_symbol(NULL));
