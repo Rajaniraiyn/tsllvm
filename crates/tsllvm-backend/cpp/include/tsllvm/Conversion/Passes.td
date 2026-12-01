@@ -35,6 +35,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
            "Keep exact int32 joins and reuse already available bitwise words">,
     Option<"literalPropertyCache", "literal-property-cache", "bool", "true",
            "Use private access plans for constant property names">,
+    Option<"nativeIndexedAccess", "native-indexed-access", "bool", "true",
+           "Use native i32 indices when property keys have an exact range">,
     Option<"foldConsole", "fold-console", "bool", "true",
            "Preformat constant console lines">,
     Option<"guardArrayMethods", "guard-array-methods", "bool", "true",

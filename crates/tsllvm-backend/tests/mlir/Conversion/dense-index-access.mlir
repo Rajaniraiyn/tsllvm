@@ -1,6 +1,7 @@
 // RUN: %tsllvm build %e2e/arrays/dense-index-access.js --emit=llvm-ir -O0 -o - | FileCheck %s
 
-// CHECK-LABEL: define internal {{.*}}i64 @tsllvm_rt_object_set_number_key(
+// CHECK-LABEL: define internal {{.*}}i64 @tsllvm_rt_object_set_i32_key(
+// CHECK-NOT: fptoui
 // CHECK-NOT: call {{.*}}@element_define(
 // CHECK: call {{.*}}@dense_widen(
 // CHECK-NOT: call {{.*}}@element_define(

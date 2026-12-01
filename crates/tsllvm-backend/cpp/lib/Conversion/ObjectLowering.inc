@@ -13,10 +13,12 @@ struct ObjectLowering : RtPattern<Op> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     SmallVector<Value> args(adaptor.getOperands());
-    if constexpr (std::is_same_v<Op, dyn::ObjectGetOp>)
+    if constexpr (std::is_same_v<Op, dyn::ObjectGetOp> ||
+                  std::is_same_v<Op, dyn::ObjectGetI32Op>)
       args.push_back(rt.cacheSlot(rw, loc));
     if constexpr (std::is_same_v<Op, dyn::ObjectDefineOp> ||
                   std::is_same_v<Op, dyn::ObjectSetOp> ||
+                  std::is_same_v<Op, dyn::ObjectSetI32Op> ||
                   std::is_same_v<Op, dyn::ObjectDeleteOp>)
       args.push_back(rt.constI64(rw, loc, op.getMode()));
     StringRef callee = entry;
@@ -87,6 +89,10 @@ template <typename Op> struct NamespaceExportLowering : RtPattern<Op> {
 static void addObjectLowering(RewritePatternSet &patterns,
                               const TypeConverter &converter, MLIRContext *ctx,
                               Runtime &rt) {
+  patterns.add<ObjectLowering<dyn::ObjectGetI32Op>>(
+      converter, ctx, rt, "tsllvm_rt_object_get_i32_key");
+  patterns.add<ObjectLowering<dyn::ObjectSetI32Op>>(
+      converter, ctx, rt, "tsllvm_rt_object_set_i32_key");
   patterns
       .add<ObjectLowering<dyn::ObjectNewOp, decltype(&tsllvm_rt_object_new)>>(
           converter, ctx, rt, "tsllvm_rt_object_new");

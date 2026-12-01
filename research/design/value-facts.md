@@ -67,6 +67,11 @@ conversion also witnesses the low word, including the unsigned result of
 bitwise conversion can use the corresponding wrapping integer operation.
 Other consumers still receive the full Number.
 
+An exact signed int32 also carries a property key directly to the indexed
+access helper. The fast path requires a nonnegative key and a present own
+dense element. The miss boxes the same Number for ordinary lookup or
+assignment, preserving prototype and exotic behavior.
+
 Private entries with only direct callers can use a native result when the
 shared facts agree on a representation across returns and the function has
 no exceptional exit using the boxed sentinel. Recompute the facts after

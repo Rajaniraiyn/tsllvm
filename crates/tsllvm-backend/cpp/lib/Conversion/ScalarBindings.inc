@@ -5,9 +5,11 @@
 class ScalarBindings {
 public:
   ScalarBindings(MLIRContext *ctx, const LoweringFacts &facts,
-                 const NativeStorage &storage, bool nativeBitwise)
+                 const NativeStorage &storage, bool nativeBitwise,
+                 bool nativeIndexedAccess)
       : builder(ctx), facts(facts), storage(storage),
-        nativeBitwise(nativeBitwise) {}
+        nativeBitwise(nativeBitwise), nativeIndexedAccess(nativeIndexedAccess) {
+  }
 
   void rewrite(ModuleOp module, ArrayRef<dyn::UnboxScalarOp> nativeCalls,
                bool reuseWords) {
@@ -280,6 +282,24 @@ private:
         value.set(unbox(value.get(), type));
       return;
     }
+    if (auto get = dyn_cast<dyn::ObjectGetOp>(op);
+        nativeIndexedAccess && get && !get.getHintedElements() &&
+        facts.hasNumberKey(op) && facts.get(get.getRight()).range) {
+      Value index = unbox(get.getRight(), builder.getI32Type());
+      replace(op, dyn::ObjectGetI32Op::create(builder, loc,
+                                              get.getResult().getType(),
+                                              get.getLeft(), index));
+      return;
+    }
+    if (auto set = dyn_cast<dyn::ObjectSetOp>(op);
+        nativeIndexedAccess && set && facts.hasNumberKey(op) &&
+        facts.get(set.getKey()).range) {
+      Value index = unbox(set.getKey(), builder.getI32Type());
+      replace(op, dyn::ObjectSetI32Op::create(
+                      builder, loc, set.getResult().getType(), set.getObject(),
+                      index, set.getValue(), set.getModeAttr()));
+      return;
+    }
     if (auto check = dyn_cast<dyn::CheckInitOp>(op)) {
       if (facts.get(check.getValue()).isOrdinary())
         replace(op, check.getValue());
@@ -381,6 +401,7 @@ private:
   const LoweringFacts &facts;
   const NativeStorage &storage;
   bool nativeBitwise;
+  bool nativeIndexedAccess;
   llvm::MapVector<Value, Value> native;
   llvm::DenseSet<Value> finite;
   SmallVector<std::pair<BlockArgument, dyn::UnboxScalarOp>> arguments;
