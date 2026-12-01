@@ -25,15 +25,32 @@ static void heap_detach_record(tsiterator_record *record) {
     collection_cursor_detach(&record->cursor);
 }
 
-// Unlink dead cursors before releasing either side, and detach resources
-// whose native teardown must run after sweep.
-static tsffi_resource *heap_detach_dead_owners(void) {
+static void heap_prune_shape_transitions(const tsheap_index *index,
+                                         tsshape *shape) {
+  tsshape **link = &shape->transitions;
+  while (*link) {
+    tsshape *next = *link;
+    tsheap_slot slot = heap_lookup(index, (uintptr_t)next);
+    if (*heap_slot_layout(slot) & HEAP_MARKED)
+      link = &next->sibling;
+    else
+      *link = next->sibling;
+  }
+}
+
+// Unlink references to dead slots before releasing either side. Detach
+// resources whose native teardown must run after sweep.
+static tsffi_resource *heap_detach_dead_owners(const tsheap_index *index) {
   tsffi_resource *retired = NULL;
+  heap_prune_shape_transitions(index, &empty_shape);
   for (tsheap_page *page = heap_pages; page; page = page->next)
     for (size_t i = 0; i < page->used; ++i) {
       tsheap_slot slot = {page, i};
       void *base = heap_slot_base(slot);
       switch (page->layouts[i]) {
+      case HEAP_SHAPE | HEAP_MARKED:
+        heap_prune_shape_transitions(index, base);
+        break;
       case HEAP_COLLECTION_ITERATOR: {
         tscollection_iterator *iterator = base;
         if (iterator->cursor.anchor)
@@ -77,6 +94,9 @@ static tsffi_resource *heap_detach_dead_owners(void) {
 
 static void heap_drop_slot(tsheap_slot slot) {
   switch (*heap_slot_layout(slot)) {
+  case HEAP_SHAPE:
+    release_shape_id(((tsshape *)heap_slot_base(slot))->id);
+    break;
   case HEAP_ARRAY: {
     tsarray *array = heap_slot_base(slot);
     free(array->present);
@@ -170,7 +190,7 @@ static RT_COLD bool heap_collect_published(tsheap_trace_stats *stats) {
   if (stats)
     *stats = marker.stats;
   heap_clear_weak_entries(&marker);
-  tsffi_resource *retired = heap_detach_dead_owners();
+  tsffi_resource *retired = heap_detach_dead_owners(&marker.index);
   heap_sweep();
   heap_mark_dispose(&marker, false);
   // dlclose can run native destructors. Complete heap mutation first.
