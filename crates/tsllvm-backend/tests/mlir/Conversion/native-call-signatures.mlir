@@ -19,7 +19,7 @@ func.func private @mixed(%value: !dyn.value) -> !dyn.value {
 }
 
 // MLIR-LABEL: llvm.func @both_int32(
-// MLIR-SAME: %{{[^:]+}}: i32 {llvm.noundef, llvm.range = #llvm.constant_range<i32 1, 3>}) -> (i32 {llvm.noundef})
+// MLIR-SAME: %{{[^:]+}}: i32 {llvm.noundef, llvm.range = #llvm.constant_range<i32, 1, 3>}) -> (i32 {llvm.noundef})
 // MLIR-NEXT: llvm.return %{{[^ ]+}} : i32
 // CONTRACTS-OFF-LABEL: llvm.func @both_int32(
 // CONTRACTS-OFF-SAME: %{{[^:]+}}: i32) -> i32

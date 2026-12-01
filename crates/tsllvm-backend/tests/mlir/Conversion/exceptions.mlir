@@ -16,7 +16,7 @@ func.func @handle(%x: !dyn.value, %y: !dyn.value) -> !dyn.value {
   %checked = dyn.check_init %x, "x"
   // CHECK: %[[FAILED:.*]] = llvm.icmp "eq" %[[CHECKED]],
   %failed = dyn.is_exception %checked
-  // CHECK: llvm.cond_br %[[FAILED]], ^[[HANDLE:bb[0-9]+]], ^[[CALL:bb[0-9]+]]
+  // CHECK: llvm.cond_br %[[FAILED]] weights([1, 2000]), ^[[HANDLE:bb[0-9]+]], ^[[CALL:bb[0-9]+]]
   cf.cond_br %failed, ^catch, ^call
 ^call:
   // CHECK: ^[[CALL]]:
@@ -24,7 +24,7 @@ func.func @handle(%x: !dyn.value, %y: !dyn.value) -> !dyn.value {
   %result = func.call @raise(%y) : (!dyn.value) -> !dyn.value
   // CHECK: %[[THREW:.*]] = llvm.icmp "eq" %[[RESULT]],
   %threw = dyn.is_exception %result
-  // CHECK: llvm.cond_br %[[THREW]], ^[[HANDLE]], ^{{.*}}(%[[RESULT]] : i64)
+  // CHECK: llvm.cond_br %[[THREW]] weights([1, 2000]), ^[[HANDLE]], ^{{.*}}(%[[RESULT]] : i64)
   cf.cond_br %threw, ^catch, ^finally(%result : !dyn.value)
 ^catch:
   // CHECK: ^[[HANDLE]]:
