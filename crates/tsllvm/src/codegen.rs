@@ -429,8 +429,13 @@ impl Module<'_, '_> {
             &info.symbol
         };
         let visibility = if direct_literal { "private " } else { "" };
+        let linkage = if idx != 0 {
+            " attributes {dyn.closed}"
+        } else {
+            ""
+        };
         let header = format!(
-            "func.func {visibility}@{symbol}({}){result} {{\n",
+            "func.func {visibility}@{symbol}({}){result}{linkage} {{\n",
             signature.join(", ")
         );
 
@@ -613,7 +618,7 @@ impl Module<'_, '_> {
             let wrapper = format!("{}.entry", info.symbol);
             let _ = writeln!(
                 output,
-                "func.func @{wrapper}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {{"
+                "func.func @{wrapper}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value attributes {{dyn.closed}} {{"
             );
             let mut args = Vec::new();
             if takes_self {
