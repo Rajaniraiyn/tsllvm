@@ -392,3 +392,131 @@ Checked against [LangRef](https://llvm.org/docs/LangRef.html) and ECMA-262, incl
 - `--icf=all` with lld.
 - Julia-style `llvm.loop.parallel_accesses` on typed-array loops only when the views are proven distinct.
 - `target_clones` on hot C kernels.
+
+## 16. Lessons from Perry, scriptc, j8 and Bun
+
+Shallow clones from 2026-12-01 were read, but nothing was built. The gains below are the projects' own claims or estimates. Each project departs from JS semantics in places, and those parts are excluded.
+- **Perry:** frozen built-ins, `__proto__` as a plain store, a subset eval.
+- **scriptc:** its typed tier throws on casts, has no FinalizationRegistry, and embeds Node islands.
+- **j8:** a strong WeakRef.
+- **Bun AOT:** read-only built-ins, a trusted `sideEffects:false`, and a runtime `ERR_FEATURE_REMOVED`.
+
+**Easy:**
+
+| Win | Source |
+|---|---|
+| SIMD first/last-unit scan or Horspool for `indexOf`/`includes`/`lastIndexOf` (currently O(n·m)) | Bun PR #49637 |
+| `cold` call sites and `!prof` weights, re-applied after passes | Perry `inprocess/cold_paths.rs` |
+| `noinline` entry and module-init calls from `main` | scriptc |
+| `minsize` for cold and startup code | Perry: ≤0.8% runtime cost |
+| A rodata pool for NaN-box constants | — |
+| An integer fast path before Ryu | j8 |
+| A Clinger fast path before the full decimal parser | scriptc |
+| An `FICLONE`/`copy_file_range`/`sendfile` chain for `fs.copyFile` | Bun |
+| A GC-every-Nth-allocation and fact-validation CI lane | Bun |
+
+**Mid:**
+
+| Win | Source |
+|---|---|
+| Object guard groups: one shape check answers up to 8 constant-key loads | scriptc |
+| Fact-list redundant-guard elimination and LICM of shape guards | j8 |
+| An I32 ⊑ F64 ⊑ Boxed lattice with interval proofs plus backward "int demand" | Perry `representation.md` |
+| int64 loops with an exact double shadow | scriptc |
+| A module graph prelinked at build time | Bun |
+| Whole-program may-throw, so calls skip exception checks; frame records dropped when nothing reads `.stack` | scriptc |
+| String cursor loops (`s = s.slice(k+1)`) | scriptc |
+| JSON key-sequence→shape caches and per-shape stringify templates | j8, Perry |
+| Stable radix sort for proven-pure comparators | scriptc |
+| By-value captures for bindings assigned once | scriptc |
+| Fusing Map get/has followed by set | scriptc |
+| Append-in-place string buffers | j8 |
+| Profile-ordered text and rodata | Bun: cold start 1.67 s → 0.69 s |
+| Runtime-free tiny programs | Perry |
+| simdjson-style stage 1 for large JSON | Bun |
+
+**Hard:**
+- a post-inlining cleanup chain: closure beta-reduction, store→load forwarding, scalar replacement, CSE across guards
+- a per-function calling-convention plan (WebKit AOT)
+- short strings inline in the NaN-box
+- barrier elision once a generational GC exists
+
+**Rust bindings:** keep the C++ MLIR/LLVM backend.
+- **melior:** the MLIR C API can't define a dialect with interfaces. At most, a narrow C++ op-builder FFI could replace MLIR text parsing, if `mlir_parse` time warrants it.
+- **pliron:** would add a third IR.
+- **inkwell:** the C API lacks the pipelines, ORC and LTO APIs we use, and risks linking a second copy of LLVM.
+
+## 17. Trusting TypeScript hints more, and automatic parallelism
+
+**Model:** Luau native codegen, where a wrong annotation only costs speed, plus Grace on Moth, where transient checks become nearly free once they share existing guards.
+- **Rejected:** throwing at typed boundaries, as Static Hermes typed mode, mypyc and Sorbet do.
+- **Gradual-typing data:** Typed Racket, Reticulated and Nom favor one check at entry or the preheader, reused wherever it dominates.
+
+**Trusted-hint tiers.** Every miss falls back to compiled generic code:
+- **T1:** number versions for multiple parameters and whole loops; IntLike as int32; per-site miss counters that turn off a lying hint.
+- **T2:** class and interface types predict shapes, checked by one entry guard so field access uses fixed offsets with no inline cache.
+- **T3:** devirtualization from class types, using closed-world subclass sets and prototype watchpoints.
+- **T4:** discriminated-union jump tables, and generics cloned per actual representation.
+- **T5:** side exits for objects mutated partway through a function.
+
+**Testing:** `TSLLVM_HINTS` gains `lie-shape`, `lie-int`, `lie-tag` and `lie-callee` modes plus an adversarial corpus (`as any`, `!`, structural lookalikes, alias mutation, getters, untyped callers).
+
+**Expected:** 1.2–1.5× on typed application code, 2–5× on numeric kernels.
+
+**Automatic parallelism.** Mozilla's River Trail and PJS were removed, so: no new API, and `-C par-report` explains decisions.
+- **P1, runtime-internal (unobservable):** GC, JSON.parse indexing, large joins, base64/UTF-8, typed-array sort, crypto and zlib.
+- **P2:** proven-pure loops over typed or packed numeric arrays, with exact reductions only (never float sums).
+- **P3:** array methods with pure callbacks, and parallel stable sort for proven pure and consistent comparators.
+- **P4:** speculation, deferred.
+
+**Never parallelized:** shared or escaping objects, getters, Proxy, `Math.random`, clocks, I/O, or anything whose first failing index is observable.
+
+**Testing:** `TSLLVM_PAR=off|on|force`, with randomized chunking, ordering and thread counts, a TSan build, and a corpus of cases that must stay serial.
+
+## 18. Experimental languages: memory and data structures
+
+**Easy:**
+- edge-order marking with a prefetch window (Garner et al., ISMM'07: 20–30% less GC time)
+- Swiss-table control bytes over a dense, insertion-ordered entry array for Map and Set, replacing per-entry nodes (Verstable, MIT, C)
+- rapidhash, cached in the string header
+- jeaiii itoa
+- immortal one-unit and small-integer string caches
+- Lean `@[specialize]`-style cloning of array higher-order functions per inline closure
+- SWAR tag tables
+- shape tries with a Bloom filter of atom ids
+- SIMD sort for comparator-less typed arrays
+- driftsort only for comparator-less all-primitive arrays (TimSort stays whenever a user comparator runs)
+
+**Mid:**
+- GoFree-style compiler-inserted frees (CGO'25)
+- OCaml locality modes with "exclave" allocation in the caller's frame (ICFP'24)
+- in-place updates for unique sources (Roc Morphic, which survives only on the `alpha4-rolling` tag)
+- Koka FBIP/FP² reuse for reducer updates
+- Futhark destination-passing for spreads, concatenation and template literals
+- CTRC lazy RC (FLOPS'24) for constant-time frees
+- Verona freeze-time SCC counting for frozen graphs (`verona-rt` `freeze.h`/`immutable.h`, MIT)
+- Vale-style generational weak references
+- sticky-mark-bit young-only collection
+- TCMalloc Temeraire hugepage filling
+- snmalloc remote-free queues
+- BEAM-style shared off-heap payloads
+- first-touch heap-image ordering
+- simdjson-style structural indexing
+
+**Hard:**
+- Verona inferred regions with a strategy per region, plus a Lungfish dynamic region-escape check
+- MaPLe hierarchical heaps for parallel loops
+- Pony ORCA for Worker-shared frozen graphs
+- automatic AoS→SoA conversion for arrays of one shape
+
+**Rejected:**
+- V autofree: unproven frees caused use-after-free bugs
+- Austral, Carp, Hylo, Inko and Clean-as-types: they need annotations
+
+**Refined design.** Regions are inferred and never declared: turn or request, loop iteration, call frame, and Worker isolate. Each picks arena, RC with reuse, or region-scoped tracing.
+- A store that escapes a region escalates through a cold path.
+- Frozen and immortal data use SCC counting.
+- Workers are isolated ORCA-style, with zero-copy immutable payloads.
+- Parallel loops use MaPLe leaf heaps.
+- The tracer becomes young-only sticky-mark collection with prefetch.
+- Collector state lives in side metadata, so the header stays at 8 bytes.

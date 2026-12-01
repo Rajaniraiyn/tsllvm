@@ -83,6 +83,30 @@ Evidence: [survey §11–13](../05-survey.md#11-compile-time-evaluation-no-new-s
 
 **Gate for L1:** build a heap census first. Add RC only if most bytes sit in shapes that can't form cycles. Phase 1 items 1.1, 1.4 and 1.7–1.9 are the L0 groundwork.
 
+## Easy and mid wins from other projects and languages
+
+Evidence: [survey §16–18](../05-survey.md#16-lessons-from-perry-scriptc-j8-and-bun).
+
+| # | Work | Effort | Status |
+|---|---|---|---|
+| W.1 | SIMD/Horspool string search for indexOf, includes and lastIndexOf | Easy | |
+| W.2 | `cold`/`!prof` on guard, IC-miss and exception edges; `noinline` entry calls; `minsize` for cold and startup code; rodata NaN-box constants | Easy | |
+| W.3 | Integer fast path before Ryu; Clinger fast path before the full parser; jeaiii itoa | Easy | |
+| W.4 | Swiss-table index over dense entries for Map and Set; rapidhash cached in string headers | Easy | |
+| W.5 | Prefetching mark worklist; immortal one-unit and small-integer strings | Easy | |
+| W.6 | `fs.copyFile` clone/copy_file_range/sendfile chain; fstat-sized `readFile` | Easy | |
+| W.7 | SIMD typed-array sort; driftsort for comparator-less primitive arrays | Easy | |
+| W.8 | Object guard groups; fact-list guard elimination and guard LICM | Mid | |
+| W.9 | I32/F64/Boxed representation lattice with backward int demand; int64 loops with an exact double shadow | Mid | |
+| W.10 | Whole-program may-throw; frame records dropped when `.stack` is unread | Mid | |
+| W.11 | Append-in-place string buffers; string cursor loops; destination-passing for spreads, concatenation and templates | Mid | |
+| W.12 | JSON shape caches and stringify templates; simdjson-style indexing | Mid | |
+| W.13 | Prelinked module graph; profile-ordered text and rodata; runtime-free tiny programs | Mid | |
+| W.14 | Higher-order function cloning per inline closure; by-value captures; Map get/set fusion | Mid | |
+| W.15 | Trusted-hint tiers T1–T5 with the new lie modes ([survey §17](../05-survey.md#17-trusting-typescript-hints-more-and-automatic-parallelism)) | Mid–Hard | |
+| W.16 | Automatic parallelism P1–P3 | Mid–Hard | |
+| W.17 | Inferred regions with a strategy per region, CTRC, SCC counting for frozen graphs, sticky-mark young collection ([survey §18](../05-survey.md#18-experimental-languages-memory-and-data-structures)) | Hard | |
+
 ## Phase 1: throughput and memory (the measured gaps)
 
 Long object-heavy programs lose to Node by 5–14×, and garbage allocated inside functions is never collected (§1 of the survey).
