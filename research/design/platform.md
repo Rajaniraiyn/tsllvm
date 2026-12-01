@@ -149,6 +149,16 @@ timestamps and raw kernel delivery order do not define JS causality.
 | No virtual memory | Use caller-supplied or static aligned arenas with explicit limits. Use bounded scratch regions and reuse freed slots. Keep tracing in the arena when required by escaping cyclic graphs. Define exhaustion at the host boundary, and account for stack use without relying on guard faults or address-space tricks. |
 | Generated code | Literal and proven constant RegExp work with AOT text. A computed pattern requires the target-native emitter and a permitted W^X code allocator. On Windows write through `VirtualAlloc`, seal with `VirtualProtect`, flush the instruction cache and publish the entry. Qualify control-flow and unwind requirements. On hardened macOS use the supported `MAP_JIT` policy and cache invalidation. A target without executable-page support diagnoses a reachable computed pattern without a finite AOT matcher set. |
 
+Systems profiles add three compile-time policies, resolved through link demand. Each violation is a compile error naming the construct:
+
+| Policy | Values |
+|---|---|
+| `alloc` | hosted GC, bounded arena, proven regions, none |
+| `throw` | unwind, abort-on-uncaught |
+| `isr` | no allocation, safepoint, throw or reentry |
+
+Raw memory access goes through a `tsllvm:sys` intrinsic module, with no new syntax. The per-OS page layer, purge policy and leak rules are in [roadmap phases 1 and 6](roadmap.md) and [survey §6–7](../05-post-checkpoint-survey.md).
+
 [Native heap](../../docs/gc.md) · [Ownership research](../verified/12-memory-runtime-and-papers.md#d3-memory-manager) · [RegExp design](regexp.md) · [Linux huge pages](https://docs.kernel.org/admin-guide/mm/transhuge.html) · [Linux overcommit](https://docs.kernel.org/mm/overcommit-accounting.html) · [Windows large pages](https://learn.microsoft.com/en-us/windows/win32/memory/large-page-support) · [VirtualProtect](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualprotect) · [Apple JIT policy](https://developer.apple.com/documentation/apple-silicon/porting-just-in-time-compilers-to-apple-silicon)
 
 ## Toolchain and distribution

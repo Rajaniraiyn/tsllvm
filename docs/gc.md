@@ -11,6 +11,21 @@ frame interiors. The compiler can still promote local slots to SSA and
 fuse private generator frames.
 [Shared core](../research/design/unified-core.md) · [Execution substrate](../research/design/execution-substrate.md)
 
+**Measured gap (2026-12-01):** because collection runs only at those points, allocation inside ordinary functions or between awaits never collects:
+
+| Probe | tsllvm | Node |
+|---|---|---|
+| 3M small objects allocated in a function | 1.04 GB peak RSS | 60 MB |
+| Splay | 307 MB | 142 MB |
+| DeltaBlue ×100 | 143 MB | 71 MB |
+
+Planned fixes:
+- general safepoints and a heap-proportional interval ([roadmap 1.1](../research/design/roadmap.md#phase-1-throughput-and-memory-the-measured-gaps))
+- the native page layer (`tspal`) and purge policy (roadmap 1.8)
+- the leak rules (roadmap 1.9)
+
+Evidence: [survey §1 and §7](../research/05-post-checkpoint-survey.md).
+
 ## Allocation audit
 
 | Storage | Allocation and release before the heap milestone |

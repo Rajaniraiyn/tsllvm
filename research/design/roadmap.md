@@ -1,0 +1,152 @@
+# Roadmap after the first checkpoint
+
+Plan from `v0.1.0-checkpoint` (`a370d447`). The evidence is in the [post-checkpoint survey](../05-post-checkpoint-survey.md). Work alternates **feature sprints** with **consolidation checkpoints**:
+
+- **Feature sprint:**
+  - one owner per area
+  - at most one open stack of at most four PRs per owner
+  - no stack waits behind another
+- **Checkpoint:**
+  - merge or close every open PR, recording deferred work as issues
+  - consolidate area by area, with measured PRs only
+  - cut a pre-release with the measurements
+
+Every item keeps the [principles](../../docs/principles.md):
+- observably identical to Node and ECMA-262
+- native underneath
+- one mechanism for many behaviors
+- a compile error, never a silent divergence
+- pay for use
+- no new syntax
+
+## Rules that apply to every item
+
+1. **Dependencies enter as LLVM bitcode.**
+   - C and C++ go through the bundled clang 23 (`-ffunction-sections -fno-exceptions -fno-rtti`).
+   - Rust is `no_std` + `alloc` with `-Clinker-plugin-lto`, on a rustc whose LLVM major matches the project's. rustc 1.100 uses LLVM 23.1.5.
+   - The allocator and panic handler route into the runtime, so Rust std never links opaquely.
+   - LLVM then inlines across JS, C and Rust, internalizes, prunes, and later applies PGO to the whole program. Assembly kernels (BoringSSL perlasm) are allowed as leaf objects.
+   - The opaque `libtsllvm_regexp.a` is the first violation to fix.
+2. **Use a mature implementation** where keeping our own buys little, and prefer the one Node uses wherever its bytes or errors are observable: Temporal through temporal_rs, URL through Ada, HTTP through llhttp.
+   - **Own** a component where tsllvm's semantics, layouts or pruning give an edge: the GC, objects and shapes, ICs, strings, the RegExp engine, JSON, the dispatcher.
+3. **Native per platform, not the lowest common denominator.** Follow [platform.md](platform.md): compile-time capability profiles and a native provider for each OS.
+4. **Every change is measured** against the previous release and against Node: CPU, wall time, peak and post-GC RSS, startup, binary size, and syscall and fault counts.
+5. **Resources use explicit resource management.**
+   - Every native resource implements `Symbol.dispose` or `Symbol.asyncDispose`: file handles, sockets, child processes, workers, stream readers, locks, timers, FFI libraries, Wasm instances.
+   - `using`, `await using`, `DisposableStack` and `AsyncDisposableStack` are the single lifetime mechanism.
+   - The compiler treats a `using` scope as a visible end of lifetime, for deterministic release and region or stack placement.
+
+## Phase 1: throughput and memory (the measured gaps)
+
+Long object-heavy programs lose to Node by 5–14×, and garbage allocated inside functions is never collected (§1 of the survey).
+
+| # | Work | Target |
+|---|---|---|
+| 1.1 | **General GC coverage.** Safepoints in allocating functions and loops, between awaits, and in generator resumes. Conservative native stack scan (x86-64/AArch64) plus typed roots. An interval that grows with the heap (live × 2, at least 8 MB) | The 1 GB probe at about Node's 60 MB; Splay and DeltaBlue RSS at or below Node |
+| 1.2 | **Atoms:** compile-time key IDs for literal keys, a weak runtime intern table for dynamic keys, pointer-equal key compare, key→slot hash for shapes | `own_index`/`memcmp` gone from profiles |
+| 1.3 | **Polymorphic and megamorphic, prototype-aware ICs, inlined into generated code.** Up to 4 ways, validated by prototype-shape watchpoint epochs. A global (shape, key) megamorphic cache. Watchpoints on user class prototypes for devirtualization | Richards and DeltaBlue within 1.5× of Node |
+| 1.4 | **Precomputed shapes for constructors, class fields and literals:** one allocation with the final shape and direct slot stores. Partial escape analysis and allocation sinking. Inline allocation fast path and allocation folding | class-layout ≤ 10 ms |
+| 1.5 | **Number↔string conversion** with Ryu or Dragonbox and fast_float | mixed-arithmetic beats Node |
+| 1.6 | **Integer-key fast path** before property-key stringification. Unboxed arithmetic on loads, guarded by the field representation (`FIELD_F64`/`FIELD_I32`). Complete the elements-kind lattice | n-body within 1.5× of Node |
+| 1.7 | **Smaller objects:** dictionary, watchpoint, private and wrapped fields move to side tables, for about 48 B per object. Butterfly storage | About 2× less heap |
+| 1.8 | **Page layer `tspal`:**<ul><li>Linux `mmap`/`madvise`, macOS `mach_vm` plus `MADV_FREE_REUSABLE`, Windows `VirtualAlloc2` plus `DECOMMIT`, and a freestanding arena</li><li>An aligned chunk cage, so a pointer finds its page in O(1)</li><li>A purge policy that takes empty pages through dirty, then lazy free, then decommit</li><li>Geometric size classes to 8 KB with direct large spans</li><li>ArrayBuffers on reserved, zero-filled pages that grow in place</li><li>Stopgap first: `malloc_trim` after a GC that freed pages</li></ul> | Post-GC RSS ≈ live bytes + 10% |
+| 1.9 | **Leak proof:**<ul><li>Native resources have layouts with sweep hooks</li><li>No permanent roots</li><li>Caches are bounded or weak</li><li>All native bytes are charged to the GC</li></ul>CI gets ASan/LSan, RSS-bound (1× against 10×) and fd-count jobs | Leaks fail CI |
+| 1.10 | **One-byte strings, ropes, slices**, simdutf transcoding, and cached seeded string hashes | About half the string RSS; string-concat allocation collapses |
+| 1.11 | **Size:**<ul><li>Strip or split DWARF by default</li><li>Stop linking Rust std backtrace and gimli and the RegExp matcher when no RegExp is reachable</li><li>Ship the Intl provider in release packages, so `Date` arithmetic builds from the tarball</li></ul> | Typical binary < 1 MB |
+
+## Phase 2: real projects
+
+The [big-project probe](../05-post-checkpoint-survey.md#9-large-real-projects) found that with the release as shipped, 2 of 18 well-known projects build and match Node (semver and json5). Five more pass with the Intl provider or small shims. Unblock in order of projects unblocked.
+
+0. **Correctness and coverage first:**
+   - **Ship the Intl provider** (1.11).
+   - **No silent run-time failures.** `new Function` over non-constant source and missing built-in members (`Buffer.allocUnsafe`) fail at run time today. They must be compile errors naming the construct until they are implemented.
+   - **No diagnostics in dead or `typeof`-guarded code.**
+   - **A dynamic slow path for observable global lookups** (`global.x`, `globalThis[k]`, `Function('return this')()`, non-literal `require`). Today these turn Intl, JSON and console calls into errors across the whole program.
+   - **A general runtime `console.log`, `console.dir` and `util.inspect` path**, including Error formatting with a stack string.
+   - **Front-end scalability**, since about 0.5 MB of input takes 4–10 minutes and GBs of memory. Profile on @babel/parser (one 508 KB file) and the TypeScript compiler (6.2 MB), and fix them before anything else in this phase.
+1. **Load-time globals:**
+   - URL (Ada), TextEncoder and TextDecoder (simdutf), atob/btoa
+   - EventTarget, Event, CustomEvent, DOMException
+   - AbortController and AbortSignal (`timeout`, `any`)
+   - `performance`, `crypto.getRandomValues`, `crypto.randomUUID`
+   - single-isolate structuredClone, `navigator`
+   - createHash and HMAC (BoringSSL)
+   - small Node modules: `tty` (isatty), `perf_hooks`, `assert`, and the remaining Buffer members
+2. **I/O substrate:**
+   - one epoll/io_uring (IOCP, kqueue) wait for timers, workers and I/O
+   - nonblocking stdout and stderr with `drain`, and Node's exit-time behavior
+   - a separate DNS lane
+3. **Streams and processes:**
+   - node:stream core, with WHATWG streams on the same core
+   - process.stdin, readline, fs streams
+   - child_process (posix_spawn plus pidfd, CreateProcessW)
+   - The node:stream ordering policy (port Node's ordering against its source, or compile its MIT stream sources) is a decision to record before starting.
+4. **Network:**
+   - net, dns, tls, http and https on llhttp
+   - fetch, Headers, Request, Response, Blob, File, FormData
+   - native body fusion: `Response.text()` without a JS stream, and splice or sendfile when piping
+5. **Compression and crypto:**
+   - zlib (Node's deflate) and the Compression streams, brotli, zstd
+   - the rest of node:crypto, crypto.subtle
+6. **Workers:**
+   - isolate extraction: the dispatcher, timers, realm and dynamic shapes move into a TLS isolate record
+   - worker_threads and Web Worker on one core, MessageChannel, BroadcastChannel
+   - zero-copy transfer
+   - SharedArrayBuffer with reserved maximum length
+   - Atomics (#515) on LLVM atomics, `wait` via futex, WaitOnAddress or ulock
+   - parallel GC marking
+7. **Then:** WebSocket, http2, URLPattern.
+
+## Phase 3: language and module completeness
+
+| Area | Work |
+|---|---|
+| Temporal | temporal_rs through `temporal_capi` as bitcode, gated by demand for each type. Time zones from the pinned Node ICU `zoneinfo64.res`, shared with Date and Intl. Unblocks 13,466 Test262 variants |
+| Intl | Keep ICU4C static as the default for byte parity with Node. Add an opt-in ICU4X small-binary profile for NumberFormat, PluralRules, Collator, Segmenter and ListFormat, gated per locale and service by the difftest. Finish #476 |
+| Modules | Import attributes and JSON modules, `import defer`, source-phase imports, `import.meta.resolve/dirname/filename`, `export * as ns`, dynamic `import()` without an on-disk entry. All resolved at compile time where possible |
+| Recent built-ins | Iterator helpers, Set methods, `Array.fromAsync`, `Promise.withResolvers`/`try`, `RegExp.escape`, `Float16Array`, `Math.sumPrecise`, `Atomics.pause`, standard decorators and `accessor`. Later: ShadowRealm, AsyncContext |
+| Errors | JS-visible `Error.stack` and CallSite (#513), using the merged logical-stack records |
+| TypeScript | Enums, namespaces, decorator metadata, `satisfies`, const type parameters; align with `erasableSyntaxOnly` and `isolatedDeclarations`. Types stay hints |
+| Open issues | #622, #618, #585, #538 (small), then #186, #146, #143 (design drift) |
+
+## Phase 4: RegExp and dynamic code
+
+- Select a RegExp strategy per pattern at compile time:
+  - SIMD UTF-16 literal search
+  - a required-literal prefilter
+  - automatic removal of backtracking that can't be observed
+  - a compile-time DFA via `regex-automata`, used inside the compiler only
+  - a lazy DFA before the backtracker, with a linear-time fallback
+- The RegExp archive becomes bitcode.
+- Runtime `new Function` and unbounded eval block 5 of 18 large projects (uglify-js, ajv, handlebars, ejs, `_.template`).
+- A copy-and-patch baseline compiles runtime source (unbounded eval, `new Function`, dynamic RegExp) without shipping LLVM. ORC stays the optional optimizing tier, fed by CacheIR-style IC records.
+
+## Phase 5: platforms and toolchain
+
+- **[platform.md](platform.md) phases:** Windows x64, then Windows ARM64, static musl, freestanding.
+- **Toolchain:** ThinLTO and distributed ThinLTO for program + runtime + deps, two-stage PGO plus a shipped corpus profile for the runtime, CSSPGO/AutoFDO, `target_clones` multiversioning (baseline x86-64-v2), loop and SLP vectorization (with bounds-check versioning and `noalias`), BOLT/Propeller for large binaries, and a compile-time heap image with static roots (D15) for startup.
+- **Wasm hosting:**
+  - Wasm modules known at build time compile ahead of time to bitcode with `wasm2c` or WAMR's LLVM AOT, then LTO with the JS.
+  - Dynamic modules embed WAMR or Wasmtime (`no_std`), linked only when reachable.
+  - `node:wasi` maps onto the platform contract.
+  - Component bindings are generated from WIT at compile time.
+
+## Phase 6: systems profiles
+
+- Add `alloc` (hosted, arena, regions, none), `throw` (unwind, abort) and `isr` policies to the platform profiles, resolved through link demand. Each violation is a compile error that shows the proof chain.
+- A `tsllvm:sys` intrinsic module:
+  - mapped raw ArrayBuffers
+  - volatile and MMIO access, fences, `asm`
+  - TS interfaces as struct layouts over a DataView
+- Targets in order:
+  1. thumbv7em/RISC-V on QEMU, with llvm-libc baremetal and compiler-rt
+  2. Wasm32 with shadow-stack roots, exnref and WASI 0.3 component exports
+  3. eBPF and emitc for allocation-free, loop-bounded code
+- Embedded ORC plugins with per-isolate heaps.
+
+## Not planned
+
+- **GPU, WebGPU and [Shokado](https://shokado.org/):** Node core has no `navigator.gpu` and no roadmap item for one, and WinterTC leaves it out. The feasibility notes are kept in §8 of the survey. Revisit if Node or WinterTC adds WebGPU.
+- **OS ICU as the default Intl provider:** it can't match Node's output on any OS.
+- **mimalloc wholesale, LLVM GC statepoints, Wasm GC through LLVM, our own libc, an AssemblyScript-style subset, new syntax.**
