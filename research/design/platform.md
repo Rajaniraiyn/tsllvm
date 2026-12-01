@@ -21,6 +21,11 @@ optimization use the shared native dispatcher.
 | CPU baseline | Resolve CPU, instruction sets and atomic widths at compile time. Use baseline instructions by default. Optional multiversioning selects a native variant once on demand, including OS support for extended register state where required. Explicitly guaranteed features compile straight to that variant. |
 | Host facilities | Declare threads, virtual memory, filesystem, networking and process services, plus finer capabilities such as monotonic or wall time, secure entropy, async completions, dynamic loading and executable pages. A host callback can satisfy a particular requirement when its ABI and behavior are part of the target profile. |
 
+The generated x86-64 program defaults to x86-64-v2. SSE4.1 rounds scalar
+binary64 values without a libm call. Select `-C target-cpu=x86-64` for
+SSE2-only deployments. Separately built runtime and provider objects keep
+the CPU floor of their build toolchain.
+
 Record capabilities as **guaranteed**, **optional with an equivalent native
 provider**, or **absent**. A guaranteed capability needs the ABI, API floor
 and deployment policy to support the selected operation. An absent one drops

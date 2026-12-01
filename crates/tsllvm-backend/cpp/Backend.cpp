@@ -274,6 +274,9 @@ std::string makeTargetMachine(const TsllvmCompileOptionsV1 &opts,
   }
 
   llvm::StringRef cpu = opts.cpu ? opts.cpu : "";
+  // SSE4.1 rounds binary64 directly, including signed zeros and infinities.
+  if (!opts.cpu && triple.getArch() == llvm::Triple::x86_64)
+    cpu = "x86-64-v2";
   llvm::StringRef features = opts.features ? opts.features : "";
   if (!cpu.empty() || !features.empty()) {
     std::unique_ptr<llvm::MCSubtargetInfo> info(
@@ -586,14 +589,25 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   const bool hasProgramHeapRoots = !opts.pipeline &&
                                    !(opts.flags & TsllvmLibrary) &&
                                    emitProgramHeapRoots(*program);
-  if (opts.cpu || opts.features) {
-    for (llvm::Function &fn : *program) {
-      if (fn.isDeclaration())
-        continue;
-      if (opts.cpu)
-        fn.addFnAttr("target-cpu", opts.cpu);
+  llvm::StringRef targetCPU = tm->getTargetCPU();
+  if (opts.cpu || opts.features ||
+      mod->getTargetTriple().getArch() == llvm::Triple::x86_64) {
+    auto setProgramTarget = [&](llvm::Function &fn) {
+      if (!targetCPU.empty())
+        fn.addFnAttr("target-cpu", targetCPU);
       if (opts.features)
         fn.addFnAttr("target-features", opts.features);
+    };
+    for (llvm::Function &fn : *program)
+      if (!fn.isDeclaration())
+        setProgramTarget(fn);
+    // The bitcode entry wrapper is part of the linked program. Give it the
+    // program target so it can still inline the generated initialization.
+    if (!separateRuntime && !opts.cpu && targetCPU == "x86-64-v2") {
+      if (auto *entry = mod->getFunction("main")) {
+        entry->removeFnAttr("target-features");
+        setProgramTarget(*entry);
+      }
     }
   }
   timer.begin(timings ? &timings->runtimeLink : nullptr);
