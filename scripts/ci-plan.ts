@@ -80,6 +80,8 @@ export function planCI({
       } else if (path.startsWith("scripts/test262") || path === "conformance/test262.revision") {
         selected.add("test262-parse");
         selected.add("test262-exec");
+      } else if (path === "conformance/corpus.txt") {
+        selected.add("compatibility");
       } else if (path.startsWith("tests/e2e/")) {
         selected.add("difftest");
         if (filecheckUsesFixture(path.slice("tests/e2e/".length), filecheckRuns)) selected.add("filecheck");
@@ -123,6 +125,22 @@ export function planCI({
 
 function command(program: string, ...args: string[]) {
   return execFileSync(program, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+}
+
+export function changedPaths(base: string, dispatchRepository?: string, run = command) {
+  // Dispatch checks the branch head. Use its merge base so newer changes on
+  // the base branch do not enter the plan. Baseline checks still use the PR base.
+  let start = base;
+  if (dispatchRepository) {
+    const head = run("git", "rev-parse", "HEAD").trim();
+    start = run("gh", "api", "--method", "GET",
+      `repos/${dispatchRepository}/compare/${base}...${head}`,
+      "-f", "per_page=1", "--jq", ".merge_base_commit.sha").trim();
+    if (!/^[0-9a-f]{40}$/.test(start)) throw new Error("Missing dispatch merge base");
+  }
+  run("git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", start);
+  return run("git", "diff", "--name-only", "--no-renames", "-z", start, "HEAD", "--")
+    .split("\0").filter(Boolean);
 }
 
 export function mainFailure(pull: Pick<Pull, "head" | "labels">, repository: string, run = command) {
@@ -177,11 +195,7 @@ function main() {
       if (pull) {
         base = pull.base.sha;
         ({ child, base } = stackPosition(pull, open));
-        // Compare the checked-out tree (the tested merge result on PR runs)
-        // against the stack base. --no-renames keeps both sides of a rename.
-        command("git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", base);
-        paths = command("git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--")
-          .split("\0").filter(Boolean);
+        paths = changedPaths(base, dispatch ? GITHUB_REPOSITORY : undefined);
         if (paths.some((path) => path.startsWith("tests/e2e/"))) filecheckRuns = filecheckCommands();
       }
     } catch (error) {

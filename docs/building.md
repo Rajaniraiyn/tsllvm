@@ -217,6 +217,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | --- | --- |
 | Markdown under `docs/` or `research/`, or `README.md` | No test jobs |
 | Test262 scripts and inputs | The affected parse and/or execution checks. Execution has the pinned Intl provider for reachable built-in locale methods. |
+| `conformance/corpus.txt` | Compatibility, including a full corpus comparison against Node |
 | `tests/e2e/` | Difftest and FileCheck if a RUN command uses the fixture or its package. Executable size probes also run compatibility. |
 | `bench/` or `scripts/bench.ts` | Benchmark suite |
 | Compiler, runtime, build configuration, workflows, and other paths | All checks |
@@ -238,8 +239,10 @@ draft run from leaving a successful check on the head when it becomes ready.
 To request path-selected CI on a draft, use
 `gh pr edit <number> --add-label ci:run` or dispatch CI with
 `gh workflow run ci.yml --ref <branch>`. Dispatch uses the branch head and
-the open PR's path selection and labels. On a branch without an open PR it
-runs all checks. Automatic runs test the PR merge commit, and a newer run
+the open PR's labels. It selects changed paths from the merge base so
+changes that landed on the base branch during a full run stay out of the
+baseline proposal's plan. On a branch without an open PR it runs all
+checks. Automatic runs test the PR merge commit, and a newer run
 for the same PR cancels the older one. Remove `ci:run` to stop triggering
 CI on later draft updates.
 
