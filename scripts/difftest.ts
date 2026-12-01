@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { compare, nodeEnv } from "./differential.ts";
+import { compare, describeOutputDifference, firstDifferingRecord, nodeEnv } from "./differential.ts";
 import { fixtureEntries } from "./e2e-fixtures.ts";
 import { CPUS, ROOT, parseShard, pool, run, testRuntimeLink } from "./lib.ts";
 
@@ -44,16 +44,6 @@ const entriesToRun = positionals.length
       !file.startsWith(join(ROOT, "tests/e2e/intl/with-provider") + "/"));
 const files = entriesToRun.filter((_, i) => i % shards === shard - 1);
 if (!files.length) throw new Error("difftest: no tests found");
-
-function lineDiff(stream: "stdout" | "stderr", want: string, got: string): string {
-  const w = want.split("\n");
-  const g = got.split("\n");
-  let i = 0;
-  while (i < w.length && i < g.length && w[i] === g[i]) i++;
-  const show = (tag: string, ls: string[]) =>
-    ls.slice(Math.max(0, i - 1), i + 3).map((l) => `  ${tag} ${JSON.stringify(l)}`).join("\n");
-  return `${stream} differs at line ${i + 1}:\n${show("- node  ", w)}\n${show("+ tsllvm", g)}`;
-}
 
 const work = mkdtempSync(join(tmpdir(), "tsllvm-difftest-"));
 const t0 = performance.now();
@@ -117,11 +107,11 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
     for (const [index, got] of outputs.entries()) {
       const { name } = executables[index]!;
       const msg: string[] = [];
-      const { node, native, interrupted, stdoutDiffers } = compare(want, got);
+      const { node, native, interrupted, stdout } = compare(want, got);
       if (interrupted || node !== native) msg.push(`termination: node=${node} tsllvm=${native}`);
-      if (stdoutDiffers) msg.push(lineDiff("stdout", want.stdout.toString("utf8"), got.stdout.toString("utf8")));
-      if (compareStderr && !want.stderr.equals(got.stderr))
-        msg.push(lineDiff("stderr", want.stderr.toString("utf8"), got.stderr.toString("utf8")));
+      if (stdout) msg.push(describeOutputDifference("stdout", stdout));
+      const stderr = compareStderr ? firstDifferingRecord(want.stderr, got.stderr) : undefined;
+      if (stderr) msg.push(describeOutputDifference("stderr", stderr));
       if (msg.length && got.stderr.length) msg.push(`tsllvm stderr:\n${got.stderr.toString("utf8").slice(-2000)}`);
       if (msg.length) {
         const label = Object.entries(host).map(([key, value]) => `${key}=${value}`).join(" ");

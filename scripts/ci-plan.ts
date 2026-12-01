@@ -50,15 +50,19 @@ export function filecheckUsesFixture(fixture: string, runs: string[]) {
 }
 
 export function planCI({
-  paths, labels = [], child, dispatch = false, full = false, filecheckRuns = [],
+  paths, labels = [], child, dispatch = false, full = false, fuzzSweep = false, filecheckRuns = [],
 }: {
   paths?: string[];
   labels?: string[];
   child?: number;
   dispatch?: boolean;
   full?: boolean;
+  fuzzSweep?: boolean;
   filecheckRuns?: string[];
 }) {
+  if (dispatch && fuzzSweep) {
+    return { jobs: ["compiler", "intl-provider", "compatibility"], wide: false, reason: "manual differential fuzz sweep" };
+  }
   const selected = new Set<Check>();
   const has = (name: string) => labels.includes("ci:" + name);
   const forced = full || has("full");
@@ -147,7 +151,7 @@ export function mainFailure(pull: Pick<Pull, "head" | "labels">, repository: str
   if (pull.head.ref.startsWith("infra/main-fix") || pull.labels.some(({ name }) => name === "main-fix")) return;
   try {
     const { workflow_runs } = JSON.parse(run("gh", "api",
-      `repos/${repository}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100`)) as {
+      `repos/${repository}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100`)) as {
       workflow_runs: { conclusion: string; head_sha: string }[];
     };
     const latest = workflow_runs.find(({ conclusion }) => conclusion !== "cancelled");
@@ -166,9 +170,10 @@ function filecheckCommands() {
 }
 
 function main() {
-  const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REF, GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_OUTPUT } =
+  const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REF, GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_OUTPUT, FUZZ_SWEEP } =
     process.env;
   const dispatch = GITHUB_EVENT_NAME === "workflow_dispatch";
+  const fuzzSweep = dispatch && FUZZ_SWEEP === "true";
   const full = GITHUB_EVENT_NAME === "push" || GITHUB_EVENT_NAME === "merge_group" ||
     (dispatch && GITHUB_REF === "refs/heads/main");
   let paths: string[] | undefined;
@@ -176,7 +181,7 @@ function main() {
   let base = "";
   let filecheckRuns: string[] = [];
   let pull: Pull | undefined;
-  if (!full) {
+  if (!full && !fuzzSweep) {
     pull = JSON.parse(readFileSync(GITHUB_EVENT_PATH!, "utf8")).pull_request;
     if (GITHUB_EVENT_NAME === "pull_request" && pull) {
       const failedMain = mainFailure(pull, GITHUB_REPOSITORY!);
@@ -206,7 +211,7 @@ function main() {
   }
 
   const { jobs, wide, reason } = planCI({
-    paths, labels: pull?.labels.map(({ name }) => name), child, dispatch, full, filecheckRuns,
+    paths, labels: pull?.labels.map(({ name }) => name), child, dispatch, full, fuzzSweep, filecheckRuns,
   });
   const weakCollections = jobs.includes("test262-exec") && paths?.some((path) =>
     /^runtime\/tsllvm_(?:heap_|weak_|finalization_|collections\.)/.test(path));
