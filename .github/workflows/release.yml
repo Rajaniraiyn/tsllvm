@@ -12,7 +12,7 @@ on:
       - '.github/workflows/build-intl-provider.yml'
       - 'scripts/intl-*.ts'
       - 'scripts/package-release.ts'
-      - 'tests/e2e/intl/with-provider/release-package.js'
+      - 'tests/e2e/intl/with-provider/release-package*.js'
   push:
     tags: ['v*']
 

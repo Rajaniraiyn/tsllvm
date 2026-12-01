@@ -84,15 +84,19 @@ try {
     const extracted = join(scratch, 'extracted');
     await mkdir(extracted);
     execFileSync('tar', ['-xzf', archive, '-C', extracted]);
-    const source = join(scratch, 'intl.js');
-    await copyFile('tests/e2e/intl/with-provider/release-package.js', source);
-    const expected = execFileSync(process.execPath, [source], { env });
-    const actual = execFileSync(join(extracted, label, 'tsllvm'),
-      ['run', '--runtime-link=bitcode', source], { cwd: scratch, env });
-    if (!actual.equals(expected)) {
-      throw new Error(`Release Intl smoke output differs from Node\nNode:\n${expected}\nNative:\n${actual}`);
+    const executable = join(extracted, label, 'tsllvm');
+    for (const fixture of ['release-package-date.js', 'release-package.js']) {
+      const source = join(scratch, fixture);
+      await copyFile(join('tests/e2e/intl/with-provider', fixture), source);
+      const expected = execFileSync(process.execPath, [source], { env });
+      const actual = execFileSync(executable, ['run', '--runtime-link=bitcode', source], {
+        cwd: scratch, env,
+      });
+      if (!actual.equals(expected)) {
+        throw new Error(`${fixture} output differs from Node\nNode:\n${expected}\nNative:\n${actual}`);
+      }
+      console.log(`${fixture} matched Node (${actual.length} stdout bytes)`);
     }
-    console.log(`Release Intl smoke matched Node (${actual.length} stdout bytes)`);
   }
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(archive)) hash.update(chunk);
