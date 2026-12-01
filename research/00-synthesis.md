@@ -4,7 +4,7 @@ Sources: `01-llvm-mlir-features.md`, `02-papers-2020-2026.md`, `03-projects-land
 
 ## Current plan (2026-12-01)
 
-The plan after the first checkpoint release (`v0.1.0-checkpoint`, `a370d447`) is in the [roadmap](design/roadmap.md). The [post-checkpoint survey](05-post-checkpoint-survey.md) holds its evidence:
+The current plan (main at `a370d447`, 2026-12-01) is in the [roadmap](design/roadmap.md). The [research survey](05-survey.md) holds its evidence:
 - release measurements against Node
 - hand-rolled code versus mature alternatives
 - Intl, Temporal and time zones

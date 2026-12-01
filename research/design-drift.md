@@ -5,7 +5,7 @@ records the decisions and review comments from the first integration.
 See the [synthesis](00-synthesis.md#implementation-on-main) for the current
 contracts and the [measurement record](measurements.md) for CI evidence.
 
-## Checkpoint follow-up
+## Consolidation follow-up
 
 - The async generator receiver fix keeps the native request Promise
   and shared rejection machinery. The new fixtures also check diagnostic

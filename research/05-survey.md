@@ -1,10 +1,10 @@
-# Post-checkpoint research survey (2026-12-01)
+# Research survey (2026-12)
 
-Research done after the `v0.1.0-checkpoint` release (`a370d447`). It covers seven threads, plus a measurement of large real projects. The plan built from it is in [design/roadmap.md](design/roadmap.md). Claims cite sources. Measurements name the binary and the method. Nothing in this survey changed code.
+Research done against main at `a370d447` and a packaged release build of it. It covers seven threads, plus a measurement of large real projects. The plan built from it is in [design/roadmap.md](design/roadmap.md). Claims cite sources. Measurements name the binary and the method. Nothing in this survey changed code.
 
 ## 1. Measured state of the release binary
 
-Method: release `v0.1.0-checkpoint` for x86-64 Linux, against Node 26.12 on the same machine. Median of 5 runs, using a fork+`wait4` harness for wall time, user+sys time and peak RSS, and a 1 kHz ptrace PC sampler. Every output matched Node byte for byte.
+Method: the packaged x86-64 Linux release build of `a370d447`, against Node 26.12 on the same machine. Median of 5 runs, using a fork+`wait4` harness for wall time, user+sys time and peak RSS, and a 1 kHz ptrace PC sampler. Every output matched Node byte for byte.
 
 | Workload | Wall ms (tsllvm / Node) | Peak RSS MB (tsllvm / Node) |
 |---|---|---|
@@ -226,7 +226,7 @@ The prior art points to profiles, not a dialect:
 
 ## 9. Large real projects
 
-**Method:** the `v0.1.0-checkpoint` x86-64 release compiled 18 well-known npm projects as-is. Each ran a deterministic driver task against Node, with a 10-minute compile limit. Shims were applied to copies only, to find second and third blockers.
+**Method:** the packaged x86-64 release build of `a370d447` compiled 18 well-known npm projects as-is. Each ran a deterministic driver task against Node, with a 10-minute compile limit. Shims were applied to copies only, to find second and third blockers.
 
 **Results:**
 - **Pass with the release as shipped:** semver (85 KB loaded) and json5 (46 KB).
@@ -252,3 +252,74 @@ Blockers, ranked by how many projects each one blocks:
 | 7 | "Observable global lookup" makes Intl, JSON or console calls compile errors across the whole program: `global.x`, `globalThis[k]`, `Function('return this')()`, non-literal `require()` | 4 | Compiler |
 | 8 | Diagnostics fire in dead or `typeof`-guarded code | worsens 3 more | Compiler |
 | 9 | Singletons: reading `Error.stack`, `process.stdin`, and runtime-only gaps (`Buffer.allocUnsafe` is a run-time TypeError, a silent divergence) | 1 each | Mixed |
+
+## 10. What LLVM and MLIR already do
+
+Pipeline today (`crates/tsllvm-backend/cpp/Backend.cpp`):
+- **LLVM:** `buildPerModuleDefaultPipeline` with default-constructed `PipelineTuningOptions`, which leaves **SLP vectorization off**. PGO is not wired, and no pass plugins or extension-point callbacks are registered.
+- **Runtime build:** the runtime bitcode is built at `-O2` without `-flto`, so it runs the full pipeline twice. The LTO pre-link and post-link pipelines are not used, and `RuntimeImport.cpp` hand-rolls what ThinLTO import does.
+- **MLIR:** the pipeline is canonicalize, SplitSuspensions, LocalizeEntrySlots, mem2reg, canonicalize, CSE and DynToLLVM. `dyn` lacks `CallOpInterface`, `DialectInlinerInterface` and the `Destructurable*` interfaces, so the MLIR inliner, SCCP, SROA and dead-value removal can't run on it.
+- **Facts LLVM gets:** almost none. Only TBAA on private slots and FFI attributes are emitted.
+  - The GC allocator `heap_alloc_layout` is an inlined bump allocator, so LLVM can never delete or stack-promote a JS allocation.
+  - `ProgramHeapRoots.inc` takes the address of every module slot before optimization, which blocks GlobalOpt.
+
+**Free once we emit the right IR or turn a switch:**
+- SLP vectorization
+- FunctionSpecialization on literal constants
+- MergeFunctions
+- removing allocations, via `allockind`, `allocsize` and `alloc-family` on an opaque allocation call
+- GlobalOpt over module slots (emit the root table after optimization)
+- LICM and vectorization (feed TBAA, `!range`, `noundef` and `!invariant.group` on shape loads)
+- HotColdSplitting and machine function splitting (`cold` and `!prof` on guard and IC-miss edges)
+- the LTO pre/post-link split, ThinLTO, and PGO with a shipped runtime profile
+
+**Borrow:**
+- Julia's [AllocOpt](https://github.com/JuliaLang/julia/blob/master/src/llvm-alloc-opt.cpp), which deletes or stack-promotes non-escaping GC allocations field by field. Its late-GC-lowering pattern and CPU multiversioning pass also apply.
+- Kotlin/Native's redundant-safepoint removal.
+- [Alive2](https://github.com/AliveToolkit/alive2) to validate the facts we emit, and [Souper](https://github.com/google/souper) offline.
+- llvm-reduce and mlir-reduce, UBSan and ASan.
+
+**Must own:** JS semantics (shapes, ICs, watchpoints, getters, Proxy), JS-level escape analysis, the GC and safepoints, the heap-image evaluator, and allocation-site profiling.
+
+## 11. Compile-time evaluation (no new syntax)
+
+[Prepack](https://github.com/facebookarchive/prepack), archived in 2022, abstractly interpreted module initialization in a second implementation of JS. It never became complete, and the heap it rebuilt as JS was often larger than the code it replaced.
+
+tsllvm instead runs the compiled module initializers themselves at build time, in a sandboxed ORC isolate. This follows GraalVM's [image heap and its class-initialization rules](https://www.graalvm.org/latest/reference-manual/native-image/optimizations-and-performance/ClassInitialization/) and [Wizer](https://github.com/bytecodealliance/wizer)/[weval](https://arxiv.org/abs/2411.10559).
+
+- **Admission:**
+  - Binding-time analysis over the closed world admits only initializers with no host effects. The intrinsic manifest gains `pure`, `foldable`, `reads-env` and `effects` facts for this.
+  - Host stubs trap on any I/O, clock, randomness or environment read, which aborts that module's snapshot.
+  - A throw, top-level await or cycle keeps the module at run time.
+- **Heap image:**
+  - Deeply immutable results go into `.rodata` as static roots.
+  - Everything else goes into copy-on-write `.data` with ordinary shapes and watchpoints.
+  - Hash seeds, weak targets and native resources are excluded.
+- **Specialization:** Zig-style comptime is inferred from binding-time facts, not written by the user. Values specialize through clones keyed on static arguments, using LLVM FunctionSpecialization where possible.
+- **Testing:** every program runs against Node with the snapshot on, off and deliberately wrong.
+- **Typical wins:** semver's regex tables, mime maps, style maps and frozen enums.
+
+## 12. Per-site and per-instance strategies
+
+Strategies are chosen per site, per instance and per operation, in the style of Zig's explicit allocators, but never by the user.
+
+- **Mechanism:** this exists already. `tsllvm_rt_link_features` becomes a constant after linking, so LTO deletes the strategies that weren't chosen.
+- **Allocation sites:** each one gets an MLIR attribute choosing SSA/scalar, stack, `using` region, immortal pretenured, or heap.
+- **Runtime structures** (Map, array, string builder, buffer) take an explicit allocator or strategy context instead of a global `malloc`.
+- **Operations** choose a RegExp engine per pattern, number formatting per call, and atom versus seeded hashing per map.
+- **Layout policies** (value encoding, object layout) need separate bitcode variants, so keep them to two or three.
+- **When to specialize:** only with a proof and a cost model, under a global code-size budget. A choice that could change behavior needs a proof or a built-in escalation path, such as a deferred GC that turns on at a byte threshold.
+- **Decisions** are deterministic functions of program facts, the target and an optional PGO profile. `-v` prints each decision and its reason.
+- **Tuning:** corpus tuning produces frozen, reviewable decision rules, in the style of [MLGO](https://llvm.org/docs/MLGO.html).
+
+## 13. Metaprogramming inside the codebase
+
+- **Latent bug:** `crates/tsllvm/build/intrinsic_registry.rs` assigns intrinsic IDs by string-splitting `runtime/tsllvm_intrinsics.def` and counting rows. It ignores `#ifdef` blocks, and no check ties the result to the C enum. Generating the table with the clang preprocessor and adding `_Static_assert`s fixes it.
+- **Generate rather than hand-write:**
+  - about 100 runtime-call lowering patterns (62 files) from an ODS field or a `.def`
+  - Node argument validation (84 call sites in 16 files) from a per-API manifest plus C ports of Node's `validators.js`
+  - Web API bindings from WebIDL with [webidl2.js](https://github.com/w3c/webidl2.js)
+  - one-byte/two-byte string, element-kind and typed-array variants by including one kernel twice
+- **One CacheIR-style IC description** (a `.def`) generates the guard ops, the miss recorder, the LLVM lowering and later copy-and-patch stencils.
+- **Rewrite rules:** only 10 of 252 `dyn` ops have folders. Add [PDLL](https://mlir.llvm.org/docs/PDLL/) rules verified with Alive2 or SMT, and use egglog offline to discover candidates.
+- **Tests:** a matrix generated from the manifests, a Fuzzilli-style fuzzer IR, [ESMeta](https://github.com/es-meta/esmeta) as a second oracle, and nightly mutation testing.
