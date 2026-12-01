@@ -157,7 +157,9 @@ Use one monotonic deadline heap inside the dispatcher, keyed by delay-group expi
 Native functions can create Promise work through an ordinary exported or
 aliased value. A native call that does so may activate the existing dispatcher
 on first use. The executable entry drains that dispatcher after synchronous
-module evaluation if compiled code has not already drained it. Formatting and
+module evaluation if compiled code has not already drained it. The built-in
+manifest records which modules can activate the dispatcher lazily, so the
+linker can retain that entry for programs that reach those modules. Formatting and
 other synchronous utility entries do not activate the loop.
 
 ### Completion providers

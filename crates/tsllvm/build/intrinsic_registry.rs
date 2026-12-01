@@ -122,12 +122,12 @@ pub(super) fn generate(source: &str) -> String {
             ("BUILTIN_MODULE", [name, _, mode]) | ("BUILTIN_MODULE_PATH", [name, _, mode, _])
                 if matches!(
                     *mode,
-                    "Default" | "NamedOnly" | "Dispatcher" | "PrefixedNamedOnly"
+                    "Default" | "NamedOnly" | "Dispatcher" | "LazyDispatcher" | "PrefixedNamedOnly"
                 ) =>
             {
                 let specifier = fields.get(3).map_or(*name, |path| path.trim_matches('"'));
                 let canonical = format!("node:{specifier}");
-                let has_default = matches!(*mode, "Default" | "Dispatcher");
+                let has_default = matches!(*mode, "Default" | "Dispatcher" | "LazyDispatcher");
                 let dispatcher = *mode == "Dispatcher";
                 let exports = name.to_ascii_uppercase();
                 let pattern = if *mode == "PrefixedNamedOnly" {
