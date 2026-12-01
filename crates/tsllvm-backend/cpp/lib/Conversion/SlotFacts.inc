@@ -132,18 +132,22 @@ class SlotFacts : public dataflow::SparseForwardDataFlowAnalysis<SlotLattice> {
 public:
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(SlotFacts)
   SlotFacts(DataFlowSolver &solver, const BindingSlots &slots,
-            const llvm::DenseSet<Operation *> &packedReads)
+            const llvm::DenseSet<Operation *> &packedReads,
+            const std::optional<ClosedCallInputs> &callInputs)
       : SparseForwardDataFlowAnalysis(solver), slots(slots),
-        packedReads(packedReads) {}
+        packedReads(packedReads), callInputs(callInputs) {}
 
   void setToEntryState(SlotLattice *lattice) override {
     ValueFacts value = ValueFacts::unknown();
     if (auto arg = dyn_cast<BlockArgument>(lattice->getAnchor());
         arg && arg.getOwner()->isEntryBlock() &&
         isa<dyn::ValueType>(arg.getType())) {
-      if (auto fn = dyn_cast<func::FuncOp>(arg.getOwner()->getParentOp());
-          fn && fn.getArgAttr(arg.getArgNumber(), OrdinaryArgumentAttr))
-        value = {ValueFacts::Ordinary};
+      if (auto fn = dyn_cast<func::FuncOp>(arg.getOwner()->getParentOp())) {
+        value = incomingCallFacts(arg, getProgramPointBefore(arg.getOwner()))
+                    .value_or(value);
+        if (fn.getArgAttr(arg.getArgNumber(), OrdinaryArgumentAttr))
+          value.states &= ValueFacts::Ordinary;
+      }
     }
     propagateIfChanged(lattice, lattice->join(value));
   }
@@ -162,6 +166,22 @@ public:
   }
 
 private:
+  std::optional<ValueFacts> incomingCallFacts(Value value, ProgramPoint *point) {
+    if (!callInputs)
+      return std::nullopt;
+    auto sources = callInputs->lookup(value);
+    if (sources.empty())
+      return std::nullopt;
+    ValueFacts result;
+    for (OpOperand *source : sources) {
+      auto proof = source
+                       ? getLatticeElementFor(point, source->get())->getValue()
+                       : ValueFacts{ValueFacts::Ordinary, Kind::Undefined};
+      result = ValueFacts::join(result, proof);
+    }
+    return result;
+  }
+
   ValueFacts loadFacts(dyn::LoadOp load) {
     const auto *slot = slots.storage(load.getRef());
     if (!slot)
@@ -227,8 +247,9 @@ private:
       return {ValueFacts::Hole};
     if (isa<dyn::UndefinedOp>(op))
       return {ordinary, Kind::Undefined};
-    if (isa<dyn::ArgOp>(op))
-      return {ordinary};
+    if (auto arg = dyn_cast<dyn::ArgOp>(op))
+      return incomingCallFacts(arg.getResult(), getProgramPointAfter(op))
+          .value_or(ValueFacts{ordinary});
     if (isa<dyn::NullOp>(op))
       return {ordinary, Kind::Null};
     if (isa<dyn::BoolOp>(op))
@@ -289,11 +310,16 @@ private:
 
   const BindingSlots &slots;
   const llvm::DenseSet<Operation *> &packedReads;
+  const std::optional<ClosedCallInputs> &callInputs;
 };
 
 // Snapshot operand proofs before rewriting. Later consumers query the fact
 // at the original use, even if its operand has since been reboxed.
 struct LoweringFacts {
+  void setCallInputs(ModuleOp module) {
+    callInputs.emplace(module, collectPrivateCallers(module, /*includeClosed=*/true));
+  }
+
   LogicalResult analyze(ModuleOp module, const BindingSlots &slots,
                         std::optional<SlotControlFlow> &controlFlow,
                         const llvm::DenseSet<Operation *> &packedReads = {}) {
@@ -307,7 +333,7 @@ struct LoweringFacts {
       solver.load<dataflow::DeadCodeAnalysis>();
       solver.load<dataflow::SparseConstantPropagation>();
     }
-    solver.load<SlotFacts>(slots, packedReads);
+    solver.load<SlotFacts>(slots, packedReads, callInputs);
     if (controlFlow)
       controlFlow->restore(solver);
     if (failed(solver.initializeAndRun(module)))
@@ -372,6 +398,7 @@ struct LoweringFacts {
   }
 
 private:
+  std::optional<ClosedCallInputs> callInputs;
   llvm::DenseMap<Value, ValueFacts> values;
   llvm::DenseMap<Operation *, SmallVector<ValueFacts, 2>> operands;
   llvm::DenseSet<Operation *> stringOperands;

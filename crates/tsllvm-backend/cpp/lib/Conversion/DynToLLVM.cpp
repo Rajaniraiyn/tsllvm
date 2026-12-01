@@ -68,6 +68,7 @@ std::string globalSlotName(StringRef name) {
 
 #include "BindingSlots.inc"
 #include "CellEscape.inc"
+#include "ClosedCallInputs.inc"
 #include "PrivateSlotTbaa.inc"
 #include "SlotControlFlow.inc"
 #include "SlotFacts.inc"
@@ -579,6 +580,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       applyCellEscapeFacts(module, rt.privateSlots);
       std::optional<BindingSlots> slots(std::in_place, module);
       std::optional<SlotControlFlow> controlFlow;
+      if (closedCallFacts.getValue())
+        rt.bindingFacts.setCallInputs(module);
       if (failed(rt.bindingFacts.analyze(module, *slots, controlFlow))) {
         signalPassFailure();
         return;
@@ -632,6 +635,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       Int32Loops(rt.bindingFacts).rewrite(module);
     }
     module.walk([](func::FuncOp fn) {
+      fn->removeAttr(ClosedFunctionAttr);
       for (unsigned i = 0; i < fn.getNumArguments(); ++i)
         fn.removeArgAttr(i, OrdinaryArgumentAttr);
     });

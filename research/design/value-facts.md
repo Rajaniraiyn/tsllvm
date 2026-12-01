@@ -29,6 +29,14 @@ Both rewrites preserve the executable CFG. For explicit control flow, carry
 executable block and edge proofs from the first solve to later value solves.
 Operations with region successor mappings still use the full analysis.
 
+The same solver follows inputs across closed native call boundaries. An
+ordinary closure entry can join each argument across its direct invocations
+when every allocation and use of the function object is accounted for.
+Missing arguments contribute `undefined`. A callable used as a value or
+published through its own entry keeps the generic argument facts. These
+proofs let the existing slot analysis join a factory's numeric initializer
+with writes through the captured cell and choose native storage.
+
 A successful probe for a nonconfigurable, nonwritable own data slot on a
 nonextensible ordinary object yields a permanent value fact for that
 receiver and key. The first probe must dominate all reused reads. A compatible
