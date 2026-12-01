@@ -382,6 +382,15 @@ jobs:
       prefix: intl402/
       intl-provider: true
 
+  test262-atomics:
+    needs: [plan, compiler]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'test262-atomics')
+    uses: ./.github/workflows/run-test262-exec.yml
+    with:
+      shard: 1/1
+      report: pr-atomics
+      prefix: built-ins/Atomics/
+
   workflows:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'workflows')
@@ -421,7 +430,7 @@ jobs:
 
   ci-ok:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:run'))
-    needs: [plan, frontend, test262-parse, compiler, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, test262-intl, workflows, bench, intl-provider, intl-runtime]
+    needs: [plan, frontend, test262-parse, compiler, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, test262-intl, test262-atomics, workflows, bench, intl-provider, intl-runtime]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

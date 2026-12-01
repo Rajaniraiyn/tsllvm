@@ -974,6 +974,9 @@ static tsv typed_array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
 
 #include "tsllvm_array_methods.h"
 #include "tsllvm_binary.c"
+#ifndef TSLLVM_CONSOLE_COMPILER
+#include "tsllvm_atomics.c"
+#endif
 #include "tsllvm_element_hints.c"
 #include "tsllvm_regexp.c"
 
@@ -1322,6 +1325,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "tsllvm_dynamic_import.c"
 #include "tsllvm_node_events.c"
 #include "tsllvm_async_host.c"
+#include "tsllvm_atomics_async.c"
 #include "tsllvm_commonjs_cycle.c"
 #include "tsllvm_test262_host.c"
 #include "tsllvm_ffi_memory.c"

@@ -38,6 +38,9 @@ static void heap_mark_job(tsheap_marker *marker, const tsjob *job) {
   case JOB_FINALIZATION:
     // The cleanup queue does not keep a registry alive.
     break;
+  case JOB_ATOMICS_NOTIFY:
+    // The notification batch is traced with the native wait list.
+    break;
   }
 }
 
@@ -61,6 +64,14 @@ static void heap_mark_dispatch_roots(tsheap_marker *marker) {
          entry = entry->next)
       heap_mark_raw(marker, entry->promise);
   heap_mark_raw(marker, immediate_head);
+  heap_mark_raw(marker, pending_native_timers);
   for (const tstimer_group *group = timer_groups; group; group = group->next)
     heap_mark_raw(marker, group->head);
+  const tsatomic_waiter *wait_lists[] = {atomics_waiters, atomics_notified};
+  for (size_t i = 0; i < sizeof wait_lists / sizeof *wait_lists; ++i)
+    for (const tsatomic_waiter *waiter = wait_lists[i]; waiter;
+         waiter = waiter->next) {
+      heap_mark_external(marker, sizeof *waiter);
+      heap_mark_raw(marker, waiter->promise);
+    }
 }

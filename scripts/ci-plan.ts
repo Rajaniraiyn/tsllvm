@@ -7,9 +7,10 @@ const checks = [
   "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
   "compatibility", "test262-exec", "workflows", "bench",
 ] as const;
-type Check = typeof checks[number] | "compiler" | "test262-regexp" | "intl-provider" | "intl-runtime" | "test262-intl";
+type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl";
 
 const regexpPath = /^(?:runtime\/tsllvm_regexp|tests\/e2e\/regexp\/|crates\/tsllvm\/src\/(?:codegen|driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
+const atomicsPath = /^(?:runtime\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|crates\/tsllvm-backend\/tests\/mlir\/Conversion\/atomics-.*\.mlir)$/;
 
 const intlProviderPath = /^(?:runtime\/tsllvm_(?:icu|intl)_|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
 
@@ -111,19 +112,21 @@ export function planCI({
     selected.add("test262-intl");
   }
   if (paths?.some((path) => regexpPath.test(path))) selected.add("test262-regexp");
+  if (paths?.some((path) => atomicsPath.test(path))) selected.add("test262-atomics");
   if (has("bench")) selected.add("bench");
   if (has("test262-wide")) selected.add("test262-exec");
   if (!forced && has("skip-test262")) {
     selected.delete("test262-parse");
     selected.delete("test262-exec");
     selected.delete("test262-regexp");
+    selected.delete("test262-atomics");
     selected.delete("test262-intl");
   }
   if (selected.has("test262-exec") || selected.has("test262-regexp") ||
       selected.has("difftest") || selected.has("compatibility")) {
     selected.add("intl-provider");
   }
-  const compilerChecks = ["filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-intl", "bench", "intl-runtime"] as const;
+  const compilerChecks = ["filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-atomics", "test262-intl", "bench", "intl-runtime"] as const;
   if (compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
   return { jobs: [...selected], wide: has("test262-wide") && selected.has("test262-exec"), reason };
 }

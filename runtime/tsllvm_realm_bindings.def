@@ -29,6 +29,10 @@ REALM_BINDING(Math)
 #undef CONSTRUCTOR
 #undef NAMESPACE
 
+#ifdef REALM_NATIVE_DISPATCH
+REALM_NATIVE_DISPATCH(Atomics)
+#endif
+
 // These families only obtain their first JS instance through a realm
 // constructor or its static native entry. Once rooted, keep all of the
 // family's constructors, prototypes, and initialization dependencies.

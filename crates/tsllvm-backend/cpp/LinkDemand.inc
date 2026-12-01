@@ -59,6 +59,12 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   demand.webText = !scanNormalization || bindings[TSLLVM_REALM_TextEncoder];
   if (pruneRuntime) {
     demand.bindings = bindings;
+#define REALM_BINDING(name)
+#define REALM_NATIVE_DISPATCH(name)                                            \
+  dispatchModule |= demand.bindings[TSLLVM_REALM_##name] != 0;
+#include "tsllvm_realm_bindings.def"
+#undef REALM_NATIVE_DISPATCH
+#undef REALM_BINDING
     for (unsigned i = 0; i < demand.bindings.size(); ++i)
       if (demand.bindings[i])
         families |= realmFamily(i);

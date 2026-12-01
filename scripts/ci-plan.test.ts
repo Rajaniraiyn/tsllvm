@@ -133,6 +133,13 @@ test("selects focused RegExp execution only for relevant changes", () => {
   assert.deepEqual(planCI({ paths: ["research/design/regexp.md"] }).jobs, []);
 });
 
+test("selects the Atomics execution shard for Atomics changes", () => {
+  const paths = ["runtime/tsllvm_atomics_async.c"];
+  assert.ok(planCI({ paths }).jobs.includes("test262-atomics"));
+  assert.ok(!planCI({ paths, labels: ["ci:skip-test262"] }).jobs.includes("test262-atomics"));
+  assert.deepEqual(planCI({ paths: ["docs/product.md"] }).jobs, []);
+});
+
 
 test("selects the static Intl provider for relevant stack changes", () => {
   for (const path of [

@@ -158,4 +158,9 @@ The explicit collector walks strong collections, computes the ephemeron fixed po
 
 Cleared registrations queue foreground work on the existing dispatcher. The queue is weak with respect to registries and does not count as a referenced timer. A job takes a cell off the registry before invoking its callback, with both the registry and in-flight holdings explicitly rooted across reentry. Unregister still removes any waiting cell for the token. The dispatcher admits cleanup outside GC and runs the ordinary callback checkpoint afterwards. [Node foreground tasks](https://github.com/nodejs/node/blob/v26.13.1/src/node_platform.cc#L495-L513) · [V8 cleanup task](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/heap/finalization-registry-cleanup-task.cc)
 
+Atomics wait lists retain pending Promises and hold shared backing-store
+identities weakly. Collection clears dead identities before reuse. Finite
+waits can still resolve with `"timed-out"`, and an indefinite wait with a
+collected backing store releases its wait-list record.
+
 CI reports deltas for the four weak built-in directories separately. The isolated collector probes cover reclamation directly. Test262 cases that explicitly invoke `$262.gc` still need the harness hook and root publication at general call sites. [Test262 host functions](https://github.com/tc39/test262/blob/4e4505c343d64b3c25da2338f2594504b0728594/INTERPRETING.md#host-defined-functions)
