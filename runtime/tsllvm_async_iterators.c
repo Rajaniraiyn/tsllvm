@@ -87,7 +87,7 @@ static tsv async_from_sync(tsasync_iterator *record, tsv inner,
   tsv awaitable = tsllvm_rt_await_prepare(value);
   if (awaitable == TSV_EXCEPTION)
     return iterator_reject(result, close);
-  tsasync_iterator_delivery *delivery = xrealloc(NULL, sizeof *delivery);
+  tsasync_iterator_delivery *delivery = heap_alloc_external(sizeof *delivery);
   *delivery = (tsasync_iterator_delivery){result, close, finished};
   subscribe_await(awaitable, DELIVER_ITERATOR, deliver_iterator_value,
                   delivery);

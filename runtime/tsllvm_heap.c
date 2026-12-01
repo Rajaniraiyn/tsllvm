@@ -84,6 +84,13 @@ static void heap_charge_allocation(size_t bytes) {
                              : heap_allocation_debt + bytes;
 }
 
+// Native storage retired by its owner, with live bytes counted by the marker.
+static __attribute__((alloc_size(1))) void *heap_alloc_external(size_t bytes) {
+  void *allocation = xrealloc(NULL, bytes);
+  heap_charge_allocation(bytes);
+  return allocation;
+}
+
 static void heap_begin_host_collection(void);
 static void heap_collect_at_host_boundary(void);
 static void heap_report_host_collection(void);

@@ -19,6 +19,7 @@ static void heap_mark_job(tsheap_marker *marker, const tsjob *job) {
   }
   case JOB_ADOPTION: {
     const tsadoption *adoption = (const tsadoption *)job;
+    heap_mark_external(marker, sizeof *adoption);
     heap_mark_raw(marker, adoption->promise);
     heap_mark_boxed(marker, adoption->thenable);
     heap_mark_boxed(marker, adoption->then);
@@ -26,6 +27,7 @@ static void heap_mark_job(tsheap_marker *marker, const tsjob *job) {
   }
   case JOB_IMPORT: {
     const tsimport_job *import = (const tsimport_job *)job;
+    heap_mark_external(marker, sizeof *import);
     heap_mark_raw(marker, import->result);
     heap_mark_boxed(marker, import->value);
     break;

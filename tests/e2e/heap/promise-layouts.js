@@ -11,6 +11,6 @@ produce(6).then((result) => console.log(result));
 pending.then(() => console.log("first"));
 pending.then(() => console.log("second"));
 setImmediate(() => {
-  resume();
+  resume({ then(resolve) { resolve(); } });
   pending.then(() => console.log("late"));
 });
