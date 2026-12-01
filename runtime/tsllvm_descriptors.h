@@ -206,7 +206,8 @@ static define_result define_own_at(tsv receiver, tsobject *obj, tsstr *key,
       return DEFINE_ABRUPT;
     return DEFINE_OK;
   }
-  if (obj->properties.module_namespace && slot != MISSING_SLOT) {
+  if (obj->properties.module_namespace && !symbol_key(key) &&
+      slot != MISSING_SLOT) {
     tsv current = get_own(obj, slot, receiver);
     if (current == TSV_EXCEPTION)
       return DEFINE_ABRUPT;
