@@ -344,11 +344,11 @@ void optimize(llvm::Module &mod, llvm::TargetMachine &tm,
   tuning.MergeFunctions |= opts.optLevel == 5 && mergeFunctions;
   llvm::PassBuilder pb(&tm, tuning, std::nullopt, &pic);
   if (opts.flags & TsllvmHotColdSplitting)
-    pb.registerOptimizerLastEPCallback(
-        [](llvm::ModulePassManager &mpm, llvm::OptimizationLevel,
-           llvm::ThinOrFullLTOPhase) {
-          mpm.addPass(llvm::HotColdSplittingPass());
-        });
+    pb.registerOptimizerLastEPCallback([](llvm::ModulePassManager &mpm,
+                                          llvm::OptimizationLevel,
+                                          llvm::ThinOrFullLTOPhase) {
+      mpm.addPass(llvm::HotColdSplittingPass());
+    });
   instruments.registerCallbacks(pic, &mam);
   pb.registerModuleAnalyses(mam);
   pb.registerCGSCCAnalyses(cgam);
