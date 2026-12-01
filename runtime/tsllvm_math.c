@@ -2,6 +2,10 @@
 
 #include "tsllvm_fdlibm.inc"
 
+#ifdef __linux__
+#include <sys/random.h>
+#endif
+
 static double math_round(double x) {
   if (!isfinite(x) || x == 0 || fabs(x) >= 0x1p52)
     return x;
@@ -112,6 +116,30 @@ static uint64_t random_seed_hash(uint64_t hash) {
   return hash ^ (hash >> 33);
 }
 
+static bool random_seed_from_host(uint64_t *seed) {
+#ifdef __linux__
+  size_t filled = 0;
+  while (filled < sizeof *seed) {
+    ssize_t count =
+        getrandom((uint8_t *)seed + filled, sizeof *seed - filled, 0);
+    if (count < 0 && errno == EINTR)
+      continue;
+    if (count <= 0)
+      break;
+    filled += (size_t)count;
+  }
+  if (filled == sizeof *seed)
+    return true;
+#endif
+  // Keep the device path for hosts where getrandom is unavailable.
+  FILE *entropy = fopen("/dev/urandom", "rb");
+  if (!entropy)
+    return false;
+  bool ok = fread(seed, sizeof *seed, 1, entropy) == 1;
+  fclose(entropy);
+  return ok;
+}
+
 static bool init_random(void) {
   uint64_t seed = 0;
   const char *option = getenv("TSLLVM_RANDOM_SEED");
@@ -122,14 +150,8 @@ static bool init_random(void) {
     if (errno == 0 && *end == '\0')
       seed = (uint64_t)number;
   }
-  if (!seed) {
-    FILE *entropy = fopen("/dev/urandom", "rb");
-    bool ok = entropy && fread(&seed, sizeof seed, 1, entropy) == 1;
-    if (entropy)
-      fclose(entropy);
-    if (!ok)
-      return false;
-  }
+  if (!seed && !random_seed_from_host(&seed))
+    return false;
   random_state[0] = random_seed_hash(seed);
   random_state[1] = random_seed_hash(~seed);
   return true;
