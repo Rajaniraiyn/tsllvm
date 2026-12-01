@@ -177,31 +177,47 @@ static LogicalResult splitActivation(Operation *start, Block *body,
 
 static LogicalResult splitSuspensions(ModuleOp module) {
   SmallVector<dyn::GeneratorStartOp> generators;
-  module.walk(
-      [&](dyn::GeneratorStartOp start) { generators.push_back(start); });
+  SmallVector<dyn::AsyncStartOp> asyncFunctions;
+  SmallVector<dyn::AsyncGeneratorStartOp> asyncGenerators;
+  Operation *firstSuspension = nullptr;
+  auto isSuspension = [](Operation *op) {
+    return isa<dyn::SuspendOp, dyn::AwaitOp>(op);
+  };
+  module.walk([&](Operation *op) {
+    if (auto generator = dyn_cast<dyn::GeneratorStartOp>(op))
+      generators.push_back(generator);
+    else if (auto asyncFunction = dyn_cast<dyn::AsyncStartOp>(op))
+      asyncFunctions.push_back(asyncFunction);
+    else if (auto asyncGenerator = dyn_cast<dyn::AsyncGeneratorStartOp>(op))
+      asyncGenerators.push_back(asyncGenerator);
+    else if (!firstSuspension && isSuspension(op))
+      firstSuspension = op;
+  });
+  const bool hasActivations = !generators.empty() || !asyncFunctions.empty() ||
+                              !asyncGenerators.empty();
   for (auto start : generators)
     if (failed(splitActivation(start, start.getBody(), start.getFunction())))
       return failure();
-  SmallVector<dyn::AsyncStartOp> asyncFunctions;
-  module.walk(
-      [&](dyn::AsyncStartOp start) { asyncFunctions.push_back(start); });
   for (auto start : asyncFunctions)
     if (failed(splitActivation(start, start.getBody())))
       return failure();
-  SmallVector<dyn::AsyncGeneratorStartOp> asyncGenerators;
-  module.walk([&](dyn::AsyncGeneratorStartOp start) {
-    asyncGenerators.push_back(start);
-  });
   for (auto start : asyncGenerators)
     if (failed(splitActivation(start, start.getBody(), start.getFunction())))
       return failure();
-  WalkResult orphaned = module.walk([](Operation *op) {
-    if (!isa<dyn::SuspendOp, dyn::AwaitOp>(op))
-      return WalkResult::advance();
-    op->emitOpError("expected an owning suspendable activation");
-    return WalkResult::interrupt();
-  });
-  return failure(orphaned.wasInterrupted());
+
+  if (hasActivations) {
+    firstSuspension = nullptr;
+    module.walk([&](Operation *op) {
+      if (!isSuspension(op))
+        return WalkResult::advance();
+      firstSuspension = op;
+      return WalkResult::interrupt();
+    });
+  }
+  if (firstSuspension)
+    return firstSuspension->emitOpError(
+        "expected an owning suspendable activation");
+  return success();
 }
 
 struct SplitSuspensionsPass
