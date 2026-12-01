@@ -463,6 +463,8 @@ Shallow clones from 2026-12-01 were read, but nothing was built. The gains below
 
 **Expected:** 1.2–1.5× on typed application code, 2–5× on numeric kernels.
 
+**Guarantee:** [principle 6](../docs/principles.md#6-typescript-is-never-slower-than-its-javascript). Hints never replace the JS analysis. A miss falls back to the type-erased program's code. Lying sites switch themselves off. CI checks that each build with hints on is never slower than its type-stripped build.
+
 **Automatic parallelism.** Mozilla's River Trail and PJS were removed, so: no new API, and `-C par-report` explains decisions.
 - **P1, runtime-internal (unobservable):** GC, JSON.parse indexing, large joins, base64/UTF-8, typed-array sort, crypto and zlib.
 - **P2:** proven-pure loops over typed or packed numeric arrays, with exact reductions only (never float sums).

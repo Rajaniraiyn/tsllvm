@@ -103,7 +103,7 @@ Evidence: [survey §16–18](../05-survey.md#16-lessons-from-perry-scriptc-j8-an
 | W.12 | JSON shape caches and stringify templates; simdjson-style indexing | Mid | |
 | W.13 | Prelinked module graph; profile-ordered text and rodata; runtime-free tiny programs | Mid | |
 | W.14 | Higher-order function cloning per inline closure; by-value captures; Map get/set fusion | Mid | |
-| W.15 | Trusted-hint tiers T1–T5 with the new lie modes ([survey §17](../05-survey.md#17-trusting-typescript-hints-more-and-automatic-parallelism)) | Mid–Hard | |
+| W.15 | Trusted-hint tiers T1–T5 with the new lie modes, under [principle 6](../../docs/principles.md#6-typescript-is-never-slower-than-its-javascript) (on ≥ stripped; lying ≈ stripped; CI-gated) ([survey §17](../05-survey.md#17-trusting-typescript-hints-more-and-automatic-parallelism)) | Mid–Hard | |
 | W.16 | Automatic parallelism P1–P3 | Mid–Hard | |
 | W.17 | Inferred regions with a strategy per region, CTRC, SCC counting for frozen graphs, sticky-mark young collection ([survey §18](../05-survey.md#18-experimental-languages-memory-and-data-structures)) | Hard | |
 
