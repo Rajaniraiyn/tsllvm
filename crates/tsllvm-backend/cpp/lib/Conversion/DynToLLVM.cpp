@@ -565,7 +565,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
       fuseCellInitialization(module);
-      stackAllocateBorrowedCells(module, rt.privateSlots);
+      applyCellEscapeFacts(module, rt.privateSlots);
       std::optional<BindingSlots> slots(std::in_place, module);
       if (failed(rt.bindingFacts.analyze(module, *slots))) {
         signalPassFailure();

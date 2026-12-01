@@ -116,6 +116,13 @@ validates those facts without rereading the shape table. Read the receiver's
 current slots after the check. A write still requires an ordinary writable
 field, representation compatibility and no watchpoints on the receiver.
 
+A private direct-call formal borrows a cell when its transitive uses are
+loads, stores or forwarding to another proved private formal. Export that
+proof as LLVM `captures(none)` and include parameter `readonly` when no
+reachable use stores through it. The same escape proof keeps the allocation
+in the owning activation. Two borrowed formals can still refer to the same
+cell.
+
 ## 3. LLVM contracts
 
 The table uses LLVM 23 at `f4215f9f611b`, the release-branch snapshot in [verified report 11](../verified/11-llvm-mlir.md). Read the contract in the LangRef and check the LLVM dialect exporter as well as the op definition. Lower to ordinary native loads and calls first. Add a contract only when the proof covers the exact instruction, pointer, call boundary and lifetime.

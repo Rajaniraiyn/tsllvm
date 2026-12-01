@@ -17,3 +17,11 @@ function escapes(initial) {
 const first = escapes(4);
 const second = escapes(20);
 console.log(first(), first(), second(), first());
+
+function readDuringWrite(value) {
+  const before = (() => (() => value)())();
+  value++;
+  const after = (() => (() => value)())();
+  return before + after;
+}
+console.log(readDuringWrite(9), readDuringWrite(3.25));
