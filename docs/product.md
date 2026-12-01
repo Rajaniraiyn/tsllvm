@@ -148,6 +148,8 @@ into the caller. The host layer owns I/O and other platform interactions.
 The shared binary64 formatter uses the vendored Ryu small table for shortest
 round-trip digits and applies JavaScript notation rules for console folding,
 runtime string conversion, JSON serialization and shortest exponential output.
+On Linux, `Math.random()` gets its initial seed from `getrandom`. It falls back
+to `/dev/urandom` when the call is unavailable or fails.
 
 The `node:tty` module exposes `isatty(fd)` through CommonJS and ESM.
 It queries the host for numeric, nonnegative signed 32-bit descriptors.
