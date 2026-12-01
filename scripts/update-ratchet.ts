@@ -9,17 +9,11 @@ const partitions = 32;
 const branch = "infra/test262-baseline";
 const base = "main";
 const ratchetInputs = [
-  "conformance/test262-exec.txt",
-  "conformance/test262.revision",
-  "conformance/corpus.txt",
-  "conformance/corpus/",
-  ":(glob)scripts/corpus*.ts",
-  ":(glob)scripts/test262*.ts",
+  "scripts/update-ratchet.ts",
   "scripts/lib.ts",
   "mise.toml",
   "mise.lock",
   ".github/workflows/test262-exec.yml",
-  ".github/workflows/run-test262-exec.yml",
 ];
 
 interface PassReport {
@@ -105,44 +99,48 @@ function remoteHead(ref: string) {
   return git("ls-remote", "--refs", "origin", ref).split("\t")[0]!;
 }
 
-function main(directory: string) {
+function main(directory: string, suites: string[]) {
   const { GITHUB_REPOSITORY: repository, GITHUB_SERVER_URL: server, GITHUB_RUN_ID: run } = process.env;
   if (!directory || !repository || !server || !run) throw new Error("Expected a CI run and a report directory");
 
-  const tested = git("rev-parse", "HEAD");
-  const revision = readFileSync(join(ROOT, "conformance/test262.revision"), "utf8").trim();
-  const corpusReport: CorpusReport = JSON.parse(readFileSync(join(directory, "corpus", "corpus.json"), "utf8"));
-  const baselines = [
-    {
+  const baselines = new Map([
+    ["test262", {
       name: "Test262 execution",
       path: "conformance/test262-exec.txt",
-      passes: test262Passes(directory, revision),
+      inputs: ["conformance/test262.revision", ":(glob)scripts/test262*.ts", ".github/workflows/run-test262-exec.yml"],
+      passes: () => test262Passes(directory, readFileSync(join(ROOT, "conformance/test262.revision"), "utf8").trim()),
       group: (id: string) => id.split("/").slice(0, -1).join("/"),
-    },
-    {
+    }],
+    ["corpus", {
       name: "Real-world corpus",
       path: "conformance/corpus.txt",
-      passes: corpusPasses(corpusReport),
+      inputs: ["conformance/corpus/", ":(glob)scripts/corpus*.ts"],
+      passes: () => corpusPasses(JSON.parse(readFileSync(join(directory, "corpus", "corpus.json"), "utf8"))),
       group: (id: string) => corpusGroups.get(id)!,
-    },
-  ];
-  const updates = baselines.flatMap(({ name, path, passes, group }) => {
-    const update = baselineUpdate(git("show", `${tested}:${path}`), passes, group);
-    return update ? [{ name, path, ...update }] : [];
-  });
-  if (!updates.length) {
-    console.log("No new passes");
-    return;
-  }
+    }],
+  ]);
+  if (!suites.length || suites.some((suite) => !baselines.has(suite)))
+    throw new Error("Expected one or more successful suites (test262, corpus)");
+
+  const tested = git("rev-parse", "HEAD");
   git("fetch", "--no-tags", "origin", `refs/heads/${base}`);
   const latest = git("rev-parse", "FETCH_HEAD");
   if (git("merge-base", tested, latest) !== tested) {
     console.log(`Tested commit ${tested} is no longer on ${base}.`);
     return;
   }
-  const changedInputs = git("diff", "--name-only", tested, latest, "--", ...ratchetInputs);
-  if (changedInputs) {
-    console.log(`Ratchet inputs changed on ${base}. The next full run will use them.\n${changedInputs}`);
+  const updates = [...new Set(suites)].flatMap((suite) => {
+    const { name, path, inputs, passes, group } = baselines.get(suite)!;
+    const changedInputs = git("diff", "--name-only", tested, latest, "--", path, ...inputs, ...ratchetInputs);
+    if (changedInputs) {
+      console.log(`${name}: ratchet inputs changed on ${base}. The next full run will use them.\n${changedInputs}`);
+      return [];
+    }
+    const update = baselineUpdate(git("show", `${tested}:${path}`), passes(), group);
+    return update ? [{ name, path, ...update }] : [];
+  });
+  if (!updates.length) {
+    console.log("No eligible baseline gains");
     return;
   }
 
@@ -164,7 +162,7 @@ function main(directory: string) {
   }
 
   const body = [
-    `[Full conformance run](${server}/${repository}/actions/runs/${run}) on \`${tested}\`. Test262 partitions ran at -O2.`,
+    `[Full conformance workflow](${server}/${repository}/actions/runs/${run}) on \`${tested}\`.`,
     "",
     ...updates.flatMap(({ name, summary }) => [`### ${name}`, "", summary, ""]),
     "Design check: records measured gains under the conformance strategy in `research/00-synthesis.md`.",
@@ -181,4 +179,4 @@ function main(directory: string) {
   if (dispatch) console.log(dispatch);
 }
 
-if (import.meta.main) main(process.argv[2]!);
+if (import.meta.main) main(process.argv[2]!, process.argv.slice(3));

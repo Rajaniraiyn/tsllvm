@@ -305,16 +305,16 @@ time and build cache hits. `tsllvm build --time-phases` writes the compiler
 phase record to stderr, including when a compilation returns an error.
 
 On `main`, the daily or manually dispatched full run also compares the
-real-world corpus against Node. When both suites preserve their baselines
-and either has new passes, the updater opens or updates one pull request
-from `infra/test262-baseline`. The body shows each changed baseline's
-count before and after the run, along with gains by Test262 directory or
-corpus group. The updater requires all 32 reports for the pinned Test262
-revision and a complete corpus report with no Node oracle failures. The
-proposal is based on the commit that the full run tested. If `main`
-advances, publication can continue while that commit is in its history
-and the baselines and suite inputs match. A retry reuses the proposed commit
-when the tested commit and passing sets are identical. To request a refresh, use
+real-world corpus against Node. Each successful suite can add new passes
+to one pull request from `infra/test262-baseline`. The body shows the old
+and new pass counts and the largest gains by Test262 directory or corpus
+group. Test262 updates require all 32 reports at `-O2` for the pinned
+revision. Corpus updates require a complete report with no Node oracle
+failures. A suite must preserve every existing pass to update its baseline.
+The proposal starts at the tested commit. If `main` advances, a suite can
+still publish while that commit is in main's history and its baseline and
+inputs match. A retry reuses the proposed commit when the tested commit
+and passing sets are identical. To request a refresh, use
 `gh workflow run test262-exec.yml --ref main`.
 
 The updater uses the built-in Actions token and requires the repository
@@ -322,6 +322,10 @@ setting **Allow GitHub Actions to create and approve pull requests**. It dispatc
 `CI` on the proposed commit, and CI publishes its `ci-ok` result as a
 commit status on the PR head. The baseline PR follows the usual review
 and merge process.
+
+Executable-size gates use byte budgets that leave headroom for ordinary
+build variation. Update those budgets deliberately when an optimization
+changes the project's size targets.
 
 Locally, pass test path prefixes to focus an execution run, or run the full
 suite with `--update-baseline` to record newly passing variants after checking
