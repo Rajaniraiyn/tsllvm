@@ -103,11 +103,13 @@ fn rejects_incompatible_lowered_intrinsic_abi() {
 
 #[test]
 fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
-    use tsllvm_backend::{CompileOptions, OptLevel, Outputs, ValueEncoding, compile};
+    use tsllvm_backend::{
+        CompileOptions, OptLevel, Outputs, SIMDUTF_BITCODE, ValueEncoding, compile_timed,
+    };
 
     let test = Test::new();
     let path = test.path("watchpoint.ll");
-    compile(
+    let requirements = compile_timed(
         r#"module {
           llvm.func @tsllvm_rt_intrinsic_pristine(i64) -> i32
           llvm.func @mutate()
@@ -144,7 +146,7 @@ fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
             llvm.return
           }
         }"#,
-        ValueEncoding::Nanbox.runtime(),
+        (ValueEncoding::Nanbox.runtime(), SIMDUTF_BITCODE),
         &CompileOptions {
             optimization: OptLevel::O2,
             separate_runtime: true,
@@ -154,8 +156,10 @@ fn precompiled_runtime_preserves_read_only_watchpoint_contracts() {
             llvm_ir: Some(&path),
             ..Default::default()
         },
+        None,
     )
     .unwrap();
+    assert!(requirements.precompiled_runtime);
     let ir = std::fs::read_to_string(path).unwrap();
     let function = |name: &str| {
         ir.split("define ")
@@ -402,7 +406,7 @@ fn debug_levels_emit_dwarf_for_original_source_files() {
 
 #[test]
 fn ordinary_stack_frames_match_node() {
-    use tsllvm_backend::{CompileOptions, OptLevel, Outputs, compile_timed};
+    use tsllvm_backend::{CompileOptions, OptLevel, Outputs, SIMDUTF_BITCODE, compile_timed};
 
     let mut test = Test::new();
     test.input = test.input.with_file_name("_stack").join("frames.mjs");
@@ -429,7 +433,7 @@ fn ordinary_stack_frames_match_node() {
         };
         let requirements = compile_timed(
             &source,
-            options.value_encoding.runtime(),
+            (options.value_encoding.runtime(), SIMDUTF_BITCODE),
             &options,
             Outputs {
                 object: Some(&test.path("frames.o")),

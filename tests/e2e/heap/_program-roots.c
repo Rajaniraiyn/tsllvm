@@ -1,6 +1,4 @@
-#define main tsllvm_runtime_main
-#include "../../../runtime/tsllvm_rt.c"
-#undef main
+#include "_runtime-probe.h"
 
 static uint64_t module_slot, literal_cache;
 
