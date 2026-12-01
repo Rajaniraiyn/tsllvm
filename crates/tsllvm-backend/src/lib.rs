@@ -210,6 +210,7 @@ pub fn compile(
 
 #[derive(Default)]
 pub struct NativeRequirements {
+    pub precompiled_runtime: bool,
     pub normalization: bool,
     pub intl_locale: bool,
     pub intl_number: bool,
@@ -342,6 +343,7 @@ pub fn compile_timed(
     };
     if rc == 0 {
         return Ok(NativeRequirements {
+            precompiled_runtime: requirements & (1 << 30) != 0,
             regexp_compiler: requirements & (1 << 31) != 0,
             normalization: requirements & 1 != 0,
             intl_locale: requirements & 2 != 0,

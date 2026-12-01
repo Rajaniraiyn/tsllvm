@@ -440,20 +440,29 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   timer.finish();
   const bool emitsLLVM =
       opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
-  const bool separateRuntime = opts.flags & TsllvmSeparateRuntime;
+  bool separateRuntime = opts.flags & TsllvmSeparateRuntime;
   const bool closedWorld =
       !opts.pipeline &&
       !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio));
   bool regexpRequired = true;
   const bool pruneRuntime = emitsLLVM && !separateRuntime && closedWorld;
-  const auto initialDemand = collectInitialLinkDemand(
+  auto initialDemand = collectInitialLinkDemand(
       *module, pruneRuntime, pruneRuntime && opts.optLevel, closedWorld,
       emitsLLVM && !opts.pipeline);
+  if (separateRuntime && initialDemand.webText && simdutfLen) {
+    separateRuntime = false;
+    initialDemand = collectInitialLinkDemand(
+        *module, closedWorld, closedWorld && opts.optLevel, closedWorld,
+        emitsLLVM && !opts.pipeline);
+  }
   unsigned linkFeatures = initialDemand.features;
   const auto &realmBindings = initialDemand.bindings;
   PrimitiveLocaleDemand primitiveLocaleDemand;
-  if (requirements)
+  if (requirements) {
     *requirements = initialDemand.normalization ? 1 : 0;
+    if (separateRuntime)
+      *requirements |= TsllvmLinkPrecompiledRuntime;
+  }
 
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
   const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();
@@ -696,10 +705,6 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   llvm::internalizeModule(*mod, [&](const llvm::GlobalValue &gv) {
     if (library)
       return gv.getName().starts_with("tsllvm_c_");
-    // The separate runtime object reaches the provider through its C ABI.
-    if (separateRuntime && initialDemand.webText &&
-        gv.getName().starts_with("tsllvm_simdutf_"))
-      return true;
     return gv.getName() == entryName ||
            (separateRuntime && hasProgramHeapRoots &&
             gv.getName() == ProgramHeapRoots);

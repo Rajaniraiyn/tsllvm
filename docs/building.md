@@ -77,9 +77,12 @@ as LLVM bitcode. The compiler embeds the sources needed to build foreign
 runtime bitcode from an installed release.
 
 The compiler build uses Python 3 to run simdutf's upstream amalgamation
-script with UTF-8 and UTF-16 enabled. Clang compiles it to host LLVM bitcode
-without a C++ runtime dependency. The backend links the bitcode when realm
-reachability retains TextEncoder, including with the precompiled runtime.
+script with UTF-8 and UTF-16 enabled. Clang compiles one implementation
+to host LLVM bitcode without a C++ runtime dependency. The provider uses
+NEON on AArch64 and the portable implementation for the generic x86-64
+target. When realm reachability retains TextEncoder, the backend links the
+provider with the runtime and program before LLVM optimization. A build
+that selected the precompiled runtime uses runtime bitcode in this case.
 Foreign runtime builds use the C UTF-8 writer so installed compilers can
 continue to use C-only target sysroots. Release packages include both
 dependency licenses.

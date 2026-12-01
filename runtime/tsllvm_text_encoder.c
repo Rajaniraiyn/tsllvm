@@ -1,5 +1,8 @@
 // Node's UTF-8 TextEncoder. Its receiver brand is a private element, shared
 // by the encoding getter and both methods.
+#ifdef TSLLVM_PRECOMPILED_RUNTIME
+static tsv text_encoder_constructor(void) { return 0; }
+#else
 #ifdef TSLLVM_SCALAR_TEXT
 #include "tsllvm_utf8_encode.inc"
 #else
@@ -109,10 +112,6 @@ TEXT_ENCODER_NATIVE(encode_into) {
 }
 
 static tsv text_encoder_constructor(void) {
-#ifdef TSLLVM_PRECOMPILED_RUNTIME
-  if (!tsllvm_simdutf_encoded_length)
-    return 0;
-#endif
   if (REALM_STATE(text_encoder_constructor))
     return REALM_STATE(text_encoder_constructor);
   tsv proto = object_new(object_prototype, TSV_HEAP_OBJECT);
@@ -133,3 +132,4 @@ static tsv text_encoder_constructor(void) {
 }
 
 #undef TEXT_ENCODER_NATIVE
+#endif
