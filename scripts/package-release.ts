@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { arch, platform, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -52,6 +52,19 @@ try {
     const result = execFileSync(binary, ['run', '--static', regex], { cwd: scratch, env });
     if (!result.equals(execFileSync(process.execPath, [regex]))) {
       throw new Error('Embedded RegExp archive smoke output differs from Node');
+    }
+  } else {
+    const platformSmoke = join(scratch, 'platform.mjs');
+    const sample = join(scratch, 'stat-sample');
+    await copyFile('tests/e2e/node-platform/main.mjs', platformSmoke);
+    await writeFile(sample, 'stat sample\n');
+    await utimes(sample, 1_600_000_000.125, 1_600_000_001.25);
+    const expected = execFileSync(process.execPath, [platformSmoke, sample]);
+    const actual = execFileSync(binary, ['run', '--runtime-link=bitcode', platformSmoke, sample], {
+      cwd: scratch, env,
+    });
+    if (!actual.equals(expected)) {
+      throw new Error(`macOS platform smoke output differs from Node\nNode:\n${expected}\nNative:\n${actual}`);
     }
   }
 

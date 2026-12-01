@@ -6,10 +6,6 @@
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/utsname.h>
-#ifdef __linux__
-#include <netpacket/packet.h>
-#include <sys/sysinfo.h>
-#endif
 
 #define NODE_OS_NATIVE(name)                                                   \
   static tsv node_os_##name(                                                   \
@@ -192,31 +188,7 @@ NODE_OS_NATIVE(availableParallelism) {
   return from_d(cpus > 0 ? cpus : 1);
 }
 
-static uint64_t node_os_memory(bool available) {
-#ifdef __linux__
-  FILE *memory = fopen("/proc/meminfo", "r");
-  if (memory) {
-    char line[128];
-    uint64_t found = 0;
-    const char *key = available ? "MemAvailable:" : "MemTotal:";
-    size_t length = strlen(key);
-    while (fgets(line, sizeof line, memory)) {
-      if (strncmp(line, key, length) == 0 &&
-          sscanf(line + length, "%" SCNu64, &found) == 1) {
-        fclose(memory);
-        return found * 1024;
-      }
-    }
-    fclose(memory);
-  }
-  struct sysinfo info;
-  if (sysinfo(&info) == 0)
-    return (uint64_t)(available ? info.freeram : info.totalram) * info.mem_unit;
-#endif
-  long pages = sysconf(available ? _SC_AVPHYS_PAGES : _SC_PHYS_PAGES);
-  long size = sysconf(_SC_PAGESIZE);
-  return pages > 0 && size > 0 ? (uint64_t)pages * size : 0;
-}
+#include "tsllvm_node_os_memory.inc"
 
 NODE_OS_NATIVE(freemem) { return from_d((double)node_os_memory(true)); }
 NODE_OS_NATIVE(totalmem) { return from_d((double)node_os_memory(false)); }
