@@ -173,13 +173,6 @@ def Dyn_IntlSegmentOptionsOp : Dyn_Op<"intl.segment_options"> {
   let assemblyFormat = "$options attr-dict";
 }
 
-def Dyn_IntlToStringOp : Dyn_Op<"intl.to_string"> {
-  let summary = "Apply the JavaScript ToString operation";
-  let arguments = (ins Dyn_ValueType:$input);
-  let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$input attr-dict";
-}
-
 def Dyn_IntlSegmentContainingEnUSOp : Dyn_Op<"intl.segment_containing_en_us"> {
   let summary = "Find the en-US segment containing a UTF-16 index";
   let arguments = (ins Dyn_ValueType:$granularity, Dyn_ValueType:$text, Dyn_ValueType:$index);

@@ -627,8 +627,6 @@ static void addIntlRuntimeCalls(RewritePatternSet &patterns,
                                 MLIRContext *ctx, Runtime &rt) {
   patterns.add<RuntimeCallLowering<dyn::IntlSegmentOptionsOp>>(
       converter, ctx, rt, "tsllvm_rt_intl_segment_options");
-  patterns.add<RuntimeCallLowering<dyn::IntlToStringOp>>(
-      converter, ctx, rt, "tsllvm_rt_intl_to_string");
   patterns.add<RuntimeCallLowering<dyn::IntlListOptionsOp>>(
       converter, ctx, rt, "tsllvm_rt_intl_list_options");
   patterns.add<RuntimeCallLowering<dyn::IntlDisplayOptionsOp>>(

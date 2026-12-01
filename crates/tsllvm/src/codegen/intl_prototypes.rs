@@ -351,7 +351,7 @@ impl FnGen<'_, '_, '_> {
             let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
             let right = arguments.next().unwrap_or_else(|| self.undefined());
             let locales = arguments.next().unwrap_or_else(|| self.undefined());
-            let right = self.checked_object_op(format!("dyn.intl.to_string {right}"));
+            let right = self.unary("tostring", &right);
             let resolved = self.resolve_collator_locale(&locales);
             return Ok(Some(self.checked_object_op(format!(
                 "dyn.intl.collator_at_locale {resolved}, {receiver}, {right}"
@@ -376,7 +376,7 @@ impl FnGen<'_, '_, '_> {
         {
             let receiver = self.expr(&member.object)?;
             let arguments = self.call_arguments(&call.arguments)?;
-            let right = self.checked_object_op(format!("dyn.intl.to_string {}", arguments[0]));
+            let right = self.unary("tostring", &arguments[0]);
             let resolved = self.resolve_collator_options(&arguments[1], &arguments[2], true);
             return Ok(Some(self.checked_object_op(format!(
                 "dyn.intl.collator_at_locale {resolved}, {receiver}, {right}"
