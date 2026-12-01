@@ -106,11 +106,22 @@ static tsv stack_limit(tsv current) {
   return TSV_UNDEFINED;
 }
 
-static tsstack_trace *snapshot_stack(tsv limit) {
+static const tsstack_frame *first_captured_frame(tsv skip) {
+  if (!is_function(skip) || is_proxy(skip))
+    return stack_top;
+  for (const tsstack_frame *frame = stack_top; frame; frame = frame->caller)
+    if (frame->identity == skip)
+      return frame->caller;
+  return NULL;
+}
+
+static tsstack_trace *snapshot_stack(tsv limit, tsv skip) {
   bool enabled = is_num(limit);
   double remaining = enabled ? trunc(to_d(limit)) : 0;
+  const tsstack_frame *first =
+      remaining > 0 ? first_captured_frame(skip) : NULL;
   size_t count = 0;
-  for (const tsstack_frame *frame = stack_top; frame && remaining > 0;
+  for (const tsstack_frame *frame = first; frame && remaining > 0;
        frame = frame->caller, --remaining)
     ++count;
 
@@ -120,13 +131,13 @@ static tsstack_trace *snapshot_stack(tsv limit) {
       sizeof *trace + count * sizeof trace->sites[0], HEAP_STACK_TRACE);
   trace->formatted = enabled ? TSV_HOLE : TSV_UNDEFINED;
   trace->count = count;
-  const tsstack_frame *frame = stack_top;
+  const tsstack_frame *frame = first;
   for (size_t i = 0; i < count; ++i, frame = frame->caller)
     trace->sites[i] = frame->site;
   return trace;
 }
 
-tsv tsllvm_rt_stack_capture(tsv target) {
+tsv tsllvm_rt_stack_capture(tsv target, tsv skip) {
   if (!is_object(target) || is_proxy(target)) {
     type_error("invalid_argument");
     return TSV_EXCEPTION;
@@ -145,7 +156,7 @@ tsv tsllvm_rt_stack_capture(tsv target) {
   };
   if (define_own_or_throw(target, key, desc) == TSV_EXCEPTION)
     return TSV_EXCEPTION;
-  tsstack_trace *trace = snapshot_stack(stack_limit(constructor));
+  tsstack_trace *trace = snapshot_stack(stack_limit(constructor), skip);
   tsprivate *slot = own_stack_slot(object);
   if (!slot)
     slot = add_private(&object->private_elements, TSV_UNDEFINED,

@@ -113,7 +113,7 @@ hooks need their own capture semantics before the frontend can enable those
 stack accesses.
 
 The native call scope links its logical PC into a thread-local chain for
-the duration of a call. Lowering reserves its two pointers in the calling
+the duration of a call. Lowering reserves the frame record in the calling
 activation, including for calls in loops. Both normal and exceptional
 returns restore the caller before dispatching the completion. A suspended
 activation must release its native scope before yielding. Its async
@@ -126,6 +126,10 @@ The PC carries construction and async flags separately from the function
 name. The formatter uses the same frame text for the default stack and for
 `CallSite.prototype.toString`, with the `    at ` prefix added only in the
 default stack.
+When frame trimming is observable, the scope also carries the active
+function's JS identity. Capture can skip through the nearest matching
+activation, even if different closures share its compiled entry. An absent
+match produces an empty trace.
 
 ## 4. Residual dispatcher and OS adapters
 

@@ -63,13 +63,18 @@ struct StackEnterLowering : RtPattern<dyn::StackEnterOp> {
     {
       OpBuilder::InsertionGuard guard(rw);
       rw.setInsertionPointToStart(&parent.getFunctionBody().front());
-      // A site can execute repeatedly in a loop. Reserve the two pointer
-      // fields of tsstack_frame once per native activation.
-      auto size = rt.constI64(rw, loc, 2);
-      frame = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.ptr(), size, 0);
+      // A site can execute repeatedly in a loop. Reserve tsstack_frame
+      // once per native activation, with its native pointer alignment.
+      auto frameType = LLVM::LLVMStructType::getLiteral(
+          rw.getContext(), {rt.ptr(), rt.ptr(), rt.i64()});
+      auto size = rt.constI64(rw, loc, 1);
+      frame = LLVM::AllocaOp::create(rw, loc, rt.ptr(), frameType, size, 0);
     }
+    Value identity = adaptor.getIdentity();
+    if (!identity)
+      identity = rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED));
     rt.call(rw, loc, "tsllvm_rt_stack_enter", rt.voidTy(),
-            {frame, adaptor.getSite()});
+            {frame, adaptor.getSite(), identity});
     rw.replaceOp(op, frame);
     return success();
   }
@@ -92,8 +97,12 @@ struct StackCaptureLowering : RtPattern<dyn::StackCaptureOp> {
 
   LogicalResult matchAndRewrite(dyn::StackCaptureOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_stack_capture",
-                             rt.i64(), {adaptor.getTarget()}));
+    auto loc = op.getLoc();
+    Value skip = adaptor.getSkip();
+    if (!skip)
+      skip = rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED));
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_stack_capture", rt.i64(),
+                             {adaptor.getTarget(), skip}));
     return success();
   }
 };

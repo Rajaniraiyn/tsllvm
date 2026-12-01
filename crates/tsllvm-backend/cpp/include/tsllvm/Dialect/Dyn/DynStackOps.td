@@ -17,9 +17,9 @@ def Dyn_StackFormatFrameOp : Dyn_Op<"stack.format_frame"> {
 
 def Dyn_StackEnterOp : Dyn_Op<"stack.enter"> {
   let summary = "Publish a source site until the call returns";
-  let arguments = (ins Dyn_StackPCType:$site);
+  let arguments = (ins Dyn_StackPCType:$site, Optional<Dyn_ValueType>:$identity);
   let results = (outs Dyn_StackFrameType:$frame);
-  let assemblyFormat = "$site attr-dict";
+  let assemblyFormat = "$site (`as` $identity^)? attr-dict";
 }
 
 def Dyn_StackLeaveOp : Dyn_Op<"stack.leave"> {
@@ -30,7 +30,7 @@ def Dyn_StackLeaveOp : Dyn_Op<"stack.leave"> {
 
 def Dyn_StackCaptureOp : Dyn_Op<"stack.capture"> {
   let summary = "Snapshot active logical PCs into a lazy stack property";
-  let arguments = (ins Dyn_ValueType:$target);
+  let arguments = (ins Dyn_ValueType:$target, Optional<Dyn_ValueType>:$skip);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$target attr-dict";
+  let assemblyFormat = "$target (`through` $skip^)? attr-dict";
 }

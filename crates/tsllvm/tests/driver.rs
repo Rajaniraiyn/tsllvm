@@ -513,6 +513,52 @@ fn constructor_and_async_frames_match_node() {
     assert_eq!(run_stack_program(&test, &source), test.oracle());
 }
 
+#[test]
+fn stack_trimming_compares_closure_instances() {
+    let mut test = Test::new();
+    test.input = test.input.with_file_name("_stack").join("skip.mjs");
+    let path = test.input.canonicalize().unwrap();
+    let url = url::Url::from_file_path(path).unwrap();
+    let source = format!(
+        r#"module {{
+          func.func @entry(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args,
+                           %count: i64, %new_target: !dyn.value) -> !dyn.value {{
+            return %self : !dyn.value
+          }}
+          func.func @capture(%identity: !dyn.value, %skip: !dyn.value) -> !dyn.value {{
+            %wrapper = dyn.stack.site "wrapper", loc("{url}":8:42)
+            %outer = dyn.stack.enter %wrapper as %identity
+            %capture = dyn.stack.site "capture", loc("{url}":4:9)
+            %inner = dyn.stack.enter %capture
+            %target = dyn.object.new
+            %captured = dyn.stack.capture %target through %skip
+            dyn.stack.leave %inner
+            dyn.stack.leave %outer
+            %key = dyn.string "stack"
+            %result = dyn.object.get %target, %key
+            return %result : !dyn.value
+          }}
+          func.func @tsjs_main() {{
+            %error = dyn.realm.get "Error", 0
+            %limit = dyn.string "stackTraceLimit"
+            %one = dyn.number 1.0
+            %configured = dyn.object.set %error, %limit, %one, 1
+            %first = dyn.closure @entry, "wrapper", "function wrapper() {{}}", 1, true () : () -> !dyn.value
+            %second = dyn.closure @entry, "wrapper", "function wrapper() {{}}", 1, true () : () -> !dyn.value
+            %site = dyn.stack.site "", loc("{url}":12:13)
+            %top = dyn.stack.enter %site
+            %found = func.call @capture(%first, %first) : (!dyn.value, !dyn.value) -> !dyn.value
+            %missing = func.call @capture(%first, %second) : (!dyn.value, !dyn.value) -> !dyn.value
+            dyn.stack.leave %top
+            dyn.print(%found)
+            dyn.print(%missing)
+            return
+          }}
+        }}"#
+    );
+    assert_eq!(run_stack_program(&test, &source), test.oracle());
+}
+
 fn run_stack_program(test: &Test, source: &str) -> Vec<u8> {
     use tsllvm_backend::{CompileOptions, Outputs, compile_timed};
 

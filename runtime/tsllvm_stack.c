@@ -1,15 +1,17 @@
 typedef struct tsstack_frame {
   const struct tsstack_frame *caller;
   const uint8_t *site;
+  tsv identity;
 } tsstack_frame;
 
-_Static_assert(sizeof(tsstack_frame) == 2 * sizeof(void *),
-               "logical frame allocation must match StackEnterLowering");
+_Static_assert(offsetof(tsstack_frame, identity) == 2 * sizeof(void *),
+               "logical frame field order must match StackEnterLowering");
 
 static _Thread_local const tsstack_frame *stack_top;
 
-void tsllvm_rt_stack_enter(tsstack_frame *frame, const uint8_t *site) {
-  *frame = (tsstack_frame){stack_top, site};
+void tsllvm_rt_stack_enter(tsstack_frame *frame, const uint8_t *site,
+                           tsv identity) {
+  *frame = (tsstack_frame){stack_top, site, identity};
   stack_top = frame;
 }
 
