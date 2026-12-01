@@ -96,6 +96,8 @@ namespace {
 #include "IntlReachability.inc"
 #include "PrimitiveLocaleReachability.inc"
 
+#include "LinkDemand.inc"
+
 class PhaseTimer {
   using Clock = std::chrono::steady_clock;
   uint64_t *elapsed = nullptr;
@@ -411,38 +413,15 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       !opts.pipeline &&
       !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio));
   bool regexpRequired = true;
-  unsigned linkFeatures = TSLLVM_LINK_ALL;
-  RealmBindings realmBindings = keepAllRealmBindings();
-  if (emitsLLVM && !separateRuntime && closedWorld) {
-    if (opts.optLevel)
-      linkFeatures = programLinkFeatures(*module);
-    realmBindings = programRealmBindings(*module);
-    linkFeatures = (linkFeatures & ~TSLLVM_LINK_REALM_FAMILIES) |
-                   programRealmFamilies(*module, realmBindings);
-    bool createsRealms = module
-                             ->walk([](tsllvm::dyn::Test262InstallOp) {
-                               return mlir::WalkResult::interrupt();
-                             })
-                             .wasInterrupted();
-    if (!createsRealms)
-      linkFeatures &= ~TSLLVM_LINK_REALMS;
-    if (!programNeedsNativeDispatch(*module))
-      linkFeatures &= ~TSLLVM_LINK_NATIVE_DISPATCH;
-  }
-  const bool needsNormalization =
-      opts.pipeline ||
-      (opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio)) ||
-      programMayObserveNormalization(*module);
-  const bool needsDateLocaleMethods =
-      !opts.pipeline && (linkFeatures & TSLLVM_LINK_DATE) &&
-      programMayObserveDateLocaleMethods(*module);
+  const bool pruneRuntime = emitsLLVM && !separateRuntime && closedWorld;
+  const auto initialDemand = collectInitialLinkDemand(
+      *module, pruneRuntime, pruneRuntime && opts.optLevel, closedWorld,
+      emitsLLVM && !opts.pipeline);
+  unsigned linkFeatures = initialDemand.features;
+  const auto &realmBindings = initialDemand.bindings;
   PrimitiveLocaleDemand primitiveLocaleDemand;
   if (requirements)
-    *requirements = needsNormalization ? 1 : 0;
-  if (needsNormalization)
-    linkFeatures |= TSLLVM_LINK_NORMALIZATION;
-  else
-    linkFeatures &= ~TSLLVM_LINK_NORMALIZATION;
+    *requirements = initialDemand.normalization ? 1 : 0;
 
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
   const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();
@@ -518,10 +497,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
       if (emitsLLVM)
-        pm.addPass(std::make_unique<PrimitiveLocaleReachabilityPass>(
-            primitiveLocaleDemand));
-      if (emitsLLVM && closedWorld)
-        pm.addPass(std::make_unique<RegExpReachabilityPass>(regexpRequired));
+        pm.addPass(std::make_unique<LinkProviderDemandPass>(
+            primitiveLocaleDemand, regexpRequired, closedWorld));
       pm.addPass(
           tsllvm::createDynToLLVM(opts.flags & TsllvmJscEncoding,
                                   !(opts.flags & TsllvmDisableStableOwnData)));
@@ -579,7 +556,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       program->getDataLayout() != mod->getDataLayout())
     return fail(error,
                 "lowered program target attributes disagree with the runtime");
-  if (needsDateLocaleMethods && !installDateLocaleProvider(*program))
+  if (initialDemand.dateLocale && !installDateLocaleProvider(*program))
     return fail(error,
                 "missing program entry for the native Date locale provider");
   if (!installPrimitiveLocaleProviders(*program, primitiveLocaleDemand.numbers,

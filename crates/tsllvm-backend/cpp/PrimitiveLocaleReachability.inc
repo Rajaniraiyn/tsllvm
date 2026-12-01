@@ -97,52 +97,33 @@ static bool primitiveLocalePrototypeEscapes(mlir::Value value) {
   return false;
 }
 
-class PrimitiveLocaleReachabilityPass
-    : public mlir::PassWrapper<PrimitiveLocaleReachabilityPass,
-                               mlir::OperationPass<mlir::ModuleOp>> {
-public:
-  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(PrimitiveLocaleReachabilityPass)
-  explicit PrimitiveLocaleReachabilityPass(PrimitiveLocaleDemand &demand)
-      : demand(&demand) {}
-
-  void runOnOperation() override {
-    using namespace mlir;
-    using namespace tsllvm::dyn;
-    unsigned needed = 0;
-    getOperation().walk([&](Operation *op) {
-      if (auto get = dyn_cast<ObjectGetOp>(op)) {
-        unsigned exposed = primitiveLocalePrototype(get.getResult());
-        if (exposed && primitiveLocalePrototypeEscapes(get.getResult()))
-          needed |= exposed;
-        unsigned receiver = primitiveLocalePrototype(get.getLeft());
-        if (receiver) {
-          Value key = unwrapLookupKey(get.getRight());
-          if (auto text = key.getDefiningOp<StringOp>())
-            needed |= receiver & primitiveLocaleMethod(text.getValue());
-          else if (!key.getDefiningOp<NumberOp>())
-            needed |= receiver;
-        }
-      } else if (auto text = dyn_cast<StringOp>(op)) {
-        // Retain the conservative literal rule for other lookup paths.
-        // Names on a local printed record never become lookup keys.
-        unsigned method = primitiveLocaleMethod(text.getValue());
-        if (method &&
-            llvm::any_of(text.getResult().getUses(), [](OpOperand &use) {
-              return !isLocalPrintedPropertyName(use);
-            }))
-          needed |= method;
-      }
-      return needed == AllPrimitiveLocaleProviders ? WalkResult::interrupt()
-                                                   : WalkResult::advance();
-    });
-    *demand = {bool(needed & LocaleNumbers), bool(needed & LocaleCollator),
-               bool(needed & LocaleUppercase)};
-    markAllAnalysesPreserved();
+static unsigned observePrimitiveLocaleMethods(mlir::Operation *op) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  unsigned needed = 0;
+  if (auto get = dyn_cast<ObjectGetOp>(op)) {
+    unsigned exposed = primitiveLocalePrototype(get.getResult());
+    if (exposed && primitiveLocalePrototypeEscapes(get.getResult()))
+      needed |= exposed;
+    unsigned receiver = primitiveLocalePrototype(get.getLeft());
+    if (receiver) {
+      Value key = unwrapLookupKey(get.getRight());
+      if (auto text = key.getDefiningOp<StringOp>())
+        needed |= receiver & primitiveLocaleMethod(text.getValue());
+      else if (!key.getDefiningOp<NumberOp>())
+        needed |= receiver;
+    }
+  } else if (auto text = dyn_cast<StringOp>(op)) {
+    // Retain the conservative literal rule for other lookup paths.
+    // Names on a local printed record never become lookup keys.
+    unsigned method = primitiveLocaleMethod(text.getValue());
+    if (method && llvm::any_of(text.getResult().getUses(), [](OpOperand &use) {
+          return !isLocalPrintedPropertyName(use);
+        }))
+      needed |= method;
   }
-
-private:
-  PrimitiveLocaleDemand *demand;
-};
+  return needed;
+}
 
 static bool installPrimitiveLocaleProviders(llvm::Module &program, bool numbers,
                                             bool strings, bool caseMapping) {
