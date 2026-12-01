@@ -118,6 +118,10 @@ activation, including for calls in loops. Both normal and exceptional
 returns restore the caller before dispatching the completion. A suspended
 activation must release its native scope before yielding. Its async
 ancestry follows the Promise reaction records described in the async design.
+Capture copies the bounded sequence of read-only PCs into managed storage
+owned by a private object slot. An ordinary, configurable `stack` accessor
+formats the captured sites at first access, after the native activations may
+have returned. Assignment replaces the stored value without formatting.
 
 ## 4. Residual dispatcher and OS adapters
 

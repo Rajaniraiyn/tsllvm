@@ -402,8 +402,6 @@ fn debug_levels_emit_dwarf_for_original_source_files() {
 
 #[test]
 fn nested_logical_stack_frames_match_node() {
-    use tsllvm_backend::{CompileOptions, Outputs, compile_timed};
-
     let mut test = Test::new();
     test.input = test.input.with_file_name("_stack").join("frames.mjs");
     let path = test.input.canonicalize().unwrap();
@@ -438,9 +436,65 @@ fn nested_logical_stack_frames_match_node() {
           }}
         }}"#
     );
+    assert_eq!(run_stack_program(&test, &source), test.oracle());
+}
+
+#[test]
+fn captured_stack_is_formatted_at_first_read() {
+    let mut test = Test::new();
+    test.input = test.input.with_file_name("_stack").join("snapshot.mjs");
+    let path = test.input.canonicalize().unwrap();
+    let url = url::Url::from_file_path(path).unwrap();
+    let source = format!(
+        r#"module {{
+          func.func @capture(%target: !dyn.value) -> !dyn.value {{
+            %site = dyn.stack.site "capture", loc("{url}":2:9)
+            %frame = dyn.stack.enter %site
+            %result = dyn.stack.capture %target
+            dyn.stack.leave %frame
+            return %result : !dyn.value
+          }}
+          func.func @tsjs_main() {{
+            %error = dyn.realm.get "Error", 0
+            %limit = dyn.string "stackTraceLimit"
+            %two = dyn.number 2.0
+            %initial = dyn.object.set %error, %limit, %two, 1
+            %target = dyn.object.new
+            %message = dyn.string "message"
+            %before = dyn.string "before"
+            %object = dyn.object.define %target, %message, %before, 0
+            %site = dyn.stack.site "", loc("{url}":6:1)
+            %frame = dyn.stack.enter %site
+            %captured = func.call @capture(%target) : (!dyn.value) -> !dyn.value
+            dyn.stack.leave %frame
+            %zero = dyn.number 0.0
+            %cutoff = dyn.object.set %error, %limit, %zero, 1
+            %after = dyn.string "after"
+            %changed = dyn.object.set %target, %message, %after, 1
+            %stack = dyn.string "stack"
+            %first = dyn.object.get %target, %stack
+            dyn.print(%first)
+            %ignored = dyn.string "ignored"
+            %later = dyn.object.set %target, %message, %ignored, 1
+            %second = dyn.object.get %target, %stack
+            dyn.print(%second)
+            %override = dyn.string "override"
+            %updated = dyn.object.set %target, %stack, %override, 1
+            %third = dyn.object.get %target, %stack
+            dyn.print(%third)
+            return
+          }}
+        }}"#
+    );
+    assert_eq!(run_stack_program(&test, &source), test.oracle());
+}
+
+fn run_stack_program(test: &Test, source: &str) -> Vec<u8> {
+    use tsllvm_backend::{CompileOptions, Outputs, compile_timed};
+
     let options = CompileOptions::default();
     let requirements = compile_timed(
-        &source,
+        source,
         options.value_encoding.runtime(),
         &options,
         Outputs {
@@ -450,8 +504,8 @@ fn nested_logical_stack_frames_match_node() {
         None,
     )
     .unwrap();
-    link_stack_program(&test, requirements.regexp_compiler);
-    assert_eq!(test.run("frames"), test.oracle());
+    link_stack_program(test, requirements.regexp_compiler);
+    test.run("frames")
 }
 
 fn link_stack_program(test: &Test, needs_regexp: bool) {

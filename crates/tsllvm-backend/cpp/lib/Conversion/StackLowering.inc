@@ -79,3 +79,14 @@ struct StackLeaveLowering : RtPattern<dyn::StackLeaveOp> {
     return success();
   }
 };
+
+struct StackCaptureLowering : RtPattern<dyn::StackCaptureOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::StackCaptureOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_stack_capture",
+                             rt.i64(), {adaptor.getTarget()}));
+    return success();
+  }
+};

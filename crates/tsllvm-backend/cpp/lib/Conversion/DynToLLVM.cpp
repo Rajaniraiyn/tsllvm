@@ -695,7 +695,8 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
                  IntlDateMethodOptionsLowering, IntlDateRangeLowering,
                  IntlDateValueLowering>(converter, ctx, rt);
     patterns.add<StackSiteLowering, StackFormatFrameLowering,
-                 StackEnterLowering, StackLeaveLowering>(converter, ctx, rt);
+                 StackEnterLowering, StackLeaveLowering, StackCaptureLowering>(
+        converter, ctx, rt);
 
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();

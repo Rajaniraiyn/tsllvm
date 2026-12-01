@@ -26,3 +26,10 @@ def Dyn_StackLeaveOp : Dyn_Op<"stack.leave"> {
   let arguments = (ins Dyn_StackFrameType:$frame);
   let assemblyFormat = "$frame attr-dict";
 }
+
+def Dyn_StackCaptureOp : Dyn_Op<"stack.capture"> {
+  let summary = "Snapshot active logical PCs into a lazy stack property";
+  let arguments = (ins Dyn_ValueType:$target);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$target attr-dict";
+}

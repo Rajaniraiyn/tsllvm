@@ -1303,6 +1303,9 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 #endif
 #include "tsllvm_core_builtins.inc"
 #include "tsllvm_error_stack.c"
+#ifndef TSLLVM_CONSOLE_COMPILER
+#include "tsllvm_stack_snapshot.c"
+#endif
 #include "tsllvm_math.c"
 
 #include "tsllvm_console.inc"
