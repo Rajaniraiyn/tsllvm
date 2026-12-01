@@ -53,6 +53,15 @@ export function describeOutputDifference(stream: "stdout" | "stderr", difference
     `  - node   ${show(expected)}\n  + tsllvm ${show(actual)}`;
 }
 
+export function describeStreamDifferences(want: Outcome, got: Outcome): string[] {
+  const details: string[] = [];
+  for (const stream of ["stdout", "stderr"] as const) {
+    const difference = firstDifferingRecord(want[stream], got[stream]);
+    if (difference) details.push(describeOutputDifference(stream, difference));
+  }
+  return details;
+}
+
 export function compare(want: Outcome, got: Outcome) {
   const node = termination(want, "node");
   const native = termination(got, "native");

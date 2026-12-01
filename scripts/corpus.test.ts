@@ -25,8 +25,10 @@ test("compares streams byte for byte and checks process exit", () => {
   const stdout = Buffer.from([0xff]);
   const want = outcome({ stdout });
   assert.equal(compare(want, outcome({ stdout })).category, "pass");
-  assert.equal(compare(want, outcome({ stdout: Buffer.from([0xfe]) })).detail, "stdout differs");
-  assert.equal(compare(want, outcome({ stdout, stderr: Buffer.from("warning") })).detail, "stderr differs");
+  assert.equal(compare(want, outcome({ stdout: Buffer.from([0xfe]) })).detail,
+    "stdout differs at line 1, byte offset 0 (zero-based):\n  - node   hex ff\n  + tsllvm hex fe");
+  assert.equal(compare(want, outcome({ stdout, stderr: Buffer.from("warning") })).detail,
+    'stderr differs at line 1, byte offset 0 (zero-based):\n  - node   <EOF>\n  + tsllvm "warning"');
   assert.equal(compare(want, outcome({ stdout, code: 1 })).detail, "exit status: Node 0, native 1");
 });
 
