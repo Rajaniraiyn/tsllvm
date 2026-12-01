@@ -44,7 +44,8 @@ static bool programMayCompileRegExp(mlir::ModuleOp module) {
             RealmGetOp,
             IntrinsicPristineOp, ClosureOp, ArgOp, InvokeOp, BoxScalarOp,
             UnboxScalarOp, StringRefLiteralOp, StringRefTruthyOp,
-            StringRefEqualOp, RegExpNewOp, RegExpStepOp, RegExpCharacterOp>(op))
+            StringRefEqualOp, StackSiteOp, StackFormatFrameOp, RegExpNewOp,
+            RegExpStepOp, RegExpCharacterOp>(op))
       return WalkResult::advance();
     return WalkResult::interrupt();
   });

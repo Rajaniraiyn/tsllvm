@@ -402,7 +402,7 @@ fn debug_levels_emit_dwarf_for_original_source_files() {
 
 #[test]
 fn ordinary_stack_frames_match_node() {
-    use tsllvm_backend::{CompileOptions, Outputs, compile};
+    use tsllvm_backend::{CompileOptions, Outputs, compile_timed};
 
     let mut test = Test::new();
     test.input = test.input.with_file_name("_stack").join("frames.mjs");
@@ -422,7 +422,7 @@ fn ordinary_stack_frames_match_node() {
         }}"#
     );
     let options = CompileOptions::default();
-    compile(
+    let requirements = compile_timed(
         &source,
         options.value_encoding.runtime(),
         &options,
@@ -430,8 +430,10 @@ fn ordinary_stack_frames_match_node() {
             object: Some(&test.path("frames.o")),
             ..Default::default()
         },
+        None,
     )
     .unwrap();
+    assert!(!requirements.regexp_compiler);
     test.tool("cc", &["frames.o", "-lm", "-o", "frames"]);
     assert_eq!(test.run("frames"), test.oracle());
 }
