@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::{GetSpan, Span};
+use oxc_syntax::identifier::is_identifier_start;
 use oxc_syntax::operator::{AssignmentOperator, BinaryOperator};
 
 #[derive(Default)]
@@ -184,7 +185,17 @@ impl Scan<'_> {
                 ObjectPropertyKind::ObjectProperty(prop) => prop,
             };
             let key = match &prop.key {
-                PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
+                PropertyKey::StaticIdentifier(id) => {
+                    let raw = id.span.source_text(self.text);
+                    if let Some((prefix, _)) = raw.split_once('\\') {
+                        // The lexer discovers the literal prefix before the escape.
+                        if !prefix.is_empty() {
+                            self.named(prefix);
+                        }
+                        break;
+                    }
+                    Some(id.name.as_str())
+                }
                 PropertyKey::StringLiteral(literal) if !prop.method => literal.value.as_str(),
                 _ => None,
             };
@@ -217,15 +228,12 @@ impl Scan<'_> {
                     | Expression::NullLiteral(_)
                     | Expression::ThisExpression(_)
             );
-            if !prop.shorthand
-                && !prop.method
-                && !self.text[prop.value.span().start as usize..]
-                    .starts_with(|ch: char| ch.is_alphabetic() || matches!(ch, '_' | '$' | '\\'))
-            {
+            let value_text = prop.value.span().source_text(self.text);
+            if !prop.shorthand && !prop.method && !value_text.starts_with(is_identifier_start) {
                 break;
             }
             self.named(key);
-            if !prop.shorthand && !simple {
+            if !prop.shorthand && (!simple || value_text.contains('\\')) {
                 break;
             }
         }
