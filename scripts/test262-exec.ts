@@ -7,7 +7,7 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, parseShard, pool, ROOT, run, testRuntimeLink } from "./lib.ts";
-import { compileResult, programFor, runtimeResult, takeCompileTimings } from "./test262-exec-case.ts";
+import { compileResult, programFor, runtimeResult, stageFixtures, takeCompileTimings } from "./test262-exec-case.ts";
 import { type CaseResult, markdown, summarize } from "./test262-exec-report.ts";
 import { type Meta, parseMeta } from "./test262-meta.ts";
 import { fetchTest262, inShard, variants } from "./test262-suite.ts";
@@ -44,7 +44,7 @@ const revision = readFileSync(join(test262, ".revision"), "utf8").trim();
 const testDir = join(test262, "test");
 const allFiles = globSync("**/*", { cwd: testDir, withFileTypes: true }).filter((entry) => entry.isFile());
 const anchor = createHash("sha256").update(JSON.stringify([
-  "test262-exec-v2", revision, compiler, process.platform, process.arch, runtimeLink,
+  "test262-exec-v3", revision, compiler, process.platform, process.arch, runtimeLink,
   process.env.TSLLVM_CC, process.env.PATH, process.env.LD_LIBRARY_PATH,
 ]));
 for await (const chunk of createReadStream(compiler)) anchor.update(chunk);
@@ -97,16 +97,7 @@ const elapsedNs = (start: bigint) => Number(process.hrtime.bigint() - start);
 let cacheHits = 0;
 let results: CaseResult[];
 try {
-  // Preserve relative module fixture paths, including JSON and binary assets.
-  for (const fixture of files.filter((file) => basename(file).includes("_FIXTURE"))) {
-    const path = join(testDir, fixture);
-    anchor.update(fixture).update("\0").update(readFileSync(path)).update("\0");
-    for (const mode of ["sloppy", "strict", "module"]) {
-      const staged = join(work, mode, fixture);
-      mkdirSync(dirname(staged), { recursive: true });
-      symlinkSync(path, staged);
-    }
-  }
+  stageFixtures(testDir, work, files.filter((file) => basename(file).includes("_FIXTURE")), anchor);
   const context = anchor.digest("hex");
   for (const c of cases) mkdirSync(dirname(join(work, c.input)), { recursive: true });
   results = await pool(cases, CPUS, execute);

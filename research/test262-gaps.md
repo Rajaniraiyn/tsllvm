@@ -1,33 +1,32 @@
 # Test262 execution gaps
 
-The [latest full report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46609559843)
-tested compiler `4b1c09acaba9` at `-O2` against Test262 `4e4505c343d6`.
-All 32 JSON partitions together cover the same 94,703 variant IDs as the
-[preceding report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46593476868).
-Since that run, 364 variants gained pass status and one lost it. The net
-gain from the [original run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458)
-is 6,809 passes.
+The [latest full report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46612408955)
+tested compiler `1f7543bc3fa2` at `-O2` against Test262 `4e4505c343d6`.
+All 32 JSON partitions cover the same 94,703 variant IDs as the
+[preceding report](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46609559843).
+Eight variants gained pass status and zero lost it. The gains cover Symbol
+and BigInt constructability and Symbol class heritage. The net gain from
+the [original run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46450690458)
+is 6,817 passes. [Constructability fix](https://github.com/Rajaniraiyn/tsllvm/pull/498).
 
 | Outcome | Original | Preceding | Latest |
 | --- | ---: | ---: | ---: |
-| Pass | 67,053 | 73,499 | 73,862 |
-| Compile unsupported | 21,656 | 18,395 | 18,153 |
-| Other failure | 5,982 | 2,804 | 2,670 |
+| Pass | 67,053 | 73,862 | 73,870 |
+| Compile unsupported | 21,656 | 18,153 | 18,153 |
+| Other failure | 5,982 | 2,670 | 2,662 |
 | Crash | 1 | 1 | 1 |
-| Timeout | 11 | 4 | 17 |
+| Timeout | 11 | 17 | 17 |
 | **Total** | **94,703** | **94,703** | **94,703** |
 
-The regression is `language/identifier-resolution/assign-to-global-undefined.js:strict`.
-Its assignment finishes after the right-hand side creates the missing global.
-ECMAScript evaluates the left-hand side first and PutValue throws for that
-unresolvable strict reference after the right-hand side finishes. Node
-v26.13.1 also completes the assignment when evaluated as a Script with
-`vm.runInThisContext`. The two previous
-`String.prototype.localeCompare` regressions passed. Thirteen dynamically
-importing module variants exited without publishing async completion, which
-the runner records as timeouts. [Strict assignment probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/identifier-resolution/assign-to-global-undefined.js),
+The full run still fails the baseline variant
+`language/identifier-resolution/assign-to-global-undefined.js:strict`.
+ECMAScript evaluates the left-hand reference first and PutValue throws for
+that unresolvable strict reference after the right-hand side creates the
+global. Node v26.13.1 completes the assignment when evaluated as a Script
+with `vm.runInThisContext`. The full snapshot predates the shared sort
+comparator and subsequent checkpoint merges. [Strict assignment probe](https://raw.githubusercontent.com/tc39/test262/4e4505c343d64b3c25da2338f2594504b0728594/test/language/identifier-resolution/assign-to-global-undefined.js),
 [ECMAScript PutValue](https://tc39.es/ecma262/2026/multipage/ecmascript-data-types-and-values.html#sec-putvalue),
-[localeCompare fix](https://github.com/Rajaniraiyn/tsllvm/pull/518).
+[shared sort comparator](https://github.com/Rajaniraiyn/tsllvm/pull/540).
 
 Each failed variant contributes once at its first reported blocker.
 Compile rows use diagnostic messages. Shared harness code can produce those
@@ -166,10 +165,9 @@ where it identifies the operation. The runner truncates runtime details to
 
 | First reported blocker | Variants |
 | --- | ---: |
-| Other assertion or thrown Test262Error | 165 |
+| Other assertion or thrown Test262Error | 161 |
 | Assertion observed no exception | 84 |
-| Other uncaught value or runtime mismatch | 22 |
-| Runtime call or construction reached a non-callable value | 20 |
+| Other uncaught value, non-callable or non-constructible target, or runtime mismatch | 38 |
 | Property access or conversion used a nullish value | 17 |
 | Assertion observed a different exception type | 7 |
 | Runtime reference reached an unbound identifier | 5 |
@@ -210,5 +208,5 @@ The fixtures count toward Test262 totals.
 | RegExp runtime recompilation | 62 |
 | CommonJS | 5 |
 
-The tables account for 15,905 in-scope or unassigned failures, 803 variants
+The tables account for 15,897 in-scope or unassigned failures, 803 variants
 covering features absent in the oracle, and 4,133 ownership exclusions.
