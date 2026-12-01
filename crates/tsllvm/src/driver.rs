@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub use tsllvm_backend::ValueEncoding;
-use tsllvm_backend::{CompileOptions, NativeRequirements, Outputs, RUNTIME_TARGET};
+use tsllvm_backend::{CompileOptions, DebugInfo, NativeRequirements, Outputs, RUNTIME_TARGET};
 
 /// A private directory removed when the build or run finishes.
 pub struct Scratch {
@@ -657,6 +657,8 @@ fn link(
     }
     if link.strip {
         cmd.arg(if macho { "-Wl,-S,-x" } else { "-s" });
+    } else if matches!(opts.codegen.debug_info, DebugInfo::None) {
+        cmd.arg(if macho { "-Wl,-S" } else { "-Wl,--strip-debug" });
     }
     cmd.arg(obj)
         .args(runtime_objects.into_iter().flatten())

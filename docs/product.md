@@ -94,7 +94,7 @@ or `-Xllvm -tsllvm-loop-interleave=false`.
 | `--runtime-link=auto\|bitcode\|precompiled` | **(now)** choose the runtime link mode. Precompiled mode applies to ordinary Linux host executables at `-O0` or `-O2`. |
 | `--gc-sections`, `--strip` | **(now)** split functions/data into sections, prune unused sections at link time, or strip symbols from the executable |
 | `--lto=off\|thin\|full` | whole-program optimization across JS modules, the runtime and native bitcode inputs |
-| `--icf`, `--strip=debuginfo\|symbols` | further linker folding and configurable stripping |
+| `--icf`, `--strip=debuginfo\|symbols` | further linker folding and configurable stripping. Default executable and shared library links omit DWARF unless debug information is requested. |
 | `--runtime=…` | link profile for the runtime (e.g. without console formatting, or without the cycle collector) |
 
 Optimized native builds default to embedded runtime bitcode. Ordinary host
