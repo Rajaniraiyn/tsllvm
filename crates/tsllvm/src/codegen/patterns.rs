@@ -281,7 +281,7 @@ impl FnGen<'_, '_, '_> {
         }
     }
 
-    // Member assignment evaluates the reference before getting the source
+    // Assignment evaluates the reference before getting the source
     // value, running a default, or collecting rest.
     fn write_pattern_target(
         &mut self,
@@ -294,9 +294,11 @@ impl FnGen<'_, '_, '_> {
                 return self.bind_pattern(pattern, &value, PatternOrigin::Nested);
             }
             PatternTarget::Identifier(id, init) => {
-                let value = get(self);
-                let value = self.default_value(&value, init, id.name.as_str())?;
-                return self.write_ident(id, &value);
+                self.write_ident_with(id, |g| {
+                    let value = get(g);
+                    g.default_value(&value, init, id.name.as_str())
+                })?;
+                return Ok(());
             }
             PatternTarget::Assignment(target, init) => (target, init),
         };

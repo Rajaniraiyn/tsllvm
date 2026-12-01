@@ -71,10 +71,22 @@ static tsv lexical_value(tsrealm_lexical *binding) {
   return throw_boxed_error(REFERENCE_ERROR, from_str(message));
 }
 
-static tsv eval_assign_global(const tsv *args, uint64_t count) {
+// The result encodes a lexical binding, an object binding, or no binding.
+static tsv eval_resolve_global(const tsv *args, uint64_t count) {
   (void)count;
   tsstr *key = as_str(args[0]);
-  tsrealm_lexical *lexical = find_realm_lexical(key);
+  if (find_realm_lexical(key))
+    return TSV_TRUE;
+  return may_have_property(tsllvm_rt_realm_global(), key) ? TSV_FALSE
+                                                          : TSV_UNDEFINED;
+}
+
+static tsv eval_assign_global(const tsv *args, uint64_t count) {
+  tsstr *key = as_str(args[0]);
+  tsv reference = count == 4 ? args[3] : TSV_HOLE;
+  tsrealm_lexical *lexical = reference == TSV_HOLE || reference == TSV_TRUE
+                                 ? find_realm_lexical(key)
+                                 : NULL;
   if (lexical) {
     if (lexical_value(lexical) == TSV_EXCEPTION)
       return TSV_EXCEPTION;
@@ -87,7 +99,8 @@ static tsv eval_assign_global(const tsv *args, uint64_t count) {
   }
   tsv global = tsllvm_rt_realm_global();
   bool strict = args[2] == TSV_TRUE;
-  if (strict && !may_have_property(global, key)) {
+  if (strict &&
+      (reference == TSV_UNDEFINED || !may_have_property(global, key))) {
     tsstr *message = str_concat(key, ascii(" is not defined"));
     return throw_boxed_error(REFERENCE_ERROR, from_str(message));
   }
