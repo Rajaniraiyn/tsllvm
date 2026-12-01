@@ -336,12 +336,8 @@ static tsv apply_iterator_method(tsv receiver, const tsv *args, uint64_t n,
     }
     index = 1;
   }
-  for (;;) {
-    tsv value = iterator_step(&source, true);
-    if (value == TSV_EXCEPTION)
-      return value;
-    if (source.done)
-      break;
+  tsv value;
+  while (iterator_next_value(&source, &value)) {
     tsv arguments[] = {accumulator, value, from_d(index++)};
     bool reduce = mode == ITER_HELP_REDUCE;
     tsv output =
@@ -358,6 +354,8 @@ static tsv apply_iterator_method(tsv receiver, const tsv *args, uint64_t n,
       return mode == ITER_HELP_FIND ? value : from_bool(hit);
     }
   }
+  if (value == TSV_EXCEPTION)
+    return value;
   if (mode == ITER_HELP_REDUCE)
     return accumulator;
   if (mode == ITER_HELP_SOME || mode == ITER_HELP_EVERY)

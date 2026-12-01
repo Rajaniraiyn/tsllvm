@@ -37,7 +37,7 @@ try {
 }
 function rest(input) { const [...values] = input; return values; }
 function aggregate(input) { return new AggregateError(input).errors; }
-for (const collect of [rest, input => [...input], input => Uint8Array.from(input), aggregate]) {
+for (const collect of [rest, input => [...input], input => Uint8Array.from(input), aggregate, input => new Set(input)]) {
   try { collect(badValue); }
   catch (error) { console.log("collection value getter threw", error === 8); }
 }
@@ -51,6 +51,11 @@ const finite = source(() => {
 }, badClose);
 const errors = aggregate(finite);
 console.log("aggregate exhaustion", steps, errors.length, Object.hasOwn(errors, 0));
+steps = 0;
+console.log("set value", new Set().union(new Set(finite)).has(undefined));
+steps = 0;
+Promise.all(finite).then(values => console.log("promise value", values.length, values[0] === undefined));
+Promise.all(badValue).catch(error => console.log("promise step threw", error === 8));
 function early() {
   for (const item of source(next, () => { console.log("close on return"); return {}; })) {
     try {

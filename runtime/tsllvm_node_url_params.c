@@ -168,12 +168,8 @@ static bool query_pair_from_value(tsv input, tsquery_pair *pair) {
   if (!iterator_open(&iterator, input, "pair is not iterable", 20))
     return false;
   size_t length = 0;
-  for (;;) {
-    tsv item = iterator_step(&iterator, true);
-    if (item == TSV_EXCEPTION)
-      return false;
-    if (iterator.done)
-      break;
+  tsv item;
+  while (iterator_next_value(&iterator, &item)) {
     tsstr *converted = query_usv(item);
     if (!converted) {
       iterator_close_throw(&iterator);
@@ -185,6 +181,8 @@ static bool query_pair_from_value(tsv input, tsquery_pair *pair) {
       pair->value = converted;
     ++length;
   }
+  if (item == TSV_EXCEPTION)
+    return false;
   if (length == 2)
     return true;
   query_bad_tuple();
@@ -195,12 +193,8 @@ static bool query_from_sequence(tsquery_params *params, tsv source) {
   tsiterator_record iterator;
   if (!iterator_open(&iterator, source, "init is not iterable", 20))
     return false;
-  for (;;) {
-    tsv input = iterator_step(&iterator, true);
-    if (input == TSV_EXCEPTION)
-      return false;
-    if (iterator.done)
-      return true;
+  tsv input;
+  while (iterator_next_value(&iterator, &input)) {
     tsquery_pair pair;
     if (!query_pair_from_value(input, &pair)) {
       iterator_close_throw(&iterator);
@@ -208,6 +202,7 @@ static bool query_from_sequence(tsquery_params *params, tsv source) {
     }
     query_push(params, pair);
   }
+  return input != TSV_EXCEPTION;
 }
 
 static bool query_from_record(tsquery_params *params, tsv source) {
