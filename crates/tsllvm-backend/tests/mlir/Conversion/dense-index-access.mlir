@@ -3,6 +3,8 @@
 // CHECK-LABEL: define internal {{.*}}i64 @tsllvm_rt_object_set_i32_key(
 // CHECK-NOT: fptoui
 // CHECK-NOT: call {{.*}}@element_define(
-// CHECK: call {{.*}}@dense_widen(
+// CHECK-NOT: {{^}}}
+// CHECK: call {{.*}}@dense_resize(
+// CHECK-NOT: fptoui
 // CHECK-NOT: call {{.*}}@element_define(
 // CHECK: ret i64
