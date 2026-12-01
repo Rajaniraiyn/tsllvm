@@ -113,4 +113,7 @@ static tsv install_test262(void) {
   return host;
 }
 
-void tsllvm_rt_test262_install(void) { (void)install_test262(); }
+void tsllvm_rt_test262_install(void) {
+  host_ignore_unhandled_rejections = true;
+  (void)install_test262();
+}

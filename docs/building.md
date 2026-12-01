@@ -343,6 +343,12 @@ JavaScript call still needs active-frame root publication. Separate harness
 evaluation still requires additional host support. Async tests use a JavaScript `print` hook that forwards the
 completion marker to stdout.
 
+The Test262 host leaves unhandled Promise rejections nonfatal, as V8's
+Test262 runner does. Synchronous uncaught exceptions and async completion
+checks still determine the result. The Node differential oracle for
+Test262 host fixtures uses `--unhandled-rejections=none`.
+[V8 Test262 runner](https://chromium.googlesource.com/v8/v8/+/3d107a1d229b6b9513892a13169457e0464f2e5d/test/test262/testcfg.py#223).
+
 Only `main` writes shared CI build and tool caches. Every third-party action
 is pinned to a commit SHA.
 
