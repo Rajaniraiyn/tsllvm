@@ -1,5 +1,5 @@
 static tsv node_tty_isatty(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                          NATIVE_NEW_TARGET) {
+                           NATIVE_NEW_TARGET) {
   (void)self;
   (void)receiver;
   tsv value = array_argument(args, n, 0);
