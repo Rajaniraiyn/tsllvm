@@ -73,7 +73,6 @@ BUILTIN_MODULE(os, load_node_os, Default)
 BUILTIN_MODULE(util, load_node_util, LazyDispatcher)
 BUILTIN_MODULE(url, load_node_url, Default)
 BUILTIN_MODULE(events, load_node_events, LazyDispatcher)
-BUILTIN_MODULE(tty, load_node_tty, Default)
 #ifndef BUILTIN_MODULE_PATH
 #define BUILTIN_MODULE_PATH(name, load, mode, path) BUILTIN_MODULE(name, load, mode)
 #define TSLLVM_UNDEF_BUILTIN_MODULE_PATH
@@ -85,6 +84,7 @@ BUILTIN_MODULE_PATH(path_win32, load_node_path_win32, PropertyAlias, "path/win32
 #undef BUILTIN_MODULE_PATH
 #undef TSLLVM_UNDEF_BUILTIN_MODULE_PATH
 #endif
+BUILTIN_MODULE(tty, load_node_tty, Default)
 #endif
 #ifdef BUILTIN_EXPORTS
 BUILTIN_EXPORTS(console, "log", "info", "debug", "warn", "error", "assert", "count", "countReset", "group", "groupEnd", "groupCollapsed")
