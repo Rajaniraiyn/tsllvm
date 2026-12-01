@@ -1,6 +1,7 @@
 // Realm-local mutable state. Frozen specifications, native bodies and isolate
 // resources live outside this record.
 typedef struct tswatchpoint tswatchpoint;
+typedef struct tsaccessor *tsaccessor_ptr;
 
 struct tswatchlink {
   tswatchlink *next;
