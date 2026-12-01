@@ -100,8 +100,8 @@ impl Graph {
                 Target::File(file) => file.path.to_string_lossy().into_owned(),
             })),
             Ok(RequireResolution::Missing) => Ok(RequireResolution::Missing),
-            Ok(RequireResolution::PathNotExported(message)) => {
-                Ok(RequireResolution::PathNotExported(message))
+            Ok(RequireResolution::PackageError { code, message }) => {
+                Ok(RequireResolution::PackageError { code, message })
             }
             Err(error) => {
                 Err(self.error(id, span, &format!("cannot resolve {specifier:?}: {error}")))

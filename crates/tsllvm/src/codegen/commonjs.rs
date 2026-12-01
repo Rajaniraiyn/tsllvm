@@ -315,9 +315,10 @@ impl Module<'_, '_> {
                 RequireResolution::Missing => {
                     require.op("dyn.cjs.missing %parent, %specifier".into())
                 }
-                RequireResolution::PathNotExported(message) => {
+                RequireResolution::PackageError { code, message } => {
+                    let code = require.string(code.as_bytes());
                     let message = require.string(message.as_bytes());
-                    require.op(format!("dyn.cjs.path_not_exported {message}"))
+                    require.op(format!("dyn.cjs.package_error {code}, {message}"))
                 }
             };
             require.flow.connect(

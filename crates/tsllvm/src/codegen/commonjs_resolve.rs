@@ -103,11 +103,12 @@ fn emit_paths(out: &mut String, graph: &Graph, id: ModuleId) {
                     "    %value{index} = dyn.cjs.missing %module, %specifier"
                 )
             }
-            RequireResolution::PathNotExported(message) => {
+            RequireResolution::PackageError { code, message } => {
+                let code = mlir_str(code.as_bytes());
                 let message = mlir_str(message.as_bytes());
                 writeln!(
                     out,
-                    "    %message{index} = dyn.string {message}\n    %value{index} = dyn.cjs.path_not_exported %message{index}"
+                    "    %code{index} = dyn.string {code}\n    %message{index} = dyn.string {message}\n    %value{index} = dyn.cjs.package_error %code{index}, %message{index}"
                 )
             }
         };

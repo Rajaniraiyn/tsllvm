@@ -21,14 +21,14 @@ pub(super) enum Target {
 pub(crate) enum RequireResolution<T> {
     Found(T),
     Missing,
-    PathNotExported(String),
+    PackageError { code: &'static str, message: String },
 }
 
 impl<T> RequireResolution<T> {
     pub(super) fn target(&self) -> Option<&T> {
         match self {
             Self::Found(target) => Some(target),
-            Self::Missing | Self::PathNotExported(_) => None,
+            Self::Missing | Self::PackageError { .. } => None,
         }
     }
 }
@@ -36,6 +36,7 @@ impl<T> RequireResolution<T> {
 pub(super) enum Failure {
     Diagnostic(String),
     PathNotExported { subpath: String, package: PathBuf },
+    InvalidExports(PathBuf),
 }
 
 impl From<String> for Failure {
@@ -54,6 +55,9 @@ impl std::fmt::Display for Failure {
                     "ERR_PACKAGE_PATH_NOT_EXPORTED: {subpath:?} in {}",
                     package.display()
                 )
+            }
+            Self::InvalidExports(package) => {
+                write!(f, "ERR_INVALID_PACKAGE_CONFIG: {}", package.display())
             }
         }
     }
@@ -105,6 +109,16 @@ impl File {
         }
         Ok(None)
     }
+
+    fn in_package_scope(&self, package: &Path) -> bool {
+        self.path
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.file_name().is_none_or(|name| name != "node_modules"))
+            .map(|dir| dir.join("package.json"))
+            .find(|path| path.is_file())
+            .is_some_and(|scope| scope == package)
+    }
 }
 
 impl Resolution {
@@ -149,14 +163,33 @@ impl Resolution {
                 } else {
                     format!("Package subpath '{subpath}' is not defined by \"exports\" in {path}")
                 };
-                if package
-                    .parent()
-                    .is_some_and(|directory| parent.path.starts_with(directory))
-                {
+                if parent.in_package_scope(&package) {
                     use std::fmt::Write;
                     let _ = write!(message, " imported from {}", parent.path.display());
                 }
-                Ok(RequireResolution::PathNotExported(message))
+                Ok(RequireResolution::PackageError {
+                    code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+                    message,
+                })
+            }
+            Err(Failure::InvalidExports(package)) => {
+                let mut message = format!("Invalid package config {}", package.display());
+                if parent.in_package_scope(&package) {
+                    use std::fmt::Write;
+                    let mut url = parent.url.clone();
+                    url.set_query(None);
+                    url.set_fragment(None);
+                    let _ = write!(message, " while importing {url}");
+                }
+                message.push_str(
+                    ". \"exports\" cannot contain some keys starting with '.' and some not. \
+                     The exports object must either be an object of package subpath keys or an \
+                     object of main entry condition name keys only.",
+                );
+                Ok(RequireResolution::PackageError {
+                    code: "ERR_INVALID_PACKAGE_CONFIG",
+                    message,
+                })
             }
             Err(error) => Err(error),
         }
@@ -249,6 +282,11 @@ impl Resolution {
                 subpath,
                 package: package_json_path,
             }),
+            Err(ResolveError::InvalidPackageConfig(package))
+                if !import && Self::mixed_exports(&package) =>
+            {
+                Err(Failure::InvalidExports(package))
+            }
             Err(error) => {
                 let code = match &error {
                     ResolveError::NotFound(_) if import => "ERR_MODULE_NOT_FOUND",
@@ -266,6 +304,26 @@ impl Resolution {
                 Err(format!("{code}: {error}").into())
             }
         }
+    }
+
+    fn mixed_exports(package: &Path) -> bool {
+        // enhanced-resolve also treats "#" as a subpath prefix. Check the
+        // actual map before emitting Node's diagnostic for "." keys.
+        let Ok(text) = fs::read_to_string(package) else {
+            return false;
+        };
+        let Ok(value) =
+            serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}'))
+        else {
+            return false;
+        };
+        value
+            .get("exports")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|map| {
+                map.keys().any(|key| key.starts_with('.'))
+                    && map.keys().any(|key| !key.starts_with('.'))
+            })
     }
 
     fn require_file(path: &Path, directory_only: bool) -> Option<Target> {
