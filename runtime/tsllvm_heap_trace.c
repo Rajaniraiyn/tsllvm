@@ -419,6 +419,8 @@ static void heap_mark_roots(tsheap_marker *marker) {
   heap_mark_raw(marker, empty_shape.transitions);
   heap_account_collection_table(marker, &weak_kept);
   heap_mark_collection_table(marker, &weak_kept, false);
+  heap_account_collection_table(marker, &known_timer_ids);
+  heap_mark_collection_table(marker, &known_timer_ids, true);
 }
 
 static void heap_mark_closure(tsheap_marker *marker) {

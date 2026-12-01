@@ -63,6 +63,4 @@ static void heap_mark_dispatch_roots(tsheap_marker *marker) {
   heap_mark_raw(marker, immediate_head);
   for (const tstimer_group *group = timer_groups; group; group = group->next)
     heap_mark_raw(marker, group->head);
-  for (const tstimer *timer = known_timers; timer; timer = timer->known_next)
-    heap_mark_raw(marker, timer);
 }

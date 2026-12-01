@@ -31,6 +31,10 @@ handle on the Promise. At the rejection checkpoint the dispatcher switches
 to an empty queue so listeners can cancel new reports without changing the
 batch being delivered. The collector traces both queues through delivery.
 
+The timer adapter indexes a timeout by numeric ID when its handle converts
+to a primitive. The index uses the shared collection storage and tracing
+helpers. Timer admission still follows the deadline heap and its delay groups.
+
 `AsyncIterator.prototype[Symbol.asyncDispose]` looks up and calls `return`
 synchronously. It delivers the outcome through the shared Promise reaction
 dispatcher. Node v26.13.1 supplies a single explicit `undefined` argument.
