@@ -53,6 +53,9 @@ Set algebra and case-equivalence closure run in the compiler. The runtime
 case table supports case-insensitive backreferences and word boundaries.
 Offsets and captures use UTF-16 code units. In Unicode modes input reads
 combine valid surrogate pairs in either direction.
+The shared matcher helper uses a bounded UTF-16 unit load for a single
+interval in forward code-unit mode. Other matcher modes and multi-interval
+sets use the same helper entry and its general range search.
 
 RegExp, its prototype methods and accessors, and the String entry points
 share the intrinsic registry. The constructor snapshots the realm binding
@@ -169,6 +172,8 @@ It memoizes branching states by input offset over the entire search. The first
 visit to a state has the highest priority, and a failed visit rules out that
 state for every later start. This subset supports optional, star and plus
 quantifiers. Other repetitions use the general state registers.
+The memo table is initialized on its first visit. Later visits index the
+existing table directly.
 Unicode properties of strings and `\\q` sets compile to a trie in the matching
 direction. A terminal branch tries longer members first and can backtrack to
 the shorter terminal before trying a single-character or empty member.
