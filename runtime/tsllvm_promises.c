@@ -1,5 +1,6 @@
 // ECMA-262 Promise state, resolving functions, capabilities and reactions.
 typedef struct tspromise tspromise;
+typedef struct tsrejection tsrejection;
 typedef struct tsreaction tsreaction;
 typedef void (*tsdelivery)(void *, bool, tsv);
 
@@ -27,7 +28,10 @@ struct tspromise {
   tsobject object;
   tsjobs reactions;
   tsv value;
-  uint64_t rejection_id;
+  union {
+    tsrejection *pending_rejection;
+    uint64_t rejection_id;
+  } host_rejection;
   unsigned state;
   bool handled, reported;
 };

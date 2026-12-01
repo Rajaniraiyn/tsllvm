@@ -54,13 +54,12 @@ static void heap_mark_dispatch_roots(tsheap_marker *marker) {
   const tsjobs *queues[] = {&next_ticks, &microtasks, &finalization_jobs};
   for (size_t i = 0; i < sizeof queues / sizeof *queues; ++i)
     heap_mark_jobs(marker, queues[i]);
-  const tsrejections *rejections[] = {&unhandled_rejections,
-                                      &handled_rejections};
+  const tsrejections *rejections[] = {
+      &unhandled_queues[0], &unhandled_queues[1], &handled_rejections};
   for (size_t i = 0; i < sizeof rejections / sizeof *rejections; ++i)
     for (const tsrejection *entry = rejections[i]->first; entry;
          entry = entry->next)
-      if (!entry->cancelled)
-        heap_mark_raw(marker, entry->promise);
+      heap_mark_raw(marker, entry->promise);
   heap_mark_raw(marker, immediate_head);
   for (const tstimer_group *group = timer_groups; group; group = group->next)
     heap_mark_raw(marker, group->head);
