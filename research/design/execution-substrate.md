@@ -41,10 +41,16 @@ as heap edges and admits finalization cleanup at foreground boundaries.
 [Native heap](../../docs/gc.md)
 
 Source spans survive through located `dyn` operations to native DWARF when
-requested. DWARF maps machine code to source. Node's JS stack formatting
-requires logical frame metadata at JavaScript call and suspension edges.
+requested. `dyn.stack_site` lowers to a private read-only record for an
+ordinary logical frame, with an optional UTF-16 column. The native
+formatter can turn one record into a frame string. Fatal primitive throw
+excerpts already travel through the synchronous exception ABI. Capturing
+logical call scopes at Error creation, asynchronous ancestry and lazy
+JS stack display still need front-end and runtime integration.
 [#100](https://github.com/Rajaniraiyn/tsllvm/pull/100),
-[#105](https://github.com/Rajaniraiyn/tsllvm/pull/105)
+[#105](https://github.com/Rajaniraiyn/tsllvm/pull/105),
+[#122](https://github.com/Rajaniraiyn/tsllvm/pull/122),
+[#513](https://github.com/Rajaniraiyn/tsllvm/issues/513)
 
 ## 1. What is observable
 
@@ -170,6 +176,14 @@ their fatal location at Node's loader rethrow boundary, including when
 evaluation suspends. Timer and tick callbacks retain the source location
 of the throw. A primitive escaping a queued microtask follows Node's
 anonymous callback location.
+These paths use `dyn.raise_at`, `dyn.exception_site` and
+`dyn.resume_raise`. Reading the pending site before consuming the
+exception lets the scheduler preserve provenance through host dispatch.
+Full fatal object diagnostics are tracked with the JS stack work.
+[#247](https://github.com/Rajaniraiyn/tsllvm/pull/247),
+[#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),
+[#278](https://github.com/Rajaniraiyn/tsllvm/pull/278),
+[#513](https://github.com/Rajaniraiyn/tsllvm/issues/513)
 
 ### Liveness and workers
 

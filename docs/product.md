@@ -343,13 +343,20 @@ format substitutions, and hidden properties on custom prototype chains.
 Native code supports `throw`, `catch`, and `finally` with direct and indirect
 calls. A finalizer that completes normally resumes the saved completion.
 A finalizer can also replace that completion with a throw, return, break,
-or continue. Uncaught exceptions write a diagnostic to stderr and exit with
+or continue. Fatal exceptions write a diagnostic to stderr and exit with
 status 1.
 
 Caught built-in errors are ordinary Error instances with class-specific
 prototypes, `.name` and `.message`. The Error, TypeError, RangeError,
 ReferenceError and SyntaxError constructors are available as values. Catch
-bindings support destructuring. The compiler rejects console arguments
-that can contain built-in errors because Node's Error formatting includes
-stack frames. Uncaught diagnostics include the thrown value or the error
-class and message. Node's source excerpts and stack frames are pending.
+bindings support destructuring. Primitive fatal throws have Node-style
+source excerpts at supported CommonJS and host callback boundaries. ESM
+startup and queued microtasks use the pinned Node loader and anonymous
+callback locations, respectively.
+
+The Error constructor exposes replaceable `stackTraceLimit` and
+`prepareStackTrace` properties. Full stack capture and formatting remain
+pending. The compiler rejects reads it recognizes as `Error.stack`
+and console arguments that can contain built-in errors. Fatal object
+diagnostics use the current uncaught-value display path.
+[Stack and fatal diagnostics coverage](https://github.com/Rajaniraiyn/tsllvm/issues/513)
