@@ -63,34 +63,6 @@ static tsv node_os_text(const char *text) {
   return from_str(decode_utf8((const uint8_t *)text, strlen(text)));
 }
 
-static tsv node_os_system_error(int error_number, const char *operation) {
-  tsnode_errno detail = node_fs_errno(error_number);
-  tsv info = tsllvm_rt_object_new();
-  tsv errno_value = from_d(-error_number);
-  tsv code = from_str(ascii(detail.name));
-  tsv syscall_name = from_str(ascii(operation));
-  define(as_object(info), ascii("errno"), errno_value, DATA_PROPERTY);
-  define(as_object(info), ascii("code"), code, DATA_PROPERTY);
-  define(as_object(info), key_message(), from_str(ascii(detail.description)),
-         DATA_PROPERTY);
-  define(as_object(info), ascii("syscall"), syscall_name, DATA_PROPERTY);
-
-  char message[220];
-  snprintf(message, sizeof message,
-           "A system error occurred: %s returned %s (%s)", operation,
-           detail.name, detail.description);
-  node_error_ascii("Error", "ERR_SYSTEM_ERROR", message);
-  tsv error = tsllvm_rt_take_exception();
-  tsobject *object = as_object(error);
-  define(object, key_name(), from_str(ascii("SystemError")),
-         WRITABLE | CONFIGURABLE);
-  define(object, ascii("info"), info, DATA_PROPERTY);
-  define(object, ascii("errno"), errno_value, DATA_PROPERTY);
-  define(object, ascii("syscall"), syscall_name, DATA_PROPERTY);
-  tsllvm_rt_raise(error);
-  return TSV_EXCEPTION;
-}
-
 NODE_OS_NATIVE(arch) { return from_str(ascii(node_host_arch())); }
 NODE_OS_NATIVE(platform) { return from_str(ascii(node_host_platform())); }
 NODE_OS_NATIVE(endianness) {
@@ -100,7 +72,7 @@ NODE_OS_NATIVE(endianness) {
 #define NODE_OS_UNAME(method, field)                                           \
   NODE_OS_NATIVE(method) {                                                     \
     struct utsname info;                                                       \
-    return uname(&info) < 0 ? node_os_system_error(errno, "uv_os_uname")       \
+    return uname(&info) < 0 ? node_system_error(errno, "uv_os_uname")          \
                             : node_os_text(info.field);                        \
   }
 NODE_OS_UNAME(hostname, nodename)
@@ -144,7 +116,7 @@ NODE_OS_NATIVE(homedir) {
   struct passwd user;
   char *storage = NULL;
   int error = node_os_passwd(&user, &storage);
-  tsv result = error ? node_os_system_error(error, "uv_os_homedir")
+  tsv result = error ? node_system_error(error, "uv_os_homedir")
                      : node_os_text(user.pw_dir);
   free(storage);
   return result;
@@ -174,7 +146,7 @@ NODE_OS_NATIVE(userInfo) {
   int error = node_os_passwd(&info, &storage);
   if (error) {
     free(storage);
-    return node_os_system_error(error, "uv_os_get_passwd");
+    return node_system_error(error, "uv_os_get_passwd");
   }
   tsv result = object_new(TSV_NULL, TSV_HEAP_OBJECT);
   tsobject *object = as_object(result);
@@ -277,7 +249,7 @@ NODE_OS_NATIVE(uptime) {
   clockid_t source = CLOCK_MONOTONIC;
 #endif
   if (clock_gettime(source, &age) < 0)
-    return node_os_system_error(errno, "uv_uptime");
+    return node_system_error(errno, "uv_uptime");
   return from_d(age.tv_sec + age.tv_nsec / 1000000000.0);
 }
 
@@ -313,7 +285,7 @@ NODE_OS_NATIVE(getPriority) {
     return TSV_EXCEPTION;
   errno = 0;
   int priority = getpriority(PRIO_PROCESS, (id_t)pid);
-  return errno ? node_os_system_error(errno, "uv_os_getpriority")
+  return errno ? node_system_error(errno, "uv_os_getpriority")
                : from_d(priority);
 }
 
@@ -329,7 +301,7 @@ NODE_OS_NATIVE(setPriority) {
       !node_os_int(priority_arg, "priority", -20, 19, &priority))
     return TSV_EXCEPTION;
   return setpriority(PRIO_PROCESS, (id_t)pid, priority) < 0
-             ? node_os_system_error(errno, "uv_os_setpriority")
+             ? node_system_error(errno, "uv_os_setpriority")
              : TSV_UNDEFINED;
 }
 

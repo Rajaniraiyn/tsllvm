@@ -278,7 +278,7 @@ NODE_PROCESS_NATIVE(write) {
   }
   free(owned);
   if (error)
-    return node_fs_system_error(error, "write", NULL, NULL);
+    return node_errno_exception(error, "write", NULL, NULL);
   if (is_function(callback)) {
     tsv success = TSV_NULL;
     enqueue_callback(&next_ticks, callback, &success, 1);

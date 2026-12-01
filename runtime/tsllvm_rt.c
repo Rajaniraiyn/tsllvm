@@ -1413,6 +1413,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "tsllvm_ffi_memory.c"
 #include "tsllvm_ffi_calls.c"
 #include "tsllvm_host_workers.c"
+#include "tsllvm_node_system_errors.c"
 #include "tsllvm_node_fs.c"
 #include "tsllvm_node_fs_promises.c"
 #include "tsllvm_node_path.c"

@@ -168,7 +168,7 @@ static tsstr *node_path_workdir(void) {
     int error = errno;
     if (error != ERANGE) {
       free(path);
-      node_fs_system_error(error, "uv_cwd", NULL, NULL);
+      node_errno_exception(error, "uv_cwd", NULL, NULL);
       return NULL;
     }
     size *= 2;

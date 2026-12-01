@@ -44,7 +44,7 @@ static void complete_fs_operation(tsjob *job) {
   tsv result = TSV_UNDEFINED;
   if (request->error) {
     static const char *const call[] = {"access", "unlink", "rename"};
-    node_fs_system_error(request->error, call[request->operation],
+    node_errno_exception(request->error, call[request->operation],
                          request->path, request->dest);
     result = tsllvm_rt_take_exception();
   }
