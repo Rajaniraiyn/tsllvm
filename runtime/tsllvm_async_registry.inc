@@ -22,6 +22,7 @@ void tsllvm_rt_async_install(void) {
   timeout_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   immediate_prototype = object_new(object_prototype, TSV_HEAP_OBJECT);
   host_process = tsllvm_rt_object_new();
+  emitter_initialize(host_process);
   install_async_constructors(global);
 
 #define ASYNC_VALUE(name, value)                                               \

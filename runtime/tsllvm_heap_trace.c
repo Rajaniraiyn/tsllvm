@@ -349,13 +349,6 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     }
     break;
   }
-  case HEAP_LISTENER: {
-    const tslistener *listener = base;
-    heap_mark_raw(marker, listener->next);
-    heap_mark_boxed(marker, listener->event);
-    heap_mark_boxed(marker, listener->callback);
-    break;
-  }
   case HEAP_TIMER: {
     const tstimer *timer = base;
     heap_mark_properties(marker, &timer->object);

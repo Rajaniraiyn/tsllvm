@@ -7,58 +7,6 @@ static bool host_exiting;
 static int host_exit_code;
 static bool host_exit_code_set;
 
-typedef struct tslistener {
-  struct tslistener *next;
-  tsv event, callback;
-  bool once, fired;
-} tslistener;
-
-static tslistener *listeners;
-
-static bool same_event(tsv left, tsv right) {
-  return left == right ||
-         (is_str(left) && is_str(right) && str_eq(as_str(left), as_str(right)));
-}
-
-static void unlink_listener(tslistener *listener) {
-  tslistener **link = &listeners;
-  while (*link && *link != listener)
-    link = &(*link)->next;
-  if (*link)
-    *link = listener->next;
-}
-
-static tsv emit_process(tsv event, const tsv *args, uint64_t count) {
-  size_t size = 0;
-  for (tslistener *item = listeners; item; item = item->next)
-    size += same_event(item->event, event);
-  if (!size)
-    return TSV_FALSE;
-  tslistener **snapshot = xrealloc(NULL, size * sizeof *snapshot);
-  size_t used = 0;
-  for (tslistener *item = listeners; item; item = item->next)
-    if (same_event(item->event, event))
-      snapshot[used++] = item;
-  tsheap_roots roots;
-  tsllvm_rt_heap_push_roots(&roots, snapshot, used, HEAP_ROOT_RAW);
-  tsv result = TSV_TRUE;
-  for (size_t i = 0; i < size; ++i) {
-    tslistener *item = snapshot[i];
-    if (item->fired)
-      continue;
-    if (item->once) {
-      unlink_listener(item);
-      item->fired = true;
-    }
-    result = call_js(item->callback, host_process, args, count);
-    if (result == TSV_EXCEPTION)
-      break;
-  }
-  tsllvm_rt_heap_pop_roots(&roots);
-  free(snapshot);
-  return result == TSV_EXCEPTION ? result : TSV_TRUE;
-}
-
 static tsv invalid_callback(tsv callback, const char *label) {
   tsstr *actual;
   if (callback == TSV_UNDEFINED || callback == TSV_NULL)
@@ -85,75 +33,10 @@ static tsv invalid_callback(tsv callback, const char *label) {
   return TSV_EXCEPTION;
 }
 
-static tsv add_listener(tsv receiver, const tsv *args, uint64_t count,
-                        bool once, bool prepend) {
-  tsv callback = tsllvm_rt_arg(args, count, 1);
-  if (!is_function(callback))
-    return invalid_callback(callback, "listener");
-  tsv event = tsllvm_rt_property_key(tsllvm_rt_arg(args, count, 0));
-  if (event == TSV_EXCEPTION)
-    return event;
-  tslistener **tail = &listeners;
-  if (!prepend)
-    while (*tail)
-      tail = &(*tail)->next;
-  tslistener *item = heap_alloc_layout(sizeof *item, HEAP_LISTENER);
-  *item = (tslistener){
-      .next = *tail, .event = event, .callback = callback, .once = once};
-  *tail = item;
-  return receiver;
-}
-
-PROMISE_NATIVE(process_on) {
-  return add_listener(receiver, args, count, false, false);
-}
-PROMISE_NATIVE(process_once) {
-  return add_listener(receiver, args, count, true, false);
-}
-PROMISE_NATIVE(process_prepend) {
-  return add_listener(receiver, args, count, false, true);
-}
-PROMISE_NATIVE(process_prepend_once) {
-  return add_listener(receiver, args, count, true, true);
-}
-
-PROMISE_NATIVE(process_off) {
-  tsv callback = tsllvm_rt_arg(args, count, 1);
-  if (!is_function(callback))
-    return invalid_callback(callback, "listener");
-  tsv event = tsllvm_rt_property_key(tsllvm_rt_arg(args, count, 0));
-  if (event == TSV_EXCEPTION)
-    return event;
-  tslistener *last = NULL;
-  for (tslistener *item = listeners; item; item = item->next)
-    if (same_event(item->event, event) && item->callback == callback)
-      last = item;
-  if (last)
-    unlink_listener(last);
-  return receiver;
-}
-
-PROMISE_NATIVE(process_remove_all) {
-  tsv event = count ? tsllvm_rt_property_key(args[0]) : TSV_UNDEFINED;
-  if (event == TSV_EXCEPTION)
-    return event;
-  for (tslistener *item = listeners; item; item = item->next)
-    if (!count || same_event(item->event, event))
-      unlink_listener(item);
-  return receiver;
-}
-
-PROMISE_NATIVE(process_emit) {
-  tsv event = tsllvm_rt_property_key(tsllvm_rt_arg(args, count, 0));
-  if (event == TSV_EXCEPTION)
-    return event;
-  return emit_process(event, count ? args + 1 : NULL, count ? count - 1 : 0);
-}
-
 static tsv host_emit(const char *event, const tsv *args, uint64_t count) {
   tsv name = from_str(ascii(event));
   if (process_emit_cell.valid)
-    return emit_process(name, args, count);
+    return emit_native_event(host_process, name, args, count);
   if (!host_process)
     return TSV_FALSE;
   tsv emit = get_property(host_process, ascii("emit"));

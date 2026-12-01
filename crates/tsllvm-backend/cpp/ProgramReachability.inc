@@ -63,6 +63,7 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
     switch (id) {
     case BUILTIN_MODULE_console:
       return keep(TSLLVM_REALM_console);
+    case BUILTIN_MODULE_events:
     case BUILTIN_MODULE_path:
     case BUILTIN_MODULE_path_posix:
     case BUILTIN_MODULE_path_win32:
@@ -193,7 +194,9 @@ static bool programNeedsNativeDispatch(mlir::ModuleOp module) {
   using namespace tsllvm::dyn;
   bool builtin = false;
   bool drain = false;
-  auto needsDispatch = [](uint64_t id) { return id == BUILTIN_MODULE_util; };
+  auto needsDispatch = [](uint64_t id) {
+    return id == BUILTIN_MODULE_util || id == BUILTIN_MODULE_events;
+  };
   module.walk([&](mlir::Operation *op) {
     if (auto load = mlir::dyn_cast<BuiltinGetOp>(op))
       builtin |= needsDispatch(load.getModuleId());
