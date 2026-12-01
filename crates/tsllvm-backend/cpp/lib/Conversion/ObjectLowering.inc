@@ -1,12 +1,11 @@
 // Included by DynToLLVM.cpp after the shared runtime ABI helpers.
 
-template <typename Op, typename Entry = void>
-struct ObjectLowering : RtPattern<Op> {
+template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
   using RtPattern<Op>::rt;
   using typename RtPattern<Op>::OpAdaptor;
 
-  ObjectLowering(const TypeConverter &tc, MLIRContext *ctx, Runtime &rt,
-                 StringRef entry)
+  PropertyAccessLowering(const TypeConverter &tc, MLIRContext *ctx, Runtime &rt,
+                         StringRef entry)
       : RtPattern<Op>(tc, ctx, rt), entry(entry) {}
 
   LogicalResult matchAndRewrite(Op op, OpAdaptor adaptor,
@@ -16,10 +15,8 @@ struct ObjectLowering : RtPattern<Op> {
     if constexpr (std::is_same_v<Op, dyn::ObjectGetOp> ||
                   std::is_same_v<Op, dyn::ObjectGetI32Op>)
       args.push_back(rt.cacheSlot(rw, loc));
-    if constexpr (std::is_same_v<Op, dyn::ObjectDefineOp> ||
-                  std::is_same_v<Op, dyn::ObjectSetOp> ||
-                  std::is_same_v<Op, dyn::ObjectSetI32Op> ||
-                  std::is_same_v<Op, dyn::ObjectDeleteOp>)
+    if constexpr (std::is_same_v<Op, dyn::ObjectSetOp> ||
+                  std::is_same_v<Op, dyn::ObjectSetI32Op>)
       args.push_back(rt.constI64(rw, loc, op.getMode()));
     StringRef callee = entry;
     if constexpr (std::is_same_v<Op, dyn::ObjectGetOp>) {
@@ -47,14 +44,7 @@ struct ObjectLowering : RtPattern<Op> {
         args.push_back(rt.cacheSlot(rw, loc));
       }
     }
-    if constexpr (std::is_void_v<Entry>)
-      rw.replaceOp(
-          op, rt.call(rw, loc, callee,
-                      std::is_same_v<Op, dyn::ForInOp> ? rt.ptr() : rt.i64(),
-                      args));
-    else
-      rw.replaceOp(op, callLayout(rt, rw, loc, entry,
-                                  static_cast<Entry>(nullptr), args));
+    rw.replaceOp(op, rt.call(rw, loc, callee, rt.i64(), args));
     return success();
   }
 
@@ -89,38 +79,40 @@ template <typename Op> struct NamespaceExportLowering : RtPattern<Op> {
 static void addObjectLowering(RewritePatternSet &patterns,
                               const TypeConverter &converter, MLIRContext *ctx,
                               Runtime &rt) {
-  patterns.add<ObjectLowering<dyn::ObjectGetI32Op>>(
+  patterns.add<PropertyAccessLowering<dyn::ObjectGetI32Op>>(
       converter, ctx, rt, "tsllvm_rt_object_get_i32_key");
-  patterns.add<ObjectLowering<dyn::ObjectSetI32Op>>(
+  patterns.add<PropertyAccessLowering<dyn::ObjectSetI32Op>>(
       converter, ctx, rt, "tsllvm_rt_object_set_i32_key");
-  patterns
-      .add<ObjectLowering<dyn::ObjectNewOp, decltype(&tsllvm_rt_object_new)>>(
-          converter, ctx, rt, "tsllvm_rt_object_new");
-  patterns.add<
-      ObjectLowering<dyn::NamespaceNewOp, decltype(&tsllvm_rt_namespace_new)>>(
+  patterns.add<RuntimeCallLowering<dyn::ObjectNewOp, nullptr,
+                                   decltype(&tsllvm_rt_object_new)>>(
+      converter, ctx, rt, "tsllvm_rt_object_new");
+  patterns.add<RuntimeCallLowering<dyn::NamespaceNewOp, nullptr,
+                                   decltype(&tsllvm_rt_namespace_new)>>(
       converter, ctx, rt, "tsllvm_rt_namespace_new");
   patterns.add<NamespaceExportLowering<dyn::NamespaceExportOp>,
                NamespaceExportLowering<dyn::NamespaceMarkerOp>>(converter, ctx,
                                                                 rt);
-  patterns.add<ObjectLowering<dyn::ObjectOwnExportOp>>(
+  patterns.add<RuntimeCallLowering<dyn::ObjectOwnExportOp>>(
       converter, ctx, rt, "tsllvm_rt_object_own_export");
-  patterns.add<ObjectLowering<dyn::ForInOp>>(converter, ctx, rt,
-                                             "tsllvm_rt_for_in");
-  patterns.add<ObjectLowering<dyn::ForInNextOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_for_in_next");
-  patterns.add<ObjectLowering<dyn::PropertyKeyOp>>(converter, ctx, rt,
-                                                   "tsllvm_rt_property_key");
-  patterns.add<ObjectLowering<dyn::ObjectGetOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_object_get");
+  patterns.add<RuntimeCallLowering<dyn::ForInOp>>(converter, ctx, rt,
+                                                  "tsllvm_rt_for_in");
+  patterns.add<RuntimeCallLowering<dyn::ForInNextOp>>(converter, ctx, rt,
+                                                      "tsllvm_rt_for_in_next");
+  patterns.add<RuntimeCallLowering<dyn::PropertyKeyOp>>(
+      converter, ctx, rt, "tsllvm_rt_property_key");
+  patterns.add<PropertyAccessLowering<dyn::ObjectGetOp>>(
+      converter, ctx, rt, "tsllvm_rt_object_get");
   patterns.add<
-      ObjectLowering<dyn::ObjectDefineOp, decltype(&tsllvm_rt_object_define)>>(
+      RuntimeCallLowering<dyn::ObjectDefineOp, &dyn::ObjectDefineOp::getMode,
+                          decltype(&tsllvm_rt_object_define)>>(
       converter, ctx, rt, "tsllvm_rt_object_define");
-  patterns.add<ObjectLowering<dyn::ObjectSetOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_object_set");
-  patterns.add<ObjectLowering<dyn::ObjectDeleteOp>>(converter, ctx, rt,
-                                                    "tsllvm_rt_object_delete");
-  patterns.add<ObjectLowering<dyn::ObjectHasOp>>(converter, ctx, rt,
-                                                 "tsllvm_rt_object_has");
-  patterns.add<ObjectLowering<dyn::InstanceOfOp>>(converter, ctx, rt,
-                                                  "tsllvm_rt_instanceof");
+  patterns.add<PropertyAccessLowering<dyn::ObjectSetOp>>(
+      converter, ctx, rt, "tsllvm_rt_object_set");
+  patterns.add<
+      RuntimeCallLowering<dyn::ObjectDeleteOp, &dyn::ObjectDeleteOp::getMode>>(
+      converter, ctx, rt, "tsllvm_rt_object_delete");
+  patterns.add<RuntimeCallLowering<dyn::ObjectHasOp>>(converter, ctx, rt,
+                                                      "tsllvm_rt_object_has");
+  patterns.add<RuntimeCallLowering<dyn::InstanceOfOp>>(converter, ctx, rt,
+                                                       "tsllvm_rt_instanceof");
 }

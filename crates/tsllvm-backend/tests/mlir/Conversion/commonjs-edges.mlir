@@ -10,6 +10,6 @@
 // CHECK: dyn.cjs.install_parent %prototype
 
 // NATIVE-LABEL: llvm.func @mod1.open
-// NATIVE: llvm.call @tsllvm_rt_cjs_child
+// NATIVE: llvm.call @tsllvm_rt_cjs_child({{.*}}) : (i64, i64, i64) -> i64
 // NATIVE-LABEL: llvm.func @cjs.prototype.get
 // NATIVE: llvm.call @tsllvm_rt_cjs_install_parent
