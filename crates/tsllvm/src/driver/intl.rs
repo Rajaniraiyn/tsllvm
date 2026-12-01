@@ -142,13 +142,20 @@ pub(super) fn link(
         }
         inputs.push(provider.join("lib/libicui18n.a"));
         inputs.push(provider.join("lib/libicuuc.a"));
-        inputs.push(
-            provider
-                .join("lib")
-                .join(services.join(","))
-                .join(profile)
-                .join("icudt78.o"),
-        );
+        let data = provider
+            .join("lib")
+            .join(services.join(","))
+            .join(profile)
+            .join("icudt78.o");
+        let combined = provider
+            .join("lib/combined")
+            .join(profile)
+            .join("icudt78.o");
+        inputs.push(if !data.is_file() && combined.is_file() {
+            combined
+        } else {
+            data
+        });
     } else {
         let service = if requirements.intl_locale_week {
             inputs.push(provider.join("lib/libicui18n.a"));

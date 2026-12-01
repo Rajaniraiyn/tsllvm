@@ -126,6 +126,11 @@ multiple services uses their comma-separated directory in the order
 to prepare the union data object. The CI provider ships `collator,display`
 for both `en-US` and `all`.
 
+The CI and release providers include combined `en-US` and `all` data in
+`lib/combined/<profile>/icudt78.o`. The driver uses a service-specific
+object when available and uses the combined object for other service unions
+with the same locale profile.
+
 `Intl.Locale.prototype.getWeekInfo` also uses the calendar's root data. For
 programs using Locale alone, prepare `lib/locale-week/icudt78.o` with
 `intl:service-data -- <path> all locale-week`. Add `locale-week` as the last
@@ -151,6 +156,13 @@ Native executable builds still use a system C compiler driver. Foreign targets
 also use Clang 23 and target headers. `mise run package:release` checks dynamic
 dependencies and compares a native smoke program with Node outside the build
 tree before writing archives and SHA-256 checksum files under `out/release`.
+
+The Linux x86-64 release bundles the pinned ICU provider under
+`intl-provider/` next to the compiler. Keep the directory beside the
+executable when installing. For local packaging, stage the prepared provider
+at `target/release/intl-provider` or set `TSLLVM_INTL_PROVIDER` to its path.
+The package task extracts the archive and compares Date arithmetic and
+combined Intl output against Node with automatic provider discovery.
 
 The Release compiler workflow uploads packages for Linux x86-64, Linux AArch64,
 and macOS Apple Silicon on version tags and manual dispatches. The Linux builds

@@ -51,6 +51,11 @@ jobs:
               mise run intl:service-data -- "$provider/lib/$service/$profile/icudt78.o" "$profile" "$service"
             done
           done
+          for profile in en-US all; do
+            mkdir -p "$provider/lib/combined/$profile"
+            mise run intl:service-data -- "$provider/lib/combined/$profile/icudt78.o" \
+              "$profile" number,date,collator,segmenter,display
+          done
           mise run intl:service-data -- "$provider/lib/locale/icudt78.o" all locale
           mkdir -p "$provider/lib/locale-week"
           mise run intl:service-data -- "$provider/lib/locale-week/icudt78.o" all locale-week
