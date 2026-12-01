@@ -322,6 +322,7 @@ static bool node_fs_async_bytes(tsv value, tsv encoding, tsfs_file *file) {
 
 static tsv submit_fs_file(const tsv *args, uint64_t count, bool write,
                           bool append) {
+  activate_dynamic_dispatcher();
   init_promise();
   tspromise *promise = new_promise(promise_prototype);
   tsfs_file *file = xrealloc(NULL, sizeof *file);
