@@ -457,8 +457,11 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     linkFeatures &= ~TSLLVM_LINK_DECIMAL_PARSER;
   const auto &realmBindings = initialDemand.bindings;
   PrimitiveLocaleDemand primitiveLocaleDemand;
-  if (requirements)
+  if (requirements) {
     *requirements = initialDemand.normalization ? 1 : 0;
+    if (separateRuntime)
+      *requirements |= TsllvmLinkPrecompiledRuntime;
+  }
 
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
   const auto layoutAttr = mlir::LLVM::LLVMDialect::getDataLayoutAttrName();

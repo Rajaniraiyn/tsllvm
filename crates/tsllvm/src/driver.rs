@@ -548,6 +548,7 @@ pub fn build_timed(
         };
         timed(timings.map(|t| &mut t.system_link), || {
             let runtime = runtime_object
+                .filter(|_| requirements.precompiled_runtime)
                 .map(|bytes| {
                     let path = scratch.path().join("runtime.o");
                     std::fs::write(&path, bytes).map(|()| path)
