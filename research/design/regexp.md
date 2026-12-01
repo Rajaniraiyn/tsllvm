@@ -56,6 +56,11 @@ combine valid surrogate pairs in either direction.
 The shared matcher helper uses a bounded UTF-16 unit load for a single
 interval in forward code-unit mode. Other matcher modes and multi-interval
 sets use the same helper entry and its general range search.
+A non-multiline start assertion at the native entry proves that no later
+candidate can match. Both emitters mark the same assertion in the shared CFG.
+The runtime stops after the first failed attempt while still applying the
+ordinary `lastIndex` rules. Multiline and choices before the assertion use
+the general search.
 
 RegExp, its prototype methods and accessors, and the String entry points
 share the intrinsic registry. The constructor snapshots the realm binding
