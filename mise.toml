@@ -18,10 +18,15 @@ actionlint = "1.7.12"
 
 [tasks.build]
 description = "Build the compiler, tsllvm-opt, and the standalone RegExp archive into target/ci/"
+depends = ["deps:submodules"]
 run = [
   "cargo build --profile ci --locked -p tsllvm -p tsllvm-backend",
   "cargo rustc --profile ci --locked -p tsllvm-regexp --features native --crate-type staticlib",
 ]
+
+[tasks."deps:submodules"]
+description = "Initialize pinned third-party sources"
+run = "git submodule update --init --recursive"
 
 [tasks."build:regexp:aarch64"]
 description = "Build the static RegExp pattern compiler archive for AArch64 GNU/Linux"
@@ -61,6 +66,7 @@ depends = ["lint:frontend", "lint:backend"]
 
 [tasks."lint:backend"]
 description = "C/C++ formatting and Clippy with LLVM enabled"
+depends = ["deps:submodules"]
 run = [
   "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 --dry-run -Werror",
   "cargo clippy --workspace --all-targets --profile ci --locked -- -D warnings",
@@ -204,6 +210,7 @@ run = "node scripts/fuzz.ts"
 
 [tasks."build:release"]
 description = "Build tsllvm with LLVM and MLIR linked into the compiler"
+depends = ["deps:submodules"]
 run = "node scripts/build-release.ts"
 
 [tasks."package:release"]

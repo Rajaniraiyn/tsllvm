@@ -9,7 +9,7 @@ const clang = process.env.TSLLVM_CLANG ?? "clang";
 const clangxx = process.env.CXX ?? "clang++";
 const scratch = mkdtempSync(join(tmpdir(), "tsllvm-regexp-emitters-"));
 try {
-  const common = ["-O2", "-ffunction-sections", "-fdata-sections", "-Iruntime"];
+  const common = ["-O2", "-ffunction-sections", "-fdata-sections", "-Iruntime", "-Ithird_party/ryu"];
   const run = (program: string, args: string[]) => execFileSync(program, args, { stdio: "inherit" });
   const config = (...args: string[]) =>
     execFileSync(llvmConfig, args, { encoding: "utf8" }).trim().split(/\s+/).filter(Boolean);

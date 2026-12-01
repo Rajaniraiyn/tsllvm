@@ -44,7 +44,7 @@ fn run(cmd: &mut Command) {
     assert!(status.success(), "{cmd:?} failed");
 }
 
-fn bundle_runtime(runtime: &Path, output: &Path) {
+fn bundle_runtime(runtime: &Path, ryu: &Path, output: &Path) {
     use std::fmt::Write as _;
 
     let mut directories = vec![runtime.to_path_buf()];
@@ -63,6 +63,18 @@ fn bundle_runtime(runtime: &Path, output: &Path) {
     let mut sources = String::from("&[\n");
     for path in files {
         let relative = path.strip_prefix(runtime).unwrap().to_str().unwrap();
+        writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
+    }
+    for file in [
+        "common.h",
+        "d2s.c",
+        "d2s_intrinsics.h",
+        "d2s_small_table.h",
+        "digit_table.h",
+        "ryu.h",
+    ] {
+        let relative = format!("ryu/{file}");
+        let path = ryu.join(&relative);
         writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
     }
     sources.push_str("]\n");
@@ -85,6 +97,11 @@ fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let cpp = manifest.join("cpp");
     let runtime = manifest.join("../../runtime");
+    let ryu = manifest.join("../../third_party/ryu");
+    assert!(
+        ryu.join("ryu/d2s.c").is_file(),
+        "missing Ryu sources: run git submodule update --init --recursive"
+    );
     let inc = cpp.join("include");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let gen_inc = out.join("include");
@@ -178,6 +195,7 @@ fn main() {
     cc::Build::new()
         .define("TSLLVM_CONSOLE_COMPILER", None)
         .flag_if_supported("-ffp-contract=off")
+        .include(&ryu)
         .file(runtime.join("tsllvm_rt.c"))
         .compile("tsllvm_console_compiler");
     println!("cargo:rustc-link-lib=m");
@@ -200,6 +218,8 @@ fn main() {
             let mut command = Command::new(&clang);
             command
                 .args(runtime_clang::FLAGS)
+                .arg("-I")
+                .arg(&ryu)
                 .arg("-c")
                 .arg(format!("-DTSV_USE_JSC={use_jsc}"))
                 .arg(runtime.join("tsllvm_rt.c"));
@@ -217,7 +237,6 @@ fn main() {
                 .args([
                     "-DTSLLVM_PRECOMPILED_RUNTIME",
                     "-fvisibility=hidden",
-                    "-ffunction-sections",
                     "-fdata-sections",
                 ])
                 .arg("-o")
@@ -228,12 +247,7 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         run(Command::new(&clang)
             .args(runtime_clang::FLAGS)
-            .args([
-                "-c",
-                "-fvisibility=hidden",
-                "-ffunction-sections",
-                "-fdata-sections",
-            ])
+            .args(["-c", "-fvisibility=hidden", "-fdata-sections"])
             .arg(runtime.join("tsllvm_normalize.c"))
             .arg("-o")
             .arg(out.join("tsllvm_normalize.o")));
@@ -241,7 +255,7 @@ fn main() {
 
     // Bundle the runtime for foreign builds from the same directory Cargo
     // tracks for the embedded host bitcode.
-    bundle_runtime(&runtime, &out.join("runtime_sources.rs"));
+    bundle_runtime(&runtime, &ryu, &out.join("runtime_sources.rs"));
     println!("cargo:rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
     let target = if sdk.is_some() {
@@ -270,6 +284,7 @@ fn main() {
     println!("cargo:rerun-if-changed=runtime_clang.rs");
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");
+    println!("cargo:rerun-if-changed=../../third_party/ryu/ryu");
     for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG", "SDKROOT"] {
         println!("cargo:rerun-if-env-changed={v}");
     }

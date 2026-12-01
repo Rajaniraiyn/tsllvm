@@ -987,7 +987,8 @@ tsv tsllvm_rt_namespace_new(void) {
   tsv value = object_new(TSV_NULL, TSV_HEAP_OBJECT);
   tsobject *ns = as_object(value);
   // This is slot zero. The loader appends the sorted string exports later.
-  define(ns, well_known_toStringTag(), from_str(ascii("Module")), 0);
+  define(ns, well_known_toStringTag(),
+         from_str(str_from_ascii("Module", sizeof("Module") - 1)), 0);
   ns->properties.module_namespace = true;
   ns->properties.nonextensible = true;
   return value;
