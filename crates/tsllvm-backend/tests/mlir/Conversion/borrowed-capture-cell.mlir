@@ -8,5 +8,13 @@
 // CHECK: llvm.store {{.*}}, %[[SUM]] {{.*}}tbaa
 // CHECK: llvm.call @tsjs_closure.2(
 // CHECK-NOT: llvm.call @tsllvm_rt_cell
+// CHECK-LABEL: llvm.func @tsjs_closure.2(
+// CHECK-SAME: !llvm.ptr {llvm.nocapture}
 // CHECK-LABEL: llvm.func @tsjs_escapes_{{[0-9]+}}(
 // CHECK: llvm.call @tsllvm_rt_cell(
+// CHECK-LABEL: llvm.func @tsjs_closure.5(
+// CHECK-NOT: llvm.nocapture
+// CHECK: llvm.call @tsllvm_rt_closure
+// CHECK-LABEL: llvm.func @tsjs_readDuringWrite_{{[0-9]+}}(
+// CHECK: llvm.alloca
+// CHECK: !llvm.ptr {llvm.nocapture, llvm.readonly}
