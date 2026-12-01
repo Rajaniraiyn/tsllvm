@@ -283,9 +283,11 @@ To request path-selected CI on a draft, use
 the open PR's labels. It selects changed paths from the merge base so
 changes that landed on the base branch during a full run stay out of the
 baseline proposal's plan. On a branch without an open PR it runs all
-checks. Automatic runs test the PR merge commit, and a newer run
-for the same PR cancels the older one. Remove `ci:run` to stop triggering
-CI on later draft updates.
+checks. Automatic runs test the PR merge commit. Ready and `ci:run` runs for
+the same PR share a concurrency group, where newer runs cancel older ones.
+Skipped draft runs have their own groups, so a delayed draft event leaves
+eligible CI running. Remove `ci:run` to stop triggering CI on later draft
+updates.
 
 | Label | Effect |
 | --- | --- |
