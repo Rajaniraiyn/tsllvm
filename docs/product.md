@@ -149,6 +149,9 @@ The shared binary64 formatter uses the vendored Ryu small table for shortest
 round-trip digits and applies JavaScript notation rules for console folding,
 runtime string conversion, JSON serialization and shortest exponential output.
 
+The `node:tty` module exposes `isatty(fd)` through CommonJS and ESM.
+It queries the host for numeric, nonnegative signed 32-bit descriptors.
+
 Choose C, C++ or Rust based on how the component integrates and optimizes.
 Use C for the bitcode runtime and C++ for MLIR and LLVM passes. Native C++
 can also participate in program LTO when built with Clang 23 and an
