@@ -94,9 +94,7 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   if (pruneFeatures)
     demand.features = 0;
   RealmBindings bindings{};
-  // The native runtime object cannot prune its realm initialization, but
-  // it can omit the text provider when the global cannot be observed.
-  bool gatherBindings = pruneRuntime || scanNormalization;
+  bool gatherBindings = pruneRuntime;
   RealmBindings lazyBindings{};
   bool gatherLazyBindings = pruneRuntime;
   bool createsRealms = false;
