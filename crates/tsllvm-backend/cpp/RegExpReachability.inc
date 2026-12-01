@@ -22,13 +22,12 @@ static bool observesRegExpCompiler(mlir::Operation *op) {
     return !localKey(set.getKey());
   // The realm scan above bounds the values these lookups and calls can see.
   // Literal matchers bring their native body with them.
-  return !(
-      isLinkDemandTransparent(op) ||
-      isa<arith::ArithDialect>(op->getDialect()) ||
-      isa<func::FuncOp, cf::SwitchOp, BigIntOp, TakeExceptionOp, PrintArgsOp,
-          RealmGetOp, IntrinsicPristineOp, ClosureOp, ArgOp, InvokeOp,
-          StringRefLiteralOp, StringRefTruthyOp, StringRefEqualOp, RegExpNewOp,
-          RegExpStepOp, RegExpCharacterOp>(op));
+  return !(isLinkDemandTransparent(op) ||
+           isa<arith::ArithDialect>(op->getDialect()) ||
+           isa<func::FuncOp, BigIntOp, TakeExceptionOp, PrintArgsOp, RealmGetOp,
+               IntrinsicPristineOp, ClosureOp, ArgOp, InvokeOp,
+               StringRefLiteralOp, StringRefTruthyOp, StringRefEqualOp,
+               RegExpNewOp, RegExpStepOp, RegExpCharacterOp>(op));
 }
 
 static void retainRegExpCompiler(llvm::Module &module) {
