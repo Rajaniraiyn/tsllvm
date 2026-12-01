@@ -8,6 +8,7 @@
 // DYN: dyn.intl.list_at_locale %[[LOCALE]], %[[OPTIONS]],
 // DYN-LABEL: func.func @tsjs_parts_{{[0-9]+}}(
 // DYN: dyn.intl.list_at_locale {{.*}} {parts}
+// NATIVE-DAG: llvm.call @tsllvm_rt_intl_list_style({{.*}}) : (i64) -> i64
 // NATIVE-DAG: llvm.call @tsllvm_rt_intl_list_resolve_locale
 // NATIVE-DAG: llvm.call @tsllvm_rt_intl_list_at_locale
 // NATIVE-DAG: llvm.call @tsllvm_rt_intl_list_parts_at_locale

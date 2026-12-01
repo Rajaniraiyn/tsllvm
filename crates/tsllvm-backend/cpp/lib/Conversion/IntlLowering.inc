@@ -558,28 +558,6 @@ struct IntlLocalePropertyLowering : RtPattern<dyn::IntlLocalePropertyOp> {
   }
 };
 
-struct IntlSegmentOptionsLowering : RtPattern<dyn::IntlSegmentOptionsOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlSegmentOptionsOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_segment_options",
-                             rt.i64(), {adaptor.getOptions()}));
-    return success();
-  }
-};
-
-struct IntlToStringLowering : RtPattern<dyn::IntlToStringOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlToStringOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_to_string",
-                             rt.i64(), {adaptor.getInput()}));
-    return success();
-  }
-};
-
 struct IntlSegmentContainingLowering
     : RtPattern<dyn::IntlSegmentContainingEnUSOp> {
   using RtPattern::RtPattern;
@@ -596,17 +574,6 @@ struct IntlSegmentContainingLowering
                          "tsllvm_rt_intl_segment_containing_en_us", rt.i64(),
                          {provider, adaptor.getGranularity(), adaptor.getText(),
                           adaptor.getIndex()}));
-    return success();
-  }
-};
-
-struct IntlListOptionsLowering : RtPattern<dyn::IntlListOptionsOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlListOptionsOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_list_options",
-                             rt.i64(), {adaptor.getOptions()}));
     return success();
   }
 };
@@ -637,17 +604,6 @@ struct IntlListEnUSLowering : RtPattern<dyn::IntlListEnUSOp> {
   }
 };
 
-struct IntlDisplayOptionsLowering : RtPattern<dyn::IntlDisplayOptionsOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlDisplayOptionsOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_display_options",
-                             rt.i64(), {adaptor.getOptions()}));
-    return success();
-  }
-};
-
 struct IntlDisplayNameEnUSLowering : RtPattern<dyn::IntlDisplayNameEnUSOp> {
   using RtPattern::RtPattern;
 
@@ -665,3 +621,22 @@ struct IntlDisplayNameEnUSLowering : RtPattern<dyn::IntlDisplayNameEnUSOp> {
     return success();
   }
 };
+
+static void addIntlRuntimeCalls(RewritePatternSet &patterns,
+                                const TypeConverter &converter,
+                                MLIRContext *ctx, Runtime &rt) {
+  patterns.add<RuntimeCallLowering<dyn::IntlSegmentOptionsOp>>(
+      converter, ctx, rt, "tsllvm_rt_intl_segment_options");
+  patterns.add<RuntimeCallLowering<dyn::IntlToStringOp>>(
+      converter, ctx, rt, "tsllvm_rt_intl_to_string");
+  patterns.add<RuntimeCallLowering<dyn::IntlListOptionsOp>>(
+      converter, ctx, rt, "tsllvm_rt_intl_list_options");
+  patterns.add<RuntimeCallLowering<dyn::IntlDisplayOptionsOp>>(
+      converter, ctx, rt, "tsllvm_rt_intl_display_options");
+  patterns.add<RuntimeCallLowering<dyn::IntlListStyleOp>>(
+      converter, ctx, rt, "tsllvm_rt_intl_list_style");
+  patterns.add<RuntimeCallLowering<dyn::IntlSupportedValuesOp>>(
+      converter, ctx, rt, "tsllvm_rt_intl_supported_values");
+  patterns.add<RuntimeCallLowering<dyn::IntlSupportedValuesValueOp>>(
+      converter, ctx, rt, "tsllvm_rt_intl_supported_values_value");
+}

@@ -40,3 +40,8 @@ try {
 } catch (error) {
   console.log(error.name, error.message);
 }
+try {
+  new Intl.ListFormat(requests, { type: "conjunction", style: "unknown" }).format([]);
+} catch (error) {
+  console.log(error.name, error.message);
+}
