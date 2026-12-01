@@ -80,12 +80,11 @@ The compiler build uses Python 3 to run simdutf's upstream amalgamation
 script with UTF-8 and UTF-16 enabled. Clang compiles one implementation
 to host LLVM bitcode without a C++ runtime dependency. The provider uses
 NEON on AArch64 and the portable implementation for the generic x86-64
-target. When realm reachability retains TextEncoder, the backend links the
-provider before LLVM optimization. In precompiled mode, the provider goes
-into the program object and the runtime resolves its weak references at
-the native link.
-Foreign runtime builds use the C UTF-8 writer so installed compilers can
-continue to use C-only target sysroots.
+target. When realm reachability retains TextEncoder or TextDecoder, the
+backend links the provider with the runtime and program before LLVM
+optimization. Each constructor has its own link feature, so either
+conversion direction can be pruned independently. Precompiled and foreign
+runtimes use the scalar C codecs.
 
 Clang compiles the fast_float adapter to host LLVM bitcode. The backend
 links it when the program can call an explicit decimal parsing entry

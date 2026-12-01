@@ -143,7 +143,8 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
     });
   }
 
-  demand.webText = !scanNormalization || bindings[TSLLVM_REALM_TextEncoder];
+  demand.webText = !scanNormalization || bindings[TSLLVM_REALM_TextEncoder] ||
+                   bindings[TSLLVM_REALM_TextDecoder];
   if (pruneRuntime) {
     demand.bindings = bindings;
 #define REALM_BINDING(name)

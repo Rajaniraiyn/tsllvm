@@ -1290,6 +1290,7 @@ static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
 #include "tsllvm_node_url_params.c"
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_text_encoder.c"
+#include "tsllvm_text_decoder.c"
 #endif
 #include "tsllvm_intrinsics.inc"
 #include "tsllvm_stable_own_data.c"

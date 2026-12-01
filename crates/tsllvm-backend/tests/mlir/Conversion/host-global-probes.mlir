@@ -5,4 +5,4 @@
 // CHECK-DAG: dyn.string "object"
 // CHECK-DAG: dyn.string "right"
 // CHECK-DAG: dyn.string "left"
-// REJECT: not supported yet: the global `TextDecoder`
+// REJECT: not supported yet: the global `navigator`

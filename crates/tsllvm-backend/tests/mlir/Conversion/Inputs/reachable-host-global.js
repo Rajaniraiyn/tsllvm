@@ -1,1 +1,1 @@
-const decoder = true ? new TextDecoder() : undefined;
+const host = true ? navigator : undefined;

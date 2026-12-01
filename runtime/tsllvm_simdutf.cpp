@@ -33,3 +33,10 @@ size_t tsllvm_simdutf_encode(const uint16_t *units, size_t length,
   *written = result.output_count;
   return result.input_count;
 }
+
+size_t tsllvm_simdutf_decode(const uint8_t *bytes, size_t length,
+                             uint16_t *units) {
+  return simdutf::convert_utf8_to_utf16(reinterpret_cast<const char *>(bytes),
+                                        length,
+                                        reinterpret_cast<char16_t *>(units));
+}

@@ -19,6 +19,8 @@ size_t tsllvm_simdutf_encoded_length(const uint16_t *units,
 size_t tsllvm_simdutf_encode(const uint16_t *units, size_t length,
                              uint8_t *bytes, size_t capacity,
                              size_t *written) TSLLVM_SIMDUTF_LINKAGE;
+size_t tsllvm_simdutf_decode(const uint8_t *bytes, size_t length,
+                             uint16_t *units) TSLLVM_SIMDUTF_LINKAGE;
 
 #undef TSLLVM_SIMDUTF_LINKAGE
 

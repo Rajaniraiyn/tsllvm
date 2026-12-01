@@ -186,6 +186,12 @@ the supplied Uint8Array view and returns the code units read and bytes
 written. An unpaired surrogate encodes as U+FFFD. Host builds reach simdutf
 through the native realm binding, which remains replaceable.
 
+The global `TextDecoder` decodes UTF-8 from ArrayBuffers and their views,
+including DataView. It supports fatal decoding, BOM retention and streaming.
+A streaming call keeps only an unfinished UTF-8 suffix and the stream's
+BOM state. A recognized constructor call requires an omitted label,
+`undefined`, or a literal UTF-8 label, including the standard aliases.
+
 The `node:tty` module exposes `isatty(fd)` through CommonJS and ESM.
 It queries the host for numeric, nonnegative signed 32-bit descriptors.
 
