@@ -385,10 +385,15 @@ jobs:
   test262-atomics:
     needs: [plan, compiler, intl-provider]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'test262-atomics')
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1/4, 2/4, 3/4, 4/4]
     uses: ./.github/workflows/run-test262-exec.yml
     with:
       shard: 1/1
-      report: pr-atomics
+      partition: ${{ matrix.partition }}
+      report: pr-atomics-${{ strategy.job-index }}
       prefix: built-ins/Atomics/
       intl-provider: true
 
