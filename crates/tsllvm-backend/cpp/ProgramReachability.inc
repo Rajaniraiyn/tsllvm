@@ -72,6 +72,8 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
     case BUILTIN_MODULE_fs:
       keep(TSLLVM_REALM_Date);
       return keep(TSLLVM_REALM_Buffer);
+    case BUILTIN_MODULE_url:
+      return keep(TSLLVM_REALM_URLSearchParams);
     case BUILTIN_MODULE_util:
       keep(TSLLVM_REALM_Date);
       keep(TSLLVM_REALM_Map);
@@ -126,6 +128,8 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
 
 static unsigned realmFamily(int binding) {
   switch (binding) {
+  case TSLLVM_REALM_URLSearchParams:
+    return TSLLVM_LINK_NODE_URL;
   case TSLLVM_REALM_Buffer:
     return TSLLVM_LINK_NODE_BUFFER | TSLLVM_LINK_BINARY;
 #define REALM_BINDING(name)

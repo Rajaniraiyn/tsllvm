@@ -99,7 +99,9 @@ RT_INLINE bool is_plain_object(tsv v) {
          is_heap_kind(v, TSV_HEAP_ASYNC_DISPOSABLE_STACK) ||
          is_heap_kind(v, TSV_HEAP_ASYNC_GENERATOR) ||
          is_heap_kind(v, TSV_HEAP_PROMISE) || is_heap_kind(v, TSV_HEAP_TIMER) ||
-         is_heap_kind(v, TSV_HEAP_FFI_LIBRARY);
+         is_heap_kind(v, TSV_HEAP_FFI_LIBRARY) ||
+         is_heap_kind(v, TSV_HEAP_URL_PARAMS) ||
+         is_heap_kind(v, TSV_HEAP_URL_PARAMS_ITERATOR);
 #else
   return (v & ~TSV_POINTER_MASK) == TSV_NANBOX_OBJECT;
 #endif
@@ -1368,6 +1370,7 @@ static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
 #include "tsllvm_utf8.c"
 #include "tsllvm_node_errors.c"
 #include "tsllvm_node_buffer.c"
+#include "tsllvm_node_url_params.c"
 #include "tsllvm_intrinsics.inc"
 #include "tsllvm_stable_own_data.c"
 // clang-format on
