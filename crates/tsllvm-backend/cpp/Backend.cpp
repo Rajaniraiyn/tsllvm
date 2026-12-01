@@ -566,8 +566,6 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (!emitsLLVM)
     return 0;
 
-  if (opts.flags & TsllvmDebugInfo)
-    addSourceDebugInfo(*module, opts.optLevel != 0);
   stage(opts, "translate LLVM IR");
   timer.begin(timings ? &timings->llvmTranslate : nullptr);
   if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))

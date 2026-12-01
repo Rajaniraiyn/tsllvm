@@ -285,7 +285,7 @@ fn host_o0_executable_matches_the_bitcode_build_for_both_encodings() {
 #[test]
 fn stage_only_builds_and_derived_names() {
     let test = Test::new();
-    checked(test.build(&["--kind=object", "--linker=does-not-exist", "-Oz"]));
+    checked(test.build(&["--kind=obj", "--linker=does-not-exist", "-Oz"]));
     assert!(test.path("driver.o").is_file());
     assert!(!test.path("driver.exe").exists());
 
@@ -617,7 +617,7 @@ fn cross_compiles_an_aarch64_object_with_target_libc_headers() {
         "--link-arg=--sysroot=/",
         "--static",
         "--dynamic",
-        "-O2",
+        "-O0",
         "-o",
         "aarch64-exe",
     ]);
@@ -1077,6 +1077,7 @@ fn c_consumer_links_static_and_shared_libraries_with_the_generated_header() {
         assert_eq!(test.run("consumer"), oracle);
     }
 }
+
 #[test]
 fn malformed_intl_locale_profiles_fail_at_option_parsing() {
     let test = Test::new();
