@@ -1,3 +1,6 @@
 [submodule "third_party/ryu"]
 	path = third_party/ryu
 	url = https://github.com/ulfjack/ryu
+[submodule "third_party/fast_float"]
+	path = third_party/fast_float
+	url = https://github.com/fastfloat/fast_float.git

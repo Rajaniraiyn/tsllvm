@@ -66,9 +66,22 @@ fn foreign_bitcode(
         ValueEncoding::Jsc => "-DTSV_USE_JSC=1",
     };
     let preprocessed = scratch.dir.join("runtime.i");
+    let decimal_preprocessed = scratch.dir.join("decimal.ii");
     run_tool(
         "preprocess runtime",
         command().args([encoding_flag, "-I.", "-E", "tsllvm_rt.c", "-o", "runtime.i"]),
+        verbose,
+    )?;
+    run_tool(
+        "preprocess decimal converter",
+        command().args(runtime_clang::DECIMAL_FLAGS).args([
+            "-stdlib=libc++",
+            "-I.",
+            "-E",
+            "tsllvm_decimal.cpp",
+            "-o",
+            "decimal.ii",
+        ]),
         verbose,
     )?;
 
@@ -82,11 +95,19 @@ fn foreign_bitcode(
     .into_iter()
     .chain(target_flags.iter().map(|flag| flag.as_encoded_bytes()))
     .chain(runtime_clang::FLAGS.iter().map(|flag| flag.as_bytes()))
-    {
+    .chain(
+        runtime_clang::DECIMAL_FLAGS
+            .iter()
+            .map(|flag| flag.as_bytes()),
+    ) {
         key.update(field.len().to_le_bytes());
         key.update(field);
     }
-    key.update(fs::read(&preprocessed).map_err(|e| path_error(&preprocessed, e))?);
+    for path in [&preprocessed, &decimal_preprocessed] {
+        let bytes = fs::read(path).map_err(|e| path_error(path, e))?;
+        key.update(bytes.len().to_le_bytes());
+        key.update(bytes);
+    }
     let mut hex = String::with_capacity(64);
     for byte in key.finalize() {
         write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
@@ -95,8 +116,25 @@ fn foreign_bitcode(
     let compile = |output: &Path| {
         run_tool(
             "compile runtime bitcode",
-            command()
-                .args(["-emit-llvm", "-c", "runtime.i", "-o"])
+            command().args(["-emit-llvm", "-c", "runtime.i", "-o", "runtime-c.bc"]),
+            verbose,
+        )?;
+        run_tool(
+            "compile decimal converter bitcode",
+            command().args(runtime_clang::DECIMAL_FLAGS).args([
+                "-emit-llvm",
+                "-c",
+                "decimal.ii",
+                "-o",
+                "decimal.bc",
+            ]),
+            verbose,
+        )?;
+        run_tool(
+            "link runtime bitcode",
+            Command::new(runtime_clang::llvm_link(clang, LLVM_MAJOR))
+                .current_dir(&scratch.dir)
+                .args(["runtime-c.bc", "decimal.bc", "-o"])
                 .arg(output),
             verbose,
         )

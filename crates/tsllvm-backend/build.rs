@@ -19,7 +19,7 @@ fn run(cmd: &mut Command) {
     assert!(status.success(), "{cmd:?} failed");
 }
 
-fn bundle_runtime(runtime: &Path, ryu: &Path, output: &Path) {
+fn bundle_runtime(runtime: &Path, ryu: &Path, fast_float: &Path, output: &Path) {
     use std::fmt::Write as _;
 
     let mut directories = vec![runtime.to_path_buf()];
@@ -52,6 +52,16 @@ fn bundle_runtime(runtime: &Path, ryu: &Path, output: &Path) {
         let path = ryu.join(&relative);
         writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
     }
+    let mut headers = std::fs::read_dir(fast_float.join("fast_float"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "h"))
+        .collect::<Vec<_>>();
+    headers.sort();
+    for path in headers {
+        let relative = path.strip_prefix(fast_float).unwrap().to_str().unwrap();
+        writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
+    }
     sources.push_str("]\n");
     std::fs::write(output, sources).unwrap();
 }
@@ -73,9 +83,14 @@ fn main() {
     let cpp = manifest.join("cpp");
     let runtime = manifest.join("../../runtime");
     let ryu = manifest.join("../../third_party/ryu");
+    let fast_float = manifest.join("../../third_party/fast_float/include");
     assert!(
         ryu.join("ryu/d2s.c").is_file(),
         "missing Ryu sources: run git submodule update --init --recursive"
+    );
+    assert!(
+        fast_float.join("fast_float/fast_float.h").is_file(),
+        "missing fast_float sources: run git submodule update --init --recursive"
     );
     let inc = cpp.join("include");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
@@ -167,16 +182,6 @@ fn main() {
         build.flag(flag);
     }
     build.compile("tsllvm_backend");
-    cc::Build::new()
-        .define("TSLLVM_CONSOLE_COMPILER", None)
-        .flag_if_supported("-ffp-contract=off")
-        .include(&ryu)
-        .file(runtime.join("tsllvm_rt.c"))
-        .compile("tsllvm_console_compiler");
-    println!("cargo:rustc-link-lib=m");
-
-    link_llvm::link(&cfg, &bindir, Path::new(&libdir), &out);
-
     // --- Runtime bitcode -------------------------------------------------
     let clang = clang(|| bindir.clone());
     runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)
@@ -186,32 +191,72 @@ fn main() {
     } else {
         None
     };
+    let clang_command = || {
+        let mut command = Command::new(&clang);
+        command.args(runtime_clang::FLAGS);
+        if let Some(sdk) = &sdk {
+            command.arg("-isysroot").arg(sdk);
+        }
+        command
+    };
+    let decimal_bitcode = out.join("tsllvm_decimal.bc");
+    run(clang_command()
+        .args(runtime_clang::DECIMAL_FLAGS)
+        .arg("-I")
+        .arg(&fast_float)
+        .args(["-emit-llvm", "-c"])
+        .arg(runtime.join("tsllvm_decimal.cpp"))
+        .arg("-o")
+        .arg(&decimal_bitcode));
+
+    let decimal_object = out.join("tsllvm_decimal.o");
+    run(clang_command()
+        .arg("-c")
+        .arg(&decimal_bitcode)
+        .arg("-o")
+        .arg(&decimal_object));
+    cc::Build::new()
+        .define("TSLLVM_CONSOLE_COMPILER", None)
+        .flag_if_supported("-ffp-contract=off")
+        .include(&ryu)
+        .file(runtime.join("tsllvm_rt.c"))
+        .object(&decimal_object)
+        .compile("tsllvm_console_compiler");
+    println!("cargo:rustc-link-lib=m");
+
+    link_llvm::link(&cfg, &bindir, Path::new(&libdir), &out);
+
+    let c_bitcode = out.join("tsllvm_rt_c.bc");
+    let llvm_link = runtime_clang::llvm_link(&bindir.join("clang"), LLVM_MAJOR);
+    let link_runtime = |output: &Path| {
+        run(Command::new(&llvm_link)
+            .arg(&c_bitcode)
+            .arg(&decimal_bitcode)
+            .arg("-o")
+            .arg(output));
+    };
     for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
         let compile_runtime = || {
-            let mut command = Command::new(&clang);
+            let mut command = clang_command();
             command
-                .args(runtime_clang::FLAGS)
                 .arg("-I")
                 .arg(&ryu)
-                .arg("-c")
+                .args(["-emit-llvm", "-c"])
                 .arg(format!("-DTSV_USE_JSC={use_jsc}"))
-                .arg(runtime.join("tsllvm_rt.c"));
-            if let Some(sdk) = &sdk {
-                command.arg("-isysroot").arg(sdk);
-            }
+                .arg(runtime.join("tsllvm_rt.c"))
+                .arg("-o")
+                .arg(&c_bitcode);
             command
         };
-        run(compile_runtime()
-            .arg("-emit-llvm")
-            .arg("-o")
-            .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
+        run(&mut compile_runtime());
+        link_runtime(&out.join(format!("tsllvm_rt_{encoding}.bc")));
         if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-            run(compile_runtime()
-                .args([
-                    "-DTSLLVM_PRECOMPILED_RUNTIME",
-                    "-fvisibility=hidden",
-                    "-fdata-sections",
-                ])
+            run(compile_runtime().args(["-DTSLLVM_PRECOMPILED_RUNTIME", "-fvisibility=hidden"]));
+            let precompiled = out.join("tsllvm_rt_precompiled.bc");
+            link_runtime(&precompiled);
+            run(clang_command()
+                .args(["-c", "-fdata-sections"])
+                .arg(precompiled)
                 .arg("-o")
                 .arg(out.join(format!("tsllvm_rt_{encoding}.o"))));
         }
@@ -228,7 +273,7 @@ fn main() {
 
     // Bundle the runtime for foreign builds from the same directory Cargo
     // tracks for the embedded host bitcode.
-    bundle_runtime(&runtime, &ryu, &out.join("runtime_sources.rs"));
+    bundle_runtime(&runtime, &ryu, &fast_float, &out.join("runtime_sources.rs"));
     println!("cargo:rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
     let target = if sdk.is_some() {
@@ -259,6 +304,7 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../runtime");
     println!("cargo:rerun-if-changed=../../third_party/ryu/ryu");
+    println!("cargo:rerun-if-changed=../../third_party/fast_float/include");
     for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG", "SDKROOT"] {
         println!("cargo:rerun-if-env-changed={v}");
     }

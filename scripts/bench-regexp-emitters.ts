@@ -13,7 +13,10 @@ try {
   const run = (program: string, args: string[]) => execFileSync(program, args, { stdio: "inherit" });
   const config = (...args: string[]) =>
     execFileSync(llvmConfig, args, { encoding: "utf8" }).trim().split(/\s+/).filter(Boolean);
-  const linker = ["-Wl,--gc-sections", "-s", "target/ci/libtsllvm_regexp.a", "-lm", "-ldl", "-pthread"];
+  const decimal = join(scratch, "decimal.o");
+  run(clangxx, ["-std=c++17", "-O2", "-fno-strict-aliasing", "-fno-exceptions", "-fno-rtti",
+    "-Ithird_party/fast_float/include", "-c", "runtime/tsllvm_decimal.cpp", "-o", decimal]);
+  const linker = ["-Wl,--gc-sections", "-s", decimal, "target/ci/libtsllvm_regexp.a", "-lm", "-ldl", "-pthread"];
   const source = "bench/regexp-emitter.c";
   const probe = join(scratch, "probe.o");
   const backend = join(scratch, "llvm.o");

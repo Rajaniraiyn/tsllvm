@@ -99,9 +99,11 @@ Linux executables at `-O0` use the precompiled runtime object. The driver can
 select runtime link mode explicitly. See [Building](building.md) for the
 conformance runner defaults. Foreign builds can emit objects
 for registered LLVM targets that support object emission and the runtime's
-64-bit ABI. The driver compiles the bundled C runtime for the requested triple
-with Clang 23 (`TSLLVM_CLANG` or `clang-23` on PATH), using target libc headers
-from the toolchain or `--sysroot`. On-demand compilation lets the caller select
+64-bit ABI. The driver compiles the bundled runtime for the requested triple
+with Clang 23 (`TSLLVM_CLANG` or `clang-23` on PATH) and `llvm-link` from the
+same LLVM installation. It uses target libc headers from the toolchain or
+`--sysroot` and libc++ headers for fast_float (`libc++-23-dev` on Debian and
+Ubuntu). On-demand compilation lets the caller select
 the target and libc without shipping a fixed set of runtime builds. The driver
 reuses bitcode under `$XDG_CACHE_HOME/tsllvm/runtime-v1` (default
 `~/.cache/tsllvm/runtime-v1`) after checking the Clang version and preprocessing
@@ -148,6 +150,8 @@ into the caller. The host layer owns I/O and other platform interactions.
 The shared binary64 formatter uses the vendored Ryu small table for shortest
 round-trip digits and applies JavaScript notation rules for console folding,
 runtime string conversion, JSON serialization and shortest exponential output.
+Number coercion, decimal parsing and JSON use fast_float to convert validated
+decimal spans directly from UTF-16.
 On Linux, `Math.random()` gets its initial seed from `getrandom`. It falls back
 to `/dev/urandom` when the call is unavailable or fails.
 

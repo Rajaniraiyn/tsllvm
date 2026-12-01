@@ -1,5 +1,5 @@
-// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && cc -O1 -pthread -DTSV_USE_JSC=0 %e2e/heap/_trace.c %regexp-archive -lm -o "$temp/probe" && "$temp/probe" | FileCheck %s
-// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && cc -O1 -pthread -DTSV_USE_JSC=1 %e2e/heap/_trace.c %regexp-archive -lm -o "$temp/probe" && "$temp/probe" | FileCheck %s
+// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && cc -O1 -pthread -DTSV_USE_JSC=0 %e2e/heap/_trace.c %runtime-libs -lm -o "$temp/probe" && "$temp/probe" | FileCheck %s
+// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && cc -O1 -pthread -DTSV_USE_JSC=1 %e2e/heap/_trace.c %runtime-libs -lm -o "$temp/probe" && "$temp/probe" | FileCheck %s
 
 // CHECK: recycled shape slots reject stale inline cache guards
 // CHECK-NEXT: temporary dynamic keys leave the shape table bounded

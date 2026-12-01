@@ -7,10 +7,10 @@ The runtime also uses pinned third-party sources.
 |---|---|---|
 | Front end, driver (`crates/tsllvm`) | Rust | Cargo |
 | MLIR dialect, lowering, LLVM codegen (`crates/tsllvm-backend/cpp`) | C++ | `crates/tsllvm-backend/build.rs` (mlir-tblgen + `cc`), links `libMLIR.so`/`libLLVM.so` |
-| Runtime (`runtime/`) | C | the same build script compiles it to LLVM bitcode with clang and embeds a bitcode variant for each value encoding in the compiler |
+| Runtime (`runtime/`) | C and a C++ decimal adapter | the same build script compiles the sources to LLVM bitcode with Clang and embeds a linked bitcode variant for each value encoding |
 | Dev scripts (`scripts/`: test262, difftest, FileCheck runner) | TypeScript | nothing. Node 26 runs them directly via type stripping, so there's no compile step and editing a runner is instant |
 
-Host code generation runs in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the embedded runtime bitcode → internalize → optimize → object. Executables link through a C compiler driver (`cc`, `TSLLVM_CC`, or `--linker`). For foreign targets, Clang 23 preprocesses the bundled C runtime with target headers and compiles it to bitcode on a cache miss. See [product.md](product.md) for driver flags and sysroot setup.
+Host code generation runs in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the embedded runtime bitcode → internalize → optimize → object. Executables link through a C compiler driver (`cc`, `TSLLVM_CC`, or `--linker`). For foreign targets, Clang 23 preprocesses the bundled runtime with target libc and libc++ headers. On a cache miss, it compiles the runtime sources and `llvm-link` joins their bitcode. See [product.md](product.md) for driver flags and sysroot setup.
 
 Ordinary host Linux `-O0` executable builds link a precompiled runtime object
 for the selected value encoding. Other builds, including optimized variants
@@ -73,16 +73,18 @@ or commit inside the submodule, check it out, then stage the submodule path and
 update the table in the same change.
 
 Ryu uses its upstream small-table configuration and builds with the C runtime
-as LLVM bitcode. Release packages include the license. The compiler embeds the
-sources needed to build foreign runtime bitcode from an installed release.
+as LLVM bitcode. A C++17 adapter over fast_float reads UTF-16 code units
+directly. The adapter builds as LLVM bitcode and links against libc. Release
+packages include both licenses. The compiler embeds the sources needed to
+build foreign runtime bitcode from an installed release.
 
 Keep dependency changes in numbered `third_party/patches/<name>/` files created
 with `git format-patch` from the submodule commit that changes upstream. To
 refresh a patch, rebase those commits onto the new pin and regenerate the
 series. Drop a patch when its change lands upstream or becomes unnecessary.
 The build step for a patched dependency should apply the series in order to a
-build-directory copy, leaving the checkout at the upstream pin. Ryu uses
-upstream as-is.
+build-directory copy, leaving the checkout at the upstream pin. Ryu and
+fast_float use upstream as-is.
 
 ## ICU oracle data
 

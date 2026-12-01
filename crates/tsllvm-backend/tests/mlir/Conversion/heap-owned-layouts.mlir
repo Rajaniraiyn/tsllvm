@@ -1,5 +1,5 @@
-// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && cc -shared -fPIC %e2e/ffi/interop.c -o "$temp/libinterop.so" && cc -O1 -pthread -DTSV_USE_JSC=0 %e2e/heap/_owned-layouts.c %regexp-archive -lm -o "$temp/probe" && "$temp/probe" "$temp/libinterop.so" | FileCheck %s
-// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && cc -shared -fPIC %e2e/ffi/interop.c -o "$temp/libinterop.so" && cc -O1 -pthread -DTSV_USE_JSC=1 %e2e/heap/_owned-layouts.c %regexp-archive -lm -o "$temp/probe" && "$temp/probe" "$temp/libinterop.so" | FileCheck %s
+// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && cc -shared -fPIC %e2e/ffi/interop.c -o "$temp/libinterop.so" && cc -O1 -pthread -DTSV_USE_JSC=0 %e2e/heap/_owned-layouts.c %runtime-libs -lm -o "$temp/probe" && "$temp/probe" "$temp/libinterop.so" | FileCheck %s
+// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && cc -shared -fPIC %e2e/ffi/interop.c -o "$temp/libinterop.so" && cc -O1 -pthread -DTSV_USE_JSC=1 %e2e/heap/_owned-layouts.c %runtime-libs -lm -o "$temp/probe" && "$temp/probe" "$temp/libinterop.so" | FileCheck %s
 
 // CHECK: dictionary and view retain their owned backing
 // CHECK-NEXT: transfer leaves one backing owner and releases the source
