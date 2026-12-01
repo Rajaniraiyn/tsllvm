@@ -393,6 +393,9 @@ NUMBER_CONSTANT(NEGATIVE_INFINITY, -INFINITY)
 NUMBER_CONSTANT(POSITIVE_INFINITY, INFINITY)
 METHOD(StringPrototype, toString, 0, string_value, ReadOrThrow)
 METHOD(StringPrototype, valueOf, 0, string_value, ReadOrThrow)
+#ifndef TSLLVM_CONSOLE_COMPILER
+METHOD(StringPrototype, localeCompare, 1, string_locale_compare, ReadOrCall)
+#endif
 #define STRING_HTML(name, arity, tag, attr) METHOD(StringPrototype, name, arity, string_html_##name, ReadOrCall)
 #include "tsllvm_string_html.def"
 #undef STRING_HTML
