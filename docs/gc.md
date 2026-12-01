@@ -5,7 +5,7 @@ and layout-driven tracing. On x86-64 and AArch64 Linux, eligible
 executables collect at host turn boundaries and at eligible allocating
 loops in the generated entry. A collection can traverse suspended
 continuations through the objects and queues that own them. General
-active-frame safepoints and FFI ownership remain open. Non-moving
+active-frame safepoints remain open. Non-moving
 allocation preserves the boxed ABI and addresses of captured cells and
 frame interiors. The compiler can still promote local slots to SSA and
 fuse private generator frames.
@@ -77,7 +77,22 @@ Sweep releases empty pages and dead large spans, and links reclaimed small slots
 
 On supported Linux targets, ordinary executables collect between host turns after native callbacks and their checkpoints have returned. The program's root table certifies the generated root ABI. These boundaries have no active JS continuation on the native stack. An allocating natural loop in the generated program entry can also poll at its header. MLIR liveness supplies boxed SSA values, binding contents and known raw owners on the cold edge. A loop with an unclassified live address remains outside this policy. Calls in other native functions and allocating C helpers need active frame publication before they can collect.
 
-Opening a native FFI library still creates opaque records. Collection stops when it encounters one. FFI layout and external ownership need a separate lifecycle contract before those programs can resume reclamation.
+Native FFI libraries use the ordinary accessor layout and a library layout
+that traces the path, cached symbols and function wrappers. A callable
+wrapper holds its library, and a registered callback stays live through the
+library's native resource record. The resource owns the dynamic loader
+reference and callback trampolines. Its bytes and callback allocation bytes
+count toward the heap budget. Linked symbols have executable lifetime, so
+linked libraries allocate a native resource record only when registering a
+callback.
+
+Explicit close invalidates the wrapper and releases its resources
+synchronously. Sweep detaches unreachable resources and releases them after
+the arena and mark worklist are stable, since the platform loader can run
+native destructors. Detaching a resource disables its callbacks before any
+managed referent is reclaimed. A raw address is a scalar. Users of borrowed
+foreign views and exported addresses keep the corresponding native storage
+valid for the duration of use. [Node library ownership and callback lifetime](https://nodejs.org/download/release/v26.13.1/docs/api/ffi.html#libraryclose) · [Node DynamicLibrary destructor](https://github.com/nodejs/node/blob/v26.13.1/src/node_ffi.cc#L57-L111)
 
 Page growth and owned binary, array, class, collection and Promise delivery storage contribute to the next collection interval, which starts at 2 MiB and grows with retained bytes. Native reactions and their exclusively owned delivery records charge allocation once. The marker counts them through the pending Promise or the ready queue, whichever owns them at the safepoint. A borrowed module record or a separately managed target uses its own lifetime. Ordered tables charge new entries and bucket growth, and registries charge new cells. The marker counts reachable table buffers and registry cells before weak entries are cleared. Set `TSLLVM_GC_STRESS=1` to collect at every eligible boundary, `TSLLVM_DISABLE_GC=1` to disable this scheduling, and `TSLLVM_GC_STATS=1` to report collections, arena and live bytes, pause time and peak RSS.
 

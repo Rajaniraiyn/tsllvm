@@ -25,9 +25,10 @@ static void heap_detach_record(tsiterator_record *record) {
     collection_cursor_detach(&record->cursor);
 }
 
-// Cursor links refer to both the iterator and its collection's storage.
-// Unlink all dead cursors before releasing either side.
-static void heap_detach_dead_iterators(void) {
+// Unlink dead cursors before releasing either side, and detach resources
+// whose native teardown must run after sweep.
+static tsffi_resource *heap_detach_dead_owners(void) {
+  tsffi_resource *retired = NULL;
   for (tsheap_page *page = heap_pages; page; page = page->next)
     for (size_t i = 0; i < page->used; ++i) {
       tsheap_slot slot = {page, i};
@@ -58,8 +59,20 @@ static void heap_detach_dead_iterators(void) {
         // ICU borrows the input buffer. Close before dead strings are swept.
         segment_iterator_close(base);
         break;
+      case HEAP_FFI_LIBRARY: {
+        tsffi_library *library = base;
+        tsffi_resource *resource = library->resource;
+        if (resource) {
+          library->resource = NULL;
+          resource->closing = true;
+          resource->next = retired;
+          retired = resource;
+        }
+        break;
+      }
       }
     }
+  return retired;
 }
 
 static void heap_drop_slot(tsheap_slot slot) {
@@ -157,9 +170,15 @@ static RT_COLD bool heap_collect_published(tsheap_trace_stats *stats) {
   if (stats)
     *stats = marker.stats;
   heap_clear_weak_entries(&marker);
-  heap_detach_dead_iterators();
+  tsffi_resource *retired = heap_detach_dead_owners();
   heap_sweep();
   heap_mark_dispose(&marker, false);
+  // dlclose can run native destructors. Complete heap mutation first.
+  while (retired) {
+    tsffi_resource *resource = retired;
+    retired = resource->next;
+    resource->release(resource);
+  }
   return true;
 }
 

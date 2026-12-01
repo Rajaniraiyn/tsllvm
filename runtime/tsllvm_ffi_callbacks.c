@@ -18,6 +18,7 @@ static struct {
 
 struct tsffi_callback {
   tsffi_callback *next;
+  tsffi_resource *resource;
   tsv function;
   const void *thread;
   void *closure;
@@ -27,6 +28,10 @@ struct tsffi_callback {
   char *kinds;
   ffi_type *arguments[];
 };
+
+static size_t ffi_callback_bytes(unsigned length) {
+  return sizeof(tsffi_callback) + (sizeof(ffi_type *) + 1) * length;
+}
 
 static _Thread_local char ffi_callback_thread;
 
@@ -174,6 +179,9 @@ static void ffi_callback_invoke(ffi_cif *interface, void *result, void **args,
     ffi_callback_abort(
         "Callbacks can only be invoked on the system thread they "
         "were created on");
+  if (callback->resource->closing)
+    ffi_callback_abort(
+        "Callbacks cannot be invoked while their library closes");
 
   tsv *values = interface->nargs
                     ? xrealloc(NULL, sizeof *values * interface->nargs)
@@ -198,11 +206,11 @@ static void ffi_free_callback(tsffi_callback *callback) {
   free(callback);
 }
 
-static void ffi_destroy_callbacks(tsffi_library *library) {
-  while (library->callbacks) {
-    tsffi_callback *callback = library->callbacks;
-    library->callbacks = callback->next;
+static void ffi_destroy_callbacks(tsffi_callback *callback) {
+  while (callback) {
+    tsffi_callback *next = callback->next;
     ffi_free_callback(callback);
+    callback = next;
   }
 }
 
@@ -293,8 +301,8 @@ FFI_METHOD(register_callback) {
   unsigned length = parameters == TSV_UNDEFINED
                         ? 0
                         : ((tsarray *)as_object(parameters))->length;
-  tsffi_callback *callback = xrealloc(
-      NULL, sizeof *callback + (sizeof *callback->arguments + 1) * length);
+  size_t bytes = ffi_callback_bytes(length);
+  tsffi_callback *callback = xrealloc(NULL, bytes);
   *callback = (tsffi_callback){.function = function,
                                .thread = &ffi_callback_thread,
                                .result = result,
@@ -327,8 +335,11 @@ FFI_METHOD(register_callback) {
     return ffi_error("Error", "ERR_FFI_CALL_FAILED", failure);
   }
 
-  callback->next = library->callbacks;
-  library->callbacks = callback;
+  tsffi_resource *resource = ffi_library_resource(library);
+  callback->resource = resource;
+  callback->next = resource->callbacks;
+  resource->callbacks = callback;
+  heap_charge_allocation(bytes + sizeof(ffi_closure));
   return big_from_u64((uintptr_t)callback->address);
 }
 
@@ -342,7 +353,9 @@ FFI_METHOD(unregister_callback) {
   if (!ffi_labeled_address(tsllvm_rt_arg(args, count, 0), &address,
                            "first argument"))
     return TSV_EXCEPTION;
-  tsffi_callback **slot = &library->callbacks;
+  if (!library->resource)
+    return ffi_bad_value("Callback not found");
+  tsffi_callback **slot = &library->resource->callbacks;
   while (*slot && (uintptr_t)(*slot)->address != address)
     slot = &(*slot)->next;
   if (!*slot)
@@ -362,6 +375,8 @@ static void ffi_install_callback_methods(tsobject *proto) {
 }
 
 #else
-static void ffi_destroy_callbacks(tsffi_library *library) { (void)library; }
+static void ffi_destroy_callbacks(tsffi_callback *callbacks) {
+  (void)callbacks;
+}
 static void ffi_install_callback_methods(tsobject *proto) { (void)proto; }
 #endif

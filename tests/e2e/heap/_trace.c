@@ -47,7 +47,7 @@ int main(void) {
   puts("fields, captures, and present elements");
   heap_mark_dispose(&marker, true);
 
-  void *opaque = heap_alloc(8);
+  void *opaque = heap_alloc_layout(8, HEAP_OPAQUE);
   marker = (tsheap_marker){.index = heap_index()};
   assert(!marked(&marker, owner) && !marked(&marker, function));
   heap_mark_raw(&marker, opaque);

@@ -47,7 +47,7 @@ int main(int argc, char **argv) {
   assert(used > 0 && reserved_payload_bytes() == 0);
   puts("allocation loop stays bounded");
 
-  heap_alloc(32);
+  heap_alloc_layout(32, HEAP_OPAQUE);
   assert(!tsllvm_rt_heap_collect_explicit());
   assert(reserved_payload_bytes() > 0);
   puts("opaque allocations prevent sweep");

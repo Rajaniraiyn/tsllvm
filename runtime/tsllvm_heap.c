@@ -55,6 +55,7 @@ typedef enum {
   HEAP_ASYNC_DISPOSAL,
   HEAP_URL_PARAMS,
   HEAP_URL_PARAMS_ITERATOR,
+  HEAP_FFI_LIBRARY,
 } tsheap_layout;
 
 typedef struct tsheap_page {
@@ -166,6 +167,8 @@ RT_INLINE void *heap_alloc_layout(size_t size, tsheap_layout layout) {
   if (heap_stress_allocation && !tsllvm_rt_heap_collect_explicit())
     fatal("incomplete explicit heap root set");
 #endif
+  if (layout == HEAP_OPAQUE)
+    heap_has_opaque_allocations = true;
   if (__builtin_expect(size > HEAP_SMALL_LIMIT, 0)) {
     tsheap_page *page = heap_new_page(size, 1);
     page->used = 1;
@@ -180,11 +183,4 @@ RT_INLINE void *heap_alloc_layout(size_t size, tsheap_layout layout) {
   if (__builtin_expect(!page || page->used == page->capacity, 0))
     return heap_alloc_slow(index, stride, layout);
   return heap_bump(page, stride, layout);
-}
-
-RT_INLINE void *heap_alloc(size_t size) {
-  void *result = heap_alloc_layout(size, HEAP_OPAQUE);
-  // Opaque slots cannot be swept, so the first one blocks all later sweeps.
-  heap_has_opaque_allocations = true;
-  return result;
 }

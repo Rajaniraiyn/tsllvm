@@ -5,15 +5,24 @@
 #include <limits.h>
 
 typedef struct tsffi_callback tsffi_callback;
+typedef struct tsffi_resource tsffi_resource;
+
+// The library owns this record until close or GC transfers it for release.
+struct tsffi_resource {
+  tsffi_resource *next;
+  void (*release)(tsffi_resource *);
+  void *handle;
+  tsffi_callback *callbacks;
+  bool closing;
+};
 
 typedef struct {
   tsobject object;
-  void *handle;
+  tsffi_resource *resource;
   bool open;
   tsv path;
   tsv functions;
   tsv symbols;
-  tsffi_callback *callbacks;
 } tsffi_library;
 
 typedef struct {
@@ -57,17 +66,34 @@ static tsffi_library *ffi_library(tsv value) {
   return NULL;
 }
 
-static void ffi_destroy_callbacks(tsffi_library *library);
+static void ffi_destroy_callbacks(tsffi_callback *callbacks);
 static void ffi_install_callback_methods(tsobject *proto);
 
+static void ffi_release_resource(tsffi_resource *resource) {
+  resource->closing = true;
+  if (resource->handle)
+    dlclose(resource->handle);
+  ffi_destroy_callbacks(resource->callbacks);
+  free(resource);
+}
+
+static tsffi_resource *ffi_library_resource(tsffi_library *library) {
+  if (!library->resource) {
+    tsffi_resource *resource = heap_alloc_external(sizeof *resource);
+    *resource = (tsffi_resource){.release = ffi_release_resource};
+    library->resource = resource;
+  }
+  return library->resource;
+}
+
 static void ffi_close_handle(tsffi_library *library) {
-  if (library->handle)
-    dlclose(library->handle);
-  library->handle = NULL;
+  tsffi_resource *resource = library->resource;
+  library->resource = NULL;
   library->open = false;
-  ffi_destroy_callbacks(library);
   library->functions = TSV_UNDEFINED;
   library->symbols = TSV_UNDEFINED;
+  if (resource)
+    ffi_release_resource(resource);
 }
 
 #define FFI_METHOD(name)                                                       \
@@ -118,12 +144,13 @@ FFI_METHOD(symbols) {
 }
 
 static void *ffi_symbol(tsffi_library *library, const char *name) {
-  if (!library->handle) {
+  void *handle = library->resource ? library->resource->handle : NULL;
+  if (!handle) {
     ffi_loader_error("dlsym", "symbol was not declared for the linked library");
     return NULL;
   }
   dlerror();
-  void *pointer = dlsym(library->handle, name);
+  void *pointer = dlsym(handle, name);
   const char *error = dlerror();
   if (error)
     ffi_loader_error("dlsym", error);
@@ -165,7 +192,7 @@ static tsv ffi_library_proto;
 
 static void ffi_accessor(tsv value, const char *name, tscode getter,
                          const char *getter_name, uint8_t flags) {
-  tsaccessor *accessor = heap_alloc(sizeof *accessor);
+  tsaccessor *accessor = heap_alloc_layout(sizeof *accessor, HEAP_ACCESSOR);
   *accessor = (tsaccessor){native(getter, getter_name, 0), TSV_UNDEFINED};
   define(as_object(value), ascii(name), (uintptr_t)accessor, ACCESSOR | flags);
 }
@@ -199,15 +226,16 @@ static tsv ffi_new_library(tsv path, bool linked) {
     ffi_install_callback_methods(proto);
   }
 
-  tsffi_library *library = heap_alloc(sizeof *library);
+  tsffi_library *library = heap_alloc_layout(sizeof *library, HEAP_FFI_LIBRARY);
   tsv value =
       binary_box(&library->object, ffi_library_proto, TSV_HEAP_FFI_LIBRARY);
-  library->handle = handle;
+  library->resource = NULL;
+  if (handle)
+    ffi_library_resource(library)->handle = handle;
   library->open = true;
   library->path = path == TSV_NULL ? from_str(empty_string()) : path;
   library->functions = object_new(TSV_NULL, TSV_HEAP_OBJECT);
   library->symbols = object_new(TSV_NULL, TSV_HEAP_OBJECT);
-  library->callbacks = NULL;
   ffi_accessor(value, "path", ffi_path, "", ENUMERABLE);
   ffi_accessor(value, "symbols", ffi_symbols, "", ENUMERABLE);
   return value;
