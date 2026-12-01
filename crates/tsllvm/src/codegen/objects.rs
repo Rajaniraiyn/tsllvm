@@ -109,28 +109,29 @@ impl FnGen<'_, '_, '_> {
         member: &MemberExpression<'_>,
     ) -> Result<PropertyReference> {
         self.check_intl_namespace_reference(member)?;
-        match member {
-            MemberExpression::StaticMemberExpression(m) if !m.optional => {
-                let name = m.property.name.as_js_str().as_bytes();
-                if matches!(m.object, Expression::Super(_)) {
-                    return self.super_reference(m.span, None, name);
-                }
-                self.check_intrinsic_member(m)?;
-                let receiver = self.expr(&m.object)?;
-                let key = self.string(name);
-                Ok(PropertyReference::ordinary(receiver, key))
-            }
-            MemberExpression::ComputedMemberExpression(m) if !m.optional => {
-                if matches!(m.object, Expression::Super(_)) {
-                    return self.super_reference(m.span, Some(&m.expression), b"");
-                }
-                let receiver = self.expr(&m.object)?;
-                let key = self.expr(&m.expression)?;
-                Ok(PropertyReference::ordinary(receiver, key))
-            }
-            MemberExpression::PrivateFieldExpression(m) if !m.optional => self.private_reference(m),
-            _ => unsupported(member.span(), "optional property access"),
+        if member.optional() {
+            return unsupported(member.span(), "optional property access");
         }
+        match member {
+            MemberExpression::StaticMemberExpression(member) => {
+                if matches!(member.object, Expression::Super(_)) {
+                    return self.super_reference(
+                        member.span,
+                        None,
+                        member.property.name.as_js_str().as_bytes(),
+                    );
+                }
+                self.check_intrinsic_member(member)?;
+            }
+            MemberExpression::ComputedMemberExpression(member)
+                if matches!(member.object, Expression::Super(_)) =>
+            {
+                return self.super_reference(member.span, Some(&member.expression), b"");
+            }
+            _ => {}
+        }
+        let receiver = self.expr(member.object())?;
+        self.member_reference_at(member, receiver)
     }
 
     pub(super) fn object_get(&mut self, receiver: &str, key: &str, span: Span) -> String {
