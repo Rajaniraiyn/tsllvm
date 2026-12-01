@@ -18,7 +18,7 @@ try {
     valueOf() { order.push("timeout"); throw "timeout conversion"; },
   });
 } catch (error) {
-  console.log(order.join(" "), error);
+  console.log(order.join(" "), String(error));
 }
 try {
   Atomics.wait(new Int32Array(1), {
