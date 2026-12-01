@@ -3,6 +3,24 @@
 
 using RealmBindings = std::array<uint8_t, TSLLVM_REALM_BINDING_COUNT>;
 
+static mlir::Value unwrapLookupValue(mlir::Value value) {
+  for (;;) {
+    if (auto check = value.getDefiningOp<tsllvm::dyn::CheckInitOp>())
+      value = check.getValue();
+    else if (auto hint = value.getDefiningOp<tsllvm::dyn::TypeHintOp>())
+      value = hint.getValue();
+    else
+      return value;
+  }
+}
+
+static mlir::Value unwrapLookupKey(mlir::Value value) {
+  value = unwrapLookupValue(value);
+  while (auto conversion = value.getDefiningOp<tsllvm::dyn::PropertyKeyOp>())
+    value = unwrapLookupValue(conversion.getValue());
+  return value;
+}
+
 static RealmBindings keepAllRealmBindings() {
   RealmBindings all;
   all.fill(1);

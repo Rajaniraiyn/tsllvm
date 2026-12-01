@@ -1,22 +1,4 @@
 // Included by Backend.cpp after ProgramReachability.inc.
-static mlir::Value unwrapDateLookupValue(mlir::Value value) {
-  for (;;) {
-    if (auto check = value.getDefiningOp<tsllvm::dyn::CheckInitOp>())
-      value = check.getValue();
-    else if (auto hint = value.getDefiningOp<tsllvm::dyn::TypeHintOp>())
-      value = hint.getValue();
-    else
-      return value;
-  }
-}
-
-static mlir::Value unwrapDateLookupKey(mlir::Value value) {
-  value = unwrapDateLookupValue(value);
-  while (auto conversion = value.getDefiningOp<tsllvm::dyn::PropertyKeyOp>())
-    value = unwrapDateLookupValue(conversion.getValue());
-  return value;
-}
-
 static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
   using namespace mlir;
   using namespace tsllvm::dyn;
@@ -25,7 +7,7 @@ static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
            name == "toLocaleTimeString";
   };
   auto mayChangeLookup = [](Value key) {
-    key = unwrapDateLookupKey(key);
+    key = unwrapLookupKey(key);
     if (auto literal = key.getDefiningOp<StringOp>()) {
       auto name = literal.getValue();
       return name == "global" || name == "globalThis" || name == "__proto__";
@@ -38,7 +20,7 @@ static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
     return static_cast<bool>(receiver.getDefiningOp<RealmGlobalOp>());
   };
   auto isDateConstructor = [](Value value) {
-    value = unwrapDateLookupValue(value);
+    value = unwrapLookupValue(value);
     if (auto global = value.getDefiningOp<RealmGetOp>())
       return global.getName() == "Date";
     if (auto intrinsic = value.getDefiningOp<IntrinsicValueOp>())
@@ -46,10 +28,10 @@ static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
     return false;
   };
   auto isDatePrototype = [&](Value value) {
-    auto get = unwrapDateLookupValue(value).getDefiningOp<ObjectGetOp>();
+    auto get = unwrapLookupValue(value).getDefiningOp<ObjectGetOp>();
     if (!get || !isDateConstructor(get.getLeft()))
       return false;
-    auto key = unwrapDateLookupKey(get.getRight()).getDefiningOp<StringOp>();
+    auto key = unwrapLookupKey(get.getRight()).getDefiningOp<StringOp>();
     return key && key.getValue() == "prototype";
   };
   bool observesDate = false;
@@ -65,9 +47,9 @@ static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
   auto observeReflectGet = [&](ValueRange args) {
     if (args.size() < 2)
       return;
-    Value key = unwrapDateLookupKey(args[1]);
+    Value key = unwrapLookupKey(args[1]);
     if (!key.getDefiningOp<StringOp>() && !key.getDefiningOp<NumberOp>())
-      computedReceivers.push_back(unwrapDateLookupValue(args[0]));
+      computedReceivers.push_back(unwrapLookupValue(args[0]));
   };
   module.walk([&](Operation *op) {
     if (auto literal = dyn_cast<StringOp>(op)) {
@@ -78,8 +60,8 @@ static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
       mutableLookup |= name == "setPrototypeOf" || name == "__proto__";
       enumeratesDescriptors |= name == "getOwnPropertyDescriptors";
     } else if (auto get = dyn_cast<ObjectGetOp>(op)) {
-      Value receiver = unwrapDateLookupValue(get.getLeft());
-      Value key = unwrapDateLookupKey(get.getRight());
+      Value receiver = unwrapLookupValue(get.getLeft());
+      Value key = unwrapLookupKey(get.getRight());
       exposesDatePrototype |= isDatePrototype(get.getResult());
       if (!key.getDefiningOp<StringOp>() && !key.getDefiningOp<NumberOp>())
         computedReceivers.push_back(receiver);
@@ -105,7 +87,7 @@ static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
       for (Operation *user : ref.getRef().getUsers()) {
         if (!isa<LoadOp>(user)) {
           auto store = dyn_cast<StoreOp>(user);
-          bool storesArray = store && unwrapDateLookupValue(store.getValue())
+          bool storesArray = store && unwrapLookupValue(store.getValue())
                                           .getDefiningOp<ArrayNewOp>();
           auto [entry, inserted] = arrayBindings.try_emplace(name, storesArray);
           if (!inserted)

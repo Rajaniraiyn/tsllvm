@@ -1,3 +1,4 @@
-// RUN: %tsllvm build %e2e/intl/string-locale-compare-errors.js --emit llvm-ir -O0 -o - | FileCheck %s --implicit-check-not=@tsllvm_rt_intl_install_collator_locale_provider
+// RUN: %tsllvm build %e2e/intl/with-provider/string-locale-compare-errors.js --emit llvm-ir -O0 --pipeline='builtin.module(canonicalize,tsllvm-split-suspensions,tsllvm-localize-entry-slots,mem2reg,canonicalize,cse,tsllvm-lower-to-llvm)' -o - | FileCheck %s --implicit-check-not=@tsllvm_rt_intl_install_collator_locale_provider
+// RUN: work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; expected=$(node %e2e/intl/with-provider/string-locale-compare-errors.js | base64) && TSLLVM_INTL_PROVIDER="$work/missing" %tsllvm build %e2e/intl/with-provider/string-locale-compare-errors.js -O0 --pipeline='builtin.module(canonicalize,tsllvm-split-suspensions,tsllvm-localize-entry-slots,mem2reg,canonicalize,cse,tsllvm-lower-to-llvm)' -o "$work/program" && actual=$("$work/program" | base64) && test "$expected" = "$actual"
 
 // CHECK: define {{.*}} @tsjs_main(
