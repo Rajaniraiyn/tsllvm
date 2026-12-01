@@ -45,7 +45,7 @@ jobs:
             "$provider/lib/locale"
           services=(number date collator "number,date" "number,collator" "date,collator" "number,date,collator")
           week_unions=("collator,locale-week" "segmenter,locale-week" "collator,segmenter,locale-week")
-          for service in "${services[@]}" segmenter "${services[@]/%/,segmenter}" display "${week_unions[@]}"; do
+          for service in "${services[@]}" segmenter "${services[@]/%/,segmenter}" display collator,display "${week_unions[@]}"; do
             for profile in en-US all; do
               mkdir -p "$provider/lib/$service/$profile"
               mise run intl:service-data -- "$provider/lib/$service/$profile/icudt78.o" "$profile" "$service"

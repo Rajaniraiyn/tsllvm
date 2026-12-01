@@ -123,7 +123,8 @@ Collator use analogous `date` and `collator` directories. Segmenter uses
 `segmenter` and DisplayNames uses `display`. A program with
 multiple services uses their comma-separated directory in the order
 `number,date,collator,segmenter,display`. Pass the same service list to `intl:service-data`
-to prepare the union data object.
+to prepare the union data object. The CI provider ships `collator,display`
+for both `en-US` and `all`.
 
 `Intl.Locale.prototype.getWeekInfo` also uses the calendar's root data. For
 programs using Locale alone, prepare `lib/locale-week/icudt78.o` with
