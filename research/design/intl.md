@@ -137,10 +137,13 @@ need startup registration for their providers. Computed reads of an
 identified primitive prototype retain the services that prototype can
 expose. Escaping a prototype retains its services for indirect reads and
 reflection, even when a later invocation can fail before using ICU.
-The literal-key rule handles other lookup paths and excludes names on
-fresh records confined to native console formatting. Tracking computed keys through
-opaque primitive receivers and escaped constructor aliases still needs
-link summaries. Date locale methods contribute receiver and key facts to the initial link
+A literal part of a concatenation bounds the property names it can reach,
+including when the receiver comes from an opaque argument. A possible
+prototype lookup retains services from escaped primitive constructors.
+An unconstrained key on a receiver whose prototype is not known to expose
+locale methods still needs interprocedural link facts. The literal-key rule covers other lookup paths
+and excludes names on fresh records confined to native console formatting.
+Date locale methods contribute receiver and key facts to the initial link
 demand walk alongside realm bindings and normalization. After slot promotion
 and canonicalization, a single provider pass collects primitive locale and
 RegExp demand from the simplified IR.

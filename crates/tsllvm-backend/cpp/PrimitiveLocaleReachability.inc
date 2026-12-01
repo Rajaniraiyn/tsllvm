@@ -14,12 +14,57 @@ enum PrimitiveLocaleProvider : unsigned {
       LocaleUppercase,
 };
 
+static constexpr std::pair<llvm::StringLiteral, unsigned>
+    primitiveLocaleMethods[] = {
+        {"toLocaleString", LocaleNumbers},
+        {"localeCompare", LocaleCollator},
+        {"toLocaleUpperCase", LocaleUppercase},
+};
+
 static unsigned primitiveLocaleMethod(llvm::StringRef name) {
-  return llvm::StringSwitch<unsigned>(name)
-      .Case("toLocaleString", LocaleNumbers)
-      .Case("localeCompare", LocaleCollator)
-      .Case("toLocaleUpperCase", LocaleUppercase)
-      .Default(0);
+  for (auto [method, provider] : primitiveLocaleMethods)
+    if (method == name)
+      return provider;
+  return 0;
+}
+
+static unsigned primitiveReceiverProviders(mlir::Value value) {
+  using namespace tsllvm::dyn;
+  value = unwrapLookupValue(value);
+  if (value.getDefiningOp<StringOp>())
+    return LocaleCollator | LocaleUppercase;
+  if (value.getDefiningOp<NumberOp>() || value.getDefiningOp<BigIntOp>())
+    return LocaleNumbers;
+  return 0;
+}
+
+static unsigned primitiveLocaleConstructor(mlir::Value value) {
+  using namespace tsllvm::dyn;
+  int owner = -1;
+  value = unwrapLookupValue(value);
+  if (auto realm = value.getDefiningOp<RealmGetOp>())
+    owner = realmBindingByName(realm.getName());
+  else if (auto intrinsic = value.getDefiningOp<IntrinsicValueOp>()) {
+    switch (intrinsic.getId()) {
+    case INTR_String:
+      return LocaleCollator | LocaleUppercase;
+    case INTR_Number:
+    case INTR_BigInt:
+      return LocaleNumbers;
+    default:
+      return 0;
+    }
+  }
+  if (auto get = value.getDefiningOp<ObjectGetOp>()) {
+    auto key = unwrapLookupKey(get.getRight()).getDefiningOp<StringOp>();
+    if (key && key.getValue() == "constructor")
+      return primitiveReceiverProviders(get.getLeft());
+  }
+  if (owner == TSLLVM_REALM_String)
+    return LocaleCollator | LocaleUppercase;
+  if (owner == TSLLVM_REALM_Number || owner == TSLLVM_REALM_BigInt)
+    return LocaleNumbers;
+  return 0;
 }
 
 static unsigned primitiveLocalePrototype(mlir::Value value) {
@@ -30,17 +75,7 @@ static unsigned primitiveLocalePrototype(mlir::Value value) {
   auto key = unwrapLookupKey(get.getRight()).getDefiningOp<StringOp>();
   if (!key || key.getValue() != "prototype")
     return 0;
-  int owner = -1;
-  value = unwrapLookupValue(get.getLeft());
-  if (auto realm = value.getDefiningOp<RealmGetOp>())
-    owner = realmBindingByName(realm.getName());
-  else if (auto intrinsic = value.getDefiningOp<IntrinsicValueOp>())
-    owner = realmBindingForIntrinsic(intrinsic.getId());
-  if (owner == TSLLVM_REALM_String)
-    return LocaleCollator | LocaleUppercase;
-  if (owner == TSLLVM_REALM_Number || owner == TSLLVM_REALM_BigInt)
-    return LocaleNumbers;
-  return 0;
+  return primitiveLocaleConstructor(get.getLeft());
 }
 
 // A key on a fresh record can be observed later through reflection or object
@@ -82,48 +117,185 @@ static bool isLocalPrintedPropertyName(mlir::OpOperand &use) {
 static bool primitiveLocalePrototypeEscapes(mlir::Value value) {
   using namespace mlir;
   using namespace tsllvm::dyn;
-  llvm::SmallVector<Value> pending{value};
-  while (!pending.empty()) {
-    for (OpOperand &use : pending.pop_back_val().getUses()) {
-      auto *user = use.getOwner();
-      if (isa<CheckInitOp, TypeHintOp>(user))
-        pending.push_back(user->getResult(0));
-      else if (!isa<IsExceptionOp>(user) &&
-               !(isa<ObjectGetOp, ObjectDeleteOp>(user) &&
-                 use.getOperandNumber() == 0))
-        return true;
-    }
-  }
-  return false;
+  return lookupValueHasUse(value, [](OpOperand &use) {
+    return use.getOperandNumber() != 0 ||
+           !isa<ObjectGetOp, ObjectDeleteOp>(use.getOwner());
+  });
 }
 
-static unsigned observePrimitiveLocaleMethods(mlir::Operation *op) {
+// Even with observable ToPrimitive on the other operand, a literal string
+// operand constrains the prefix or suffix of every successful concatenation.
+static bool maySpellLocaleKey(mlir::Value key, llvm::StringRef name) {
+  using namespace tsllvm;
+  using namespace tsllvm::dyn;
+  key = unwrapLookupKey(key);
+  if (auto text = key.getDefiningOp<StringOp>())
+    return text.getValue() == name;
+  if (key.getDefiningOp<NumberOp>() || key.getDefiningOp<BigIntOp>() ||
+      key.getDefiningOp<BoolOp>() || key.getDefiningOp<UndefinedOp>() ||
+      key.getDefiningOp<NullOp>())
+    return false;
+  auto add = key.getDefiningOp<BinaryOp>();
+  if (!add || add.getKind() != BinaryKind::Add)
+    return true;
+  if (auto left = unwrapLookupValue(add.getLhs()).getDefiningOp<StringOp>();
+      left && !name.starts_with(left.getValue()))
+    return false;
+  if (auto right = unwrapLookupValue(add.getRhs()).getDefiningOp<StringOp>();
+      right && !name.ends_with(right.getValue()))
+    return false;
+  return true;
+}
+
+// An opaque value can stand for any property name. A string literal or a
+// fixed part of a concatenation gives us a name to check against the receiver.
+static bool hasNamedKeyEvidence(mlir::Value value) {
+  using namespace tsllvm::dyn;
+  value = unwrapLookupKey(value);
+  if (value.getDefiningOp<StringOp>())
+    return true;
+  auto add = value.getDefiningOp<BinaryOp>();
+  if (!add || add.getKind() != BinaryKind::Add)
+    return false;
+  auto nonemptyLiteral = [](mlir::Value operand) {
+    auto literal = unwrapLookupValue(operand).getDefiningOp<StringOp>();
+    return literal && !literal.getValue().empty();
+  };
+  return nonemptyLiteral(add.getLhs()) || nonemptyLiteral(add.getRhs());
+}
+
+static bool primitiveLocaleConstructorEscapes(mlir::Value value) {
   using namespace mlir;
   using namespace tsllvm::dyn;
-  unsigned needed = 0;
-  if (auto get = dyn_cast<ObjectGetOp>(op)) {
-    unsigned exposed = primitiveLocalePrototype(get.getResult());
-    if (exposed && primitiveLocalePrototypeEscapes(get.getResult()))
-      needed |= exposed;
-    unsigned receiver = primitiveLocalePrototype(get.getLeft());
-    if (receiver) {
+  return lookupValueHasUse(value, [&](OpOperand &use) {
+    Operation *user = use.getOwner();
+    if (use.getOperandNumber() != 0)
+      return true;
+    if (isa<CallOp, InvokeOp, ConstructOp, InvokeSpreadOp, ConstructSpreadOp,
+            ObjectDeleteOp>(user))
+      return false;
+    if (auto get = dyn_cast<ObjectGetOp>(user)) {
       Value key = unwrapLookupKey(get.getRight());
-      if (auto text = key.getDefiningOp<StringOp>())
-        needed |= receiver & primitiveLocaleMethod(text.getValue());
-      else if (!key.getDefiningOp<NumberOp>())
-        needed |= receiver;
+      // Known prototype reads are tracked on their result.
+      return !key.getDefiningOp<StringOp>() &&
+             maySpellLocaleKey(key, "prototype");
     }
-  } else if (auto text = dyn_cast<StringOp>(op)) {
-    // Retain the conservative literal rule for other lookup paths.
-    // Names on a local printed record never become lookup keys.
-    unsigned method = primitiveLocaleMethod(text.getValue());
-    if (method && llvm::any_of(text.getResult().getUses(), [](OpOperand &use) {
-          return !isLocalPrintedPropertyName(use);
-        }))
-      needed |= method;
-  }
-  return needed;
+    return true;
+  });
 }
+
+static unsigned localeLookupDemand(mlir::Value base, mlir::Value key) {
+  unsigned possible = primitiveLocalePrototype(base);
+  if (!possible) {
+    // Without a bounded name, a computed read can be unrelated to Intl. An
+    // explicit provider-bearing prototype is sufficient evidence on its own.
+    if (!hasNamedKeyEvidence(key))
+      return 0;
+    possible = primitiveReceiverProviders(base);
+    if (!possible)
+      possible = AllPrimitiveLocaleProviders;
+  }
+  unsigned methods = 0;
+  for (auto [method, provider] : primitiveLocaleMethods)
+    if ((possible & provider) && maySpellLocaleKey(key, method))
+      methods |= provider;
+  return methods;
+}
+
+static bool isReflectGetValue(mlir::Value value) {
+  using namespace tsllvm::dyn;
+  value = unwrapLookupValue(value);
+  if (auto intrinsic = value.getDefiningOp<IntrinsicValueOp>())
+    return intrinsic.getId() == INTR_Reflect_get;
+  auto get = value.getDefiningOp<ObjectGetOp>();
+  if (!get)
+    return false;
+  auto realm = unwrapLookupValue(get.getLeft()).getDefiningOp<RealmGetOp>();
+  return realm && realm.getName() == "Reflect" &&
+         hasNamedKeyEvidence(get.getRight()) &&
+         maySpellLocaleKey(get.getRight(), "get");
+}
+
+struct PrimitiveLocaleObserver {
+  void observe(mlir::Operation *op) {
+    using namespace mlir;
+    using namespace tsllvm::dyn;
+    auto reflectGet = [&](ValueRange args) {
+      if (args.size() < 2)
+        return;
+      needed |= localeLookupDemand(args[0], args[1]);
+      readsPrototype |= hasNamedKeyEvidence(args[1]) &&
+                        maySpellLocaleKey(args[1], "prototype");
+    };
+    if (isa<IntrinsicValueOp, ObjectGetOp>(op) &&
+        isReflectGetValue(op->getResult(0)) &&
+        lookupValueHasUse(op->getResult(0), [&](OpOperand &use) {
+          if (use.getOperandNumber() != 0)
+            return true;
+          if (auto invoke = dyn_cast<InvokeOp>(use.getOwner())) {
+            reflectGet(invoke.getArgs());
+            return false;
+          }
+          if (auto call = dyn_cast<CallOp>(use.getOwner())) {
+            reflectGet(call.getArgs());
+            return false;
+          }
+          return true;
+        }))
+      needed |= AllPrimitiveLocaleProviders;
+    if (isa<RealmGetOp, IntrinsicValueOp, ObjectGetOp>(op)) {
+      unsigned exposed = primitiveLocaleConstructor(op->getResult(0));
+      if (exposed && primitiveLocaleConstructorEscapes(op->getResult(0)))
+        escaped |= exposed;
+    }
+    if (auto get = dyn_cast<ObjectGetOp>(op)) {
+      unsigned exposed = primitiveLocalePrototype(get.getResult());
+      if (exposed && primitiveLocalePrototypeEscapes(get.getResult()))
+        needed |= exposed;
+      Value receiver = get.getLeft();
+      Value key = get.getRight();
+      readsPrototype |=
+          hasNamedKeyEvidence(key) && maySpellLocaleKey(key, "prototype");
+      if (isRealmGlobalValue(receiver) && hasNamedKeyEvidence(key)) {
+        if (maySpellLocaleKey(key, "String"))
+          needed |= LocaleCollator | LocaleUppercase;
+        if (maySpellLocaleKey(key, "Number") ||
+            maySpellLocaleKey(key, "BigInt"))
+          needed |= LocaleNumbers;
+      } else if (!unwrapLookupKey(key).getDefiningOp<StringOp>()) {
+        needed |= localeLookupDemand(receiver, key);
+      }
+    } else if (auto invoke = dyn_cast<InvokeOp>(op)) {
+      if (invoke.getLabel() == "Reflect.get")
+        reflectGet(invoke.getArgs());
+    } else if (auto direct = dyn_cast<IntrinsicCallOp>(op)) {
+      if (direct.getId() == INTR_Reflect_get)
+        reflectGet(direct.getArgs());
+    } else if (auto text = dyn_cast<StringOp>(op)) {
+      // Retain literal keys that can become available to other lookup paths.
+      unsigned method = primitiveLocaleMethod(text.getValue());
+      if (method &&
+          llvm::any_of(text.getResult().getUses(), [](OpOperand &use) {
+            return !isLocalPrintedPropertyName(use);
+          }))
+        needed |= method;
+    }
+  }
+
+  bool complete() const { return mask() == AllPrimitiveLocaleProviders; }
+
+  PrimitiveLocaleDemand demand() const {
+    unsigned providers = mask();
+    return {bool(providers & LocaleNumbers), bool(providers & LocaleCollator),
+            bool(providers & LocaleUppercase)};
+  }
+
+private:
+  unsigned mask() const { return needed | (readsPrototype ? escaped : 0); }
+
+  unsigned needed = 0, escaped = 0;
+  bool readsPrototype = false;
+};
 
 static bool installPrimitiveLocaleProviders(llvm::Module &program, bool numbers,
                                             bool strings, bool caseMapping) {

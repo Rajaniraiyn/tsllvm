@@ -21,6 +21,7 @@ const probes = [
   ["hello world", "console/console_hello.js", 18_432],
   ["dynamic console", "console/console_native.js", 73_728],
   ["wrapped console", "console/realm-console-link.js", 425_984],
+  ["ordinary locale-named keys", "intl/primitive-locale-own-key.js", 524_288],
   ["private field loop", "objects/private-field-link.js", 524_288],
 ] as const;
 const work = await mkdtemp(join(tmpdir(), "tsllvm-size-"));
