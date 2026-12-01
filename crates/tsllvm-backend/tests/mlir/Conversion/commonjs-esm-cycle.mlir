@@ -11,3 +11,6 @@
 // CHECK: dyn.cjs.set_executing %module, %stopped
 // CHECK-LABEL: func.func @mod1.load
 // CHECK: dyn.module.require 1, false
+// CHECK-LABEL: func.func @mod4.load()
+// CHECK: dyn.module.require 4, false
+// CHECK-NOT: func.func @mod4.check_esm_reentry

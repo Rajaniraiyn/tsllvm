@@ -8,3 +8,5 @@ try {
 
 const reverse = require("./reverse.mjs");
 console.log(reverse.value, reverse === require("./reverse.mjs"));
+
+console.log(require("./dynamic.mjs").value);

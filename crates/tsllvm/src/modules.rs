@@ -3,9 +3,11 @@
 pub(crate) mod commonjs;
 mod commonjs_exports;
 mod commonjs_interop;
+mod components;
 mod dynamic;
 mod requests;
 mod require_analysis;
+mod require_cycles;
 mod resolution;
 mod static_links;
 
@@ -101,9 +103,8 @@ pub(crate) struct Graph {
     static_links: static_links::StaticLinks,
     commonjs_loader_observable: bool,
     commonjs_snapshot_targets: OnceCell<HashSet<ModuleId>>,
-    mixed_require_targets: HashSet<ModuleId>,
+    require_cycles: require_cycles::RequireCycles,
     esm_require_records: HashSet<ModuleId>,
-    commonjs_circular_exports: bool,
 }
 
 #[derive(Debug)]
@@ -204,9 +205,8 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
         static_links: static_links::StaticLinks::default(),
         commonjs_loader_observable: false,
         commonjs_snapshot_targets: OnceCell::new(),
-        mixed_require_targets: HashSet::new(),
+        require_cycles: require_cycles::RequireCycles::default(),
         esm_require_records: HashSet::new(),
-        commonjs_circular_exports: false,
     };
     graph.load(file, text.to_owned(), None)?;
     graph.commonjs_loader_observable = graph.modules.iter().any(|module| {
@@ -215,9 +215,8 @@ fn load_graph(path: &Path, text: &str, ffi_paths: &[String]) -> Result<Graph, Ve
     });
     graph.static_links = static_links::StaticLinks::collect(&graph);
     graph.commonjs_loader_observable |= graph.requires_async_esm();
-    graph.mixed_require_targets = graph.find_mixed_require_targets();
+    graph.require_cycles = graph.find_require_cycles();
     graph.esm_require_records = graph.observable_esm_require_records();
-    graph.commonjs_circular_exports = graph.find_commonjs_circular_exports();
     Ok(graph)
 }
 
@@ -997,29 +996,6 @@ impl Graph {
 
     pub(crate) fn esm_peers(&self, id: ModuleId) -> impl Iterator<Item = ModuleId> + '_ {
         self.static_links.peers(id)
-    }
-
-    fn reaches(&self, from: ModuleId, to: ModuleId, seen: &mut HashSet<ModuleId>) -> bool {
-        if from == to {
-            return true;
-        }
-        if !seen.insert(from) || self.builtin(from) {
-            return false;
-        }
-        self.dependencies(from)
-            .chain(
-                self.source(from)
-                    .record
-                    .requires
-                    .values()
-                    .flat_map(|request| {
-                        request
-                            .targets
-                            .iter()
-                            .filter_map(|(_, target)| target.target().copied())
-                    }),
-            )
-            .any(|next| self.reaches(next, to, seen))
     }
 
     fn emit(&self, test262_host: bool) -> Result<String, Vec<String>> {
