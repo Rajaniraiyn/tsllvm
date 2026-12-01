@@ -323,3 +323,72 @@ Strategies are chosen per site, per instance and per operation, in the style of 
 - **One CacheIR-style IC description** (a `.def`) generates the guard ops, the miss recorder, the LLVM lowering and later copy-and-patch stencils.
 - **Rewrite rules:** only 10 of 252 `dyn` ops have folders. Add [PDLL](https://mlir.llvm.org/docs/PDLL/) rules verified with Alive2 or SMT, and use egglog offline to discover candidates.
 - **Tests:** a matrix generated from the manifests, a Fuzzilli-style fuzzer IR, [ESMeta](https://github.com/es-meta/esmeta) as a second oracle, and nightly mutation testing.
+
+## 14. Layered memory management instead of a traditional GC
+
+Plain JS/TS with no new syntax. Most objects never reach a collector:
+
+| Layer | Mechanism | Sources |
+|---|---|---|
+| L0, compile time (no runtime code) | Allocation sinking and scalar replacement; stack allocation for objects that don't escape; proven `using` and turn regions; an immortal build-time heap image (intrinsics, shapes, atoms, literals, frozen module-init graphs) that skips RC | [LuaJIT sinking](http://wiki.luajit.org/Allocation-Sinking-Optimization), [Julia AllocOpt](https://github.com/JuliaLang/julia/blob/master/src/llvm-alloc-opt.cpp), [PEP 683](https://peps.python.org/pep-0683/) |
+| L1, ownership RC with reuse (where escape is unknown) | Non-atomic sticky counts (D3); Perceus drop-guided reuse with frame-limited borrowing; a lazy-decrement queue bounds cascades; objects of acyclic shapes are freed when their last reference dies | [Perceus](https://www.microsoft.com/en-us/research/publication/perceus-garbage-free-reference-counting-with-reuse/), [Counting Immutable Beans](https://arxiv.org/abs/1908.05647), [Lobster](https://aardappel.github.io/lobster/memory_management.html) |
+| L2, cycle-only backstop | Trial deletion only for may-be-cyclic shapes, computed per shape from every store site in the closed world, with an adaptive threshold; needs no stack scan | [Nim ORC](https://nim-lang.org/blog/2020/12/08/introducing-orc.html), Bacon–Rajan |
+| L3, emergency | The existing non-moving mark-sweep, run cold for sticky overflow and near-OOM | [gc.md](../docs/gc.md) |
+
+**Weak references:**
+- WeakRef and FinalizationRegistry use a side-table bit. A free clears the weak slots and queues cleanup on the dispatcher.
+- WeakRef KeptAlive is a counted +1 released at the host checkpoint.
+- Ephemeron cycles fall to L2.
+- Difftests accept every spec-allowed timing.
+
+**Node's out-of-memory behavior:** live bytes are counted against Node's heap limit. Reaching the limit runs L2 and then L3, and finally prints Node's fatal message.
+
+**Runtime left:** about 4–6 KB beyond the allocator, and zero for programs that never allocate.
+
+**Predicted effects (estimates):**
+
+| Workload | Now | Predicted |
+|---|---|---|
+| 1 GB probe | 1,040 MB | a few MB |
+| Splay | 307 MB | 100–150 MB |
+| DeltaBlue | 143 MB | 70–90 MB (its cycles go to L2) |
+| class-layout | 200,800 allocations | 0 allocations |
+
+**Gate:** before adding RC, a heap-census mode records per shape how much dies within a turn and how much sits in cycles. Add RC only if most bytes are in shapes that can't form cycles. Otherwise stop at L0 plus a better tracer.
+
+**Rejected:**
+- process or request resets, because state that persists across requests is observable in Node
+- Vale, Hylo and Austral-style inference, because they need language restrictions
+- hardware tags, which NaN-boxing already uses
+- deferred RC (LXR) as the core, because it loses `rc==1` reuse
+
+## 15. JS operations mapped onto LLVM intrinsics with exact semantics
+
+Checked against [LangRef](https://llvm.org/docs/LangRef.html) and ECMA-262, including NaN, −0, infinities and rounding:
+
+| JS operation | Lowering | Notes |
+|---|---|---|
+| Math.max/min | `llvm.maximum`/`minimum` | Exact (NaN propagates, −0 < +0); never `maxnum`. Today: a variadic runtime loop |
+| Math.round | `floor`, then select on `x−floor ≥ 0.5`, then `copysign` | Exact and branch-free; avoids the 0.49999999999999994 bug |
+| Math.sign, fround, f16round, clz32 (`ctlz`, zero not poison), imul (`mul i32`) | Inline | Exact. Today: runtime calls |
+| floor, ceil, trunc, roundeven | Already intrinsics | They become libm calls because the default CPU is generic x86-64 without SSE4.1 (`Backend.cpp:269`) |
+| ToInt32/ToUint32 | `fptosi.sat.i64` then truncate, when \|x\| < 2^63; AArch64 `fjcvtzs` | Exact. Never use `fptosi.sat.i32`, which saturates instead of wrapping |
+| Uint8ClampedArray store | `roundeven` + `fptoui.sat.i8` | Exact |
+| DataView get/set | Unaligned load + `bswap` select | Today: a byte loop |
+| TypedArray fill | `memset` or a typed loop | Today: a type switch per element |
+| TypedArray indexOf/includes | Per-type loops | Mind SameValueZero vs strict equality on NaN and −0 |
+| String indexOf | First-unit scan, then memcmp | Today: naive O(n·m) |
+| Checked int32 multiply | `smul.with.overflow` | Needs a −0 guard |
+| sin, cos, exp, log, cbrt | Keep fdlibm | The LLVM intrinsics use host libm and constant folding, which differ from V8 in the last bit |
+| Math.sumPrecise | Shewchuk | Neumaier is not correctly rounded |
+
+**Never use** constrained FP intrinsics, or `reassoc`/`nsz`/`nnan` flags without proof.
+
+**Ecosystem settings to adopt:**
+- Rust-style `noundef`, `range`, `nonnull` and `dereferenceable` on generated functions.
+- Cold `!prof` on exception checks.
+- At `-Oz`: MergeFunctions plus the machine outliner.
+- Strip, or zstd-compress or split DWARF (about 1.6 MB per binary).
+- `--icf=all` with lld.
+- Julia-style `llvm.loop.parallel_accesses` on typed-array loops only when the views are proven distinct.
+- `target_clones` on hot C kernels.

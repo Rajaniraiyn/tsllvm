@@ -52,6 +52,8 @@ Evidence: [survey §10](../05-survey.md#10-what-llvm-and-mlir-already-do).
 | 0.4 | Attributed opaque allocation calls (`allockind`, `allocsize`, `alloc-family`) plus a port of Julia's AllocOpt; inline the bump allocator late | |
 | 0.5 | LLVM facts from DynToLLVM: TBAA for JS slots and shapes, `!invariant.group` on shape loads, `!range` on tags, `noundef`, and `cold`/`!prof` on guard and IC-miss edges, validated with Alive2 | |
 | 0.6 | LTO pre-link and post-link pipelines, ThinLTO in place of `RuntimeImport.cpp`, a shipped runtime PGO profile | |
+| 0.8 | Exact-semantics intrinsic lowerings ([survey §15](../05-survey.md#15-js-operations-mapped-onto-llvm-intrinsics-with-exact-semantics)): Math.max/min/round/sign/fround/imul/clz32, ToInt32 fast path, clamped stores, DataView bswap, typed-array fill/indexOf, String indexOf first-unit scan, `smul.with.overflow`; each with a Node difftest corner-case list | |
+| 0.9 | Baseline CPU decision (x86-64-v2 or inline SSE2 rounding) so floor/ceil/trunc inline; Rust-style function attributes; cold `!prof` on exception checks; MergeFunctions + machine outliner at `-Oz`; stripped or compressed DWARF by default | |
 | 0.7 | MLIR `CallOpInterface`, `DialectInlinerInterface` and `Destructurable*` on `dyn`, then add inline, sccp and symbol-dce | |
 
 ## Internal metaprogramming and build-time evaluation
@@ -71,6 +73,15 @@ Evidence: [survey §11–13](../05-survey.md#11-compile-time-evaluation-no-new-s
 ## Memory model direction
 
 [memory.md](memory.md) designs static-first memory management: compile-time placement and deterministic release points, with a cycle reclaimer linked only when a proof fails. It starts with a heap census and a reporting-only classifier, and has kill criteria that fall back to item 1.1 below.
+
+[Survey §14](../05-survey.md#14-layered-memory-management-instead-of-a-traditional-gc) layers memory management so that most objects never reach a collector:
+
+1. **L0, compile-time placement:** sinking, stack, regions, immortal heap image.
+2. **L1, ownership RC with reuse.**
+3. **L2, a cycle-only backstop.**
+4. **L3, the existing mark-sweep** as a cold emergency path.
+
+**Gate for L1:** build a heap census first. Add RC only if most bytes sit in shapes that can't form cycles. Phase 1 items 1.1, 1.4 and 1.7–1.9 are the L0 groundwork.
 
 ## Phase 1: throughput and memory (the measured gaps)
 
