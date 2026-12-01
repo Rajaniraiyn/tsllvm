@@ -113,7 +113,9 @@ export function planCI({
     selected.delete("test262-regexp");
     selected.delete("test262-intl");
   }
-  if (selected.has("test262-exec")) selected.add("intl-provider");
+  if (selected.has("test262-exec") || selected.has("difftest") || selected.has("compatibility")) {
+    selected.add("intl-provider");
+  }
   const compilerChecks = ["filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-intl", "bench", "intl-runtime"] as const;
   if (compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
   return { jobs: [...selected], wide: has("test262-wide") && selected.has("test262-exec"), reason };

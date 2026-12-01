@@ -9,10 +9,10 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs(["scripts/test262.ts"]), ["test262-parse"]);
   assert.deepEqual(jobs(["bench/new.js"]), ["bench", "compiler"]);
   const runs = ["%tsllvm build %e2e/modules/example/main.mjs | FileCheck %s"];
-  assert.deepEqual(jobs(["tests/e2e/modules/standalone.mjs"], runs), ["difftest", "compiler"]);
-  assert.deepEqual(jobs(["tests/e2e/modules/example/dep.mjs"], runs), ["difftest", "filecheck", "compiler"]);
+  assert.deepEqual(jobs(["tests/e2e/modules/standalone.mjs"], runs), ["difftest", "intl-provider", "compiler"]);
+  assert.deepEqual(jobs(["tests/e2e/modules/example/dep.mjs"], runs), ["difftest", "filecheck", "intl-provider", "compiler"]);
   assert.deepEqual(jobs(["tests/e2e/pkg/dep.mjs"], ["%tsllvm build %e2e/pkg/main.mjs"]),
-    ["difftest", "filecheck", "compiler"]);
+    ["difftest", "filecheck", "intl-provider", "compiler"]);
   const all = planCI({ full: true }).jobs.filter((job) =>
     job !== "intl-runtime" && job !== "test262-intl");
   assert.deepEqual(jobs(["runtime/core.c"]), all);
@@ -32,13 +32,13 @@ test("selects across a stack and applies explicit overrides", () => {
 
   const paths = ["tests/e2e/sample.js"];
   assert.deepEqual(planCI({ paths, child: 2 }).jobs, []);
-  assert.deepEqual(planCI({ paths, child: 2, dispatch: true }).jobs, ["difftest", "compiler"]);
-  assert.deepEqual(planCI({ paths, child: 2, labels: ["ci:run"] }).jobs, ["difftest", "compiler"]);
+  assert.deepEqual(planCI({ paths, child: 2, dispatch: true }).jobs, ["difftest", "intl-provider", "compiler"]);
+  assert.deepEqual(planCI({ paths, child: 2, labels: ["ci:run"] }).jobs, ["difftest", "intl-provider", "compiler"]);
   const wide = planCI({ paths: ["README.md"], labels: ["ci:test262-wide"] });
   assert.deepEqual(wide.jobs, ["test262-exec", "intl-provider", "compiler"]);
   assert.equal(wide.wide, true);
   assert.deepEqual(planCI({ paths, labels: ["ci:test262-wide", "ci:skip-test262", "ci:bench"] }).jobs,
-    ["difftest", "bench", "compiler"]);
+    ["difftest", "bench", "intl-provider", "compiler"]);
   assert.deepEqual(planCI({ paths, child: 2, labels: ["ci:full", "ci:skip-test262"] }).jobs,
     planCI({ full: true }).jobs);
 });

@@ -24,6 +24,8 @@ for (const input of [
 const roundTrip = new Date("2024-01-01T07:00:00Z");
 console.log(Date.parse(roundTrip.toString()), Date.parse(roundTrip.toUTCString()));
 console.log("" + roundTrip, +roundTrip);
+const { [("getUTCFullYear")]: utcYear } = roundTrip;
+console.log(utcYear.call(roundTrip));
 
 const local = new Date(NaN);
 console.log(local.toString(), local.toDateString(), local.toTimeString());

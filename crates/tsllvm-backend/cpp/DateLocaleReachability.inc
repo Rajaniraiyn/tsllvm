@@ -3,6 +3,8 @@ static bool programMayObserveDateLocaleMethods(mlir::ModuleOp module) {
   using namespace mlir;
   using namespace tsllvm::dyn;
   auto observesKey = [](Value key) {
+    while (auto conversion = key.getDefiningOp<PropertyKeyOp>())
+      key = conversion.getValue();
     if (auto literal = key.getDefiningOp<StringOp>()) {
       llvm::StringRef name = literal.getValue();
       return name == "toLocaleString" || name == "toLocaleDateString" ||
