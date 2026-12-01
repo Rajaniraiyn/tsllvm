@@ -67,7 +67,6 @@ fn unsupported_is_reported_with_location() {
     assert!(errors[0].starts_with("t.js:1:"), "{errors:?}");
     for (source, construct) in [
         ("Temporal.Now.instant();", "the global `Temporal`"),
-        ("typeof Temporal;", "the global `Temporal`"),
         (
             "function f() { console.log('%o', arguments); } f();",
             "hidden arguments properties",

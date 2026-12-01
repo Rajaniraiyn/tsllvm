@@ -284,7 +284,8 @@ NODE_FS_NATIVE(readFileSync) {
       if (fast && used == 64 * 1024) {
         struct stat info;
         if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) &&
-            info.st_size > (off_t)used && info.st_size < TSLLVM_MAX_STRING_LENGTH)
+            info.st_size > (off_t)used &&
+            info.st_size < TSLLVM_MAX_STRING_LENGTH)
           capacity = (uint64_t)info.st_size + 1;
       }
       if (capacity > INT32_MAX)
