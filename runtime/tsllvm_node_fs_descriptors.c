@@ -153,7 +153,7 @@ NODE_FS_NATIVE(readSync) {
 
   uint64_t offset = 0;
   if (io.offset != TSV_UNDEFINED &&
-      !node_buffer_range_arg(io.offset, "offset", MAX_SAFE_LENGTH, &offset))
+      !node_validate_uint(io.offset, "offset", MAX_SAFE_LENGTH, &offset))
     return TSV_EXCEPTION;
   tsv amount = tsllvm_rt_binary_bitor(io.length, from_d(0));
   if (amount == TSV_EXCEPTION)
@@ -185,8 +185,7 @@ NODE_FS_NATIVE(readSync) {
   if ((double)offset + length > limit)
     return node_fs_io_bound("length", limit - offset, amount);
   uint64_t fd;
-  if (!node_buffer_range_arg(array_argument(args, n, 0), "fd", INT32_MAX,
-                             &fd) ||
+  if (!node_validate_uint(array_argument(args, n, 0), "fd", INT32_MAX, &fd) ||
       !node_fs_io_view_limit(view, offset, (size_t)length))
     return TSV_EXCEPTION;
   return node_fs_transfer((int)fd, typed_array_address(view, 0) + offset,
@@ -201,7 +200,7 @@ static tsv node_fs_write_view(tsv fd_arg, tsv buffer, tsview *view,
     return TSV_EXCEPTION;
   uint64_t offset = 0;
   if (!nullish(io.offset) &&
-      !node_buffer_range_arg(io.offset, "offset", MAX_SAFE_LENGTH, &offset))
+      !node_validate_uint(io.offset, "offset", MAX_SAFE_LENGTH, &offset))
     return TSV_EXCEPTION;
   if (!is_num(io.length))
     io.length = node_fs_remaining_bytes(buffer, from_d((double)offset));
@@ -218,8 +217,8 @@ static tsv node_fs_write_view(tsv fd_arg, tsv buffer, tsview *view,
   if (to_d(io.length) < 0)
     return node_out_of_range("length", ">= 0", io.length);
   uint64_t length, fd;
-  if (!node_buffer_range_arg(io.length, "length", INT32_MAX, &length) ||
-      !node_buffer_range_arg(fd_arg, "fd", INT32_MAX, &fd) ||
+  if (!node_validate_uint(io.length, "length", INT32_MAX, &length) ||
+      !node_validate_uint(fd_arg, "fd", INT32_MAX, &fd) ||
       !node_fs_io_view_limit(view, offset, length))
     return TSV_EXCEPTION;
   uint8_t empty;
@@ -250,7 +249,7 @@ NODE_FS_NATIVE(writeSync) {
     return node_fs_invalid_value("encoding", reason, io.length);
   }
   uint64_t fd;
-  if (!node_buffer_range_arg(fd_arg, "fd", INT32_MAX, &fd))
+  if (!node_validate_uint(fd_arg, "fd", INT32_MAX, &fd))
     return TSV_EXCEPTION;
   if (encoding == NODE_ENCODING_UNKNOWN)
     encoding = NODE_ENCODING_UTF8;

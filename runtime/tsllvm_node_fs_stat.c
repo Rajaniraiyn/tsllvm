@@ -226,7 +226,7 @@ static tsv node_stat_sync(tsv source, tsv options, const char *call, int flags,
   uint64_t fd = 0;
   char *path = NULL;
   if (descriptor) {
-    if (!node_buffer_range_arg(source, "fd", INT32_MAX, &fd))
+    if (!node_validate_uint(source, "fd", INT32_MAX, &fd))
       return TSV_EXCEPTION;
   } else {
     path = node_fs_path(source, "path");

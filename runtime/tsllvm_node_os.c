@@ -253,35 +253,11 @@ NODE_OS_NATIVE(uptime) {
   return from_d(age.tv_sec + age.tv_nsec / 1000000000.0);
 }
 
-static bool node_os_int(tsv value, const char *label, int min, int max,
-                        int *out) {
-  if (!is_num(value)) {
-    char message[96];
-    snprintf(message, sizeof message,
-             "The \"%s\" argument must be of type number", label);
-    node_invalid_type(message, value);
-    return false;
-  }
-  double number = to_d(value);
-  if (!isfinite(number) || trunc(number) != number) {
-    node_out_of_range(label, "an integer", value);
-    return false;
-  }
-  if (number < min || number > max) {
-    char range[64];
-    snprintf(range, sizeof range, ">= %d && <= %d", min, max);
-    node_out_of_range(label, range, value);
-    return false;
-  }
-  *out = (int)number;
-  return true;
-}
-
 NODE_OS_NATIVE(getPriority) {
   tsv arg = array_argument(args, n, 0);
   int pid = 0;
   if (arg != TSV_UNDEFINED &&
-      !node_os_int(arg, "pid", INT32_MIN, INT32_MAX, &pid))
+      !node_validate_int32(arg, "pid", INT32_MIN, INT32_MAX, &pid))
     return TSV_EXCEPTION;
   errno = 0;
   int priority = getpriority(PRIO_PROCESS, (id_t)pid);
@@ -297,8 +273,8 @@ NODE_OS_NATIVE(setPriority) {
     pid_arg = from_d(0);
   }
   int pid, priority;
-  if (!node_os_int(pid_arg, "pid", INT32_MIN, INT32_MAX, &pid) ||
-      !node_os_int(priority_arg, "priority", -20, 19, &priority))
+  if (!node_validate_int32(pid_arg, "pid", INT32_MIN, INT32_MAX, &pid) ||
+      !node_validate_int32(priority_arg, "priority", -20, 19, &priority))
     return TSV_EXCEPTION;
   return setpriority(PRIO_PROCESS, (id_t)pid, priority) < 0
              ? node_system_error(errno, "uv_os_setpriority")

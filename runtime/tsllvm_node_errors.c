@@ -54,14 +54,31 @@ static void node_received(console_line *line, tsv value) {
   }
 }
 
+static tsv node_finish_invalid_type(console_line *line, tsv value) {
+  put_cstr(line, ". Received ");
+  node_received(line, value);
+  tsv result = node_error("TypeError", "ERR_INVALID_ARG_TYPE", line);
+  dispose_line(line);
+  return result;
+}
+
 static RT_COLD tsv node_invalid_type(const char *expected, tsv value) {
   CONSOLE_LINE(line);
   put_cstr(&line, expected);
-  put_cstr(&line, ". Received ");
-  node_received(&line, value);
-  tsv result = node_error("TypeError", "ERR_INVALID_ARG_TYPE", &line);
-  dispose_line(&line);
-  return result;
+  return node_finish_invalid_type(&line, value);
+}
+
+static RT_COLD tsv node_invalid_named_type(const char *name,
+                                           const char *subject,
+                                           const char *expected, tsv value) {
+  CONSOLE_LINE(line);
+  put_cstr(&line, "The \"");
+  put_cstr(&line, name);
+  put_cstr(&line, "\" ");
+  put_cstr(&line, subject);
+  put_cstr(&line, " must be ");
+  put_cstr(&line, expected);
+  return node_finish_invalid_type(&line, value);
 }
 
 static void node_group_digits(console_line *line, tsstr *text) {
@@ -111,6 +128,53 @@ static RT_COLD tsv node_out_of_range(const char *name, const char *range,
   dispose_line(&line);
   return result;
 }
+
+static RT_COLD void node_integer_range_error(tsv arg, const char *name,
+                                             int64_t minimum, int64_t maximum) {
+  char range[64];
+  snprintf(range, sizeof range, ">= %" PRId64 " && <= %" PRId64, minimum,
+           maximum);
+  node_out_of_range(name, range, arg);
+}
+
+static bool node_validate_integer(tsv arg, const char *name, int64_t minimum,
+                                  int64_t maximum, double *out) {
+  if (!is_num(arg)) {
+    node_invalid_named_type(name, "argument", "of type number", arg);
+    return false;
+  }
+  double number = to_d(arg);
+  if (!isfinite(number) || trunc(number) != number) {
+    node_out_of_range(name, "an integer", arg);
+    return false;
+  }
+  if (number < minimum || number > maximum) {
+    node_integer_range_error(arg, name, minimum, maximum);
+    return false;
+  }
+  *out = number;
+  return true;
+}
+
+static bool node_validate_uint(tsv arg, const char *name, int64_t maximum,
+                               uint64_t *out) {
+  double number;
+  if (!node_validate_integer(arg, name, 0, maximum, &number))
+    return false;
+  *out = (uint64_t)number;
+  return true;
+}
+
+#ifndef TSLLVM_CONSOLE_COMPILER
+static bool node_validate_int32(tsv arg, const char *name, int32_t minimum,
+                                int32_t maximum, int32_t *out) {
+  double number;
+  if (!node_validate_integer(arg, name, minimum, maximum, &number))
+    return false;
+  *out = (int32_t)number;
+  return true;
+}
+#endif
 
 static tsstr *node_text_from_units(console_line *line) {
   if (line->len > UINT32_C(0x1FFFFFE8)) {

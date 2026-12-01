@@ -8,13 +8,6 @@ typedef enum {
   NODE_FLOAT,
 } tsnode_numeric_kind;
 
-static tsv node_bad_numeric_type(const char *name, tsv value) {
-  char description[100];
-  snprintf(description, sizeof description,
-           "The \"%s\" argument must be of type number", name);
-  return node_invalid_type(description, value);
-}
-
 static tsv node_numeric_bounds(tsv receiver, tsv offset, unsigned width) {
   double start = to_d(offset);
   tsv raw_length = tsllvm_rt_object_get(receiver, from_str(key_length()), NULL);
@@ -76,7 +69,8 @@ static tsv node_numeric_decode(tsnode_numeric_kind kind, unsigned width,
 static tsv node_numeric_read(tsv receiver, tsv offset, tsnode_numeric_kind kind,
                              unsigned width, bool little) {
   if (!is_num(offset))
-    return node_bad_numeric_type("offset", offset);
+    return node_invalid_named_type("offset", "argument", "of type number",
+                                   offset);
   double start = to_d(offset);
   uint8_t *address = node_numeric_address(receiver, start, width);
   if (address)
@@ -148,7 +142,8 @@ static tsv node_numeric_write(tsv receiver, tsv value, tsv offset,
   if (!big && !numeric_value(value, &number))
     return TSV_EXCEPTION;
   if (width == 1 && !is_num(offset))
-    return node_bad_numeric_type("offset", offset);
+    return node_invalid_named_type("offset", "argument", "of type number",
+                                   offset);
   if (big) {
     if (!node_big_numeric_range(value, kind, width))
       return TSV_EXCEPTION;
@@ -160,7 +155,8 @@ static tsv node_numeric_write(tsv receiver, tsv value, tsv offset,
       return node_numeric_range_error(from_d(number), kind, width, min, max);
   }
   if (!is_num(offset))
-    return node_bad_numeric_type("offset", offset);
+    return node_invalid_named_type("offset", "argument", "of type number",
+                                   offset);
   double start = to_d(offset);
   uint8_t *address = node_numeric_address(receiver, start, width);
   if (!address) {
@@ -202,10 +198,12 @@ static tsv node_numeric_call(tsv receiver, const tsv *args, uint64_t count,
   tsv offset = array_argument(args, count, write ? 1 : 0);
   if (!width) {
     if (!write && offset == TSV_UNDEFINED)
-      return node_bad_numeric_type("offset", offset);
+      return node_invalid_named_type("offset", "argument", "of type number",
+                                     offset);
     tsv width_arg = array_argument(args, count, write ? 2 : 1);
     if (!is_num(width_arg))
-      return node_bad_numeric_type("byteLength", width_arg);
+      return node_invalid_named_type("byteLength", "argument", "of type number",
+                                     width_arg);
     double bytes = to_d(width_arg);
     if (isnan(bytes) || trunc(bytes) != bytes)
       return node_out_of_range("byteLength", "an integer", width_arg);
