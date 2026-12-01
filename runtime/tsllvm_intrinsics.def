@@ -66,16 +66,36 @@ BUILTIN_MODULE(module, load_node_module, NamedOnly)
 BUILTIN_MODULE(process, load_node_process, Dispatcher)
 BUILTIN_MODULE(timers, load_node_timers, Dispatcher)
 BUILTIN_MODULE(ffi, load_node_ffi, PrefixedNamedOnly)
+BUILTIN_MODULE(buffer, load_node_buffer, Default)
 #endif
 #ifdef BUILTIN_EXPORTS
 BUILTIN_EXPORTS(console, "log", "info", "debug", "warn", "error", "assert", "count", "countReset", "group", "groupEnd", "groupCollapsed")
 BUILTIN_EXPORTS(module, "syncBuiltinESMExports")
 BUILTIN_EXPORTS(process, "exitCode", "exit", "nextTick")
 BUILTIN_EXPORTS(timers, "setTimeout", "clearTimeout", "setImmediate", "clearImmediate", "setInterval", "clearInterval")
+BUILTIN_EXPORTS(buffer, "Buffer")
 BUILTIN_EXPORTS(ffi, "dlopen", "dlclose", "dlsym", "getInt8", "getUint8", "getInt16", "getUint16", "getInt32", "getUint32", "getInt64", "getUint64", "getFloat32", "getFloat64", "getRawPointer", "setInt8", "setUint8", "setInt16", "setUint16", "setInt32", "setUint32", "setInt64", "setUint64", "setFloat32", "setFloat64", "suffix", "toArrayBuffer", "toString", "types")
 #endif
 #ifdef BUILTIN_METHOD
 BUILTIN_METHOD(module, syncBuiltinESMExports, 0, sync_builtin_esm_exports)
+#endif
+
+#ifdef REALM_ACCESSOR
+REALM_ACCESSOR(Buffer, node_buffer_get, node_buffer_set, NODE_BUFFER)
+#endif
+#ifdef NODE_BUFFER_METHOD
+NODE_BUFFER_METHOD(ctor, from, 3, node_buffer_from)
+NODE_BUFFER_METHOD(ctor, alloc, 3, node_buffer_alloc)
+NODE_BUFFER_METHOD(ctor, isBuffer, 1, node_buffer_is_buffer)
+NODE_BUFFER_METHOD(ctor, compare, 2, node_buffer_compare)
+NODE_BUFFER_METHOD(ctor, isEncoding, 1, node_buffer_is_encoding)
+NODE_BUFFER_METHOD(ctor, concat, 2, node_buffer_concat)
+NODE_BUFFER_METHOD(ctor, byteLength, 2, node_buffer_byte_length)
+NODE_BUFFER_METHOD(proto, toString, 3, node_buffer_to_string)
+NODE_BUFFER_METHOD(proto, toJSON, 0, node_buffer_to_json)
+NODE_BUFFER_METHOD(proto, subarray, 2, node_buffer_subarray)
+NODE_BUFFER_METHOD(proto, slice, 2, node_buffer_slice)
+NODE_BUFFER_ALIAS(proto, toLocaleString, toString)
 #endif
 
 // Dispatcher-backed globals and their native members. These records install

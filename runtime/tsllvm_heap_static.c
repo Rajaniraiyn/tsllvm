@@ -59,7 +59,9 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
 
   static const tsv *const host_slots[] = {
       &timeout_prototype, &immediate_prototype,   &host_process,
-      &ffi_library_proto, &cjs_warning_prototype,
+      &ffi_library_proto, &cjs_warning_prototype, &node_buffer_ctor,
+      &node_buffer_proto, &node_fast_buffer,      &node_buffer_global,
+      &node_buffer_pool,
 #define CONSTRUCTOR(name, arity, call, construct, effects)
 #define TIMER_FUNCTION(name, arity, entry) &original_##name,
 #include "tsllvm_intrinsics.def"

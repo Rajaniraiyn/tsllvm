@@ -65,6 +65,8 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
       return keep(TSLLVM_REALM_console);
     case BUILTIN_MODULE_module:
       return WalkResult::advance();
+    case BUILTIN_MODULE_buffer:
+      return keep(TSLLVM_REALM_Buffer);
     case BUILTIN_MODULE_ffi:
       return keep(TSLLVM_REALM_ArrayBuffer);
     default:
@@ -110,6 +112,8 @@ static RealmBindings programRealmBindings(mlir::ModuleOp module) {
 
 static unsigned realmFamily(int binding) {
   switch (binding) {
+  case TSLLVM_REALM_Buffer:
+    return TSLLVM_LINK_NODE_BUFFER | TSLLVM_LINK_BINARY;
 #define REALM_BINDING(name)
 #define REALM_FAMILY(name, family)                                             \
   case TSLLVM_REALM_##name:                                                    \
