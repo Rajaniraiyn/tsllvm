@@ -177,13 +177,12 @@ static bool node_validate_int32(tsv arg, const char *name, int32_t minimum,
 #endif
 
 static tsstr *node_text_from_units(console_line *line) {
-  if (line->len > UINT32_C(0x1FFFFFE8)) {
+  if (line->len > TSLLVM_MAX_STRING_LENGTH) {
     dispose_line(line);
     range_error("Invalid string length");
     return NULL;
   }
-  tsstr *result = str_alloc((uint32_t)line->len);
-  memcpy(result->units, line->units, line->len * sizeof(uint16_t));
+  tsstr *result = str_copy_units(line->units, (uint32_t)line->len);
   dispose_line(line);
   return result;
 }

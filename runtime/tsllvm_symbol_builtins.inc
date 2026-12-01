@@ -120,7 +120,5 @@ static tsv symbol_description(tsv self, tsv receiver, const tsv *args,
   tsstr *key = as_str(value);
   if (!(key->header.shape_id & SYMBOL_HAS_DESCRIPTION))
     return TSV_UNDEFINED;
-  tsstr *description = str_alloc(key->len);
-  memcpy(description->units, key->units, key->len * sizeof(uint16_t));
-  return from_str(description);
+  return from_str(str_copy_units(key->units, key->len));
 }

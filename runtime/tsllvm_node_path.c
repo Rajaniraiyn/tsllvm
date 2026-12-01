@@ -18,9 +18,7 @@ static bool node_drive_letter(uint16_t unit) {
 static tsstr *node_path_slice(const tsstr *text, uint32_t start, uint32_t end) {
   if (start >= end)
     return empty_string();
-  tsstr *result = str_alloc(end - start);
-  memcpy(result->units, text->units + start, (end - start) * sizeof(uint16_t));
-  return result;
+  return str_copy_units(text->units + start, end - start);
 }
 
 static tsnode_root node_path_root(tsstr *path, bool windows) {
