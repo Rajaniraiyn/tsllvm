@@ -336,10 +336,6 @@ static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
                                  : call_js(getter, receiver, NULL, 0);
 }
 
-// A canonical numeric key stops prototype lookup at an integer-indexed
-// exotic even when the index is invalid.
-#define INTEGER_INDEX_BARRIER (UINT64_MAX - 1)
-
 static tsobject *lookup_property(tsv current, tsstr *key, uint64_t *index,
                                  tsv *exotic) {
   *index = MISSING_SLOT;
@@ -353,14 +349,9 @@ static tsobject *lookup_property(tsv current, tsstr *key, uint64_t *index,
     }
     if (is_function(current))
       init_function(current);
-    *index = own_slot(obj, key);
+    *index = own_slot_with_index_miss(obj, key, INTEGER_INDEX_BARRIER);
     if (*index != MISSING_SLOT)
-      return obj;
-    double numeric;
-    if (is_typed_array(obj) && binary_numeric_key(key, &numeric)) {
-      *index = INTEGER_INDEX_BARRIER;
-      return NULL;
-    }
+      return *index == INTEGER_INDEX_BARRIER ? NULL : obj;
   }
   return NULL;
 }
