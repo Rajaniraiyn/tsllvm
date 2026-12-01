@@ -309,7 +309,8 @@ The first `next` enters the body through a native resume function. `yield`,
 can lower to a single loop. Compare its cost with the materialized generator
 using `mise run bench -- --filter 'generator-*.js'`. Async functions, async
 generators and `for await` share native frame splitting and Promise reaction
-dispatch. Top-level await remains planned.
+dispatch. Top-level await also uses native suspension, with evaluation
+ordering owned by the module graph.
 See the [execution substrate](../research/design/execution-substrate.md).
 
 ## Ordinary objects (now)
@@ -328,8 +329,9 @@ properties, and deletion or growth past the shape limit switches the instance
 to hash-indexed dictionary storage. A single non-escaping read of an own
 data property on a fresh literal is folded to its initializer by the
 canonicalizer. The initializers still execute in source order. Objects,
-slots, closures and cells share the runtime heap allocator and live until
-process exit.
+slots, closures and cells share the non-moving runtime heap. Supported
+Linux executables collect at host boundaries and eligible loops in the
+generated entry. [Native heap](gc.md)
 
 Console inspection covers ordinary objects, including nested values, accessor
 labels, cycles, and null prototypes. Pending coverage includes Error stacks,

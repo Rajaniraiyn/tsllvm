@@ -30,6 +30,22 @@ dispatcher. Node v26.13.1 supplies a single explicit `undefined` argument.
 Preserve that call shape for the pinned oracle because `arguments.length`
 can observe it. [V8 iterator builtin](https://github.com/nodejs/node/blob/e9c277643b0249c50f6e6de5413be8a88ea11b6a/deps/v8/src/builtins/iterator.tq) · [ECMA-262 async disposal](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-%asynciteratorprototype%-%symbol.asyncdispose%)
 
+Top-level await uses the same splitter. Native module evaluation records
+track cycle roots and pending async dependencies. Lexical `await using`
+and disposal at loop exits reuse finalizer completions and Promise
+reactions. The dispatcher exposes suspended owners and queued payloads
+as heap edges and admits finalization cleanup at foreground boundaries.
+[#222](https://github.com/Rajaniraiyn/tsllvm/pull/222),
+[#389](https://github.com/Rajaniraiyn/tsllvm/pull/389),
+[#391](https://github.com/Rajaniraiyn/tsllvm/pull/391),
+[Native heap](../../docs/gc.md)
+
+Source spans survive through located `dyn` operations to native DWARF when
+requested. DWARF maps machine code to source. Node's JS stack formatting
+requires logical frame metadata at JavaScript call and suspension edges.
+[#100](https://github.com/Rajaniraiyn/tsllvm/pull/100),
+[#105](https://github.com/Rajaniraiyn/tsllvm/pull/105)
+
 ## 1. What is observable
 
 Define the observable trace for a fixed program, host configuration, and external input history. It includes values and identities returned to JS, mutations visible to later JS, calls to user code (including getters, proxies, hooks and synchronous reentry), I/O and other effects outside the process, errors and diagnostics, and exit status. Reading a clock or other host state is an input observation at a particular point in the trace. Async identities, resource types, context, and logical stacks are observable where APIs expose them. Native addresses, allocator traffic, queue layout, and the number of indirect branches are implementation choices unless surfaced by such an API. Node's elapsed-time and OS races admit multiple traces. Preserve defined ordering and the pinned oracle's reproducible choices conditional on readiness, clock samples, and module mode. A faster executable can reach a deadline or external event at a different time. Compare those races against their constraints, with controlled inputs wherever possible.

@@ -128,6 +128,19 @@ intrinsic identity, effect-free inputs, the provider profile, and the
 absence or irrelevance of host defaults.
 [Shared core](unified-core.md) · [Value facts](value-facts.md)
 
+On main, direct provider operations carry their service references through
+LLVM lowering. The backend reads the surviving references after
+internalization and dead-code elimination. Ordinary locale method values
+need startup registration for their providers. For primitive methods
+the current scan recognizes literal keys, including literal bracket
+access. Runtime-generated names and reflection still need demand
+propagated from possible intrinsic targets. Date locale methods have
+their own receiver and key reachability scan.
+[#342](https://github.com/Rajaniraiyn/tsllvm/pull/342),
+[#450](https://github.com/Rajaniraiyn/tsllvm/pull/450),
+[#461](https://github.com/Rajaniraiyn/tsllvm/pull/461),
+[#476](https://github.com/Rajaniraiyn/tsllvm/issues/476)
+
 Shared-library ICU can serve as a development probe. A consumer's installed
 ICU can have different names, collation and time-zone rules even when its
 API is compatible. ICU4X offers finer-grained baked data, but adopting it
