@@ -209,7 +209,7 @@ pub fn compile(
     opts: &CompileOptions,
     outputs: Outputs<'_>,
 ) -> Result<(), String> {
-    compile_timed(mlir, runtime, opts, outputs, None).map(|_| ())
+    compile_timed(mlir, (runtime, SIMDUTF_BITCODE), opts, outputs, None).map(|_| ())
 }
 
 #[derive(Default)]
@@ -240,17 +240,26 @@ pub struct NativeRequirements {
 
 pub fn compile_timed(
     mlir: &str,
-    runtime: &[u8],
+    runtime: (&[u8], &[u8]),
     opts: &CompileOptions,
     outputs: Outputs<'_>,
     timings: Option<&mut PhaseTimings>,
 ) -> Result<NativeRequirements, String> {
+    let host_decimal = !opts.separate_runtime
+        && opts
+            .target
+            .as_deref()
+            .is_none_or(|target| target == RUNTIME_TARGET);
     compile_timed_with_providers(
         mlir,
         RuntimeBitcode {
-            core: runtime,
-            simdutf: SIMDUTF_BITCODE,
-            fast_float: FAST_FLOAT_BITCODE,
+            core: runtime.0,
+            simdutf: runtime.1,
+            fast_float: if host_decimal {
+                FAST_FLOAT_BITCODE
+            } else {
+                &[]
+            },
         },
         opts,
         outputs,
