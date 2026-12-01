@@ -12,17 +12,22 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
     auto name = op.getDisplayName();
     auto file = source.getFilename().getValue();
     uint32_t column = op.getUtf16Column().value_or(source.getColumn());
-    // At most 32 bytes of punctuation and decimal coordinates are added.
+    // Leave room for the header, prefixes, punctuation and coordinates.
     if (file.empty() || file.contains('\0') || column == 0 ||
-        name.size() + file.size() > UINT32_MAX - 32)
+        name.size() + file.size() > UINT32_MAX - 64)
       return op.emitOpError("invalid stack frame coordinates or display text");
 
     // Each used record has a private address that identifies the logical PC.
     // Interning gives equal frames the same address and allows LLVM to drop
     // individual rows when their uses disappear.
     std::string row;
+    uint32_t flags = 0;
+    if (op.getAsyncFrame())
+      flags |= TSLLVM_STACK_ASYNC;
+    if (op.getConstructorFrame())
+      flags |= TSLLVM_STACK_CONSTRUCTOR;
     for (uint32_t field :
-         {static_cast<uint32_t>(name.size()), source.getLine(), column})
+         {static_cast<uint32_t>(name.size()), source.getLine(), column, flags})
       for (unsigned shift = 0; shift != 32; shift += 8)
         row.push_back(static_cast<char>(field >> shift));
     row.append(name.data(), name.size());
@@ -37,8 +42,10 @@ struct StackFormatFrameLowering : RtPattern<dyn::StackFormatFrameOp> {
 
   LogicalResult matchAndRewrite(dyn::StackFormatFrameOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_stack_format_frame",
-                             rt.i64(), {adaptor.getSite()}));
+    StringRef formatter = op.getBare() ? "tsllvm_rt_stack_format_call_site"
+                                       : "tsllvm_rt_stack_format_frame";
+    rw.replaceOp(
+        op, rt.call(rw, op.getLoc(), formatter, rt.i64(), {adaptor.getSite()}));
     return success();
   }
 };

@@ -16,6 +16,17 @@ typedef tsv tscell;
 #define TSLLVM_BOXED_CACHE_PREFIX "tsjs.literal.boxed."
 #define TSLLVM_RAW_CACHE_PREFIX "tsjs.literal.raw."
 
+// Common header of the little-endian, read-only logical PC records.
+enum {
+  TSLLVM_STACK_NAME_LENGTH = 0,
+  TSLLVM_STACK_LINE = 4,
+  TSLLVM_STACK_COLUMN = 8,
+  TSLLVM_STACK_FLAGS = 12,
+  TSLLVM_STACK_TEXT = 16,
+  TSLLVM_STACK_ASYNC = 1,
+  TSLLVM_STACK_CONSTRUCTOR = 2,
+};
+
 typedef enum {
   TSV_HEAP_STRING,
   TSV_HEAP_FUNCTION,

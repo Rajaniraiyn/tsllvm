@@ -489,6 +489,30 @@ fn captured_stack_is_formatted_at_first_read() {
     assert_eq!(run_stack_program(&test, &source), test.oracle());
 }
 
+#[test]
+fn constructor_and_async_frames_match_node() {
+    let mut test = Test::new();
+    test.input = test.input.with_file_name("_stack").join("frame-kinds.mjs");
+    let path = test.input.canonicalize().unwrap();
+    let url = url::Url::from_file_path(path).unwrap();
+    let source = format!(
+        r#"module {{
+          func.func @tsjs_main() {{
+            %ctor = dyn.stack.site "Example", loc("{url}":3:18) {{constructor_frame}}
+            %ancestor = dyn.stack.site "outer", loc("{url}":13:10) {{async_frame}}
+            %first = dyn.stack.format_frame %ctor
+            %second = dyn.stack.format_frame %ancestor
+            %bare = dyn.stack.format_frame %ctor {{bare}}
+            dyn.print(%first)
+            dyn.print(%second)
+            dyn.print(%bare)
+            return
+          }}
+        }}"#
+    );
+    assert_eq!(run_stack_program(&test, &source), test.oracle());
+}
+
 fn run_stack_program(test: &Test, source: &str) -> Vec<u8> {
     use tsllvm_backend::{CompileOptions, Outputs, compile_timed};
 

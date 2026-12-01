@@ -122,6 +122,10 @@ Capture copies the bounded sequence of read-only PCs into managed storage
 owned by a private object slot. An ordinary, configurable `stack` accessor
 formats the captured sites at first access, after the native activations may
 have returned. Assignment replaces the stored value without formatting.
+The PC carries construction and async flags separately from the function
+name. The formatter uses the same frame text for the default stack and for
+`CallSite.prototype.toString`, with the `    at ` prefix added only in the
+default stack.
 
 ## 4. Residual dispatcher and OS adapters
 
