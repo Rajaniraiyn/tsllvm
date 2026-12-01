@@ -592,13 +592,22 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   llvm::StringRef targetCPU = tm->getTargetCPU();
   if (opts.cpu || opts.features ||
       mod->getTargetTriple().getArch() == llvm::Triple::x86_64) {
-    for (llvm::Function &fn : *program) {
-      if (fn.isDeclaration())
-        continue;
+    auto setProgramTarget = [&](llvm::Function &fn) {
       if (!targetCPU.empty())
         fn.addFnAttr("target-cpu", targetCPU);
       if (opts.features)
         fn.addFnAttr("target-features", opts.features);
+    };
+    for (llvm::Function &fn : *program)
+      if (!fn.isDeclaration())
+        setProgramTarget(fn);
+    // The bitcode entry wrapper is part of the linked program. Give it the
+    // program target so it can still inline the generated initialization.
+    if (!separateRuntime && !opts.cpu && targetCPU == "x86-64-v2") {
+      if (auto *entry = mod->getFunction("main")) {
+        entry->removeFnAttr("target-features");
+        setProgramTarget(*entry);
+      }
     }
   }
   timer.begin(timings ? &timings->runtimeLink : nullptr);
