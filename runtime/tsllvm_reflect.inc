@@ -40,7 +40,7 @@ static tsv reflect_property(tsreflect_operation operation, const char *name,
   case REFLECT_ownKeys:
     return reflect_own_keys(target);
   case REFLECT_preventExtensions:
-    return prevent_extensions(target);
+    return prevent_extensions_impl(target, false);
   case REFLECT_setPrototypeOf: {
     tsv prototype = tsllvm_rt_arg(args, count, 1);
     if (!is_object(prototype) && prototype != TSV_NULL)

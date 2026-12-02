@@ -105,7 +105,7 @@ NODE_PROCESS_NATIVE(env_define) {
   tsv configurable = get_property(descriptor, ascii("configurable"));
   if (writable != TSV_TRUE || enumerable != TSV_TRUE ||
       configurable != TSV_TRUE)
-    return node_error_ascii("TypeError", "ERR_INVALID_OBJECT_DEFINE_PROPERTY",
+    return node_error_ascii(TYPE_ERROR, "ERR_INVALID_OBJECT_DEFINE_PROPERTY",
                             "'process.env' only accepts a configurable, "
                             "writable, and enumerable data descriptor");
   tsv value = get_property(descriptor, ascii("value"));
@@ -127,7 +127,7 @@ NODE_PROCESS_NATIVE(env_keys) {
 }
 
 NODE_PROCESS_NATIVE(env_prevent_extensions) {
-  return node_error_ascii("TypeError", "ERR_OPERATION_FAILED",
+  return node_error_ascii(TYPE_ERROR, "ERR_OPERATION_FAILED",
                           "Cannot prevent extensions");
 }
 
@@ -270,7 +270,7 @@ NODE_PROCESS_NATIVE(write) {
     if (length)
       bytes = typed_array_address(view, 0);
   } else if (input == TSV_NULL) {
-    return node_error_ascii("TypeError", "ERR_STREAM_NULL_VALUES",
+    return node_error_ascii(TYPE_ERROR, "ERR_STREAM_NULL_VALUES",
                             "May not write null values to stream");
   } else {
     return node_invalid_type("The \"chunk\" argument must be of type string or "

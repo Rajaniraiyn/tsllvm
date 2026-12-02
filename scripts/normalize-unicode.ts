@@ -74,4 +74,4 @@ for (const [starter, point, combined] of compositions) {
   output.push(`  {${hex(starter)}, ${hex(point)}, ${hex(combined)}},`);
 }
 output.push("};", "");
-writeFileSync(new URL("../runtime/tsllvm_normalization_data.inc", import.meta.url), output.join("\n"));
+writeFileSync(new URL("../runtime/generated/tsllvm_normalization_data.inc", import.meta.url), output.join("\n"));

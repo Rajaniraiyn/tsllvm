@@ -9,7 +9,8 @@ def Dyn_StableOwnDataOp : Dyn_Op<"object.stable_own_data", [
     property is an ordinary own data property that cannot change value.
     Use the value only on the success edge.
   }];
-  let arguments = (ins Dyn_ValueType:$object, Dyn_ValueType:$key);
+  let arguments = (ins Dyn_ValueType:$object, Dyn_ValueType:$key,
+                       OptionalAttr<I64Attr>:$hinted_slot);
   let results = (outs Dyn_ValueType:$value, I1:$valid);
   let assemblyFormat = "$object `,` $key attr-dict";
 }

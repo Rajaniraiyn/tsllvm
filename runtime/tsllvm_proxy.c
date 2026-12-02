@@ -539,6 +539,7 @@ static tsv proxy_constructor(tsv self, tsv receiver, const tsv *args,
                       tsllvm_rt_arg(args, count, 1));
 }
 
+#ifndef TSLLVM_CONSOLE_COMPILER
 static tsv proxy_revoke(tsv self, tsv receiver, const tsv *args, uint64_t count,
                         NATIVE_NEW_TARGET) {
   (void)receiver;
@@ -570,3 +571,4 @@ static tsv proxy_revocable(tsv self, tsv receiver, const tsv *args,
   define(as_object(result), ascii("revoke"), revoke, DATA_PROPERTY);
   return result;
 }
+#endif

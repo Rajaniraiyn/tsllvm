@@ -8,7 +8,7 @@ struct BinaryFloat64SpanLowering : RtPattern<dyn::BinaryFloat64SpanOp> {
     Location loc = op.getLoc();
     Value null = LLVM::ZeroOp::create(rw, loc, rt.ptr());
     Value span = null;
-    if (!rt.forceIntrinsicMiss) {
+    if (!rt.options.forceIntrinsicMiss) {
       Value count = rt.constI64(rw, loc, op.getCount());
       span = rt.call(rw, loc, "tsllvm_rt_f64_span", rt.ptr(),
                      {adaptor.getView(), adaptor.getInitial(), count});

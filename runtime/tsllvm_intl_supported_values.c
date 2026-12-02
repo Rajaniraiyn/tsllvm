@@ -1,5 +1,5 @@
 // Included after the ordinary object runtime.
-#include "tsllvm_intl_supported_values.inc"
+#include "generated/tsllvm_intl_supported_values.inc"
 
 tsv tsllvm_rt_intl_supported_values(tsv value) {
   static const struct {

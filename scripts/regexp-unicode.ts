@@ -125,7 +125,7 @@ async function generateCase() {
     header.push("};");
   }
   writeFileSync(new URL("case.bin", crate), Buffer.concat(binary));
-  writeFileSync(new URL("../runtime/tsllvm_regexp_case.inc", import.meta.url), header.join("\n") + "\n");
+  writeFileSync(new URL("../runtime/generated/tsllvm_regexp_case.inc", import.meta.url), header.join("\n") + "\n");
 }
 
 try {

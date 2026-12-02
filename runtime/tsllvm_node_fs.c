@@ -19,7 +19,7 @@ static RT_COLD tsv node_fs_invalid_value(const char *name, const char *reason,
   put_cstr(&message, reason);
   put_cstr(&message, ". Received ");
   put_inspect(&message, value);
-  tsv error = node_error("TypeError", "ERR_INVALID_ARG_VALUE", &message);
+  tsv error = node_error(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", &message);
   dispose_line(&message);
   return error;
 }
@@ -183,12 +183,12 @@ static bool node_fs_access_mode(tsv value, int *mode) {
   double number = is_num(value) ? to_d(value) : NAN;
   if (!isfinite(number) || trunc(number) != number || number < INT32_MIN ||
       number > INT32_MAX) {
-    node_error_ascii("TypeError", "ERR_INVALID_ARG_TYPE",
+    node_error_ascii(TYPE_ERROR, "ERR_INVALID_ARG_TYPE",
                      "mode must be int32 or null/undefined");
     return false;
   }
   if (number < 0 || number > 7) {
-    node_error_ascii("RangeError", "ERR_OUT_OF_RANGE",
+    node_error_ascii(RANGE_ERROR, "ERR_OUT_OF_RANGE",
                      "mode is out of range: >= 0 && <= 7");
     return false;
   }
