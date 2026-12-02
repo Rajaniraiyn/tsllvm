@@ -30,6 +30,8 @@ LLVM_CONFIG = { default = "{% if tools.mlir %}{{ tools.mlir.path }}/bin/llvm-con
 
 [task_templates.llvm]
 tools = { "conda:mlir" = "{{ vars.llvm }}", "conda:clang-23" = "{{ vars.llvm }}" }
+# The full LLVM toolset (llvm-dwarfdump, llvm-readelf, ...) ships in the mlir prefix but is not shimmed.
+env._.path = "{% if tools.mlir %}{{ tools.mlir.path }}/bin{% endif %}"
 
 # Host packages for CI-only jobs: `mise -E <env> bootstrap packages apply --update --yes`.
 [bootstrap.packages]
