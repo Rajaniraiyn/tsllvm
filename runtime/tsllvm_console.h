@@ -8,13 +8,8 @@ extern "C" {
 #endif
 
 enum ts_console_method {
-  TS_CONSOLE_LOG,
-  TS_CONSOLE_ERROR,
-  TS_CONSOLE_ASSERT,
-  TS_CONSOLE_GROUP,
-  TS_CONSOLE_GROUP_END,
-  TS_CONSOLE_COUNT,
-  TS_CONSOLE_COUNT_RESET,
+#define CONSOLE_METHOD(name, kind, keyword) TS_CONSOLE_##name,
+#include "tsllvm_console_methods.def"
 };
 
 enum ts_constant_kind {

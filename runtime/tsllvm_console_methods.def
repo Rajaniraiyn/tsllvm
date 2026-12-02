@@ -1,0 +1,15 @@
+// Native console formatters in enum ts_console_method order: C suffix,
+// dyn::ConsoleMethod case (asserted against DynAttrs.td by ConsoleLowering.inc)
+// and #dyn.console_method keyword. The frontend build generates its
+// ConsoleFormatter from these rows.
+#ifndef CONSOLE_METHOD
+#define CONSOLE_METHOD(name, kind, keyword)
+#endif
+CONSOLE_METHOD(LOG, Log, log)
+CONSOLE_METHOD(ERROR, Error, error)
+CONSOLE_METHOD(ASSERT, Assert, assert)
+CONSOLE_METHOD(GROUP, Group, group)
+CONSOLE_METHOD(GROUP_END, GroupEnd, groupEnd)
+CONSOLE_METHOD(COUNT, Count, count)
+CONSOLE_METHOD(COUNT_RESET, CountReset, countReset)
+#undef CONSOLE_METHOD

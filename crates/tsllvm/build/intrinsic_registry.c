@@ -1,4 +1,7 @@
 // Clang expands the manifest into just the rows used by the frontend.
+#define CONSOLE_METHOD(name, kind, keyword)                                    \
+  RECORD_CONSOLE_METHOD(name, kind, keyword)
+#include "tsllvm_console_methods.def"
 #define CONSOLE(name, formatter, args, effects, specialization)                \
   RECORD_CONSOLE(name, formatter, args)
 #define CONSTRUCTOR(name, arity, handler, construct, effects)                  \

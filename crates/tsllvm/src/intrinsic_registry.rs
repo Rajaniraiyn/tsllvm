@@ -1,17 +1,6 @@
 //! Compiler metadata generated from the runtime's intrinsic manifest.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum ConsoleFormatter {
-    Log,
-    Error,
-    Assert,
-    Group,
-    GroupEnd,
-    Count,
-    CountReset,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ConsoleArgs {
     All,
     AfterFirst,
@@ -28,15 +17,10 @@ pub(crate) struct Intrinsic {
 
 impl Intrinsic {
     pub(crate) fn attribute(self) -> String {
-        let method = match self.formatter {
-            ConsoleFormatter::Log => return String::new(),
-            ConsoleFormatter::Error => "error",
-            ConsoleFormatter::Assert => "assert",
-            ConsoleFormatter::Group => "group",
-            ConsoleFormatter::GroupEnd => "groupEnd",
-            ConsoleFormatter::Count => "count",
-            ConsoleFormatter::CountReset => "countReset",
-        };
+        if self.formatter == ConsoleFormatter::Log {
+            return String::new();
+        }
+        let method = self.formatter.keyword();
         format!(" {{method = #dyn.console_method<{method}>}}")
     }
 

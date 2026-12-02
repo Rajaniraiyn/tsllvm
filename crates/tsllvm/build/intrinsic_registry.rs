@@ -61,6 +61,9 @@ pub(super) fn ffi_types(source: &str) -> String {
 
 fn generate(source: &str) -> (String, String) {
     let mut console = String::new();
+    let mut formatters = String::new();
+    let mut keywords = String::new();
+    let mut formatter_kinds = Vec::new();
     let mut constructors = String::new();
     let mut members = String::new();
     let mut globals = vec!["Math", "console"];
@@ -92,17 +95,17 @@ fn generate(source: &str) -> (String, String) {
             .unwrap_or_else(|| panic!("invalid preprocessed intrinsic record: {line}"));
         let fields: Vec<_> = fields.split(',').map(str::trim).collect();
         let enum_name = match (record, fields.as_slice()) {
+            ("RECORD_CONSOLE_METHOD", [name, kind, keyword]) => {
+                writeln!(formatters, "    {kind},").unwrap();
+                writeln!(keywords, "            Self::{kind} => {keyword:?},").unwrap();
+                formatter_kinds.push((*name, *kind));
+                continue;
+            }
             ("RECORD_CONSOLE", [name, formatter, args]) => {
-                let formatter = match *formatter {
-                    "LOG" => "Log",
-                    "ERROR" => "Error",
-                    "ASSERT" => "Assert",
-                    "GROUP" => "Group",
-                    "GROUP_END" => "GroupEnd",
-                    "COUNT" => "Count",
-                    "COUNT_RESET" => "CountReset",
-                    _ => panic!("unknown formatter in {line}"),
-                };
+                let (_, formatter) = formatter_kinds
+                    .iter()
+                    .find(|(c, _)| c == formatter)
+                    .unwrap_or_else(|| panic!("unknown formatter in {line}"));
                 writeln!(console, "    ({name:?}, Intrinsic {{ id: {id}, formatter: ConsoleFormatter::{formatter}, inspected: ConsoleArgs::{args} }}),").unwrap();
                 format!("INTR_{name}")
             }
@@ -219,6 +222,17 @@ fn generate(source: &str) -> (String, String) {
     let error_globals = error_globals.join(" | ");
     let rust = format!(
         r#"
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ConsoleFormatter {{
+{formatters}}}
+
+impl ConsoleFormatter {{
+    fn keyword(self) -> &'static str {{
+        match self {{
+{keywords}        }}
+    }}
+}}
+
 const CONSOLE_EXPORTS: &[(&str, Intrinsic)] = &[
 {console}];
 

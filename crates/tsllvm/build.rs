@@ -10,6 +10,7 @@ fn main() {
     let runtime = PathBuf::from("../../runtime");
     for input in [
         "tsllvm_intrinsics.def",
+        "tsllvm_console_methods.def",
         "tsllvm_typed_array_intrinsics.def",
         "tsllvm_string_html.def",
         "tsllvm_intrinsic_ids.h",
