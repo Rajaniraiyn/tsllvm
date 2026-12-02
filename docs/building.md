@@ -265,15 +265,21 @@ cross-target object and executable emission in `mise run test`. CI installs
 
 ## Contributing
 
-Check the open issues before starting a change. Use the
-[pull request template](pull_request_template.md) to describe what changed,
+Check [open issues](https://github.com/Rajaniraiyn/tsllvm/issues) and
+[milestones](https://github.com/Rajaniraiyn/tsllvm/milestones) before starting a change.
+Use a sub-issue when a deliverable can be implemented and verified independently,
+and use GitHub's dependency link when another issue must land first. Include the
+relevant design and how to verify the work.
+
+Use the [pull request template](pull_request_template.md) to describe what changed,
 why, how it was tested, and which design it follows.
 
 Put each fully fixed issue on its own line as `Closes #123` in the PR body.
-For partial work, use `Refs #123` and say what remains. In a stack, put the
-closing keyword on the PR that completes the fix. GitHub interprets closing
-keywords in PR bodies only when the PR targets the default branch. If the
-issue is missing from the PR's Development sidebar, link it there manually.
+For partial work, use `Refs #123` and say what remains. Close the parent issue
+when its sub-issues and acceptance criteria are complete. In a stack, GitHub
+recognizes closing keywords in PR bodies when the PR targets the default
+branch. For a child PR targeting another branch, link the issue manually in
+the PR's Development sidebar and verify closure after landing the stack.
 
 ## CI selection
 
