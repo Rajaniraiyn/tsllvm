@@ -941,7 +941,6 @@ static tsarray_intrinsic primary_array_intrinsics[] = {
   {.method = {#js_name, js_arity, handler, 0},                                 \
    .on_prototype = ARRAY_OWNER_##owner},
 #include "tsllvm_intrinsics.def"
-#undef ARRAY_METHOD
 #undef ARRAY_OWNER_Prototype
 #undef ARRAY_OWNER_Static
 };
@@ -1013,7 +1012,6 @@ tsv tsllvm_rt_array_direct(tsv receiver, const tsv *args, uint64_t n,
   case ARRAY_INTR_##name:                                                      \
     return entry(TSV_UNDEFINED, receiver, args, n, TSV_UNDEFINED);
 #include "tsllvm_intrinsics.def"
-#undef ARRAY_METHOD
   }
   abort();
 }
@@ -1040,7 +1038,6 @@ tsv tsllvm_rt_array_constructor(void) {
     define(as_object(array_prototype), key_constructor(), array_constructor,
            WRITABLE | CONFIGURABLE);
     install_array_intrinsics();
-#define ARRAY_METHOD(owner, name, arity, entry, effects)
 #define ARRAY_PROTOTYPE_ALIAS(symbol, target, watchpoint)                      \
   define(as_object(array_prototype), well_known_##symbol(),                    \
          (uintptr_t)&realm_array_intrinsics()[ARRAY_INTR_##target].method,     \
@@ -1051,9 +1048,6 @@ tsv tsllvm_rt_array_constructor(void) {
   builtin_getter(array_constructor, well_known_##symbol(), entry,              \
                  "get [Symbol." #symbol "]");
 #include "tsllvm_intrinsics.def"
-#undef ARRAY_STATIC_GETTER
-#undef ARRAY_PROTOTYPE_ALIAS
-#undef ARRAY_METHOD
   }
   return array_constructor;
 }

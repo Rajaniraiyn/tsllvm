@@ -1,5 +1,8 @@
 // Mutable intrinsic state. Each entry declares primary storage and a slot
 // in every subsequently created realm.
+#ifndef REALM_FIELD
+#define REALM_FIELD(...)
+#endif
 REALM_FIELD(tsv, object_prototype, )
 REALM_FIELD(tsv, function_prototype, )
 REALM_FIELD(tsaccessor_ptr, restricted_function_properties, )
@@ -154,3 +157,4 @@ REALM_FIELD(tsv, text_encoder_constructor, )
 REALM_FIELD(tsv, text_encoder_prototype, )
 REALM_FIELD(tsv, text_decoder_constructor, )
 REALM_FIELD(tsv, text_decoder_prototype, )
+#undef REALM_FIELD

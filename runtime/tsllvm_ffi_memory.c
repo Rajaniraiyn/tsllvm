@@ -197,7 +197,6 @@ static bool ffi_integer64(tsv value, bool sign, uint64_t *bits) {
   FFI_GETTER(name, type, box)                                                  \
   FFI_SET_##category(name, type, a, b, description)
 #include "tsllvm_ffi_types.def"
-#undef FFI_SCALAR
 #undef FFI_SET_Float
 #undef FFI_SET_Wide
 #undef FFI_SET_Integer
@@ -247,8 +246,6 @@ static tsv ffi_type_constants(void) {
   define(types, ascii(#constant), from_str(ascii(name)), ENUMERABLE);
 #define FFI_SCALAR(name, constant, kind, ...) FFI_TYPE(name, constant, kind)
 #include "tsllvm_ffi_types.def"
-#undef FFI_SCALAR
-#undef FFI_TYPE
   types->properties.nonextensible = true;
   return value;
 }
@@ -263,7 +260,6 @@ static tsv load_node_ffi(void) {
 #define FFI_SCALAR(js, constant, code, name, ...)                              \
   FFI_INSTALL(get##name) FFI_INSTALL(set##name)
 #include "tsllvm_ffi_types.def"
-#undef FFI_SCALAR
   FFI_INSTALL(getRawPointer)
   FFI_INSTALL(toArrayBuffer)
   FFI_INSTALL(toString)

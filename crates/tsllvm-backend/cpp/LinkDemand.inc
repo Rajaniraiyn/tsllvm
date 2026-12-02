@@ -70,13 +70,10 @@ struct InitialLinkDemand {
 
 static bool intrinsicNeedsNativeDispatch(uint64_t id) {
   switch (id) {
-#define REALM_BINDING(name)
 #define REALM_NATIVE_DISPATCH(name, entry)                                     \
   case INTR_##name##_##entry:                                                  \
     return true;
 #include "tsllvm_realm_bindings.def"
-#undef REALM_NATIVE_DISPATCH
-#undef REALM_BINDING
   default:
     return false;
   }
@@ -142,14 +139,11 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
 
   if (pruneRuntime) {
     demand.bindings = bindings;
-#define REALM_BINDING(name)
 #define REALM_NATIVE_DISPATCH(name, entry)                                     \
   if (gatherLazyBindings)                                                      \
     demand.bindings[TSLLVM_REALM_##name] = lazyBindings[TSLLVM_REALM_##name];  \
   nativeDispatch |= demand.bindings[TSLLVM_REALM_##name] != 0;
 #include "tsllvm_realm_bindings.def"
-#undef REALM_NATIVE_DISPATCH
-#undef REALM_BINDING
     for (unsigned i = 0; i < demand.bindings.size(); ++i)
       if (demand.bindings[i])
         families |= realmFamily(i);

@@ -549,13 +549,7 @@ static void subscribe_await(tsv value, tsdelivery_kind kind, tsdelivery deliver,
   static tsv make_##name(tsv prototype) {                                      \
     return builtin_constructor(call, construct, #name, arity, prototype);      \
   }
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef ASYNC_CONSTRUCTOR
 
 static void init_promise(void) {
   if (promise_constructor)
@@ -570,8 +564,6 @@ static void init_promise(void) {
 #define PROMISE_SYMBOL_GETTER(owner, name, entry)                              \
   builtin_getter(owner, well_known_##name(), entry, "get [Symbol." #name "]");
 #include "tsllvm_intrinsics.def"
-#undef PROMISE_SYMBOL_GETTER
-#undef PROMISE_METHOD
   watch_property(as_object(promise_prototype), key_constructor(),
                  &promise_constructor_cell);
   watch_property(as_object(promise_prototype), key_then(), &promise_then_cell);

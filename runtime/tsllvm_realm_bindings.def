@@ -1,5 +1,14 @@
 // Globals installed by the synchronous realm. ASYNC_* bindings are installed
 // by the dispatcher and stay conservative at this boundary.
+#ifndef REALM_BINDING
+#define REALM_BINDING(...)
+#endif
+#ifndef REALM_NATIVE_DISPATCH
+#define REALM_NATIVE_DISPATCH(...)
+#endif
+#ifndef REALM_FAMILY
+#define REALM_FAMILY(...)
+#endif
 REALM_BINDING(console)
 REALM_BINDING(Math)
 #define NAMESPACE(name) REALM_BINDING(name)
@@ -11,32 +20,13 @@ REALM_BINDING(Math)
 #define OPTIONAL_REALM_VALUE(name, entry) REALM_BINDING(name)
 #define REALM_CONSTANT(name, entry) REALM_BINDING(name)
 #define ERROR_CONSTRUCTOR(name, kind) REALM_BINDING(name)
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSOLE
-#undef ERROR_CONSTRUCTOR
-#undef REALM_CONSTANT
-#undef OPTIONAL_REALM_VALUE
-#undef REALM_ACCESSOR
-#undef REALM_VALUE
-#undef NUMBER_GLOBAL
-#undef CONSTRUCTOR
-#undef NAMESPACE
 
-#ifdef REALM_NATIVE_DISPATCH
 REALM_NATIVE_DISPATCH(Atomics, waitAsync)
-#endif
 
 // These families only obtain their first JS instance through a realm
 // constructor or its static native entry. Once rooted, keep all of the
 // family's constructors, prototypes, and initialization dependencies.
-#ifdef REALM_FAMILY
 REALM_FAMILY(Proxy, PROXY)
 REALM_FAMILY(Date, DATE)
 REALM_FAMILY(DisposableStack, DISPOSAL)
@@ -51,5 +41,6 @@ REALM_FAMILY(SharedArrayBuffer, BINARY)
 REALM_FAMILY(DataView, BINARY)
 #define TYPED_ARRAY_INTRINSIC(name, kind, shift) REALM_FAMILY(name, BINARY)
 #include "tsllvm_typed_array_intrinsics.def"
-#undef TYPED_ARRAY_INTRINSIC
-#endif
+#undef REALM_BINDING
+#undef REALM_NATIVE_DISPATCH
+#undef REALM_FAMILY

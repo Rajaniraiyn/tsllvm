@@ -1,3 +1,6 @@
+#ifndef STRING_HTML
+#define STRING_HTML(...)
+#endif
 STRING_HTML(anchor, 1, "a", "name")
 STRING_HTML(big, 0, "big", "")
 STRING_HTML(blink, 0, "blink", "")
@@ -11,3 +14,4 @@ STRING_HTML(small, 0, "small", "")
 STRING_HTML(strike, 0, "strike", "")
 STRING_HTML(sub, 0, "sub", "")
 STRING_HTML(sup, 0, "sup", "")
+#undef STRING_HTML

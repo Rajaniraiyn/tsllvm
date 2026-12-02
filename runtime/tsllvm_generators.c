@@ -73,7 +73,6 @@ static void init_generator_intrinsics(void) {
 #define METHOD(owner, name, arity, entry, effects)                             \
   install_builtin_method(generator_prototype, #name, entry, arity);
 #include "tsllvm_intrinsics.def"
-#undef METHOD
 #undef GENERATOR_PROTOTYPE_METHODS
   watch_property(as_object(generator_prototype), key_next(),
                  &generator_next_cell);

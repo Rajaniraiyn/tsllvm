@@ -510,21 +510,10 @@ static tsv node_url_params_constructor(void) {
   *size = (tsaccessor){native(query_size, "get size", 0), TSV_UNDEFINED};
   define(as_object(prototype), ascii("size"), (uintptr_t)size,
          ACCESSOR | ENUMERABLE | CONFIGURABLE);
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #define NODE_URL_PARAM_METHOD(name, arity)                                     \
   define(as_object(prototype), ascii(#name),                                   \
          native(query_##name, #name, arity), DATA_PROPERTY);
 #include "tsllvm_intrinsics.def"
-#undef NODE_URL_PARAM_METHOD
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
   define(as_object(prototype), well_known_toStringTag(),
          from_str(ascii("URLSearchParams")), CONFIGURABLE);
   define(as_object(prototype), well_known_iterator(),

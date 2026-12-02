@@ -70,7 +70,6 @@ static int realmBindingByName(llvm::StringRef name) {
   return llvm::StringSwitch<int>(name)
 #define REALM_BINDING(name) .Case(#name, TSLLVM_REALM_##name)
 #include "tsllvm_realm_bindings.def"
-#undef REALM_BINDING
       .Default(-1);
 }
 
@@ -88,17 +87,7 @@ static int realmBindingForIntrinsic(uint64_t id) {
 #define MATH_METHOD(name, arity, policy, entry, scalar)                        \
   case INTR_Math_##name:                                                       \
     return TSLLVM_REALM_Math;
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef MATH_METHOD
-#undef GLOBAL_METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
   default:
     return -1;
   }
@@ -239,13 +228,10 @@ static unsigned realmFamily(int binding) {
     return TSLLVM_LINK_WEB_TEXT | TSLLVM_LINK_BINARY;
   case TSLLVM_REALM_TextDecoder:
     return TSLLVM_LINK_WEB_TEXT_DECODER | TSLLVM_LINK_BINARY;
-#define REALM_BINDING(name)
 #define REALM_FAMILY(name, family)                                             \
   case TSLLVM_REALM_##name:                                                    \
     return TSLLVM_LINK_##family;
 #include "tsllvm_realm_bindings.def"
-#undef REALM_FAMILY
-#undef REALM_BINDING
   default:
     return 0;
   }
@@ -302,18 +288,7 @@ static bool builtinNeedsNativeDispatch(uint64_t id) {
   };
   static constexpr std::array modes{
 #define BUILTIN_MODULE(name, load, mode) BuiltinMode::mode,
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-#undef BUILTIN_MODULE
   };
   static_assert(modes.size() == BUILTIN_MODULE_COUNT);
   return id < modes.size() && modes[id] == BuiltinMode::LazyDispatcher;

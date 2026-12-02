@@ -16,8 +16,6 @@ static IntrinsicTarget intrinsicTarget(uint64_t id) {
   case id:                                                                     \
     return {#symbol, scalar};
 #include "tsllvm_intrinsic_entries.def"
-#undef MATH_ENTRY
-#undef BUILTIN_ENTRY
   default:
     llvm_unreachable("invalid intrinsic ID");
   }
@@ -52,18 +50,7 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
   case BUILTIN_MODULE_##name:                                                  \
     symbol = "tsllvm_rt_builtin_" #name;                                       \
     break;
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-#undef BUILTIN_MODULE
       default:
         return rw.notifyMatchFailure(op, "unknown built-in module");
       }

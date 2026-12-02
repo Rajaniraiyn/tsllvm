@@ -111,22 +111,11 @@ ts_constant tsllvm_math_const_eval(uint64_t id, const ts_constant *args,
                                    size_t count) {
   tsv (*evaluate)(const tsv *, uint64_t) = NULL;
   switch (id) {
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #define MATH_METHOD(name, arity, policy, entry, llvm)                          \
   case INTR_Math_##name:                                                       \
     evaluate = tsllvm_rt_math_##name;                                          \
     break;
 #include "tsllvm_intrinsics.def"
-#undef MATH_METHOD
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
   }
   if (!evaluate || id == INTR_Math_random)
     return (ts_constant){0};

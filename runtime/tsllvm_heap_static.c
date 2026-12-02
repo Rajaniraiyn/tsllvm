@@ -35,7 +35,6 @@ static void heap_mark_realm(tsheap_marker *marker, const tsrealm *realm,
                                                  : &realm->state_##name,       \
                          sizeof primary_##name);
 #include "tsllvm_realm_state.def"
-#undef REALM_FIELD
   if (methods)
     for (size_t i = 0; i < INTRINSIC_COUNT; ++i) {
       heap_mark_boxed(marker, methods[i].function);
@@ -70,11 +69,8 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
       &node_buffer_proto,     &node_fast_buffer,      &node_buffer_global,
       &node_buffer_pool,      &node_perf_constructor, &node_perf_original,
       &node_perf_replacement,
-#define CONSTRUCTOR(name, arity, call, construct, effects)
 #define TIMER_FUNCTION(name, arity, entry) &original_##name,
 #include "tsllvm_intrinsics.def"
-#undef TIMER_FUNCTION
-#undef CONSTRUCTOR
   };
   for (size_t i = 0; i < sizeof host_slots / sizeof *host_slots; ++i)
     heap_mark_boxed(marker, *host_slots[i]);
@@ -131,12 +127,9 @@ static void heap_mark_builtin_module(tsheap_marker *marker,
 }
 
 static void heap_mark_builtin_modules(tsheap_marker *marker) {
-#define CONSTRUCTOR(name, arity, call, construct, effects)
 #define BUILTIN_MODULE(name, load, mode)                                       \
   heap_mark_builtin_module(marker, &builtin_module_##name);
 #include "tsllvm_intrinsics.def"
-#undef BUILTIN_MODULE
-#undef CONSTRUCTOR
 }
 
 #undef WELL_KNOWN

@@ -28,16 +28,7 @@ static tsstr *symbol_description_string(tsstr *symbol) {
 #define WELL_KNOWN(name)                                                       \
   STATIC_STRING_VALUE(well_known_##name, TSV_HEAP_SYMBOL,                      \
                       SYMBOL_HAS_DESCRIPTION, "Symbol." #name)
-#define CONSOLE(js_name, method, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef CONSOLE
-#undef CONSTRUCTOR
-#undef METHOD
-#undef ALIAS
 
 static tsv symbol_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
                        tsv new_target) {

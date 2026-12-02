@@ -1,4 +1,7 @@
 // Simple units exposed by the pinned Node Intl.supportedValuesOf("unit").
+#ifndef TSLLVM_INTL_UNIT
+#define TSLLVM_INTL_UNIT(...)
+#endif
 TSLLVM_INTL_UNIT("acre")
 TSLLVM_INTL_UNIT("bit")
 TSLLVM_INTL_UNIT("byte")
@@ -44,3 +47,4 @@ TSLLVM_INTL_UNIT("terabyte")
 TSLLVM_INTL_UNIT("week")
 TSLLVM_INTL_UNIT("yard")
 TSLLVM_INTL_UNIT("year")
+#undef TSLLVM_INTL_UNIT

@@ -448,11 +448,5 @@ static void init_iterator_helpers(void) {
   define(as_object(builtin_##owner), well_known_##name(),                      \
          native(handler, "[Symbol." #name "]", arity), flags);
 #include "tsllvm_intrinsics.def"
-#undef SYMBOL_METHOD
-#undef INTRINSIC_TAG
-#undef SYMBOL_ACCESSOR
-#undef ACCESSOR
-#undef LAZY_METHOD
-#undef ITERATOR_CONSTRUCTOR
 #undef ITERATOR_HELPERS
 }

@@ -1,6 +1,12 @@
 // Project the manifest's static call entries with their native symbol names.
 // BUILTIN_ENTRY(id, symbol, boxed_call) emits a C adapter when needed.
 // MATH_ENTRY(id, symbol, scalar_intrinsic) names an existing C adapter.
+#ifndef BUILTIN_ENTRY
+#define BUILTIN_ENTRY(...)
+#endif
+#ifndef MATH_ENTRY
+#define MATH_ENTRY(...)
+#endif
 #define CALL_BUILTIN(handler)                                                   \
   handler(TSV_UNDEFINED, TSV_UNDEFINED, args, count, TSV_UNDEFINED)
 #define CONSOLE(name, formatter, args_policy, effects, specialization)          \
@@ -15,16 +21,7 @@
   BUILTIN_ENTRY(INTR_##name, tsllvm_rt_builtin_##name, handler(args, count))
 #define MATH_METHOD(name, arity, policy, entry, scalar)                          \
   MATH_ENTRY(INTR_Math_##name, tsllvm_rt_math_##name, scalar)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef MATH_METHOD
-#undef INTERNAL
-#undef GLOBAL_METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
 #undef CALL_BUILTIN
+#undef BUILTIN_ENTRY
+#undef MATH_ENTRY

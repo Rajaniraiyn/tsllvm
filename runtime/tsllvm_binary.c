@@ -6,7 +6,6 @@ static const struct {
 } binary_elements[BIN_TYPE_COUNT] = {
 #define TYPED_ARRAY_INTRINSIC(name, kind, shift) [kind] = {#name, shift},
 #include "tsllvm_typed_array_intrinsics.def"
-#undef TYPED_ARRAY_INTRINSIC
 };
 
 RT_INLINE unsigned binary_element_size(tselement_type type) {
@@ -614,7 +613,6 @@ static tsv typed_array_construct(const tsv *args, uint64_t n, tsv new_target,
     return typed_array_construct(args, n, new_target, kind);                   \
   }
 #include "tsllvm_typed_array_intrinsics.def"
-#undef TYPED_ARRAY_INTRINSIC
 #undef REQUIRE_NEW
 
 static bool buffer_receiver(tsv receiver, bool shared, const char *method) {

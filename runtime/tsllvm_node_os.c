@@ -292,9 +292,6 @@ static tsv node_os_constants(void) {
 #define OS_SIGNALS(name)                                                       \
   define(as_object(signals), ascii(#name), from_d(name), ENUMERABLE);
 #include "tsllvm_node_os_constants.def"
-#undef OS_DLOPEN
-#undef OS_ERRNO
-#undef OS_SIGNALS
 
   static const struct {
     const char *name;
