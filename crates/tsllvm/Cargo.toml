@@ -23,5 +23,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = { version = "0.11", default-features = false }
 
+[dev-dependencies]
+url = "2.5.8"
+
 [lints]
 workspace = true
