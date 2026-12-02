@@ -231,8 +231,7 @@ public:
     if (op != module.getOperation() ||
         pass->getArgument() != "tsllvm-lower-to-llvm")
       return;
-    bool regexpRequired = true;
-    auto observed = collectProviderDemand(module, regexpRequired, false);
+    auto observed = collectNamedPrimitiveLocaleDemand(module);
     demand.numbers |= observed.numbers;
     demand.collator |= observed.collator;
     demand.uppercase |= observed.uppercase;
