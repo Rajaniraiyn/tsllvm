@@ -3,5 +3,6 @@
 
 // CHECK: recycled shape slots reject stale inline cache guards
 // CHECK-NEXT: temporary dynamic keys leave the shape table bounded
+// CHECK-NEXT: shape transitions grow, prune and survive dictionary conversion
 // CHECK-NEXT: fields, captures, and present elements
 // CHECK-NEXT: mark reset and opaque coverage
