@@ -35,7 +35,8 @@ export async function fetchTest262(): Promise<string> {
     if (!res.ok) throw new Error(`download test262 ${rev}: HTTP ${res.status}`);
     const tarball = join(scratch, "test262.tar.gz");
     writeFileSync(tarball, Buffer.from(await res.arrayBuffer()));
-    const tar = await run(["tar", "-xzf", tarball, "-C", scratch, "--strip-components=1", "--wildcards", "*/test/*", "*/harness/*"]);
+    const prefix = `test262-${rev}`;
+    const tar = await run(["tar", "-xzf", tarball, "-C", scratch, "--strip-components=1", `${prefix}/test`, `${prefix}/harness`]);
     if (tar.code !== 0) throw new Error(`tar failed: ${tar.stderr}`);
     rmSync(tarball);
     writeFileSync(join(scratch, ".revision"), rev);

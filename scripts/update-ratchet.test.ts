@@ -116,6 +116,7 @@ if (args[2] === "GET" && existing) console.log(17);
   const refresh = (...suites: string[]) => execFileSync(process.execPath, ["scripts/update-ratchet.ts", reports, ...suites], {
     cwd: checkout, encoding: "utf8", env: {
       ...process.env, PATH: `${directory}:${process.env.PATH}`, RATCHET_GH_LOG: ghLog,
+      FORCE_COLOR: "1",
       GITHUB_REPOSITORY: "example/tsllvm", GITHUB_SERVER_URL: "https://github.example", GITHUB_RUN_ID: "42",
     },
   });
