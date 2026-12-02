@@ -1,6 +1,6 @@
 # Roadmap
 
-Plan as of main at `a370d447` (2026-12-01). The evidence is in the [research survey](../05-survey.md). Status markers: **done** (merged, with PR), **partial**, or blank (open). Work alternates **feature sprints** with **consolidation passes**:
+Plan as of main at `b1f87a31` (2026-12-02). The evidence is in the [research survey](../05-survey.md). Status markers: **done** (merged, with PR), **partial**, or blank (open). Work alternates **feature sprints** with **consolidation passes**:
 
 - **Feature sprint:**
   - one owner per area
@@ -27,6 +27,7 @@ Every item keeps the [principles](../../docs/principles.md):
    - The allocator and panic handler route into the runtime, so Rust std never links opaquely.
    - LLVM then inlines across JS, C and Rust, internalizes, prunes, and later applies PGO to the whole program. Assembly kernels (BoringSSL perlasm) are allowed as leaf objects.
    - The opaque `libtsllvm_regexp.a` is the first violation to fix.
+   - **Demand-linked dependencies stay visible to LTO.** A dependency that is linked only when used enters the same LTO module as bitcode and is gated by a link-feature bit, so the optimizer still inlines, internalizes and prunes across languages. No opaque archives, and no runtime CPU dispatch that hides reachability: pick the ISA at compile time, and use `target_clones` only on measured hot kernels. Every such dependency gets a symbol-absence check for programs that don't use it and a size gate for programs that do.
    - **Vendoring:**
      - External sources are git submodules under `third_party/<name>`, pinned to a tag or commit.
      - Local changes are `.patch` files under `third_party/patches/<name>/`, applied in the build directory so checkouts stay pristine. Prefer the library's own configuration macros or a wrapper translation unit over patching.
@@ -46,14 +47,14 @@ Evidence: [survey §10](../05-survey.md#10-what-llvm-and-mlir-already-do).
 
 | # | Work | Status |
 |---|---|---|
-| 0.1 | `PipelineTuningOptions` as clang sets them (SLP on at O2+); FunctionSpecialization on literal constants and MergeFunctions on by default where measured | |
-| 0.2 | Intrinsic ID drift guard: generate the Rust table through the clang preprocessor, plus `_Static_assert`s | |
+| 0.1 | `PipelineTuningOptions` as clang sets them (SLP on at O2+); FunctionSpecialization on literal constants and MergeFunctions on by default where measured | **partial**: SLP and vectorizer defaults (#629). MergeFunctions saved 0 bytes, so it stays off |
+| 0.2 | Intrinsic ID drift guard: generate the Rust table through the clang preprocessor, plus `_Static_assert`s | **done** (#640) |
 | 0.3 | Emit the heap root table after optimization so GlobalOpt folds module slots | |
 | 0.4 | Attributed opaque allocation calls (`allockind`, `allocsize`, `alloc-family`) plus a port of Julia's AllocOpt; inline the bump allocator late | |
 | 0.5 | LLVM facts from DynToLLVM: TBAA for JS slots and shapes, `!invariant.group` on shape loads, `!range` on tags, `noundef`, and `cold`/`!prof` on guard and IC-miss edges, validated with Alive2 | |
 | 0.6 | LTO pre-link and post-link pipelines, ThinLTO in place of `RuntimeImport.cpp`, a shipped runtime PGO profile | |
-| 0.8 | Exact-semantics intrinsic lowerings ([survey §15](../05-survey.md#15-js-operations-mapped-onto-llvm-intrinsics-with-exact-semantics)): Math.max/min/round/sign/fround/imul/clz32, ToInt32 fast path, clamped stores, DataView bswap, typed-array fill/indexOf, String indexOf first-unit scan, `smul.with.overflow`; each with a Node difftest corner-case list | |
-| 0.9 | Baseline CPU decision (x86-64-v2 or inline SSE2 rounding) so floor/ceil/trunc inline; Rust-style function attributes; cold `!prof` on exception checks; MergeFunctions + machine outliner at `-Oz`; stripped or compressed DWARF by default | |
+| 0.8 | Exact-semantics intrinsic lowerings ([survey §15](../05-survey.md#15-js-operations-mapped-onto-llvm-intrinsics-with-exact-semantics)): Math.max/min/round/sign/fround/imul/clz32, ToInt32 fast path, clamped stores, DataView bswap, typed-array fill/indexOf, String indexOf first-unit scan, `smul.with.overflow`; each with a Node difftest corner-case list | **partial**: all but `smul.with.overflow` (#652, #653, #654) |
+| 0.9 | Baseline CPU decision (x86-64-v2 or inline SSE2 rounding) so floor/ceil/trunc inline; Rust-style function attributes; cold `!prof` on exception checks; MergeFunctions + machine outliner at `-Oz`; stripped or compressed DWARF by default | **done** (#662, #663, #665) |
 | 0.7 | MLIR `CallOpInterface`, `DialectInlinerInterface` and `Destructurable*` on `dyn`, then add inline, sccp and symbol-dce | |
 
 ## Giving LLVM every fact we have
@@ -63,14 +64,14 @@ Evidence: [survey §19](../05-survey.md#19-giving-llvm-every-fact-we-have). Ever
 | # | Work | Status |
 |---|---|---|
 | F.1 | `-C llvm-facts=check`: lower every emitted fact to a trap-on-violation check; CI difftest crossed with hint modes and encodings | |
-| F.2 | `branch_weights` (1:2000) and `cold` on exception, safepoint and IC-miss edges | |
-| F.3 | Runtime C attributes: `cold noinline preserve_most` thunks for IC misses, the allocation slow path and heap poll; `returns_nonnull`/`assume_aligned` on the allocator; `pure`/`const` on proven helpers | |
-| F.4 | HotColdSplitting through PassBuilder | |
-| F.5 | `noundef` everywhere; `range` on i32/i1/tags; `nonnull`/`dereferenceable`/`align` on decoded pointers | |
+| F.2 | `branch_weights` (1:2000) and `cold` on exception, safepoint and IC-miss edges | **done** (#663, #666) |
+| F.3 | Runtime C attributes: `cold noinline preserve_most` thunks for IC misses, the allocation slow path and heap poll; `returns_nonnull`/`assume_aligned` on the allocator; `pure`/`const` on proven helpers | **partial**: `preserve_most` cold thunks (#668) |
+| F.4 | HotColdSplitting through PassBuilder | **done**, opt-in (#670) |
+| F.5 | `noundef` everywhere; `range` on i32/i1/tags; `nonnull`/`dereferenceable`/`align` on decoded pointers | **partial**: ABI attributes (#663) |
 | F.6 | A `tsllvm.llvm` translation interface for load metadata, `!callees`, `!unpredictable`, `allockind` and value-profile `!prof` | |
 | F.7 | TBAA storage families for slots, shape words, elements, cells, frames and headers | |
 | F.8 | `memory(...)`/`nounwind`/`willreturn` from effect summaries and manifest purity | |
-| F.9 | LLVM `switch` lowering for int32 switches, generator state and atom dispatch, so DFA jump threading applies | |
+| F.9 | LLVM `switch` lowering for int32 switches, generator state and atom dispatch, so DFA jump threading applies | **partial**: int32 switch (#672) |
 | F.10 | `!invariant.load` on permanently read-only data | |
 | F.11 | The LTO pipeline for the linked unit; MergeFunctions through PTO; IPRA | |
 | F.12 | IRCE with cleanup for typed and dense array bounds | |
@@ -111,12 +112,12 @@ Evidence: [survey §16–18](../05-survey.md#16-lessons-from-perry-scriptc-j8-an
 
 | # | Work | Effort | Status |
 |---|---|---|---|
-| W.1 | SIMD/Horspool string search for indexOf, includes and lastIndexOf | Easy | |
-| W.2 | `cold`/`!prof` on guard, IC-miss and exception edges; `noinline` entry calls; `minsize` for cold and startup code; rodata NaN-box constants | Easy | |
-| W.3 | Integer fast path before Ryu; Clinger fast path before the full parser; jeaiii itoa | Easy | |
+| W.1 | SIMD/Horspool string search for indexOf, includes and lastIndexOf | Easy | **done** (#654) |
+| W.2 | `cold`/`!prof` on guard, IC-miss and exception edges; `noinline` entry calls; `minsize` for cold and startup code; rodata NaN-box constants | Easy | **done** (#663, #666, #668, #665) |
+| W.3 | Integer fast path before Ryu; Clinger fast path before the full parser; jeaiii itoa | Easy | **partial**: integer fast path (#656), Clinger (#676) |
 | W.4 | Swiss-table index over dense entries for Map and Set; rapidhash cached in string headers | Easy | |
-| W.5 | Prefetching mark worklist; immortal one-unit and small-integer strings | Easy | |
-| W.6 | `fs.copyFile` clone/copy_file_range/sendfile chain; fstat-sized `readFile` | Easy | |
+| W.5 | Prefetching mark worklist; immortal one-unit and small-integer strings | Easy | **partial**: mark prefetch (#659) |
+| W.6 | `fs.copyFile` clone/copy_file_range/sendfile chain; fstat-sized `readFile` | Easy | **partial**: fstat-sized `readFile` (#657) |
 | W.7 | SIMD typed-array sort; driftsort for comparator-less primitive arrays | Easy | |
 | W.8 | Object guard groups; fact-list guard elimination and guard LICM | Mid | |
 | W.9 | I32/F64/Boxed representation lattice with backward int demand; int64 loops with an exact double shadow | Mid | |
@@ -141,13 +142,13 @@ Long object-heavy programs lose to Node by 5–14×, and garbage allocated insid
 | 1.2 | **Atoms:** compile-time key IDs for literal keys, a weak runtime intern table for dynamic keys, pointer-equal key compare, key→slot hash for shapes | `own_index`/`memcmp` gone from profiles |
 | 1.3 | **Polymorphic and megamorphic, prototype-aware ICs, inlined into generated code.** Up to 4 ways, validated by prototype-shape watchpoint epochs. A global (shape, key) megamorphic cache. Watchpoints on user class prototypes for devirtualization | Richards and DeltaBlue within 1.5× of Node |
 | 1.4 | **Precomputed shapes for constructors, class fields and literals:** one allocation with the final shape and direct slot stores. Partial escape analysis and allocation sinking. Inline allocation fast path and allocation folding | class-layout ≤ 10 ms |
-| 1.5 | **Number↔string conversion** with Ryu or Dragonbox and fast_float | mixed-arithmetic beats Node |
+| 1.5 | **Number↔string conversion** with Ryu or Dragonbox and fast_float | mixed-arithmetic beats Node — **done**: Ryu (#630, #645), integer fast path (#656), fast_float (#676); 16.4 ms against Node's 45.3 ms |
 | 1.6 | **Integer-key fast path** before property-key stringification. Unboxed arithmetic on loads, guarded by the field representation (`FIELD_F64`/`FIELD_I32`). Complete the elements-kind lattice | n-body within 1.5× of Node |
 | 1.7 | **Smaller objects:** dictionary, watchpoint, private and wrapped fields move to side tables, for about 48 B per object. Butterfly storage | About 2× less heap |
-| 1.8 | **Page layer `tspal`:**<ul><li>Linux `mmap`/`madvise`, macOS `mach_vm` plus `MADV_FREE_REUSABLE`, Windows `VirtualAlloc2` plus `DECOMMIT`, and a freestanding arena</li><li>An aligned chunk cage, so a pointer finds its page in O(1)</li><li>A purge policy that takes empty pages through dirty, then lazy free, then decommit</li><li>Geometric size classes to 8 KB with direct large spans</li><li>ArrayBuffers on reserved, zero-filled pages that grow in place</li><li>Stopgap first: `malloc_trim` after a GC that freed pages</li></ul> | Post-GC RSS ≈ live bytes + 10% |
+| 1.8 | **Page layer `tspal`:**<ul><li>Linux `mmap`/`madvise`, macOS `mach_vm` plus `MADV_FREE_REUSABLE`, Windows `VirtualAlloc2` plus `DECOMMIT`, and a freestanding arena</li><li>An aligned chunk cage, so a pointer finds its page in O(1)</li><li>A purge policy that takes empty pages through dirty, then lazy free, then decommit</li><li>Geometric size classes to 8 KB with direct large spans</li><li>ArrayBuffers on reserved, zero-filled pages that grow in place</li><li>Stopgap first: `malloc_trim` after a GC that freed pages</li></ul> | Post-GC RSS ≈ live bytes + 10% — **partial**: `malloc_trim` stopgap (#636), adaptive GC interval (#641) |
 | 1.9 | **Leak proof:**<ul><li>Native resources have layouts with sweep hooks</li><li>No permanent roots</li><li>Caches are bounded or weak</li><li>All native bytes are charged to the GC</li></ul>CI gets ASan/LSan, RSS-bound (1× against 10×) and fd-count jobs | Leaks fail CI |
 | 1.10 | **One-byte strings, ropes, slices**, simdutf transcoding, and cached seeded string hashes | About half the string RSS; string-concat allocation collapses |
-| 1.11 | **Size:**<ul><li>Strip or split DWARF by default</li><li>Stop linking Rust std backtrace and gimli and the RegExp matcher when no RegExp is reachable</li><li>Ship the Intl provider in release packages, so `Date` arithmetic builds from the tarball</li></ul> | Typical binary < 1 MB |
+| 1.11 | **Size:**<ul><li>Strip or split DWARF by default</li><li>Stop linking Rust std backtrace and gimli and the RegExp matcher when no RegExp is reachable</li><li>Ship the Intl provider in release packages, so `Date` arithmetic builds from the tarball</li></ul> | Typical binary < 1 MB — **partial**: ICU in release packages (#631, #647, #660), `-Oz` folding and DWARF strip (#665) |
 
 ## Phase 2: real projects
 
@@ -203,7 +204,7 @@ The [big-project probe](../05-survey.md#9-large-real-projects) found that with t
 | Recent built-ins | Iterator helpers, Set methods, `Array.fromAsync`, `Promise.withResolvers`/`try`, `RegExp.escape`, `Float16Array`, `Math.sumPrecise`, `Atomics.pause`, standard decorators and `accessor`. Later: ShadowRealm, AsyncContext |
 | Errors | JS-visible `Error.stack` and CallSite (#513), using the merged logical-stack records |
 | TypeScript | Enums, namespaces, decorator metadata, `satisfies`, const type parameters; align with `erasableSyntaxOnly` and `isolatedDeclarations`. Types stay hints |
-| Open issues | #622, #618, #585, #538 (small), then #186, #146, #143 (design drift) |
+| Open issues | #186, #146, #143 (design drift). Closed: #622, #618, #538 (#632, #633, #634) |
 
 ## Phase 4: RegExp and dynamic code
 
@@ -246,10 +247,10 @@ Evidence: [survey §21](../05-survey.md#21-revisiting-rejected-decisions-as-hybr
 
 | # | Revival | Status |
 |---|---|---|
-| R.1 | fast_float split: Clinger inline, Eisel–Lemire demand-linked | |
-| R.2 | Atomics completed for a single isolate (#515) | |
+| R.1 | fast_float split: Clinger inline, Eisel–Lemire demand-linked | **done** (#676) |
+| R.2 | Atomics completed for a single isolate (#515) | **done** (#677): +520 Test262 variants; the other 258 need multiple agents (224), immutable ArrayBuffers (18) or differ from pinned Node (16) |
 | R.3 | Error.stack linked only when `.stack` is reachable (#513) | |
-| R.4 | atob/btoa and TextEncoder/TextDecoder on demand-linked simdutf | |
+| R.4 | atob/btoa and TextEncoder/TextDecoder on demand-linked simdutf | **partial**: UTF-8 TextEncoder (#678) and streaming TextDecoder (#680) on simdutf bitcode. `atob`/`btoa` wait on #513, because their `DOMException` must inspect like Node's |
 | R.5 | ICU4X per service and locale when proven byte-identical | |
 | R.6 | Automatic value-encoding choice | |
 | R.7 | Swiss-table index above a size threshold | |
@@ -258,6 +259,20 @@ Evidence: [survey §21](../05-survey.md#21-revisiting-rejected-decisions-as-hybr
 | R.10 | Widenable guards limited to preheader-entry continuations | |
 | R.11 | AArch64 MTE/TBI check mode for static frees | |
 | R.12 | Copy-and-patch stencils from runtime bitcode | |
+
+## Deferred
+
+Attempted or measured, then set aside, with what blocks each:
+
+- **0.3 late root table:** GC reads module slots, and LLVM has to see those reads. Emitting the table after optimization would hide them from alias and liveness analysis.
+- **MergeFunctions by default:** it saved 0 bytes in #665.
+- **F.1 fact-check mode:** checking poison, undefined values and invariant-load lifetimes needs more instrumentation than one small change.
+- **W.4 Swiss-table Map and Set:** the storage migration touches live iterators, weak tracing, timer indexes and string layout. R.7 keeps the narrower threshold version.
+- **`fs.copyFile` chain (W.6):** a new Node API with exact errors and partial-copy cleanup.
+- **Immortal short strings (W.5):** waits on the string layout (1.10) and executable size.
+- **Checked int32 multiply (0.8):** not started.
+- **`atob` and `btoa` (R.4):** their `DOMException` needs JS-visible `Error.stack` (#513) to print like Node.
+- **`TZ` caching:** superseded by #413.
 
 ## Not planned
 
