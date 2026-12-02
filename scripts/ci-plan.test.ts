@@ -116,7 +116,7 @@ test("selects the Atomics execution shard for Atomics changes", () => {
 
 test("selects the static Intl provider for relevant stack changes", () => {
   for (const path of [
-    "runtime/tsllvm_icu_number.c", "runtime/tsllvm_intl_lookup.c",
+    "runtime/icu/tsllvm_icu_number.c", "runtime/icu/tsllvm_intl_lookup.c",
     "scripts/intl-service-data.ts", "tests/intl/provider.c", "mise.lock",
     "crates/tsllvm/src/codegen/intl_number.rs",
     "crates/tsllvm-backend/cpp/lib/Conversion/IntlDateLowering.inc",

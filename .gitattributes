@@ -14,8 +14,8 @@ conformance/test262-exec.txt  linguist-generated merge=union
 conformance/corpus.txt        merge=union
 
 # Ambiguous extensions.
-runtime/*.inc  linguist-language=C
-runtime/*.def  linguist-language=C
-runtime/*.h    linguist-language=C
+runtime/**/*.inc  linguist-language=C
+runtime/**/*.def  linguist-language=C
+runtime/**/*.h    linguist-language=C
 crates/tsllvm-backend/cpp/**/*.inc  linguist-language=C++
 *.td  linguist-language=TableGen

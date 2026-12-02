@@ -28,15 +28,19 @@ fn run(cmd: &mut Command) {
 fn bundle_runtime(runtime: &Path, ryu: &Path, output: &Path) {
     use std::fmt::Write as _;
 
+    let icu = runtime.join("icu");
     let mut directories = vec![runtime.to_path_buf()];
     let mut files = Vec::new();
     while let Some(directory) = directories.pop() {
         for entry in std::fs::read_dir(directory).unwrap() {
-            let entry = entry.unwrap();
-            if entry.file_type().unwrap().is_dir() {
-                directories.push(entry.path());
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.starts_with(&icu) && path.extension().is_some_and(|ext| ext == "c") {
+                // ICU adapter sources go into the provider archive. The
+                // runtime only includes their headers.
             } else {
-                files.push(entry.path());
+                files.push(path);
             }
         }
     }
@@ -165,6 +169,7 @@ fn main() {
         .cpp(true)
         .include(&inc)
         .include(&runtime)
+        .include(runtime.join("icu"))
         .flag("-isystem")
         .flag(&gen_inc)
         .flag("-isystem")
