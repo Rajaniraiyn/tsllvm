@@ -89,7 +89,7 @@ struct Block {
     exit: NativeExit,
 }
 
-// tsllvm_regexp_native.c asserts the same layouts for its structs.
+// runtime/regexp/tsllvm_regexp_native.c asserts the same layouts for its structs.
 #[cfg(target_pointer_width = "64")]
 const _: () = {
     use std::mem::{offset_of, size_of};

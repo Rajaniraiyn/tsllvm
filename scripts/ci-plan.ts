@@ -9,7 +9,7 @@ const checks = [
 ] as const;
 type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl";
 
-const regexpPath = /^(?:runtime\/tsllvm_regexp|tests\/e2e\/regexp\/|crates\/tsllvm\/src\/(?:codegen|driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
+const regexpPath = /^(?:runtime\/(?:regexp\/|tsllvm_regexp)|tests\/e2e\/regexp\/|crates\/tsllvm\/src\/(?:codegen|driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
 const atomicsPath = /^(?:runtime\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|crates\/tsllvm-backend\/tests\/mlir\/Conversion\/atomics-.*\.mlir)$/;
 
 const intlProviderPath = /^(?:runtime\/(?:icu\/|tsllvm_intl_)|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;

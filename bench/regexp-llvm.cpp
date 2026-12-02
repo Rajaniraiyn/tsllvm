@@ -1,7 +1,7 @@
 // Measurement-only backend for the standalone matcher ABI. Use one native LLVM
 // target and lower the matcher graph directly to LLVM IR, without MLIR.
 extern "C" {
-#include "tsllvm_regexp_native.h"
+#include "regexp/tsllvm_regexp_native.h"
 }
 
 #include "llvm/ExecutionEngine/Orc/LLJIT.h"

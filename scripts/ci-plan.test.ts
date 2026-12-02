@@ -91,6 +91,7 @@ test("selects focused RegExp execution only for relevant changes", () => {
     "crates/tsllvm-regexp/src/compile.rs",
     "crates/tsllvm-backend/cpp/RegExpJit.cpp",
     "runtime/tsllvm_regexp_dynamic.c",
+    "runtime/regexp/tsllvm_regexp_native.c",
     "tests/e2e/regexp/regexp-computed.js",
   ]) {
     const paths = [path];
