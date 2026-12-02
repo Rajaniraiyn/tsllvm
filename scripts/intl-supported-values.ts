@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { requirePinnedOracle } from "./intl-oracle-data.ts";
 
 requirePinnedOracle();
-const header = new URL("../runtime/tsllvm_intl_supported_values.inc", import.meta.url);
+const header = new URL("../runtime/generated/tsllvm_intl_supported_values.inc", import.meta.url);
 const keys = ["calendar", "collation", "currency", "numberingSystem", "timeZone", "unit"] as const;
 
 const source = [

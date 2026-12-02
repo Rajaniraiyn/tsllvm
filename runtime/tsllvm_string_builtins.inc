@@ -293,7 +293,7 @@ typedef struct {
   uint32_t first, last;
 } case_range;
 
-#include "tsllvm_unicode_case.inc"
+#include "generated/tsllvm_unicode_case.inc"
 
 static bool in_case_ranges(uint32_t value, const case_range *ranges, size_t n) {
   size_t left = 0, right = n;
