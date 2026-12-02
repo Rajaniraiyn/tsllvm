@@ -134,39 +134,7 @@ pub struct Outputs<'a> {
     pub object: Option<&'a Path>,
 }
 
-/// Elapsed nanoseconds for the backend phases reached by one compilation.
-#[derive(Default)]
-#[repr(C)]
-pub struct PhaseTimings {
-    pub mlir_parse: u64,
-    pub mlir_passes: u64,
-    pub runtime_load: u64,
-    pub llvm_translate: u64,
-    pub runtime_link: u64,
-    pub llvm_opt: u64,
-    pub codegen: u64,
-}
-
-// Match TsllvmCompileOptionsV1 in cpp/BackendOptions.h.
-#[repr(C)]
-struct CompileOptionsV1 {
-    version: u32,
-    flags: u32,
-    opt_level: u32,
-    pipeline: *const c_char,
-    target: *const c_char,
-    cpu: *const c_char,
-    features: *const c_char,
-    relocation_model: *const c_char,
-    code_model: *const c_char,
-    arguments: *const *const c_char,
-    argument_count: usize,
-    lowered_mlir: *const c_char,
-    llvm_ir: *const c_char,
-    bitcode: *const c_char,
-    assembly: *const c_char,
-    object: *const c_char,
-}
+include!(concat!(env!("OUT_DIR"), "/backend_abi.rs"));
 
 unsafe extern "C" {
     fn tsllvm_compile(
@@ -213,32 +181,6 @@ pub fn compile(
     outputs: Outputs<'_>,
 ) -> Result<(), String> {
     compile_timed(mlir, (runtime, SIMDUTF_BITCODE), opts, outputs, None).map(|_| ())
-}
-
-#[derive(Default)]
-pub struct NativeRequirements {
-    pub precompiled_runtime: bool,
-    pub normalization: bool,
-    pub intl_locale: bool,
-    pub intl_number: bool,
-    pub intl_number_locale: bool,
-    pub intl_collator: bool,
-    pub intl_collator_locale: bool,
-    pub intl_date: bool,
-    pub intl_date_locale: bool,
-    pub intl_plural: bool,
-    pub intl_plural_locale: bool,
-    pub intl_relative: bool,
-    pub intl_relative_locale: bool,
-    pub regexp_compiler: bool,
-    pub intl_segmenter: bool,
-    pub intl_segmenter_locale: bool,
-    pub intl_list: bool,
-    pub intl_list_locale: bool,
-    pub intl_locale_week: bool,
-    pub intl_locale_values: bool,
-    pub intl_display: bool,
-    pub intl_display_locale: bool,
 }
 
 pub fn compile_timed(
@@ -329,33 +271,41 @@ pub fn compile_timed_with_providers(
 
     let options = CompileOptionsV1 {
         version: 1,
-        flags: u32::from(opts.verbose)
-            | (u32::from(opts.print_passes) << 1)
-            | (u32::from(opts.time_passes) << 2)
-            | (u32::from(opts.sections) << 3)
-            | (u32::from(matches!(opts.value_encoding, ValueEncoding::Jsc)) << 4)
-            | (u32::from(opts.flush_native_stdio) << 5)
-            | (u32::from(opts.keep_builtins) << 6)
-            | (u32::from(opts.separate_runtime) << 7)
-            | (u32::from(opts.disable_stable_own_data) << 8)
-            | (u32::from(opts.library) << 9)
-            | (u32::from(opts.hot_cold_splitting) << 12)
-            | match opts.debug_info {
-                DebugInfo::None => 0,
-                DebugInfo::LineTables => 1 << 10,
-                DebugInfo::Full => 1 << 11,
-            },
-        opt_level: opts.optimization as u32,
+        flags: [
+            (opts.verbose, flag::Verbose),
+            (opts.print_passes, flag::PrintPasses),
+            (opts.time_passes, flag::TimePasses),
+            (opts.sections, flag::Sections),
+            (
+                matches!(opts.value_encoding, ValueEncoding::Jsc),
+                flag::JscEncoding,
+            ),
+            (opts.flush_native_stdio, flag::FlushNativeStdio),
+            (opts.keep_builtins, flag::KeepBuiltins),
+            (opts.separate_runtime, flag::SeparateRuntime),
+            (opts.disable_stable_own_data, flag::DisableStableOwnData),
+            (opts.library, flag::Library),
+            (opts.hot_cold_splitting, flag::HotColdSplitting),
+            (
+                matches!(opts.debug_info, DebugInfo::LineTables),
+                flag::DebugLineTables,
+            ),
+            (matches!(opts.debug_info, DebugInfo::Full), flag::DebugFull),
+        ]
+        .into_iter()
+        .filter_map(|(set, bit)| set.then_some(bit))
+        .fold(0, |flags, bit| flags | bit),
+        optLevel: opts.optimization as u32,
         pipeline: ptr(&pipeline),
         target: ptr(&target),
         cpu: ptr(&cpu),
         features: ptr(&features),
-        relocation_model: ptr(&relocation_model),
-        code_model: ptr(&code_model),
+        relocationModel: ptr(&relocation_model),
+        codeModel: ptr(&code_model),
         arguments: argv.as_ptr(),
-        argument_count: argv.len(),
-        lowered_mlir: ptr(&lowered_mlir),
-        llvm_ir: ptr(&llvm_ir),
+        argumentCount: argv.len(),
+        loweredMLIR: ptr(&lowered_mlir),
+        llvmIR: ptr(&llvm_ir),
         bitcode: ptr(&bitcode),
         assembly: ptr(&assembly),
         object: ptr(&object),
@@ -386,30 +336,7 @@ pub fn compile_timed_with_providers(
         )
     };
     if rc == 0 {
-        return Ok(NativeRequirements {
-            precompiled_runtime: requirements & (1 << 30) != 0,
-            regexp_compiler: requirements & (1 << 31) != 0,
-            normalization: requirements & 1 != 0,
-            intl_locale: requirements & 2 != 0,
-            intl_number: requirements & 4 != 0,
-            intl_number_locale: requirements & 128 != 0,
-            intl_collator: requirements & 8 != 0,
-            intl_collator_locale: requirements & 2048 != 0,
-            intl_date: requirements & 16 != 0,
-            intl_date_locale: requirements & 4096 != 0,
-            intl_plural: requirements & 32 != 0,
-            intl_plural_locale: requirements & 65536 != 0,
-            intl_relative: requirements & 64 != 0,
-            intl_relative_locale: requirements & 32768 != 0,
-            intl_segmenter: requirements & 256 != 0,
-            intl_segmenter_locale: requirements & 131072 != 0,
-            intl_list: requirements & 512 != 0,
-            intl_list_locale: requirements & 8192 != 0,
-            intl_locale_week: requirements & 16384 != 0,
-            intl_locale_values: requirements & 524288 != 0,
-            intl_display: requirements & 1024 != 0,
-            intl_display_locale: requirements & 262144 != 0,
-        });
+        return Ok(NativeRequirements::from_bits(requirements));
     }
     if error.is_null() {
         return Err("code generation failed".into());

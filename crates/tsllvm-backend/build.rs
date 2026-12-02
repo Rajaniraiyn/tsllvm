@@ -10,6 +10,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "build/backend_abi.rs"]
+mod backend_abi;
 #[path = "build/link_llvm.rs"]
 mod link_llvm;
 #[path = "build/llvm_config.rs"]
@@ -147,6 +149,14 @@ fn main() {
     );
 
     // --- C++ --------------------------------------------------------------
+    std::fs::write(
+        out.join("backend_abi.rs"),
+        backend_abi::generate(
+            cc::Build::new().get_compiler().to_command(),
+            &cpp.join("BackendAbi.def"),
+        ),
+    )
+    .unwrap();
     let mut build = cc::Build::new();
     build
         .cpp(true)

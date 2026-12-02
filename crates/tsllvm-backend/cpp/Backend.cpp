@@ -414,7 +414,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   static std::mutex mutex;
   std::lock_guard lock(mutex);
   PhaseTimer timer;
-  timer.begin(timings ? &timings->mlirParse : nullptr);
+  timer.begin(timings ? &timings->mlir_parse : nullptr);
   if (auto msg = configureBackend(opts); !msg.empty())
     return fail(error, msg);
 
@@ -459,9 +459,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   const auto &realmBindings = initialDemand.bindings;
   PrimitiveLocaleDemand primitiveLocaleDemand;
   if (requirements) {
-    *requirements = initialDemand.normalization ? 1 : 0;
+    *requirements = initialDemand.normalization ? TsllvmLink_normalization : 0;
     if (separateRuntime)
-      *requirements |= TsllvmLinkPrecompiledRuntime;
+      *requirements |= TsllvmLink_precompiled_runtime;
   }
 
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();
@@ -470,7 +470,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   std::unique_ptr<llvm::Module> mod;
   std::unique_ptr<llvm::TargetMachine> tm;
   if (emitsLLVM) {
-    timer.begin(timings ? &timings->runtimeLoad : nullptr);
+    timer.begin(timings ? &timings->runtime_load : nullptr);
     auto buffer = llvm::MemoryBuffer::getMemBuffer(
         llvm::StringRef(runtimeBitcode, runtimeLen), "tsllvm_rt.bc",
         /*RequiresNullTerminator=*/false);
@@ -515,7 +515,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     (*module)->setAttr(tripleAttr, mlir::StringAttr::get(&ctx, opts.target));
   }
 
-  timer.begin(timings ? &timings->mlirPasses : nullptr);
+  timer.begin(timings ? &timings->mlir_passes : nullptr);
   {
     mlir::PassManager pm(&ctx);
     if (opts.pipeline) {
@@ -590,7 +590,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     return 0;
 
   stage(opts, "translate LLVM IR");
-  timer.begin(timings ? &timings->llvmTranslate : nullptr);
+  timer.begin(timings ? &timings->llvm_translate : nullptr);
   if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
     locateSyntheticCalls(*module);
   auto program = mlir::translateModuleToLLVMIR(*module, llctx, "program");
@@ -635,7 +635,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       }
     }
   }
-  timer.begin(timings ? &timings->runtimeLink : nullptr);
+  timer.begin(timings ? &timings->runtime_link : nullptr);
   llvm::GlobalVariable *featureFlag = nullptr;
   if (separateRuntime) {
     if (opts.optLevel == 2) {
@@ -743,7 +743,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   if (llvm::verifyModule(*mod, &verifyStream))
     return fail(error, "invalid LLVM IR:\n" + verify);
 
-  timer.begin(timings ? &timings->llvmOpt : nullptr);
+  timer.begin(timings ? &timings->llvm_opt : nullptr);
   stage(opts, "optimize LLVM IR");
   bool previousTiming = llvm::TimePassesIsEnabled;
   if (opts.flags & TsllvmTimePasses)
@@ -759,7 +759,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     const auto *compiler = mod->getFunction("tsllvm_regexp_compile_linked");
     if (compiler && !compiler->hasExternalWeakLinkage() &&
         !compiler->use_empty())
-      *requirements |= TsllvmLinkRegExpCompiler;
+      *requirements |= TsllvmLink_regexp_compiler;
   }
   timer.begin(timings ? &timings->codegen : nullptr);
 
