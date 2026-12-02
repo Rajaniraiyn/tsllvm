@@ -1,5 +1,5 @@
-// RUN: if [ "$(uname -s)" = Linux ]; then %tsllvm build %e2e/heap/cold-path-weights.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=POLL; fi
-// RUN: if [ "$(uname -s)" = Linux ]; then %tsllvm build %e2e/objects/literal-cold-misses.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=THUNKS; fi
+// RUN: [ "$(uname -s)" = Linux ] || exit 77; %tsllvm build %e2e/heap/cold-path-weights.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=POLL
+// RUN: [ "$(uname -s)" = Linux ] || exit 77; %tsllvm build %e2e/objects/literal-cold-misses.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=THUNKS
 
 // POLL: define internal preserve_mostcc void @tsllvm_rt_heap_poll(
 // POLL-LABEL: define internal void @tsjs_main(

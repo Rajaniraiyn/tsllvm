@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A minimal lit: run every `// RUN:` line of crates/tsllvm-backend/tests/mlir/**/*.mlir
 // through bash with pipefail, substituting input paths and tool names.
+// A platform guard can exit 77 to report a skipped check.
 //
 // usage: node scripts/filecheck.ts [--opt PATH] [--compiler PATH] [--filecheck PATH]
 
@@ -38,9 +39,13 @@ const runs = (
     files.map(async (file) =>
       readFileSync(file, "utf8")
         .split("\n")
-        .flatMap((l) => /^\s*\/\/ RUN:(.*)$/.exec(l)?.[1] ?? [])
-        .map((cmd) => ({
+        .flatMap((line, index) => {
+          const cmd = /^\s*\/\/ RUN:(.*)$/.exec(line)?.[1];
+          return cmd === undefined ? [] : [{ cmd, line: index + 1 }];
+        })
+        .map(({ cmd, line }) => ({
           file,
+          line,
           cmd: cmd.replace(/%s|%e2e|%regexp-archive|%tsllvm|tsllvm-opt|FileCheck/g, (token) =>
             quote(token === "%s" ? file : substitutions[token]!),
           ),
@@ -49,15 +54,16 @@ const runs = (
   )
 ).flat();
 
-const failures = (
-  await pool(runs, CPUS, async ({ file, cmd }) => {
-    const out = await run(["bash", "-o", "pipefail", "-c", cmd], { env });
-    return out.code === 0
-      ? null
-      : `FAIL ${relative(dir, file)}\n  $ ${cmd}\n${out.stdout}${out.stderr}`;
-  })
-).filter(Boolean);
+const results = await pool(runs, CPUS, async ({ file, line, cmd }) => {
+  const out = await run(["bash", "-o", "pipefail", "-c", cmd], { env });
+  if (out.code === 0) return { status: "pass" };
+  const location = `${relative(dir, file)}:${line}`;
+  if (out.code === 77) return { status: "skip", message: `SKIP ${location}` };
+  return { status: "fail", message: `FAIL ${location}\n  $ ${cmd}\n${out.stdout}${out.stderr}` };
+});
 
-for (const f of failures) console.log(f);
-console.log(`filecheck: ${runs.length - failures.length}/${runs.length} RUN lines in ${files.length} files passed`);
-if (failures.length) process.exit(1);
+for (const { message } of results) if (message) console.log(message);
+const skipped = results.filter(({ status }) => status === "skip").length;
+const failed = results.filter(({ status }) => status === "fail").length;
+console.log(`filecheck: ${runs.length - skipped - failed} passed, ${skipped} skipped, ${failed} failed (${runs.length} RUN lines in ${files.length} files)`);
+if (failed) process.exitCode = 1;
