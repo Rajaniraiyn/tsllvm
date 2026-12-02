@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const HELPERS: &str = "../../runtime/tsllvm_regexp_helpers.def";
+const HELPERS: &str = "../../runtime/abi/tsllvm_regexp_helpers.def";
 
 fn camel(name: &str) -> String {
     name.split('_')

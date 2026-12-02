@@ -917,7 +917,7 @@ typedef struct tsarray_intrinsic {
   bool on_prototype;
 } tsarray_intrinsic;
 
-#include "tsllvm_array_intrinsic_ids.h"
+#include "abi/tsllvm_array_intrinsic_ids.h"
 
 static tsarray_intrinsic primary_array_intrinsics[] = {
 #define ARRAY_OWNER_Prototype true
@@ -925,7 +925,7 @@ static tsarray_intrinsic primary_array_intrinsics[] = {
 #define ARRAY_METHOD(owner, js_name, js_arity, handler, effects)               \
   {.method = {#js_name, js_arity, handler, 0},                                 \
    .on_prototype = ARRAY_OWNER_##owner},
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 #undef ARRAY_OWNER_Prototype
 #undef ARRAY_OWNER_Static
 };
@@ -996,7 +996,7 @@ tsv tsllvm_rt_array_direct(tsv receiver, const tsv *args, uint64_t n,
 #define ARRAY_METHOD(owner, name, arity, entry, effects)                       \
   case ARRAY_INTR_##name:                                                      \
     return entry(TSV_UNDEFINED, receiver, args, n, TSV_UNDEFINED);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
   }
   abort();
 }
@@ -1032,7 +1032,7 @@ tsv tsllvm_rt_array_constructor(void) {
 #define ARRAY_STATIC_GETTER(symbol, entry)                                     \
   builtin_getter(array_constructor, well_known_##symbol(), entry,              \
                  "get [Symbol." #symbol "]");
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
   }
   return array_constructor;
 }

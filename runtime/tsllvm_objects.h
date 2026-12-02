@@ -796,7 +796,7 @@ static void init_intrinsics(void) {
 #define WELL_KNOWN(name)
 static const char *const error_names[ERROR_COUNT] = {
 #define ERROR_CONSTRUCTOR(name, kind) [kind] = #name,
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 };
 #undef WELL_KNOWN
 #undef ALIAS
@@ -924,7 +924,7 @@ static tsv error_constructor(unsigned kind) {
 #define ERROR_STATIC_METHOD(name, factory)                                     \
   define(as_object(constructor), str_from_ascii(#name, sizeof(#name) - 1),     \
          factory(), WRITABLE | CONFIGURABLE);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
       define(as_object(constructor), key_stack_trace_limit(), from_d(10),
              WRITABLE | ENUMERABLE | CONFIGURABLE);
     }

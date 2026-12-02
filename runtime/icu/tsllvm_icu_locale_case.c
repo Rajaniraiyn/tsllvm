@@ -1,5 +1,5 @@
 #include "tsllvm_icu_locale_case.h"
-#include "../tsllvm_layout.h"
+#include "../abi/tsllvm_layout.h"
 #include "tsllvm_icu_provider.h"
 
 #include <stdint.h>

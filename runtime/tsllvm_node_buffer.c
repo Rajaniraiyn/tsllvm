@@ -636,7 +636,7 @@ static tsv node_buffer_constructor(void) {
 #define NODE_BUFFER_ALIAS(owner, name, original)                               \
   define(as_object(node_buffer_##owner), ascii(#name),                         \
          get_property(node_buffer_##owner, ascii(#original)), DATA_PROPERTY);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
   return node_buffer_ctor;
 }
 

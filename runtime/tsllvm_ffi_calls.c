@@ -488,7 +488,7 @@ int32_t tsllvm_rt_ffi_convert(tsv value, uint64_t kind, uint64_t index,
                    b, description)                                             \
   case code:                                                                   \
     FFI_CONVERT_##category(type, a, b, description)
-#include "tsllvm_ffi_types.def"
+#include "abi/tsllvm_ffi_types.def"
 #undef FFI_CONVERT_Float
 #undef FFI_CONVERT_Wide
 #undef FFI_CONVERT_Integer
@@ -516,7 +516,7 @@ tsv tsllvm_rt_ffi_box(uint64_t kind, uint64_t bits) {
                    ...)                                                        \
   case code:                                                                   \
     FFI_BOX_##category(type, box, a)
-#include "tsllvm_ffi_types.def"
+#include "abi/tsllvm_ffi_types.def"
 #undef FFI_BOX_Float
 #undef FFI_BOX_Wide
 #undef FFI_BOX_Integer

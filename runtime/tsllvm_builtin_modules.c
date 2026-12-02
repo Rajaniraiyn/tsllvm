@@ -1,6 +1,6 @@
 // Built-in ESM facades keep boxed export cells alongside their CommonJS
 // identity. Only facades reached by the loader participate in synchronization.
-#include "tsllvm_builtin_module_ids.h"
+#include "abi/tsllvm_builtin_module_ids.h"
 
 typedef struct {
   tsstr *key;
@@ -90,7 +90,7 @@ RT_INLINE void install_builtin_exports(tsv object, enum builtin_module_id id) {
   if (id == BUILTIN_MODULE_##owner)                                            \
     define(as_object(object), ascii(#name), native(entry, #name, arity),       \
            DATA_PROPERTY);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 }
 
 RT_INLINE tsv new_builtin_module(enum builtin_module_id id) {
@@ -302,7 +302,7 @@ static tsv load_node_events(void) {
 #define NODE_EVENT_ALIAS(name, original)                                       \
   define(as_object(prototype), ascii(#name),                                   \
          get_property(prototype, ascii(#original)), DATA_PROPERTY);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
   install_builtin_exports(ctor, BUILTIN_MODULE_events);
   tsobject *object = as_object(ctor);
   define(object, ascii("EventEmitter"), ctor, DATA_PROPERTY);
@@ -320,7 +320,7 @@ static tsv load_node_events(void) {
 
 #define BUILTIN_EXPORTS(owner, ...)                                            \
   static const char *const owner##_exports[] = {__VA_ARGS__};
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 
 // Zero reads the default, -1 links the ESM facade, -2 requires a property
 // alias, and positive indices read live named cells.
@@ -350,4 +350,4 @@ static tsv load_node_events(void) {
                ? module->cells[slot - 1].value                                 \
                : TSV_UNDEFINED;                                                \
   }
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"

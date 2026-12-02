@@ -620,7 +620,7 @@ fn build_and_run_agree_on_usage_and_input_failures() {
 fn value_abi_rejects_a_32_bit_pointer_target() {
     let test = Test::new();
     let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
-    let header = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/tsllvm_value.h");
+    let header = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/abi/tsllvm_value.h");
     let compile = |target: &str| {
         Command::new(&clang)
             .current_dir(test.scratch.path())

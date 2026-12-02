@@ -15,7 +15,7 @@ static RT_COLD void init_binary_prototypes(void) {
 #define TYPED_ARRAY_INTRINSIC(name, kind, shift)                               \
   builtin_##name##Prototype = binary_array_prototypes[kind] =                  \
       object_new(typed_array_proto, TSV_HEAP_OBJECT);
-#include "tsllvm_typed_array_intrinsics.def"
+#include "abi/tsllvm_typed_array_intrinsics.def"
 }
 
 static RT_COLD void finish_binary_prototypes(void) {
@@ -23,7 +23,7 @@ static RT_COLD void finish_binary_prototypes(void) {
   binary_buffer_constructors[true] = builtin_SharedArrayBuffer;
 #define TYPED_ARRAY_INTRINSIC(name, kind, shift)                               \
   binary_array_constructors[kind] = builtin_##name;
-#include "tsllvm_typed_array_intrinsics.def"
+#include "abi/tsllvm_typed_array_intrinsics.def"
 
   for (unsigned i = 0; i < BIN_TYPE_COUNT; i++) {
     tsv ctor = binary_array_constructors[i];

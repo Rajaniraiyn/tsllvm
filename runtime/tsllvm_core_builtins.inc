@@ -281,7 +281,7 @@ RT_INLINE bool constructor_available(enum intrinsic_id id) {
 #define REALM_FAMILY(name, family)                                             \
   case INTR_##name:                                                            \
     return RT_LINKED(TSLLVM_LINK_##family);
-#include "tsllvm_realm_bindings.def"
+#include "abi/tsllvm_realm_bindings.def"
   default:
     return true;
   }
@@ -351,7 +351,7 @@ static void init_core_intrinsics(void) {
 #define WELL_KNOWN(name)                                                       \
   define(as_object(builtin_Symbol), ascii(#name),                              \
          from_key(well_known_##name()), 0);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 #ifndef TSLLVM_CONSOLE_COMPILER
   if (RT_LINKED(TSLLVM_LINK_OBJECTS))
     init_iterator_helpers();

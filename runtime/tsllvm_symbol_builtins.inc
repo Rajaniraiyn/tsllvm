@@ -28,7 +28,7 @@ static tsstr *symbol_description_string(tsstr *symbol) {
 #define WELL_KNOWN(name)                                                       \
   STATIC_STRING_VALUE(well_known_##name, TSV_HEAP_SYMBOL,                      \
                       SYMBOL_HAS_DESCRIPTION, "Symbol." #name)
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 
 static tsv symbol_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
                        tsv new_target) {

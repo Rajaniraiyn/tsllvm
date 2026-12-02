@@ -4,7 +4,7 @@ use std::{env, fs, path::PathBuf};
 mod intrinsic_registry;
 
 fn main() {
-    let runtime = PathBuf::from("../../runtime");
+    let runtime = PathBuf::from("../../runtime/abi");
     for input in [
         "tsllvm_intrinsics.def",
         "tsllvm_console_methods.def",

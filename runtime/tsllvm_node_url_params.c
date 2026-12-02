@@ -513,7 +513,7 @@ static tsv node_url_params_constructor(void) {
 #define NODE_URL_PARAM_METHOD(name, arity)                                     \
   define(as_object(prototype), ascii(#name),                                   \
          native(query_##name, #name, arity), DATA_PROPERTY);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
   define(as_object(prototype), well_known_toStringTag(),
          from_str(ascii("URLSearchParams")), CONFIGURABLE);
   define(as_object(prototype), well_known_iterator(),

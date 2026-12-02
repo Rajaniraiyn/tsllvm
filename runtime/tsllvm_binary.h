@@ -3,7 +3,7 @@
 
 typedef enum {
 #define TYPED_ARRAY_INTRINSIC(name, kind, shift) kind,
-#include "tsllvm_typed_array_intrinsics.def"
+#include "abi/tsllvm_typed_array_intrinsics.def"
   BIN_TYPE_COUNT
 } tselement_type;
 

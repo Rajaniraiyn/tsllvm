@@ -11,12 +11,12 @@
 #endif
 
 #include "tsllvm_rt.h"
+#include "abi/tsllvm_console.h"
+#include "abi/tsllvm_intrinsic_ids.h"
+#include "abi/tsllvm_link_features.h"
+#include "abi/tsllvm_math.h"
+#include "abi/tsllvm_source_records.h"
 #include "tsllvm_cold_path.h"
-#include "tsllvm_console.h"
-#include "tsllvm_intrinsic_ids.h"
-#include "tsllvm_link_features.h"
-#include "tsllvm_math.h"
-#include "tsllvm_source_records.h"
 
 #include <assert.h>
 #include <errno.h>
