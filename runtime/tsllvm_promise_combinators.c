@@ -110,7 +110,7 @@ static tsv promise_combine(tsv constructor, tsv iterable, tscombine_mode mode) {
   tscapability cap;
   if (!new_capability(constructor, &cap))
     return TSV_EXCEPTION;
-  tsv resolve = get_property(constructor, ascii("resolve"));
+  tsv resolve = get_property(constructor, key_resolve());
   if (resolve == TSV_EXCEPTION)
     return combine_abrupt(cap, NULL);
   if (!is_function(resolve)) {
@@ -141,9 +141,9 @@ static tsv promise_combine(tsv constructor, tsv iterable, tscombine_mode mode) {
           heap_alloc_layout(sizeof *element, HEAP_COMBINE_ELEMENT);
       *element = (tscombine_element){.state = state, .index = index};
       if (mode != COMBINE_ANY)
-        callbacks[0] = promise_builtin(combine_fulfill, "", 1, element);
+        callbacks[0] = promise_builtin(combine_fulfill, 1, element);
       if (mode != COMBINE_ALL)
-        callbacks[1] = promise_builtin(combine_reject, "", 1, element);
+        callbacks[1] = promise_builtin(combine_reject, 1, element);
       ++state->remaining;
     }
     if (invoke_then(next, callbacks, 2) == TSV_EXCEPTION)

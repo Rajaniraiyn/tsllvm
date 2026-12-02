@@ -20,6 +20,9 @@ enum {
 };
 STATIC_STR(text_decoder_state_key, "#TextDecoder")
 STATIC_STR(text_decoder_utf8, "utf-8")
+STATIC_STR(text_decoder_fatal_key, "fatal")
+STATIC_STR(text_decoder_ignore_bom_key, "ignoreBOM")
+STATIC_STR(text_decoder_stream_key, "stream")
 
 static tsv text_decoder_constructor(void);
 
@@ -107,12 +110,15 @@ TEXT_DECODER_NATIVE(construct) {
   uint32_t flags = 0;
   if (is_object(options)) {
     // Node reads the exposed flags separately from its UTF-8 fast path flags.
-    const char *const keys[] = {"fatal", "ignoreBOM", "ignoreBOM", "fatal"};
+    tsstr *const keys[] = {text_decoder_fatal_key(),
+                          text_decoder_ignore_bom_key(),
+                          text_decoder_ignore_bom_key(),
+                          text_decoder_fatal_key()};
     const uint32_t bits[] = {DECODER_REPORTED_FATAL,
                              DECODER_REPORTED_IGNORE_BOM, DECODER_IGNORE_BOM,
                              DECODER_FATAL};
     for (unsigned i = 0; i < sizeof bits / sizeof *bits; i++) {
-      tsv option = get_property(options, ascii(keys[i]));
+      tsv option = get_property(options, keys[i]);
       if (option == TSV_EXCEPTION)
         return option;
       if (truthy(option))
@@ -222,8 +228,9 @@ TEXT_DECODER_NATIVE(decode) {
   tsv options = array_argument(args, n, 1);
   if (!state || !text_decoder_options(options))
     return TSV_EXCEPTION;
-  tsv mode = is_object(options) ? get_property(options, ascii("stream"))
-                                : TSV_UNDEFINED;
+  tsv mode = is_object(options)
+                 ? get_property(options, text_decoder_stream_key())
+                 : TSV_UNDEFINED;
   if (mode == TSV_EXCEPTION)
     return mode;
   bool stream = truthy(mode);
@@ -338,11 +345,11 @@ static tsv text_decoder_constructor(void) {
   builtin_accessor_with_attrs(proto, ascii("encoding"),
                               native(text_decoder_encoding, "get encoding", 0),
                               TSV_UNDEFINED, ENUMERABLE | CONFIGURABLE);
-  builtin_accessor_with_attrs(proto, ascii("fatal"),
+  builtin_accessor_with_attrs(proto, text_decoder_fatal_key(),
                               native(text_decoder_fatal, "get fatal", 0),
                               TSV_UNDEFINED, ENUMERABLE | CONFIGURABLE);
   builtin_accessor_with_attrs(
-      proto, ascii("ignoreBOM"),
+      proto, text_decoder_ignore_bom_key(),
       native(text_decoder_ignore_bom, "get ignoreBOM", 0), TSV_UNDEFINED,
       ENUMERABLE | CONFIGURABLE);
   return ctor;

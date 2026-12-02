@@ -15,6 +15,11 @@ typedef enum {
 
 enum { PROMISE_PENDING, PROMISE_FULFILLED, PROMISE_REJECTED };
 
+STATIC_STR(key_then, "then")
+STATIC_STR(key_resolve, "resolve")
+STATIC_STR(key_reject, "reject")
+STATIC_STR(key_promise, "promise")
+
 struct tsreaction {
   tsjob job;
   tsdelivery deliver;
@@ -112,9 +117,8 @@ static void settle(tspromise *promise, bool rejected, tsv value) {
     enqueue_reaction((tsreaction *)job, rejected, value);
 }
 
-static tsv promise_builtin(tscode code, const char *name, uint64_t arity,
-                           void *data) {
-  tsv function = tsllvm_rt_closure(code, from_str(ascii(name)),
+static tsv promise_builtin(tscode code, uint64_t arity, void *data) {
+  tsv function = tsllvm_rt_closure(code, from_str(empty_string()),
                                    from_str(native_source()), arity, 0, 1);
   capture_slot(function, 0)->value = (uintptr_t)data;
   return function;
@@ -165,7 +169,7 @@ static void resolve_promise(tspromise *promise, tsv value) {
     return;
   }
   if (is_object(value)) {
-    tsv then = get_property(value, ascii("then"));
+    tsv then = get_property(value, key_then());
     if (then == TSV_EXCEPTION) {
       settle(promise, true, tsllvm_rt_take_exception());
       return;
@@ -205,8 +209,8 @@ PROMISE_NATIVE(promise_rejecter) {
 static void resolving_functions(tspromise *promise, tsv *resolve, tsv *reject) {
   tsresolving *state = heap_alloc_layout(sizeof *state, HEAP_RESOLVING);
   *state = (tsresolving){.promise = promise};
-  *resolve = promise_builtin(promise_resolver, "", 1, state);
-  *reject = promise_builtin(promise_rejecter, "", 1, state);
+  *resolve = promise_builtin(promise_resolver, 1, state);
+  *reject = promise_builtin(promise_rejecter, 1, state);
 }
 
 PROMISE_NATIVE(promise_construct) {
@@ -262,7 +266,7 @@ static bool new_capability(tsv constructor, tscapability *result) {
   // A user constructor can save the executor and call it after returning.
   tscapability *captured = heap_alloc_layout(sizeof *captured, HEAP_CAPABILITY);
   *captured = (tscapability){.resolve = TSV_UNDEFINED, .reject = TSV_UNDEFINED};
-  tsv executor = promise_builtin(capability_executor, "", 2, captured);
+  tsv executor = promise_builtin(capability_executor, 2, captured);
   captured->promise = construct(constructor, constructor, &executor, 1);
   if (captured->promise == TSV_EXCEPTION)
     return false;
@@ -364,9 +368,9 @@ PROMISE_NATIVE(promise_with_resolvers) {
   if (!new_capability(receiver, &cap))
     return TSV_EXCEPTION;
   tsv result = tsllvm_rt_object_new();
-  define(as_object(result), ascii("promise"), cap.promise, DATA_PROPERTY);
-  define(as_object(result), ascii("resolve"), cap.resolve, DATA_PROPERTY);
-  define(as_object(result), ascii("reject"), cap.reject, DATA_PROPERTY);
+  define(as_object(result), key_promise(), cap.promise, DATA_PROPERTY);
+  define(as_object(result), key_resolve(), cap.resolve, DATA_PROPERTY);
+  define(as_object(result), key_reject(), cap.reject, DATA_PROPERTY);
   return result;
 }
 
@@ -409,8 +413,8 @@ PROMISE_NATIVE(promise_then) {
 
 static tsv invoke_then(tsv value, const tsv *args, uint64_t count) {
   if (nullish(value))
-    return tsllvm_rt_object_get(value, from_str(ascii("then")), NULL);
-  tsv then = get_property(value, ascii("then"));
+    return tsllvm_rt_object_get(value, from_str(key_then()), NULL);
+  tsv then = get_property(value, key_then());
   if (then == TSV_EXCEPTION)
     return then;
   if (!is_function(then)) {
@@ -454,7 +458,7 @@ PROMISE_NATIVE(finally_handler) {
     return promise;
   tsfinally_value *saved = heap_alloc_layout(sizeof *saved, HEAP_FINALLY_VALUE);
   *saved = (tsfinally_value){tsllvm_rt_arg(args, count, 0), data->rejected};
-  tsv fulfilled = promise_builtin(finally_original, "", 0, saved);
+  tsv fulfilled = promise_builtin(finally_original, 0, saved);
   return invoke_then(promise, &fulfilled, 1);
 }
 
@@ -472,7 +476,7 @@ PROMISE_NATIVE(promise_finally) {
     for (unsigned i = 0; i < 2; ++i) {
       tsfinally *handler = heap_alloc_layout(sizeof *handler, HEAP_FINALLY);
       *handler = (tsfinally){on_finally, ctor, i != 0};
-      callbacks[i] = promise_builtin(finally_handler, "", 1, handler);
+      callbacks[i] = promise_builtin(finally_handler, 1, handler);
     }
   }
   return invoke_then(receiver, callbacks, 2);
@@ -501,7 +505,7 @@ tsv tsllvm_rt_await_prepare(tsv value) {
     if (ctor == promise_constructor)
       return value;
   }
-  tsv then = get_property(value, ascii("then"));
+  tsv then = get_property(value, key_then());
   if (then == TSV_EXCEPTION) {
     tspromise *promise = new_promise(promise_prototype);
     settle(promise, true, tsllvm_rt_take_exception());
@@ -559,8 +563,7 @@ static void init_promise(void) {
 #undef PROMISE_METHOD
   watch_property(as_object(promise_prototype), key_constructor(),
                  &promise_constructor_cell);
-  watch_property(as_object(promise_prototype), ascii("then"),
-                 &promise_then_cell);
+  watch_property(as_object(promise_prototype), key_then(), &promise_then_cell);
 }
 #undef WELL_KNOWN
 #undef ALIAS
