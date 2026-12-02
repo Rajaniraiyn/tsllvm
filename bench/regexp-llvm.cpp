@@ -72,19 +72,18 @@ extern "C" uintptr_t tsllvm_regexp_emit_llvm(const tsllvm_rx_block *graph,
     };
     for (size_t n = 0; n < graph[i].count; ++n) {
       const auto &op = graph[i].instructions[n];
-      if (op.op < RX_CHARACTER) {
-        results.push_back(ir.CreateCall(helperType,
-                                        helper(tsllvm_rx_step_helper(op.op)),
+      if (op.op < RX_character) {
+        results.push_back(ir.CreateCall(helperType, helper(op.op),
                                         {state, value(op.a), value(op.b)}));
         continue;
       }
-      if (op.op == RX_CHARACTER) {
+      if (op.op == RX_character) {
         auto *data = ir.CreateGlobalString(
             StringRef(reinterpret_cast<const char *>(op.ranges),
                       op.range_count * 8),
             "", 0, module.get(), false);
         results.push_back(ir.CreateCall(
-            charType, helper(RX_HELPER_character),
+            charType, helper(RX_character),
             {state, data, ir.getInt64(op.range_count), value(op.a)}));
         continue;
       }

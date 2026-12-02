@@ -4,9 +4,25 @@
 
 #if TSLLVM_REGEXP_NATIVE_SUPPORTED
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+
+// src/native.rs asserts the same layouts for its #[repr(C)] mirrors.
+#define RX_LAYOUT(cond) _Static_assert(cond, "RegExp emitter ABI drift")
+RX_LAYOUT(sizeof(tsllvm_rx_operand) == 16 && sizeof(tsllvm_rx_case) == 16);
+RX_LAYOUT(offsetof(tsllvm_rx_instruction, a) == 8 &&
+          offsetof(tsllvm_rx_instruction, b) == 24);
+RX_LAYOUT(offsetof(tsllvm_rx_instruction, ranges) == 40 &&
+          sizeof(tsllvm_rx_instruction) == 56);
+RX_LAYOUT(offsetof(tsllvm_rx_exit, value) == 8 &&
+          offsetof(tsllvm_rx_exit, target) == 24);
+RX_LAYOUT(offsetof(tsllvm_rx_exit, cases) == 40 &&
+          sizeof(tsllvm_rx_exit) == 56);
+RX_LAYOUT(offsetof(tsllvm_rx_block, exit) == 16 &&
+          sizeof(tsllvm_rx_block) == 72);
+#undef RX_LAYOUT
 
 // The bound fits the signed branch displacement of both backends. It also
 // bounds the amount of writable memory held by one compilation.
@@ -91,7 +107,7 @@ static void rx_switch(rx_emitter *out, const tsllvm_rx_case *cases,
 }
 
 static void rx_instruction(rx_emitter *out, const tsllvm_rx_instruction *op) {
-  if (op->op == RX_CHARACTER) {
+  if (op->op == RX_character) {
     if (op->range_count > (out->image_limit - out->data) / 8) {
       out->failed = true;
       return;
@@ -102,14 +118,14 @@ static void rx_instruction(rx_emitter *out, const tsllvm_rx_instruction *op) {
     rx_constant(out, RX_SECOND, (uintptr_t)out->image + out->data);
     rx_constant(out, RX_THIRD, op->range_count);
     rx_constant(out, RX_FOURTH, op->a.immediate);
-    rx_call(out, out->helpers[RX_HELPER_character]);
+    rx_call(out, out->helpers[RX_character]);
     out->data += size;
     return;
   }
-  if (op->op < RX_CHARACTER) {
+  if (op->op < RX_character) {
     rx_operand(out, RX_SECOND, op->a);
     rx_operand(out, RX_THIRD, op->b);
-    rx_call(out, out->helpers[tsllvm_rx_step_helper(op->op)]);
+    rx_call(out, out->helpers[op->op]);
     return;
   }
   rx_operand(out, RX_RESULT, op->a);

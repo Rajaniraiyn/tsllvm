@@ -23,10 +23,7 @@ struct RegExpStepLowering : RtPattern<dyn::RegExpStepOp> {
                                 ConversionPatternRewriter &rw) const override {
     llvm::StringSwitch<StringRef> action(op.getAction());
 #define REGEXP_STEP(name) action.Case(#name, "tsllvm_rt_regexp_" #name);
-#define REGEXP_CHARACTER(name)
 #include "tsllvm_regexp_helpers.def"
-#undef REGEXP_CHARACTER
-#undef REGEXP_STEP
     StringRef entry = action.Default(StringRef());
     if (entry.empty())
       return op.emitOpError("unknown RegExp matcher action");
