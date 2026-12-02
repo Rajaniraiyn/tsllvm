@@ -635,6 +635,13 @@ fn link(
         }
     }
     let macho = library::is_macho(opts);
+    if macho
+        && std::env::var_os("MACOSX_DEPLOYMENT_TARGET").is_none()
+        && let Some(version) =
+            library::macos_deployment_version(opts.target.as_deref().unwrap_or(RUNTIME_TARGET))
+    {
+        cmd.arg(format!("-mmacosx-version-min={version}"));
+    }
     if let Some(root) = &opts.sysroot {
         cmd.arg(if macho { "-isysroot" } else { "--sysroot" })
             .arg(root);

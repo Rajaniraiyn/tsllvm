@@ -77,3 +77,33 @@ pub(super) fn is_macho(opts: &BuildOptions) -> bool {
         .split('-')
         .any(|part| part.starts_with("darwin") || part.starts_with("macos"))
 }
+
+pub(super) fn macos_deployment_version(target: &str) -> Option<&str> {
+    target
+        .split('-')
+        .find_map(|part| {
+            part.strip_prefix("macosx")
+                .or_else(|| part.strip_prefix("macos"))
+        })
+        .filter(|version| !version.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::macos_deployment_version;
+
+    #[test]
+    fn reads_the_deployment_floor_from_macos_targets() {
+        assert_eq!(
+            macos_deployment_version("arm64-apple-macosx14.0.0"),
+            Some("14.0.0")
+        );
+        assert_eq!(
+            macos_deployment_version("aarch64-apple-macos15.2"),
+            Some("15.2")
+        );
+        assert_eq!(macos_deployment_version("arm64-apple-macosx"), None);
+        assert_eq!(macos_deployment_version("aarch64-apple-darwin"), None);
+        assert_eq!(macos_deployment_version("aarch64-linux-gnu"), None);
+    }
+}
