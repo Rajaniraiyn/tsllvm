@@ -115,7 +115,7 @@ ts_constant tsllvm_math_const_eval(uint64_t id, const ts_constant *args,
   case INTR_Math_##name:                                                       \
     evaluate = tsllvm_rt_math_##name;                                          \
     break;
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
   }
   if (!evaluate || id == INTR_Math_random)
     return (ts_constant){0};

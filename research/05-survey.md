@@ -314,7 +314,7 @@ Strategies are chosen per site, per instance and per operation, in the style of 
 
 ## 13. Metaprogramming inside the codebase
 
-- **Latent bug:** `crates/tsllvm-frontend/build/intrinsic_registry.rs` assigns intrinsic IDs by string-splitting `runtime/tsllvm_intrinsics.def` and counting rows. It ignores `#ifdef` blocks, and no check ties the result to the C enum. Generating the table with the clang preprocessor and adding `_Static_assert`s fixes it.
+- **Latent bug:** `crates/tsllvm-frontend/build/intrinsic_registry.rs` assigns intrinsic IDs by string-splitting `runtime/abi/tsllvm_intrinsics.def` and counting rows. It ignores `#ifdef` blocks, and no check ties the result to the C enum. Generating the table with the clang preprocessor and adding `_Static_assert`s fixes it.
 - **Generate rather than hand-write:**
   - about 100 runtime-call lowering patterns (62 files) from an ODS field or a `.def`
   - Node argument validation (84 call sites in 16 files) from a per-API manifest plus C ports of Node's `validators.js`

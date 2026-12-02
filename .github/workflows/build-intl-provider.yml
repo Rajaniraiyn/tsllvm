@@ -21,7 +21,7 @@ jobs:
           path: |
             ${{ runner.temp }}/intl-provider
             ${{ runner.temp }}/intl-profiles
-          key: intl-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'mise.toml', 'runtime/icu/**', 'runtime/tsllvm_intl_*', 'scripts/intl-*', '.github/workflows/build-intl-provider.yml') }}
+          key: intl-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'mise.toml', 'runtime/icu/**', 'runtime/tsllvm_intl_*', 'runtime/abi/tsllvm_intl_*', 'scripts/intl-*', '.github/workflows/build-intl-provider.yml') }}
       - uses: ./.github/actions/mise
         if: steps.provider.outputs.cache-hit != 'true'
         with:

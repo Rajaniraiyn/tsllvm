@@ -6,7 +6,7 @@
 #ifndef TSLLVM_RT_H
 #define TSLLVM_RT_H
 
-#include "tsllvm_layout.h"
+#include "abi/tsllvm_layout.h"
 
 #if TSV_USE_JSC
 #define TSV_SPECIAL_BASE TSV_JSC_SPECIAL

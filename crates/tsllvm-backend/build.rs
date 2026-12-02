@@ -168,7 +168,7 @@ fn main() {
     build
         .cpp(true)
         .include(&inc)
-        .include(&runtime)
+        .include(runtime.join("abi"))
         .include(runtime.join("icu"))
         .flag("-isystem")
         .flag(&gen_inc)

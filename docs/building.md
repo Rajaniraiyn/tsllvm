@@ -102,7 +102,7 @@ decimal converter. Release packages include all three dependency licenses.
 
 A dependency that is linked only when a program uses it is compiled to LLVM
 bitcode and linked into the same LTO module as the runtime, behind a
-link-feature bit in `runtime/tsllvm_link_features.h`. The optimizer can then
+link-feature bit in `runtime/abi/tsllvm_link_features.h`. The optimizer can then
 inline, internalize and prune across JavaScript, C and Rust. Don't add opaque
 archives or runtime CPU dispatch, because both hide which code is reachable.
 Choose the instruction set at compile time, and use `target_clones` only on
@@ -483,7 +483,7 @@ Crossing a boundary means a small C ABI, like `tsllvm_compile` in `crates/tsllvm
 `tsllvm build input.js -o app -C value-encoding=jsc` selects a JSC-style layout
 with raw string pointers and an offset for IEEE-754 doubles. The default,
 `-C value-encoding=nanbox`, uses raw doubles and tags strings and immediates in
-NaN space. Both variants are defined in `runtime/tsllvm_value.h`.
+NaN space. Both variants are defined in `runtime/abi/tsllvm_value.h`.
 
 `mise run bench -- --runs 21` sets the number of fresh-process samples per mode.
 The report includes startup, compile wall time, executable size and checksums.

@@ -238,7 +238,7 @@ static tsv math_variadic(math_variadic_fn evaluate, const tsv *args,
     (void)count;                                                               \
     MATH_##policy(entry)                                                       \
   }
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 #undef MATH_ENTRY
 #undef MATH_Random
 #undef MATH_Variadic

@@ -1,11 +1,11 @@
 #define TIMER_FUNCTION(name, arity, entry) static tsv original_##name;
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 
 static void install_async_constructors(tsv global) {
 #define ASYNC_CONSTRUCTOR(name, arity, call, construct, init, holder)          \
   init();                                                                     \
   define(as_object(global), ascii(#name), holder, WRITABLE | CONFIGURABLE);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 }
 
 static void init_node_process(void);
@@ -47,7 +47,7 @@ void tsllvm_rt_async_install(void) {
     define(as_object(owner), ascii(#name), (uintptr_t)accessor,                \
            ACCESSOR | CONFIGURABLE | ENUMERABLE);                              \
   } while (0);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
 
   init_node_process();
   watch_property(as_object(host_process), ascii("emit"), &process_emit_cell);
@@ -59,7 +59,7 @@ static tsv load_node_timers(void) {
   tsv object = tsllvm_rt_object_new();
 #define TIMER_FUNCTION(name, arity, entry)                                     \
   define(as_object(object), ascii(#name), original_##name, DATA_PROPERTY);
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
   return object;
 }
 

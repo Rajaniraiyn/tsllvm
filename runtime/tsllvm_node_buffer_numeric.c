@@ -224,4 +224,4 @@ static tsv node_numeric_call(tsv receiver, const tsv *args, uint64_t count,
     return node_numeric_call(receiver, args, n, NODE_##kind, width, little,    \
                              write);                                           \
   }
-#include "tsllvm_intrinsics.def"
+#include "abi/tsllvm_intrinsics.def"
