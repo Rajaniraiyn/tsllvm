@@ -748,7 +748,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   bool previousTiming = llvm::TimePassesIsEnabled;
   if (opts.flags & TsllvmTimePasses)
     llvm::TimePassesIsEnabled = true;
-  auto reportTiming = llvm::make_scope_exit([&] {
+  llvm::scope_exit reportTiming([&] {
     if (llvm::TimePassesIsEnabled)
       llvm::reportAndResetTimings();
     llvm::TimePassesIsEnabled = previousTiming;
@@ -795,7 +795,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       sizeOutliner = flag;
     }
   }
-  auto restoreOutliner = llvm::make_scope_exit([&] {
+  llvm::scope_exit restoreOutliner([&] {
     if (sizeOutliner)
       sizeOutliner->reset();
   });

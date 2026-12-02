@@ -1,7 +1,7 @@
 struct AwaitPristineLowering : RtPattern<dyn::AwaitPristineOp> {
   using RtPattern::RtPattern;
 
-  LogicalResult matchAndRewrite(dyn::AwaitPristineOp op, OpAdaptor adaptor,
+  LogicalResult matchAndRewrite(dyn::AwaitPristineOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     if (rt.forceIntrinsicMiss)
