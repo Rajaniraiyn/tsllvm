@@ -2,11 +2,12 @@
 // passing variants. Sharded runs check the baseline entries that fall in their sample; the
 // scheduled full run checks every entry.
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, parseShard, pool, ROOT, run, testRuntimeLink } from "./lib.ts";
+import { compileCacheAnchor } from "./test262-exec-cache.ts";
 import {
   compileResult, isFixture, programFor, runtimeResult, stageSources, takeCompileTimings, withModuleEntry,
 } from "./test262-exec-case.ts";
@@ -45,11 +46,7 @@ const test262 = await fetchTest262();
 const revision = readFileSync(join(test262, ".revision"), "utf8").trim();
 const testDir = join(test262, "test");
 const allFiles = globSync("**/*", { cwd: testDir, withFileTypes: true }).filter((entry) => entry.isFile());
-const anchor = createHash("sha256").update(JSON.stringify([
-  "test262-exec-v4", revision, compiler, process.platform, process.arch, runtimeLink,
-  process.env.TSLLVM_CC, process.env.PATH, process.env.LD_LIBRARY_PATH,
-]));
-for await (const chunk of createReadStream(compiler)) anchor.update(chunk);
+const anchor = await compileCacheAnchor(compiler, revision, runtimeLink);
 
 interface Case {
   id: string;
