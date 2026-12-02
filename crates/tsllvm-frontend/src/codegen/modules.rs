@@ -32,12 +32,11 @@ impl GraphEmitter {
             closures::analyze(program, scoping, Some(linked), legacy.as_ref(), locations)?;
         module.hints = hints;
         module.test262_host = self.test262_host;
-        let display_path = if linked.graph.is_commonjs(linked.id) {
-            Some(linked.graph.source_path(linked.id).display().to_string())
+        module.throw_display_path = Some(if linked.graph.is_commonjs(linked.id) {
+            linked.graph.source_path(linked.id).display().to_string()
         } else {
-            Some(linked.graph.url(linked.id).to_owned())
-        };
-        module.throw_display_path = display_path;
+            linked.graph.url(linked.id).to_owned()
+        });
         self.drives_dispatcher |= module.has_dynamic_constructor
             || module.has_eval
             || async_functions::needs_dispatcher(program, scoping);
