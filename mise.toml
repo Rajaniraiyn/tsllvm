@@ -31,7 +31,7 @@ LLVM_CONFIG = { default = "{% if tools.mlir %}{{ tools.mlir.path }}/bin/llvm-con
 [task_templates.llvm]
 tools = { "conda:mlir" = "{{ vars.llvm }}", "conda:clang-23" = "{{ vars.llvm }}" }
 
-# Host packages for CI-only jobs: `mise -E <env> bootstrap packages apply --yes`.
+# Host packages for CI-only jobs: `mise -E <env> bootstrap packages apply --update --yes`.
 [bootstrap.packages]
 "apt:libc6-dev-arm64-cross" = { os = "linux/x64", env = "cross" }
 "apt:gcc-aarch64-linux-gnu" = { os = "linux/x64", env = "cross" }

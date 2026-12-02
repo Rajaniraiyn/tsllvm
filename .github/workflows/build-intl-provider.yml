@@ -28,7 +28,7 @@ jobs:
           tools: node
       - name: Install ICU data tools
         if: steps.provider.outputs.cache-hit != 'true'
-        run: mise -E intl bootstrap packages apply --yes
+        run: mise -E intl bootstrap packages apply --update --yes
       - name: Build and verify the provider and data profiles
         if: steps.provider.outputs.cache-hit != 'true'
         run: mise run intl:provider -- "$RUNNER_TEMP"

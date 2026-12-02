@@ -10,9 +10,12 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "build/link_llvm.rs"]
 mod link_llvm;
+#[path = "build/llvm_config.rs"]
 mod llvm_config;
 use llvm_config::{LLVM_MAJOR, clang, llvm_config, query};
+#[path = "src/runtime_clang.rs"]
 mod runtime_clang;
 
 fn run(cmd: &mut Command) {
@@ -328,9 +331,8 @@ fn main() {
     };
     println!("cargo::rustc-env=TSLLVM_RUNTIME_TARGET={target}");
 
-    println!("cargo::rerun-if-changed=link_llvm.rs");
-    println!("cargo::rerun-if-changed=llvm_config.rs");
-    println!("cargo::rerun-if-changed=runtime_clang.rs");
+    println!("cargo::rerun-if-changed=build");
+    println!("cargo::rerun-if-changed=src/runtime_clang.rs");
     println!("cargo::rerun-if-changed=cpp");
     println!("cargo::rerun-if-changed=../../runtime");
     println!("cargo::rerun-if-changed=../../third_party/ryu/ryu");

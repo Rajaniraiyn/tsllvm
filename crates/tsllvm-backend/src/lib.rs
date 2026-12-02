@@ -14,7 +14,6 @@ use zstd_sys as _;
 pub static RUNTIME_BITCODE: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_nanbox.bc"));
 static JSC_RUNTIME_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_jsc.bc"));
-#[path = "../runtime_clang.rs"]
 pub mod runtime_clang;
 
 pub static SIMDUTF_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_simdutf.bc"));

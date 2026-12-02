@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[path = "method_source.rs"]
 mod method_source;
 
 pub(super) struct ClassScope<'a> {

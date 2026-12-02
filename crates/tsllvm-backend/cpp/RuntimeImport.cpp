@@ -9,6 +9,8 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Linker/IRMover.h"
+#include "llvm/Support/Error.h"
+#include "llvm/Support/raw_ostream.h"
 
 namespace {
 
@@ -75,10 +77,18 @@ tsllvm::importRuntime(llvm::Module &program,
     if (!declaration.isDeclaration() || declaration.use_empty())
       continue;
     auto *definition = runtime->getFunction(declaration.getName());
-    if (!definition ||
-        definition->getFunctionType() != declaration.getFunctionType() ||
-        definition->getCallingConv() != declaration.getCallingConv() ||
-        !definition->isMaterializable())
+    if (!definition)
+      continue;
+    if (definition->getFunctionType() != declaration.getFunctionType() ||
+        definition->getCallingConv() != declaration.getCallingConv()) {
+      std::string declared, defined;
+      llvm::raw_string_ostream(declared) << *declaration.getFunctionType();
+      llvm::raw_string_ostream(defined) << *definition->getFunctionType();
+      return llvm::createStringError(
+          "runtime ABI mismatch for " + declaration.getName().str() +
+          ": compiler declares " + declared + ", runtime defines " + defined);
+    }
+    if (!definition->isMaterializable())
       continue;
     if (auto error = definition->materialize())
       return error;
