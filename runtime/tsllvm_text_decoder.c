@@ -296,8 +296,7 @@ TEXT_DECODER_NATIVE(decode) {
   // Node decodes a merged prefix and the remaining bytes separately. Its
   // native decoder only honors a boolean true for the ignore-BOM argument,
   // so the prefix itself does not suppress BOM removal in the second call.
-  if (!ignore_bom && length >= 3 &&
-      !memcmp(bytes, "\xef\xbb\xbf", 3)) {
+  if (!ignore_bom && length >= 3 && !memcmp(bytes, "\xef\xbb\xbf", 3)) {
     bytes += 3;
     length -= 3;
   }
