@@ -1,5 +1,5 @@
 use super::*;
-use tsllvm_regexp::ir::{Action, Exit, Graph, Instruction, Predicate, Target, Value};
+use tsllvm_regexp::ir::{Exit, Graph, Instruction, Predicate, Target, Value};
 
 pub(super) fn render(graph: Graph, name: &str) -> String {
     let mut out = format!(
@@ -61,19 +61,7 @@ impl Renderer<'_> {
     fn instruction(&mut self, index: usize, op: Instruction) {
         let text = match op {
             Instruction::Step(action, a, b) => {
-                let name = match action {
-                    Action::Get => "get",
-                    Action::Set => "set",
-                    Action::Clear => "clear",
-                    Action::Depth => "depth",
-                    Action::Truncate => "truncate",
-                    Action::Push => "push",
-                    Action::Pop => "pop",
-                    Action::Visit => "visit",
-                    Action::Read => "read",
-                    Action::Assert => "assert",
-                    Action::Reference => "reference",
-                };
+                let name = action.name();
                 format!(
                     "dyn.regexp.step \"{name}\" %rx, {}, {}",
                     self.value(a),

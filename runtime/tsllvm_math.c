@@ -239,13 +239,7 @@ static tsv math_variadic(math_variadic_fn evaluate, const tsv *args,
     MATH_##policy(entry)                                                       \
   }
 #include "tsllvm_intrinsics.def"
-#undef MATH_METHOD
 #undef MATH_ENTRY
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
 #undef MATH_Random
 #undef MATH_Variadic
 #undef MATH_Binary

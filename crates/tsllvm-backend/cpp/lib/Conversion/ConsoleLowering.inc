@@ -1,22 +1,15 @@
+// DynAttrs.td's ConsoleMethod mirrors tsllvm_console_methods.def.
+#define CONSOLE_METHOD(name, kind, keyword)                                    \
+  static_assert(static_cast<int>(dyn::ConsoleMethod::kind) == TS_CONSOLE_##name);
+#include "tsllvm_console_methods.def"
+static_assert(dyn::getMaxEnumValForConsoleMethod() + 1 == 0
+#define CONSOLE_METHOD(name, kind, keyword) +1
+#include "tsllvm_console_methods.def"
+);
+
 static ts_console_method consoleMethod(dyn::ConsoleMethodAttr method) {
-  using dyn::ConsoleMethod;
-  switch (method ? method.getValue() : ConsoleMethod::Log) {
-  case ConsoleMethod::Log:
-    return TS_CONSOLE_LOG;
-  case ConsoleMethod::Error:
-    return TS_CONSOLE_ERROR;
-  case ConsoleMethod::Assert:
-    return TS_CONSOLE_ASSERT;
-  case ConsoleMethod::Group:
-    return TS_CONSOLE_GROUP;
-  case ConsoleMethod::GroupEnd:
-    return TS_CONSOLE_GROUP_END;
-  case ConsoleMethod::Count:
-    return TS_CONSOLE_COUNT;
-  case ConsoleMethod::CountReset:
-    return TS_CONSOLE_COUNT_RESET;
-  }
-  llvm_unreachable("invalid console method");
+  return method ? static_cast<ts_console_method>(method.getValue())
+                : TS_CONSOLE_LOG;
 }
 
 static int consoleStream(ts_console_method method) {

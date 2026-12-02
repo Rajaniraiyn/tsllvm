@@ -10,8 +10,11 @@ fn main() {
     let runtime = PathBuf::from("../../runtime");
     for input in [
         "tsllvm_intrinsics.def",
+        "tsllvm_console_methods.def",
         "tsllvm_typed_array_intrinsics.def",
         "tsllvm_string_html.def",
+        "tsllvm_intl_units.def",
+        "tsllvm_ffi_types.def",
         "tsllvm_intrinsic_ids.h",
         "tsllvm_array_intrinsic_ids.h",
         "tsllvm_builtin_module_ids.h",
@@ -36,12 +39,5 @@ fn main() {
     } else {
         fs::write(&bundled, []).expect("create empty release archive input");
     }
-    let ffi_manifest = "../../runtime/tsllvm_ffi_types.def";
-    println!("cargo::rerun-if-changed={ffi_manifest}");
-    let ffi = fs::read_to_string(ffi_manifest).expect("read FFI type manifest");
-    fs::write(
-        out.join("intrinsic_registry.rs"),
-        registry + &intrinsic_registry::ffi_types(&ffi),
-    )
-    .expect("write intrinsic registry");
+    fs::write(out.join("intrinsic_registry.rs"), registry).expect("write intrinsic registry");
 }

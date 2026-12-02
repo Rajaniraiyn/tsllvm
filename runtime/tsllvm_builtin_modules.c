@@ -86,17 +86,11 @@ static tsv load_node_console(void) {
 }
 
 RT_INLINE void install_builtin_exports(tsv object, enum builtin_module_id id) {
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #define BUILTIN_METHOD(owner, name, arity, entry)                              \
   if (id == BUILTIN_MODULE_##owner)                                            \
     define(as_object(object), ascii(#name), native(entry, #name, arity),       \
            DATA_PROPERTY);
 #include "tsllvm_intrinsics.def"
-#undef BUILTIN_METHOD
 }
 
 RT_INLINE tsv new_builtin_module(enum builtin_module_id id) {
@@ -309,8 +303,6 @@ static tsv load_node_events(void) {
   define(as_object(prototype), ascii(#name),                                   \
          get_property(prototype, ascii(#original)), DATA_PROPERTY);
 #include "tsllvm_intrinsics.def"
-#undef NODE_EVENT_ALIAS
-#undef NODE_EVENT_METHOD
   install_builtin_exports(ctor, BUILTIN_MODULE_events);
   tsobject *object = as_object(ctor);
   define(object, ascii("EventEmitter"), ctor, DATA_PROPERTY);
@@ -329,7 +321,6 @@ static tsv load_node_events(void) {
 #define BUILTIN_EXPORTS(owner, ...)                                            \
   static const char *const owner##_exports[] = {__VA_ARGS__};
 #include "tsllvm_intrinsics.def"
-#undef BUILTIN_EXPORTS
 
 // Zero reads the default, -1 links the ESM facade, -2 requires a property
 // alias, and positive indices read live named cells.
@@ -360,9 +351,3 @@ static tsv load_node_events(void) {
                : TSV_UNDEFINED;                                                \
   }
 #include "tsllvm_intrinsics.def"
-#undef BUILTIN_MODULE
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE

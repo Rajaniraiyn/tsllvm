@@ -77,7 +77,6 @@ static bool intl_sanctioned_unit(const char *text, size_t length) {
   static const char *const units[] = {
 #define TSLLVM_INTL_UNIT(unit) unit,
 #include "tsllvm_intl_units.def"
-#undef TSLLVM_INTL_UNIT
   };
   for (size_t i = 0; i < sizeof units / sizeof *units; ++i)
     if (strlen(units[i]) == length && memcmp(text, units[i], length) == 0)

@@ -22,7 +22,6 @@ struct tswatchpoint {
 enum {
 #define ERROR_CONSTRUCTOR(name, kind) kind,
 #include "tsllvm_intrinsics.def"
-#undef ERROR_CONSTRUCTOR
   ERROR_COUNT
 };
 
@@ -44,14 +43,12 @@ typedef struct tsrealm {
   tsrealm_lexical *lexicals;
 #define REALM_FIELD(type, name, suffix) type state_##name suffix;
 #include "tsllvm_realm_state.def"
-#undef REALM_FIELD
   struct tsintrinsic *state_intrinsics;
   struct tsarray_intrinsic *array_methods;
 } tsrealm;
 
 #define REALM_FIELD(type, name, suffix) static type primary_##name suffix;
 #include "tsllvm_realm_state.def"
-#undef REALM_FIELD
 
 static tsrealm primary_realm;
 static tsrealm *active_realm = &primary_realm;

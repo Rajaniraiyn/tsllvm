@@ -59,4 +59,3 @@ static tsv string_create_html(tsv self, tsv receiver, tsv argument,
                               tag, attr);                                      \
   }
 #include "tsllvm_string_html.def"
-#undef STRING_HTML

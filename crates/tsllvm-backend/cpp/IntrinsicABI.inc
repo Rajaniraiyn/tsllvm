@@ -24,8 +24,6 @@ static std::string verifyIntrinsicABI(const llvm::Module &runtime,
   {"tsllvm_rt_builtin_" #name, i64, {i64}},
 #include "tsllvm_intrinsic_entries.def"
 #undef BUILTIN_MODULE
-#undef MATH_ENTRY
-#undef BUILTIN_ENTRY
   };
   for (const Entry &entry : entries) {
     auto *expected =

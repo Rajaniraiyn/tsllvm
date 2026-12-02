@@ -1,80 +1,70 @@
 // The descriptor supplies native types at compilation time. Only argument
 // checks and the loader handle remain dynamic in the generated wrapper.
 
-static Type ffiNativeType(char type, Runtime &rt, OpBuilder &builder) {
-  switch (type) {
-  case 'v':
-    return rt.voidTy();
-  case 'c':
-  case 'b':
-  case 'B':
-    return builder.getI8Type();
-  case 's':
-  case 'S':
-    return builder.getI16Type();
-  case 'i':
-  case 'I':
-    return rt.i32();
-  case 'l':
-  case 'L':
-    return rt.i64();
-  case 'f':
-    return builder.getF32Type();
-  case 'd':
-    return builder.getF64Type();
-  case 'p':
-    return rt.ptr();
+struct FfiScalar {
+  unsigned bits;
+  bool isFloat, isSigned;
+};
+
+// Scalar codes from tsllvm_ffi_types.def. 'c' (char) has a target-defined
+// sign, so callers handle it themselves.
+static std::optional<FfiScalar> ffiScalar(char code) {
+  switch (code) {
+#define FFI_SCALAR(js, constant, code, name, type, ...)                        \
+  case code:                                                                   \
+    return FfiScalar{sizeof(type) * 8, std::is_floating_point_v<type>,         \
+                     std::is_signed_v<type>};
+#include "tsllvm_ffi_types.def"
   default:
-    return {};
+    return std::nullopt;
   }
+}
+
+static Type ffiNativeType(char type, Runtime &rt, OpBuilder &builder) {
+  if (type == 'v')
+    return rt.voidTy();
+  if (type == 'p')
+    return rt.ptr();
+  if (type == 'c')
+    return builder.getI8Type();
+  auto scalar = ffiScalar(type);
+  if (!scalar)
+    return {};
+  if (scalar->isFloat)
+    return scalar->bits == 32 ? Type(builder.getF32Type())
+                              : Type(builder.getF64Type());
+  return builder.getIntegerType(scalar->bits);
 }
 
 static Value ffiFromBits(OpBuilder &builder, Location loc, Value bits,
                          char code, Runtime &rt) {
-  switch (code) {
-  case 'c':
-  case 'b':
-  case 'B':
-  case 's':
-  case 'S':
-  case 'i':
-  case 'I':
-    return LLVM::TruncOp::create(builder, loc, ffiNativeType(code, rt, builder),
-                                 bits);
-  case 'f': {
+  Type type = ffiNativeType(code, rt, builder);
+  if (code == 'p')
+    return LLVM::IntToPtrOp::create(builder, loc, type, bits);
+  if (type && type.isF64())
+    return LLVM::BitcastOp::create(builder, loc, type, bits);
+  if (type && type.isF32()) {
     Value raw = LLVM::TruncOp::create(builder, loc, rt.i32(), bits);
-    return LLVM::BitcastOp::create(builder, loc, builder.getF32Type(), raw);
+    return LLVM::BitcastOp::create(builder, loc, type, raw);
   }
-  case 'd':
-    return LLVM::BitcastOp::create(builder, loc, builder.getF64Type(), bits);
-  case 'p':
-    return LLVM::IntToPtrOp::create(builder, loc, rt.ptr(), bits);
-  default:
-    return bits;
-  }
+  if (type && type.isInteger() && type.getIntOrFloatBitWidth() < 64)
+    return LLVM::TruncOp::create(builder, loc, type, bits);
+  return bits;
 }
 
 static Value ffiToBits(OpBuilder &builder, Location loc, Value value, char code,
                        Runtime &rt) {
-  switch (code) {
-  case 'f':
-    value = LLVM::BitcastOp::create(builder, loc, rt.i32(), value);
-    [[fallthrough]];
-  case 'c':
-  case 'b':
-  case 'B':
-  case 's':
-  case 'S':
-  case 'i':
-  case 'I':
-    return LLVM::ZExtOp::create(builder, loc, rt.i64(), value);
-  case 'd':
-    return LLVM::BitcastOp::create(builder, loc, rt.i64(), value);
-  case 'p':
+  Type type = value.getType();
+  if (code == 'p')
     return LLVM::PtrToIntOp::create(builder, loc, rt.i64(), value);
-  default:
-    return value;
-  }
+  if (type.isF64())
+    return LLVM::BitcastOp::create(builder, loc, rt.i64(), value);
+  if (type.isF32())
+    value = LLVM::BitcastOp::create(builder, loc, rt.i32(), value);
+  if (value.getType().isInteger() &&
+      value.getType().getIntOrFloatBitWidth() < 64)
+    return LLVM::ZExtOp::create(builder, loc, rt.i64(), value);
+  return value;
 }
 
 // LLVM integer types are signless. These attributes carry the target C ABI's
@@ -106,8 +96,7 @@ static StringRef ffiIntegerExtension(char code, const llvm::Triple &target) {
   default:
     return {};
   }
-  switch (code) {
-  case 'c':
+  if (code == 'c')
     switch (target.getArch()) {
     case llvm::Triple::riscv64:
     case llvm::Triple::ppc64:
@@ -117,19 +106,11 @@ static StringRef ffiIntegerExtension(char code, const llvm::Triple &target) {
     default:
       return "llvm.signext";
     }
-  case 'b':
-  case 's':
-    return "llvm.signext";
-  case 'B':
-  case 'S':
-    return "llvm.zeroext";
-  case 'i':
-    return extends32 ? "llvm.signext" : "";
-  case 'I':
-    return extends32 ? "llvm.zeroext" : "";
-  default:
+  auto scalar = ffiScalar(code);
+  if (!scalar || scalar->isFloat || scalar->bits > 32 ||
+      (scalar->bits == 32 && !extends32))
     return {};
-  }
+  return scalar->isSigned ? "llvm.signext" : "llvm.zeroext";
 }
 
 struct FfiAbiAttributes {

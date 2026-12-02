@@ -3,21 +3,10 @@
 
 static bool isInternalIntrinsic(uint64_t id) {
   switch (id) {
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #define INTERNAL(name, handler)                                                \
   case INTR_##name:                                                            \
     return true;
 #include "tsllvm_intrinsics.def"
-#undef INTERNAL
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
   default:
     return false;
   }

@@ -4,56 +4,30 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Match CompileOptionsV1 in src/lib.rs. A null output path skips that artifact.
+// BackendAbi.def is the single source for these and their Rust mirror.
+typedef uint32_t TsllvmAbi_u32;
+typedef size_t TsllvmAbi_usize;
+typedef const char *TsllvmAbi_str;
+typedef const char *const *TsllvmAbi_strs;
+
 typedef struct TsllvmCompileOptionsV1 {
-  uint32_t version;
-  uint32_t flags;
-  uint32_t optLevel;
-  const char *pipeline;
-  const char *target;
-  const char *cpu;
-  const char *features;
-  const char *relocationModel;
-  const char *codeModel;
-  const char *const *arguments;
-  size_t argumentCount;
-  const char *loweredMLIR;
-  const char *llvmIR;
-  const char *bitcode;
-  const char *assembly;
-  const char *object;
+#define COMPILE_OPTION(type, field) TsllvmAbi_##type field;
+#include "BackendAbi.def"
 } TsllvmCompileOptionsV1;
 
 enum TsllvmCompileFlags {
-  TsllvmVerbose = 1,
-  TsllvmPrintPasses = 2,
-  TsllvmTimePasses = 4,
-  TsllvmSections = 8,
-  TsllvmJscEncoding = 16,
-  TsllvmFlushNativeStdio = 32,
-  TsllvmKeepBuiltins = 64,
-  TsllvmSeparateRuntime = 128,
-  TsllvmDisableStableOwnData = 256,
-  TsllvmLibrary = 512,
-  TsllvmDebugLineTables = 1024,
-  TsllvmDebugFull = 2048,
-  TsllvmHotColdSplitting = 4096,
+#define COMPILE_FLAG(name, bit) Tsllvm##name = 1U << bit,
+#include "BackendAbi.def"
 };
 
 enum TsllvmLinkRequirements {
-  TsllvmLinkPrecompiledRuntime = 1U << 30,
-  TsllvmLinkRegExpCompiler = 1U << 31,
+#define LINK_REQUIREMENT(name, bit) TsllvmLink_##name = 1U << bit,
+#include "BackendAbi.def"
 };
 
-// Match PhaseTimings in src/lib.rs. All fields are in nanoseconds.
 typedef struct TsllvmPhaseTimings {
-  uint64_t mlirParse;
-  uint64_t mlirPasses;
-  uint64_t runtimeLoad;
-  uint64_t llvmTranslate;
-  uint64_t runtimeLink;
-  uint64_t llvmOpt;
-  uint64_t codegen;
+#define PHASE_TIMING(name) uint64_t name;
+#include "BackendAbi.def"
 } TsllvmPhaseTimings;
 
 #ifdef __cplusplus

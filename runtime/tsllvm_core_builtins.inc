@@ -274,13 +274,10 @@ static void init_iterator_helpers(void);
 
 RT_INLINE bool constructor_available(enum intrinsic_id id) {
   switch (id) {
-#define REALM_BINDING(name)
 #define REALM_FAMILY(name, family)                                             \
   case INTR_##name:                                                            \
     return RT_LINKED(TSLLVM_LINK_##family);
 #include "tsllvm_realm_bindings.def"
-#undef REALM_FAMILY
-#undef REALM_BINDING
   default:
     return true;
   }
@@ -351,18 +348,6 @@ static void init_core_intrinsics(void) {
   define(as_object(builtin_Symbol), ascii(#name),                              \
          from_key(well_known_##name()), 0);
 #include "tsllvm_intrinsics.def"
-#undef OPTIONAL_METHOD
-#undef NUMBER_CONSTANT
-#undef INTRINSIC_TAG
-#undef SYMBOL_ALIAS
-#undef SYMBOL_GETTER
-#undef GETTER
-#undef SYMBOL_METHOD
-#undef WELL_KNOWN
-#undef ALIAS
-#undef CONSOLE
-#undef CONSTRUCTOR
-#undef METHOD
 #ifndef TSLLVM_CONSOLE_COMPILER
   if (RT_LINKED(TSLLVM_LINK_OBJECTS))
     init_iterator_helpers();

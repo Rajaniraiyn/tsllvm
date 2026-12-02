@@ -236,18 +236,7 @@ static void init_async_disposable_stack(void) {
   async_disposable_stack_constructor = make_AsyncDisposableStack(prototype);
 #define ASYNC_DISPOSABLE_METHOD(name, arity, entry)                            \
   install_builtin_method(prototype, #name, entry, arity);
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
-#undef ASYNC_DISPOSABLE_METHOD
   builtin_getter(prototype, ascii("disposed"), async_disposable_stack_disposed,
                  "get disposed");
   define(as_object(prototype), well_known_asyncDispose(),

@@ -253,13 +253,7 @@ pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> 
 }
 
 fn sanctioned_unit(unit: &str) -> bool {
-    let sanctioned = |name: &str| {
-        include_str!("../../../../runtime/tsllvm_intl_units.def")
-            .lines()
-            .filter_map(|line| line.strip_prefix("TSLLVM_INTL_UNIT(\""))
-            .filter_map(|line| line.strip_suffix("\")"))
-            .any(|unit| unit == name)
-    };
+    let sanctioned = crate::intrinsic_registry::intl_unit;
     match unit.split_once("-per-") {
         Some((numerator, denominator)) => sanctioned(numerator) && sanctioned(denominator),
         None => sanctioned(unit),

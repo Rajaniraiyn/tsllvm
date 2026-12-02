@@ -631,11 +631,6 @@ static tsv node_buffer_constructor(void) {
                  "get");
   define(as_object(node_buffer_ctor), ascii("poolSize"),
          from_d(NODE_DEFAULT_POOL_SIZE), DATA_PROPERTY);
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #define NODE_BUFFER_METHOD(owner, name, arity, call)                           \
   define(as_object(node_buffer_##owner), ascii(#name),                         \
          native(call, #name, arity), DATA_PROPERTY);
@@ -653,15 +648,6 @@ static tsv node_buffer_constructor(void) {
   define(as_object(node_buffer_##owner), ascii(#name),                         \
          get_property(node_buffer_##owner, ascii(#original)), DATA_PROPERTY);
 #include "tsllvm_intrinsics.def"
-#undef NODE_BUFFER_ALIAS
-#undef NODE_BUFFER_METHOD
-#undef NODE_BUFFER_FACTORY
-#undef NODE_BUFFER_NUMBER
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
   return node_buffer_ctor;
 }
 

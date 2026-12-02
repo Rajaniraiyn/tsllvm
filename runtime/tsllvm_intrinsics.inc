@@ -4,7 +4,6 @@
 RT_HIDDEN uint8_t tsllvm_rt_realm_roots[TSLLVM_REALM_BINDING_COUNT] = {
 #define REALM_BINDING(name) [TSLLVM_REALM_##name] = 1,
 #include "tsllvm_realm_bindings.def"
-#undef REALM_BINDING
 };
 
 static bool realm_keeps(enum tsllvm_realm_binding binding) {
@@ -135,16 +134,8 @@ static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
 // receiver-aware JavaScript calling convention.
 #define BUILTIN_ENTRY(id, symbol, call)                                        \
   tsv symbol(const tsv *args, uint64_t count) { return call; }
-#define MATH_ENTRY(id, symbol, scalar)
 #include "tsllvm_intrinsic_entries.def"
-#undef MATH_ENTRY
-#undef BUILTIN_ENTRY
 
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #define MATH_METHOD(name, arity, policy, entry, llvm)                          \
   static tsv math_##name##_call(tsv self, tsv receiver, const tsv *args,       \
                                 uint64_t count, NATIVE_NEW_TARGET) {           \
@@ -153,22 +144,11 @@ static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
     return tsllvm_rt_math_##name(args, count);                                 \
   }
 #include "tsllvm_intrinsics.def"
-#undef MATH_METHOD
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
 
 static void install_math(tsv global) {
   tsv math = realm_keeps(TSLLVM_REALM_Math)
                  ? object_new(object_prototype, TSV_HEAP_OBJECT)
                  : 0;
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #define MATH_METHOD(name, arity, policy, entry, llvm)                          \
   if (math) {                                                                  \
     tsstr *key = ascii(#name);                                                 \
@@ -186,14 +166,6 @@ static void install_math(tsv global) {
   if (realm_keeps(TSLLVM_REALM_##name))                                        \
     install_builtin_method(global, #name, entry, 1);
 #include "tsllvm_intrinsics.def"
-#undef NUMBER_GLOBAL
-#undef MATH_CONSTANT
-#undef MATH_METHOD
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
   if (!math)
     return;
   define(as_object(math), well_known_toStringTag(), from_str(ascii("Math")),
@@ -211,16 +183,7 @@ static tsv materialize_console(void) {
   } methods[] = {
 #define CONSOLE(js_name, method, args, effects, specialization)                \
   {INTR_##js_name, TS_CONSOLE_##method, #js_name},
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
   };
 
   // Node's console has an intermediate prototype.
@@ -255,7 +218,6 @@ tsv tsllvm_rt_realm_global(void) {
              WRITABLE | CONFIGURABLE);
       watch_property(as_object(global), console_key(), &console_binding);
     }
-#define CONSOLE(js_name, method, args, effects, specialization)
 #define NAMESPACE(name)                                                        \
   const tswatchpoint *binding_##name = &namespace_binding_##name;              \
   tsv holder_##name = 0;                                                       \
@@ -279,9 +241,6 @@ tsv tsllvm_rt_realm_global(void) {
     watch_property(as_object(global), ascii(#name),                            \
                    &intrinsics[INTR_##name].slot);                             \
   }
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #define REALM_ACCESSOR(name, get, set, family, attrs, suffix)                 \
   if (RT_LINKED(TSLLVM_LINK_##family) && realm_keeps(TSLLVM_REALM_##name))     \
     builtin_accessor_with_attrs(global, ascii(#name),                        \
@@ -307,18 +266,6 @@ tsv tsllvm_rt_realm_global(void) {
     watch_property(as_object(holder_##owner), key, &entry->slot);              \
   }
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef CONSOLE
-#undef CONSTRUCTOR
-#undef METHOD
-#undef NAMESPACE
-#undef ERROR_CONSTRUCTOR
-#undef OPTIONAL_REALM_VALUE
-#undef REALM_CONSTANT
-#undef REALM_ACCESSOR
-#undef REALM_VALUE
-#undef GLOBAL_METHOD
     install_math(global);
     realm_console = console;
     realm_global = global;

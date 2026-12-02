@@ -13,7 +13,6 @@ static bool canElideArrayGuards(ModuleOp module) {
   static constexpr llvm::StringLiteral names[] = {
 #define ARRAY_METHOD(owner, name, arity, entry, effects) #name,
 #include "tsllvm_intrinsics.def"
-#undef ARRAY_METHOD
   };
   bool found = false;
   WalkResult result = main.walk([&](Operation *op) {

@@ -35,32 +35,15 @@ pub(super) fn preprocess(cc: impl Fn() -> Command, runtime: &Path, out: &Path) -
     rust
 }
 
-pub(super) fn ffi_types(source: &str) -> String {
-    let mut names = String::new();
-    let mut constants = String::new();
-    for line in source.lines().filter(|line| line.starts_with("FFI_")) {
-        let (record, fields) = line.split_once('(').expect("FFI type record");
-        let fields: Vec<_> = fields.trim_end_matches(')').split(", ").collect();
-        match (record, fields.as_slice()) {
-            ("FFI_TYPE", [name, export, code])
-            | ("FFI_SCALAR", [name, export, code, _, _, _, _, _, _, _, _]) => {
-                writeln!(names, "        {name} => Some({code}),").unwrap();
-                writeln!(constants, "        {export:?} => Some({code}),").unwrap();
-            }
-            ("FFI_ALIAS", [name, code]) => {
-                writeln!(names, "        {name} => Some({code}),").unwrap();
-            }
-            _ => panic!("unrecognized FFI type manifest record: {line}"),
-        }
-    }
-    format!(
-        "\npub(crate) fn ffi_type(name: &str) -> Option<char> {{\n    match name {{\n{names}        _ => None,\n    }}\n}}\n\n\
-         pub(crate) fn ffi_type_constant(name: &str) -> Option<char> {{\n    match name {{\n{constants}        _ => None,\n    }}\n}}\n"
-    )
-}
-
 fn generate(source: &str) -> (String, String) {
     let mut console = String::new();
+    let mut typed_arrays = String::new();
+    let mut units = Vec::new();
+    let mut ffi_names = String::new();
+    let mut ffi_constants = String::new();
+    let mut formatters = String::new();
+    let mut keywords = String::new();
+    let mut formatter_kinds = Vec::new();
     let mut constructors = String::new();
     let mut members = String::new();
     let mut globals = vec!["Math", "console"];
@@ -92,17 +75,17 @@ fn generate(source: &str) -> (String, String) {
             .unwrap_or_else(|| panic!("invalid preprocessed intrinsic record: {line}"));
         let fields: Vec<_> = fields.split(',').map(str::trim).collect();
         let enum_name = match (record, fields.as_slice()) {
+            ("RECORD_CONSOLE_METHOD", [name, kind, keyword]) => {
+                writeln!(formatters, "    {kind},").unwrap();
+                writeln!(keywords, "            Self::{kind} => {keyword:?},").unwrap();
+                formatter_kinds.push((*name, *kind));
+                continue;
+            }
             ("RECORD_CONSOLE", [name, formatter, args]) => {
-                let formatter = match *formatter {
-                    "LOG" => "Log",
-                    "ERROR" => "Error",
-                    "ASSERT" => "Assert",
-                    "GROUP" => "Group",
-                    "GROUP_END" => "GroupEnd",
-                    "COUNT" => "Count",
-                    "COUNT_RESET" => "CountReset",
-                    _ => panic!("unknown formatter in {line}"),
-                };
+                let (_, formatter) = formatter_kinds
+                    .iter()
+                    .find(|(c, _)| c == formatter)
+                    .unwrap_or_else(|| panic!("unknown formatter in {line}"));
                 writeln!(console, "    ({name:?}, Intrinsic {{ id: {id}, formatter: ConsoleFormatter::{formatter}, inspected: ConsoleArgs::{args} }}),").unwrap();
                 format!("INTR_{name}")
             }
@@ -139,6 +122,30 @@ fn generate(source: &str) -> (String, String) {
             ("RECORD_INTERNAL", [name]) => {
                 writeln!(internal, "    {name:?} => {id},").unwrap();
                 format!("INTR_{name}")
+            }
+            ("RECORD_TYPED_ARRAY", [name, kind]) => {
+                // Kinds follow the runtime's BIN_* enumeration starting at one.
+                let index = typed_arrays.lines().count() + 1;
+                let bigint = kind.starts_with("BIN_BIG");
+                writeln!(
+                    typed_arrays,
+                    "        {name:?} => Some(({index}, {bigint})),"
+                )
+                .unwrap();
+                continue;
+            }
+            ("RECORD_INTL_UNIT", [unit]) => {
+                units.push(*unit);
+                continue;
+            }
+            ("RECORD_FFI", [name, constant, code]) => {
+                writeln!(ffi_names, "        {name} => Some({code}),").unwrap();
+                writeln!(ffi_constants, "        {constant:?} => Some({code}),").unwrap();
+                continue;
+            }
+            ("RECORD_FFI_ALIAS", [name, code]) => {
+                writeln!(ffi_names, "        {name} => Some({code}),").unwrap();
+                continue;
             }
             ("RECORD_ERROR", [name]) => {
                 globals.push(name);
@@ -217,8 +224,20 @@ fn generate(source: &str) -> (String, String) {
         .join(" | ");
     let async_globals = async_globals.join(" | ");
     let error_globals = error_globals.join(" | ");
+    let units = units.join(" | ");
     let rust = format!(
         r#"
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ConsoleFormatter {{
+{formatters}}}
+
+impl ConsoleFormatter {{
+    fn keyword(self) -> &'static str {{
+        match self {{
+{keywords}        }}
+    }}
+}}
+
 const CONSOLE_EXPORTS: &[(&str, Intrinsic)] = &[
 {console}];
 
@@ -247,6 +266,28 @@ pub(crate) fn error_global(name: &str) -> bool {{
 
 pub(crate) fn async_global(name: &str) -> bool {{
     matches!(name, {async_globals})
+}}
+
+pub(crate) fn typed_array_kind(name: &str) -> Option<(u32, bool)> {{
+    match name {{
+{typed_arrays}        _ => None,
+    }}
+}}
+
+pub(crate) fn intl_unit(name: &str) -> bool {{
+    matches!(name, {units})
+}}
+
+pub(crate) fn ffi_type(name: &str) -> Option<char> {{
+    match name {{
+{ffi_names}        _ => None,
+    }}
+}}
+
+pub(crate) fn ffi_type_constant(name: &str) -> Option<char> {{
+    match name {{
+{ffi_constants}        _ => None,
+    }}
 }}
 
 pub(crate) fn internal_intrinsic(name: &str) -> usize {{

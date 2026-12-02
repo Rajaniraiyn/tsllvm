@@ -219,20 +219,9 @@ static tsv node_numeric_call(tsv receiver, const tsv *args, uint64_t count,
   return node_numeric_read(receiver, offset, kind, width, little);
 }
 
-#define CONSOLE(name, formatter, args, effects, specialization)
-#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #define NODE_BUFFER_NUMBER(name, arity, label, kind, width, little, write)     \
   NODE_BUFFER_NATIVE(node_buf_##name) {                                        \
     return node_numeric_call(receiver, args, n, NODE_##kind, width, little,    \
                              write);                                           \
   }
 #include "tsllvm_intrinsics.def"
-#undef NODE_BUFFER_NUMBER
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE

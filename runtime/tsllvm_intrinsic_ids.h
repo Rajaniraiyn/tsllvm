@@ -10,18 +10,7 @@ enum intrinsic_id {
 #define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
   INTR_##owner##_##name,
 #define INTERNAL(name, handler) INTR_##name,
-#define METHOD(owner, name, arity, handler, effects)
-#define ALIAS(owner, name, target)
-#define WELL_KNOWN(name)
 #include "tsllvm_intrinsics.def"
-#undef WELL_KNOWN
-#undef ALIAS
-#undef METHOD
-#undef INTERNAL
-#undef GLOBAL_METHOD
-#undef MATH_METHOD
-#undef CONSTRUCTOR
-#undef CONSOLE
   INTRINSIC_COUNT
 };
 

@@ -30,31 +30,11 @@ impl From<Value> for Operand {
     }
 }
 
-// The ordering of these tags follows runtime/tsllvm_regexp_native.h.
-#[repr(u32)]
-enum Op {
-    Get,
-    Set,
-    Clear,
-    Depth,
-    Truncate,
-    Push,
-    Pop,
-    Visit,
-    Read,
-    Assert,
-    Reference,
-    Character,
-    NotEqual,
-    Less,
-    AtLeast,
-    Or,
-    Add,
-}
+include!(concat!(env!("OUT_DIR"), "/native_ops.rs"));
 
 #[repr(C)]
 struct NativeInstruction {
-    op: Op,
+    op: u32,
     a: Operand,
     b: Operand,
     ranges: *const u8,
@@ -62,7 +42,7 @@ struct NativeInstruction {
 }
 
 impl NativeInstruction {
-    fn new(op: Op, a: Value, b: Value) -> Self {
+    fn new(op: u32, a: Value, b: Value) -> Self {
         Self {
             op,
             a: a.into(),
@@ -77,14 +57,6 @@ impl NativeInstruction {
 struct Case {
     value: u64,
     target: usize,
-}
-
-#[repr(u32)]
-enum Transfer {
-    Return,
-    Jump,
-    Branch,
-    Switch,
 }
 
 #[repr(C)]
@@ -116,6 +88,18 @@ struct Block {
     count: usize,
     exit: NativeExit,
 }
+
+// tsllvm_regexp_native.c asserts the same layouts for its structs.
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    use std::mem::{offset_of, size_of};
+    assert!(size_of::<Operand>() == 16 && size_of::<Case>() == 16);
+    assert!(offset_of!(NativeInstruction, a) == 8 && offset_of!(NativeInstruction, b) == 24);
+    assert!(offset_of!(NativeInstruction, ranges) == 40 && size_of::<NativeInstruction>() == 56);
+    assert!(offset_of!(NativeExit, value) == 8 && offset_of!(NativeExit, target) == 24);
+    assert!(offset_of!(NativeExit, cases) == 40 && size_of::<NativeExit>() == 56);
+    assert!(offset_of!(Block, exit) == 16 && size_of::<Block>() == 72);
+};
 
 // The buffers back pointers passed to the emitter for the duration of its call.
 #[derive(Default)]
@@ -155,22 +139,7 @@ impl ImageInput {
 
     fn instruction(&mut self, op: Instruction) -> NativeInstruction {
         match op {
-            Instruction::Step(action, a, b) => {
-                let op = match action {
-                    Action::Get => Op::Get,
-                    Action::Set => Op::Set,
-                    Action::Clear => Op::Clear,
-                    Action::Depth => Op::Depth,
-                    Action::Truncate => Op::Truncate,
-                    Action::Push => Op::Push,
-                    Action::Pop => Op::Pop,
-                    Action::Visit => Op::Visit,
-                    Action::Read => Op::Read,
-                    Action::Assert => Op::Assert,
-                    Action::Reference => Op::Reference,
-                };
-                NativeInstruction::new(op, a, b)
-            }
+            Instruction::Step(action, a, b) => NativeInstruction::new(action as u32, a, b),
             Instruction::Character(ranges, mode) => {
                 let count = ranges.len();
                 let bytes: Vec<_> = ranges
@@ -178,7 +147,7 @@ impl ImageInput {
                     .flat_map(|(lo, hi)| lo.to_le_bytes().into_iter().chain(hi.to_le_bytes()))
                     .collect();
                 let mut op = NativeInstruction::new(
-                    Op::Character,
+                    Op::Character as u32,
                     Value::Constant(mode),
                     Value::Constant(0),
                 );
@@ -192,11 +161,11 @@ impl ImageInput {
                     Predicate::NotEqual => Op::NotEqual,
                     Predicate::Less => Op::Less,
                     Predicate::AtLeast => Op::AtLeast,
-                };
+                } as u32;
                 NativeInstruction::new(op, a, b)
             }
-            Instruction::Or(a, b) => NativeInstruction::new(Op::Or, a, b),
-            Instruction::Add(a, b) => NativeInstruction::new(Op::Add, a, b),
+            Instruction::Or(a, b) => NativeInstruction::new(Op::Or as u32, a, b),
+            Instruction::Add(a, b) => NativeInstruction::new(Op::Add as u32, a, b),
         }
     }
 
@@ -230,7 +199,10 @@ impl ImageInput {
                 graph.resumptions.into_iter().map(|id| (id as u64, id)),
                 fail + 1,
             );
-            result.block(vec![NativeInstruction::new(Op::Pop, zero, zero)], dispatch);
+            result.block(
+                vec![NativeInstruction::new(Action::Pop as u32, zero, zero)],
+                dispatch,
+            );
         }
         result.block(Vec::new(), NativeExit::new(Transfer::Return, zero, 0, 0));
         result

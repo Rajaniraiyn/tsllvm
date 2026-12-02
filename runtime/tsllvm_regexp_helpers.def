@@ -1,5 +1,19 @@
-// Private matcher helpers in native emitter ABI order. The character-set helper has
-// its own operand types in dyn.
+// The native emitter's instruction and exit codes in ABI order. A step or the
+// character-set test calls the private matcher helper at its own index; the
+// character-set helper has its own operand types in dyn. The tsllvm-regexp
+// build generates the Rust mirror from these rows.
+#ifndef REGEXP_STEP
+#define REGEXP_STEP(name)
+#endif
+#ifndef REGEXP_CHARACTER
+#define REGEXP_CHARACTER(name)
+#endif
+#ifndef REGEXP_OP
+#define REGEXP_OP(name)
+#endif
+#ifndef REGEXP_EXIT
+#define REGEXP_EXIT(name)
+#endif
 REGEXP_STEP(get)
 REGEXP_STEP(set)
 REGEXP_STEP(clear)
@@ -9,6 +23,20 @@ REGEXP_STEP(push)
 REGEXP_STEP(pop)
 REGEXP_STEP(visit)
 REGEXP_STEP(read)
-REGEXP_CHARACTER(character)
 REGEXP_STEP(assert)
 REGEXP_STEP(reference)
+REGEXP_CHARACTER(character)
+REGEXP_OP(NOT_EQUAL)
+REGEXP_OP(LESS)
+REGEXP_OP(AT_LEAST)
+REGEXP_OP(OR)
+REGEXP_OP(ADD)
+// Block exits are numbered separately.
+REGEXP_EXIT(RETURN)
+REGEXP_EXIT(JUMP)
+REGEXP_EXIT(BRANCH)
+REGEXP_EXIT(SWITCH)
+#undef REGEXP_STEP
+#undef REGEXP_CHARACTER
+#undef REGEXP_OP
+#undef REGEXP_EXIT

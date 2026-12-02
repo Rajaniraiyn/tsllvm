@@ -11,20 +11,7 @@ pub enum Target {
     Fail,
 }
 
-#[derive(Clone, Copy)]
-pub enum Action {
-    Get,
-    Set,
-    Clear,
-    Depth,
-    Truncate,
-    Push,
-    Pop,
-    Visit,
-    Read,
-    Assert,
-    Reference,
-}
+include!(concat!(env!("OUT_DIR"), "/actions.rs"));
 
 #[derive(Clone, Copy)]
 pub enum Predicate {

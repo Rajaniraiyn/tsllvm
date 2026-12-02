@@ -1,5 +1,13 @@
 // Host constants in the Node Linux profile's enumeration order.
-#ifdef OS_DLOPEN
+#ifndef OS_DLOPEN
+#define OS_DLOPEN(...)
+#endif
+#ifndef OS_ERRNO
+#define OS_ERRNO(...)
+#endif
+#ifndef OS_SIGNALS
+#define OS_SIGNALS(...)
+#endif
 #ifdef RTLD_LAZY
 OS_DLOPEN(RTLD_LAZY)
 #endif
@@ -15,8 +23,6 @@ OS_DLOPEN(RTLD_LOCAL)
 #ifdef RTLD_DEEPBIND
 OS_DLOPEN(RTLD_DEEPBIND)
 #endif
-#endif
-#ifdef OS_ERRNO
 #ifdef E2BIG
 OS_ERRNO(E2BIG)
 #endif
@@ -254,8 +260,6 @@ OS_ERRNO(EWOULDBLOCK)
 #ifdef EXDEV
 OS_ERRNO(EXDEV)
 #endif
-#endif
-#ifdef OS_SIGNALS
 #ifdef SIGHUP
 OS_SIGNALS(SIGHUP)
 #endif
@@ -355,4 +359,6 @@ OS_SIGNALS(SIGPWR)
 #ifdef SIGSYS
 OS_SIGNALS(SIGSYS)
 #endif
-#endif
+#undef OS_DLOPEN
+#undef OS_ERRNO
+#undef OS_SIGNALS

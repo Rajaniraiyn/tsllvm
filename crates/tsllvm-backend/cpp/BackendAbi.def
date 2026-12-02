@@ -1,0 +1,164 @@
+// The C ABI between tsllvm_compile and src/lib.rs. BackendOptions.h and
+// IntlReachability.inc expand these rows in C++; build.rs preprocesses them
+// into the Rust mirror. Unused macros default to empty.
+#ifndef COMPILE_OPTION
+#define COMPILE_OPTION(type, field)
+#endif
+#ifndef COMPILE_FLAG
+#define COMPILE_FLAG(name, bit)
+#endif
+#ifndef LINK_REQUIREMENT
+#define LINK_REQUIREMENT(name, bit)
+#endif
+#ifndef ICU_ENTRY
+#define ICU_ENTRY(symbol, requirement)
+#endif
+#ifndef PHASE_TIMING
+#define PHASE_TIMING(name)
+#endif
+
+// TsllvmCompileOptionsV1 fields in ABI order. A null output path skips that
+// artifact. Types: u32, usize, str (nullable C string), strs (C string array).
+COMPILE_OPTION(u32, version)
+COMPILE_OPTION(u32, flags)
+COMPILE_OPTION(u32, optLevel)
+COMPILE_OPTION(str, pipeline)
+COMPILE_OPTION(str, target)
+COMPILE_OPTION(str, cpu)
+COMPILE_OPTION(str, features)
+COMPILE_OPTION(str, relocationModel)
+COMPILE_OPTION(str, codeModel)
+COMPILE_OPTION(strs, arguments)
+COMPILE_OPTION(usize, argumentCount)
+COMPILE_OPTION(str, loweredMLIR)
+COMPILE_OPTION(str, llvmIR)
+COMPILE_OPTION(str, bitcode)
+COMPILE_OPTION(str, assembly)
+COMPILE_OPTION(str, object)
+
+// Bits of TsllvmCompileOptionsV1::flags.
+COMPILE_FLAG(Verbose, 0)
+COMPILE_FLAG(PrintPasses, 1)
+COMPILE_FLAG(TimePasses, 2)
+COMPILE_FLAG(Sections, 3)
+COMPILE_FLAG(JscEncoding, 4)
+COMPILE_FLAG(FlushNativeStdio, 5)
+COMPILE_FLAG(KeepBuiltins, 6)
+COMPILE_FLAG(SeparateRuntime, 7)
+COMPILE_FLAG(DisableStableOwnData, 8)
+COMPILE_FLAG(Library, 9)
+COMPILE_FLAG(DebugLineTables, 10)
+COMPILE_FLAG(DebugFull, 11)
+COMPILE_FLAG(HotColdSplitting, 12)
+
+// Bits of tsllvm_compile's *requirements, each a NativeRequirements field:
+// native inputs the driver links only when the program reaches them.
+LINK_REQUIREMENT(normalization, 0)
+LINK_REQUIREMENT(intl_locale, 1)
+LINK_REQUIREMENT(intl_number, 2)
+LINK_REQUIREMENT(intl_collator, 3)
+LINK_REQUIREMENT(intl_date, 4)
+LINK_REQUIREMENT(intl_plural, 5)
+LINK_REQUIREMENT(intl_relative, 6)
+LINK_REQUIREMENT(intl_number_locale, 7)
+LINK_REQUIREMENT(intl_segmenter, 8)
+LINK_REQUIREMENT(intl_list, 9)
+LINK_REQUIREMENT(intl_display, 10)
+LINK_REQUIREMENT(intl_collator_locale, 11)
+LINK_REQUIREMENT(intl_date_locale, 12)
+LINK_REQUIREMENT(intl_list_locale, 13)
+LINK_REQUIREMENT(intl_locale_week, 14)
+LINK_REQUIREMENT(intl_relative_locale, 15)
+LINK_REQUIREMENT(intl_plural_locale, 16)
+LINK_REQUIREMENT(intl_segmenter_locale, 17)
+LINK_REQUIREMENT(intl_display_locale, 18)
+LINK_REQUIREMENT(intl_locale_values, 19)
+LINK_REQUIREMENT(precompiled_runtime, 30)
+LINK_REQUIREMENT(regexp_compiler, 31)
+
+// ICU provider entry points. A use that survives internalization and dead-code
+// elimination selects the requirement's service data.
+ICU_ENTRY(tsllvm_icu_locale_canonicalize, intl_locale)
+ICU_ENTRY(tsllvm_icu_locale_property, intl_locale)
+ICU_ENTRY(tsllvm_icu_locale_transform, intl_locale)
+ICU_ENTRY(tsllvm_icu_locale_case, intl_locale)
+ICU_ENTRY(tsllvm_icu_number_en_us, intl_number)
+ICU_ENTRY(tsllvm_icu_number_with_skeleton_en_us, intl_number)
+ICU_ENTRY(tsllvm_icu_number_parts_en_us, intl_number)
+ICU_ENTRY(tsllvm_icu_collator_en_us, intl_collator)
+ICU_ENTRY(tsllvm_icu_date_prime_default_zone, intl_date)
+ICU_ENTRY(tsllvm_icu_resolve_date_zone, intl_date)
+ICU_ENTRY(tsllvm_icu_date_en_us, intl_date)
+ICU_ENTRY(tsllvm_icu_date_with_skeleton_en_us, intl_date)
+ICU_ENTRY(tsllvm_icu_date_with_styles_en_us, intl_date)
+ICU_ENTRY(tsllvm_icu_date_method_en_us, intl_date)
+ICU_ENTRY(tsllvm_icu_plural_en_us, intl_plural)
+ICU_ENTRY(tsllvm_icu_relative_en_us, intl_relative)
+ICU_ENTRY(tsllvm_icu_relative_parts_en_us, intl_relative)
+ICU_ENTRY(tsllvm_icu_resolve_number_locale, intl_number_locale)
+ICU_ENTRY(tsllvm_icu_configure_number_locale, intl_number_locale)
+ICU_ENTRY(tsllvm_icu_currency_digits, intl_number_locale)
+ICU_ENTRY(tsllvm_icu_numbering_system, intl_number_locale)
+ICU_ENTRY(tsllvm_icu_number_at_locale, intl_number_locale)
+ICU_ENTRY(tsllvm_icu_number_parts_at_locale, intl_number_locale)
+ICU_ENTRY(tsllvm_icu_number_range, intl_number_locale)
+ICU_ENTRY(tsllvm_icu_number_supports_locale, intl_number_locale)
+ICU_ENTRY(tsllvm_icu_segment_containing_en_us, intl_segmenter)
+ICU_ENTRY(tsllvm_icu_list_en_us, intl_list)
+ICU_ENTRY(tsllvm_icu_list_parts_en_us, intl_list)
+ICU_ENTRY(tsllvm_icu_display_name_en_us, intl_display)
+ICU_ENTRY(tsllvm_icu_resolve_collator_locale, intl_collator_locale)
+ICU_ENTRY(tsllvm_icu_resolve_collator_options, intl_collator_locale)
+ICU_ENTRY(tsllvm_icu_collator_at_locale, intl_collator_locale)
+ICU_ENTRY(tsllvm_icu_collator_describe, intl_collator_locale)
+ICU_ENTRY(tsllvm_icu_collator_supports_locale, intl_collator_locale)
+ICU_ENTRY(tsllvm_icu_resolve_date_locale, intl_date_locale)
+ICU_ENTRY(tsllvm_icu_configure_date_locale, intl_date_locale)
+ICU_ENTRY(tsllvm_icu_date_with_options, intl_date_locale)
+ICU_ENTRY(tsllvm_icu_date_parts, intl_date_locale)
+ICU_ENTRY(tsllvm_icu_date_range, intl_date_locale)
+ICU_ENTRY(tsllvm_icu_date_describe, intl_date_locale)
+ICU_ENTRY(tsllvm_icu_date_at_locale, intl_date_locale)
+ICU_ENTRY(tsllvm_icu_date_method_at_locale, intl_date_locale)
+ICU_ENTRY(tsllvm_icu_date_supports_locale, intl_date_locale)
+ICU_ENTRY(tsllvm_icu_resolve_list_locale, intl_list_locale)
+ICU_ENTRY(tsllvm_icu_list_supports_locale, intl_list_locale)
+ICU_ENTRY(tsllvm_icu_list_at_locale, intl_list_locale)
+ICU_ENTRY(tsllvm_icu_list_parts_at_locale, intl_list_locale)
+ICU_ENTRY(tsllvm_icu_locale_week, intl_locale_week)
+ICU_ENTRY(tsllvm_icu_resolve_relative_locale, intl_relative_locale)
+ICU_ENTRY(tsllvm_icu_relative_supports_locale, intl_relative_locale)
+ICU_ENTRY(tsllvm_icu_relative_at_locale, intl_relative_locale)
+ICU_ENTRY(tsllvm_icu_relative_parts_at_locale, intl_relative_locale)
+ICU_ENTRY(tsllvm_icu_relative_numbering_system, intl_relative_locale)
+ICU_ENTRY(tsllvm_icu_resolve_plural_locale, intl_plural_locale)
+ICU_ENTRY(tsllvm_icu_plural_supports_locale, intl_plural_locale)
+ICU_ENTRY(tsllvm_icu_plural_at_locale, intl_plural_locale)
+ICU_ENTRY(tsllvm_icu_plural_range, intl_plural_locale)
+ICU_ENTRY(tsllvm_icu_plural_categories, intl_plural_locale)
+ICU_ENTRY(tsllvm_icu_resolve_segmenter_locale, intl_segmenter_locale)
+ICU_ENTRY(tsllvm_icu_segment_containing, intl_segmenter_locale)
+ICU_ENTRY(tsllvm_icu_segmenter_supports_locale, intl_segmenter_locale)
+ICU_ENTRY(tsllvm_icu_segment_iterator_open, intl_segmenter_locale)
+ICU_ENTRY(tsllvm_icu_segment_iterator_next, intl_segmenter_locale)
+ICU_ENTRY(tsllvm_icu_segment_iterator_close, intl_segmenter_locale)
+ICU_ENTRY(tsllvm_icu_resolve_display_locale, intl_display_locale)
+ICU_ENTRY(tsllvm_icu_display_name, intl_display_locale)
+ICU_ENTRY(tsllvm_icu_display_supports_locale, intl_display_locale)
+ICU_ENTRY(tsllvm_icu_display_resolved_locale, intl_display_locale)
+ICU_ENTRY(tsllvm_icu_locale_values, intl_locale_values)
+
+// TsllvmPhaseTimings fields: elapsed nanoseconds per backend phase.
+PHASE_TIMING(mlir_parse)
+PHASE_TIMING(mlir_passes)
+PHASE_TIMING(runtime_load)
+PHASE_TIMING(llvm_translate)
+PHASE_TIMING(runtime_link)
+PHASE_TIMING(llvm_opt)
+PHASE_TIMING(codegen)
+
+#undef COMPILE_OPTION
+#undef COMPILE_FLAG
+#undef LINK_REQUIREMENT
+#undef ICU_ENTRY
+#undef PHASE_TIMING
