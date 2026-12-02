@@ -1,18 +1,10 @@
 // Generate Unicode 17.0 normalization tables from the pinned UCD.
-import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { fetchPinned } from "./lib.ts";
 
 const base = "https://www.unicode.org/Public/17.0.0/ucd/";
 
-async function fetchUcd(name: string, digest: string): Promise<string> {
-  const response = await fetch(base + name);
-  if (!response.ok) throw new Error(`${name} returned HTTP ${response.status}`);
-  const data = Buffer.from(await response.arrayBuffer());
-  if (createHash("sha256").update(data).digest("hex") !== digest) {
-    throw new Error(`Unicode checksum mismatch for ${name}`);
-  }
-  return data.toString("utf8");
-}
+const fetchUcd = async (name: string, digest: string) => (await fetchPinned(base + name, digest)).toString("utf8");
 
 const [characters, properties] = await Promise.all([
   fetchUcd("UnicodeData.txt", "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"),

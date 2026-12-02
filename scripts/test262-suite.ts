@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROOT, run } from "./lib.ts";
@@ -24,8 +23,6 @@ export async function fetchTest262(): Promise<string> {
     const stamp = join(dir, ".revision");
     return existsSync(stamp) && readFileSync(stamp, "utf8").trim() === rev;
   };
-  // Reuse checkouts cached by the parse runner before it shared this helper.
-  if (pinned(root)) return root;
   const dest = join(root, rev);
   if (pinned(dest)) return dest;
   mkdirSync(dirname(dest), { recursive: true });
@@ -51,6 +48,3 @@ export async function fetchTest262(): Promise<string> {
   }
 }
 
-export function inShard(id: string, index: number, count: number): boolean {
-  return count === 1 || createHash("sha1").update(id).digest().readUInt32BE(0) % count === index - 1;
-}

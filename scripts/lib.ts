@@ -2,6 +2,7 @@
 // built-in TypeScript type stripping means there's no build step.
 
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -9,6 +10,24 @@ import { fileURLToPath } from "node:url";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const CPUS = availableParallelism();
+
+/** Stable hash partition of test ids into 1-based shards. */
+export function inShard(id: string, index: number, count: number): boolean {
+  return count === 1 || createHash("sha1").update(id).digest().readUInt32BE(0) % count === index - 1;
+}
+
+/** Download a pinned file and verify its digest. */
+export async function fetchPinned(url: string, digest: string, algorithm = "sha256"): Promise<Buffer> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  return checkDigest(Buffer.from(await response.arrayBuffer()), digest, url, algorithm);
+}
+
+/** Return `bytes` if they hash to `digest`; otherwise throw naming `label`. */
+export function checkDigest(bytes: Buffer, digest: string, label: string, algorithm = "sha256"): Buffer {
+  if (createHash(algorithm).update(bytes).digest("hex") !== digest) throw new Error(`checksum mismatch for ${label}`);
+  return bytes;
+}
 
 /** Use the reusable native runtime on the default host linker. */
 export function testRuntimeLink(): "auto" | "bitcode" | "precompiled" {

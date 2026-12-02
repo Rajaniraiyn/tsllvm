@@ -2,8 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { programs } from "./corpus-manifest.ts";
-import { ROOT } from "./lib.ts";
-import { inShard } from "./test262-suite.ts";
+import { inShard, ROOT } from "./lib.ts";
 
 const partitions = 32;
 const branch = "infra/test262-baseline";

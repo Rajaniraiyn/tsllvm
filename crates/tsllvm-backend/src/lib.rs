@@ -6,6 +6,10 @@ use std::path::Path;
 use std::ptr::null;
 use std::sync::Mutex;
 
+// Supplies the static libzstd that LLVM's archives reference.
+#[cfg(feature = "static-llvm")]
+use zstd_sys as _;
+
 /// The runtime (runtime/tsllvm_rt.c) as LLVM bitcode for the host target.
 pub static RUNTIME_BITCODE: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_nanbox.bc"));

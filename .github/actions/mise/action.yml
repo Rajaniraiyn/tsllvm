@@ -1,0 +1,18 @@
+name: Set up mise tools
+description: Install the named mise tools, cached by the lockfile and saved from main.
+inputs:
+  tools:
+    description: Tools to install (mise install arguments)
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      with:
+        install_args: ${{ inputs.tools }}
+        # The lockfile pins every version, so task edits in mise.toml keep the cache.
+        cache_key: mise-{{platform}}-{{install_args_hash}}-${{ hashFiles('mise.lock') }}
+        cache_save: ${{ github.ref == 'refs/heads/main' }}
+    # Jobs install only the tools they use; fail rather than install more.
+    - shell: bash
+      run: echo MISE_TASK_RUN_AUTO_INSTALL=false >> "$GITHUB_ENV"

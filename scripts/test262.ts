@@ -11,9 +11,9 @@
 import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, ROOT, run } from "./lib.ts";
+import { CPUS, inShard, parseShard, ROOT, run } from "./lib.ts";
 import { parseMeta } from "./test262-meta.ts";
-import { fetchTest262, inShard, variants } from "./test262-suite.ts";
+import { fetchTest262, variants } from "./test262-suite.ts";
 
 const { values: opts, positionals: prefixes } = parseArgs({
   allowPositionals: true,
@@ -23,7 +23,7 @@ const { values: opts, positionals: prefixes } = parseArgs({
     "update-baseline": { type: "boolean", default: false },
   },
 });
-const [shardI, shardN] = opts.shard!.split("/").map(Number) as [number, number];
+const [shardI, shardN] = parseShard(opts.shard!, "--shard");
 const update = opts["update-baseline"]!;
 if (update && (prefixes.length || shardN !== 1)) throw new Error("--update-baseline needs a full, unsharded run");
 

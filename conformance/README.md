@@ -17,8 +17,8 @@ timeouts, and differences in stdout, stderr or exit status have separate outcome
 The reporting run expects each Node program to exit successfully.
 
 The manifest records the exact upstream revisions, license files and SHA-256
-of every fetched file. Use `mise run corpus:fetch` to populate or repair the
-gitignored `.cache/corpus/` ahead of a run. The runner verifies cached bytes
+of every fetched file. Sources are fetched on demand into the gitignored
+`.cache/corpus/`, which CI caches by manifest. The runner verifies cached bytes
 and stages each program with its dependencies in a temporary directory.
 Minimist runs its upstream CLI example and JSON5 runs its upstream CLI on an
 upstream test input. The Lodash driver summarizes orders. The Octane drivers

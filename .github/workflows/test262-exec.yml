@@ -39,8 +39,6 @@ jobs:
     needs: [compiler, intl-provider]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/use-compiler
@@ -49,10 +47,13 @@ jobs:
         with:
           name: intl-provider
           path: target/ci
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: ./.github/actions/mise
         with:
-          install_args: node
-          cache_save: false
+          tools: node
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/corpus
+          key: corpus-${{ hashFiles('scripts/corpus-manifest.ts') }}
       - name: Real-world compatibility corpus
         timeout-minutes: 2
         run: mise run --skip-deps corpus
@@ -76,10 +77,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: ./.github/actions/mise
         with:
-          install_args: node
-          cache_save: false
+          tools: node
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.execute.result == 'success'
         with:
@@ -92,7 +92,6 @@ jobs:
           path: out/ratchet/corpus
       - name: Propose baseline gains and dispatch CI
         env:
-          MISE_TASK_RUN_AUTO_INSTALL: "false"
           GH_TOKEN: ${{ github.token }}
           TEST262_RESULT: ${{ needs.execute.result }}
           CORPUS_RESULT: ${{ needs.corpus.result }}

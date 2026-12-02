@@ -184,7 +184,8 @@ function main() {
     if (GITHUB_EVENT_NAME === "pull_request" && pull) {
       const failedMain = mainFailure(pull, GITHUB_REPOSITORY!);
       if (failedMain) {
-        appendFileSync(GITHUB_OUTPUT!, `jobs=[]\nmain-red=${failedMain}\n`);
+        console.log(`::error::main is red at ${failedMain}; rerun after main is green, or add the main-fix label`);
+        process.exitCode = 1;
         return;
       }
     }
@@ -213,7 +214,8 @@ function main() {
   const weakCollections = jobs.includes("test262-exec") && paths?.some((path) =>
     /^runtime\/tsllvm_(?:heap_|weak_|finalization_|collections\.)/.test(path));
   console.log(reason, jobs);
-  appendFileSync(GITHUB_OUTPUT!, `jobs=${JSON.stringify(jobs)}\nwide=${wide}\nreason=${reason}\nbase=${base}\nweak-collections=${Boolean(weakCollections)}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${reason}: ${jobs.join(", ") || "no jobs"}\n`);
+  appendFileSync(GITHUB_OUTPUT!, `jobs=${JSON.stringify(jobs)}\nwide=${wide}\nbase=${base}\nweak-collections=${Boolean(weakCollections)}\n`);
 }
 
 if (import.meta.main) main();

@@ -1,9 +1,10 @@
 //! Builds the C++ half of tsllvm against an installed LLVM/MLIR 23:
 //! TableGen the dialect and passes, compile the C++ with the `cc` crate,
-//! link `libMLIR.so` + `libLLVM.so`, and compile the runtime to bitcode that
+//! link MLIR and LLVM, and compile the runtime to bitcode that
 //! the backend links into every program.
 //!
-//! Inputs: `LLVM_CONFIG` (default: `llvm-config-23`, then `llvm-config`).
+//! Inputs: `LLVM_CONFIG` (default: `llvm-config`, then `llvm-config-23`).
+//! The `static-llvm` feature links LLVM and MLIR archives into the binary.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -83,13 +84,13 @@ fn main() {
         "missing fast_float sources: run git submodule update --init --recursive"
     );
     let inc = cpp.join("include");
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"))
+        .canonicalize()
+        .expect("resolve Cargo output directory");
     let gen_inc = out.join("include");
 
     // --- TableGen -------------------------------------------------------
-    let tblgen = env::var("MLIR_TBLGEN")
-        .map(PathBuf::from)
-        .unwrap_or(bindir.join("mlir-tblgen"));
+    let tblgen = bindir.join("mlir-tblgen");
     let tg = |td: &Path, args: &[&str], dest: &Path| {
         std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
         run(Command::new(&tblgen)
@@ -178,12 +179,12 @@ fn main() {
         .include(&ryu)
         .file(runtime.join("tsllvm_rt.c"))
         .compile("tsllvm_console_compiler");
-    println!("cargo:rustc-link-lib=m");
+    println!("cargo::rustc-link-lib=m");
 
-    link_llvm::link(&cfg, &bindir, Path::new(&libdir), &out);
+    link_llvm::link(&cfg, &version, &bindir, Path::new(&libdir), &out);
 
     // --- Runtime bitcode -------------------------------------------------
-    let clang = clang(|| bindir.clone());
+    let clang = clang(&bindir);
     runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)
         .unwrap_or_else(|error| panic!("{error}"));
     let sdk = if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
@@ -303,7 +304,7 @@ fn main() {
     // Bundle the runtime for foreign builds from the same directory Cargo
     // tracks for the embedded host bitcode.
     bundle_runtime(&runtime, &ryu, &out.join("runtime_sources.rs"));
-    println!("cargo:rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
+    println!("cargo::rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
     let target = if sdk.is_some() {
         // Darwin's driver triple can differ from the deployment triple
@@ -325,20 +326,20 @@ fn main() {
             &["-print-target-triple"],
         )
     };
-    println!("cargo:rustc-env=TSLLVM_RUNTIME_TARGET={target}");
+    println!("cargo::rustc-env=TSLLVM_RUNTIME_TARGET={target}");
 
-    println!("cargo:rerun-if-changed=link_llvm.rs");
-    println!("cargo:rerun-if-changed=llvm_config.rs");
-    println!("cargo:rerun-if-changed=runtime_clang.rs");
-    println!("cargo:rerun-if-changed=cpp");
-    println!("cargo:rerun-if-changed=../../runtime");
-    println!("cargo:rerun-if-changed=../../third_party/ryu/ryu");
-    println!("cargo:rerun-if-changed=../../third_party/fast_float/include");
-    println!("cargo:rerun-if-changed=../../third_party/simdutf/include");
-    println!("cargo:rerun-if-changed=../../third_party/simdutf/src");
-    println!("cargo:rerun-if-changed=../../third_party/simdutf/singleheader/amalgamate.py");
-    println!("cargo:rerun-if-changed={}", simdutf_patch.display());
-    for v in ["LLVM_CONFIG", "MLIR_TBLGEN", "TSLLVM_CLANG", "SDKROOT"] {
-        println!("cargo:rerun-if-env-changed={v}");
+    println!("cargo::rerun-if-changed=link_llvm.rs");
+    println!("cargo::rerun-if-changed=llvm_config.rs");
+    println!("cargo::rerun-if-changed=runtime_clang.rs");
+    println!("cargo::rerun-if-changed=cpp");
+    println!("cargo::rerun-if-changed=../../runtime");
+    println!("cargo::rerun-if-changed=../../third_party/ryu/ryu");
+    println!("cargo::rerun-if-changed=../../third_party/fast_float/include");
+    println!("cargo::rerun-if-changed=../../third_party/simdutf/include");
+    println!("cargo::rerun-if-changed=../../third_party/simdutf/src");
+    println!("cargo::rerun-if-changed=../../third_party/simdutf/singleheader/amalgamate.py");
+    println!("cargo::rerun-if-changed={}", simdutf_patch.display());
+    for v in ["LLVM_CONFIG", "SDKROOT"] {
+        println!("cargo::rerun-if-env-changed={v}");
     }
 }

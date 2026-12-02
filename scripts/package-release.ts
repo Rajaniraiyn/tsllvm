@@ -25,8 +25,7 @@ try {
   await copyFile('third_party/fast_float/LICENSE-MIT', join(staging, 'LICENSE-fast_float'));
   const withIntl = system === 'linux' && architecture === 'x86_64';
   if (withIntl) {
-    const provider = process.env.TSLLVM_INTL_PROVIDER ?? 'target/release/intl-provider';
-    await cp(provider, join(staging, 'intl-provider'), { recursive: true });
+    await cp('target/release/intl-provider', join(staging, 'intl-provider'), { recursive: true });
   }
 
   const env = { ...process.env };

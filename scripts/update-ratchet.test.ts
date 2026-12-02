@@ -5,8 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { programs } from "./corpus-manifest.ts";
-import { ROOT } from "./lib.ts";
-import { inShard } from "./test262-suite.ts";
+import { inShard, ROOT } from "./lib.ts";
 import { baselineUpdate, corpusPasses, test262Passes } from "./update-ratchet.ts";
 
 const group = (id: string) => id.split("/")[0]!;

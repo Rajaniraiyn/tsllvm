@@ -7,6 +7,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { nodeEnv as env } from "./differential.ts";
 import { ROOT, run } from "./lib.ts";
 
 const { values: opts } = parseArgs({
@@ -31,10 +32,9 @@ const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
 const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as const;
 const baselineModes = ["nanbox+baseline", "jsc+baseline"] as const;
 const comparisonModes = ["nanbox+comparison", "jsc+comparison"] as const;
-const baselinePipeline = opts["baseline-pipeline"];
+const baselinePipeline = opts["baseline-pipeline"] || undefined;
 type NativeMode = (typeof encodings | typeof hintModes | typeof projectionOffModes | typeof baselineModes | typeof comparisonModes)[number];
 type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes)[number] | "c";
-const env = { ...process.env, NO_COLOR: "1", NODE_OPTIONS: undefined, FORCE_COLOR: undefined };
 
 async function measure(command: string[], timeoutMs: number, hints = "off", layoutOff?: boolean) {
   const runtime = { ...env, TSLLVM_HINTS: hints };

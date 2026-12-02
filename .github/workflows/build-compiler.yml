@@ -8,14 +8,11 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,42 +22,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Hash indexed paths, modes and blobs. These directories contain
-          # fixtures and documentation; scripts/ts-hints.ts is embedded.
-          digest=$(git ls-files --stage -z -- . \
-            ':(exclude)README.md' ':(exclude)docs/' ':(exclude)research/' \
-            ':(exclude)bench/' ':(exclude)conformance/' ':(exclude)tests/e2e/' \
-            ':(exclude,glob)scripts/test262*' ':(exclude)scripts/bench.ts' | sha256sum)
-          image="${ImageOS:-ubuntu24}-${ImageVersion:-$(date -u +%G-%V)}"
-          echo "key=ci-compiler-${{ runner.os }}-${{ runner.arch }}-$image-${digest%% *}" >> "$GITHUB_OUTPUT"
+          # Include Git links without hashing the submodule working trees.
+          digest=$(git ls-files --stage -z -- Cargo.toml Cargo.lock crates runtime \
+            third_party .gitmodules mise.toml mise.lock .mise/locks \
+            scripts/ts-hints.ts .github/workflows/build-compiler.yml | sha256sum)
+          echo "key=ci-compiler-$ImageOS-${{ runner.arch }}-${digest%% *}" >> "$GITHUB_OUTPUT"
       - name: Restore matching compiler package
         id: compiler-package
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-compiler.tar.zst
           key: ${{ steps.inputs.outputs.key }}
-      - uses: ./.github/actions/setup-llvm
-        if: steps.compiler-package.outputs.cache-hit != 'true'
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: ./.github/actions/mise
         if: steps.compiler-package.outputs.cache-hit != 'true'
         with:
-          install_args: rust
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          tools: rust node conda:mlir conda:clang-23 clang-format
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.compiler-package.outputs.cache-hit != 'true'
         with:
-          # The workspace-test job populates this existing compiler cache on main.
-          shared-key: compiler-compiler
-          save-if: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build compiler
         if: steps.compiler-package.outputs.cache-hit != 'true'
         run: mise run build
       - name: Package compiler and shared libraries
         if: steps.compiler-package.outputs.cache-hit != 'true'
         run: |
-          cp "$(command -v FileCheck)" target/ci/FileCheck
+          cp "$(mise where conda:mlir)/libexec/llvm/FileCheck" target/ci/FileCheck
           mkdir -p target/ci/lib
-          libdir=$(llvm-config --libdir)
+          libdir=$("$LLVM_CONFIG" --libdir)
           export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           set -o pipefail
           ldd target/ci/{tsllvm,tsllvm-opt,FileCheck} | awk '
@@ -78,6 +67,7 @@ jobs:
           compression-level: 0
           retention-days: 3
       - name: Save matching compiler package
+        # Same-repo PRs save too; cleanup-caches.yml deletes them on close.
         if: >-
           steps.compiler-package.outputs.cache-hit != 'true' &&
           (github.ref == 'refs/heads/main' ||

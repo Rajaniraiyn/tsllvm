@@ -1,20 +1,36 @@
-# Project toolchain and tasks. CI runs these same tasks (`mise run …`), so a
-# green local run means a green CI run.
-#
-# LLVM/MLIR 23 is the one system dependency: mise has no backend that ships
-# libMLIR.so (the official release tarball is 1.1 GB and static), so it comes
-# from apt.llvm.org (CI) or your distro. See docs/building.md.
+# Toolchain and tasks. `mise install && mise run build` is the whole setup, and
+# CI runs these same tasks.
 min_version = "2026.11.0"
 
 [settings]
 lockfile = true
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
 
 [tools]
-rust = { version = "1.100.1", components = "clippy,rustfmt" }
-node = "26.13.1" # conformance oracle, and runs scripts/*.ts directly (type stripping)
+rust = { version = "1.100.1", components = "clippy,rustfmt", targets = "aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl" }
+node = "26.13.1" # conformance oracle; runs scripts/*.ts directly
 oxlint = "1.95.0"
 actionlint = "1.7.12"
 "npm:tsrs" = "7.1.0-beta.tsrs6" # optional TypeScript hint provider
+# LLVM/MLIR 23 from conda-forge; the MLIR prefix also holds llvm-config and FileCheck.
+"conda:mlir" = { version = "23.1.4", os = ["linux", "macos"] }
+"conda:clang-23" = { version = "23.1.4", os = ["linux", "macos"] }
+clang-format = { version = "23.1.4", os = ["linux", "macos"] }
+
+[env]
+# The standard llvm-config override, pointed at the pinned prefix. A version
+# bump changes the path, which reruns Cargo build scripts.
+LLVM_CONFIG = { default = "{% if tools.mlir %}{{ tools.mlir.path }}/bin/llvm-config{% endif %}", tools = true }
+
+# Host packages for CI-only jobs: `mise -E <env> bootstrap packages apply --yes`.
+[bootstrap.packages]
+"apt:libc6-dev-arm64-cross" = { os = "linux/x64", env = "cross" }
+"apt:gcc-aarch64-linux-gnu" = { os = "linux/x64", env = "cross" }
+"apt:qemu-user" = { os = "linux/x64", env = "cross" }
+"apt:musl-tools" = { os = "linux/x64", env = "cross" }
+"apt:libxml2-dev" = { os = "linux", env = "release" }
+"apt:zlib1g-dev" = { os = "linux", env = "release" }
+"apt:icu-devtools" = { os = "linux/x64", env = "intl" }
 
 [tasks.build]
 description = "Build the compiler, tsllvm-opt, and the standalone RegExp archive into target/ci/"
@@ -34,13 +50,12 @@ run = "cargo rustc --profile ci --locked -p tsllvm-regexp --features native --cr
 
 [tasks."build:regexp:musl"]
 description = "Build the static RegExp pattern compiler archive for x86-64 musl"
+env.CC_x86_64_unknown_linux_musl = "musl-gcc"
 run = '''
-set -eu
-target=x86_64-unknown-linux-musl
-rust_libdir=$(rustc --print target-libdir --target "$target")
-CC_x86_64_unknown_linux_musl=musl-gcc \
-  cargo rustc --profile ci --locked -p tsllvm-regexp --features native --crate-type staticlib --target "$target" -- \
-    -C target-feature=-crt-static -L "native=$rust_libdir/self-contained" -l static=unwind
+rust_libdir=$(rustc --print target-libdir --target x86_64-unknown-linux-musl)
+cargo rustc --profile ci --locked -p tsllvm-regexp --features native --crate-type staticlib \
+  --target x86_64-unknown-linux-musl -- -C target-feature=-crt-static \
+  -L "native=$rust_libdir/self-contained" -l static=unwind
 '''
 
 [tasks."bench:regexp:emitters"]
@@ -68,32 +83,43 @@ depends = ["lint:frontend", "lint:backend"]
 description = "C/C++ formatting and Clippy with LLVM enabled"
 depends = ["deps:submodules"]
 run = [
-  "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 --dry-run -Werror",
+  "git ls-files -z '*.c' '*.cpp' '*.h' | xargs -0 clang-format --dry-run -Werror",
   "cargo clippy --workspace --all-targets --profile ci --locked -- -D warnings",
 ]
 
 [tasks.fmt]
 description = "Format Rust and C/C++"
-run = ["cargo fmt --all", "git ls-files '*.c' '*.cpp' '*.h' | xargs -r clang-format-23 -i"]
+run = ["cargo fmt --all", "git ls-files -z '*.c' '*.cpp' '*.h' | xargs -0 clang-format -i"]
 
 [tasks."test:frontend"]
 description = "Front-end unit tests (no LLVM)"
 run = ["cargo test -p tsllvm --no-default-features --locked", "node --test scripts/"]
 
 [tasks.test]
-description = "All unit tests, then the MLIR FileCheck suite"
-depends = ["test:native"]
-run = "mise run test:filecheck"
+description = "Run all unit tests and the MLIR FileCheck suite"
+depends = ["test:native", "test:filecheck"]
 
 [tasks."test:native"]
 description = "Workspace tests using the optimized CI compiler"
-depends = ["build"] # Stage the pattern frontend archive beside the compiler.
-run = 'TSLLVM_REGEXP_ARCHIVE="${TSLLVM_REGEXP_ARCHIVE:-$PWD/target/ci/libtsllvm_regexp.a}" cargo test --workspace --profile ci --locked'
+depends = ["build"] # Stages libtsllvm_regexp.a beside the compiler, where the driver looks.
+run = "cargo test --workspace --profile ci --locked"
+
+[tasks."test:native:cross"]
+description = "Workspace tests plus AArch64 and musl cross-target emission (Ubuntu x86-64, `mise -E cross bootstrap packages apply`)"
+depends = ["build", "build:regexp:aarch64", "build:regexp:musl"]
+env.TSLLVM_TEST_AARCH64_SYSROOT = "/usr/aarch64-linux-gnu"
+env.TSLLVM_TEST_AARCH64_REGEXP_ARCHIVE = "{{ config_root }}/target/aarch64-unknown-linux-gnu/ci/libtsllvm_regexp.a"
+env.TSLLVM_TEST_MUSL_SYSROOT = "{{ config_root }}/target/musl-sysroot"
+env.TSLLVM_TEST_MUSL_REGEXP_ARCHIVE = "{{ config_root }}/target/x86_64-unknown-linux-musl/ci/libtsllvm_regexp.a"
+run = [
+  "mkdir -p target/musl-sysroot/usr && ln -sfn /usr/include/x86_64-linux-musl target/musl-sysroot/usr/include",
+  { task = "test:native" },
+]
 
 [tasks."test:filecheck"]
 description = "Run the MLIR FileCheck suite"
 depends = ["build"]
-run = "node scripts/filecheck.ts"
+run = "node scripts/filecheck.ts{% if tools.mlir %} --filecheck {{ tools.mlir.path }}/libexec/llvm/FileCheck{% endif %}"
 
 [tasks."test:gc"]
 description = "Verify heap ceilings and measure collection on a small Linux sample"
@@ -112,27 +138,23 @@ run = "node scripts/test262-exec.ts"
 
 [tasks."intl:oracle-data"]
 description = "Extract the pinned full ICU common-data input from Linux x64 Node"
-run = '''"$(mise which node)" scripts/intl-oracle-data.ts'''
+run = "node scripts/intl-oracle-data.ts"
 
 [tasks."intl:static-provider"]
 description = "Prepare static ICU4C archives and the pinned Node common-data object"
-run = '''"$(mise which node)" scripts/intl-static-provider.ts'''
+run = "node scripts/intl-static-provider.ts"
 
 [tasks."intl:check-provider"]
 description = "Compare the statically linked provider's data versions and decimal output with Node"
-run = '''"$(mise which node)" scripts/intl-check-provider.ts'''
-
-[tasks."intl:number-data"]
-description = "Prepare a Node-pinned ICU NumberFormat data bundle for selected locales"
-run = '''"$(mise which node)" scripts/intl-service-data.ts'''
+run = "node scripts/intl-check-provider.ts"
 
 [tasks."intl:supported-values"]
 description = "Regenerate the pinned Intl.supportedValuesOf identifier catalog"
-run = '''"$(mise which node)" scripts/intl-supported-values.ts'''
+run = "node scripts/intl-supported-values.ts"
 
 [tasks."intl:service-data"]
-description = "Prepare a Node-pinned data bundle for selected Intl services and locales"
-run = '''"$(mise which node)" scripts/intl-service-data.ts'''
+description = "Prepare a Node-pinned ICU data bundle for selected Intl services and locales"
+run = "node scripts/intl-service-data.ts"
 
 [tasks."intl:runtime-check"]
 description = "Compare compiler-backed Intl fixtures against the pinned Node"
@@ -151,29 +173,29 @@ description = "Propose baseline gains from a successful full CI run and dispatch
 run = "node scripts/update-ratchet.ts"
 
 [tasks.difftest]
-description = "Compile tests/e2e natively and compare against Node.js at -O2 and -O0"
+description = "Compare tests/e2e against Node.js (-O2 NaN-box by default; pass --opt, --value-encoding, --shard or paths)"
 depends = ["build"]
-run = ["node scripts/difftest.ts --hints all", "node scripts/difftest.ts --hints all --opt 0"]
+run = "node scripts/difftest.ts --hints all"
 
-[tasks."difftest:case"]
-description = "Compare a selected differential configuration or shard against Node.js"
+[tasks."difftest:all"]
+description = "Run the differential suite for both value encodings at -O2 and -O0"
 depends = ["build"]
-run = "node scripts/difftest.ts"
+run = [
+  "node scripts/difftest.ts --hints all",
+  "node scripts/difftest.ts --hints all --opt 0",
+  "node scripts/difftest.ts --hints all --value-encoding jsc",
+  "node scripts/difftest.ts --hints all --value-encoding jsc --opt 0",
+]
 
 [tasks."difftest:bitcode"]
 description = "Compare the default optimized whole-runtime bitcode path against Node.js"
 depends = ["build"]
 env = { TSLLVM_TEST_FULL_LTO = "1" }
-run = '''
-set -eu
-for encoding in nanbox jsc; do
-  node scripts/difftest.ts --opt 2 --value-encoding "$encoding" \
-    tests/e2e/console/realm-console-link.js \
-    tests/e2e/numbers/decimal-conversion.js \
-    tests/e2e/regexp/regexp.js \
-    tests/e2e/text
-done
-'''
+vars.fixtures = "tests/e2e/console/realm-console-link.js tests/e2e/numbers/decimal-conversion.js tests/e2e/regexp/regexp.js tests/e2e/text"
+run = [
+  "node scripts/difftest.ts --opt 2 --value-encoding nanbox {{ vars.fixtures }}",
+  "node scripts/difftest.ts --opt 2 --value-encoding jsc {{ vars.fixtures }}",
+]
 
 [tasks."difftest:async"]
 description = "Compare seeded async schedules and host callback checkpoints against Node.js"
@@ -182,15 +204,7 @@ run = "node scripts/async-fuzz.ts"
 
 [tasks.ci]
 description = "Everything CI runs"
-depends = ["lint", "test", "test262", "test262:exec", "difftest:encodings", "difftest:bitcode", "difftest:async", "fuzz", "corpus"]
-
-[tasks."difftest:encodings"]
-description = "Compare both value encodings against Node.js at -O2 and -O0"
-depends = ["difftest"]
-run = [
-  "node scripts/difftest.ts --hints all --value-encoding jsc",
-  "node scripts/difftest.ts --hints all --value-encoding jsc --opt 0",
-]
+depends = ["lint", "test", "test262", "test262:exec", "difftest:all", "difftest:bitcode", "difftest:async", "fuzz", "corpus"]
 
 [tasks.bench]
 description = "Benchmark both value encodings against Node.js and Node.js --jitless"
@@ -200,10 +214,6 @@ run = "node scripts/bench.ts"
 [tasks."size:check"]
 description = "Check executable sizes after the benchmark smoke and corpus tasks"
 run = "node scripts/size-report.ts"
-
-[tasks."corpus:fetch"]
-description = "Fetch and verify pinned real-world corpus sources"
-run = "node scripts/corpus-fetch.ts"
 
 [tasks.corpus]
 description = "Compare the real-world corpus against Node.js and check the passing baseline"
@@ -224,10 +234,58 @@ depends = ["build"]
 run = "node scripts/fuzz.ts"
 
 [tasks."build:release"]
-description = "Build tsllvm with LLVM and MLIR linked into the compiler"
+description = "Build tsllvm with LLVM, MLIR and (on Linux) the RegExp frontend linked into the compiler"
 depends = ["deps:submodules"]
-run = "node scripts/build-release.ts"
+env.TSLLVM_EMBED_REGEXP = '{% if os() == "linux" %}{{ config_root }}/target/release/libtsllvm_regexp.a{% endif %}'
+run = [
+  '{% if os() == "linux" %}cargo rustc --release --locked -p tsllvm-regexp --features native --crate-type staticlib{% endif %}',
+  "cargo build --release --locked -p tsllvm --features static-llvm",
+]
 
 [tasks."package:release"]
 description = "Verify and package the release compiler and write SHA-256 checksums"
 run = "node scripts/package-release.ts"
+
+[tasks."baseline:check"]
+description = "Fail if a pass-list baseline lost entries relative to a base commit"
+usage = '''
+arg "<base>" help="Base commit to compare against"
+arg "<baseline>" help="Baseline file, e.g. conformance/corpus.txt"
+'''
+shell = "bash -c"
+run = '''
+set -euo pipefail
+git fetch --quiet --no-tags --depth=1 origin "$usage_base"
+git cat-file -e "$usage_base:$usage_baseline" 2>/dev/null || exit 0
+entries() { sed '/^#/d; /^$/d' | LC_ALL=C sort -u; }
+removed=$(LC_ALL=C comm -23 <(git show "$usage_base:$usage_baseline" | entries) <(entries < "$usage_baseline"))
+if [[ -n "$removed" ]]; then printf 'Removed passing entries from %s:\n%s\n' "$usage_baseline" "$removed"; exit 1; fi
+'''
+
+[tasks."intl:provider"]
+description = "Build the static ICU provider with every service data profile and verify them against Node (needs icupkg)"
+usage = 'arg "<dir>" help="Output directory for intl-provider/ and intl-profiles/"'
+shell = "bash -c"
+run = '''
+set -euo pipefail
+provider="$usage_dir/intl-provider" profiles="$usage_dir/intl-profiles"
+data() { mkdir -p "$(dirname "$1")"; node scripts/intl-service-data.ts "$@"; }
+check() { node scripts/intl-check-provider.ts "$provider" "$@"; }
+node scripts/intl-static-provider.ts "$provider" 4
+services=(number date collator number,date number,collator date,collator number,date,collator)
+for service in "${services[@]}" segmenter "${services[@]/%/,segmenter}" display collator,display \
+    collator,locale-week segmenter,locale-week collator,segmenter,locale-week; do
+  for profile in en-US all; do data "$provider/lib/$service/$profile/icudt78.o" "$profile" "$service"; done
+done
+for profile in en-US all; do
+  data "$provider/lib/combined/$profile/icudt78.o" "$profile" number,date,collator,segmenter,display
+done
+data "$provider/lib/locale/icudt78.o" all locale
+data "$provider/lib/locale-week/icudt78.o" all locale-week
+check
+data "$profiles/number/icudt78.o" en-US,de-DE number && check "$profiles/number/icudt78.o" en-US,de-DE
+data "$profiles/date/icudt78.o" en-US,en-GB date && check "$profiles/date/icudt78.o" --date-only
+data "$profiles/collator/icudt78.o" sv-SE collator && check "$profiles/collator/icudt78.o" --collator-only
+data "$profiles/combined/icudt78.o" en-US,de-DE,en-IN,ar-EG,en-GB,sv-SE number,date,collator
+check "$profiles/combined/icudt78.o" --all-adapters
+'''

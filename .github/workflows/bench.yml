@@ -16,38 +16,26 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-
 jobs:
+  compiler:
+    uses: ./.github/workflows/build-compiler.yml
+
   bench:
+    needs: compiler
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/use-compiler
+      - uses: ./.github/actions/mise
         with:
-          submodules: recursive
-      - uses: ./.github/actions/setup-llvm
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          install_args: rust node npm:tsrs
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: compiler-compiler
-          save-if: false
+          tools: node npm:tsrs
       - name: Benchmark both value encodings
         env:
           BENCH_FILTER: ${{ inputs.filter || '*.js' }}
           BENCH_BASELINE_PIPELINE: ${{ inputs.baseline-pipeline }}
         run: |
-          args=(--filter "$BENCH_FILTER")
-          if [[ -n "$BENCH_BASELINE_PIPELINE" ]]; then
-            args+=(--baseline-pipeline "$BENCH_BASELINE_PIPELINE")
-          fi
-          mise run bench -- "${args[@]}"
+          mise run --skip-deps bench -- --filter "$BENCH_FILTER" --baseline-pipeline "$BENCH_BASELINE_PIPELINE"
           cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

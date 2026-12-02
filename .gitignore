@@ -1,5 +1,9 @@
 /target/
 /out/
+/node_modules/
 /third_party/test262/
 .cache/
 .DS_Store
+/mise.local.toml
+/mise.*.local.toml
+/mise.local.lock

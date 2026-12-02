@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fetchSource } from "./corpus-fetch.ts";
 import { type Program, type SourceId, programs, sources } from "./corpus-manifest.ts";
-import { describeStreamDifferences } from "./differential.ts";
+import { describeStreamDifferences, nodeEnv } from "./differential.ts";
 import { CPUS, type Outcome, ROOT, pool, run } from "./lib.ts";
 
 const categories = ["pass", "fail", "compile-unsupported", "crash", "timeout"] as const;
@@ -78,7 +78,7 @@ async function execute(c: Program, cwd: string, compiler: string): Promise<CaseR
   const identity = { id: c.id, group: c.group, source: c.source, hints: c.hints };
   const options = {
     cwd,
-    env: { ...process.env, TZ: "UTC", LC_ALL: "C", NODE_OPTIONS: undefined, NODE_PATH: undefined, FORCE_COLOR: undefined },
+    env: { ...nodeEnv, TZ: "UTC", LC_ALL: "C", NODE_PATH: undefined },
     maxOutputBytes: 64 * 1024,
     killGroup: true,
     timeoutMs: 5_000,

@@ -7,12 +7,18 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-build = "build.rs"
 links = "tsllvm_backend"
 
 [[bin]]
 name = "tsllvm-opt"
 path = "src/bin/tsllvm-opt.rs"
+
+[features]
+# Link LLVM and MLIR archives (and a static zstd) into the binary.
+static-llvm = ["dep:zstd-sys"]
+
+[dependencies]
+zstd-sys = { version = "2", optional = true, default-features = false }
 
 [lints]
 workspace = true

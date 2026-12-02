@@ -1,11 +1,11 @@
 // Generate the compiler's Unicode sets and the runtime's Canonicalize tables.
 // Checked-in output keeps normal builds independent of the network.
-import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { fetchPinned } from "./lib.ts";
 
 const archives = {
   unicode: [
@@ -25,17 +25,8 @@ const archives = {
 const temporary = mkdtempSync(join(tmpdir(), "tsllvm-unicode-"));
 const crate = new URL("../crates/tsllvm-regexp/src/", import.meta.url);
 
-async function fetchChecked(url: string, algorithm: string, digest: string) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url} returned ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (createHash(algorithm).update(bytes).digest("hex") !== digest)
-    throw new Error(`Checksum mismatch for ${url}`);
-  return bytes;
-}
-
 async function archive(name: string, [url, digest]: string[]) {
-  const data = await fetchChecked(url, "sha512", digest);
+  const data = await fetchPinned(url, digest, "sha512");
   const dest = join(temporary, name);
   mkdirSync(dest);
   execFileSync("tar", ["-xz", "-C", dest], { input: data });
@@ -92,9 +83,9 @@ async function generateProperties() {
 async function generateCase() {
   const ucd = "https://www.unicode.org/Public/17.0.0/ucd/";
   const [folding, records, special] = await Promise.all([
-    fetchChecked(ucd + "CaseFolding.txt", "sha256", "ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183"),
-    fetchChecked(ucd + "UnicodeData.txt", "sha256", "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"),
-    fetchChecked(ucd + "SpecialCasing.txt", "sha256", "efc25faf19de21b92c1194c111c932e03d2a5eaf18194e33f1156e96de4c9588"),
+    fetchPinned(ucd + "CaseFolding.txt", "ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183"),
+    fetchPinned(ucd + "UnicodeData.txt", "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"),
+    fetchPinned(ucd + "SpecialCasing.txt", "efc25faf19de21b92c1194c111c932e03d2a5eaf18194e33f1156e96de4c9588"),
   ]);
   const simple = new Map<number, number>();
   const legacy = new Map<number, number>();

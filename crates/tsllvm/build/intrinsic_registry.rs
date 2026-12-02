@@ -17,10 +17,9 @@ fn checked_output(command: &mut Command) -> Output {
     output
 }
 
-pub(super) fn preprocess(clang: &Path, runtime: &Path, out: &Path) -> String {
+pub(super) fn preprocess(cc: impl Fn() -> Command, runtime: &Path, out: &Path) -> String {
     let records = checked_output(
-        Command::new(clang)
-            .args(["-E", "-P", "-Werror", "-I"])
+        cc().args(["-E", "-P", "-Werror", "-I"])
             .arg(runtime)
             .arg("build/intrinsic_registry.c"),
     );
@@ -29,8 +28,7 @@ pub(super) fn preprocess(clang: &Path, runtime: &Path, out: &Path) -> String {
     let check = out.join("intrinsic_id_check.c");
     fs::write(&check, assertions).expect("write intrinsic ABI assertions");
     checked_output(
-        Command::new(clang)
-            .args(["-std=c11", "-fsyntax-only", "-Werror", "-I"])
+        cc().args(["-std=c11", "-fsyntax-only", "-Werror", "-I"])
             .arg(runtime)
             .arg(check),
     );
