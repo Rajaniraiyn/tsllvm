@@ -1,6 +1,7 @@
 //! Source views use the same parse goal as builds and retain source byte offsets.
 
-use crate::{modules, parse_options, source_type, validate_parsed};
+use crate::parse::{parse_options, source_type};
+use crate::{modules, validate_parsed};
 use oxc_allocator::Allocator;
 use oxc_parser::{Kind, Parser, config::RuntimeParserConfig};
 use serde::Serialize;

@@ -247,10 +247,9 @@ pub(super) fn collect(
     record.requires = scan.requires;
     record.require_resolutions = scan.require_resolutions;
     record.dynamic_imports = scan.dynamic_imports;
-    record.references_eval = codegen::eval_script::references_eval(program, scope);
-    record.observes_primitive_prototypes =
-        codegen::intl_prototypes::observes_primitive_prototypes(program, scope);
-    record.observes_intl_global = codegen::intl_prototypes::observes_intl_global(program, scope);
+    record.references_eval = analysis::references_eval(program, scope);
+    record.observes_primitive_prototypes = analysis::observes_primitive_prototypes(program, scope);
+    record.observes_intl_global = analysis::observes_intl_global(program, scope);
     record.observes_realm = record
         .dependencies
         .iter()
@@ -260,7 +259,7 @@ pub(super) fn collect(
             .values()
             .flatten()
             .any(|(_, target)| graph.builtin(*target))
-        || codegen::intrinsics::observes_realm(program, scope, |span| {
+        || analysis::observes_realm(program, scope, |span| {
             record
                 .requires
                 .get(&(span.start, span.end))

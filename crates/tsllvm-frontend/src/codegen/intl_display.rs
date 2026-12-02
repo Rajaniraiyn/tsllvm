@@ -8,7 +8,7 @@ impl FnGen<'_, '_, '_> {
         constructor: Span,
         arguments: &[Argument<'_>],
     ) -> Result<Option<String>> {
-        if iterators::has_spread(arguments) {
+        if has_spread(arguments) {
             return unsupported(constructor, "Intl.DisplayNames constructor spread");
         }
         let explicit_en_us = arguments

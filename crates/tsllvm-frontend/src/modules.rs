@@ -23,6 +23,7 @@ use oxc_semantic::Scoping;
 use oxc_span::{SourceType, Span};
 use oxc_syntax::symbol::SymbolId;
 
+use crate::analysis;
 use crate::codegen::{self, CompileError};
 use crate::intrinsic_registry::{self, Builtin};
 use crate::{diagnostics::LineIndex, hints::Hints};
@@ -357,7 +358,7 @@ impl<'a> Graph<'a> {
             }
             record = requests::collect(self, id, syntax.program, &syntax.scoping)?;
             record.has_top_level_await =
-                kind.is_module() && codegen::async_modules::has_top_level_await(syntax.program);
+                kind.is_module() && analysis::has_top_level_await(syntax.program);
         }
         let Module::Source(source) = &mut self.modules[id] else {
             unreachable!()

@@ -21,7 +21,7 @@ impl FnGen<'_, '_, '_> {
             || matches!(unwrap(object), Expression::Super(_))
             || self.intl_prototype_observable()
             || call.optional
-            || iterators::has_spread(&call.arguments)
+            || has_spread(&call.arguments)
         {
             return Ok(None);
         }

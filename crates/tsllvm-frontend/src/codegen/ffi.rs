@@ -204,7 +204,7 @@ impl FnGen<'_, '_, '_> {
         if !self.ffi_dlopen_binding(binding) {
             return Ok(None);
         }
-        if iterators::has_spread(&call.arguments) {
+        if has_spread(&call.arguments) {
             return unsupported(call.span, "spread arguments to node:ffi dlopen");
         }
         let entries = match call.arguments.get(1) {

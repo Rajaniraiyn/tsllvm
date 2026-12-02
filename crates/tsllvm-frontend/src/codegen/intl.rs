@@ -1,44 +1,6 @@
 //! Locale operations whose native provider is selected by the link view.
 use super::*;
 
-fn is_formatter(name: &str) -> bool {
-    matches!(
-        name,
-        "Collator"
-            | "DateTimeFormat"
-            | "DisplayNames"
-            | "ListFormat"
-            | "Locale"
-            | "NumberFormat"
-            | "PluralRules"
-            | "RelativeTimeFormat"
-            | "Segmenter"
-    )
-}
-
-pub(super) fn is_intl_function(name: &str) -> bool {
-    is_formatter(name) || matches!(name, "getCanonicalLocales" | "supportedValuesOf")
-}
-
-pub(super) fn intl_literal_member<'a>(
-    member: &'a MemberExpression<'_>,
-) -> Option<(&'a Expression<'a>, &'a str, bool)> {
-    match member {
-        MemberExpression::StaticMemberExpression(member) => Some((
-            &member.object,
-            member.property.name.as_str(),
-            member.optional,
-        )),
-        MemberExpression::ComputedMemberExpression(member) => {
-            let Expression::StringLiteral(name) = unwrap(&member.expression) else {
-                return None;
-            };
-            Some((&member.object, name.value.as_str()?, member.optional))
-        }
-        MemberExpression::PrivateFieldExpression(_) => None,
-    }
-}
-
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
         if let Some(result) = self.private_number_call(call)? {
@@ -78,7 +40,7 @@ impl FnGen<'_, '_, '_> {
                 &format!("Intl.{name} with an observable Intl lookup"),
             );
         }
-        if iterators::has_spread(&call.arguments) {
+        if has_spread(&call.arguments) {
             let callee = self.intl_namespace_function(name);
             let receiver = self.undefined();
             return self
@@ -116,10 +78,7 @@ impl FnGen<'_, '_, '_> {
             object => {
                 let (owner, key, optional_base) =
                     intl_literal_member(object.as_member_expression()?)?;
-                (
-                    intl_prototypes::intl_realm_owner(owner, key)?,
-                    optional || optional_base,
-                )
+                (intl_realm_owner(owner, key)?, optional || optional_base)
             }
         };
         if self.symbol(owner).is_some() || self.script_global(owner).is_some() {
@@ -210,7 +169,7 @@ impl FnGen<'_, '_, '_> {
         };
         if self.intl_global_observable()
             || self.intl_prototype_observable()
-            || iterators::has_spread(&fresh.arguments)
+            || has_spread(&fresh.arguments)
         {
             return Ok(None);
         }
@@ -245,7 +204,7 @@ impl FnGen<'_, '_, '_> {
             }
             _ => return Ok(None),
         };
-        if iterators::has_spread(arguments) || iterators::has_spread(&call.arguments) {
+        if has_spread(arguments) || has_spread(&call.arguments) {
             return Ok(None);
         }
         let Expression::StaticMemberExpression(factory) = unwrap(factory) else {
@@ -371,7 +330,7 @@ impl FnGen<'_, '_, '_> {
         }
         if service == "DateTimeFormat"
             && arguments.len() > 1
-            && !iterators::has_spread(arguments)
+            && !has_spread(arguments)
             && !(matches!(arguments.as_slice(),
                 [locale, Argument::ObjectExpression(options)]
                     if default_en_us(std::slice::from_ref(locale))
@@ -385,7 +344,7 @@ impl FnGen<'_, '_, '_> {
         }
         if service == "Collator"
             && arguments.len() > 1
-            && !iterators::has_spread(arguments)
+            && !has_spread(arguments)
             && !(matches!(arguments.as_slice(), [locale, Argument::ObjectExpression(options)]
                 if default_en_us(std::slice::from_ref(locale))
                     && intl_collator::collator_attributes(options).is_some())
@@ -403,7 +362,7 @@ impl FnGen<'_, '_, '_> {
         if matches!(service, "Collator" | "DateTimeFormat")
             && arguments.len() <= 1
             && !default_en_us(arguments)
-            && !iterators::has_spread(arguments)
+            && !has_spread(arguments)
         {
             let mut locales = self.call_arguments(arguments)?.into_iter();
             let locales = locales.next().unwrap_or_else(|| self.undefined());

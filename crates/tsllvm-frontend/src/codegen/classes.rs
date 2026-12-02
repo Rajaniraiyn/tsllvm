@@ -131,7 +131,7 @@ impl FnGen<'_, '_, '_> {
         }
         let constructor = self.constructor_value();
         let base = self.op(format!("dyn.home.base {constructor}"));
-        if iterators::has_spread(&call.arguments) {
+        if has_spread(&call.arguments) {
             let list = self.spread_arguments(&call.arguments)?;
             return Ok(self.checked_object_op(format!(
                 "dyn.super.spread {base}, {constructor}, %new_target, %lexthis, {list}"

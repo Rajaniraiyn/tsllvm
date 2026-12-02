@@ -40,9 +40,9 @@ impl FnGen<'_, '_, '_> {
             || segment_call.optional
             || segment.optional
             || factory.optional
-            || iterators::has_spread(&fresh.arguments)
-            || iterators::has_spread(&segment_call.arguments)
-            || iterators::has_spread(&call.arguments)
+            || has_spread(&fresh.arguments)
+            || has_spread(&segment_call.arguments)
+            || has_spread(&call.arguments)
         {
             return Ok(None);
         }

@@ -246,9 +246,8 @@ pub(super) fn analyze_program<'a, 's>(
         has_dynamic_constructor: false,
         has_eval: scoping.root_unresolved_references().contains_key("eval"),
         observes_primitive_prototypes: linked.is_none()
-            && intl_prototypes::observes_primitive_prototypes(program, scoping),
-        observes_intl_global: linked.is_none()
-            && intl_prototypes::observes_intl_global(program, scoping),
+            && observes_primitive_prototypes(program, scoping),
+        observes_intl_global: linked.is_none() && observes_intl_global(program, scoping),
         private_number_formatters: intl_private::collect(program, scoping),
         private_properties: Default::default(),
         globals_used_by_functions: c
@@ -488,7 +487,7 @@ pub(super) fn analyze_program<'a, 's>(
         || m.scoping
             .root_unresolved_references()
             .contains_key("Function");
-    m.has_eval = eval_script::references_eval(program, scoping);
+    m.has_eval = references_eval(program, scoping);
     m.private_properties = private_properties::collect(program, &m);
     if m.exposes_script_bindings() || eval.is_some() {
         m.closures
@@ -895,7 +894,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             });
             self.visit_arguments(&c.arguments);
         } else if let Expression::Identifier(id) = callee {
-            if !c.optional && !c.arguments.is_empty() && !iterators::has_spread(&c.arguments) {
+            if !c.optional && !c.arguments.is_empty() && !has_spread(&c.arguments) {
                 self.local_calls.push(self.alloc(c));
             }
             if id.name == "eval" && !c.optional && !c.arguments.is_empty() {
@@ -904,7 +903,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             }
             self.record(
                 id,
-                if c.optional || iterators::has_spread(&c.arguments) {
+                if c.optional || has_spread(&c.arguments) {
                     Use::Value
                 } else {
                     Use::Call
@@ -916,7 +915,7 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
                 callee,
                 Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_)
             ) && !c.optional
-                && !iterators::has_spread(&c.arguments)
+                && !has_spread(&c.arguments)
             {
                 self.closures.immediate.insert(callee.span().start);
             }

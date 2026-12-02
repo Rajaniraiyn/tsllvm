@@ -1,67 +1,6 @@
 //! Lower provably selected arms without requiring a value from the dead arm.
 use super::*;
 
-pub(super) fn boolean_literal(expr: &Expression<'_>) -> Option<bool> {
-    match unwrap(expr) {
-        Expression::BooleanLiteral(literal) => Some(literal.value),
-        _ => None,
-    }
-}
-
-pub(super) fn literal_short_circuit<'e, 'a>(
-    expression: &'e LogicalExpression<'a>,
-) -> Option<&'e Expression<'a>> {
-    let condition = boolean_literal(&expression.left)?;
-    let evaluate_right = match expression.operator {
-        LogicalOperator::And => condition,
-        LogicalOperator::Or => !condition,
-        LogicalOperator::Coalesce => false,
-    };
-    Some(if evaluate_right {
-        &expression.right
-    } else {
-        &expression.left
-    })
-}
-
-/// Types of globals supplied by the default Node host profile.
-pub(super) fn node_global_type(name: &str) -> Option<&'static [u8]> {
-    match name {
-        "Temporal" | "WebAssembly" | "performance" | "crypto" | "navigator" => Some(b"object"),
-        "structuredClone"
-        | "fetch"
-        | "URL"
-        | "TextEncoder"
-        | "TextDecoder"
-        | "AbortController"
-        | "AbortSignal"
-        | "Event"
-        | "EventTarget"
-        | "atob"
-        | "btoa"
-        | "Blob"
-        | "File"
-        | "FormData"
-        | "Headers"
-        | "Request"
-        | "Response"
-        | "WebSocket"
-        | "BroadcastChannel"
-        | "MessageChannel"
-        | "MessagePort"
-        | "MessageEvent"
-        | "DOMException"
-        | "ReadableStream"
-        | "WritableStream"
-        | "TransformStream"
-        | "CompressionStream"
-        | "DecompressionStream"
-        | "CustomEvent"
-        | "Navigator" => Some(b"function"),
-        _ => None,
-    }
-}
-
 impl FnGen<'_, '_, '_> {
     /// A known condition whose evaluation has no observable effects.
     pub(super) fn static_condition(&self, expression: &Expression<'_>) -> Option<bool> {

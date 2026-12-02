@@ -64,7 +64,7 @@ pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> PrivateFormat
 
         fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
             if !call.optional
-                && !iterators::has_spread(&call.arguments)
+                && !has_spread(&call.arguments)
                 && let Expression::StaticMemberExpression(member) = unwrap(&call.callee)
                 && !member.optional
                 && matches!(member.property.name.as_str(), "format" | "formatToParts")
@@ -96,7 +96,7 @@ pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> PrivateFormat
 }
 
 fn candidate(constructor: &NewExpression<'_>, scope: &Scoping) -> Option<NumberPlan> {
-    if iterators::has_spread(&constructor.arguments) {
+    if has_spread(&constructor.arguments) {
         return None;
     }
     let Expression::StaticMemberExpression(member) = unwrap(&constructor.callee) else {

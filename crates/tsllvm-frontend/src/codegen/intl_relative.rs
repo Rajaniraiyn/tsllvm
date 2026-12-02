@@ -9,7 +9,7 @@ impl FnGen<'_, '_, '_> {
         arguments: &[Argument<'_>],
         parts: bool,
     ) -> Result<Option<String>> {
-        if iterators::has_spread(arguments) {
+        if has_spread(arguments) {
             return unsupported(constructor, "Intl.RelativeTimeFormat constructor spread");
         }
         let fixed = match arguments {
