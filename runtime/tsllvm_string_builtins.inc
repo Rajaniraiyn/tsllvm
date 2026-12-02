@@ -356,10 +356,12 @@ static void emit_utf16_point(uint16_t *units, uint64_t *length,
   }
 }
 
+#ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_string_from_units.inc"
 #include "tsllvm_string_raw.c"
 #include "tsllvm_uri.c"
 #include "tsllvm_annex_escape.c"
+#endif
 
 static uint64_t map_string_case(tsstr *str, tsstr *out, bool upper) {
   uint64_t length = 0;

@@ -193,6 +193,7 @@ fn main() {
     build.compile("tsllvm_backend");
     cc::Build::new()
         .define("TSLLVM_CONSOLE_COMPILER", None)
+        .warnings_into_errors(true)
         .flag_if_supported("-ffp-contract=off")
         .include(&ryu)
         .file(runtime.join("tsllvm_rt.c"))
