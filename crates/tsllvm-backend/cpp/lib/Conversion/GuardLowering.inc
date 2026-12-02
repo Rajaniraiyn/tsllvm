@@ -41,11 +41,12 @@ struct NumberPairLowering : RtPattern<dyn::NumberPairOp> {
                                               rw.getBoolAttr(true));
       return success();
     }
-    Value boundary = rt.constI64(rw, loc,
-                                 rt.useJscEncoding ? TSV_JSC_DOUBLE_OFFSET
-                                                   : TSV_NANBOX_FIRST_TAG);
-    auto predicate =
-        rt.useJscEncoding ? LLVM::ICmpPredicate::uge : LLVM::ICmpPredicate::ult;
+    Value boundary =
+        rt.constI64(rw, loc,
+                    rt.options.useJscEncoding ? TSV_JSC_DOUBLE_OFFSET
+                                              : TSV_NANBOX_FIRST_TAG);
+    auto predicate = rt.options.useJscEncoding ? LLVM::ICmpPredicate::uge
+                                               : LLVM::ICmpPredicate::ult;
     auto isNumber = [&](Value value) {
       return LLVM::ICmpOp::create(rw, loc, predicate, value, boundary)
           .getResult();

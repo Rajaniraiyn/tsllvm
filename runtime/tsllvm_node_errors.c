@@ -1,17 +1,22 @@
 // Common error descriptors for native Node built-ins.
-static RT_COLD tsv node_error(const char *kind, const char *code,
-                              const console_line *message) {
-  char *text = xrealloc(NULL, 3 * message->len + 1);
-  size_t length = encode_units(message->units, message->len, text, false);
-  tsllvm_rt_throw_error(kind, strlen(kind), text, length);
-  free(text);
-  tsv error = tsllvm_rt_take_exception();
+
+// Throw a `kind` error that carries a Node-style `code` property.
+static RT_COLD tsv throw_coded_error(unsigned kind, tsstr *message,
+                                     const char *code) {
+  error_constructor(kind);
+  tsv error = make_error(kind, from_str(message), TSV_UNDEFINED);
   define(as_object(error), ascii("code"), from_str(ascii(code)), DATA_PROPERTY);
   tsllvm_rt_raise(error);
   return TSV_EXCEPTION;
 }
 
-static RT_COLD tsv node_error_ascii(const char *kind, const char *code,
+static RT_COLD tsv node_error(unsigned kind, const char *code,
+                              const console_line *message) {
+  return throw_coded_error(
+      kind, str_copy_units(message->units, (uint32_t)message->len), code);
+}
+
+static RT_COLD tsv node_error_ascii(unsigned kind, const char *code,
                                     const char *message) {
   CONSOLE_LINE(line);
   put_cstr(&line, message);
@@ -57,7 +62,7 @@ static void node_received(console_line *line, tsv value) {
 static tsv node_finish_invalid_type(console_line *line, tsv value) {
   put_cstr(line, ". Received ");
   node_received(line, value);
-  tsv result = node_error("TypeError", "ERR_INVALID_ARG_TYPE", line);
+  tsv result = node_error(TYPE_ERROR, "ERR_INVALID_ARG_TYPE", line);
   dispose_line(line);
   return result;
 }
@@ -124,7 +129,7 @@ static RT_COLD tsv node_out_of_range(const char *name, const char *range,
   put_cstr(&line, range);
   put_cstr(&line, ". Received ");
   node_format_out_of_range(&line, value);
-  tsv result = node_error("RangeError", "ERR_OUT_OF_RANGE", &line);
+  tsv result = node_error(RANGE_ERROR, "ERR_OUT_OF_RANGE", &line);
   dispose_line(&line);
   return result;
 }

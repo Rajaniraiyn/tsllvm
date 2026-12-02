@@ -1,5 +1,5 @@
 // Included by tsllvm_rt.c. The function pointer selects the linked provider.
-#include "tsllvm_icu_collator.h"
+#include "icu/tsllvm_icu_collator.h"
 
 typedef int32_t (*intl_compare_fn)(int32_t, const char *, const uint16_t *,
                                    int32_t, const uint16_t *, int32_t);

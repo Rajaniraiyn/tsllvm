@@ -31,6 +31,23 @@ RT_INLINE double integer_or_zero(double number) {
   return isnan(number) ? 0 : trunc(number);
 }
 
+// A relative index: ToIntegerOrInfinity, with negative values counted back
+// from `length`. The result is not clamped.
+static double relative_index(double number, double length) {
+  number = integer_or_zero(number);
+  return number < 0 ? number + length : number;
+}
+
+// A relative index argument clamped to [0, length].
+static bool relative_position(tsv value, uint64_t length, uint64_t *index) {
+  double number;
+  if (!numeric_value(value, &number))
+    return false;
+  *index = (uint64_t)fmin(fmax(relative_index(number, (double)length), 0),
+                          (double)length);
+  return true;
+}
+
 static bool to_length(tsv value, uint64_t *length) {
   double number;
   if (!numeric_value(value, &number))

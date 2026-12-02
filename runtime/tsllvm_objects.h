@@ -1374,9 +1374,11 @@ static tsv delete_property_impl(tsv receiver, tsstr *property, bool strict) {
   return from_bool(!fixed);
 }
 
+#ifndef TSLLVM_CONSOLE_COMPILER
 static tsv delete_property(tsv receiver, tsstr *property) {
   return delete_property_impl(receiver, property, false);
 }
+#endif
 
 tsv tsllvm_rt_object_delete(tsv receiver, tsv key, uint64_t strict) {
   if (nullish(receiver)) {

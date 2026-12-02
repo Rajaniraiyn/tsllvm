@@ -34,10 +34,11 @@ public:
 
   void restore(DataFlowSolver &solver) const {
     for (Block *block : blocks)
-      solver.getOrCreateState<Executable>(solver.getProgramPointBefore(block))
+      (void)solver
+          .getOrCreateState<Executable>(solver.getProgramPointBefore(block))
           ->setToLive();
     for (auto [from, to] : edges)
-      solver
+      (void)solver
           .getOrCreateState<Executable>(solver.getLatticeAnchor<Edge>(from, to))
           ->setToLive();
   }

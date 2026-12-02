@@ -1,5 +1,5 @@
 // RUN: tsllvm-opt %s --mem2reg --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=STRING
-// RUN: { echo 'module attributes {dyn.use_jsc_encoding = true} {'; cat %s; echo '}'; } | tsllvm-opt --mem2reg --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=STRING
+// RUN: tsllvm-opt %s --mem2reg --tsllvm-lower-to-llvm=value-encoding=jsc | FileCheck %s --check-prefix=STRING
 // RUN: tsllvm-opt %s --mem2reg '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s --check-prefix=GENERIC
 
 // STRING-LABEL: llvm.func @one_string(

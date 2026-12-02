@@ -22,7 +22,7 @@ enum {
 #define REGEXP_STEP(name) RX_##name,
 #define REGEXP_CHARACTER REGEXP_STEP
 #define REGEXP_OP REGEXP_STEP
-#include "tsllvm_regexp_helpers.def"
+#include "../tsllvm_regexp_helpers.def"
   RX_HELPER_COUNT = RX_character + 1,
 };
 
@@ -40,7 +40,7 @@ typedef struct {
 
 enum {
 #define REGEXP_EXIT(name) RX_##name,
-#include "tsllvm_regexp_helpers.def"
+#include "../tsllvm_regexp_helpers.def"
 };
 
 typedef struct {

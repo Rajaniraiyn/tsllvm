@@ -108,7 +108,7 @@ struct HeapPollLowering : RtPattern<dyn::HeapPollOp> {
                                        rt.constI32(rw, loc, 0));
     auto branch = LLVM::CondBrOp::create(rw, loc, ready, collect, ValueRange{},
                                          resume, ValueRange{});
-    if (rt.coldPathWeights)
+    if (rt.options.coldPathWeights)
       branch.setBranchWeightsAttr(rw.getDenseI32ArrayAttr({1, 2000}));
 
     rw.setInsertionPointToEnd(collect);

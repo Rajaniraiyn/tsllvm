@@ -1,5 +1,5 @@
 // Included after the shared locale operations.
-#include "tsllvm_icu_locale_week.h"
+#include "icu/tsllvm_icu_locale_week.h"
 
 typedef int32_t (*intl_locale_text_direction)(const char *);
 typedef int32_t (*intl_locale_week)(const char *,

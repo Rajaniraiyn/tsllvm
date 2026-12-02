@@ -28,15 +28,19 @@ fn run(cmd: &mut Command) {
 fn bundle_runtime(runtime: &Path, ryu: &Path, output: &Path) {
     use std::fmt::Write as _;
 
+    let icu = runtime.join("icu");
     let mut directories = vec![runtime.to_path_buf()];
     let mut files = Vec::new();
     while let Some(directory) = directories.pop() {
         for entry in std::fs::read_dir(directory).unwrap() {
-            let entry = entry.unwrap();
-            if entry.file_type().unwrap().is_dir() {
-                directories.push(entry.path());
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.starts_with(&icu) && path.extension().is_some_and(|ext| ext == "c") {
+                // ICU adapter sources go into the provider archive. The
+                // runtime only includes their headers.
             } else {
-                files.push(entry.path());
+                files.push(path);
             }
         }
     }
@@ -158,13 +162,19 @@ fn main() {
     )
     .unwrap();
     let mut build = cc::Build::new();
+    // cc enables -Wall -Wextra. MLIR, LLVM and TableGen output are system
+    // headers, so only our own sources report. Like LLVM's own build, accept
+    // aggregate initializers that leave trailing fields defaulted.
     build
         .cpp(true)
-        .warnings(false)
         .include(&inc)
         .include(&runtime)
-        .include(&gen_inc)
-        .include(&includedir)
+        .include(runtime.join("icu"))
+        .flag("-isystem")
+        .flag(&gen_inc)
+        .flag("-isystem")
+        .flag(&includedir)
+        .flag("-Wno-missing-field-initializers")
         .files([
             cpp.join("lib/Dialect/Dyn/DynDialect.cpp"),
             cpp.join("lib/Dialect/Dyn/DynOps.cpp"),
@@ -186,17 +196,6 @@ fn main() {
         build.flag(flag);
     }
     build.compile("tsllvm_backend");
-    cc::Build::new()
-        .define("TSLLVM_CONSOLE_COMPILER", None)
-        .flag_if_supported("-ffp-contract=off")
-        .include(&ryu)
-        .file(runtime.join("tsllvm_rt.c"))
-        .compile("tsllvm_console_compiler");
-    println!("cargo::rustc-link-lib=m");
-
-    link_llvm::link(&cfg, &version, &bindir, Path::new(&libdir), &out);
-
-    // --- Runtime bitcode -------------------------------------------------
     let clang = clang(&bindir);
     runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)
         .unwrap_or_else(|error| panic!("{error}"));
@@ -205,6 +204,26 @@ fn main() {
     } else {
         None
     };
+
+    // The console formatter shares the runtime source. Compile it with the
+    // runtime's Clang so its warnings match the runtime bitcode build.
+    let mut console = cc::Build::new();
+    console
+        .compiler(&clang)
+        .define("TSLLVM_CONSOLE_COMPILER", None)
+        .warnings_into_errors(true)
+        .flag("-ffp-contract=off")
+        .include(&ryu)
+        .file(runtime.join("tsllvm_rt.c"));
+    if let Some(sdk) = &sdk {
+        console.flag("-isysroot").flag(sdk);
+    }
+    console.compile("tsllvm_console_compiler");
+    println!("cargo::rustc-link-lib=m");
+
+    link_llvm::link(&cfg, &version, &bindir, Path::new(&libdir), &out);
+
+    // --- Runtime bitcode -------------------------------------------------
     let simdutf = manifest.join("../../third_party/simdutf");
     let simdutf_sources = out.join("simdutf-sources");
     let amalgamation = out.join("simdutf");

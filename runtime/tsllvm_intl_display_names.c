@@ -1,5 +1,5 @@
 // Included by tsllvm_rt.c after the ordinary object runtime.
-#include "tsllvm_icu_display_names.h"
+#include "icu/tsllvm_icu_display_names.h"
 
 typedef enum tsllvm_display_status (*intl_display_lookup_fn)(
     int32_t, const uint16_t *, uint32_t, uint16_t **, int32_t *);
