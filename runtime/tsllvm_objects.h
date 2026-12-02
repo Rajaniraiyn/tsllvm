@@ -108,12 +108,10 @@ static tsshape *transition(tsshape *old, uint32_t index, tsproperty prop) {
   if (!id)
     return NULL;
   uint32_t count = old->count + (index == old->count);
-  tsshape *next =
-      heap_alloc_layout(sizeof *next + count * sizeof *next->fields, HEAP_SHAPE);
-  *next = (tsshape){.sibling = old->transitions,
-                    .id = id,
-                    .changed = index,
-                    .count = count};
+  tsshape *next = heap_alloc_layout(sizeof *next + count * sizeof *next->fields,
+                                    HEAP_SHAPE);
+  *next = (tsshape){
+      .sibling = old->transitions, .id = id, .changed = index, .count = count};
   if (old->count)
     memcpy(next->fields, old->fields, old->count * sizeof *next->fields);
   next->fields[index] = prop;
