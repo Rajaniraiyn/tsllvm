@@ -1,5 +1,5 @@
 // Included after the shared array and object implementations.
-#include "tsllvm_icu_locale.h"
+#include "icu/tsllvm_icu_locale.h"
 
 typedef enum tsllvm_icu_locale_status (*intl_canonicalizer)(const uint16_t *,
                                                             uint32_t, char **);
