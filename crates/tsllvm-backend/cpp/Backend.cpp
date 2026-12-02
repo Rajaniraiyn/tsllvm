@@ -24,6 +24,7 @@
 #include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Parser/Parser.h"
 #include "mlir/Pass/Pass.h"
+#include "mlir/Pass/PassInstrumentation.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Pass/PassRegistry.h"
 #include "mlir/Support/Timing.h"
@@ -449,7 +450,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   const bool pruneRuntime = emitsLLVM && !separateRuntime && closedWorld;
   const auto initialDemand = collectInitialLinkDemand(
       *module, pruneRuntime, pruneRuntime && opts.optLevel, closedWorld,
-      emitsLLVM && !opts.pipeline);
+      emitsLLVM);
   unsigned linkFeatures = initialDemand.features;
   const bool linkDecimal = !separateRuntime && decimalLen &&
                            (linkFeatures & TSLLVM_LINK_DECIMAL_PARSER);
@@ -524,6 +525,9 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       if (pipeline->getOpAnchorName() != "builtin.module")
         return fail(error, "--pipeline must be rooted at builtin.module");
       static_cast<mlir::OpPassManager &>(pm) = std::move(*pipeline);
+      if (emitsLLVM)
+        pm.addInstrumentation(std::make_unique<CustomPipelineProviderDemand>(
+            *module, primitiveLocaleDemand));
       (*module)->setAttr(
           tsllvm::ValueEncodingAttr,
           mlir::BoolAttr::get(&ctx, opts.flags & TsllvmJscEncoding));
@@ -608,9 +612,8 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     return fail(error, msg);
   if (auto msg = bindHeapPollABI(*mod, *program); !msg.empty())
     return fail(error, msg);
-  const bool hasProgramHeapRoots = !opts.pipeline &&
-                                   !(opts.flags & TsllvmLibrary) &&
-                                   emitProgramHeapRoots(*program);
+  const bool hasProgramHeapRoots =
+      !(opts.flags & TsllvmLibrary) && emitProgramHeapRoots(*program);
   llvm::StringRef targetCPU = tm->getTargetCPU();
   if (opts.cpu || opts.features ||
       mod->getTargetTriple().getArch() == llvm::Triple::x86_64) {

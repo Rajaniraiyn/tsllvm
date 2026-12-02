@@ -216,6 +216,42 @@ static bool isReflectGetValue(mlir::Value value) {
          maySpellLocaleKey(get.getRight(), "get");
 }
 
+// Explicit pipelines retain the provider-free fallback for reflective or
+// computed calls with an opaque key. Link a provider when the pipeline has
+// exposed a definite locale-method name at the lookup.
+static PrimitiveLocaleDemand
+collectNamedPrimitiveLocaleDemand(mlir::ModuleOp module) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  unsigned needed = 0;
+  auto observeLookup = [&](Value receiver, Value key) {
+    if (unwrapLookupKey(key).getDefiningOp<StringOp>())
+      needed |= localeLookupDemand(receiver, key);
+  };
+  auto observeReflectGet = [&](ValueRange args) {
+    if (args.size() >= 2)
+      observeLookup(args[0], args[1]);
+  };
+  module.walk([&](Operation *op) {
+    if (auto get = dyn_cast<ObjectGetOp>(op))
+      observeLookup(get.getLeft(), get.getRight());
+    else if (auto method = dyn_cast<ArrayMethodOp>(op))
+      observeLookup(method.getReceiver(), method.getKey());
+    else if (auto invoke = dyn_cast<InvokeOp>(op)) {
+      if (invoke.getLabel() == "Reflect.get" ||
+          isReflectGetValue(invoke.getCallee()))
+        observeReflectGet(invoke.getArgs());
+    } else if (auto direct = dyn_cast<IntrinsicCallOp>(op)) {
+      if (direct.getId() == INTR_Reflect_get)
+        observeReflectGet(direct.getArgs());
+    }
+    return needed == AllPrimitiveLocaleProviders ? WalkResult::interrupt()
+                                                 : WalkResult::advance();
+  });
+  return {bool(needed & LocaleNumbers), bool(needed & LocaleCollator),
+          bool(needed & LocaleUppercase)};
+}
+
 struct PrimitiveLocaleObserver {
   void observe(mlir::Operation *op) {
     using namespace mlir;
