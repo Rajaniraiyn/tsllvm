@@ -1,12 +1,12 @@
 # Building
 
-Cargo builds the compiler against a system LLVM/MLIR 23 installation.
+Cargo builds the compiler against LLVM/MLIR 23 managed by mise.
 The runtime also uses pinned third-party sources.
 
 | Piece | Language | Built by |
 |---|---|---|
 | Front end, driver (`crates/tsllvm`) | Rust | Cargo |
-| MLIR dialect, lowering, LLVM codegen (`crates/tsllvm-backend/cpp`) | C++ | `crates/tsllvm-backend/build.rs` (mlir-tblgen + `cc`), links `libMLIR.so`/`libLLVM.so` |
+| MLIR dialect, lowering, LLVM codegen (`crates/tsllvm-backend/cpp`) | C++ | `crates/tsllvm-backend/build.rs` (mlir-tblgen + `cc`), links the LLVM and MLIR libraries |
 | Runtime (`runtime/`) | C | the same build script compiles it to LLVM bitcode with clang and embeds a bitcode variant for each value encoding in the compiler |
 | Dev scripts (`scripts/`: test262, difftest, FileCheck runner) | TypeScript | nothing. Node 26 runs them directly via type stripping, so there's no compile step and editing a runner is instant |
 
@@ -36,7 +36,6 @@ executable. Use the same architecture and libc for the archive, Clang
 sysroot and system linker. For AArch64 glibc with cross tools installed:
 
 ```sh
-rustup target add aarch64-unknown-linux-gnu
 mise run build:regexp:aarch64
 TSLLVM_REGEXP_ARCHIVE="$PWD/target/aarch64-unknown-linux-gnu/ci/libtsllvm_regexp.a" \
   tsllvm build pattern.js --target=aarch64-linux-gnu --sysroot=/usr/aarch64-linux-gnu \
@@ -47,8 +46,7 @@ The Ubuntu cross glibc linker scripts use absolute paths under
 `/usr/aarch64-linux-gnu`. The linker-only sysroot flag lets the installed
 cross linker resolve those paths while Clang still uses the target headers.
 
-For x86-64 musl, install the Rust `x86_64-unknown-linux-musl` target, run
-`mise run build:regexp:musl` and use a musl C toolchain and sysroot. The task
+For x86-64 musl, run `mise run build:regexp:musl` and use a musl C toolchain and sysroot. The task
 bundles Rust's target-provided libunwind. The system linker supplies the musl
 C runtime.
 For `--kind=obj`, supply the archive when linking an object that references
@@ -57,12 +55,23 @@ runtime RegExp compilation. Other platforms retain AOT matcher support.
 ## Setup
 
 ```sh
-# LLVM/MLIR 23 (Debian/Ubuntu; CI does exactly this, see .github/actions/setup-llvm)
-sudo apt install llvm-23-dev llvm-23-tools libmlir-23-dev mlir-23-tools clang-23 clang-format-23
-mise install            # Rust, Node (oracle + scripts), oxlint, actionlint; checksums pinned in mise.lock
+mise install
+mise run build                              # target/ci/tsllvm
+target/ci/tsllvm run hello.js               # compile and run
+target/ci/tsllvm build hello.ts -o hello    # or build an executable
 ```
 
-On other systems, set `LLVM_CONFIG` to an LLVM 23 `llvm-config` built with MLIR (`libMLIR.so`).
+`mise install` fetches Rust and Node. LLVM/MLIR 23 and Clang 23 (about 1.6 GB
+from conda-forge, Linux x86-64/AArch64 and macOS) install on the first native
+task such as `mise run build`; ClangFormat, oxlint and actionlint install the
+first time they run. `mise install --include-lazy` fetches everything up front.
+Once LLVM is installed, mise sets `LLVM_CONFIG` to the pinned `llvm-config`, so
+plain `cargo` and rust-analyzer work in a shell with mise activated (otherwise
+use `mise exec -- cargo …`). To use another LLVM 23
+build, set `LLVM_CONFIG` yourself; mise leaves an existing value alone.
+The native build also uses the host C/C++ toolchain and Python 3, and on macOS
+the SDK from Xcode or the Command Line Tools. `mise run build:frontend` needs
+no LLVM.
 
 ## Third-party code
 
@@ -132,7 +141,7 @@ as the third argument. The provider directory contains the sectioned code
 archives, a separate archive of C adapters by service, the common-data
 object, public headers and ICU license.
 
-Use `mise run intl:number-data -- /path/to/icudt78l.dat en-US,de-DE`
+Use `mise run intl:service-data -- /path/to/icudt78l.dat en-US,de-DE`
 with `icupkg` installed to prepare a NumberFormat-only data object input.
 The locale argument accepts a comma-separated base locale list or `all`.
 Run `mise run intl:check-provider -- /path/to/provider /path/to/icudt78l.dat en-US,de-DE`
@@ -199,8 +208,10 @@ locale and time-zone combination.
 
 ## Release compiler
 
-Run `mise run build:release` with an LLVM/MLIR 23 installation that supplies
-static archives (including `libpolly-23-dev` for the Ubuntu packages). The release binary embeds LLVM/MLIR and the host runtime.
+Run `mise run build:release` to link LLVM/MLIR and the host runtime into the
+compiler through the `static-llvm` Cargo feature, which also links a static
+zstd from the `zstd-sys` crate. On Ubuntu, `mise -E release bootstrap packages apply`
+installs the remaining system libraries the release linker needs.
 Native executable builds still use a system C compiler driver. Foreign targets
 also use Clang 23 and target headers. `mise run package:release` checks dynamic
 dependencies and compares a native smoke program with Node outside the build
@@ -218,9 +229,6 @@ and macOS Apple Silicon on version tags and manual dispatches. The Linux builds
 use Ubuntu 24.04. The Linux release compiler embeds the host RegExp frontend
 archive and prepares a cached link input under the runtime cache. Foreign
 architecture or libc combinations still use a matching target archive.
-See the [LLVM 23.1.4 release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.4)
-for the macOS build toolchain. Use the matching Clang and LLD when the
-LLVM archives contain LLVM 23 LTO objects.
 
 ## Tasks
 
@@ -233,35 +241,35 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run test` | unit tests, the MLIR FileCheck suite, codegen tests |
 | `mise run test262` | test262 parse-phase conformance (front end only; doesn't need LLVM) |
 | `mise run test262:exec` | compile and run the Test262 execution suite and check the expected-pass baseline |
-| `mise run difftest` | compare `tests/e2e` against Node at -O2 and -O0 with hints off, on and deliberately wrong |
-| `mise run difftest:encodings` | run the differential suite for NaN-box and JSC at both optimization levels |
+| `mise run difftest` | compare `tests/e2e` against Node (NaN-box, -O2 by default); pass `--opt`, `--value-encoding`, `--shard` or fixture paths |
+| `mise run difftest:all` | run the differential suite for NaN-box and JSC at both optimization levels |
 | `mise run difftest:async` | compare seeded Promise, tick, microtask, and timer schedules against Node |
 | `mise run test:gc` | compare a bounded heap workload against Node and report heap statistics, wall time, and executable bytes on Linux |
 | `mise run fuzz` | compare generated programs against Node and reduce divergences to replayable JS fixtures |
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
 | `mise run corpus` | compare real-world programs against Node and report the first unsupported construct per program |
-| `mise run lint` / `mise run fmt` | rustfmt, clang-format-23, clippy |
+| `mise run lint` / `mise run fmt` | rustfmt, clang-format, clippy |
+| `mise run generate` | regenerate the checked-in Unicode and Intl tables |
 
 `cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
 That binary supports `check`, `parse`, `emit-mlir`, and shell completions.
-It uses the host C compiler (`cc`, or `HOST_CC`) to preprocess the intrinsic
-manifest and check the generated IDs against the C enums. Native builds use
-the same Clang as the bitcode runtime.
+Its build script preprocesses the intrinsic manifest with the C compiler the
+`cc` crate selects (`CC` and the usual `cc` variables apply) and checks the
+generated IDs against the C enums.
 
 Replay a single corpus case with a CI compiler artifact using
 `mise run --skip-deps corpus -- --case d3-bisect --tsllvm /path/to/tsllvm`.
 Repeat `--case` to select multiple program IDs. A focused replay writes its
 report to stdout and exits with status 1 if a selected program fails to match
 Node. Full corpus runs own the reports in `out/` and baseline updates.
-Corpus source downloads retry HTTP 429 up to three times. Each retry honors
-`Retry-After` up to 15 seconds, or backs off for 1, 2, then 4 seconds when
-the response gives no usable delay. Downloaded and cached sources must match
+Downloaded and cached corpus sources must match
 the SHA-256 checksums in the corpus manifest.
 
-Set `TSLLVM_TEST_AARCH64_SYSROOT` to an AArch64 Linux sysroot to include
-cross-target object and executable emission in `mise run test`. CI installs
-`libc6-dev-arm64-cross` and `gcc-aarch64-linux-gnu`. The musl test uses
-`TSLLVM_TEST_MUSL_SYSROOT` and `TSLLVM_TEST_MUSL_REGEXP_ARCHIVE`.
+On Ubuntu x86-64, `mise -E cross bootstrap packages apply` installs the AArch64
+and musl tools, and `mise run test:native:cross` adds cross-target object and
+executable emission to the workspace tests, as CI does. Elsewhere, set
+`TSLLVM_TEST_AARCH64_SYSROOT` or `TSLLVM_TEST_MUSL_SYSROOT` (with the matching
+`*_REGEXP_ARCHIVE`) to enable those tests.
 
 ## Contributing
 
@@ -305,34 +313,29 @@ Difftest, compatibility and provider-backed Test262 jobs stage the pinned
 provider beside the compiler. The weak-collection stress pass uses the same
 provider as the main Test262 pass. The dedicated Intl job runs the
 provider-specific fixtures.
-Pushes to `main` and merge-queue runs always select all checks.
+Pushes to `main` always select all checks.
 Main pushes share the `ci-main` concurrency group. The running workflow
 finishes, and each new push replaces any pending run. The next run checks
 the latest tree and covers the commits that landed since the previous run.
 If a batch fails, bisect the commits since the last green main run.
 
-A draft skips the planner, all test jobs and `ci-ok` by default. This keeps a
-draft run from leaving a successful check on the head when it becomes ready.
-To request path-selected CI on a draft, use
-`gh pr edit <number> --add-label ci:run` or dispatch CI with
-`gh workflow run ci.yml --ref <branch>`. Dispatch uses the branch head and
-the open PR's labels. It selects changed paths from the merge base so
-changes that landed on the base branch during a full run stay out of the
-baseline proposal's plan. On a branch without an open PR it runs all
-checks. Automatic runs test the PR merge commit. Ready and `ci:run` runs for
-the same PR share a concurrency group, where newer runs cancel older ones.
-Skipped draft runs have their own groups, so a delayed draft event leaves
-eligible CI running. Remove `ci:run` to stop triggering CI on later draft
-updates.
+Draft PRs run no jobs, so set labels on a draft and then mark it ready; the
+`ready_for_review` run uses them. Every PR event shares the PR's concurrency
+group, so a new push or a switch back to draft cancels CI in progress. Adding
+a label other than `ci:*` or `main-fix` runs nothing. Adding one of those to a
+ready PR restarts CI with the new labels. To test a draft, add `ci:run` or
+dispatch CI with `gh workflow run ci.yml --ref <branch>`, which plans from the
+branch's open PR and its labels, or runs all checks without one. Automatic runs
+test the PR merge commit.
 
 | Label | Effect |
 | --- | --- |
-| `ci:run` | Enable automatic CI on a draft or run path-selected CI on a lower stack PR. |
-| `ci:full` | Select all checks regardless of paths or stack position. On a draft, also use `ci:run` or dispatch. |
+| `ci:run` | Run CI on a draft. |
+| `ci:full` | Select all checks regardless of paths. On a draft, also use `ci:run` or dispatch. |
 | `ci:test262-wide` | Select Test262 execution and double its sample to `1/8` across the same eight partitions. |
 | `ci:skip-test262` | Skip Test262 parse and execution, including a wide sample. `ci:full` takes precedence. |
 | `ci:bench` | Add the benchmark suite. |
-| `main-fix` | Let automatic PR CI run while main is red. Adding or removing the label triggers a new run. |
+| `main-fix` | Let automatic PR CI run while main is red. Adding the label triggers a new run. |
 
 If the newest completed, non-cancelled push CI run on `main` failed, automatic
 PR CI skips the selected jobs and fails `ci-ok` with the failing commit SHA.
@@ -340,10 +343,10 @@ Rerun after main is green, or use `main-fix` for a repair PR. Head branches
 starting with `infra/main-fix` also bypass the guard. If the Actions API
 lookup fails, CI uses normal job selection.
 
-Each eligible stack PR runs its own path-selected checks. CI compares the
-checked-out revision against the bottom PR's base, so changes already present
-from lower layers inform the selection. Add `ci:run` or dispatch to test a
-draft. The compiler package cache reuses builds with matching inputs.
+Each stacked PR selects checks from GitHub's diff against its own base
+(`gh pr diff --name-only`), so a layer reruns only what it changes and lower
+layers' checks stay on their own PRs. The compiler package cache reuses builds
+with matching inputs.
 
 Heap and weak-collection runtime changes add a focused Test262 pass to the
 first execution shard. Its report gives baseline gains and losses for
@@ -455,6 +458,11 @@ A package hit skips those steps, the Rust toolchain and dependency cache
 restores, and packaging. It still transfers the approximately 97 MB artifact.
 
 [PR run]: https://github.com/Rajaniraiyn/tsllvm/actions/runs/46439465903
+
+The scheduled benchmark downloads the same compiler artifact used by CI.
+The Test262 fixture job prepares one pinned archive for the parse job and
+execution matrix. The Intl provider cache includes the verified data profiles
+shipped with the provider.
 
 ## Which language for what
 
@@ -576,7 +584,7 @@ A directory with one `main.js`, `main.mjs`, `main.cjs`, `main.ts`, `main.mts`,
 or `main.cts` entry runs as one package. Keep its dependencies
 beside the entry, including any package metadata. Directories beginning with
 `_` are skipped during discovery and can hold FileCheck inputs. Pass a feature
-directory to `mise run difftest:case -- tests/e2e/arrays` to run its fixtures.
+directory to `mise run difftest -- tests/e2e/arrays` to run its fixtures.
 
 ## Differential fuzzing
 
@@ -591,7 +599,7 @@ A divergent run prints its seed and writes a reduced JavaScript fixture under
 declaration dependencies and the observed failure signature. For a stdout-only
 mismatch, it preserves the first pair of differing records byte for byte.
 The fixture records the Node version, platform and compiler options. Use
-`mise run difftest:case -- --opt 0 --value-encoding jsc out/fuzz/<fixture>.js`
+`mise run difftest -- --opt 0 --value-encoding jsc out/fuzz/<fixture>.js`
 with the options recorded in the fixture header to replay it directly. CI runs
 four seeds and caps comparison and reduction at 45 seconds.
 

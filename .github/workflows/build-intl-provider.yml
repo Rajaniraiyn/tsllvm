@@ -6,10 +6,6 @@ on:
 permissions:
   contents: read
 
-env:
-  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-  MISE_TASK_RUN_AUTO_INSTALL: "false"
-
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -18,56 +14,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          install_args: node
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-      - name: Restore static provider
+      - name: Restore verified provider and profiles
         id: provider
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/intl-provider
-          key: intl-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'runtime/tsllvm_icu_*', 'runtime/tsllvm_intl_*', 'scripts/intl-*', '.github/workflows/build-intl-provider.yml') }}
-      - name: Build static provider
+          path: |
+            ${{ runner.temp }}/intl-provider
+            ${{ runner.temp }}/intl-profiles
+          key: intl-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'mise.toml', 'runtime/tsllvm_icu_*', 'runtime/tsllvm_intl_*', 'scripts/intl-*', '.github/workflows/build-intl-provider.yml') }}
+      - uses: ./.github/actions/mise
         if: steps.provider.outputs.cache-hit != 'true'
-        run: mise run intl:static-provider -- "$RUNNER_TEMP/intl-provider" 4
+        with:
+          tools: node
       - name: Install ICU data tools
-        run: |
-          if ! command -v icupkg >/dev/null; then
-            sudo apt-get update -q
-            sudo apt-get install -qy icu-devtools
-          fi
-      - name: Verify full and filtered data
-        run: |
-          set -eu
-          provider="$RUNNER_TEMP/intl-provider"
-          mkdir -p "$RUNNER_TEMP/intl-profiles/"{number,date,collator,combined} \
-            "$provider/lib/locale"
-          services=(number date collator "number,date" "number,collator" "date,collator" "number,date,collator")
-          week_unions=("collator,locale-week" "segmenter,locale-week" "collator,segmenter,locale-week")
-          for service in "${services[@]}" segmenter "${services[@]/%/,segmenter}" display collator,display "${week_unions[@]}"; do
-            for profile in en-US all; do
-              mkdir -p "$provider/lib/$service/$profile"
-              mise run intl:service-data -- "$provider/lib/$service/$profile/icudt78.o" "$profile" "$service"
-            done
-          done
-          for profile in en-US all; do
-            mkdir -p "$provider/lib/combined/$profile"
-            mise run intl:service-data -- "$provider/lib/combined/$profile/icudt78.o" \
-              "$profile" number,date,collator,segmenter,display
-          done
-          mise run intl:service-data -- "$provider/lib/locale/icudt78.o" all locale
-          mkdir -p "$provider/lib/locale-week"
-          mise run intl:service-data -- "$provider/lib/locale-week/icudt78.o" all locale-week
-          mise run intl:check-provider -- "$provider"
-          mise run intl:service-data -- "$RUNNER_TEMP/intl-profiles/number/icudt78.o" en-US,de-DE number
-          mise run intl:check-provider -- "$provider" "$RUNNER_TEMP/intl-profiles/number/icudt78.o" en-US,de-DE
-          mise run intl:service-data -- "$RUNNER_TEMP/intl-profiles/date/icudt78.o" en-US,en-GB date
-          mise run intl:check-provider -- "$provider" "$RUNNER_TEMP/intl-profiles/date/icudt78.o" --date-only
-          mise run intl:service-data -- "$RUNNER_TEMP/intl-profiles/collator/icudt78.o" sv-SE collator
-          mise run intl:check-provider -- "$provider" "$RUNNER_TEMP/intl-profiles/collator/icudt78.o" --collator-only
-          mise run intl:service-data -- "$RUNNER_TEMP/intl-profiles/combined/icudt78.o" en-US,de-DE,en-IN,ar-EG,en-GB,sv-SE number,date,collator
-          mise run intl:check-provider -- "$provider" "$RUNNER_TEMP/intl-profiles/combined/icudt78.o" --all-adapters
+        if: steps.provider.outputs.cache-hit != 'true'
+        run: mise -E intl bootstrap packages apply --update --yes
+      - name: Build and verify the provider and data profiles
+        if: steps.provider.outputs.cache-hit != 'true'
+        run: mise run intl:provider -- "$RUNNER_TEMP"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: intl-provider
@@ -79,5 +43,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.provider.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/intl-provider
+          path: |
+            ${{ runner.temp }}/intl-provider
+            ${{ runner.temp }}/intl-profiles
           key: ${{ steps.provider.outputs.cache-primary-key }}

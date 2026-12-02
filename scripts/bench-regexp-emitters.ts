@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const llvmConfig = process.env.LLVM_CONFIG ?? "llvm-config";
-const clang = process.env.TSLLVM_CLANG ?? "clang";
-const clangxx = process.env.CXX ?? "clang++";
+const clang = process.env.TSLLVM_CLANG ?? "clang-23";
+const clangxx = process.env.CXX ?? "clang++-23";
 const scratch = mkdtempSync(join(tmpdir(), "tsllvm-regexp-emitters-"));
 try {
   const common = ["-O2", "-ffunction-sections", "-fdata-sections", "-Iruntime", "-Ithird_party/ryu"];

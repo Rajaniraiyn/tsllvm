@@ -6,16 +6,15 @@ import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync } fr
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, parseShard, pool, ROOT, run, testRuntimeLink } from "./lib.ts";
-import { compileCacheAnchor } from "./test262-exec-cache.ts";
+import { CPUS, inShard, parseShard, pool, ROOT, run, testRuntimeLink } from "./lib.ts";
 import {
   compileResult, isFixture, programFor, runtimeResult, stageSources, takeCompileTimings, withModuleEntry,
 } from "./test262-exec-case.ts";
 import { type CaseResult, markdown, summarize } from "./test262-exec-report.ts";
 import { type Meta, parseMeta } from "./test262-meta.ts";
-import { fetchTest262, inShard, variants } from "./test262-suite.ts";
+import { fetchTest262, variants } from "./test262-suite.ts";
 
-const { values: opts, positionals: prefixes } = parseArgs({
+const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
@@ -27,6 +26,8 @@ const { values: opts, positionals: prefixes } = parseArgs({
     "time-phases": { type: "boolean" },
   },
 });
+// Empty arguments (unset workflow inputs) mean "not given".
+const prefixes = positionals.filter(Boolean);
 const [index, count] = parseShard(opts.shard!, "--shard");
 const [partition, partitions] = parseShard(opts.partition!, "--partition");
 if (opts.opt !== "0" && opts.opt !== "2") throw new Error("--opt must be 0 or 2");
@@ -46,7 +47,12 @@ const test262 = await fetchTest262();
 const revision = readFileSync(join(test262, ".revision"), "utf8").trim();
 const testDir = join(test262, "test");
 const allFiles = globSync("**/*", { cwd: testDir, withFileTypes: true }).filter((entry) => entry.isFile());
-const anchor = await compileCacheAnchor(compiler, revision, runtimeLink);
+// Executables are keyed by the compiler binary, suite revision, link mode and
+// compiler environment. Clear .cache/test262-exec after changing link inputs.
+const anchor = createHash("sha256").update(readFileSync(compiler)).update(JSON.stringify([
+  revision, process.platform, process.arch, runtimeLink,
+  Object.entries(process.env).filter(([key]) => key.startsWith("TSLLVM_")).sort(),
+]));
 
 interface Case {
   id: string;

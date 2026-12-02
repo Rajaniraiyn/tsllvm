@@ -7,7 +7,6 @@ use oxc_syntax::scope::{ScopeFlags, ScopeId};
 
 use super::*;
 
-#[path = "classes/collect.rs"]
 mod class_collect;
 use class_collect::ClassScope;
 

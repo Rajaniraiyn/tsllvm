@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changedPaths, mainFailure, planCI, stackBase } from "./ci-plan.ts";
+import { changedPaths, mainFailure, planCI } from "./ci-plan.ts";
 
 const mainGuardPull = {
-  head: { ref: "topic", sha: "topic", repo: null },
+  head: { ref: "topic" },
   labels: [],
 };
 const repository = "owner/tsllvm";
@@ -60,53 +60,18 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs([".github/workflows/ci.yml"]), all);
 });
 
-test("a dispatch plans from the shared ancestor of the checked-out head and PR base", () => {
-  const mergeBase = "a".repeat(40);
-  const base = "b".repeat(40);
-  const head = "c".repeat(40);
+test("plans from GitHub's diff of the PR against its own base", () => {
   const run = (program: string, ...args: string[]) => {
-    if (program === "gh") {
-      assert.deepEqual(args, ["api", "--method", "GET", `repos/${repository}/compare/${base}...${head}`,
-        "-f", "per_page=1", "--jq", ".merge_base_commit.sha"]);
-      return mergeBase + "\n";
-    }
-    switch (args[0]) {
-      case "rev-parse": return head + "\n";
-      case "fetch": return "";
-      case "diff": {
-        const start = args[4];
-        assert.ok(start === mergeBase || start === base);
-        return start === mergeBase ? "conformance/corpus.txt\0" : "runtime/core.c\0conformance/corpus.txt\0";
-      }
-      default: throw new Error(`Unexpected git command: ${args.join(" ")}`);
-    }
+    assert.deepEqual([program, ...args], ["gh", "pr", "diff", "7", "--name-only", "--repo", repository]);
+    return "tests/e2e/sample.js\nconformance/corpus.txt\n";
   };
-  assert.deepEqual(changedPaths(base, repository, run), ["conformance/corpus.txt"]);
-  assert.deepEqual(changedPaths(base, undefined, run), ["runtime/core.c", "conformance/corpus.txt"]);
+  assert.deepEqual(changedPaths(7, repository, run), ["tests/e2e/sample.js", "conformance/corpus.txt"]);
 });
 
 test("a fuzz sweep dispatch selects only compatibility and its inputs", () => {
   assert.deepEqual(planCI({ dispatch: true, full: true, fuzzSweep: true }).jobs,
     ["compiler", "intl-provider", "compatibility"]);
   assert.deepEqual(planCI({ paths: ["README.md"], fuzzSweep: true }).jobs, []);
-});
-
-test("plans each stack layer even with a draft or stale child", () => {
-  const ref = (name: string, repo = "owner/tsllvm") => ({ ref: name, sha: name, repo: { full_name: repo } });
-  const bottom = { number: 1, head: ref("bottom"), base: ref("main"), labels: [] };
-  const top = {
-    number: 2, head: ref("top"), base: { ...bottom.head, sha: "old-bottom" }, labels: [], draft: true,
-  };
-  const fork = { number: 3, head: ref("bottom", "fork/tsllvm"), base: ref("fork-main"), labels: [] };
-  const open = [fork, bottom, top];
-  assert.equal(stackBase(top, open), "main");
-  assert.equal(stackBase(fork, open), "fork-main");
-
-  const base = stackBase(bottom, open);
-  assert.equal(base, "main");
-  const paths = changedPaths(base, undefined, (_program, action) =>
-    action === "diff" ? "tests/e2e/sample.js\0" : "");
-  assert.deepEqual(planCI({ paths }).jobs, ["difftest", "intl-provider", "compiler"]);
 });
 
 test("applies explicit coverage overrides", () => {

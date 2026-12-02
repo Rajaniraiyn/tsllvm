@@ -3,20 +3,22 @@
 // through bash with pipefail, substituting input paths and tool names.
 // A platform guard can exit 77 to report a skipped check.
 //
-// usage: node scripts/filecheck.ts [--opt PATH] [--compiler PATH] [--filecheck PATH]
+// usage: node scripts/filecheck.ts [--opt PATH] [--compiler PATH] [--filecheck PATH] [--shard I/N]
 
 import { globSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { CPUS, ROOT, pool, run, which } from "./lib.ts";
+import { CPUS, inShard, parseShard, pool, ROOT, run } from "./lib.ts";
 
 const { values: opts } = parseArgs({
   options: {
     compiler: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     opt: { type: "string", default: join(ROOT, "target/ci/tsllvm-opt") },
-    filecheck: { type: "string", default: which("FileCheck-23", "FileCheck") ?? "FileCheck" },
+    filecheck: { type: "string", default: "FileCheck" },
+    shard: { type: "string", default: "1/1" },
   },
 });
+const shard = parseShard(opts.shard!, "--shard");
 
 const dir = join(ROOT, "crates/tsllvm-backend/tests/mlir");
 const files = globSync("**/*.mlir", { cwd: dir }).map((f) => join(dir, f)).sort();
@@ -52,7 +54,7 @@ const runs = (
         })),
     ),
   )
-).flat();
+).flat().filter(({ file, line }) => inShard(`${relative(dir, file)}:${line}`, ...shard));
 
 const results = await pool(runs, CPUS, async ({ file, line, cmd }) => {
   const out = await run(["bash", "-o", "pipefail", "-c", cmd], { env });

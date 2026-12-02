@@ -1,5 +1,11 @@
 /target/
 /out/
+/.cache/
 /third_party/test262/
-.cache/
+/third_party/.test262-*/
 .DS_Store
+/mise.local.toml
+/mise.*.local.toml
+/mise.local.lock
+/mise.*.local.lock
+/.mise/locks/mise.local/

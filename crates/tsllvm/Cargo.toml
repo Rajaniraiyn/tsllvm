@@ -17,6 +17,8 @@ default = ["backend"]
 # Native code generation (C++ MLIR/LLVM backend; needs LLVM/MLIR 23 installed).
 # Without it the crate builds the front end (parse, check, emit MLIR) without LLVM.
 backend = ["dep:tsllvm-backend", "dep:sha2"]
+# Release builds: link LLVM and MLIR statically.
+static-llvm = ["backend", "tsllvm-backend/static-llvm"]
 
 [dependencies]
 tsllvm-backend = { path = "../tsllvm-backend", optional = true }
@@ -33,6 +35,9 @@ serde_json = { workspace = true, features = ["raw_value"] }
 oxc_resolver = "11.24.3"
 url = "2.5.8"
 sha2 = { version = "0.11", default-features = false, optional = true }
+
+[build-dependencies]
+cc = "1.12"
 
 [lints]
 workspace = true

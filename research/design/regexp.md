@@ -46,7 +46,7 @@ original identity.
 
 ## Unicode and scope
 
-`mise run regexp:unicode` regenerates tables from pinned Unicode 17.0.0 data
+`mise run generate` regenerates tables from pinned Unicode 17.0.0 data
 and ECMAScript alias lists. The script checks each archive or text input before
 using it. Normal builds consume checked-in tables and can run offline.
 Set algebra and case-equivalence closure run in the compiler. The runtime

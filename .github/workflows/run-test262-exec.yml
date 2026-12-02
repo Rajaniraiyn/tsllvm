@@ -34,23 +34,16 @@ on:
 permissions:
   contents: read
 
-env:
-  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-  MISE_TASK_RUN_AUTO_INSTALL: "false"
-
 jobs:
   execute:
     runs-on: ubuntu-24.04
-    env:
-      TZ: UTC
     timeout-minutes: ${{ inputs.full && 58 || (inputs.weak-collections || inputs.prefix != '') && 8 || 5 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/use-compiler
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: ./.github/actions/mise
         with:
-          install_args: node
-          cache_save: false
+          tools: node
       - name: Install the pinned Intl provider
         if: inputs.intl-provider
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -59,23 +52,8 @@ jobs:
           path: target/ci
       - name: Check the Test262 execution baseline only grows
         if: inputs.base-sha
-        env:
-          BASE_SHA: ${{ inputs.base-sha }}
-        run: |
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          baseline=conformance/test262-exec.txt
-          if git cat-file -e "$BASE_SHA:$baseline"; then
-            git show "$BASE_SHA:$baseline" > "$RUNNER_TEMP/test262-exec-base.txt"
-            removed=$(LC_ALL=C comm -23 \
-              <(sed '/^#/d; /^$/d' "$RUNNER_TEMP/test262-exec-base.txt" | LC_ALL=C sort -u) \
-              <(sed '/^#/d; /^$/d' "$baseline" | LC_ALL=C sort -u))
-            if [[ -n "$removed" ]]; then
-              printf 'Removed passing Test262 variants:\n%s\n' "$removed"
-              exit 1
-            fi
-          fi
-      - name: Restore Test262
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        run: mise run baseline:check -- ${{ inputs.base-sha }} conformance/test262-exec.txt
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/test262
           key: test262-${{ hashFiles('conformance/test262.revision') }}
@@ -87,15 +65,9 @@ jobs:
           OPT: ${{ inputs.opt }}
           OPTIMIZED_SAMPLE: ${{ inputs.optimized-sample }}
           PREFIX: ${{ inputs.prefix }}
-        run: |
-          flags=(--time-phases --shard "$SHARD" --partition "$PARTITION" --opt "$OPT")
-          if [[ -n "$OPTIMIZED_SAMPLE" ]]; then
-            flags+=(--optimized-sample "$OPTIMIZED_SAMPLE")
-          fi
-          if [[ -n "$PREFIX" ]]; then
-            flags+=("$PREFIX")
-          fi
-          mise run --skip-deps test262:exec -- "${flags[@]}"
+        run: >-
+          mise run --skip-deps test262:exec -- --time-phases --shard "$SHARD" --partition "$PARTITION"
+          --opt "$OPT" --optimized-sample "$OPTIMIZED_SAMPLE" "$PREFIX"
       - name: Measure weak collection Test262 deltas
         if: ${{ inputs.weak-collections && !cancelled() }}
         shell: bash
