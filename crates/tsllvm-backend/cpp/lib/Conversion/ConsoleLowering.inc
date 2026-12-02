@@ -33,10 +33,6 @@ static void prepareConsoleCalls(Runtime &rt, bool fold) {
     rt.groupedConsole |= consoleMethod(op.getMethodAttr()) == TS_CONSOLE_GROUP;
   });
 
-  rt.module.walk([&](dyn::PrintArgsOp op) {
-    rt.groupedConsole |= consoleMethod(op.getMethodAttr()) == TS_CONSOLE_GROUP;
-  });
-
   for (dyn::PrintOp op : prints) {
     ts_console_method method = consoleMethod(op.getMethodAttr());
     if (method == TS_CONSOLE_GROUP_END || method == TS_CONSOLE_COUNT ||
@@ -115,20 +111,6 @@ struct PrintLowering : RtPattern<dyn::PrintOp> {
                 {kind, data, count, grouped});
       }
     }
-    rw.eraseOp(op);
-    return success();
-  }
-};
-
-struct PrintArgsLowering : RtPattern<dyn::PrintArgsOp> {
-  using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::PrintArgsOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    Location loc = op.getLoc();
-    Value kind = rt.constI32(rw, loc, consoleMethod(op.getMethodAttr()));
-    Value grouped = rt.constI32(rw, loc, rt.groupedConsole);
-    rt.call(rw, loc, "tsllvm_rt_console_apply", rt.voidTy(),
-            {kind, adaptor.getArgs(), adaptor.getCount(), grouped});
     rw.eraseOp(op);
     return success();
   }

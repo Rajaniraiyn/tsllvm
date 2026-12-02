@@ -683,7 +683,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         StringLowering, BinaryLowering, TypeHintLowering, UnaryLowering,
         TruthyLowering, IsNullishLowering, LocalLowering, GlobalLowering,
         GlobalRefLowering, LoadLowering, StoreLowering, CheckInitLowering,
-        PrintLowering, PrintArgsLowering, ThrowErrorLowering, RaiseLowering,
+        PrintLowering, ThrowErrorLowering, RaiseLowering,
         RaiseAtLowering, ExceptionSiteLowering, ResumeRaiseLowering,
         TakeExceptionLowering, ReturnExceptionLowering, IsExceptionLowering,
         ReportExceptionLowering, CellLowering, ClosureLowering, CaptureLowering,
@@ -730,7 +730,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     addIntlRuntimeCalls(patterns, converter, ctx, rt);
     addIntlProviderCalls(patterns, converter, ctx, rt);
     patterns.add<IntlNumberEnUSLowering, IntlResolveLocaleLowering,
-                 IntlSupportedLocalesLowering, IntlNumberAtLocaleLowering,
+                 IntlNumberAtLocaleLowering,
                  IntlCollatorEnUSLowering, IntlCollatorOptionsLowering,
                  IntlLocaleCompareInvokeLowering, IntlDateEnUSLowering,
                  IntlDateMethodEnUSLowering, IntlDateMethodAtLocaleLowering,
