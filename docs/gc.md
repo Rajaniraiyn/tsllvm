@@ -1,11 +1,11 @@
 # Native heap and collection
 
 The compiler and runtime use a non-moving mark-sweep heap with typed roots
-and layout-driven tracing. On x86-64 and AArch64 Linux, eligible
-executables collect at host turn boundaries and at eligible allocating
-loops in the generated entry. A collection can traverse suspended
-continuations through the objects and queues that own them. General
-active-frame safepoints remain open. Non-moving
+and layout-driven tracing. Eligible executables on x86-64 Linux, AArch64
+Linux, and Apple Silicon macOS collect at host turn boundaries and at
+eligible allocating loops in the generated entry. A collection can traverse
+suspended continuations through the objects and queues that own them.
+General active-frame safepoints remain open. Non-moving
 allocation preserves the boxed ABI and addresses of captured cells and
 frame interiors. The compiler can still promote local slots to SSA and
 fuse private generator frames.
@@ -86,7 +86,7 @@ Start with conservative native frames on verified platform ABIs and explicit roo
 
 The native visitor walks the active Linux stack on x86-64 and AArch64, including register saves forced by the ABI-specific clobber list. It uses a sorted page index built at the start of the walk and resolves interior candidates to their slot bases. Allocation performs no index maintenance. The visitor reports failure outside the supported ABIs or when the active stack falls outside the thread's bounds. A successful walk only covers references represented as recognizable words at the native call boundary. Allocating or reentrant call sites that can hide live references in optimized representations still need explicit publication before reclamation can be enabled. [System V AMD64 ABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex) · [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)
 
-On those targets the compiler exports a root table for native module storage. It classifies module slots and BigInt literal caches as boxed roots and string literal caches as raw roots. Inline caches for property lookup only contain scalar shape and slot indices. The runtime walks the table only during collection or a diagnostic root walk. Whole-runtime linking removes the table when the executable cannot reach a visitor.
+On supported collection targets the compiler exports a root table for native module storage. It classifies module slots and BigInt literal caches as boxed roots and string literal caches as raw roots. Inline caches for property lookup only contain scalar shape and slot indices. The runtime walks the table only during collection or a diagnostic root walk. Whole-runtime linking removes the table when the executable cannot reach a visitor.
 
 Runtime roots include installed realm identities, materialized intrinsic caches, built-in module cells and the registered symbol table. Each Test262 realm already lives for the isolate lifetime. The visitor uses the shared realm field declarations to see both primary and secondary storage and also walks lexical bindings and intrinsic caches. Native literal keys and well-known symbols have stable addresses in the executable's static data. They need neither heap allocation nor tracing. Host queues and suspended continuations still require separate ownership traversal.
 

@@ -2,9 +2,16 @@
 // leaving ordinary allocation free of address indexing.
 #include "tsllvm_heap_roots.h"
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
 #include <pthread.h>
+#define TSLLVM_PUBLISHED_HEAP_ROOTS 1
 #define TSLLVM_NATIVE_STACK_ROOTS 1
+#elif defined(__APPLE__) && defined(__aarch64__) && TARGET_OS_OSX
+#define TSLLVM_PUBLISHED_HEAP_ROOTS 1
 #endif
 
 typedef struct {
@@ -92,7 +99,7 @@ static void heap_visit_address(const tsheap_index *index, uintptr_t address,
 
 static _Thread_local tsheap_roots *heap_roots;
 
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
 // The compiler defines this table when the executable has managed global
 // slots. The weak reference also lets embedders omit the program module.
 extern const uint64_t *const *tsjs_heap_roots(uint64_t *boxed, uint64_t *count)
@@ -128,7 +135,7 @@ static void heap_visit_explicit_roots(const tsheap_index *index,
                                       tsheap_root_visitor visit,
                                       void *context) {
   heap_visit_address(index, heap_unbox_root(pending_exception), visit, context);
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
   heap_visit_program_roots(index, visit, context);
 #endif
   for (const tsheap_roots *range = heap_roots; range; range = range->previous) {

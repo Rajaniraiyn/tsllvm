@@ -421,8 +421,8 @@ to hash-indexed dictionary storage. A single non-escaping read of an own
 data property on a fresh literal is folded to its initializer by the
 canonicalizer. The initializers still execute in source order. Objects,
 slots, closures and cells share the non-moving runtime heap. Supported
-Linux executables collect at host boundaries and eligible loops in the
-generated entry. [Native heap](gc.md)
+Linux and Apple Silicon macOS executables collect at host boundaries and
+eligible loops in the generated entry. [Native heap](gc.md)
 
 Console inspection covers ordinary objects, including nested values, accessor
 labels, cycles, and null prototypes. Pending coverage includes Error stacks,

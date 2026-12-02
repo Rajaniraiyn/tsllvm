@@ -1,6 +1,6 @@
 // The compiler drains the host only on an entry's terminal edge. At these
 // boundaries no JS activation is running and the dispatcher owns its queue.
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
 #include <sys/resource.h>
 
 enum { HEAP_MIN_COLLECTION_INTERVAL = 8 * 1024 * 1024 };
@@ -19,7 +19,7 @@ static uint64_t heap_now_ns(void) {
 #endif
 
 static void heap_begin_host_collection(void) {
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
   if (heap_collection_started)
     return;
   heap_collection_started = true;
@@ -33,7 +33,7 @@ static void heap_begin_host_collection(void) {
 }
 
 int32_t tsllvm_rt_heap_poll_due(void) {
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
   if (!heap_collection_started)
     heap_begin_host_collection();
   return heap_collection_enabled && heap_pages &&
@@ -45,7 +45,7 @@ int32_t tsllvm_rt_heap_poll_due(void) {
 }
 
 static void heap_collect_at_host_boundary(void) {
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
   if (!tsllvm_rt_heap_poll_due())
     return;
 
@@ -88,16 +88,21 @@ RT_COLD_PATH void tsllvm_rt_heap_poll(const uint64_t *slots, uint64_t boxed,
 }
 
 static void heap_report_host_collection(void) {
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
   if (!heap_report_stats)
     return;
   heap_report_stats = false;
   struct rusage usage = {0};
   getrusage(RUSAGE_SELF, &usage);
+  long peak_rss_kib = usage.ru_maxrss;
+#if defined(__APPLE__)
+  // Darwin reports ru_maxrss in bytes.
+  peak_rss_kib /= 1024;
+#endif
   fprintf(stderr,
           "tsllvm gc collections=%zu live_bytes=%zu peak_arena_bytes=%zu "
           "pause_ns=%llu maxrss_kib=%ld\n",
           heap_collections, heap_last_live_bytes, heap_peak_span_bytes,
-          (unsigned long long)heap_pause_ns, usage.ru_maxrss);
+          (unsigned long long)heap_pause_ns, peak_rss_kib);
 #endif
 }
