@@ -191,18 +191,6 @@ fn main() {
         build.flag(flag);
     }
     build.compile("tsllvm_backend");
-    cc::Build::new()
-        .define("TSLLVM_CONSOLE_COMPILER", None)
-        .warnings_into_errors(true)
-        .flag_if_supported("-ffp-contract=off")
-        .include(&ryu)
-        .file(runtime.join("tsllvm_rt.c"))
-        .compile("tsllvm_console_compiler");
-    println!("cargo::rustc-link-lib=m");
-
-    link_llvm::link(&cfg, &version, &bindir, Path::new(&libdir), &out);
-
-    // --- Runtime bitcode -------------------------------------------------
     let clang = clang(&bindir);
     runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)
         .unwrap_or_else(|error| panic!("{error}"));
@@ -211,6 +199,26 @@ fn main() {
     } else {
         None
     };
+
+    // The console formatter shares the runtime source. Compile it with the
+    // runtime's Clang so its warnings match the runtime bitcode build.
+    let mut console = cc::Build::new();
+    console
+        .compiler(&clang)
+        .define("TSLLVM_CONSOLE_COMPILER", None)
+        .warnings_into_errors(true)
+        .flag("-ffp-contract=off")
+        .include(&ryu)
+        .file(runtime.join("tsllvm_rt.c"));
+    if let Some(sdk) = &sdk {
+        console.flag("-isysroot").flag(sdk);
+    }
+    console.compile("tsllvm_console_compiler");
+    println!("cargo::rustc-link-lib=m");
+
+    link_llvm::link(&cfg, &version, &bindir, Path::new(&libdir), &out);
+
+    // --- Runtime bitcode -------------------------------------------------
     let simdutf = manifest.join("../../third_party/simdutf");
     let simdutf_sources = out.join("simdutf-sources");
     let amalgamation = out.join("simdutf");
