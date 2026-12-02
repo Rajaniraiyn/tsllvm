@@ -160,6 +160,21 @@ description = "Compare a selected differential configuration or shard against No
 depends = ["build"]
 run = "node scripts/difftest.ts"
 
+[tasks."difftest:bitcode"]
+description = "Compare the default optimized whole-runtime bitcode path against Node.js"
+depends = ["build"]
+env = { TSLLVM_TEST_FULL_LTO = "1" }
+run = '''
+set -eu
+for encoding in nanbox jsc; do
+  node scripts/difftest.ts --opt 2 --value-encoding "$encoding" \
+    tests/e2e/console/realm-console-link.js \
+    tests/e2e/numbers/decimal-conversion.js \
+    tests/e2e/regexp/regexp.js \
+    tests/e2e/text
+done
+'''
+
 [tasks."difftest:async"]
 description = "Compare seeded async schedules and host callback checkpoints against Node.js"
 depends = ["build"]
@@ -167,7 +182,7 @@ run = "node scripts/async-fuzz.ts"
 
 [tasks.ci]
 description = "Everything CI runs"
-depends = ["lint", "test", "test262", "test262:exec", "difftest:encodings", "difftest:async", "fuzz", "corpus"]
+depends = ["lint", "test", "test262", "test262:exec", "difftest:encodings", "difftest:bitcode", "difftest:async", "fuzz", "corpus"]
 
 [tasks."difftest:encodings"]
 description = "Compare both value encodings against Node.js at -O2 and -O0"

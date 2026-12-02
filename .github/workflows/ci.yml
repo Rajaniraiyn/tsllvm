@@ -293,6 +293,9 @@ jobs:
       - name: Differential async schedules
         if: ${{ !cancelled() && !inputs.fuzz-sweep }}
         run: mise run --skip-deps difftest:async
+      - name: Smoke test optimized whole-runtime bitcode
+        if: ${{ !cancelled() && !inputs.fuzz-sweep }}
+        run: mise run --skip-deps difftest:bitcode
       - name: Fuzz generated programs against Node.js
         if: ${{ !cancelled() && !inputs.fuzz-sweep }}
         run: mise run --skip-deps fuzz -- --cases 4 --budget-ms 45000 --reduce-attempts 24
