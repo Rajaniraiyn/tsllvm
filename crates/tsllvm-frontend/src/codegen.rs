@@ -44,6 +44,7 @@ mod exceptions;
 mod ffi;
 mod generator_fusion;
 mod generators;
+mod graph;
 mod guards;
 mod hinted_entries;
 mod intl;
@@ -78,6 +79,7 @@ mod source_arguments;
 mod static_conditions;
 mod static_eval;
 mod switch;
+mod symbols;
 mod tagged_templates;
 mod test262;
 mod text;
@@ -90,20 +92,16 @@ use crate::analysis::{
     observes_intl_global, observes_primitive_prototypes, observes_realm, property_name,
     realm_binding, references_eval, unwrap,
 };
+use crate::diagnostics::CompileError;
 use crate::hints::Hints;
 use crate::modules::Linked;
 use closures::{Closures, FnInfo, FunctionNode};
 use eval_variables::Fallback;
 use exceptions::{Completion, ErrorFlow, Fact, Finally, Flow};
+pub(crate) use graph::{emit_graph, emit_library};
 use locations::{Location, Locations};
-pub(crate) use modules::GraphEmitter;
 use pattern_diagnostics::PatternOrigin;
-
-#[derive(Debug, Clone)]
-pub struct CompileError {
-    pub span: Span,
-    pub message: String,
-}
+use symbols::{commonjs_named, default_name, global_name};
 
 type Result<T> = std::result::Result<T, CompileError>;
 
@@ -147,23 +145,28 @@ impl Binding {
     }
 }
 
-pub(crate) fn emit_module_with_hints<'a, 's>(
+/// How to lower one standalone program (no linked module graph).
+pub(crate) struct EmitOptions<'s> {
+    pub hints: Hints,
+    pub path: &'s Path,
+    pub test262_host: bool,
+    pub commonjs_path: Option<&'s Path>,
+    pub entry_path: Option<&'s Path>,
+}
+
+pub(crate) fn emit_module<'a, 's>(
     program: &'a Program<'a>,
     scoping: &'s Scoping,
-    hints: Hints,
-    path: &Path,
-    test262_host: bool,
-    commonjs_path: Option<&Path>,
-    entry_path: Option<&'s Path>,
+    options: EmitOptions<'s>,
 ) -> Result<String> {
     let legacy = annex_b::prepare(program, scoping);
-    let locations = Locations::new(path, program.source_text);
+    let locations = Locations::new(options.path, program.source_text);
     let mut module = closures::analyze(program, scoping, None, legacy.as_ref(), locations)?;
-    module.hints = hints;
-    module.entry_path = entry_path;
-    module.test262_host = test262_host;
-    module.test262_script_globals = test262_host && module.uses_test262_eval(program);
-    module.throw_display_path = commonjs_path.map(|path| path.display().to_string());
+    module.hints = options.hints;
+    module.entry_path = options.entry_path;
+    module.test262_host = options.test262_host;
+    module.test262_script_globals = options.test262_host && module.uses_test262_eval(program);
+    module.throw_display_path = options.commonjs_path.map(|path| path.display().to_string());
     module.emit(program)
 }
 
