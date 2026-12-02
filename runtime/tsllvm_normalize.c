@@ -24,7 +24,7 @@ typedef struct {
   uint32_t point;
 } composition;
 
-#include "tsllvm_normalization_data.inc"
+#include "generated/tsllvm_normalization_data.inc"
 
 enum {
   norm_lead_base = 0x1100,

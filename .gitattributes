@@ -1,13 +1,10 @@
 * text=auto eol=lf
 
 # Generator output (`mise run generate`); collapsed in GitHub diffs.
-runtime/tsllvm_regexp_case.inc            linguist-generated
-runtime/tsllvm_unicode_case.inc           linguist-generated
-runtime/tsllvm_normalization_data.inc     linguist-generated
-runtime/tsllvm_intl_supported_values.inc  linguist-generated
-crates/tsllvm-regexp/src/*.tsv            linguist-generated
-crates/tsllvm-regexp/src/*.bin            linguist-generated binary
-.mise/locks/**                            linguist-generated
+runtime/generated/**            linguist-generated
+crates/tsllvm-regexp/src/*.tsv  linguist-generated
+crates/tsllvm-regexp/src/*.bin  linguist-generated binary
+.mise/locks/**                  linguist-generated
 
 # Pass lists are sets, so concurrent additions merge cleanly.
 conformance/test262-exec.txt  linguist-generated merge=union

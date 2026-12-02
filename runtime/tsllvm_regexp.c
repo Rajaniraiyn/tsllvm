@@ -1,6 +1,6 @@
 // Included by tsllvm_rt.c after the shared property and array helpers.
+#include "generated/tsllvm_regexp_case.inc"
 #include "regexp/tsllvm_regexp_jit.h"
-#include "tsllvm_regexp_case.inc"
 
 enum {
   RX_GLOBAL = 1,
