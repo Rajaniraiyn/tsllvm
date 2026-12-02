@@ -110,10 +110,9 @@ TEXT_DECODER_NATIVE(construct) {
   uint32_t flags = 0;
   if (is_object(options)) {
     // Node reads the exposed flags separately from its UTF-8 fast path flags.
-    tsstr *const keys[] = {text_decoder_fatal_key(),
-                          text_decoder_ignore_bom_key(),
-                          text_decoder_ignore_bom_key(),
-                          text_decoder_fatal_key()};
+    tsstr *const keys[] = {
+        text_decoder_fatal_key(), text_decoder_ignore_bom_key(),
+        text_decoder_ignore_bom_key(), text_decoder_fatal_key()};
     const uint32_t bits[] = {DECODER_REPORTED_FATAL,
                              DECODER_REPORTED_IGNORE_BOM, DECODER_IGNORE_BOM,
                              DECODER_FATAL};
