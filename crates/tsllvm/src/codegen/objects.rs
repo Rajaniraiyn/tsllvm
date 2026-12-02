@@ -40,6 +40,15 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn object_literal(&mut self, literal: &ObjectExpression<'_>) -> Result<String> {
         let mut object = self.op("dyn.object.new".into());
         self.flow.new_object(self.value_flow(&object));
+        let private = (!self.m.test262_host)
+            .then(|| {
+                self.m
+                    .private_properties
+                    .literals
+                    .get(&literal.span.start)
+                    .copied()
+            })
+            .flatten();
         for prop in &literal.properties {
             let ObjectPropertyKind::ObjectProperty(prop) = prop else {
                 let ObjectPropertyKind::SpreadProperty(spread) = prop else {
@@ -80,7 +89,20 @@ impl FnGen<'_, '_, '_> {
                 self.line(format!("dyn.home.set {value}, {object}"));
             }
             if mode == 0 {
-                self.record_property_write(&object, &key, &value);
+                if let Some(symbol) = private {
+                    let property = Flow::PrivateProperty(
+                        self.m.function_base,
+                        symbol,
+                        self.constant_strings[&key].clone(),
+                    );
+                    self.flow.write_private_property(
+                        property,
+                        self.value_flow(&object),
+                        self.value_flow(&value),
+                    );
+                } else {
+                    self.record_property_write(&object, &key, &value);
+                }
             } else if mode == 2 {
                 let target = self.m.closures.expressions[&prop.value.span().start];
                 let name = self.constant_strings.get(&key).map(Vec::as_slice);
@@ -165,12 +187,22 @@ impl FnGen<'_, '_, '_> {
             }
         });
         let name = self.constant_strings.get(key).map(Vec::as_slice);
-        self.flow.read_property(
-            name,
-            self.value_flow(receiver),
-            self.value_flow(&result),
-            span,
-        );
+        if let Some(name) = name
+            && !self.m.test262_host
+            && let Some(&symbol) = self.m.private_properties.reads.get(&(span.start, span.end))
+        {
+            self.flow.connect(
+                Flow::PrivateProperty(self.m.function_base, symbol, name.to_vec()),
+                self.value_flow(&result),
+            );
+        } else {
+            self.flow.read_property(
+                name,
+                self.value_flow(receiver),
+                self.value_flow(&result),
+                span,
+            );
+        }
         result
     }
 

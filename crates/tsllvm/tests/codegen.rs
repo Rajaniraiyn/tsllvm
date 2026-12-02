@@ -192,6 +192,33 @@ fn builtin_error_console_diagnostic_follows_value_flow() {
 }
 
 #[test]
+fn error_flow_distinguishes_private_fields_and_straight_line_stores() {
+    for source in [
+        "const a = {x: new Error()}; const b = {x: 1}; console.log(b.x);",
+        "let x = new Error(); x = 1; console.log(x);",
+        "const a = {get x() { return new Error(); }};
+         const b = {x: () => 1}; console.log(b.x());",
+    ] {
+        assert!(compile(source).is_ok(), "{source}");
+    }
+
+    for source in [
+        "const a = {x: new Error()}; console.log(a.x);",
+        "const a = {x: () => new Error()}; console.log(a.x());",
+        "const a = {x: 1}; const alias = a; alias.x = new Error(); console.log(a.x);",
+        "function f(set) { let x = new Error(); if (set) x = 1; console.log(x); } f(false);",
+        "let x = 1; function set() { x = new Error(); } set(); console.log(x);",
+        "const a = {x: 1, set() { this.x = new Error(); }}; a.set(); console.log(a.x);",
+    ] {
+        let error = compile(source).unwrap_err();
+        assert!(
+            error[0].contains("printing a possible built-in Error object"),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
 fn array_destructuring_catch_emits_iterator_cleanup() {
     let ir = compile("try { throw [1]; } catch ([x]) {}").unwrap();
     assert!(ir.contains("dyn.iterator.open"), "{ir}");
