@@ -90,6 +90,7 @@ export function baselineUpdate(baseline: string, passes: Set<string>, group: (id
 function command(exe: string, ...args: string[]) {
   return execFileSync(exe, args, {
     cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: undefined, CLICOLOR_FORCE: undefined, GH_FORCE_TTY: undefined },
   }).trim();
 }
 
