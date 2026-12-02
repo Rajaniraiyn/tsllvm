@@ -2269,26 +2269,11 @@ fn unwrap<'b, 'a>(mut e: &'b Expression<'a>) -> &'b Expression<'a> {
 /// An unresolved reference to one of these is a compile error rather than a
 /// ReferenceError, because in Node it would resolve.
 fn is_host_global(name: &str) -> bool {
-    static_conditions::node_global_type(name).is_some()
+    intrinsics::realm_binding(name)
+        || static_conditions::node_global_type(name).is_some()
+        // Intl and the CommonJS module-scope bindings aren't realm bindings.
         || matches!(
             name,
-            // ECMA-262 global object properties and intrinsics
-            "globalThis" | "Object" | "Function" | "Array" | "Number" | "parseFloat" | "parseInt"
-            | "Boolean" | "String" | "Symbol" | "Date" | "Promise" | "RegExp" | "Error"
-            | "AggregateError" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError"
-            | "TypeError" | "URIError" | "JSON" | "Intl" | "ArrayBuffer" | "Atomics"
-            | "Uint8Array" | "Int8Array" | "Uint16Array" | "Int16Array" | "Uint32Array"
-            | "Int32Array" | "Float16Array" | "Float32Array" | "Float64Array"
-            | "Uint8ClampedArray" | "BigUint64Array" | "BigInt64Array" | "DataView" | "Map"
-            | "BigInt" | "Set" | "WeakMap" | "WeakSet" | "Proxy" | "Reflect"
-            | "FinalizationRegistry" | "WeakRef" | "decodeURI" | "decodeURIComponent"
-            | "encodeURI" | "encodeURIComponent" | "escape" | "unescape" | "eval"
-            | "Iterator" | "SharedArrayBuffer" | "DisposableStack"
-            | "AsyncDisposableStack" | "SuppressedError"
-            // Node.js and web-platform globals
-            | "console" | "process" | "Buffer" | "global" | "require" | "module" | "exports"
-            | "__filename" | "__dirname" | "setTimeout" | "clearTimeout" | "setInterval"
-            | "clearInterval" | "setImmediate" | "clearImmediate" | "queueMicrotask"
-            | "URLSearchParams"
+            "Intl" | "require" | "module" | "exports" | "__filename" | "__dirname"
         )
 }
