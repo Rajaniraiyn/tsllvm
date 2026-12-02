@@ -1,4 +1,11 @@
+use oxc_span::Span;
 use std::path::Path;
+
+#[derive(Debug, Clone)]
+pub(crate) struct CompileError {
+    pub span: Span,
+    pub message: String,
+}
 
 pub(crate) struct LineIndex(Vec<usize>);
 

@@ -112,7 +112,7 @@ impl Module<'_, '_> {
     ) -> Result<()> {
         let linked = self.linked.expect("CommonJS graph");
         let id = linked.id;
-        let default = modules::default_name(id);
+        let default = default_name(id);
 
         self.emit_commonjs_record(out, flow);
 
@@ -129,7 +129,7 @@ impl Module<'_, '_> {
             "dyn.global @{default}\ndyn.global @mod{id}.imported\ndyn.global @mod{id}.import_failed\ndyn.global @mod{id}.import_error"
         );
         for index in 0..names.len() {
-            let _ = writeln!(loader, "dyn.global @{}", modules::commonjs_named(id, index));
+            let _ = writeln!(loader, "dyn.global @{}", commonjs_named(id, index));
         }
         let _ = writeln!(loader, "func.func @mod{id}.import() -> !dyn.value {{");
         let _ = writeln!(
@@ -157,7 +157,7 @@ impl Module<'_, '_> {
         );
         flow.connect(Flow::Property(b"exports".to_vec()), Flow::Global(default));
         for (index, name) in names.iter().enumerate() {
-            let global = modules::commonjs_named(id, index);
+            let global = commonjs_named(id, index);
             let name_attr = mlir_str(name.as_bytes());
             let _ = writeln!(
                 loader,

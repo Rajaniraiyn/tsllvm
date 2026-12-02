@@ -335,7 +335,7 @@ pub(super) fn analyze_program<'a, 's>(
             Binding::Global {
                 name: linked.map_or_else(
                     || format!("g_{}_{}", sanitize(scoping.symbol_name(sym)), sym.index()),
-                    |module| crate::modules::global_name(module.id, sym),
+                    |module| global_name(module.id, sym),
                 ),
                 lexical,
                 konst,

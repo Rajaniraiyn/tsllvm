@@ -9,7 +9,6 @@ mod modules;
 mod parse;
 mod source_inspection;
 
-pub use modules::{compile, compile_library};
 pub use source_inspection::{SourceViews, inspect};
 
 use diagnostics::LineIndex;
@@ -99,7 +98,31 @@ pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>>
 
 /// Compile a disk-backed input, using the optional checker requested by TSLLVM_HINTS.
 pub fn compile_file_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
-    modules::compile(path, source, &[], false)
+    compile(path, source, &[], false)
+}
+
+/// Link a disk-backed entry with its imports and lower the module graph.
+pub fn compile(
+    path: &Path,
+    text: &str,
+    ffi_paths: &[String],
+    test262_host: bool,
+) -> Result<String, Vec<String>> {
+    let arena = Allocator::default();
+    codegen::emit_graph(
+        &modules::load_graph(&arena, path, text, ffi_paths)?,
+        test262_host,
+    )
+}
+
+/// Like [`compile`], plus a C header for the entry's exported functions.
+pub fn compile_library(
+    path: &Path,
+    text: &str,
+    ffi_paths: &[String],
+) -> Result<(String, String), Vec<String>> {
+    let arena = Allocator::default();
+    codegen::emit_library(&modules::load_graph(&arena, path, text, ffi_paths)?)
 }
 
 pub fn compile_script_to_mlir(
@@ -130,16 +153,14 @@ fn compile_to_mlir_impl(
     let allocator = Allocator::default();
     let parsed = parse_as(&allocator, source, goal);
     let semantic = validate_parsed(path, source, &parsed)?;
-    codegen::emit_module_with_hints(
-        &parsed.program,
-        semantic.semantic.scoping(),
-        hints::Hints::Off,
+    let options = codegen::EmitOptions {
+        hints: hints::Hints::Off,
         path,
         test262_host,
-        None,
+        commonjs_path: None,
         entry_path,
-    )
-    .map_err(|e| {
+    };
+    codegen::emit_module(&parsed.program, semantic.semantic.scoping(), options).map_err(|e| {
         vec![LineIndex::new(source).render(
             path,
             source,

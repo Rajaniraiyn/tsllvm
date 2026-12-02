@@ -72,7 +72,8 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
         let Some(binding) = binding else { continue };
         let _ = writeln!(out, "func.func @{symbol}.export{index}() -> !dyn.value {{");
         let (value, value_flow) = match binding {
-            LinkedBinding::Slot { name, lexical_name } => {
+            LinkedBinding::Slot { slot, lexical_name } => {
+                let name = slot.symbol();
                 let _ = writeln!(
                     out,
                     "    %slot = dyn.global_ref @{name}\n    %value = dyn.load %slot"
@@ -87,7 +88,7 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
                 } else {
                     "%value"
                 };
-                (value, Flow::Global(name.clone()))
+                (value, Flow::Global(name))
             }
             LinkedBinding::Namespace(id) | LinkedBinding::RequireNamespace(id) => {
                 let nested = Namespace {

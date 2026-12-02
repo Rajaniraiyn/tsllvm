@@ -169,16 +169,15 @@ mod tests {
         let arena = oxc_allocator::Allocator::default();
         let parsed = crate::parse::parse_as(&arena, source, oxc_span::SourceType::mjs());
         let semantic = crate::parse::analyze(&parsed);
-        let mlir = emit_module_with_hints(
-            &parsed.program,
-            semantic.semantic.scoping(),
-            Hints::Off,
-            std::path::Path::new("<input>"),
-            true,
-            None,
-            None,
-        )
-        .expect("compile the Test262 host fixture");
+        let options = EmitOptions {
+            hints: Hints::Off,
+            path: std::path::Path::new("<input>"),
+            test262_host: true,
+            commonjs_path: None,
+            entry_path: None,
+        };
+        let mlir = emit_module(&parsed.program, semantic.semantic.scoping(), options)
+            .expect("compile the Test262 host fixture");
         assert!(mlir.contains("dyn.test262.script \"count\", @tsjs_test262_script."));
         assert!(mlir.contains("dyn.test262.script \"this\", @tsjs_test262_script."));
     }

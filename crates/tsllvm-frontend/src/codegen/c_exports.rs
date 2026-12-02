@@ -1,7 +1,6 @@
 //! Native entry points over the same live binding slots as ES module imports.
 
 use super::*;
-use crate::modules::global_name;
 
 pub(crate) const PREFIX: &str = "tsllvm_c_";
 
@@ -173,7 +172,7 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/e2e/tooling/c-library/library.mts");
         let source = std::fs::read_to_string(&path).unwrap();
-        let (mlir, header) = crate::modules::compile_library(&path, &source, &[]).unwrap();
+        let (mlir, header) = crate::compile_library(&path, &source, &[]).unwrap();
         assert!(header.contains("double tsllvm_c_add(double);"));
         assert!(header.contains("void tsllvm_c_reset(double);"));
         assert!(mlir.contains("func.func @tsllvm_c_add(%arg0: f64) -> f64"));
@@ -183,7 +182,7 @@ mod tests {
         assert!(entry.contains(&format!("dyn.global @{binding}")));
         let unsupported = source.replace("value: number", "value: string");
         assert!(
-            crate::modules::compile_library(&path, &unsupported, &[]).unwrap_err()[0]
+            crate::compile_library(&path, &unsupported, &[]).unwrap_err()[0]
                 .contains("requires fixed, explicitly typed number parameters")
         );
 
@@ -192,7 +191,7 @@ mod tests {
             "queueMicrotask(() => {}); total += value;",
         );
         assert!(
-            crate::modules::compile_library(&path, &scheduling, &[]).unwrap_err()[0]
+            crate::compile_library(&path, &scheduling, &[]).unwrap_err()[0]
                 .contains("requires the Node dispatcher")
         );
     }

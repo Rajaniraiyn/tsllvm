@@ -1,0 +1,201 @@
+//! Emit a linked module graph: each source module, then the shared
+//! instantiation, evaluation and entry driver.
+
+use super::*;
+use crate::modules::{Graph, Linked, ModuleId};
+
+type Errors<T> = std::result::Result<T, Vec<String>>;
+
+pub(crate) fn emit_graph(graph: &Graph<'_>, test262_host: bool) -> Errors<String> {
+    if graph.is_standalone_commonjs() {
+        let (program, scoping) = graph.syntax(0);
+        let path = graph.source_path(0);
+        let options = EmitOptions {
+            hints: hints(graph, 0),
+            path,
+            test262_host,
+            commonjs_path: Some(path),
+            entry_path: Some(path),
+        };
+        return emit_module(program, scoping, options)
+            .map_err(|e| graph.error(0, e.span, &e.message));
+    }
+    let mut out = String::new();
+    let (emitter, order) = emit_modules(graph, &mut out, test262_host)?;
+    emitter
+        .finish(&mut out, graph, &order)
+        .map_err(|(id, e)| graph.error(id, e.span, &e.message))?;
+    Ok(out)
+}
+
+/// MLIR and the matching C header for a library entry's exports.
+pub(crate) fn emit_library(graph: &Graph<'_>) -> Errors<(String, String)> {
+    let exports = graph.c_exports()?;
+    let exports = c_exports::CExports::collect(graph.syntax(0).0, exports.into_iter())
+        .map_err(|e| graph.error(0, e.span, &e.message))?;
+    let mut mlir = String::new();
+    let mut header = String::new();
+    let (emitter, order) = emit_modules(graph, &mut mlir, false)?;
+    if emitter.drives_dispatcher(graph) {
+        return Err(graph.error(
+            0,
+            Span::default(),
+            "C libraries do not support code that requires the Node dispatcher",
+        ));
+    }
+    exports.emit(&mut mlir, &mut header);
+    emitter
+        .finish(&mut mlir, graph, &order)
+        .map_err(|(id, e)| graph.error(id, e.span, &e.message))?;
+    Ok((mlir, header))
+}
+
+fn hints(graph: &Graph<'_>, id: ModuleId) -> Hints {
+    let (program, scoping) = graph.syntax(id);
+    Hints::for_file(
+        graph.source_path(id),
+        graph.source_text(id),
+        program,
+        scoping,
+    )
+}
+
+fn emit_modules(
+    graph: &Graph<'_>,
+    out: &mut String,
+    test262_host: bool,
+) -> Errors<(GraphEmitter, Vec<ModuleId>)> {
+    let order: Vec<_> = (0..graph.module_count())
+        .filter(|&id| !graph.builtin(id))
+        .collect();
+    let linked = order
+        .iter()
+        .map(|&id| graph.link(id))
+        .collect::<Errors<Vec<_>>>()?;
+    let mut emitter = GraphEmitter::new(test262_host);
+    for linked in &linked {
+        let id = linked.id;
+        let (program, scoping) = graph.syntax(id);
+        let emitted = emitter
+            .emit(
+                program,
+                scoping,
+                hints(graph, id),
+                linked,
+                graph.source_path(id),
+            )
+            .map_err(|e| graph.error(id, e.span, &e.message))?;
+        out.push_str(&emitted);
+    }
+    Ok((emitter, order))
+}
+
+pub(crate) struct GraphEmitter {
+    flow: ErrorFlow,
+    drives_dispatcher: bool,
+    test262_host: bool,
+}
+
+impl GraphEmitter {
+    pub(crate) fn new(test262_host: bool) -> Self {
+        Self {
+            flow: ErrorFlow::new(Vec::new()),
+            drives_dispatcher: false,
+            test262_host,
+        }
+    }
+
+    pub(crate) fn emit<'a>(
+        &mut self,
+        program: &'a Program<'a>,
+        scoping: &Scoping,
+        hints: Hints,
+        linked: &Linked<'_>,
+        path: &Path,
+    ) -> Result<String> {
+        let legacy = annex_b::prepare(program, scoping);
+        let locations = Locations::new(path, program.source_text);
+        let mut module =
+            closures::analyze(program, scoping, Some(linked), legacy.as_ref(), locations)?;
+        module.hints = hints;
+        module.test262_host = self.test262_host;
+        module.throw_display_path = Some(if linked.graph.is_commonjs(linked.id) {
+            linked.graph.source_path(linked.id).display().to_string()
+        } else {
+            linked.graph.url(linked.id).to_owned()
+        });
+        self.drives_dispatcher |= module.has_dynamic_constructor
+            || module.has_eval
+            || async_functions::needs_dispatcher(program, scoping);
+        self.flow.module = linked.id;
+        module.function_base = self.flow.add_functions(module.arities().chain([0, 0]));
+        module.emit_linked(program, &mut self.flow)
+    }
+
+    pub(crate) fn drives_dispatcher(&self, graph: &Graph) -> bool {
+        self.drives_dispatcher
+            || graph.uses_dispatcher_builtin()
+            || graph.uses_module_evaluation_table()
+            || graph.uses_commonjs_circular_exports()
+    }
+
+    pub(crate) fn finish(
+        mut self,
+        out: &mut String,
+        graph: &Graph,
+        order: &[ModuleId],
+    ) -> std::result::Result<(), (ModuleId, CompileError)> {
+        let async_modules = graph.uses_module_evaluation_table();
+        self.drives_dispatcher = self.drives_dispatcher(graph);
+        commonjs::emit_module_prototype(out, graph, order, &mut self.flow);
+        commonjs_prelink::emit(out, graph, order);
+        namespaces::emit_namespaces(out, graph, &mut self.flow);
+        out.push_str(&self.flow.dynamic_functions);
+        self.flow.regexps.emit(out);
+        let mut entry = String::new();
+        entry.push_str("func.func @tsjs_main() {\n");
+        if self.drives_dispatcher {
+            entry.push_str("    dyn.async.install\n");
+            process::emit_entry(&mut entry, graph.entry_path());
+        }
+        if self.test262_host {
+            test262::emit_host_start(&mut entry, &self.flow);
+        }
+        self.flow.validate()?;
+        for &id in order {
+            let _ = writeln!(entry, "    func.call @mod{id}.init() : () -> ()");
+        }
+        if async_modules {
+            async_modules::register(&mut entry, graph, order);
+            if !graph.is_commonjs(0) {
+                let prelink = graph.needs_commonjs_prelink(0);
+                if prelink {
+                    commonjs_prelink::emit_gate(&mut entry, 0, "^link_error", "^linked");
+                }
+                entry.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n    return\n");
+                if prelink {
+                    entry.push_str("  ^link_error:\n    dyn.report_exception {esm_startup}\n");
+                }
+                entry.push_str("}\n");
+                Location::Named("module entry").template(out, &entry);
+                return Ok(());
+            }
+        }
+        entry.push_str(
+            "    %result = func.call @mod0.load() : () -> !dyn.value\n\
+             \x20   %failed = dyn.is_exception %result\n\
+             \x20   cf.cond_br %failed, ^error, ^done\n\
+             \x20 ^done:\n",
+        );
+        if self.drives_dispatcher {
+            let _ = writeln!(entry, "    dyn.async.drain {}", !graph.is_commonjs(0));
+        }
+        entry.push_str("    return\n  ^error:\n    dyn.report_exception");
+        if graph.is_module(0) {
+            entry.push_str(" {esm_startup}");
+        }
+        entry.push_str("\n}\n");
+        Location::Named("module entry").template(out, &entry);
+        Ok(())
+    }
+}

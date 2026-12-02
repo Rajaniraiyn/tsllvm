@@ -1,124 +1,18 @@
 //! Emit module instantiation, evaluation and statically linked accesses.
 
 use super::*;
-use crate::modules::{self, Graph, Linked, LinkedBinding, ModuleId};
-
-pub(crate) struct GraphEmitter {
-    flow: ErrorFlow,
-    drives_dispatcher: bool,
-    test262_host: bool,
-}
-
-impl GraphEmitter {
-    pub(crate) fn new(test262_host: bool) -> Self {
-        Self {
-            flow: ErrorFlow::new(Vec::new()),
-            drives_dispatcher: false,
-            test262_host,
-        }
-    }
-
-    pub(crate) fn emit<'a>(
-        &mut self,
-        program: &'a Program<'a>,
-        scoping: &Scoping,
-        hints: Hints,
-        linked: &Linked<'_>,
-        path: &Path,
-    ) -> Result<String> {
-        let legacy = annex_b::prepare(program, scoping);
-        let locations = Locations::new(path, program.source_text);
-        let mut module =
-            closures::analyze(program, scoping, Some(linked), legacy.as_ref(), locations)?;
-        module.hints = hints;
-        module.test262_host = self.test262_host;
-        module.throw_display_path = Some(if linked.graph.is_commonjs(linked.id) {
-            linked.graph.source_path(linked.id).display().to_string()
-        } else {
-            linked.graph.url(linked.id).to_owned()
-        });
-        self.drives_dispatcher |= module.has_dynamic_constructor
-            || module.has_eval
-            || async_functions::needs_dispatcher(program, scoping);
-        self.flow.module = linked.id;
-        module.function_base = self.flow.add_functions(module.arities().chain([0, 0]));
-        module.emit_linked(program, &mut self.flow)
-    }
-
-    pub(crate) fn drives_dispatcher(&self, graph: &Graph) -> bool {
-        self.drives_dispatcher
-            || graph.uses_dispatcher_builtin()
-            || graph.uses_module_evaluation_table()
-            || graph.uses_commonjs_circular_exports()
-    }
-
-    pub(crate) fn finish(
-        mut self,
-        out: &mut String,
-        graph: &Graph,
-        order: &[ModuleId],
-    ) -> std::result::Result<(), (ModuleId, CompileError)> {
-        let async_modules = graph.uses_module_evaluation_table();
-        self.drives_dispatcher = self.drives_dispatcher(graph);
-        commonjs::emit_module_prototype(out, graph, order, &mut self.flow);
-        commonjs_prelink::emit(out, graph, order);
-        namespaces::emit_namespaces(out, graph, &mut self.flow);
-        out.push_str(&self.flow.dynamic_functions);
-        self.flow.regexps.emit(out);
-        let mut entry = String::new();
-        entry.push_str("func.func @tsjs_main() {\n");
-        if self.drives_dispatcher {
-            entry.push_str("    dyn.async.install\n");
-            process::emit_entry(&mut entry, graph.entry_path());
-        }
-        if self.test262_host {
-            test262::emit_host_start(&mut entry, &self.flow);
-        }
-        self.flow.validate()?;
-        for &id in order {
-            let _ = writeln!(entry, "    func.call @mod{id}.init() : () -> ()");
-        }
-        if async_modules {
-            async_modules::register(&mut entry, graph, order);
-            if !graph.is_commonjs(0) {
-                let prelink = graph.needs_commonjs_prelink(0);
-                if prelink {
-                    commonjs_prelink::emit_gate(&mut entry, 0, "^link_error", "^linked");
-                }
-                entry.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n    return\n");
-                if prelink {
-                    entry.push_str("  ^link_error:\n    dyn.report_exception {esm_startup}\n");
-                }
-                entry.push_str("}\n");
-                Location::Named("module entry").template(out, &entry);
-                return Ok(());
-            }
-        }
-        entry.push_str(
-            "    %result = func.call @mod0.load() : () -> !dyn.value\n\
-             \x20   %failed = dyn.is_exception %result\n\
-             \x20   cf.cond_br %failed, ^error, ^done\n\
-             \x20 ^done:\n",
-        );
-        if self.drives_dispatcher {
-            let _ = writeln!(entry, "    dyn.async.drain {}", !graph.is_commonjs(0));
-        }
-        entry.push_str("    return\n  ^error:\n    dyn.report_exception");
-        if graph.is_module(0) {
-            entry.push_str(" {esm_startup}");
-        }
-        entry.push_str("\n}\n");
-        Location::Named("module entry").template(out, &entry);
-        Ok(())
-    }
-}
+use crate::modules::{Linked, LinkedBinding, ModuleId};
 
 impl Module<'_, '_> {
-    fn emit_linked(&self, program: &Program<'_>, flow: &mut ErrorFlow) -> Result<String> {
+    pub(super) fn emit_linked(
+        &self,
+        program: &Program<'_>,
+        flow: &mut ErrorFlow,
+    ) -> Result<String> {
         let linked = self.linked.expect("module emission");
         let mut out = String::new();
         self.emit_globals(&mut out, flow);
-        let default = modules::default_name(linked.id);
+        let default = default_name(linked.id);
         let commonjs = linked.graph.is_commonjs(linked.id);
         let mut init = FnGen::new(self, 0, flow);
         init.body_id = self.function_base + self.fns.len();
@@ -414,13 +308,13 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                     self.class_decl(class)
                 } else {
                     let value = self.class_value(class, "default")?;
-                    self.store_global(&modules::default_name(linked.id), &value);
+                    self.store_global(&default_name(linked.id), &value);
                     Ok(())
                 }
             }
             Statement::ExportDefaultDeclaration(d) if d.declaration.is_expression() => {
                 let value = self.named_expr(d.declaration.to_expression(), "default")?;
-                self.store_global(&modules::default_name(linked.id), &value);
+                self.store_global(&default_name(linked.id), &value);
                 Ok(())
             }
             _ => Ok(()),
@@ -464,11 +358,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         span: Span,
     ) -> Result<String> {
         match binding {
-            LinkedBinding::Slot { name, lexical_name } => {
+            LinkedBinding::Slot { slot, lexical_name } => {
+                let name = slot.symbol();
                 let slot = self.op(format!("dyn.global_ref @{name}"));
                 let value = self.op(format!("dyn.load {slot}"));
                 self.flow
-                    .connect(Flow::Global(name.clone()), self.value_flow(&value));
+                    .connect(Flow::Global(name), self.value_flow(&value));
                 Ok(match lexical_name {
                     Some(name) => self.check_init(&value, name, true, None),
                     None => value,

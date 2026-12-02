@@ -523,10 +523,10 @@ impl DirectEntry {
                 CallerBinding::Symbol(sym) => {
                     if let Some(import) = g.m.linked.and_then(|linked| linked.imports.get(&sym)) {
                         match import {
-                            LinkedBinding::Slot { name, .. } => (
-                                g.op(format!("dyn.global_ref @{name}")),
-                                Flow::Global(name.clone()),
-                            ),
+                            LinkedBinding::Slot { slot, .. } => {
+                                let name = slot.symbol();
+                                (g.op(format!("dyn.global_ref @{name}")), Flow::Global(name))
+                            }
                             import => {
                                 let value = g.read_module_binding(import, span)?;
                                 (g.op(format!("dyn.cell {value}")), g.value_flow(&value))

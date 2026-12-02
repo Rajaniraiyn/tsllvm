@@ -19,24 +19,35 @@ use std::fs;
 use std::path::Path;
 
 use oxc_allocator::Allocator;
+use oxc_ast::ast::Program;
 use oxc_semantic::Scoping;
 use oxc_span::{SourceType, Span};
 use oxc_syntax::symbol::SymbolId;
 
 use crate::analysis;
-use crate::codegen::{self, CompileError};
+use crate::diagnostics::{CompileError, LineIndex};
 use crate::intrinsic_registry::{self, Builtin};
-use crate::{diagnostics::LineIndex, hints::Hints};
 pub(crate) use resolution::RequireResolution;
 use resolution::{File, Mode, Resolution, Target};
 use syntax::Syntax;
 
 pub(crate) type ModuleId = usize;
 
+/// A C-exported name, the local symbol it binds directly, and its span.
+pub(crate) type CExport<'g> = (&'g str, Option<SymbolId>, Span);
+
+/// Module-graph storage that a linked binding reads; codegen names its MLIR global.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Slot {
+    Binding(ModuleId, SymbolId),
+    Default(ModuleId),
+    CommonJsExport(ModuleId, usize),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum LinkedBinding {
     Slot {
-        name: String,
+        slot: Slot,
         lexical_name: Option<String>,
     },
     Namespace(ModuleId),
@@ -154,79 +165,7 @@ pub(crate) struct Linked<'g> {
     pub exports: HashSet<SymbolId>,
 }
 
-pub(crate) fn global_name(id: ModuleId, sym: SymbolId) -> String {
-    format!("mod{id}.binding{}", sym.index())
-}
-
-pub(crate) fn default_name(id: ModuleId) -> String {
-    format!("mod{id}.default")
-}
-
-pub(crate) fn commonjs_named(id: ModuleId, index: usize) -> String {
-    format!("mod{id}.export{index}")
-}
-
-pub fn compile(
-    path: &Path,
-    text: &str,
-    ffi_paths: &[String],
-    test262_host: bool,
-) -> Result<String, Vec<String>> {
-    let arena = Allocator::default();
-    load_graph(&arena, path, text, ffi_paths)?.emit(test262_host)
-}
-
-pub fn compile_library(
-    path: &Path,
-    text: &str,
-    ffi_paths: &[String],
-) -> Result<(String, String), Vec<String>> {
-    let arena = Allocator::default();
-    let graph = load_graph(&arena, path, text, ffi_paths)?;
-    let entry = graph.source(0);
-    if !entry.kind.is_module() {
-        return Err(graph.error(0, Span::default(), "C exports require an ES module entry"));
-    }
-    if !entry.record.stars.is_empty() {
-        return Err(graph.error(0, Span::default(), "C exports do not support export *"));
-    }
-    if graph.uses_async_module_evaluation() {
-        return Err(graph.error(
-            0,
-            Span::default(),
-            "C libraries do not support top-level await",
-        ));
-    }
-    let mut entries: Vec<_> = entry.record.exports.iter().collect();
-    entries.sort_unstable_by_key(|(name, _)| *name);
-    let exports = entries.into_iter().map(|(name, (export, span))| {
-        let symbol = match export {
-            Export::Local(symbol, _) if !entry.record.imports.contains_key(symbol) => Some(*symbol),
-            _ => None,
-        };
-        (name.as_str(), symbol, *span)
-    });
-    let syntax = entry.syntax.as_ref().expect("loaded entry");
-    let exports = codegen::c_exports::CExports::collect(syntax.program, exports)
-        .map_err(|e| graph.error(0, e.span, &e.message))?;
-    let mut mlir = String::new();
-    let mut header = String::new();
-    let (emitter, order) = graph.emit_modules(&mut mlir, false)?;
-    if emitter.drives_dispatcher(&graph) {
-        return Err(graph.error(
-            0,
-            Span::default(),
-            "C libraries do not support code that requires the Node dispatcher",
-        ));
-    }
-    exports.emit(&mut mlir, &mut header);
-    emitter
-        .finish(&mut mlir, &graph, &order)
-        .map_err(|(id, e)| graph.error(id, e.span, &e.message))?;
-    Ok((mlir, header))
-}
-
-fn load_graph<'a>(
+pub(crate) fn load_graph<'a>(
     arena: &'a Allocator,
     path: &Path,
     text: &str,
@@ -286,7 +225,7 @@ impl<'a> Graph<'a> {
             .to_string()
     }
 
-    fn error(&self, id: ModuleId, span: Span, message: &str) -> Vec<String> {
+    pub(crate) fn error(&self, id: ModuleId, span: Span, message: &str) -> Vec<String> {
         self.error_with_code(id, span, "TSL1002", message)
     }
 
@@ -488,15 +427,15 @@ impl<'a> Graph<'a> {
         };
         if source.kind.is_commonjs() {
             let slot = if matches!(name, "default" | "module.exports") {
-                default_name(id)
+                Slot::Default(id)
             } else if let Some(index) = self.cjs_names(id).iter().position(|export| export == name)
             {
-                commonjs_named(id, index)
+                Slot::CommonJsExport(id, index)
             } else {
                 return Resolve::Missing;
             };
             return Resolve::Binding(LinkedBinding::Slot {
-                name: slot,
+                slot,
                 lexical_name: None,
             });
         }
@@ -511,7 +450,7 @@ impl<'a> Graph<'a> {
                     }
                 }
                 Export::Default { lexical } => Resolve::Binding(LinkedBinding::Slot {
-                    name: default_name(id),
+                    slot: Slot::Default(id),
                     lexical_name: lexical.then(|| "default".into()),
                 }),
                 Export::Indirect(target, name) => self.resolve_export(*target, name, seen),
@@ -540,7 +479,7 @@ impl<'a> Graph<'a> {
     fn local_binding(id: ModuleId, sym: SymbolId, scope: &Scoping) -> LinkedBinding {
         let flags = scope.symbol_flags(sym);
         LinkedBinding::Slot {
-            name: global_name(id, sym),
+            slot: Slot::Binding(id, sym),
             lexical_name: (flags.is_block_scoped()
                 || flags.is_const_variable()
                 || flags.is_class())
@@ -555,7 +494,7 @@ impl<'a> Graph<'a> {
         }
     }
 
-    fn link(&self, id: ModuleId) -> Result<Linked<'_>, Vec<String>> {
+    pub(crate) fn link(&self, id: ModuleId) -> Result<Linked<'_>, Vec<String>> {
         let source = self.source(id);
         let mut imports = HashMap::new();
         let mut ordered: Vec<_> = source.record.imports.iter().collect();
@@ -966,74 +905,56 @@ impl<'a> Graph<'a> {
         self.static_links.peers(id)
     }
 
-    fn emit(&self, test262_host: bool) -> Result<String, Vec<String>> {
+    /// A lone CommonJS entry without wrapper, JSON or dynamic-import needs
+    /// lowers as one standalone program.
+    pub(crate) fn is_standalone_commonjs(&self) -> bool {
         let entry = self.source(0);
-        if self.modules.len() == 1
+        self.modules.len() == 1
             && entry.kind.is_commonjs()
             && self.json_source(0).is_none()
             && !entry.record.wrapper.used
             && entry.record.dynamic_imports.is_empty()
-        {
-            let syntax = entry.syntax.as_ref().expect("loaded entry");
-            let hints = Hints::for_file(
-                &entry.file.path,
-                entry.text,
-                syntax.program,
-                &syntax.scoping,
-            );
-            return codegen::emit_module_with_hints(
-                syntax.program,
-                &syntax.scoping,
-                hints,
-                &entry.file.path,
-                test262_host,
-                Some(&entry.file.path),
-                Some(&entry.file.path),
-            )
-            .map_err(|e| self.error(0, e.span, &e.message));
-        }
-        let mut out = String::new();
-        let (emitter, order) = self.emit_modules(&mut out, test262_host)?;
-        emitter
-            .finish(&mut out, self, &order)
-            .map_err(|(id, e)| self.error(id, e.span, &e.message))?;
-        Ok(out)
     }
 
-    fn emit_modules(
-        &self,
-        out: &mut String,
-        test262_host: bool,
-    ) -> Result<(codegen::GraphEmitter, Vec<ModuleId>), Vec<String>> {
-        let order: Vec<_> = (0..self.modules.len())
-            .filter(|&id| !self.builtin(id))
-            .collect();
-        let linked = order
-            .iter()
-            .map(|&id| self.link(id))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut emitter = codegen::GraphEmitter::new(test262_host);
-        for linked in &linked {
-            let id = linked.id;
-            let source = self.source(id);
-            let syntax = source.syntax.as_ref().expect("loaded source");
-            let hints = Hints::for_file(
-                &source.file.path,
-                source.text,
-                syntax.program,
-                &syntax.scoping,
-            );
-            let emitted = emitter
-                .emit(
-                    syntax.program,
-                    &syntax.scoping,
-                    hints,
-                    linked,
-                    &source.file.path,
-                )
-                .map_err(|e| self.error(id, e.span, &e.message))?;
-            out.push_str(&emitted);
+    pub(crate) fn syntax(&self, id: ModuleId) -> (&'a Program<'a>, &Scoping) {
+        let syntax = self.source(id).syntax.as_ref().expect("loaded source");
+        (syntax.program, &syntax.scoping)
+    }
+
+    pub(crate) fn source_text(&self, id: ModuleId) -> &'a str {
+        self.source(id).text
+    }
+
+    /// The entry's exports for a C library, sorted by name, with the local
+    /// symbol of each directly exported declaration.
+    pub(crate) fn c_exports(&self) -> Result<Vec<CExport<'_>>, Vec<String>> {
+        let entry = self.source(0);
+        if !entry.kind.is_module() {
+            return Err(self.error(0, Span::default(), "C exports require an ES module entry"));
         }
-        Ok((emitter, order))
+        if !entry.record.stars.is_empty() {
+            return Err(self.error(0, Span::default(), "C exports do not support export *"));
+        }
+        if self.uses_async_module_evaluation() {
+            return Err(self.error(
+                0,
+                Span::default(),
+                "C libraries do not support top-level await",
+            ));
+        }
+        let mut entries: Vec<_> = entry.record.exports.iter().collect();
+        entries.sort_unstable_by_key(|(name, _)| *name);
+        Ok(entries
+            .into_iter()
+            .map(|(name, (export, span))| {
+                let symbol = match export {
+                    Export::Local(symbol, _) if !entry.record.imports.contains_key(symbol) => {
+                        Some(*symbol)
+                    }
+                    _ => None,
+                };
+                (name.as_str(), symbol, *span)
+            })
+            .collect())
     }
 }
