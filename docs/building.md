@@ -91,6 +91,15 @@ links it when the program can call an explicit decimal parsing entry
 with dynamic input. Foreign and precompiled runtime builds use the C
 decimal converter. Release packages include all three dependency licenses.
 
+A dependency that is linked only when a program uses it is compiled to LLVM
+bitcode and linked into the same LTO module as the runtime, behind a
+link-feature bit in `runtime/tsllvm_link_features.h`. The optimizer can then
+inline, internalize and prune across JavaScript, C and Rust. Don't add opaque
+archives or runtime CPU dispatch, because both hide which code is reachable.
+Choose the instruction set at compile time, and use `target_clones` only on
+measured hot kernels. Add a test that the dependency's symbols are absent from
+a program that doesn't use it, and a size gate for one that does.
+
 Keep dependency changes in numbered `third_party/patches/<name>/` files created
 with `git format-patch` from the submodule commit that changes upstream. To
 refresh a patch, rebase those commits onto the new pin and regenerate the
