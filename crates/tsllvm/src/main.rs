@@ -1,18 +1,14 @@
 mod build_cli;
 mod cli;
 
-use cli::{Args, Command, Flag};
+use cli::{Command, Tsllvm};
 
 use serde::Deserialize;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead, BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use tsllvm_frontend::{ParseMode, check};
-
-fn usage_error(message: &str, help: &str) -> ExitCode {
-    eprintln!("error[TSL0001]: {message}\n{help}");
-    ExitCode::from(2)
-}
 
 fn io_error(message: &str) -> ExitCode {
     eprintln!("error[TSL0002]: {message}");
@@ -20,37 +16,41 @@ fn io_error(message: &str) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(name) = args.first() else {
-        return usage_error("expected a command", &cli::help());
+    let argv: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let words = cli::normalize(&argv);
+    let words: Vec<&OsStr> = words.iter().map(OsString::as_os_str).collect();
+    let command = match Tsllvm::parse_from(&words) {
+        Ok(cli) => cli.command,
+        Err(usage_rs::Error::Help { cmd, long }) => {
+            return print(&cli::help(cmd, long, usage_rs::help::Style::auto()));
+        }
+        Err(e) => {
+            eprint!("{}", cli::failure(&words, &e));
+            return ExitCode::from(2);
+        }
     };
-    if matches!(name.as_str(), "-h" | "--help") {
-        return print(&cli::help());
-    }
-    let Some(command) = Command::parse(name) else {
-        return usage_error(&format!("unknown command: {name}"), &cli::help());
-    };
-    let args = match Args::parse(command, &args[1..]) {
-        Ok(args) => args,
-        Err(e) => return usage_error(&e, &command.help()),
-    };
-    if args.has(Flag::Help) {
-        return print(&command.help());
+    if let Some(parked) = command.parked() {
+        eprintln!("error: {parked}");
+        return ExitCode::from(2);
     }
     match command {
-        Command::Parse => parse_cmd(args),
-        Command::Check | Command::EmitMlir => match args.input() {
-            Ok(file) => compile_frontend(file, command == Command::EmitMlir),
-            Err(e) => usage_error(&e, &command.help()),
-        },
-        Command::Completions => match args.inputs.as_slice() {
-            [shell] => match cli::completions(shell) {
-                Ok(script) => print(&script),
-                Err(e) => usage_error(&e, &command.help()),
+        Command::Build(build) => build_cli::build(&build),
+        // Normalizing never changes the number of words, so the forwarded tail is the original.
+        Command::Run(run) => {
+            let program_args = &argv[argv.len() - run.args.len()..];
+            build_cli::run(&run, program_args)
+        }
+        Command::Check(check) => compile_frontend(&check.input, false),
+        Command::EmitMlir(emit) => compile_frontend(&emit.input, true),
+        Command::Parse(parse) if parse.batch => run_batch(),
+        Command::Parse(parse) => run_files(
+            &parse.files.unwrap_or_default(),
+            ParseMode {
+                module: parse.module,
+                strict: parse.strict,
             },
-            _ => usage_error("expected one shell name", &command.help()),
-        },
-        Command::Build | Command::Run => build_cli::run(args, command),
+        ),
+        Command::Completions(completions) => print(&cli::completions(completions.shell)),
     }
 }
 
@@ -61,30 +61,9 @@ fn print(text: &str) -> ExitCode {
     }
 }
 
-fn parse_cmd(args: Args<'_>) -> ExitCode {
-    let mode = ParseMode {
-        module: args.has(Flag::Module),
-        strict: args.has(Flag::Strict),
-    };
-    if args.has(Flag::Batch) {
-        if !args.inputs.is_empty() || mode.module || mode.strict || args.positional {
-            return usage_error(
-                "--batch reads paths and options from stdin",
-                &Command::Parse.help(),
-            );
-        }
-        return run_batch();
-    }
-    if args.inputs.is_empty() {
-        return usage_error("expected at least one input file", &Command::Parse.help());
-    }
-    run_files(&args.inputs, mode)
-}
-
-fn run_files(files: &[&str], mode: ParseMode) -> ExitCode {
+fn run_files(files: &[PathBuf], mode: ParseMode) -> ExitCode {
     let mut failed = false;
-    for file in files {
-        let path = Path::new(file);
+    for path in files {
         let source = match std::fs::read_to_string(path) {
             Ok(s) => s,
             Err(e) => {
@@ -143,12 +122,11 @@ fn run_batch() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn compile_frontend(file: &str, emit: bool) -> ExitCode {
-    let path = Path::new(file);
+fn compile_frontend(path: &Path, emit: bool) -> ExitCode {
     let source = match std::fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) => {
-            return io_error(&format!("{file}: {e}"));
+            return io_error(&format!("{}: {e}", path.display()));
         }
     };
     match tsllvm_frontend::compile_file_to_mlir(path, &source) {

@@ -1,0 +1,9 @@
+Check module resolution and front-end compilation
+
+Usage: tsllvm check <FILE>
+
+Arguments:
+  <FILE>  Input file
+
+Flags:
+  -h, --help  Print help

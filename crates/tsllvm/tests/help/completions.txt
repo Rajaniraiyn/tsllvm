@@ -1,0 +1,10 @@
+Print shell completions
+
+Usage: tsllvm completions <SHELL>
+
+Arguments:
+  <SHELL>
+           [possible values: bash, fish, zsh]
+
+Flags:
+  -h, --help  Print help

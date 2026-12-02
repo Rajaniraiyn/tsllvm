@@ -1,0 +1,9 @@
+Print dyn-dialect MLIR
+
+Usage: tsllvm emit-mlir <FILE>
+
+Arguments:
+  <FILE>  Input file
+
+Flags:
+  -h, --help  Print help
