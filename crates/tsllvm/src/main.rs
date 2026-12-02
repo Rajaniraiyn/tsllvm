@@ -34,11 +34,11 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     match command {
-        Command::Build(build) => build_cli::build(&build, &cli::link_order(&words)),
+        Command::Build(build) => build_cli::build(&build),
         // Normalizing never changes the number of words, so the forwarded tail is the original.
         Command::Run(run) => {
             let program_args = &argv[argv.len() - run.args.len()..];
-            build_cli::run(&run, &cli::link_order(&words), program_args)
+            build_cli::run(&run, program_args)
         }
         Command::Check(check) => compile_frontend(&check.input, false),
         Command::EmitMlir(emit) => compile_frontend(&emit.input, true),

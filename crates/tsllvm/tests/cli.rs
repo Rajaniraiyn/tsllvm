@@ -141,3 +141,46 @@ fn planned_options_name_their_tracking_issue() {
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("-C memory expects trace or static"));
 }
+
+#[test]
+fn switches_refuse_an_attached_word() {
+    for args in [
+        "build --strip=x in.js",
+        "run --static=x in.js",
+        "build --no-pie=x in.js",
+        "parse --module=x in.js",
+    ] {
+        let result = tsllvm(args);
+        assert_eq!(result.status.code(), Some(2), "{args}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.starts_with("error[TSL0001]"), "{args}: {stderr}");
+    }
+}
+
+/// `-g` is `-C debuginfo=2`, so whichever of them comes last decides.
+#[test]
+fn the_last_debug_info_option_wins() {
+    let dir = std::env::temp_dir().join(format!("tsllvm-debuginfo-test-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("in.mjs"), "console.log(1);").unwrap();
+    let debug_info = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_tsllvm"))
+            .current_dir(&dir)
+            .args(["build", "in.mjs", "-O0", "--emit=llvm-ir", "-o", "-"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {:?}", output.stderr);
+        String::from_utf8_lossy(&output.stdout).contains("!DICompileUnit")
+    };
+    let cases: [(&[&str], bool); 3] = [
+        (&["-g", "-C", "debuginfo=0"], false),
+        (&["-C", "debuginfo=0", "-g"], true),
+        (&["-Cdebuginfo=2", "-Cdebuginfo=0"], false),
+    ];
+    let results: Vec<_> = cases.iter().map(|(args, _)| debug_info(args)).collect();
+    fs::remove_dir_all(&dir).unwrap();
+    for ((args, expected), result) in cases.iter().zip(results) {
+        assert_eq!(result, *expected, "{args:?}");
+    }
+}

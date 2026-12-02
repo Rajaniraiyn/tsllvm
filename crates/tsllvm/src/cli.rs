@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use tsllvm::driver::{BuildOptions, Emit, Kind, RuntimeLink, ValueEncoding};
 use tsllvm_backend::{DebugInfo, OptLevel};
-use usage_rs::{ArgGroup, Args, Cli, Subcommands, ValueEnum};
+use usage_rs::spec::{ArgGroup, ArgumentState, FlagMeta};
+use usage_rs::{Args, Cli, Event, Flag, Subcommands, ValueEnum};
 
 const EXIT_STATUS: &str = "Exit status 1 indicates a compile failure. Status 2 indicates a usage \
 or I/O error.\nThe run command exits with the program's status (128 + signal on Unix).";
@@ -57,6 +58,9 @@ pub enum Command {
     Completions(Completions),
 }
 
+// Every long switch declares `bool_value`, so an attached word other than `true` or `false`
+// is refused rather than dropped.
+
 /// Compile JavaScript or TypeScript to native artifacts
 #[derive(Args)]
 pub struct Build {
@@ -88,6 +92,7 @@ pub struct Run {
     #[usage(value_name = "FILE", double_dash = "automatic")]
     pub input: PathBuf,
     /// Arguments for the program
+    #[usage(double_dash = "preserve")]
     pub args: Vec<OsString>,
 }
 
@@ -95,11 +100,7 @@ pub struct Run {
 #[derive(Args)]
 pub struct Native {
     /// Optimization level (default 2)
-    #[usage(
-        short = 'O',
-        value_name = "LEVEL",
-        choices("0", "1", "2", "3", "s", "z")
-    )]
+    #[usage(short = 'O', value_enum, value_name = "LEVEL")]
     pub optimization: Option<Level>,
     /// Runtime link mode (default auto)
     #[usage(
@@ -110,10 +111,10 @@ pub struct Native {
     )]
     pub runtime_link: Option<RuntimeLink>,
     /// Compile an ECMAScript script outside the Node module wrapper
-    #[usage(long)]
+    #[usage(long, bool_value)]
     pub script: bool,
     /// Install the Test262 host object before evaluation
-    #[usage(long = "test262-host")]
+    #[usage(long = "test262-host", bool_value)]
     pub test262_host: bool,
     /// LLVM target triple
     #[usage(long, value_name = "TRIPLE")]
@@ -121,11 +122,8 @@ pub struct Native {
     /// Target headers and libraries
     #[usage(long, value_name = "PATH")]
     pub sysroot: Option<PathBuf>,
-    /// Emit source debug information (debuginfo=2)
-    #[usage(short = 'g')]
-    pub debug: bool,
-    /// Set a code generation option listed below
-    #[usage(short = 'C', value_name = "KEY=VALUE")]
+    /// `-g` and `-C`, in command-line order.
+    #[usage(arg_group)]
     pub codegen: Vec<Codegen>,
     /// Replace the MLIR pass pipeline
     #[usage(long, value_name = "PIPELINE")]
@@ -141,39 +139,38 @@ pub struct Native {
     /// Linker compiler driver (default cc or TSLLVM_CC)
     #[usage(long, value_name = "PATH")]
     pub linker: Option<PathBuf>,
-    /// Add a native library search directory
-    #[usage(short = 'L', value_name = "DIR")]
-    pub search: Vec<String>,
-    /// Link a native library; use static= or dylib= to specify a kind
-    #[usage(short = 'l', value_name = "LIB")]
-    pub library: Vec<Library>,
+    /// `-L`, `-l`, `--link-arg` and `-Xlinker`, in command-line order.
+    #[usage(arg_group)]
+    pub link_inputs: Vec<LinkInput>,
     /// Bind literal node:ffi opens through the native linker
     #[usage(long = "ffi-link", value_name = "PATH")]
     pub ffi_link: Vec<String>,
-    /// Pass an argument to the linker compiler driver
-    #[usage(long = "link-arg", value_name = "ARG", allow_hyphen_values)]
-    pub link_arg: Vec<String>,
-    /// Pass an argument to the native linker
-    #[usage(long = "Xlinker", value_name = "ARG", allow_hyphen_values)]
-    pub xlinker: Vec<String>,
-    #[usage(arg_group)]
-    pub link_mode: Vec<LinkMode>,
-    #[usage(arg_group)]
-    pub pie: Vec<Pie>,
+    /// Link a static executable
+    #[usage(long = "static", overrides = "--dynamic", bool_value)]
+    pub static_link: bool,
+    /// Use dynamic linking for an executable (default)
+    #[usage(long, overrides = "--static", bool_value)]
+    pub dynamic: bool,
+    /// Link a position-independent executable
+    #[usage(long, overrides = "--no-pie", bool_value)]
+    pub pie: bool,
+    /// Disable position-independent executable linking
+    #[usage(long = "no-pie", overrides = "--pie", bool_value)]
+    pub no_pie: bool,
     /// Split function/data sections and prune unused sections
-    #[usage(long = "gc-sections")]
+    #[usage(long = "gc-sections", bool_value)]
     pub gc_sections: bool,
     /// Strip symbols from the executable
-    #[usage(long)]
+    #[usage(long, bool_value)]
     pub strip: bool,
     /// Save intermediates in a private subdirectory
     #[usage(long = "keep-temps", value_name = "DIR")]
     pub keep_temps: Option<PathBuf>,
     /// Print one JSON phase timing record in nanoseconds on stderr
-    #[usage(long = "time-phases")]
+    #[usage(long = "time-phases", bool_value)]
     pub time_phases: bool,
     /// Report MLIR and LLVM pass timings
-    #[usage(long = "time-passes")]
+    #[usage(long = "time-passes", bool_value)]
     pub time_passes: bool,
     /// Print a report to stderr
     #[usage(long, value_enum, value_name = "REPORT")]
@@ -198,13 +195,13 @@ pub struct Frontend {
 #[derive(Args)]
 pub struct Parse {
     /// Parse as an ECMAScript module
-    #[usage(long)]
+    #[usage(long, bool_value)]
     pub module: bool,
     /// Parse in strict mode
-    #[usage(long)]
+    #[usage(long, bool_value)]
     pub strict: bool,
     /// Read JSON lines with path, module and strict fields
-    #[usage(long, conflicts("--module", "--strict", "files"))]
+    #[usage(long, bool_value, conflicts("--module", "--strict", "files"))]
     pub batch: bool,
     /// Input files
     #[usage(value_name = "FILE", required_unless = "--batch")]
@@ -224,24 +221,6 @@ pub enum Report {
     Size,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, ArgGroup)]
-#[usage(name = "link-mode", multiple)]
-pub enum LinkMode {
-    /// Link a static executable
-    Static,
-    /// Use dynamic linking for an executable (default)
-    Dynamic,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, ArgGroup)]
-#[usage(name = "pie", multiple)]
-pub enum Pie {
-    /// Link a position-independent executable
-    Pie,
-    /// Disable position-independent executable linking
-    NoPie,
-}
-
 #[derive(Clone, Copy, ValueEnum)]
 pub enum Shell {
     Bash,
@@ -256,33 +235,177 @@ pub enum Lto {
     Full,
 }
 
-/// Look `value` up in `choices`, or name what `option` expects.
-fn pick<T: Copy>(option: &str, value: &str, choices: &[(&str, T)]) -> Result<T, String> {
-    let found = choices.iter().find(|(word, _)| *word == value);
-    found.map(|(_, choice)| *choice).ok_or_else(|| {
-        let words: Vec<_> = choices.iter().map(|(word, _)| *word).collect();
-        format!("{option} expects {}", words.join(" or "))
-    })
+/// An `-O` level.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Level {
+    #[usage(name = "0")]
+    O0,
+    #[usage(name = "1")]
+    O1,
+    #[usage(name = "2")]
+    O2,
+    #[usage(name = "3")]
+    O3,
+    #[usage(name = "s")]
+    Os,
+    #[usage(name = "z")]
+    Oz,
 }
 
-/// An `-O` level.
-#[derive(Clone, Copy)]
-pub struct Level(OptLevel);
+impl From<Level> for OptLevel {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::O0 => Self::O0,
+            Level::O1 => Self::O1,
+            Level::O2 => Self::O2,
+            Level::O3 => Self::O3,
+            Level::Os => Self::Os,
+            Level::Oz => Self::Oz,
+        }
+    }
+}
 
-impl FromStr for Level {
+/// A `-C debuginfo` level.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum DebugLevel {
+    #[usage(name = "0")]
+    None,
+    #[usage(name = "1")]
+    LineTables,
+    #[usage(name = "2")]
+    Full,
+}
+
+impl From<DebugLevel> for DebugInfo {
+    fn from(level: DebugLevel) -> Self {
+        match level {
+            DebugLevel::None => Self::None,
+            DebugLevel::LineTables => Self::LineTables,
+            DebugLevel::Full => Self::Full,
+        }
+    }
+}
+
+/// `-C intl-locales`: `all`, or comma-separated language tags.
+pub struct IntlLocales(String);
+
+impl FromStr for IntlLocales {
     type Err = String;
 
-    fn from_str(level: &str) -> Result<Self, String> {
-        use OptLevel::*;
-        let levels = [
-            ("0", O0),
-            ("1", O1),
-            ("2", O2),
-            ("3", O3),
-            ("s", Os),
-            ("z", Oz),
-        ];
-        pick("-O", level, &levels).map(Self)
+    fn from_str(locales: &str) -> Result<Self, String> {
+        let tag = |tag: &str| {
+            tag.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && tag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        };
+        if locales != "all" && !locales.split(',').all(tag) {
+            return Err("-C intl-locales expects all or comma-separated language tags".into());
+        }
+        Ok(Self(locales.to_owned()))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Switch {
+    On,
+    Off,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Builtins {
+    Reachable,
+    All,
+}
+
+/// One `-C key=value` option, or `-g`, which is `-C debuginfo=2`.
+pub enum Codegen {
+    DebugInfo(DebugLevel),
+    IntlLocales(IntlLocales),
+    TargetCpu(String),
+    TargetFeature(String),
+    RelocationModel(String),
+    CodeModel(String),
+    ValueEncoding(ValueEncoding),
+    KeepBuiltins(Builtins),
+    StableOwnData(Switch),
+    HotColdSplitting(Switch),
+    Planned(Planned),
+}
+
+/// `-C` keys that open issues plan. The values are typed now and read when each lands.
+#[expect(
+    dead_code,
+    reason = "Command::parked refuses these before a build reads them"
+)]
+pub enum Planned {
+    /// Trap when an emitted LLVM fact does not hold.
+    LlvmFacts(Facts),
+    /// Trap when a static memory fact does not hold.
+    MemFacts(Facts),
+    /// Heap management strategy.
+    Memory(Memory),
+    /// Systems-profile allocation policy.
+    Alloc(Alloc),
+    /// Systems-profile uncaught-exception policy.
+    Throw(Throw),
+}
+
+#[derive(ValueEnum)]
+pub enum Facts {
+    Off,
+    Check,
+}
+
+#[derive(ValueEnum)]
+pub enum Memory {
+    Trace,
+    Static,
+}
+
+#[derive(ValueEnum)]
+pub enum Alloc {
+    Hosted,
+    Arena,
+    Regions,
+    None,
+}
+
+#[derive(ValueEnum)]
+pub enum Throw {
+    Unwind,
+    Abort,
+}
+
+/// The `-C key` value `value`, or the words that key accepts.
+fn choice<T: usage_rs::spec::ValueEnum>(key: &str, value: &str) -> Result<T, String> {
+    T::from_choice(value).ok_or_else(|| format!("-C {key} expects {}", T::CHOICES.join(" or ")))
+}
+
+impl FromStr for Codegen {
+    type Err = String;
+
+    fn from_str(option: &str) -> Result<Self, String> {
+        let (key, value) = option
+            .split_once('=')
+            .filter(|(_, value)| !value.is_empty())
+            .ok_or("-C requires key=value")?;
+        Ok(match key {
+            "debuginfo" => Self::DebugInfo(choice(key, value)?),
+            "intl-locales" => Self::IntlLocales(value.parse()?),
+            "target-cpu" => Self::TargetCpu(value.into()),
+            "target-feature" => Self::TargetFeature(value.into()),
+            "relocation-model" => Self::RelocationModel(value.into()),
+            "code-model" => Self::CodeModel(value.into()),
+            "value-encoding" => Self::ValueEncoding(value.parse()?),
+            "keep-builtins" => Self::KeepBuiltins(choice(key, value)?),
+            "stable-own-data" => Self::StableOwnData(choice(key, value)?),
+            "hot-cold-splitting" => Self::HotColdSplitting(choice(key, value)?),
+            "llvm-facts" => Self::Planned(Planned::LlvmFacts(choice(key, value)?)),
+            "mem-facts" => Self::Planned(Planned::MemFacts(choice(key, value)?)),
+            "memory" => Self::Planned(Planned::Memory(choice(key, value)?)),
+            "alloc" => Self::Planned(Planned::Alloc(choice(key, value)?)),
+            "throw" => Self::Planned(Planned::Throw(choice(key, value)?)),
+            _ => return Err(format!("unknown -C option: {key}")),
+        })
     }
 }
 
@@ -311,113 +434,226 @@ impl FromStr for Library {
     }
 }
 
-/// One `-C key=value` option.
-pub enum Codegen {
-    DebugInfo(DebugInfo),
-    IntlLocales(String),
-    TargetCpu(String),
-    TargetFeature(String),
-    RelocationModel(String),
-    CodeModel(String),
-    ValueEncoding(ValueEncoding),
-    KeepBuiltins(bool),
-    DisableStableOwnData(bool),
-    HotColdSplitting(bool),
-    Planned(Planned),
+/// One linker input. `-L`, `-l`, `--link-arg` and `-Xlinker` share one list, because the
+/// linker reads search paths, libraries and objects in order.
+pub enum LinkInput {
+    Search(String),
+    Library(Library),
+    LinkArg(String),
+    Xlinker(String),
 }
 
-/// `-C` keys that open issues plan. The values are typed now and read when each lands.
-#[expect(
-    dead_code,
-    reason = "Command::parked refuses these before a build reads them"
-)]
-pub enum Planned {
-    /// Trap when an emitted LLVM fact does not hold.
-    LlvmFacts(bool),
-    /// Trap when a static memory fact does not hold.
-    MemFacts(bool),
-    /// Heap management strategy.
-    Memory(Memory),
-    /// Systems-profile allocation policy.
-    Alloc(Alloc),
-    /// Systems-profile uncaught-exception policy.
-    Throw(Throw),
+impl LinkInput {
+    /// The linker compiler driver arguments this input becomes.
+    fn arguments(&self) -> Vec<String> {
+        match self {
+            Self::Search(dir) => vec![format!("-L{dir}")],
+            Self::Library(library) => library.0.clone(),
+            Self::LinkArg(arg) => vec![arg.clone()],
+            Self::Xlinker(arg) => vec!["-Xlinker".into(), arg.clone()],
+        }
+    }
 }
 
-#[derive(ValueEnum)]
-pub enum Memory {
-    Trace,
-    Static,
+/// A group of flags held by one `Vec` field in command-line order, each occurrence typed by
+/// [`Ordered::member`].
+///
+/// This is what `#[derive(ArgGroup)] #[usage(multiple)]` generates, written by hand because a
+/// derived member always has a long form and never takes a value that starts with `-`, and
+/// `-L`, `-g` and `-Xlinker -rpath` need both. [`ordered_group!`] implements [`ArgGroup`] from it.
+trait Ordered: Sized {
+    const NAME: &'static str;
+    /// Statics, because the parser hands back the flag it matched by reference.
+    const FLAGS: &'static [&'static Flag<'static>];
+    const FLAG_METAS: &'static [FlagMeta<'static>];
+    /// Selectors for [`Self::FLAGS`], in the same order.
+    const MEMBERS: &'static [&'static str];
+
+    /// One occurrence of `FLAGS[index]`, with its word if it takes one.
+    fn member(index: usize, word: Option<&str>) -> Result<Self, String>;
 }
 
-#[derive(ValueEnum)]
-pub enum Alloc {
-    Hosted,
-    Arena,
-    Regions,
-    None,
+/// Each occurrence of an [`Ordered`] group's flags: the flag's index and its word.
+#[derive(Default)]
+pub struct Occurrences(Vec<(usize, Option<Vec<u8>>)>);
+
+/// A value-taking member of an ordered group, at `index` in the group keyed by `group`.
+const fn member_flag(
+    group: u32,
+    index: u64,
+    name: &'static str,
+    shorts: &'static [u8],
+    longs: &'static [&'static str],
+    allow_hyphen_values: bool,
+) -> Flag<'static> {
+    Flag {
+        key: usage_rs::key_base(module_path!(), group) | index,
+        name,
+        longs,
+        shorts,
+        allow_hyphen_values,
+        ..Flag::VALUE
+    }
 }
 
-#[derive(ValueEnum)]
-pub enum Throw {
-    Unwind,
-    Abort,
+/// Help for one member of an ordered group.
+const fn member_meta(
+    flag: &'static Flag<'static>,
+    value_name: Option<&'static str>,
+    help: &'static str,
+) -> FlagMeta<'static> {
+    FlagMeta {
+        flag,
+        help: Some(help),
+        value_name,
+        repeatable: true,
+        ..FlagMeta::EMPTY
+    }
 }
 
-fn choice<T: usage_rs::spec::ValueEnum>(option: &str, value: &str) -> Result<T, String> {
-    T::from_choice(value).ok_or_else(|| format!("{option} expects {}", T::CHOICES.join(" or ")))
-}
+macro_rules! ordered_group {
+    ($($group:ty),*) => {$(
+        impl ArgGroup for $group {
+            const NAME: &'static str = <Self as Ordered>::NAME;
+            const FLAGS: &'static [&'static Flag<'static>] = <Self as Ordered>::FLAGS;
+            const FLAG_METAS: &'static [FlagMeta<'static>] = <Self as Ordered>::FLAG_METAS;
+            const MEMBERS: &'static [&'static str] = <Self as Ordered>::MEMBERS;
+            const MULTIPLE: bool = true;
+            type Partial = Occurrences;
 
-impl FromStr for Codegen {
-    type Err = String;
-
-    fn from_str(option: &str) -> Result<Self, String> {
-        let (key, value) = option
-            .split_once('=')
-            .filter(|(_, value)| !value.is_empty())
-            .ok_or("-C requires key=value")?;
-        let option = &format!("-C {key}");
-        let on = &[("on", true), ("off", false)];
-        let check = &[("off", false), ("check", true)];
-        let text = value.to_owned();
-        Ok(match key {
-            "debuginfo" => Self::DebugInfo(pick(
-                option,
-                value,
-                &[
-                    ("0", DebugInfo::None),
-                    ("1", DebugInfo::LineTables),
-                    ("2", DebugInfo::Full),
-                ],
-            )?),
-            "intl-locales" => {
-                let tag = |tag: &str| {
-                    tag.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-                        && tag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            fn apply(partial: &mut Occurrences, event: &Event<'_, '_, '_>) -> bool {
+                let Event::Flag { flag, value, .. } = event else {
+                    return false;
                 };
-                if value != "all" && !value.split(',').all(tag) {
-                    return Err(
-                        "-C intl-locales expects all or comma-separated language tags".into(),
-                    );
-                }
-                Self::IntlLocales(text)
+                let found = <Self as Ordered>::FLAGS
+                    .iter()
+                    .position(|member| std::ptr::eq(*member, *flag));
+                found.map(|index| partial.0.push((index, value.map(<[u8]>::to_vec))))
+                    .is_some()
             }
-            "target-cpu" => Self::TargetCpu(text),
-            "target-feature" => Self::TargetFeature(text),
-            "relocation-model" => Self::RelocationModel(text),
-            "code-model" => Self::CodeModel(text),
-            "value-encoding" => Self::ValueEncoding(value.parse()?),
-            "keep-builtins" => {
-                Self::KeepBuiltins(pick(option, value, &[("reachable", false), ("all", true)])?)
+
+            fn any_given(partial: &Occurrences) -> Option<&'static str> {
+                let (index, _) = partial.0.first()?;
+                Some(<Self as Ordered>::FLAGS[*index].name)
             }
-            "stable-own-data" => Self::DisableStableOwnData(!pick(option, value, on)?),
-            "hot-cold-splitting" => Self::HotColdSplitting(pick(option, value, on)?),
-            "llvm-facts" => Self::Planned(Planned::LlvmFacts(pick(option, value, check)?)),
-            "mem-facts" => Self::Planned(Planned::MemFacts(pick(option, value, check)?)),
-            "memory" => Self::Planned(Planned::Memory(choice(option, value)?)),
-            "alloc" => Self::Planned(Planned::Alloc(choice(option, value)?)),
-            "throw" => Self::Planned(Planned::Throw(choice(option, value)?)),
-            _ => return Err(format!("unknown -C option: {key}")),
+
+            fn conflict(_: &Occurrences) -> Option<(&'static str, &'static str)> {
+                None
+            }
+
+            /// Unused: a multiple group is read through `try_build_many`.
+            fn build(_: &Occurrences) -> Option<Self> {
+                None
+            }
+
+            fn try_build_many(
+                partial: &Occurrences,
+            ) -> Result<Vec<Self>, usage_rs::Error<'static, 'static>> {
+                let each = partial.0.iter().map(|(index, word)| {
+                    let name = <Self as Ordered>::FLAGS[*index].name;
+                    let word = word.clone().map(String::from_utf8).transpose();
+                    let word = word.map_err(|bad| usage_rs::invalid_utf8_value(name, bad))?;
+                    Self::member(*index, word.as_deref()).map_err(|reason| {
+                        usage_rs::invalid_parsed_value(name, word.unwrap_or_default(), &reason)
+                    })
+                });
+                each.collect()
+            }
+
+            fn argument_state(partial: &Occurrences, selector: &str) -> Option<ArgumentState> {
+                let index = <Self as Ordered>::MEMBERS.iter().position(|member| *member == selector)?;
+                let given = partial.0.iter().any(|(given, _)| *given == index);
+                let name = <Self as Ordered>::FLAGS[index].name;
+                Some(ArgumentState { name, given, satisfied: given })
+            }
+
+            fn argument_matches(_: &Occurrences, _: &str, _: &[u8]) -> Option<bool> {
+                None
+            }
+
+            fn displace(_: &mut Occurrences, _: &str) -> bool {
+                false
+            }
+
+            fn event_matches(event: &Event<'_, '_, '_>, selector: &str) -> bool {
+                let Event::Flag { flag, .. } = event else {
+                    return false;
+                };
+                let mut members = <Self as Ordered>::MEMBERS.iter().zip(<Self as Ordered>::FLAGS);
+                members.any(|(member, known)| *member == selector && std::ptr::eq(*known, *flag))
+            }
+        }
+    )*};
+}
+
+ordered_group!(Codegen, LinkInput);
+
+static DEBUG: Flag = Flag {
+    takes_value: false,
+    ..member_flag(1, 0, "g", b"g", &[], false)
+};
+static CODEGEN: Flag = member_flag(1, 1, "C", b"C", &[], false);
+
+impl Ordered for Codegen {
+    const NAME: &'static str = "codegen";
+    const FLAGS: &'static [&'static Flag<'static>] = &[&DEBUG, &CODEGEN];
+    const FLAG_METAS: &'static [FlagMeta<'static>] = &[
+        member_meta(&DEBUG, None, "Emit source debug information (debuginfo=2)"),
+        member_meta(
+            &CODEGEN,
+            Some("KEY=VALUE"),
+            "Set a code generation option listed below",
+        ),
+    ];
+    const MEMBERS: &'static [&'static str] = &["-g", "-C"];
+
+    fn member(index: usize, word: Option<&str>) -> Result<Self, String> {
+        match word {
+            Some(option) if index == 1 => option.parse(),
+            _ => Ok(Self::DebugInfo(DebugLevel::Full)),
+        }
+    }
+}
+
+static SEARCH: Flag = member_flag(2, 0, "L", b"L", &[], false);
+static LIBRARY: Flag = member_flag(2, 1, "l", b"l", &[], false);
+static LINK_ARG: Flag = member_flag(2, 2, "link-arg", b"", &["link-arg"], true);
+static XLINKER: Flag = member_flag(2, 3, "Xlinker", b"", &["Xlinker"], true);
+
+impl Ordered for LinkInput {
+    const NAME: &'static str = "link-input";
+    const FLAGS: &'static [&'static Flag<'static>] = &[&SEARCH, &LIBRARY, &LINK_ARG, &XLINKER];
+    const FLAG_METAS: &'static [FlagMeta<'static>] = &[
+        member_meta(
+            &SEARCH,
+            Some("DIR"),
+            "Add a native library search directory",
+        ),
+        member_meta(
+            &LIBRARY,
+            Some("LIB"),
+            "Link a native library; use static= or dylib= to specify a kind",
+        ),
+        member_meta(
+            &LINK_ARG,
+            Some("ARG"),
+            "Pass an argument to the linker compiler driver",
+        ),
+        member_meta(
+            &XLINKER,
+            Some("ARG"),
+            "Pass an argument to the native linker",
+        ),
+    ];
+    const MEMBERS: &'static [&'static str] = &["-L", "-l", "--link-arg", "--Xlinker"];
+
+    fn member(index: usize, word: Option<&str>) -> Result<Self, String> {
+        let word = word.unwrap_or_default();
+        Ok(match index {
+            0 => Self::Search(word.into()),
+            1 => Self::Library(word.parse()?),
+            2 => Self::LinkArg(word.into()),
+            _ => Self::Xlinker(word.into()),
         })
     }
 }
@@ -460,24 +696,9 @@ impl Command {
     }
 }
 
-/// Link inputs from different flags share one list in command-line order.
-const LINK_INPUTS: &[&str] = &["L", "l", "link-arg", "Xlinker"];
-
-/// The [`LINK_INPUTS`] flags in the order `argv` gives them.
-pub fn link_order(argv: &[&OsStr]) -> Vec<&'static str> {
-    let mut parser = usage_rs::Parser::new(Tsllvm::command(), argv);
-    let mut names = Vec::new();
-    while let Some(Ok(event)) = parser.next_event() {
-        if let usage_rs::Event::Flag { flag, .. } = event {
-            names.extend(LINK_INPUTS.iter().find(|name| **name == flag.name));
-        }
-    }
-    names
-}
-
 impl Native {
-    /// Driver options, with `link_order` from [`link_order`] on the same command line.
-    pub fn options(&self, link_order: &[&str]) -> BuildOptions {
+    /// Driver options for this command line.
+    pub fn options(&self) -> BuildOptions {
         let mut opts = BuildOptions {
             runtime_link: self.runtime_link.unwrap_or_default(),
             script: self.script,
@@ -489,12 +710,7 @@ impl Native {
             ..Default::default()
         };
         let codegen = &mut opts.codegen;
-        codegen.optimization = self
-            .optimization
-            .map_or_else(Default::default, |level| level.0);
-        if self.debug {
-            codegen.debug_info = DebugInfo::Full;
-        }
+        codegen.optimization = self.optimization.map_or_else(Default::default, Into::into);
         codegen.pipeline = self.pipeline.clone();
         codegen.arguments = self.downstream.clone();
         codegen.print_passes = self.print.contains(&Report::Passes);
@@ -503,8 +719,8 @@ impl Native {
         codegen.sections = self.gc_sections;
         for option in &self.codegen {
             match option {
-                Codegen::DebugInfo(level) => codegen.debug_info = *level,
-                Codegen::IntlLocales(locales) => opts.intl_locales = Some(locales.clone()),
+                Codegen::DebugInfo(level) => codegen.debug_info = (*level).into(),
+                Codegen::IntlLocales(locales) => opts.intl_locales = Some(locales.0.clone()),
                 Codegen::TargetCpu(cpu) => codegen.target_cpu = Some(cpu.clone()),
                 Codegen::TargetFeature(features) => {
                     let all = codegen.target_features.get_or_insert_with(String::new);
@@ -516,38 +732,30 @@ impl Native {
                 Codegen::RelocationModel(model) => codegen.relocation_model = Some(model.clone()),
                 Codegen::CodeModel(model) => codegen.code_model = Some(model.clone()),
                 Codegen::ValueEncoding(encoding) => codegen.value_encoding = *encoding,
-                Codegen::KeepBuiltins(all) => codegen.keep_builtins = *all,
-                Codegen::DisableStableOwnData(off) => codegen.disable_stable_own_data = *off,
-                Codegen::HotColdSplitting(on) => codegen.hot_cold_splitting = *on,
+                Codegen::KeepBuiltins(set) => codegen.keep_builtins = *set == Builtins::All,
+                Codegen::StableOwnData(on) => codegen.disable_stable_own_data = *on == Switch::Off,
+                Codegen::HotColdSplitting(on) => codegen.hot_cold_splitting = *on == Switch::On,
                 Codegen::Planned(_) => unreachable!("Command::parked refuses planned options"),
             }
         }
         let link = &mut opts.link;
         link.linker = self.linker.clone();
         link.ffi_paths = self.ffi_link.clone();
-        link.static_link = self.link_mode.last() == Some(&LinkMode::Static);
-        link.pie = self.pie.last().map(|pie| *pie == Pie::Pie);
+        link.static_link = self.static_link;
+        link.pie = (self.pie || self.no_pie).then_some(self.pie);
         link.strip = self.strip;
-        let (mut search, mut library) = (self.search.iter(), self.library.iter());
-        let (mut link_arg, mut xlinker) = (self.link_arg.iter(), self.xlinker.iter());
-        for name in link_order {
-            let inputs = match *name {
-                "L" => search.next().map(|dir| vec![format!("-L{dir}")]),
-                "l" => library.next().map(|library| library.0.clone()),
-                "link-arg" => link_arg.next().map(|arg| vec![arg.clone()]),
-                _ => xlinker
-                    .next()
-                    .map(|arg| vec!["-Xlinker".into(), arg.clone()]),
-            };
-            link.inputs.extend(inputs.into_iter().flatten());
-        }
+        link.inputs = self
+            .link_inputs
+            .iter()
+            .flat_map(LinkInput::arguments)
+            .collect();
         opts
     }
 }
 
 impl Build {
-    pub fn options(&self, link_order: &[&str]) -> BuildOptions {
-        let mut opts = self.native.options(link_order);
+    pub fn options(&self) -> BuildOptions {
+        let mut opts = self.native.options();
         opts.kind = self.kind.unwrap_or_default();
         for kind in &self.emit {
             if !opts.emit.contains(kind) {
@@ -560,6 +768,10 @@ impl Build {
 }
 
 /// Long flags spelled with one dash, as compiler drivers spell `-Xlinker`.
+///
+/// usage-argv reads every word that starts with a single `-` as a cluster of shorts, and
+/// [`Flag::longs`] are matched only after `--`, so the parser declares `--Xlinker` and
+/// [`normalize`] adds the second dash before parsing.
 const SINGLE_DASH: &[&str] = &["Xmlir", "Xllvm", "Xlinker"];
 
 /// Rewrite the [`SINGLE_DASH`] spellings to the double-dash form the parser declares. The

@@ -29,9 +29,9 @@ Flags:
       --linker <PATH>        Linker compiler driver (default cc or TSLLVM_CC)
   -L <DIR>                   Add a native library search directory
   -l <LIB>                   Link a native library; use static= or dylib= to specify a kind
-      --ffi-link <PATH>      Bind literal node:ffi opens through the native linker
       --link-arg <ARG>       Pass an argument to the linker compiler driver
       -Xlinker <ARG>         Pass an argument to the native linker
+      --ffi-link <PATH>      Bind literal node:ffi opens through the native linker
       --static               Link a static executable
       --dynamic              Use dynamic linking for an executable (default)
       --pie                  Link a position-independent executable

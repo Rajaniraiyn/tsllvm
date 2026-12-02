@@ -4,8 +4,8 @@ use std::path::Path;
 use std::process::ExitCode;
 use tsllvm::driver::{BuildError, BuildOptions, BuildTimings, build_timed};
 
-pub fn build(build: &Build, order: &[&str]) -> ExitCode {
-    let opts = build.options(order);
+pub fn build(build: &Build) -> ExitCode {
+    let opts = build.options();
     report(build_reported(
         &build.input,
         build.output.as_deref(),
@@ -15,7 +15,7 @@ pub fn build(build: &Build, order: &[&str]) -> ExitCode {
 }
 
 /// Build `run.input` to a temporary executable and run it with `program_args`.
-pub fn run(run: &Run, order: &[&str], program_args: &[OsString]) -> ExitCode {
+pub fn run(run: &Run, program_args: &[OsString]) -> ExitCode {
     let scratch = match tsllvm::driver::Scratch::new() {
         Ok(scratch) => scratch,
         Err(e) => return super::io_error(&e),
@@ -25,7 +25,7 @@ pub fn run(run: &Run, order: &[&str], program_args: &[OsString]) -> ExitCode {
     } else {
         "program"
     });
-    let opts = run.native.options(order);
+    let opts = run.native.options();
     if let Err(e) = build_reported(&run.input, Some(&exe), &opts, run.native.time_phases) {
         return report(Err(e));
     }
