@@ -19,6 +19,21 @@ console.log(JSON.stringify(decoder.decode(new Uint8Array([0xe0, 0x80, 0x80, 65])
 console.log(JSON.stringify(decoder.decode(new Uint8Array([0xe2, 0x82]), stream)));
 console.log(JSON.stringify(decoder.decode()));
 
+const bomOnly = new Uint8Array([0xef, 0xbb, 0xbf]);
+const incomplete = new Uint8Array([0xc4]);
+const afterIncomplete = new TextDecoder();
+console.log(JSON.stringify(afterIncomplete.decode(incomplete, stream)));
+console.log(JSON.stringify(afterIncomplete.decode(bomOnly, stream)));
+console.log(JSON.stringify(afterIncomplete.decode(bomOnly)));
+
+const splitBom = new TextDecoder();
+console.log(JSON.stringify(splitBom.decode(new Uint8Array([0xef]), stream)));
+console.log(JSON.stringify(splitBom.decode(new Uint8Array([0xbb, 0xbf, 0xef, 0xbb, 0xbf]))));
+
+const keepBom = new TextDecoder(undefined, { ignoreBOM: true });
+console.log(JSON.stringify(keepBom.decode(incomplete, stream)));
+console.log(JSON.stringify(keepBom.decode(bomOnly)));
+
 const strict = new TextDecoder("utf-8", { fatal: true });
 console.log(strict.fatal, JSON.stringify(strict.decode(new Uint8Array([0xe2]), stream)));
 try {
