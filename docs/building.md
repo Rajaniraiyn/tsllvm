@@ -334,13 +334,10 @@ Rerun after main is green, or use `main-fix` for a repair PR. Head branches
 starting with `infra/main-fix` also bypass the guard. If the Actions API
 lookup fails, CI uses normal job selection.
 
-Labels that request more coverage (`ci:full`, `ci:test262-wide`, `ci:bench`)
-also enable selection on a lower stack PR. Add `ci:run` or dispatch to use
-them on a draft. PRs with an open stack child otherwise skip test jobs. The
-top PR's plan compares against the bottom PR's base and covers the entire
-stack. Before merging, verify the ready top PR has a successful `ci-ok` and
-contains every lower head. If a child closes and the former parent will
-merge on its own, rerun CI on that PR.
+Each eligible stack PR runs its own path-selected checks. CI compares the
+checked-out revision against the bottom PR's base, so changes already present
+from lower layers inform the selection. Add `ci:run` or dispatch to test a
+draft. The compiler package cache reuses builds with matching inputs.
 
 Heap and weak-collection runtime changes add a focused Test262 pass to the
 first execution shard. Its report gives baseline gains and losses for
