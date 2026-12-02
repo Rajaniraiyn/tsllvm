@@ -11,7 +11,7 @@ target/ci/tsllvm build hello.js -o hello && ./hello
 
 - Principles: [`docs/principles.md`](docs/principles.md)
 - Design: [`research/00-synthesis.md`](research/00-synthesis.md). Source-verified research is in [`research/verified/`](research/verified/).
-- Roadmap: [`research/design/roadmap.md`](research/design/roadmap.md), with its evidence in [`research/05-survey.md`](research/05-survey.md)
+- Track work in [GitHub milestones](https://github.com/Rajaniraiyn/tsllvm/milestones). The [roadmap design](research/design/roadmap.md) and [research survey](research/05-survey.md) explain the decisions and evidence.
 - Platforms and targets: [`research/design/platform.md`](research/design/platform.md)
 - Building, testing, CI: [`docs/building.md`](docs/building.md)
 - The end-state CLI, linking and `node:ffi` C-ABI interop: [`docs/product.md`](docs/product.md)

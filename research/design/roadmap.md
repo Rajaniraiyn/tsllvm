@@ -1,5 +1,7 @@
 # Roadmap
 
+[GitHub milestones](https://github.com/Rajaniraiyn/tsllvm/milestones) track active work, with native sub-issues for deliverables and dependencies for prerequisites. Milestones use completion criteria without due dates. This document records design decisions, evidence and deferred options.
+
 Plan as of main at `b1f87a31` (2026-12-02). The evidence is in the [research survey](../05-survey.md). Status markers: **done** (merged, with PR), **partial**, or blank (open). Work alternates **feature sprints** with **consolidation passes**:
 
 - **Feature sprint:**
