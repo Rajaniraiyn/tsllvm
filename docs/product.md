@@ -123,7 +123,9 @@ tsllvm build hello.js --target=aarch64-linux-gnu --sysroot=/path/to/sysroot \
 
 For musl, use a sysroot with musl headers and a matching linker driver, such
 as `musl-gcc` for the host architecture. Request `--static` to omit the dynamic
-loader. On macOS, use the target SDK as `--sysroot`. Mach-O section pruning
+loader. On macOS, use the target SDK as `--sysroot`. The linker uses the
+version in the runtime target triple by default. Set `MACOSX_DEPLOYMENT_TARGET`
+to select an explicit linker deployment target. Mach-O section pruning
 uses the linker's `-dead_strip`.
 
 Dead-code elimination is layered:
