@@ -306,6 +306,12 @@ static tsv promise_resolve_value(tsv ctor, tsv value) {
     if (actual == TSV_EXCEPTION || actual == ctor)
       return actual == ctor ? value : TSV_EXCEPTION;
   }
+  if (ctor == promise_constructor) {
+    tspromise *promise = new_promise(promise_prototype);
+    // Thenable adoption creates the JS resolving functions when it runs.
+    resolve_promise(promise, value);
+    return boxed_object(promise);
+  }
   tscapability cap;
   if (!new_capability(ctor, &cap))
     return TSV_EXCEPTION;
@@ -327,10 +333,15 @@ PROMISE_NATIVE(promise_static_reject) {
     type_error("PromiseReject called on non-object");
     return TSV_EXCEPTION;
   }
+  tsv value = tsllvm_rt_arg(args, count, 0);
+  if (receiver == promise_constructor) {
+    tspromise *promise = new_promise(promise_prototype);
+    settle(promise, true, value);
+    return boxed_object(promise);
+  }
   tscapability cap;
   if (!new_capability(receiver, &cap))
     return TSV_EXCEPTION;
-  tsv value = tsllvm_rt_arg(args, count, 0);
   return call_js(cap.reject, TSV_UNDEFINED, &value, 1) == TSV_EXCEPTION
              ? TSV_EXCEPTION
              : cap.promise;
