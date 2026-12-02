@@ -180,7 +180,6 @@ flags! {
 }
 
 struct CodegenSpec {
-    #[cfg(feature = "backend")]
     id: Codegen,
     key: &'static str,
     value: &'static str,
@@ -189,11 +188,9 @@ struct CodegenSpec {
 
 macro_rules! codegen {
     ($($id:ident: $key:literal, $value:literal, $description:literal;)*) => {
-        #[cfg(feature = "backend")]
         #[derive(Clone, Copy)]
         pub enum Codegen { $($id,)* }
         const CODEGEN: &[CodegenSpec] = &[$(CodegenSpec {
-            #[cfg(feature = "backend")]
             id: Codegen::$id,
             key: $key,
             value: $value,
@@ -215,7 +212,6 @@ codegen! {
     HotColdSplitting: "hot-cold-splitting", "on|off", "Outline cold LLVM regions in optimized builds (default off)";
 }
 
-#[cfg(feature = "backend")]
 impl Codegen {
     pub fn parse(option: &str) -> Result<(Self, &str), String> {
         let (key, value) = option

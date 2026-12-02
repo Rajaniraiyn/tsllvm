@@ -1,7 +1,7 @@
 use std::path::Path;
 
 fn compile(src: &str) -> Result<String, Vec<String>> {
-    tsllvm::compile_to_mlir(Path::new("t.js"), src)
+    tsllvm_frontend::compile_to_mlir(Path::new("t.js"), src)
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn e2e_fixtures_lower() {
                 checked += lower(&path);
             } else if path.is_file() && path.extension().is_some_and(|ext| ext == "js") {
                 let src = std::fs::read_to_string(&path).unwrap();
-                if let Err(e) = tsllvm::compile_to_mlir(&path, &src) {
+                if let Err(e) = tsllvm_frontend::compile_to_mlir(&path, &src) {
                     panic!("{}: {e:?}", path.display());
                 }
                 checked += 1;
@@ -151,7 +151,7 @@ fn host_globals_are_not_reported_missing() {
 
 #[test]
 fn overloads_and_redeclarations() {
-    let m = tsllvm::compile_to_mlir(
+    let m = tsllvm_frontend::compile_to_mlir(
         Path::new("t.ts"),
         "function f(x: number): number;\nfunction f(x: any) { return x; }\nconsole.log(f(1));",
     )
@@ -259,31 +259,6 @@ fn array_destructuring_catch_emits_iterator_cleanup() {
     assert!(ir.contains("dyn.iterator.close"), "{ir}");
 }
 
-#[cfg(feature = "backend")]
-#[test]
-fn uncaught_primitive_reports_value_on_stderr() {
-    use std::process::Command;
-    use tsllvm::driver::{BuildOptions, Scratch, build};
-
-    let scratch = Scratch::new().unwrap();
-    let input = scratch.path().join("uncaught.cjs");
-    let output = scratch.path().join("uncaught");
-    let source = "try { throw 1; } finally { console.log('before exit'); }";
-    std::fs::write(&input, source).unwrap();
-    build(&input, Some(&output), &BuildOptions::default()).unwrap();
-    let result = Command::new(output).output().unwrap();
-    assert_eq!(result.status.code(), Some(1));
-    assert_eq!(result.stdout, b"before exit\n");
-    let path = input.canonicalize().unwrap();
-    let expected = format!(
-        "\n{}:1\n{source}\n      ^\n1\n\
-         (Use `node --trace-uncaught ...` to show where the exception was thrown)\n\n\
-         Node.js v26.13.1\n",
-        path.display()
-    );
-    assert_eq!(result.stderr, expected.as_bytes());
-}
-
 #[test]
 fn implicit_returns_end_the_block_before_exception_exits() {
     let mlir = compile("function f(x) { x + 1; } f(2);").unwrap();
@@ -361,7 +336,8 @@ fn script_and_module_emit_distinct_top_level_receivers() {
     let script = compile("const captured = () => this; captured();").unwrap();
     assert!(script.contains("%receiver = dyn.realm.global"), "{script}");
     let module =
-        tsllvm::compile_to_mlir(Path::new("t.mjs"), "const captured = () => this;").unwrap();
+        tsllvm_frontend::compile_to_mlir(Path::new("t.mjs"), "const captured = () => this;")
+            .unwrap();
     assert!(module.contains("%receiver = dyn.undefined"), "{module}");
 }
 

@@ -1,0 +1,29 @@
+[package]
+name = "tsllvm-frontend"
+version = "0.0.0"
+description = "tsllvm front end: parse, check, and lower to the dyn MLIR dialect (no LLVM)"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tsllvm-regexp = { path = "../tsllvm-regexp" }
+oxc_allocator.workspace = true
+oxc_ast = { workspace = true, features = ["serialize"] }
+oxc_ast_visit = "0.160.0"
+oxc_parser.workspace = true
+oxc_semantic.workspace = true
+oxc_span.workspace = true
+oxc_syntax = { workspace = true, features = ["to_js_string"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+oxc_resolver = "11.24.3"
+url = "2.5.8"
+
+[build-dependencies]
+cc = "1.12"
+
+[lints]
+workspace = true

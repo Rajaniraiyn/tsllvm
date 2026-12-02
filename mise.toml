@@ -76,15 +76,11 @@ description = "Compare direct and statically linked native-target LLVM RegExp em
 depends = ["build"]
 run = "node scripts/bench-regexp-emitters.ts"
 
-[tasks."build:frontend"]
-description = "Build the front-end-only tsllvm (no LLVM) into target/frontend/ci/"
-run = "cargo build --profile ci --locked -p tsllvm --no-default-features --target-dir target/frontend"
-
 [tasks."lint:frontend"]
 description = "Formatting and lints for code that doesn't need LLVM"
 run = [
   "cargo fmt --all --check",
-  "cargo clippy -p tsllvm --no-default-features --all-targets --locked -- -D warnings",
+  "cargo clippy -p tsllvm-frontend --all-targets --locked -- -D warnings",
   "oxlint --deny-warnings scripts",
 ]
 
@@ -107,7 +103,7 @@ run = ["cargo fmt --all", "git ls-files -z '*.c' '*.cpp' '*.h' 'crates/tsllvm-ba
 
 [tasks."test:frontend"]
 description = "Front-end unit tests (no LLVM)"
-run = ["cargo test -p tsllvm --no-default-features --locked", "node --test scripts/"]
+run = ["cargo test -p tsllvm-frontend --locked", "node --test scripts/"]
 
 [tasks.test]
 description = "Run all unit tests and the MLIR FileCheck suite"
@@ -144,8 +140,8 @@ depends = ["build"]
 run = "node scripts/gc-check.ts"
 
 [tasks.test262]
-description = "test262 parse-phase conformance (front end only, no LLVM)"
-depends = ["build:frontend"]
+description = "test262 parse-phase conformance of the front end"
+depends = ["build"]
 run = "node scripts/test262.ts"
 
 [tasks."test262:exec"]

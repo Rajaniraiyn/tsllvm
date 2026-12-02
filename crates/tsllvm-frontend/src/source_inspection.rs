@@ -6,7 +6,7 @@ use oxc_parser::{Kind, Parser, config::RuntimeParserConfig};
 use serde::Serialize;
 use std::path::Path;
 
-pub(crate) struct SourceViews {
+pub struct SourceViews {
     pub tokens: Option<String>,
     pub ast: Option<String>,
 }
@@ -19,7 +19,7 @@ struct Token<'a> {
     text: &'a str,
 }
 
-pub(crate) fn inspect(
+pub fn inspect(
     path: &Path,
     source: &str,
     script: bool,

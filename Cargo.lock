@@ -1216,6 +1216,26 @@ dependencies = [
 name = "tsllvm"
 version = "0.0.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "tsllvm-backend",
+ "tsllvm-frontend",
+ "url",
+]
+
+[[package]]
+name = "tsllvm-backend"
+version = "0.0.0"
+dependencies = [
+ "cc",
+ "zstd-sys",
+]
+
+[[package]]
+name = "tsllvm-frontend"
+version = "0.0.0"
+dependencies = [
  "cc",
  "oxc_allocator",
  "oxc_ast",
@@ -1227,18 +1247,8 @@ dependencies = [
  "oxc_syntax",
  "serde",
  "serde_json",
- "sha2",
- "tsllvm-backend",
  "tsllvm-regexp",
  "url",
-]
-
-[[package]]
-name = "tsllvm-backend"
-version = "0.0.0"
-dependencies = [
- "cc",
- "zstd-sys",
 ]
 
 [[package]]

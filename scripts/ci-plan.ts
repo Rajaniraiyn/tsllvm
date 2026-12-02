@@ -9,12 +9,12 @@ const checks = [
 ] as const;
 type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl";
 
-const regexpPath = /^(?:runtime\/(?:regexp\/|tsllvm_regexp)|tests\/e2e\/regexp\/|crates\/tsllvm\/src\/(?:codegen|driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
+const regexpPath = /^(?:runtime\/(?:regexp\/|tsllvm_regexp)|tests\/e2e\/regexp\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
 const atomicsPath = /^(?:runtime\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|crates\/tsllvm-backend\/tests\/mlir\/Conversion\/atomics-.*\.mlir)$/;
 
 const intlProviderPath = /^(?:runtime\/(?:icu\/|tsllvm_intl_)|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
 
-const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm\/src\/(?:codegen|driver)\/intl(?:_[a-z]+)*\.rs|crates\/tsllvm-backend\/(?:cpp\/.*(?:Intl|Locale)\w*\.(?:td|inc|h)|tests\/mlir\/intl-)|runtime\/tsllvm_intl_locales\.c|scripts\/difftest\.ts)/;
+const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/intl(?:_[a-z]+)*\.rs|crates\/tsllvm-backend\/(?:cpp\/.*(?:Intl|Locale)\w*\.(?:td|inc|h)|tests\/mlir\/intl-)|runtime\/tsllvm_intl_locales\.c|scripts\/difftest\.ts)/;
 
 type Pull = { number: number; head: { ref: string }; base: { sha: string }; labels: { name: string }[] };
 
@@ -105,7 +105,7 @@ export function planCI({
       selected.has("compatibility")) {
     selected.add("intl-provider");
   }
-  const compilerChecks = ["filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-atomics", "test262-intl", "bench", "intl-runtime"] as const;
+  const compilerChecks = ["test262-parse", "filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-atomics", "test262-intl", "bench", "intl-runtime"] as const;
   if (compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
   return { jobs: [...selected], wide: has("test262-wide") && selected.has("test262-exec"), reason };
 }
