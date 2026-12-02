@@ -1,5 +1,5 @@
 // Included by tsllvm_regexp_protocol.inc after pattern coercion.
-#include "tsllvm_regexp_native.h"
+#include "regexp/tsllvm_regexp_native.h"
 
 #if TSLLVM_REGEXP_NATIVE_SUPPORTED && defined(TSLLVM_PRECOMPILED_RUNTIME)
 #pragma weak tsllvm_regexp_compile_linked
