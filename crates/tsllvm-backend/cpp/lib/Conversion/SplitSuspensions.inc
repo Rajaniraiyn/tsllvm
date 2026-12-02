@@ -22,8 +22,6 @@ static LogicalResult splitActivation(Operation *start, Block *body,
   Block *entry = resume.addEntryBlock();
   Value frame = entry->getArgument(0);
   Value state = entry->getArgument(1);
-  Value kind = entry->getArgument(2);
-  Value input = entry->getArgument(3);
   if (body->getParent() != &factory.getBody() || body->getNumArguments())
     return start->emitOpError(
         "expected a suspension body without block arguments");
@@ -218,6 +216,20 @@ static LogicalResult splitSuspensions(ModuleOp module) {
     return firstSuspension->emitOpError(
         "expected an owning suspendable activation");
   return success();
+}
+
+// Conversion has no lowering for an unsplit activation. Name the missing pass
+// rather than report an illegal operation.
+static LogicalResult verifySuspensionsSplit(ModuleOp module) {
+  auto unsplit = module.walk([](Operation *op) {
+    if (!isa<dyn::GeneratorStartOp, dyn::AsyncStartOp,
+             dyn::AsyncGeneratorStartOp, dyn::SuspendOp, dyn::AwaitOp>(op))
+      return WalkResult::advance();
+    op->emitOpError("requires tsllvm-split-suspensions earlier in the "
+                    "pipeline");
+    return WalkResult::interrupt();
+  });
+  return failure(unsplit.wasInterrupted());
 }
 
 struct SplitSuspensionsPass

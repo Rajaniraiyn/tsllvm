@@ -5,14 +5,12 @@ include "mlir/Pass/PassBase.td"
 
 def LocalizeEntrySlots : Pass<"tsllvm-localize-entry-slots", "::mlir::ModuleOp"> {
   let summary = "Make private lexical bindings promotable in the process entry";
-  let constructor = "::tsllvm::createLocalizeEntrySlots()";
 }
 
 def SplitSuspensions : Pass<"tsllvm-split-suspensions", "::mlir::ModuleOp"> {
   let summary = "Split dyn suspensions into native resume functions and frame layouts";
   let dependentDialects = ["::mlir::arith::ArithDialect", "::mlir::cf::ControlFlowDialect",
                            "::mlir::func::FuncDialect"];
-  let constructor = "::tsllvm::createSplitSuspensions()";
 }
 
 def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
@@ -23,6 +21,13 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
     so LTO inlines the fast paths.
   }];
   let options = [
+    Option<"valueEncoding", "value-encoding", "::tsllvm::ValueEncoding",
+           "::tsllvm::ValueEncoding::NanBox", "Boxed value layout",
+           [{::llvm::cl::values(
+             clEnumValN(::tsllvm::ValueEncoding::NanBox, "nanbox",
+                        "NaN-boxed doubles"),
+             clEnumValN(::tsllvm::ValueEncoding::Jsc, "jsc",
+                        "JavaScriptCore-style offset doubles"))}]>,
     Option<"useSlotFacts", "slot-facts", "bool", "true",
            "Use SSA facts from promoted binding slots">,
     Option<"closedCallFacts", "closed-call-facts", "bool", "true",

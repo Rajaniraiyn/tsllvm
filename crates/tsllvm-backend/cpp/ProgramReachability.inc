@@ -93,8 +93,8 @@ static int realmBindingForIntrinsic(uint64_t id) {
   }
 }
 
-static mlir::WalkResult
-observeNamedRealmUses(mlir::Value value, RealmBindings &reachable) {
+static mlir::WalkResult observeNamedRealmUses(mlir::Value value,
+                                              RealmBindings &reachable) {
   using namespace mlir;
   using namespace tsllvm::dyn;
   bool escapes = lookupValueHasUse(value, [&](OpOperand &use) {
@@ -167,7 +167,8 @@ static mlir::WalkResult observeRealmBindings(mlir::Operation *op,
       return WalkResult::interrupt();
     }
   };
-  if (isa<Test262InstallOp>(op) || (!allowNamedUses && isa<AsyncInstallOp>(op)) ||
+  if (isa<Test262InstallOp>(op) ||
+      (!allowNamedUses && isa<AsyncInstallOp>(op)) ||
       isa<LLVM::LLVMDialect>(op->getDialect()))
     return WalkResult::interrupt();
   if (isa<RealmGlobalOp, SloppyReceiverOp>(op))
@@ -199,8 +200,9 @@ static mlir::WalkResult observeRealmBindings(mlir::Operation *op,
   if (auto lookup = dyn_cast<RealmGetOp>(op)) {
     auto name = lookup.getName();
     if (name == "global" || name == "globalThis")
-      return allowNamedUses ? observeNamedRealmUses(lookup.getResult(), reachable)
-                            : WalkResult::interrupt();
+      return allowNamedUses
+                 ? observeNamedRealmUses(lookup.getResult(), reachable)
+                 : WalkResult::interrupt();
     return keep(realmBindingByName(name));
   }
   // Internal entries may operate on the real realm through their native

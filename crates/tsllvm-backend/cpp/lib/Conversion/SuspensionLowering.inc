@@ -9,10 +9,10 @@ struct FrameCreateLowering : RtPattern<dyn::FrameCreateOp> {
       return failure();
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_frame_create", rt.i64(),
-                             {adaptor.getFunction(), entry,
-                              rt.constI64(rw, loc, op.getLayout().size()),
-                              *edges}));
+    rw.replaceOp(
+        op, rt.call(rw, loc, "tsllvm_rt_frame_create", rt.i64(),
+                    {adaptor.getFunction(), entry,
+                     rt.constI64(rw, loc, op.getLayout().size()), *edges}));
     return success();
   }
 };
@@ -67,7 +67,7 @@ struct GeneratorFoldGuardLowering : RtPattern<dyn::GeneratorFoldGuardOp> {
   LogicalResult matchAndRewrite(dyn::GeneratorFoldGuardOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    if (rt.forceIntrinsicMiss)
+    if (rt.options.forceIntrinsicMiss)
       rw.replaceOp(op, rt.constI64(rw, loc, rt.immediate(TSV_IMM_FALSE)));
     else
       rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_generator_fold_guard",

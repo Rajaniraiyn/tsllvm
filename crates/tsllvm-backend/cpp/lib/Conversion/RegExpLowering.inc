@@ -1,6 +1,6 @@
 struct RegExpNewLowering : RtPattern<dyn::RegExpNewOp> {
   using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::RegExpNewOp op, OpAdaptor adaptor,
+  LogicalResult matchAndRewrite(dyn::RegExpNewOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     Value entry =

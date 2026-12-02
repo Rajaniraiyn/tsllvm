@@ -1,5 +1,5 @@
 Value decodeNumber(OpBuilder &builder, Location loc, Value boxed, Runtime &rt) {
-  if (rt.useJscEncoding) {
+  if (rt.options.useJscEncoding) {
     Value offset = rt.constI64(builder, loc, TSV_JSC_DOUBLE_OFFSET);
     boxed = LLVM::SubOp::create(builder, loc, boxed, offset);
   }
@@ -15,7 +15,7 @@ Value encodeNumber(OpBuilder &builder, Location loc, Value number, bool nonNaN,
     Value nan = rt.constI64(builder, loc, TSV_CANONICAL_NAN);
     boxed = LLVM::SelectOp::create(builder, loc, isNan, nan, boxed);
   }
-  if (rt.useJscEncoding) {
+  if (rt.options.useJscEncoding) {
     Value offset = rt.constI64(builder, loc, TSV_JSC_DOUBLE_OFFSET);
     boxed = LLVM::AddOp::create(builder, loc, boxed, offset);
   }
@@ -35,7 +35,7 @@ struct UnboxScalarLowering : RtPattern<dyn::UnboxScalarOp> {
       rw.replaceOpWithNewOp<LLVM::FPToSIOp>(op, rt.i32(),
                                             decodeNumber(rw, loc, value, rt));
     else if (isa<LLVM::LLVMPointerType>(op.getResult().getType())) {
-      if (!rt.useJscEncoding)
+      if (!rt.options.useJscEncoding)
         value = LLVM::AndOp::create(rw, loc, value,
                                     rt.constI64(rw, loc, TSV_POINTER_MASK));
       rw.replaceOpWithNewOp<LLVM::IntToPtrOp>(op, rt.ptr(), value);
@@ -61,7 +61,7 @@ struct BoxScalarLowering : RtPattern<dyn::BoxScalarOp> {
       rw.replaceOp(op, encodeNumber(rw, loc, number, true, rt));
     } else if (isa<LLVM::LLVMPointerType>(value.getType())) {
       Value bits = LLVM::PtrToIntOp::create(rw, loc, rt.i64(), value);
-      if (!rt.useJscEncoding)
+      if (!rt.options.useJscEncoding)
         bits = LLVM::OrOp::create(rw, loc, bits,
                                   rt.constI64(rw, loc, TSV_NANBOX_STRING));
       rw.replaceOp(op, bits);
@@ -104,7 +104,7 @@ Value fromNativeSlotBits(OpBuilder &builder, Location loc, Value bits,
 // low word directly from the binary64 significand.
 static Value lowerNumberToInt32(ConversionPatternRewriter &rw, Location loc,
                                 Value number, Block *before, Runtime &rt) {
-  if (rt.forceIntrinsicMiss)
+  if (rt.options.forceIntrinsicMiss)
     return rt.call(rw, loc, "tsllvm_rt_number_to_int32", rt.i32(), {number});
 
   Block *entry = rw.getInsertionBlock();

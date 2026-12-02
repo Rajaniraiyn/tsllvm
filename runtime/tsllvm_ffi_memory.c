@@ -1,20 +1,17 @@
 // Native entries for the node:ffi memory APIs. These share the JS value and
 // binary-storage representations used by the rest of the runtime.
-static RT_COLD tsv ffi_error(const char *kind, const char *code,
+static RT_COLD tsv ffi_error(unsigned kind, const char *code,
                              const char *message) {
-  tsllvm_rt_throw_error(kind, strlen(kind), message, strlen(message));
-  tsv error = tsllvm_rt_take_exception();
-  define(as_object(error), ascii("code"), from_str(ascii(code)), DATA_PROPERTY);
-  tsllvm_rt_raise(error);
-  return TSV_EXCEPTION;
+  tsstr *text = str_from_wtf8((const uint8_t *)message, strlen(message));
+  return throw_coded_error(kind, text, code);
 }
 
 static RT_COLD tsv ffi_bad_type(const char *message) {
-  return ffi_error("TypeError", "ERR_INVALID_ARG_TYPE", message);
+  return ffi_error(TYPE_ERROR, "ERR_INVALID_ARG_TYPE", message);
 }
 
 static RT_COLD tsv ffi_bad_value(const char *message) {
-  return ffi_error("TypeError", "ERR_INVALID_ARG_VALUE", message);
+  return ffi_error(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", message);
 }
 
 static bool ffi_labeled_address(tsv value, uintptr_t *address,
@@ -66,7 +63,7 @@ static bool ffi_size(tsv value, size_t *size, const char *label) {
   }
   if (number > FFI_MAX_SAFE_INTEGER || number > (double)SIZE_MAX) {
     snprintf(message, sizeof message, "The %s is too large", label);
-    ffi_error("RangeError", "ERR_OUT_OF_RANGE", message);
+    ffi_error(RANGE_ERROR, "ERR_OUT_OF_RANGE", message);
     return false;
   }
   *size = (size_t)number;
@@ -79,7 +76,7 @@ static void *ffi_memory_address(const tsv *args, uint64_t count, size_t width,
   if (!ffi_address(tsllvm_rt_arg(args, count, 0), &address))
     return NULL;
   if (!address) {
-    ffi_error("Error", "ERR_FFI_INVALID_POINTER",
+    ffi_error(ERROR, "ERR_FFI_INVALID_POINTER",
               "Cannot dereference a null pointer");
     return NULL;
   }

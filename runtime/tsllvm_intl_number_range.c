@@ -1,5 +1,5 @@
 // Included after the shared NumberFormat number and parts conversion.
-#include "tsllvm_icu_number_range.h"
+#include "icu/tsllvm_icu_number_range.h"
 
 static tsv intl_number_range_error(const char *endpoint, tsv value,
                                    int error_kind) {

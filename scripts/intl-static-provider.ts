@@ -1,6 +1,6 @@
 // Prepare the native ICU4C code and its full Node-compatible common data.
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { checkDigest, fetchPinned, ROOT } from "./lib.ts";
@@ -61,17 +61,9 @@ async function buildProvider(destination: string, jobs: number, source: string |
   }
 }
 
-const sources = [
-  "tsllvm_icu_provider", "tsllvm_icu_formatted", "tsllvm_icu_number", "tsllvm_icu_number_parts", "tsllvm_icu_date", "tsllvm_icu_timezone", "tsllvm_icu_collator",
-  "tsllvm_icu_plural", "tsllvm_icu_plural_locale", "tsllvm_icu_relative", "tsllvm_icu_relative_locale",
-  "tsllvm_icu_number_range", "tsllvm_icu_date_parts", "tsllvm_icu_date_range", "tsllvm_icu_date_info",
-  "tsllvm_icu_segmenter", "tsllvm_icu_list", "tsllvm_icu_display_names",
-  "tsllvm_icu_number_locale", "tsllvm_icu_collator_locale", "tsllvm_icu_date_locale", "tsllvm_icu_locale_profile",
-  "tsllvm_icu_list_locale",
-  "tsllvm_icu_locale", "tsllvm_icu_locale_week", "tsllvm_icu_locale_info",
-  "tsllvm_icu_locale_case",
-  "tsllvm_intl_locale_tag", "tsllvm_intl_lookup",
-];
+// Every C source in runtime/icu is a provider adapter.
+const adapters = join(ROOT, "runtime", "icu");
+const sources = readdirSync(adapters).filter((name) => name.endsWith(".c")).map((name) => name.slice(0, -2)).sort();
 
 // Each service occupies its own archive member. Link only the members whose
 // entry points are demanded by the program.
@@ -81,7 +73,7 @@ function buildAdapterArchive(provider: string): void {
     const include = join(provider, "include");
     const cc = process.env.CC ?? "cc";
     const objects = sources.map((name) => {
-      const source = join(ROOT, "runtime", name);
+      const source = join(adapters, name);
       const object = join(work, `${name}.o`);
       run(cc, [
         "-std=c11", "-O2", "-fPIC", "-ffunction-sections", "-fdata-sections",

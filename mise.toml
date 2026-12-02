@@ -93,13 +93,13 @@ extends = "llvm"
 description = "C/C++ formatting and Clippy with LLVM enabled"
 depends = ["deps:submodules"]
 run = [
-  "git ls-files -z '*.c' '*.cpp' '*.h' | xargs -0 clang-format --dry-run -Werror",
+  "git ls-files -z '*.c' '*.cpp' '*.h' 'crates/tsllvm-backend/*.inc' | xargs -0 clang-format --dry-run -Werror",
   "cargo clippy --workspace --all-targets --profile ci --locked -- -D warnings",
 ]
 
 [tasks.fmt]
 description = "Format Rust and C/C++"
-run = ["cargo fmt --all", "git ls-files -z '*.c' '*.cpp' '*.h' | xargs -0 clang-format -i"]
+run = ["cargo fmt --all", "git ls-files -z '*.c' '*.cpp' '*.h' 'crates/tsllvm-backend/*.inc' | xargs -0 clang-format -i"]
 
 [tasks."test:frontend"]
 description = "Front-end unit tests (no LLVM)"

@@ -1,5 +1,5 @@
 // RUN: tsllvm-opt %s --mem2reg --tsllvm-lower-to-llvm | FileCheck %s --check-prefixes=TYPED,NANBOX
-// RUN: { echo 'module attributes {dyn.use_jsc_encoding = true} {'; cat %s; echo '}'; } | tsllvm-opt --mem2reg --tsllvm-lower-to-llvm | FileCheck %s --check-prefixes=TYPED,JSC
+// RUN: tsllvm-opt %s --mem2reg --tsllvm-lower-to-llvm=value-encoding=jsc | FileCheck %s --check-prefixes=TYPED,JSC
 // RUN: tsllvm-opt %s --mem2reg '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s --check-prefix=BOXED
 
 // TYPED-LABEL: llvm.func @select(

@@ -219,13 +219,17 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 // clang-format off
 #include "tsllvm_object_builtins.inc"
 #include "tsllvm_object_legacy_accessors.c"
+#ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_template.c"
+#endif
 #include "tsllvm_string_builtins.inc"
 #include "tsllvm_symbol_builtins.inc"
 
 #include "tsllvm_function_builtins.inc"
 #include "tsllvm_proxy.c"
+#ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_reflect.inc"
+#endif
 // clang-format on
 
 // Proxy has no prototype property of its own.

@@ -122,7 +122,7 @@ static tsstr *query_serialized(tsquery_params *params) {
 
 static tsv query_bad_tuple(void) {
   return node_error_ascii(
-      "TypeError", "ERR_INVALID_TUPLE",
+      TYPE_ERROR, "ERR_INVALID_TUPLE",
       "Each query pair must be an iterable [name, value] tuple");
 }
 
@@ -234,7 +234,7 @@ static bool query_from_record(tsquery_params *params, tsv source) {
 static tsquery_params *query_receiver(tsv receiver) {
   if (has_object_kind(receiver, TSV_HEAP_URL_PARAMS))
     return (tsquery_params *)as_object(receiver);
-  node_error_ascii("TypeError", "ERR_INVALID_THIS",
+  node_error_ascii(TYPE_ERROR, "ERR_INVALID_THIS",
                    "Value of \"this\" must be of type URLSearchParams");
   return NULL;
 }
@@ -283,7 +283,7 @@ QUERY_NATIVE(query_construct) {
   if (nullish(method))
     return query_from_record(params, input) ? result : TSV_EXCEPTION;
   if (!is_function(method))
-    return node_error_ascii("TypeError", "ERR_ARG_NOT_ITERABLE",
+    return node_error_ascii(TYPE_ERROR, "ERR_ARG_NOT_ITERABLE",
                             "Query pairs must be iterable");
   return query_from_sequence(params, input) ? result : TSV_EXCEPTION;
 }
@@ -330,7 +330,7 @@ static tsv query_operate(tsv receiver, const tsv *args, uint64_t count,
   bool requires_value = op == QUERY_APPEND || op == QUERY_SET;
   if (count < (requires_value ? 2U : 1U))
     return node_error_ascii(
-        "TypeError", "ERR_MISSING_ARGS",
+        TYPE_ERROR, "ERR_MISSING_ARGS",
         requires_value
             ? "The \"name\" and \"value\" arguments must be specified"
             : "The \"name\" argument must be specified");
@@ -447,7 +447,7 @@ QUERY_NATIVE(query_forEach) {
 QUERY_NATIVE(query_next) {
   if (!has_object_kind(receiver, TSV_HEAP_URL_PARAMS_ITERATOR))
     return node_error_ascii(
-        "TypeError", "ERR_INVALID_THIS",
+        TYPE_ERROR, "ERR_INVALID_THIS",
         "Value of \"this\" must be of type URLSearchParamsIterator");
   tsquery_iterator *it = (tsquery_iterator *)as_object(receiver);
   bool done = it->index >= it->params->length;
