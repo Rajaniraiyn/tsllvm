@@ -117,10 +117,6 @@ static tsv prevent_extensions_impl(tsv value, bool strict) {
   return TSV_TRUE;
 }
 
-static tsv prevent_extensions(tsv value) {
-  return prevent_extensions_impl(value, false);
-}
-
 static tsv object_prevent_extensions(tsv self, tsv receiver, const tsv *args,
                                      uint64_t n, NATIVE_NEW_TARGET) {
   (void)self;
