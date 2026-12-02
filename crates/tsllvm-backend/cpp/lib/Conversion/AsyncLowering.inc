@@ -1,10 +1,10 @@
 struct AwaitPristineLowering : RtPattern<dyn::AwaitPristineOp> {
   using RtPattern::RtPattern;
 
-  LogicalResult matchAndRewrite(dyn::AwaitPristineOp op, OpAdaptor adaptor,
+  LogicalResult matchAndRewrite(dyn::AwaitPristineOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    if (rt.forceIntrinsicMiss)
+    if (rt.options.forceIntrinsicMiss)
       rw.replaceOp(op, rt.constI64(rw, loc, rt.immediate(TSV_IMM_FALSE)));
     else
       rw.replaceOp(op,
@@ -71,11 +71,10 @@ struct AsyncGeneratorCreateLowering : RtPattern<dyn::AsyncGeneratorCreateOp> {
       return failure();
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
-    rw.replaceOp(op,
-                 rt.call(rw, loc, "tsllvm_rt_async_generator_create", rt.i64(),
-                         {adaptor.getFunction(), entry,
-                          rt.constI64(rw, loc, op.getLayout().size()),
-                          *edges}));
+    rw.replaceOp(
+        op, rt.call(rw, loc, "tsllvm_rt_async_generator_create", rt.i64(),
+                    {adaptor.getFunction(), entry,
+                     rt.constI64(rw, loc, op.getLayout().size()), *edges}));
     return success();
   }
 };
@@ -91,10 +90,10 @@ struct AsyncFrameLowering : RtPattern<dyn::AsyncFrameOp> {
       return failure();
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
-    rw.replaceOp(op,
-                 rt.call(rw, loc, "tsllvm_rt_async_frame", rt.ptr(),
-                         {entry, rt.constI64(rw, loc, op.getLayout().size()),
-                          *edges}));
+    rw.replaceOp(
+        op,
+        rt.call(rw, loc, "tsllvm_rt_async_frame", rt.ptr(),
+                {entry, rt.constI64(rw, loc, op.getLayout().size()), *edges}));
     return success();
   }
 };

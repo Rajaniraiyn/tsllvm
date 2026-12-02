@@ -1,7 +1,7 @@
 #define main unused_runtime_main
 #include "tsllvm_rt.c"
 #undef main
-#include "tsllvm_regexp_native.h"
+#include "regexp/tsllvm_regexp_native.h"
 #include <dlfcn.h>
 #include <time.h>
 

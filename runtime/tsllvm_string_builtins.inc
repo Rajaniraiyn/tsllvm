@@ -18,10 +18,6 @@ static uint32_t clamp_index(double index, uint32_t length) {
   return (uint32_t)fmin(fmax(index, 0), length);
 }
 
-static uint32_t relative_index(double index, uint32_t length) {
-  return clamp_index(index < 0 ? length + index : index, length);
-}
-
 typedef enum { STRING_AT, CHAR_AT, CHAR_CODE, CODE_POINT } character_mode;
 
 static bool is_utf16_surrogate(uint32_t point) {
@@ -72,8 +68,9 @@ static tsv string_range(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (!str || !numeric_value(tsllvm_rt_arg(args, n, 0), &index))
     return TSV_EXCEPTION;
   index = integer_or_zero(index);
-  uint32_t start = mode == SUBSTRING ? clamp_index(index, str->len)
-                                     : relative_index(index, str->len);
+  uint32_t start = mode == SUBSTRING
+                       ? clamp_index(index, str->len)
+                       : clamp_index(relative_index(index, str->len), str->len);
   uint32_t end = str->len;
   tsv argument = tsllvm_rt_arg(args, n, 1);
   if (argument != TSV_UNDEFINED) {
@@ -81,7 +78,7 @@ static tsv string_range(tsv self, tsv receiver, const tsv *args, uint64_t n,
       return TSV_EXCEPTION;
     index = integer_or_zero(index);
     if (mode == SLICE)
-      end = relative_index(index, str->len);
+      end = clamp_index(relative_index(index, str->len), str->len);
     else if (mode == SUBSTR)
       end = start + clamp_index(index, str->len - start);
     else
@@ -356,10 +353,12 @@ static void emit_utf16_point(uint16_t *units, uint64_t *length,
   }
 }
 
+#ifndef TSLLVM_CONSOLE_COMPILER
 #include "tsllvm_string_from_units.inc"
 #include "tsllvm_string_raw.c"
 #include "tsllvm_uri.c"
 #include "tsllvm_annex_escape.c"
+#endif
 
 static uint64_t map_string_case(tsstr *str, tsstr *out, bool upper) {
   uint64_t length = 0;

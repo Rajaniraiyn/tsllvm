@@ -6,6 +6,7 @@
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
 #include "tsllvm/Dialect/Dyn/DynOps.h"
+#include "tsllvm/InitAll.h"
 #include "tsllvm_builtin_module_ids.h"
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_layout.h"
@@ -161,8 +162,7 @@ std::string configureBackend(const TsllvmCompileOptionsV1 &opts) {
     llvm::InitializeAllTargets();
     llvm::InitializeAllTargetMCs();
     llvm::InitializeAllAsmPrinters();
-    mlir::registerTransformsPasses();
-    tsllvm::registerConversionPasses();
+    tsllvm::registerAllPasses();
     mlir::registerMLIRContextCLOptions();
     mlir::registerPassManagerCLOptions();
     mlir::registerDefaultTimingManagerCLOptions();
@@ -421,9 +421,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   std::string diags;
   llvm::raw_string_ostream diagStream(diags);
   mlir::DialectRegistry registry;
-  registry.insert<tsllvm::dyn::DynDialect, mlir::arith::ArithDialect,
-                  mlir::cf::ControlFlowDialect, mlir::func::FuncDialect,
-                  mlir::LLVM::LLVMDialect>();
+  tsllvm::registerAllDialects(registry);
   mlir::registerBuiltinDialectTranslation(registry);
   mlir::registerLLVMDialectTranslation(registry);
   mlir::MLIRContext ctx(registry);
@@ -528,9 +526,17 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       if (emitsLLVM)
         pm.addInstrumentation(std::make_unique<CustomPipelineProviderDemand>(
             *module, primitiveLocaleDemand));
-      (*module)->setAttr(
-          tsllvm::ValueEncodingAttr,
-          mlir::BoolAttr::get(&ctx, opts.flags & TsllvmJscEncoding));
+      // The driver's value encoding is not part of the pipeline text.
+      for (mlir::Pass &pass : pm.getPasses())
+        if (pass.getArgument() == "tsllvm-lower-to-llvm" &&
+            mlir::failed(pass.initializeOptions(opts.flags & TsllvmJscEncoding
+                                                    ? "value-encoding=jsc"
+                                                    : "value-encoding=nanbox",
+                                                [&](const llvm::Twine &msg) {
+                                                  diagStream << msg << '\n';
+                                                  return mlir::failure();
+                                                })))
+          return fail(error, "invalid --pipeline:\n" + diags);
     } else {
       // Remove disconnected catch and finally blocks before promoting local
       // slots.
@@ -543,9 +549,12 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       if (emitsLLVM)
         pm.addPass(std::make_unique<LinkProviderDemandPass>(
             primitiveLocaleDemand, regexpRequired, closedWorld));
-      pm.addPass(
-          tsllvm::createDynToLLVM(opts.flags & TsllvmJscEncoding,
-                                  !(opts.flags & TsllvmDisableStableOwnData)));
+      tsllvm::DynToLLVMOptions lowering;
+      lowering.valueEncoding = opts.flags & TsllvmJscEncoding
+                                   ? tsllvm::ValueEncoding::Jsc
+                                   : tsllvm::ValueEncoding::NanBox;
+      lowering.stableOwnData = !(opts.flags & TsllvmDisableStableOwnData);
+      pm.addPass(tsllvm::createDynToLLVM(lowering));
     }
     if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
       addDebugScopes(pm, *module, opts);
@@ -571,8 +580,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                ? mlir::WalkResult::advance()
                : mlir::WalkResult::interrupt();
   });
-  if (incomplete.wasInterrupted() ||
-      (*module)->hasAttr(tsllvm::ValueEncodingAttr))
+  if (incomplete.wasInterrupted())
     return fail(error, "MLIR pipeline did not lower all operations to LLVM");
 
   if (opts.loweredMLIR) {
@@ -748,7 +756,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   bool previousTiming = llvm::TimePassesIsEnabled;
   if (opts.flags & TsllvmTimePasses)
     llvm::TimePassesIsEnabled = true;
-  auto reportTiming = llvm::make_scope_exit([&] {
+  llvm::scope_exit reportTiming([&] {
     if (llvm::TimePassesIsEnabled)
       llvm::reportAndResetTimings();
     llvm::TimePassesIsEnabled = previousTiming;
@@ -795,7 +803,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
       sizeOutliner = flag;
     }
   }
-  auto restoreOutliner = llvm::make_scope_exit([&] {
+  llvm::scope_exit restoreOutliner([&] {
     if (sizeOutliner)
       sizeOutliner->reset();
   });

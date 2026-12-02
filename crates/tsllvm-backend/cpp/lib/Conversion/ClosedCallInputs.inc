@@ -1,4 +1,5 @@
-constexpr StringLiteral ClosedFunctionAttr = "dyn.closed";
+constexpr StringLiteral ClosedFunctionAttr =
+    dyn::DynDialect::ClosedAttrHelper::getNameStr();
 using PrivateCallers = llvm::MapVector<Operation *, SmallVector<func::CallOp>>;
 
 static PrivateCallers collectPrivateCallers(ModuleOp module,

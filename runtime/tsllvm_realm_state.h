@@ -47,7 +47,10 @@ typedef struct tsrealm {
   struct tsarray_intrinsic *array_methods;
 } tsrealm;
 
-#define REALM_FIELD(type, name, suffix) static type primary_##name suffix;
+// The console compiler compiles out some fields' users but keeps their
+// primary storage.
+#define REALM_FIELD(type, name, suffix)                                        \
+  static type primary_##name suffix __attribute__((unused));
 #include "tsllvm_realm_state.def"
 
 static tsrealm primary_realm;

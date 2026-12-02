@@ -16,7 +16,7 @@ static tsv node_buffer_unsafe(const tsv *args, uint64_t n, bool pooled) {
                "The argument 'alignment' must be a power of two. Received "
                "%" PRIu64,
                alignment);
-      return node_error_ascii("TypeError", "ERR_INVALID_ARG_VALUE", message);
+      return node_error_ascii(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", message);
     }
     uint64_t maximum = MAX_SAFE_LENGTH - (alignment < 8 ? 8 : alignment);
     if (size > maximum) {

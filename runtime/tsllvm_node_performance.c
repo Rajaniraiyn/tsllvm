@@ -26,7 +26,7 @@ static bool node_performance_receiver(tsv value) {
     if (own != TSV_FALSE)
       return own == TSV_TRUE;
   }
-  node_error_ascii("TypeError", "ERR_INVALID_THIS",
+  node_error_ascii(TYPE_ERROR, "ERR_INVALID_THIS",
                    "Value of \"this\" must be of type Performance");
   return false;
 }
@@ -51,7 +51,7 @@ PERFORMANCE_NATIVE(call) {
 }
 
 PERFORMANCE_NATIVE(construct) {
-  return node_error_ascii("TypeError", "ERR_ILLEGAL_CONSTRUCTOR",
+  return node_error_ascii(TYPE_ERROR, "ERR_ILLEGAL_CONSTRUCTOR",
                           "Illegal constructor");
 }
 

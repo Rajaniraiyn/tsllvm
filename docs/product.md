@@ -60,7 +60,7 @@ with `source <(tsllvm completions bash)` in Bash or
 |---|---|
 | `-O0…-O3`, `-Os`, `-Oz` | **(now)** LLVM IR and native code optimization. Default `-O2`. |
 | `-g`, `-C debuginfo=0\|1\|2` | **(now)** source debug information. 0 (default) emits none, 1 emits line tables, and 2 (also `-g`) enables full LLVM debug scopes. JS/TS variable and type information is pending. |
-| `--pipeline='builtin.module(…)'` | **(now)** replace the MLIR pass pipeline. It must lower to LLVM dialect. The default is `builtin.module(canonicalize,tsllvm-split-suspensions,tsllvm-localize-entry-slots,mem2reg,canonicalize,cse,tsllvm-lower-to-llvm)`. |
+| `--pipeline='builtin.module(…)'` | **(now)** replace the MLIR pass pipeline. It must lower to LLVM dialect, running `tsllvm-split-suspensions` before `tsllvm-lower-to-llvm` when the program suspends; `-C value-encoding` sets that pass's `value-encoding` option. The default is `builtin.module(canonicalize,tsllvm-split-suspensions,tsllvm-localize-entry-slots,mem2reg,canonicalize,cse,tsllvm-lower-to-llvm)`. |
 | `-Xmlir <flag>` | **(now)** MLIR options such as `--mlir-print-ir-after-all`, `--mlir-timing` |
 | `-Xllvm <flag>` | **(now)** LLVM options such as `-inline-threshold=500`. Repeat `-Xllvm` or `-Xmlir` for each downstream argument. |
 | `-C target-cpu=…`, `-C target-feature=+avx2,…`, `--target <triple>` | **(now)** code generation |

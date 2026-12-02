@@ -21,9 +21,9 @@ static tsv typed_array_species(tsv receiver, const tsv *args, uint64_t n,
 static bool typed_array_span(const tsv *args, uint64_t n, uint64_t length,
                              uint64_t *start, uint64_t *count) {
   uint64_t end = length;
-  if (!array_position(array_argument(args, n, 0), length, start) ||
+  if (!relative_position(array_argument(args, n, 0), length, start) ||
       (array_argument(args, n, 1) != TSV_UNDEFINED &&
-       !array_position(args[1], length, &end)))
+       !relative_position(args[1], length, &end)))
     return false;
   *count = end > *start ? end - *start : 0;
   return true;
@@ -136,9 +136,7 @@ BINARY_NATIVE(ta_at) {
   if (!typed_array_validate(receiver, &length, "at") ||
       !numeric_value(array_argument(args, n, 0), &index))
     return TSV_EXCEPTION;
-  index = integer_or_zero(index);
-  if (index < 0)
-    index += length;
+  index = relative_index(index, (double)length);
   if (index < 0 || index >= (double)length)
     return TSV_UNDEFINED;
   return typed_array_get((tsview *)as_object(receiver), (uint64_t)index);
@@ -168,7 +166,7 @@ BINARY_NATIVE(ta_fill) {
 BINARY_NATIVE(ta_copy_within) {
   uint64_t length, target, start, count;
   if (!typed_array_validate(receiver, &length, "copyWithin") ||
-      !array_position(array_argument(args, n, 0), length, &target) ||
+      !relative_position(array_argument(args, n, 0), length, &target) ||
       !typed_array_span(n ? args + 1 : args, n ? n - 1 : 0, length, &start,
                         &count))
     return TSV_EXCEPTION;
@@ -227,9 +225,7 @@ BINARY_NATIVE(ta_with) {
   if (!typed_array_validate(receiver, &length, "with") ||
       !numeric_value(array_argument(args, n, 0), &index))
     return TSV_EXCEPTION;
-  index = integer_or_zero(index);
-  if (index < 0)
-    index += (double)length;
+  index = relative_index(index, (double)length);
   tsview *view = (tsview *)as_object(receiver);
   tsv value = binary_convert(view->type, array_argument(args, n, 1));
   if (value == TSV_EXCEPTION)
@@ -270,9 +266,7 @@ static tsv typed_array_search(tsv receiver, const tsv *args, uint64_t n,
   double position = mode == TA_LAST_INDEX_OF && n < 2 ? (double)length - 1 : 0;
   if (n >= 2 && !numeric_value(args[1], &position))
     return TSV_EXCEPTION;
-  position = integer_or_zero(position);
-  if (position < 0)
-    position += (double)length;
+  position = relative_index(position, (double)length);
   int64_t step = mode == TA_LAST_INDEX_OF ? -1 : 1;
   if (step < 0) {
     if (position < 0)
