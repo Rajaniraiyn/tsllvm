@@ -652,6 +652,14 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
     stage(opts, "link runtime bitcode");
     if (llvm::Linker::linkModules(*mod, std::move(program)))
       return fail(error, "linking the runtime failed");
+    if (hasProgramHeapRoots && mod->getTargetTriple().isMacOSX()) {
+      auto *slot = mod->getGlobalVariable(MacProgramHeapRootBinding);
+      auto *roots = mod->getFunction(ProgramHeapRoots);
+      if (!slot || !slot->getValueType()->isPointerTy() || !roots)
+        return fail(error, "missing Mach-O program heap root binding");
+      slot->setInitializer(roots);
+      slot->setConstant(true);
+    }
     featureFlag = mod->getGlobalVariable("tsllvm_rt_link_features");
     if (!featureFlag || !featureFlag->getValueType()->isIntegerTy(32) ||
         !featureFlag->hasInitializer())

@@ -1,12 +1,16 @@
 // Included by Backend.cpp. Classify lowered globals by the storage contract
 // of their defining operation. A property IC's integer cache has no edge.
 static constexpr llvm::StringLiteral ProgramHeapRoots = "tsjs_heap_roots";
+static constexpr llvm::StringLiteral MacProgramHeapRootBinding =
+    "tsllvm_rt_program_heap_roots";
 
 static bool emitProgramHeapRoots(llvm::Module &program) {
   const auto &triple = program.getTargetTriple();
-  if (!triple.isOSLinux() ||
-      (triple.getArch() != llvm::Triple::x86_64 &&
-       triple.getArch() != llvm::Triple::aarch64) ||
+  const bool arm64 = triple.getArch() == llvm::Triple::aarch64;
+  const bool linuxTarget =
+      triple.isOSLinux() && (arm64 || triple.getArch() == llvm::Triple::x86_64);
+  const bool macTarget = triple.isMacOSX() && arm64;
+  if ((!linuxTarget && !macTarget) ||
       !(program.getFunction("tsllvm_rt_async_drain") ||
         program.getFunction("tsllvm_rt_heap_poll")))
     return false;

@@ -5,7 +5,7 @@
 // CHECK-NEXT: stress collection reclaims backing buffers between host turns
 // CHECK-NEXT: entry polls preserve published boxed values and raw aliases
 
-// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && %tsllvm build %e2e/heap/disposal-across-checkpoint.js -o "$temp/program" && TSLLVM_GC_STRESS=1 TSLLVM_GC_STATS=1 "$temp/program" 2>&1 | FileCheck %s --check-prefix=DISPOSAL
+// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && for encoding in nanbox jsc; do %tsllvm build %e2e/heap/disposal-across-checkpoint.js -C value-encoding="$encoding" -o "$temp/program" && TSLLVM_GC_STRESS=1 TSLLVM_GC_STATS=1 "$temp/program" 2>&1 | FileCheck %s --check-prefix=DISPOSAL || exit $?; done
 
 // DISPOSAL: resumed
 // DISPOSAL-NEXT: stack

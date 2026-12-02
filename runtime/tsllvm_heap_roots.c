@@ -2,9 +2,16 @@
 // leaving ordinary allocation free of address indexing.
 #include "tsllvm_heap_roots.h"
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
 #include <pthread.h>
+#define TSLLVM_PUBLISHED_HEAP_ROOTS 1
 #define TSLLVM_NATIVE_STACK_ROOTS 1
+#elif defined(__APPLE__) && defined(__aarch64__) && TARGET_OS_OSX
+#define TSLLVM_PUBLISHED_HEAP_ROOTS 1
 #endif
 
 typedef struct {
@@ -92,18 +99,33 @@ static void heap_visit_address(const tsheap_index *index, uintptr_t address,
 
 static _Thread_local tsheap_roots *heap_roots;
 
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
-// The compiler defines this table when the executable has managed global
-// slots. The weak reference also lets embedders omit the program module.
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
+typedef const uint64_t *const *(*tsheap_program_roots_fn)(uint64_t *boxed,
+                                                          uint64_t *count);
+#ifdef __APPLE__
+// Whole-bitcode linking binds the generated root table into this slot.
+RT_HIDDEN tsheap_program_roots_fn tsllvm_rt_program_heap_roots;
+#else
+// ELF weak lookup also supports linking the precompiled runtime object.
 extern const uint64_t *const *tsjs_heap_roots(uint64_t *boxed, uint64_t *count)
     __attribute__((weak));
+#endif
+
+static tsheap_program_roots_fn heap_program_roots(void) {
+#ifdef __APPLE__
+  return tsllvm_rt_program_heap_roots;
+#else
+  return tsjs_heap_roots;
+#endif
+}
 
 static void heap_visit_program_roots(const tsheap_index *index,
                                      tsheap_root_visitor visit, void *context) {
-  if (!tsjs_heap_roots)
+  tsheap_program_roots_fn roots = heap_program_roots();
+  if (!roots)
     return;
   uint64_t boxed, count;
-  const uint64_t *const *slots = tsjs_heap_roots(&boxed, &count);
+  const uint64_t *const *slots = roots(&boxed, &count);
   for (uint64_t i = 0; i < count; ++i) {
     uint64_t word = *slots[i];
     heap_visit_address(index, i < boxed ? heap_unbox_root(word) : word, visit,
@@ -128,7 +150,7 @@ static void heap_visit_explicit_roots(const tsheap_index *index,
                                       tsheap_root_visitor visit,
                                       void *context) {
   heap_visit_address(index, heap_unbox_root(pending_exception), visit, context);
-#ifdef TSLLVM_NATIVE_STACK_ROOTS
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
   heap_visit_program_roots(index, visit, context);
 #endif
   for (const tsheap_roots *range = heap_roots; range; range = range->previous) {

@@ -8,6 +8,9 @@ const uint64_t *const *tsjs_heap_roots(uint64_t *boxed, uint64_t *count) {
 }
 
 int main(void) {
+#ifdef __APPLE__
+  tsllvm_rt_program_heap_roots = tsjs_heap_roots;
+#endif
   setenv("TSLLVM_GC_STRESS", "1", 1);
   heap_begin_host_collection();
   tsv target = object_new(TSV_NULL, TSV_HEAP_OBJECT);

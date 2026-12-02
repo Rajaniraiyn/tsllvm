@@ -4,7 +4,7 @@
 // CHECK: realm, symbol registry, and built-in module identities survive
 // CHECK-NEXT: native modules retain CommonJS origins and warning prototypes
 
-// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && %tsllvm build %e2e/heap/cjs-cache-after-checkpoint/main.cjs -o "$temp/program" && TSLLVM_GC_STRESS=1 TSLLVM_GC_STATS=1 "$temp/program" 2>&1 | FileCheck %s --check-prefix=CACHE
+// RUN: temp=$(mktemp -d) && trap 'rm -rf "$temp"' EXIT && for encoding in nanbox jsc; do %tsllvm build %e2e/heap/cjs-cache-after-checkpoint/main.cjs -C value-encoding="$encoding" -o "$temp/program" && TSLLVM_GC_STRESS=1 TSLLVM_GC_STATS=1 "$temp/program" 2>&1 | FileCheck %s --check-prefix=CACHE || exit $?; done
 
 // CACHE: true true retained
 // CACHE-NEXT: tsllvm gc collections={{[1-9][0-9]*}}

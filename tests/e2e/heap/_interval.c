@@ -8,6 +8,9 @@ const uint64_t *const *tsjs_heap_roots(uint64_t *boxed, uint64_t *count) {
 }
 
 int main(void) {
+#ifdef __APPLE__
+  tsllvm_rt_program_heap_roots = tsjs_heap_roots;
+#endif
   const size_t mib = 1024 * 1024;
   unsetenv("TSLLVM_DISABLE_GC");
   unsetenv("TSLLVM_GC_STRESS");
