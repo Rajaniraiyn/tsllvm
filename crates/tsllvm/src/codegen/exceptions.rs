@@ -1,6 +1,6 @@
 //! Exception edges and the completion saved while a finally block runs.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::*;
 use crate::intrinsic_registry::Intrinsic;
@@ -77,6 +77,8 @@ pub(super) struct ErrorFlow {
     pub(super) test262_scripts: std::collections::BTreeMap<String, String>,
     pub(super) dynamic_site: Option<Span>,
     pub(super) namespaces: std::collections::BTreeSet<namespaces::Namespace>,
+    discarded_spans: HashMap<usize, BTreeMap<u32, u32>>,
+    discarded_functions: HashSet<usize>,
     arities: Vec<usize>,
     edges: HashMap<Flow, Vec<Flow>>,
     calls: HashMap<Flow, Vec<CallFlow>>,
@@ -105,6 +107,8 @@ impl ErrorFlow {
             test262_scripts: Default::default(),
             dynamic_site: None,
             namespaces: Default::default(),
+            discarded_spans: HashMap::new(),
+            discarded_functions: HashSet::new(),
             arities,
             module: 0,
             edges: HashMap::new(),
@@ -142,6 +146,30 @@ impl ErrorFlow {
         let base = self.arities.len();
         self.arities.extend(arities);
         base
+    }
+
+    pub(super) fn discard_span(&mut self, owner: usize, span: Span) {
+        let spans = self.discarded_spans.entry(owner).or_default();
+        spans.insert(span.start, span.end);
+    }
+
+    pub(super) fn discard_function(&mut self, id: usize, parent: usize, info: &FnInfo<'_>) -> bool {
+        let span = info.node.span();
+        // A function declaration can be instantiated even if its statement
+        // comes after an abrupt completion. Its nested bodies remain live.
+        let declaration = matches!(info.node, FunctionNode::Ordinary(f) if f.is_declaration());
+        let discarded = self.discarded_functions.contains(&parent)
+            || !declaration
+                && self.discarded_spans.get(&parent).is_some_and(|spans| {
+                    spans
+                        .range(..=span.start)
+                        .next_back()
+                        .is_some_and(|(_, end)| *end >= span.end)
+                });
+        if discarded {
+            self.discarded_functions.insert(id);
+        }
+        discarded
     }
 
     pub(super) fn print(&mut self, value: Flow, span: Span) {
