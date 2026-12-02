@@ -205,7 +205,7 @@ NODE_FS_NATIVE(readFileSync) {
     char text[128];
     snprintf(text, sizeof text, "File size (%" PRIu64 ") is greater than 2 GiB",
              expected);
-    return node_error_ascii("RangeError", "ERR_FS_FILE_TOO_LARGE", text);
+    return node_error_ascii(RANGE_ERROR, "ERR_FS_FILE_TOO_LARGE", text);
   }
 
   tsv buffer = TSV_UNDEFINED;
@@ -236,7 +236,7 @@ NODE_FS_NATIVE(readFileSync) {
                "The property 'options.buffer.byteLength' is too small to "
                "contain the entire file. Received %" PRIu64,
                capacity);
-      return node_error_ascii("TypeError", "ERR_INVALID_ARG_VALUE", text);
+      return node_error_ascii(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", text);
     }
     buffer =
         node_buffer_view(view->buffer, capacity ? view->offset : 0, capacity);
@@ -270,7 +270,7 @@ NODE_FS_NATIVE(readFileSync) {
                    "The property 'options.buffer.byteLength' is too small to "
                    "contain the entire file. Received %" PRIu64,
                    capacity);
-          return node_error_ascii("TypeError", "ERR_INVALID_ARG_VALUE", text);
+          return node_error_ascii(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", text);
         }
         break;
       }

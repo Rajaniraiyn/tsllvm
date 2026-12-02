@@ -70,7 +70,7 @@ static tsv event_unhandled(tsv reason) {
   put_cstr(&message, "Unhandled error. (");
   put_inspect(&message, reason);
   put_unit(&message, ')');
-  node_error("Error", "ERR_UNHANDLED_ERROR", &message);
+  node_error(ERROR, "ERR_UNHANDLED_ERROR", &message);
   dispose_line(&message);
   tsv error = tsllvm_rt_take_exception();
   define(as_object(error), ascii("context"), reason, DATA_PROPERTY);

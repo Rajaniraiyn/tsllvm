@@ -172,7 +172,7 @@ static tsv node_fs_check_abort(tsv signal) {
   tsv cause = tsllvm_rt_object_get(signal, from_str(ascii("reason")), NULL);
   if (cause == TSV_EXCEPTION)
     return cause;
-  node_error_ascii("Error", "ABORT_ERR", "The operation was aborted");
+  node_error_ascii(ERROR, "ABORT_ERR", "The operation was aborted");
   tsv reason = tsllvm_rt_take_exception();
   define(as_object(reason), key_name(), from_str(ascii("AbortError")),
          DATA_PROPERTY);
@@ -187,7 +187,7 @@ static tsv node_fs_buffer_too_small(uint64_t length) {
            "The property 'options.buffer.byteLength' is too small to contain "
            "the entire file. Received %" PRIu64,
            length);
-  return node_error_ascii("TypeError", "ERR_INVALID_ARG_VALUE", message);
+  return node_error_ascii(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", message);
 }
 
 static bool node_fs_prepare_destination(tsfs_file *file) {
