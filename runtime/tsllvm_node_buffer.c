@@ -148,7 +148,7 @@ static tsv node_buffer_from_store(tsv value, tsv start, tsv count) {
     return TSV_EXCEPTION;
   available -= offset;
   if (available < 0)
-    return node_error_ascii("RangeError", "ERR_BUFFER_OUT_OF_BOUNDS",
+    return node_error_ascii(RANGE_ERROR, "ERR_BUFFER_OUT_OF_BOUNDS",
                             "\"offset\" is outside of buffer bounds");
   if (count != TSV_UNDEFINED) {
     if (!numeric_value(count, &length))
@@ -156,7 +156,7 @@ static tsv node_buffer_from_store(tsv value, tsv start, tsv count) {
     if (!(length > 0))
       length = 0;
     if (length > available)
-      return node_error_ascii("RangeError", "ERR_BUFFER_OUT_OF_BOUNDS",
+      return node_error_ascii(RANGE_ERROR, "ERR_BUFFER_OUT_OF_BOUNDS",
                               "\"length\" is outside of buffer bounds");
   }
   return typed_array_over_buffer(
@@ -299,7 +299,7 @@ static tsv node_buffer_fill_bytes(tsv receiver, tsv fill, tsv encoding,
       CONSOLE_LINE(message);
       put_cstr(&message, "The argument 'value' is invalid. Received ");
       put_quoted(&message, text->units, text->len);
-      tsv error = node_error("TypeError", "ERR_INVALID_ARG_VALUE", &message);
+      tsv error = node_error(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", &message);
       dispose_line(&message);
       return error;
     }
@@ -311,7 +311,7 @@ static tsv node_buffer_fill_bytes(tsv receiver, tsv fill, tsv encoding,
     uint64_t length = typed_array_length(pattern);
     if (!length)
       return node_error_ascii(
-          "TypeError", "ERR_INVALID_ARG_VALUE",
+          TYPE_ERROR, "ERR_INVALID_ARG_VALUE",
           "The argument 'value' is invalid. Received <Buffer >");
     uint64_t written = end - start;
     if (written > length)
@@ -325,7 +325,7 @@ static tsv node_buffer_fill_bytes(tsv receiver, tsv fill, tsv encoding,
       return TSV_EXCEPTION;
     uint64_t live;
     if (!view_byte_length(view, &live) || end > live)
-      return node_error_ascii("RangeError", "ERR_BUFFER_OUT_OF_BOUNDS",
+      return node_error_ascii(RANGE_ERROR, "ERR_BUFFER_OUT_OF_BOUNDS",
                               "Attempt to access memory outside buffer bounds");
     memset(typed_array_address(view, start), (uint8_t)to_int32(value),
            end - start);
@@ -495,27 +495,16 @@ NODE_BUFFER_NATIVE(node_buffer_concat) {
   return result;
 }
 
-static bool node_buffer_relative(tsv value, uint64_t length, uint64_t *out) {
-  double offset;
-  if (!numeric_value(value, &offset))
-    return false;
-  offset = integer_or_zero(offset);
-  if (offset < 0)
-    offset += (double)length;
-  *out = offset <= 0 ? 0 : offset >= length ? length : (uint64_t)offset;
-  return true;
-}
-
 NODE_BUFFER_NATIVE(node_buffer_subarray) {
   if (!binary_brand(receiver, TSV_HEAP_TYPED_ARRAY))
     return type_error("Method get TypedArray.prototype.length called on "
                       "incompatible receiver");
   uint64_t count = typed_array_length((tsview *)as_object(receiver));
   uint64_t start, end = count;
-  if (!node_buffer_relative(array_argument(args, n, 0), count, &start))
+  if (!relative_position(array_argument(args, n, 0), count, &start))
     return TSV_EXCEPTION;
   tsv end_arg = array_argument(args, n, 1);
-  if (end_arg != TSV_UNDEFINED && !node_buffer_relative(end_arg, count, &end))
+  if (end_arg != TSV_UNDEFINED && !relative_position(end_arg, count, &end))
     return TSV_EXCEPTION;
   tsv buffer = get_property(receiver, ascii("buffer"));
   if (buffer == TSV_EXCEPTION)
@@ -574,7 +563,7 @@ NODE_BUFFER_NATIVE(node_buffer_to_string) {
     return node_unknown_encoding(encoding);
   uint64_t live = typed_array_length(view);
   if (until > live)
-    return node_error_ascii("RangeError", "ERR_BUFFER_OUT_OF_BOUNDS",
+    return node_error_ascii(RANGE_ERROR, "ERR_BUFFER_OUT_OF_BOUNDS",
                             "Attempt to access memory outside buffer bounds");
   return node_buffer_decode(typed_array_address(view, (uint64_t)from),
                             (uint64_t)(until - from), enc);

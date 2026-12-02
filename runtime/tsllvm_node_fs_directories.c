@@ -162,7 +162,7 @@ static tsv node_fs_rm_directory_error(const char *path) {
   put_cstr(&message,
            "Path is a directory: rm returned EISDIR (is a directory) ");
   put_str(&message, as_str(input));
-  node_error("Error", "ERR_FS_EISDIR", &message);
+  node_error(ERROR, "ERR_FS_EISDIR", &message);
   dispose_line(&message);
   tsv reason = tsllvm_rt_take_exception();
   tsobject *error = as_object(reason);

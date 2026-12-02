@@ -154,15 +154,6 @@ static double date_now_value(void) {
              : NAN;
 }
 
-static tsv date_now(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                    NATIVE_NEW_TARGET) {
-  (void)self;
-  (void)receiver;
-  (void)args;
-  (void)n;
-  return from_d(date_now_value());
-}
-
 static bool date_read_digits(const uint16_t **p, const uint16_t *end,
                              unsigned count, int *result) {
   if (end - *p < (ptrdiff_t)count)
@@ -277,14 +268,6 @@ static double date_parse_iso(const uint16_t *p, const uint16_t *end,
 
 static double date_parse_text(const tsstr *text);
 
-static tsv date_parse(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                      NATIVE_NEW_TARGET) {
-  (void)self;
-  (void)receiver;
-  tsstr *text = to_string(tsllvm_rt_arg(args, n, 0));
-  return text ? from_d(date_parse_text(text)) : TSV_EXCEPTION;
-}
-
 static bool date_convert(const tsv *args, uint64_t count, unsigned first,
                          unsigned limit, double *fields) {
   for (unsigned i = first; i < limit && (i == first || i - first < count);
@@ -300,17 +283,6 @@ static bool date_convert(const tsv *args, uint64_t count, unsigned first,
 static double date_full_year(double year) {
   double integer = trunc(year);
   return integer >= 0 && integer <= 99 ? 1900 + integer : year;
-}
-
-static tsv date_utc(tsv self, tsv receiver, const tsv *args, uint64_t n,
-                    NATIVE_NEW_TARGET) {
-  (void)self;
-  (void)receiver;
-  double fields[DATE_FIELDS] = {0, 0, 1};
-  if (!date_convert(args, n, DATE_YEAR, DATE_FIELDS, fields))
-    return TSV_EXCEPTION;
-  fields[DATE_YEAR] = date_full_year(fields[DATE_YEAR]);
-  return from_d(date_clip(date_make(fields)));
 }
 
 static tsv date_construct(tsv self, tsv receiver, const tsv *args, uint64_t n,
@@ -637,6 +609,34 @@ DATE_FORMATTER(toTimeString, DATE_LOCAL_TIME)
 #undef DATE_FORMATTER
 
 #ifndef TSLLVM_CONSOLE_COMPILER
+static tsv date_now(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                    NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  (void)args;
+  (void)n;
+  return from_d(date_now_value());
+}
+
+static tsv date_parse(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                      NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  tsstr *text = to_string(tsllvm_rt_arg(args, n, 0));
+  return text ? from_d(date_parse_text(text)) : TSV_EXCEPTION;
+}
+
+static tsv date_utc(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                    NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  double fields[DATE_FIELDS] = {0, 0, 1};
+  if (!date_convert(args, n, DATE_YEAR, DATE_FIELDS, fields))
+    return TSV_EXCEPTION;
+  fields[DATE_YEAR] = date_full_year(fields[DATE_YEAR]);
+  return from_d(date_clip(date_make(fields)));
+}
+
 static tsv date_locale_builtin(tsv receiver, const tsv *args, uint64_t count,
                                int32_t mode, const char *name);
 

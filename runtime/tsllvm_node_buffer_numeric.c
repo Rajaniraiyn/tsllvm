@@ -18,7 +18,7 @@ static tsv node_numeric_bounds(tsv receiver, tsv offset, unsigned width) {
     return node_out_of_range("offset", "an integer", offset);
   double max = length - width;
   if (max < 0)
-    return node_error_ascii("RangeError", "ERR_BUFFER_OUT_OF_BOUNDS",
+    return node_error_ascii(RANGE_ERROR, "ERR_BUFFER_OUT_OF_BOUNDS",
                             "Attempt to access memory outside buffer bounds");
   char range[128], bound[40];
   int written = num_format(max, bound);

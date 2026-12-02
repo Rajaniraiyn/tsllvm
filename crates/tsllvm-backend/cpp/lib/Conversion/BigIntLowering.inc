@@ -7,8 +7,8 @@ struct BigIntLowering : RtPattern<dyn::BigIntOp> {
     int64_t small;
     constexpr int64_t limit = INT64_C(1) << 47;
     if (!text.getAsInteger(10, small) && small >= -limit && small < limit) {
-      uint64_t tag =
-          rt.useJscEncoding ? TSV_JSC_SMALL_BIGINT : TSV_NANBOX_SMALL_BIGINT;
+      uint64_t tag = rt.options.useJscEncoding ? TSV_JSC_SMALL_BIGINT
+                                               : TSV_NANBOX_SMALL_BIGINT;
       rw.replaceOp(op, rt.constI64(rw, loc, tag | (small & TSV_POINTER_MASK)));
       return success();
     }

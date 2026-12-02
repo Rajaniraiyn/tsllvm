@@ -66,15 +66,8 @@ fn generate_ops(out: &Path) {
 }
 
 fn main() {
-    let source = "../../runtime/tsllvm_regexp_native.c";
-    for path in [
-        source,
-        "../../runtime/tsllvm_regexp_native.h",
-        "../../runtime/tsllvm_regexp_jit.h",
-        HELPERS,
-        "../../runtime/tsllvm_regexp_x86_64.inc",
-        "../../runtime/tsllvm_regexp_aarch64.inc",
-    ] {
+    let source = "../../runtime/regexp/tsllvm_regexp_native.c";
+    for path in ["../../runtime/regexp", HELPERS] {
         println!("cargo:rerun-if-changed={path}");
     }
     generate_ops(&PathBuf::from(env::var_os("OUT_DIR").unwrap()));

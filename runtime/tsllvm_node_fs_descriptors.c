@@ -170,7 +170,7 @@ NODE_FS_NATIVE(readSync) {
     return empty_check;
   if (is_num(empty_check) && to_d(empty_check) == 0) {
     if (view->object.properties.prototype == node_buffer_proto)
-      return node_error_ascii("TypeError", "ERR_INVALID_ARG_VALUE",
+      return node_error_ascii(TYPE_ERROR, "ERR_INVALID_ARG_VALUE",
                               "The argument 'buffer' is empty and cannot be "
                               "written. Received <Buffer >");
     return node_fs_invalid_value("buffer", "is empty and cannot be written",

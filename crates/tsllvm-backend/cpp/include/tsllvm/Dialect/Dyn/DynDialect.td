@@ -17,6 +17,15 @@ def Dyn_Dialect : Dialect {
   let useDefaultAttributePrinterParser = 1;
   let hasConstantMaterializer = 1;
   let dependentDialects = ["::mlir::arith::ArithDialect"];
+  // Front-end facts the conversion consumes and then removes.
+  // `dyn.closed`: a non-private func.func whose callers and closures the
+  // conversion may treat as all visible, like a private one.
+  // `dyn.ordinary`: a func.func argument that never holds a TDZ hole or an
+  // exception marker.
+  let discardableAttrs = (ins
+    "::mlir::UnitAttr":$closed,
+    "::mlir::UnitAttr":$ordinary
+  );
 }
 
 class Dyn_Op<string mnemonic, list<Trait> traits = []>

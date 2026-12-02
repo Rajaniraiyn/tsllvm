@@ -209,7 +209,7 @@ static void ffi_destroy_callbacks(tsffi_callback *callback) {
 }
 
 static tsv ffi_callback_unavailable(void) {
-  return ffi_error("Error", "ERR_FFI_CALL_FAILED",
+  return ffi_error(ERROR, "ERR_FFI_CALL_FAILED",
                    "Unable to load native FFI callback support");
 }
 
@@ -326,7 +326,7 @@ FFI_METHOD(register_callback) {
   }
   if (failure) {
     ffi_free_callback(callback);
-    return ffi_error("Error", "ERR_FFI_CALL_FAILED", failure);
+    return ffi_error(ERROR, "ERR_FFI_CALL_FAILED", failure);
   }
 
   tsffi_resource *resource = ffi_library_resource(library);

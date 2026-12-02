@@ -96,6 +96,17 @@ static tsffi_resource *heap_detach_dead_owners(const tsheap_index *index) {
   return retired;
 }
 
+static void release_shape_id(uint32_t id) {
+  uint32_t index = shape_slot(id);
+  tsshape_slot *slot = &shapes[index - 1];
+  if (id > UINT32_MAX - SHAPE_GENERATION) {
+    slot->shape = NULL;
+    return;
+  }
+  *slot = (tsshape_slot){.free = {free_shape_slot, id}};
+  free_shape_slot = index;
+}
+
 static void heap_drop_slot(tsheap_slot slot) {
   switch (*heap_slot_layout(slot)) {
   case HEAP_SHAPE:

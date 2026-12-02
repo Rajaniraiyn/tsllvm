@@ -33,14 +33,14 @@ typedef struct {
 } tsffi_open;
 
 static tsv ffi_closed(void) {
-  return ffi_error("Error", "ERR_FFI_LIBRARY_CLOSED", "Library is closed");
+  return ffi_error(ERROR, "ERR_FFI_LIBRARY_CLOSED", "Library is closed");
 }
 
 static tsv ffi_loader_error(const char *operation, const char *reason) {
   size_t size = strlen(operation) + strlen(reason) + sizeof " failed: ";
   char *message = xrealloc(NULL, size);
   snprintf(message, size, "%s failed: %s", operation, reason);
-  tsv error = ffi_error("Error", "ERR_FFI_CALL_FAILED", message);
+  tsv error = ffi_error(ERROR, "ERR_FFI_CALL_FAILED", message);
   free(message);
   return error;
 }

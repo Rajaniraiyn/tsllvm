@@ -35,4 +35,4 @@ for (const [name, property] of [
   output.push("};", "");
 }
 
-writeFileSync(new URL("../runtime/tsllvm_unicode_case.inc", import.meta.url), output.join("\n"));
+writeFileSync(new URL("../runtime/generated/tsllvm_unicode_case.inc", import.meta.url), output.join("\n"));

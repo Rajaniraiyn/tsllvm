@@ -53,7 +53,7 @@ static RT_COLD tsv node_unknown_encoding(tsv encoding) {
   CONSOLE_LINE(line);
   put_cstr(&line, "Unknown encoding: ");
   put_str(&line, name);
-  tsv result = node_error("TypeError", "ERR_UNKNOWN_ENCODING", &line);
+  tsv result = node_error(TYPE_ERROR, "ERR_UNKNOWN_ENCODING", &line);
   dispose_line(&line);
   return result;
 }
@@ -160,7 +160,7 @@ static tsv node_buffer_decode(const uint8_t *bytes, uint64_t length,
     units = url ? (length * 4 + 2) / 3 : ((length + 2) / 3) * 4;
   if (units > UINT32_C(0x1FFFFFE8))
     return node_error_ascii(
-        "Error", "ERR_STRING_TOO_LONG",
+        ERROR, "ERR_STRING_TOO_LONG",
         "Cannot create a string longer than 0x1fffffe8 characters");
   if (enc == NODE_ENCODING_UTF8)
     return from_str(decode_utf8(bytes, length));

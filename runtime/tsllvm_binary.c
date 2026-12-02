@@ -766,9 +766,9 @@ static tsv buffer_slice(tsv receiver, const tsv *args, uint64_t n,
   if (source->detached)
     return buffer_detached_error(method);
   uint64_t length = source->length, start, end = length;
-  if (!array_position(array_argument(args, n, 0), length, &start) ||
+  if (!relative_position(array_argument(args, n, 0), length, &start) ||
       (array_argument(args, n, 1) != TSV_UNDEFINED &&
-       !array_position(args[1], length, &end)))
+       !relative_position(args[1], length, &end)))
     return TSV_EXCEPTION;
   uint64_t count = end > start ? end - start : 0;
   tsv ctor = binary_species(receiver, binary_buffer_constructors[shared]);

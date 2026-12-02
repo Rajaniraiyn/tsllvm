@@ -91,6 +91,7 @@ test("selects focused RegExp execution only for relevant changes", () => {
     "crates/tsllvm-regexp/src/compile.rs",
     "crates/tsllvm-backend/cpp/RegExpJit.cpp",
     "runtime/tsllvm_regexp_dynamic.c",
+    "runtime/regexp/tsllvm_regexp_native.c",
     "tests/e2e/regexp/regexp-computed.js",
   ]) {
     const paths = [path];
@@ -116,7 +117,7 @@ test("selects the Atomics execution shard for Atomics changes", () => {
 
 test("selects the static Intl provider for relevant stack changes", () => {
   for (const path of [
-    "runtime/tsllvm_icu_number.c", "runtime/tsllvm_intl_lookup.c",
+    "runtime/icu/tsllvm_icu_number.c", "runtime/icu/tsllvm_intl_lookup.c",
     "scripts/intl-service-data.ts", "tests/intl/provider.c", "mise.lock",
     "crates/tsllvm-frontend/src/codegen/intl_number.rs",
     "crates/tsllvm-backend/cpp/lib/Conversion/IntlDateLowering.inc",

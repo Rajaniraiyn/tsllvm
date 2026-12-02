@@ -1,4 +1,4 @@
-// RUN: { echo 'module attributes {dyn.use_jsc_encoding = true} {'; cat %s; echo '}'; } | tsllvm-opt --tsllvm-lower-to-llvm | FileCheck %s --check-prefixes=CHECK,JSC
+// RUN: tsllvm-opt %s --tsllvm-lower-to-llvm=value-encoding=jsc | FileCheck %s --check-prefixes=CHECK,JSC
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s --check-prefixes=CHECK,NANBOX
 
 // CHECK-LABEL: llvm.func @operands

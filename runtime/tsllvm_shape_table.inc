@@ -40,14 +40,3 @@ static uint32_t claim_shape_id(void) {
   }
   return ++shape_count;
 }
-
-static void release_shape_id(uint32_t id) {
-  uint32_t index = shape_slot(id);
-  tsshape_slot *slot = &shapes[index - 1];
-  if (id > UINT32_MAX - SHAPE_GENERATION) {
-    slot->shape = NULL;
-    return;
-  }
-  *slot = (tsshape_slot){.free = {free_shape_slot, id}};
-  free_shape_slot = index;
-}

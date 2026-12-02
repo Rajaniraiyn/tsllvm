@@ -7,12 +7,12 @@ static tsv array_copy_within(tsv self, tsv receiver, const tsv *args,
   receiver = to_object(receiver);
   uint64_t length, to, from;
   if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL) ||
-      !array_position(array_argument(args, n, 0), length, &to) ||
-      !array_position(array_argument(args, n, 1), length, &from))
+      !relative_position(array_argument(args, n, 0), length, &to) ||
+      !relative_position(array_argument(args, n, 1), length, &from))
     return TSV_EXCEPTION;
   uint64_t end = length;
   tsv limit = array_argument(args, n, 2);
-  if (limit != TSV_UNDEFINED && !array_position(limit, length, &end))
+  if (limit != TSV_UNDEFINED && !relative_position(limit, length, &end))
     return TSV_EXCEPTION;
   if (from >= end)
     return receiver;
@@ -105,8 +105,7 @@ static tsv array_with(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL) ||
       !numeric_value(index, &relative))
     return TSV_EXCEPTION;
-  relative = integer_or_zero(relative);
-  double actual = relative < 0 ? (double)length + relative : relative;
+  double actual = relative_index(relative, (double)length);
   if (actual < 0 || actual >= (double)length)
     return array_invalid_replacement_index(index);
   tsv result = fresh_array(length);
