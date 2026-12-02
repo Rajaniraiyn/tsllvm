@@ -35,7 +35,7 @@ static tsprivate *text_decoder_state(tsv receiver) {
                                         text_decoder_state_key())
                          : NULL;
   if (!state)
-    node_error_ascii("TypeError", "ERR_INVALID_THIS",
+    node_error_ascii(TYPE_ERROR, "ERR_INVALID_THIS",
                      "Value of \"this\" must be of type TextDecoder");
   return state;
 }
@@ -102,7 +102,7 @@ TEXT_DECODER_NATIVE(construct) {
     put_cstr(&line, "The \"");
     put_str(&line, label);
     put_cstr(&line, "\" encoding is not supported");
-    tsv result = node_error("RangeError", "ERR_ENCODING_NOT_SUPPORTED", &line);
+    tsv result = node_error(RANGE_ERROR, "ERR_ENCODING_NOT_SUPPORTED", &line);
     dispose_line(&line);
     return result;
   }
@@ -200,7 +200,7 @@ static bool text_decoder_bytes(tsv input, const uint8_t **bytes, size_t *length,
     return true;
   }
   if (native_input)
-    node_error_ascii("TypeError", "ERR_INVALID_ARG_TYPE",
+    node_error_ascii(TYPE_ERROR, "ERR_INVALID_ARG_TYPE",
                      "The \"list\" argument must be an instance of "
                      "SharedArrayBuffer, ArrayBuffer or ArrayBufferView.");
   else
@@ -322,7 +322,7 @@ TEXT_DECODER_NATIVE(decode) {
   if ((prefix_length && !first) || (length && !rest)) {
     state->value = from_d(flags & ((1 << DECODER_TAIL_LENGTH_SHIFT) - 1));
     return node_error_ascii(
-        "TypeError", "ERR_ENCODING_INVALID_ENCODED_DATA",
+        TYPE_ERROR, "ERR_ENCODING_INVALID_ENCODED_DATA",
         "The encoded data was not valid for encoding utf-8");
   }
   if (stream)

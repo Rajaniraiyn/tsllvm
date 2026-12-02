@@ -60,17 +60,6 @@ static bool array_like_list_length(tsv value, uint64_t *length) {
   return true;
 }
 
-static bool array_position(tsv value, uint64_t length, uint64_t *index) {
-  double number;
-  if (!numeric_value(value, &number))
-    return false;
-  number = integer_or_zero(number);
-  if (number < 0)
-    number += (double)length;
-  *index = (uint64_t)fmin(fmax(number, 0), (double)length);
-  return true;
-}
-
 static tsv indexed_get(tsv receiver, uint64_t index, bool skip_missing) {
   if (is_array(receiver)) {
     tsarray *array = (tsarray *)as_object(receiver);
@@ -337,11 +326,11 @@ static tsv array_slice(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)self;
   uint64_t length, start, end;
   if (!array_length_of(receiver, &length, NULL) ||
-      !array_position(array_argument(args, n, 0), length, &start))
+      !relative_position(array_argument(args, n, 0), length, &start))
     return TSV_EXCEPTION;
   tsv last = array_argument(args, n, 1);
   end = length;
-  if (last != TSV_UNDEFINED && !array_position(last, length, &end))
+  if (last != TSV_UNDEFINED && !relative_position(last, length, &end))
     return TSV_EXCEPTION;
   uint64_t count = end > start ? end - start : 0;
   tsv result = species_array(receiver, count);
@@ -355,7 +344,7 @@ static bool array_splice_range(tsv receiver, const tsv *args, uint64_t n,
                                uint64_t *length, uint64_t *start,
                                uint64_t *removed) {
   if (!array_length_of(receiver, length, NULL) ||
-      !array_position(array_argument(args, n, 0), *length, start))
+      !relative_position(array_argument(args, n, 0), *length, start))
     return false;
   *removed = 0;
   if (n == 1) {
@@ -532,9 +521,7 @@ static tsv array_search(tsv receiver, const tsv *args, uint64_t n,
   if (n > 1) {
     if (!numeric_value(args[1], &position))
       return TSV_EXCEPTION;
-    position = integer_or_zero(position);
-    if (position < 0)
-      position += (double)length;
+    position = relative_index(position, (double)length);
   }
   position =
       backwards ? fmin(position, (double)(length - 1)) : fmax(position, 0);
@@ -604,11 +591,11 @@ static tsv array_fill(tsv self, tsv receiver, const tsv *args, uint64_t n,
   receiver = to_object(receiver);
   uint64_t length, start, end;
   if (receiver == TSV_EXCEPTION || !array_length_of(receiver, &length, NULL) ||
-      !array_position(array_argument(args, n, 1), length, &start))
+      !relative_position(array_argument(args, n, 1), length, &start))
     return TSV_EXCEPTION;
   end = length;
   tsv limit = array_argument(args, n, 2);
-  if (limit != TSV_UNDEFINED && !array_position(limit, length, &end))
+  if (limit != TSV_UNDEFINED && !relative_position(limit, length, &end))
     return TSV_EXCEPTION;
   for (uint64_t i = start; i < end; i++)
     if (!indexed_set(receiver, i, array_argument(args, n, 0)))
@@ -624,9 +611,7 @@ static tsv array_at(tsv self, tsv receiver, const tsv *args, uint64_t n,
   if (!array_length_of(receiver, &length, NULL) ||
       !numeric_value(array_argument(args, n, 0), &index))
     return TSV_EXCEPTION;
-  index = integer_or_zero(index);
-  if (index < 0)
-    index += (double)length;
+  index = relative_index(index, (double)length);
   return index < 0 || index >= (double)length
              ? TSV_UNDEFINED
              : indexed_get(receiver, (uint64_t)index, false);

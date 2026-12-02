@@ -9,7 +9,7 @@ FFI_ENTRY(toString) {
     return TSV_NULL;
   size_t length = strlen((const char *)address);
   if (length > 0x1FFFFFE8)
-    return ffi_error("Error", "ERR_STRING_TOO_LONG", "String is too long");
+    return ffi_error(ERROR, "ERR_STRING_TOO_LONG", "String is too long");
   return from_str(decode_utf8((const uint8_t *)address, length));
 }
 
@@ -21,7 +21,7 @@ FFI_ENTRY(toArrayBuffer) {
       !ffi_size(tsllvm_rt_arg(args, count, 1), &length, "length"))
     return TSV_EXCEPTION;
   if (!address && length)
-    return ffi_error("Error", "ERR_FFI_INVALID_POINTER",
+    return ffi_error(ERROR, "ERR_FFI_INVALID_POINTER",
                      "Cannot create an ArrayBuffer from a null pointer");
   if (length && length - 1 > UINTPTR_MAX - address)
     return ffi_bad_value(
@@ -35,7 +35,7 @@ FFI_ENTRY(toArrayBuffer) {
 
   uint8_t *bytes = malloc(length ? length : 1);
   if (!bytes)
-    return ffi_error("Error", "ERR_MEMORY_ALLOCATION_FAILED",
+    return ffi_error(ERROR, "ERR_MEMORY_ALLOCATION_FAILED",
                      "Failed to allocate memory");
   heap_charge_allocation(length ? length : 1);
   if (length)
