@@ -22,7 +22,6 @@ mod bigint;
 mod binary_loops;
 mod bindings;
 mod builtin_modules;
-#[cfg(any(feature = "backend", test))]
 pub(crate) mod c_exports;
 mod calls;
 mod classes;

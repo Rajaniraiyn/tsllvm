@@ -2,13 +2,13 @@
 
 pub mod codegen;
 mod diagnostics;
-#[cfg(feature = "backend")]
-pub mod driver;
 mod hints;
 mod intrinsic_registry;
 mod modules;
-#[cfg(any(feature = "backend", test))]
 mod source_inspection;
+
+pub use modules::{compile, compile_library};
+pub use source_inspection::{SourceViews, inspect};
 
 use diagnostics::LineIndex;
 use oxc_allocator::Allocator;
@@ -155,8 +155,7 @@ pub fn compile_file_to_mlir(path: &Path, source: &str) -> Result<String, Vec<Str
     modules::compile(path, source, &[], false)
 }
 
-#[cfg(feature = "backend")]
-pub(crate) fn compile_script_to_mlir(
+pub fn compile_script_to_mlir(
     path: &Path,
     source: &str,
     test262_host: bool,

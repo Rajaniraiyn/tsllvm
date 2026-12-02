@@ -1,5 +1,5 @@
 use std::path::Path;
-use tsllvm::{ParseMode, check};
+use tsllvm_frontend::{ParseMode, check};
 
 fn script(src: &str) -> bool {
     check(Path::new("t.js"), src, ParseMode::default()).ok

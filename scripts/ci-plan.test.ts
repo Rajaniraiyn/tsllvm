@@ -41,7 +41,7 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   const jobs = (paths: string[], filecheckRuns?: string[]) => planCI({ paths, filecheckRuns }).jobs;
   assert.deepEqual(jobs(["docs/building.md", "research/design/unified-core.md"]), []);
   assert.deepEqual(jobs(["scripts/test262-exec-case.ts"]), ["test262-exec", "intl-provider", "compiler"]);
-  assert.deepEqual(jobs(["scripts/test262.ts"]), ["test262-parse"]);
+  assert.deepEqual(jobs(["scripts/test262.ts"]), ["test262-parse", "compiler"]);
   assert.deepEqual(jobs(["conformance/corpus.txt"]), ["compatibility", "intl-provider", "compiler"]);
   assert.deepEqual(jobs(["conformance/test262-exec.txt", "conformance/corpus.txt"]),
     ["test262-exec", "compatibility", "intl-provider", "compiler"]);
@@ -87,7 +87,7 @@ test("applies explicit coverage overrides", () => {
 
 test("selects focused RegExp execution only for relevant changes", () => {
   for (const path of [
-    "crates/tsllvm/src/codegen/regexp/mlir.rs",
+    "crates/tsllvm-frontend/src/codegen/regexp/mlir.rs",
     "crates/tsllvm-regexp/src/compile.rs",
     "crates/tsllvm-backend/cpp/RegExpJit.cpp",
     "runtime/tsllvm_regexp_dynamic.c",
@@ -118,7 +118,7 @@ test("selects the static Intl provider for relevant stack changes", () => {
   for (const path of [
     "runtime/tsllvm_icu_number.c", "runtime/tsllvm_intl_lookup.c",
     "scripts/intl-service-data.ts", "tests/intl/provider.c", "mise.lock",
-    "crates/tsllvm/src/codegen/intl_number.rs",
+    "crates/tsllvm-frontend/src/codegen/intl_number.rs",
   ]) {
     assert.ok(planCI({ paths: [path] }).jobs.includes("intl-provider"), path);
     assert.ok(planCI({ paths: [path] }).jobs.includes("intl-runtime"), path);

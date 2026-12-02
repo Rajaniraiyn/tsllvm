@@ -1,4 +1,4 @@
-#![cfg(all(feature = "backend", target_os = "linux"))]
+#![cfg(target_os = "linux")]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

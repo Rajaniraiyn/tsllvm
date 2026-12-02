@@ -1,4 +1,3 @@
-#[cfg(feature = "backend")]
 mod build_cli;
 mod cli;
 
@@ -8,7 +7,7 @@ use serde::Deserialize;
 use std::io::{self, BufRead, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
-use tsllvm::{ParseMode, check};
+use tsllvm_frontend::{ParseMode, check};
 
 fn usage_error(message: &str, help: &str) -> ExitCode {
     eprintln!("error[TSL0001]: {message}\n{help}");
@@ -51,16 +50,7 @@ fn main() -> ExitCode {
             },
             _ => usage_error("expected one shell name", &command.help()),
         },
-        #[cfg(feature = "backend")]
         Command::Build | Command::Run => build_cli::run(args, command),
-        #[cfg(not(feature = "backend"))]
-        Command::Build | Command::Run => {
-            let _ = args.rest;
-            usage_error(
-                "this tsllvm was built without the code generator (feature `backend`)",
-                &command.help(),
-            )
-        }
     }
 }
 
@@ -161,7 +151,7 @@ fn compile_frontend(file: &str, emit: bool) -> ExitCode {
             return io_error(&format!("{file}: {e}"));
         }
     };
-    match tsllvm::compile_file_to_mlir(path, &source) {
+    match tsllvm_frontend::compile_file_to_mlir(path, &source) {
         Ok(_) if !emit => ExitCode::SUCCESS,
         Ok(mlir) => match io::stdout().lock().write_all(mlir.as_bytes()) {
             Ok(()) => ExitCode::SUCCESS,

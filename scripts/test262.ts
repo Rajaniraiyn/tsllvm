@@ -18,7 +18,7 @@ import { fetchTest262, variants } from "./test262-suite.ts";
 const { values: opts, positionals: prefixes } = parseArgs({
   allowPositionals: true,
   options: {
-    tsllvm: { type: "string", default: join(ROOT, "target/frontend/ci/tsllvm") },
+    tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     shard: { type: "string", default: "1/1" },
     "update-baseline": { type: "boolean", default: false },
   },

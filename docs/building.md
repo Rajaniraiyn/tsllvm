@@ -5,7 +5,7 @@ The runtime also uses pinned third-party sources.
 
 | Piece | Language | Built by |
 |---|---|---|
-| Front end, driver (`crates/tsllvm`) | Rust | Cargo |
+| Front end (`crates/tsllvm-frontend`), driver and CLI (`crates/tsllvm`) | Rust | Cargo |
 | MLIR dialect, lowering, LLVM codegen (`crates/tsllvm-backend/cpp`) | C++ | `crates/tsllvm-backend/build.rs` (mlir-tblgen + `cc`), links the LLVM and MLIR libraries |
 | Runtime (`runtime/`) | C | the same build script compiles it to LLVM bitcode with clang and embeds a bitcode variant for each value encoding in the compiler |
 | Dev scripts (`scripts/`: test262, difftest, FileCheck runner) | TypeScript | nothing. Node 26 runs them directly via type stripping, so there's no compile step and editing a runner is instant |
@@ -70,8 +70,8 @@ plain `cargo` and rust-analyzer work in a shell with mise activated (otherwise
 use `mise exec -- cargo …`). To use another LLVM 23
 build, set `LLVM_CONFIG` yourself; mise leaves an existing value alone.
 The native build also uses the host C/C++ toolchain and Python 3, and on macOS
-the SDK from Xcode or the Command Line Tools. `mise run build:frontend` needs
-no LLVM.
+the SDK from Xcode or the Command Line Tools. `cargo build -p tsllvm-frontend`
+needs no LLVM.
 
 ## Third-party code
 
@@ -239,7 +239,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run ci` | everything CI runs |
 | `mise run build` | build the compiler (`target/ci/tsllvm`) |
 | `mise run test` | unit tests, the MLIR FileCheck suite, codegen tests |
-| `mise run test262` | test262 parse-phase conformance (front end only; doesn't need LLVM) |
+| `mise run test262` | test262 parse-phase conformance of the front end |
 | `mise run test262:exec` | compile and run the Test262 execution suite and check the expected-pass baseline |
 | `mise run difftest` | compare `tests/e2e` against Node (NaN-box, -O2 by default); pass `--opt`, `--value-encoding`, `--shard` or fixture paths |
 | `mise run difftest:all` | run the differential suite for NaN-box and JSC at both optimization levels |
@@ -251,9 +251,8 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format, clippy |
 | `mise run generate` | regenerate the checked-in Unicode and Intl tables |
 
-`cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
-That binary supports `check`, `parse`, `emit-mlir`, and shell completions.
-Its build script preprocesses the intrinsic manifest with the C compiler the
+`cargo build -p tsllvm-frontend` builds the front end library (parse, check,
+lower to `dyn` MLIR) without LLVM. Its build script preprocesses the intrinsic manifest with the C compiler the
 `cc` crate selects (`CC` and the usual `cc` variables apply) and checks the
 generated IDs against the C enums.
 
@@ -353,7 +352,8 @@ first execution shard. Its report gives baseline gains and losses for
 WeakRef, FinalizationRegistry, WeakMap and WeakSet with GC stress enabled.
 
 - `frontend` runs formatting, Clippy, oxlint, and Rust and Node unit tests.
-  `test262-parse` checks parse conformance. Both jobs run without LLVM.
+  It runs without LLVM. `test262-parse` checks parse conformance with the
+  `compiler` artifact.
 - `native-tests` runs C/C++ formatting, backend Clippy and Cargo workspace
   tests with the CI profile, including AArch64 object emission.
 - `compiler` supplies downstream jobs with the compiler, its embedded

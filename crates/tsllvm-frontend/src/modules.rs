@@ -165,7 +165,7 @@ pub(crate) fn commonjs_named(id: ModuleId, index: usize) -> String {
     format!("mod{id}.export{index}")
 }
 
-pub(crate) fn compile(
+pub fn compile(
     path: &Path,
     text: &str,
     ffi_paths: &[String],
@@ -175,8 +175,7 @@ pub(crate) fn compile(
     load_graph(&arena, path, text, ffi_paths)?.emit(test262_host)
 }
 
-#[cfg(any(feature = "backend", test))]
-pub(crate) fn compile_library(
+pub fn compile_library(
     path: &Path,
     text: &str,
     ffi_paths: &[String],
@@ -260,7 +259,6 @@ fn load_graph<'a>(
     Ok(graph)
 }
 
-#[cfg(any(feature = "backend", test))]
 pub(crate) fn entry_goal(path: &Path, text: &str) -> Result<SourceType, String> {
     let arena = Allocator::default();
     syntax::goal(&arena, &File::from_path(path)?, text).map(|(kind, _)| kind)

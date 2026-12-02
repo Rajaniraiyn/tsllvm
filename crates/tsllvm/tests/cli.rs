@@ -56,3 +56,27 @@ fn bash_completion_respects_the_selected_command() {
         assert_eq!(output.stdout, expected.as_bytes());
     }
 }
+
+#[test]
+fn uncaught_primitive_reports_value_on_stderr() {
+    use std::process::Command;
+    use tsllvm::driver::{BuildOptions, Scratch, build};
+
+    let scratch = Scratch::new().unwrap();
+    let input = scratch.path().join("uncaught.cjs");
+    let output = scratch.path().join("uncaught");
+    let source = "try { throw 1; } finally { console.log('before exit'); }";
+    std::fs::write(&input, source).unwrap();
+    build(&input, Some(&output), &BuildOptions::default()).unwrap();
+    let result = Command::new(output).output().unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(result.stdout, b"before exit\n");
+    let path = input.canonicalize().unwrap();
+    let expected = format!(
+        "\n{}:1\n{source}\n      ^\n1\n\
+         (Use `node --trace-uncaught ...` to show where the exception was thrown)\n\n\
+         Node.js v26.13.1\n",
+        path.display()
+    );
+    assert_eq!(result.stderr, expected.as_bytes());
+}

@@ -410,7 +410,7 @@ pub fn build_timed(
     };
     let mlir = timed(timings.as_deref_mut().map(|t| &mut t.frontend), || {
         if needed(Emit::Tokens) || needed(Emit::Ast) {
-            let views = crate::source_inspection::inspect(
+            let views = tsllvm_frontend::inspect(
                 input,
                 &source,
                 opts.script,
@@ -432,7 +432,7 @@ pub fn build_timed(
         }
         if is_library {
             let (mlir, header) =
-                crate::modules::compile_library(input, &source, &opts.link.ffi_paths)
+                tsllvm_frontend::compile_library(input, &source, &opts.link.ffi_paths)
                     .map_err(|errors| frontend_error(input, errors))?;
             if destinations.iter().any(|(kind, _)| *kind == Emit::Header) {
                 write(&artifact(Emit::Header), &header)?;
@@ -440,9 +440,9 @@ pub fn build_timed(
             return Ok(mlir);
         }
         if opts.script {
-            crate::compile_script_to_mlir(input, &source, opts.test262_host)
+            tsllvm_frontend::compile_script_to_mlir(input, &source, opts.test262_host)
         } else {
-            crate::modules::compile(input, &source, &opts.link.ffi_paths, opts.test262_host)
+            tsllvm_frontend::compile(input, &source, &opts.link.ffi_paths, opts.test262_host)
         }
         .map_err(|errors| frontend_error(input, errors))
     })?;
