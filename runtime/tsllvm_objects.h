@@ -15,7 +15,7 @@ typedef struct tsshape {
   uint32_t id;
   uint32_t changed;
   uint32_t count;
-  tsproperty fields[SHAPE_LIMIT];
+  tsproperty fields[];
 } tsshape;
 
 typedef struct tsaccessor {
@@ -97,24 +97,27 @@ static const tsproperty *fields_of(const tsobject *obj) {
 
 static tsshape *transition(tsshape *old, uint32_t index, tsproperty prop) {
   for (tsshape *next = old->transitions; next; next = next->sibling) {
-    tsproperty *p = &next->fields[index];
-    if (next->changed == index && p->flags == prop.flags &&
-        p->field == prop.field && str_eq(p->key, prop.key))
+    if (next->changed != index)
+      continue;
+    const tsproperty *p = &next->fields[index];
+    if (p->flags == prop.flags && p->field == prop.field &&
+        str_eq(p->key, prop.key))
       return next;
   }
   uint32_t id = claim_shape_id();
   if (!id)
     return NULL;
-  tsshape *next = heap_alloc_layout(sizeof *next, HEAP_SHAPE);
-  *next = *old;
-  next->transitions = NULL;
-  next->sibling = old->transitions;
-  old->transitions = next;
-  next->changed = index;
+  uint32_t count = old->count + (index == old->count);
+  tsshape *next =
+      heap_alloc_layout(sizeof *next + count * sizeof *next->fields, HEAP_SHAPE);
+  *next = (tsshape){.sibling = old->transitions,
+                    .id = id,
+                    .changed = index,
+                    .count = count};
+  if (old->count)
+    memcpy(next->fields, old->fields, old->count * sizeof *next->fields);
   next->fields[index] = prop;
-  if (index == old->count)
-    next->count++;
-  next->id = id;
+  old->transitions = next;
   shapes[shape_slot(id) - 1].shape = next;
   return next;
 }

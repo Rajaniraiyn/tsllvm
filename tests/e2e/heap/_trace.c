@@ -42,8 +42,49 @@ static void check_shape_reclamation(void) {
   puts("temporary dynamic keys leave the shape table bounded");
 }
 
+static void check_shape_growth(void) {
+  tsv roots[] = {object_new(TSV_NULL, TSV_HEAP_OBJECT),
+                 object_new(TSV_NULL, TSV_HEAP_OBJECT),
+                 object_new(TSV_NULL, TSV_HEAP_OBJECT),
+                 object_new(TSV_NULL, TSV_HEAP_OBJECT)};
+  tsheap_roots range;
+  tsllvm_rt_heap_push_roots(&range, roots, 4, HEAP_ROOT_BOXED);
+  tsstr *first = ascii("first field"), *second = ascii("second field");
+  for (size_t i = 0; i < 4; i++)
+    define(as_object(roots[i]), first, from_d(1), DATA_PROPERTY);
+  tsshape *parent = shape_of(as_object(roots[3]));
+  define(as_object(roots[0]), first, from_d(1.5), DATA_PROPERTY);
+  define(as_object(roots[1]), second, TSV_TRUE, DATA_PROPERTY);
+  define(as_object(roots[2]), second, TSV_FALSE, DATA_PROPERTY);
+  tsshape *child = shape_of(as_object(roots[1]));
+  assert(child == shape_of(as_object(roots[2])) && child->count == 2);
+  assert(child->sibling == shape_of(as_object(roots[0])));
+  roots[0] = TSV_UNDEFINED;
+  assert(tsllvm_rt_heap_collect_explicit());
+  assert(parent->transitions == child && !child->sibling);
+  assert(get_property(roots[1], first) == from_d(1));
+  assert(get_property(roots[2], second) == TSV_FALSE);
+
+  for (uint32_t i = 2; i < SHAPE_LIMIT; i++)
+    define(as_object(roots[1]), num_to_str(i), from_d(i), DATA_PROPERTY);
+  assert(shape_of(as_object(roots[1]))->count == SHAPE_LIMIT);
+  tsstr *overflow = ascii("overflow");
+  define(as_object(roots[1]), overflow, TSV_TRUE, DATA_PROPERTY);
+  assert(as_object(roots[1])->header.shape_id == DICTIONARY_SHAPE);
+  assert(tsllvm_rt_object_delete(roots[2], from_str(first), 0) == TSV_TRUE);
+  assert(as_object(roots[2])->header.shape_id == DICTIONARY_SHAPE);
+  define(as_object(roots[2]), first, TSV_NULL, DATA_PROPERTY);
+  assert(tsllvm_rt_heap_collect_explicit());
+  assert(get_property(roots[1], overflow) == TSV_TRUE);
+  assert(get_property(roots[2], first) == TSV_NULL);
+  assert(get_property(roots[2], second) == TSV_FALSE);
+  tsllvm_rt_heap_pop_roots(&range);
+  puts("shape transitions grow, prune and survive dictionary conversion");
+}
+
 int main(void) {
   check_shape_reclamation();
+  check_shape_growth();
   tsv owner = object_new(TSV_NULL, TSV_HEAP_OBJECT);
   tsv cycle = object_new(owner, TSV_HEAP_OBJECT);
   tsv vector = array_new(TSV_NULL, 0);
