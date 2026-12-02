@@ -1,3 +1,5 @@
+namespace {
+
 template <typename Op> struct ModuleEvaluationLowering : RtPattern<Op> {
   using RtPattern<Op>::RtPattern;
   using typename RtPattern<Op>::OpAdaptor;
@@ -62,9 +64,12 @@ template <typename Op> struct ModuleEvaluationLowering : RtPattern<Op> {
   }
 };
 
-static void addModuleEvaluationLowering(RewritePatternSet &patterns,
-                                        const TypeConverter &converter,
-                                        MLIRContext *ctx, Runtime &rt) {
+} // namespace
+
+void populateModuleEvaluationPatterns(const TypeConverter &converter,
+                                      RewritePatternSet &patterns,
+                                      Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<ModuleEvaluationLowering<dyn::ModuleAllocateOp>,
                ModuleEvaluationLowering<dyn::ModuleDefineOp>,
                ModuleEvaluationLowering<dyn::ModuleEdgeOp>,

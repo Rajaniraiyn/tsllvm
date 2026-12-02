@@ -1,5 +1,7 @@
 // Included by DynToLLVM.cpp after the shared runtime ABI helpers.
 
+namespace {
+
 struct CopyDataPropertiesLowering : RtPattern<dyn::CopyDataPropertiesOp> {
   using RtPattern::RtPattern;
 
@@ -54,3 +56,12 @@ struct BindingPresentLowering : RtPattern<dyn::BindingPresentOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateBindingPatterns(const TypeConverter &converter,
+                             RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<BindingPresentLowering, CopyDataPropertiesLowering,
+               ArgumentsNewLowering, ArgumentsMapLowering>(
+      converter, patterns.getContext(), rt);
+}

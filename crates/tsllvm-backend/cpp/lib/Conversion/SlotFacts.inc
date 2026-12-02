@@ -72,7 +72,6 @@ std::optional<int32_t> exactInt32(double value) {
 
 // A single classification controls the transfer and emission of native
 // operations. These forms require Number inputs and have no coercion effects.
-using BinaryKind = dyn::BinaryKind;
 using UnaryKind = dyn::UnaryKind;
 
 std::optional<arith::CmpFPredicate> numberComparison(BinaryKind kind) {

@@ -1,6 +1,8 @@
 // The descriptor supplies native types at compilation time. Only argument
 // checks and the loader handle remain dynamic in the generated wrapper.
 
+namespace {
+
 struct FfiScalar {
   unsigned bits;
   bool isFloat, isSigned;
@@ -337,3 +339,10 @@ struct FfiOpenLowering : RtPattern<dyn::FfiOpenOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateFfiPatterns(const TypeConverter &converter,
+                         RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<FfiOpenLowering>(converter, patterns.getContext(), rt);
+}

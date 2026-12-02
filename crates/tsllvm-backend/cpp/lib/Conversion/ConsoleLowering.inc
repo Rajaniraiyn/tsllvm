@@ -19,7 +19,7 @@ static int consoleStream(ts_console_method method) {
 
 // Run before dialect conversion materializes boxed constants. Standard
 // canonicalization has already propagated and folded primitive expressions.
-static void prepareConsoleCalls(Runtime &rt, bool fold) {
+void prepareConsoleCalls(Runtime &rt, bool fold) {
   SmallVector<dyn::PrintOp> prints;
   // Observed native methods can change console indentation through any call.
   rt.module.walk([&](Operation *op) {
@@ -78,6 +78,8 @@ static void prepareConsoleCalls(Runtime &rt, bool fold) {
   }
 }
 
+namespace {
+
 struct PrintLowering : RtPattern<dyn::PrintOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::PrintOp op, OpAdaptor adaptor,
@@ -125,3 +127,11 @@ struct ConsoleStatusLowering : RtPattern<dyn::ConsoleStatusOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateConsolePatterns(const TypeConverter &converter,
+                             RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<PrintLowering, ConsoleStatusLowering>(converter,
+                                                     patterns.getContext(), rt);
+}

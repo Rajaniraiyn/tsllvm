@@ -1,3 +1,5 @@
+namespace {
+
 struct IntlPluralConfigureLowering : RtPattern<dyn::IntlPluralConfigureOp> {
   using RtPattern::RtPattern;
 
@@ -25,3 +27,11 @@ struct IntlPluralConfigureLowering : RtPattern<dyn::IntlPluralConfigureOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateIntlPluralPatterns(const TypeConverter &converter,
+                                RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<IntlPluralConfigureLowering>(converter, patterns.getContext(),
+                                            rt);
+}

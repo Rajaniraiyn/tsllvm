@@ -1,3 +1,5 @@
+namespace {
+
 struct ProcessEntryLowering : RtPattern<dyn::ProcessEntryOp> {
   using RtPattern::RtPattern;
 
@@ -10,3 +12,10 @@ struct ProcessEntryLowering : RtPattern<dyn::ProcessEntryOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateProcessPatterns(const TypeConverter &converter,
+                             RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<ProcessEntryLowering>(converter, patterns.getContext(), rt);
+}

@@ -1,3 +1,5 @@
+namespace {
+
 struct IteratorOpenLowering : RtPattern<dyn::IteratorOpenOp> {
   using RtPattern::RtPattern;
 
@@ -26,9 +28,11 @@ struct IteratorOpenLowering : RtPattern<dyn::IteratorOpenOp> {
   }
 };
 
-static void addIteratorLowering(RewritePatternSet &patterns,
-                                const TypeConverter &converter,
-                                MLIRContext *ctx, Runtime &rt) {
+} // namespace
+
+void populateIteratorPatterns(const TypeConverter &converter,
+                              RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<IteratorOpenLowering>(converter, ctx, rt);
   patterns.add<
       RuntimeCallLowering<dyn::InvokeSpreadOp, &dyn::InvokeSpreadOp::getLabel>>(

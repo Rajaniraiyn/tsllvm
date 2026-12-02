@@ -1,3 +1,5 @@
+namespace {
+
 struct IntlLocaleValuesLowering : RtPattern<dyn::IntlLocaleValuesOp> {
   using RtPattern::RtPattern;
 
@@ -33,3 +35,11 @@ struct IntlLocaleInfoLowering : RtPattern<dyn::IntlLocaleInfoOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateIntlLocalePatterns(const TypeConverter &converter,
+                                RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<IntlLocaleValuesLowering, IntlLocaleInfoLowering>(
+      converter, patterns.getContext(), rt);
+}

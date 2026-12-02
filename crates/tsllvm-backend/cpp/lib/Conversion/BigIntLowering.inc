@@ -1,3 +1,5 @@
+namespace {
+
 struct BigIntLowering : RtPattern<dyn::BigIntOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::BigIntOp op, OpAdaptor,
@@ -20,3 +22,10 @@ struct BigIntLowering : RtPattern<dyn::BigIntOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateBigIntPatterns(const TypeConverter &converter,
+                            RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<BigIntLowering>(converter, patterns.getContext(), rt);
+}

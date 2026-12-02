@@ -1,3 +1,5 @@
+namespace {
+
 struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
   using RtPattern::RtPattern;
 
@@ -42,3 +44,11 @@ struct StackFormatFrameLowering : RtPattern<dyn::StackFormatFrameOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateStackPatterns(const TypeConverter &converter,
+                           RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<StackSiteLowering, StackFormatFrameLowering>(
+      converter, patterns.getContext(), rt);
+}

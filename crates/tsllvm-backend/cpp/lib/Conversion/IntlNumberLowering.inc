@@ -1,3 +1,5 @@
+namespace {
+
 struct IntlNumberConfigureLowering : RtPattern<dyn::IntlNumberConfigureOp> {
   using RtPattern::RtPattern;
 
@@ -83,3 +85,11 @@ struct IntlNumberConfiguredLowering : RtPattern<dyn::IntlNumberConfiguredOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateIntlNumberPatterns(const TypeConverter &converter,
+                                RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<IntlNumberConfigureLowering, IntlNumberConfiguredLowering,
+               IntlNumberRangeLowering>(converter, patterns.getContext(), rt);
+}

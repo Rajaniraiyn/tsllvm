@@ -1,3 +1,5 @@
+namespace {
+
 struct SuperCallLowering : RtPattern<dyn::SuperCallOp> {
   using RtPattern::RtPattern;
 
@@ -16,9 +18,11 @@ struct SuperCallLowering : RtPattern<dyn::SuperCallOp> {
   }
 };
 
-static void addClassLowering(RewritePatternSet &patterns,
-                             const TypeConverter &converter, MLIRContext *ctx,
-                             Runtime &rt) {
+} // namespace
+
+void populateClassPatterns(const TypeConverter &converter,
+                           RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<RuntimeCallLowering<dyn::ClassParentOp>>(
       converter, ctx, rt, "tsllvm_rt_class_parent");
   patterns.add<RuntimeCallLowering<dyn::ClassCreateOp>>(

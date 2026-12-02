@@ -11,6 +11,8 @@ static bool hasStringEntry(BinaryKind kind) {
   }
 }
 
+namespace {
+
 struct BinaryLowering : RtPattern<dyn::BinaryOp> {
   using RtPattern::RtPattern;
 
@@ -21,7 +23,7 @@ struct BinaryLowering : RtPattern<dyn::BinaryOp> {
         ("tsllvm_rt_binary_" + dyn::stringifyBinaryKind(kind)).str();
     // The entry still checks the pair. The other operand can require ordered
     // coercion, produce an abrupt completion, or select numeric comparison.
-    if (hasStringEntry(kind) && rt.bindingFacts.hasStringOperand(op))
+    if (hasStringEntry(kind) && rt.hasStringOperand(op))
       fn += "_string";
     if (rt.options.wideBitwise && numberBitwise(kind))
       fn += "_wide";
@@ -30,3 +32,10 @@ struct BinaryLowering : RtPattern<dyn::BinaryOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateBinaryOperatorPatterns(const TypeConverter &converter,
+                                    RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<BinaryLowering>(converter, patterns.getContext(), rt);
+}

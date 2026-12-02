@@ -1,3 +1,5 @@
+namespace {
+
 struct AwaitPristineLowering : RtPattern<dyn::AwaitPristineOp> {
   using RtPattern::RtPattern;
 
@@ -113,9 +115,11 @@ struct AsyncParkLowering : RtPattern<dyn::AsyncParkOp> {
   }
 };
 
-static void addAsyncLowering(RewritePatternSet &patterns,
-                             const TypeConverter &converter, MLIRContext *ctx,
-                             Runtime &rt) {
+} // namespace
+
+void populateAsyncPatterns(const TypeConverter &converter,
+                           RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns
       .add<AwaitPristineLowering, ImportModuleLowering, ImportBuiltinLowering,
            AsyncIteratorOpenLowering, AsyncGeneratorCreateLowering,

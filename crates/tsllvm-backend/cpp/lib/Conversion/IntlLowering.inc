@@ -1,3 +1,5 @@
+namespace {
+
 struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
   using RtPattern::RtPattern;
 
@@ -425,9 +427,11 @@ struct IntlDisplayNameEnUSLowering : RtPattern<dyn::IntlDisplayNameEnUSOp> {
   }
 };
 
-static void addIntlRuntimeCalls(RewritePatternSet &patterns,
-                                const TypeConverter &converter,
-                                MLIRContext *ctx, Runtime &rt) {
+} // namespace
+
+void populateIntlPatterns(const TypeConverter &converter,
+                          RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<RuntimeCallLowering<dyn::IntlLocaleCompareLookupOp>>(
       converter, ctx, rt, "tsllvm_rt_intl_locale_compare_lookup");
   patterns.add<RuntimeCallLowering<dyn::IntlSegmentOptionsOp>>(
@@ -442,4 +446,13 @@ static void addIntlRuntimeCalls(RewritePatternSet &patterns,
       converter, ctx, rt, "tsllvm_rt_intl_supported_values");
   patterns.add<RuntimeCallLowering<dyn::IntlSupportedValuesValueOp>>(
       converter, ctx, rt, "tsllvm_rt_intl_supported_values_value");
+  patterns.add<IntlNumberEnUSLowering, IntlResolveLocaleLowering,
+               IntlNumberAtLocaleLowering, IntlCollatorEnUSLowering,
+               IntlCollatorOptionsLowering, IntlLocaleCompareInvokeLowering,
+               IntlDateEnUSLowering, IntlDateMethodEnUSLowering,
+               IntlDateMethodAtLocaleLowering, IntlPluralEnUSLowering,
+               IntlRelativeEnUSLowering, IntlLocalePropertyLowering,
+               IntlLocaleTransformLowering, IntlSegmentContainingLowering,
+               IntlListEnUSLowering, IntlDisplayNameEnUSLowering>(converter,
+                                                                  ctx, rt);
 }

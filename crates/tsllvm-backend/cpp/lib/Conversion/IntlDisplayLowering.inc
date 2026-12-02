@@ -1,3 +1,5 @@
+namespace {
+
 struct IntlDisplayConfigureLowering : RtPattern<dyn::IntlDisplayConfigureOp> {
   using RtPattern::RtPattern;
 
@@ -24,3 +26,11 @@ struct IntlDisplayConfigureLowering : RtPattern<dyn::IntlDisplayConfigureOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateIntlDisplayPatterns(const TypeConverter &converter,
+                                 RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<IntlDisplayConfigureLowering>(converter, patterns.getContext(),
+                                             rt);
+}

@@ -1,3 +1,5 @@
+namespace {
+
 struct NativeCellLowering : RtPattern<dyn::NativeCellOp> {
   using RtPattern::RtPattern;
 
@@ -32,3 +34,11 @@ struct NativeStoreLowering : RtPattern<dyn::NativeStoreOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateNativeStoragePatterns(const TypeConverter &converter,
+                                   RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<NativeCellLowering, NativeLoadLowering, NativeStoreLowering>(
+      converter, patterns.getContext(), rt);
+}
