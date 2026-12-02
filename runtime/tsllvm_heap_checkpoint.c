@@ -24,7 +24,8 @@ static void heap_begin_host_collection(void) {
     return;
   heap_collection_started = true;
   // A program root table, even an empty one, certifies the generated ABI.
-  heap_collection_enabled = tsjs_heap_roots && !getenv("TSLLVM_DISABLE_GC");
+  heap_collection_enabled =
+      heap_program_roots() && !getenv("TSLLVM_DISABLE_GC");
   if (heap_collection_enabled) {
     heap_collection_stress = getenv("TSLLVM_GC_STRESS") != NULL;
     heap_report_stats = getenv("TSLLVM_GC_STATS") != NULL;

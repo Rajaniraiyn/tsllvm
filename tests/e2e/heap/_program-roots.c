@@ -12,6 +12,9 @@ const uint64_t *const *tsjs_heap_roots(uint64_t *boxed, uint64_t *count) {
 void tsjs_main(void) {}
 
 int main(void) {
+#ifdef __APPLE__
+  tsllvm_rt_program_heap_roots = tsjs_heap_roots;
+#endif
   module_slot = from_str(ascii("module binding"));
   tsstr *literal = tsllvm_rt_string_ref_lit(&literal_cache, "cached", 6);
   uintptr_t first = (uintptr_t)as_str(module_slot);
