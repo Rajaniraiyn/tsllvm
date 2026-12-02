@@ -1,5 +1,9 @@
-// Linux process metadata and stdio. Environment reads/writes operate on the
+// Host process metadata and stdio. Environment reads/writes operate on the
 // actual process environment so other native services see the same values.
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+
 #define NODE_PROCESS_NATIVE(name)                                              \
   static tsv node_process_##name(                                              \
       tsv self __attribute__((unused)), tsv receiver __attribute__((unused)),  \
@@ -163,8 +167,21 @@ static tsv process_executable(void) {
     capacity *= 2;
   }
 #endif
+#ifdef __APPLE__
+  uint32_t capacity = 256;
+  char *bytes = NULL;
+  do {
+    bytes = xrealloc(bytes, capacity);
+  } while (_NSGetExecutablePath(bytes, &capacity) != 0);
+  char *resolved = realpath(bytes, NULL);
+  tsv value = node_os_text(resolved ? resolved : bytes);
+  free(resolved);
+  free(bytes);
+  return value;
+#else
   return native_argc && native_argv ? node_os_text(native_argv[0])
                                     : from_str(empty_string());
+#endif
 }
 
 void tsllvm_rt_process_entry(tsv entry) {
