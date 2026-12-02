@@ -19,16 +19,15 @@ const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm\/s
 type Ref = { ref: string; sha: string; repo: { full_name: string } | null };
 type Pull = { number: number; head: Ref; base: Ref; labels: { name: string }[] };
 
-export function stackPosition(pull: Pull, open: Pull[]) {
+export function stackBase(pull: Pull, open: Pull[]) {
   function sameBranch(a: Ref, b: Ref) {
     return a.ref === b.ref && a.repo !== null && a.repo.full_name === b.repo?.full_name;
   }
-  const child = open.find((candidate) => sameBranch(candidate.base, pull.head));
   let root = pull;
   const seen = new Set([root.number]);
   for (;;) {
     const parent = open.find((candidate) => sameBranch(candidate.head, root.base));
-    if (!parent) return { child: child?.number, base: root.base.sha };
+    if (!parent) return root.base.sha;
     if (seen.has(parent.number)) throw new Error("Cyclic pull request bases");
     seen.add(parent.number);
     root = parent;
@@ -51,11 +50,10 @@ export function filecheckUsesFixture(fixture: string, runs: string[]) {
 }
 
 export function planCI({
-  paths, labels = [], child, dispatch = false, full = false, fuzzSweep = false, filecheckRuns = [],
+  paths, labels = [], dispatch = false, full = false, fuzzSweep = false, filecheckRuns = [],
 }: {
   paths?: string[];
   labels?: string[];
-  child?: number;
   dispatch?: boolean;
   full?: boolean;
   fuzzSweep?: boolean;
@@ -67,10 +65,6 @@ export function planCI({
   const selected = new Set<Check>();
   const has = (name: string) => labels.includes("ci:" + name);
   const forced = full || has("full");
-  if (child && !dispatch && !["run", "full", "bench", "test262-wide"].some(has)) {
-    return { jobs: [], wide: false, reason: `covered by stack child #${child}` };
-  }
-
   let reason = "changed paths";
   if (forced || paths === undefined) {
     checks.forEach((job) => selected.add(job));
@@ -182,7 +176,6 @@ function main() {
   const full = GITHUB_EVENT_NAME === "push" || GITHUB_EVENT_NAME === "merge_group" ||
     (dispatch && GITHUB_REF === "refs/heads/main");
   let paths: string[] | undefined;
-  let child: number | undefined;
   let base = "";
   let filecheckRuns: string[] = [];
   let pull: Pull | undefined;
@@ -204,19 +197,18 @@ function main() {
       }
       if (pull) {
         base = pull.base.sha;
-        ({ child, base } = stackPosition(pull, open));
+        base = stackBase(pull, open);
         paths = changedPaths(base, dispatch ? GITHUB_REPOSITORY : undefined);
         if (paths.some((path) => path.startsWith("tests/e2e/"))) filecheckRuns = filecheckCommands();
       }
     } catch (error) {
       console.warn("Unable to determine changed paths; using full path selection", error);
-      child = undefined;
       paths = undefined;
     }
   }
 
   const { jobs, wide, reason } = planCI({
-    paths, labels: pull?.labels.map(({ name }) => name), child, dispatch, full, fuzzSweep, filecheckRuns,
+    paths, labels: pull?.labels.map(({ name }) => name), dispatch, full, fuzzSweep, filecheckRuns,
   });
   const weakCollections = jobs.includes("test262-exec") && paths?.some((path) =>
     /^runtime\/tsllvm_(?:heap_|weak_|finalization_|collections\.)/.test(path));

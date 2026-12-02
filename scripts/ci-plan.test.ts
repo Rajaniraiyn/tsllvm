@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changedPaths, mainFailure, planCI, stackPosition } from "./ci-plan.ts";
+import { changedPaths, mainFailure, planCI, stackBase } from "./ci-plan.ts";
 
 const mainGuardPull = {
   head: { ref: "topic", sha: "topic", repo: null },
@@ -91,26 +91,32 @@ test("a fuzz sweep dispatch selects only compatibility and its inputs", () => {
   assert.deepEqual(planCI({ paths: ["README.md"], fuzzSweep: true }).jobs, []);
 });
 
-test("selects across a stack and applies explicit overrides", () => {
+test("plans each stack layer even with a draft or stale child", () => {
   const ref = (name: string, repo = "owner/tsllvm") => ({ ref: name, sha: name, repo: { full_name: repo } });
   const bottom = { number: 1, head: ref("bottom"), base: ref("main"), labels: [] };
-  const top = { number: 2, head: ref("top"), base: ref("bottom"), labels: [] };
-  const fork = { number: 3, head: ref("bottom", "fork/tsllvm"), base: ref("main"), labels: [] };
+  const top = {
+    number: 2, head: ref("top"), base: { ...bottom.head, sha: "old-bottom" }, labels: [], draft: true,
+  };
+  const fork = { number: 3, head: ref("bottom", "fork/tsllvm"), base: ref("fork-main"), labels: [] };
   const open = [fork, bottom, top];
-  assert.deepEqual(stackPosition(top, open), { child: undefined, base: "main" });
-  assert.deepEqual(stackPosition(bottom, open), { child: 2, base: "main" });
-  assert.deepEqual(stackPosition(fork, open), { child: undefined, base: "main" });
+  assert.equal(stackBase(top, open), "main");
+  assert.equal(stackBase(fork, open), "fork-main");
 
+  const base = stackBase(bottom, open);
+  assert.equal(base, "main");
+  const paths = changedPaths(base, undefined, (_program, action) =>
+    action === "diff" ? "tests/e2e/sample.js\0" : "");
+  assert.deepEqual(planCI({ paths }).jobs, ["difftest", "intl-provider", "compiler"]);
+});
+
+test("applies explicit coverage overrides", () => {
   const paths = ["tests/e2e/sample.js"];
-  assert.deepEqual(planCI({ paths, child: 2 }).jobs, []);
-  assert.deepEqual(planCI({ paths, child: 2, dispatch: true }).jobs, ["difftest", "intl-provider", "compiler"]);
-  assert.deepEqual(planCI({ paths, child: 2, labels: ["ci:run"] }).jobs, ["difftest", "intl-provider", "compiler"]);
   const wide = planCI({ paths: ["README.md"], labels: ["ci:test262-wide"] });
   assert.deepEqual(wide.jobs, ["test262-exec", "intl-provider", "compiler"]);
   assert.equal(wide.wide, true);
   assert.deepEqual(planCI({ paths, labels: ["ci:test262-wide", "ci:skip-test262", "ci:bench"] }).jobs,
     ["difftest", "bench", "intl-provider", "compiler"]);
-  assert.deepEqual(planCI({ paths, child: 2, labels: ["ci:full", "ci:skip-test262"] }).jobs,
+  assert.deepEqual(planCI({ paths, labels: ["ci:full", "ci:skip-test262"] }).jobs,
     planCI({ full: true }).jobs);
 });
 
@@ -128,7 +134,6 @@ test("selects focused RegExp execution only for relevant changes", () => {
     assert.ok(jobs.includes("compiler"), path);
     assert.ok(jobs.includes("intl-provider"), path);
     assert.ok(!planCI({ paths, labels: ["ci:skip-test262"] }).jobs.includes("test262-regexp"), path);
-    assert.deepEqual(planCI({ paths, child: 2 }).jobs, []);
   }
   assert.deepEqual(planCI({ paths: ["research/design/regexp.md"] }).jobs, []);
 });
@@ -154,7 +159,6 @@ test("selects the static Intl provider for relevant stack changes", () => {
     assert.ok(planCI({ paths: [path] }).jobs.includes("intl-runtime"), path);
     assert.ok(planCI({ paths: [path] }).jobs.includes("test262-intl"), path);
     assert.ok(!planCI({ paths: [path], labels: ["ci:skip-test262"] }).jobs.includes("test262-intl"), path);
-    assert.deepEqual(planCI({ paths: [path], child: 2 }).jobs, []);
   }
   assert.ok(planCI({ full: true }).jobs.includes("intl-provider"));
   assert.deepEqual(planCI({ paths: ["research/design/intl.md"] }).jobs, []);
