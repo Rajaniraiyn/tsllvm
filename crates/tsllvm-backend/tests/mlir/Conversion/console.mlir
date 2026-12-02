@@ -4,7 +4,7 @@
 // RUN: tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/console/console_hello.js -o "$tmp/hello" && nm -a "$tmp/hello" | FileCheck %s --check-prefix=SYMBOLS --implicit-check-not=tsllvm_rt_ --implicit-check-not=malloc
 // RUN: %tsllvm build %e2e/console/console_hello.js --emit=mlir-llvm -o - --pipeline='builtin.module(tsllvm-lower-to-llvm{fold-console=false})' | FileCheck %s --check-prefix=UNFOLDED
 
-// RUN: tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/console/console_hello.js --emit=obj --gc-sections -o "$tmp/hello.o" && readelf -SW "$tmp/hello.o" | FileCheck %s --check-prefix=SECTIONS
+// RUN: [ "$(uname -s)" = Linux ] || exit 77; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; %tsllvm build %e2e/console/console_hello.js --emit=obj --gc-sections -o "$tmp/hello.o" && readelf -SW "$tmp/hello.o" | FileCheck %s --check-prefix=SECTIONS
 
 // SECTIONS-DAG: .text.main
 // SECTIONS-DAG: .rodata.
