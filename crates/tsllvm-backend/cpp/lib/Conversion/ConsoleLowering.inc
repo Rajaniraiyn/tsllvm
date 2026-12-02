@@ -1,6 +1,7 @@
 // DynAttrs.td's ConsoleMethod mirrors tsllvm_console_methods.def.
 #define CONSOLE_METHOD(name, kind, keyword)                                    \
-  static_assert(static_cast<int>(dyn::ConsoleMethod::kind) == TS_CONSOLE_##name);
+  static_assert(static_cast<int>(dyn::ConsoleMethod::kind) ==                  \
+                TS_CONSOLE_##name);
 #include "tsllvm_console_methods.def"
 static_assert(dyn::getMaxEnumValForConsoleMethod() + 1 == 0
 #define CONSOLE_METHOD(name, kind, keyword) +1

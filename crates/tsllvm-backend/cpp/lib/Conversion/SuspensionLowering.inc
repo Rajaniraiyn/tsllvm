@@ -9,10 +9,10 @@ struct FrameCreateLowering : RtPattern<dyn::FrameCreateOp> {
       return failure();
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_frame_create", rt.i64(),
-                             {adaptor.getFunction(), entry,
-                              rt.constI64(rw, loc, op.getLayout().size()),
-                              *edges}));
+    rw.replaceOp(
+        op, rt.call(rw, loc, "tsllvm_rt_frame_create", rt.i64(),
+                    {adaptor.getFunction(), entry,
+                     rt.constI64(rw, loc, op.getLayout().size()), *edges}));
     return success();
   }
 };
