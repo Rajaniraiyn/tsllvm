@@ -151,16 +151,6 @@ impl<'a> Initializer<'a> {
     }
 }
 
-pub(super) fn property_name<'a>(key: &'a PropertyKey<'a>) -> Option<&'a str> {
-    match key {
-        PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
-        PropertyKey::StaticStringLiteral(string) | PropertyKey::StringLiteral(string) => {
-            string.value.as_str()
-        }
-        _ => None,
-    }
-}
-
 pub(super) fn record_initializers<'a>(
     pattern: &'a BindingPattern<'a>,
     value: &'a Expression<'a>,

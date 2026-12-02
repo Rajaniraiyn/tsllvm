@@ -1,10 +1,12 @@
 //! tsllvm front end: parsing, early errors, and lowering to the `dyn` dialect.
 
+mod analysis;
 mod codegen;
 mod diagnostics;
 mod hints;
 mod intrinsic_registry;
 mod modules;
+mod parse;
 mod source_inspection;
 
 pub use modules::{compile, compile_library};
@@ -12,9 +14,10 @@ pub use source_inspection::{SourceViews, inspect};
 
 use diagnostics::LineIndex;
 use oxc_allocator::Allocator;
-use oxc_parser::{ParseOptions, Parser, ParserReturn};
-use oxc_semantic::{SemanticBuilder, SemanticBuilderReturn};
+use oxc_parser::ParserReturn;
+use oxc_semantic::SemanticBuilderReturn;
 use oxc_span::SourceType;
+use parse::{analyze, parse, parse_as, source_type};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -33,62 +36,6 @@ pub struct ParseOutcome {
     pub ok: bool,
     /// Syntax errors and early errors, as rendered messages.
     pub errors: Vec<String>,
-}
-
-fn source_type(path: &Path, module: bool) -> SourceType {
-    let ext = path.extension().and_then(|e| e.to_str());
-    match ext {
-        Some("ts" | "mts" | "cts" | "tsx") => {
-            let st = SourceType::from_path(path).unwrap_or_default();
-            if module { st.with_module(true) } else { st }
-        }
-        Some("mjs") => SourceType::mjs(),
-        _ if module => SourceType::mjs(),
-        Some("cjs") => SourceType::cjs(),
-        _ => SourceType::script(),
-    }
-}
-
-fn parse<'a>(
-    allocator: &'a Allocator,
-    path: &Path,
-    text: &'a str,
-    module: bool,
-) -> ParserReturn<'a> {
-    parse_as(allocator, text, source_type(path, module))
-}
-
-fn parse_as<'a>(allocator: &'a Allocator, text: &'a str, kind: SourceType) -> ParserReturn<'a> {
-    let options = parse_options();
-    let mut parsed = Parser::new(allocator, text, kind)
-        .with_options(options)
-        .parse();
-    if !parsed.fatal_error
-        && parsed.diagnostics.is_empty()
-        && text.contains("if")
-        && text.contains("function")
-    {
-        codegen::normalize_if_functions(&mut parsed.program, allocator);
-    }
-    parsed
-}
-
-fn parse_options() -> ParseOptions {
-    ParseOptions {
-        // Validate RegExp literal patterns and flags (early errors, ECMA-262 22.2.1.1).
-        parse_regular_expression: true,
-        ..ParseOptions::default()
-    }
-}
-
-fn analyze<'a>(parsed: &'a ParserReturn<'a>) -> SemanticBuilderReturn<'a> {
-    analyze_program(&parsed.program)
-}
-
-fn analyze_program<'a>(program: &'a oxc_ast::ast::Program<'a>) -> SemanticBuilderReturn<'a> {
-    SemanticBuilder::new()
-        .with_check_syntax_error(true)
-        .build(program)
 }
 
 /// Parse `source` and run early-error checks. Never panics on malformed input.

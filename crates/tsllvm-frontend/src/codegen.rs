@@ -13,11 +13,10 @@ use oxc_syntax::operator::{
 use oxc_syntax::symbol::SymbolId;
 
 mod annex_b;
-pub(crate) use annex_b::normalize_if_functions;
 mod arguments;
 mod arrays;
 mod async_functions;
-pub(crate) mod async_modules;
+mod async_modules;
 mod bigint;
 mod binary_loops;
 mod bindings;
@@ -39,7 +38,7 @@ mod disposal;
 mod dynamic_calls;
 mod dynamic_import;
 use classes::{ClassContext, Classes, PropertyReference};
-pub(crate) mod eval_script;
+mod eval_script;
 mod eval_variables;
 mod exceptions;
 mod ffi;
@@ -58,10 +57,10 @@ mod intl_locale_compare;
 mod intl_number;
 mod intl_plural;
 mod intl_private;
-pub(crate) mod intl_prototypes;
+mod intl_prototypes;
 mod intl_relative;
 mod intl_segmenter;
-pub(crate) mod intrinsics;
+mod intrinsics;
 mod iterators;
 mod json;
 mod locations;
@@ -85,6 +84,12 @@ mod text;
 mod throw_sites;
 mod type_hints;
 
+use crate::analysis::{
+    constructor_callee, has_spread, intl_literal_member, intl_realm_owner, is_formatter,
+    is_host_global, is_intl_function, literal_short_circuit, member_path, node_global_type,
+    observes_intl_global, observes_primitive_prototypes, observes_realm, property_name,
+    realm_binding, references_eval, unwrap,
+};
 use crate::hints::Hints;
 use crate::modules::Linked;
 use closures::{Closures, FnInfo, FunctionNode};
@@ -297,8 +302,7 @@ impl Module<'_, '_> {
     }
 
     fn emit(&self, program: &Program<'_>) -> Result<String> {
-        let observes_realm =
-            self.test262_host || intrinsics::observes_realm(program, self.scoping, |_| false);
+        let observes_realm = self.test262_host || observes_realm(program, self.scoping, |_| false);
         let mut out = String::new();
         let mut flow = ErrorFlow::new(self.arities().collect());
         if !self.test262_host
@@ -1038,7 +1042,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     fn has_realm_binding(&self, name: &str) -> bool {
-        intrinsics::realm_binding(name) || (self.m.test262_host && name == "$262")
+        realm_binding(name) || (self.m.test262_host && name == "$262")
     }
 
     fn read_ident_base(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
@@ -1869,7 +1873,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 }
             }
             Expression::LogicalExpression(l) => {
-                if let Some(selected) = static_conditions::literal_short_circuit(l) {
+                if let Some(selected) = literal_short_circuit(l) {
                     if std::ptr::eq(selected, &l.left) {
                         self.flow.discard_span(self.body_id, l.right.span());
                     }
@@ -2154,7 +2158,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if let Some(result) = self.intl_call(c)? {
             return Ok(result);
         }
-        if iterators::has_spread(&c.arguments) {
+        if has_spread(&c.arguments) {
             let (value, receiver, _) =
                 self.evaluate_call_target(callee, calls::CallTargetUse::Property(callee.span()))?;
             return self.call_spread_target(c, callee, &value, &receiver);
@@ -2233,34 +2237,4 @@ fn expression_name(e: &Expression<'_>) -> &'static str {
         | Expression::PrivateFieldExpression(_) => "property access",
         _ => "this expression",
     }
-}
-
-/// Strip grouping parentheses and erased TypeScript wrappers. Grouping does
-/// not apply GetValue, so `typeof (x)` and `(f)()` behave like `typeof x`
-/// and `f()` (ECMA-262 13.2.9).
-fn unwrap<'b, 'a>(mut e: &'b Expression<'a>) -> &'b Expression<'a> {
-    loop {
-        e = match e {
-            Expression::ParenthesizedExpression(p) => &p.expression,
-            Expression::TSAsExpression(t) => &t.expression,
-            Expression::TSSatisfiesExpression(t) => &t.expression,
-            Expression::TSNonNullExpression(t) => &t.expression,
-            Expression::TSTypeAssertion(t) => &t.expression,
-            Expression::TSInstantiationExpression(t) => &t.expression,
-            _ => return e,
-        };
-    }
-}
-
-/// Global bindings a Node.js host provides that tsllvm doesn't implement yet.
-/// An unresolved reference to one of these is a compile error rather than a
-/// ReferenceError, because in Node it would resolve.
-fn is_host_global(name: &str) -> bool {
-    intrinsics::realm_binding(name)
-        || static_conditions::node_global_type(name).is_some()
-        // Intl and the CommonJS module-scope bindings aren't realm bindings.
-        || matches!(
-            name,
-            "Intl" | "require" | "module" | "exports" | "__filename" | "__dirname"
-        )
 }

@@ -39,8 +39,8 @@ impl FnGen<'_, '_, '_> {
             || optional_factory
             || method.optional
             || call.optional
-            || iterators::has_spread(&fresh.arguments)
-            || iterators::has_spread(&call.arguments)
+            || has_spread(&fresh.arguments)
+            || has_spread(&call.arguments)
         {
             return Ok(None);
         }
@@ -109,7 +109,7 @@ impl FnGen<'_, '_, '_> {
             || call.optional
             || [&fresh.arguments, &transform.arguments, &call.arguments]
                 .iter()
-                .any(|args| iterators::has_spread(args))
+                .any(|args| has_spread(args))
         {
             return Ok(None);
         }

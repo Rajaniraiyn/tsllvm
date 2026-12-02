@@ -137,11 +137,11 @@ pub(super) fn nested_var_names<'a>(
             }
         }
         let allocator = Allocator::default();
-        let parsed = crate::parse_as(&allocator, &source, SourceType::script());
+        let parsed = crate::parse::parse_as(&allocator, &source, SourceType::script());
         if parsed.fatal_error {
             continue;
         }
-        let semantic = crate::analyze(&parsed);
+        let semantic = crate::parse::analyze(&parsed);
         let scoping = semantic.semantic.scoping();
         if scoping
             .scope_flags(scoping.root_scope_id())
@@ -192,11 +192,11 @@ impl Module<'_, '_> {
                 continue;
             };
             let allocator = Allocator::default();
-            let parsed = crate::parse_as(&allocator, &source, SourceType::script());
+            let parsed = crate::parse::parse_as(&allocator, &source, SourceType::script());
             if parsed.fatal_error {
                 continue;
             }
-            let semantic = crate::analyze(&parsed);
+            let semantic = crate::parse::analyze(&parsed);
             let scoping = semantic.semantic.scoping();
             if scoping
                 .scope_flags(scoping.root_scope_id())
@@ -425,7 +425,7 @@ impl FnGen<'_, '_, '_> {
                     && (self.m.script_goal || self.resolves_realm_globals())
                     && name != "arguments"
                     && !(self.m.is_commonjs() && commonjs::PARAMS.contains(&name))
-                    && (!is_host_global(name) || intrinsics::realm_binding(name))))
+                    && (!is_host_global(name) || realm_binding(name))))
         {
             plan.fallback = Fallback::Realm;
         }

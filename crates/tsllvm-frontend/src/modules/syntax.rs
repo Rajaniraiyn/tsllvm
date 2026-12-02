@@ -7,7 +7,7 @@ use oxc_semantic::Scoping;
 use oxc_span::{SourceType, Span};
 
 use super::{commonjs, requests, resolution::File};
-use crate::{analyze_program, parse_as, source_type};
+use crate::parse::{analyze_program, parse_as, source_type};
 
 pub(super) struct Syntax<'a> {
     pub program: &'a Program<'a>,

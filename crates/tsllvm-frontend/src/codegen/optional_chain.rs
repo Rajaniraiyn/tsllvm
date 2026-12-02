@@ -171,7 +171,7 @@ impl FnGen<'_, '_, '_> {
             self.chain_guard(&value, short);
         }
         self.register_test262_script(call)?;
-        if iterators::has_spread(&call.arguments) {
+        if has_spread(&call.arguments) {
             return self.call_spread_target(call, callee, &value, &receiver);
         }
         self.call_evaluated(call, callee, &value, &receiver, None)

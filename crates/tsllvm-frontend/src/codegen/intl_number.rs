@@ -25,7 +25,7 @@ impl FnGen<'_, '_, '_> {
         arguments: &[Argument<'_>],
         parts: bool,
     ) -> Result<Option<String>> {
-        if iterators::has_spread(arguments) {
+        if has_spread(arguments) {
             return unsupported(constructor, "Intl.NumberFormat constructor spread");
         }
         let skeleton = match arguments.get(1) {
@@ -95,7 +95,7 @@ impl FnGen<'_, '_, '_> {
         arguments: &[Argument<'_>],
         parts: bool,
     ) -> Result<Option<String>> {
-        if iterators::has_spread(arguments) {
+        if has_spread(arguments) {
             return unsupported(constructor, "Intl.NumberFormat constructor spread");
         }
         let (locale, skeleton, public) =

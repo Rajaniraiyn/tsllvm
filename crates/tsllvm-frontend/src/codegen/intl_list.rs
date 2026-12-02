@@ -9,7 +9,7 @@ impl FnGen<'_, '_, '_> {
         arguments: &[Argument<'_>],
         method: &StaticMemberExpression<'_>,
     ) -> Result<Option<String>> {
-        if iterators::has_spread(arguments) {
+        if has_spread(arguments) {
             return unsupported(constructor, "Intl.ListFormat constructor spread");
         }
         let fixed = arguments

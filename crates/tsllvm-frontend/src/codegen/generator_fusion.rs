@@ -28,7 +28,7 @@ impl FnGen<'_, '_, '_> {
         let Expression::CallExpression(call) = unwrap(&node.right) else {
             return None;
         };
-        if call.optional || call.arguments.len() != 1 || iterators::has_spread(&call.arguments) {
+        if call.optional || call.arguments.len() != 1 || has_spread(&call.arguments) {
             return None;
         }
 

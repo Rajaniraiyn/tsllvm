@@ -167,8 +167,8 @@ mod tests {
     fn evaluates_compiled_scripts_through_the_host_entry() {
         let source = include_str!("../../../../tests/e2e/test262-host/eval-script.mjs");
         let arena = oxc_allocator::Allocator::default();
-        let parsed = crate::parse_as(&arena, source, oxc_span::SourceType::mjs());
-        let semantic = crate::analyze(&parsed);
+        let parsed = crate::parse::parse_as(&arena, source, oxc_span::SourceType::mjs());
+        let semantic = crate::parse::analyze(&parsed);
         let mlir = emit_module_with_hints(
             &parsed.program,
             semantic.semantic.scoping(),

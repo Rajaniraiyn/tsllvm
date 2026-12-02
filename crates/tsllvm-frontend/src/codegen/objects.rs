@@ -337,7 +337,7 @@ impl FnGen<'_, '_, '_> {
         {
             return Ok(self.bounded("dyn.bool false".into(), 5));
         }
-        if self.symbol(id).is_none() && intrinsics::realm_binding(id.name.as_str()) {
+        if self.symbol(id).is_none() && realm_binding(id.name.as_str()) {
             let global = self.realm_global();
             let key = self.string(id.name.as_bytes());
             return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
@@ -390,7 +390,7 @@ impl FnGen<'_, '_, '_> {
         }
         let callee = self.expr(&new.callee)?;
         self.record_text_decoder_label(&callee, new);
-        if iterators::has_spread(&new.arguments) {
+        if has_spread(&new.arguments) {
             let list = self.spread_arguments(&new.arguments)?;
             if let Some(value) = self.call_dynamic_spread(
                 &new.callee,

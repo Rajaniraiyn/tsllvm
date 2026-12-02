@@ -326,9 +326,9 @@ fn adjacent_token(text: &str) -> Option<String> {
     }
     let code = format!("'use strict'; let {word};");
     let arena = Allocator::default();
-    let parsed = crate::parse_as(&arena, &code, SourceType::script());
+    let parsed = crate::parse::parse_as(&arena, &code, SourceType::script());
     let identifier =
-        parsed.diagnostics.is_empty() && crate::analyze(&parsed).diagnostics.is_empty();
+        parsed.diagnostics.is_empty() && crate::parse::analyze(&parsed).diagnostics.is_empty();
     Some(if identifier {
         format!("Unexpected identifier '{word}'")
     } else {
@@ -618,7 +618,7 @@ impl FnGen<'_, '_, '_> {
         let prefix = kind.prefix();
         let head = format!("({prefix}(");
         let allocator = Allocator::default();
-        let parse = |text| crate::parse_as(&allocator, text, SourceType::script());
+        let parse = |text| crate::parse::parse_as(&allocator, text, SourceType::script());
 
         // Guard the grammar boundaries independently. In particular, neither
         // argument can close its enclosing production and inject another one.
@@ -682,7 +682,7 @@ impl FnGen<'_, '_, '_> {
         let Some(function) = function_expression(&parsed.program) else {
             return unsupported(span, "Function constructor combined grammar");
         };
-        let semantic = crate::analyze(&parsed);
+        let semantic = crate::parse::analyze(&parsed);
         if let Some(diagnostic) = semantic.diagnostics.first() {
             let token = diagnostic.labels.first().map_or(Span::default(), |label| {
                 Span::new(label.offset(), label.offset() + label.len())

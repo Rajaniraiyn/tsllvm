@@ -10,7 +10,7 @@ impl FnGen<'_, '_, '_> {
         arguments: &[Argument<'_>],
         range: bool,
     ) -> Result<Option<String>> {
-        if iterators::has_spread(arguments) {
+        if has_spread(arguments) {
             return unsupported(constructor, "Intl.PluralRules constructor spread");
         }
         let mut constructor_args = self.call_arguments(arguments)?.into_iter();

@@ -1,11 +1,5 @@
 use super::*;
 
-pub(super) fn has_spread(arguments: &[Argument<'_>]) -> bool {
-    arguments
-        .iter()
-        .any(|arg| matches!(arg, Argument::SpreadElement(_)))
-}
-
 impl FnGen<'_, '_, '_> {
     pub(super) fn spread_arguments(&mut self, arguments: &[Argument<'_>]) -> Result<String> {
         let list = self.op("dyn.array.new".into());
