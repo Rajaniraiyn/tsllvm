@@ -1,4 +1,5 @@
-constexpr StringLiteral OrdinaryArgumentAttr = "dyn.ordinary";
+constexpr StringLiteral OrdinaryArgumentAttr =
+    dyn::DynDialect::OrdinaryAttrHelper::getNameStr();
 
 // Definite initialization and semantic kind are independent facts. A join
 // with a TDZ or exception edge retains the kind on its ordinary-value edges.

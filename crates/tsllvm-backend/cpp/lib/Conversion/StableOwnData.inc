@@ -39,10 +39,8 @@ static void reuseStableOwnData(ModuleOp module) {
     rw.setInsertionPoint(first);
     auto proof = dyn::StableOwnDataOp::create(
         rw, first.getLoc(), first.getType(), rw.getI1Type(), first.getLeft(),
-        first.getRight());
-    if (first->hasAttr("readonly_hint"))
-      if (auto slot = first->getAttrOfType<IntegerAttr>("hinted_slot"))
-        proof->setAttr("dyn.hinted_slot", slot);
+        first.getRight(),
+        first.getReadonlyHint() ? first.getHintedSlotAttr() : IntegerAttr());
 
     auto guard = [&](dyn::ObjectGetOp read) {
       Location loc = read.getLoc();
@@ -74,7 +72,7 @@ struct StableOwnDataLowering : RtPattern<dyn::StableOwnDataOp> {
     Value hole = rt.constI64(rw, loc, rt.immediate(TSV_IMM_HOLE));
     Value value = hole;
     if (!rt.options.forceIntrinsicMiss) {
-      if (auto slot = op->getAttrOfType<IntegerAttr>("dyn.hinted_slot"))
+      if (auto slot = op.getHintedSlotAttr())
         value =
             CALL_LAYOUT(tsllvm_rt_stable_own_data_hinted, adaptor.getObject(),
                         adaptor.getKey(), rt.constI64(rw, loc, slot.getInt()));

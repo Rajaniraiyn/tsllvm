@@ -20,8 +20,7 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
       args.push_back(rt.constI64(rw, loc, op.getMode()));
     StringRef callee = entry;
     if constexpr (std::is_same_v<Op, dyn::ObjectGetOp>) {
-      auto elements =
-          op->template getAttrOfType<IntegerAttr>("hinted_elements");
+      auto elements = op.getHintedElementsAttr();
       if (elements && !rt.options.forceIntrinsicMiss) {
         callee = "tsllvm_rt_object_get_elements_hinted";
         args.push_back(rt.constI64(rw, loc, elements.getInt()));
@@ -29,7 +28,7 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
         callee = "tsllvm_rt_object_get_number_key";
       else if (rt.options.literalPropertyCache &&
                rt.bindingFacts.hasLiteralKey(op)) {
-        auto slot = op->template getAttrOfType<IntegerAttr>("hinted_slot");
+        auto slot = op.getHintedSlotAttr();
         if (slot && !rt.options.forceIntrinsicMiss) {
           callee = "tsllvm_rt_object_get_hinted";
           args.push_back(rt.constI64(rw, loc, slot.getInt()));
