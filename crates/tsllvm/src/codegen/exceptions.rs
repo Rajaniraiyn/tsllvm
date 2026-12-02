@@ -29,6 +29,7 @@ pub(super) enum Flow {
     Property(Vec<u8>),
     AnyProperty,
     DynamicProperty,
+    PrivateProperty(usize, SymbolId, Vec<u8>),
     ArrayElement,
     Contents(usize),
     Argument(usize, usize),
@@ -176,6 +177,14 @@ impl ErrorFlow {
         }
     }
 
+    pub(super) fn write_private_property(&mut self, property: Flow, receiver: Flow, value: Flow) {
+        self.connect(value.clone(), property);
+        self.property_writes
+            .entry(receiver)
+            .or_default()
+            .push(value);
+    }
+
     pub(super) fn copy_properties(&mut self, source: Flow, target: Flow) {
         self.property_copies.entry(source).or_default().push(target);
     }
@@ -274,6 +283,7 @@ impl ErrorFlow {
     pub(super) fn validate(mut self) -> std::result::Result<(), (usize, CompileError)> {
         // New indirect targets add edges as their function objects reach a call.
         // Each (value, fact) is processed once; all existing facts cross new edges.
+        let mut object_aliases = HashMap::<usize, Vec<Flow>>::new();
         while let Some((value, fact)) = self.pending.pop() {
             if !self.facts.entry(value.clone()).or_default().insert(fact) {
                 continue;
@@ -281,6 +291,9 @@ impl ErrorFlow {
             if let Some(edges) = self.edges.get(&value) {
                 self.pending
                     .extend(edges.iter().map(|to| (to.clone(), fact)));
+            }
+            if let Fact::Object(id) = fact {
+                object_aliases.entry(id).or_default().push(value.clone());
             }
             if !matches!(fact, Fact::Primitive | Fact::NestedError)
                 && let Some(exceptions) = self.coercions.get(&value)
@@ -323,10 +336,12 @@ impl ErrorFlow {
             {
                 // An Error reachable from an inspected object needs stack
                 // formatting too. Walk aliases of this allocation.
-                for (alias, facts) in &self.facts {
-                    if facts.contains(&Fact::Object(id)) {
-                        self.pending.push((alias.clone(), Fact::NestedError));
-                    }
+                if let Some(aliases) = object_aliases.get(&id) {
+                    self.pending.extend(
+                        aliases
+                            .iter()
+                            .map(|alias| (alias.clone(), Fact::NestedError)),
+                    );
                 }
             }
             if let Fact::Object(id) = fact
@@ -569,8 +584,11 @@ impl FnGen<'_, '_, '_> {
         let dest = self.exception_dest();
         let ok = self.block();
         let failed = self.op(format!("dyn.is_exception {result}"));
+        // This fresh normal successor has no other predecessor.
+        let reaching_stores = std::mem::take(&mut self.reaching_stores);
         self.term(format!("cf.cond_br {failed}, {dest}, {ok}"));
         self.start(&ok);
+        self.reaching_stores = reaching_stores;
     }
 
     pub(super) fn throw_error(&mut self, kind: &str, msg: &str) {

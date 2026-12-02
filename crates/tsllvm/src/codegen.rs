@@ -73,6 +73,7 @@ mod optional_chain;
 mod pattern_diagnostics;
 mod patterns;
 mod private_async;
+mod private_properties;
 mod process;
 mod regexp;
 mod source_arguments;
@@ -199,6 +200,8 @@ struct Module<'a, 's> {
     observes_primitive_prototypes: bool,
     observes_intl_global: bool,
     private_number_formatters: intl_private::PrivateFormatters,
+    private_properties: private_properties::PrivateProperties,
+    globals_used_by_functions: std::collections::HashSet<SymbolId>,
     direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
     eval_variables: eval_variables::EvalVariables,
     eval_entry: Option<eval_script::EvalEntry>,
@@ -695,6 +698,7 @@ struct FnGen<'m, 'a, 's> {
     string_bounds: HashMap<String, u32>,
     constant_strings: HashMap<String, Vec<u8>>,
     locals: HashMap<SymbolId, String>,
+    reaching_stores: HashMap<SymbolId, Flow>,
     strict_class: usize,
     arguments: Option<String>,
     eval_result: Option<String>,
@@ -725,6 +729,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             string_bounds: HashMap::new(),
             constant_strings: HashMap::new(),
             locals: HashMap::new(),
+            reaching_stores: HashMap::new(),
             strict_class: 0,
             arguments: None,
             eval_result: None,
@@ -769,6 +774,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     fn term(&mut self, s: String) {
         self.line(s);
         self.terminated = true;
+        self.reaching_stores.clear();
     }
 
     /// Branch to `b` unless the current block already ended.
@@ -785,6 +791,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
         let _ = writeln!(self.body, "  {b}:");
         self.terminated = false;
+        self.reaching_stores.clear();
     }
 
     /// Start a block that receives one !dyn.value argument.
@@ -946,8 +953,12 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         } else {
             self.op(format!("dyn.load {slot}"))
         };
-        self.flow
-            .connect(self.binding_flow(sym), self.value_flow(&value));
+        let source = self
+            .reaching_stores
+            .get(&sym)
+            .cloned()
+            .unwrap_or_else(|| self.binding_flow(sym));
+        self.flow.connect(source, self.value_flow(&value));
         value
     }
 
@@ -962,8 +973,31 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
         let slot = self.slot(sym);
         self.line(format!("dyn.store {value}, {slot}"));
-        self.flow
-            .connect(self.value_flow(value), self.binding_flow(sym));
+        let source = self.value_flow(value);
+        self.flow.connect(source.clone(), self.binding_flow(sym));
+        if self.tracks_reaching_store(sym) {
+            self.reaching_stores.insert(sym, source);
+        }
+    }
+
+    fn tracks_reaching_store(&self, sym: SymbolId) -> bool {
+        !self.m.test262_host
+            && !self.m.has_eval
+            && self.m.eval_entry.is_none()
+            && !self.m.closures.cells.contains(&sym)
+            && match self.m.bindings[&sym] {
+                Binding::Local { owner, .. } => owner == self.idx,
+                Binding::Global { .. } => {
+                    self.idx == 0
+                        && !self.m.exposes_script_bindings()
+                        && !self.m.globals_used_by_functions.contains(&sym)
+                        && !self
+                            .m
+                            .linked
+                            .is_some_and(|link| link.exports.contains(&sym))
+                }
+                _ => false,
+            }
     }
 
     fn check_init(

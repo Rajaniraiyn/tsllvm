@@ -251,6 +251,12 @@ pub(super) fn analyze_program<'a, 's>(
         observes_intl_global: linked.is_none()
             && intl_prototypes::observes_intl_global(program, scoping),
         private_number_formatters: intl_private::collect(program, scoping),
+        private_properties: Default::default(),
+        globals_used_by_functions: c
+            .uses
+            .iter()
+            .filter_map(|&(user, symbol, _)| (user != 0).then_some(symbol))
+            .collect(),
         eval_entry: None,
         entry_path: None,
         direct_eval_sites: c.direct_eval_sites,
@@ -484,6 +490,7 @@ pub(super) fn analyze_program<'a, 's>(
             .root_unresolved_references()
             .contains_key("Function");
     m.has_eval = eval_script::references_eval(program, scoping);
+    m.private_properties = private_properties::collect(program, &m);
     if m.exposes_script_bindings() || eval.is_some() {
         m.closures
             .materialized

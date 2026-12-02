@@ -357,6 +357,9 @@ impl FnGen<'_, '_, '_> {
         let miss = self.block();
         let resolved = self.block();
         let unused = self.undefined();
+        // The reference lookup cannot write bindings tracked as private.
+        // Keep their reaching stores on both paths into argument evaluation.
+        let reaching_stores = std::mem::take(&mut self.reaching_stores);
         self.term(format!(
             "cf.cond_br {pristine}, {resolved}({unused}, {unused}, {pristine} : !dyn.value, !dyn.value, i1), {miss}"
         ));
@@ -396,6 +399,7 @@ impl FnGen<'_, '_, '_> {
         self.start(&format!(
             "{resolved}({snapshot}: !dyn.value, {this}: !dyn.value, {use_native}: i1)"
         ));
+        self.reaching_stores = reaching_stores;
         self.flow
             .connect(self.value_flow(&callee), self.value_flow(&snapshot));
 
