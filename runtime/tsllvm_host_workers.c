@@ -4,6 +4,9 @@
 #ifdef __linux__
 #include <poll.h>
 #include <sys/eventfd.h>
+#elif defined(__APPLE__)
+#include <fcntl.h>
+#include <sys/event.h>
 #endif
 
 typedef struct tsworker_request tsworker_request;
@@ -23,9 +26,64 @@ static pthread_cond_t worker_ready = PTHREAD_COND_INITIALIZER;
 static tsjobs worker_waiting;
 static tsworker_request *host_pending_workers;
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 static tsjobs worker_finished;
 static int worker_wake = -1;
+
+#ifdef __linux__
+static int worker_open_wake(void) {
+  return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+}
+
+static void worker_notify(void) {
+  uint64_t wake = 1;
+  while (write(worker_wake, &wake, sizeof wake) < 0 && errno == EINTR) {
+  }
+}
+
+static bool worker_wait(int timeout) {
+  struct pollfd fd = {.fd = worker_wake, .events = POLLIN};
+  if (poll(&fd, 1, timeout) <= 0)
+    return false;
+  uint64_t wake;
+  while (read(worker_wake, &wake, sizeof wake) < 0 && errno == EINTR) {
+  }
+  return true;
+}
+#else
+enum { WORKER_WAKE_EVENT = 1 };
+
+static int worker_open_wake(void) {
+  int fd = kqueue();
+  if (fd < 0)
+    return -1;
+  struct kevent event;
+  EV_SET(&event, WORKER_WAKE_EVENT, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
+  if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 ||
+      kevent(fd, &event, 1, NULL, 0, NULL) < 0) {
+    int error = errno;
+    close(fd);
+    errno = error;
+    return -1;
+  }
+  return fd;
+}
+
+static void worker_notify(void) {
+  struct kevent event;
+  EV_SET(&event, WORKER_WAKE_EVENT, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
+  while (kevent(worker_wake, &event, 1, NULL, 0, NULL) < 0 && errno == EINTR) {
+  }
+}
+
+static bool worker_wait(int timeout) {
+  struct kevent event;
+  struct timespec delay = {.tv_sec = timeout / 1000,
+                           .tv_nsec = (long)(timeout % 1000) * 1000000};
+  return kevent(worker_wake, NULL, 0, &event, 1, timeout < 0 ? NULL : &delay) >
+         0;
+}
+#endif
 
 static void *host_worker(void *unused __attribute__((unused))) {
   for (;;) {
@@ -41,21 +99,14 @@ static void *host_worker(void *unused __attribute__((unused))) {
     append_job(&worker_finished, &request->completion);
     pthread_mutex_unlock(&worker_lock);
 
-    uint64_t wake = 1;
-    while (write(worker_wake, &wake, sizeof wake) < 0 && errno == EINTR) {
-    }
+    worker_notify();
   }
   return NULL;
 }
 
 static tsjob *host_worker_poll(int timeout) {
-  struct pollfd fd = {.fd = worker_wake, .events = POLLIN};
-  int status = poll(&fd, 1, timeout);
-  if (status <= 0)
+  if (!worker_wait(timeout))
     return NULL;
-  uint64_t wake;
-  while (read(worker_wake, &wake, sizeof wake) < 0 && errno == EINTR) {
-  }
   pthread_mutex_lock(&worker_lock);
   tsjob *batch = worker_finished.first;
   worker_finished = (tsjobs){0};
@@ -66,7 +117,7 @@ static tsjob *host_worker_poll(int timeout) {
 static int host_start_workers(void) {
   if (worker_wake >= 0)
     return 0;
-  worker_wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+  worker_wake = worker_open_wake();
   if (worker_wake < 0)
     return errno;
   for (unsigned i = 0; i < 4; ++i) {
