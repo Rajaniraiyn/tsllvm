@@ -106,7 +106,7 @@ impl FnGen<'_, '_, '_> {
             return;
         }
         let linked = self.m.linked.expect("async module");
-        let url = linked.graph.metadata(linked.id, "url").expect("module URL");
+        let url = linked.graph.url(linked.id);
         let source = self
             .m
             .locations

@@ -515,7 +515,7 @@ impl DirectEntry {
         body: usize,
         span: Span,
     ) -> Result<(Vec<String>, Vec<&'static str>)> {
-        use crate::modules::Binding as LinkedBinding;
+        use crate::modules::LinkedBinding;
 
         let mut values = Vec::new();
         for (&symbol, &source) in self.bindings.iter().zip(&self.sources) {

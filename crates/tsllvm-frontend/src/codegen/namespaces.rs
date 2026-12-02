@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::modules::{Binding as LinkedBinding, Graph, ModuleId};
+use crate::modules::{Graph, LinkedBinding, ModuleId};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Namespace {
