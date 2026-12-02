@@ -2,18 +2,18 @@
 
 use super::*;
 use crate::intrinsic_registry::internal_intrinsic;
+use dynamic_function::FunctionKind;
 use source_arguments::StaticArgument;
-use static_eval::FunctionKind;
 
 #[derive(Clone)]
-pub(super) enum Candidate {
+pub(in crate::codegen) enum Candidate {
     String(Vec<u16>),
     Eval,
     Constructor(FunctionKind),
 }
 
 impl<'a> Module<'a, '_> {
-    pub(super) fn plan_dynamic_parameters(&mut self, calls: &[&CallExpression<'a>]) {
+    pub(in crate::codegen) fn plan_dynamic_parameters(&mut self, calls: &[&CallExpression<'a>]) {
         let mut inputs = Vec::new();
         for call in calls {
             let Expression::Identifier(callee) = unwrap(&call.callee) else {
@@ -77,7 +77,7 @@ impl<'a> Module<'a, '_> {
 }
 
 impl Module<'_, '_> {
-    pub(super) fn object_property_initializer<'a>(
+    pub(in crate::codegen) fn object_property_initializer<'a>(
         &'a self,
         base: &'a Expression<'a>,
         key: &str,
@@ -112,7 +112,10 @@ impl Module<'_, '_> {
         }
     }
 
-    pub(super) fn dynamic_binding_candidate(&self, symbol: SymbolId) -> Option<Candidate> {
+    pub(in crate::codegen) fn dynamic_binding_candidate(
+        &self,
+        symbol: SymbolId,
+    ) -> Option<Candidate> {
         self.dynamic_sources.get(&symbol).cloned().or_else(|| {
             self.binding_source_candidate(symbol)
                 .map(Candidate::String)
@@ -129,14 +132,14 @@ impl Module<'_, '_> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Initializer<'a> {
+pub(in crate::codegen) enum Initializer<'a> {
     Expression(&'a Expression<'a>),
     IteratorElement(&'a Expression<'a>),
     Property(&'a Expression<'a>, &'a str),
 }
 
 impl<'a> Initializer<'a> {
-    pub(super) fn expression(&self) -> Option<&'a Expression<'a>> {
+    pub(in crate::codegen) fn expression(&self) -> Option<&'a Expression<'a>> {
         match self {
             Self::Expression(value) => Some(value),
             Self::IteratorElement(_) | Self::Property(..) => None,
@@ -151,7 +154,7 @@ impl<'a> Initializer<'a> {
     }
 }
 
-pub(super) fn record_initializers<'a>(
+pub(in crate::codegen) fn record_initializers<'a>(
     pattern: &'a BindingPattern<'a>,
     value: &'a Expression<'a>,
     initializers: &mut HashMap<SymbolId, Initializer<'a>>,
@@ -200,7 +203,7 @@ pub(super) enum Forwarder {
 }
 
 pub(super) fn forwarder<'a>(callee: &'a Expression<'_>) -> Option<(&'a Expression<'a>, Forwarder)> {
-    let (target, name) = static_eval::member_key(callee)?;
+    let (target, name) = dynamic_function::member_key(callee)?;
     match name {
         "call" => Some((target, Forwarder::Call)),
         "apply" => Some((target, Forwarder::Apply)),
@@ -314,7 +317,7 @@ impl FnGen<'_, '_, '_> {
         condition
     }
 
-    pub(super) fn guard_static_values(
+    pub(in crate::codegen) fn guard_static_values(
         &mut self,
         callee: String,
         values: &[StaticArgument],
@@ -343,7 +346,7 @@ impl FnGen<'_, '_, '_> {
         self.truthy(&same)
     }
 
-    pub(super) fn call_reflect_apply(
+    pub(in crate::codegen) fn call_reflect_apply(
         &mut self,
         intrinsic: usize,
         ast: &[Argument<'_>],
@@ -411,7 +414,7 @@ impl FnGen<'_, '_, '_> {
         )
     }
 
-    pub(super) fn call_dynamic_spread(
+    pub(in crate::codegen) fn call_dynamic_spread(
         &mut self,
         callee: &Expression<'_>,
         value: &str,
@@ -440,7 +443,7 @@ impl FnGen<'_, '_, '_> {
         .map(Some)
     }
 
-    pub(super) fn call_dynamic_forwarder(
+    pub(in crate::codegen) fn call_dynamic_forwarder(
         &mut self,
         call: &CallExpression<'_>,
         method: &str,

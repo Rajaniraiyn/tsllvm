@@ -14,16 +14,16 @@ pub(super) enum CallerBinding {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct EvalContext {
-    pub(super) ordinary: bool,
-    pub(super) new_target: bool,
-    pub(super) super_property: bool,
-    pub(super) super_call: bool,
+pub(in crate::codegen) struct EvalContext {
+    pub(in crate::codegen) ordinary: bool,
+    pub(in crate::codegen) new_target: bool,
+    pub(in crate::codegen) super_property: bool,
+    pub(in crate::codegen) super_call: bool,
     class_initializer: bool,
     commonjs_wrapper: bool,
 }
 
-pub(super) struct DirectSite {
+pub(in crate::codegen) struct DirectSite {
     visible: BTreeMap<String, CallerBinding>,
     pub(super) variable_scope: ScopeId,
     pub(super) lexical_conflicts: BTreeSet<String>,
@@ -39,7 +39,7 @@ pub(super) struct DirectSite {
     private_brands: BTreeMap<String, SymbolId>,
     catch_names: BTreeSet<String>,
     pub(super) strict: bool,
-    pub(super) context: EvalContext,
+    pub(in crate::codegen) context: EvalContext,
 }
 
 pub(super) fn parameters_end(function: &FnInfo<'_>) -> Option<u32> {
@@ -67,7 +67,7 @@ impl DirectSite {
             .collect()
     }
 
-    pub(super) fn new(
+    pub(in crate::codegen) fn new(
         scoping: &Scoping,
         functions: &[FnInfo<'_>],
         mut owner: usize,
@@ -167,7 +167,7 @@ impl DirectSite {
         }
     }
 
-    pub(super) fn symbols(&self, scoping: &Scoping) -> impl Iterator<Item = SymbolId> {
+    pub(in crate::codegen) fn symbols(&self, scoping: &Scoping) -> impl Iterator<Item = SymbolId> {
         self.visible
             .values()
             .filter_map(|binding| match binding {
@@ -255,7 +255,7 @@ impl DirectSite {
         (slots, condition.fallback.map(CallerBinding::Symbol))
     }
 
-    pub(super) fn remap(&mut self, name: &str, source: SymbolId, target: SymbolId) {
+    pub(in crate::codegen) fn remap(&mut self, name: &str, source: SymbolId, target: SymbolId) {
         let binding = self
             .visible
             .entry(name.into())
@@ -265,7 +265,7 @@ impl DirectSite {
         }
     }
 
-    pub(super) fn add_private(&mut self, name: &str, brand: SymbolId) {
+    pub(in crate::codegen) fn add_private(&mut self, name: &str, brand: SymbolId) {
         self.private_brands.entry(name.into()).or_insert(brand);
     }
 
@@ -367,25 +367,25 @@ impl<'a> Visit<'a> for EvalSyntax {
     }
 }
 
-pub(super) struct DirectEntry {
-    pub(super) bindings: Vec<SymbolId>,
+pub(in crate::codegen) struct DirectEntry {
+    pub(in crate::codegen) bindings: Vec<SymbolId>,
     sources: Vec<CallerBinding>,
     pub(super) context: EvalContext,
-    pub(super) private_brands: HashMap<String, SymbolId>,
-    pub(super) conditional: HashMap<SymbolId, ConditionalBinding>,
+    pub(in crate::codegen) private_brands: HashMap<String, SymbolId>,
+    pub(in crate::codegen) conditional: HashMap<SymbolId, ConditionalBinding>,
     pub(super) declarations: Vec<SymbolId>,
     pub(super) self_names: HashSet<SymbolId>,
-    pub(super) hoist_targets: HashMap<SymbolId, SymbolId>,
-    pub(super) source_candidates: HashMap<SymbolId, dynamic_calls::Candidate>,
+    pub(in crate::codegen) hoist_targets: HashMap<SymbolId, SymbolId>,
+    pub(in crate::codegen) source_candidates: HashMap<SymbolId, dynamic_function::calls::Candidate>,
     variable_targets: BTreeMap<String, SymbolId>,
     lexical_conflicts: BTreeSet<String>,
     borrowed_presence: HashSet<SymbolId>,
     catch_names: BTreeSet<String>,
 }
 
-pub(super) struct ConditionalBinding {
-    pub(super) outer_slots: Vec<SymbolId>,
-    pub(super) fallback: Option<SymbolId>,
+pub(in crate::codegen) struct ConditionalBinding {
+    pub(in crate::codegen) outer_slots: Vec<SymbolId>,
+    pub(in crate::codegen) fallback: Option<SymbolId>,
 }
 
 impl DirectEntry {
@@ -484,7 +484,7 @@ impl DirectEntry {
         );
     }
 
-    pub(super) fn signature(&self, info: &FnInfo<'_>, signature: &mut Vec<String>) {
+    pub(in crate::codegen) fn signature(&self, info: &FnInfo<'_>, signature: &mut Vec<String>) {
         signature
             .extend((0..self.bindings.len()).map(|index| format!("%eval_slot{index}: !dyn.ref")));
         for (used, param, ty) in self.context_parameters(info) {
@@ -613,7 +613,7 @@ impl DirectEntry {
         }
         let strict = scoping.scope_flags(root).is_strict_mode();
         if !strict {
-            let vars = eval_variables::var_names(scoping);
+            let vars = variables::var_names(scoping);
             for (name, _) in &vars {
                 if site.lexical_conflicts.contains(name) {
                     g.throw_error(
@@ -815,7 +815,7 @@ impl FnGen<'_, '_, '_> {
                 })
     }
 
-    pub(super) fn borrowed_self_name(&self, symbol: SymbolId) -> bool {
+    pub(in crate::codegen) fn borrowed_self_name(&self, symbol: SymbolId) -> bool {
         self.m
             .eval_entry
             .as_ref()

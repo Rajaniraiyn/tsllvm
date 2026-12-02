@@ -138,7 +138,7 @@ impl FnGen<'_, '_, '_> {
     fn read_ident_reference(
         &mut self,
         id: &IdentifierReference<'_>,
-        plan: &eval_variables::ReferencePlan,
+        plan: &eval::variables::ReferencePlan,
     ) -> Result<String> {
         plan.dispatch(
             self,
@@ -158,7 +158,7 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn read_ident_base(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
-            && commonjs::PARAMS.contains(&id.name.as_str())
+            && graph::commonjs::PARAMS.contains(&id.name.as_str())
         {
             return Ok(self.wrapper_get(id.name.as_str()));
         }
@@ -220,7 +220,7 @@ impl FnGen<'_, '_, '_> {
     ) -> Result<()> {
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
-            && commonjs::PARAMS.contains(&id.name.as_str())
+            && graph::commonjs::PARAMS.contains(&id.name.as_str())
         {
             self.wrapper_set(id.name.as_str(), value);
             return Ok(());

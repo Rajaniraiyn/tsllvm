@@ -4,6 +4,15 @@
 use super::*;
 use crate::modules::{Graph, Linked, ModuleId};
 
+mod async_modules;
+mod builtin_modules;
+mod c_exports;
+pub(super) mod commonjs;
+mod dynamic_import;
+pub(super) mod modules;
+pub(super) mod namespaces;
+pub(super) mod symbols;
+
 type Errors<T> = std::result::Result<T, Vec<String>>;
 
 pub(crate) fn emit_graph(graph: &Graph<'_>, test262_host: bool) -> Errors<String> {
@@ -148,7 +157,7 @@ impl GraphEmitter {
         let async_modules = graph.uses_module_evaluation_table();
         self.drives_dispatcher = self.drives_dispatcher(graph);
         commonjs::emit_module_prototype(out, graph, order, &mut self.flow);
-        commonjs_prelink::emit(out, graph, order);
+        commonjs::prelink::emit(out, graph, order);
         namespaces::emit_namespaces(out, graph, &mut self.flow);
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
@@ -170,7 +179,7 @@ impl GraphEmitter {
             if !graph.is_commonjs(0) {
                 let prelink = graph.needs_commonjs_prelink(0);
                 if prelink {
-                    commonjs_prelink::emit_gate(&mut entry, 0, "^link_error", "^linked");
+                    commonjs::prelink::emit_gate(&mut entry, 0, "^link_error", "^linked");
                 }
                 entry.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n    return\n");
                 if prelink {

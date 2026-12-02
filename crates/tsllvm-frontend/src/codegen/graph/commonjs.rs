@@ -5,7 +5,13 @@ use super::*;
 use crate::modules;
 use crate::modules::RequireResolution;
 
-pub(super) use crate::modules::commonjs::WRAPPER_NAMES as PARAMS;
+mod cache;
+mod interop;
+mod json;
+pub(super) mod prelink;
+mod resolve;
+
+pub(in crate::codegen) use crate::modules::commonjs::WRAPPER_NAMES as PARAMS;
 
 pub(super) fn emit_module_prototype(
     out: &mut String,
@@ -17,11 +23,11 @@ pub(super) fn emit_module_prototype(
         return;
     }
     let observable = graph.commonjs_loader_observable();
-    commonjs_cache::emit_cache(out, observable);
+    cache::emit_cache(out, observable);
     if !observable {
         return;
     }
-    commonjs_resolve::emit(out, graph, order, flow);
+    resolve::emit(out, graph, order, flow);
     let method = flow.add_functions(std::iter::once(1));
     flow.seed(Flow::Property(b"require".to_vec()), Fact::Function(method));
     flow.seed(Flow::Exception(method, None), Fact::Error);
@@ -101,7 +107,7 @@ func.func @cjs.module.require(%self: !dyn.value, %receiver: !dyn.value, %args: !
 }
 
 impl Module<'_, '_> {
-    pub(super) fn is_commonjs(&self) -> bool {
+    pub(in crate::codegen) fn is_commonjs(&self) -> bool {
         self.linked.is_some_and(|m| m.graph.is_commonjs(m.id))
     }
 
@@ -118,7 +124,7 @@ impl Module<'_, '_> {
 
         let mut loader = String::new();
         let preserve_exports = linked.graph.commonjs_needs_export_snapshot(id);
-        commonjs_cache::emit_load(&mut loader, linked, preserve_exports);
+        cache::emit_load(&mut loader, linked, preserve_exports);
         if linked.graph.commonjs_loader_observable() {
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
@@ -140,7 +146,7 @@ impl Module<'_, '_> {
             "    %done = dyn.truthy %status\n    cf.cond_br %done, ^cached, ^load\n  ^load:\n",
         );
         if linked.graph.needs_commonjs_prelink(id) {
-            commonjs_prelink::emit_gate(&mut loader, id, "^error", "^linked");
+            prelink::emit_gate(&mut loader, id, "^error", "^linked");
         }
         let entry = if preserve_exports {
             "load_snapshot"
@@ -431,7 +437,7 @@ impl FnGen<'_, '_, '_> {
         self.op(format!("dyn.object.define {object}, {key}, {value}, 0"));
     }
 
-    pub(super) fn wrapper_get(&mut self, name: &str) -> String {
+    pub(in crate::codegen) fn wrapper_get(&mut self, name: &str) -> String {
         let key = self.string(name.as_bytes());
         let value = self.op(format!("dyn.object.get %wrapper, {key}"));
         self.flow.connect(
@@ -441,7 +447,7 @@ impl FnGen<'_, '_, '_> {
         value
     }
 
-    pub(super) fn wrapper_set(&mut self, name: &str, value: &str) {
+    pub(in crate::codegen) fn wrapper_set(&mut self, name: &str, value: &str) {
         let key = self.string(name.as_bytes());
         self.record_property_write("%wrapper", &key, value);
         self.op(format!("dyn.object.set %wrapper, {key}, {value}, 0"));

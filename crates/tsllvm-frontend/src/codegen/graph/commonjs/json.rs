@@ -4,7 +4,12 @@ use super::*;
 use crate::intrinsic_registry::{Member, global_member};
 
 impl Module<'_, '_> {
-    pub(super) fn emit_json_module(&self, out: &mut String, flow: &mut ErrorFlow, text: &str) {
+    pub(in crate::codegen) fn emit_json_module(
+        &self,
+        out: &mut String,
+        flow: &mut ErrorFlow,
+        text: &str,
+    ) {
         let linked = self.linked.expect("JSON module graph");
         let id = linked.id;
         let mut g = FnGen::new(self, 0, flow);

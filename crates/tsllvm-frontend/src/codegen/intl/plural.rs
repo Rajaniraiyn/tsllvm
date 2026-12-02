@@ -1,6 +1,6 @@
 //! PluralRules configuration for an unobservable literal constructor.
 use super::*;
-use intl_digits::{IntlDigits, option_text};
+use digits::{IntlDigits, option_text};
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_plural_at_locale(

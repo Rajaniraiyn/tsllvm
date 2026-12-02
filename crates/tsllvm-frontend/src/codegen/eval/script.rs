@@ -8,11 +8,11 @@ use super::*;
 use crate::intrinsic_registry::internal_intrinsic;
 
 #[derive(Default)]
-pub(super) struct EvalEntry {
+pub(in crate::codegen) struct EvalEntry {
     globals: Vec<(SymbolId, bool)>,
-    pub(super) realm_variables: bool,
-    pub(super) host_script: bool,
-    pub(super) direct: Option<direct_eval::DirectEntry>,
+    pub(in crate::codegen) realm_variables: bool,
+    pub(in crate::codegen) host_script: bool,
+    pub(in crate::codegen) direct: Option<direct::DirectEntry>,
     inherited_directive: bool,
     commonjs_environment: bool,
 }
@@ -75,7 +75,7 @@ fn contains_direct_eval<'a>(program: &'a Program<'a>) -> bool {
 }
 
 impl Module<'_, '_> {
-    pub(super) fn is_realm_variable(&self, symbol: SymbolId) -> bool {
+    pub(in crate::codegen) fn is_realm_variable(&self, symbol: SymbolId) -> bool {
         (self.eval_entry.is_some() || self.exposes_script_bindings())
             && matches!(
                 self.bindings.get(&symbol),
@@ -121,7 +121,11 @@ impl Module<'_, '_> {
             .collect()
     }
 
-    pub(super) fn eval_reference(&self, expression: &Expression<'_>, depth: usize) -> bool {
+    pub(in crate::codegen) fn eval_reference(
+        &self,
+        expression: &Expression<'_>,
+        depth: usize,
+    ) -> bool {
         if depth >= 64 {
             return false;
         }
@@ -138,24 +142,28 @@ impl Module<'_, '_> {
                 .expressions
                 .last()
                 .is_some_and(|last| self.eval_reference(last, depth + 1)),
-            _ => static_eval::member_key(expression)
+            _ => dynamic_function::member_key(expression)
                 .is_some_and(|(base, key)| self.eval_property(base, key, depth + 1)),
         }
     }
 
-    pub(super) fn eval_binding_candidate(&self, symbol: SymbolId, depth: usize) -> bool {
+    pub(in crate::codegen) fn eval_binding_candidate(
+        &self,
+        symbol: SymbolId,
+        depth: usize,
+    ) -> bool {
         if matches!(
             self.dynamic_sources.get(&symbol),
-            Some(dynamic_calls::Candidate::Eval)
+            Some(dynamic_function::calls::Candidate::Eval)
         ) {
             return true;
         }
         match self.initializers.get(&symbol) {
             Some(
-                dynamic_calls::Initializer::Expression(expression)
-                | dynamic_calls::Initializer::IteratorElement(expression),
+                dynamic_function::calls::Initializer::Expression(expression)
+                | dynamic_function::calls::Initializer::IteratorElement(expression),
             ) => self.eval_reference(expression, depth + 1),
-            Some(dynamic_calls::Initializer::Property(base, key)) => {
+            Some(dynamic_function::calls::Initializer::Property(base, key)) => {
                 self.eval_property(base, key, depth + 1)
             }
             None => false,
@@ -181,18 +189,22 @@ impl FnGen<'_, '_, '_> {
                 .is_some_and(|linked| linked.graph.references_eval())
     }
 
-    pub(super) fn reads_realm_globals(&self) -> bool {
+    pub(in crate::codegen) fn reads_realm_globals(&self) -> bool {
         // A read can resolve to a property added through a realm alias.
         self.resolves_realm_globals() || self.observes_realm
     }
 
-    pub(super) fn eval_global_name(&self, symbol: SymbolId) -> Option<String> {
+    pub(in crate::codegen) fn eval_global_name(&self, symbol: SymbolId) -> Option<String> {
         self.m
             .is_realm_variable(symbol)
             .then(|| self.m.scoping.symbol_name(symbol).into())
     }
 
-    pub(super) fn read_eval_global(&mut self, name: &str, allow_missing: bool) -> String {
+    pub(in crate::codegen) fn read_eval_global(
+        &mut self,
+        name: &str,
+        allow_missing: bool,
+    ) -> String {
         let value = self.realm_get(name, allow_missing);
         self.flow.connect(
             Flow::Property(name.as_bytes().into()),
@@ -201,7 +213,7 @@ impl FnGen<'_, '_, '_> {
         value
     }
 
-    pub(super) fn assign_eval_global(&mut self, name: &str, value: &str) {
+    pub(in crate::codegen) fn assign_eval_global(&mut self, name: &str, value: &str) {
         self.store_eval_global(name, value, None);
     }
 
@@ -222,7 +234,7 @@ impl FnGen<'_, '_, '_> {
         );
     }
 
-    pub(super) fn define_eval_global(&mut self, name: &str, value: Option<&str>) {
+    pub(in crate::codegen) fn define_eval_global(&mut self, name: &str, value: Option<&str>) {
         let key = self.string(name.as_bytes());
         let configurable = self.m.eval_entry.is_some() && !self.m.host_script();
         let flag = self.bounded(format!("dyn.bool {configurable}"), 5);
@@ -288,7 +300,10 @@ impl FnGen<'_, '_, '_> {
         }
     }
 
-    pub(super) fn global_script_body(&mut self, statements: &[Statement<'_>]) -> Result<()> {
+    pub(in crate::codegen) fn global_script_body(
+        &mut self,
+        statements: &[Statement<'_>],
+    ) -> Result<()> {
         let lexicals = self.global_lexicals();
         let declarations = self.m.realm_declarations();
         self.check_global_declarations(&declarations);
@@ -299,7 +314,7 @@ impl FnGen<'_, '_, '_> {
         self.emit_resource_scoped_statements(statements)
     }
 
-    pub(super) fn save_eval_result(&mut self, value: &str) {
+    pub(in crate::codegen) fn save_eval_result(&mut self, value: &str) {
         if let Some(slot) = self.eval_result.clone() {
             self.line(format!("dyn.store {value}, {slot}"));
             self.flow
@@ -307,7 +322,7 @@ impl FnGen<'_, '_, '_> {
         }
     }
 
-    pub(super) fn load_eval_result(&mut self) -> Option<String> {
+    pub(in crate::codegen) fn load_eval_result(&mut self) -> Option<String> {
         let slot = self.eval_result.clone()?;
         let value = self.op(format!("dyn.load {slot}"));
         self.flow
@@ -315,14 +330,14 @@ impl FnGen<'_, '_, '_> {
         Some(value)
     }
 
-    pub(super) fn reset_eval_result(&mut self) {
+    pub(in crate::codegen) fn reset_eval_result(&mut self) {
         if self.eval_result.is_some() {
             let value = self.undefined();
             self.save_eval_result(&value);
         }
     }
 
-    pub(super) fn eval_body(&mut self, program: &Program<'_>) -> Result<()> {
+    pub(in crate::codegen) fn eval_body(&mut self, program: &Program<'_>) -> Result<()> {
         self.eval_result = Some(self.op("dyn.local".into()));
         let entry = self.m.eval_entry.as_ref().unwrap();
         if program.directives.len() > usize::from(entry.inherited_directive)
@@ -357,7 +372,7 @@ impl FnGen<'_, '_, '_> {
         Ok(())
     }
 
-    pub(super) fn call_eval(
+    pub(in crate::codegen) fn call_eval(
         &mut self,
         call: &CallExpression<'_>,
         value: &str,
@@ -381,7 +396,9 @@ impl FnGen<'_, '_, '_> {
         let same = self.truthy(&same);
         let same = self.guard_static_values(
             same,
-            &[source_arguments::StaticArgument::String(units)],
+            &[dynamic_function::source_arguments::StaticArgument::String(
+                units,
+            )],
             args,
         );
         self.guarded_value(
@@ -392,25 +409,25 @@ impl FnGen<'_, '_, '_> {
         .map(Some)
     }
 
-    pub(super) fn matches_eval(&mut self, value: &str) -> String {
+    pub(in crate::codegen) fn matches_eval(&mut self, value: &str) -> String {
         let original = self.native_intrinsic_call(internal_intrinsic("eval_original"), &[]);
         self.binary("seq", value, &original)
     }
 
-    pub(super) fn compile_eval_script(
+    pub(in crate::codegen) fn compile_eval_script(
         &mut self,
         source: &str,
         span: Span,
-        direct: Option<&direct_eval::DirectSite>,
+        direct: Option<&direct::DirectSite>,
     ) -> Result<String> {
         self.compile_script_source(source, span, direct, false)
     }
 
-    pub(super) fn compile_script_source(
+    pub(in crate::codegen) fn compile_script_source(
         &mut self,
         source: &str,
         span: Span,
-        direct: Option<&direct_eval::DirectSite>,
+        direct: Option<&direct::DirectSite>,
         host_script: bool,
     ) -> Result<String> {
         let inherited_directive = direct.is_some_and(|site| site.strict || self.strict());
@@ -439,14 +456,14 @@ impl FnGen<'_, '_, '_> {
                     &message,
                     source,
                     token,
-                    static_eval::SyntaxContext::Eval,
+                    dynamic_function::SyntaxContext::Eval,
                     span,
                 );
             }
         }
         if syntax
             .as_ref()
-            .is_some_and(direct_eval::EvalSyntax::forbidden_arguments)
+            .is_some_and(direct::EvalSyntax::forbidden_arguments)
         {
             self.throw_error("SyntaxError", "'arguments' is not allowed in class field initializer or static initialization block");
             return Ok(self.undefined());
@@ -462,9 +479,9 @@ impl FnGen<'_, '_, '_> {
                     && message.starts_with("Identifier `")
                     && duplicate_parameters(&parsed.program, [first.offset(), second.offset()])
                 {
-                    static_eval::SyntaxContext::DuplicateParameter
+                    dynamic_function::SyntaxContext::DuplicateParameter
                 } else {
-                    static_eval::SyntaxContext::Eval
+                    dynamic_function::SyntaxContext::Eval
                 };
                 return self.eval_syntax_error(&message, source, token, context, span);
             }
@@ -472,7 +489,7 @@ impl FnGen<'_, '_, '_> {
         let unresolved = semantic.semantic.scoping().root_unresolved_references();
         if syntax
             .as_ref()
-            .is_some_and(direct_eval::EvalSyntax::uses_wrapper_arguments)
+            .is_some_and(direct::EvalSyntax::uses_wrapper_arguments)
             && unresolved.contains_key("arguments")
             && !direct.is_some_and(|site| site.has_lexical_binding("arguments"))
         {
@@ -487,7 +504,7 @@ impl FnGen<'_, '_, '_> {
                     .as_ref()
                     .is_some_and(|entry| entry.commonjs_environment));
         if let Some(site) = direct.filter(|_| commonjs_environment) {
-            for &name in commonjs::PARAMS {
+            for &name in graph::commonjs::PARAMS {
                 if unresolved.contains_key(name) && !site.has_lexical_binding(name) {
                     return unsupported(
                         span,
@@ -517,7 +534,7 @@ impl FnGen<'_, '_, '_> {
             let inherit_names = contains_direct_eval(&parsed.program);
             let mut nested_vars = Default::default();
             if inherit_names && !inherited_directive && !realm_variables {
-                eval_variables::nested_var_names(
+                variables::nested_var_names(
                     &parsed.program,
                     &mut nested_vars,
                     &scoping,
@@ -528,7 +545,7 @@ impl FnGen<'_, '_, '_> {
             let eval_scoping = legacy
                 .as_mut()
                 .map_or(&mut scoping, |legacy| &mut legacy.scoping);
-            let Some(prepared) = direct_eval::DirectEntry::prepare(
+            let Some(prepared) = direct::DirectEntry::prepare(
                 self,
                 direct,
                 eval_scoping,
@@ -616,10 +633,11 @@ impl FnGen<'_, '_, '_> {
         diagnostic: &str,
         source: &str,
         token: Span,
-        context: static_eval::SyntaxContext,
+        context: dynamic_function::SyntaxContext,
         span: Span,
     ) -> Result<String> {
-        let Some(message) = static_eval::syntax_message(diagnostic, source, token, context) else {
+        let Some(message) = dynamic_function::syntax_message(diagnostic, source, token, context)
+        else {
             return unsupported(span, &format!("eval syntax diagnostic: {diagnostic}"));
         };
         self.throw_error("SyntaxError", &message);

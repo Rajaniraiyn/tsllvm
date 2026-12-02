@@ -120,7 +120,7 @@ test("selects the static Intl provider for relevant stack changes", () => {
   for (const path of [
     "runtime/icu/tsllvm_icu_number.c", "runtime/icu/tsllvm_intl_lookup.c", "runtime/abi/tsllvm_intl_units.def",
     "scripts/intl-service-data.ts", "tests/intl/provider.c", "mise.lock",
-    "crates/tsllvm-frontend/src/codegen/intl_number.rs",
+    "crates/tsllvm-frontend/src/codegen/intl.rs", "crates/tsllvm-frontend/src/codegen/intl/number.rs",
     "crates/tsllvm-backend/cpp/lib/Conversion/IntlDateLowering.inc",
     "crates/tsllvm-backend/cpp/include/tsllvm/Dialect/Dyn/DynIntlNumberOps.td",
     "crates/tsllvm-backend/cpp/lib/Conversion/DateLocaleReachability.inc",
@@ -133,4 +133,5 @@ test("selects the static Intl provider for relevant stack changes", () => {
   }
   assert.ok(planCI({ full: true }).jobs.includes("intl-provider"));
   assert.deepEqual(planCI({ paths: ["research/design/intl.md"] }).jobs, []);
+  assert.ok(!planCI({ paths: ["crates/tsllvm-frontend/src/codegen/graph/commonjs.rs"] }).jobs.includes("intl-runtime"));
 });

@@ -13,15 +13,14 @@ impl Module<'_, '_> {
             Expression::Identifier(id) => self.symbol(id).map_or(id.name == "$262", |symbol| {
                 self.initializers
                     .get(&symbol)
-                    .and_then(dynamic_calls::Initializer::expression)
+                    .and_then(dynamic_function::calls::Initializer::expression)
                     .is_some_and(|source| self.test262_host_reference(source, depth + 1))
             }),
-            Expression::CallExpression(call) => {
-                static_eval::member_key(&call.callee).is_some_and(|(base, key)| {
+            Expression::CallExpression(call) => dynamic_function::member_key(&call.callee)
+                .is_some_and(|(base, key)| {
                     key == "createRealm" && self.test262_host_reference(base, depth + 1)
-                })
-            }
-            expression => static_eval::member_key(expression).is_some_and(|(base, key)| {
+                }),
+            expression => dynamic_function::member_key(expression).is_some_and(|(base, key)| {
                 key == "$262" && self.unbound_name(base) == Some("globalThis")
             }),
         }
@@ -36,16 +35,16 @@ impl Module<'_, '_> {
                 .symbol(id)
                 .and_then(|symbol| self.initializers.get(&symbol))
                 .is_some_and(|source| match source {
-                    dynamic_calls::Initializer::Expression(source) => {
+                    dynamic_function::calls::Initializer::Expression(source) => {
                         self.test262_eval_reference(source, depth + 1)
                     }
-                    dynamic_calls::Initializer::Property(base, "evalScript") => {
+                    dynamic_function::calls::Initializer::Property(base, "evalScript") => {
                         self.test262_host_reference(base, depth + 1)
                     }
                     _ => false,
                 });
         }
-        static_eval::member_key(value).is_some_and(|(base, key)| {
+        dynamic_function::member_key(value).is_some_and(|(base, key)| {
             key == "evalScript" && self.test262_host_reference(base, depth + 1)
         })
     }

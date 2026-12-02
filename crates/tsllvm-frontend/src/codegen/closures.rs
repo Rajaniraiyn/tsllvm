@@ -115,7 +115,7 @@ pub(super) struct Collector<'a, 's> {
     uses: Vec<(usize, SymbolId, Use)>,
     direct_decls: HashSet<u32>,
     var_inits: HashSet<SymbolId>,
-    initializers: HashMap<SymbolId, dynamic_calls::Initializer<'a>>,
+    initializers: HashMap<SymbolId, dynamic_function::calls::Initializer<'a>>,
     erased_scopes: HashSet<ScopeId>,
     error: Result<()>,
     method_sources: HashMap<u32, Span>,
@@ -123,13 +123,13 @@ pub(super) struct Collector<'a, 's> {
     class_methods: HashMap<u32, ClassContext>,
     class_expression_names: HashSet<SymbolId>,
     scopes: Vec<ScopeId>,
-    direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
+    direct_eval_sites: HashMap<u32, eval::direct::DirectSite>,
     commonjs_goal: bool,
     external_privates: HashMap<String, SymbolId>,
-    eval_context: Option<&'s direct_eval::DirectEntry>,
+    eval_context: Option<&'s eval::direct::DirectEntry>,
     eval_calls: Vec<&'a CallExpression<'a>>,
     local_calls: Vec<&'a CallExpression<'a>>,
-    eval_references: Vec<eval_variables::Reference<'a>>,
+    eval_references: Vec<eval::variables::Reference<'a>>,
     may_have_eval: bool,
     simple_catches: HashSet<SymbolId>,
 }
@@ -150,7 +150,7 @@ pub(super) fn analyze_program<'a, 's>(
     linked: Option<&'s Linked<'s>>,
     legacy: Option<&'s annex_b::AnnexB>,
     locations: Locations,
-    eval: Option<&eval_script::EvalEntry>,
+    eval: Option<&eval::script::EvalEntry>,
 ) -> Result<Module<'a, 's>> {
     let scoping = legacy.map_or(scoping, |legacy| &legacy.scoping);
     let root = program.scope_id.get().expect("semantic ran");
@@ -248,7 +248,7 @@ pub(super) fn analyze_program<'a, 's>(
         observes_primitive_prototypes: linked.is_none()
             && observes_primitive_prototypes(program, scoping),
         observes_intl_global: linked.is_none() && observes_intl_global(program, scoping),
-        private_number_formatters: intl_private::collect(program, scoping),
+        private_number_formatters: intl::private::collect(program, scoping),
         private_properties: Default::default(),
         globals_used_by_functions: c
             .uses
@@ -514,7 +514,7 @@ pub(super) fn analyze_program<'a, 's>(
 impl<'a> Collector<'a, '_> {
     fn mark_direct(&mut self, stmts: &[Statement<'_>]) {
         for s in stmts {
-            if let Some(f) = modules::hoistable(s) {
+            if let Some(f) = graph::modules::hoistable(s) {
                 self.direct_decls.insert(f.span.start);
             }
         }
@@ -536,7 +536,7 @@ impl<'a> Collector<'a, '_> {
                 .last()
                 .copied()
                 .unwrap_or(self.fns[self.owner].scope);
-            self.eval_references.push(eval_variables::Reference {
+            self.eval_references.push(eval::variables::Reference {
                 name: id.name.as_str(),
                 span: id.span,
                 scope,
@@ -757,7 +757,11 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
         for item in &d.declarations {
             let item = self.alloc(item);
             if let Some(init) = &item.init {
-                dynamic_calls::record_initializers(&item.id, init, &mut self.initializers);
+                dynamic_function::calls::record_initializers(
+                    &item.id,
+                    init,
+                    &mut self.initializers,
+                );
             }
             if matches!(
                 d.kind,
@@ -947,7 +951,7 @@ impl<'a> Collector<'a, '_> {
                     .any(|s| s == self.fns[owner].scope)
             })
             .unwrap_or(self.fns[owner].scope);
-        let mut site = direct_eval::DirectSite::new(
+        let mut site = eval::direct::DirectSite::new(
             self.scoping,
             &self.fns,
             owner,

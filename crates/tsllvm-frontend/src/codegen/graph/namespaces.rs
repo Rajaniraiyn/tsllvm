@@ -6,7 +6,7 @@ use super::*;
 use crate::modules::{Graph, LinkedBinding, ModuleId};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Namespace {
+pub(in crate::codegen) struct Namespace {
     pub id: ModuleId,
     pub require_facade: bool,
 }

@@ -49,7 +49,7 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
     let prelink = graph.needs_commonjs_prelink(id);
     let _ = writeln!(out, "func.func @mod{id}.load() -> !dyn.value {{");
     if prelink {
-        commonjs_prelink::emit_gate(out, id, "^link_error", "^linked");
+        commonjs::prelink::emit_gate(out, id, "^link_error", "^linked");
     }
     let _ = writeln!(
         out,
@@ -62,7 +62,7 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
     out.push_str("}\n");
     let _ = writeln!(out, "func.func @mod{id}.evaluate() -> !dyn.value {{");
     if prelink {
-        commonjs_prelink::emit_gate(out, id, "^link_error", "^linked");
+        commonjs::prelink::emit_gate(out, id, "^link_error", "^linked");
     }
     let _ = writeln!(
         out,
@@ -75,7 +75,7 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
 }
 
 impl FnGen<'_, '_, '_> {
-    pub(super) fn module_await_location(&mut self, span: Span) {
+    pub(in crate::codegen) fn module_await_location(&mut self, span: Span) {
         if !self.m.async_module_body(self.idx) {
             return;
         }
@@ -102,13 +102,13 @@ impl FnGen<'_, '_, '_> {
         ));
     }
 
-    pub(super) fn allows_await(&self) -> bool {
+    pub(in crate::codegen) fn allows_await(&self) -> bool {
         self.m.fns[self.idx].is_async() || self.m.async_module_body(self.idx)
     }
 }
 
 impl Module<'_, '_> {
-    pub(super) fn async_module_body(&self, idx: usize) -> bool {
+    pub(in crate::codegen) fn async_module_body(&self, idx: usize) -> bool {
         idx == 0
             && self
                 .linked

@@ -14,7 +14,7 @@ const atomicsPath = /^(?:runtime\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomic
 
 const intlProviderPath = /^(?:runtime\/(?:icu\/|(?:abi\/)?tsllvm_intl_)|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
 
-const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/intl(?:_[a-z]+)*\.rs|crates\/tsllvm-backend\/(?:cpp\/.*(?:Intl|Locale)\w*\.(?:td|inc|h)|tests\/mlir\/intl-)|runtime\/tsllvm_intl_locales\.c|scripts\/difftest\.ts)/;
+const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/intl(?:\/[a-z_]+)?\.rs|crates\/tsllvm-backend\/(?:cpp\/.*(?:Intl|Locale)\w*\.(?:td|inc|h)|tests\/mlir\/intl-)|runtime\/tsllvm_intl_locales\.c|scripts\/difftest\.ts)/;
 
 type Pull = { number: number; head: { ref: string }; base: { sha: string }; labels: { name: string }[] };
 
