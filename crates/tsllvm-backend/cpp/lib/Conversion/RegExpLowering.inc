@@ -1,3 +1,5 @@
+namespace {
+
 struct RegExpNewLowering : RtPattern<dyn::RegExpNewOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::RegExpNewOp op, OpAdaptor,
@@ -61,9 +63,11 @@ struct RegExpRequireLowering : RtPattern<dyn::RegExpRequireOp> {
   }
 };
 
-static void addRegExpLowering(RewritePatternSet &patterns,
-                              const TypeConverter &converter, MLIRContext *ctx,
-                              Runtime &rt) {
+} // namespace
+
+void populateRegExpPatterns(const TypeConverter &converter,
+                            RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<RegExpNewLowering, RegExpStepLowering, RegExpCharacterLowering,
                RegExpRequireLowering>(converter, ctx, rt);
 }

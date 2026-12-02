@@ -1,5 +1,7 @@
 // Included by DynToLLVM.cpp after the shared runtime ABI helpers.
 
+namespace {
+
 template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
   using RtPattern<Op>::rt;
   using typename RtPattern<Op>::OpAdaptor;
@@ -24,10 +26,9 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
       if (elements && !rt.options.forceIntrinsicMiss) {
         callee = "tsllvm_rt_object_get_elements_hinted";
         args.push_back(rt.constI64(rw, loc, elements.getInt()));
-      } else if (rt.bindingFacts.hasNumberKey(op))
+      } else if (rt.hasNumberKey(op))
         callee = "tsllvm_rt_object_get_number_key";
-      else if (rt.options.literalPropertyCache &&
-               rt.bindingFacts.hasLiteralKey(op)) {
+      else if (rt.options.literalPropertyCache && rt.hasLiteralKey(op)) {
         auto slot = op.getHintedSlotAttr();
         if (slot && !rt.options.forceIntrinsicMiss) {
           callee = "tsllvm_rt_object_get_hinted";
@@ -37,10 +38,9 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
       }
     }
     if constexpr (std::is_same_v<Op, dyn::ObjectSetOp>) {
-      if (rt.bindingFacts.hasNumberKey(op))
+      if (rt.hasNumberKey(op))
         callee = "tsllvm_rt_object_set_number_key";
-      else if (rt.options.literalPropertyCache &&
-               rt.bindingFacts.hasLiteralKey(op)) {
+      else if (rt.options.literalPropertyCache && rt.hasLiteralKey(op)) {
         callee = "tsllvm_rt_object_set_literal";
         args.push_back(rt.cacheSlot(rw, loc));
       }
@@ -77,9 +77,11 @@ template <typename Op> struct NamespaceExportLowering : RtPattern<Op> {
   }
 };
 
-static void addObjectLowering(RewritePatternSet &patterns,
-                              const TypeConverter &converter, MLIRContext *ctx,
-                              Runtime &rt) {
+} // namespace
+
+void populateObjectPatterns(const TypeConverter &converter,
+                            RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<PropertyAccessLowering<dyn::ObjectGetI32Op>>(
       converter, ctx, rt, "tsllvm_rt_object_get_i32_key");
   patterns.add<PropertyAccessLowering<dyn::ObjectSetI32Op>>(

@@ -41,6 +41,8 @@ static Value date_range_provider(Runtime &rt, ConversionPatternRewriter &rw,
   return LLVM::AddressOfOp::create(rw, loc, range);
 }
 
+namespace {
+
 struct IntlDateConfigureLowering : RtPattern<dyn::IntlDateConfigureOp> {
   using RtPattern::RtPattern;
 
@@ -122,3 +124,12 @@ struct IntlDateRangeLowering : RtPattern<dyn::IntlDateRangeOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateIntlDatePatterns(const TypeConverter &converter,
+                              RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<IntlDateConfigureLowering, IntlDateConfiguredLowering,
+               IntlDateMethodOptionsLowering, IntlDateRangeLowering>(
+      converter, patterns.getContext(), rt);
+}

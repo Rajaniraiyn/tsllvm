@@ -1,3 +1,5 @@
+namespace {
+
 struct DisposalOpenLowering : RtPattern<dyn::DisposalOpenOp> {
   using RtPattern::RtPattern;
 
@@ -51,9 +53,11 @@ struct DisposalBeginAsyncLowering : RtPattern<dyn::DisposalBeginAsyncOp> {
   }
 };
 
-static void addDisposalLowering(RewritePatternSet &patterns,
-                                const TypeConverter &converter,
-                                MLIRContext *ctx, Runtime &rt) {
+} // namespace
+
+void populateDisposalPatterns(const TypeConverter &converter,
+                              RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<DisposalOpenLowering, DisposalCloseLowering,
                DisposalBeginAsyncLowering>(converter, ctx, rt);
   patterns.add<RuntimeCallLowering<dyn::DisposalAddOp>>(

@@ -1,7 +1,7 @@
 // Group constant-key reads that share the same receiver SSA value. Each
 // group starts with a read that dominates its repeated uses, so its proof
 // observes the receiver after any preceding integrity transition.
-static void reuseStableOwnData(ModuleOp module) {
+void reuseStableOwnData(ModuleOp module) {
   struct Projection {
     dyn::ObjectGetOp first;
     SmallVector<dyn::ObjectGetOp> repeated;
@@ -63,6 +63,8 @@ static void reuseStableOwnData(ModuleOp module) {
   }
 }
 
+namespace {
+
 struct StableOwnDataLowering : RtPattern<dyn::StableOwnDataOp> {
   using RtPattern::RtPattern;
 
@@ -86,3 +88,10 @@ struct StableOwnDataLowering : RtPattern<dyn::StableOwnDataOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateStableOwnDataPatterns(const TypeConverter &converter,
+                                   RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<StableOwnDataLowering>(converter, patterns.getContext(), rt);
+}

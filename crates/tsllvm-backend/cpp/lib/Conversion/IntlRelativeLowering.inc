@@ -1,3 +1,5 @@
+namespace {
+
 struct IntlRelativeConfigureLowering : RtPattern<dyn::IntlRelativeConfigureOp> {
   using RtPattern::RtPattern;
 
@@ -51,3 +53,11 @@ struct IntlRelativeAtLocaleLowering : RtPattern<dyn::IntlRelativeAtLocaleOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateIntlRelativePatterns(const TypeConverter &converter,
+                                  RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<IntlRelativeConfigureLowering, IntlRelativeAtLocaleLowering>(
+      converter, patterns.getContext(), rt);
+}

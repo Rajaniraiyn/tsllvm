@@ -1,3 +1,5 @@
+namespace {
+
 struct RaiseAtLowering : RtPattern<dyn::RaiseAtOp> {
   using RtPattern::RtPattern;
 
@@ -42,3 +44,11 @@ struct ResumeRaiseLowering : RtPattern<dyn::ResumeRaiseOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateThrowSitePatterns(const TypeConverter &converter,
+                               RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<RaiseAtLowering, ExceptionSiteLowering, ResumeRaiseLowering>(
+      converter, patterns.getContext(), rt);
+}

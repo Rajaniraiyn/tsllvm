@@ -1,3 +1,5 @@
+namespace {
+
 struct FrameCreateLowering : RtPattern<dyn::FrameCreateOp> {
   using RtPattern::RtPattern;
 
@@ -76,9 +78,11 @@ struct GeneratorFoldGuardLowering : RtPattern<dyn::GeneratorFoldGuardOp> {
   }
 };
 
-static void addSuspensionLowering(RewritePatternSet &patterns,
-                                  const TypeConverter &converter,
-                                  MLIRContext *ctx, Runtime &rt) {
+} // namespace
+
+void populateSuspensionPatterns(const TypeConverter &converter,
+                                RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<FrameCreateLowering, FrameSaveLowering, FrameRestoreLowering,
                FrameSuspendLowering, GeneratorFoldGuardLowering>(converter, ctx,
                                                                  rt);

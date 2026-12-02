@@ -1,3 +1,5 @@
+namespace {
+
 struct IntlListAtLocaleLowering : RtPattern<dyn::IntlListAtLocaleOp> {
   using RtPattern::RtPattern;
 
@@ -21,3 +23,10 @@ struct IntlListAtLocaleLowering : RtPattern<dyn::IntlListAtLocaleOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateIntlListPatterns(const TypeConverter &converter,
+                              RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<IntlListAtLocaleLowering>(converter, patterns.getContext(), rt);
+}

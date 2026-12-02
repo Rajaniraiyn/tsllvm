@@ -1,9 +1,10 @@
 // These operations pass fixed provider addresses followed by their dyn
 // operands.
 #define ICU_PROVIDER(name) runtimeCallProvider<decltype(&name)>(#name)
-static void addIntlProviderCalls(RewritePatternSet &patterns,
-                                 const TypeConverter &converter,
-                                 MLIRContext *ctx, Runtime &rt) {
+
+void populateIntlProviderPatterns(const TypeConverter &converter,
+                                  RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<RuntimeCallLowering<dyn::IntlCanonicalizeLocalesOp>>(
       converter, ctx, rt, "tsllvm_rt_intl_canonicalize_locales",
       ArrayRef<RuntimeCallProvider>{

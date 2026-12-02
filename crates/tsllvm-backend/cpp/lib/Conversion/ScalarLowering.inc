@@ -1,4 +1,5 @@
-Value decodeNumber(OpBuilder &builder, Location loc, Value boxed, Runtime &rt) {
+static Value decodeNumber(OpBuilder &builder, Location loc, Value boxed,
+                          Runtime &rt) {
   if (rt.options.useJscEncoding) {
     Value offset = rt.constI64(builder, loc, TSV_JSC_DOUBLE_OFFSET);
     boxed = LLVM::SubOp::create(builder, loc, boxed, offset);
@@ -6,8 +7,8 @@ Value decodeNumber(OpBuilder &builder, Location loc, Value boxed, Runtime &rt) {
   return LLVM::BitcastOp::create(builder, loc, builder.getF64Type(), boxed);
 }
 
-Value encodeNumber(OpBuilder &builder, Location loc, Value number, bool nonNaN,
-                   Runtime &rt) {
+static Value encodeNumber(OpBuilder &builder, Location loc, Value number,
+                          bool nonNaN, Runtime &rt) {
   Value boxed = LLVM::BitcastOp::create(builder, loc, rt.i64(), number);
   if (!nonNaN) {
     Value isNan = LLVM::FCmpOp::create(builder, loc, LLVM::FCmpPredicate::uno,
@@ -21,6 +22,33 @@ Value encodeNumber(OpBuilder &builder, Location loc, Value number, bool nonNaN,
   }
   return boxed;
 }
+
+// Immutable environments and resume layouts use ABI words carrying native
+// bits. The type comes from the layout instead of a JavaScript value tag.
+Value nativeSlotBits(OpBuilder &builder, Location loc, Value value,
+                     Runtime &rt) {
+  Type type = value.getType();
+  if (isa<LLVM::LLVMPointerType>(type))
+    return LLVM::PtrToIntOp::create(builder, loc, rt.i64(), value);
+  if (type.isF64())
+    return LLVM::BitcastOp::create(builder, loc, rt.i64(), value);
+  if (type != rt.i64())
+    return LLVM::ZExtOp::create(builder, loc, rt.i64(), value);
+  return value;
+}
+
+Value fromNativeSlotBits(OpBuilder &builder, Location loc, Value bits,
+                         Type type) {
+  if (type == bits.getType())
+    return bits;
+  if (isa<LLVM::LLVMPointerType>(type))
+    return LLVM::IntToPtrOp::create(builder, loc, type, bits);
+  if (type.isF64())
+    return LLVM::BitcastOp::create(builder, loc, type, bits);
+  return LLVM::TruncOp::create(builder, loc, type, bits);
+}
+
+namespace {
 
 struct UnboxScalarLowering : RtPattern<dyn::UnboxScalarOp> {
   using RtPattern::RtPattern;
@@ -73,31 +101,6 @@ struct BoxScalarLowering : RtPattern<dyn::BoxScalarOp> {
     return success();
   }
 };
-
-// Immutable environments and resume layouts use ABI words carrying native
-// bits. The type comes from the layout instead of a JavaScript value tag.
-Value nativeSlotBits(OpBuilder &builder, Location loc, Value value,
-                     Runtime &rt) {
-  Type type = value.getType();
-  if (isa<LLVM::LLVMPointerType>(type))
-    return LLVM::PtrToIntOp::create(builder, loc, rt.i64(), value);
-  if (type.isF64())
-    return LLVM::BitcastOp::create(builder, loc, rt.i64(), value);
-  if (type != rt.i64())
-    return LLVM::ZExtOp::create(builder, loc, rt.i64(), value);
-  return value;
-}
-
-Value fromNativeSlotBits(OpBuilder &builder, Location loc, Value bits,
-                         Type type) {
-  if (type == bits.getType())
-    return bits;
-  if (isa<LLVM::LLVMPointerType>(type))
-    return LLVM::IntToPtrOp::create(builder, loc, type, bits);
-  if (type.isF64())
-    return LLVM::BitcastOp::create(builder, loc, type, bits);
-  return LLVM::TruncOp::create(builder, loc, type, bits);
-}
 
 // ToInt32 and ToUint32 produce the same word. The consumer chooses whether to
 // interpret it as signed. Outside the native range the runtime extracts the
@@ -183,3 +186,14 @@ template <typename Op> struct StringRefPredicateLowering : RtPattern<Op> {
     return success();
   }
 };
+
+} // namespace
+
+void populateScalarPatterns(const TypeConverter &converter,
+                            RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<UnboxScalarLowering, BoxScalarLowering, NumberToInt32Lowering,
+               StringRefLiteralLowering,
+               StringRefPredicateLowering<dyn::StringRefTruthyOp>,
+               StringRefPredicateLowering<dyn::StringRefEqualOp>>(
+      converter, patterns.getContext(), rt);
+}

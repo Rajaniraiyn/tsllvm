@@ -1,7 +1,7 @@
 // A self-contained entry with these operations cannot obtain an alias to an
 // intrinsic holder. A checked method reference can therefore skip both the
 // property lookup and the callable identity test.
-static bool canElideArrayGuards(ModuleOp module) {
+bool canElideArrayGuards(ModuleOp module) {
   auto &body = module.getBody()->getOperations();
   if (!llvm::hasSingleElement(body))
     return false;
@@ -50,6 +50,8 @@ static bool canElideArrayGuards(ModuleOp module) {
   return found && !result.wasInterrupted();
 }
 
+namespace {
+
 struct ArrayMethodLowering : RtPattern<dyn::ArrayMethodOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::ArrayMethodOp op, OpAdaptor adaptor,
@@ -84,9 +86,11 @@ struct ArraySpreadLowering : RtPattern<dyn::ArraySpreadOp> {
   }
 };
 
-static void addArrayLowering(RewritePatternSet &patterns,
-                             const TypeConverter &converter, MLIRContext *ctx,
-                             Runtime &rt) {
+} // namespace
+
+void populateArrayPatterns(const TypeConverter &converter,
+                           RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<ArrayMethodLowering, CallLowering<dyn::ArrayInvokeOp>>(converter,
                                                                       ctx, rt);
   patterns.add<RuntimeCallLowering<dyn::ArrayNewOp>>(converter, ctx, rt,

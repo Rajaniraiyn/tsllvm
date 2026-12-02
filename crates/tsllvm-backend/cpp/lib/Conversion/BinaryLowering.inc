@@ -1,5 +1,7 @@
 // Included by DynToLLVM.cpp after the shared runtime ABI helpers.
 
+namespace {
+
 struct BinaryFloat64SpanLowering : RtPattern<dyn::BinaryFloat64SpanOp> {
   using RtPattern::RtPattern;
 
@@ -41,3 +43,13 @@ template <typename Op> struct BinaryFloat64AccessLowering : RtPattern<Op> {
     return success();
   }
 };
+
+} // namespace
+
+void populateBinaryPatterns(const TypeConverter &converter,
+                            RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<BinaryFloat64SpanLowering,
+               BinaryFloat64AccessLowering<dyn::BinaryFloat64LoadOp>,
+               BinaryFloat64AccessLowering<dyn::BinaryFloat64StoreOp>>(
+      converter, patterns.getContext(), rt);
+}

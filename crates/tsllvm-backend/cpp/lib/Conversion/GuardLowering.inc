@@ -1,4 +1,4 @@
-static void weightColdBranches(ModuleOp module, bool exceptions, bool guards) {
+void weightColdBranches(ModuleOp module, bool exceptions, bool guards) {
   if (!exceptions && !guards)
     return;
   auto exceptional = exceptionWeights(module.getContext());
@@ -15,6 +15,8 @@ static void weightColdBranches(ModuleOp module, bool exceptions, bool guards) {
       branch.setBranchWeightsAttr(guarded);
   });
 }
+
+namespace {
 
 struct TypeHintLowering : RtPattern<dyn::TypeHintOp> {
   using RtPattern<dyn::TypeHintOp>::RtPattern;
@@ -33,9 +35,8 @@ struct NumberPairLowering : RtPattern<dyn::NumberPairOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     Value lhs = adaptor.getLhs(), rhs = adaptor.getRhs();
-    using Kind = ValueFacts::Kind;
-    bool lhsKnown = rt.bindingFacts.get(op, 0).is(Kind::Number);
-    bool rhsKnown = rt.bindingFacts.get(op, 1).is(Kind::Number);
+    bool lhsKnown = rt.numberOperand(op, 0);
+    bool rhsKnown = rt.numberOperand(op, 1);
     if (lhsKnown && rhsKnown) {
       rw.replaceOpWithNewOp<LLVM::ConstantOp>(op, rw.getI1Type(),
                                               rw.getBoolAttr(true));
@@ -78,3 +79,11 @@ struct NumberSubLowering : RtPattern<dyn::NumberSubOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateGuardPatterns(const TypeConverter &converter,
+                           RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<TypeHintLowering, NumberPairLowering, NumberSubLowering>(
+      converter, patterns.getContext(), rt);
+}

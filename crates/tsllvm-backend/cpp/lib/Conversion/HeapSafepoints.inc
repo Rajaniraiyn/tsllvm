@@ -25,7 +25,7 @@ static bool loopMayAllocate(Block &header, DominanceInfo &dominance) {
 
 // The program entry has no JS caller whose native frame would need coverage.
 // Only accept pointer representations with a known owner at a loop header.
-static void insertEntryHeapPolls(ModuleOp module) {
+void insertEntryHeapPolls(ModuleOp module) {
   auto entry = module.lookupSymbol<func::FuncOp>("tsjs_main");
   if (!entry || entry.isExternal() || entry.getNumArguments())
     return;
@@ -93,6 +93,8 @@ static void insertEntryHeapPolls(ModuleOp module) {
   }
 }
 
+namespace {
+
 struct HeapPollLowering : RtPattern<dyn::HeapPollOp> {
   using RtPattern::RtPattern;
 
@@ -132,3 +134,10 @@ struct HeapPollLowering : RtPattern<dyn::HeapPollOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateHeapSafepointPatterns(const TypeConverter &converter,
+                                   RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<HeapPollLowering>(converter, patterns.getContext(), rt);
+}

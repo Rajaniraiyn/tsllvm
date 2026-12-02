@@ -1,5 +1,7 @@
 // Included by DynToLLVM.cpp after the shared runtime ABI helpers.
 
+namespace {
+
 struct CellLowering : RtPattern<dyn::CellOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::CellOp op, OpAdaptor adaptor,
@@ -107,3 +109,13 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
 };
 
 #include "ArgumentLowering.inc"
+
+} // namespace
+
+void populateClosurePatterns(const TypeConverter &converter,
+                             RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<CellLowering, ClosureLowering, CaptureLowering,
+               CallLowering<dyn::CallOp>, CallLowering<dyn::InvokeOp>,
+               CallLowering<dyn::ConstructOp>, ArgLowering>(
+      converter, patterns.getContext(), rt);
+}

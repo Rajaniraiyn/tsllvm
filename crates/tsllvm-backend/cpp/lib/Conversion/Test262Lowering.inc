@@ -1,3 +1,5 @@
+namespace {
+
 struct Test262InstallLowering : RtPattern<dyn::Test262InstallOp> {
   using RtPattern::RtPattern;
 
@@ -39,3 +41,11 @@ struct Test262LexicalRefLowering : RtPattern<dyn::Test262LexicalRefOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateTest262Patterns(const TypeConverter &converter,
+                             RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<Test262InstallLowering, Test262ScriptLowering,
+               Test262LexicalRefLowering>(converter, patterns.getContext(), rt);
+}

@@ -1,6 +1,6 @@
-static void addCommonJSLowering(RewritePatternSet &patterns,
-                                const TypeConverter &converter,
-                                MLIRContext *ctx, Runtime &rt) {
+void populateCommonJSPatterns(const TypeConverter &converter,
+                              RewritePatternSet &patterns, Runtime &rt) {
+  MLIRContext *ctx = patterns.getContext();
   patterns.add<RuntimeCallLowering<dyn::CommonJSChildOp,
                                    &dyn::CommonJSChildOp::getMode>>(
       converter, ctx, rt, "tsllvm_rt_cjs_child");

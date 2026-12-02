@@ -1,5 +1,7 @@
 // Included by DynToLLVM.cpp after the shared runtime ABI helpers.
 
+namespace {
+
 struct IntrinsicTarget {
   StringRef runtime;
   StringRef scalar;
@@ -88,3 +90,18 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
     return success();
   }
 };
+
+} // namespace
+
+void populateIntrinsicPatterns(const TypeConverter &converter,
+                               RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<IntrinsicLowering<dyn::IntrinsicPristineOp>,
+               IntrinsicLowering<dyn::RealmGlobalOp>,
+               IntrinsicLowering<dyn::RealmGetOp>,
+               IntrinsicLowering<dyn::BuiltinLinkOp>,
+               IntrinsicLowering<dyn::BuiltinGetOp>,
+               IntrinsicLowering<dyn::IntrinsicValueOp>,
+               IntrinsicLowering<dyn::IntrinsicCallOp>,
+               IntrinsicLowering<dyn::SloppyReceiverOp>>(
+      converter, patterns.getContext(), rt);
+}

@@ -1,3 +1,5 @@
+namespace {
+
 struct IntlSegmentConfigureLowering : RtPattern<dyn::IntlSegmentConfigureOp> {
   using RtPattern::RtPattern;
 
@@ -25,3 +27,11 @@ struct IntlSegmentConfigureLowering : RtPattern<dyn::IntlSegmentConfigureOp> {
     return success();
   }
 };
+
+} // namespace
+
+void populateIntlSegmenterPatterns(const TypeConverter &converter,
+                                   RewritePatternSet &patterns, Runtime &rt) {
+  patterns.add<IntlSegmentConfigureLowering>(converter, patterns.getContext(),
+                                             rt);
+}
