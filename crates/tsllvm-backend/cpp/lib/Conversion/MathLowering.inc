@@ -87,7 +87,7 @@ static void lowerMath(dyn::IntrinsicCallOp op, ValueRange inputs,
       rw.setInsertionPointToEnd(coerce);
       auto branch = LLVM::CondBrOp::create(
           rw, loc, failed, exit, ValueRange{exception}, next, ValueRange{});
-      if (rt.exceptionBranchWeights)
+      if (rt.options.exceptionBranchWeights)
         branch.setBranchWeightsAttr(exceptionWeights(loc.getContext()));
       rw.setInsertionPointToEnd(next);
       scalar = decodeNumber(rw, loc, number, rt);

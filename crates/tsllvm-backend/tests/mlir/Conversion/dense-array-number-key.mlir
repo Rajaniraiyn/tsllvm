@@ -1,5 +1,5 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=DENSE
-// RUN: { echo 'module attributes {dyn.use_jsc_encoding = true} {'; cat %s; echo '}'; } | tsllvm-opt --tsllvm-lower-to-llvm | FileCheck %s --check-prefix=DENSE
+// RUN: tsllvm-opt %s --tsllvm-lower-to-llvm=value-encoding=jsc | FileCheck %s --check-prefix=DENSE
 // RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=slot-facts=false' | FileCheck %s --check-prefix=GENERIC
 // RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=native-indexed-access=false' | FileCheck %s --check-prefix=BOXED
 
