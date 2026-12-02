@@ -159,7 +159,7 @@ fn query(path: &Path, source: &str) -> Option<HashMap<Span, Hint>> {
         .args([
             "--input-type=module-typescript",
             "-e",
-            include_str!("../../../scripts/ts-hints.ts"),
+            include_str!("ts-hints.ts"),
         ])
         .arg(&path)
         .env_remove("NODE_OPTIONS")

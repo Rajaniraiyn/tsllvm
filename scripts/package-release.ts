@@ -23,6 +23,8 @@ try {
   await copyFile('third_party/ryu/LICENSE-Boost', join(staging, 'LICENSE-Ryu'));
   await copyFile('third_party/simdutf/LICENSE-MIT', join(staging, 'LICENSE-simdutf'));
   await copyFile('third_party/fast_float/LICENSE-MIT', join(staging, 'LICENSE-fast_float'));
+  await copyFile('runtime/LICENSE.v8', join(staging, 'LICENSE-V8'));
+  await copyFile('crates/tsllvm-regexp/src/UNICODE-LICENSE.txt', join(staging, 'LICENSE-Unicode'));
   const withIntl = system === 'linux' && architecture === 'x86_64';
   if (withIntl) {
     await cp('target/release/intl-provider', join(staging, 'intl-provider'), { recursive: true });

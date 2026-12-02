@@ -56,13 +56,18 @@ runtime RegExp compilation. Other platforms retain AOT matcher support.
 
 ```sh
 mise install
-mise run build
+mise run build                              # target/ci/tsllvm
+target/ci/tsllvm run hello.js               # compile and run
+target/ci/tsllvm build hello.ts -o hello    # or build an executable
 ```
 
-`mise install` fetches the pinned Rust, Node, LLVM/MLIR 23, Clang 23 and
-ClangFormat (conda-forge on Linux x86-64/AArch64 and macOS) and sets
-`LLVM_CONFIG` to the pinned `llvm-config`. Plain `cargo` works in a shell with
-mise activated; otherwise use `mise exec -- cargo …`. To use another LLVM 23
+`mise install` fetches Rust and Node. LLVM/MLIR 23 and Clang 23 (about 1.6 GB
+from conda-forge, Linux x86-64/AArch64 and macOS) install on the first native
+task such as `mise run build`; ClangFormat, oxlint and actionlint install the
+first time they run. `mise install --include-lazy` fetches everything up front.
+Once LLVM is installed, mise sets `LLVM_CONFIG` to the pinned `llvm-config`, so
+plain `cargo` and rust-analyzer work in a shell with mise activated (otherwise
+use `mise exec -- cargo …`). To use another LLVM 23
 build, set `LLVM_CONFIG` yourself; mise leaves an existing value alone.
 The native build also uses the host C/C++ toolchain and Python 3, and on macOS
 the SDK from Xcode or the Command Line Tools. `mise run build:frontend` needs
@@ -244,6 +249,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
 | `mise run corpus` | compare real-world programs against Node and report the first unsupported construct per program |
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format, clippy |
+| `mise run generate` | regenerate the checked-in Unicode and Intl tables |
 
 `cargo build -p tsllvm --no-default-features` builds the front end without the backend, so it doesn't need LLVM.
 That binary supports `check`, `parse`, `emit-mlir`, and shell completions.
@@ -307,34 +313,29 @@ Difftest, compatibility and provider-backed Test262 jobs stage the pinned
 provider beside the compiler. The weak-collection stress pass uses the same
 provider as the main Test262 pass. The dedicated Intl job runs the
 provider-specific fixtures.
-Pushes to `main` and merge-queue runs always select all checks.
+Pushes to `main` always select all checks.
 Main pushes share the `ci-main` concurrency group. The running workflow
 finishes, and each new push replaces any pending run. The next run checks
 the latest tree and covers the commits that landed since the previous run.
 If a batch fails, bisect the commits since the last green main run.
 
-A draft skips the planner, all test jobs and `ci-ok` by default. This keeps a
-draft run from leaving a successful check on the head when it becomes ready.
-To request path-selected CI on a draft, use
-`gh pr edit <number> --add-label ci:run` or dispatch CI with
-`gh workflow run ci.yml --ref <branch>`. Dispatch uses the branch head and
-the open PR's labels. It selects changed paths from the merge base so
-changes that landed on the base branch during a full run stay out of the
-baseline proposal's plan. On a branch without an open PR it runs all
-checks. Automatic runs test the PR merge commit. Ready and `ci:run` runs for
-the same PR share a concurrency group, where newer runs cancel older ones.
-Skipped draft runs have their own groups, so a delayed draft event leaves
-eligible CI running. Remove `ci:run` to stop triggering CI on later draft
-updates.
+Draft PRs run no jobs, so set labels on a draft and then mark it ready; the
+`ready_for_review` run uses them. Every PR event shares the PR's concurrency
+group, so a new push or a switch back to draft cancels CI in progress. Adding
+a label other than `ci:*` or `main-fix` runs nothing. Adding one of those to a
+ready PR restarts CI with the new labels. To test a draft, add `ci:run` or
+dispatch CI with `gh workflow run ci.yml --ref <branch>`, which plans from the
+branch's open PR and its labels, or runs all checks without one. Automatic runs
+test the PR merge commit.
 
 | Label | Effect |
 | --- | --- |
-| `ci:run` | Enable automatic CI on a draft or run path-selected CI on a lower stack PR. |
-| `ci:full` | Select all checks regardless of paths or stack position. On a draft, also use `ci:run` or dispatch. |
+| `ci:run` | Run CI on a draft. |
+| `ci:full` | Select all checks regardless of paths. On a draft, also use `ci:run` or dispatch. |
 | `ci:test262-wide` | Select Test262 execution and double its sample to `1/8` across the same eight partitions. |
 | `ci:skip-test262` | Skip Test262 parse and execution, including a wide sample. `ci:full` takes precedence. |
 | `ci:bench` | Add the benchmark suite. |
-| `main-fix` | Let automatic PR CI run while main is red. Adding or removing the label triggers a new run. |
+| `main-fix` | Let automatic PR CI run while main is red. Adding the label triggers a new run. |
 
 If the newest completed, non-cancelled push CI run on `main` failed, automatic
 PR CI skips the selected jobs and fails `ci-ok` with the failing commit SHA.
@@ -342,10 +343,10 @@ Rerun after main is green, or use `main-fix` for a repair PR. Head branches
 starting with `infra/main-fix` also bypass the guard. If the Actions API
 lookup fails, CI uses normal job selection.
 
-Each eligible stack PR runs its own path-selected checks. CI compares the
-checked-out revision against the bottom PR's base, so changes already present
-from lower layers inform the selection. Add `ci:run` or dispatch to test a
-draft. The compiler package cache reuses builds with matching inputs.
+Each stacked PR selects checks from GitHub's diff against its own base
+(`gh pr diff --name-only`), so a layer reruns only what it changes and lower
+layers' checks stay on their own PRs. The compiler package cache reuses builds
+with matching inputs.
 
 Heap and weak-collection runtime changes add a focused Test262 pass to the
 first execution shard. Its report gives baseline gains and losses for

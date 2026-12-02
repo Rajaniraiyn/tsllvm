@@ -6,21 +6,30 @@ min_version = "2026.11.0"
 lockfile = true
 lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
 
+[vars]
+llvm = "23.1.4"
+
+# Lazy tools install on first use (or `mise install --include-lazy`).
 [tools]
 rust = { version = "1.100.1", components = "clippy,rustfmt", targets = "aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl" }
 node = "26.13.1" # conformance oracle; runs scripts/*.ts directly
-oxlint = "1.95.0"
-actionlint = "1.7.12"
 "npm:tsrs" = "7.1.0-beta.tsrs6" # optional TypeScript hint provider
-# LLVM/MLIR 23 from conda-forge; the MLIR prefix also holds llvm-config and FileCheck.
-"conda:mlir" = { version = "23.1.4", os = ["linux", "macos"] }
-"conda:clang-23" = { version = "23.1.4", os = ["linux", "macos"] }
-clang-format = { version = "23.1.4", os = ["linux", "macos"] }
+oxlint = { version = "1.95.0", lazy = true }
+actionlint = { version = "1.7.12", lazy = true }
+clang-format = { version = "{{ vars.llvm }}", os = ["linux", "macos"], lazy = true, lazy_bins = ["clang-format"] }
+# LLVM/MLIR and Clang 23 from conda-forge (~1.6 GB). The MLIR prefix also holds
+# llvm-config and FileCheck, which mise can't shim, so native tasks extend the
+# `llvm` template below to install them before they run.
+"conda:mlir" = { version = "{{ vars.llvm }}", os = ["linux", "macos"], lazy = true, lazy_bins = ["mlir-tblgen", "mlir-opt"] }
+"conda:clang-23" = { version = "{{ vars.llvm }}", os = ["linux", "macos"], lazy = true, lazy_bins = ["clang-23", "clang++-23"] }
 
 [env]
 # The standard llvm-config override, pointed at the pinned prefix. A version
 # bump changes the path, which reruns Cargo build scripts.
 LLVM_CONFIG = { default = "{% if tools.mlir %}{{ tools.mlir.path }}/bin/llvm-config{% endif %}", tools = true }
+
+[task_templates.llvm]
+tools = { "conda:mlir" = "{{ vars.llvm }}", "conda:clang-23" = "{{ vars.llvm }}" }
 
 # Host packages for CI-only jobs: `mise -E <env> bootstrap packages apply --yes`.
 [bootstrap.packages]
@@ -33,6 +42,7 @@ LLVM_CONFIG = { default = "{% if tools.mlir %}{{ tools.mlir.path }}/bin/llvm-con
 "apt:icu-devtools" = { os = "linux/x64", env = "intl" }
 
 [tasks.build]
+extends = "llvm"
 description = "Build the compiler, tsllvm-opt, and the standalone RegExp archive into target/ci/"
 depends = ["deps:submodules"]
 run = [
@@ -59,6 +69,7 @@ cargo rustc --profile ci --locked -p tsllvm-regexp --features native --crate-typ
 '''
 
 [tasks."bench:regexp:emitters"]
+extends = "llvm"
 description = "Compare direct and statically linked native-target LLVM RegExp emitters"
 depends = ["build"]
 run = "node scripts/bench-regexp-emitters.ts"
@@ -80,6 +91,7 @@ description = "All formatting and lints (needs LLVM)"
 depends = ["lint:frontend", "lint:backend"]
 
 [tasks."lint:backend"]
+extends = "llvm"
 description = "C/C++ formatting and Clippy with LLVM enabled"
 depends = ["deps:submodules"]
 run = [
@@ -100,11 +112,13 @@ description = "Run all unit tests and the MLIR FileCheck suite"
 depends = ["test:native", "test:filecheck"]
 
 [tasks."test:native"]
+extends = "llvm"
 description = "Workspace tests using the optimized CI compiler"
 depends = ["build"] # Stages libtsllvm_regexp.a beside the compiler, where the driver looks.
 run = "cargo test --workspace --profile ci --locked"
 
 [tasks."test:native:cross"]
+extends = "llvm"
 description = "Workspace tests plus AArch64 and musl cross-target emission (Ubuntu x86-64, `mise -E cross bootstrap packages apply`)"
 depends = ["build", "build:regexp:aarch64", "build:regexp:musl"]
 env.TSLLVM_TEST_AARCH64_SYSROOT = "/usr/aarch64-linux-gnu"
@@ -117,6 +131,7 @@ run = [
 ]
 
 [tasks."test:filecheck"]
+extends = "llvm"
 description = "Run the MLIR FileCheck suite"
 depends = ["build"]
 run = "node scripts/filecheck.ts{% if tools.mlir %} --filecheck {{ tools.mlir.path }}/libexec/llvm/FileCheck{% endif %}"
@@ -148,10 +163,6 @@ run = "node scripts/intl-static-provider.ts"
 description = "Compare the statically linked provider's data versions and decimal output with Node"
 run = "node scripts/intl-check-provider.ts"
 
-[tasks."intl:supported-values"]
-description = "Regenerate the pinned Intl.supportedValuesOf identifier catalog"
-run = "node scripts/intl-supported-values.ts"
-
 [tasks."intl:service-data"]
 description = "Prepare a Node-pinned ICU data bundle for selected Intl services and locales"
 run = "node scripts/intl-service-data.ts"
@@ -163,10 +174,6 @@ run = [
   "node scripts/difftest.ts --opt 2 tests/e2e/intl/with-provider",
   "node scripts/difftest.ts --opt 2 --intl-locales all tests/e2e/intl/with-provider/number-format-en-us.js",
 ]
-
-[tasks."normalize:unicode"]
-description = "Regenerate the native Unicode normalization tables from pinned UCD data"
-run = "node scripts/normalize-unicode.ts"
 
 [tasks."ratchet:update"]
 description = "Propose baseline gains from a successful full CI run and dispatch CI on the proposal"
@@ -220,10 +227,6 @@ description = "Compare the real-world corpus against Node.js and check the passi
 depends = ["build"]
 run = "node scripts/corpus.ts"
 
-[tasks."regexp:unicode"]
-description = "Regenerate RegExp tables from checksummed Unicode 17.0.0 inputs"
-run = "node scripts/regexp-unicode.ts"
-
 [tasks."fuzz:bigint"]
 description = "Compare seeded BigInt expressions against Node in both encodings"
 run = "node scripts/fuzz-bigint.ts"
@@ -234,6 +237,7 @@ depends = ["build"]
 run = "node scripts/fuzz.ts"
 
 [tasks."build:release"]
+extends = "llvm"
 description = "Build tsllvm with LLVM, MLIR and (on Linux) the RegExp frontend linked into the compiler"
 depends = ["deps:submodules"]
 env.TSLLVM_EMBED_REGEXP = '{% if os() == "linux" %}{{ config_root }}/target/release/libtsllvm_regexp.a{% endif %}'
@@ -289,3 +293,12 @@ data "$profiles/collator/icudt78.o" sv-SE collator && check "$profiles/collator/
 data "$profiles/combined/icudt78.o" en-US,de-DE,en-IN,ar-EG,en-GB,sv-SE number,date,collator
 check "$profiles/combined/icudt78.o" --all-adapters
 '''
+
+[tasks.generate]
+description = "Regenerate checked-in Unicode and Intl tables from pinned UCD data and the pinned Node"
+run = [
+  "node scripts/regexp-unicode.ts",
+  "node scripts/normalize-unicode.ts",
+  "node scripts/generate-unicode-case.ts",
+  "node scripts/intl-supported-values.ts",
+]

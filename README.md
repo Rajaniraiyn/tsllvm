@@ -5,8 +5,8 @@ A spec-faithful JavaScript/TypeScript to native compiler built on MLIR and LLVM.
 This is v2, a restart. Everything before the `v2` commit is an abandoned earlier prototype and is kept only as history.
 
 ```sh
-mise run build                            # needs LLVM/MLIR 23, see docs/building.md
-target/ci/tsllvm build hello.js -o hello && ./hello
+mise install && mise run build            # fetches the pinned toolchain on first build
+target/ci/tsllvm run hello.js             # or: target/ci/tsllvm build hello.js -o hello
 ```
 
 - Principles: [`docs/principles.md`](docs/principles.md)

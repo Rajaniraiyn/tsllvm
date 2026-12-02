@@ -16,23 +16,7 @@ const intlProviderPath = /^(?:runtime\/tsllvm_(?:icu|intl)_|tests\/intl\/|script
 
 const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm\/src\/(?:codegen|driver)\/intl(?:_[a-z]+)*\.rs|crates\/tsllvm-backend\/.*(?:IntlOps\.td|IntlLowering\.inc|IntlReachability\.inc)|runtime\/tsllvm_intl_locales\.c|scripts\/difftest\.ts)/;
 
-type Ref = { ref: string; sha: string; repo: { full_name: string } | null };
-type Pull = { number: number; head: Ref; base: Ref; labels: { name: string }[] };
-
-export function stackBase(pull: Pull, open: Pull[]) {
-  function sameBranch(a: Ref, b: Ref) {
-    return a.ref === b.ref && a.repo !== null && a.repo.full_name === b.repo?.full_name;
-  }
-  let root = pull;
-  const seen = new Set([root.number]);
-  for (;;) {
-    const parent = open.find((candidate) => sameBranch(candidate.head, root.base));
-    if (!parent) return root.base.sha;
-    if (seen.has(parent.number)) throw new Error("Cyclic pull request bases");
-    seen.add(parent.number);
-    root = parent;
-  }
-}
+type Pull = { number: number; head: { ref: string }; base: { sha: string }; labels: { name: string }[] };
 
 export function filecheckUsesFixture(fixture: string, runs: string[]) {
   // Keep fixture package siblings together, including inputs imported by the entry.
@@ -130,20 +114,9 @@ function command(program: string, ...args: string[]) {
   return execFileSync(program, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
 }
 
-export function changedPaths(base: string, dispatchRepository?: string, run = command) {
-  // Dispatch checks the branch head. Use its merge base so newer changes on
-  // the base branch do not enter the plan. Baseline checks still use the PR base.
-  let start = base;
-  if (dispatchRepository) {
-    const head = run("git", "rev-parse", "HEAD").trim();
-    start = run("gh", "api", "--method", "GET",
-      `repos/${dispatchRepository}/compare/${base}...${head}`,
-      "-f", "per_page=1", "--jq", ".merge_base_commit.sha").trim();
-    if (!/^[0-9a-f]{40}$/.test(start)) throw new Error("Missing dispatch merge base");
-  }
-  run("git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", start);
-  return run("git", "diff", "--name-only", "--no-renames", "-z", start, "HEAD", "--")
-    .split("\0").filter(Boolean);
+/** GitHub's own diff of a PR against its base, so each stacked PR covers only its layer. */
+export function changedPaths(pull: number, repository: string, run = command) {
+  return run("gh", "pr", "diff", String(pull), "--name-only", "--repo", repository).split("\n").filter(Boolean);
 }
 
 export function mainFailure(pull: Pick<Pull, "head" | "labels">, repository: string, run = command) {
@@ -173,8 +146,7 @@ function main() {
     process.env;
   const dispatch = GITHUB_EVENT_NAME === "workflow_dispatch";
   const fuzzSweep = dispatch && FUZZ_SWEEP === "true";
-  const full = GITHUB_EVENT_NAME === "push" || GITHUB_EVENT_NAME === "merge_group" ||
-    (dispatch && GITHUB_REF === "refs/heads/main");
+  const full = GITHUB_EVENT_NAME === "push" || (dispatch && GITHUB_REF === "refs/heads/main");
   let paths: string[] | undefined;
   let base = "";
   let filecheckRuns: string[] = [];
@@ -189,17 +161,17 @@ function main() {
         return;
       }
     }
-    base = pull?.base.sha ?? "";
     try {
-      const open = (JSON.parse(command("gh", "api", "--paginate", "--slurp",
-        `repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100`)) as Pull[][]).flat();
-      if (dispatch && GITHUB_REF?.startsWith("refs/heads/")) {
-        pull = open.find(({ head }) => head.ref === GITHUB_REF_NAME && head.repo?.full_name === GITHUB_REPOSITORY);
+      if (dispatch) {
+        // The ratchet bot dispatches CI for its own PR branch.
+        const view = JSON.parse(command("gh", "pr", "view", GITHUB_REF_NAME!, "--repo", GITHUB_REPOSITORY!,
+          "--json", "number,headRefName,baseRefOid,labels")) as
+          { number: number; headRefName: string; baseRefOid: string; labels: { name: string }[] };
+        pull = { number: view.number, head: { ref: view.headRefName }, base: { sha: view.baseRefOid }, labels: view.labels };
       }
       if (pull) {
         base = pull.base.sha;
-        base = stackBase(pull, open);
-        paths = changedPaths(base, dispatch ? GITHUB_REPOSITORY : undefined);
+        paths = changedPaths(pull.number, GITHUB_REPOSITORY!);
         if (paths.some((path) => path.startsWith("tests/e2e/"))) filecheckRuns = filecheckCommands();
       }
     } catch (error) {
