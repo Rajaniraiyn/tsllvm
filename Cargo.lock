@@ -1221,6 +1221,7 @@ dependencies = [
  "sha2",
  "tsllvm-backend",
  "tsllvm-frontend",
+ "url",
 ]
 
 [[package]]
