@@ -142,18 +142,6 @@ impl Binding {
     }
 }
 
-pub fn emit_module<'a>(program: &'a Program<'a>, scoping: &Scoping) -> Result<String> {
-    emit_module_with_hints(
-        program,
-        scoping,
-        Hints::Off,
-        Path::new("<input>"),
-        false,
-        None,
-        None,
-    )
-}
-
 pub(crate) fn emit_module_with_hints<'a, 's>(
     program: &'a Program<'a>,
     scoping: &'s Scoping,

@@ -33,7 +33,7 @@ use syntax::Syntax;
 pub(crate) type ModuleId = usize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Binding {
+pub(crate) enum LinkedBinding {
     Slot {
         name: String,
         lexical_name: Option<String>,
@@ -46,7 +46,7 @@ pub(crate) enum Binding {
 
 #[derive(Clone)]
 enum Export {
-    Local(SymbolId, Binding),
+    Local(SymbolId, LinkedBinding),
     Default { lexical: bool },
     Indirect(ModuleId, String),
     Namespace(ModuleId),
@@ -143,13 +143,13 @@ impl Observations {
 enum Resolve {
     Missing,
     Ambiguous,
-    Binding(Binding),
+    Binding(LinkedBinding),
 }
 
 pub(crate) struct Linked<'g> {
     pub graph: &'g Graph<'g>,
     pub id: ModuleId,
-    pub imports: HashMap<SymbolId, Binding>,
+    pub imports: HashMap<SymbolId, LinkedBinding>,
     pub exports: HashSet<SymbolId>,
 }
 
@@ -475,14 +475,14 @@ impl<'a> Graph<'a> {
                 unreachable!()
             };
             if name == "default" && builtin.has_default {
-                return Resolve::Binding(Binding::BuiltinObject(id));
+                return Resolve::Binding(LinkedBinding::BuiltinObject(id));
             }
             return builtin
                 .exports
                 .iter()
                 .position(|&key| name == key)
                 .map_or(Resolve::Missing, |index| {
-                    Resolve::Binding(Binding::BuiltinExport(id, index + 1))
+                    Resolve::Binding(LinkedBinding::BuiltinExport(id, index + 1))
                 });
         };
         if source.kind.is_commonjs() {
@@ -494,7 +494,7 @@ impl<'a> Graph<'a> {
             } else {
                 return Resolve::Missing;
             };
-            return Resolve::Binding(Binding::Slot {
+            return Resolve::Binding(LinkedBinding::Slot {
                 name: slot,
                 lexical_name: None,
             });
@@ -509,12 +509,12 @@ impl<'a> Graph<'a> {
                         Resolve::Binding(binding.clone())
                     }
                 }
-                Export::Default { lexical } => Resolve::Binding(Binding::Slot {
+                Export::Default { lexical } => Resolve::Binding(LinkedBinding::Slot {
                     name: default_name(id),
                     lexical_name: lexical.then(|| "default".into()),
                 }),
                 Export::Indirect(target, name) => self.resolve_export(*target, name, seen),
-                Export::Namespace(target) => Resolve::Binding(Binding::Namespace(*target)),
+                Export::Namespace(target) => Resolve::Binding(LinkedBinding::Namespace(*target)),
             };
         }
         if name == "default" {
@@ -536,9 +536,9 @@ impl<'a> Graph<'a> {
         resolution.map_or(Resolve::Missing, Resolve::Binding)
     }
 
-    fn local_binding(id: ModuleId, sym: SymbolId, scope: &Scoping) -> Binding {
+    fn local_binding(id: ModuleId, sym: SymbolId, scope: &Scoping) -> LinkedBinding {
         let flags = scope.symbol_flags(sym);
-        Binding::Slot {
+        LinkedBinding::Slot {
             name: global_name(id, sym),
             lexical_name: (flags.is_block_scoped()
                 || flags.is_const_variable()
@@ -550,7 +550,7 @@ impl<'a> Graph<'a> {
     fn resolve_import(&self, import: &Import, seen: &mut HashSet<(ModuleId, String)>) -> Resolve {
         match &import.name {
             Some(name) => self.resolve_export(import.module, name, seen),
-            None => Resolve::Binding(Binding::Namespace(import.module)),
+            None => Resolve::Binding(LinkedBinding::Namespace(import.module)),
         }
     }
 
@@ -597,7 +597,7 @@ impl<'a> Graph<'a> {
         id: ModuleId,
         import: &Import,
         resolution: Resolve,
-    ) -> Result<Binding, Vec<String>> {
+    ) -> Result<LinkedBinding, Vec<String>> {
         let (reason, missing_runtime) = match resolution {
             Resolve::Binding(binding) => return Ok(binding),
             Resolve::Missing if self.builtin(import.module) => {
@@ -629,7 +629,7 @@ impl<'a> Graph<'a> {
         id: ModuleId,
         name: &str,
         span: Span,
-    ) -> Result<Option<Binding>, CompileError> {
+    ) -> Result<Option<LinkedBinding>, CompileError> {
         match self.resolve_export(id, name, &mut HashSet::new()) {
             Resolve::Binding(binding) => Ok(Some(binding)),
             Resolve::Missing if matches!(self.modules[id], Module::Builtin(..)) => {
@@ -645,14 +645,16 @@ impl<'a> Graph<'a> {
         }
     }
 
-    pub(crate) fn metadata(&self, id: ModuleId, name: &str) -> Option<&str> {
-        let source = self.source(id);
-        match name {
-            "url" => Some(source.file.url.as_str()),
-            "filename" => source.file.path.to_str(),
-            "dirname" => source.file.path.parent()?.to_str(),
-            _ => None,
-        }
+    pub(crate) fn url(&self, id: ModuleId) -> &str {
+        self.source(id).file.url.as_str()
+    }
+
+    pub(crate) fn filename(&self, id: ModuleId) -> Option<&str> {
+        self.source_path(id).to_str()
+    }
+
+    pub(crate) fn dirname(&self, id: ModuleId) -> Option<&str> {
+        self.source_path(id).parent()?.to_str()
     }
 
     pub(crate) fn json_source(&self, id: ModuleId) -> Option<&str> {
@@ -861,7 +863,7 @@ impl<'a> Graph<'a> {
         &self,
         target: ModuleId,
         span: Span,
-    ) -> Result<Binding, CompileError> {
+    ) -> Result<LinkedBinding, CompileError> {
         let facade = matches!(
             self.resolve_export(target, "default", &mut HashSet::new()),
             Resolve::Binding(_)
@@ -871,9 +873,9 @@ impl<'a> Graph<'a> {
         );
         Ok(self.member(target, "module.exports", span)?.unwrap_or({
             if facade {
-                Binding::RequireNamespace(target)
+                LinkedBinding::RequireNamespace(target)
             } else {
-                Binding::Namespace(target)
+                LinkedBinding::Namespace(target)
             }
         }))
     }
@@ -922,7 +924,7 @@ impl<'a> Graph<'a> {
         &self,
         id: ModuleId,
         facade: bool,
-    ) -> Vec<(String, Option<Binding>)> {
+    ) -> Vec<(String, Option<LinkedBinding>)> {
         let mut names = HashSet::new();
         self.export_names(id, true, &mut HashSet::new(), &mut names);
         let mut entries: Vec<_> = names
@@ -954,7 +956,7 @@ impl<'a> Graph<'a> {
                 .namespace_entries(id, false)
                 .iter()
                 .all(|(_, binding)| match binding {
-                    Some(Binding::Namespace(id)) => self.can_materialize_namespace(*id, seen),
+                    Some(LinkedBinding::Namespace(id)) => self.can_materialize_namespace(*id, seen),
                     _ => true,
                 })
     }

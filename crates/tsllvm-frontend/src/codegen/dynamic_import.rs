@@ -70,12 +70,7 @@ impl FnGen<'_, '_, '_> {
             self.term(format!("cf.br {done}({promise} : !dyn.value)"));
             self.start(&next);
         }
-        let importer = self.string(
-            graph
-                .metadata(linked.id, "filename")
-                .unwrap_or("")
-                .as_bytes(),
-        );
+        let importer = self.string(graph.filename(linked.id).unwrap_or("").as_bytes());
         let rejected = self.op(format!("dyn.async.import_missing {specifier}, {importer}"));
         self.term(format!("cf.br {done}({rejected} : !dyn.value)"));
         let promise = self.val();

@@ -1,7 +1,7 @@
 //! Emit module instantiation, evaluation and statically linked accesses.
 
 use super::*;
-use crate::modules::{self, Binding as LinkedBinding, Graph, Linked, ModuleId};
+use crate::modules::{self, Graph, Linked, LinkedBinding, ModuleId};
 
 pub(crate) struct GraphEmitter {
     flow: ErrorFlow,
@@ -32,12 +32,11 @@ impl GraphEmitter {
             closures::analyze(program, scoping, Some(linked), legacy.as_ref(), locations)?;
         module.hints = hints;
         module.test262_host = self.test262_host;
-        let display_path = if linked.graph.is_commonjs(linked.id) {
-            Some(linked.graph.source_path(linked.id).display().to_string())
+        module.throw_display_path = Some(if linked.graph.is_commonjs(linked.id) {
+            linked.graph.source_path(linked.id).display().to_string()
         } else {
-            linked.graph.metadata(linked.id, "url").map(str::to_owned)
-        };
-        module.throw_display_path = display_path;
+            linked.graph.url(linked.id).to_owned()
+        });
         self.drives_dispatcher |= module.has_dynamic_constructor
             || module.has_eval
             || async_functions::needs_dispatcher(program, scoping);
@@ -373,10 +372,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }) {
             format!("func.call @mod{target}.load_from({parent}) : (!dyn.value) -> !dyn.value")
         } else if linked.graph.require_needs_cycle_check(target) {
-            let origin = linked
-                .graph
-                .metadata(linked.id, "filename")
-                .unwrap_or_default();
+            let origin = linked.graph.filename(linked.id).unwrap_or_default();
             let origin = self.string(origin.as_bytes());
             self.check_mixed_require_cycle(target, &origin);
             let tla = linked.graph.reaches_top_level_await(target);
@@ -561,13 +557,17 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         if matches!(object, Expression::ImportMeta(_))
             && let Some(linked) = self.m.linked
         {
-            let value = linked
-                .graph
-                .metadata(linked.id, property)
-                .ok_or_else(|| CompileError {
-                    span,
-                    message: format!("not supported yet: import.meta.{property}"),
-                })?;
+            let graph = linked.graph;
+            let value = match property {
+                "url" => Some(graph.url(linked.id)),
+                "filename" => graph.filename(linked.id),
+                "dirname" => graph.dirname(linked.id),
+                _ => None,
+            }
+            .ok_or_else(|| CompileError {
+                span,
+                message: format!("not supported yet: import.meta.{property}"),
+            })?;
             return Ok(Some(self.string(value.as_bytes())));
         }
         if let Expression::CallExpression(call) = object

@@ -1,6 +1,6 @@
 //! tsllvm front end: parsing, early errors, and lowering to the `dyn` dialect.
 
-pub mod codegen;
+mod codegen;
 mod diagnostics;
 mod hints;
 mod intrinsic_registry;

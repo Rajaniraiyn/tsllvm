@@ -10,7 +10,7 @@ pub(super) fn emit(out: &mut String, graph: &Graph, order: &[ModuleId]) {
             continue;
         }
         if graph.is_commonjs(id) {
-            let filename = graph.metadata(id, "filename").unwrap_or_default();
+            let filename = graph.filename(id).unwrap_or_default();
             emit_record(out, id, &mlir_str(filename.as_bytes()));
         }
         let _ = writeln!(out, "func.func @mod{id}.link_cjs() -> !dyn.value {{");

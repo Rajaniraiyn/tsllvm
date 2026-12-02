@@ -22,7 +22,7 @@ impl Module<'_, '_> {
         let error = g.op("dyn.take_exception".into());
         let message_key = g.string(b"message");
         let original = g.object_get(&error, &message_key, Span::default());
-        let filename = linked.graph.metadata(id, "filename").unwrap_or_default();
+        let filename = linked.graph.filename(id).unwrap_or_default();
         let prefix = g.string(format!("{filename}: ").as_bytes());
         let message = g.binary("add", &prefix, &original);
         g.object_set(&error, &message_key, &message);

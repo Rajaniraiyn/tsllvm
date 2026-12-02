@@ -1,6 +1,6 @@
 //! Compile literal node:ffi signatures into native wrapper descriptors.
 
-use crate::modules::Binding as LinkedBinding;
+use crate::modules::LinkedBinding;
 
 use super::*;
 

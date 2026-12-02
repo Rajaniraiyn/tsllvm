@@ -44,12 +44,7 @@ pub(super) fn emit(out: &mut String, graph: &Graph, order: &[ModuleId], flow: &m
         if !graph.is_commonjs(id) || graph.require_resolutions(id).next().is_none() {
             continue;
         }
-        let filename = mlir_str(
-            graph
-                .metadata(id, "filename")
-                .unwrap_or_default()
-                .as_bytes(),
-        );
+        let filename = mlir_str(graph.filename(id).unwrap_or_default().as_bytes());
         let _ = writeln!(
             out,
             r#"    %file{id} = dyn.string {filename}

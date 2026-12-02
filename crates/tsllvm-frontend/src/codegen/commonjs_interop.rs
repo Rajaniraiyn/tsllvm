@@ -29,7 +29,7 @@ impl Module<'_, '_> {
             loader.check_module_exception(&prelink, id);
         }
         let evaluation = if tla {
-            let filename = graph.metadata(id, "filename").unwrap_or_default();
+            let filename = graph.filename(id).unwrap_or_default();
             let file = loader.string(filename.as_bytes());
             format!("dyn.cjs.async_module %parent, {file}")
         } else if let Some(origin) = origin {
@@ -40,7 +40,7 @@ impl Module<'_, '_> {
         let status = loader.op(evaluation);
         loader.check_module_exception(&status, id);
         let binding = graph.esm_require_value(id, Span::default())?;
-        let value = if matches!(binding, crate::modules::Binding::RequireNamespace(_)) {
+        let value = if matches!(binding, crate::modules::LinkedBinding::RequireNamespace(_)) {
             loader.fresh_require_facade(id, Span::default())?
         } else {
             loader.read_module_binding(&binding, Span::default())?
@@ -60,7 +60,7 @@ impl Module<'_, '_> {
             let mut reentry = FnGen::new(self, 0, flow);
             reentry.body_id = reentry.flow.add_functions(std::iter::once(1));
             let origin = reentry.require_origin("%parent");
-            let file = graph.metadata(id, "filename").unwrap_or_default();
+            let file = graph.filename(id).unwrap_or_default();
             reentry.check_active_esm(id, file, &origin);
             let empty = reentry.undefined();
             reentry.term(format!("return {empty} : !dyn.value"));
@@ -89,15 +89,13 @@ impl FnGen<'_, '_, '_> {
             return;
         }
 
-        let filename = graph.metadata(target, "filename").unwrap_or_default();
+        let filename = graph.filename(target).unwrap_or_default();
         self.check_active_esm(target, filename, origin);
 
         let cache = self.op("func.call @cjs.cache.get() : () -> !dyn.value".into());
         for import in graph.commonjs_imports_in_esm(target) {
-            let filename = graph.metadata(import.id, "filename").unwrap_or_default();
-            let importer = graph
-                .metadata(import.importer, "filename")
-                .unwrap_or_default();
+            let filename = graph.filename(import.id).unwrap_or_default();
+            let importer = graph.filename(import.importer).unwrap_or_default();
             let key = self.string(filename.as_bytes());
             let record = self.checked_object_op(format!("dyn.object.get {cache}, {key}"));
             let executing = self.op(format!("dyn.cjs.executing {record}"));

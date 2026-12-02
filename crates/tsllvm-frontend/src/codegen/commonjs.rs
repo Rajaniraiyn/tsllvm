@@ -69,12 +69,7 @@ func.func @cjs.module.require(%self: !dyn.value, %receiver: !dyn.value, %args: !
         if !graph.is_commonjs(id) || graph.module_require_requests(id).next().is_none() {
             continue;
         }
-        let filename = mlir_str(
-            graph
-                .metadata(id, "filename")
-                .unwrap_or_default()
-                .as_bytes(),
-        );
+        let filename = mlir_str(graph.filename(id).unwrap_or_default().as_bytes());
         let _ = writeln!(
             out,
             "    %file{id} = dyn.string {filename}
@@ -225,8 +220,8 @@ impl Module<'_, '_> {
             let key = open.string(b"__proto__");
             open.op(format!("dyn.object.define {module}, {key}, {prototype}, 1"));
         }
-        let filename = linked.graph.metadata(id, "filename").unwrap_or_default();
-        let dirname = linked.graph.metadata(id, "dirname").unwrap_or_default();
+        let filename = linked.graph.filename(id).unwrap_or_default();
+        let dirname = linked.graph.dirname(id).unwrap_or_default();
         let dir = open.string(dirname.as_bytes());
         let file = open.string(filename.as_bytes());
         if observable {

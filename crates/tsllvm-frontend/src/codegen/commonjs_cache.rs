@@ -55,7 +55,7 @@ pub(super) fn emit_load(
     let prelinked = observable && commonjs && graph.json_source(id).is_none();
     let mixed_cycles = graph.has_mixed_require_cycles();
     let circular_exports = commonjs && graph.uses_commonjs_circular_exports();
-    let filename = graph.metadata(id, "filename").unwrap_or_default();
+    let filename = graph.filename(id).unwrap_or_default();
     let filename = mlir_str(filename.as_bytes());
     let parent = if id == 0 { "dyn.null" } else { "dyn.undefined" };
     if commonjs {
