@@ -105,10 +105,38 @@ pub(crate) struct Graph<'a> {
     builtins: HashMap<String, ModuleId>,
     resolution: Resolution,
     static_links: static_links::StaticLinks,
+    observations: Observations,
     commonjs_loader_observable: bool,
     commonjs_snapshot_targets: OnceCell<HashSet<ModuleId>>,
     require_cycles: require_cycles::RequireCycles,
     esm_require_records: HashSet<ModuleId>,
+}
+
+#[derive(Default)]
+struct Observations {
+    realm: bool,
+    eval: bool,
+    primitive_prototypes: bool,
+    intl_global: bool,
+}
+
+impl Observations {
+    fn collect(modules: &[Module<'_>]) -> Self {
+        let mut result = Self::default();
+        for module in modules {
+            match module {
+                Module::Source(source) => {
+                    let record = &source.record;
+                    result.realm |= record.observes_realm;
+                    result.eval |= record.references_eval;
+                    result.primitive_prototypes |= record.observes_primitive_prototypes;
+                    result.intl_global |= record.observes_intl_global;
+                }
+                Module::Builtin(_) => result.primitive_prototypes = true,
+            }
+        }
+        result
+    }
 }
 
 #[derive(Debug)]
@@ -213,12 +241,14 @@ fn load_graph<'a>(
         builtins: HashMap::new(),
         resolution: Resolution::new(),
         static_links: static_links::StaticLinks::default(),
+        observations: Observations::default(),
         commonjs_loader_observable: false,
         commonjs_snapshot_targets: OnceCell::new(),
         require_cycles: require_cycles::RequireCycles::default(),
         esm_require_records: HashSet::new(),
     };
     graph.load(file, text, None)?;
+    graph.observations = Observations::collect(&graph.modules);
     graph.commonjs_loader_observable = graph.modules.iter().any(|module| {
         matches!(module, Module::Source(source) if source.kind.is_commonjs()
             && (source.record.wrapper.loader_observable || source.record.references_eval))
@@ -638,28 +668,19 @@ impl<'a> Graph<'a> {
     }
 
     pub(crate) fn observes_realm(&self) -> bool {
-        self.modules
-            .iter()
-            .any(|module| matches!(module, Module::Source(source) if source.record.observes_realm))
+        self.observations.realm
     }
 
     pub(crate) fn references_eval(&self) -> bool {
-        self.modules
-            .iter()
-            .any(|module| matches!(module, Module::Source(source) if source.record.references_eval))
+        self.observations.eval
     }
 
     pub(crate) fn observes_primitive_prototypes(&self) -> bool {
-        self.modules.iter().any(|module| match module {
-            Module::Source(source) => source.record.observes_primitive_prototypes,
-            Module::Builtin(_) => true,
-        })
+        self.observations.primitive_prototypes
     }
 
     pub(crate) fn observes_intl_global(&self) -> bool {
-        self.modules.iter().any(
-            |module| matches!(module, Module::Source(source) if source.record.observes_intl_global),
-        )
+        self.observations.intl_global
     }
 
     pub(crate) fn is_commonjs(&self, id: ModuleId) -> bool {
