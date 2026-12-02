@@ -358,6 +358,45 @@ fn pass_pipeline_and_passthrough_options() {
 }
 
 #[test]
+fn custom_pipeline_keeps_native_runtime_contracts() {
+    let mut test = Test::new();
+    test.input = test.path("contracts.mjs");
+    fs::write(
+        &test.input,
+        "const retained = { value: 42 };
+         setTimeout(() => console.log(retained.value), 0);
+         const format = Date.prototype.toLocaleDateString;
+         const compare = String.prototype.localeCompare;
+         console.log(format.call(new Date(0), 'en-US'), compare.call('a', 'b', 'en-US'));",
+    )
+    .unwrap();
+    checked(test.build(&[
+        "--emit=llvm-ir",
+        "--pipeline=builtin.module(canonicalize,tsllvm-lower-to-llvm)",
+        "-O0",
+        "-o",
+        "contracts.ll",
+    ]));
+    let ir = fs::read_to_string(test.path("contracts.ll")).unwrap();
+    for initializer in [
+        "tsllvm_rt_intl_install_date_locale_provider",
+        "tsllvm_rt_intl_install_collator_locale_provider",
+    ] {
+        assert!(
+            ir.lines().any(|line| {
+                line.contains("call ") && line.contains(&format!("@{initializer}("))
+            }),
+            "missing provider initialization for {initializer}"
+        );
+    }
+    assert!(
+        ir.lines()
+            .any(|line| line.starts_with("define ") && line.contains(" @tsjs_heap_roots(")),
+        "missing executable heap roots"
+    );
+}
+
+#[test]
 fn debug_levels_emit_dwarf_for_original_source_files() {
     let mut test = Test::new();
     test.input = test.input.with_file_name("locations").join("main.mjs");

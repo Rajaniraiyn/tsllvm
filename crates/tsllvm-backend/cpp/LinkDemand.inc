@@ -144,8 +144,8 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
     demand.bindings = bindings;
 #define REALM_BINDING(name)
 #define REALM_NATIVE_DISPATCH(name, entry)                                     \
-  if (gatherLazyBindings)                                                     \
-    demand.bindings[TSLLVM_REALM_##name] = lazyBindings[TSLLVM_REALM_##name];    \
+  if (gatherLazyBindings)                                                      \
+    demand.bindings[TSLLVM_REALM_##name] = lazyBindings[TSLLVM_REALM_##name];  \
   nativeDispatch |= demand.bindings[TSLLVM_REALM_##name] != 0;
 #include "tsllvm_realm_bindings.def"
 #undef REALM_NATIVE_DISPATCH
@@ -173,6 +173,30 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
   return demand;
 }
 
+static PrimitiveLocaleDemand collectProviderDemand(mlir::ModuleOp module,
+                                                   bool &regexpRequired,
+                                                   bool scanRegExp) {
+  using namespace mlir;
+  RealmBindings bindings{};
+  bool regexp = !scanRegExp;
+  PrimitiveLocaleObserver primitive;
+  // Promoted slots and folded keys are visible at this point.
+  module.walk([&](Operation *op) {
+    if (!regexp)
+      regexp = observesRegExpCompiler(op) ||
+               observeRealmBindings(op, bindings).wasInterrupted();
+    if (!primitive.complete())
+      primitive.observe(op);
+    return regexp && primitive.complete() ? WalkResult::interrupt()
+                                          : WalkResult::advance();
+  });
+  bindings[TSLLVM_REALM_console] = 0;
+  regexpRequired = regexp || llvm::any_of(bindings, [](uint8_t binding) {
+                     return binding != 0;
+                   });
+  return primitive.demand();
+}
+
 class LinkProviderDemandPass
     : public mlir::PassWrapper<LinkProviderDemandPass,
                                mlir::OperationPass<mlir::ModuleOp>> {
@@ -184,25 +208,8 @@ public:
         scanRegExp(scanRegExp) {}
 
   void runOnOperation() override {
-    using namespace mlir;
-    RealmBindings bindings{};
-    bool regexp = !scanRegExp;
-    PrimitiveLocaleObserver primitive;
-    // Promoted slots and folded keys are visible at this point.
-    getOperation().walk([&](Operation *op) {
-      if (!regexp)
-        regexp = observesRegExpCompiler(op) ||
-                 observeRealmBindings(op, bindings).wasInterrupted();
-      if (!primitive.complete())
-        primitive.observe(op);
-      return regexp && primitive.complete() ? WalkResult::interrupt()
-                                            : WalkResult::advance();
-    });
-    bindings[TSLLVM_REALM_console] = 0;
-    *regexpRequired = regexp || llvm::any_of(bindings, [](uint8_t binding) {
-                        return binding != 0;
-                      });
-    *primitiveDemand = primitive.demand();
+    *primitiveDemand =
+        collectProviderDemand(getOperation(), *regexpRequired, scanRegExp);
     markAllAnalysesPreserved();
   }
 
@@ -210,4 +217,28 @@ private:
   PrimitiveLocaleDemand *primitiveDemand;
   bool *regexpRequired;
   bool scanRegExp;
+};
+
+// A user pipeline can place arbitrary transforms before conversion. Observe
+// the resulting Dyn IR at the same point as the default pipeline.
+class CustomPipelineProviderDemand : public mlir::PassInstrumentation {
+public:
+  CustomPipelineProviderDemand(mlir::ModuleOp module,
+                               PrimitiveLocaleDemand &demand)
+      : module(module), demand(demand) {}
+
+  void runBeforePass(mlir::Pass *pass, mlir::Operation *op) override {
+    if (op != module.getOperation() ||
+        pass->getArgument() != "tsllvm-lower-to-llvm")
+      return;
+    bool regexpRequired = true;
+    auto observed = collectProviderDemand(module, regexpRequired, false);
+    demand.numbers |= observed.numbers;
+    demand.collator |= observed.collator;
+    demand.uppercase |= observed.uppercase;
+  }
+
+private:
+  mlir::ModuleOp module;
+  PrimitiveLocaleDemand &demand;
 };
