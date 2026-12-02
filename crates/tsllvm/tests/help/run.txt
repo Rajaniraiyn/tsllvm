@@ -1,0 +1,53 @@
+Build and run a program, forwarding arguments after the input
+
+Usage: tsllvm run [FLAGS] <FILE> [ARGS]…
+
+Arguments:
+  <FILE>   Input file; later arguments go to the program
+  [ARGS]…  Arguments for the program
+
+Flags:
+  -O <LEVEL>                 Optimization level (default 2)
+                             [possible values: 0, 1, 2, 3, s, z]
+      --runtime-link <MODE>  Runtime link mode (default auto)
+                             [possible values: auto, bitcode, precompiled]
+                             [env: TSLLVM_RUNTIME_LINK]
+      --script               Compile an ECMAScript script outside the Node module wrapper
+      --test262-host         Install the Test262 host object before evaluation
+      --target <TRIPLE>      LLVM target triple
+      --sysroot <PATH>       Target headers and libraries
+  -g                         Emit source debug information (debuginfo=2)
+  -C <KEY=VALUE>             Set a code generation option listed below
+      --pipeline <PIPELINE>  Replace the MLIR pass pipeline
+      -Xmlir <OPT>           Pass one option to MLIR (-Xmlir) or LLVM (-Xllvm)
+      --linker <PATH>        Linker compiler driver (default cc or TSLLVM_CC)
+  -L <DIR>                   Add a native library search directory
+  -l <LIB>                   Link a native library; use static= or dylib= to specify a kind
+      --ffi-link <PATH>      Bind literal node:ffi opens through the native linker
+      --link-arg <ARG>       Pass an argument to the linker compiler driver
+      -Xlinker <ARG>         Pass an argument to the native linker
+      --static               Link a static executable
+      --dynamic              Use dynamic linking for an executable (default)
+      --pie                  Link a position-independent executable
+      --no-pie               Disable position-independent executable linking
+      --gc-sections          Split function/data sections and prune unused sections
+      --strip                Strip symbols from the executable
+      --keep-temps <DIR>     Save intermediates in a private subdirectory
+      --time-phases          Print one JSON phase timing record in nanoseconds on stderr
+      --time-passes          Report MLIR and LLVM pass timings
+      --print <REPORT>       Print a report to stderr
+                             [possible values: passes, size]
+  -v                         Print build stages and tool invocations
+  -h, --help                 Print help
+
+Code generation options (-C key=value):
+  debuginfo=0|1|2                 Emit no debug info, line tables, or full debug scopes
+  intl-locales=all|<locales>      Select a prepared Intl locale profile
+  target-cpu=<cpu>                Target CPU
+  target-feature=<features>       Comma-separated LLVM target features, such as +avx2
+  relocation-model=pic|static     LLVM relocation model
+  code-model=<model>              LLVM code model
+  value-encoding=nanbox|jsc       Boxed value layout (default nanbox)
+  keep-builtins=reachable|all     Runtime reachability profile (default reachable)
+  stable-own-data=on|off          Reuse proven stable data snapshots (default on)
+  hot-cold-splitting=on|off       Outline cold LLVM regions in optimized builds (default off)

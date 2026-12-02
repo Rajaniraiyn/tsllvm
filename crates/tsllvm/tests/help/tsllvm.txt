@@ -1,0 +1,17 @@
+Compile JavaScript and TypeScript to native code
+
+Usage: tsllvm <SUBCOMMAND>
+
+Commands:
+  build        Compile JavaScript or TypeScript to native artifacts
+  check        Check module resolution and front-end compilation
+  completions  Print shell completions
+  emit-mlir    Print dyn-dialect MLIR
+  parse        Check syntax and early errors; --batch reads JSON lines
+  run          Build and run a program, forwarding arguments after the input
+
+Flags:
+  -h, --help  Print help
+
+Exit status 1 indicates a compile failure. Status 2 indicates a usage or I/O error.
+The run command exits with the program's status (128 + signal on Unix).

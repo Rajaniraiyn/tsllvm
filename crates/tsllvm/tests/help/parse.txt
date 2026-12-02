@@ -1,0 +1,12 @@
+Check syntax and early errors; --batch reads JSON lines
+
+Usage: tsllvm parse [FLAGS] [FILE]…
+
+Arguments:
+  [FILE]…  Input files
+
+Flags:
+      --module  Parse as an ECMAScript module
+      --strict  Parse in strict mode
+      --batch   Read JSON lines with path, module and strict fields
+  -h, --help    Print help

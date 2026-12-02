@@ -80,3 +80,64 @@ fn uncaught_primitive_reports_value_on_stderr() {
     );
     assert_eq!(result.stderr, expected.as_bytes());
 }
+
+fn tsllvm(args: &str) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_tsllvm"))
+        .args(args.split_whitespace())
+        .env("COLUMNS", "100")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap()
+}
+
+/// Regenerate a snapshot with `COLUMNS=100 tsllvm <command> --help > tests/help/<command>.txt`.
+#[test]
+fn help_matches_snapshots() {
+    for command in [
+        "",
+        "build",
+        "run",
+        "check",
+        "parse",
+        "emit-mlir",
+        "completions",
+    ] {
+        let help = tsllvm(&format!("{command} --help"));
+        assert!(help.status.success(), "{command}");
+        let name = if command.is_empty() {
+            "tsllvm"
+        } else {
+            command
+        };
+        let snapshot = format!("{}/tests/help/{name}.txt", env!("CARGO_MANIFEST_DIR"));
+        let expected = fs::read_to_string(&snapshot).unwrap();
+        assert_eq!(
+            String::from_utf8(help.stdout).unwrap(),
+            expected,
+            "{snapshot}"
+        );
+    }
+}
+
+#[test]
+fn planned_options_name_their_tracking_issue() {
+    for (args, flag, issue) in [
+        ("build --lto=thin in.js", "--lto", 726),
+        ("run --lto full in.js", "--lto", 726),
+        ("build -C llvm-facts=check in.js", "-C llvm-facts", 722),
+        ("run -Cmem-facts=check in.js", "-C mem-facts", 717),
+        ("build -C memory=static in.js", "-C memory", 717),
+        ("build -C alloc=arena in.js", "-C alloc", 754),
+        ("build -C throw=abort in.js", "-C throw", 754),
+    ] {
+        let result = tsllvm(args);
+        assert_eq!(result.status.code(), Some(2), "{args}");
+        let message =
+            format!("error: {flag} is planned but not implemented yet (tracked in #{issue})\n");
+        assert_eq!(String::from_utf8_lossy(&result.stderr), message);
+    }
+    // Planned values are typed, so an unknown one is an ordinary usage error.
+    let result = tsllvm("build -C memory=bogus in.js");
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("-C memory expects trace or static"));
+}

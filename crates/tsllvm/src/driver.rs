@@ -56,41 +56,27 @@ impl Drop for Scratch {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, usage_rs::ValueEnum)]
 pub enum Emit {
     Tokens,
     Ast,
     Dyn,
+    #[usage(name = "h")]
     Header,
     MlirLlvm,
     LlvmIr,
+    #[usage(name = "bc", alias = "llvm-bc")]
     LlvmBc,
     Asm,
+    #[usage(alias = "object")]
     Obj,
     Exe,
     Staticlib,
+    #[usage(alias = "cdylib")]
     Dylib,
 }
 
 impl Emit {
-    pub fn parse(name: &str) -> Result<Self, String> {
-        match name {
-            "tokens" => Ok(Self::Tokens),
-            "ast" => Ok(Self::Ast),
-            "dyn" => Ok(Self::Dyn),
-            "h" => Ok(Self::Header),
-            "mlir-llvm" => Ok(Self::MlirLlvm),
-            "llvm-ir" => Ok(Self::LlvmIr),
-            "llvm-bc" | "bc" => Ok(Self::LlvmBc),
-            "asm" => Ok(Self::Asm),
-            "obj" | "object" => Ok(Self::Obj),
-            "exe" => Ok(Self::Exe),
-            "staticlib" => Ok(Self::Staticlib),
-            "dylib" | "cdylib" => Ok(Self::Dylib),
-            _ => Err(format!("unknown emission kind: {name}")),
-        }
-    }
-
     fn suffix(self, macho: bool) -> &'static str {
         match self {
             Self::Tokens => ".tokens.json",
@@ -116,12 +102,14 @@ impl Emit {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, usage_rs::ValueEnum)]
 pub enum Kind {
     #[default]
     Exe,
+    #[usage(name = "object", alias = "obj")]
     Obj,
     Staticlib,
+    #[usage(alias = "cdylib")]
     Dylib,
 }
 
@@ -140,7 +128,7 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, usage_rs::ValueEnum)]
 pub enum RuntimeLink {
     #[default]
     Auto,
