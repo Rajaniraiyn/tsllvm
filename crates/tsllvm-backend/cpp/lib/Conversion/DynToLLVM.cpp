@@ -408,10 +408,10 @@ struct CheckInitLowering : RtPattern<dyn::CheckInitOp> {
   LogicalResult matchAndRewrite(dyn::CheckInitOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    auto messageAttr = op->getAttrOfType<StringAttr>("message");
-    std::string message = messageAttr ? messageAttr.getValue().str()
-                                      : "Cannot access '" + op.getName().str() +
-                                            "' before initialization";
+    std::optional<StringRef> diagnostic = op.getMessage();
+    std::string message = diagnostic ? diagnostic->str()
+                                     : "Cannot access '" + op.getName().str() +
+                                           "' before initialization";
     Value bytes = rt.bytesPtr(rw, loc, message);
     Value len = rt.constI64(rw, loc, message.size());
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_check_init", rt.i64(),
