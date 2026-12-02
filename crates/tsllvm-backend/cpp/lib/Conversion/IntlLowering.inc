@@ -39,38 +39,16 @@ struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
   }
 };
 
-struct IntlLocaleService {
-  llvm::StringRef profile;
-  const char *resolve;
-  const char *supports;
-  const char *method;
-};
-
-static const IntlLocaleService *intl_locale_service(llvm::StringRef profile) {
-  static constexpr IntlLocaleService services[] = {
-      {"number", "tsllvm_icu_resolve_number_locale",
-       "tsllvm_icu_number_supports_locale",
-       "Intl.NumberFormat.supportedLocalesOf"},
-      {"collator", "tsllvm_icu_resolve_collator_locale",
-       "tsllvm_icu_collator_supports_locale",
-       "Intl.Collator.supportedLocalesOf"},
-      {"date", "tsllvm_icu_resolve_date_locale",
-       "tsllvm_icu_date_supports_locale",
-       "Intl.DateTimeFormat.supportedLocalesOf"},
-      {"plural", "tsllvm_icu_resolve_plural_locale",
-       "tsllvm_icu_plural_supports_locale",
-       "Intl.PluralRules.supportedLocalesOf"},
-      {"segmenter", "tsllvm_icu_resolve_segmenter_locale",
-       "tsllvm_icu_segmenter_supports_locale",
-       "Intl.Segmenter.supportedLocalesOf"},
-      {"display", "tsllvm_icu_resolve_display_locale",
-       "tsllvm_icu_display_supports_locale",
-       "Intl.DisplayNames.supportedLocalesOf"},
-  };
-  for (const auto &service : services)
-    if (service.profile == profile)
-      return &service;
-  return nullptr;
+// The native locale resolver for each Intl service profile.
+static const char *intlLocaleResolver(llvm::StringRef profile) {
+  return llvm::StringSwitch<const char *>(profile)
+      .Case("number", "tsllvm_icu_resolve_number_locale")
+      .Case("collator", "tsllvm_icu_resolve_collator_locale")
+      .Case("date", "tsllvm_icu_resolve_date_locale")
+      .Case("plural", "tsllvm_icu_resolve_plural_locale")
+      .Case("segmenter", "tsllvm_icu_resolve_segmenter_locale")
+      .Case("display", "tsllvm_icu_resolve_display_locale")
+      .Default(nullptr);
 }
 
 struct IntlResolveLocaleLowering : RtPattern<dyn::IntlResolveLocaleOp> {
@@ -78,43 +56,18 @@ struct IntlResolveLocaleLowering : RtPattern<dyn::IntlResolveLocaleOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlResolveLocaleOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    const auto *service = intl_locale_service(op.getService());
-    if (!service)
+    const char *symbol = intlLocaleResolver(op.getService());
+    if (!symbol)
       return rw.notifyMatchFailure(op, "unknown Intl locale resolver");
     auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
                                    rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
-    auto resolve =
-        rt.declare(rw, service->resolve, rt.ptr(), {rt.ptr(), rt.i64()});
+    auto resolve = rt.declare(rw, symbol, rt.ptr(), {rt.ptr(), rt.i64()});
     Value canonicalizer =
         LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
     rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_resolve_locale",
                              rt.i64(),
                              {canonicalizer, resolver, adaptor.getLocales()}));
-    return success();
-  }
-};
-
-struct IntlSupportedLocalesLowering : RtPattern<dyn::IntlSupportedLocalesOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::IntlSupportedLocalesOp op,
-                                OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    const auto *service = intl_locale_service(op.getService());
-    if (!service)
-      return rw.notifyMatchFailure(op, "unknown Intl locale profile");
-    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
-                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
-    auto supports = rt.declare(rw, service->supports, rt.i32(), {rt.ptr()});
-    Value canonicalizer =
-        LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
-    Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), supports);
-    Value method = rt.bytesPtr(rw, op.getLoc(), service->method);
-    rw.replaceOp(op, rt.call(rw, op.getLoc(),
-                             "tsllvm_rt_intl_supported_locales", rt.i64(),
-                             {canonicalizer, provider, method,
-                              adaptor.getLocales(), adaptor.getOptions()}));
     return success();
   }
 };

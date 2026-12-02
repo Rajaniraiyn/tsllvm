@@ -22,8 +22,6 @@ static LogicalResult splitActivation(Operation *start, Block *body,
   Block *entry = resume.addEntryBlock();
   Value frame = entry->getArgument(0);
   Value state = entry->getArgument(1);
-  Value kind = entry->getArgument(2);
-  Value input = entry->getArgument(3);
   if (body->getParent() != &factory.getBody() || body->getNumArguments())
     return start->emitOpError(
         "expected a suspension body without block arguments");

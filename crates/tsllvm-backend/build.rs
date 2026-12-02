@@ -158,13 +158,18 @@ fn main() {
     )
     .unwrap();
     let mut build = cc::Build::new();
+    // cc enables -Wall -Wextra. MLIR, LLVM and TableGen output are system
+    // headers, so only our own sources report. Like LLVM's own build, accept
+    // aggregate initializers that leave trailing fields defaulted.
     build
         .cpp(true)
-        .warnings(false)
         .include(&inc)
         .include(&runtime)
-        .include(&gen_inc)
-        .include(&includedir)
+        .flag("-isystem")
+        .flag(&gen_inc)
+        .flag("-isystem")
+        .flag(&includedir)
+        .flag("-Wno-missing-field-initializers")
         .files([
             cpp.join("lib/Dialect/Dyn/DynDialect.cpp"),
             cpp.join("lib/Dialect/Dyn/DynOps.cpp"),

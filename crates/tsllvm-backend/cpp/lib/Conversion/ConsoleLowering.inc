@@ -1,6 +1,7 @@
 // DynAttrs.td's ConsoleMethod mirrors tsllvm_console_methods.def.
 #define CONSOLE_METHOD(name, kind, keyword)                                    \
-  static_assert(static_cast<int>(dyn::ConsoleMethod::kind) == TS_CONSOLE_##name);
+  static_assert(static_cast<int>(dyn::ConsoleMethod::kind) ==                  \
+                TS_CONSOLE_##name);
 #include "tsllvm_console_methods.def"
 static_assert(dyn::getMaxEnumValForConsoleMethod() + 1 == 0
 #define CONSOLE_METHOD(name, kind, keyword) +1
@@ -29,10 +30,6 @@ static void prepareConsoleCalls(Runtime &rt, bool fold) {
   rt.module.walk([&](dyn::PrintOp op) {
     if (fold)
       prints.push_back(op);
-    rt.groupedConsole |= consoleMethod(op.getMethodAttr()) == TS_CONSOLE_GROUP;
-  });
-
-  rt.module.walk([&](dyn::PrintArgsOp op) {
     rt.groupedConsole |= consoleMethod(op.getMethodAttr()) == TS_CONSOLE_GROUP;
   });
 
@@ -114,20 +111,6 @@ struct PrintLowering : RtPattern<dyn::PrintOp> {
                 {kind, data, count, grouped});
       }
     }
-    rw.eraseOp(op);
-    return success();
-  }
-};
-
-struct PrintArgsLowering : RtPattern<dyn::PrintArgsOp> {
-  using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::PrintArgsOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    Location loc = op.getLoc();
-    Value kind = rt.constI32(rw, loc, consoleMethod(op.getMethodAttr()));
-    Value grouped = rt.constI32(rw, loc, rt.groupedConsole);
-    rt.call(rw, loc, "tsllvm_rt_console_apply", rt.voidTy(),
-            {kind, adaptor.getArgs(), adaptor.getCount(), grouped});
     rw.eraseOp(op);
     return success();
   }
