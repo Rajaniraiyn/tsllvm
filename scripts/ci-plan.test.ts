@@ -119,6 +119,10 @@ test("selects the static Intl provider for relevant stack changes", () => {
     "runtime/tsllvm_icu_number.c", "runtime/tsllvm_intl_lookup.c",
     "scripts/intl-service-data.ts", "tests/intl/provider.c", "mise.lock",
     "crates/tsllvm/src/codegen/intl_number.rs",
+    "crates/tsllvm-backend/cpp/lib/Conversion/IntlDateLowering.inc",
+    "crates/tsllvm-backend/cpp/include/tsllvm/Dialect/Dyn/DynIntlNumberOps.td",
+    "crates/tsllvm-backend/cpp/lib/Conversion/DateLocaleReachability.inc",
+    "crates/tsllvm-backend/tests/mlir/intl-number-format.mlir",
   ]) {
     assert.ok(planCI({ paths: [path] }).jobs.includes("intl-provider"), path);
     assert.ok(planCI({ paths: [path] }).jobs.includes("intl-runtime"), path);
