@@ -90,11 +90,9 @@ static DenseI32ArrayAttr exceptionWeights(MLIRContext *ctx) {
 
 #include "ScalarBindings.inc"
 
-/// Shared state for patterns: runtime declarations and interned strings.
-struct Runtime {
-  ModuleOp module;
+/// Lowering choices, fixed before any pattern runs.
+struct LoweringOptions {
   bool useJscEncoding = false;
-  bool groupedConsole = false;
   bool guardArrayMethods = true;
   bool coldPathWeights = true;
   bool elideArrayGuards = false;
@@ -104,6 +102,16 @@ struct Runtime {
   bool inlineInvoke = true;
   bool wideBitwise = true;
   bool literalPropertyCache = true;
+};
+
+/// Shared state for patterns: runtime declarations and interned strings.
+struct Runtime {
+  Runtime(ModuleOp module, const LoweringOptions &options)
+      : module(module), options(options) {}
+
+  ModuleOp module;
+  const LoweringOptions options;
+  bool groupedConsole = false;
   struct StringGlobals {
     LLVM::GlobalOp bytes;
     LLVM::GlobalOp cache;
@@ -115,7 +123,8 @@ struct Runtime {
   llvm::DenseMap<Operation *, FlatSymbolRefAttr> knownClosureCalls;
 
   uint64_t immediate(tsv_immediate kind) const {
-    return (useJscEncoding ? TSV_JSC_SPECIAL : TSV_NANBOX_SPECIAL) + kind;
+    return (options.useJscEncoding ? TSV_JSC_SPECIAL : TSV_NANBOX_SPECIAL) +
+           kind;
   }
 
   Type i64() { return IntegerType::get(module.getContext(), 64); }
@@ -262,7 +271,7 @@ struct NumberLowering : RtPattern<dyn::NumberOp> {
     llvm::APFloat v = op.getValueAttr().getValue();
     uint64_t bits =
         v.isNaN() ? TSV_CANONICAL_NAN : v.bitcastToAPInt().getZExtValue();
-    uint64_t offset = rt.useJscEncoding ? TSV_JSC_DOUBLE_OFFSET : 0;
+    uint64_t offset = rt.options.useJscEncoding ? TSV_JSC_DOUBLE_OFFSET : 0;
     rw.replaceOp(
         op, rt.constI64(rw, op.getLoc(), tsv_encode_double_bits(bits, offset)));
     return success();
@@ -533,17 +542,11 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
 #include "StackLowering.inc"
 
 struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
-  explicit DynToLLVMPass(bool useJscEncoding = false,
-                         bool enableStableOwnData = true)
-      : useJscEncoding(useJscEncoding) {
-    stableOwnData = enableStableOwnData;
-  }
-  explicit DynToLLVMPass(const tsllvm::DynToLLVMOptions &options)
-      : DynToLLVMBase(options) {}
+  using DynToLLVMBase::DynToLLVMBase;
 
   void runOnOperation() override {
     ModuleOp module = getOperation();
-    if (failed(splitSuspensions(module))) {
+    if (failed(verifySuspensionsSplit(module))) {
       signalPassFailure();
       return;
     }
@@ -567,27 +570,19 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     LLVMConversionTarget target(*ctx);
     target.addLegalOp<ModuleOp>();
 
-    bool useJsc = useJscEncoding;
-    if (auto attr =
-            module->getAttrOfType<BoolAttr>(tsllvm::ValueEncodingAttr)) {
-      useJsc = attr.getValue();
-      module->removeAttr(tsllvm::ValueEncodingAttr);
-    }
-    // Assign fields: aggregate init copy-initializes the omitted members,
-    // which Apple libc++ rejects for members with explicit default
-    // constructors.
-    Runtime rt;
-    rt.module = module;
-    rt.useJscEncoding = useJsc;
-    rt.guardArrayMethods = guardArrayMethods.getValue();
-    rt.coldPathWeights = coldPathWeights.getValue();
-    rt.elideArrayGuards = rt.guardArrayMethods && canElideArrayGuards(module);
-    rt.forceIntrinsicMiss = forceIntrinsicMiss.getValue();
-    rt.exceptionBranchWeights = exceptionBranchWeights.getValue();
-    rt.inlineArgumentLoads = inlineArgumentLoads.getValue();
-    rt.inlineInvoke = inlineInvoke.getValue();
-    rt.wideBitwise = wideBitwise.getValue();
-    rt.literalPropertyCache = literalPropertyCache.getValue();
+    LoweringOptions options;
+    options.useJscEncoding = valueEncoding == tsllvm::ValueEncoding::Jsc;
+    options.guardArrayMethods = guardArrayMethods;
+    options.coldPathWeights = coldPathWeights;
+    options.elideArrayGuards =
+        options.guardArrayMethods && canElideArrayGuards(module);
+    options.forceIntrinsicMiss = forceIntrinsicMiss;
+    options.exceptionBranchWeights = exceptionBranchWeights;
+    options.inlineArgumentLoads = inlineArgumentLoads;
+    options.inlineInvoke = inlineInvoke;
+    options.wideBitwise = wideBitwise;
+    options.literalPropertyCache = literalPropertyCache;
+    Runtime rt(module, options);
     prepareConsoleCalls(rt, foldConsole.getValue());
     if (useSlotFacts.getValue()) {
       if (privateObjectFields.getValue())
@@ -650,7 +645,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
         }
       }
       NativeStorage storage(module, *slots, rt.bindingFacts);
-      ScalarBindings(ctx, rt.bindingFacts, storage, rt.wideBitwise,
+      ScalarBindings(ctx, rt.bindingFacts, storage, rt.options.wideBitwise,
                      nativeIndexedAccess.getValue())
           .rewrite(module, nativeCalls, nativeWordReuse.getValue());
       Int32Loops(rt.bindingFacts).rewrite(module);
@@ -670,8 +665,9 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       });
     }
     insertEntryHeapPolls(module);
-    weightColdBranches(module, rt.exceptionBranchWeights,
-                       rt.coldPathWeights && !rt.forceIntrinsicMiss);
+    weightColdBranches(module, rt.options.exceptionBranchWeights,
+                       rt.options.coldPathWeights &&
+                           !rt.options.forceIntrinsicMiss);
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);
@@ -757,22 +753,6 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     if (failed(applyFullConversion(module, target, std::move(patterns))))
       signalPassFailure();
   }
-
-private:
-  bool useJscEncoding = false;
 };
 
 } // namespace
-
-std::unique_ptr<Pass> tsllvm::createDynToLLVM(bool useJscEncoding,
-                                              bool enableStableOwnData) {
-  return std::make_unique<DynToLLVMPass>(useJscEncoding, enableStableOwnData);
-}
-
-std::unique_ptr<Pass> tsllvm::createSplitSuspensions() {
-  return std::make_unique<SplitSuspensionsPass>();
-}
-
-std::unique_ptr<Pass> tsllvm::createLocalizeEntrySlots() {
-  return std::make_unique<LocalizeEntrySlotsPass>();
-}

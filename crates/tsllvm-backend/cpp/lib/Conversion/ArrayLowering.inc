@@ -55,16 +55,16 @@ struct ArrayMethodLowering : RtPattern<dyn::ArrayMethodOp> {
   LogicalResult matchAndRewrite(dyn::ArrayMethodOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    if (rt.elideArrayGuards) {
+    if (rt.options.elideArrayGuards) {
       rw.replaceOp(op, rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED)));
       return success();
     }
     SmallVector<Value> operands{adaptor.getReceiver(), adaptor.getKey()};
-    if (rt.guardArrayMethods)
+    if (rt.options.guardArrayMethods)
       operands.push_back(rt.constI64(rw, loc, op.getId()));
     operands.push_back(rt.cacheSlot(rw, loc));
-    StringRef entry = rt.guardArrayMethods ? "tsllvm_rt_array_method"
-                                           : "tsllvm_rt_object_get";
+    StringRef entry = rt.options.guardArrayMethods ? "tsllvm_rt_array_method"
+                                                   : "tsllvm_rt_object_get";
     rw.replaceOp(op, rt.call(rw, loc, entry, rt.i64(), operands));
     return success();
   }

@@ -22,14 +22,15 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
     if constexpr (std::is_same_v<Op, dyn::ObjectGetOp>) {
       auto elements =
           op->template getAttrOfType<IntegerAttr>("hinted_elements");
-      if (elements && !rt.forceIntrinsicMiss) {
+      if (elements && !rt.options.forceIntrinsicMiss) {
         callee = "tsllvm_rt_object_get_elements_hinted";
         args.push_back(rt.constI64(rw, loc, elements.getInt()));
       } else if (rt.bindingFacts.hasNumberKey(op))
         callee = "tsllvm_rt_object_get_number_key";
-      else if (rt.literalPropertyCache && rt.bindingFacts.hasLiteralKey(op)) {
+      else if (rt.options.literalPropertyCache &&
+               rt.bindingFacts.hasLiteralKey(op)) {
         auto slot = op->template getAttrOfType<IntegerAttr>("hinted_slot");
-        if (slot && !rt.forceIntrinsicMiss) {
+        if (slot && !rt.options.forceIntrinsicMiss) {
           callee = "tsllvm_rt_object_get_hinted";
           args.push_back(rt.constI64(rw, loc, slot.getInt()));
         } else
@@ -39,7 +40,8 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
     if constexpr (std::is_same_v<Op, dyn::ObjectSetOp>) {
       if (rt.bindingFacts.hasNumberKey(op))
         callee = "tsllvm_rt_object_set_number_key";
-      else if (rt.literalPropertyCache && rt.bindingFacts.hasLiteralKey(op)) {
+      else if (rt.options.literalPropertyCache &&
+               rt.bindingFacts.hasLiteralKey(op)) {
         callee = "tsllvm_rt_object_set_literal";
         args.push_back(rt.cacheSlot(rw, loc));
       }

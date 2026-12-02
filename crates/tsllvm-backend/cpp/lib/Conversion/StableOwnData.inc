@@ -73,7 +73,7 @@ struct StableOwnDataLowering : RtPattern<dyn::StableOwnDataOp> {
     Location loc = op.getLoc();
     Value hole = rt.constI64(rw, loc, rt.immediate(TSV_IMM_HOLE));
     Value value = hole;
-    if (!rt.forceIntrinsicMiss) {
+    if (!rt.options.forceIntrinsicMiss) {
       if (auto slot = op->getAttrOfType<IntegerAttr>("dyn.hinted_slot"))
         value =
             CALL_LAYOUT(tsllvm_rt_stable_own_data_hinted, adaptor.getObject(),
