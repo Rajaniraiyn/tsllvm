@@ -67,7 +67,7 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
     if (!data)
       return rw.notifyMatchFailure(op, "expected a function body");
     if constexpr (std::is_same_v<Op, dyn::ArrayInvokeOp>) {
-      if (rt.elideArrayGuards) {
+      if (rt.options.elideArrayGuards) {
         rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_array_direct", rt.i64(),
                                  {adaptor.getReceiver(), data, count,
                                   rt.constI64(rw, loc, op.getId())}));
@@ -84,11 +84,12 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
                                  adaptor.getReceiver(), data, count, code));
         return success();
       }
-      name = rt.inlineInvoke ? "tsllvm_rt_invoke_inline" : "tsllvm_rt_invoke";
+      name = rt.options.inlineInvoke ? "tsllvm_rt_invoke_inline"
+                                     : "tsllvm_rt_invoke";
       operands.push_back(adaptor.getReceiver());
     } else if constexpr (std::is_same_v<Op, dyn::ArrayInvokeOp>) {
-      name =
-          rt.guardArrayMethods ? "tsllvm_rt_array_invoke" : "tsllvm_rt_invoke";
+      name = rt.options.guardArrayMethods ? "tsllvm_rt_array_invoke"
+                                          : "tsllvm_rt_invoke";
       operands.push_back(adaptor.getReceiver());
     } else if constexpr (std::is_same_v<Op, dyn::ConstructOp>) {
       name = "tsllvm_rt_construct";
@@ -97,7 +98,7 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
     if constexpr (!std::is_same_v<Op, dyn::CallOp>)
       appendRuntimeAttribute(rt, rw, loc, operands, op.getLabel());
     if constexpr (std::is_same_v<Op, dyn::ArrayInvokeOp>) {
-      if (rt.guardArrayMethods)
+      if (rt.options.guardArrayMethods)
         operands.push_back(rt.constI64(rw, loc, op.getId()));
     }
     rw.replaceOp(op, rt.call(rw, loc, name, rt.i64(), operands));

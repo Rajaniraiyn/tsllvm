@@ -67,7 +67,7 @@ struct GeneratorFoldGuardLowering : RtPattern<dyn::GeneratorFoldGuardOp> {
   LogicalResult matchAndRewrite(dyn::GeneratorFoldGuardOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    if (rt.forceIntrinsicMiss)
+    if (rt.options.forceIntrinsicMiss)
       rw.replaceOp(op, rt.constI64(rw, loc, rt.immediate(TSV_IMM_FALSE)));
     else
       rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_generator_fold_guard",

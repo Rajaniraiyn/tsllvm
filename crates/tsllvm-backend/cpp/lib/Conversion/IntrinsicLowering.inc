@@ -31,7 +31,7 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
     Location loc = op.getLoc();
     Value result;
     if constexpr (std::is_same_v<Op, dyn::IntrinsicPristineOp>) {
-      if (rt.forceIntrinsicMiss) {
+      if (rt.options.forceIntrinsicMiss) {
         rw.replaceOpWithNewOp<LLVM::ConstantOp>(op, rw.getI1Type(),
                                                 rw.getBoolAttr(false));
         return success();
@@ -61,7 +61,7 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicCallOp>) {
       ValueRange args = adaptor.getArgs();
       IntrinsicTarget target = intrinsicTarget(op.getId());
-      if (!rt.forceIntrinsicMiss && !target.scalar.empty()) {
+      if (!rt.options.forceIntrinsicMiss && !target.scalar.empty()) {
         lowerMath(op, args, target.scalar, rt, rw);
         return success();
       }

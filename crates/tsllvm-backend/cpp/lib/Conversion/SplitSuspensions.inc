@@ -218,6 +218,20 @@ static LogicalResult splitSuspensions(ModuleOp module) {
   return success();
 }
 
+// Conversion has no lowering for an unsplit activation. Name the missing pass
+// rather than report an illegal operation.
+static LogicalResult verifySuspensionsSplit(ModuleOp module) {
+  auto unsplit = module.walk([](Operation *op) {
+    if (!isa<dyn::GeneratorStartOp, dyn::AsyncStartOp,
+             dyn::AsyncGeneratorStartOp, dyn::SuspendOp, dyn::AwaitOp>(op))
+      return WalkResult::advance();
+    op->emitOpError("requires tsllvm-split-suspensions earlier in the "
+                    "pipeline");
+    return WalkResult::interrupt();
+  });
+  return failure(unsplit.wasInterrupted());
+}
+
 struct SplitSuspensionsPass
     : tsllvm::impl::SplitSuspensionsBase<SplitSuspensionsPass> {
   void runOnOperation() override {
