@@ -219,6 +219,40 @@ fn error_flow_distinguishes_private_fields_and_straight_line_stores() {
 }
 
 #[test]
+fn unsupported_diagnostics_respect_proven_dead_code() {
+    for source in [
+        "if (false) { const f = () => Temporal.Now.instant(); f(); } console.log('ok');",
+        "while (false) Temporal.Now.instant(); console.log('ok');",
+        "for (console.log('init'); 0; Temporal.Now.instant()) Temporal.Now.instant();",
+        "function f() { return 1; Temporal.Now.instant(); } console.log(f());",
+        "function f() { return 1; const g = () => Temporal.Now.instant(); } console.log(f());",
+        "if (typeof Temporal === 'undefined') Temporal.Now.instant(); console.log('ok');",
+        "const x = true ? 1 : (() => Temporal.Now.instant())(); console.log(x);",
+        "false && (() => Temporal.Now.instant())();",
+    ] {
+        let output = compile(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+        assert!(!output.contains("Temporal.Now.instant"), "{output}");
+    }
+
+    let hoist = compile(
+        "function f() { return g(); function g() { return (() => 3)(); } } console.log(f());",
+    )
+    .unwrap();
+    assert!(
+        hoist.contains("func.func private @tsjs_closure."),
+        "{hoist}"
+    );
+    for source in [
+        "function f() { return g(); function g() { return Temporal.Now.instant(); } } f();",
+        "if (flag()) Temporal.Now.instant(); function flag() { return false; }",
+        "let Temporal; if (typeof Temporal === 'undefined') console.trace('live');",
+        "if (false) { let x; let x; }",
+    ] {
+        assert!(compile(source).is_err(), "{source}");
+    }
+}
+
+#[test]
 fn array_destructuring_catch_emits_iterator_cleanup() {
     let ir = compile("try { throw [1]; } catch ([x]) {}").unwrap();
     assert!(ir.contains("dyn.iterator.open"), "{ir}");

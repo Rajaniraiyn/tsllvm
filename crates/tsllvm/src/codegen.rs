@@ -343,6 +343,15 @@ impl Module<'_, '_> {
         observes_realm: bool,
     ) -> Result<String> {
         let info = &self.fns[idx];
+        if idx != 0
+            && flow.discard_function(
+                self.function_base + idx,
+                self.function_base + info.parent,
+                info,
+            )
+        {
+            return Ok(String::new());
+        }
         let mut g = FnGen::new(self, idx, flow);
         let formals = info.node.params();
         let direct = (idx == 0)
@@ -1371,7 +1380,11 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
 
     fn emit_stmts(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
         for s in stmts {
-            self.stmt(s)?;
+            if self.terminated {
+                self.flow.discard_span(self.body_id, s.span());
+            } else {
+                self.stmt(s)?;
+            }
         }
         Ok(())
     }
@@ -1464,8 +1477,16 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 Ok(())
             }
             Statement::IfStatement(i) => {
-                if let Some(condition) = static_conditions::boolean_literal(&i.test) {
+                if let Some(condition) = self.static_condition(&i.test) {
                     self.reset_eval_result();
+                    let discarded = if condition {
+                        i.alternate.as_ref()
+                    } else {
+                        Some(&i.consequent)
+                    };
+                    if let Some(discarded) = discarded {
+                        self.flow.discard_span(self.body_id, discarded.span());
+                    }
                     let branch = if condition {
                         Some(&i.consequent)
                     } else {
@@ -1497,6 +1518,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             Statement::WhileStatement(w) => {
                 self.reset_eval_result();
+                if self.static_condition(&w.test) == Some(false) {
+                    self.flow.discard_span(self.body_id, w.body.span());
+                    return Ok(());
+                }
                 let cond = self.block();
                 let body = self.block();
                 let exit = self.block();
@@ -1646,6 +1671,16 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             Some(init) => {
                 self.expr(init.to_expression())?;
             }
+        }
+        if f.test
+            .as_ref()
+            .is_some_and(|test| self.static_condition(test) == Some(false))
+        {
+            self.flow.discard_span(self.body_id, f.body.span());
+            if let Some(update) = &f.update {
+                self.flow.discard_span(self.body_id, update.span());
+            }
+            return Ok(());
         }
         let cond = self.block();
         let body = self.block();
@@ -1848,18 +1883,23 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             }
             Expression::LogicalExpression(l) => {
                 if let Some(selected) = static_conditions::literal_short_circuit(l) {
+                    if std::ptr::eq(selected, &l.left) {
+                        self.flow.discard_span(self.body_id, l.right.span());
+                    }
                     return self.expr(selected);
                 }
                 let lhs = self.expr(&l.left)?;
                 self.short_circuit(l.operator, &lhs, |g| g.expr(&l.right))
             }
             Expression::ConditionalExpression(c) => {
-                if let Some(condition) = static_conditions::boolean_literal(&c.test) {
-                    return self.expr(if condition {
-                        &c.consequent
+                if let Some(condition) = self.static_condition(&c.test) {
+                    let (selected, discarded) = if condition {
+                        (&c.consequent, &c.alternate)
                     } else {
-                        &c.alternate
-                    });
+                        (&c.alternate, &c.consequent)
+                    };
+                    self.flow.discard_span(self.body_id, discarded.span());
+                    return self.expr(selected);
                 }
                 let t = self.expr(&c.test)?;
                 let cond = self.truthy(&t);
