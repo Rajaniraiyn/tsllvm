@@ -1,6 +1,9 @@
 // Coercion can detach or resize the buffer, so obtain a byte address only
 // after revalidating the view.
 #include <time.h>
+#if defined(__clang__) && (defined(__arm__) || defined(__aarch64__))
+#include <arm_acle.h>
+#endif
 #ifdef __linux__
 #include <sys/syscall.h>
 
@@ -211,6 +214,9 @@ static tsv atomics_pause(tsv self, tsv receiver, const tsv *args,
   }
 #if defined(__i386__) || defined(__x86_64__)
   __builtin_ia32_pause();
+#elif defined(__clang__) && (defined(__arm__) || defined(__aarch64__))
+  // The in-process object streamer does not load a target assembly parser.
+  __yield();
 #elif defined(__arm__) || defined(__aarch64__)
   __asm__ volatile("yield");
 #endif
