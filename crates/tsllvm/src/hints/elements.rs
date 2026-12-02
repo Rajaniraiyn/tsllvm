@@ -42,23 +42,11 @@ impl ElementHint {
     }
 
     fn typed_array(name: &str) -> Option<Self> {
-        // Zero denotes a dense JS Number array. Typed array kinds follow the
-        // runtime's BIN_* enumeration starting at one.
-        include_str!("../../../../runtime/tsllvm_typed_array_intrinsics.def")
-            .lines()
-            .filter_map(|line| line.strip_prefix("TYPED_ARRAY_INTRINSIC("))
-            .enumerate()
-            .find_map(|(index, entry)| {
-                let (constructor, rest) = entry.split_once(", ")?;
-                let (kind, _) = rest.split_once(", ")?;
-                (constructor == name).then(|| Self {
-                    kind: index as u32 + 1,
-                    value: if kind.starts_with("BIN_BIG") {
-                        Hint::Bigint
-                    } else {
-                        Hint::Number
-                    },
-                })
-            })
+        // Zero denotes a dense JS Number array.
+        let (kind, bigint) = crate::intrinsic_registry::typed_array_kind(name)?;
+        Some(Self {
+            kind,
+            value: if bigint { Hint::Bigint } else { Hint::Number },
+        })
     }
 }

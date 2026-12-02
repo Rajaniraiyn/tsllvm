@@ -30,3 +30,12 @@
 #define ARRAY_METHOD(owner, name, arity, entry, effects)                       \
   RECORD_ARRAY(owner, name)
 #include "tsllvm_intrinsics.def"
+
+#define TYPED_ARRAY_INTRINSIC(name, kind, shift) RECORD_TYPED_ARRAY(name, kind)
+#include "tsllvm_typed_array_intrinsics.def"
+#define TSLLVM_INTL_UNIT(unit) RECORD_INTL_UNIT(unit)
+#include "tsllvm_intl_units.def"
+#define FFI_TYPE(name, constant, code) RECORD_FFI(name, constant, code)
+#define FFI_SCALAR(name, constant, code, ...) RECORD_FFI(name, constant, code)
+#define FFI_ALIAS(name, code) RECORD_FFI_ALIAS(name, code)
+#include "tsllvm_ffi_types.def"
