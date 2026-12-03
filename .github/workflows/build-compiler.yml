@@ -23,9 +23,10 @@ jobs:
         run: |
           set -euo pipefail
           # Include Git links without hashing the submodule working trees.
+          # Integration tests and FileCheck inputs are built or read by the test jobs.
           digest=$(git ls-files --stage -z -- Cargo.toml Cargo.lock crates runtime \
             third_party .gitmodules mise.toml mise.lock .mise/locks \
-            .github/workflows/build-compiler.yml | sha256sum)
+            .github/workflows/build-compiler.yml ':(exclude,glob)crates/*/tests/**' | sha256sum)
           echo "key=ci-compiler-$ImageOS-${{ runner.arch }}-${digest%% *}" >> "$GITHUB_OUTPUT"
       - name: Restore matching compiler package
         id: compiler-package

@@ -301,6 +301,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | Test262 scripts and inputs | The affected parse and/or execution checks. Execution has the pinned Intl provider for reachable built-in locale methods. |
 | `conformance/corpus.txt` | Compatibility, including a full corpus comparison against Node |
 | `tests/e2e/` | Difftest and FileCheck if a RUN command uses the fixture or its package. Executable size probes also run compatibility. |
+| `tests/filecheck/` or `crates/tsllvm-backend/tests/mlir/` | FileCheck, plus any focused coverage selected by the fixture path |
 | `bench/` or `scripts/bench.ts` | Benchmark suite |
 | Compiler, runtime, build configuration, workflows, and other paths | All checks |
 | RegExp implementation and fixtures | The normal path checks plus all `built-ins/RegExp/` execution variants with the pinned Intl provider |
@@ -447,7 +448,8 @@ is pinned to a commit SHA.
 The compiler job checks for an exact package cache hit before installing LLVM.
 The key covers the runner OS, architecture and image version, the build
 configuration and inputs, and the versioned toolchain setup. Fixture and
-documentation changes keep the key stable. A matching tarball includes the
+documentation changes keep the key stable. Crate integration tests are also
+excluded from the package key. A matching tarball includes the
 compiler and its LLVM libraries, and is uploaded as the current run's artifact
 so all consumers use the same package. A miss builds from source. In-repository
 PR runs can also save the package to their own merge-ref cache for reruns.
