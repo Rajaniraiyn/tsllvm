@@ -43,8 +43,10 @@ static bool isNumericPropertyKey(mlir::Value value) {
     if (isa<LoadOp>(user))
       return true;
     auto store = dyn_cast<StoreOp>(user);
-    return store && store.getRef() == load.getRef() &&
-           numeric(store.getValue());
+    if (!store || store.getRef() != load.getRef())
+      return false;
+    Value stored = unwrapLookupValue(store.getValue());
+    return stored.getDefiningOp<HoleOp>() || numeric(stored);
   });
 }
 
