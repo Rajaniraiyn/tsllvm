@@ -333,6 +333,17 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_iterator_record(marker,
                               &((const tsasync_iterator *)base)->iterator);
     break;
+  case HEAP_ARRAY_FROM_ASYNC: {
+    const tsarray_from_async *state = base;
+    heap_mark_raw(marker, state->promise);
+    heap_mark_raw(marker, state->iterator);
+    heap_mark_boxed(marker, state->source);
+    heap_mark_boxed(marker, state->target);
+    heap_mark_boxed(marker, state->mapper);
+    heap_mark_boxed(marker, state->this_arg);
+    heap_mark_boxed(marker, state->error);
+    break;
+  }
   case HEAP_REGEXP: {
     const tsregexp *regexp = base;
     heap_mark_properties(marker, &regexp->object);

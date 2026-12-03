@@ -100,17 +100,19 @@ static bool put_length(tsv receiver, uint64_t length) {
                               1) != TSV_EXCEPTION;
 }
 
+static bool create_index_data_property(tsv receiver, uint64_t index,
+                                       tsv value) {
+  tsstr *key = num_to_str((double)index);
+  requested_descriptor desc = {.present = HAS_VALUE | DATA_PROPERTY,
+                               .flags = DATA_PROPERTY,
+                               .value = value};
+  return define_own_or_throw(receiver, key, desc) != TSV_EXCEPTION;
+}
+
 static bool create_element(tsv receiver, uint64_t index, tsv value) {
-  tsobject *object = as_object(receiver);
-  if (is_array(receiver) && index < UINT32_MAX) {
-    element_define((tsarray *)object, NULL, (uint32_t)index, value);
-  } else {
-    tsstr *key = num_to_str((double)index);
-    requested_descriptor desc = {.present = HAS_VALUE | DATA_PROPERTY,
-                                 .flags = DATA_PROPERTY,
-                                 .value = value};
-    return define_own_or_throw(receiver, key, desc) != TSV_EXCEPTION;
-  }
+  if (!is_array(receiver) || index >= UINT32_MAX)
+    return create_index_data_property(receiver, index, value);
+  element_define((tsarray *)as_object(receiver), NULL, (uint32_t)index, value);
   return true;
 }
 
@@ -216,6 +218,11 @@ static tsv string_iterator_next(tsstr *string, uint32_t *index) {
 }
 
 #include "tsllvm_iterators.c"
+
+#ifndef TSLLVM_CONSOLE_COMPILER
+static tsv array_from_async(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                            tsv new_target);
+#endif
 
 static tsv array_push(tsv self, tsv receiver, const tsv *args, uint64_t n,
                       tsv new_target __attribute__((unused))) {
@@ -952,6 +959,10 @@ static void install_array_intrinsics(void) {
     }
   }
   for (unsigned i = 0; i < ARRAY_INTR_COUNT; i++) {
+#ifndef TSLLVM_CONSOLE_COMPILER
+    if (i == ARRAY_INTR_fromAsync && !RT_LINKED(TSLLVM_LINK_ARRAY_FROM_ASYNC))
+      continue;
+#endif
     tsarray_intrinsic *method = &realm_array_intrinsics()[i];
     tsv holder = method->on_prototype ? array_prototype : array_constructor;
     tsstr *key = ascii(method->method.name);

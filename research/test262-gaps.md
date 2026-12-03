@@ -97,6 +97,13 @@ where it identifies the operation. The runner truncates runtime details to
   [Array.fromAsync spec](https://tc39.es/ecma262/2026/multipage/indexed-collections.html#sec-array.fromasync),
   [Node Array.fromAsync source](https://raw.githubusercontent.com/nodejs/node/v26.13.1/deps/v8/src/builtins/array-from-async.tq),
   [AddEntriesFromIterable spec](https://tc39.es/ecma262/2026/multipage/keyed-collections.html#sec-add-entries-from-iterable).
+- With a synchronous iterator that exposes a `next` getter, pinned Node
+  reads it twice in `Array.fromAsync`. The specification caches it once in
+  the iterator record. With an async iterator whose `return()` rejects
+  after the mapper rejects, the pinned Node probe leaves the result pending.
+  `AsyncIteratorClose` awaits cleanup and preserves the mapper rejection.
+  [Array.fromAsync](https://tc39.es/ecma262/2026/multipage/indexed-collections.html#sec-array.fromasync) ·
+  [AsyncIteratorClose](https://tc39.es/ecma262/2026/multipage/abstract-operations.html#sec-asynciteratorclose).
 
 ## Compile blockers by diagnostic
 
