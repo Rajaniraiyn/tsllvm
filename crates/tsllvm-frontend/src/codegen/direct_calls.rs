@@ -75,7 +75,11 @@ impl FnGen<'_, '_, '_> {
             info.symbol,
             operands.join(", ")
         );
-        let result = self.scoped_call(text, callee, call.span, false);
+        let result = if self.m.tracks_stack_sites && self.m.stack_transparent(target) {
+            self.op(text)
+        } else {
+            self.scoped_call(text, callee, call.span, false)
+        };
         self.check_call(
             &result,
             Some(self.function_id(target)),

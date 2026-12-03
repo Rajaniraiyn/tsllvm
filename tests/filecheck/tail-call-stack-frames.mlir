@@ -12,17 +12,16 @@
 // DYN:       } loc(
 
 // DYN-LABEL: func.func @{{.*}}tsjs_viaHelper_{{[0-9]+}}(
-// DYN:       dyn.stack.enter {{.*}}tail-call-stack-frames.mjs":17:16)
-// DYN-NEXT:  func.call @{{.*}}tsjs_pick_{{[0-9]+}}()
+// DYN:       dyn.stack.enter {{.*}}tail-call-stack-frames.mjs":22:16)
+// DYN-NEXT:  func.call @{{.*}}tsjs_pick_{{[0-9]+}}(
 // DYN-NEXT:  dyn.stack.leave
 // DYN-NOT:   dyn.stack
 // DYN:       dyn.invoke {{.*}} "next"
-// DYN-NOT:   dyn.stack.leave
-// DYN:       dyn.stack.enter {{.*}}tail-call-stack-frames.mjs":18:32)
-// DYN-NEXT:  func.call @{{.*}}tsjs_pick_{{[0-9]+}}()
-// DYN-NEXT:  dyn.stack.leave
+// A callee that only returns a binding cannot observe the stack.
 // DYN-NOT:   dyn.stack
-// DYN:       dyn.invoke {{.*}} "pick()"
+// DYN:       func.call @{{.*}}tsjs_helper_{{[0-9]+}}()
+// DYN-NOT:   dyn.stack
+// DYN:       dyn.invoke {{.*}} "helper()"
 // DYN-NOT:   dyn.stack
 // DYN:       } loc(
 
@@ -36,7 +35,7 @@
 
 // A call whose result is used afterwards is not a tail call.
 // DYN-LABEL: func.func @{{.*}}tsjs_nonTail_{{[0-9]+}}(
-// DYN:       dyn.stack.enter {{.*}}tail-call-stack-frames.mjs":32:18)
+// DYN:       dyn.stack.enter {{.*}}tail-call-stack-frames.mjs":37:18)
 // DYN-NEXT:  func.call @{{.*}}tsjs_nonTail_{{[0-9]+}}(
 // DYN-NEXT:  dyn.stack.leave
 
@@ -48,7 +47,7 @@
 // LLVM:       %[[SP:.+]] = llvm.intr.stacksave : !llvm.ptr
 // LLVM-NEXT:  %[[FRAME:.+]] = llvm.alloca %{{.+}} x i64
 // LLVM-NEXT:  llvm.call @tsllvm_rt_stack_enter(%[[FRAME]],
-// LLVM-NEXT:  llvm.call @{{.*}}tsjs_pick_{{[0-9]+}}()
+// LLVM-NEXT:  llvm.call @{{.*}}tsjs_pick_{{[0-9]+}}(
 // LLVM-NEXT:  llvm.call @tsllvm_rt_stack_leave(%[[FRAME]])
 // LLVM-NEXT:  llvm.intr.stackrestore %[[SP]]
 // LLVM-NOT:   llvm.call @tsllvm_rt_stack_enter(

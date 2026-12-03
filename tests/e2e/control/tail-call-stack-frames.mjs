@@ -8,14 +8,19 @@ function countdown(n, total) {
   return countdown(n - 1, total + 1);
 }
 
-function pick() {
+function pick(n) {
+  return n >= 0 ? viaHelper : undefined;
+}
+
+// Returning a binding cannot throw or capture a stack.
+function helper() {
   return viaHelper;
 }
 
 function viaHelper(n) {
   if (n === 0) return new Error("helper");
-  const next = pick();
-  return n % 2 ? next(n - 1) : pick()(n - 1);
+  const next = pick(n);
+  return n % 2 ? next(n - 1) : helper()(n - 1);
 }
 
 function tagged(strings, n) {

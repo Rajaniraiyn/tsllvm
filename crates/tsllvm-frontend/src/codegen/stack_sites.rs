@@ -175,6 +175,55 @@ impl Module<'_, '_> {
         }
     }
 
+    /// A strict, ordinary function whose body only returns a literal, `this`,
+    /// a function, or a parameter, `var` or function binding cannot throw or
+    /// capture a stack, so a direct call to it needs no scope.
+    pub(super) fn stack_transparent(&self, target: usize) -> bool {
+        let info = &self.fns[target];
+        let FunctionNode::Ordinary(function) = info.node else {
+            return false;
+        };
+        let Some(body) = &function.body else {
+            return false;
+        };
+        target != 0
+            && self.is_strict(target)
+            && !info.is_async()
+            && !info.is_generator()
+            && function.params.rest.is_none()
+            && function.params.items.iter().all(|param| {
+                param.initializer.is_none()
+                    && matches!(param.pattern, BindingPattern::BindingIdentifier(_))
+            })
+            && body.statements.iter().all(|statement| match statement {
+                Statement::ReturnStatement(ret) => ret
+                    .argument
+                    .as_ref()
+                    .is_none_or(|value| self.transparent_value(value)),
+                _ => false,
+            })
+    }
+
+    fn transparent_value(&self, expression: &Expression<'_>) -> bool {
+        match unwrap(expression) {
+            Expression::NullLiteral(_)
+            | Expression::BooleanLiteral(_)
+            | Expression::NumericLiteral(_)
+            | Expression::StringLiteral(_)
+            | Expression::BigIntLiteral(_)
+            | Expression::ThisExpression(_)
+            | Expression::FunctionExpression(_)
+            | Expression::ArrowFunctionExpression(_) => true,
+            // These bindings are initialized on entry, so reading one never
+            // throws.
+            Expression::Identifier(id) => self.symbol(id).is_some_and(|symbol| {
+                let flags = self.scoping.symbol_flags(symbol);
+                flags.is_function() || flags.is_function_scoped_declaration()
+            }),
+            _ => false,
+        }
+    }
+
     pub(super) fn tracks_function_identity(&self, idx: usize) -> bool {
         self.tracks_stack_sites
             && idx != 0
