@@ -9,6 +9,7 @@ typedef enum {
   JOB_IMPORT,
   JOB_FINALIZATION,
   JOB_ATOMICS_NOTIFY,
+  JOB_STDIO_CALLBACKS,
 } tsjob_kind;
 
 struct tsjob {

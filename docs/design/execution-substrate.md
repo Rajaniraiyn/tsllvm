@@ -293,8 +293,10 @@ Port Node's observed Writable admission and drain ordering to native code.
 Files and Unix terminals write synchronously. Unix pipes and sockets try a
 nonblocking write and keep the unsent bytes in a FIFO. The same generation-safe
 readiness provider used for FIFO reads admits one-shot write readiness. Count
-each chunk's full length through retirement, and deliver `drain` when a queue
-that crossed its high-water mark empties, before the completing write callbacks.
+each chunk's full length through retirement. Try the buffered group before
+running the active group's callbacks, and defer synchronous buffered callbacks
+to a tick. A group that leaves the queue empty emits any pending `drain` before
+its callbacks.
 Console records on an open stdio stream follow queued writes. Pending writes
 keep the loop alive through natural exit. Explicit exit can leave bytes queued.
 [Node process I/O](https://nodejs.org/download/release/v26.13.1/docs/api/process.html#note-on-process-io) · [Node Writable ordering](https://github.com/nodejs/node/blob/v26.13.1/lib/internal/streams/writable.js)

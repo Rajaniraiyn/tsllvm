@@ -10,7 +10,7 @@ stdout.once('drain', () => {
   process.nextTick(() => stderr.write('drain tick\n'));
 });
 const first = stdout.write(chunk, error => stderr.write('first callback ' + error + '\n'));
-const second = stdout.write('suffix\n', error => stderr.write('second callback ' + error + '\n'));
+const second = stdout.write(chunk, error => stderr.write('second callback ' + error + '\n'));
 console.log('console suffix');
 stderr.write('queued ' + first + ' ' + second + ' ' + stdout.writableNeedDrain + '\n');
 setImmediate(() => stderr.write('difftest: release stdout\n'));

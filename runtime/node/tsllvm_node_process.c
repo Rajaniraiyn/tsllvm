@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -28,8 +29,9 @@ typedef struct tsstdio_chunk {
 typedef struct {
   tshost_request request;
   tshost_watch watch;
+  tsjob callback_tick;
   tsv stream;
-  tsstdio_chunk *first, *last, *completed;
+  tsstdio_chunk *first, *last, *completed, *deferred;
   tsstdio_chunk *write_cursor, *write_end;
   size_t queued_bytes;
   int fd, error;
@@ -300,50 +302,98 @@ static void stdio_call(tsv callback, tsv error) {
     host_uncaught(UNCAUGHT_CALLBACK);
 }
 
-static void stdio_complete(tsjob *job) {
-  tsstdio_output *output = (tsstdio_output *)job;
-  tsstdio_chunk **completed_tail = &output->completed;
-  int error = 0;
+static int stdio_write_group(tsstdio_output *output, bool once) {
+  // POSIX guarantees at least 16 vectors. A long group can stay pending
+  // across several writes while retaining one callback boundary.
+  struct iovec vectors[16];
   while (output->write_cursor) {
-    tsstdio_chunk *chunk = output->write_cursor;
-    error = stdio_write_bytes(output, chunk->bytes, chunk->length,
-                              &chunk->offset, false);
-    if (error == EAGAIN || error == EWOULDBLOCK) {
-      error = stdio_wait_writable(output);
-      if (!error)
+    size_t count = 0;
+    for (tsstdio_chunk *chunk = output->write_cursor;
+         count < sizeof vectors / sizeof *vectors; chunk = chunk->next) {
+      if (chunk->offset < chunk->length)
+        vectors[count++] = (struct iovec){chunk->bytes + chunk->offset,
+                                          chunk->length - chunk->offset};
+      if (chunk == output->write_end)
         break;
     }
-    if (error)
-      break;
-    output->write_cursor = chunk->next;
-    if (chunk != output->write_end)
+    ssize_t written = count ? writev(output->fd, vectors, (int)count) : 0;
+    if (written < 0 && errno == EINTR)
       continue;
-
-    // Node retires the buffered group together after the entire write.
-    *completed_tail = output->first;
-    output->first = output->write_cursor;
-    output->write_end = output->first ? output->last : NULL;
-    chunk->next = NULL;
-    for (tsstdio_chunk *finished = *completed_tail; finished;
-         finished = finished->next)
-      output->queued_bytes -= finished->charge;
-    completed_tail = &chunk->next;
+    if (written < 0)
+      return errno;
+    if (!written && count)
+      return EIO;
+    while (output->write_cursor) {
+      tsstdio_chunk *chunk = output->write_cursor;
+      size_t remaining = chunk->length - chunk->offset;
+      if ((size_t)written < remaining) {
+        chunk->offset += (size_t)written;
+        break;
+      }
+      written -= (ssize_t)remaining;
+      output->write_cursor = chunk == output->write_end ? NULL : chunk->next;
+    }
+    if (once)
+      break;
   }
+  return 0;
+}
+
+static tsstdio_chunk *stdio_retire_group(tsstdio_output *output) {
+  tsstdio_chunk *finished = output->first;
+  output->first = output->write_end->next;
+  output->write_end->next = NULL;
   if (!output->first)
     output->last = NULL;
-  output->error = error;
-  if (!output->queued_bytes && output->need_drain) {
+  output->write_cursor = output->first;
+  output->write_end = output->last;
+  for (const tsstdio_chunk *chunk = finished; chunk; chunk = chunk->next)
+    output->queued_bytes -= chunk->charge;
+  return finished;
+}
+
+static void stdio_after_write(tsstdio_output *output, tsstdio_chunk **group) {
+  if (!output->error && !output->queued_bytes && output->need_drain) {
     output->need_drain = false;
     if (event_emit_with_type(output->stream, from_str(ascii("drain")), NULL,
                              0) == TSV_EXCEPTION)
       host_uncaught(UNCAUGHT_CALLBACK);
   }
-  while (output->completed) {
-    tsstdio_chunk *chunk = output->completed;
+  while (*group) {
+    tsstdio_chunk *chunk = *group;
     stdio_call(chunk->callback, TSV_NULL);
-    output->completed = chunk->next;
+    *group = chunk->next;
     free(chunk);
   }
+}
+
+static void stdio_deferred_callbacks(tsjob *job) {
+  tsstdio_output *output =
+      (tsstdio_output *)((char *)job - offsetof(tsstdio_output, callback_tick));
+  stdio_after_write(output, &output->deferred);
+}
+
+static void stdio_complete(tsjob *job) {
+  tsstdio_output *output = (tsstdio_output *)job;
+  int error = stdio_write_group(output, false);
+  if (!error) {
+    output->completed = stdio_retire_group(output);
+    if (output->first) {
+      // Try the buffered group before delivering the active callback. A
+      // synchronous buffered completion defers its own callbacks to a tick.
+      error = stdio_write_group(output, true);
+      if (!error && !output->write_cursor) {
+        output->deferred = stdio_retire_group(output);
+        enqueue_job(&next_ticks, &output->callback_tick);
+      }
+    }
+  }
+  if (output->write_cursor &&
+      (!error || error == EAGAIN || error == EWOULDBLOCK))
+    error = stdio_wait_writable(output);
+  output->error = error;
+  if (output->completed)
+    stdio_after_write(output, &output->completed);
   if (error) {
     node_errno_exception(error, "write", NULL, NULL);
     tsv reason = tsllvm_rt_take_exception();
@@ -490,6 +540,8 @@ static tsv process_stdio(bool error) {
   output->stream = stream;
   output->fd = fd;
   output->request.completion.run = stdio_complete;
+  output->callback_tick =
+      (tsjob){.run = stdio_deferred_callbacks, .kind = JOB_STDIO_CALLBACKS};
   if (emitter_initialize(stream) == TSV_EXCEPTION) {
     output->stream = 0;
     return TSV_EXCEPTION;

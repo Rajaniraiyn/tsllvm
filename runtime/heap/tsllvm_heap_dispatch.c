@@ -43,6 +43,9 @@ static void heap_mark_job(tsheap_marker *marker, const tsjob *job) {
   case JOB_ATOMICS_NOTIFY:
     // The notification batch is traced with the native wait list.
     break;
+  case JOB_STDIO_CALLBACKS:
+    // The static stdio queues trace these callbacks.
+    break;
   }
 }
 
