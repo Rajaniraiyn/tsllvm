@@ -150,6 +150,17 @@ impl Compiler {
         }
         run(&mut decimal);
 
+        let native_fdlibm = (env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")).then(|| {
+            let object = out.join("tsllvm_fdlibm.o");
+            run(Command::new(&self.clang)
+                .args(runtime_clang::FLAGS)
+                .arg("-c")
+                .arg(sources.root.join(runtime_clang::FDLIBM_SOURCE))
+                .arg("-o")
+                .arg(&object));
+            object
+        });
+
         for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
             let compile_runtime = |source| {
                 let mut command = Command::new(&self.clang);
@@ -184,7 +195,8 @@ impl Compiler {
                 .args(units)
                 .arg("-o")
                 .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
-            if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+            if let Some(fdlibm) = &native_fdlibm {
+                let core = out.join(format!("tsllvm_rt_{encoding}_core.o"));
                 run(compile_runtime("tsllvm_rt.c")
                     .args([
                         "-DTSLLVM_PRECOMPILED_RUNTIME",
@@ -192,6 +204,12 @@ impl Compiler {
                         "-fvisibility=hidden",
                         "-fdata-sections",
                     ])
+                    .arg("-o")
+                    .arg(&core));
+                run(Command::new(&self.clang)
+                    .args(["-r", "-nostdlib"])
+                    .arg(&core)
+                    .arg(fdlibm)
                     .arg("-o")
                     .arg(out.join(format!("tsllvm_rt_{encoding}.o"))));
             }

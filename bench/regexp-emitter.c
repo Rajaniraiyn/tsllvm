@@ -1,6 +1,7 @@
 #define main unused_runtime_main
 #include "tsllvm_rt.c"
 #undef main
+#include "numbers/tsllvm_fdlibm.c"
 #include "regexp/tsllvm_regexp_native.h"
 #include "strings/tsllvm_normalize.c"
 #include <dlfcn.h>

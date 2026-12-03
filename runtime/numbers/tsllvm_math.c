@@ -1,6 +1,6 @@
 // Included by tsllvm_rt.c for both the compiler and the runtime.
 
-#include "tsllvm_fdlibm.c"
+#include "tsllvm_fdlibm.h"
 
 #ifdef __linux__
 #include <sys/random.h>
