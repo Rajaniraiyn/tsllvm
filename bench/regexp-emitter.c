@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
   static const uintptr_t helpers[] = {
 #define REGEXP_STEP(name) (uintptr_t)tsllvm_rt_regexp_##name,
 #define REGEXP_CHARACTER REGEXP_STEP
-#include "tsllvm_regexp_helpers.def"
+#include "abi/tsllvm_regexp_helpers.def"
   };
   tsllvm_regexp_jit_result result;
   uint64_t start = ns();
