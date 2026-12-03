@@ -5,8 +5,11 @@
 import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join, matchesGlob, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { fetchSource } from "./corpus-fetch.ts";
+import { programs } from "./corpus-manifest.ts";
+import { stage } from "./corpus.ts";
 import { nodeEnv as env } from "./differential.ts";
 import { ROOT, run } from "./lib.ts";
 
@@ -23,7 +26,13 @@ const runs = Number(opts.runs);
 if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
 const compiler = resolve(opts.tsllvm!);
 const files = globSync(`bench/${opts.filter}`, { cwd: ROOT }).sort();
-if (!files.length) throw new Error("no benchmarks found in bench/");
+const octaneEntrypoints = new Map([
+  ["octane-richards", "runRichards"],
+  ["octane-deltablue", "deltaBlue"],
+]);
+const octane = programs.filter(({ id, entry }) =>
+  octaneEntrypoints.has(id) && matchesGlob(entry, opts.filter!));
+if (!files.length && !octane.length) throw new Error("no matching benchmarks");
 
 const encodings = ["nanbox", "jsc"] as const;
 const hintModes = ["nanbox+hints", "jsc+hints"] as const;
@@ -99,7 +108,7 @@ async function qualifyMlirPasses(source: string, expected: Buffer) {
 
 async function benchmark(file: string, index: number) {
   const annotationHints = basename(file) === "annotated-arithmetic.ts";
-  const original = join(ROOT, file);
+  const original = resolve(ROOT, file);
   const source = annotationHints ? join(work, basename(file)) : original;
   if (annotationHints) copyFileSync(original, source);
   const node = [process.execPath, source];
@@ -233,6 +242,22 @@ async function benchmark(file: string, index: number) {
 
 const results = [];
 try {
+  if (octane.length) {
+    const sources = await fetchSource("octane");
+    // The drivers call the workloads directly. Keep their registration calls
+    // valid without pulling Octane's own timing and scoring code into the build.
+    sources.set("base.js", Buffer.from("function BenchmarkSuite() {}\nfunction Benchmark() {}\n"));
+    for (const program of octane) {
+      const directory = join(work, program.id);
+      mkdirSync(directory);
+      await stage(program, directory, sources);
+      const file = join(directory, program.entry);
+      // The corpus driver runs the first iteration and checks the result.
+      // Repeat to match the 100-iteration workloads in the research survey.
+      writeFileSync(file, `\nfor (let i = 1; i < 100; ++i) ${octaneEntrypoints.get(program.id)!}();\n`, { flag: "a" });
+      files.push(file);
+    }
+  }
   for (const [index, file] of files.entries()) results.push(await benchmark(file, index));
 } finally {
   rmSync(work, { recursive: true, force: true });
