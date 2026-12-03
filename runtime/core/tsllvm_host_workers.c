@@ -37,8 +37,17 @@ typedef pthread_mutex_t tsworker_mutex;
 #endif
 
 static tsworker_mutex worker_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t worker_ready = PTHREAD_COND_INITIALIZER;
-static tsjobs worker_waiting WORKER_GUARDED_BY(worker_lock);
+typedef struct {
+  pthread_cond_t ready;
+  tsjobs waiting WORKER_GUARDED_BY(worker_lock);
+  unsigned limit;
+  bool started;
+} tsworker_lane;
+
+static tsworker_lane worker_files = {.ready = PTHREAD_COND_INITIALIZER,
+                                     .limit = 4};
+static tsworker_lane worker_dns = {.ready = PTHREAD_COND_INITIALIZER,
+                                   .limit = 2};
 
 #if defined(__linux__) || defined(__APPLE__)
 static tsjobs worker_finished WORKER_GUARDED_BY(worker_lock);
@@ -157,12 +166,13 @@ static int host_register_read(int fd, uintptr_t generation) {
 static void host_unregister_read(int fd __attribute__((unused))) {}
 #endif
 
-static void *host_worker(void *unused __attribute__((unused))) {
+static void *host_worker(void *context) {
+  tsworker_lane *lane = context;
   for (;;) {
     pthread_mutex_lock(&worker_lock);
-    while (!worker_waiting.first)
-      pthread_cond_wait(&worker_ready, &worker_lock);
-    tsworker_request *request = (tsworker_request *)take_job(&worker_waiting);
+    while (!lane->waiting.first)
+      pthread_cond_wait(&lane->ready, &worker_lock);
+    tsworker_request *request = (tsworker_request *)take_job(&lane->waiting);
     pthread_mutex_unlock(&worker_lock);
 
     request->execute(request);
@@ -242,17 +252,16 @@ static void host_stop_provider(void) {
   host_poll = NULL;
 }
 
-static int host_start_workers(void) {
-  static bool started;
-  if (started)
+static int host_start_workers(tsworker_lane *lane) {
+  if (lane->started)
     return 0;
   bool provider_open = worker_wake >= 0;
   int error = host_start_provider();
   if (error)
     return error;
-  for (unsigned i = 0; i < 4; ++i) {
+  for (unsigned i = 0; i < lane->limit; ++i) {
     pthread_t thread;
-    error = pthread_create(&thread, NULL, host_worker, NULL);
+    error = pthread_create(&thread, NULL, host_worker, lane);
     if (error) {
       if (i)
         break;
@@ -262,11 +271,13 @@ static int host_start_workers(void) {
     }
     pthread_detach(thread);
   }
-  started = true;
+  lane->started = true;
   return 0;
 }
 #else
-static int host_start_workers(void) { return ENOSYS; }
+static int host_start_workers(tsworker_lane *lane __attribute__((unused))) {
+  return ENOSYS;
+}
 static bool host_watch_read(tsread_watch *watch __attribute__((unused)),
                             int fd __attribute__((unused)),
                             tshost_request *request __attribute__((unused)),
@@ -276,17 +287,22 @@ static bool host_watch_read(tsread_watch *watch __attribute__((unused)),
 }
 #endif
 
-static int host_submit(tsworker_request *request, const tsv *retained,
-                       size_t retained_count) {
-  int error = host_start_workers();
+static int host_submit_in_lane(tsworker_lane *lane, tsworker_request *request,
+                               const tsv *retained, size_t retained_count) {
+  int error = host_start_workers(lane);
   if (error)
     return error;
   host_track_request(&request->host, retained, retained_count);
   pthread_mutex_lock(&worker_lock);
-  append_job(&worker_waiting, &request->host.completion);
-  pthread_cond_signal(&worker_ready);
+  append_job(&lane->waiting, &request->host.completion);
+  pthread_cond_signal(&lane->ready);
   pthread_mutex_unlock(&worker_lock);
   return 0;
+}
+
+static int host_submit(tsworker_request *request, const tsv *retained,
+                       size_t retained_count) {
+  return host_submit_in_lane(&worker_files, request, retained, retained_count);
 }
 
 #undef WORKER_GUARDED_BY

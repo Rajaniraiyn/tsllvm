@@ -195,3 +195,17 @@ static tsstr *node_text_from_units(console_line *line) {
 static tsv node_string_or_exception(tsstr *text) {
   return text ? from_str(text) : TSV_EXCEPTION;
 }
+
+static RT_COLD tsv node_invalid_value(const char *name, const char *reason,
+                                      tsv value) {
+  CONSOLE_LINE(message);
+  put_cstr(&message, strchr(name, '.') ? "The property '" : "The argument '");
+  put_cstr(&message, name);
+  put_cstr(&message, "' ");
+  put_cstr(&message, reason);
+  put_cstr(&message, ". Received ");
+  put_inspect(&message, value);
+  tsv error = node_error(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", &message);
+  dispose_line(&message);
+  return error;
+}

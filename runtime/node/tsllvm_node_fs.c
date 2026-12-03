@@ -10,20 +10,6 @@
       const tsv *args __attribute__((unused)),                                 \
       uint64_t n __attribute__((unused)), NATIVE_NEW_TARGET)
 
-static RT_COLD tsv node_fs_invalid_value(const char *name, const char *reason,
-                                         tsv value) {
-  CONSOLE_LINE(message);
-  put_cstr(&message, strchr(name, '.') ? "The property '" : "The argument '");
-  put_cstr(&message, name);
-  put_cstr(&message, "' ");
-  put_cstr(&message, reason);
-  put_cstr(&message, ". Received ");
-  put_inspect(&message, value);
-  tsv error = node_error(TYPE_ERROR, "ERR_INVALID_ARG_VALUE", &message);
-  dispose_line(&message);
-  return error;
-}
-
 static char *node_fs_path(tsv value, const char *name) {
   bool embedded_zero = false;
   char *path;
@@ -51,7 +37,7 @@ static char *node_fs_path(tsv value, const char *name) {
   }
   if (embedded_zero) {
     free(path);
-    node_fs_invalid_value(
+    node_invalid_value(
         name, "must be a string, Uint8Array, or URL without null bytes", value);
     return NULL;
   }
@@ -98,7 +84,7 @@ static bool node_fs_flags(tsv input, int *flags) {
       return true;
     }
   }
-  node_fs_invalid_value("flags", "is invalid", input);
+  node_invalid_value("flags", "is invalid", input);
   return false;
 }
 
@@ -118,7 +104,7 @@ static bool node_fs_mode(tsv input, const char *name, mode_t default_mode,
       number = number * 8 + unit - '0';
     }
     if (!valid) {
-      node_fs_invalid_value(
+      node_invalid_value(
           name, "must be a 32-bit unsigned integer or an octal string", input);
       return false;
     }

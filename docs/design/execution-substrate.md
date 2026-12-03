@@ -250,6 +250,11 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
   ring or operation and submissions that could not enter the ring.
   `TSLLVM_IO_URING=off` forces the pool for comparison. Ring cancellation
   will use the same admission boundary.
+- **DNS.** `node:dns/promises.lookupService` submits `getnameinfo` to a
+  lazy lane with up to two threads and its own waiting queue. Blocking name
+  lookups cannot occupy the filesystem workers. Both lanes publish to the
+  same finished queue and wakeup, and the isolate creates the result and
+  settles the Promise at the request's admission checkpoint.
 - **FIFO reads.** A path-based `fs.promises.readFile` can switch a FIFO it
   opened to nonblocking reads after the worker returns the descriptor.
   The epoll or kqueue wait harvests descriptor events alongside worker

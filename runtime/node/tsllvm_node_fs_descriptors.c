@@ -173,8 +173,8 @@ NODE_FS_NATIVE(readSync) {
       return node_error_ascii(TYPE_ERROR, "ERR_INVALID_ARG_VALUE",
                               "The argument 'buffer' is empty and cannot be "
                               "written. Received <Buffer >");
-    return node_fs_invalid_value("buffer", "is empty and cannot be written",
-                                 buffer);
+    return node_invalid_value("buffer", "is empty and cannot be written",
+                              buffer);
   }
   tsv size = node_fs_view_bytes(buffer);
   double limit;
@@ -246,7 +246,7 @@ NODE_FS_NATIVE(writeSync) {
     char reason[80];
     snprintf(reason, sizeof reason, "is invalid for data of length %u",
              text->len);
-    return node_fs_invalid_value("encoding", reason, io.length);
+    return node_invalid_value("encoding", reason, io.length);
   }
   uint64_t fd;
   if (!node_validate_uint(fd_arg, "fd", INT32_MAX, &fd))
