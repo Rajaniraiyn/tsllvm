@@ -13,7 +13,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { compare, describeOutputDifference, firstDifferingRecord, nodeEnv } from "./differential.ts";
 import { fixtureEntries } from "./e2e-fixtures.ts";
-import { CPUS, ROOT, parseShard, pool, run, testRuntimeLink } from "./lib.ts";
+import { CPUS, ROOT, parseShard, pool, run, testRuntimeLink, type Outcome } from "./lib.ts";
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
@@ -53,7 +53,9 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const fixture = readFileSync(file, "utf8");
   const library = /^\/\/ difftest: ffi-library ([A-Za-z0-9_-]+)\r?$/m.exec(fixture)?.[1];
   const test262Host = /^\/\/ difftest: test262-host\r?$/m.test(fixture);
-  const hostFlags = test262Host ? ["--test262-host"] : [];
+  const script = /^\/\/ difftest: script\r?$/m.test(fixture);
+  const buildFlags = test262Host ? ["--test262-host"] : [];
+  if (script) buildFlags.push("--script");
   const executables = [{ name: "dlopen", args: [] as string[], path: join(work, `${i}.out`) }];
   let cwd: string | undefined;
   if (library) {
@@ -80,7 +82,7 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
     );
   }
   for (const { name, args, path } of executables) {
-    const built = await run([opts.tsllvm!, "build", file, "-o", path, `-O${opts.opt}`, ...codegen, ...hostFlags, ...args], {
+    const built = await run([opts.tsllvm!, "build", file, "-o", path, `-O${opts.opt}`, ...codegen, ...buildFlags, ...args], {
       timeoutMs: 180_000,
       env: { ...process.env, TSLLVM_HINTS: hints, TSLLVM_RUNTIME_LINK: args.length ? "bitcode" : runtimeLink },
     });
@@ -89,9 +91,20 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const seed = /^\/\/ difftest: random-seed (-?\d+)\r?$/m.exec(fixture)?.[1];
   const nodeFlags = seed === undefined ? [] : [`--random-seed=${seed}`];
   if (test262Host) nodeFlags.push("--unhandled-rejections=none", "--import", join(ROOT, "tests/e2e/test262-host/_oracle/host.mjs"));
+  if (/^\/\/ difftest: disallow-string-codegen\r?$/m.test(fixture)) nodeFlags.push("--disallow-code-generation-from-strings");
+  const nodeInput = script ? ["--input-type=commonjs", "-e", fixture] : [file];
   const zones = /^\/\/ difftest: tz ([A-Za-z0-9_+/: -]+)\r?$/m.exec(fixture)?.[1]?.split(/ +/) ?? [undefined];
   const locales = /^\/\/ difftest: locale ([A-Za-z0-9_.@+ -]+)\r?$/m.exec(fixture)?.[1]?.trim().split(/ +/) ?? [undefined];
   const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(fixture);
+  const compareMergedOutput = /^\/\/ difftest: compare-merged-output\r?$/m.test(fixture);
+  // Merge descriptors in the child so ordering is captured before Node reads the pipe.
+  const executionCommand = (args: string[]) => compareMergedOutput
+    ? ["bash", "-c", 'exec "$@" 2>&1', "difftest", ...args]
+    : args;
+  const consoleEnv = compareMergedOutput ? { NODE_NO_WARNINGS: undefined, FORCE_COLOR: undefined, NO_COLOR: "1" } : {};
+  const normalizeOutput = (output: Outcome) => compareMergedOutput
+    ? { ...output, stdout: Buffer.from(output.stdout.toString("latin1").replace(/\(node:\d+\)(?= Warning:)/g, "(node:PID)"), "latin1") }
+    : output;
   const failures: string[] = [];
   const hosts = locales.flatMap((locale) => zones.map((zone) => ({
     ...(locale === undefined ? {} : { LC_ALL: locale }),
@@ -100,17 +113,18 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   for (const host of hosts) {
     const env = {
       ...process.env,
+      ...consoleEnv,
       ...host,
       ...(seed === undefined ? {} : { TSLLVM_RANDOM_SEED: seed }),
     };
     const [want, ...outputs] = await Promise.all([
-      run([opts.node!, ...nodeFlags, file], { cwd, timeoutMs, env: { ...nodeEnv, ...host } }),
-      ...executables.map(({ path }) => run([path], { cwd, timeoutMs, env })),
+      run(executionCommand([opts.node!, ...nodeFlags, ...nodeInput]), { cwd, timeoutMs, env: { ...nodeEnv, ...consoleEnv, ...host } }),
+      ...executables.map(({ path }) => run(executionCommand([path]), { cwd, timeoutMs, env })),
     ]);
     for (const [index, got] of outputs.entries()) {
       const { name } = executables[index]!;
       const msg: string[] = [];
-      const { node, native, interrupted, stdout } = compare(want, got);
+      const { node, native, interrupted, stdout } = compare(normalizeOutput(want), normalizeOutput(got));
       if (interrupted || node !== native) msg.push(`termination: node=${node} tsllvm=${native}`);
       if (stdout) msg.push(describeOutputDifference("stdout", stdout));
       const stderr = compareStderr ? firstDifferingRecord(want.stderr, got.stderr) : undefined;

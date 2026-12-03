@@ -1,4 +1,4 @@
-// RUN: %tsllvm build --script %e2e/eval/_script/globals.js --emit=dyn -o - | FileCheck %s --check-prefix=SCRIPT
+// RUN: %tsllvm build --script %e2e/eval/script-global-properties.js --emit=dyn -o - | FileCheck %s --check-prefix=SCRIPT
 // RUN: %tsllvm emit-mlir %e2e/eval/module-globals/main.mjs | FileCheck %s --check-prefix=MODULE
 
 // SCRIPT: dyn.global @g_lexical_{{[0-9]+}} {lexical}
