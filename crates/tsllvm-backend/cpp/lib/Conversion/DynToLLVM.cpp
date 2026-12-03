@@ -105,8 +105,8 @@ bool Runtime::hasNumberKey(Operation *op) const {
   return bindingFacts.hasNumberKey(op);
 }
 
-bool Runtime::hasLiteralKey(Operation *op) const {
-  return bindingFacts.hasLiteralKey(op);
+StringAttr Runtime::literalKey(Operation *op) const {
+  return bindingFacts.literalKey(op);
 }
 
 // Lowering patterns live in DynToLLVM{Values,Objects,Control,Intl}.cpp.

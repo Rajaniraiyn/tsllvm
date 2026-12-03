@@ -99,6 +99,21 @@ typedef struct {
   bool has_wrapped;
 } tsobject;
 
+// Literal reads keep one own-property plan and three additional shape chains.
+// The cache holds only scalar IDs and slot metadata, so it adds no heap roots.
+typedef struct {
+  uint64_t plan;
+  uint64_t shapes;
+} tsliteral_read_entry;
+
+#define TSLLVM_LITERAL_READ_ADDITIONAL 3
+
+typedef struct {
+  uint64_t own;
+  tsliteral_read_entry additional[TSLLVM_LITERAL_READ_ADDITIONAL];
+  uint64_t generic;
+} tsliteral_read_cache;
+
 typedef tsv (*tscode)(tsv self, tsv receiver, const tsv *TSLLVM_NULLABLE args,
                       uint64_t count, tsv new_target);
 

@@ -40,3 +40,33 @@ class VariableLayout extends Layout {
   }
 }
 console.log(new VariableLayout(false).q, new VariableLayout(true).q, new VariableLayout(false).q);
+
+class LiteralPrefix {
+  first = "string";
+  second = true;
+  third = null;
+  fourth;
+  ["first"] = 5;
+  observed = Object.keys(this).join(",");
+  later = 7;
+}
+for (let i = 0; i < 2; ++i) {
+  const item = new LiteralPrefix();
+  console.log(item.first, item.second, item.third, item.fourth, item.observed, item.later);
+}
+
+class ReturningBase {
+  constructor() {
+    return new Proxy({}, {
+      defineProperty(target, key, descriptor) {
+        console.log("define", key, descriptor.value);
+        return Reflect.defineProperty(target, key, descriptor);
+      },
+    });
+  }
+}
+class ReturningDerived extends ReturningBase {
+  a = 1;
+  b = 2;
+}
+console.log(new ReturningDerived().b);

@@ -250,6 +250,7 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_boxed(marker, class->prototype);
     heap_mark_boxed(marker, class->predicted_prototype);
     heap_mark_raw(marker, class->predicted_layout);
+    heap_mark_raw(marker, class->initial_layout);
     heap_mark_raw(marker, class->methods);
     heap_mark_external(marker, class->field_capacity * sizeof *class->fields);
     for (size_t i = 0; i < class->field_count; ++i) {

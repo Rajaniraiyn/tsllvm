@@ -1,15 +1,3 @@
-// Each cache belongs to one constant string key and one access operation.
-// A shape guard therefore suffices to recover its named own slot.
-static inline tsobject *literal_cache_object(tsv receiver) {
-  if (!is_plain_object(receiver))
-    return NULL;
-  tsobject *obj = as_object(receiver);
-  return obj->header.kind == TSV_HEAP_OBJECT &&
-                 !obj->properties.module_namespace
-             ? obj
-             : NULL;
-}
-
 static inline const tsproperty *hinted_own_field(const tsobject *obj, tsv key,
                                                  uint64_t slot) {
   if (!obj || obj->header.shape_id == DICTIONARY_SHAPE || !is_str(key))
@@ -20,38 +8,82 @@ static inline const tsproperty *hinted_own_field(const tsobject *obj, tsv key,
   return &shape->fields[slot];
 }
 
-static RT_COLD_PATH tsv get_literal_miss(tsv receiver, tsv key,
-                                         uint64_t *cache) {
-  return tsllvm_rt_object_get(receiver, key, cache);
+static inline const tsobject *literal_holder(const tsobject *obj,
+                                             tsliteral_read_entry entry) {
+  uint8_t depth = entry.plan >> PROPERTY_PLAN_DEPTH_SHIFT;
+  uint64_t shapes = entry.shapes;
+  for (uint8_t i = 0; i < depth; ++i) {
+    if (obj->header.shape_id != (uint32_t)shapes)
+      return NULL;
+    obj = literal_cache_object(obj->properties.prototype);
+    if (!obj)
+      return NULL;
+    shapes >>= 32;
+  }
+  return property_plan_matches(obj, entry.plan) ? obj : NULL;
 }
 
-static inline tsv get_literal(tsv receiver, tsv key, uint64_t *cache,
+static inline tsv read_literal_slot(const tsobject *holder, uint64_t plan) {
+  return decode_field(property_plan_field(plan),
+                      holder->properties.slots[property_plan_slot(plan)]);
+}
+
+static RT_COLD_PATH tsv get_literal_miss(tsv receiver, tsv key,
+                                         tsliteral_read_cache *cache,
+                                         const uint64_t *atom, bool ordinary) {
+  if (!ordinary)
+    return tsllvm_rt_object_get(receiver, key, &cache->generic);
+  if (cache->additional[TSLLVM_LITERAL_READ_ADDITIONAL - 1].plan) {
+    const tsobject *obj = as_object(receiver);
+    tsshared_read_entry entry = *shared_read_entry(atom, obj->header.shape_id);
+    if (entry.atom == atom) {
+      const tsobject *holder = literal_holder(obj, entry.entry);
+      if (holder)
+        return read_literal_slot(holder, entry.entry.plan);
+    }
+  }
+  return get_property_with_plan(receiver, as_str(key), receiver, NULL, false,
+                                NULL, cache, atom);
+}
+
+static inline tsv get_literal(tsv receiver, tsv key,
+                              tsliteral_read_cache *cache, const uint64_t *atom,
                               uint64_t prediction) {
   tsobject *obj = literal_cache_object(receiver);
-  uint64_t plan = *cache;
-  if (__builtin_expect_with_probability(
-          property_plan_matches(obj, plan) &&
-              !(property_plan_flags(plan) & RAW_PROPERTY),
-          1, 2000.0 / 2001.0))
-    return decode_field(property_plan_field(plan),
-                        obj->properties.slots[property_plan_slot(plan)]);
+  if (!obj)
+    return get_literal_miss(receiver, key, cache, atom, false);
+  uint64_t plan = cache->own;
+  if (__builtin_expect_with_probability(property_plan_matches(obj, plan), 1,
+                                        2000.0 / 2001.0))
+    return read_literal_slot(obj, plan);
+  for (size_t i = 0; i < TSLLVM_LITERAL_READ_ADDITIONAL; ++i) {
+    tsliteral_read_entry entry = cache->additional[i];
+    if (!entry.plan)
+      break;
+    const tsobject *holder = literal_holder(obj, entry);
+    if (holder)
+      return read_literal_slot(holder, entry.plan);
+  }
   if (prediction != UINT64_MAX) {
     const tsproperty *field = hinted_own_field(obj, key, prediction);
     if (field && !(field->flags & RAW_PROPERTY)) {
-      *cache = property_plan(obj, prediction);
+      record_literal_property(cache, obj, obj, prediction, atom);
       return decode_field(field->field, obj->properties.slots[prediction]);
     }
   }
-  return get_literal_miss(receiver, key, cache);
+  return get_literal_miss(receiver, key, cache, atom, true);
 }
 
-tsv tsllvm_rt_object_get_literal(tsv receiver, tsv key, uint64_t *cache) {
-  return get_literal(receiver, key, cache, UINT64_MAX);
+tsv tsllvm_rt_object_get_literal(tsv receiver, tsv key,
+                                 tsliteral_read_cache *cache,
+                                 const uint64_t *atom) {
+  return get_literal(receiver, key, cache, atom, UINT64_MAX);
 }
 
-tsv tsllvm_rt_object_get_hinted(tsv receiver, tsv key, uint64_t *cache,
-                                uint64_t slot) {
-  return get_literal(receiver, key, cache, slot);
+tsv tsllvm_rt_object_get_hinted(tsv receiver, tsv key,
+                                tsliteral_read_cache *cache,
+                                const uint64_t *atom, uint64_t slot) {
+  return get_literal(receiver, key, cache, atom, slot);
 }
 
 static RT_COLD_PATH tsv set_literal_miss(tsv receiver, tsv key, tsv data,

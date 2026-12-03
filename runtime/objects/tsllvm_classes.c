@@ -7,6 +7,7 @@ enum {
   PRIVATE_STACK,
   PRIVATE_CALL_SITE,
 };
+enum { CLASS_FIELD_PRIVATE = 1, CLASS_FIELD_LITERAL = 2 };
 
 typedef struct tsstack_snapshot tsstack_snapshot;
 
@@ -14,6 +15,7 @@ typedef struct {
   tsstr *key;
   tsv initializer;
   bool private;
+  bool literal;
 } tsclassfield;
 
 struct tsprivate {
@@ -38,6 +40,8 @@ struct tsclass {
   size_t field_count, field_capacity;
   tsv predicted_prototype;
   tsshape *predicted_layout;
+  tsshape *initial_layout;
+  bool initial_layout_known;
 };
 
 static bool is_constructor(tsv value) {
@@ -203,20 +207,18 @@ tsv tsllvm_rt_class_field(tsv brand, tsv key, tsv initializer, uint64_t mode) {
         xrealloc(class->fields, class->field_capacity * sizeof *class->fields);
     heap_charge_allocation(class->field_capacity * sizeof *class->fields);
   }
-  if (initializer != TSV_UNDEFINED)
+  bool literal = (mode & CLASS_FIELD_LITERAL) || initializer == TSV_UNDEFINED;
+  if (!literal)
     tsllvm_rt_home_set(initializer, class->prototype);
-  class->fields[class->field_count++] =
-      (tsclassfield){as_str(key), initializer, mode != 0};
+  class->fields[class->field_count++] = (tsclassfield){
+      as_str(key), initializer, mode & CLASS_FIELD_PRIVATE, literal};
+  class->initial_layout = NULL;
+  class->initial_layout_known = false;
   return brand;
 }
 
-static tsv define_field(tsv receiver, tsv brand, tsstr *key, tsv initializer,
-                        bool private) {
-  tsv value = TSV_UNDEFINED;
-  if (initializer != TSV_UNDEFINED) {
-    tsv name = from_str(key);
-    value = enter_callable(initializer, receiver, &name, 1, TSV_UNDEFINED);
-  }
+static tsv define_field_value(tsv receiver, tsv brand, tsstr *key, tsv value,
+                              bool private) {
   if (value == TSV_EXCEPTION)
     return value;
   if (private) {
@@ -234,6 +236,16 @@ static tsv define_field(tsv receiver, tsv brand, tsstr *key, tsv initializer,
                              .value = value});
 }
 
+static tsv define_field(tsv receiver, tsv brand, tsstr *key, tsv initializer,
+                        bool private) {
+  tsv value = TSV_UNDEFINED;
+  if (initializer != TSV_UNDEFINED) {
+    tsv name = from_str(key);
+    value = enter_callable(initializer, receiver, &name, 1, TSV_UNDEFINED);
+  }
+  return define_field_value(receiver, brand, key, value, private);
+}
+
 tsv tsllvm_rt_class_static(tsv brand, tsv key, tsv initializer, uint64_t mode) {
   if (initializer != TSV_UNDEFINED)
     tsllvm_rt_home_set(initializer, brand);
@@ -242,15 +254,83 @@ tsv tsllvm_rt_class_static(tsv brand, tsv key, tsv initializer, uint64_t mode) {
   return define_field(brand, brand, as_str(key), initializer, mode == 1);
 }
 
-static tsv initialize_instance(tsv receiver, tsv brand) {
+static bool predict_class_layout(void) {
+  static int enabled;
+  if (!enabled)
+    enabled = getenv("TSLLVM_DISABLE_CLASS_LAYOUT_PREDICTION") ? -1 : 1;
+  return enabled > 0;
+}
+
+static void reserve_class_slots(tsproperties *properties, uint32_t slots) {
+  if (slots <= properties->capacity)
+    return;
+  if (slots <=
+      sizeof properties->inline_slots / sizeof *properties->inline_slots) {
+    properties->slots = properties->inline_slots;
+    properties->capacity =
+        sizeof properties->inline_slots / sizeof *properties->inline_slots;
+    return;
+  }
+  uint32_t capacity = 8;
+  while (capacity < slots)
+    capacity *= 2;
+  properties->slots =
+      heap_alloc_layout(capacity * sizeof *properties->slots, HEAP_LEAF);
+  properties->capacity = capacity;
+}
+
+static tsshape *class_initial_layout(tsclass *class) {
+  if (class->initial_layout_known)
+    return class->initial_layout;
+  tsshape *shape = &empty_shape;
+  while (shape->count < class->field_count && shape->count < SHAPE_LIMIT) {
+    const tsclassfield *field = &class->fields[shape->count];
+    if (field->private || !field->literal)
+      break;
+    uint32_t i = 0;
+    while (i < shape->count && !str_eq(shape->fields[i].key, field->key))
+      ++i;
+    if (i != shape->count)
+      break;
+    tsshape *next = transition(
+        shape, i,
+        (tsproperty){field->key, DATA_PROPERTY, field_for(field->initializer)});
+    if (!next)
+      break;
+    shape = next;
+  }
+  class->initial_layout = shape->count ? shape : NULL;
+  class->initial_layout_known = true;
+  return class->initial_layout;
+}
+
+static tsv initialize_instance(tsv receiver, tsv brand, bool fresh) {
   tsclass *class = as_function(brand)->class;
   for (const tsprivate *m = class->methods; m; m = m->next)
     if (install_private(receiver, m) == TSV_EXCEPTION)
       return TSV_EXCEPTION;
-  for (size_t i = 0; i < class->field_count; ++i) {
+  size_t i = 0;
+  if (fresh && predict_class_layout()) {
+    // A fresh base receiver cannot escape before the first initializer runs.
+    // Install only the distinct public fields with literal initializers.
+    const tsshape *shape = class_initial_layout(class);
+    if (shape) {
+      tsobject *obj = as_object(receiver);
+      reserve_class_slots(&obj->properties, shape->count);
+      for (; i < shape->count; ++i)
+        obj->properties.slots[i] =
+            encode_field(shape->fields[i].field, class->fields[i].initializer);
+      obj->header.shape_id = shape->id;
+      obj->properties.count = shape->count;
+    }
+  }
+  for (; i < class->field_count; ++i) {
     const tsclassfield *field = &class->fields[i];
-    tsv result = define_field(receiver, brand, field->key, field->initializer,
-                              field->private);
+    tsv result = field->literal
+                     ? define_field_value(receiver, brand, field->key,
+                                          field->initializer, field->private)
+                     : define_field(receiver, brand, field->key,
+                                    field->initializer, field->private);
     if (result == TSV_EXCEPTION)
       return result;
   }
@@ -397,14 +477,7 @@ tsv tsllvm_rt_super_call(tsv base, tsv constructor, tsv new_target,
     return throw_error_wtf8(REFERENCE_ERROR, message, sizeof message - 1);
   }
   *receiver = value;
-  return initialize_instance(value, constructor);
-}
-
-static bool predict_class_layout(void) {
-  static int enabled;
-  if (!enabled)
-    enabled = getenv("TSLLVM_DISABLE_CLASS_LAYOUT_PREDICTION") ? -1 : 1;
-  return enabled > 0;
+  return initialize_instance(value, constructor, false);
 }
 
 static tsv construct_body(tsv callee, tsv new_target, const tsv *args,
@@ -421,7 +494,8 @@ static tsv construct_body(tsv callee, tsv new_target, const tsv *args,
       return class->body(callee, TSV_HOLE, args, count, new_target);
     tsv value = construct_super(tsllvm_rt_home_base(callee), callee, new_target,
                                 args, count);
-    return value == TSV_EXCEPTION ? value : initialize_instance(value, callee);
+    return value == TSV_EXCEPTION ? value
+                                  : initialize_instance(value, callee, false);
   }
 
   tsv proto = CONSTRUCTOR_PROTOTYPE(new_target, object_prototype);
@@ -438,17 +512,10 @@ static tsv construct_body(tsv callee, tsv new_target, const tsv *args,
       allocation->predicted_layout) {
     uint32_t slots = allocation->predicted_layout->count;
     if (slots >
-        sizeof properties->inline_slots / sizeof *properties->inline_slots) {
-      // Keep a power-of-two capacity for the dictionary's index table.
-      uint32_t capacity = 8;
-      while (capacity < slots)
-        capacity *= 2;
-      properties->slots =
-          heap_alloc_layout(capacity * sizeof *properties->slots, HEAP_LEAF);
-      properties->capacity = capacity;
-    }
+        sizeof properties->inline_slots / sizeof *properties->inline_slots)
+      reserve_class_slots(properties, slots);
   }
-  if (class && initialize_instance(receiver, callee) == TSV_EXCEPTION)
+  if (class && initialize_instance(receiver, callee, true) == TSV_EXCEPTION)
     return TSV_EXCEPTION;
   tscode body = class ? class->body : fn->code;
   tsv result =

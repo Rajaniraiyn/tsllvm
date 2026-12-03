@@ -367,9 +367,11 @@ static bool may_have_property(tsv receiver, tsstr *key) {
 
 #include "tsllvm_property_plan.c"
 
-static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
-                             uint64_t *cache, bool skip_missing,
-                             bool *observable) {
+static tsv get_property_with_plan(tsv base, tsstr *key, tsv receiver,
+                                  uint64_t *cache, bool skip_missing,
+                                  bool *observable,
+                                  tsliteral_read_cache *literal_cache,
+                                  const uint64_t *atom) {
   tsobject *obj = cache ? as_object(base) : NULL;
   if (cache && property_plan_matches(obj, *cache)) {
     uint32_t slot = property_plan_slot(*cache);
@@ -387,7 +389,8 @@ static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
       if (found != TSV_TRUE)
         return found == TSV_FALSE ? TSV_HOLE : found;
       // Get starts at the original base. The has trap can change its chain.
-      return get_property_impl(base, key, receiver, NULL, false, observable);
+      return get_property_with_plan(base, key, receiver, NULL, false,
+                                    observable, NULL, NULL);
     }
     return PROXY_DISPATCH(exotic, GET, .key = key, .receiver = receiver);
   }
@@ -396,9 +399,18 @@ static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
   if (cache && holder == obj && slot < ELEMENT_SLOT &&
       obj->header.shape_id != DICTIONARY_SHAPE)
     *cache = property_plan(obj, slot);
+  if (literal_cache)
+    record_literal_property(literal_cache, as_object(base), holder, slot, atom);
   if (observable && (slot_flags(holder, slot) & (ACCESSOR | NAMESPACE_EXPORT)))
     *observable = true;
   return get_own(holder, slot, receiver);
+}
+
+static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
+                             uint64_t *cache, bool skip_missing,
+                             bool *observable) {
+  return get_property_with_plan(base, key, receiver, cache, skip_missing,
+                                observable, NULL, NULL);
 }
 
 static tsv get_object_property(tsv base, tsstr *key, tsv receiver,

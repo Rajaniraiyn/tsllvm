@@ -14,8 +14,7 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     SmallVector<Value> args(adaptor.getOperands());
-    if constexpr (std::is_same_v<Op, dyn::ObjectGetOp> ||
-                  std::is_same_v<Op, dyn::ObjectGetI32Op>)
+    if constexpr (std::is_same_v<Op, dyn::ObjectGetI32Op>)
       args.push_back(rt.cacheSlot(rw, loc));
     if constexpr (std::is_same_v<Op, dyn::ObjectSetOp> ||
                   std::is_same_v<Op, dyn::ObjectSetI32Op>)
@@ -23,12 +22,21 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
     StringRef callee = entry;
     if constexpr (std::is_same_v<Op, dyn::ObjectGetOp>) {
       auto elements = op.getHintedElementsAttr();
-      if (elements && !rt.options.forceIntrinsicMiss) {
+      bool hintedElements = elements && !rt.options.forceIntrinsicMiss;
+      bool numericKey = rt.hasNumberKey(op);
+      StringAttr literal =
+          !hintedElements && !numericKey && rt.options.literalPropertyCache
+              ? rt.literalKey(op)
+              : StringAttr{};
+      args.push_back(literal ? rt.literalReadCache(rw, loc)
+                             : rt.cacheSlot(rw, loc));
+      if (hintedElements) {
         callee = "tsllvm_rt_object_get_elements_hinted";
         args.push_back(rt.constI64(rw, loc, elements.getInt()));
-      } else if (rt.hasNumberKey(op))
+      } else if (numericKey)
         callee = "tsllvm_rt_object_get_number_key";
-      else if (rt.options.literalPropertyCache && rt.hasLiteralKey(op)) {
+      else if (literal) {
+        args.push_back(rt.stringStorage(rw, loc, literal.getValue()));
         auto slot = op.getHintedSlotAttr();
         if (slot && !rt.options.forceIntrinsicMiss) {
           callee = "tsllvm_rt_object_get_hinted";
@@ -40,7 +48,7 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
     if constexpr (std::is_same_v<Op, dyn::ObjectSetOp>) {
       if (rt.hasNumberKey(op))
         callee = "tsllvm_rt_object_set_number_key";
-      else if (rt.options.literalPropertyCache && rt.hasLiteralKey(op)) {
+      else if (rt.options.literalPropertyCache && rt.literalKey(op)) {
         callee = "tsllvm_rt_object_set_literal";
         args.push_back(rt.cacheSlot(rw, loc));
       }

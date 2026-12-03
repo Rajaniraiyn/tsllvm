@@ -374,8 +374,8 @@ struct LoweringFacts {
       }
       if (isa<dyn::ObjectGetOp, dyn::ObjectSetOp>(op)) {
         Value key = op->getOperand(1);
-        if (key.getDefiningOp<dyn::StringOp>())
-          literalKeys.insert(op);
+        if (auto literal = key.getDefiningOp<dyn::StringOp>())
+          literalKeys.try_emplace(op, literal.getValueAttr());
         if (const auto *state = solver.lookupState<SlotLattice>(key);
             state && state->getValue().is(ValueFacts::Kind::Number))
           numberKeys.insert(op);
@@ -398,7 +398,7 @@ struct LoweringFacts {
   }
 
   bool hasNumberKey(Operation *op) const { return numberKeys.contains(op); }
-  bool hasLiteralKey(Operation *op) const { return literalKeys.contains(op); }
+  StringAttr literalKey(Operation *op) const { return literalKeys.lookup(op); }
 
   ValueFacts get(Operation *op, unsigned operand) const {
     auto it = operands.find(op);
@@ -411,5 +411,5 @@ private:
   llvm::DenseMap<Operation *, SmallVector<ValueFacts, 2>> operands;
   llvm::DenseSet<Operation *> stringOperands;
   llvm::DenseSet<Operation *> numberKeys;
-  llvm::DenseSet<Operation *> literalKeys;
+  llvm::DenseMap<Operation *, StringAttr> literalKeys;
 };

@@ -316,25 +316,44 @@ impl FnGen<'_, '_, '_> {
                         ));
                     }
                     let private = matches!(field.key, PropertyKey::PrivateIdentifier(_));
-                    let initializer =
-                        if let Some(target) = self.m.closures.expressions.get(&field.span.start) {
-                            let initializer = self.make_closure(*target, "");
-                            let name = self.constant_strings.get(&key).map(Vec::as_slice);
-                            self.flow.write_property(
-                                if private { None } else { name },
-                                None,
-                                Flow::Result(self.function_id(*target)),
-                            );
-                            initializer
-                        } else {
-                            self.undefined()
-                        };
+                    let literal = field.value.as_ref().filter(|value| {
+                        !field.r#static
+                            && !private
+                            && matches!(
+                                unwrap(value),
+                                Expression::NumericLiteral(_)
+                                    | Expression::BooleanLiteral(_)
+                                    | Expression::NullLiteral(_)
+                                    | Expression::StringLiteral(_)
+                            )
+                    });
+                    let initializer = if let Some(literal) = literal {
+                        let initializer = self.expr(literal)?;
+                        self.flow.write_property(
+                            self.constant_strings.get(&key).map(Vec::as_slice),
+                            None,
+                            self.value_flow(&initializer),
+                        );
+                        initializer
+                    } else if let Some(target) = self.m.closures.expressions.get(&field.span.start)
+                    {
+                        let initializer = self.make_closure(*target, "");
+                        let name = self.constant_strings.get(&key).map(Vec::as_slice);
+                        self.flow.write_property(
+                            if private { None } else { name },
+                            None,
+                            Flow::Result(self.function_id(*target)),
+                        );
+                        initializer
+                    } else {
+                        self.undefined()
+                    };
                     if field.r#static {
                         static_initializers.push((key, initializer, u8::from(private)));
                     } else {
+                        let mode = u8::from(private) | (u8::from(literal.is_some()) << 1);
                         self.op(format!(
-                            "{dyn_op_class_field} {value}, {key}, {initializer}, {}",
-                            u8::from(private),
+                            "{dyn_op_class_field} {value}, {key}, {initializer}, {mode}",
                             dyn_op_class_field = crate::dyn_ops::DynOp::ClassField
                         ));
                     }
