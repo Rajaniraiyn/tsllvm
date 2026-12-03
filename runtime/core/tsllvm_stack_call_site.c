@@ -34,7 +34,8 @@ static tsv stack_format_source_frame(const uint8_t *site, tsv name, tsv type,
       tsllvm_source_read_u32(site + TSLLVM_STACK_COLUMN));
   tsstr_builder text = {0};
   bool named = is_str(name) && as_str(name)->len != 0;
-  bool qualify = named && !constructor && is_str(type) &&
+  bool qualify = named && !constructor &&
+                 !(flags & TSLLVM_STACK_COMMONJS_ENTRY) && is_str(type) &&
                  !stack_accessor_name(as_str(name));
   bool alias = qualify && aliased_name && is_str(method) &&
                !str_eq(as_str(name), as_str(method));
@@ -66,6 +67,7 @@ STATIC_STR(call_site_index_key, "[[CallSitePromiseIndex]]")
 STATIC_STR(call_site_name_key, "[[CallSiteName]]")
 STATIC_STR(call_site_type_key, "[[CallSiteType]]")
 STATIC_STR(call_site_method_key, "[[CallSiteMethod]]")
+STATIC_STR(call_site_toplevel_key, "[[CallSiteToplevel]]")
 STATIC_STR(call_site_receiver_key, "[[CallSiteReceiver]]")
 STATIC_STR(call_site_prototype_key, "[[CallSitePrototype]]")
 
@@ -78,6 +80,7 @@ typedef struct {
   tsv type;
   tsv method;
   uint32_t promise_index;
+  bool toplevel;
 } tsstack_snapshot_frame;
 
 static const uint8_t *call_site_record(tsv receiver, const char *method) {
@@ -149,7 +152,10 @@ static tsv call_site_string(tsv receiver, const uint8_t *site) {
          call_site_coordinate(site, TSLLVM_STACK_ENCLOSING_LINE, 0))           \
   METHOD(getFileName, call_site_file(site))                                    \
   METHOD(getFunction, call_site_value(receiver, call_site_function_key()))     \
-  METHOD(getFunctionName, call_site_name(receiver, site))                      \
+  METHOD(getFunctionName, tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &  \
+                                  TSLLVM_STACK_COMMONJS_ENTRY                  \
+                              ? TSV_NULL                                       \
+                              : call_site_name(receiver, site))                \
   METHOD(getLineNumber, call_site_coordinate(site, TSLLVM_STACK_LINE, 0))      \
   METHOD(getMethodName, call_site_method(receiver))                            \
   METHOD(getPosition,                                                          \
@@ -164,9 +170,13 @@ static tsv call_site_string(tsv receiver, const uint8_t *site) {
   METHOD(isConstructor,                                                        \
          from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
                    TSLLVM_STACK_CONSTRUCTOR))                                  \
+  METHOD(isNative, TSV_FALSE)                                                  \
   METHOD(isPromiseAll,                                                         \
          from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
                    TSLLVM_STACK_PROMISE_ALL))                                  \
+  METHOD(isToplevel,                                                           \
+         from_bool(call_site_value(receiver, call_site_toplevel_key()) !=      \
+                   TSV_FALSE))                                                 \
   METHOD(toString, call_site_string(receiver, site))
 
 #define CALL_SITE_METHOD(name, value)                                          \
@@ -238,6 +248,8 @@ static tsv make_call_site(tsv prototype, const tsstack_snapshot_frame *entry) {
   store_call_site_value(slots, call_site_name_key(), entry->name);
   store_call_site_value(slots, call_site_type_key(), entry->type);
   store_call_site_value(slots, call_site_method_key(), entry->method);
+  if (!entry->toplevel)
+    store_call_site_value(slots, call_site_toplevel_key(), TSV_FALSE);
   if (entry->promise_index != UINT32_MAX)
     add_private(slots, TSV_UNDEFINED, call_site_index_key(), PRIVATE_FIELD,
                 from_d(entry->promise_index));

@@ -267,6 +267,19 @@ static tsv stack_receiver_type(tsv receiver) {
 
 static void capture_frame_names(tsstack_snapshot_frame *frame) {
   frame->name = frame->type = frame->method = TSV_UNDEFINED;
+  if (tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS) &
+      TSLLVM_STACK_COMMONJS_ENTRY) {
+    frame->type = from_str(ascii("Object"));
+    return;
+  }
+  for (size_t i = 0;
+       i < sizeof node_loader_methods / sizeof node_loader_methods[0]; ++i) {
+    if (frame->site == node_loader_methods[i].site) {
+      frame->type = from_str(ascii(node_loader_methods[i].type));
+      frame->method = from_str(ascii(node_loader_methods[i].method));
+      return;
+    }
+  }
   if (frame->site == (const uint8_t *)&node_process_timers ||
       frame->site == (const uint8_t *)&node_process_immediate ||
       frame->site == (const uint8_t *)&node_process_ticks) {
@@ -368,8 +381,12 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
     frame->site = next_stack_site(&first, frame);
     capture_frame_names(frame);
     capture_timer_callback_name(frame, first.sync);
-    strict |= (tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS) &
-               TSLLVM_STACK_STRICT) != 0;
+    uint32_t flags = tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS);
+    frame->toplevel =
+        !(flags & (TSLLVM_STACK_CONSTRUCTOR | TSLLVM_STACK_COMBINATOR)) &&
+        frame->type == TSV_UNDEFINED &&
+        (nullish(frame->receiver) || frame->receiver == realm_global);
+    strict |= (flags & TSLLVM_STACK_STRICT) != 0;
     if (strict)
       frame->function = frame->receiver = TSV_UNDEFINED;
   }

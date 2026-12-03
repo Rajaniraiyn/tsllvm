@@ -203,7 +203,8 @@ The PC records construction and async flags outside the display name.
 When construction is observable, the function's native new-target
 argument selects the source PC's construction flag.
 At synchronous process entry, the bottom source PC selects the pinned
-CommonJS or ESM loader frames. A module resuming from await uses its
+CommonJS or ESM loader frames, including their names and source coordinates.
+A module resuming from await uses its
 reaction ancestry. The default stack and `CallSite.prototype.toString`
 can share the frame formatter,
 with the line prefix supplied only for the default stack.
