@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum {
   HEAP_ROOT_BOXED,
@@ -20,6 +21,16 @@ typedef struct tsheap_roots {
 void tsllvm_rt_heap_push_roots(tsheap_roots *range, const void *slots,
                                size_t count, tsheap_root_rep representation);
 void tsllvm_rt_heap_pop_roots(tsheap_roots *range);
+
+// Generated frames own two ranges and store boxed words before raw addresses.
+typedef struct {
+  tsheap_roots boxed;
+  tsheap_roots raw;
+} tsheap_frame_roots;
+
+void tsllvm_rt_heap_push_frame(tsheap_frame_roots *frame, const uint64_t *slots,
+                               uint64_t boxed, uint64_t raw);
+void tsllvm_rt_heap_pop_frame(tsheap_frame_roots *frame);
 
 typedef void (*tsheap_root_visitor)(void *owner, void *context);
 

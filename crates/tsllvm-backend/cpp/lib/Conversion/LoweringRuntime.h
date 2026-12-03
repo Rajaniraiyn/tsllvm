@@ -295,8 +295,6 @@ template <typename Op> struct RuntimeCallLowering : RtPattern<Op> {
 bool canElideArrayGuards(ModuleOp module);
 /// Fold constant console calls and record whether output can be grouped.
 void prepareConsoleCalls(Runtime &rt, bool fold);
-/// Poll the heap at function entries and allocating loop headers.
-void insertEntryHeapPolls(ModuleOp module);
 /// Weight exception edges and guards as cold.
 void weightColdBranches(ModuleOp module, bool exceptions, bool guards);
 /// Reuse data snapshots proven stable across their uses.

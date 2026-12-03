@@ -2,10 +2,8 @@
 
 #include "LoweringRuntime.h"
 
+#include "tsllvm_heap_roots.h"
 #include "tsllvm_source_records.h"
-
-#include "mlir/Analysis/Liveness.h"
-#include "mlir/Dialect/Func/IR/FuncOps.h"
 
 namespace tsllvm::lowering {
 

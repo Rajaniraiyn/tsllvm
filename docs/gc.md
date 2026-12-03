@@ -3,9 +3,9 @@
 The compiler and runtime use a non-moving mark-sweep heap with typed roots
 and layout-driven tracing. Eligible executables on x86-64 Linux, AArch64
 Linux, and Apple Silicon macOS collect at host turn boundaries and at
-eligible allocating loops in the generated entry. A collection can traverse
+certified function entries and allocating loops. A collection can traverse
 suspended continuations through the objects and queues that own them.
-General active-frame safepoints remain open. Non-moving
+Calls through unclassified native or JS frames still require coverage. Non-moving
 allocation preserves the boxed ABI and addresses of captured cells and
 frame interiors. The compiler can still promote local slots to SSA and
 fuse private generator frames.
@@ -120,7 +120,23 @@ table has no slot for a new shape.
 
 Sweep releases empty pages and dead large spans, and links reclaimed small slots through the dead payload. After a sweep that frees at least one span, glibc builds call `malloc_trim(0)` to let the allocator return free pages to the OS. Allocation checks reusable slots only when its current page is exhausted. Diagnostic walks and sweep use the same root-marking entry. A diagnostic walk can also visit the conservative native stack, while the sweep caller must publish live roots explicitly. The first opaque allocation records that the heap is ineligible for sweep. Opaque slots cannot be reclaimed, so checking this state at a safepoint takes constant time. The isolated allocator stress probe invokes the explicit entry before every allocation with a fully published root set.
 
-On supported Linux targets, ordinary executables collect between host turns after native callbacks and their checkpoints have returned. The program's root table certifies the generated root ABI. These boundaries have no active JS continuation on the native stack. An allocating natural loop in the generated program entry can also poll at its header. MLIR liveness supplies boxed SSA values, binding contents and known raw owners on the cold edge. A loop with an unclassified live address remains outside this policy. Calls in other native functions and allocating C helpers need active frame publication before they can collect.
+On supported targets, executables collect between host turns after native
+callbacks and their checkpoints return. The program's root table certifies
+the generated root ABI. Host turn boundaries have no active JS continuation
+on the native stack.
+
+The generated program entry can poll at an allocating natural loop header.
+The compiler also polls at allocating function entries and loop headers
+when it sees every incoming call and can publish the caller's live roots
+across each call. Coverage must hold transitively through the call graph.
+MLIR liveness supplies boxed SSA values, local binding contents and known
+raw owners. The caller publishes only values live across the call and
+removes them when the call returns, including a return carrying an
+exception sentinel. A live local slot can be copied only if the callee
+cannot write to it through an alias. Unknown live address representations
+exclude the site. The compiler retains dispatcher tracing only when the
+program can admit host jobs. Indirect calls, native callbacks and residual resume
+entries need their own active-frame coverage before they can poll.
 
 Native FFI libraries use the ordinary accessor layout and a library layout
 that traces the path, cached symbols and function wrappers. A callable

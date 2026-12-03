@@ -110,8 +110,7 @@ static void heap_mark_ephemerons(tsheap_marker *marker) {
   }
 }
 
-static void heap_clear_weak_entries(const tsheap_marker *marker) {
-  heap_prune_finalization_jobs(marker);
+static void heap_clear_atomic_waiters(const tsheap_marker *marker) {
   for (tsatomic_waiter *waiter = atomics_waiters, *next; waiter;
        waiter = next) {
     next = waiter->next;
@@ -125,6 +124,13 @@ static void heap_clear_weak_entries(const tsheap_marker *marker) {
         free(waiter);
       }
     }
+  }
+}
+
+static void heap_clear_weak_entries(const tsheap_marker *marker) {
+  if (RT_LINKED(TSLLVM_LINK_HOST_JOBS)) {
+    heap_prune_finalization_jobs(marker);
+    heap_clear_atomic_waiters(marker);
   }
   for (size_t i = 0; i < marker->count; ++i) {
     tsheap_slot slot = marker->work[i];
@@ -148,7 +154,8 @@ static void heap_clear_weak_entries(const tsheap_marker *marker) {
       break;
     }
     case COLLECTION_FINALIZATION_REGISTRY:
-      heap_clear_registry(marker, collection);
+      if (RT_LINKED(TSLLVM_LINK_HOST_JOBS))
+        heap_clear_registry(marker, collection);
       break;
     default:
       break;
