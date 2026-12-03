@@ -59,32 +59,3 @@ void locateSyntheticCalls(mlir::ModuleOp module) {
 
 // When LTO inlines the JS entry into the C main, DWARF needs an enclosing
 // scope for its inline records. Keep the C entry and its call on line zero.
-void anchorRuntimeEntryDebugInfo(llvm::Module &module) {
-  auto *main = module.getFunction("main");
-  auto *entry = module.getFunction("tsjs_main");
-  auto *entryScope = entry ? entry->getSubprogram() : nullptr;
-  if (!main || main->isDeclaration() || main->getSubprogram() || !entryScope)
-    return;
-  auto *unit = entryScope->getUnit();
-  if (!unit)
-    return;
-
-  llvm::DIBuilder builder(module, /*AllowUnresolved=*/true, unit);
-  auto *file = builder.createFile("<compiler-generated>", "");
-  auto *type = builder.createSubroutineType(builder.getOrCreateTypeArray({}));
-  auto flags = llvm::DISubprogram::SPFlagDefinition;
-  if (unit->isOptimized())
-    flags |= llvm::DISubprogram::SPFlagOptimized;
-  auto *scope =
-      builder.createFunction(file, main->getName(), main->getName(), file, 0,
-                             type, 0, llvm::DINode::FlagArtificial, flags);
-  main->setSubprogram(scope);
-  for (auto *user : entry->users()) {
-    auto *call = llvm::dyn_cast<llvm::CallBase>(user);
-    if (call && call->getFunction() == main &&
-        call->getCalledFunction() == entry)
-      call->setDebugLoc(
-          llvm::DILocation::get(module.getContext(), 0, 0, scope));
-  }
-  builder.finalize();
-}

@@ -202,6 +202,9 @@ fn main() {
             cpp.join("lib/Conversion/RuntimeDeclarations.cpp"),
             cpp.join("OptMain.cpp"),
             cpp.join("Backend.cpp"),
+            cpp.join("MlirPipeline.cpp"),
+            cpp.join("LlvmPipeline.cpp"),
+            cpp.join("Emission.cpp"),
             cpp.join("RuntimeImport.cpp"),
         ]);
     for flag in cxxflags.split_whitespace() {

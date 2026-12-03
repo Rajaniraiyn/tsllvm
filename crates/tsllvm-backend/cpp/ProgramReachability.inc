@@ -1,7 +1,5 @@
-// Included by Backend.cpp. Use dyn operations to establish which realm
+// Included by MlirPipeline.cpp. Use dyn operations to establish which realm
 // bindings and runtime capabilities the linked program can observe.
-
-using RealmBindings = std::array<uint8_t, TSLLVM_REALM_BINDING_COUNT>;
 
 static mlir::Value unwrapLookupValue(mlir::Value value) {
   for (;;) {
@@ -58,12 +56,6 @@ static bool isRealmGlobalValue(mlir::Value receiver) {
   if (auto get = receiver.getDefiningOp<RealmGetOp>())
     return get.getName() == "globalThis" || get.getName() == "global";
   return static_cast<bool>(receiver.getDefiningOp<RealmGlobalOp>());
-}
-
-static RealmBindings keepAllRealmBindings() {
-  RealmBindings all;
-  all.fill(1);
-  return all;
 }
 
 static int realmBindingByName(llvm::StringRef name) {
@@ -294,40 +286,4 @@ static bool builtinNeedsNativeDispatch(uint64_t id) {
   };
   static_assert(modes.size() == BUILTIN_MODULE_COUNT);
   return id < modes.size() && modes[id] == BuiltinMode::LazyDispatcher;
-}
-
-static void specializeLinkFeatureLoads(llvm::Module &module,
-                                       llvm::GlobalVariable &flag,
-                                       unsigned features) {
-  if (!llvm::all_of(flag.users(), [](llvm::User *user) {
-        return llvm::isa<llvm::LoadInst>(user);
-      }))
-    return;
-
-  llvm::SmallSetVector<llvm::Function *, 32> changed;
-  while (!flag.use_empty()) {
-    auto *load = llvm::cast<llvm::LoadInst>(*flag.user_begin());
-    changed.insert(load->getFunction());
-    load->replaceAllUsesWith(llvm::ConstantInt::get(load->getType(), features));
-    load->eraseFromParent();
-  }
-  flag.eraseFromParent();
-
-  // Remove folded edges before the inliner builds its call graph. The same
-  // cleanup at -O0 lets GlobalDCE drop unreferenced runtime handlers.
-  llvm::FunctionAnalysisManager fam;
-  llvm::PassBuilder pb;
-  pb.registerFunctionAnalyses(fam);
-  llvm::FunctionPassManager fpm;
-  fpm.addPass(llvm::SCCPPass());
-  fpm.addPass(llvm::InstSimplifyPass());
-  fpm.addPass(llvm::SimplifyCFGPass());
-  for (auto *fn : changed)
-    fpm.run(*fn, fam);
-
-  if (features != TSLLVM_LINK_ALL) {
-    llvm::ModuleAnalysisManager mam;
-    pb.registerModuleAnalyses(mam);
-    llvm::GlobalDCEPass().run(module, mam);
-  }
 }

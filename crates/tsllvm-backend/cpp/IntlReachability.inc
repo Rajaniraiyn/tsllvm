@@ -1,4 +1,4 @@
-// Included by Backend.cpp after ProgramReachability.inc. Runtime-native
+// Included by MlirPipeline.cpp after ProgramReachability.inc. Runtime-native
 // normalization has no locale data, but its Unicode tables are linked only
 // when a lookup or reflection can expose String.prototype.normalize.
 static bool observesNormalization(mlir::Operation *op) {
@@ -35,23 +35,4 @@ static bool observesNormalization(mlir::Operation *op) {
     return function.isExternal();
   return isa<RealmGlobalOp, SloppyReceiverOp, SuperGetOp>(op) ||
          isa<LLVM::LLVMDialect>(op->getDialect());
-}
-
-// The provider entry points are external LLVM functions addressed by native
-// Intl lowering. Query the final uses after internalization and dead-code
-// elimination so disconnected code does not select a service data package.
-static unsigned programIntlRequirements(const llvm::Module &module) {
-  static constexpr struct {
-    const char *symbol;
-    unsigned requirement;
-  } providers[] = {
-#define ICU_ENTRY(symbol, requirement) {#symbol, TsllvmLink_##requirement},
-#include "BackendAbi.def"
-  };
-  unsigned requirements = 0;
-  for (const auto &provider : providers)
-    if (const auto *entry = module.getFunction(provider.symbol);
-        entry && !entry->use_empty())
-      requirements |= provider.requirement;
-  return requirements;
 }
