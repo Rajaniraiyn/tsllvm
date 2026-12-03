@@ -381,6 +381,10 @@ WeakRef, FinalizationRegistry, WeakMap and WeakSet with GC stress enabled.
   Compatibility runs seeded program and BigInt
   fuzzing, async schedule comparisons, the benchmark smoke, the corpus,
   and conformance and executable size gates.
+  Difftest comparison has five minutes and the String facts check has two.
+  Compatibility has separate step limits, including three minutes for the
+  heap check and two for the corpus. Both jobs allow five additional minutes
+  for checkout, tool and artifact setup, and cleanup.
 - `workflows` runs actionlint.
 
 Ordinary PR Test262 execution divides the fixed `1/32` sample into four
