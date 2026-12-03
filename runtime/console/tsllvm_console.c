@@ -436,10 +436,15 @@ static bool console_has_line(enum ts_console_method method, const tsv *args,
 
 #ifndef TSLLVM_CONSOLE_COMPILER
 
+static bool (*console_host_write)(int fd, const char *bytes, size_t length);
+
 // The host stream receives one complete record. Retry interrupted or partial
 // writes so the next console call cannot overtake this record.
 __attribute__((always_inline)) void
 tsllvm_rt_console_write(int32_t fd, const char *bytes, uint64_t len) {
+  if (RT_LINKED(TSLLVM_LINK_HOST_JOBS) && console_host_write &&
+      console_host_write(fd, bytes, len))
+    return;
   while (len) {
     ssize_t written = write(fd, bytes, len);
     if (written < 0 && errno == EINTR)

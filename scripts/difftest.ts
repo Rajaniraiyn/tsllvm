@@ -124,6 +124,9 @@ const results = await pool(cases, CPUS, async ({ file, fixture, library, hints }
   const locales = /^\/\/ difftest: locale ([A-Za-z0-9_.@+ -]+)\r?$/m.exec(fixture)?.[1]?.trim().split(/ +/) ?? [undefined];
   const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(fixture);
   const compareMergedOutput = /^\/\/ difftest: compare-merged-output\r?$/m.test(fixture);
+  const stdoutGate = /^\/\/ difftest: stdout-gate\r?$/m.test(fixture)
+    ? "difftest: release stdout\n"
+    : undefined;
   const namedPipe = /^\/\/ difftest: named-pipe\r?$/m.test(fixture);
   // Merge descriptors in the child so ordering is captured before Node reads the pipe.
   const executionCommand = (args: string[]) => compareMergedOutput
@@ -148,7 +151,7 @@ const results = await pool(cases, CPUS, async ({ file, fixture, library, hints }
       const created = await run(["mkfifo", "input"], { cwd: directory, timeoutMs });
       if (created.code !== 0) throw new Error(`mkfifo input failed: ${created.stderr}`);
     }
-    return run(executionCommand(args), { cwd: directory, timeoutMs, env });
+    return run(executionCommand(args), { cwd: directory, timeoutMs, env, stdoutGate });
   };
   for (const [hostIndex, host] of hosts.entries()) {
     const env = {

@@ -55,6 +55,14 @@ static void heap_mark_realm(tsheap_marker *marker, const tsrealm *realm,
   }
 }
 
+static void heap_mark_stdio_chunks(tsheap_marker *marker,
+                                   const tsstdio_chunk *chunk) {
+  for (; chunk; chunk = chunk->next) {
+    heap_mark_external(marker, sizeof *chunk + chunk->length);
+    heap_mark_boxed(marker, chunk->callback);
+  }
+}
+
 static void heap_mark_static_roots(tsheap_marker *marker) {
   heap_mark_realm(marker, &primary_realm, primary_intrinsics,
                   primary_array_intrinsics);
@@ -83,8 +91,15 @@ static void heap_mark_static_roots(tsheap_marker *marker) {
   heap_mark_boxed(marker, node_dirent_ctor);
   heap_mark_raw(marker, node_dirent_type);
   heap_mark_boxed(marker, process_exec_path);
-  for (size_t i = 0; i < sizeof process_output / sizeof *process_output; ++i)
-    heap_mark_boxed(marker, process_output[i]);
+  if (RT_LINKED(TSLLVM_LINK_HOST_JOBS))
+    for (size_t i = 0; i < sizeof process_output / sizeof *process_output;
+         ++i) {
+      const tsstdio_output *output = &process_output[i];
+      heap_mark_boxed(marker, output->stream);
+      heap_mark_stdio_chunks(marker, output->first);
+      heap_mark_stdio_chunks(marker, output->completed);
+      heap_mark_stdio_chunks(marker, output->deferred);
+    }
   heap_mark_raw(marker, process_emit_cell.key);
   heap_mark_boxed(marker, event_emitter_constructor);
   heap_mark_boxed(marker, event_emitter_proto);
