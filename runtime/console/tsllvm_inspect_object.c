@@ -35,7 +35,9 @@ static bool inspect_stack_has_frames(tsstr *stack) {
 
 static tsv inspect_error_text(tsv value) {
   tsv stack = get_property(value, inspect_stack_key());
-  if (stack == TSV_EXCEPTION || (is_str(stack) && as_str(stack)->len))
+  if (stack == TSV_EXCEPTION)
+    take_pending_exception();
+  if (is_str(stack) && as_str(stack)->len)
     return stack;
   return stack_error_header(value);
 }

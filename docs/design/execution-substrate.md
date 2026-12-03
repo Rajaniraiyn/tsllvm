@@ -372,7 +372,9 @@ When ESM has no usable creation frame, the report uses the loader rethrow
 excerpt. Queued microtask Errors and unhandled Error rejections also use a
 captured creation excerpt when one is available. The shared inspector
 formats Error stacks and own properties in fatal reports, including errors
-nested in ordinary objects.
+nested in ordinary objects and Errors whose stack property was deleted.
+If a fatal stack read throws, the host can fall back to a previous stack
+value or to the original exception's name and message.
 [#247](https://github.com/Rajaniraiyn/tsllvm/pull/247),
 [#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),
 [#278](https://github.com/Rajaniraiyn/tsllvm/pull/278),

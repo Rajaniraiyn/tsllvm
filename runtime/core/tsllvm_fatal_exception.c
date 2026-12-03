@@ -41,7 +41,8 @@ static void put_fatal_object(console_line *line, tsv value) {
   inspect_object(line, value, &options, NULL, 0);
 }
 
-static bool inspect_fatal_object(console_line *line, tsv value) {
+static bool inspect_fatal_object(console_line *line, tsv value,
+                                 tsv *observed_stack) {
   tsv rooted[] = {value, TSV_UNDEFINED, TSV_UNDEFINED};
   tsheap_roots roots;
   tsllvm_rt_heap_push_roots(&roots, rooted, 3, HEAP_ROOT_BOXED);
@@ -50,8 +51,11 @@ static bool inspect_fatal_object(console_line *line, tsv value) {
   // throws, Node falls back to the last stack value it managed to read.
   rooted[1] = read_fatal_property(value, inspect_stack_key());
   tsv result = read_fatal_property(value, inspect_stack_key());
-  if (result != TSV_EXCEPTION) {
+  if (result != TSV_EXCEPTION)
     rooted[1] = result;
+  if (observed_stack)
+    *observed_stack = rooted[1];
+  if (result != TSV_EXCEPTION) {
     if (is_function(value) && !is_proxy(value) && !as_function(value)->class)
       put_inspect_function(line, as_function(value), false);
     else
@@ -108,12 +112,8 @@ static RT_NORETURN RT_COLD void report_error_stack(tsv value,
   tsv rooted[] = {value, TSV_UNDEFINED};
   tsheap_roots roots;
   tsllvm_rt_heap_push_roots(&roots, rooted, 2, HEAP_ROOT_BOXED);
-  // The Error inspector reads stack again after both fatal callbacks.
-  for (unsigned i = 0; i < 2; ++i) {
-    tsv stack = read_fatal_property(value, inspect_stack_key());
-    if (stack != TSV_EXCEPTION)
-      rooted[1] = stack;
-  }
+  CONSOLE_LINE(line);
+  bool printed = inspect_fatal_object(&line, value, &rooted[1]);
   bool has_frames =
       is_str(rooted[1]) && inspect_stack_has_frames(as_str(rooted[1]));
   if (captured_excerpt && has_frames) {
@@ -133,17 +133,13 @@ static RT_NORETURN RT_COLD void report_error_stack(tsv value,
     ++excerpt;
     --length;
   }
-  CONSOLE_LINE(line);
-  if (length)
-    put_unit(&line, '\n');
-  put_fatal_object(&line, value);
-  if (pending_exception != TSV_HOLE) {
-    dispose_line(&line);
-    take_pending_exception();
-    report_exception_value(value);
-  }
-  if (length)
+  if (length) {
     tsllvm_rt_console_write(STDERR_FILENO, excerpt, length);
+    tsllvm_rt_console_write(STDERR_FILENO, "\n", 1);
+  }
+  if (!printed)
+    put_cstr(&line, "\n(Use `node --trace-uncaught ...` to show where the "
+                    "exception was thrown)");
   put_cstr(&line, "\n\nNode.js v26.13.1");
   emit_line(&line, STDERR_FILENO, 0);
   dispose_line(&line);
@@ -156,12 +152,7 @@ static RT_NORETURN RT_COLD void report_with_excerpt(tsv value,
                                                     size_t length,
                                                     bool captured_excerpt) {
   if (is_error(value)) {
-    // Error.prototype.stack is an accessor, so instances carry the snapshot
-    // in a private slot; Error.captureStackTrace or an assignment leaves an
-    // own stack property instead.
-    if (RT_LINKED(TSLLVM_LINK_STACKS) &&
-        (own_stack_slot(as_object(value)) ||
-         own_slot(as_object(value), inspect_stack_key()) != MISSING_SLOT))
+    if (RT_LINKED(TSLLVM_LINK_STACKS))
       report_error_stack(value, excerpt, length, captured_excerpt);
     report_exception_value(value);
   }
@@ -170,7 +161,7 @@ static RT_NORETURN RT_COLD void report_with_excerpt(tsv value,
   CONSOLE_LINE(line);
   bool printed_stack = false;
   if (RT_LINKED(TSLLVM_LINK_OBJECTS) && is_object(value)) {
-    printed_stack = inspect_fatal_object(&line, value);
+    printed_stack = inspect_fatal_object(&line, value, NULL);
   } else {
     // Node's fatal conversion of a Symbol leaves the message empty.
     if (!is_symbol(value))
