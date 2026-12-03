@@ -29,6 +29,8 @@ enum {
   TSLLVM_STACK_COMMONJS_ENTRY = 4,
   TSLLVM_STACK_ESM_ENTRY = 8,
   TSLLVM_STACK_STRICT = 16,
+  TSLLVM_STACK_COMBINATOR = 32,
+  TSLLVM_STACK_PROMISE_ALL = 64,
 };
 
 static inline __attribute__((nonnull(1))) uint32_t

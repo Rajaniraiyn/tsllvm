@@ -3,6 +3,7 @@ typedef struct {
   const uint8_t *site;
   tsv function;
   tsv receiver;
+  uint32_t promise_index;
 } tsstack_snapshot_frame;
 
 struct tsstack_snapshot {
@@ -60,9 +61,9 @@ static tsv call_stack_hook(tsv holder, const tsstack_snapshot *stack,
     tsv prototype =
         prototype_slot ? prototype_slot->value : make_call_site_prototype();
     for (size_t i = 0; i < stack->count; ++i) {
-      tsv frame =
-          make_call_site(prototype, stack->frames[i].site,
-                         stack->frames[i].function, stack->frames[i].receiver);
+      tsv frame = make_call_site(
+          prototype, stack->frames[i].site, stack->frames[i].function,
+          stack->frames[i].receiver, stack->frames[i].promise_index);
       if (tsllvm_rt_array_append(rooted[3], frame) == TSV_EXCEPTION) {
         tsllvm_rt_heap_pop_roots(&roots);
         return TSV_EXCEPTION;
@@ -121,7 +122,11 @@ static tsv format_default_stack(tsv holder, const tsstack_snapshot *stack) {
   tsstr_builder text = {0};
   bool success = str_builder_append_string(&text, as_str(header));
   for (size_t i = 0; success && i < stack->count; ++i) {
-    tsv frame = tsllvm_rt_stack_format_frame(stack->frames[i].site, false);
+    const tsstack_snapshot_frame *entry = &stack->frames[i];
+    tsv frame =
+        entry->promise_index == UINT32_MAX
+            ? tsllvm_rt_stack_format_frame(entry->site, false)
+            : format_promise_frame(entry->site, entry->promise_index, false);
     success = str_builder_append_string(&text, snapshot_newline()) &&
               str_builder_append_string(&text, as_str(frame));
   }
@@ -217,12 +222,15 @@ typedef struct {
   const tsstack_frame *sync;
   const uint8_t *const *entry;
   tspromise *async;
+  tspromise *cycle;
 } tsstack_cursor;
 
 static const uint8_t *next_stack_site(tsstack_cursor *cursor,
                                       tsstack_snapshot_frame *values) {
-  if (values)
+  if (values) {
     values->function = values->receiver = TSV_UNDEFINED;
+    values->promise_index = UINT32_MAX;
+  }
   while (cursor->sync) {
     const tsstack_frame *frame = cursor->sync;
     const uint8_t *site = cursor->sync->site;
@@ -239,7 +247,13 @@ static const uint8_t *next_stack_site(tsstack_cursor *cursor,
   }
   if (cursor->entry && *cursor->entry)
     return *cursor->entry++;
-  return next_async_stack_site(&cursor->async);
+  const uint8_t *site = next_async_stack_site(
+      &cursor->async, values ? &values->promise_index : NULL);
+  if (cursor->cycle && next_async_stack_site(&cursor->cycle, NULL))
+    next_async_stack_site(&cursor->cycle, NULL);
+  if (cursor->async == cursor->cycle)
+    cursor->async = NULL;
+  return site;
 }
 
 static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
@@ -248,6 +262,7 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
   tsstack_cursor first = {.async = active_async_stack_result()};
   if (remaining > 0)
     first.sync = first_stack_frame(skip, &first.async);
+  first.cycle = first.async;
   size_t count = 0;
   for (tsstack_cursor cursor = first;
        remaining > 0 && next_stack_site(&cursor, NULL);) {

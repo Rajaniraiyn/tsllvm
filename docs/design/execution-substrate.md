@@ -175,7 +175,10 @@ or exceptional completion. A scope ends before suspension. Async ancestry
 comes from the Promise reaction records described in the async design.
 An observed async function's await reaction stores its source PC. During
 resumption, capture follows the result Promise through pending, single
-await reactions and stops at a settled Promise or any other reaction shape.
+await reactions. Native `Promise.all`, `Promise.allSettled`, and
+`Promise.any` element reactions contribute an index frame and continue
+through their result capability. Capture stops at a settled Promise or
+any other reaction shape.
 Capture copies the bounded sequence of read-only PCs into managed storage
 owned by a private slot on the target. The property layout follows the
 [Error stack accessor proposal](https://tc39.es/proposal-error-stack-accessor/),

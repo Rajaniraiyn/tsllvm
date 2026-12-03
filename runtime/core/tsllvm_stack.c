@@ -17,7 +17,8 @@ typedef struct tspromise tspromise;
 
 static tspromise *TSLLVM_NULLABLE active_async_stack_result(void);
 static const uint8_t *TSLLVM_NULLABLE
-next_async_stack_site(tspromise * TSLLVM_NULLABLE * TSLLVM_NONNULL result);
+next_async_stack_site(tspromise * TSLLVM_NULLABLE * TSLLVM_NONNULL result,
+                      uint32_t *TSLLVM_NULLABLE index);
 
 void tsllvm_rt_stack_enter_with_receiver(tsstack_frame *TSLLVM_NONNULL frame,
                                          const uint8_t *TSLLVM_NULLABLE site,
@@ -52,6 +53,22 @@ const uint8_t *TSLLVM_NULLABLE tsllvm_rt_stack_site_at(uint64_t depth) {
   for (; frame && depth; --depth)
     frame = frame->caller;
   return frame ? frame->site : NULL;
+}
+
+static bool stack_site_is_combinator(const uint8_t *TSLLVM_NONNULL site) {
+  return (tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &
+          TSLLVM_STACK_COMBINATOR) != 0;
+}
+
+static tsv format_promise_frame(const uint8_t *TSLLVM_NONNULL site,
+                                uint32_t index, uint64_t bare) {
+  uint32_t name_len = tsllvm_source_read_u32(site + TSLLVM_STACK_NAME_LENGTH);
+  const char *name = (const char *)site + TSLLVM_STACK_NAME;
+  char text[64];
+  int length =
+      snprintf(text, sizeof text, "%sasync Promise.%.*s (index %" PRIu32 ")",
+               bare ? "" : "    at ", (int)name_len, name, index);
+  return from_str(str_from_ascii(text, (size_t)length));
 }
 
 static const char *TSLLVM_NONNULL

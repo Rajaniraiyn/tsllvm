@@ -29,6 +29,14 @@ NODE_FRAME(node_esm_loader, "", "node:internal/modules/esm/loader", 650, 26,
 NODE_FRAME(node_run_main_esm, "asyncRunEntryPointWithESMLoader",
            "node:internal/modules/run_main", 105, 5, TSLLVM_STACK_ASYNC);
 
+NODE_FRAME(node_promise_all, "all", "", 0, 0,
+           TSLLVM_STACK_ASYNC | TSLLVM_STACK_COMBINATOR |
+               TSLLVM_STACK_PROMISE_ALL);
+NODE_FRAME(node_promise_any, "any", "", 0, 0,
+           TSLLVM_STACK_ASYNC | TSLLVM_STACK_COMBINATOR);
+NODE_FRAME(node_promise_all_settled, "allSettled", "", 0, 0,
+           TSLLVM_STACK_ASYNC | TSLLVM_STACK_COMBINATOR);
+
 #undef NODE_FRAME
 #undef STACK_U32
 

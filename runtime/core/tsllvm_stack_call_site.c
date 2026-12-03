@@ -1,5 +1,6 @@
 STATIC_STR(call_site_key, "[[CallSiteInfo]]")
 STATIC_STR(call_site_function_key, "[[CallSiteFunction]]")
+STATIC_STR(call_site_index_key, "[[CallSitePromiseIndex]]")
 STATIC_STR(call_site_receiver_key, "[[CallSiteReceiver]]")
 STATIC_STR(call_site_prototype_key, "[[CallSitePrototype]]")
 
@@ -17,7 +18,8 @@ static const uint8_t *call_site_record(tsv receiver, const char *method) {
 
 static tsv call_site_file(const uint8_t *site) {
   const char *file = stack_site_file(site);
-  return from_str(str_from_wtf8((const uint8_t *)file, strlen(file)));
+  return *file ? from_str(str_from_wtf8((const uint8_t *)file, strlen(file)))
+               : TSV_NULL;
 }
 
 static tsv call_site_function_name(const uint8_t *site) {
@@ -38,9 +40,19 @@ static tsv call_site_value(tsv receiver, tsstr *key) {
   return slot ? slot->value : TSV_UNDEFINED;
 }
 
+static tsv call_site_promise_index(tsv receiver) {
+  tsv index = call_site_value(receiver, call_site_index_key());
+  return index == TSV_UNDEFINED ? TSV_NULL : index;
+}
+
+static tsv call_site_string(tsv receiver, const uint8_t *site) {
+  tsv index = call_site_promise_index(receiver);
+  return is_num(index) ? format_promise_frame(site, (uint32_t)to_d(index), true)
+                       : tsllvm_rt_stack_format_frame(site, true);
+}
+
 #define CALL_SITE_METHODS(METHOD)                                              \
-  METHOD(getColumnNumber,                                                      \
-         from_d(tsllvm_source_read_u32(site + TSLLVM_STACK_COLUMN)))           \
+  METHOD(getColumnNumber, call_site_coordinate(site, TSLLVM_STACK_COLUMN, 0))  \
   METHOD(getEnclosingColumnNumber,                                             \
          call_site_coordinate(site, TSLLVM_STACK_ENCLOSING_COLUMN, 0))         \
   METHOD(getEnclosingLineNumber,                                               \
@@ -48,19 +60,25 @@ static tsv call_site_value(tsv receiver, tsstr *key) {
   METHOD(getFileName, call_site_file(site))                                    \
   METHOD(getFunction, call_site_value(receiver, call_site_function_key()))     \
   METHOD(getFunctionName, call_site_function_name(site))                       \
-  METHOD(getLineNumber,                                                        \
-         from_d(tsllvm_source_read_u32(site + TSLLVM_STACK_LINE)))             \
+  METHOD(getLineNumber, call_site_coordinate(site, TSLLVM_STACK_LINE, 0))      \
   METHOD(getPosition,                                                          \
          call_site_coordinate(site, TSLLVM_STACK_POSITION, UINT32_MAX))        \
+  METHOD(getPromiseIndex, call_site_promise_index(receiver))                   \
   METHOD(getScriptNameOrSourceURL, call_site_file(site))                       \
   METHOD(getThis, call_site_value(receiver, call_site_receiver_key()))         \
+  METHOD(getTypeName, stack_site_is_combinator(site)                           \
+                          ? from_str(ascii("Promise"))                         \
+                          : TSV_NULL)                                          \
   METHOD(isAsync,                                                              \
          from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
                    TSLLVM_STACK_ASYNC))                                        \
   METHOD(isConstructor,                                                        \
          from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
                    TSLLVM_STACK_CONSTRUCTOR))                                  \
-  METHOD(toString, tsllvm_rt_stack_format_frame(site, true))
+  METHOD(isPromiseAll,                                                         \
+         from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
+                   TSLLVM_STACK_PROMISE_ALL))                                  \
+  METHOD(toString, call_site_string(receiver, site))
 
 #define CALL_SITE_METHOD(name, value)                                          \
   static tsv call_site_##name(tsv self, tsv receiver, const tsv *args,         \
@@ -112,7 +130,7 @@ static tsv make_call_site_prototype(void) {
 #undef CALL_SITE_METHODS
 
 static tsv make_call_site(tsv prototype, const uint8_t *site, tsv function,
-                          tsv receiver) {
+                          tsv receiver, uint32_t promise_index) {
   tsv frame = object_new(prototype, TSV_HEAP_OBJECT);
   tsprivate *slot =
       add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
@@ -124,5 +142,8 @@ static tsv make_call_site(tsv prototype, const uint8_t *site, tsv function,
   if (receiver != TSV_UNDEFINED)
     add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
                 call_site_receiver_key(), PRIVATE_FIELD, receiver);
+  if (promise_index != UINT32_MAX)
+    add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
+                call_site_index_key(), PRIVATE_FIELD, from_d(promise_index));
   return frame;
 }
