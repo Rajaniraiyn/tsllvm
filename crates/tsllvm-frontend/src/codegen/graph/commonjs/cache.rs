@@ -3,10 +3,10 @@
 use super::*;
 
 pub(super) fn emit_cache(out: &mut String, observable: bool) {
+    out.push_str("dyn.global @cjs.cache\n");
+    FunctionBuilder::dyn_value("cjs.cache.get").begin(out);
     out.push_str(
-        r#"dyn.global @cjs.cache
-func.func @cjs.cache.get() -> !dyn.value {
-    %slot = dyn.global_ref @cjs.cache
+        r#"    %slot = dyn.global_ref @cjs.cache
     %old = dyn.load %slot
     %exists = dyn.truthy %old
     cf.cond_br %exists, ^done(%old : !dyn.value), ^create
@@ -19,14 +19,14 @@ func.func @cjs.cache.get() -> !dyn.value {
     cf.br ^done(%cache : !dyn.value)
   ^done(%value: !dyn.value):
     return %value : !dyn.value
-}
 "#,
     );
+    FunctionBuilder::end(out, None);
     if observable {
+        out.push_str("dyn.global @cjs.main\n");
+        FunctionBuilder::closure("cjs.require").begin(out);
         out.push_str(
-            r#"dyn.global @cjs.main
-func.func @cjs.require(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {
-    %module = dyn.capture %self, 0 : !dyn.value
+            r#"    %module = dyn.capture %self, 0 : !dyn.value
     %specifier = dyn.arg %args, %argc, 0
     %key = dyn.string "require"
     %method = dyn.object.get %module, %key
@@ -37,9 +37,9 @@ func.func @cjs.require(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.arg
     return %result : !dyn.value
   ^error:
     return %method : !dyn.value
-}
 "#,
         );
+        FunctionBuilder::end(out, None);
     }
 }
 
@@ -59,25 +59,29 @@ pub(super) fn emit_load(
     let filename = mlir_str(filename.as_bytes());
     let parent = if id == 0 { "dyn.null" } else { "dyn.undefined" };
     if commonjs {
+        let symbol = format!("mod{id}.load");
+        let function = FunctionBuilder::dyn_value(&symbol);
+        function.begin(out);
         let _ = writeln!(
             out,
-            "func.func @mod{id}.load() -> !dyn.value {{
-    %parent = {parent}
-    %result = func.call @mod{id}.load_from(%parent) : (!dyn.value) -> !dyn.value
-    return %result : !dyn.value
-}}"
+            "    %parent = {parent}
+    %result = func.call @mod{id}.load_from(%parent) : (!dyn.value) -> !dyn.value"
         );
+        function.return_value(out, "%result");
+        FunctionBuilder::end(out, None);
     }
     if preserve_exports {
+        let symbol = format!("mod{id}.load_snapshot");
+        let function = FunctionBuilder::dyn_value(&symbol);
+        function.begin(out);
         let _ = writeln!(
             out,
-            "func.func @mod{id}.load_snapshot() -> !dyn.value {{
-    %parent = dyn.undefined
+            "    %parent = dyn.undefined
     %snapshot = arith.constant true
-    %result = func.call @mod{id}.activate(%parent, %snapshot) : (!dyn.value, i1) -> !dyn.value
-    return %result : !dyn.value
-}}"
+    %result = func.call @mod{id}.activate(%parent, %snapshot) : (!dyn.value, i1) -> !dyn.value"
         );
+        function.return_value(out, "%result");
+        FunctionBuilder::end(out, None);
     }
     let (begin, end) = if mixed_cycles {
         (
@@ -253,15 +257,23 @@ pub(super) fn emit_load(
     } else {
         "    %initial = dyn.object.get %wrapper, %key\n"
     };
-    let _ = writeln!(
-        out,
-        r#"func.func @mod{id}.load_from(%parent: !dyn.value) -> !dyn.value {{
-    %snapshot = arith.constant false
+    FunctionBuilder::dyn_value(&format!("mod{id}.load_from"))
+        .arguments("%parent: !dyn.value")
+        .write(
+            out,
+            &format!(
+                "    %snapshot = arith.constant false
     %result = func.call @mod{id}.activate(%parent, %snapshot) : (!dyn.value, i1) -> !dyn.value
     return %result : !dyn.value
-}}
-func.func @mod{id}.activate(%parent: !dyn.value, %snapshot: i1) -> !dyn.value {{
-    %cache = func.call @cjs.cache.get() : () -> !dyn.value
+"
+            ),
+        );
+    FunctionBuilder::dyn_value(&format!("mod{id}.activate"))
+        .arguments("%parent: !dyn.value, %snapshot: i1")
+        .begin(out);
+    let _ = writeln!(
+        out,
+        r#"    %cache = func.call @cjs.cache.get() : () -> !dyn.value
     %filename = dyn.string {filename}
     %current = dyn.object.get %cache, %filename
     %lookupFailed = dyn.is_exception %current
@@ -310,7 +322,7 @@ func.func @mod{id}.activate(%parent: !dyn.value, %snapshot: i1) -> !dyn.value {{
   ^exports(%record: !dyn.value):
 {saved}    %property = dyn.string "exports"
     %value = dyn.object.get %record, %property
-    return %value : !dyn.value
-}}"#,
+    return %value : !dyn.value"#,
     );
+    FunctionBuilder::end(out, None);
 }

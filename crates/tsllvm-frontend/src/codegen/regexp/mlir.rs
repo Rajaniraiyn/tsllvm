@@ -2,8 +2,15 @@ use super::*;
 use tsllvm_regexp::ir::{Exit, Graph, Instruction, Predicate, Target, Value};
 
 pub(super) fn render(graph: Graph, name: &str) -> String {
-    let mut out = format!(
-        "func.func private @{name}(%rx: !llvm.ptr) -> i32 {{\n    %zero = arith.constant 0 : i64\n    %yes = arith.constant 1 : i32\n    %no = arith.constant 0 : i32\n    cf.br ^r{}\n",
+    let mut out = String::new();
+    FunctionBuilder::new(name)
+        .arguments("%rx: !llvm.ptr")
+        .returns(Some("i32"))
+        .private(true)
+        .begin(&mut out);
+    let _ = writeln!(
+        out,
+        "    %zero = arith.constant 0 : i64\n    %yes = arith.constant 1 : i32\n    %no = arith.constant 0 : i32\n    cf.br ^r{}",
         graph.entry
     );
     for (id, block) in graph.blocks.into_iter().enumerate() {
@@ -29,7 +36,7 @@ pub(super) fn render(graph: Graph, name: &str) -> String {
         }
         out.push_str("\n    ]\n  ^miss:\n    return %no : i32\n");
     }
-    out.push_str("}\n");
+    FunctionBuilder::end(&mut out, None);
     out
 }
 

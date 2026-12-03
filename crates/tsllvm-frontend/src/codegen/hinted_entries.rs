@@ -128,9 +128,15 @@ impl FnGen<'_, '_, '_> {
             .map(|index| format!("%p{index}: f64"))
             .collect::<Vec<_>>()
             .join(", ");
-        let mut output = format!("func.func private @{name}({signature}) -> f64 {{\n");
+        let mut output = String::new();
+        let function = FunctionBuilder::new(&name)
+            .arguments(&signature)
+            .returns(Some("f64"))
+            .private(true);
+        function.begin(&mut output);
         let result = expression.emit(&mut output, &mut 0);
-        let _ = writeln!(output, "    return {result} : f64\n}}");
+        function.return_value(&mut output, &result);
+        FunctionBuilder::end(&mut output, None);
         Some(output)
     }
 }

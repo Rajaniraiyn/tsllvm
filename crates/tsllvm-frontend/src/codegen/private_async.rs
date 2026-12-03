@@ -101,8 +101,10 @@ impl Module<'_, '_> {
         }
         g.term("return".into());
         g.emit_exception_exit();
-        let mut output = format!("func.func @tsjs_main() {{\n{}", g.body);
-        g.location().op(&mut output, "}");
+        let mut output = String::new();
+        FunctionBuilder::new("tsjs_main").begin(&mut output);
+        output.push_str(&g.body);
+        FunctionBuilder::end(&mut output, Some(g.location()));
         Ok(Some(output))
     }
 }

@@ -51,11 +51,9 @@ impl Module<'_, '_> {
         let empty = loader.undefined();
         loader.term(format!("return {empty} : !dyn.value"));
         loader.emit_exception_exit();
-        let _ = writeln!(
-            out,
-            "func.func @mod{id}.require_esm(%wrapper: !dyn.value, %parent: !dyn.value) -> !dyn.value {{\n{}}}",
-            loader.body
-        );
+        FunctionBuilder::dyn_value(&format!("mod{id}.require_esm"))
+            .arguments("%wrapper: !dyn.value, %parent: !dyn.value")
+            .write(out, &loader.body);
         if graph.require_needs_cycle_check(id) {
             let mut reentry = FnGen::new(self, 0, flow);
             reentry.body_id = reentry.flow.add_functions(std::iter::once(1));
@@ -65,11 +63,9 @@ impl Module<'_, '_> {
             let empty = reentry.undefined();
             reentry.term(format!("return {empty} : !dyn.value"));
             reentry.emit_exception_exit();
-            let _ = writeln!(
-                out,
-                "func.func @mod{id}.check_esm_reentry(%parent: !dyn.value) -> !dyn.value {{\n{}}}",
-                reentry.body
-            );
+            FunctionBuilder::dyn_value(&format!("mod{id}.check_esm_reentry"))
+                .arguments("%parent: !dyn.value")
+                .write(out, &reentry.body);
         }
         flow.seed(Flow::ModuleException(id), Fact::Error);
         Ok(())

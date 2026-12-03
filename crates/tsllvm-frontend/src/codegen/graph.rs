@@ -162,7 +162,7 @@ impl GraphEmitter {
         out.push_str(&self.flow.dynamic_functions);
         self.flow.regexps.emit(out);
         let mut entry = String::new();
-        entry.push_str("func.func @tsjs_main() {\n");
+        FunctionBuilder::new("tsjs_main").begin(&mut entry);
         if self.drives_dispatcher {
             entry.push_str("    dyn.async.install\n");
             process::emit_entry(&mut entry, graph.entry_path());
@@ -181,11 +181,12 @@ impl GraphEmitter {
                 if prelink {
                     commonjs::prelink::emit_gate(&mut entry, 0, "^link_error", "^linked");
                 }
-                entry.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n    return\n");
+                entry.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n");
+                FunctionBuilder::return_void(&mut entry);
                 if prelink {
                     entry.push_str("  ^link_error:\n    dyn.report_exception {esm_startup}\n");
                 }
-                entry.push_str("}\n");
+                FunctionBuilder::end(&mut entry, None);
                 Location::Named("module entry").template(out, &entry);
                 return Ok(());
             }
@@ -199,11 +200,13 @@ impl GraphEmitter {
         if self.drives_dispatcher {
             let _ = writeln!(entry, "    dyn.async.drain {}", !graph.is_commonjs(0));
         }
-        entry.push_str("    return\n  ^error:\n    dyn.report_exception");
+        FunctionBuilder::return_void(&mut entry);
+        entry.push_str("  ^error:\n    dyn.report_exception");
         if graph.is_module(0) {
             entry.push_str(" {esm_startup}");
         }
-        entry.push_str("\n}\n");
+        entry.push('\n');
+        FunctionBuilder::end(&mut entry, None);
         Location::Named("module entry").template(out, &entry);
         Ok(())
     }

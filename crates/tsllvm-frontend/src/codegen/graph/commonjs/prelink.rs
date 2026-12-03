@@ -13,7 +13,7 @@ pub(in crate::codegen) fn emit(out: &mut String, graph: &Graph, order: &[ModuleI
             let filename = graph.filename(id).unwrap_or_default();
             emit_record(out, id, &mlir_str(filename.as_bytes()));
         }
-        let _ = writeln!(out, "func.func @mod{id}.link_cjs() -> !dyn.value {{");
+        FunctionBuilder::dyn_value(&format!("mod{id}.link_cjs")).begin(out);
         for (index, target) in targets.into_iter().enumerate() {
             let _ = writeln!(
                 out,
@@ -24,17 +24,18 @@ pub(in crate::codegen) fn emit(out: &mut String, graph: &Graph, order: &[ModuleI
             );
         }
         out.push_str(
-            "    %void = dyn.undefined\n    return %void : !dyn.value\n  ^error(%exception: !dyn.value):\n    return %exception : !dyn.value\n}\n",
+            "    %void = dyn.undefined\n    return %void : !dyn.value\n  ^error(%exception: !dyn.value):\n    return %exception : !dyn.value\n",
         );
+        FunctionBuilder::end(out, None);
     }
 }
 
 fn emit_record(out: &mut String, id: ModuleId, filename: &str) {
+    let _ = writeln!(out, "dyn.global @mod{id}.prelinked");
+    FunctionBuilder::dyn_value(&format!("mod{id}.prelink")).begin(out);
     let _ = writeln!(
         out,
-        r#"dyn.global @mod{id}.prelinked
-func.func @mod{id}.prelink() -> !dyn.value {{
-    %void = dyn.undefined
+        r#"    %void = dyn.undefined
     %slot = dyn.global_ref @mod{id}.prelinked
     %linked = dyn.load %slot
     %ready = dyn.truthy %linked
@@ -66,9 +67,9 @@ func.func @mod{id}.prelink() -> !dyn.value {{
   ^done:
     return %void : !dyn.value
   ^error(%exception: !dyn.value):
-    return %exception : !dyn.value
-}}"#,
+    return %exception : !dyn.value"#,
     );
+    FunctionBuilder::end(out, None);
 }
 
 pub(in crate::codegen) fn emit_gate(out: &mut String, id: ModuleId, failure: &str, next: &str) {

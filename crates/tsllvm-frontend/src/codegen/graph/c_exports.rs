@@ -88,10 +88,9 @@ impl<'a> CExports<'a> {
     }
 
     pub(crate) fn emit(&self, out: &mut String, header: &mut String) {
-        out.push_str(
-            "func.func private @tsllvm_rt_library_enter()\n\
-             func.func private @tsllvm_rt_library_leave()\n",
-        );
+        for name in ["tsllvm_rt_library_enter", "tsllvm_rt_library_leave"] {
+            FunctionBuilder::new(name).private(true).declare(out);
+        }
         header.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n");
         for export in &self.functions {
             export.emit(out, header);
@@ -113,13 +112,14 @@ impl Export<'_> {
             vec!["double"; self.arity].join(", ")
         };
         let (result, c_type) = if self.returns_number {
-            (" -> f64", "double")
+            (Some("f64"), "double")
         } else {
-            ("", "void")
+            (None, "void")
         };
         let _ = writeln!(header, "{c_type} {name}({c_args});");
         let slot = global_name(0, self.symbol);
-        let _ = writeln!(out, "func.func @{name}({args}){result} {{");
+        let function = FunctionBuilder::new(&name).arguments(&args).returns(result);
+        function.begin(out);
         out.push_str("    func.call @tsllvm_rt_library_enter() : () -> ()\n");
         let _ = writeln!(
             out,
@@ -153,13 +153,13 @@ impl Export<'_> {
         }
         out.push_str("    func.call @tsllvm_rt_library_leave() : () -> ()\n");
         if self.returns_number {
-            out.push_str(
-                "    %native = dyn.unbox_scalar %result : f64\n    return %native : f64\n",
-            );
+            out.push_str("    %native = dyn.unbox_scalar %result : f64\n");
+            function.return_value(out, "%native");
         } else {
-            out.push_str("    return\n");
+            FunctionBuilder::return_void(out);
         }
-        out.push_str("  ^error:\n    dyn.report_exception\n}\n");
+        out.push_str("  ^error:\n    dyn.report_exception\n");
+        FunctionBuilder::end(out, None);
     }
 }
 
