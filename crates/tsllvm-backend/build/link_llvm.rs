@@ -1,5 +1,6 @@
 //! Link the toolchain's shared libraries in development or static archives in releases.
 
+use super::llvm_config::query;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -24,7 +25,7 @@ pub fn link(cfg: &str, version: &str, bindir: &Path, libdir: &Path, out: &Path) 
         println!("cargo::rustc-link-lib={mlir}");
         println!("cargo::rustc-link-arg=-Wl,-rpath,{}", libdir.display());
         println!("cargo::metadata=llvm_libdir={}", libdir.display());
-        for lib in super::query(cfg, &["--link-shared", "--libs"]).split_whitespace() {
+        for lib in query(cfg, &["--link-shared", "--libs"]).split_whitespace() {
             let name = lib.strip_prefix("-l").expect("LLVM shared library name");
             println!("cargo::rustc-link-lib=dylib={name}");
         }
@@ -42,7 +43,7 @@ pub fn link(cfg: &str, version: &str, bindir: &Path, libdir: &Path, out: &Path) 
         "static LLVM linking requires MLIR archives"
     );
     mlir.sort_unstable();
-    let llvm = super::query(cfg, &["--link-static", "--libnames"]);
+    let llvm = query(cfg, &["--link-static", "--libnames"]);
 
     // A single symbol index lets the linker resolve dependencies between MLIR
     // and LLVM component archives regardless of the order of their members.
@@ -76,7 +77,7 @@ pub fn link(cfg: &str, version: &str, bindir: &Path, libdir: &Path, out: &Path) 
     // Keep the large archive out of the backend rlib. Each final binary and
     // shared library still links the definitions it references.
     println!("cargo::rustc-link-lib=static:-bundle=tsllvm_llvm");
-    for flag in super::query(cfg, &["--link-static", "--system-libs"]).split_whitespace() {
+    for flag in query(cfg, &["--link-static", "--system-libs"]).split_whitespace() {
         if let Some(name) = flag.strip_prefix("-l") {
             // The zstd-sys dependency links a static libzstd.
             if name != "zstd" {
