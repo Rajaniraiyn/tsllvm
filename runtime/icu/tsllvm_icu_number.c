@@ -1,4 +1,5 @@
 // Built with the pinned ICU provider. The ABI uses native strings and numbers
+#include "tsllvm_icu_buffer.h"
 // so JS evaluation, option reads and object layout stay in the runtime.
 #include "tsllvm_icu_number.h"
 #include "tsllvm_icu_provider.h"
@@ -43,7 +44,7 @@ static uint16_t *take_result(UFormattedNumber *result, UErrorCode status,
   uint16_t *output = NULL;
   if (U_SUCCESS(status)) {
     int32_t size = unumf_resultToString(result, NULL, 0, &status);
-    if (status == U_BUFFER_OVERFLOW_ERROR || U_SUCCESS(status)) {
+    if (tsllvm_icu_preflight_ok(status)) {
       status = U_ZERO_ERROR;
       output = malloc((size_t)(size ? size : 1) * sizeof *output);
       if (output) {

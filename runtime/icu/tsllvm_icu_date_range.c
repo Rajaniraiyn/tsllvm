@@ -1,4 +1,5 @@
 #include "tsllvm_icu_date_range.h"
+#include "tsllvm_icu_buffer.h"
 #include "tsllvm_icu_date_locale.h"
 #include "tsllvm_icu_formatted.h"
 
@@ -32,16 +33,17 @@ static UDateIntervalFormat *open_interval(const UDateFormat *scalar,
   if (U_FAILURE(*status))
     return NULL;
   int32_t size = udat_toPattern(scalar, false, NULL, 0, status);
-  if (*status != U_BUFFER_OVERFLOW_ERROR || size <= 0 || size == INT32_MAX)
+  int32_t capacity = tsllvm_icu_preflight_capacity(*status, size);
+  if (!capacity)
     return NULL;
-  UChar *pattern = malloc(((size_t)size + 1) * sizeof *pattern);
+  UChar *pattern = malloc((size_t)capacity * sizeof *pattern);
   if (!pattern) {
     *status = U_MEMORY_ALLOCATION_ERROR;
     return NULL;
   }
   *status = U_ZERO_ERROR;
   int32_t pattern_length =
-      udat_toPattern(scalar, false, pattern, size + 1, status);
+      udat_toPattern(scalar, false, pattern, capacity, status);
   // One skeleton field per run of the bounded date components.
   UChar skeleton[64];
   int32_t fields =

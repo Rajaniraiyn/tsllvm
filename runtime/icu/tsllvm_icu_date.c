@@ -1,4 +1,5 @@
 #include "tsllvm_icu_date.h"
+#include "tsllvm_icu_buffer.h"
 #include "tsllvm_icu_date_locale.h"
 #include "tsllvm_icu_provider.h"
 
@@ -21,14 +22,15 @@ static UChar *match_pattern(const char *locale, const UChar *skeleton,
   int32_t length = udatpg_getBestPatternWithOptions(
       generator, skeleton, skeleton_length, UDATPG_MATCH_HOUR_FIELD_LENGTH,
       NULL, 0, &status);
+  int32_t capacity = tsllvm_icu_preflight_capacity(status, length);
   UChar *pattern = NULL;
-  if (status == U_BUFFER_OVERFLOW_ERROR && length > 0 && length < INT32_MAX) {
+  if (capacity) {
     status = U_ZERO_ERROR;
-    pattern = malloc(((size_t)length + 1) * sizeof(*pattern));
+    pattern = malloc((size_t)capacity * sizeof *pattern);
     if (pattern)
       *pattern_length = udatpg_getBestPatternWithOptions(
           generator, skeleton, skeleton_length, UDATPG_MATCH_HOUR_FIELD_LENGTH,
-          pattern, length + 1, &status);
+          pattern, capacity, &status);
   }
   udatpg_close(generator);
   if (U_FAILURE(status)) {
@@ -130,14 +132,15 @@ uint16_t *tsllvm_icu_date_format_value(const tsllvm_icu_date_format *format,
   UErrorCode status = U_ZERO_ERROR;
   int32_t needed = udat_format((const UDateFormat *)format, milliseconds, NULL,
                                0, NULL, &status);
-  if (status != U_BUFFER_OVERFLOW_ERROR || needed <= 0 || needed == INT32_MAX)
+  int32_t capacity = tsllvm_icu_preflight_capacity(status, needed);
+  if (!capacity)
     return NULL;
-  uint16_t *output = malloc(((size_t)needed + 1) * sizeof(*output));
+  uint16_t *output = malloc((size_t)capacity * sizeof *output);
   if (!output)
     return NULL;
   status = U_ZERO_ERROR;
   int32_t written = udat_format((const UDateFormat *)format, milliseconds,
-                                output, needed + 1, NULL, &status);
+                                output, capacity, NULL, &status);
   if (U_FAILURE(status)) {
     free(output);
     return NULL;
@@ -154,7 +157,7 @@ int32_t tsllvm_icu_date_prime_default_zone(void) {
   // Prime ICU's cached default TimeZone. Its ID alone cannot recreate custom
   // POSIX zones, so the formatter must use the actual cached zone.
   ucal_getDefaultTimeZone(NULL, 0, &status);
-  return U_SUCCESS(status) || status == U_BUFFER_OVERFLOW_ERROR;
+  return tsllvm_icu_preflight_ok(status);
 }
 
 static uint16_t *format_fields(const char *locale, double milliseconds,
@@ -208,35 +211,36 @@ open_date_style(const char *locale, unsigned date, unsigned time,
     return proleptic_calendar(raw, status);
 
   int32_t size = udat_toPattern(raw, false, NULL, 0, &status);
-  if (status != U_BUFFER_OVERFLOW_ERROR || size <= 0 || size == INT32_MAX) {
+  int32_t capacity = tsllvm_icu_preflight_capacity(status, size);
+  if (!capacity) {
     udat_close(raw);
     return NULL;
   }
-  UChar *pattern = malloc(((size_t)size + 1) * sizeof *pattern);
+  UChar *pattern = malloc((size_t)capacity * sizeof *pattern);
   if (!pattern) {
     udat_close(raw);
     return NULL;
   }
   status = U_ZERO_ERROR;
-  int32_t length = udat_toPattern(raw, false, pattern, size + 1, &status);
+  int32_t length = udat_toPattern(raw, false, pattern, capacity, &status);
   if (U_SUCCESS(status) && date_pattern_hour(pattern, length, 0) == hour) {
     free(pattern);
     return proleptic_calendar(raw, status);
   }
   udat_close(raw);
   int32_t needed = udatpg_getSkeleton(NULL, pattern, length, NULL, 0, &status);
-  if (status != U_BUFFER_OVERFLOW_ERROR || needed <= 0 || needed == INT32_MAX) {
+  capacity = tsllvm_icu_preflight_capacity(status, needed);
+  if (!capacity) {
     free(pattern);
     return NULL;
   }
-  UChar *fields = malloc(((size_t)needed + 1) * sizeof *fields);
+  UChar *fields = malloc((size_t)capacity * sizeof *fields);
   if (!fields) {
     free(pattern);
     return NULL;
   }
   status = U_ZERO_ERROR;
-  length =
-      udatpg_getSkeleton(NULL, pattern, length, fields, needed + 1, &status);
+  length = udatpg_getSkeleton(NULL, pattern, length, fields, capacity, &status);
   free(pattern);
   int32_t count = 0;
   for (int32_t i = 0; i < length; ++i) {

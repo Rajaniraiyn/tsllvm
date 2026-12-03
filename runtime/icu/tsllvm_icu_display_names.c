@@ -1,4 +1,5 @@
 #include "tsllvm_icu_display_names.h"
+#include "tsllvm_icu_buffer.h"
 #include "tsllvm_icu_locale.h"
 #include "tsllvm_icu_locale_profile.h"
 #include "tsllvm_icu_provider.h"
@@ -137,16 +138,16 @@ static enum tsllvm_display_status lookup_field(const char *locale,
   }
   int32_t needed = udatpg_getFieldDisplayName(generator, field, widths[style],
                                               NULL, 0, &status);
-  if ((U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR) || needed < 1 ||
-      needed == INT32_MAX) {
+  int32_t capacity = tsllvm_icu_terminated_capacity(needed);
+  if (!tsllvm_icu_preflight_ok(status) || !capacity || !needed) {
     udatpg_close(generator);
     return TSLLVM_DISPLAY_ERROR;
   }
-  uint16_t *buffer = malloc(((size_t)needed + 1) * sizeof *buffer);
+  uint16_t *buffer = malloc((size_t)capacity * sizeof *buffer);
   status = U_ZERO_ERROR;
   if (buffer)
     *length = udatpg_getFieldDisplayName(generator, field, widths[style],
-                                         buffer, needed + 1, &status);
+                                         buffer, capacity, &status);
   udatpg_close(generator);
   if (!buffer || U_FAILURE(status)) {
     free(buffer);
@@ -227,15 +228,15 @@ static enum tsllvm_display_status localized_name(const char *locale,
     uldn_close(display);
     return TSLLVM_DISPLAY_MISSING;
   }
-  if ((U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR) || needed < 0 ||
-      needed == INT32_MAX) {
+  int32_t capacity = tsllvm_icu_terminated_capacity(needed);
+  if (!tsllvm_icu_preflight_ok(status) || !capacity) {
     uldn_close(display);
     return TSLLVM_DISPLAY_ERROR;
   }
-  uint16_t *buffer = malloc(((size_t)needed + 1) * sizeof *buffer);
+  uint16_t *buffer = malloc((size_t)capacity * sizeof *buffer);
   status = U_ZERO_ERROR;
   if (buffer)
-    *length = lookup_name(display, type, code, buffer, needed + 1, &status);
+    *length = lookup_name(display, type, code, buffer, capacity, &status);
   uldn_close(display);
   if (!buffer || U_FAILURE(status)) {
     free(buffer);

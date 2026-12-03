@@ -1,4 +1,5 @@
 #include "tsllvm_icu_date_info.h"
+#include "tsllvm_icu_buffer.h"
 #include "tsllvm_icu_date.h"
 #include "tsllvm_icu_date_locale.h"
 #include "tsllvm_icu_timezone.h"
@@ -94,13 +95,14 @@ static bool date_resolved_fields(date_resolved_output out,
                                  const UDateFormat *format) {
   UErrorCode status = U_ZERO_ERROR;
   int32_t needed = udat_toPattern(format, false, NULL, 0, &status);
-  if (status != U_BUFFER_OVERFLOW_ERROR || needed <= 0 || needed == INT32_MAX)
+  int32_t capacity = tsllvm_icu_preflight_capacity(status, needed);
+  if (!capacity)
     return false;
-  UChar *pattern = malloc(((size_t)needed + 1) * sizeof *pattern);
+  UChar *pattern = malloc((size_t)capacity * sizeof *pattern);
   if (!pattern)
     return false;
   status = U_ZERO_ERROR;
-  int32_t length = udat_toPattern(format, false, pattern, needed + 1, &status);
+  int32_t length = udat_toPattern(format, false, pattern, capacity, &status);
   if (U_FAILURE(status)) {
     free(pattern);
     return false;

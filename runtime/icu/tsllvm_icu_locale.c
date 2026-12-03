@@ -1,4 +1,5 @@
 #include "tsllvm_icu_locale.h"
+#include "tsllvm_icu_buffer.h"
 #include "tsllvm_icu_provider.h"
 #include "tsllvm_intl_locale_tag.h"
 
@@ -70,13 +71,14 @@ static enum tsllvm_icu_locale_status to_language_tag(const char *name,
                                                      char **out) {
   UErrorCode status = U_ZERO_ERROR;
   int32_t needed = uloc_toLanguageTag(name, NULL, 0, false, &status);
-  if (status != U_BUFFER_OVERFLOW_ERROR || needed <= 0 || needed == INT32_MAX)
+  int32_t capacity = tsllvm_icu_preflight_capacity(status, needed);
+  if (!capacity)
     return tag_error(status);
-  char *tag = malloc((size_t)needed + 1);
+  char *tag = malloc((size_t)capacity);
   if (!tag)
     return TSLLVM_ICU_LOCALE_ERROR;
   status = U_ZERO_ERROR;
-  uloc_toLanguageTag(name, tag, needed + 1, false, &status);
+  uloc_toLanguageTag(name, tag, capacity, false, &status);
   if (U_FAILURE(status)) {
     free(tag);
     return tag_error(status);
@@ -202,15 +204,14 @@ keyword_property(ULocale *locale, const char *key, char **out) {
       value = "";
     return copy_property(value, out);
   }
-  if ((status != U_BUFFER_OVERFLOW_ERROR &&
-       status != U_STRING_NOT_TERMINATED_WARNING) ||
-      length == INT32_MAX)
+  int32_t capacity = tsllvm_icu_terminated_capacity(length);
+  if (!tsllvm_icu_needs_larger_buffer(status) || !capacity)
     return TSLLVM_ICU_LOCALE_ERROR;
-  char *value = malloc((size_t)length + 1);
+  char *value = malloc((size_t)capacity);
   if (!value)
     return TSLLVM_ICU_LOCALE_ERROR;
   status = U_ZERO_ERROR;
-  ulocale_getUnicodeKeywordValue(locale, key, 2, value, length + 1, &status);
+  ulocale_getUnicodeKeywordValue(locale, key, 2, value, capacity, &status);
   if (U_FAILURE(status)) {
     free(value);
     return TSLLVM_ICU_LOCALE_ERROR;
@@ -301,15 +302,15 @@ char *tsllvm_icu_locale_transform(const char *tag, int32_t maximize) {
   char buffer[ULOC_FULLNAME_CAPACITY];
   int32_t length = transform(base, buffer, sizeof buffer, &status);
   char *changed = buffer;
-  if (status == U_BUFFER_OVERFLOW_ERROR ||
-      status == U_STRING_NOT_TERMINATED_WARNING) {
-    changed = length < INT32_MAX ? malloc((size_t)length + 1) : NULL;
+  if (tsllvm_icu_needs_larger_buffer(status)) {
+    int32_t capacity = tsllvm_icu_terminated_capacity(length);
+    changed = capacity ? malloc((size_t)capacity) : NULL;
     if (!changed) {
       ulocale_close(source);
       return NULL;
     }
     status = U_ZERO_ERROR;
-    transform(base, changed, length + 1, &status);
+    transform(base, changed, capacity, &status);
   }
 
   ULocale *merged = NULL;
