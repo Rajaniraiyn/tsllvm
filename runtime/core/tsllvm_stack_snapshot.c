@@ -294,5 +294,7 @@ static tsv error_capture_stack_trace(tsv self, tsv receiver, const tsv *args,
 }
 
 static tsv make_error_capture_stack_trace(void) {
+  if (!RT_LINKED(TSLLVM_LINK_STACKS))
+    return TSV_UNDEFINED;
   return native(error_capture_stack_trace, "captureStackTrace", 2);
 }

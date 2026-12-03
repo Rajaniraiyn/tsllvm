@@ -22,6 +22,10 @@ impl<'a> Visit<'a> for StackObservation {
         self.0 |= stack_observation_key(name.name.as_str());
     }
 
+    fn visit_identifier_reference(&mut self, name: &IdentifierReference<'a>) {
+        self.0 |= name.name.as_str() == "Reflect";
+    }
+
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
         self.0 |= literal.value.as_str().is_some_and(stack_observation_key);
     }
@@ -34,6 +38,14 @@ impl<'a> Visit<'a> for StackObservation {
             _ => self.0 = true,
         }
     }
+
+    fn visit_binary_expression(&mut self, binary: &BinaryExpression<'a>) {
+        self.0 |= binary.operator == BinaryOperator::In
+            && !matches!(unwrap(&binary.left), Expression::StringLiteral(_));
+        if !self.0 {
+            walk::walk_binary_expression(self, binary);
+        }
+    }
 }
 
 fn stack_observation_key(key: &str) -> bool {
@@ -41,8 +53,12 @@ fn stack_observation_key(key: &str) -> bool {
         key,
         "captureStackTrace"
             | "stack"
+            | "getOwnPropertyDescriptor"
             | "getOwnPropertyNames"
             | "getOwnPropertyDescriptors"
+            | "hasOwn"
+            | "hasOwnProperty"
+            | "propertyIsEnumerable"
             | "ownKeys"
     )
 }

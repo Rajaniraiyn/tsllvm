@@ -166,6 +166,9 @@ construction when a module in the graph can observe a stack or uses an
 unresolved computed member. It publishes the caller's site after argument
 evaluation, using the property token for member calls and the `new` token
 for construction.
+The executable linker can omit automatic capture and the capture method
+when the program has no logical sites, explicit capture, or lookup that
+could expose the method.
 Lowering reserves space in the calling activation, including for a call in
 a loop. The caller restores the prior scope before dispatching a normal
 or exceptional completion. A scope ends before suspension. Async ancestry

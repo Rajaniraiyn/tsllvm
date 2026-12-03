@@ -35,7 +35,7 @@ static tsv make_error_is_error(void) {
 static tsv make_error(unsigned kind, tsv message, tsv options) {
   tsv value = object_new(error_prototypes[kind], TSV_HEAP_ERROR);
 #ifndef TSLLVM_CONSOLE_COMPILER
-  bool capture_stack = stack_top != NULL;
+  bool capture_stack = RT_LINKED(TSLLVM_LINK_STACKS) && stack_top != NULL;
   if (capture_stack)
     define_error_stack(value);
 #endif
@@ -147,8 +147,12 @@ static tsv error_constructor(unsigned kind) {
              native(error_tostring, "toString", 0), WRITABLE | CONFIGURABLE);
     if (base && constructor) {
 #define ERROR_STATIC_METHOD(name, factory)                                     \
-  define(as_object(constructor), str_from_ascii(#name, sizeof(#name) - 1),     \
-         factory(), WRITABLE | CONFIGURABLE);
+  do {                                                                         \
+    tsv method = factory();                                                    \
+    if (method != TSV_UNDEFINED)                                               \
+      define(as_object(constructor), str_from_ascii(#name, sizeof(#name) - 1), \
+             method, WRITABLE | CONFIGURABLE);                                 \
+  } while (0);
 #include "../abi/tsllvm_intrinsics.def"
       define(as_object(constructor), key_stack_trace_limit(), from_d(10),
              WRITABLE | ENUMERABLE | CONFIGURABLE);

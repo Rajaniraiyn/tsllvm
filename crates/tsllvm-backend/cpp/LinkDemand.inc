@@ -109,6 +109,32 @@ static bool observesArrayFromAsync(mlir::Operation *op) {
   return false;
 }
 
+static bool observesStackTrace(mlir::Operation *op) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  if (isa<StackSiteOp, StackCaptureOp, RealmGlobalOp>(op))
+    return true;
+  if (auto get = dyn_cast<RealmGetOp>(op))
+    return get.getName() == "Reflect";
+  Value key;
+  if (auto get = dyn_cast<ObjectGetOp>(op))
+    key = get.getRight();
+  else if (auto has = dyn_cast<ObjectHasOp>(op))
+    key = has.getLeft();
+  if (key)
+    return !isa_and_nonnull<StringOp, NumberOp, BoolOp, NullOp, UndefinedOp>(
+        unwrapLookupKey(key).getDefiningOp());
+  if (auto str = dyn_cast<StringOp>(op))
+    return llvm::StringSwitch<bool>(str.getValue())
+        .Cases({"captureStackTrace", "getOwnPropertyDescriptor",
+                "getOwnPropertyDescriptors", "getOwnPropertyNames", "hasOwn",
+                "hasOwnProperty", "propertyIsEnumerable", "defineProperty",
+                "defineProperties"},
+               true)
+        .Default(false);
+  return false;
+}
+
 static InitialLinkDemand
 collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
                          bool pruneFeatures, bool scanNormalization,
@@ -128,6 +154,7 @@ collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
   bool arrayFromAsync = false;
   bool asyncDrain = false;
   bool decimalParser = !pruneRuntime;
+  bool stackTrace = !pruneRuntime;
   unsigned families = 0;
   DateLocaleDemand date;
   if (pruneRuntime || scanNormalization || scanDate) {
@@ -159,6 +186,8 @@ collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
         else if (auto link = dyn_cast<BuiltinLinkOp>(op))
           nativeDispatch |= builtinNeedsNativeDispatch(link.getModuleId());
         asyncDrain |= isa<AsyncDrainOp>(op);
+        if (!stackTrace)
+          stackTrace = observesStackTrace(op);
       }
       if (pruneRuntime &&
           (reportDecimal ||
@@ -224,6 +253,10 @@ collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
     demand.features |= TSLLVM_LINK_DECIMAL_PARSER;
   else
     demand.features &= ~TSLLVM_LINK_DECIMAL_PARSER;
+  if (stackTrace)
+    demand.features |= TSLLVM_LINK_STACKS;
+  else
+    demand.features &= ~TSLLVM_LINK_STACKS;
   return demand;
 }
 
