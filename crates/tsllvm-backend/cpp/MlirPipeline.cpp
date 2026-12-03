@@ -47,13 +47,16 @@
 namespace tsllvm::backend {
 namespace {
 
-#include "DateLocaleReachability.inc"
+// The reachability analyses share helpers and feed LinkDemand.
+// clang-format off
 #include "DebugInfo.inc"
-#include "IntlReachability.inc"
-#include "LinkDemand.inc"
-#include "PrimitiveLocaleReachability.inc"
 #include "ProgramReachability.inc"
 #include "RegExpReachability.inc"
+#include "DateLocaleReachability.inc"
+#include "IntlReachability.inc"
+#include "PrimitiveLocaleReachability.inc"
+#include "LinkDemand.inc"
+// clang-format on
 
 } // namespace
 
