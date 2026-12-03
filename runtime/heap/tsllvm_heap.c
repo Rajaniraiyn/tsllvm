@@ -1,5 +1,11 @@
 // Included by tsllvm_rt.c for executable builds. Allocations retain their
 // addresses for the lifetime of a page.
+#ifdef __clang__
+#define TSLLVM_HEAP_ASAN __has_feature(address_sanitizer)
+#else
+#define TSLLVM_HEAP_ASAN 0
+#endif
+
 enum {
   HEAP_PAGE_BYTES = 16 * 1024,
   HEAP_QUANTUM = _Alignof(max_align_t),
@@ -67,7 +73,7 @@ typedef struct tsheap_page {
   size_t capacity;
   size_t first_free;
   unsigned char *layouts;
-#if __has_feature(address_sanitizer)
+#if TSLLVM_HEAP_ASAN
   unsigned char *bytes;
 #else
   _Alignas(max_align_t) unsigned char bytes[];
@@ -77,7 +83,7 @@ typedef struct tsheap_page {
 // Each executable has one mutator. Keep its allocator state thread-local so
 // the allocation hot path needs no synchronization.
 static _Thread_local tsheap_page *heap_pages;
-#if !__has_feature(address_sanitizer)
+#if !TSLLVM_HEAP_ASAN
 static _Thread_local tsheap_page *heap_current[HEAP_SIZE_CLASSES];
 static _Thread_local tsheap_page *heap_reusable[HEAP_SIZE_CLASSES];
 #endif
@@ -113,7 +119,7 @@ static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
     fatal("out of memory");
   size_t bytes = capacity * stride;
   size_t reserved = sizeof(tsheap_page) + bytes + capacity;
-#if __has_feature(address_sanitizer)
+#if TSLLVM_HEAP_ASAN
   // Use a separate payload block so ASan checks both object boundaries.
   tsheap_page *page = xrealloc(NULL, sizeof *page + capacity);
   unsigned char *payload = xrealloc(NULL, bytes);
@@ -133,7 +139,7 @@ static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
   *page = (tsheap_page){.next = heap_pages,
                         .stride = stride,
                         .capacity = capacity,
-#if __has_feature(address_sanitizer)
+#if TSLLVM_HEAP_ASAN
                         .layouts = (unsigned char *)(page + 1),
                         .bytes = payload};
 #else
@@ -147,7 +153,7 @@ static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
   return page;
 }
 
-#if !__has_feature(address_sanitizer)
+#if !TSLLVM_HEAP_ASAN
 static RT_COLD tsheap_page *heap_grow(size_t index, size_t stride) {
   size_t slots = (HEAP_PAGE_BYTES - sizeof(tsheap_page)) / (stride + 1);
   tsheap_page *page = heap_new_page(stride, slots);
@@ -191,7 +197,7 @@ heap_alloc_layout(size_t size, tsheap_layout layout) {
 #endif
   if (layout == HEAP_OPAQUE)
     heap_has_opaque_allocations = true;
-#if __has_feature(address_sanitizer)
+#if TSLLVM_HEAP_ASAN
   tsheap_page *page = heap_new_page(size ? size : 1, 1);
   page->used = 1;
   *page->layouts = (unsigned char)layout;

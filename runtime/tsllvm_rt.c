@@ -1357,7 +1357,7 @@ extern void tsjs_main(void);
 #include "core/tsllvm_library.c"
 
 int main(int argc, char **argv) {
-#if __has_feature(address_sanitizer)
+#if TSLLVM_HEAP_ASAN
   if (atexit(heap_sanitizer_teardown))
     fatal("could not register sanitizer heap teardown");
 #endif

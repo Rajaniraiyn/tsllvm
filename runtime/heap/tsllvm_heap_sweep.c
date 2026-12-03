@@ -167,7 +167,7 @@ static bool heap_sweep_page(tsheap_page *page) {
     if (page->layouts[i] != HEAP_FREE)
       heap_drop_slot(slot);
     page->layouts[i] = HEAP_FREE;
-#if !__has_feature(address_sanitizer)
+#if !TSLLVM_HEAP_ASAN
     if (page->stride <= HEAP_SMALL_LIMIT) {
       memcpy(heap_slot_base(slot), &page->first_free, sizeof page->first_free);
       page->first_free = i + 1;
@@ -178,7 +178,7 @@ static bool heap_sweep_page(tsheap_page *page) {
 }
 
 static void heap_sweep(void) {
-#if !__has_feature(address_sanitizer)
+#if !TSLLVM_HEAP_ASAN
   memset(heap_current, 0, sizeof heap_current);
   memset(heap_reusable, 0, sizeof heap_reusable);
 #endif
@@ -187,13 +187,13 @@ static void heap_sweep(void) {
     if (!heap_sweep_page(page)) {
       *link = page->next;
       heap_span_bytes -= sizeof *page + page->capacity * (page->stride + 1);
-#if __has_feature(address_sanitizer)
+#if TSLLVM_HEAP_ASAN
       free(page->bytes);
 #endif
       free(page);
       continue;
     }
-#if !__has_feature(address_sanitizer)
+#if !TSLLVM_HEAP_ASAN
     if (page->stride <= HEAP_SMALL_LIMIT &&
         (page->first_free || page->used < page->capacity)) {
       size_t index = page->stride / HEAP_QUANTUM - 1;
@@ -214,13 +214,20 @@ static void heap_release_resources(tsffi_resource *retired) {
   }
 }
 
-#if __has_feature(address_sanitizer)
+#if TSLLVM_HEAP_ASAN
 static void heap_sanitizer_teardown(void) {
   // Every slot is unmarked outside collection. Drop owned native storage
   // before LSan examines the remaining allocations at exit.
   tsheap_index index = heap_index();
   tsffi_resource *retired = heap_detach_dead_owners(&index);
   free(index.pages);
+  // Shape release still needs the heap-allocated shape table. Drop every
+  // payload while all of the backing blocks are still mapped.
+  for (tsheap_page *page = heap_pages; page; page = page->next) {
+    tsheap_slot slot = {page, 0};
+    heap_drop_slot(slot);
+    *heap_slot_layout(slot) = HEAP_FREE;
+  }
   heap_sweep();
   heap_release_resources(retired);
 }
