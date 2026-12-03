@@ -163,6 +163,10 @@ Lowering reserves space in the calling activation, including for a call in
 a loop. The caller restores the prior scope before dispatching a normal
 or exceptional completion. A scope ends before suspension. Async ancestry
 comes from the Promise reaction records described in the async design.
+Capture copies the bounded sequence of read-only PCs into managed storage
+owned by a private slot on the target. A configurable, non-enumerable
+`stack` accessor formats the captured PCs on first access and caches the
+result. Assignment stores the replacement without formatting the snapshot.
 
 ## 4. Residual dispatcher and OS adapters
 

@@ -272,7 +272,7 @@ static unsigned observeLinkFeatures(mlir::Operation *op) {
   using namespace tsllvm::dyn;
   if (isa<BigIntOp>(op))
     return TSLLVM_LINK_BIGINT;
-  if (isa<ObjectNewOp>(op))
+  if (isa<ObjectNewOp, StackCaptureOp>(op))
     return TSLLVM_LINK_OBJECTS;
   if (auto function = dyn_cast<func::FuncOp>(op))
     return function.isExternal() ? TSLLVM_LINK_ALL : 0;

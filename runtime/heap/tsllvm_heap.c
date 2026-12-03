@@ -56,6 +56,7 @@ typedef enum {
   HEAP_URL_PARAMS,
   HEAP_URL_PARAMS_ITERATOR,
   HEAP_FFI_LIBRARY,
+  HEAP_STACK_SNAPSHOT,
 } tsheap_layout;
 
 typedef struct tsheap_page {

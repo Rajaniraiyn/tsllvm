@@ -507,6 +507,97 @@ fn nested_logical_stack_frames_match_node() {
 }
 
 #[test]
+fn captured_stack_is_formatted_at_first_read() {
+    use tsllvm_backend::{CompileOptions, OptLevel, Outputs, SIMDUTF_BITCODE, compile_timed};
+
+    let mut test = Test::new();
+    test.input = test.input.with_file_name("_stack").join("snapshot.mjs");
+    let url = url::Url::from_file_path(test.input.canonicalize().unwrap()).unwrap();
+    let source = format!(
+        r#"module {{
+          func.func private @capture(%target: !dyn.value) {{
+            %site = dyn.stack.site "capture", loc("{url}":2:9)
+            %frame = dyn.stack.enter %site
+            %result = dyn.stack.capture %target
+            dyn.stack.leave %frame
+            return
+          }}
+          func.func private @caller(%target: !dyn.value) {{
+            %site = dyn.stack.site "caller", loc("{url}":4:27)
+            %frame = dyn.stack.enter %site
+            func.call @capture(%target) : (!dyn.value) -> ()
+            dyn.stack.leave %frame
+            return
+          }}
+          func.func @tsjs_main() {{
+            %error = dyn.realm.get "Error", 0
+            %limit = dyn.string "stackTraceLimit"
+            %two = dyn.number 2.0
+            %set_limit = dyn.object.set %error, %limit, %two, 0
+            %target = dyn.object.new
+            %message = dyn.string "message"
+            %before = dyn.string "before"
+            %init = dyn.object.define %target, %message, %before, 0
+            %site = dyn.stack.site "", loc("{url}":7:1)
+            %frame = dyn.stack.enter %site
+            func.call @caller(%init) : (!dyn.value) -> ()
+            dyn.stack.leave %frame
+            %zero = dyn.number 0.0
+            %reset_limit = dyn.object.set %error, %limit, %zero, 0
+            %after = dyn.string "after"
+            %updated = dyn.object.set %target, %message, %after, 0
+            %stack = dyn.string "stack"
+            %first = dyn.object.get %target, %stack
+            dyn.print(%first)
+            %ignored = dyn.string "ignored"
+            %mutated = dyn.object.set %target, %message, %ignored, 0
+            %cached = dyn.object.get %target, %stack
+            dyn.print(%cached)
+            %override = dyn.string "override"
+            %replaced = dyn.object.set %target, %stack, %override, 0
+            %last = dyn.object.get %target, %stack
+            dyn.print(%last)
+            %recaptured = dyn.stack.capture %target
+            %empty = dyn.object.get %target, %stack
+            dyn.print(%empty)
+            return
+          }}
+        }}"#
+    );
+    let expected = test.oracle();
+    for optimization in [OptLevel::O0, OptLevel::O2] {
+        let options = CompileOptions {
+            optimization,
+            ..Default::default()
+        };
+        let requirements = compile_timed(
+            &source,
+            (options.value_encoding.runtime(), SIMDUTF_BITCODE),
+            &options,
+            Outputs {
+                object: Some(&test.path("snapshot.o")),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        let mut link = Command::new("cc");
+        link.current_dir(test.scratch.path())
+            .args(["snapshot.o", "-lm", "-o", "snapshot"]);
+        if requirements.regexp_compiler {
+            let archive = std::env::var_os("TSLLVM_REGEXP_ARCHIVE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    Path::new(env!("CARGO_BIN_EXE_tsllvm")).with_file_name("libtsllvm_regexp.a")
+                });
+            link.arg(archive).args(["-pthread", "-ldl"]);
+        }
+        checked(link.output().unwrap());
+        assert_eq!(test.run("snapshot"), expected);
+    }
+}
+
+#[test]
 fn target_controls_and_foreign_object_use_the_runtime_for_that_triple() {
     if !RUNTIME_TARGET.starts_with("x86_64") {
         return;
