@@ -19,15 +19,30 @@ struct tsworker_request {
   void (*execute)(tsworker_request *);
 };
 
-static pthread_mutex_t worker_lock = PTHREAD_MUTEX_INITIALIZER;
+#ifdef __clang__
+typedef pthread_mutex_t tsworker_mutex __attribute__((capability("mutex")));
+
+// Give Clang capability contracts for the existing pthread calls.
+extern int pthread_mutex_lock(tsworker_mutex *mutex)
+    __attribute__((acquire_capability(*mutex)));
+extern int pthread_mutex_unlock(tsworker_mutex *mutex)
+    __attribute__((release_capability(*mutex)));
+#define WORKER_GUARDED_BY(lock) __attribute__((guarded_by(lock)))
+#else
+typedef pthread_mutex_t tsworker_mutex;
+#define WORKER_GUARDED_BY(lock)
+#endif
+
+static tsworker_mutex worker_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t worker_ready = PTHREAD_COND_INITIALIZER;
-// A request's job link moves between queues under worker_lock. GC uses the
-// pending list.
-static tsjobs worker_waiting;
+static tsjobs worker_waiting WORKER_GUARDED_BY(worker_lock);
+// The pending list and its GC traversal belong to the dispatcher thread.
 static tsworker_request *host_pending_workers;
 
 #if defined(__linux__) || defined(__APPLE__)
-static tsjobs worker_finished;
+static tsjobs worker_finished WORKER_GUARDED_BY(worker_lock);
+// The dispatcher sets the descriptor before pthread_create publishes it to the
+// workers. It stays fixed once a worker has started.
 static int worker_wake = -1;
 
 #ifdef __linux__
@@ -177,3 +192,5 @@ static int host_submit(tsworker_request *request, const tsv *retained,
   pthread_mutex_unlock(&worker_lock);
   return 0;
 }
+
+#undef WORKER_GUARDED_BY

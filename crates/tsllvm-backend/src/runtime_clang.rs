@@ -12,6 +12,7 @@ pub const FLAGS: &[&str] = &[
     "-Wextra",
     "-Wnullable-to-nonnull-conversion",
     "-Wunused-function",
+    "-Wthread-safety",
     "-Werror",
 ];
 
