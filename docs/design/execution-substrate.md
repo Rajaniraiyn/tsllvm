@@ -167,6 +167,11 @@ unresolved computed member. It publishes the caller's site after argument
 evaluation, using the property token for member calls and the `new` token
 for construction.
 Property reads publish a source scope while an accessor runs.
+A strict call in tail position (ECMA-262 IsInTailPosition) publishes no
+scope: under proper tail calls its caller's frame no longer exists, so the
+stack omits that frame where Node, which has no proper tail calls, shows it.
+A scope's frame occupies native stack only while its call runs, so it is not
+reserved across a later tail call of the same activation.
 The executable linker can omit automatic capture and the capture method
 when the program has no logical sites, explicit capture, or lookup that
 could expose the method.

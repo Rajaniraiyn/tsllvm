@@ -93,6 +93,31 @@ impl<'a> Visit<'a> for StackObservation {
     }
 }
 
+/// Collects the calls that HasCallInTailPosition finds in a returned
+/// expression (ECMA-262 15.10.2). Optional chains and super calls are not
+/// tail calls.
+fn tail_calls(expression: &Expression<'_>, calls: &mut Vec<Span>) {
+    match unwrap(expression) {
+        Expression::CallExpression(call)
+            if !call.optional && !matches!(unwrap(&call.callee), Expression::Super(_)) =>
+        {
+            calls.push(call.span);
+        }
+        Expression::TaggedTemplateExpression(tagged) => calls.push(tagged.span),
+        Expression::SequenceExpression(sequence) => {
+            if let Some(last) = sequence.expressions.last() {
+                tail_calls(last, calls);
+            }
+        }
+        Expression::ConditionalExpression(conditional) => {
+            tail_calls(&conditional.consequent, calls);
+            tail_calls(&conditional.alternate, calls);
+        }
+        Expression::LogicalExpression(logical) => tail_calls(&logical.right, calls),
+        _ => {}
+    }
+}
+
 fn stack_observation_key(key: &str) -> bool {
     matches!(
         key,
@@ -250,6 +275,38 @@ impl FnGen<'_, '_, '_> {
         })
     }
 
+    /// Evaluates a returned expression. In strict code a call in tail
+    /// position replaces the caller's activation (ECMA-262 15.10.3), so it
+    /// publishes no logical frame: keeping one would hold the caller's frame
+    /// live across the call and make tail recursion consume native stack.
+    pub(super) fn returned_expr(&mut self, expression: &Expression<'_>) -> Result<String> {
+        if !self.m.tracks_stack_sites || !self.in_tail_position() {
+            return self.expr(expression);
+        }
+        let mut calls = Vec::new();
+        tail_calls(expression, &mut calls);
+        let outer = std::mem::replace(&mut self.tail_calls, calls);
+        let result = self.expr(expression);
+        self.tail_calls = outer;
+        result
+    }
+
+    // IsInTailPosition: strict, not in a generator or async body, and no
+    // try block, finally, iterator close or disposal runs after the call.
+    // Derived constructors still validate the returned value.
+    fn in_tail_position(&self) -> bool {
+        let function = &self.m.fns[self.idx];
+        self.idx != 0
+            && self.strict()
+            && !function.is_async()
+            && !function.is_generator()
+            && !function.class.derived
+            && self.handlers.is_empty()
+            && self.finalizers.is_empty()
+            && self.disposal.is_none()
+            && self.targets.iter().all(|target| !target.close_on_break)
+    }
+
     pub(super) fn scoped_call(
         &mut self,
         text: String,
@@ -257,6 +314,9 @@ impl FnGen<'_, '_, '_> {
         span: Span,
         construct: bool,
     ) -> String {
+        if !construct && self.tail_calls.contains(&span) {
+            return self.op(text);
+        }
         // V8 associates ordinary dotted calls with the identifier. For
         // computed keys and keyword tokens it uses the opening parenthesis.
         let span = if construct {

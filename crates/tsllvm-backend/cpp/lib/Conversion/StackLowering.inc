@@ -78,15 +78,12 @@ struct StackEnterLowering : RtPattern<dyn::StackEnterOp> {
     if (!function)
       return rw.notifyMatchFailure(op, "expected a function body");
     auto loc = op.getLoc();
-    Value frame;
-    {
-      OpBuilder::InsertionGuard guard(rw);
-      rw.setInsertionPointToStart(&function.getFunctionBody().front());
-      // Reserve tsstack_frame once per activation, even for a call in a loop.
-      frame = LLVM::AllocaOp::create(
-          rw, loc, rt.ptr(), rt.i64(),
-          rt.constI64(rw, loc, TSLLVM_STACK_FRAME_WORDS), 8);
-    }
+    // The frame occupies native stack only for the duration of its call.
+    // A static slot would stay reserved across every later call of the
+    // activation, including a tail call that recurses.
+    Value words = rt.constI64(rw, loc, TSLLVM_STACK_FRAME_WORDS);
+    LLVM::StackSaveOp::create(rw, loc, rt.ptr());
+    Value frame = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.i64(), words, 8);
     Value identity = adaptor.getIdentity();
     if (!identity)
       identity = rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED));
@@ -97,6 +94,26 @@ struct StackEnterLowering : RtPattern<dyn::StackEnterOp> {
       rt.call(rw, loc, "tsllvm_rt_stack_enter",
               {frame, adaptor.getSite(), identity});
     rw.replaceOp(op, frame);
+    return success();
+  }
+};
+
+struct StackLeaveLowering : RtPattern<dyn::StackLeaveOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::StackLeaveOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    // StackEnterLowering emits the stack save directly before the frame.
+    auto frame = adaptor.getFrame().getDefiningOp<LLVM::AllocaOp>();
+    auto saved = frame
+                     ? dyn_cast_or_null<LLVM::StackSaveOp>(frame->getPrevNode())
+                     : LLVM::StackSaveOp{};
+    if (!saved)
+      return op.emitOpError("expected a frame from dyn.stack.enter");
+    auto loc = op.getLoc();
+    rt.call(rw, loc, "tsllvm_rt_stack_leave", {frame});
+    LLVM::StackRestoreOp::create(rw, loc, saved);
+    rw.eraseOp(op);
     return success();
   }
 };
@@ -120,9 +137,9 @@ struct StackCaptureLowering : RtPattern<dyn::StackCaptureOp> {
 
 void populateStackPatterns(const TypeConverter &converter,
                            RewritePatternSet &patterns, Runtime &rt) {
-  patterns.add<StackSiteLowering, StackEnterLowering, StackCaptureLowering,
-               RuntimeCallLowering<dyn::StackFormatFrameOp>,
-               RuntimeCallLowering<dyn::StackLeaveOp>,
-               RuntimeCallLowering<dyn::StackActiveSiteOp>>(
-      converter, patterns.getContext(), rt);
+  patterns
+      .add<StackSiteLowering, StackEnterLowering, StackLeaveLowering,
+           StackCaptureLowering, RuntimeCallLowering<dyn::StackFormatFrameOp>,
+           RuntimeCallLowering<dyn::StackActiveSiteOp>>(
+          converter, patterns.getContext(), rt);
 }
