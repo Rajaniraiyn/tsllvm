@@ -22,9 +22,11 @@ def Dyn_Dialect : Dialect {
   // conversion may treat as all visible, like a private one.
   // `dyn.ordinary`: a func.func argument that never holds a TDZ hole or an
   // exception marker.
+  // `dyn.await_resume`: the suspension splitter's ordinary async entry.
   let discardableAttrs = (ins
     "::mlir::UnitAttr":$closed,
-    "::mlir::UnitAttr":$ordinary
+    "::mlir::UnitAttr":$ordinary,
+    "::mlir::UnitAttr":$await_resume
   );
 }
 

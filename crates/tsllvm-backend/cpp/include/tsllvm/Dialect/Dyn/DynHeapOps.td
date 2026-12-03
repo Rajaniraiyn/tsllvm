@@ -3,10 +3,11 @@
 
 def Dyn_HeapRootType : AnyTypeOf<[Dyn_ValueType, Dyn_RefType, LLVM_DefaultPointer]>;
 
-def Dyn_HeapPollOp : Dyn_Op<"heap.poll"> {
+def Dyn_HeapPollOp : Dyn_Op<"heap.poll", [AttrSizedOperandSegments]> {
   let summary = "Collect at a certified safepoint with published live roots";
-  let arguments = (ins Variadic<Dyn_HeapRootType>:$roots);
-  let assemblyFormat = "`(` $roots `)` attr-dict `:` type($roots)";
+  let arguments = (ins Optional<Dyn_RefType>:$frame,
+                       Variadic<Dyn_HeapRootType>:$roots);
+  let assemblyFormat = "(`on` $frame^)? `(` $roots `)` attr-dict `:` type($roots)";
 }
 
 def Dyn_HeapRootsPushOp : Dyn_Op<"heap.roots_push"> {

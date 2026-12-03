@@ -33,6 +33,7 @@ def FastFloat : DecimalParserChoice<"fast-float", "Retain the UTF-16 provider">;
 
 def ABI_char_Ptr_Ptr : RuntimeType<"char **", "Ptr">;
 def ABI_const_char_Ptr : RuntimeType<"const char *", "Ptr">;
+def ABI_const_tsresume_frame_Ptr : RuntimeType<"const tsresume_frame *", "Ptr">;
 def ABI_const_tsstr_Ptr : RuntimeType<"const tsstr *", "Ptr">;
 def ABI_const_tsv_Nullable_Ptr : RuntimeType<"const tsv * _Nullable", "Ptr">;
 def ABI_const_tsv_Ptr : RuntimeType<"const tsv *", "Ptr">;
@@ -450,6 +451,8 @@ def tsllvm_rt_heap_pop_frame : RuntimeEntry<ABI_void, [ABI_tsheap_frame_roots_Pt
 def tsllvm_rt_heap_push_frame :
     RuntimeEntry<ABI_void, [ABI_tsheap_frame_roots_Ptr, ABI_const_uint64_t_Ptr,
         ABI_uint64_t, ABI_uint64_t]>;
+def tsllvm_rt_heap_resume_poll_due :
+    RuntimeEntry<ABI_int32_t, [ABI_const_tsresume_frame_Ptr]>;
 def tsllvm_rt_home_base : RuntimeEntry<ABI_tsv, [ABI_tsv]>;
 def tsllvm_rt_home_get : RuntimeEntry<ABI_tsv, [ABI_tsv]>;
 def tsllvm_rt_home_set : RuntimeEntry<ABI_void, [ABI_tsv, ABI_tsv]>;

@@ -9,3 +9,7 @@
 // RUN: %tsllvm build %e2e/heap/function-memory-ceiling.js --emit=mlir-llvm -O2 -o - | FileCheck %s --check-prefix=CALLER
 // CALLER: llvm.call @tsllvm_rt_heap_push_frame(
 // CALLER: llvm.call @tsllvm_rt_heap_pop_frame(
+
+// RUN: %tsllvm build %e2e/heap/await-resume-roots.js --emit=mlir-llvm -O2 -o - | FileCheck %s --check-prefix=AWAIT
+// AWAIT: llvm.call @tsllvm_rt_heap_resume_poll_due(
+// AWAIT: llvm.call @tsllvm_rt_heap_poll(

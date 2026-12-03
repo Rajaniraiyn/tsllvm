@@ -414,8 +414,13 @@ static void run_timers(uint64_t now) {
         move_deadline(group->heap_index, group);
         break;
       }
-      if (ran)
+      if (ran) {
+        // A resumed await can collect after a microtask cancels this timer.
+        tsheap_roots roots;
+        tsllvm_rt_heap_push_roots(&roots, &timer, 1, HEAP_ROOT_RAW);
         checkpoint(true);
+        tsllvm_rt_heap_pop_roots(&roots);
+      }
       if (timer->group != group)
         continue;
       unlink_timer(timer);

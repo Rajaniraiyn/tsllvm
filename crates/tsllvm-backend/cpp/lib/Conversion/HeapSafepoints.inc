@@ -62,7 +62,10 @@ struct HeapPollLowering : RtPattern<dyn::HeapPollOp> {
     Block *resume = rw.splitBlock(start, Block::iterator(op));
     Block *collect = rw.createBlock(resume);
     rw.setInsertionPointToEnd(start);
-    Value due = rt.call(rw, loc, "tsllvm_rt_heap_poll_due", {});
+    Value due = adaptor.getFrame()
+                    ? rt.call(rw, loc, "tsllvm_rt_heap_resume_poll_due",
+                              {adaptor.getFrame()})
+                    : rt.call(rw, loc, "tsllvm_rt_heap_poll_due", {});
     Value ready = LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::ne, due,
                                        rt.constI32(rw, loc, 0));
     auto branch = LLVM::CondBrOp::create(rw, loc, ready, collect, ValueRange{},

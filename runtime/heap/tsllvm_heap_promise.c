@@ -6,6 +6,13 @@ static void heap_mark_capability(tsheap_marker *marker,
   heap_mark_boxed(marker, capability->reject);
 }
 
+static void heap_mark_async_frame(tsheap_marker *marker,
+                                  const tsasync_frame *activation) {
+  heap_mark_external(marker, activation->allocation_bytes);
+  heap_mark_raw(marker, activation->result);
+  heap_mark_frame_slots(marker, &activation->frame);
+}
+
 static void heap_mark_reaction(tsheap_marker *marker,
                                const tsreaction *reaction) {
   heap_mark_external(marker, sizeof *reaction);
@@ -22,13 +29,9 @@ static void heap_mark_reaction(tsheap_marker *marker,
   case DELIVER_IMPORT:
     heap_mark_job(marker, &((const tsimport_job *)reaction->target)->job);
     break;
-  case DELIVER_ASYNC_FRAME: {
-    const tsasync_frame *activation = reaction->target;
-    heap_mark_external(marker, activation->allocation_bytes);
-    heap_mark_raw(marker, activation->result);
-    heap_mark_frame_slots(marker, &activation->frame);
+  case DELIVER_ASYNC_FRAME:
+    heap_mark_async_frame(marker, reaction->target);
     break;
-  }
   case DELIVER_MODULE:
     // The module table owns the target and traces its entries separately.
     break;

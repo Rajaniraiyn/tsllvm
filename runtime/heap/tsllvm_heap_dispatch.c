@@ -1,4 +1,6 @@
 // The ready store and native timers own managed payloads between admissions.
+static void heap_mark_async_frame(tsheap_marker *marker,
+                                  const tsasync_frame *activation);
 static void heap_mark_reaction(tsheap_marker *marker,
                                const tsreaction *reaction);
 
@@ -52,6 +54,8 @@ static void heap_mark_jobs(tsheap_marker *marker, const tsjobs *queue) {
 static void heap_mark_dispatch_roots(tsheap_marker *marker) {
   if (!RT_LINKED(TSLLVM_LINK_HOST_JOBS))
     return;
+  if (active_await_frame)
+    heap_mark_async_frame(marker, active_await_frame);
   for (const tshost_request *request = host_pending_requests; request;
        request = request->pending_next)
     for (size_t i = 0; i < request->retained_count; ++i)

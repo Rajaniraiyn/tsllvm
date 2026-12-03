@@ -135,8 +135,15 @@ removes them when the call returns, including a return carrying an
 exception sentinel. A live local slot can be copied only if the callee
 cannot write to it through an alias. Unknown live address representations
 exclude the site. The compiler retains dispatcher tracing only when the
-program can admit host jobs. Indirect calls, native callbacks and residual resume
-entries need their own active-frame coverage before they can poll.
+program can admit host jobs.
+
+The Promise dispatcher publishes an ordinary async frame and its result
+Promise while admitting an await reaction. The generated resume checks
+that publication before polling at its entry and allocating loop headers.
+The synchronous prefix of an async function can run under an arbitrary
+caller, so it has no such publication. Indirect calls, native callbacks
+and generator resumes still need active-frame coverage before they can
+poll.
 
 Native FFI libraries use the ordinary accessor layout and a library layout
 that traces the path, cached symbols and function wrappers. A callable

@@ -5,6 +5,16 @@ typedef struct {
   tsresume_frame frame;
 } tsasync_frame;
 
+// Only the dispatcher can certify the native caller of a resumed await.
+// Match the owner so a synchronous async prefix nested inside that resume
+// cannot collect on the strength of its caller's certificate.
+static _Thread_local tsasync_frame *active_await_frame;
+
+int32_t tsllvm_rt_heap_resume_poll_due(const tsresume_frame *frame) {
+  return active_await_frame && &active_await_frame->frame == frame &&
+         tsllvm_rt_heap_poll_due();
+}
+
 tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots,
                                       const uint8_t *edges) {
   size_t bytes = frame_slot_bytes(slots, sizeof(tsasync_frame));
@@ -16,11 +26,16 @@ tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots,
   return &owner->frame;
 }
 
-static void async_resume(void *target, bool rejected, tsv value) {
-  tsasync_frame *owner = target;
+static void async_resume(tsasync_frame *owner, bool rejected, tsv value,
+                         bool from_dispatcher) {
+  tsasync_frame *previous = active_await_frame;
+  if (from_dispatcher)
+    active_await_frame = owner;
   tsv result;
-  if (frame_resume(&owner->frame, rejected ? RESUME_THROW : RESUME_NEXT, value,
-                   &result)) {
+  bool completed = frame_resume(
+      &owner->frame, rejected ? RESUME_THROW : RESUME_NEXT, value, &result);
+  active_await_frame = previous;
+  if (completed) {
     if (result == TSV_EXCEPTION)
       settle(owner->result, true, tsllvm_rt_take_exception());
     else
@@ -29,13 +44,17 @@ static void async_resume(void *target, bool rejected, tsv value) {
   }
 }
 
+static void async_resume_delivery(void *target, bool rejected, tsv value) {
+  async_resume(target, rejected, value, true);
+}
+
 tsv tsllvm_rt_async_run(tsresume_frame *frame) {
   tsasync_frame *owner =
       (tsasync_frame *)((char *)frame - offsetof(tsasync_frame, frame));
   init_promise();
   tspromise *result = new_promise(promise_prototype);
   owner->result = result;
-  async_resume(owner, false, TSV_UNDEFINED);
+  async_resume(owner, false, TSV_UNDEFINED, false);
   return boxed_object(result);
 }
 
@@ -43,7 +62,7 @@ tsv tsllvm_rt_async_park(tsresume_frame *frame, tsv value, uint64_t state) {
   frame->state = state;
   tsasync_frame *owner =
       (tsasync_frame *)((char *)frame - offsetof(tsasync_frame, frame));
-  subscribe_await(value, DELIVER_ASYNC_FRAME, async_resume, owner);
+  subscribe_await(value, DELIVER_ASYNC_FRAME, async_resume_delivery, owner);
   return TSV_UNDEFINED;
 }
 
