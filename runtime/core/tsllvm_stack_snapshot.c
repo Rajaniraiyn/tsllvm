@@ -103,11 +103,22 @@ static tsv stack_capture_limit(tsv constructor) {
   return TSV_UNDEFINED;
 }
 
-static tsstack_snapshot *snapshot_active_stack(tsv limit) {
+static const tsstack_frame *first_stack_frame(tsv skip) {
+  if (!is_function(skip) || is_proxy(skip) ||
+      bound_target(skip) != TSV_UNDEFINED)
+    return stack_top;
+  for (const tsstack_frame *frame = stack_top; frame; frame = frame->caller)
+    if (frame->identity == skip)
+      return frame->caller;
+  return NULL;
+}
+
+static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
   bool enabled = is_num(limit);
   double remaining = enabled ? trunc(to_d(limit)) : 0;
+  const tsstack_frame *first = remaining > 0 ? first_stack_frame(skip) : NULL;
   size_t count = 0;
-  for (const tsstack_frame *frame = stack_top; frame && remaining > 0;
+  for (const tsstack_frame *frame = first; frame && remaining > 0;
        frame = frame->caller) {
     if (frame->site) {
       ++count;
@@ -122,13 +133,13 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit) {
   stack->formatted = enabled ? TSV_HOLE : TSV_UNDEFINED;
   stack->count = count;
   size_t i = 0;
-  for (const tsstack_frame *frame = stack_top; i < count; frame = frame->caller)
+  for (const tsstack_frame *frame = first; i < count; frame = frame->caller)
     if (frame->site)
       stack->sites[i++] = frame->site;
   return stack;
 }
 
-tsv tsllvm_rt_stack_capture(tsv target) {
+tsv tsllvm_rt_stack_capture(tsv target, tsv skip) {
   if (!is_object(target) || is_proxy(target)) {
     type_error("invalid_argument");
     return TSV_EXCEPTION;
@@ -150,7 +161,7 @@ tsv tsllvm_rt_stack_capture(tsv target) {
     return TSV_EXCEPTION;
 
   tsstack_snapshot *stack =
-      snapshot_active_stack(stack_capture_limit(constructor));
+      snapshot_active_stack(stack_capture_limit(constructor), skip);
   tsprivate *slot = own_stack_slot(object);
   if (!slot)
     slot = add_private(&object->private_elements, TSV_UNDEFINED,

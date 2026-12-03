@@ -167,6 +167,11 @@ Capture copies the bounded sequence of read-only PCs into managed storage
 owned by a private slot on the target. A configurable, non-enumerable
 `stack` accessor formats the captured PCs on first access and caches the
 result. Assignment stores the replacement without formatting the snapshot.
+An active scope can root its function object when capture needs to trim
+through a caller. Trimming skips through the nearest matching function
+identity and applies the frame limit to the remaining sites. An absent
+match yields an empty trace, including when another closure has the same
+compiled entry.
 
 ## 4. Residual dispatcher and OS adapters
 

@@ -508,8 +508,6 @@ fn nested_logical_stack_frames_match_node() {
 
 #[test]
 fn captured_stack_is_formatted_at_first_read() {
-    use tsllvm_backend::{CompileOptions, OptLevel, Outputs, SIMDUTF_BITCODE, compile_timed};
-
     let mut test = Test::new();
     test.input = test.input.with_file_name("_stack").join("snapshot.mjs");
     let url = url::Url::from_file_path(test.input.canonicalize().unwrap()).unwrap();
@@ -564,6 +562,72 @@ fn captured_stack_is_formatted_at_first_read() {
           }}
         }}"#
     );
+    assert_stack_snapshot_matches_node(&test, &source);
+}
+
+#[test]
+fn captures_trim_through_the_matching_closure_instance() {
+    let mut test = Test::new();
+    test.input = test.input.with_file_name("_stack").join("skip.mjs");
+    let url = url::Url::from_file_path(test.input.canonicalize().unwrap()).unwrap();
+    let source = format!(
+        r#"module {{
+          func.func private @capture(%skip: !dyn.value) -> !dyn.value {{
+            %target = dyn.object.new
+            %site = dyn.stack.site "capture", loc("{url}":4:9)
+            %frame = dyn.stack.enter %site
+            %capture = dyn.stack.capture %target through %skip
+            dyn.stack.leave %frame
+            %stack = dyn.string "stack"
+            %result = dyn.object.get %target, %stack
+            return %result : !dyn.value
+          }}
+          func.func private @wrapper(%self: !dyn.value, %receiver: !dyn.value,
+                                     %args: !dyn.args, %count: i64,
+                                     %new_target: !dyn.value) -> !dyn.value {{
+            %skip = dyn.arg %args, %count, 0
+            %site = dyn.stack.site "wrapper", loc("{url}":8:42)
+            %frame = dyn.stack.enter %site as %self
+            %result = func.call @capture(%skip) : (!dyn.value) -> !dyn.value
+            dyn.stack.leave %frame
+            return %result : !dyn.value
+          }}
+          func.func @tsjs_main() {{
+            %error = dyn.realm.get "Error", 0
+            %limit = dyn.string "stackTraceLimit"
+            %one = dyn.number 1.0
+            %set_limit = dyn.object.set %error, %limit, %one, 0
+            %first = dyn.closure @wrapper, "wrapper", "", 1, true () : () -> !dyn.value
+            %second = dyn.closure @wrapper, "wrapper", "", 1, true () : () -> !dyn.value
+            %matched_site = dyn.stack.site "", loc("{url}":12:13)
+            %matched_scope = dyn.stack.enter %matched_site
+            %matched = dyn.call %first(%first)
+            dyn.stack.leave %matched_scope
+            dyn.print(%matched)
+            %unmatched_site = dyn.stack.site "", loc("{url}":13:13)
+            %unmatched_scope = dyn.stack.enter %unmatched_site
+            %unmatched = dyn.call %first(%second)
+            dyn.stack.leave %unmatched_scope
+            dyn.print(%unmatched)
+            %bind_key = dyn.string "bind"
+            %bind = dyn.object.get %first, %bind_key
+            %null = dyn.null
+            %bound = dyn.invoke %bind, %first(%null) "bind"
+            %bound_site = dyn.stack.site "", loc("{url}":14:13)
+            %bound_scope = dyn.stack.enter %bound_site
+            %bound_skip = dyn.call %first(%bound)
+            dyn.stack.leave %bound_scope
+            dyn.print(%bound_skip)
+            return
+          }}
+        }}"#
+    );
+    assert_stack_snapshot_matches_node(&test, &source);
+}
+
+fn assert_stack_snapshot_matches_node(test: &Test, source: &str) {
+    use tsllvm_backend::{CompileOptions, OptLevel, Outputs, SIMDUTF_BITCODE, compile_timed};
+
     let expected = test.oracle();
     for optimization in [OptLevel::O0, OptLevel::O2] {
         let options = CompileOptions {
@@ -571,7 +635,7 @@ fn captured_stack_is_formatted_at_first_read() {
             ..Default::default()
         };
         let requirements = compile_timed(
-            &source,
+            source,
             (options.value_encoding.runtime(), SIMDUTF_BITCODE),
             &options,
             Outputs {

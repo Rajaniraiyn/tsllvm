@@ -47,12 +47,32 @@ struct StackEnterLowering : RtPattern<dyn::StackEnterOp> {
     {
       OpBuilder::InsertionGuard guard(rw);
       rw.setInsertionPointToStart(&function.getFunctionBody().front());
-      // Reserve the two pointer fields of tsstack_frame once per activation.
-      frame = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.ptr(),
-                                     rt.constI64(rw, loc, 2), 0);
+      // Reserve tsstack_frame once per activation, even for a call in a loop.
+      frame = LLVM::AllocaOp::create(
+          rw, loc, rt.ptr(), rt.i64(),
+          rt.constI64(rw, loc, TSLLVM_STACK_FRAME_WORDS), 8);
     }
-    rt.call(rw, loc, "tsllvm_rt_stack_enter", {frame, adaptor.getSite()});
+    Value identity = adaptor.getIdentity();
+    if (!identity)
+      identity = rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED));
+    rt.call(rw, loc, "tsllvm_rt_stack_enter",
+            {frame, adaptor.getSite(), identity});
     rw.replaceOp(op, frame);
+    return success();
+  }
+};
+
+struct StackCaptureLowering : RtPattern<dyn::StackCaptureOp> {
+  using RtPattern::RtPattern;
+
+  LogicalResult matchAndRewrite(dyn::StackCaptureOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rw) const override {
+    auto loc = op.getLoc();
+    Value skip = adaptor.getSkip();
+    if (!skip)
+      skip = rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED));
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_stack_capture",
+                             {adaptor.getTarget(), skip}));
     return success();
   }
 };
@@ -61,10 +81,9 @@ struct StackEnterLowering : RtPattern<dyn::StackEnterOp> {
 
 void populateStackPatterns(const TypeConverter &converter,
                            RewritePatternSet &patterns, Runtime &rt) {
-  patterns.add<StackSiteLowering, StackEnterLowering,
+  patterns.add<StackSiteLowering, StackEnterLowering, StackCaptureLowering,
                RuntimeCallLowering<dyn::StackFormatFrameOp>,
                RuntimeCallLowering<dyn::StackLeaveOp>,
-               RuntimeCallLowering<dyn::StackActiveSiteOp>,
-               RuntimeCallLowering<dyn::StackCaptureOp>>(
+               RuntimeCallLowering<dyn::StackActiveSiteOp>>(
       converter, patterns.getContext(), rt);
 }
