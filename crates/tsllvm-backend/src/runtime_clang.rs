@@ -4,6 +4,7 @@ use std::process::Command;
 pub const NUMBER_SOURCES: &[&str] = &[
     "numbers/tsllvm_decimal.c",
     "numbers/tsllvm_fdlibm.c",
+    "numbers/tsllvm_math.c",
     "numbers/tsllvm_shortest_decimal.c",
 ];
 

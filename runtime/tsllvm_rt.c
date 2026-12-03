@@ -17,6 +17,7 @@
 #include "abi/tsllvm_math.h"
 #include "abi/tsllvm_source_records.h"
 #include "core/tsllvm_cold_path.h"
+#include "core/tsllvm_scratch.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -217,7 +218,7 @@ static RT_NORETURN RT_COLD void fatal(const char *what) {
   abort();
 }
 
-static __attribute__((alloc_size(2))) void *xrealloc(void *p, size_t n) {
+void *xrealloc(void *p, size_t n) {
   p = realloc(p, n);
   if (!p)
     fatal("out of memory");
@@ -944,7 +945,7 @@ static bool js_pow_exact(double base, double exponent, double *result) {
   return true;
 }
 
-static double js_pow(double base, double exponent) {
+double js_pow(double base, double exponent) {
   double result;
   return js_pow_exact(base, exponent, &result) ? result : pow(base, exponent);
 }
@@ -1224,7 +1225,7 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "core/tsllvm_stack_snapshot.c"
 #endif
-#include "numbers/tsllvm_math.c"
+#include "numbers/tsllvm_math_internal.h"
 
 #include "console/tsllvm_console.c"
 

@@ -1,6 +1,12 @@
-// Included by tsllvm_rt.c for both the compiler and the runtime.
-
+#include "../core/tsllvm_scratch.h"
 #include "tsllvm_fdlibm.h"
+#include "tsllvm_math_internal.h"
+
+#include <errno.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #ifdef __linux__
 #include <sys/random.h>
@@ -40,12 +46,13 @@ static double math_f16round(double x) {
 }
 
 static double math_clz32(double x) {
-  uint32_t bits = (uint32_t)to_int32(x);
+  uint32_t bits = (uint32_t)tsllvm_rt_number_to_int32(x);
   return bits ? __builtin_clz(bits) : 32;
 }
 
 static double math_imul(double x, double y) {
-  uint32_t product = (uint32_t)to_int32(x) * (uint32_t)to_int32(y);
+  uint32_t product = (uint32_t)tsllvm_rt_number_to_int32(x) *
+                     (uint32_t)tsllvm_rt_number_to_int32(y);
   return product < UINT32_C(0x80000000) ? (double)product : product - 0x1p32;
 }
 
@@ -161,7 +168,9 @@ static tsv math_random(void) {
   if (!random_remaining) {
     if (!random_state[0] && !random_state[1] && !init_random()) {
       const char message[] = "Math.random could not read system entropy";
-      return throw_error_wtf8(ERROR, message, sizeof message - 1);
+      tsllvm_rt_throw_error("Error", sizeof("Error") - 1, message,
+                            sizeof message - 1);
+      return TSV_EXCEPTION;
     }
     for (unsigned i = 0; i < sizeof random_cache / sizeof *random_cache; i++) {
       uint64_t x = random_state[0];
@@ -176,10 +185,10 @@ static tsv math_random(void) {
     }
     random_remaining = sizeof random_cache / sizeof *random_cache;
   }
-  return from_d(random_cache[--random_remaining]);
+  return tsllvm_rt_number_box(random_cache[--random_remaining]);
 }
 
-static tsv math_convert_arg(const tsv *args, uint64_t count, uint64_t index) {
+tsv math_convert_arg(const tsv *args, uint64_t count, uint64_t index) {
   return tsllvm_rt_unary_plus(tsllvm_rt_arg(args, count, index));
 }
 
@@ -198,10 +207,10 @@ static tsv math_variadic(math_variadic_fn evaluate, const tsv *args,
     tsv value = math_convert_arg(args, count, i);
     if (value == TSV_EXCEPTION)
       break;
-    values[i] = to_d(value);
+    values[i] = tsllvm_rt_number_unbox(value);
   }
   if (i == count)
-    result = from_d(evaluate(values, count));
+    result = tsllvm_rt_number_box(evaluate(values, count));
   if (values != small)
     free(values);
   return result;
@@ -209,14 +218,19 @@ static tsv math_variadic(math_variadic_fn evaluate, const tsv *args,
 
 #define MATH_Unary(entry)                                                      \
   tsv x = math_convert_arg(args, count, 0);                                    \
-  return x == TSV_EXCEPTION ? x : from_d(entry(to_d(x)));
+  return x == TSV_EXCEPTION                                                    \
+             ? x                                                               \
+             : tsllvm_rt_number_box(entry(tsllvm_rt_number_unbox(x)));
 
 #define MATH_Binary(entry)                                                     \
   tsv x = math_convert_arg(args, count, 0);                                    \
   if (x == TSV_EXCEPTION)                                                      \
     return x;                                                                  \
   tsv y = math_convert_arg(args, count, 1);                                    \
-  return y == TSV_EXCEPTION ? y : from_d(entry(to_d(x), to_d(y)));
+  return y == TSV_EXCEPTION                                                    \
+             ? y                                                               \
+             : tsllvm_rt_number_box(entry(tsllvm_rt_number_unbox(x),           \
+                                          tsllvm_rt_number_unbox(y)));
 
 #define MATH_Variadic(entry) return math_variadic(entry, args, count);
 
@@ -227,19 +241,13 @@ static tsv math_variadic(math_variadic_fn evaluate, const tsv *args,
 #define METHOD(owner, name, arity, handler, effects)
 #define ALIAS(owner, name, target)
 #define WELL_KNOWN(name)
-#ifdef TSLLVM_CONSOLE_COMPILER
-#define MATH_ENTRY static
-#else
-#define MATH_ENTRY
-#endif
 #define MATH_METHOD(name, arity, policy, entry, llvm)                          \
-  MATH_ENTRY tsv tsllvm_rt_math_##name(const tsv *args, uint64_t count) {      \
+  tsv tsllvm_rt_math_##name(const tsv *args, uint64_t count) {                 \
     (void)args;                                                                \
     (void)count;                                                               \
     MATH_##policy(entry)                                                       \
   }
 #include "../abi/tsllvm_intrinsics.def"
-#undef MATH_ENTRY
 #undef MATH_Random
 #undef MATH_Variadic
 #undef MATH_Binary
