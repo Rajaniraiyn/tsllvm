@@ -238,7 +238,7 @@ static tsstr *json_read_string(json_parser *parser) {
     p = json_string_run(start, end);
   }
 invalid:
-  str_builder_drop(&decoded);
+  free(decoded.units);
   return NULL;
 }
 

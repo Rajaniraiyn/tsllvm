@@ -539,7 +539,7 @@ static bool rx_replacement(tsstr_builder *out, tsv replacer, tsstr *replacement,
          str_builder_append_range(out, input, *source_position, position)) &&
         rx_substitution(target, replacement, matched, input, position,
                         arguments + 1, count, groups);
-    str_builder_drop(&ignored);
+    free(ignored.units);
   }
   if (position >= *source_position)
     *source_position = position + matched->len;

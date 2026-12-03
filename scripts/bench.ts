@@ -41,14 +41,13 @@ const baseModes = [...encodings, "node", "node --jitless"] as const;
 const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
 const collectionLinearOffModes = ["nanbox+collection-linear-off", "jsc+collection-linear-off"] as const;
 const byteSearchOffModes = ["nanbox+byte-search-off", "jsc+byte-search-off"] as const;
-const stringBuilderModes = ["nanbox+latin1-builder", "jsc+latin1-builder", "nanbox+chunked-builder", "jsc+chunked-builder"] as const;
 const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as const;
 const scalarDecimalModes = ["nanbox+decimal-scalar", "jsc+decimal-scalar"] as const;
 const baselineModes = ["nanbox+baseline", "jsc+baseline"] as const;
 const comparisonModes = ["nanbox+comparison", "jsc+comparison"] as const;
 const baselinePipeline = opts["baseline-pipeline"] || undefined;
 type NativeMode = (typeof encodings | typeof hintModes | typeof wrongHintModes | typeof projectionOffModes | typeof scalarDecimalModes | typeof baselineModes | typeof comparisonModes)[number];
-type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes | typeof collectionLinearOffModes | typeof byteSearchOffModes | typeof stringBuilderModes)[number] | "c";
+type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes | typeof collectionLinearOffModes | typeof byteSearchOffModes)[number] | "c";
 
 async function measure(command: string[], timeoutMs: number, hints = "off", options?: NodeJS.ProcessEnv) {
   const runtime = { ...env, TSLLVM_HINTS: hints, ...options };
@@ -129,9 +128,7 @@ async function benchmark(file: string, index: number) {
   const layout = basename(file) === "class-layout.js";
   const smallCollections = basename(file) === "small-collections.js";
   const byteSearch = basename(file) === "typed-array-byte-search.js";
-  const stringBuilders = basename(file) === "string-builder-layouts.js";
-  const runtimeModes = smallCollections ? collectionLinearOffModes : byteSearch ? byteSearchOffModes
-    : stringBuilders ? stringBuilderModes : [];
+  const runtimeModes = smallCollections ? collectionLinearOffModes : byteSearch ? byteSearchOffModes : [];
   const projection = basename(file).startsWith("integrity-");
   const cSource = source.replace(/\.[jt]s$/, ".c");
   const modes: Mode[] = [...baseModes];
@@ -225,8 +222,6 @@ async function benchmark(file: string, index: number) {
       ...(layout && { TSLLVM_DISABLE_CLASS_LAYOUT_PREDICTION: mode.endsWith("+layout-off") ? "1" : undefined }),
       ...(smallCollections && { TSLLVM_DISABLE_SMALL_COLLECTION_LINEAR: mode.endsWith("+collection-linear-off") ? "1" : undefined }),
       ...(byteSearch && { TSLLVM_DISABLE_TYPED_ARRAY_BYTE_SEARCH: mode.endsWith("+byte-search-off") ? "1" : undefined }),
-      ...(stringBuilders && { TSLLVM_STRING_BUILDER_LAYOUT: mode.endsWith("+latin1-builder") ? "latin1"
-        : mode.endsWith("+chunked-builder") ? "chunks" : undefined }),
     };
   }
   async function checkedSample(mode: Mode, forceMiss = false) {
@@ -418,21 +413,6 @@ const markdown = [
         return `| ${encoding} | ${formatTiming(on)} | ${formatTiming(baseline)} | ${rss(encoding)} | ${rss(offMode)} | ${build.binaryBytes} |`;
       }),
     ])),
-  ...results.filter(({ name }) => name === "string-builder-layouts").flatMap(({ timings, builds, comparisonMemory }) => [
-    "",
-    "| Encoding | Builder | Time (ms) | Peak RSS (KiB) | Bytes |",
-    "| --- | --- | ---: | ---: | ---: |",
-    ...encodings.flatMap((encoding, i) => [
-      [encoding, "UTF-16"],
-      [stringBuilderModes[i]!, "Latin-1 with widening"],
-      [stringBuilderModes[i + encodings.length]!, "UTF-16 chunks"],
-    ].map(([mode, builder]) => {
-      const sample = timings.find((entry) => entry.mode === mode)!;
-      const rss = comparisonMemory.find((entry) => entry.mode === mode)?.rssKiB ?? "—";
-      const build = builds.find((entry) => entry.mode === encoding)!;
-      return `| ${encoding} | ${builder} | ${formatTiming(sample)} | ${rss} | ${build.binaryBytes} |`;
-    })),
-  ]),
   ...results.filter(({ mlirPasses }) => mlirPasses.length).flatMap(({ mlirPasses }) => [
     "",
     "MLIR pass qualification uses the same TypeScript hints and preserves all built-ins in every pipeline. Each build matches Node's checksum.",
