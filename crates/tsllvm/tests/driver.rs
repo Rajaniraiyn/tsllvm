@@ -287,57 +287,6 @@ fn host_o0_executable_matches_the_bitcode_build_for_both_encodings() {
 }
 
 #[test]
-fn module_image_preserves_live_binding_and_effectful_fallback() {
-    let mut test = Test::new();
-    test.input = test.path("main.mjs");
-    fs::write(
-        &test.input,
-        "import { label } from './label.mjs'; console.log(label, label + '!', label.length);",
-    )
-    .unwrap();
-    fs::write(
-        test.path("label.mjs"),
-        "import { base } from './base.mjs'; export const label = base + '\\0end';",
-    )
-    .unwrap();
-
-    let build = |encoding, image| {
-        let mut flags = vec![encoding, "--emit=dyn,exe", "-o", "image"];
-        if image {
-            flags.push("--module-image");
-        }
-        checked(test.build(&flags));
-        assert_eq!(
-            Command::new(test.path("image.exe"))
-                .env("TSLLVM_GC_STRESS", "1")
-                .output()
-                .map(checked)
-                .unwrap()
-                .stdout,
-            test.oracle()
-        );
-        fs::read_to_string(test.path("image.mlir")).unwrap()
-    };
-    let base = test.path("base.mjs");
-    fs::write(&base, "export const base = 'alpha' + 'beta';").unwrap();
-    let nanbox = "-Cvalue-encoding=nanbox";
-    assert!(!build(nanbox, false).contains("dyn.image_string"));
-    for encoding in [nanbox, "-Cvalue-encoding=jsc"] {
-        let mlir = build(encoding, true);
-        assert!(mlir.contains("dyn.image_string \"alphabeta\\00end\""));
-    }
-
-    // Changing the dependency to a mutable binding with host effects
-    // invalidates the image for both modules.
-    fs::write(
-        &base,
-        "export let base = 'discard'; console.log('effect'); base = 'updated'; Math.random();",
-    )
-    .unwrap();
-    assert!(!build(nanbox, true).contains("dyn.image_string"));
-}
-
-#[test]
 fn stage_only_builds_and_derived_names() {
     let test = Test::new();
     checked(test.build(&["--kind=obj", "--linker=does-not-exist", "-Oz"]));

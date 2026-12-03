@@ -57,13 +57,6 @@ def Dyn_StringOp : Dyn_Op<"string", [Pure, ConstantLike]> {
   let hasFolder = 1;
 }
 
-def Dyn_ImageStringOp : Dyn_Op<"image_string", [Pure]> {
-  let summary = "An immutable ASCII string in the module image";
-  let arguments = (ins StrAttr:$value);
-  let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$value attr-dict";
-}
-
 //===----------------------------------------------------------------------===//
 // Operators
 //===----------------------------------------------------------------------===//

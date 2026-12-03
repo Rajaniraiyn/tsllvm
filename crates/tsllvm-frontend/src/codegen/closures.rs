@@ -232,7 +232,6 @@ pub(super) fn analyze_program<'a, 's>(
         program_span: program.span,
         locations,
         initializers: c.initializers,
-        module_image: HashMap::new(),
         dynamic_sources: eval
             .and_then(|entry| entry.direct.as_ref())
             .map_or_else(HashMap::new, |entry| entry.source_candidates.clone()),

@@ -92,25 +92,7 @@ Evidence: [survey §11–13](../../research/05-survey.md#11-compile-time-evaluat
 | M.3 | String, element and typed-array kernel variants by including one kernel twice (prerequisite for 1.10) | |
 | M.4 | A CacheIR-style IC `.def` generating guards, the miss recorder, lowering and later stencils (with 1.3) | |
 | M.5 | PDLL `dyn` rewrite rules with SMT or Alive2 checks; a test matrix generated from the manifests; ESMeta as a second oracle | |
-| M.6 | A build-time evaluator: purity facts in the manifest, binding-time analysis over module init, a sandboxed ORC build isolate, and a heap image in `.rodata`/`.data` (D15) | |
-
-The `--module-image` pilot tests the immutable part of M.6 with ASCII string
-constants. It folds concatenation across acyclic static ESM dependencies using
-the resolved local binding IDs. A module qualifies only when its body consists
-of imports, local export lists and plain `const` declarations whose
-initializers are already-known strings, literals or string concatenations.
-Calls, property reads, mutable bindings, cycles, host modules and suspension
-keep the affected module and its dependents on their normal evaluation path.
-The evaluator bounds input size, nesting and total image size. This pilot
-uses a frontend expression fold in place of the general ORC evaluator.
-
-LLVM emits UTF-16 units in constant storage and a static runtime string
-header with a loader relocation for the units pointer. The normal module
-evaluation body publishes the boxed string at the original binding store,
-preserving loader order and temporal dead zones. The image holds no managed
-heap edges. Each build proves eligibility again. A reusable summary would
-need to fingerprint the resolved imports and their purity and value proofs,
-plus the compiler, target and runtime ABI, before skipping that analysis.
+| M.6 | A build-time evaluator: purity facts in the manifest, binding-time analysis over module init, a sandboxed ORC build isolate, and a heap image in `.rodata`/`.data` (D15) | [Drop the immutable string image pilot](../../research/measurements.md#immutable-module-init-string-image). Revisit static images when representative module graphs show measurable initialization cost |
 | M.7 | WebIDL-generated bindings for the Phase 2 Web APIs | |
 
 ## Memory model direction

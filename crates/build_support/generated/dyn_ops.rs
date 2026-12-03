@@ -106,7 +106,6 @@ define_dyn_ops! {
     HomeBase => "dyn.home.base",
     HomeGet => "dyn.home.get",
     HomeSet => "dyn.home.set",
-    ImageString => "dyn.image_string",
     ImportBuiltin => "dyn.async.import_builtin",
     ImportMissing => "dyn.async.import_missing",
     ImportModule => "dyn.async.import",

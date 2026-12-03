@@ -51,62 +51,6 @@ struct StringLowering : RtPattern<dyn::StringOp> {
   }
 };
 
-struct ImageStringLowering : RtPattern<dyn::ImageStringOp> {
-  using RtPattern::RtPattern;
-  LogicalResult matchAndRewrite(dyn::ImageStringOp op, OpAdaptor,
-                                ConversionPatternRewriter &rw) const override {
-    StringRef bytes = op.getValue();
-    if (bytes.size() > TSLLVM_MAX_STRING_LENGTH ||
-        llvm::any_of(bytes, [](unsigned char ch) { return ch > 127; }))
-      return op.emitOpError("expected a bounded ASCII string");
-    Location loc = op.getLoc();
-    auto &image = rt.strings[bytes].image;
-    if (!image) {
-      OpBuilder::InsertionGuard guard(rw);
-      rw.setInsertionPointToStart(rt.module.getBody());
-      // Use the runtime's static tsstr representation. Only the loader
-      // relocates the units pointer; there are no heap-owned outgoing edges.
-      SmallVector<int16_t> units;
-      units.append(bytes.begin(), bytes.end());
-      units.push_back(0);
-      auto i16 = rw.getI16Type();
-      auto dataType = LLVM::LLVMArrayType::get(i16, units.size());
-      auto tensor =
-          RankedTensorType::get({static_cast<int64_t>(units.size())}, i16);
-      std::string name = ("tsjs.image.string." + Twine(rt.counter++)).str();
-      auto data = LLVM::GlobalOp::create(
-          rw, loc, dataType, true, LLVM::Linkage::Private, name + ".units",
-          DenseIntElementsAttr::get(tensor, llvm::ArrayRef(units)), 2);
-      auto layout = LLVM::LLVMStructType::getLiteral(
-          rw.getContext(),
-          {rt.i32(), rt.i32(), rt.i32(), rt.i32(), rt.ptr(), rt.ptr()});
-      image =
-          LLVM::GlobalOp::create(rw, loc, layout, true, LLVM::Linkage::Private,
-                                 name, Attribute{}, alignof(tsstr));
-      rw.setInsertionPointToStart(
-          rw.createBlock(&image.getInitializerRegion()));
-      Value header = LLVM::ZeroOp::create(rw, loc, layout);
-      Value kind = rt.constI32(rw, loc, TSV_HEAP_STRING);
-      Value length = rt.constI32(rw, loc, bytes.size());
-      Value pointer = LLVM::AddressOfOp::create(rw, loc, data);
-      header = LLVM::InsertValueOp::create(rw, loc, header, kind,
-                                           ArrayRef<int64_t>{2});
-      header = LLVM::InsertValueOp::create(rw, loc, header, length,
-                                           ArrayRef<int64_t>{3});
-      header = LLVM::InsertValueOp::create(rw, loc, header, pointer,
-                                           ArrayRef<int64_t>{4});
-      LLVM::ReturnOp::create(rw, loc, ValueRange{header});
-    }
-    Value ptr = LLVM::AddressOfOp::create(rw, loc, image);
-    Value boxed = LLVM::PtrToIntOp::create(rw, loc, rt.i64(), ptr);
-    if (!rt.options.useJscEncoding)
-      boxed = LLVM::OrOp::create(rw, loc, boxed,
-                                 rt.constI64(rw, loc, TSV_NANBOX_STRING));
-    rw.replaceOp(op, boxed);
-    return success();
-  }
-};
-
 struct UnaryLowering : RtPattern<dyn::UnaryOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::UnaryOp op, OpAdaptor adaptor,
@@ -240,8 +184,8 @@ void populateValuePatterns(const TypeConverter &converter,
       .add<ConstLowering<dyn::UndefinedOp, TSV_IMM_UNDEFINED>,
            ConstLowering<dyn::NullOp, TSV_IMM_NULL>,
            ConstLowering<dyn::HoleOp, TSV_IMM_HOLE>, BoolLowering,
-           NumberLowering, StringLowering, ImageStringLowering, UnaryLowering,
-           TruthyLowering, IsNullishLowering, LocalLowering, GlobalLowering,
-           GlobalRefLowering, LoadLowering, StoreLowering, CheckInitLowering>(
+           NumberLowering, StringLowering, UnaryLowering, TruthyLowering,
+           IsNullishLowering, LocalLowering, GlobalLowering, GlobalRefLowering,
+           LoadLowering, StoreLowering, CheckInitLowering>(
           converter, patterns.getContext(), rt);
 }

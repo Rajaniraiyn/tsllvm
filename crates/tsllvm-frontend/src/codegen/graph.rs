@@ -11,16 +11,11 @@ pub(super) mod commonjs;
 mod dynamic_import;
 pub(super) mod modules;
 pub(super) mod namespaces;
-mod static_eval;
 pub(super) mod symbols;
 
 type Errors<T> = std::result::Result<T, Vec<String>>;
 
-pub(crate) fn emit_graph(
-    graph: &Graph<'_>,
-    test262_host: bool,
-    module_image: bool,
-) -> Errors<String> {
+pub(crate) fn emit_graph(graph: &Graph<'_>, test262_host: bool) -> Errors<String> {
     if graph.is_standalone_commonjs() {
         let (program, scoping) = graph.syntax(0);
         let path = graph.source_path(0);
@@ -35,7 +30,7 @@ pub(crate) fn emit_graph(
             .map_err(|e| graph.error(0, e.span, &e.message));
     }
     let mut out = String::new();
-    let (emitter, order) = emit_modules(graph, &mut out, test262_host, module_image)?;
+    let (emitter, order) = emit_modules(graph, &mut out, test262_host)?;
     emitter
         .finish(&mut out, graph, &order)
         .map_err(|(id, e)| graph.error(id, e.span, &e.message))?;
@@ -49,7 +44,7 @@ pub(crate) fn emit_library(graph: &Graph<'_>) -> Errors<(String, String)> {
         .map_err(|e| graph.error(0, e.span, &e.message))?;
     let mut mlir = String::new();
     let mut header = String::new();
-    let (emitter, order) = emit_modules(graph, &mut mlir, false, false)?;
+    let (emitter, order) = emit_modules(graph, &mut mlir, false)?;
     if emitter.drives_dispatcher(graph) {
         return Err(graph.error(
             0,
@@ -78,7 +73,6 @@ fn emit_modules(
     graph: &Graph<'_>,
     out: &mut String,
     test262_host: bool,
-    module_image: bool,
 ) -> Errors<(GraphEmitter, Vec<ModuleId>)> {
     let order: Vec<_> = (0..graph.module_count())
         .filter(|&id| !graph.builtin(id))
@@ -88,11 +82,6 @@ fn emit_modules(
         .map(|&id| graph.link(id))
         .collect::<Errors<Vec<_>>>()?;
     let mut emitter = GraphEmitter::new(test262_host);
-    let mut images = if module_image {
-        static_eval::collect(graph, &linked)
-    } else {
-        HashMap::new()
-    };
     for linked in &linked {
         let id = linked.id;
         let (program, scoping) = graph.syntax(id);
@@ -103,7 +92,6 @@ fn emit_modules(
                 hints(graph, id),
                 linked,
                 graph.source_path(id),
-                images.remove(&id).unwrap_or_default(),
             )
             .map_err(|e| graph.error(id, e.span, &e.message))?;
         out.push_str(&emitted);
@@ -133,7 +121,6 @@ impl GraphEmitter {
         hints: Hints,
         linked: &Linked<'_>,
         path: &Path,
-        module_image: HashMap<SymbolId, String>,
     ) -> Result<String> {
         let legacy = annex_b::prepare(program, scoping);
         let locations = Locations::new(path, program.source_text);
@@ -141,7 +128,6 @@ impl GraphEmitter {
             closures::analyze(program, scoping, Some(linked), legacy.as_ref(), locations)?;
         module.hints = hints;
         module.test262_host = self.test262_host;
-        module.module_image = module_image;
         module.throw_display_path = Some(if linked.graph.is_commonjs(linked.id) {
             linked.graph.source_path(linked.id).display().to_string()
         } else {

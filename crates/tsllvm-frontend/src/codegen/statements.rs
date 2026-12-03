@@ -419,19 +419,7 @@ impl FnGen<'_, '_, '_> {
             match &decl.init {
                 Some(init) => {
                     let v = if let BindingPattern::BindingIdentifier(id) = &decl.id {
-                        if let Some(value) =
-                            id.symbol_id.get().and_then(|s| self.m.module_image.get(&s))
-                        {
-                            self.with_span(init.span(), |g| {
-                                g.op(format!(
-                                    "{} {}",
-                                    dyn_op_name!(ImageString),
-                                    mlir_str(value.as_bytes())
-                                ))
-                            })
-                        } else {
-                            self.named_expr(init, id.name.as_str())?
-                        }
+                        self.named_expr(init, id.name.as_str())?
                     } else {
                         self.expr(init)?
                     };
