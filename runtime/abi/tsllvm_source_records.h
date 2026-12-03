@@ -8,7 +8,7 @@
 // store their integer fields in little-endian order on every target.
 enum {
   // Logical frame: source and enclosing function coordinates, flags,
-  // WTF-8 name, terminated path.
+  // WTF-8 name, terminated path and optional fatal excerpt bytes.
   TSLLVM_STACK_NAME_LENGTH = 0,
   TSLLVM_STACK_LINE = 4,
   TSLLVM_STACK_COLUMN = 8,
@@ -16,7 +16,8 @@ enum {
   TSLLVM_STACK_POSITION = 16,
   TSLLVM_STACK_ENCLOSING_LINE = 20,
   TSLLVM_STACK_ENCLOSING_COLUMN = 24,
-  TSLLVM_STACK_NAME = 28,
+  TSLLVM_STACK_EXCERPT_LENGTH = 28,
+  TSLLVM_STACK_NAME = 32,
   // Fatal throw site: excerpt length followed by UTF-8 excerpt bytes.
   TSLLVM_THROW_EXCERPT_LENGTH = 0,
   TSLLVM_THROW_EXCERPT = 4,

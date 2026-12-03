@@ -342,8 +342,11 @@ host dispatch, nested formatting and synchronous iterator closing.
 Fatal inspection of non-Error objects runs after the completion reaches the
 host. It uses the shared inspector at depth five with custom inspection
 disabled and roots the thrown value across observable `stack` property
-reads. Fatal Error inspection and broader exotic object coverage are
-tracked with the JS stack work.
+reads. For an Error with an own stack, startup reports use the CommonJS
+throw excerpt or the ESM creation excerpt from its first captured PC.
+When ESM has no usable creation frame, the report uses the loader rethrow
+excerpt. Inspection of additional Error properties and broader exotic
+object coverage are tracked with the JS stack work.
 [#247](https://github.com/Rajaniraiyn/tsllvm/pull/247),
 [#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),
 [#278](https://github.com/Rajaniraiyn/tsllvm/pull/278),

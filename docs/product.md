@@ -462,5 +462,6 @@ scope captures synchronous source call sites for lazy formatting.
 instances have no own `stack` property, unlike Node; the string keeps Node's
 format.
 Console arguments that can contain built-in errors still get a compiler
-diagnostic. Fatal Error diagnostics still use an uncaught-value summary.
+diagnostic. Fatal Errors with an own stack use Node-style source excerpts
+and stack text at supported host boundaries.
 [Stack and fatal diagnostics coverage](https://github.com/Rajaniraiyn/tsllvm/issues/513)

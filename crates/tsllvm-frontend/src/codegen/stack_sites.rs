@@ -2,32 +2,37 @@
 
 use super::*;
 use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::scope::ScopeFlags;
 
 pub(super) fn may_observe(program: &Program<'_>) -> bool {
-    let mut scan = StackObservation(false);
+    let mut scan = StackObservation::default();
     scan.visit_program(program);
-    scan.0
+    scan.observed
 }
 
-struct StackObservation(bool);
+#[derive(Default)]
+struct StackObservation {
+    observed: bool,
+    caught: bool,
+}
 
 impl<'a> Visit<'a> for StackObservation {
     fn visit_expression(&mut self, expression: &Expression<'a>) {
-        if !self.0 {
+        if !self.observed {
             walk::walk_expression(self, expression);
         }
     }
 
     fn visit_identifier_name(&mut self, name: &IdentifierName<'a>) {
-        self.0 |= stack_observation_key(name.name.as_str());
+        self.observed |= stack_observation_key(name.name.as_str());
     }
 
     fn visit_identifier_reference(&mut self, name: &IdentifierReference<'a>) {
-        self.0 |= name.name.as_str() == "Reflect";
+        self.observed |= name.name.as_str() == "Reflect";
     }
 
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
-        self.0 |= literal.value.as_str().is_some_and(stack_observation_key);
+        self.observed |= literal.value.as_str().is_some_and(stack_observation_key);
     }
 
     fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
@@ -35,16 +40,54 @@ impl<'a> Visit<'a> for StackObservation {
             Expression::StringLiteral(_) | Expression::NumericLiteral(_) => {
                 walk::walk_computed_member_expression(self, member);
             }
-            _ => self.0 = true,
+            _ => self.observed = true,
         }
     }
 
     fn visit_binary_expression(&mut self, binary: &BinaryExpression<'a>) {
-        self.0 |= binary.operator == BinaryOperator::In
+        self.observed |= binary.operator == BinaryOperator::In
             && !matches!(unwrap(&binary.left), Expression::StringLiteral(_));
-        if !self.0 {
+        if !self.observed {
             walk::walk_binary_expression(self, binary);
         }
+    }
+
+    fn visit_try_statement(&mut self, statement: &TryStatement<'a>) {
+        let caught = self.caught;
+        self.caught |= statement.handler.is_some();
+        self.visit_block_statement(&statement.block);
+        self.caught = caught;
+        if let Some(handler) = &statement.handler {
+            self.visit_catch_clause(handler);
+        }
+        if let Some(finalizer) = &statement.finalizer {
+            self.visit_block_statement(finalizer);
+        }
+    }
+
+    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+        let caught = std::mem::replace(&mut self.caught, false);
+        walk::walk_function(self, function, flags);
+        self.caught = caught;
+    }
+
+    fn visit_arrow_function_expression(&mut self, function: &ArrowFunctionExpression<'a>) {
+        let caught = std::mem::replace(&mut self.caught, false);
+        walk::walk_arrow_function_expression(self, function);
+        self.caught = caught;
+    }
+
+    fn visit_throw_statement(&mut self, statement: &ThrowStatement<'a>) {
+        self.observed |= !self.caught
+            && !matches!(
+                unwrap(&statement.argument),
+                Expression::NullLiteral(_)
+                    | Expression::BooleanLiteral(_)
+                    | Expression::NumericLiteral(_)
+                    | Expression::StringLiteral(_)
+                    | Expression::BigIntLiteral(_)
+            );
+        self.visit_expression(&statement.argument);
     }
 }
 
@@ -114,7 +157,9 @@ impl FnGen<'_, '_, '_> {
                 )
             },
         );
-        let name = if self.idx == 0 && self.m.is_commonjs() {
+        let commonjs = self.m.is_commonjs()
+            || (self.m.linked.is_none() && self.m.throw_display_path.is_some());
+        let name = if self.idx == 0 && commonjs {
             "Object.<anonymous>"
         } else {
             self.m.fns[self.idx].name
@@ -135,10 +180,19 @@ impl FnGen<'_, '_, '_> {
                 })
         };
         let async_attr = if async_frame { ", async_frame" } else { "" };
+        let excerpt = self
+            .m
+            .throw_display_path
+            .as_deref()
+            .filter(|_| !commonjs && !async_frame)
+            .map_or_else(String::new, |path| {
+                let excerpt = super::throw_sites::excerpt(path, source);
+                format!(", fatal_excerpt = {}", mlir_str(excerpt.as_bytes()))
+            });
         Some(self.op(format!(
             "{op} {name}, loc({location}) {{utf16_column = {column} : i32, \
              utf16_position = {position} : i32, enclosing_line = {enclosing_line} : i32, \
-             enclosing_column = {enclosing_column} : i32{async_attr}}}",
+             enclosing_column = {enclosing_column} : i32{async_attr}{excerpt}}}",
             op = crate::dyn_ops::DynOp::StackSite
         )))
     }

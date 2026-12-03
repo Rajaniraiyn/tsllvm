@@ -3,7 +3,7 @@
 use super::*;
 use crate::diagnostics::SourceLine;
 
-fn excerpt(path: &str, source: SourceLine<'_>) -> String {
+pub(super) fn excerpt(path: &str, source: SourceLine<'_>) -> String {
     let line = source.number;
     let text = source.text;
     if text.contains("node-do-not-add-exception-line") {

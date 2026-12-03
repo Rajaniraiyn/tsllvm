@@ -16,8 +16,8 @@ func.func @raise(%value: !dyn.value) {
 }
 
 // CHECK-DAG: llvm.func @tsllvm_rt_stack_format_frame(!llvm.ptr, i64) -> i64
-// CHECK-DAG: llvm.mlir.global private constant @[[ROW:[^ (]+]]("\07\00\00\00\02\00\00\00\0{{[bB]}}\00\00\00\00\00\00\00\09\00\00\00\01\00\00\00\02\00\00\00captureexample.mjs\00")
-// CHECK-DAG: llvm.mlir.global private constant @[[OTHER:[^ (]+]]("\07\00\00\00\02\01\00\00\0{{[bB]}}\00\00\00\01\00\00\00\{{[fF][fF]}}\{{[fF][fF]}}\{{[fF][fF]}}\{{[fF][fF]}}\00\00\00\00\00\00\00\00captureexample.mjs\00")
+// CHECK-DAG: llvm.mlir.global private constant @[[ROW:[^ (]+]]("\07\00\00\00\02\00\00\00\0{{[bB]}}\00\00\00\00\00\00\00\09\00\00\00\01\00\00\00\02\00\00\00\00\00\00\00captureexample.mjs\00")
+// CHECK-DAG: llvm.mlir.global private constant @[[OTHER:[^ (]+]]("\07\00\00\00\02\01\00\00\0{{[bB]}}\00\00\00\01\00\00\00\{{[fF][fF]}}\{{[fF][fF]}}\{{[fF][fF]}}\{{[fF][fF]}}\00\00\00\00\00\00\00\00\00\00\00\00captureexample.mjs\00")
 // CHECK-DAG: llvm.mlir.global private constant @[[EXCERPT:[^ (]+]]("\06\00\00\00line\00^\00")
 // CHECK-LABEL: llvm.func @example
 // CHECK: %[[PC:.*]] = llvm.mlir.addressof @[[ROW]] : !llvm.ptr loc(#[[SOURCE:loc[0-9]+]])
