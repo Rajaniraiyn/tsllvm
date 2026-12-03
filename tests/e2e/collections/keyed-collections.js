@@ -41,6 +41,16 @@ sequence.add("end");
 console.log([...iterator], [...sequence.entries()]);
 console.log(Set.prototype.keys === Set.prototype.values);
 console.log(Set.prototype.values === Set.prototype[Symbol.iterator]);
+
+const promotion = new Map([[1, "first"], [2, "second"], [3, "third"]]);
+const crossing = promotion.entries();
+console.log(crossing.next().value);
+promotion.set(4, "fourth").set(2, "revised").set("five", "fifth");
+promotion.delete(1);
+promotion.delete(3);
+promotion.set(1, "last");
+console.log([...crossing]);
+
 const recursive = new Map();
 recursive.set(recursive, recursive);
 console.log(recursive);

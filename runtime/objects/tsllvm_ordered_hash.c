@@ -27,9 +27,11 @@ typedef struct {
   tscollection_entry **buckets;
   size_t capacity, count, occupied;
   tskeylayout layout;
+  bool allow_linear;
 } tsordered_table;
 
 #define COLLECTION_DELETED ((tscollection_entry *)(uintptr_t)1)
+#define COLLECTION_LINEAR_LIMIT 4
 
 static uint64_t collection_hash(uint64_t value) {
   value = (value ^ (value >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
@@ -114,12 +116,24 @@ static tscollection_entry **collection_bucket(tsordered_table *table,
   }
 }
 
+static tscollection_entry *collection_linear_find(const tsordered_table *table,
+                                                  tscollection_key key) {
+  for (tscollection_entry *entry = table->order.next; entry;
+       entry = entry->next)
+    if (entry->hash == key.hash &&
+        collection_key_equal(table->layout, entry->key, key))
+      return entry;
+  return NULL;
+}
+
 static tscollection_entry *collection_find(tsordered_table *table, tsv value) {
   if (!table->count)
     return NULL;
   tscollection_key key = collection_key(value);
   if (table->layout != KEY_BOXED && table->layout != key.layout)
     return NULL;
+  if (!table->capacity)
+    return collection_linear_find(table, key);
   tscollection_entry *entry = *collection_bucket(table, key);
   return entry != COLLECTION_DELETED ? entry : NULL;
 }
@@ -156,25 +170,39 @@ static void collection_put(tsordered_table *table, tsv value, tsv payload) {
       table->layout = KEY_BOXED;
     }
   }
-  if (!table->capacity)
-    collection_rehash(table, 8);
-  tscollection_entry **slot = collection_bucket(table, key);
-  if (*slot && *slot != COLLECTION_DELETED) {
-    (*slot)->value = payload;
-    return;
-  }
-  if (table->occupied >= table->capacity / 2) {
-    size_t capacity = table->capacity;
-    if (table->count >= capacity / 2) {
-      if (capacity > SIZE_MAX / 2)
-        fatal("collection capacity exceeded");
-      capacity *= 2;
+  if (!table->capacity) {
+    if (table->allow_linear) {
+      tscollection_entry *entry = collection_linear_find(table, key);
+      if (entry) {
+        entry->value = payload;
+        return;
+      }
+      if (table->count == COLLECTION_LINEAR_LIMIT)
+        collection_rehash(table, 4 * COLLECTION_LINEAR_LIMIT);
+    } else {
+      collection_rehash(table, 8);
     }
-    collection_rehash(table, capacity);
-    slot = collection_bucket(table, key);
   }
-  if (!*slot)
-    table->occupied++;
+  tscollection_entry **slot = NULL;
+  if (table->capacity) {
+    slot = collection_bucket(table, key);
+    if (*slot && *slot != COLLECTION_DELETED) {
+      (*slot)->value = payload;
+      return;
+    }
+    if (table->occupied >= table->capacity / 2) {
+      size_t capacity = table->capacity;
+      if (table->count >= capacity / 2) {
+        if (capacity > SIZE_MAX / 2)
+          fatal("collection capacity exceeded");
+        capacity *= 2;
+      }
+      collection_rehash(table, capacity);
+      slot = collection_bucket(table, key);
+    }
+    if (!*slot)
+      table->occupied++;
+  }
   tscollection_entry *entry = xrealloc(NULL, sizeof *entry);
   heap_charge_allocation(sizeof *entry);
   tscollection_entry *tail = table->order.previous;
@@ -185,7 +213,8 @@ static void collection_put(tsordered_table *table, tsv value, tsv payload) {
                                 .value = payload};
   tail->next = entry;
   table->order.previous = entry;
-  *slot = entry;
+  if (slot)
+    *slot = entry;
   table->count++;
 }
 
@@ -230,11 +259,13 @@ static bool collection_delete(tsordered_table *table, tsv value) {
   tscollection_key key = collection_key(value);
   if (table->layout != KEY_BOXED && table->layout != key.layout)
     return false;
-  tscollection_entry **slot = collection_bucket(table, key);
-  tscollection_entry *entry = *slot;
+  tscollection_entry **slot =
+      table->capacity ? collection_bucket(table, key) : NULL;
+  tscollection_entry *entry = slot ? *slot : collection_linear_find(table, key);
   if (!entry || entry == COLLECTION_DELETED)
     return false;
-  *slot = COLLECTION_DELETED;
+  if (slot)
+    *slot = COLLECTION_DELETED;
   collection_move_cursors(entry, entry->previous);
   entry->previous->next = entry->next;
   if (entry->next)

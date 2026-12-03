@@ -39,23 +39,23 @@ const hintModes = ["nanbox+hints", "jsc+hints"] as const;
 const wrongHintModes = ["nanbox+wrong-hints", "jsc+wrong-hints"] as const;
 const baseModes = [...encodings, "node", "node --jitless"] as const;
 const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
+const collectionLinearOffModes = ["nanbox+collection-linear-off", "jsc+collection-linear-off"] as const;
 const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as const;
 const scalarDecimalModes = ["nanbox+decimal-scalar", "jsc+decimal-scalar"] as const;
 const baselineModes = ["nanbox+baseline", "jsc+baseline"] as const;
 const comparisonModes = ["nanbox+comparison", "jsc+comparison"] as const;
 const baselinePipeline = opts["baseline-pipeline"] || undefined;
 type NativeMode = (typeof encodings | typeof hintModes | typeof wrongHintModes | typeof projectionOffModes | typeof scalarDecimalModes | typeof baselineModes | typeof comparisonModes)[number];
-type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes)[number] | "c";
+type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes | typeof collectionLinearOffModes)[number] | "c";
 
-async function measure(command: string[], timeoutMs: number, hints = "off", layoutOff?: boolean) {
-  const runtime = { ...env, TSLLVM_HINTS: hints };
-  if (layoutOff !== undefined) runtime.TSLLVM_DISABLE_CLASS_LAYOUT_PREDICTION = layoutOff ? "1" : undefined;
+async function measure(command: string[], timeoutMs: number, hints = "off", options?: NodeJS.ProcessEnv) {
+  const runtime = { ...env, TSLLVM_HINTS: hints, ...options };
   const start = performance.now();
   const result = await run(command, { timeoutMs, env: runtime });
   const ms = performance.now() - start;
   if (result.timedOut || result.code !== 0)
     throw new Error(`${command.join(" ")}: ${result.timedOut ? "timed out" : `exit status ${result.code}`}\n${result.stderr}`);
-  return { ms, stdout: result.stdout };
+  return { ms, stdout: result.stdout, stderr: result.stderr };
 }
 
 function stats(samplesMs: number[]) {
@@ -125,6 +125,7 @@ async function benchmark(file: string, index: number) {
   }
 
   const layout = basename(file) === "class-layout.js";
+  const smallCollections = basename(file) === "small-collections.js";
   const projection = basename(file).startsWith("integrity-");
   const cSource = source.replace(/\.[jt]s$/, ".c");
   const modes: Mode[] = [...baseModes];
@@ -144,6 +145,7 @@ async function benchmark(file: string, index: number) {
       throw new Error(`${file}: guard-hit and guard-miss workloads produced different Node checksums`);
   }
   if (layout) modes.push(...predictionOffModes);
+  if (smallCollections) modes.push(...collectionLinearOffModes);
   if (projection) {
     modes.push(...projectionOffModes);
     nativeModes.push(...projectionOffModes);
@@ -206,12 +208,17 @@ async function benchmark(file: string, index: number) {
   if (layout) {
     for (const [i, mode] of predictionOffModes.entries()) commands.set(mode, commands.get(encodings[i]!)!);
   }
+  if (smallCollections) {
+    for (const [i, mode] of collectionLinearOffModes.entries()) commands.set(mode, commands.get(encodings[i]!)!);
+  }
   const samples = new Map(modes.map((mode) => [mode, [] as number[]]));
   const missSamples = new Map<Mode, number[]>(forcedMissModes.map((mode) => [mode, []]));
   async function checkedSample(mode: Mode, forceMiss = false) {
     const command = commands.get(mode)!;
-    const { ms, stdout } = await measure(forceMiss ? [...command, "--force-miss"] : command, 30_000, "off",
-      layout ? mode.endsWith("+layout-off") : undefined);
+    const { ms, stdout } = await measure(forceMiss ? [...command, "--force-miss"] : command, 30_000, "off", {
+      ...(layout && { TSLLVM_DISABLE_CLASS_LAYOUT_PREDICTION: mode.endsWith("+layout-off") ? "1" : undefined }),
+      ...(smallCollections && { TSLLVM_DISABLE_SMALL_COLLECTION_LINEAR: mode.endsWith("+collection-linear-off") ? "1" : undefined }),
+    });
     if (!stdout.equals(expected)) {
       const input = forceMiss ? ", forced miss" : "";
       throw new Error(`${file} (${mode}${input}): expected ${JSON.stringify(expected.toString())}, got ${JSON.stringify(stdout.toString())}`);
@@ -230,11 +237,24 @@ async function benchmark(file: string, index: number) {
       if (misses) misses.push(await checkedSample(mode, true));
     }
   }
+  const collectionMemory = [];
+  if (smallCollections && platform() === "linux") {
+    for (const mode of [...encodings, ...collectionLinearOffModes]) {
+      const { stdout, stderr } = await measure(commands.get(mode)!, 30_000, "off", {
+        TSLLVM_GC_STATS: "1",
+        TSLLVM_DISABLE_SMALL_COLLECTION_LINEAR: mode.endsWith("+collection-linear-off") ? "1" : undefined,
+      });
+      const rss = /\bmaxrss_kib=(\d+)$/m.exec(stderr.toString());
+      if (!rss || !stdout.equals(expected)) throw new Error(`${file} (${mode}): invalid memory sample`);
+      collectionMemory.push({ mode, rssKiB: Number(rss[1]) });
+    }
+  }
   return {
     name: basename(file, ".js"),
     checksum: expected.toString(),
     builds,
     timings: modes.map((mode) => ({ mode, ...stats(samples.get(mode)!) })),
+    collectionMemory,
     forcedMissTimings: forcedMissModes.map((mode) => ({ mode, ...stats(missSamples.get(mode)!) })),
     mlirPasses: basename(file) === "mlir-passes.ts" ? await qualifyMlirPasses(source, expected) : [],
   };
@@ -367,6 +387,19 @@ const markdown = [
       const on = timings.find(({ mode }) => mode === encoding)!;
       const off = timings.find(({ mode }) => mode === predictionOffModes[i])!;
       return `| ${encoding} | ${formatTiming(on)} | ${formatTiming(off)} |`;
+    }),
+  ]),
+  ...results.filter(({ name }) => name === "small-collections").flatMap(({ timings, builds, collectionMemory }) => [
+    "",
+    "| Encoding | Linear search (ms) | Eager index (ms) | Linear peak RSS (KiB) | Eager peak RSS (KiB) | Bytes |",
+    "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ...encodings.map((encoding, i) => {
+      const eagerMode = collectionLinearOffModes[i]!;
+      const linear = timings.find(({ mode }) => mode === encoding)!;
+      const eager = timings.find(({ mode }) => mode === eagerMode)!;
+      const rss = (key: Mode) => collectionMemory.find(({ mode }) => mode === key)?.rssKiB ?? "—";
+      const build = builds.find(({ mode }) => mode === encoding)!;
+      return `| ${encoding} | ${formatTiming(linear)} | ${formatTiming(eager)} | ${rss(encoding)} | ${rss(eagerMode)} | ${build.binaryBytes} |`;
     }),
   ]),
   ...results.filter(({ mlirPasses }) => mlirPasses.length).flatMap(({ mlirPasses }) => [
