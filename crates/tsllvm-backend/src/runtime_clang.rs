@@ -1,6 +1,8 @@
 // Shared by the Cargo build and the installed compiler's foreign runtime build.
 use std::process::Command;
 
+pub const SOURCES: &[&str] = &["tsllvm_rt.c", "strings/tsllvm_normalize.c"];
+
 pub const FLAGS: &[&str] = &[
     "-O2",
     "-fPIC",

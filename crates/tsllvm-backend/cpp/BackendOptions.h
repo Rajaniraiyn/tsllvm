@@ -41,6 +41,8 @@ int tsllvm_compile(const char *mlirText, size_t mlirLen,
                    const TsllvmCompileOptionsV1 *options,
                    TsllvmPhaseTimings *timings, uint32_t *requirements,
                    char **error);
+int tsllvm_link_runtime(const char *const *units, size_t unitCount,
+                        const char *output, char **error);
 void tsllvm_free(char *error);
 
 #ifdef __cplusplus

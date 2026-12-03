@@ -10,7 +10,7 @@ use std::sync::Mutex;
 #[cfg(feature = "static-llvm")]
 use zstd_sys as _;
 
-/// The runtime (runtime/tsllvm_rt.c) as LLVM bitcode for the host target.
+/// Linked runtime bitcode for the host target.
 pub static RUNTIME_BITCODE: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_nanbox.bc"));
 static JSC_RUNTIME_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_jsc.bc"));
@@ -152,6 +152,12 @@ unsafe extern "C" {
         requirements: *mut u32,
         error: *mut *mut c_char,
     ) -> c_int;
+    fn tsllvm_link_runtime(
+        units: *const *const c_char,
+        count: usize,
+        output: *const c_char,
+        error: *mut *mut c_char,
+    ) -> c_int;
     fn tsllvm_free(p: *mut c_char);
     fn tsllvm_opt_main(argc: c_int, argv: *mut *mut c_char) -> c_int;
 }
@@ -171,6 +177,37 @@ fn cstr(bytes: &[u8]) -> Result<CString, String> {
 
 fn ptr(s: &Option<CString>) -> *const c_char {
     s.as_ref().map_or(null(), |s| s.as_ptr())
+}
+
+/// Link independently compiled units for one foreign runtime and write the result.
+pub fn link_runtime(units: &[impl AsRef<Path>], output: &Path) -> Result<(), String> {
+    let units = units
+        .iter()
+        .map(|unit| cstr(unit.as_ref().as_os_str().as_encoded_bytes()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let paths: Vec<_> = units.iter().map(|unit| unit.as_ptr()).collect();
+    let output = cstr(output.as_os_str().as_encoded_bytes())?;
+    let mut error = std::ptr::null_mut();
+    // SAFETY: the array and its NUL-terminated paths outlive the call.
+    let result =
+        unsafe { tsllvm_link_runtime(paths.as_ptr(), paths.len(), output.as_ptr(), &mut error) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(take_backend_error(error, "runtime bitcode link failed"))
+    }
+}
+
+fn take_backend_error(error: *mut c_char, fallback: &str) -> String {
+    if error.is_null() {
+        return fallback.into();
+    }
+    // SAFETY: the backend returns an owned, NUL-terminated error message.
+    let message = unsafe { CStr::from_ptr(error) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { tsllvm_free(error) };
+    message
 }
 
 /// Lower MLIR and write the requested artifacts. LLVM emission requires
@@ -340,15 +377,7 @@ pub fn compile_timed_with_providers(
     if rc == 0 {
         return Ok(NativeRequirements::from_bits(requirements));
     }
-    if error.is_null() {
-        return Err("code generation failed".into());
-    }
-    // SAFETY: error is a NUL-terminated string allocated by the backend.
-    let msg = unsafe { CStr::from_ptr(error) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { tsllvm_free(error) };
-    Err(msg)
+    Err(take_backend_error(error, "code generation failed"))
 }
 
 /// Lower `dyn` MLIR text to a native object file for the host.

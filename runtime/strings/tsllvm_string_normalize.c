@@ -1,10 +1,9 @@
 // Included by tsllvm_string_builtins.c after the generic receiver coercion.
 #ifndef TSLLVM_CONSOLE_COMPILER
-#if defined(TSLLVM_PRECOMPILED_RUNTIME)
 #include "tsllvm_normalize.h"
+#if defined(TSLLVM_PRECOMPILED_RUNTIME)
 #define NORMALIZATION_AVAILABLE() (tsllvm_normalize_utf16 != NULL)
 #else
-#include "tsllvm_normalize.c"
 #define NORMALIZATION_AVAILABLE() RT_LINKED(TSLLVM_LINK_NORMALIZATION)
 #endif
 

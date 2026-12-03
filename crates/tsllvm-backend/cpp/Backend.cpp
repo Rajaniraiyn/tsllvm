@@ -99,6 +99,33 @@ std::string configureBackend(const TsllvmCompileOptionsV1 &opts) {
 
 extern "C" void tsllvm_free(char *p) { std::free(p); }
 
+extern "C" int tsllvm_link_runtime(const char *const *units, size_t unitCount,
+                                   const char *output, char **error) {
+  if (!unitCount)
+    return fail(error, "no runtime bitcode units");
+
+  llvm::LLVMContext context;
+  llvm::Module runtime("llvm-link", context);
+  llvm::Linker linker(runtime);
+  for (size_t index = 0; index < unitCount; ++index) {
+    auto buffer = llvm::MemoryBuffer::getFile(units[index]);
+    if (!buffer)
+      return fail(error, std::string(units[index]) + ": " +
+                             buffer.getError().message());
+    auto unit = llvm::parseBitcodeFile((*buffer)->getMemBufferRef(), context);
+    if (!unit)
+      return fail(error, llvm::toString(unit.takeError()));
+    if (linker.linkInModule(std::move(*unit)))
+      return fail(error,
+                  std::string("could not link runtime unit ") + units[index]);
+  }
+  auto message = writeArtifact(output, [&](llvm::raw_fd_ostream &stream) {
+    llvm::WriteBitcodeToFile(runtime, stream, /*ShouldPreserveUseListOrder=*/true);
+    return std::string();
+  });
+  return message.empty() ? 0 : fail(error, message);
+}
+
 // Returns 0 on success. On failure, free *error with tsllvm_free.
 extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,

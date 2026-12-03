@@ -151,7 +151,7 @@ impl Compiler {
         run(&mut decimal);
 
         for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
-            let compile_runtime = || {
+            let compile_runtime = |source| {
                 let mut command = Command::new(&self.clang);
                 command
                     .args(runtime_clang::FLAGS)
@@ -162,18 +162,30 @@ impl Compiler {
                     .arg(&sources.ryu)
                     .arg("-c")
                     .arg(format!("-DTSV_USE_JSC={use_jsc}"))
-                    .arg(sources.root.join("tsllvm_rt.c"));
+                    .arg(sources.root.join(source));
                 if let Some(sdk) = &self.sdk {
                     command.arg("-isysroot").arg(sdk);
                 }
                 command
             };
-            run(compile_runtime()
-                .args(["-emit-llvm", "-DTSLLVM_WITH_FAST_FLOAT"])
+            let units = runtime_clang::SOURCES
+                .iter()
+                .enumerate()
+                .map(|(index, &source)| {
+                    let unit = out.join(format!("tsllvm_rt_{encoding}_{index}.bc"));
+                    run(compile_runtime(source)
+                        .args(["-emit-llvm", "-DTSLLVM_WITH_FAST_FLOAT"])
+                        .arg("-o")
+                        .arg(&unit));
+                    unit
+                })
+                .collect::<Vec<_>>();
+            run(Command::new(llvm.bindir.join("llvm-link"))
+                .args(units)
                 .arg("-o")
                 .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
             if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-                run(compile_runtime()
+                run(compile_runtime("tsllvm_rt.c")
                     .args([
                         "-DTSLLVM_PRECOMPILED_RUNTIME",
                         "-DTSLLVM_SCALAR_TEXT",

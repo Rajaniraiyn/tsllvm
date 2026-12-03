@@ -7,10 +7,10 @@ The runtime also uses pinned third-party sources.
 |---|---|---|
 | Front end (`crates/tsllvm-frontend`), driver and CLI (`crates/tsllvm`) | Rust | Cargo |
 | MLIR dialect, lowering, LLVM codegen (`crates/tsllvm-backend/cpp`) | C++ | `crates/tsllvm-backend/build.rs` (mlir-tblgen + `cc`), links the LLVM and MLIR libraries |
-| Runtime (`runtime/`) | C | the same build script compiles it to LLVM bitcode with clang and embeds a bitcode variant for each value encoding in the compiler |
+| Runtime (`runtime/`) | C | the same build script compiles the runtime translation units with Clang, links them with `llvm-link`, and embeds a bitcode variant for each value encoding |
 | Dev scripts (`scripts/`: test262, difftest, FileCheck runner) | TypeScript | nothing. Node 26 runs them directly via type stripping, so there's no compile step and editing a runner is instant |
 
-Host code generation runs in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the embedded runtime bitcode → internalize → optimize → object. Executables link through a C compiler driver (`cc`, `TSLLVM_CC`, or `--linker`). For foreign targets, Clang 23 preprocesses the bundled C runtime with target headers and compiles it to bitcode on a cache miss. See [product.md](product.md) for driver flags and sysroot setup.
+Host code generation runs in-process: parse → `dyn` MLIR → lowering → LLVM IR → link with the embedded runtime bitcode → internalize → optimize → object. Executables link through a C compiler driver (`cc`, `TSLLVM_CC`, or `--linker`). For foreign targets, Clang 23 preprocesses the bundled translation units with target headers. On a cache miss, the driver compiles each unit to bitcode and links them in-process before caching the combined runtime. See [product.md](product.md) for driver flags and sysroot setup.
 
 Ordinary host Linux `-O0` executable builds link a precompiled runtime object
 for the selected value encoding. Other builds, including optimized variants

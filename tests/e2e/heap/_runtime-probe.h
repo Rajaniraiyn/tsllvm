@@ -3,3 +3,4 @@
 #define main tsllvm_runtime_main
 #include "../../../runtime/tsllvm_rt.c"
 #undef main
+#include "../../../runtime/strings/tsllvm_normalize.c"
