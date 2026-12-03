@@ -113,7 +113,7 @@ pub fn compile(
 ) -> Result<String, Vec<String>> {
     let arena = Allocator::default();
     codegen::emit_graph(
-        &modules::load_graph(&arena, path, text, ffi_paths)?,
+        &modules::load_graph(&arena, path, text, ffi_paths, None)?,
         test262_host,
     )
 }
@@ -125,7 +125,7 @@ pub fn compile_library(
     ffi_paths: &[String],
 ) -> Result<(String, String), Vec<String>> {
     let arena = Allocator::default();
-    codegen::emit_library(&modules::load_graph(&arena, path, text, ffi_paths)?)
+    codegen::emit_library(&modules::load_graph(&arena, path, text, ffi_paths, None)?)
 }
 
 pub fn compile_script_to_mlir(
@@ -156,6 +156,15 @@ fn compile_to_mlir_impl(
     let allocator = Allocator::default();
     let parsed = parse_as(&allocator, source, goal);
     let semantic = validate_parsed(path, source, &parsed)?;
+    if entry_path.is_some() && analysis::has_dynamic_import(&parsed.program) {
+        let scoping = semantic.semantic.into_scoping();
+        let syntax = modules::Syntax {
+            program: allocator.alloc(parsed.program),
+            scoping,
+        };
+        let graph = modules::load_graph(&allocator, path, source, &[], Some(syntax))?;
+        return codegen::emit_graph(&graph, test262_host);
+    }
     let options = codegen::EmitOptions {
         hints: hints::Hints::Off,
         path,

@@ -2,6 +2,7 @@
 //! records them per module and the emitter reads them; neither owns them.
 
 use oxc_ast::ast::*;
+use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::operator::LogicalOperator;
 
 mod eval;
@@ -19,6 +20,26 @@ pub(crate) use realm::{
     realm_binding,
 };
 pub(crate) use top_level_await::has_top_level_await;
+
+pub(crate) fn has_dynamic_import(program: &Program<'_>) -> bool {
+    struct Imports(bool);
+
+    impl<'a> Visit<'a> for Imports {
+        fn visit_expression(&mut self, expression: &Expression<'a>) {
+            if !self.0 {
+                walk::walk_expression(self, expression);
+            }
+        }
+
+        fn visit_import_expression(&mut self, _: &ImportExpression<'a>) {
+            self.0 = true;
+        }
+    }
+
+    let mut imports = Imports(false);
+    imports.visit_program(program);
+    imports.0
+}
 
 /// Strip grouping parentheses and erased TypeScript wrappers. Grouping does
 /// not apply GetValue, so `typeof (x)` and `(f)()` behave like `typeof x`
