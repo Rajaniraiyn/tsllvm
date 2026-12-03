@@ -1,6 +1,7 @@
 #ifndef TSLLVM_SOURCE_RECORDS_H
 #define TSLLVM_SOURCE_RECORDS_H
 
+#include "tsllvm_nullability.h"
 #include <stdint.h>
 
 // Private LLVM constants have byte alignment. Both kinds of source record
@@ -16,12 +17,14 @@ enum {
   TSLLVM_THROW_EXCERPT = 4,
 };
 
-static inline uint32_t tsllvm_source_read_u32(const uint8_t *p) {
+static inline __attribute__((nonnull(1))) uint32_t
+tsllvm_source_read_u32(const uint8_t *TSLLVM_NONNULL p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
          ((uint32_t)p[3] << 24);
 }
 
-static inline void tsllvm_source_write_u32(uint8_t *p, uint32_t value) {
+static inline __attribute__((nonnull(1))) void
+tsllvm_source_write_u32(uint8_t *TSLLVM_NONNULL p, uint32_t value) {
   for (unsigned i = 0; i < 4; ++i)
     p[i] = (uint8_t)(value >> (8 * i));
 }
