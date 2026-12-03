@@ -48,7 +48,10 @@ async function buildFixtureLibrary(source: string, name: string, directory: stri
     ["cc", "-shared", object, "-o", shared],
     ["ar", "rcs", archive, object],
   ]) {
-    const built = await run(command, { timeoutMs });
+    // The per-case timeout bounds one program run. These commands have stalled past
+    // it on loaded CI runners (#936), so they get their own budget and one retry.
+    let built = await run(command, { timeoutMs: 60_000 });
+    if (built.timedOut) built = await run(command, { timeoutMs: 60_000 });
     if (built.code !== 0) {
       const reason = built.timedOut ? "timed out" : built.signal ?? `exit ${built.code}`;
       return `FFI fixture library build failed (${reason}):\n  $ ${command.join(" ")}\n${built.stderr}`;
