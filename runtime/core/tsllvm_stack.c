@@ -84,7 +84,7 @@ static tsv stack_site_name(const uint8_t *TSLLVM_NONNULL site) {
 }
 
 static tsv stack_format_source_frame(const uint8_t *TSLLVM_NONNULL site,
-                                     tsv name, tsv type, bool bare);
+                                     tsv name, tsv type, tsv method, bool bare);
 
 tsv tsllvm_rt_stack_format_frame(const uint8_t *TSLLVM_NULLABLE active_site,
                                  uint64_t bare) {
@@ -92,5 +92,5 @@ tsv tsllvm_rt_stack_format_frame(const uint8_t *TSLLVM_NULLABLE active_site,
     return TSV_UNDEFINED;
   const uint8_t *site = active_site;
   return stack_format_source_frame(site, stack_site_name(site), TSV_NULL,
-                                   bare != 0);
+                                   TSV_NULL, bare != 0);
 }

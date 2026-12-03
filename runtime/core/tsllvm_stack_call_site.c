@@ -1,6 +1,9 @@
 STATIC_STR(stack_location_end, ")")
 STATIC_STR(stack_location_start, " (")
 STATIC_STR(stack_type_separator, ".")
+STATIC_STR(stack_alias_start, " [as ")
+STATIC_STR(stack_alias_end, "]")
+STATIC_STR(stack_immediate_method, "_onImmediate")
 STATIC_STR(stack_new_prefix, "new ")
 STATIC_STR(stack_async_prefix, "async ")
 STATIC_STR(stack_at_prefix, "    at ")
@@ -13,12 +16,17 @@ static bool stack_accessor_name(const tsstr *name) {
 }
 
 static tsv stack_format_source_frame(const uint8_t *site, tsv name, tsv type,
-                                     bool bare) {
+                                     tsv method, bool bare) {
   const char *file = stack_site_file(site);
   uint32_t flags = tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS);
   bool constructor = (flags & TSLLVM_STACK_CONSTRUCTOR) != 0;
   if (constructor && !is_str(name))
     name = from_str(stack_anonymous());
+  bool aliased_name = is_str(name);
+  if (!aliased_name && is_str(method))
+    name = str_eq(as_str(method), stack_immediate_method())
+               ? from_str(stack_anonymous())
+               : method;
   char coordinates[24];
   size_t coordinates_len = (size_t)snprintf(
       coordinates, sizeof(coordinates), ":%" PRIu32 ":%" PRIu32,
@@ -28,6 +36,8 @@ static tsv stack_format_source_frame(const uint8_t *site, tsv name, tsv type,
   bool named = is_str(name) && as_str(name)->len != 0;
   bool qualify = named && !constructor && is_str(type) &&
                  !stack_accessor_name(as_str(name));
+  bool alias = qualify && aliased_name && is_str(method) &&
+               !str_eq(as_str(name), as_str(method));
   bool ok =
       (bare || str_builder_append_string(&text, stack_at_prefix())) &&
       (!(flags & TSLLVM_STACK_ASYNC) ||
@@ -36,8 +46,11 @@ static tsv stack_format_source_frame(const uint8_t *site, tsv name, tsv type,
       (!qualify ||
        (str_builder_append_string(&text, as_str(type)) &&
         str_builder_append_string(&text, stack_type_separator()))) &&
-      (!named || (str_builder_append_string(&text, as_str(name)) &&
-                  str_builder_append_string(&text, stack_location_start()))) &&
+      (!named || str_builder_append_string(&text, as_str(name))) &&
+      (!alias || (str_builder_append_string(&text, stack_alias_start()) &&
+                  str_builder_append_string(&text, as_str(method)) &&
+                  str_builder_append_string(&text, stack_alias_end()))) &&
+      (!named || str_builder_append_string(&text, stack_location_start())) &&
       str_builder_append_string(
           &text, *file ? str_from_wtf8((const uint8_t *)file, strlen(file))
                        : stack_anonymous()) &&
@@ -124,7 +137,8 @@ static tsv call_site_string(tsv receiver, const uint8_t *site) {
   return is_num(index)
              ? format_promise_frame(site, (uint32_t)to_d(index), true)
              : stack_format_source_frame(site, call_site_name(receiver, site),
-                                         call_site_type(receiver, site), true);
+                                         call_site_type(receiver, site),
+                                         call_site_method(receiver), true);
 }
 
 #define CALL_SITE_METHODS(METHOD)                                              \

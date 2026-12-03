@@ -217,6 +217,8 @@ Method and receiver type names can still be captured from ordinary data
 properties and accessor descriptors in strict frames.
 Synchronous generator resumes publish a source-less frame for the
 active `next`, `throw` or `return` method.
+Timer, immediate and tick callbacks publish the corresponding Node host
+frames. Timer and immediate callbacks also carry their host method names.
 A nested stack read during the callback uses the internal formatter.
 If the hook recaptures the holder, a successful return caches its result in
 the holder's current snapshot. `Error.captureStackTrace` is a replaceable

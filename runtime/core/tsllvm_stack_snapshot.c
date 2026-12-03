@@ -117,7 +117,8 @@ static tsv format_default_stack(tsv holder, const tsstack_snapshot *stack) {
                                             : entry->name;
     tsv frame =
         entry->promise_index == UINT32_MAX
-            ? stack_format_source_frame(entry->site, name, entry->type, false)
+            ? stack_format_source_frame(entry->site, name, entry->type,
+                                        entry->method, false)
             : format_promise_frame(entry->site, entry->promise_index, false);
     success = frame != TSV_EXCEPTION &&
               str_builder_append_string(&text, snapshot_newline()) &&
@@ -266,6 +267,17 @@ static tsv stack_receiver_type(tsv receiver) {
 
 static void capture_frame_names(tsstack_snapshot_frame *frame) {
   frame->name = frame->type = frame->method = TSV_UNDEFINED;
+  if (frame->site == (const uint8_t *)&node_process_timers ||
+      frame->site == (const uint8_t *)&node_process_immediate ||
+      frame->site == (const uint8_t *)&node_process_ticks) {
+    frame->type = from_str(ascii("process"));
+    frame->function = TSV_UNDEFINED;
+    return;
+  }
+  if (frame->site == (const uint8_t *)&node_list_timeout) {
+    frame->function = TSV_UNDEFINED;
+    return;
+  }
   tsv receiver = frame->receiver;
   if (!*stack_site_file(frame->site) && is_plain_object(receiver) &&
       as_object(receiver)->header.kind == TSV_HEAP_GENERATOR) {
@@ -315,6 +327,20 @@ static void capture_frame_names(tsstack_snapshot_frame *frame) {
   }
 }
 
+static void capture_timer_callback_name(tsstack_snapshot_frame *frame,
+                                        const tsstack_frame *caller) {
+  if (!caller || !is_function(frame->function) ||
+      frame->function != caller->values[STACK_FUNCTION])
+    return;
+  if (caller->site == (const uint8_t *)&node_list_timeout) {
+    frame->type = from_str(ascii("Timeout"));
+    frame->method = from_str(ascii("_onTimeout"));
+  } else if (caller->site == (const uint8_t *)&node_process_immediate) {
+    frame->type = from_str(ascii("Immediate"));
+    frame->method = from_str(stack_immediate_method());
+  }
+}
+
 static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
   bool enabled = is_num(limit);
   double remaining = enabled ? trunc(to_d(limit)) : 0;
@@ -341,6 +367,7 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
     tsstack_snapshot_frame *frame = &stack->frames[i];
     frame->site = next_stack_site(&first, frame);
     capture_frame_names(frame);
+    capture_timer_callback_name(frame, first.sync);
     strict |= (tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS) &
                TSLLVM_STACK_STRICT) != 0;
     if (strict)

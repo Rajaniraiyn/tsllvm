@@ -41,6 +41,14 @@ NODE_FRAME(node_promise_all_settled, "allSettled", "", 0, 0,
 NODE_FRAME_AT(node_generator_next, "next", "", 0, 0, 0, 0);
 NODE_FRAME_AT(node_generator_throw, "throw", "", 0, 0, 0, 0);
 NODE_FRAME_AT(node_generator_return, "return", "", 0, 0, 0, 0);
+NODE_FRAME(node_list_timeout, "listOnTimeout", "node:internal/timers", 685, 17,
+           0);
+NODE_FRAME(node_process_timers, "processTimers", "node:internal/timers", 618, 7,
+           0);
+NODE_FRAME(node_process_immediate, "processImmediate", "node:internal/timers",
+           574, 21, 0);
+NODE_FRAME(node_process_ticks, "processTicksAndRejections",
+           "node:internal/process/task_queues", 85, 11, 0);
 
 #undef NODE_FRAME
 #undef NODE_FRAME_AT
@@ -64,7 +72,14 @@ static const uint8_t *const node_esm_entry_frames[] = {
     NULL,
 };
 
+static const uint8_t *const node_timer_tail[] = {
+    (const uint8_t *)&node_process_timers,
+    NULL,
+};
+
 static const uint8_t *const *node_entry_frames(const uint8_t *site) {
+  if (site == (const uint8_t *)&node_list_timeout)
+    return node_timer_tail;
   uint32_t flags = tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS);
   if (flags & TSLLVM_STACK_COMMONJS_ENTRY)
     return node_cjs_entry_frames;

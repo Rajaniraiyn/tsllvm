@@ -370,6 +370,20 @@ PROMISE_NATIVE(set_immediate) {
   return register_timer(args, count, true, false);
 }
 
+static tsv run_timer_callback(tstimer *timer, bool immediate) {
+  tsstack_frame scope;
+  if (RT_LINKED(TSLLVM_LINK_STACKS)) {
+    const void *site = immediate ? (const void *)&node_process_immediate
+                                 : (const void *)&node_list_timeout;
+    tsllvm_rt_stack_enter(&scope, site, timer->callback);
+  }
+  tsv result =
+      call_js(timer->callback, boxed_object(timer), timer->args, timer->count);
+  if (RT_LINKED(TSLLVM_LINK_STACKS))
+    tsllvm_rt_stack_leave(&scope);
+  return result;
+}
+
 static void run_immediates(void) {
   tstimer *batch = immediate_head;
   if (!batch)
@@ -385,8 +399,7 @@ static void run_immediates(void) {
       continue;
     update_timer_active(timer, false);
     timer->referenced = false;
-    tsv result = call_js(timer->callback, boxed_object(timer), timer->args,
-                         timer->count);
+    tsv result = run_timer_callback(timer, true);
     if (result == TSV_EXCEPTION)
       host_uncaught(UNCAUGHT_CALLBACK);
     checkpoint(batch != NULL);
@@ -429,8 +442,7 @@ static void run_timers(uint64_t now) {
       if (timer->native_timer)
         timer->native_entry(timer->payload);
       else
-        result = call_js(timer->callback, boxed_object(timer), timer->args,
-                         timer->count);
+        result = run_timer_callback(timer, false);
       if (timer->repeat && !timer->cancelled)
         insert_timer(timer, start);
       if (!timer->group) {
