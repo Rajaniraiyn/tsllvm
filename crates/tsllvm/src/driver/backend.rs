@@ -12,13 +12,17 @@ pub(super) fn compile(
     outputs: Outputs<'_>,
     timings: Option<&mut PhaseTimings>,
 ) -> Result<NativeRequirements, BuildError> {
-    let host_runtime = !separate_runtime
-        && opts.sysroot.is_none()
+    let host_runtime = opts.sysroot.is_none()
         && opts.target.as_deref().unwrap_or(RUNTIME_TARGET) == RUNTIME_TARGET;
     let providers = tsllvm_backend::RuntimeBitcode {
         core: runtime,
         simdutf: if host_runtime {
             tsllvm_backend::SIMDUTF_BITCODE
+        } else {
+            &[]
+        },
+        temporal: if host_runtime {
+            tsllvm_backend::TEMPORAL_BITCODE
         } else {
             &[]
         },

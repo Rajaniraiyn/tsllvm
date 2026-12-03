@@ -104,6 +104,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                               const char *runtimeBitcode, size_t runtimeLen,
                               const char *simdutfBitcode, size_t simdutfLen,
                               const char *decimalBitcode, size_t decimalLen,
+                              const char *temporalBitcode, size_t temporalLen,
                               const TsllvmCompileOptionsV1 *options,
                               TsllvmPhaseTimings *timings,
                               uint32_t *requirements, char **error) {
@@ -122,6 +123,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
   return compileProgram(llvm::StringRef(mlirText, mlirLen),
                         {{runtimeBitcode, runtimeLen},
                          {simdutfBitcode, simdutfLen},
-                         {decimalBitcode, decimalLen}},
+                         {decimalBitcode, decimalLen},
+                         {temporalBitcode, temporalLen}},
                         opts, timer, timings, requirements, error);
 }

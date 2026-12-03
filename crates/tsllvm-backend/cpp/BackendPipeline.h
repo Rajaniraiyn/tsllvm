@@ -31,6 +31,7 @@ struct RuntimeBitcode {
   BitcodeInput runtime;
   BitcodeInput simdutf;
   BitcodeInput decimal;
+  BitcodeInput temporal;
 };
 
 class PhaseTimer {

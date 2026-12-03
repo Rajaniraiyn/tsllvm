@@ -7,3 +7,6 @@
 [submodule "third_party/fast_float"]
 	path = third_party/fast_float
 	url = https://github.com/fastfloat/fast_float.git
+[submodule "third_party/temporal"]
+	path = third_party/temporal
+	url = https://github.com/boa-dev/temporal.git

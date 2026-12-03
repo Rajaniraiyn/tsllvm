@@ -106,10 +106,10 @@ fn unsupported_is_reported_with_location() {
     let errors = compile("console.trace(0);").unwrap_err();
     assert!(errors[0].starts_with("t.js:1:"), "{errors:?}");
     for (source, construct) in [
-        ("Temporal.Now.instant();", "the global `Temporal`"),
+        ("WebAssembly.validate();", "the global `WebAssembly`"),
         (
-            "globalThis.marker = 1; typeof Temporal;",
-            "the global `Temporal`",
+            "globalThis.marker = 1; typeof WebAssembly;",
+            "the global `WebAssembly`",
         ),
         (
             "function f() { console.log('%o', arguments); } f();",
@@ -141,7 +141,7 @@ fn bigint_locale_methods_use_ordinary_lookup() {
 
 #[test]
 fn diagnostics_use_the_original_source_for_static_eval_and_syntax_errors() {
-    let source = "// UTF-8: α\r\n\tconsole.log(eval('Temporal.Now.instant()'));";
+    let source = "// UTF-8: α\r\n\tconsole.log(eval('WebAssembly.validate()'));";
     let errors = compile(source).unwrap_err();
     assert!(
         errors[0].starts_with("t.js:2:14: error[TSL1002]:"),
@@ -149,7 +149,7 @@ fn diagnostics_use_the_original_source_for_static_eval_and_syntax_errors() {
     );
     assert!(
         errors[0]
-            .ends_with("\n  \tconsole.log(eval('Temporal.Now.instant()'));\n  \t            ^"),
+            .ends_with("\n  \tconsole.log(eval('WebAssembly.validate()'));\n  \t            ^"),
         "{errors:?}"
     );
 
@@ -261,17 +261,17 @@ fn error_flow_distinguishes_private_fields_and_straight_line_stores() {
 #[test]
 fn unsupported_diagnostics_respect_proven_dead_code() {
     for source in [
-        "if (false) { const f = () => Temporal.Now.instant(); f(); } console.log('ok');",
-        "while (false) Temporal.Now.instant(); console.log('ok');",
-        "for (console.log('init'); 0; Temporal.Now.instant()) Temporal.Now.instant();",
-        "function f() { return 1; Temporal.Now.instant(); } console.log(f());",
-        "function f() { return 1; const g = () => Temporal.Now.instant(); } console.log(f());",
-        "if (typeof Temporal === 'undefined') Temporal.Now.instant(); console.log('ok');",
-        "const x = true ? 1 : (() => Temporal.Now.instant())(); console.log(x);",
-        "false && (() => Temporal.Now.instant())();",
+        "if (false) { const f = () => WebAssembly.validate(); f(); } console.log('ok');",
+        "while (false) WebAssembly.validate(); console.log('ok');",
+        "for (console.log('init'); 0; WebAssembly.validate()) WebAssembly.validate();",
+        "function f() { return 1; WebAssembly.validate(); } console.log(f());",
+        "function f() { return 1; const g = () => WebAssembly.validate(); } console.log(f());",
+        "if (typeof WebAssembly === 'undefined') WebAssembly.validate(); console.log('ok');",
+        "const x = true ? 1 : (() => WebAssembly.validate())(); console.log(x);",
+        "false && (() => WebAssembly.validate())();",
     ] {
         let output = compile(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
-        assert!(!output.contains("Temporal.Now.instant"), "{output}");
+        assert!(!output.contains("WebAssembly.validate"), "{output}");
     }
 
     let hoist = compile(
@@ -283,9 +283,9 @@ fn unsupported_diagnostics_respect_proven_dead_code() {
         "{hoist}"
     );
     for source in [
-        "function f() { return g(); function g() { return Temporal.Now.instant(); } } f();",
-        "if (flag()) Temporal.Now.instant(); function flag() { return false; }",
-        "let Temporal; if (typeof Temporal === 'undefined') console.trace('live');",
+        "function f() { return g(); function g() { return WebAssembly.validate(); } } f();",
+        "if (flag()) WebAssembly.validate(); function flag() { return false; }",
+        "let WebAssembly; if (typeof WebAssembly === 'undefined') console.trace('live');",
         "if (false) { let x; let x; }",
     ] {
         assert!(compile(source).is_err(), "{source}");

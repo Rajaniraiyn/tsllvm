@@ -175,6 +175,18 @@ impl Compiler {
                     .collect::<Vec<_>>()
             });
 
+        let temporal = env::var_os("TSLLVM_TEMPORAL_BITCODE").filter(|path| !path.is_empty());
+        println!("cargo::rerun-if-env-changed=TSLLVM_TEMPORAL_BITCODE");
+        let embedded_temporal = out.join("tsllvm_temporal.bc");
+        if let Some(path) = &temporal {
+            println!("cargo::rerun-if-changed={}", Path::new(path).display());
+            std::fs::copy(path, &embedded_temporal).expect("copy Temporal provider bitcode");
+        } else {
+            std::fs::write(&embedded_temporal, []).expect("write empty Temporal provider");
+        }
+        let temporal_headers = manifest.join("../../third_party/temporal/temporal_capi/bindings/c");
+        println!("cargo::rerun-if-changed={}", temporal_headers.display());
+
         for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
             let compile_runtime = |source| {
                 let mut command = Command::new(&self.clang);
@@ -197,10 +209,15 @@ impl Compiler {
                 .enumerate()
                 .map(|(index, source)| {
                     let unit = out.join(format!("tsllvm_rt_{encoding}_{index}.bc"));
-                    run(compile_runtime(source)
-                        .args(["-emit-llvm", "-DTSLLVM_WITH_FAST_FLOAT"])
-                        .arg("-o")
-                        .arg(&unit));
+                    let mut compile = compile_runtime(source);
+                    compile.args(["-emit-llvm", "-DTSLLVM_WITH_FAST_FLOAT"]);
+                    if temporal.is_some() && source == "tsllvm_rt.c" {
+                        compile
+                            .arg("-DTSLLVM_WITH_TEMPORAL")
+                            .arg("-I")
+                            .arg(&temporal_headers);
+                    }
+                    run(compile.arg("-o").arg(&unit));
                     unit
                 })
                 .collect::<Vec<_>>();

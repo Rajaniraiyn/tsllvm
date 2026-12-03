@@ -1317,6 +1317,7 @@ static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
 #include "strings/tsllvm_text_encoder.c"
 #include "strings/tsllvm_text_decoder.c"
 #endif
+#include "temporal/tsllvm_temporal.c"
 #include "core/tsllvm_registry.c"
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "objects/tsllvm_stable_own_data.c"

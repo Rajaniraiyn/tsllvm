@@ -79,6 +79,42 @@ static std::optional<bool> decimalParserDemand(mlir::Operation *op) {
   return std::nullopt;
 }
 
+struct TemporalLinkDemand {
+  bool required = false;
+  bool named = false;
+};
+
+static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
+                                                    bool closedWorld) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  RealmBindings bindings{};
+  bool opaque = !closedWorld;
+  bool named = false;
+  module.walk([&](Operation *op) {
+    llvm::StringRef name;
+    if (auto get = dyn_cast<RealmGetOp>(op))
+      name = get.getName();
+    else if (auto member = dyn_cast<ObjectGetOp>(op);
+             member && isRealmGlobalValue(member.getLeft())) {
+      if (auto key =
+              unwrapLookupKey(member.getRight()).getDefiningOp<StringOp>())
+        name = key.getValue();
+    }
+    named |= name == "Temporal";
+    // Merely installing $262 does not expose the realm to the program.
+    // Reading the host can obtain a realm through either global or createRealm.
+    opaque |= name == "$262";
+    if (!opaque &&
+        (isa<RealmGetOp, RealmGlobalOp, SloppyReceiverOp, func::FuncOp>(op) ||
+         isa<LLVM::LLVMDialect>(op->getDialect())))
+      opaque = observeRealmBindings(op, bindings, /*allowNamedUses=*/true)
+                   .wasInterrupted();
+    return named ? WalkResult::interrupt() : WalkResult::advance();
+  });
+  return {opaque || named || bindings[TSLLVM_REALM_Temporal] != 0, named};
+}
+
 static bool intrinsicNeedsNativeDispatch(uint64_t id) {
   switch (id) {
 #define REALM_NATIVE_DISPATCH(name, entry)                                     \
