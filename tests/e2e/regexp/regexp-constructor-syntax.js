@@ -33,3 +33,14 @@ try {
 } catch (error) {
   console.log(error.name, error.message);
 }
+
+try {
+  new RegExp("(?s\u0000:a)");
+} catch (error) {
+  console.log(error.name, error.message === "Invalid regular expression: /(?s\u0000:a)/: Invalid group");
+}
+try {
+  new RegExp("[d-G\\r]");
+} catch (error) {
+  console.log(error.name, error.message === "Invalid regular expression: /[d-G\\r]/: Range out of order in character class");
+}

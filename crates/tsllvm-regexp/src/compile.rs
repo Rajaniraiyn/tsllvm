@@ -173,7 +173,9 @@ fn syntax_error_reason(
             "Invalid capture group name"
         }
         "Duplicated capturing group names" => "Duplicate capture group name",
-        "Character class range out of order" => "Range out of order in character class",
+        "Character class range out of order" | "Character class atom range out of order" => {
+            "Range out of order in character class"
+        }
         "Numbers out of order in braced quantifier" => "numbers out of order in {} quantifier",
         "Invalid unicode escape sequence" => "Invalid Unicode escape",
         "Invalid escape sequence" | "Invalid extended atom escape"
@@ -185,6 +187,7 @@ fn syntax_error_reason(
         "Invalid named reference" => "Invalid named capture referenced",
         "Duplicated modifier" | "Invalid modifiers" => "Repeated flag in flag group",
         "Empty modifiers" => "Invalid flag group",
+        "Unknown modifiers" => "Invalid group",
         "Invalid character class with strings unicode property" => {
             "Negated character class may contain strings"
         }
