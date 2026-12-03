@@ -87,8 +87,8 @@ Evidence: [survey §11–13](../../research/05-survey.md#11-compile-time-evaluat
 
 | # | Work | Status |
 |---|---|---|
-| M.1 | A policy manifest (`runtime/tsllvm_policies.def`) on the existing link-feature selector. Per-site allocation attributes, per-instance strategy contexts in the runtime, a `-v` decision report, and a CI matrix that forces every value | |
-| M.2 | Generate runtime-call lowering from ODS or a `.def`; generate Node argument validation from a per-API manifest | |
+| M.1 | A policy manifest on the existing link-feature selector. Per-site allocation attributes, per-instance strategy contexts in the runtime, a `-v` decision report, and a CI matrix that forces every value | Decimal parsing pilots TableGen policy choices, site demand reporting and forced providers |
+| M.2 | Generate runtime-call lowering from ODS or a shared manifest, and generate Node argument validation from a per-API manifest | Runtime call declarations and lowering generated from `RuntimeAbi.td` (#850) |
 | M.3 | String, element and typed-array kernel variants by including one kernel twice (prerequisite for 1.10) | |
 | M.4 | A CacheIR-style IC `.def` generating guards, the miss recorder, lowering and later stencils (with 1.3) | |
 | M.5 | PDLL `dyn` rewrite rules with SMT or Alive2 checks; a test matrix generated from the manifests; ESMeta as a second oracle | |

@@ -355,6 +355,14 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
   unsigned linkFeatures = initialDemand.features;
   const bool linkDecimal = !separateRuntime && bitcode.decimal.size &&
                            (linkFeatures & TSLLVM_LINK_DECIMAL_PARSER);
+  if (opts.flags & TsllvmVerbose)
+    llvm::errs() << "tsllvm: decimal parser uses "
+                 << (linkDecimal ? "fast-float" : "scalar") << " ("
+                 << (separateRuntime || !bitcode.decimal.size
+                         ? "provider unavailable"
+                         : (linkDecimal ? "provider requested"
+                                        : "provider not requested"))
+                 << ")\n";
   if (!linkDecimal)
     linkFeatures &= ~TSLLVM_LINK_DECIMAL_PARSER;
   if (program->getTargetTriple() != mod->getTargetTriple() ||

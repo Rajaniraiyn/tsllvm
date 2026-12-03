@@ -1,4 +1,20 @@
 // Included by MlirPipeline.cpp after the individual realm and provider rules.
+enum class DecimalPolicy {
+#define DECIMAL_POLICY(id, spelling, description) id,
+#include "DecimalParserChoices.inc"
+#undef DECIMAL_POLICY
+};
+
+static llvm::cl::opt<DecimalPolicy>
+    decimalPolicy("tsllvm-decimal-parser", llvm::cl::init(DecimalPolicy::Auto),
+                  llvm::cl::desc("Select the runtime decimal parser provider"),
+                  llvm::cl::ValuesClass({
+#define DECIMAL_POLICY(id, spelling, description)                              \
+  clEnumValN(DecimalPolicy::id, spelling, description),
+#include "DecimalParserChoices.inc"
+#undef DECIMAL_POLICY
+                  }));
+
 static bool isDecimalParserBinding(llvm::StringRef name) {
   return name == "Number" || name == "parseFloat" || name == "isFinite" ||
          name == "isNaN" || name == "JSON";
@@ -45,20 +61,22 @@ static bool decimalParserValueIsUsed(mlir::Value value, llvm::StringRef name) {
   });
 }
 
-static bool observesDecimalParser(mlir::Operation *op) {
+// Report the Dyn operation at which demand becomes visible. A realm lookup
+// can stand for several uses or an escape to otherwise unknown callers.
+static std::optional<bool> decimalParserDemand(mlir::Operation *op) {
   using namespace mlir;
   using namespace tsllvm::dyn;
   if (auto get = dyn_cast<RealmGetOp>(op)) {
     auto name = get.getName();
-    return isDecimalParserBinding(name) &&
-           decimalParserValueIsUsed(get.getResult(), name);
+    if (isDecimalParserBinding(name))
+      return decimalParserValueIsUsed(get.getResult(), name);
   }
   if (auto call = dyn_cast<IntrinsicCallOp>(op))
-    return (call.getId() == INTR_Number || call.getId() == INTR_JSON_parse ||
-            call.getId() == INTR_JSON_rawJSON) &&
-           !call.getArgs().empty() &&
-           needsDynamicDecimalParser(call.getArgs().front());
-  return false;
+    if (call.getId() == INTR_Number || call.getId() == INTR_JSON_parse ||
+        call.getId() == INTR_JSON_rawJSON)
+      return !call.getArgs().empty() &&
+             needsDynamicDecimalParser(call.getArgs().front());
+  return std::nullopt;
 }
 
 static bool intrinsicNeedsNativeDispatch(uint64_t id) {
@@ -72,11 +90,10 @@ static bool intrinsicNeedsNativeDispatch(uint64_t id) {
   }
 }
 
-static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
-                                                  bool pruneRuntime,
-                                                  bool pruneFeatures,
-                                                  bool scanNormalization,
-                                                  bool scanDate) {
+static InitialLinkDemand
+collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
+                         bool pruneFeatures, bool scanNormalization,
+                         bool scanDate, bool reportDecimal) {
   using namespace mlir;
   using namespace tsllvm::dyn;
   InitialLinkDemand demand;
@@ -120,8 +137,23 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
         else if (auto link = dyn_cast<BuiltinLinkOp>(op))
           nativeDispatch |= builtinNeedsNativeDispatch(link.getModuleId());
         asyncDrain |= isa<AsyncDrainOp>(op);
-        if (!decimalParser)
-          decimalParser = observesDecimalParser(op);
+      }
+      if (pruneRuntime &&
+          (reportDecimal ||
+           (!decimalParser && decimalPolicy == DecimalPolicy::Auto))) {
+        if (auto demand = decimalParserDemand(op)) {
+          bool retain = decimalPolicy == DecimalPolicy::FastFloat ||
+                        (decimalPolicy == DecimalPolicy::Auto && *demand);
+          decimalParser |= retain;
+          if (reportDecimal)
+            llvm::errs() << "tsllvm: decimal parser site " << op->getName()
+                         << " at " << op->getLoc() << " requests "
+                         << (retain ? "fast-float" : "scalar") << " ("
+                         << (decimalPolicy != DecimalPolicy::Auto ? "forced"
+                             : *demand ? "dynamic input or escaping binding"
+                                       : "no dynamic parsing demand")
+                         << ")\n";
+        }
       }
       if (!demand.normalization)
         demand.normalization = observesNormalization(op);
@@ -157,7 +189,8 @@ static InitialLinkDemand collectInitialLinkDemand(mlir::ModuleOp module,
     demand.features |= TSLLVM_LINK_NORMALIZATION;
   else
     demand.features &= ~TSLLVM_LINK_NORMALIZATION;
-  if (decimalParser)
+  if (decimalPolicy == DecimalPolicy::FastFloat ||
+      (decimalPolicy == DecimalPolicy::Auto && decimalParser))
     demand.features |= TSLLVM_LINK_DECIMAL_PARSER;
   else
     demand.features &= ~TSLLVM_LINK_DECIMAL_PARSER;

@@ -22,6 +22,15 @@ class RuntimePattern<RuntimeEntry entry, string attribute = "",
   list<string> Providers = providers;
 }
 
+// The decimal parser policy consumes the existing runtime link-feature bit.
+class DecimalParserChoice<string spelling, string description> {
+  string Spelling = spelling;
+  string Description = description;
+}
+def Auto : DecimalParserChoice<"auto", "Select from parsing demand">;
+def Scalar : DecimalParserChoice<"scalar", "Use the compact libc converter">;
+def FastFloat : DecimalParserChoice<"fast-float", "Retain the UTF-16 provider">;
+
 def ABI_char_Ptr_Ptr : RuntimeType<"char **", "Ptr">;
 def ABI_const_char_Ptr : RuntimeType<"const char *", "Ptr">;
 def ABI_const_tsstr_Ptr : RuntimeType<"const tsstr *", "Ptr">;
