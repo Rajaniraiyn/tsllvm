@@ -387,6 +387,10 @@ The daily and manually triggered **Test262 execution** workflow covers every
 variant at `-O2` across 32 partitions with the pinned Intl provider and at most
 eight runners active at once. Each PR and full-run partition uploads its JSON
 and Markdown reports.
+Execution steps have five minutes for the standard sample, eight for wide
+and focused shards, and 58 for full-run shards. The weak-collection stress
+step has its own three-minute budget. Job timeouts allow five additional
+minutes for checkout, tool setup, artifact restores, and report upload.
 Test262 CI reports include per-variant phase timings in nanoseconds. Pass
 `--time-phases` to the runner to include these locally. Fresh builds report
 front end, MLIR parsing and passes, runtime bitcode preparation, load and link,
