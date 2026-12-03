@@ -257,6 +257,18 @@ Put Node differential fixtures in `tests/e2e` with the implementation PR that su
 
 In `crates/tsllvm-backend/tests/mlir`, test each producer/consumer seam with positive and negative fixtures. Check the `dyn` plan and `--emit=mlir-llvm`, then inspect emitted LLVM IR with the production `--emit=llvm-ir` path at `-O0` where possible. This path still links runtime bitcode, so scope metadata checks to the specific generated function or access. Add `-O2` checks for selected eliminated loads, spills or indirect calls without relying on incidental optimized text. Include a malformed attribute test for each custom exporter contract and leave LLVM's verifier enabled. [Console LLVM IR test precedent](../../crates/tsllvm-backend/tests/mlir/Conversion/console.mlir#L1)
 
+The annotated arithmetic benchmark measures the existing one-clone Number
+entry. It builds the erased source, the annotated source with AST hints,
+and the annotated source with deliberate Number predictions. Each binary
+runs the same recurrence first with a Number offset and then with a
+numerically equivalent String offset. The String reaches the native
+entry's tag test and takes the compiled boxed continuation. The report
+records wall time, p95, compile time and executable size for both boxed
+encodings. The two Node runs and every native run must agree on the
+checksum. These measurements cover bounded expression bodies with
+observable results, so they inform clone costs before extending
+specialization across effects or loop boundaries.
+
 ## 6. Prior art and the mechanism to carry over
 
 | Evidence | Application |

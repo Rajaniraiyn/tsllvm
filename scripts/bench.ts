@@ -2,7 +2,7 @@
 // Measure startup-inclusive wall time in fresh processes, one at a time.
 // usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH] [--cc PATH] [--baseline-pipeline PIPELINE]
 
-import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -27,13 +27,14 @@ if (!files.length) throw new Error("no benchmarks found in bench/");
 
 const encodings = ["nanbox", "jsc"] as const;
 const hintModes = ["nanbox+hints", "jsc+hints"] as const;
+const wrongHintModes = ["nanbox+wrong-hints", "jsc+wrong-hints"] as const;
 const baseModes = [...encodings, "node", "node --jitless"] as const;
 const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
 const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as const;
 const baselineModes = ["nanbox+baseline", "jsc+baseline"] as const;
 const comparisonModes = ["nanbox+comparison", "jsc+comparison"] as const;
 const baselinePipeline = opts["baseline-pipeline"] || undefined;
-type NativeMode = (typeof encodings | typeof hintModes | typeof projectionOffModes | typeof baselineModes | typeof comparisonModes)[number];
+type NativeMode = (typeof encodings | typeof hintModes | typeof wrongHintModes | typeof projectionOffModes | typeof baselineModes | typeof comparisonModes)[number];
 type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes)[number] | "c";
 
 async function measure(command: string[], timeoutMs: number, hints = "off", layoutOff?: boolean) {
@@ -53,12 +54,16 @@ function stats(samplesMs: number[]) {
   const medianMs = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
   const mean = samplesMs.reduce((sum, ms) => sum + ms, 0) / samplesMs.length;
   const stddevMs = Math.sqrt(samplesMs.reduce((sum, ms) => sum + (ms - mean) ** 2, 0) / samplesMs.length);
-  return { medianMs, minMs: sorted[0]!, stddevMs, samplesMs };
+  const p95Ms = sorted[Math.ceil(sorted.length * 0.95) - 1]!;
+  return { medianMs, minMs: sorted[0]!, p95Ms, stddevMs, samplesMs };
 }
 
 const work = mkdtempSync(join(tmpdir(), "tsllvm-bench-"));
 async function benchmark(file: string, index: number) {
-  const source = join(ROOT, file);
+  const annotationHints = basename(file) === "annotated-arithmetic.ts";
+  const original = join(ROOT, file);
+  const source = annotationHints ? join(work, basename(file)) : original;
+  if (annotationHints) copyFileSync(original, source);
   const node = [process.execPath, source];
   const { stdout: expected } = await measure(node, 30_000);
   if (!expected.length) throw new Error(`${file}: Node produced no checksum`);
@@ -66,7 +71,9 @@ async function benchmark(file: string, index: number) {
   if (file.endsWith(".ts")) {
     // Node's TypeScript loader needs WebAssembly, which --jitless disables.
     // Time the same stripped workload in both Node modes, outside the loader.
-    nodeSource = join(work, "node-benchmark.mjs");
+    // Compile both variants as CommonJS from sibling files with equal-length
+    // paths so module format and embedded paths do not skew this comparison.
+    nodeSource = join(work, annotationHints ? "annotated-arithmetic.js" : "node-benchmark.mjs");
     writeFileSync(nodeSource, stripTypeScriptTypes(readFileSync(source, "utf8")));
   }
 
@@ -76,10 +83,18 @@ async function benchmark(file: string, index: number) {
   const modes: Mode[] = [...baseModes];
   const nativeModes: NativeMode[] = [...encodings];
   const checkerHints = basename(file) === "hinted-subtraction.js";
-  const annotationHints = basename(file) === "annotated-arithmetic.ts";
   if (checkerHints || annotationHints) {
     modes.push(...hintModes);
     nativeModes.push(...hintModes);
+  }
+  const forcedMissModes: NativeMode[] = [];
+  if (annotationHints) {
+    modes.push(...wrongHintModes);
+    nativeModes.push(...wrongHintModes);
+    forcedMissModes.push(...encodings, ...hintModes, ...wrongHintModes);
+    const miss = await measure([process.execPath, nodeSource, "--force-miss"], 30_000);
+    if (!miss.stdout.equals(expected))
+      throw new Error(`${file}: guard-hit and guard-miss workloads produced different Node checksums`);
   }
   if (layout) modes.push(...predictionOffModes);
   if (projection) {
@@ -105,16 +120,18 @@ async function benchmark(file: string, index: number) {
   // Alternate build order across workloads to balance startup and cache effects.
   for (const mode of index % 2 ? nativeModes.toReversed() : nativeModes) {
     const encoding = mode.startsWith("nanbox") ? "nanbox" : "jsc";
-    const hints = mode.endsWith("+hints") ? (annotationHints ? "ast" : "on") : "off";
+    const hints = mode.endsWith("+wrong-hints") ? "lie"
+      : mode.endsWith("+hints") ? (annotationHints ? "ast" : "on") : "off";
+    const input = annotationHints && mode === encoding ? nodeSource : source;
     const exe = join(work, `${mode}.out`);
     if (hints !== "off" && encoding === "nanbox") {
       const { stdout: dyn } = await measure([compiler, "build", source, "--emit=dyn", "-o", "-"], 30_000, hints);
-      if (annotationHints && !dyn.includes(".number("))
+      if (annotationHints && (!dyn.includes(".number(") || !dyn.includes(" = dyn.number_pair ")))
         throw new Error(`${file}: no guarded native Number entry`);
       if (checkerHints && !dyn.includes(" = dyn.number_sub "))
         throw new Error(`${file}: no guarded numeric subtraction; install the pinned tsrs package`);
     }
-    const cmd = [compiler, "build", source, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`];
+    const cmd = [compiler, "build", input, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`];
     if (mode.endsWith("+projection-off")) cmd.push("-C", "stable-own-data=off");
     if (baselinePipeline && mode.endsWith("+baseline")) cmd.push("--pipeline", baselinePipeline);
     if (mode.endsWith("+baseline") || mode.endsWith("+comparison")) cmd.push("-C", "keep-builtins=all");
@@ -138,20 +155,27 @@ async function benchmark(file: string, index: number) {
     for (const [i, mode] of predictionOffModes.entries()) commands.set(mode, commands.get(encodings[i]!)!);
   }
   const samples = new Map(modes.map((mode) => [mode, [] as number[]]));
-  async function checkedSample(mode: Mode) {
-    const { ms, stdout } = await measure(commands.get(mode)!, 30_000, "off",
+  const missSamples = new Map<Mode, number[]>(forcedMissModes.map((mode) => [mode, []]));
+  async function checkedSample(mode: Mode, forceMiss = false) {
+    const command = commands.get(mode)!;
+    const { ms, stdout } = await measure(forceMiss ? [...command, "--force-miss"] : command, 30_000, "off",
       layout ? mode.endsWith("+layout-off") : undefined);
-    if (!stdout.equals(expected))
-      throw new Error(`${file} (${mode}): expected ${JSON.stringify(expected.toString())}, got ${JSON.stringify(stdout.toString())}`);
+    if (!stdout.equals(expected)) {
+      const input = forceMiss ? ", forced miss" : "";
+      throw new Error(`${file} (${mode}${input}): expected ${JSON.stringify(expected.toString())}, got ${JSON.stringify(stdout.toString())}`);
+    }
     return ms;
   }
 
   for (const mode of modes) await checkedSample(mode);
+  for (const mode of forcedMissModes) await checkedSample(mode, true);
   for (let sample = 0; sample < runs; sample++) {
     // Rotate order to spread drift across engines. No timed processes overlap.
     for (let i = 0; i < modes.length; i++) {
       const mode = modes[(index + sample + i) % modes.length]!;
       samples.get(mode)!.push(await checkedSample(mode));
+      const misses = missSamples.get(mode);
+      if (misses) misses.push(await checkedSample(mode, true));
     }
   }
   return {
@@ -159,6 +183,7 @@ async function benchmark(file: string, index: number) {
     checksum: expected.toString(),
     builds,
     timings: modes.map((mode) => ({ mode, ...stats(samples.get(mode)!) })),
+    forcedMissTimings: forcedMissModes.map((mode) => ({ mode, ...stats(missSamples.get(mode)!) })),
   };
 }
 
@@ -210,7 +235,7 @@ const markdown = [
       return `| ${[name, encoding, timing(baseline), timing(comparison), build(baseline), build(comparison)].join(" | ")} |`;
     })),
   ] : []),
-  ...results.flatMap(({ name, timings, builds }) => {
+  ...results.filter(({ forcedMissTimings }) => !forcedMissTimings.length).flatMap(({ name, timings, builds }) => {
     const hinted = timings.filter(({ mode }) => mode.endsWith("+hints"));
     return hinted.length ? [
       "",
@@ -225,6 +250,22 @@ const markdown = [
       }),
     ] : [];
   }),
+  ...results.filter(({ forcedMissTimings }) => forcedMissTimings.length).flatMap(({ name, timings, forcedMissTimings, builds }) => [
+    "",
+    `${name} passes the same checksum with a numeric offset and with a string offset that forces each predicted Number guard to miss.`,
+    "The p95 is the nearest-rank observation. Each binary is built once and run with both inputs.",
+    "",
+    "| Encoding | Hints | Numeric (median / p95 ms) | Forced miss (median / p95 ms) | Compile (ms) | Binary (bytes) |",
+    "| --- | --- | ---: | ---: | ---: | ---: |",
+    ...encodings.flatMap((encoding, i) => [
+      [encoding, "erased"], [hintModes[i]!, "annotations"], [wrongHintModes[i]!, "wrong"],
+    ].map(([mode, label]) => {
+      const numeric = timings.find((t) => t.mode === mode)!;
+      const miss = forcedMissTimings.find((t) => t.mode === mode)!;
+      const build = builds.find((b) => b.mode === mode)!;
+      return `| ${encoding} | ${label} | ${fmt(numeric.medianMs)} / ${fmt(numeric.p95Ms)} | ${fmt(miss.medianMs)} / ${fmt(miss.p95Ms)} | ${fmt(build.compileMs)} | ${build.binaryBytes} |`;
+    })),
+  ]),
   ...results.filter(({ name }) => name.startsWith("integrity-")).flatMap(({ name, timings, builds }) => [
     "",
     `| ${name} | Own-data reuse on (ms) | Own-data reuse off (ms) | On build (ms / bytes) | Off build (ms / bytes) |`,
