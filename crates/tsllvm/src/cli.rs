@@ -117,6 +117,9 @@ pub struct Native {
     /// Install the Test262 host object before evaluation
     #[usage(long = "test262-host", bool_value)]
     pub test262_host: bool,
+    /// Prototype static image for pure ESM string initializers
+    #[usage(long = "module-image", bool_value)]
+    pub module_image: bool,
     /// LLVM target triple
     #[usage(long, value_name = "TRIPLE")]
     pub target: Option<String>,
@@ -702,6 +705,7 @@ impl Native {
             runtime_link: self.runtime_link.unwrap_or_default(),
             script: self.script,
             test262_host: self.test262_host,
+            module_image: self.module_image,
             print_size: self.print.contains(&Report::Size),
             keep_temps: self.keep_temps.clone(),
             target: self.target.clone(),

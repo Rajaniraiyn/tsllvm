@@ -681,7 +681,7 @@ impl<'a> Graph<'a> {
         self.static_links.reaches_await(id)
     }
 
-    fn static_dependencies(&self, id: ModuleId) -> impl Iterator<Item = ModuleId> + '_ {
+    pub(crate) fn static_dependencies(&self, id: ModuleId) -> impl Iterator<Item = ModuleId> + '_ {
         self.source(id)
             .record
             .dependencies

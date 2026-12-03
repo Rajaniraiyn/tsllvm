@@ -155,6 +155,7 @@ struct Module<'a, 's> {
     locations: Locations,
     entry_path: Option<&'s Path>,
     initializers: HashMap<SymbolId, dynamic_function::calls::Initializer<'a>>,
+    module_image: HashMap<SymbolId, String>,
     // The dynamic call guard checks the actual value of each borrowed candidate.
     dynamic_sources: HashMap<SymbolId, dynamic_function::calls::Candidate>,
     commonjs_goal: bool,

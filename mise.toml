@@ -244,6 +244,11 @@ description = "Compare deployment-unit LLVM pipelines on Linux"
 depends = ["build"]
 run = "node scripts/bench-lto.ts"
 
+[tasks."bench:module-image"]
+description = "Compare pure ESM startup with and without the immutable image on Linux"
+depends = ["build"]
+run = "node scripts/bench-module-image.ts"
+
 [tasks."size:check"]
 description = "Check executable sizes after the benchmark smoke and corpus tasks"
 run = "node scripts/size-report.ts"

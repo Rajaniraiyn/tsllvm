@@ -49,7 +49,13 @@ pub(super) fn compile(
     if opts.script {
         tsllvm_frontend::compile_script_to_mlir(input, source, opts.test262_host)
     } else {
-        tsllvm_frontend::compile(input, source, &opts.link.ffi_paths, opts.test262_host)
+        tsllvm_frontend::compile_with_module_image(
+            input,
+            source,
+            &opts.link.ffi_paths,
+            opts.test262_host,
+            opts.module_image,
+        )
     }
     .map_err(|errors| diagnostics(input, errors))
 }

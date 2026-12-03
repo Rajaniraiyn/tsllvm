@@ -439,6 +439,10 @@ jobs:
         if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'bench-lto')
         shell: bash
         run: mise run --skip-deps bench:lto | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare pure ESM startup with the immutable image
+        if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'bench-module-image')
+        shell: bash
+        run: mise run --skip-deps bench:module-image | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: value-encoding-benchmarks
@@ -447,6 +451,8 @@ jobs:
             out/bench.json
             out/bench-lto.md
             out/bench-lto.json
+            out/bench-module-image.md
+            out/bench-module-image.json
           if-no-files-found: error
 
   ci-ok:

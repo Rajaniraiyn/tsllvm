@@ -147,6 +147,7 @@ pub struct BuildOptions {
     pub runtime_link: RuntimeLink,
     pub script: bool,
     pub test262_host: bool,
+    pub module_image: bool,
     pub print_size: bool,
     pub emit: Vec<Emit>,
     pub keep_temps: Option<PathBuf>,

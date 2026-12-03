@@ -111,10 +111,22 @@ pub fn compile(
     ffi_paths: &[String],
     test262_host: bool,
 ) -> Result<String, Vec<String>> {
+    compile_with_module_image(path, text, ffi_paths, test262_host, false)
+}
+
+/// Link and lower an executable, optionally evaluating pure ESM initializers.
+pub fn compile_with_module_image(
+    path: &Path,
+    text: &str,
+    ffi_paths: &[String],
+    test262_host: bool,
+    module_image: bool,
+) -> Result<String, Vec<String>> {
     let arena = Allocator::default();
     codegen::emit_graph(
         &modules::load_graph(&arena, path, text, ffi_paths)?,
         test262_host,
+        module_image && !test262_host,
     )
 }
 

@@ -54,6 +54,7 @@ struct Runtime {
   struct StringGlobals {
     LLVM::GlobalOp bytes;
     LLVM::GlobalOp cache;
+    LLVM::GlobalOp image;
   };
   llvm::StringMap<StringGlobals> strings;
   unsigned counter = 0;
