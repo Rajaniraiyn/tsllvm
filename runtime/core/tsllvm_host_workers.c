@@ -15,6 +15,13 @@ struct tsworker_request {
   void (*execute)(tsworker_request *);
 };
 
+typedef struct tsread_watch {
+  struct tsread_watch *next;
+  uintptr_t generation;
+  tshost_request *request;
+  int fd;
+} tsread_watch;
+
 #ifdef __clang__
 typedef pthread_mutex_t tsworker_mutex __attribute__((capability("mutex")));
 
@@ -38,6 +45,9 @@ static tsjobs worker_finished WORKER_GUARDED_BY(worker_lock);
 // The dispatcher sets the descriptor before pthread_create publishes it to the
 // workers. It stays fixed once a worker has started.
 static int worker_wake = -1;
+static tsread_watch *host_read_watches;
+static uintptr_t host_watch_generation;
+enum { HOST_POLL_BATCH = 16 };
 
 #ifdef __linux__
 static int worker_epoll = -1;
@@ -71,14 +81,28 @@ static void worker_notify(void) {
   }
 }
 
-static bool worker_wait(int timeout) {
-  struct epoll_event event;
-  if (epoll_wait(worker_epoll, &event, 1, timeout) <= 0)
-    return false;
+static void worker_consume_wake(void) {
   uint64_t wake;
   while (read(worker_wake, &wake, sizeof wake) < 0 && errno == EINTR) {
   }
-  return true;
+}
+
+static int host_poll_events(int timeout, uintptr_t *events) {
+  struct epoll_event native[HOST_POLL_BATCH];
+  int count = epoll_wait(worker_epoll, native, HOST_POLL_BATCH, timeout);
+  for (int i = 0; i < count; ++i)
+    events[i] = native[i].data.u64;
+  return count;
+}
+
+static int host_register_read(int fd, uintptr_t generation) {
+  struct epoll_event event = {.events = EPOLLIN | EPOLLONESHOT,
+                              .data.u64 = generation};
+  return epoll_ctl(worker_epoll, EPOLL_CTL_ADD, fd, &event);
+}
+
+static void host_unregister_read(int fd) {
+  epoll_ctl(worker_epoll, EPOLL_CTL_DEL, fd, NULL);
 }
 #else
 enum { WORKER_WAKE_EVENT = 1 };
@@ -108,13 +132,28 @@ static void worker_notify(void) {
   }
 }
 
-static bool worker_wait(int timeout) {
-  struct kevent event;
+static void worker_consume_wake(void) {}
+
+static int host_poll_events(int timeout, uintptr_t *events) {
+  struct kevent native[HOST_POLL_BATCH];
   struct timespec delay = {.tv_sec = timeout / 1000,
                            .tv_nsec = (long)(timeout % 1000) * 1000000};
-  return kevent(worker_wake, NULL, 0, &event, 1, timeout < 0 ? NULL : &delay) >
-         0;
+  int count = kevent(worker_wake, NULL, 0, native, HOST_POLL_BATCH,
+                     timeout < 0 ? NULL : &delay);
+  for (int i = 0; i < count; ++i)
+    events[i] = (uintptr_t)native[i].udata;
+  return count;
 }
+
+static int host_register_read(int fd, uintptr_t generation) {
+  struct kevent event;
+  EV_SET(&event, fd, EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0,
+         (void *)generation);
+  return kevent(worker_wake, &event, 1, NULL, 0, NULL);
+}
+
+// EV_ONESHOT has already removed the filter when the event is harvested.
+static void host_unregister_read(int fd __attribute__((unused))) {}
 #endif
 
 static void *host_worker(void *unused __attribute__((unused))) {
@@ -136,14 +175,52 @@ static void *host_worker(void *unused __attribute__((unused))) {
   return NULL;
 }
 
-static tsjob *host_worker_poll(int timeout) {
-  if (!worker_wait(timeout))
-    return NULL;
-  pthread_mutex_lock(&worker_lock);
-  tsjob *batch = worker_finished.first;
-  worker_finished = (tsjobs){0};
-  pthread_mutex_unlock(&worker_lock);
-  return batch;
+static tsjob *host_provider_poll(int timeout) {
+  uintptr_t events[HOST_POLL_BATCH];
+  int count = host_poll_events(timeout, events);
+  tsjobs batch = {0};
+  for (int i = 0; i < count; ++i) {
+    if (!events[i]) {
+      worker_consume_wake();
+      pthread_mutex_lock(&worker_lock);
+      batch = worker_finished;
+      worker_finished = (tsjobs){0};
+      pthread_mutex_unlock(&worker_lock);
+      break;
+    }
+  }
+  for (int i = 0; i < count; ++i) {
+    if (!events[i])
+      continue;
+    // A kernel event carries a generation, never a reusable fd or pointer.
+    tsread_watch **link = &host_read_watches;
+    while (*link && (*link)->generation != events[i])
+      link = &(*link)->next;
+    tsread_watch *watch = *link;
+    if (watch) {
+      *link = watch->next;
+      host_unregister_read(watch->fd);
+      append_job(&batch, &watch->request->completion);
+    }
+  }
+  return batch.first;
+}
+
+static bool host_watch_read(tsread_watch *watch, int fd,
+                            tshost_request *request, const tsv *retained,
+                            size_t retained_count) {
+  if (host_watch_generation == UINTPTR_MAX)
+    return false;
+  uintptr_t generation = ++host_watch_generation;
+  if (host_register_read(fd, generation) < 0)
+    return false;
+  *watch = (tsread_watch){.next = host_read_watches,
+                          .generation = generation,
+                          .request = request,
+                          .fd = fd};
+  host_read_watches = watch;
+  host_track_request(request, retained, retained_count);
+  return true;
 }
 
 static int host_start_workers(void) {
@@ -164,11 +241,18 @@ static int host_start_workers(void) {
     }
     pthread_detach(thread);
   }
-  host_poll = host_worker_poll;
+  host_poll = host_provider_poll;
   return 0;
 }
 #else
 static int host_start_workers(void) { return ENOSYS; }
+static bool host_watch_read(tsread_watch *watch __attribute__((unused)),
+                            int fd __attribute__((unused)),
+                            tshost_request *request __attribute__((unused)),
+                            const tsv *retained __attribute__((unused)),
+                            size_t count __attribute__((unused))) {
+  return false;
+}
 #endif
 
 static int host_submit(tsworker_request *request, const tsv *retained,

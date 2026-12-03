@@ -21,15 +21,16 @@ enum {
 
 typedef struct {
   tsworker_request worker;
+  tsread_watch read_watch;
   tsv roots[FS_FILE_ROOT_COUNT];
   char *path;
   uint8_t *bytes;
   uint64_t used, capacity, expected;
   tsfs_file_phase phase;
-  int fd, flags, error;
+  int fd, flags, error, pipe_blocking_flags;
   mode_t mode;
   const char *call;
-  bool write, flush, defer_read;
+  bool write, flush, defer_read, poll_pipe, pipe_ready;
 } tsfs_file;
 
 static void worker_file_error(tsfs_file *file, const char *call, int error) {
@@ -72,7 +73,7 @@ static bool worker_file_reserve(tsfs_file *file, uint64_t next) {
   return true;
 }
 
-static void worker_file_read(tsfs_file *file) {
+static void fs_file_read(tsfs_file *file, bool nonblocking) {
   if (file->used == file->capacity) {
     if (file->expected && file->used == file->expected) {
       file->phase = FS_FILE_CLOSE;
@@ -88,6 +89,8 @@ static void worker_file_read(tsfs_file *file) {
     count = NODE_FS_CHUNK;
   ssize_t got = node_fs_read(file->fd, file->bytes + file->used, count);
   if (got < 0) {
+    if (nonblocking && (errno == EAGAIN || errno == EWOULDBLOCK))
+      return;
     worker_file_error(file, "read", errno);
     return;
   }
@@ -121,7 +124,7 @@ static void worker_file_transfer(tsfs_file *file) {
   if (file->write)
     worker_file_write(file);
   else
-    worker_file_read(file);
+    fs_file_read(file, false);
 }
 
 static void execute_fs_file(tsworker_request *operation) {
@@ -154,6 +157,7 @@ static void execute_fs_file(tsworker_request *operation) {
       short_file = !file->defer_read && file->expected > 0 &&
                    file->expected <= NODE_FS_CHUNK;
     }
+    file->poll_pipe = file->poll_pipe && S_ISFIFO(info.st_mode);
   }
   file->phase = FS_FILE_TRANSFER;
   if (short_file) {
@@ -264,6 +268,28 @@ static void finish_fs_file(tsfs_file *file) {
   free(file);
 }
 
+static bool watch_fs_pipe(tsfs_file *file) {
+  if (!file->pipe_ready) {
+    int flags = fcntl(file->fd, F_GETFL);
+    if (flags < 0 || fcntl(file->fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+      file->poll_pipe = false;
+      return false;
+    }
+    file->pipe_blocking_flags = flags;
+  }
+  if (host_watch_read(&file->read_watch, file->fd, &file->worker.host,
+                      file->roots, FS_FILE_ROOT_COUNT)) {
+    file->pipe_ready = true;
+    return true;
+  }
+  // A provider registration failure leaves the read unissued. Restore the
+  // descriptor flags before handing it back to the blocking pool.
+  file->poll_pipe = false;
+  if (fcntl(file->fd, F_SETFL, file->pipe_blocking_flags) < 0)
+    worker_file_error(file, "read", errno);
+  return false;
+}
+
 static void complete_fs_file(tsjob *job) {
   tsfs_file *file = (tsfs_file *)job;
   if (file->roots[FS_FILE_REASON] == TSV_HOLE && !file->error &&
@@ -279,6 +305,12 @@ static void complete_fs_file(tsjob *job) {
       file->roots[FS_FILE_REASON] = tsllvm_rt_take_exception();
       file->phase = FS_FILE_CLOSE;
     }
+  }
+  if (file->phase == FS_FILE_TRANSFER && file->poll_pipe) {
+    if (file->pipe_ready)
+      fs_file_read(file, true);
+    if (file->phase == FS_FILE_TRANSFER && watch_fs_pipe(file))
+      return;
   }
   if (file->phase != FS_FILE_DONE) {
     int error = host_submit(&file->worker, file->roots, FS_FILE_ROOT_COUNT);
@@ -349,6 +381,9 @@ static tsv submit_fs_file(const tsv *args, uint64_t count, bool write,
   file->path = node_fs_path(array_argument(args, count, 0), "path");
   if (!file->path || !node_fs_flags(options.flag, &file->flags))
     goto reject;
+  file->poll_pipe = !write && !file->defer_read &&
+                    file->roots[FS_FILE_SIGNAL] == TSV_UNDEFINED &&
+                    !(file->flags & O_NONBLOCK);
   int error = host_submit(&file->worker, file->roots, FS_FILE_ROOT_COUNT);
   if (!error)
     return boxed_object(promise);

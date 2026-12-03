@@ -239,6 +239,14 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
   The pool works for mounts and environments where ring operations are
   unavailable. Ring capability selection and cancellation can use the same
   admission boundary when those adapters are added.
+- **FIFO reads.** A path-based `fs.promises.readFile` can switch a FIFO it
+  opened to nonblocking reads after the worker returns the descriptor.
+  The epoll or kqueue wait harvests descriptor events alongside worker
+  completions. Each one-shot registration has a fresh generation. The
+  dispatcher removes the registration before delivery, reads only at the
+  admission point, and rearms if there is more data to read. The worker
+  still handles open and close. Explicit nonblocking opens and reads with
+  a caller-provided buffer or signal continue to use the existing FS path.
 - **BSD/macOS.** Use `kqueue` readiness and synthesize completion after the actual nonblocking operation makes progress. Handle EOF, would-block, partial transfers and rearming according to the filter and flags. Use pool completion for unsupported blocking operations. A coalesced readiness notification may produce more than one completion. [FreeBSD kqueue(2)](https://man.freebsd.org/cgi/man.cgi?query=kqueue&sektion=2)
 - **Windows.** Use IOCP and overlapped I/O, with completion consumption on the isolate owner. Account for synchronous success and any handle mode that skips completion packets. Cancellation and close may still deliver a terminal completion, so keep the overlapped state and its buffer alive through retirement. Exercise the Windows oracle's batch and close eligibility separately. [Microsoft I/O completion ports](https://learn.microsoft.com/en-us/windows/win32/fileio/i-o-completion-ports), [Windows oracle:701–757](https://github.com/nodejs/node/blob/e9c277643b0249c50f6e6de5413be8a88ea11b6a/deps/uv/src/win/core.c#L701-L757)
 
