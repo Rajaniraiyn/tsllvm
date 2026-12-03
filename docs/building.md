@@ -636,9 +636,9 @@ the `fuzz-*` run artifacts for reduced fixtures when a shard finds a mismatch.
 The difftests compare against **Node.js**, because Node is the behavior tsllvm promises to match. The same Node also runs the dev scripts, so the project needs just one JS runtime. Bun was evaluated and rejected as the oracle: on our own fixtures it departs from ECMA-262. It rejects sloppy-mode duplicate parameters and reports `const` reassignment as an early error, and its `util.format` differs from Node's.
 
 An FFI differential fixture with `// difftest: ffi-library name` builds the
-sibling `name.c` into a shared library and an archive in the fixture's scratch
-directory. CI compares Node's `dlopen` result with tsllvm's loader and both
-native link modes.
+sibling `name.c` into a shared library and an archive once per shard before
+parallel compilation. Each case gets copies in its scratch directory. CI
+compares Node's `dlopen` result with tsllvm's loader and both native link modes.
 
 Use `// difftest: script` for fixtures that exercise script-global bindings.
 tsllvm builds them with `--script` and Node evaluates them with `-e` under
