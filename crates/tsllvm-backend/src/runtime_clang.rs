@@ -11,6 +11,7 @@ pub const FLAGS: &[&str] = &[
     "-Wall",
     "-Wextra",
     "-Wunused-function",
+    "-Wthread-safety",
     "-Werror",
 ];
 
