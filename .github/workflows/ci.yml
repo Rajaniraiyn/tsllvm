@@ -228,6 +228,26 @@ jobs:
           ENCODING: ${{ matrix.encoding }}
         run: mise run --skip-deps difftest -- --opt "$OPT" --value-encoding "$ENCODING" --check-llvm-facts tests/e2e/bindings/checked-string-facts.ts
 
+  runtime-asan:
+    needs: [plan, compiler, intl-provider]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'runtime-asan')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/use-compiler
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: intl-provider
+          path: target/ci
+      - uses: ./.github/actions/mise
+        with:
+          tools: node conda:clang-23
+      - name: Compare the sanitized runtime against Node
+        env:
+          TSLLVM_INTL_PROVIDER: target/ci/intl-provider
+        run: mise run --skip-deps difftest:asan
+
   compatibility:
     name: ${{ matrix.encoding == 'smoke' && 'compatibility' || format('compatibility fuzz ({0}, shard {1})', matrix.encoding, matrix.shard) }}
     needs: [plan, compiler, intl-provider]
@@ -419,7 +439,7 @@ jobs:
 
   ci-ok:
     if: always() && needs.plan.result != 'skipped'
-    needs: [plan, frontend, test262-parse, compiler, lint-backend, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, test262-intl, test262-atomics, workflows, bench, intl-provider, intl-runtime, runtime-rss]
+    needs: [plan, frontend, test262-parse, compiler, lint-backend, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, test262-intl, test262-atomics, workflows, bench, intl-provider, intl-runtime, runtime-rss, runtime-asan]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

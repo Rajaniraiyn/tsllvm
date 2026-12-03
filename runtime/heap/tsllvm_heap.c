@@ -67,14 +67,20 @@ typedef struct tsheap_page {
   size_t capacity;
   size_t first_free;
   unsigned char *layouts;
+#if __has_feature(address_sanitizer)
+  unsigned char *bytes;
+#else
   _Alignas(max_align_t) unsigned char bytes[];
+#endif
 } tsheap_page;
 
 // Each executable has one mutator. Keep its allocator state thread-local so
 // the allocation hot path needs no synchronization.
 static _Thread_local tsheap_page *heap_pages;
+#if !__has_feature(address_sanitizer)
 static _Thread_local tsheap_page *heap_current[HEAP_SIZE_CLASSES];
 static _Thread_local tsheap_page *heap_reusable[HEAP_SIZE_CLASSES];
+#endif
 static _Thread_local size_t heap_allocation_debt;
 static _Thread_local size_t heap_span_bytes;
 static _Thread_local size_t heap_peak_span_bytes;
@@ -107,10 +113,17 @@ static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
     fatal("out of memory");
   size_t bytes = capacity * stride;
   size_t reserved = sizeof(tsheap_page) + bytes + capacity;
+#if __has_feature(address_sanitizer)
+  // Use a separate payload block so ASan checks both object boundaries.
+  tsheap_page *page = xrealloc(NULL, sizeof *page + capacity);
+  unsigned char *payload = xrealloc(NULL, bytes);
+#else
   tsheap_page *page = malloc(reserved);
   if (!page)
     fatal("out of memory");
-  uintptr_t start = (uintptr_t)page->bytes;
+  unsigned char *payload = page->bytes;
+#endif
+  uintptr_t start = (uintptr_t)payload;
   if (start > TSV_POINTER_MASK || bytes - 1 > TSV_POINTER_MASK - start)
     fatal("heap pointer outside the 48-bit value payload");
 #if TSV_USE_JSC
@@ -120,7 +133,12 @@ static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
   *page = (tsheap_page){.next = heap_pages,
                         .stride = stride,
                         .capacity = capacity,
-                        .layouts = page->bytes + bytes};
+#if __has_feature(address_sanitizer)
+                        .layouts = (unsigned char *)(page + 1),
+                        .bytes = payload};
+#else
+                        .layouts = payload + bytes};
+#endif
   heap_pages = page;
   heap_charge_allocation(reserved);
   heap_span_bytes += reserved;
@@ -129,6 +147,7 @@ static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
   return page;
 }
 
+#if !__has_feature(address_sanitizer)
 static RT_COLD tsheap_page *heap_grow(size_t index, size_t stride) {
   size_t slots = (HEAP_PAGE_BYTES - sizeof(tsheap_page)) / (stride + 1);
   tsheap_page *page = heap_new_page(stride, slots);
@@ -162,6 +181,7 @@ static RT_COLD_PATH void *heap_alloc_slow(size_t index, size_t stride,
   heap_current[index] = page;
   return heap_bump(page, stride, layout);
 }
+#endif
 
 RT_INLINE __attribute__((returns_nonnull, assume_aligned(HEAP_QUANTUM))) void *
 heap_alloc_layout(size_t size, tsheap_layout layout) {
@@ -171,6 +191,12 @@ heap_alloc_layout(size_t size, tsheap_layout layout) {
 #endif
   if (layout == HEAP_OPAQUE)
     heap_has_opaque_allocations = true;
+#if __has_feature(address_sanitizer)
+  tsheap_page *page = heap_new_page(size ? size : 1, 1);
+  page->used = 1;
+  *page->layouts = (unsigned char)layout;
+  return page->bytes;
+#else
   if (__builtin_expect(size > HEAP_SMALL_LIMIT, 0)) {
     tsheap_page *page = heap_new_page(size, 1);
     page->used = 1;
@@ -185,4 +211,5 @@ heap_alloc_layout(size_t size, tsheap_layout layout) {
   if (__builtin_expect(!page || page->used == page->capacity, 0))
     return heap_alloc_slow(index, stride, layout);
   return heap_bump(page, stride, layout);
+#endif
 }

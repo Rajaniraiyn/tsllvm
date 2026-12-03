@@ -167,34 +167,64 @@ static bool heap_sweep_page(tsheap_page *page) {
     if (page->layouts[i] != HEAP_FREE)
       heap_drop_slot(slot);
     page->layouts[i] = HEAP_FREE;
+#if !__has_feature(address_sanitizer)
     if (page->stride <= HEAP_SMALL_LIMIT) {
       memcpy(heap_slot_base(slot), &page->first_free, sizeof page->first_free);
       page->first_free = i + 1;
     }
+#endif
   }
   return live;
 }
 
 static void heap_sweep(void) {
+#if !__has_feature(address_sanitizer)
   memset(heap_current, 0, sizeof heap_current);
   memset(heap_reusable, 0, sizeof heap_reusable);
+#endif
   for (tsheap_page **link = &heap_pages; *link;) {
     tsheap_page *page = *link;
     if (!heap_sweep_page(page)) {
       *link = page->next;
       heap_span_bytes -= sizeof *page + page->capacity * (page->stride + 1);
+#if __has_feature(address_sanitizer)
+      free(page->bytes);
+#endif
       free(page);
       continue;
     }
+#if !__has_feature(address_sanitizer)
     if (page->stride <= HEAP_SMALL_LIMIT &&
         (page->first_free || page->used < page->capacity)) {
       size_t index = page->stride / HEAP_QUANTUM - 1;
       page->reusable_next = heap_reusable[index];
       heap_reusable[index] = page;
     }
+#endif
     link = &page->next;
   }
 }
+
+// dlclose can run native destructors. Complete heap mutation first.
+static void heap_release_resources(tsffi_resource *retired) {
+  while (retired) {
+    tsffi_resource *resource = retired;
+    retired = resource->next;
+    resource->release(resource);
+  }
+}
+
+#if __has_feature(address_sanitizer)
+static void heap_sanitizer_teardown(void) {
+  // Every slot is unmarked outside collection. Drop owned native storage
+  // before LSan examines the remaining allocations at exit.
+  tsheap_index index = heap_index();
+  tsffi_resource *retired = heap_detach_dead_owners(&index);
+  free(index.pages);
+  heap_sweep();
+  heap_release_resources(retired);
+}
+#endif
 
 static RT_COLD bool heap_collect_published(tsheap_trace_stats *stats) {
   if (heap_has_opaque_allocations)
@@ -216,12 +246,7 @@ static RT_COLD bool heap_collect_published(tsheap_trace_stats *stats) {
   if (heap_span_bytes < span_bytes_before_sweep)
     malloc_trim(0);
 #endif
-  // dlclose can run native destructors. Complete heap mutation first.
-  while (retired) {
-    tsffi_resource *resource = retired;
-    retired = resource->next;
-    resource->release(resource);
-  }
+  heap_release_resources(retired);
   return true;
 }
 
