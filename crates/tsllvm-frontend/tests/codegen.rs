@@ -54,6 +54,24 @@ fn emits_main_and_functions() {
 }
 
 #[test]
+fn emits_source_call_scopes_for_stack_capture() {
+    let source = r#"function leaf(target) { /* 😺 */ Error.captureStackTrace(target); }
+        const target = {};
+        leaf(target);
+        target.stack;"#;
+    let mlir = compile(source).unwrap();
+    assert_eq!(mlir.matches("dyn.stack.enter ").count(), 2, "{mlir}");
+    assert_eq!(mlir.matches("dyn.stack.leave ").count(), 2, "{mlir}");
+    assert!(
+        mlir.contains(r#"dyn.stack.site "leaf", loc("t.js":1:42) {utf16_column = 40 : i32}"#),
+        "{mlir}"
+    );
+
+    let unread = compile("try { throw new Error('x'); } catch (e) { e.message; }").unwrap();
+    assert!(!unread.contains("dyn.stack.enter "), "{unread}");
+}
+
+#[test]
 fn emits_nullish_tests_for_coalescing() {
     let m = compile("function f(x) { return x ?? (x ??= 2); }").unwrap();
     assert_eq!(m.matches("dyn.is_nullish ").count(), 2, "{m}");

@@ -456,8 +456,8 @@ inspection uses the shared inspector with a depth of five.
 
 The Error constructor exposes replaceable `stackTraceLimit`,
 `prepareStackTrace` and `captureStackTrace` properties. Explicit capture
-installs a lazy stack on the target. Source call scopes and automatic Error
-capture are pending. The compiler rejects reads it recognizes as `Error.stack`
+installs a lazy stack on the target and can report synchronous source call
+sites. Automatic Error capture is pending. The compiler rejects reads it recognizes as `Error.stack`
 and console arguments that can contain built-in errors. Fatal Error
 diagnostics still use an uncaught-value summary.
 [Stack and fatal diagnostics coverage](https://github.com/Rajaniraiyn/tsllvm/issues/513)

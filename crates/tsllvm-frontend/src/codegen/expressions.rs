@@ -229,10 +229,11 @@ impl FnGen<'_, '_, '_> {
         };
         let label = self.callee_label(callee);
         let args_text = args.join(", ");
-        let result = self.op(format!(
+        let text = format!(
             "{dyn_op_array_invoke} {value}, {receiver}({args_text}) {label}, {id}",
             dyn_op_array_invoke = crate::dyn_ops::DynOp::ArrayInvoke
-        ));
+        );
+        let result = self.scoped_call(text, callee, c.span, false);
         self.check_call(&result, None, value, Some(&args), c.span);
         Ok(result)
     }

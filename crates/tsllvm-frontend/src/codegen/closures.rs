@@ -228,6 +228,7 @@ pub(super) fn analyze_program<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
+        tracks_stack_sites: linked.is_none() && stack_sites::may_observe(program),
         throw_display_path: None,
         program_span: program.span,
         locations,

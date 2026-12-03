@@ -39,21 +39,23 @@ impl FnGen<'_, '_, '_> {
     ) -> String {
         let label = self.callee_label(expression);
         let operands = args.join(", ");
-        let result = if let Some(receiver) = receiver {
-            self.op(format!(
+        let text = if let Some(receiver) = receiver {
+            format!(
                 "{dyn_op_invoke} {callee}, {receiver}({operands}) {label}",
                 dyn_op_invoke = crate::dyn_ops::DynOp::Invoke
-            ))
+            )
         } else {
-            let result = self.op(format!(
+            format!(
                 "{dyn_op_construct} {callee}({operands}) {label}",
                 dyn_op_construct = crate::dyn_ops::DynOp::Construct
-            ));
+            )
+        };
+        let result = self.scoped_call(text, expression, span, receiver.is_none());
+        if receiver.is_none() {
             self.flow.new_object(self.value_flow(&result));
             self.flow
                 .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
-            result
-        };
+        }
         self.check_call(&result, None, callee, Some(args), span);
         result
     }

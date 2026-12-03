@@ -103,6 +103,7 @@ impl Module<'_, '_> {
         let direct_literal = self.is_direct_literal(idx);
         let takes_self =
             direct.is_none() && !direct_literal && (info.uses_self() || (commonjs && idx != 0));
+        g.stack_identity = takes_self;
         let takes_new_target =
             idx != 0 && direct.is_none() && info.class.new_target && !info.lexical_function();
         let takes_receiver = info.takes_receiver();

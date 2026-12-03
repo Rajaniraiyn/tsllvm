@@ -159,6 +159,11 @@ hooks need their own capture semantics before the frontend can enable those
 stack accesses.
 
 A native call scope publishes its logical PC in a thread-local chain.
+The source frontend requests scopes for ordinary calls, spread calls and
+construction when a module in the graph can observe a stack or uses an
+unresolved computed member. It publishes the caller's site after argument
+evaluation, using the property token for member calls and the `new` token
+for construction.
 Lowering reserves space in the calling activation, including for a call in
 a loop. The caller restores the prior scope before dispatching a normal
 or exceptional completion. A scope ends before suspension. Async ancestry

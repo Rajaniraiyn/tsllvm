@@ -67,11 +67,12 @@ impl FnGen<'_, '_, '_> {
         types.resize(operands.len(), "!dyn.value");
 
         let types = types.join(", ");
-        let result = self.op(format!(
+        let text = format!(
             "func.call @{}({}) : ({types}) -> !dyn.value",
             info.symbol,
             operands.join(", ")
-        ));
+        );
+        let result = self.scoped_call(text, callee, call.span, false);
         self.check_call(
             &result,
             Some(self.function_id(target)),
