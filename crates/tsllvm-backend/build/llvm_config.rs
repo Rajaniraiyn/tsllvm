@@ -50,3 +50,35 @@ pub fn clang(bindir: &Path) -> PathBuf {
         PathBuf::from("clang-23")
     }
 }
+
+pub struct Installation {
+    pub cfg: String,
+    pub version: String,
+    pub bindir: PathBuf,
+    pub includedir: String,
+    pub libdir: String,
+    pub cxxflags: String,
+}
+
+pub fn discover() -> Installation {
+    let cfg = llvm_config();
+    let version = query(&cfg, &["--version"]);
+    assert_eq!(
+        version.split('.').next(),
+        Some(LLVM_MAJOR),
+        "tsllvm needs LLVM {LLVM_MAJOR}, found {version}"
+    );
+    let bindir = PathBuf::from(query(&cfg, &["--bindir"]));
+    let includedir = query(&cfg, &["--includedir"]);
+    let libdir = query(&cfg, &["--libdir"]);
+    let cxxflags = query(&cfg, &["--cxxflags"]);
+
+    Installation {
+        cfg,
+        version,
+        bindir,
+        includedir,
+        libdir,
+        cxxflags,
+    }
+}
