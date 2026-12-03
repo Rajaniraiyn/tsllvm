@@ -119,7 +119,7 @@ static tsv request_async_generator(tsv receiver, unsigned kind, tsv value) {
     return boxed_object(result);
   }
   tsasync_generator *generator = (tsasync_generator *)as_object(receiver);
-  tsasync_request *request = xrealloc(NULL, sizeof *request);
+  tsasync_request *request = heap_alloc_external(sizeof *request);
   *request = (tsasync_request){.promise = result, .kind = kind, .value = value};
   if (generator->last)
     generator->last->next = request;

@@ -39,6 +39,46 @@ static void check_disposal_roots(void) {
   puts("disposal owners retain their resources until they become unreachable");
 }
 
+static tsv park_generator(tsresume_frame *frame, uint64_t state, uint64_t kind,
+                          tsv value) {
+  (void)kind;
+  return state ? value : tsllvm_rt_async_generator_park(frame, value, 1);
+}
+
+static void check_async_generator_requests(void) {
+  init_promise();
+  tspromise *gate = new_promise(promise_prototype);
+  tsv closure = tsllvm_rt_closure(NULL, TSV_UNDEFINED, TSV_UNDEFINED, 0, 0, 0);
+  tsv owner =
+      tsllvm_rt_async_generator_create(closure, park_generator, 0, NULL);
+  tsv held[] = {owner, boxed_object(gate)};
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, held, 2, HEAP_ROOT_BOXED);
+  request_async_generator(owner, RESUME_NEXT, held[1]);
+  tsstr *payload = ascii("queued value");
+  uintptr_t payload_address = (uintptr_t)payload;
+  tsv reply = request_async_generator(owner, RESUME_NEXT, from_str(payload));
+  uintptr_t reply_address = (uintptr_t)as_promise(reply);
+
+  tsheap_trace_stats stats;
+  assert(heap_collect_published(&stats));
+  assert(stats.external_bytes ==
+         sizeof(tsreaction) + 2 * sizeof(tsasync_request));
+  tsheap_index index = heap_index();
+  assert(allocated(&index, payload_address) &&
+         allocated(&index, reply_address));
+  free(index.pages);
+
+  tsllvm_rt_heap_pop_roots(&roots);
+  assert(heap_collect_published(&stats));
+  assert(stats.external_bytes == 0);
+  index = heap_index();
+  assert(!allocated(&index, payload_address) &&
+         !allocated(&index, reply_address));
+  free(index.pages);
+  puts("queued async generator requests retain and charge their payloads");
+}
+
 int main(void) {
   static const uint8_t edges[] = {TSLLVM_EDGE_BOXED, TSLLVM_EDGE_RAW,
                                   TSLLVM_EDGE_NONE, TSLLVM_FRAME_EDGE_END};
@@ -70,4 +110,5 @@ int main(void) {
   tsllvm_rt_heap_pop_roots(&root);
   puts("completed frames release their spills");
   check_disposal_roots();
+  check_async_generator_requests();
 }

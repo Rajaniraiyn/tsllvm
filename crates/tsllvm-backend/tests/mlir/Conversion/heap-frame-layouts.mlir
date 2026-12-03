@@ -4,3 +4,4 @@
 // CHECK: suspended spills trace boxed values and aliases only
 // CHECK-NEXT: completed frames release their spills
 // CHECK-NEXT: disposal owners retain their resources until they become unreachable
+// CHECK-NEXT: queued async generator requests retain and charge their payloads

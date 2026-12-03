@@ -363,6 +363,7 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_frame_slots(marker, &generator->frame);
     for (const tsasync_request *request = generator->first; request;
          request = request->next) {
+      heap_mark_external(marker, sizeof *request);
       heap_mark_raw(marker, request->promise);
       heap_mark_boxed(marker, request->value);
     }
