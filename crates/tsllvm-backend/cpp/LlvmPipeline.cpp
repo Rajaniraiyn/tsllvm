@@ -1,0 +1,532 @@
+#include "BackendPipeline.h"
+#include "RuntimeImport.h"
+#include "tsllvm_intrinsic_ids.h"
+#include "tsllvm_layout.h"
+#include "tsllvm_value.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/ScopeExit.h"
+#include "llvm/ADT/SetVector.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringSwitch.h"
+#include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/Bitcode/BitcodeReader.h"
+#include "llvm/IR/Attributes.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/DIBuilder.h"
+#include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Metadata.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IR/PassInstrumentation.h"
+#include "llvm/IR/PassTimingInfo.h"
+#include "llvm/IR/Verifier.h"
+#include "llvm/Linker/Linker.h"
+#include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/MC/TargetRegistry.h"
+#include "llvm/Passes/PassBuilder.h"
+#include "llvm/Passes/StandardInstrumentations.h"
+#include "llvm/Support/CommandLine.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/raw_ostream.h"
+#include "llvm/Target/TargetMachine.h"
+#include "llvm/Transforms/IPO/GlobalDCE.h"
+#include "llvm/Transforms/IPO/HotColdSplitting.h"
+#include "llvm/Transforms/IPO/Internalize.h"
+#include "llvm/Transforms/Scalar/InstSimplifyPass.h"
+#include "llvm/Transforms/Scalar/SCCP.h"
+#include "llvm/Transforms/Scalar/SimplifyCFG.h"
+#include "llvm/Transforms/Utils/ModuleUtils.h"
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+namespace tsllvm::backend {
+namespace {
+
+#include "IntrinsicABI.inc"
+#include "LlvmProviderDemand.inc"
+#include "ProgramHeapRoots.inc"
+#include "RuntimeColdABI.inc"
+
+llvm::cl::opt<bool> slpVectorize("tsllvm-slp-vectorize", llvm::cl::init(true),
+                                 llvm::cl::Hidden);
+llvm::cl::opt<bool> loopVectorize("tsllvm-loop-vectorize", llvm::cl::init(true),
+                                  llvm::cl::Hidden);
+llvm::cl::opt<bool> loopInterleave("tsllvm-loop-interleave",
+                                   llvm::cl::init(true), llvm::cl::Hidden);
+llvm::cl::opt<bool> mergeFunctions("tsllvm-merge-functions",
+                                   llvm::cl::init(true), llvm::cl::Hidden);
+
+void anchorRuntimeEntryDebugInfo(llvm::Module &module) {
+  auto *main = module.getFunction("main");
+  auto *entry = module.getFunction("tsjs_main");
+  auto *entryScope = entry ? entry->getSubprogram() : nullptr;
+  if (!main || main->isDeclaration() || main->getSubprogram() || !entryScope)
+    return;
+  auto *unit = entryScope->getUnit();
+  if (!unit)
+    return;
+
+  llvm::DIBuilder builder(module, /*AllowUnresolved=*/true, unit);
+  auto *file = builder.createFile("<compiler-generated>", "");
+  auto *type = builder.createSubroutineType(builder.getOrCreateTypeArray({}));
+  auto flags = llvm::DISubprogram::SPFlagDefinition;
+  if (unit->isOptimized())
+    flags |= llvm::DISubprogram::SPFlagOptimized;
+  auto *scope =
+      builder.createFunction(file, main->getName(), main->getName(), file, 0,
+                             type, 0, llvm::DINode::FlagArtificial, flags);
+  main->setSubprogram(scope);
+  for (auto *user : entry->users()) {
+    auto *call = llvm::dyn_cast<llvm::CallBase>(user);
+    if (call && call->getFunction() == main &&
+        call->getCalledFunction() == entry)
+      call->setDebugLoc(
+          llvm::DILocation::get(module.getContext(), 0, 0, scope));
+  }
+  builder.finalize();
+}
+
+static void specializeLinkFeatureLoads(llvm::Module &module,
+                                       llvm::GlobalVariable &flag,
+                                       unsigned features) {
+  if (!llvm::all_of(flag.users(), [](llvm::User *user) {
+        return llvm::isa<llvm::LoadInst>(user);
+      }))
+    return;
+
+  llvm::SmallSetVector<llvm::Function *, 32> changed;
+  while (!flag.use_empty()) {
+    auto *load = llvm::cast<llvm::LoadInst>(*flag.user_begin());
+    changed.insert(load->getFunction());
+    load->replaceAllUsesWith(llvm::ConstantInt::get(load->getType(), features));
+    load->eraseFromParent();
+  }
+  flag.eraseFromParent();
+
+  // Remove folded edges before the inliner builds its call graph. The same
+  // cleanup at -O0 lets GlobalDCE drop unreferenced runtime handlers.
+  llvm::FunctionAnalysisManager fam;
+  llvm::PassBuilder pb;
+  pb.registerFunctionAnalyses(fam);
+  llvm::FunctionPassManager fpm;
+  fpm.addPass(llvm::SCCPPass());
+  fpm.addPass(llvm::InstSimplifyPass());
+  fpm.addPass(llvm::SimplifyCFGPass());
+  for (auto *fn : changed)
+    fpm.run(*fn, fam);
+
+  if (features != TSLLVM_LINK_ALL) {
+    llvm::ModuleAnalysisManager mam;
+    pb.registerModuleAnalyses(mam);
+    llvm::GlobalDCEPass().run(module, mam);
+  }
+}
+
+static void retainRegExpCompiler(llvm::Module &module) {
+  const auto &triple = module.getTargetTriple();
+  if (!triple.isOSLinux() || (triple.getArch() != llvm::Triple::x86_64 &&
+                              triple.getArch() != llvm::Triple::aarch64))
+    return;
+
+  // The precompiled runtime uses a weak reference so mere retention of
+  // generic dispatch does not extract the archive. The program contributes
+  // the strong reference when it can observe dynamic pattern compilation.
+  llvm::LLVMContext &ctx = module.getContext();
+  auto *ptr = llvm::PointerType::get(ctx, 0);
+  auto *i64 = llvm::Type::getInt64Ty(ctx);
+  auto *type = llvm::FunctionType::get(
+      llvm::Type::getInt32Ty(ctx),
+      {ptr, i64, llvm::Type::getInt8Ty(ctx), ptr, i64, ptr}, false);
+  auto *entry = llvm::cast<llvm::Constant>(
+      module.getOrInsertFunction("tsllvm_regexp_compile_linked", type)
+          .getCallee());
+  if (auto *function = llvm::dyn_cast<llvm::Function>(entry))
+    function->setLinkage(llvm::GlobalValue::ExternalLinkage);
+  auto *root = new llvm::GlobalVariable(module, ptr, true,
+                                        llvm::GlobalValue::PrivateLinkage,
+                                        entry, "tsllvm.regexp.required");
+  llvm::appendToUsed(module, {root});
+}
+
+std::string makeTargetMachine(const TsllvmCompileOptionsV1 &opts,
+                              llvm::Module &mod,
+                              std::unique_ptr<llvm::TargetMachine> &tm) {
+  const llvm::Triple &triple = mod.getTargetTriple();
+  std::string error;
+  const llvm::Target *target =
+      llvm::TargetRegistry::lookupTarget(triple, error);
+  if (!target)
+    return "no LLVM target for " + triple.str() + ": " + error;
+  const llvm::DataLayout &layout = mod.getDataLayout();
+  if (layout.getPointerSizeInBits() != 64 ||
+      layout.getIndexSizeInBits(0) < TSV_POINTER_PAYLOAD_BITS ||
+      layout.isNonIntegralAddressSpace(0))
+    return "the tsllvm runtime requires 64-bit integral pointers with a "
+           "48-bit address payload";
+
+  std::optional<llvm::Reloc::Model> reloc;
+  if (opts.relocationModel) {
+    reloc = llvm::StringSwitch<std::optional<llvm::Reloc::Model>>(
+                opts.relocationModel)
+                .Case("static", llvm::Reloc::Static)
+                .Case("pic", llvm::Reloc::PIC_)
+                .Case("dynamic-no-pic", llvm::Reloc::DynamicNoPIC)
+                .Case("ropi", llvm::Reloc::ROPI)
+                .Case("rwpi", llvm::Reloc::RWPI)
+                .Case("ropi-rwpi", llvm::Reloc::ROPI_RWPI)
+                .Default(std::nullopt);
+    if (!reloc)
+      return std::string("unknown relocation model: ") + opts.relocationModel;
+  } else if (mod.getPICLevel() != llvm::PICLevel::NotPIC) {
+    reloc = llvm::Reloc::PIC_;
+  }
+
+  std::optional<llvm::CodeModel::Model> code;
+  if (opts.codeModel) {
+    code = llvm::StringSwitch<std::optional<llvm::CodeModel::Model>>(
+               opts.codeModel)
+               .Case("tiny", llvm::CodeModel::Tiny)
+               .Case("small", llvm::CodeModel::Small)
+               .Case("kernel", llvm::CodeModel::Kernel)
+               .Case("medium", llvm::CodeModel::Medium)
+               .Case("large", llvm::CodeModel::Large)
+               .Default(std::nullopt);
+    if (!code)
+      return std::string("unknown code model: ") + opts.codeModel;
+  }
+
+  llvm::StringRef cpu = opts.cpu ? opts.cpu : "";
+  // SSE4.1 rounds binary64 directly, including signed zeros and infinities.
+  if (!opts.cpu && triple.getArch() == llvm::Triple::x86_64)
+    cpu = "x86-64-v2";
+  llvm::StringRef features = opts.features ? opts.features : "";
+  if (!cpu.empty() || !features.empty()) {
+    std::unique_ptr<llvm::MCSubtargetInfo> info(
+        target->createMCSubtargetInfo(triple, "", ""));
+    if (!info)
+      return "the LLVM target does not support CPU or feature selection";
+    if (!cpu.empty() && !info->isCPUStringValid(cpu))
+      return "unknown target CPU for " + triple.str() + ": " + cpu.str();
+    llvm::SmallVector<llvm::StringRef> entries;
+    if (!features.empty())
+      features.split(entries, ',');
+    for (llvm::StringRef feature : entries) {
+      if (feature.size() < 2 ||
+          (feature.front() != '+' && feature.front() != '-') ||
+          !llvm::any_of(info->getAllProcessorFeatures(), [&](const auto &kv) {
+            return feature.drop_front() == kv.key();
+          }))
+        return "unknown or malformed target feature for " + triple.str() +
+               ": " + feature.str();
+    }
+  }
+
+  llvm::TargetOptions targetOpts;
+  targetOpts.FunctionSections = targetOpts.DataSections =
+      (opts.flags & TsllvmSections) != 0;
+  if (auto *abi = llvm::dyn_cast_or_null<llvm::MDString>(
+          mod.getModuleFlag("target-abi")))
+    targetOpts.MCOptions.ABIName = abi->getString().str();
+  auto speed =
+      *llvm::CodeGenOpt::getLevel(opts.optLevel <= 3 ? opts.optLevel : 2);
+  tm.reset(target->createTargetMachine(triple, cpu, features, targetOpts, reloc,
+                                       code, speed));
+  if (!tm)
+    return "LLVM cannot create a target machine for " + triple.str();
+  if (code)
+    mod.setModuleFlag(llvm::Module::Error, "Code Model", *code);
+  if (opts.relocationModel) {
+    mod.setModuleFlag(llvm::Module::Min, "PIC Level",
+                      *reloc == llvm::Reloc::PIC_ ? llvm::PICLevel::BigPIC
+                                                  : llvm::PICLevel::NotPIC);
+    mod.setModuleFlag(llvm::Module::Max, "PIE Level", llvm::PIELevel::Default);
+  }
+  return {};
+}
+
+void optimize(llvm::Module &mod, llvm::TargetMachine &tm,
+              const TsllvmCompileOptionsV1 &opts) {
+  llvm::PassInstrumentationCallbacks pic;
+  llvm::StandardInstrumentations instruments(mod.getContext(), false);
+  llvm::LoopAnalysisManager lam;
+  llvm::FunctionAnalysisManager fam;
+  llvm::CGSCCAnalysisManager cgam;
+  llvm::ModuleAnalysisManager mam;
+  // Match Clang's default vectorizer settings, including -Os and -Oz.
+  llvm::PipelineTuningOptions tuning;
+  const bool optimizeForSpeedOrSize = opts.optLevel >= 2;
+  tuning.SLPVectorization = optimizeForSpeedOrSize && slpVectorize;
+  tuning.LoopVectorization =
+      optimizeForSpeedOrSize && opts.optLevel != 5 && loopVectorize;
+  tuning.LoopInterleaving = optimizeForSpeedOrSize && loopInterleave;
+  tuning.MergeFunctions |= opts.optLevel == 5 && mergeFunctions;
+  llvm::PassBuilder pb(&tm, tuning, std::nullopt, &pic);
+  if (opts.optLevel != 0 && (opts.flags & TsllvmHotColdSplitting))
+    pb.registerOptimizerLastEPCallback([](llvm::ModulePassManager &mpm,
+                                          llvm::OptimizationLevel,
+                                          llvm::ThinOrFullLTOPhase) {
+      mpm.addPass(llvm::HotColdSplittingPass());
+    });
+  instruments.registerCallbacks(pic, &mam);
+  pb.registerModuleAnalyses(mam);
+  pb.registerCGSCCAnalyses(cgam);
+  pb.registerFunctionAnalyses(fam);
+  pb.registerLoopAnalyses(lam);
+  pb.crossRegisterProxies(lam, fam, cgam, mam);
+
+  // LLVM 23 models -Os/-Oz as O2 with size attributes on definitions.
+  if (opts.optLevel >= 4) {
+    for (llvm::Function &fn : mod) {
+      if (fn.isDeclaration() || fn.hasOptNone())
+        continue;
+      fn.addFnAttr(llvm::Attribute::OptimizeForSize);
+      if (opts.optLevel == 5)
+        fn.addFnAttr(llvm::Attribute::MinSize);
+    }
+  }
+  auto level = static_cast<llvm::OptimizationLevel>(
+      opts.optLevel <= 3 ? opts.optLevel : 2);
+  llvm::ModulePassManager mpm = level == llvm::OptimizationLevel::O0
+                                    ? pb.buildO0DefaultPipeline(level)
+                                    : pb.buildPerModuleDefaultPipeline(level);
+  if (level == llvm::OptimizationLevel::O0)
+    mpm.addPass(llvm::GlobalDCEPass());
+  if (opts.flags & TsllvmPrintPasses) {
+    llvm::errs() << "LLVM pipeline: ";
+    mpm.printPipeline(llvm::errs(), [&](llvm::StringRef name) {
+      return pic.getPassNameForClassName(name);
+    });
+    llvm::errs() << '\n';
+  }
+  mpm.run(mod, mam);
+  instruments.getTimePasses().print();
+}
+
+} // namespace
+
+std::string loadRuntime(const TsllvmCompileOptionsV1 &opts,
+                        llvm::StringRef bitcode, bool separateRuntime,
+                        llvm::LLVMContext &llctx,
+                        std::unique_ptr<llvm::Module> &mod,
+                        std::unique_ptr<llvm::TargetMachine> &tm) {
+  auto buffer =
+      llvm::MemoryBuffer::getMemBuffer(bitcode, "tsllvm_rt.bc",
+                                       /*RequiresNullTerminator=*/false);
+  auto runtime =
+      separateRuntime
+          ? llvm::getOwningLazyBitcodeModule(std::move(buffer), llctx)
+          : llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
+  if (!runtime)
+    return "invalid runtime bitcode: " + llvm::toString(runtime.takeError());
+  mod = std::move(*runtime);
+  const auto &triple = mod->getTargetTriple();
+  const auto &layout = mod->getDataLayout();
+  if (triple.str().empty() ||
+      (opts.target &&
+       triple.normalize() != llvm::Triple::normalize(opts.target)))
+    return "runtime target mismatch: expected " +
+           std::string(opts.target ? opts.target : "a target triple") +
+           ", found " + triple.str();
+  if (auto msg = makeTargetMachine(opts, *mod, tm); !msg.empty())
+    return msg;
+  if (layout.isDefault() || !tm->isCompatibleDataLayout(layout))
+    return "runtime data layout mismatch for " + triple.str() + ": expected " +
+           tm->createDataLayout().getStringRepresentation() + ", found " +
+           layout.getStringRepresentation();
+
+  return {};
+}
+
+int compileLLVM(std::unique_ptr<llvm::Module> program,
+                std::unique_ptr<llvm::Module> &mod, llvm::TargetMachine &tm,
+                const RuntimeBitcode &bitcode,
+                const InitialLinkDemand &initialDemand,
+                const PrimitiveLocaleDemand &primitiveLocaleDemand,
+                bool regexpRequired, bool separateRuntime,
+                const TsllvmCompileOptionsV1 &opts, PhaseTimer &timer,
+                TsllvmPhaseTimings *timings, uint32_t *requirements,
+                char **error) {
+  auto &llctx = mod->getContext();
+  unsigned linkFeatures = initialDemand.features;
+  const bool linkDecimal = !separateRuntime && bitcode.decimal.size &&
+                           (linkFeatures & TSLLVM_LINK_DECIMAL_PARSER);
+  if (!linkDecimal)
+    linkFeatures &= ~TSLLVM_LINK_DECIMAL_PARSER;
+  if (program->getTargetTriple() != mod->getTargetTriple() ||
+      program->getDataLayout() != mod->getDataLayout())
+    return fail(error,
+                "lowered program target attributes disagree with the runtime");
+  if (initialDemand.dateLocale && !installDateLocaleProvider(*program))
+    return fail(error,
+                "missing program entry for the native Date locale provider");
+  if (!installPrimitiveLocaleProviders(*program, primitiveLocaleDemand.numbers,
+                                       primitiveLocaleDemand.collator,
+                                       primitiveLocaleDemand.uppercase))
+    return fail(error,
+                "missing program entry for native primitive locale methods");
+  if (auto msg = verifyIntrinsicABI(*mod, *program); !msg.empty())
+    return fail(error, msg);
+  if (auto msg = bindHeapPollABI(*mod, *program); !msg.empty())
+    return fail(error, msg);
+  const bool hasProgramHeapRoots =
+      !(opts.flags & TsllvmLibrary) && emitProgramHeapRoots(*program);
+  llvm::StringRef targetCPU = tm.getTargetCPU();
+  if (opts.cpu || opts.features ||
+      mod->getTargetTriple().getArch() == llvm::Triple::x86_64) {
+    auto setProgramTarget = [&](llvm::Function &fn) {
+      if (!targetCPU.empty())
+        fn.addFnAttr("target-cpu", targetCPU);
+      if (opts.features)
+        fn.addFnAttr("target-features", opts.features);
+    };
+    for (llvm::Function &fn : *program)
+      if (!fn.isDeclaration())
+        setProgramTarget(fn);
+    // The bitcode entry wrapper is part of the linked program. Give it the
+    // program target so it can still inline the generated initialization.
+    if (!separateRuntime && !opts.cpu && targetCPU == "x86-64-v2") {
+      if (auto *entry = mod->getFunction("main")) {
+        entry->removeFnAttr("target-features");
+        setProgramTarget(*entry);
+      }
+    }
+  }
+  timer.begin(timings ? &timings->runtime_link : nullptr);
+  llvm::GlobalVariable *featureFlag = nullptr;
+  if (separateRuntime) {
+    if (opts.optLevel == 2) {
+      auto imported = tsllvm::importRuntime(*program, std::move(mod));
+      if (!imported)
+        return fail(error, "importing runtime bitcode failed: " +
+                               llvm::toString(imported.takeError()));
+      stage(opts,
+            std::to_string(*imported) + " runtime definitions for inlining");
+    }
+    // The bitcode supplies the target ABI. The system linker resolves the
+    // runtime declarations against the native object built for that ABI.
+    mod = std::move(program);
+    if (regexpRequired)
+      retainRegExpCompiler(*mod);
+  } else {
+    stage(opts, "link runtime bitcode");
+    if (llvm::Linker::linkModules(*mod, std::move(program)))
+      return fail(error, "linking the runtime failed");
+    if (hasProgramHeapRoots && mod->getTargetTriple().isMacOSX()) {
+      auto *slot = mod->getGlobalVariable(MacProgramHeapRootBinding);
+      auto *roots = mod->getFunction(ProgramHeapRoots);
+      if (!slot || !slot->getValueType()->isPointerTy() || !roots)
+        return fail(error, "missing Mach-O program heap root binding");
+      slot->setInitializer(roots);
+      slot->setConstant(true);
+    }
+    featureFlag = mod->getGlobalVariable("tsllvm_rt_link_features");
+    if (!featureFlag || !featureFlag->getValueType()->isIntegerTy(32) ||
+        !featureFlag->hasInitializer())
+      return fail(error, "missing runtime link feature flags");
+    linkFeatures = regexpRequired ? linkFeatures | TSLLVM_LINK_REGEXP_COMPILER
+                                  : linkFeatures & ~TSLLVM_LINK_REGEXP_COMPILER;
+    featureFlag->setInitializer(
+        llvm::ConstantInt::get(featureFlag->getValueType(), linkFeatures));
+    featureFlag->setConstant(true);
+    auto *realmRoots = mod->getGlobalVariable("tsllvm_rt_realm_roots");
+    auto *rootValues = llvm::ConstantDataArray::get(
+        llctx, llvm::ArrayRef<uint8_t>(initialDemand.bindings.data(),
+                                       initialDemand.bindings.size()));
+    if (!realmRoots || !realmRoots->hasInitializer() ||
+        realmRoots->getValueType() != rootValues->getType())
+      return fail(error, "missing runtime realm binding flags");
+    realmRoots->setInitializer(rootValues);
+    realmRoots->setConstant(true);
+  }
+  auto linkProvider = [&](const char *data, size_t length,
+                          llvm::StringRef name) -> llvm::Error {
+    auto buffer =
+        llvm::MemoryBuffer::getMemBuffer(llvm::StringRef(data, length), name,
+                                         /*RequiresNullTerminator=*/false);
+    auto provider = llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
+    if (!provider)
+      return provider.takeError();
+    if (llvm::Linker::linkModules(*mod, std::move(*provider)))
+      return llvm::createStringError("could not link bitcode");
+    return llvm::Error::success();
+  };
+  if (!separateRuntime && bitcode.simdutf.size &&
+      (linkFeatures & (TSLLVM_LINK_WEB_TEXT | TSLLVM_LINK_WEB_TEXT_DECODER))) {
+    if (auto err = linkProvider(bitcode.simdutf.data, bitcode.simdutf.size,
+                                "tsllvm_simdutf.bc"))
+      return fail(error, "linking the text provider failed: " +
+                             llvm::toString(std::move(err)));
+  }
+  if (linkDecimal) {
+    if (auto err = linkProvider(bitcode.decimal.data, bitcode.decimal.size,
+                                "tsllvm_decimal.bc"))
+      return fail(error, "linking the decimal parser failed: " +
+                             llvm::toString(std::move(err)));
+  }
+  const bool library = opts.flags & TsllvmLibrary;
+  if (opts.flags & TsllvmFlushNativeStdio) {
+    // Constructors in explicitly linked native inputs can buffer stdio
+    // output before main. Publish it before the first direct console write.
+    auto *main = mod->getFunction(library ? "tsjs_main" : "main");
+    auto *flush = mod->getFunction("tsllvm_rt_flush_native_stdio");
+    if (!main || main->isDeclaration() || !flush)
+      return fail(error, "missing runtime entry points for native stdio");
+    llvm::IRBuilder<> entry(&main->getEntryBlock().front());
+    entry.CreateCall(flush);
+  }
+  const llvm::StringRef entryName = separateRuntime ? "tsjs_main" : "main";
+  if (separateRuntime) {
+    auto *entry = mod->getFunction(entryName);
+    if (!entry || entry->isDeclaration())
+      return fail(error,
+                  "missing program entry point for the precompiled runtime");
+    entry->setVisibility(llvm::GlobalValue::HiddenVisibility);
+  }
+  llvm::internalizeModule(*mod, [&](const llvm::GlobalValue &gv) {
+    if (library)
+      return gv.getName().starts_with("tsllvm_c_");
+    return gv.getName() == entryName ||
+           (separateRuntime && hasProgramHeapRoots &&
+            gv.getName() == ProgramHeapRoots);
+  });
+  if (featureFlag)
+    specializeLinkFeatureLoads(*mod, *featureFlag, linkFeatures);
+  if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
+    anchorRuntimeEntryDebugInfo(*mod);
+
+  std::string verify;
+  llvm::raw_string_ostream verifyStream(verify);
+  if (llvm::verifyModule(*mod, &verifyStream))
+    return fail(error, "invalid LLVM IR:\n" + verify);
+
+  timer.begin(timings ? &timings->llvm_opt : nullptr);
+  stage(opts, "optimize LLVM IR");
+  bool previousTiming = llvm::TimePassesIsEnabled;
+  if (opts.flags & TsllvmTimePasses)
+    llvm::TimePassesIsEnabled = true;
+  llvm::scope_exit reportTiming([&] {
+    if (llvm::TimePassesIsEnabled)
+      llvm::reportAndResetTimings();
+    llvm::TimePassesIsEnabled = previousTiming;
+  });
+  optimize(*mod, tm, opts);
+  if (requirements) {
+    *requirements |= programIntlRequirements(*mod);
+    const auto *compiler = mod->getFunction("tsllvm_regexp_compile_linked");
+    if (compiler && !compiler->hasExternalWeakLinkage() &&
+        !compiler->use_empty())
+      *requirements |= TsllvmLink_regexp_compiler;
+  }
+  timer.begin(timings ? &timings->codegen : nullptr);
+
+  if (auto msg = emitLLVM(*mod, tm, opts, timer); !msg.empty())
+    return fail(error, msg);
+  return 0;
+}
+
+} // namespace tsllvm::backend

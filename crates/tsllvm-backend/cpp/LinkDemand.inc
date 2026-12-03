@@ -1,4 +1,4 @@
-// Included by Backend.cpp after the individual realm and provider rules.
+// Included by MlirPipeline.cpp after the individual realm and provider rules.
 static bool isDecimalParserBinding(llvm::StringRef name) {
   return name == "Number" || name == "parseFloat" || name == "isFinite" ||
          name == "isNaN" || name == "JSON";
@@ -60,13 +60,6 @@ static bool observesDecimalParser(mlir::Operation *op) {
            needsDynamicDecimalParser(call.getArgs().front());
   return false;
 }
-
-struct InitialLinkDemand {
-  unsigned features = TSLLVM_LINK_ALL;
-  RealmBindings bindings = keepAllRealmBindings();
-  bool normalization = true;
-  bool dateLocale = false;
-};
 
 static bool intrinsicNeedsNativeDispatch(uint64_t id) {
   switch (id) {

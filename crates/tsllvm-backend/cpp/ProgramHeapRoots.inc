@@ -1,5 +1,6 @@
-// Included by Backend.cpp. Classify lowered globals by the storage contract
-// of their defining operation. A property IC's integer cache has no edge.
+// Included by LlvmPipeline.cpp. Classify lowered globals by the storage
+// contract of their defining operation. A property IC's integer cache has no
+// edge.
 static constexpr llvm::StringLiteral ProgramHeapRoots = "tsjs_heap_roots";
 static constexpr llvm::StringLiteral MacProgramHeapRootBinding =
     "tsllvm_rt_program_heap_roots";
