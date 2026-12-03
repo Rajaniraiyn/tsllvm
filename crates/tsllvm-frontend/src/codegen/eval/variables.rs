@@ -8,19 +8,19 @@ use oxc_span::SourceType;
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
 
 use super::*;
-use source_arguments::StaticArgument;
+use dynamic_function::source_arguments::StaticArgument;
 
 #[derive(Default)]
-pub(super) struct EvalVariables {
-    pub(super) owned: HashSet<SymbolId>,
+pub(in crate::codegen) struct EvalVariables {
+    pub(in crate::codegen) owned: HashSet<SymbolId>,
     refs: HashMap<u32, Vec<SymbolId>>,
 }
 
-pub(super) struct Reference<'a> {
-    pub(super) name: &'a str,
-    pub(super) scope: ScopeId,
-    pub(super) span: Span,
-    pub(super) function: usize,
+pub(in crate::codegen) struct Reference<'a> {
+    pub(in crate::codegen) name: &'a str,
+    pub(in crate::codegen) scope: ScopeId,
+    pub(in crate::codegen) span: Span,
+    pub(in crate::codegen) function: usize,
 }
 
 pub(super) fn var_names(scoping: &Scoping) -> Vec<(String, SymbolId)> {
@@ -44,7 +44,7 @@ pub(super) fn nested_var_names<'a>(
     outside: &BTreeMap<String, Vec<u16>>,
     depth: usize,
 ) {
-    use static_eval::SourceCandidate;
+    use dynamic_function::SourceCandidate;
 
     #[derive(Default)]
     struct Sites<'a> {
@@ -110,7 +110,7 @@ pub(super) fn nested_var_names<'a>(
         }
     };
     for (call, scope) in sites.calls {
-        let candidate = static_eval::infer_argument_values(&call.arguments, Some(1), &resolve)
+        let candidate = dynamic_function::infer_argument_values(&call.arguments, Some(1), &resolve)
             .and_then(|values| values.into_iter().next());
         let Some(StaticArgument::String(text)) = candidate else {
             continue;
@@ -126,7 +126,7 @@ pub(super) fn nested_var_names<'a>(
                     let candidate = sites
                         .initializers
                         .get(symbol)
-                        .and_then(|init| static_eval::infer_string(init, 0, &resolve))
+                        .and_then(|init| dynamic_function::infer_string(init, 0, &resolve))
                         .flatten();
                     if let Some(units) = candidate {
                         visible.insert(name.as_str().to_owned(), units);
@@ -160,7 +160,7 @@ pub(super) fn nested_var_names<'a>(
 }
 
 impl Module<'_, '_> {
-    pub(super) fn plan_eval_variables(
+    pub(in crate::codegen) fn plan_eval_variables(
         &mut self,
         calls: &[&CallExpression<'_>],
         references: &[Reference<'_>],
@@ -259,7 +259,7 @@ impl Module<'_, '_> {
             for scope in self.scoping.scope_ancestors(scope) {
                 let function = self.fns.iter().find(|function| function.scope == scope);
                 let parameters = function
-                    .and_then(direct_eval::parameters_end)
+                    .and_then(direct::parameters_end)
                     .filter(|&end| position < end);
                 if parameters.is_none() {
                     symbols.extend(
@@ -330,13 +330,13 @@ impl Module<'_, '_> {
 }
 
 #[derive(Default)]
-pub(super) struct ReferencePlan {
+pub(in crate::codegen) struct ReferencePlan {
     entries: Vec<(SymbolId, String, String)>,
     fallback: Fallback,
 }
 
 #[derive(Clone, Copy, Default)]
-pub(super) enum Fallback {
+pub(in crate::codegen) enum Fallback {
     #[default]
     Original,
     Realm,
@@ -344,7 +344,7 @@ pub(super) enum Fallback {
 }
 
 impl ReferencePlan {
-    pub(super) fn dispatch(
+    pub(in crate::codegen) fn dispatch(
         &self,
         g: &mut FnGen<'_, '_, '_>,
         present: impl Fn(&mut FnGen<'_, '_, '_>, SymbolId, &str) -> Result<String>,
@@ -373,7 +373,7 @@ impl FnGen<'_, '_, '_> {
     fn borrowed_condition(
         &self,
         id: &IdentifierReference<'_>,
-    ) -> Option<(SymbolId, &direct_eval::ConditionalBinding)> {
+    ) -> Option<(SymbolId, &direct::ConditionalBinding)> {
         let symbol = self.symbol(id)?;
         let binding = self
             .m
@@ -386,12 +386,15 @@ impl FnGen<'_, '_, '_> {
         Some((symbol, binding))
     }
 
-    pub(super) fn has_eval_reference(&self, id: &IdentifierReference<'_>) -> bool {
+    pub(in crate::codegen) fn has_eval_reference(&self, id: &IdentifierReference<'_>) -> bool {
         self.m.eval_variables.refs.contains_key(&id.span.start)
             || self.borrowed_condition(id).is_some()
     }
 
-    pub(super) fn prepare_eval_reference(&mut self, id: &IdentifierReference<'_>) -> ReferencePlan {
+    pub(in crate::codegen) fn prepare_eval_reference(
+        &mut self,
+        id: &IdentifierReference<'_>,
+    ) -> ReferencePlan {
         let mut plan = ReferencePlan::default();
         if let Some(symbols) = self.m.eval_variables.refs.get(&id.span.start) {
             for &symbol in symbols {
@@ -424,7 +427,7 @@ impl FnGen<'_, '_, '_> {
                     && self.script_global(id).is_none()
                     && (self.m.script_goal || self.resolves_realm_globals())
                     && name != "arguments"
-                    && !(self.m.is_commonjs() && commonjs::PARAMS.contains(&name))
+                    && !(self.m.is_commonjs() && graph::commonjs::PARAMS.contains(&name))
                     && (!is_host_global(name) || realm_binding(name))))
         {
             plan.fallback = Fallback::Realm;
@@ -432,7 +435,7 @@ impl FnGen<'_, '_, '_> {
         plan
     }
 
-    pub(super) fn write_ident_with(
+    pub(in crate::codegen) fn write_ident_with(
         &mut self,
         id: &IdentifierReference<'_>,
         evaluate: impl FnOnce(&mut Self) -> Result<String>,
@@ -458,7 +461,11 @@ impl FnGen<'_, '_, '_> {
         Ok(value)
     }
 
-    pub(super) fn write_ident(&mut self, id: &IdentifierReference<'_>, value: &str) -> Result<()> {
+    pub(in crate::codegen) fn write_ident(
+        &mut self,
+        id: &IdentifierReference<'_>,
+        value: &str,
+    ) -> Result<()> {
         let plan = self.prepare_eval_assignment(id);
         self.store_ident(id, value, &plan, None)
     }

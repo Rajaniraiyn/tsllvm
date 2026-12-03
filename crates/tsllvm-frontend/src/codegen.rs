@@ -16,30 +16,18 @@ mod annex_b;
 mod arguments;
 mod arrays;
 mod async_functions;
-mod async_modules;
 mod bigint;
 mod binary_loops;
 mod bindings;
-mod builtin_modules;
-pub(crate) mod c_exports;
 mod calls;
 mod classes;
 mod closures;
-mod commonjs;
-mod commonjs_cache;
-mod commonjs_interop;
-mod commonjs_json;
-mod commonjs_prelink;
-mod commonjs_resolve;
 mod console_format;
 mod direct_calls;
-mod direct_eval;
 mod disposal;
-mod dynamic_calls;
-mod dynamic_import;
+mod dynamic_function;
 use classes::{ClassContext, Classes, PropertyReference};
-mod eval_script;
-mod eval_variables;
+mod eval;
 mod exceptions;
 mod expressions;
 mod ffi;
@@ -50,26 +38,11 @@ mod graph;
 mod guards;
 mod hinted_entries;
 mod intl;
-mod intl_collator;
-mod intl_date;
-mod intl_digits;
-mod intl_display;
-mod intl_list;
-mod intl_locale;
-mod intl_locale_compare;
-mod intl_number;
-mod intl_plural;
-mod intl_private;
-mod intl_prototypes;
-mod intl_relative;
-mod intl_segmenter;
 mod intrinsics;
 mod iterators;
 mod json;
 mod locations;
 mod mlir_text;
-mod modules;
-mod namespaces;
 mod objects;
 mod operators;
 mod optional_chain;
@@ -79,12 +52,9 @@ mod private_async;
 mod private_properties;
 mod process;
 mod regexp;
-mod source_arguments;
 mod statements;
 mod static_conditions;
-mod static_eval;
 mod switch;
-mod symbols;
 mod tagged_templates;
 mod test262;
 mod text;
@@ -101,13 +71,13 @@ use crate::diagnostics::CompileError;
 use crate::hints::Hints;
 use crate::modules::Linked;
 use closures::{Closures, FnInfo, FunctionNode};
-use eval_variables::Fallback;
+use eval::variables::Fallback;
 use exceptions::{Completion, ErrorFlow, Fact, Finally, Flow};
+use graph::symbols::{commonjs_named, default_name, global_name};
 pub(crate) use graph::{emit_graph, emit_library};
 use locations::{Location, Locations};
 use mlir_text::{mlir_str, sanitize};
 use pattern_diagnostics::PatternOrigin;
-use symbols::{commonjs_named, default_name, global_name};
 
 type Result<T> = std::result::Result<T, CompileError>;
 
@@ -183,9 +153,9 @@ struct Module<'a, 's> {
     program_span: Span,
     locations: Locations,
     entry_path: Option<&'s Path>,
-    initializers: HashMap<SymbolId, dynamic_calls::Initializer<'a>>,
+    initializers: HashMap<SymbolId, dynamic_function::calls::Initializer<'a>>,
     // The dynamic call guard checks the actual value of each borrowed candidate.
-    dynamic_sources: HashMap<SymbolId, dynamic_calls::Candidate>,
+    dynamic_sources: HashMap<SymbolId, dynamic_function::calls::Candidate>,
     commonjs_goal: bool,
     fns: Vec<FnInfo<'a>>,
     bindings: HashMap<SymbolId, Binding>,
@@ -200,13 +170,13 @@ struct Module<'a, 's> {
     has_eval: bool,
     observes_primitive_prototypes: bool,
     observes_intl_global: bool,
-    private_number_formatters: intl_private::PrivateFormatters,
+    private_number_formatters: intl::private::PrivateFormatters,
     private_properties: private_properties::PrivateProperties,
     globals_used_by_functions: std::collections::HashSet<SymbolId>,
-    direct_eval_sites: HashMap<u32, direct_eval::DirectSite>,
-    eval_variables: eval_variables::EvalVariables,
-    eval_entry: Option<eval_script::EvalEntry>,
-    dynamic_scope: Option<static_eval::DynamicScope>,
+    direct_eval_sites: HashMap<u32, eval::direct::DirectSite>,
+    eval_variables: eval::variables::EvalVariables,
+    eval_entry: Option<eval::script::EvalEntry>,
+    dynamic_scope: Option<dynamic_function::DynamicScope>,
 }
 
 impl FnInfo<'_> {

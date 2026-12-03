@@ -3,9 +3,9 @@
 use oxc_syntax::number::ToJsString;
 
 use super::*;
-use static_eval::{SourceCandidate, infer_string};
+use dynamic_function::{SourceCandidate, infer_string};
 
-pub(super) enum StaticArgument {
+pub(in crate::codegen) enum StaticArgument {
     String(Vec<u16>),
     Undefined,
     Null,

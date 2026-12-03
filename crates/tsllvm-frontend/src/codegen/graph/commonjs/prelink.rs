@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::{Graph, ModuleId};
 
-pub(super) fn emit(out: &mut String, graph: &Graph, order: &[ModuleId]) {
+pub(in crate::codegen) fn emit(out: &mut String, graph: &Graph, order: &[ModuleId]) {
     for &id in order {
         let targets = graph.commonjs_prelink_targets(id);
         if targets.is_empty() {
@@ -71,7 +71,7 @@ func.func @mod{id}.prelink() -> !dyn.value {{
     );
 }
 
-pub(super) fn emit_gate(out: &mut String, id: ModuleId, failure: &str, next: &str) {
+pub(in crate::codegen) fn emit_gate(out: &mut String, id: ModuleId, failure: &str, next: &str) {
     let _ = writeln!(
         out,
         r#"    %linkedCjs = func.call @mod{id}.link_cjs() : () -> !dyn.value

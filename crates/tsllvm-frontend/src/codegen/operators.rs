@@ -161,7 +161,7 @@ impl FnGen<'_, '_, '_> {
         }
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
-            && commonjs::PARAMS.contains(&id.name.as_str())
+            && graph::commonjs::PARAMS.contains(&id.name.as_str())
         {
             let value = self.wrapper_get(id.name.as_str());
             return Ok(self.unary("typeof", &value));

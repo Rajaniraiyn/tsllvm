@@ -281,7 +281,7 @@ impl Module<'_, '_> {
             } else if commonjs
                 && idx == 0
                 && self.scoping.symbol_scope_id(sym) == self.scoping.root_scope_id()
-                && commonjs::PARAMS.contains(&self.scoping.symbol_name(sym))
+                && graph::commonjs::PARAMS.contains(&self.scoping.symbol_name(sym))
             {
                 let value = g.wrapper_get(self.scoping.symbol_name(sym));
                 g.store_binding(sym, &value);
@@ -405,7 +405,7 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn hoist_functions(&mut self, stmts: &[Statement<'_>]) {
         for s in stmts {
-            let Some(function) = modules::hoistable(s) else {
+            let Some(function) = graph::modules::hoistable(s) else {
                 continue;
             };
             if let Some(sym) = self.m.closures.declaration_symbol(function)

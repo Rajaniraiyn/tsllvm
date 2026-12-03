@@ -3,7 +3,10 @@
 use super::*;
 
 impl FnGen<'_, '_, '_> {
-    pub(super) fn dynamic_import(&mut self, node: &ImportExpression<'_>) -> Result<String> {
+    pub(in crate::codegen) fn dynamic_import(
+        &mut self,
+        node: &ImportExpression<'_>,
+    ) -> Result<String> {
         let Some(linked) = self.m.linked else {
             return unsupported(
                 node.span,

@@ -76,7 +76,7 @@ pub(super) struct ErrorFlow {
     pub(super) dynamic_functions: String,
     pub(super) test262_scripts: std::collections::BTreeMap<String, String>,
     pub(super) dynamic_site: Option<Span>,
-    pub(super) namespaces: std::collections::BTreeSet<namespaces::Namespace>,
+    pub(super) namespaces: std::collections::BTreeSet<graph::namespaces::Namespace>,
     discarded_spans: HashMap<usize, BTreeMap<u32, u32>>,
     discarded_functions: HashSet<usize>,
     arities: Vec<usize>,
