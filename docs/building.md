@@ -426,8 +426,9 @@ changes the project's size targets.
 Locally, pass test path prefixes to focus an execution run, or run the full
 suite with `--update-baseline` to record newly passing variants after checking
 all existing entries in `conformance/test262-exec.txt`. Local builds and
-unsupported diagnostics are reused from `.cache/test262-exec/` and keyed by
-the compiler, source and optimization level.
+unsupported diagnostics are reused from `.cache/test262-exec/`. The cache key
+includes the compiler, source, optimization level, Intl provider archives and
+objects, and the RegExp archive selected by the driver's host lookup.
 
 The parse baseline lists expected failures. Front-end CI fails when a known
 parse failure starts passing, so the PR that fixes it also removes it from
