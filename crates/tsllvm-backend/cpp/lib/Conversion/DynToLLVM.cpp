@@ -68,7 +68,6 @@ namespace tsllvm::lowering {
 #include "BindingSlots.inc"
 #include "CellEscape.inc"
 #include "ClosedCallInputs.inc"
-#include "PrivateSlotTbaa.inc"
 #include "SlotControlFlow.inc"
 #include "SlotFacts.inc"
 
@@ -100,57 +99,7 @@ bool Runtime::hasLiteralKey(Operation *op) const {
   return bindingFacts.hasLiteralKey(op);
 }
 
-// Lowering patterns, one area per file.
-#include "ExceptionLowering.inc"
-#include "ScalarLowering.inc"
-#include "ValueLowering.inc"
-
-#include "BinaryOperatorLowering.inc"
-#include "GuardLowering.inc"
-
-#include "ConsoleLowering.inc"
-#include "MathLowering.inc"
-
-#include "IntrinsicLowering.inc"
-
-#include "ThrowSiteLowering.inc"
-
-#include "BigIntLowering.inc"
-#include "BinaryLowering.inc"
-#include "BindingLowering.inc"
-#include "ClassLowering.inc"
-#include "ClosureLowering.inc"
-#include "FfiLowering.inc"
-#include "NativeStorageLowering.inc"
-#include "ObjectLowering.inc"
-
-#include "CommonJSLowering.inc"
-#include "StableOwnData.inc"
-
-#include "FrameLayoutLowering.inc"
-
-#include "AsyncLowering.inc"
-#include "DisposalLowering.inc"
-#include "HeapSafepoints.inc"
-#include "IteratorLowering.inc"
-#include "ModuleEvaluationLowering.inc"
-#include "ProcessLowering.inc"
-#include "SuspensionLowering.inc"
-#include "Test262Lowering.inc"
-
-#include "ArrayLowering.inc"
-#include "IntlDateLowering.inc"
-#include "IntlDisplayLowering.inc"
-#include "IntlListLowering.inc"
-#include "IntlLocaleLowering.inc"
-#include "IntlLowering.inc"
-#include "IntlNumberLowering.inc"
-#include "IntlPluralLowering.inc"
-#include "IntlProviderCalls.inc"
-#include "IntlRelativeLowering.inc"
-#include "IntlSegmenterLowering.inc"
-#include "RegExpLowering.inc"
-#include "StackLowering.inc"
+// Lowering patterns live in DynToLLVM{Values,Objects,Control,Intl}.cpp.
 
 namespace {
 
