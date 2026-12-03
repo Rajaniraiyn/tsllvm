@@ -791,6 +791,9 @@ def tsllvm_rt_stack_capture : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv]>;
 def tsllvm_rt_stack_enter :
     RuntimeEntry<ABI_void,
         [ABI_tsstack_frame_Nonnull_Ptr, ABI_const_uint8_t_Nullable_Ptr, ABI_tsv]>;
+def tsllvm_rt_stack_enter_with_receiver :
+    RuntimeEntry<ABI_void,
+        [ABI_tsstack_frame_Nonnull_Ptr, ABI_const_uint8_t_Nullable_Ptr, ABI_tsv, ABI_tsv]>;
 def tsllvm_rt_stack_format_frame :
     RuntimeEntry<ABI_tsv, [ABI_const_uint8_t_Nullable_Ptr, ABI_uint64_t]>;
 def tsllvm_rt_stack_leave : RuntimeEntry<ABI_void, [ABI_tsstack_frame_Nonnull_Ptr]>;

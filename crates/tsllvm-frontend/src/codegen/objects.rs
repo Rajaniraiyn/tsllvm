@@ -163,7 +163,7 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn object_get(&mut self, receiver: &str, key: &str, span: Span) -> String {
-        self.object_get_for_call(receiver, key, span, None)
+        self.object_get_for_call(receiver, key, span, span, None)
     }
 
     pub(super) fn object_get_for_call(
@@ -171,6 +171,7 @@ impl FnGen<'_, '_, '_> {
         receiver: &str,
         key: &str,
         span: Span,
+        stack_site: Span,
         intrinsic: Option<usize>,
     ) -> String {
         let prediction = self
@@ -178,7 +179,7 @@ impl FnGen<'_, '_, '_> {
             .hints
             .property(span)
             .filter(|_| self.constant_strings.contains_key(key));
-        let result = self.checked_object_op(match intrinsic {
+        let op = match intrinsic {
             Some(id) => format!(
                 "{dyn_op_array_method} {receiver}, {key}, {id}",
                 dyn_op_array_method = crate::dyn_ops::DynOp::ArrayMethod
@@ -197,7 +198,9 @@ impl FnGen<'_, '_, '_> {
                     dyn_op_object_get = crate::dyn_ops::DynOp::ObjectGet
                 )
             }
-        });
+        };
+        let result = self.scoped_site_op(op, stack_site);
+        self.check_builtin_exception(&result);
         let name = self.constant_strings.get(key).map(Vec::as_slice);
         if let Some(name) = name
             && !self.m.test262_host

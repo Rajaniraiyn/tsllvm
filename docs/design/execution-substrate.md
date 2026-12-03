@@ -166,6 +166,7 @@ construction when a module in the graph can observe a stack or uses an
 unresolved computed member. It publishes the caller's site after argument
 evaluation, using the property token for member calls and the `new` token
 for construction.
+Property reads publish a source scope while an accessor runs.
 The executable linker can omit automatic capture and the capture method
 when the program has no logical sites, explicit capture, or lookup that
 could expose the method.
@@ -173,9 +174,17 @@ Lowering reserves space in the calling activation, including for a call in
 a loop. The caller restores the prior scope before dispatching a normal
 or exceptional completion. A scope ends before suspension. Async ancestry
 comes from the Promise reaction records described in the async design.
+Ahead-of-time eval publishes its caller's site before entering the generated
+script. Indirect eval also publishes the original eval function for identity
+trimming and displays its built-in frame. Script PCs retain the eval origin
+or source URL and use coordinates from the original source string, including
+when parsing inserted a strict-mode directive.
 An observed async function's await reaction stores its source PC. During
 resumption, capture follows the result Promise through pending, single
-await reactions and stops at a settled Promise or any other reaction shape.
+await reactions. Native `Promise.all`, `Promise.allSettled`, and
+`Promise.any` element reactions contribute an index frame and continue
+through their result capability. Capture stops at a settled Promise or
+any other reaction shape.
 Capture copies the bounded sequence of read-only PCs into managed storage
 owned by a private slot on the target. The property layout follows the
 [Error stack accessor proposal](https://tc39.es/proposal-error-stack-accessor/),
@@ -196,8 +205,11 @@ identity and applies the frame limit to the remaining sites. An absent
 match yields an empty trace, including when another closure has the same
 compiled entry.
 The PC records construction and async flags outside the display name.
+When construction is observable, the function's native new-target
+argument selects the source PC's construction flag.
 At synchronous process entry, the bottom source PC selects the pinned
-CommonJS or ESM loader frames. A module resuming from await uses its
+CommonJS or ESM loader frames, including their names and source coordinates.
+A module resuming from await uses its
 reaction ancestry. The default stack and `CallSite.prototype.toString`
 can share the frame formatter,
 with the line prefix supplied only for the default stack.
@@ -205,6 +217,17 @@ The first read of a snapshot can call `Error.prepareStackTrace` with the
 captured object and an array of CallSite objects. The default formatter
 can consume PCs directly until a hook makes the realm's CallSite prototype
 observable. Subsequent formatting honors changes to CallSite coercion.
+Function and receiver identities are available to CallSite reflection
+until the first strict frame. That frame and older frames hide both.
+Publishing a sloppy receiver can expose the realm global through
+`getThis()`. Realm reachability accounts for that escape when deciding
+which native services to keep.
+Method and receiver type names can still be captured from ordinary data
+properties and accessor descriptors in strict frames.
+Synchronous generator resumes publish a source-less frame for the
+active `next`, `throw` or `return` method.
+Timer, immediate and tick callbacks publish the corresponding Node host
+frames. Timer and immediate callbacks also carry their host method names.
 A nested stack read during the callback uses the internal formatter.
 If the hook recaptures the holder, a successful return caches its result in
 the holder's current snapshot. `Error.captureStackTrace` is a replaceable
@@ -348,9 +371,15 @@ host. It uses the shared inspector at depth five with custom inspection
 disabled and roots the thrown value across observable `stack` property
 reads. For an Error with an own stack, startup reports use the CommonJS
 throw excerpt or the ESM creation excerpt from its first captured PC.
+Eval excerpts use the evaluated script's source URL or Node's anonymous
+script label, with coordinates from the evaluated text.
 When ESM has no usable creation frame, the report uses the loader rethrow
-excerpt. Inspection of additional Error properties and broader exotic
-object coverage are tracked with the JS stack work.
+excerpt. Queued microtask Errors and unhandled Error rejections also use a
+captured creation excerpt when one is available. The shared inspector
+formats Error stacks and own properties in fatal reports, including errors
+nested in ordinary objects and Errors whose stack property was deleted.
+If a fatal stack read throws, the host can fall back to a previous stack
+value or to the original exception's name and message.
 [#247](https://github.com/Rajaniraiyn/tsllvm/pull/247),
 [#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),
 [#278](https://github.com/Rajaniraiyn/tsllvm/pull/278),

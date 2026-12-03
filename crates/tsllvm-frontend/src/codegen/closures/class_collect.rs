@@ -12,6 +12,22 @@ pub(super) struct ClassScope<'a> {
 }
 
 impl<'a> Collector<'a, '_> {
+    pub(super) fn record_stack_accessor(
+        &mut self,
+        key: &PropertyKey<'_>,
+        span: Span,
+        prefix: Option<&str>,
+    ) {
+        if let Some(prefix) = prefix
+            && let Some(name) = key.static_name()
+        {
+            self.closures.accessor_names.insert(
+                span.start,
+                [prefix.as_bytes(), b" ", name.as_js_str().as_bytes()].concat(),
+            );
+        }
+    }
+
     fn class_binding(&mut self) -> SymbolId {
         let binding =
             SymbolId::new(self.scoping.symbols_len() + self.closures.classes.bindings.len());
@@ -87,6 +103,12 @@ impl<'a> Collector<'a, '_> {
                     }
                     let source = method_source::source_span(m, self.program);
                     self.method_sources.insert(m.value.span.start, source);
+                    let prefix = match m.kind {
+                        MethodDefinitionKind::Get => Some("get"),
+                        MethodDefinitionKind::Set => Some("set"),
+                        _ => None,
+                    };
+                    self.record_stack_accessor(&m.key, m.value.span, prefix);
                     if m.kind == MethodDefinitionKind::Constructor {
                         self.class_methods.insert(
                             m.value.span.start,

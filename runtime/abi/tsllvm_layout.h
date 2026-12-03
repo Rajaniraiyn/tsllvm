@@ -59,7 +59,7 @@ typedef struct {
 #define TSLLVM_ITERATOR_RECORD_WORDS 9
 
 // Native storage for a logical call scope, including its boxed root range.
-#define TSLLVM_STACK_FRAME_WORDS 7
+#define TSLLVM_STACK_FRAME_WORDS 8
 
 typedef struct tsstr tsstr;
 typedef struct tsstr_buffer tsstr_buffer;

@@ -26,8 +26,10 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
     std::string row(TSLLVM_STACK_NAME, '\0');
     auto *fields = reinterpret_cast<uint8_t *>(row.data());
     tsllvm_source_write_u32(fields + TSLLVM_STACK_NAME_LENGTH, name.size());
-    tsllvm_source_write_u32(fields + TSLLVM_STACK_LINE, source.getLine());
-    tsllvm_source_write_u32(fields + TSLLVM_STACK_COLUMN, column);
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_LINE,
+                            op.getEvalBuiltin() ? 0 : source.getLine());
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_COLUMN,
+                            op.getEvalBuiltin() ? 0 : column);
     uint32_t flags = 0;
     if (op.getAsyncFrame())
       flags |= TSLLVM_STACK_ASYNC;
@@ -37,9 +39,18 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
       flags |= TSLLVM_STACK_COMMONJS_ENTRY;
     if (op.getEsmEntry())
       flags |= TSLLVM_STACK_ESM_ENTRY;
+    if (op.getStrictFrame())
+      flags |= TSLLVM_STACK_STRICT;
+    if (op.getEvalFrame())
+      flags |= TSLLVM_STACK_EVAL;
+    if (op.getEvalSourceUrl())
+      flags |= TSLLVM_STACK_EVAL_SOURCE_URL;
+    if (op.getEvalBuiltin())
+      flags |= TSLLVM_STACK_EVAL_BUILTIN;
     tsllvm_source_write_u32(fields + TSLLVM_STACK_FLAGS, flags);
-    tsllvm_source_write_u32(fields + TSLLVM_STACK_POSITION,
-                            op.getUtf16Position().value_or(UINT32_MAX));
+    tsllvm_source_write_u32(
+        fields + TSLLVM_STACK_POSITION,
+        op.getUtf16Position().value_or(op.getEvalBuiltin() ? 0 : UINT32_MAX));
     tsllvm_source_write_u32(fields + TSLLVM_STACK_ENCLOSING_LINE,
                             op.getEnclosingLine().value_or(0));
     tsllvm_source_write_u32(fields + TSLLVM_STACK_ENCLOSING_COLUMN,
@@ -47,7 +58,8 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
     tsllvm_source_write_u32(fields + TSLLVM_STACK_EXCERPT_LENGTH,
                             excerpt.size());
     row.append(name.data(), name.size());
-    row.append(file.data(), file.size());
+    if (!op.getEvalBuiltin())
+      row.append(file.data(), file.size());
     if (!excerpt.empty()) {
       row.push_back('\0');
       row.append(excerpt.data(), excerpt.size());
@@ -78,8 +90,12 @@ struct StackEnterLowering : RtPattern<dyn::StackEnterOp> {
     Value identity = adaptor.getIdentity();
     if (!identity)
       identity = rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED));
-    rt.call(rw, loc, "tsllvm_rt_stack_enter",
-            {frame, adaptor.getSite(), identity});
+    if (Value receiver = adaptor.getReceiver())
+      rt.call(rw, loc, "tsllvm_rt_stack_enter_with_receiver",
+              {frame, adaptor.getSite(), identity, receiver});
+    else
+      rt.call(rw, loc, "tsllvm_rt_stack_enter",
+              {frame, adaptor.getSite(), identity});
     rw.replaceOp(op, frame);
     return success();
   }

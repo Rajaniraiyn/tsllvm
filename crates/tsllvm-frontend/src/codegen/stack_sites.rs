@@ -1,7 +1,9 @@
 //! Logical source sites for calls that may be observed by stack capture.
 
 use super::*;
+use crate::diagnostics::{LineIndex, SourceLine};
 use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::keyword::is_reserved_keyword;
 use oxc_syntax::scope::ScopeFlags;
 
 pub(super) fn may_observe(program: &Program<'_>) -> bool {
@@ -28,7 +30,7 @@ impl<'a> Visit<'a> for StackObservation {
     }
 
     fn visit_identifier_reference(&mut self, name: &IdentifierReference<'a>) {
-        self.observed |= name.name.as_str() == "Reflect";
+        self.observed |= matches!(name.name.as_str(), "Reflect" | "eval");
     }
 
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
@@ -96,6 +98,8 @@ fn stack_observation_key(key: &str) -> bool {
         key,
         "captureStackTrace"
             | "stack"
+            | "eval"
+            | "reject"
             | "getOwnPropertyDescriptor"
             | "getOwnPropertyNames"
             | "getOwnPropertyDescriptors"
@@ -106,15 +110,146 @@ fn stack_observation_key(key: &str) -> bool {
     )
 }
 
+pub(super) struct EvalStackLocation {
+    origin: String,
+    source_url: bool,
+    original_source: String,
+    lines: LineIndex,
+    added_bytes: usize,
+}
+
+impl EvalStackLocation {
+    fn source_line(&self, span: Span) -> Option<SourceLine<'_>> {
+        let offset = (span.start as usize).checked_sub(self.added_bytes)?;
+        Some(self.lines.source_line(&self.original_source, offset))
+    }
+}
+
 impl Module<'_, '_> {
+    fn eval_stack(&self) -> Option<&EvalStackLocation> {
+        self.eval_entry.as_ref()?.stack_location.as_ref()
+    }
+
+    pub(super) fn stack_source_line(&self, span: Span) -> Option<SourceLine<'_>> {
+        if let Some(eval) = self.eval_stack() {
+            eval.source_line(span)
+        } else {
+            self.locations.source_line(self.source, span)
+        }
+    }
+
+    pub(super) fn fatal_excerpt_path(&self) -> Option<&str> {
+        if let Some(eval) = self.eval_stack() {
+            Some(if eval.source_url {
+                &eval.origin
+            } else {
+                "<anonymous_script>"
+            })
+        } else {
+            self.throw_display_path.as_deref()
+        }
+    }
+
     pub(super) fn tracks_function_identity(&self, idx: usize) -> bool {
         self.tracks_stack_sites
             && idx != 0
             && (!self.fns[idx].declaration || self.closures.materialized.contains(&idx))
     }
+
+    pub(super) fn records_constructor_kind(&self, idx: usize) -> bool {
+        let function = &self.fns[idx];
+        self.tracks_function_identity(idx)
+            && matches!(function.node, FunctionNode::Ordinary(_))
+            && !function.is_async()
+            && !function.is_generator()
+            && !self.is_direct_literal(idx)
+    }
+
+    pub(super) fn passes_new_target(&self, idx: usize) -> bool {
+        idx != 0
+            && !self.fns[idx].lexical_function()
+            && (self.fns[idx].class.new_target || self.records_constructor_kind(idx))
+    }
+
+    fn passes_stack_receiver(&self, idx: usize) -> bool {
+        self.tracks_function_identity(idx)
+            && !self.fns[idx].lexical_function()
+            && !self.is_direct_literal(idx)
+    }
+
+    pub(super) fn passes_receiver(&self, idx: usize) -> bool {
+        self.fns[idx].takes_receiver() || self.passes_stack_receiver(idx)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum FrameKind {
+    Ordinary,
+    Constructor,
+    Async,
+}
+
+fn call_open_paren(source: &str, callee: Span, call: Span) -> Option<Span> {
+    let suffix = source.get(callee.end as usize..call.end as usize)?;
+    let mut tail = suffix;
+    loop {
+        tail = tail.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        if tail.starts_with('(') {
+            let start = call.end - tail.len() as u32;
+            return Some(Span::new(start, start + 1));
+        }
+        tail = if let Some(comment) = tail.strip_prefix("/*") {
+            comment.split_once("*/")?.1
+        } else if let Some(comment) = tail.strip_prefix("//") {
+            &comment[comment.find(['\n', '\r', '\u{2028}', '\u{2029}'])?..]
+        } else {
+            tail.strip_prefix("?.")?
+        };
+    }
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn eval_stack_location(
+        &self,
+        caller: Span,
+        original_source: &str,
+        program: &Program<'_>,
+        added_bytes: usize,
+    ) -> Option<EvalStackLocation> {
+        let name = self.m.fns[self.idx].name;
+        let name = if name.is_empty() { "<anonymous>" } else { name };
+        let source_url = program.comments.iter().rev().find_map(|comment| {
+            let text = comment.span.source_text(program.source_text);
+            let rest = text
+                .strip_prefix("//#")
+                .or_else(|| text.strip_prefix("//@"))?;
+            let url = rest.trim_start().strip_prefix("sourceURL=")?.trim();
+            (!url.is_empty() && !url.contains(|c: char| c.is_whitespace() || c == '\0'))
+                .then_some(url)
+        });
+        let origin = if let Some(url) = source_url {
+            url.to_owned()
+        } else if let Some(eval) = self.m.eval_stack() {
+            format!("eval at {name} ({})", eval.origin)
+        } else {
+            let source = self.m.stack_source_line(caller)?;
+            let column = source.prefix().encode_utf16().count() + 1;
+            let file = self
+                .m
+                .throw_display_path
+                .as_deref()
+                .unwrap_or("<anonymous>");
+            format!("eval at {name} ({file}:{}:{column})", source.number)
+        };
+        Some(EvalStackLocation {
+            origin,
+            source_url: source_url.is_some(),
+            original_source: original_source.to_owned(),
+            lines: LineIndex::new(original_source),
+            added_bytes,
+        })
+    }
+
     pub(super) fn scoped_call(
         &mut self,
         text: String,
@@ -122,26 +257,103 @@ impl FnGen<'_, '_, '_> {
         span: Span,
         construct: bool,
     ) -> String {
-        // V8 associates member calls with the property token and ordinary
-        // calls with the callee. Construction is located at the new token.
+        // V8 associates ordinary dotted calls with the identifier. For
+        // computed keys and keyword tokens it uses the opening parenthesis.
         let span = if construct {
             span
         } else {
             match unwrap(callee) {
-                Expression::StaticMemberExpression(member) => member.property.span,
-                Expression::ComputedMemberExpression(member) => member.expression.span(),
+                Expression::StaticMemberExpression(member) => {
+                    let name = member.property.span.source_text(self.m.source);
+                    if is_reserved_keyword(name)
+                        && !matches!(
+                            name,
+                            "await"
+                                | "yield"
+                                | "let"
+                                | "static"
+                                | "super"
+                                | "implements"
+                                | "interface"
+                                | "package"
+                                | "private"
+                                | "protected"
+                                | "public"
+                        )
+                    {
+                        call_open_paren(self.m.source, callee.span(), span)
+                            .unwrap_or(member.property.span)
+                    } else {
+                        member.property.span
+                    }
+                }
+                Expression::ComputedMemberExpression(member) => {
+                    call_open_paren(self.m.source, callee.span(), span)
+                        .unwrap_or_else(|| member.expression.span())
+                }
                 callee => callee.span(),
             }
         };
-        let Some(site) = self.stack_site(span, false) else {
-            return self.op(text);
+        self.scoped_site_op(text, span)
+    }
+
+    pub(super) fn scoped_site_op(&mut self, text: String, span: Span) -> String {
+        self.with_stack_site(span, |g| g.op(text))
+    }
+
+    pub(super) fn scoped_eval_call(&mut self, text: String, span: Span, indirect: bool) -> String {
+        self.with_stack_site(span, |g| {
+            if !indirect {
+                return g.op(text);
+            }
+            let original = g.native_intrinsic_call(
+                crate::intrinsic_registry::internal_intrinsic("eval_original"),
+                &[],
+            );
+            let site = g.op(format!(
+                r#"{stack_site} "eval", loc("<anonymous>":1:1) {{eval_builtin}}"#,
+                stack_site = crate::dyn_ops::DynOp::StackSite,
+            ));
+            let frame = g.op(format!(
+                "{stack_enter} {site} as {original}",
+                stack_enter = crate::dyn_ops::DynOp::StackEnter,
+            ));
+            let result = g.op(text);
+            g.line(format!(
+                "{leave} {frame}",
+                leave = crate::dyn_ops::DynOp::StackLeave
+            ));
+            result
+        })
+    }
+
+    fn with_stack_site(&mut self, span: Span, emit: impl FnOnce(&mut Self) -> String) -> String {
+        let Some(mut site) = self.stack_site(span, FrameKind::Ordinary) else {
+            return emit(self);
         };
+        if self.m.records_constructor_kind(self.idx) {
+            let constructor = self.stack_site(span, FrameKind::Constructor).unwrap();
+            let undefined = self.undefined();
+            let constructing = self.binary(BinOp::StrictInequality, "%new_target", &undefined);
+            let constructing = self.truthy(&constructing);
+            site = self.op(format!(
+                "arith.select {constructing}, {constructor}, {site} : !dyn.stack_pc"
+            ));
+        }
         let identity = if self.stack_identity { " as %self" } else { "" };
+        let receiver = if self.m.passes_stack_receiver(self.idx) {
+            Some("%receiver".to_owned())
+        } else if self.idx == 0 && self.m.eval_stack().is_some() && !self.strict() {
+            Some(self.realm_global())
+        } else {
+            None
+        };
+        let receiver = receiver.map_or_else(String::new, |receiver| format!(" with {receiver}"));
         let frame = self.op(format!(
-            "{op} {site}{identity}",
+            "{op} {site}{identity}{receiver}",
             op = crate::dyn_ops::DynOp::StackEnter
         ));
-        let result = self.op(text);
+        let result = emit(self);
         self.line(format!(
             "{op} {frame}",
             op = crate::dyn_ops::DynOp::StackLeave
@@ -149,12 +361,16 @@ impl FnGen<'_, '_, '_> {
         result
     }
 
-    pub(super) fn stack_site(&mut self, span: Span, async_frame: bool) -> Option<String> {
+    pub(super) fn stack_site(&mut self, span: Span, kind: FrameKind) -> Option<String> {
         if !self.m.tracks_stack_sites {
             return None;
         }
-        let source = self.m.locations.source_line(self.m.source, span)?;
-        let location = self.m.throw_display_path.as_ref().map_or_else(
+        let source = self.m.stack_source_line(span)?;
+        let eval = self.m.eval_stack();
+        let file = eval
+            .map(|eval| eval.origin.as_str())
+            .or(self.m.throw_display_path.as_deref());
+        let location = file.map_or_else(
             || self.m.locations.at(span).to_string(),
             |file| {
                 format!(
@@ -167,12 +383,23 @@ impl FnGen<'_, '_, '_> {
         );
         let commonjs = self.m.is_commonjs()
             || (self.m.linked.is_none() && self.m.throw_display_path.is_some());
-        let name = if self.idx == 0 && commonjs {
-            "Object.<anonymous>"
+        let function = &self.m.fns[self.idx];
+        let name = if self.idx == 0 {
+            if eval.is_some() {
+                b"eval".as_slice()
+            } else if commonjs {
+                b"Object.<anonymous>".as_slice()
+            } else {
+                b""
+            }
         } else {
-            self.m.fns[self.idx].name
+            self.m
+                .closures
+                .accessor_names
+                .get(&function.node.span().start)
+                .map_or(function.name.as_bytes(), Vec::as_slice)
         };
-        let name = mlir_str(name.as_bytes());
+        let name = mlir_str(name);
         let column = source.prefix().encode_utf16().count() + 1;
         let position = source.utf16_start + column - 1;
         let (enclosing_line, enclosing_column) = if self.idx == 0 {
@@ -180,14 +407,26 @@ impl FnGen<'_, '_, '_> {
         } else {
             let info = &self.m.fns[self.idx];
             let span = info.method_source.unwrap_or_else(|| info.node.span());
-            self.m
-                .locations
-                .source_line(self.m.source, span)
-                .map_or((1, 1), |line| {
-                    (line.number, line.prefix().encode_utf16().count() + 1)
-                })
+            self.m.stack_source_line(span).map_or((1, 1), |line| {
+                (line.number, line.prefix().encode_utf16().count() + 1)
+            })
         };
-        let async_attr = if async_frame { ", async_frame" } else { "" };
+        let async_frame = matches!(kind, FrameKind::Async);
+        let frame_attr = match kind {
+            FrameKind::Ordinary => "",
+            FrameKind::Constructor => ", constructor_frame",
+            FrameKind::Async => ", async_frame",
+        };
+        let strict_attr = if self.m.is_strict(self.idx) {
+            ", strict_frame"
+        } else {
+            ""
+        };
+        let eval_attr = match eval {
+            Some(eval) if eval.source_url => ", eval_frame, eval_source_url",
+            Some(_) => ", eval_frame",
+            None => "",
+        };
         let entry_attr = if self.idx == 0
             && !async_frame
             && self.m.linked.as_ref().is_none_or(|linked| linked.id == 0)
@@ -204,9 +443,8 @@ impl FnGen<'_, '_, '_> {
         };
         let excerpt = self
             .m
-            .throw_display_path
-            .as_deref()
-            .filter(|_| !commonjs && !async_frame)
+            .fatal_excerpt_path()
+            .filter(|_| !async_frame)
             .map_or_else(String::new, |path| {
                 let excerpt = super::throw_sites::excerpt(path, source);
                 format!(", fatal_excerpt = {}", mlir_str(excerpt.as_bytes()))
@@ -214,7 +452,7 @@ impl FnGen<'_, '_, '_> {
         Some(self.op(format!(
             "{op} {name}, loc({location}) {{utf16_column = {column} : i32, \
              utf16_position = {position} : i32, enclosing_line = {enclosing_line} : i32, \
-             enclosing_column = {enclosing_column} : i32{async_attr}{entry_attr}{excerpt}}}",
+             enclosing_column = {enclosing_column} : i32{frame_attr}{entry_attr}{strict_attr}{eval_attr}{excerpt}}}",
             op = crate::dyn_ops::DynOp::StackSite
         )))
     }

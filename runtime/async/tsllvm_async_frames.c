@@ -12,18 +12,51 @@ static tspromise *active_async_stack_result(void) {
   return active_await_frame ? active_await_frame->result : NULL;
 }
 
-static const uint8_t *next_async_stack_site(tspromise **result) {
+static const tscombine_element *async_stack_combine_element(tsv function,
+                                                            tscode code) {
+  return is_function(function) && !is_proxy(function) &&
+                 as_function(function)->code == code
+             ? promise_data(function)
+             : NULL;
+}
+
+static const uint8_t *next_async_stack_site(tspromise **result,
+                                            uint32_t *index) {
   const tspromise *promise = *result;
+  *result = NULL;
   if (!promise || promise->state != PROMISE_PENDING ||
       !promise->reactions.first ||
       promise->reactions.first != promise->reactions.last)
     return NULL;
   const tsreaction *reaction = (const tsreaction *)promise->reactions.first;
-  if (reaction->kind != DELIVER_ASYNC_STACK_FRAME)
-    return NULL;
-  const tsasync_frame *parent = reaction->target;
-  *result = parent->result;
-  return ((const tsawait_reaction *)reaction)->site;
+  if (reaction->kind == DELIVER_ASYNC_STACK_FRAME) {
+    const tsasync_frame *parent = reaction->target;
+    *result = parent->result;
+    return ((const tsawait_reaction *)reaction)->site;
+  }
+  if (RT_LINKED(TSLLVM_LINK_HOST_JOBS) && reaction->kind == DELIVER_THEN) {
+    const tsthen *then = reaction->target;
+    const tscombine_element *element =
+        async_stack_combine_element(then->fulfilled, combine_fulfill);
+    if (!element)
+      element = async_stack_combine_element(then->rejected, combine_reject);
+    if (!element)
+      return NULL;
+    *result = as_promise(element->state->cap.promise);
+    if (index)
+      *index = element->index;
+    switch (element->state->mode) {
+    case COMBINE_ALL:
+      return (const uint8_t *)&node_promise_all;
+    case COMBINE_ANY:
+      return (const uint8_t *)&node_promise_any;
+    case COMBINE_SETTLED:
+      return (const uint8_t *)&node_promise_all_settled;
+    case COMBINE_RACE:
+      break;
+    }
+  }
+  return NULL;
 }
 
 tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots,

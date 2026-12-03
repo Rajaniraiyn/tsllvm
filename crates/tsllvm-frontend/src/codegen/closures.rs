@@ -59,6 +59,7 @@ pub(super) struct FnInfo<'a> {
 
 #[derive(Default)]
 pub(super) struct Closures {
+    pub(super) accessor_names: HashMap<u32, Vec<u8>>,
     pub(super) declarations: HashMap<SymbolId, usize>,
     pub(super) legacy: HashMap<u32, (SymbolId, Option<SymbolId>)>,
     pub(super) expressions: HashMap<u32, usize>,
@@ -720,6 +721,12 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
             && let Expression::FunctionExpression(f) = &property.value
         {
             self.method_sources.insert(f.span.start, property.span);
+            let prefix = match property.kind {
+                PropertyKind::Get => Some("get"),
+                PropertyKind::Set => Some("set"),
+                PropertyKind::Init => None,
+            };
+            self.record_stack_accessor(&property.key, f.span, prefix);
         }
         walk::walk_object_property(self, property);
     }

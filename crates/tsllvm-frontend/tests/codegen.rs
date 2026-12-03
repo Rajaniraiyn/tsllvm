@@ -60,8 +60,8 @@ fn emits_source_call_scopes_for_stack_capture() {
         leaf(target);
         target.stack;"#;
     let mlir = compile(source).unwrap();
-    assert_eq!(mlir.matches("dyn.stack.enter ").count(), 2, "{mlir}");
-    assert_eq!(mlir.matches("dyn.stack.leave ").count(), 2, "{mlir}");
+    assert_eq!(mlir.matches("dyn.stack.enter ").count(), 4, "{mlir}");
+    assert_eq!(mlir.matches("dyn.stack.leave ").count(), 4, "{mlir}");
     assert!(
         mlir.contains(
             r#"dyn.stack.site "leaf", loc("t.js":1:42) {utf16_column = 40 : i32, utf16_position = 39 : i32, enclosing_line = 1 : i32, enclosing_column = 1 : i32}"#
@@ -71,6 +71,21 @@ fn emits_source_call_scopes_for_stack_capture() {
 
     let unread = compile("try { throw new Error('x'); } catch (e) { e.message; }").unwrap();
     assert!(!unread.contains("dyn.stack.enter "), "{unread}");
+}
+
+#[test]
+fn emits_direct_eval_stack_positions_from_original_source() {
+    let source = include_str!("../../../tests/e2e/control/error-stack-eval.cjs");
+    let mlir = compile(source).unwrap();
+    assert!(
+        mlir.lines().any(|line| {
+            line.contains("dyn.stack.site \"leaf\"")
+                && line.contains("utf16_column = 35 : i32")
+                && line.contains("utf16_position = 34 : i32")
+                && line.contains("eval_frame")
+        }),
+        "{mlir}"
+    );
 }
 
 #[test]

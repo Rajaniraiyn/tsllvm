@@ -158,6 +158,8 @@ static void dispatch_uncaught(tspending_exception exception,
     restore_pending_exception(exception);
     if (kind == UNCAUGHT_MODULE)
       tsllvm_rt_report_esm_exception();
+    if (kind == UNCAUGHT_REJECTION)
+      report_rejection_exception();
     if (kind == UNCAUGHT_MICROTASK)
       report_microtask_exception();
     tsllvm_rt_report_exception();
@@ -177,8 +179,15 @@ typedef struct {
 
 static void run_callback_job(tsjob *job, tsuncaught_kind kind) {
   tscallback_job *callback = (tscallback_job *)job;
+  bool tick_scope = RT_LINKED(TSLLVM_LINK_STACKS) && kind == UNCAUGHT_CALLBACK;
+  tsstack_frame scope;
+  if (tick_scope)
+    tsllvm_rt_stack_enter(&scope, (const void *)&node_process_ticks,
+                          TSV_UNDEFINED);
   tsv result = call_js(callback->callback, TSV_UNDEFINED, callback->args,
                        callback->count);
+  if (tick_scope)
+    tsllvm_rt_stack_leave(&scope);
   free(callback);
   if (result == TSV_EXCEPTION)
     host_uncaught(kind);

@@ -29,8 +29,8 @@ pub(super) fn excerpt(path: &str, source: SourceLine<'_>) -> String {
 impl FnGen<'_, '_, '_> {
     pub(super) fn throw_statement(&mut self, stmt: &ThrowStatement<'_>) -> Result<()> {
         let value = self.expr(&stmt.argument)?;
-        if let Some(path) = &self.m.throw_display_path
-            && let Some(source) = self.m.locations.source_line(self.m.source, stmt.span)
+        if let Some(path) = self.m.fatal_excerpt_path()
+            && let Some(source) = self.m.stack_source_line(stmt.span)
         {
             let excerpt = excerpt(path, source);
             self.propagate_throw(self.value_flow(&value), |g| {

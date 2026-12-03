@@ -14,6 +14,8 @@ typedef struct {
   unsigned break_length;
   bool show_hidden;
   bool show_proxy;
+  bool error_stacks;
+  bool expand_properties;
 } tsinspect_options;
 
 static void put_inspect(console_line *line, tsv value);
@@ -22,6 +24,32 @@ static void put_indent(console_line *line, unsigned n) {
   put_unit(line, '\n');
   for (unsigned i = 0; i < n; i++)
     put_unit(line, ' ');
+}
+
+STATIC_STR(inspect_stack_key, "stack")
+STATIC_STR(inspect_errors_key, "errors")
+STATIC_STR(inspect_frame_prefix, "\n    at")
+
+static bool inspect_stack_has_frames(tsstr *stack) {
+  return find_string_units(stack, inspect_frame_prefix(), 0) >= 0;
+}
+
+static void put_inspect_error_text(console_line *line, tsstr *text,
+                                   unsigned indent) {
+  bool frames = inspect_stack_has_frames(text);
+  if (!frames)
+    put_unit(line, '[');
+  uint32_t start = 0;
+  if (indent)
+    for (uint32_t i = 0; i < text->len; ++i)
+      if (text->units[i] == '\n') {
+        put_units(line, text->units + start, i - start);
+        put_indent(line, indent);
+        start = i + 1;
+      }
+  put_units(line, text->units + start, text->len - start);
+  if (!frames)
+    put_unit(line, ']');
 }
 
 static void put_identifier(console_line *line, tsstr *key, bool visible) {
@@ -260,6 +288,41 @@ static tsinspect_entry *inspect_entries(tsobject *obj, bool hidden,
   return entries;
 }
 
+static uint32_t inspect_error_entries(tsv value, tsstr *stack,
+                                      tsinspect_entry *entries,
+                                      uint32_t count) {
+  tsobject *obj = as_object(value);
+  uint32_t kept = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    tsorderedkey prop = entries[i].property;
+    if (str_eq(prop.key, inspect_stack_key()))
+      continue;
+    if ((str_eq(prop.key, key_name()) || str_eq(prop.key, key_message())) &&
+        !(slot_flags(obj, prop.slot) & ACCESSOR)) {
+      tsv field = get_own(obj, prop.slot, value);
+      if (!is_str(field) || find_string_units(stack, as_str(field), 0) >= 0)
+        continue;
+    }
+    entries[kept++] = entries[i];
+  }
+
+  // The ordinary key projection reserves space for synthetic entries.
+  tsstr *special[] = {key_cause(), inspect_errors_key(), key_error(),
+                      key_suppressed()};
+  for (size_t i = 0; i < sizeof special / sizeof special[0]; ++i) {
+    uint64_t slot = own_slot(obj, special[i]);
+    if (slot == MISSING_SLOT || slot_flags(obj, slot) & ENUMERABLE)
+      continue;
+    if (special[i] == inspect_errors_key() &&
+        ((slot_flags(obj, slot) & ACCESSOR) ||
+         !is_array(get_own(obj, slot, value))))
+      continue;
+    entries[kept++] =
+        (tsinspect_entry){.property = {special[i], UINT32_MAX, slot}};
+  }
+  return kept;
+}
+
 static bool group_inspect_array(console_line *line, const size_t *ends,
                                 uint32_t count, size_t content, unsigned indent,
                                 const tsinspect_options *options,
@@ -456,6 +519,8 @@ static void inspect_child(console_line *line, tsv child,
                           tsinspect_options *options, tsinspect_frame *frame,
                           unsigned depth, unsigned *max_depth) {
   if (is_proxy(child) || is_plain_object(child) ||
+      (RT_LINKED(TSLLVM_LINK_STACKS) && options->error_stacks &&
+       is_error(child)) ||
       (is_function(child) && as_function(child)->class)) {
     unsigned child_depth =
         inspect_object(line, child, options, frame, depth + 1);
@@ -470,6 +535,43 @@ static void inspect_child(console_line *line, tsv child,
   } else {
     put_inspect(line, child);
   }
+}
+
+static tsv inspect_error_text(tsv value, tsinspect_options *options,
+                              tsinspect_frame *frame) {
+  tsv stack = get_property(value, inspect_stack_key());
+  if (stack == TSV_EXCEPTION) {
+    take_pending_exception();
+    return stack_error_header(value);
+  }
+  if (is_str(stack) && as_str(stack)->len)
+    return stack;
+  if (!truthy(stack))
+    return stack_error_header(value);
+
+  tsv rooted[] = {value, stack};
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, rooted, 2, HEAP_ROOT_BOXED);
+#endif
+  CONSOLE_LINE(details);
+  put_indent(&details, 4);
+  unsigned stack_depth = 2;
+  bool expand_properties = options->expand_properties;
+  options->expand_properties = true;
+  inspect_child(&details, rooted[1], options, frame, 1, &stack_depth);
+  options->expand_properties = expand_properties;
+  tsv header = pending_exception == TSV_HOLE ? stack_error_header(rooted[0])
+                                             : TSV_EXCEPTION;
+  tsstr_builder text = {0};
+  bool ok = header != TSV_EXCEPTION &&
+            str_builder_append_string(&text, as_str(header)) &&
+            str_builder_append(&text, details.units, details.len);
+  dispose_line(&details);
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsllvm_rt_heap_pop_roots(&roots);
+#endif
+  return str_builder_finish(&text, ok);
 }
 
 static void put_buffer_contents(console_line *line, tsbuffer *buffer) {
@@ -607,6 +709,8 @@ static unsigned inspect_object(console_line *line, tsv value,
   tsinspect_frame frame = {parent, value, 0};
   tsobject *obj = as_object(value);
   bool class = is_function(value) && as_function(value)->class;
+  bool error_stack =
+      RT_LINKED(TSLLVM_LINK_STACKS) && options->error_stacks && is_error(value);
   bool typed = is_typed_array(obj);
   bool array = is_array(value) || typed;
   bool data_view =
@@ -621,8 +725,9 @@ static unsigned inspect_object(console_line *line, tsv value,
   bool wrapped = obj->has_wrapped && value != builtin_StringPrototype &&
                  value != builtin_NumberPrototype &&
                  value != builtin_BooleanPrototype;
-  tsstr *label =
-      class || null_proto || wrapped ? NULL : constructor_label(value);
+  tsstr *label = class || error_stack || null_proto || wrapped
+                     ? NULL
+                     : constructor_label(value);
   tscollection *collection = as_collection(value);
   tsordered_table *table = NULL;
   bool map = collection && collection->kind == COLLECTION_MAP;
@@ -636,6 +741,7 @@ static unsigned inspect_object(console_line *line, tsv value,
   const char *brand = table || weak ? collection_names[collection->kind] : NULL;
   unsigned indent = depth * 2;
   size_t start = line->len;
+  tsstr *stack_text = NULL;
   if (brand) {
     if (null_proto)
       put_unit(line, '[');
@@ -671,6 +777,12 @@ static unsigned inspect_object(console_line *line, tsv value,
       return depth - 1;
     }
     put_str(line, date_format(((tsdate *)obj)->value, DATE_ISO));
+  } else if (error_stack) {
+    tsv text = inspect_error_text(value, options, &frame);
+    if (text == TSV_EXCEPTION)
+      return depth;
+    stack_text = as_str(text);
+    put_inspect_error_text(line, stack_text, indent);
   } else if (class) {
     put_class_label(line, value);
   } else if (typed || data_view || buffer) {
@@ -763,6 +875,8 @@ static unsigned inspect_object(console_line *line, tsv value,
   }
   uint32_t count;
   tsinspect_entry *entries = inspect_entries(obj, options->show_hidden, &count);
+  if (stack_text && !options->show_hidden)
+    count = inspect_error_entries(value, stack_text, entries, count);
   if (wrapped && is_str(obj->wrapped)) {
     uint32_t used = 0, length = as_str(obj->wrapped)->len;
     for (uint32_t i = 0; i < count; i++)
@@ -770,7 +884,7 @@ static unsigned inspect_object(console_line *line, tsv value,
         entries[used++] = entries[i];
     count = used;
   }
-  if ((class || wrapped || regexp || date) && !count) {
+  if ((class || wrapped || regexp || date || error_stack) && !count) {
     free(entries);
     return depth;
   }
@@ -906,7 +1020,8 @@ static unsigned inspect_object(console_line *line, tsv value,
         group_inspect_array(line, ends, written, content, indent, options,
                             numeric)) {
       put_indent(line, indent);
-    } else if (!child_multiline && max_depth - depth < options->compact &&
+    } else if (!options->expand_properties && !child_multiline &&
+               max_depth - depth < options->compact &&
                flat + prefix <= options->break_length) {
       size_t out = content;
       size_t begin = content + indent + 3;
@@ -935,7 +1050,10 @@ static unsigned inspect_object(console_line *line, tsv value,
 static void put_inspect_object(console_line *line, tsv value, unsigned depth,
                                unsigned compact, unsigned break_length,
                                bool show_hidden) {
-  tsinspect_options options = {0,           depth,      compact, break_length,
-                               show_hidden, show_hidden};
+  tsinspect_options options = {.depth_limit = depth,
+                               .compact = compact,
+                               .break_length = break_length,
+                               .show_hidden = show_hidden,
+                               .show_proxy = show_hidden};
   inspect_object(line, value, &options, NULL, 0);
 }
