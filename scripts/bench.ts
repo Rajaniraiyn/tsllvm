@@ -253,11 +253,10 @@ async function benchmark(file: string, index: number) {
   const comparisonMemory = [];
   if (runtimeModes.length && platform() === "linux") {
     for (const mode of [...encodings, ...runtimeModes]) {
-      const { stdout, stderr } = await measure(commands.get(mode)!, 30_000, "off", {
-        ...runtimeOptions(mode),
-        TSLLVM_GC_STATS: "1",
-      });
-      const rss = /\bmaxrss_kib=(\d+)$/m.exec(stderr.toString());
+      const { stdout, stderr } = await measure(
+        ["time", "-f", "peak_rss_kib=%M", ...commands.get(mode)!], 30_000, "off", runtimeOptions(mode),
+      );
+      const rss = /^peak_rss_kib=(\d+)$/m.exec(stderr.toString());
       if (!rss || !stdout.equals(expected)) throw new Error(`${file} (${mode}): invalid memory sample`);
       comparisonMemory.push({ mode, rssKiB: Number(rss[1]) });
     }
