@@ -44,7 +44,9 @@ jobs:
       pull-requests: read
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
-      wide: ${{ steps.plan.outputs.wide }}
+      difftest-matrix: ${{ steps.plan.outputs.difftest-matrix }}
+      test262-sample: ${{ steps.plan.outputs.test262-sample }}
+      test262-partitions: ${{ steps.plan.outputs.test262-partitions }}
       base: ${{ steps.plan.outputs.base }}
       weak-collections: ${{ steps.plan.outputs.weak-collections }}
     steps:
@@ -195,6 +197,7 @@ jobs:
       - run: mise run --skip-deps test:filecheck -- --shard ${{ matrix.shard }}
 
   difftest:
+    name: difftest (${{ matrix.encoding }}, ${{ matrix.opt }}, ${{ matrix.shard }})
     needs: [plan, compiler, intl-provider]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'difftest')
     runs-on: ubuntu-24.04
@@ -202,9 +205,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        encoding: [nanbox, jsc]
-        opt: [0, 2]
-        shard: [1/2, 2/2]
+        include: ${{ fromJSON(needs.plan.outputs.difftest-matrix || '[]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/use-compiler
@@ -222,7 +223,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: mise run --skip-deps difftest -- --opt "$OPT" --value-encoding "$ENCODING" --shard "$SHARD"
       - name: Check decoded String facts against Node
-        if: matrix.shard == '1/2'
+        if: matrix.llvmFacts
         env:
           OPT: ${{ matrix.opt }}
           ENCODING: ${{ matrix.encoding }}
@@ -340,10 +341,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partition: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+        partition: ${{ fromJSON(needs.plan.outputs.test262-partitions || '[]') }}
     uses: ./.github/workflows/run-test262-exec.yml
     with:
-      shard: ${{ needs.plan.outputs.wide == 'true' && '1/8' || '1/16' }}
+      shard: ${{ needs.plan.outputs.test262-sample }}
       report: pr-${{ strategy.job-index }}
       partition: ${{ matrix.partition }}
       opt: 0

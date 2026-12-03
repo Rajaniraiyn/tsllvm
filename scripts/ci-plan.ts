@@ -18,6 +18,7 @@ const runtimeAsanPath = /^(?:runtime\/|crates\/tsllvm\/src\/driver\/(?:link|runt
 
 const regexpPath = /^(?:runtime\/(?:regexp\/|abi\/tsllvm_regexp)|tests\/e2e\/regexp\/|tests\/filecheck\/.*regexp|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
 const atomicsPath = /^(?:runtime\/(?:binary|async)\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|(?:tests\/filecheck|crates\/tsllvm-backend\/tests\/mlir)\/Conversion\/atomics-.*\.mlir)$/;
+const test262InputPath = /^(?:scripts\/test262|conformance\/test262(?:-exec\.txt|-parse\.txt|\.revision)$|\.github\/workflows\/(?:run-)?test262-exec\.yml$)/;
 
 const intlProviderPath = /^(?:runtime\/(?:(?:icu|intl)\/|abi\/tsllvm_intl_)|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
 
@@ -40,6 +41,17 @@ export function filecheckUsesFixture(fixture: string, runs: string[]) {
   });
 }
 
+function difftestShards(fullMatrix: boolean) {
+  const halves = ["1/2", "2/2"] as const;
+  // Interleave the halves so every fixture still runs at both optimization
+  // levels and in both encodings across the ordinary PR matrix.
+  return ["nanbox", "jsc"].flatMap((encoding, encodingIndex) =>
+    [0, 2].flatMap((opt, optIndex) => {
+      const shards = fullMatrix ? halves : [halves[(encodingIndex + optIndex) % 2]!];
+      return shards.map((shard) => ({ encoding, opt, shard, llvmFacts: !fullMatrix || shard === "1/2" }));
+    }));
+}
+
 export function planCI({
   paths, labels = [], dispatch = false, full = false, fuzzSweep = false, filecheckRuns = [],
 }: {
@@ -51,13 +63,17 @@ export function planCI({
   filecheckRuns?: string[];
 }) {
   if (dispatch && fuzzSweep) {
-    return { jobs: ["compiler", "intl-provider", "compatibility"], wide: false, reason: "manual differential fuzz sweep" };
+    return {
+      jobs: ["compiler", "intl-provider", "compatibility"], reason: "manual differential fuzz sweep",
+      difftestMatrix: [], test262Sample: "1/16", test262Partitions: [],
+    };
   }
   const selected = new Set<Check>();
   const has = (name: string) => labels.includes("ci:" + name);
   const forced = full || has("full");
+  const fullMatrix = forced || paths === undefined;
   let reason = "changed paths";
-  if (forced || paths === undefined) {
+  if (fullMatrix) {
     checks.forEach((job) => selected.add(job));
     reason = forced ? "full CI" : "change detection unavailable";
   } else {
@@ -84,7 +100,7 @@ export function planCI({
         selected.add("bench");
       } else {
         checks.forEach((job) => selected.add(job));
-        reason = "paths require full CI";
+        reason = "paths select all general checks";
         break;
       }
     }
@@ -122,7 +138,13 @@ export function planCI({
   }
   const compilerChecks = ["test262-parse", "filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-atomics", "test262-intl", "bench", "intl-runtime", "runtime-asan", "runtime-rss"] as const;
   if (compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
-  return { jobs: [...selected], wide: has("test262-wide") && selected.has("test262-exec"), reason };
+  const difftestMatrix = selected.has("difftest") ? difftestShards(fullMatrix) : [];
+  const wide = has("test262-wide") && selected.has("test262-exec");
+  const standardSample = fullMatrix || paths?.some((path) => test262InputPath.test(path));
+  const test262Sample = wide ? "1/8" : standardSample ? "1/16" : "1/32";
+  const partitionCount = test262Sample === "1/32" ? 4 : 8;
+  const test262Partitions = Array.from({ length: partitionCount }, (_, index) => `${index + 1}/${partitionCount}`);
+  return { jobs: [...selected], reason, difftestMatrix, test262Sample, test262Partitions };
 }
 
 function command(program: string, ...args: string[]) {
@@ -189,14 +211,18 @@ function main() {
     }
   }
 
-  const { jobs, wide, reason } = planCI({
+  const { jobs, reason, difftestMatrix, test262Sample, test262Partitions } = planCI({
     paths, labels: pull?.labels.map(({ name }) => name), dispatch, full, fuzzSweep, filecheckRuns: fixtureRuns,
   });
   const weakCollections = jobs.includes("test262-exec") && paths?.some((path) =>
     /^runtime\/tsllvm_(?:heap_|weak_|finalization_|collections\.)/.test(path));
   console.log(reason, jobs);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${reason}: ${jobs.join(", ") || "no jobs"}\n`);
-  appendFileSync(GITHUB_OUTPUT!, `jobs=${JSON.stringify(jobs)}\nwide=${wide}\nbase=${base}\nweak-collections=${Boolean(weakCollections)}\n`);
+  appendFileSync(GITHUB_OUTPUT!, [
+    `jobs=${JSON.stringify(jobs)}`, `base=${base}`, `weak-collections=${Boolean(weakCollections)}`,
+    `difftest-matrix=${JSON.stringify(difftestMatrix)}`, `test262-sample=${test262Sample}`,
+    `test262-partitions=${JSON.stringify(test262Partitions)}`, "",
+  ].join("\n"));
 }
 
 if (import.meta.main) main();
