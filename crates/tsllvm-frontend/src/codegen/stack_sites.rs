@@ -113,7 +113,6 @@ fn stack_observation_key(key: &str) -> bool {
 pub(super) struct EvalStackLocation {
     origin: String,
     source_url: bool,
-    indirect: bool,
     original_source: String,
     lines: LineIndex,
     added_bytes: usize,
@@ -216,7 +215,6 @@ impl FnGen<'_, '_, '_> {
         original_source: &str,
         program: &Program<'_>,
         added_bytes: usize,
-        indirect: bool,
     ) -> Option<EvalStackLocation> {
         let name = self.m.fns[self.idx].name;
         let name = if name.is_empty() { "<anonymous>" } else { name };
@@ -246,7 +244,6 @@ impl FnGen<'_, '_, '_> {
         Some(EvalStackLocation {
             origin,
             source_url: source_url.is_some(),
-            indirect,
             original_source: original_source.to_owned(),
             lines: LineIndex::new(original_source),
             added_bytes,
@@ -346,7 +343,7 @@ impl FnGen<'_, '_, '_> {
         let identity = if self.stack_identity { " as %self" } else { "" };
         let receiver = if self.m.passes_stack_receiver(self.idx) {
             Some("%receiver".to_owned())
-        } else if self.idx == 0 && self.m.eval_stack().is_some_and(|eval| eval.indirect) {
+        } else if self.idx == 0 && self.m.eval_stack().is_some() && !self.strict() {
             Some(self.realm_global())
         } else {
             None

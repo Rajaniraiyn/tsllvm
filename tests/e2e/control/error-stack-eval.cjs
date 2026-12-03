@@ -18,6 +18,7 @@ Error.prepareStackTrace = (error, frames) =>
     site.getPosition(),
     site.getEnclosingLineNumber(),
     site.getEnclosingColumnNumber(),
+    site.getThis() === globalThis,
   ]);
 
 for (const frame of outer().stack) console.log(JSON.stringify(frame));

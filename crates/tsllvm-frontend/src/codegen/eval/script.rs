@@ -561,13 +561,8 @@ impl FnGen<'_, '_, '_> {
             } else {
                 0
             };
-            entry.stack_location = self.eval_stack_location(
-                span,
-                original_source,
-                &parsed.program,
-                added_bytes,
-                direct.is_none(),
-            );
+            entry.stack_location =
+                self.eval_stack_location(span, original_source, &parsed.program, added_bytes);
         }
         if let Some(direct) = direct {
             let inherit_names = contains_direct_eval(&parsed.program);
