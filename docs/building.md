@@ -276,7 +276,8 @@ Edit `crates/build_support/Declarations.td` and its runtime ABI include when
 changing shared declarations. Run `mise run generate:declarations` after an edit
 to those declarations or the Dyn ODS. The generated C views and Rust projections
 are checked in so frontend and RegExp builds can run without LLVM. Backend lint
-regenerates the views in memory and reports stale files.
+reads the declarations and MLIR ODS with `llvm-tblgen --dump-json` and reports
+stale files.
 
 Check [open issues](https://github.com/Rajaniraiyn/tsllvm/issues) and
 [milestones](https://github.com/Rajaniraiyn/tsllvm/milestones) before starting a change.

@@ -22,13 +22,13 @@ type TableGen = {
   "!instanceof": Record<string, string[]>;
 } & Record<string, TableGenRecord>;
 
-function dump(tool: string, args: string[]): TableGen {
-  return JSON.parse(execFileSync(join(bin, tool), ["--dump-json", ...args], {
+function dump(args: string[]): TableGen {
+  return JSON.parse(execFileSync(join(bin, "llvm-tblgen"), ["--dump-json", ...args], {
     encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
   }));
 }
 
-const catalog = dump("llvm-tblgen", ["-I", support, declarations]);
+const catalog = dump(["-I", support, declarations]);
 const files = new Map(catalog["!instanceof"].CDefinitionFile.map((name) => {
   const record = catalog[name];
   return [record.Path, record.Contents];
@@ -161,7 +161,7 @@ function fingerprint(paths: string[]) {
 output(join(generated, "declarations.fnv"), fingerprint([declarations]));
 
 const dyn = join(cppInclude, "tsllvm/Dialect/Dyn");
-const ods = dump("mlir-tblgen", ["-I", cppInclude, "-I", query("--includedir"),
+const ods = dump(["-I", cppInclude, "-I", query("--includedir"),
   join(dyn, "DynOps.td")]);
 const ops = ods["!instanceof"].Op.filter((name) => ods[name].opDialect.def === "Dyn_Dialect").sort();
 const variants = ops.map((name) => {
