@@ -25,6 +25,7 @@ static struct {
   struct io_uring_sqe *sqes;
   struct io_uring_cqe *cqes;
   uint64_t generation;
+  unsigned outstanding;
   tshost_ring_entry entries[HOST_RING_SIZE];
 } host_ring = {.fd = -1};
 
@@ -33,6 +34,9 @@ static void host_ring_harvest(tsjobs *batch) {
   uint32_t tail = __atomic_load_n(host_ring.cq_tail, __ATOMIC_ACQUIRE);
   for (; head != tail; ++head) {
     const struct io_uring_cqe *cqe = &host_ring.cqes[head & host_ring.cq_mask];
+    --host_ring.outstanding;
+    if (!cqe->user_data)
+      continue; // A cancel CQE never acknowledges the original request.
     tshost_ring_entry *entry =
         &host_ring.entries[cqe->user_data % HOST_RING_SIZE];
     if (entry->request && entry->token == cqe->user_data) {
@@ -108,6 +112,37 @@ static bool host_ring_open(void) {
   return true;
 }
 
+static bool host_ring_submit(struct io_uring_sqe submission) {
+  if (host_ring.outstanding == HOST_RING_SIZE)
+    return false;
+  uint32_t tail = __atomic_load_n(host_ring.sq_tail, __ATOMIC_RELAXED);
+  uint32_t sq_index = tail & host_ring.sq_mask;
+  host_ring.sqes[sq_index] = submission;
+  host_ring.sq_array[sq_index] = sq_index;
+  __atomic_store_n(host_ring.sq_tail, tail + 1, __ATOMIC_RELEASE);
+  long submitted =
+      syscall(SYS_io_uring_enter, host_ring.fd, 1u, 0u, 0u, NULL, 0u);
+  if (submitted != 1 &&
+      __atomic_load_n(host_ring.sq_head, __ATOMIC_ACQUIRE) == tail) {
+    // SQPOLL is disabled, so an unconsumed entry can be rolled back.
+    __atomic_store_n(host_ring.sq_tail, tail, __ATOMIC_RELEASE);
+    return false;
+  }
+  ++host_ring.outstanding;
+  return true;
+}
+
+static void host_ring_cancel(tshost_request *request) {
+  for (unsigned slot = 0; slot < HOST_RING_SIZE; ++slot) {
+    const tshost_ring_entry *entry = &host_ring.entries[slot];
+    if (entry->request == request) {
+      host_ring_submit((struct io_uring_sqe){.opcode = IORING_OP_ASYNC_CANCEL,
+                                             .addr = entry->token});
+      return;
+    }
+  }
+}
+
 static bool host_ring_unlink(tshost_request *request, const char *path,
                              const tsv *retained, int *error) {
   static bool probed;
@@ -125,29 +160,17 @@ static bool host_ring_unlink(tshost_request *request, const char *path,
     ++slot;
   if (slot == HOST_RING_SIZE)
     return false;
-  uint32_t tail = __atomic_load_n(host_ring.sq_tail, __ATOMIC_RELAXED);
-  uint32_t sq_index = tail & host_ring.sq_mask;
   uint64_t token = ++host_ring.generation * HOST_RING_SIZE + slot;
-  host_ring.sqes[sq_index] = (struct io_uring_sqe){
-      .opcode = IORING_OP_UNLINKAT,
-      .fd = AT_FDCWD,
-      .addr = (uintptr_t)path,
-      .user_data = token,
-  };
-  host_ring.sq_array[sq_index] = sq_index;
-  __atomic_store_n(host_ring.sq_tail, tail + 1, __ATOMIC_RELEASE);
-  long submitted =
-      syscall(SYS_io_uring_enter, host_ring.fd, 1u, 0u, 0u, NULL, 0u);
-  if (submitted != 1 &&
-      __atomic_load_n(host_ring.sq_head, __ATOMIC_ACQUIRE) == tail) {
-    // Setup left SQPOLL disabled. With no consumer inside the kernel,
-    // rolling back the unconsumed entry is safe.
-    __atomic_store_n(host_ring.sq_tail, tail, __ATOMIC_RELEASE);
+  if (!host_ring_submit((struct io_uring_sqe){
+          .opcode = IORING_OP_UNLINKAT,
+          .fd = AT_FDCWD,
+          .addr = (uintptr_t)path,
+          .user_data = token,
+      }))
     return false;
-  }
   host_ring.entries[slot] =
       (tshost_ring_entry){.token = token, .request = request, .error = error};
-  host_track_request(request, retained, 1);
+  host_track_request(request, retained, 1, host_ring_cancel);
   return true;
 }
 #else

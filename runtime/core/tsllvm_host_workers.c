@@ -10,9 +10,11 @@
 #endif
 
 typedef struct tsworker_request tsworker_request;
+typedef struct tsworker_lane tsworker_lane;
 struct tsworker_request {
   tshost_request host;
   void (*execute)(tsworker_request *);
+  tsworker_lane *lane;
 };
 
 typedef struct tsread_watch {
@@ -37,12 +39,12 @@ typedef pthread_mutex_t tsworker_mutex;
 #endif
 
 static tsworker_mutex worker_lock = PTHREAD_MUTEX_INITIALIZER;
-typedef struct {
+struct tsworker_lane {
   pthread_cond_t ready;
   tsjobs waiting WORKER_GUARDED_BY(worker_lock);
   unsigned limit;
   bool started;
-} tsworker_lane;
+};
 
 static tsworker_lane worker_files = {.ready = PTHREAD_COND_INITIALIZER,
                                      .limit = 4};
@@ -111,7 +113,7 @@ static int host_register_read(int fd, uintptr_t generation) {
   return epoll_ctl(worker_epoll, EPOLL_CTL_ADD, fd, &event);
 }
 
-static void host_unregister_read(int fd) {
+static void host_unregister_read(int fd, bool cancel __attribute__((unused))) {
   epoll_ctl(worker_epoll, EPOLL_CTL_DEL, fd, NULL);
 }
 #else
@@ -162,9 +164,24 @@ static int host_register_read(int fd, uintptr_t generation) {
   return kevent(worker_wake, &event, 1, NULL, 0, NULL);
 }
 
-// EV_ONESHOT has already removed the filter when the event is harvested.
-static void host_unregister_read(int fd __attribute__((unused))) {}
+static void host_unregister_read(int fd, bool cancel) {
+  // EV_ONESHOT removes the filter during a normal harvest.
+  if (cancel) {
+    struct kevent event;
+    EV_SET(&event, fd, EVFILT_READ, EV_DELETE, 0, 0, NULL);
+    while (kevent(worker_wake, &event, 1, NULL, 0, NULL) < 0 &&
+           errno == EINTR) {
+    }
+  }
+}
 #endif
+
+static void host_publish_finished(tshost_request *request) {
+  pthread_mutex_lock(&worker_lock);
+  append_job(&worker_finished, &request->completion);
+  pthread_mutex_unlock(&worker_lock);
+  worker_notify();
+}
 
 static void *host_worker(void *context) {
   tsworker_lane *lane = context;
@@ -177,11 +194,7 @@ static void *host_worker(void *context) {
 
     request->execute(request);
 
-    pthread_mutex_lock(&worker_lock);
-    append_job(&worker_finished, &request->host.completion);
-    pthread_mutex_unlock(&worker_lock);
-
-    worker_notify();
+    host_publish_finished(&request->host);
   }
   return NULL;
 }
@@ -212,11 +225,23 @@ static tsjob *host_provider_poll(int timeout) {
     tsread_watch *watch = *link;
     if (watch) {
       *link = watch->next;
-      host_unregister_read(watch->fd);
+      host_unregister_read(watch->fd, false);
       append_job(&batch, &watch->request->completion);
     }
   }
   return batch.first;
+}
+
+static void host_cancel_read(tshost_request *request) {
+  tsread_watch **link = &host_read_watches;
+  while (*link && (*link)->request != request)
+    link = &(*link)->next;
+  if (*link) {
+    tsread_watch *watch = *link;
+    *link = watch->next;
+    host_unregister_read(watch->fd, true);
+    host_publish_finished(request);
+  }
 }
 
 static bool host_watch_read(tsread_watch *watch, int fd,
@@ -232,7 +257,7 @@ static bool host_watch_read(tsread_watch *watch, int fd,
                           .request = request,
                           .fd = fd};
   host_read_watches = watch;
-  host_track_request(request, retained, retained_count);
+  host_track_request(request, retained, retained_count, host_cancel_read);
   return true;
 }
 
@@ -274,7 +299,33 @@ static int host_start_workers(tsworker_lane *lane) {
   lane->started = true;
   return 0;
 }
+
+static void host_cancel_worker(tshost_request *host) {
+  tsworker_request *request = (tsworker_request *)host;
+  pthread_mutex_lock(&worker_lock);
+  tsjobs *queue = &request->lane->waiting;
+  tsjob *previous = NULL;
+  tsjob *job = queue->first;
+  while (job && job != &host->completion) {
+    previous = job;
+    job = job->next;
+  }
+  if (job) {
+    if (previous)
+      previous->next = job->next;
+    else
+      queue->first = job->next;
+    if (queue->last == job)
+      queue->last = previous;
+    append_job(&worker_finished, job);
+  }
+  pthread_mutex_unlock(&worker_lock);
+  if (job)
+    worker_notify();
+}
 #else
+static void host_cancel_worker(tshost_request *request
+                               __attribute__((unused))) {}
 static int host_start_workers(tsworker_lane *lane __attribute__((unused))) {
   return ENOSYS;
 }
@@ -292,7 +343,9 @@ static int host_submit_in_lane(tsworker_lane *lane, tsworker_request *request,
   int error = host_start_workers(lane);
   if (error)
     return error;
-  host_track_request(&request->host, retained, retained_count);
+  request->lane = lane;
+  host_track_request(&request->host, retained, retained_count,
+                     host_cancel_worker);
   pthread_mutex_lock(&worker_lock);
   append_job(&lane->waiting, &request->host.completion);
   pthread_cond_signal(&lane->ready);

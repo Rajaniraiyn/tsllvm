@@ -119,7 +119,11 @@ depends = ["test:native", "test:filecheck"]
 extends = "llvm"
 description = "Workspace tests using the optimized CI compiler"
 depends = ["build"] # Stages libtsllvm_regexp.a beside the compiler, where the driver looks.
-run = "cargo test --workspace --profile ci --locked"
+run = ["cargo test --workspace --profile ci --locked", { task = "test:host-io" }]
+
+[tasks."test:host-io"]
+description = "Exercise native I/O provider cancellation with AddressSanitizer"
+run = "node scripts/test-host-io.ts"
 
 [tasks."test:native:cross"]
 extends = "llvm"
