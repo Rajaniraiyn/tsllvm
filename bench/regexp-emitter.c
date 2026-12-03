@@ -1,6 +1,7 @@
 #define main unused_runtime_main
 #include "tsllvm_rt.c"
 #undef main
+#include "heap/tsllvm_heap_native_roots.c"
 #include "numbers/tsllvm_decimal.c"
 #include "numbers/tsllvm_fdlibm.c"
 #include "numbers/tsllvm_math.c"

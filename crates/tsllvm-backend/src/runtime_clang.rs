@@ -4,6 +4,7 @@ use std::process::Command;
 pub const VALUE_ENCODING_SOURCES: &[&str] = &["tsllvm_rt.c", "numbers/tsllvm_math.c"];
 
 pub const COMMON_SOURCES: &[&str] = &[
+    "heap/tsllvm_heap_native_roots.c",
     "numbers/tsllvm_decimal.c",
     "numbers/tsllvm_fdlibm.c",
     "numbers/tsllvm_shortest_decimal.c",
