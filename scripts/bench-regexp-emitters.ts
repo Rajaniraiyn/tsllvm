@@ -22,7 +22,10 @@ try {
   run(clang, [...common, source, ...linker, "-o", baseline]);
   run(clang, [...common, "-DTSLLVM_BENCH_LLVM", "-c", source, "-o", probe]);
   run(clangxx, [...config("--cxxflags"), ...common, "-c", "bench/regexp-llvm.cpp", "-o", backend]);
-  run(clangxx, [probe, backend, ...linker,
+  // LLVM 23 marks `push sym@GOTPCREL(%rip)` as R_X86_64_GOTPCRELX. GNU ld 2.42
+  // (Ubuntu 24.04) relaxes every 0xff GOTPCRELX that is not a jmp into a call,
+  // so X86Subtarget's constructor calls its scheduling tables. Keep the GOT loads.
+  run(clangxx, [probe, backend, "-Wl,--no-relax", ...linker,
     ...config("--link-static", "--libfiles", "orcjit", "nativecodegen"),
     ...config("--link-static", "--system-libs", "orcjit", "nativecodegen"), "-o", llvm]);
   for (const [name, path] of [["direct", baseline], ["static LLVM", llvm]]) {
