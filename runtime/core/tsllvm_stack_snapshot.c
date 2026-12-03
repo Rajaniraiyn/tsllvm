@@ -146,8 +146,11 @@ static tsv stack_snapshot_get(tsv self, tsv receiver, const tsv *args,
   tsllvm_rt_heap_push_roots(&holder_root, &holder, 1, HEAP_ROOT_BOXED);
   tsllvm_rt_heap_push_roots(&stack_root, &stack, 1, HEAP_ROOT_RAW);
   tsv result = format_stack_snapshot(holder, stack);
-  if (result != TSV_EXCEPTION)
-    stack->formatted = result;
+  if (result != TSV_EXCEPTION) {
+    // The hook can recapture the holder. Cache on its current snapshot.
+    tsprivate *slot = own_stack_slot(as_object(holder));
+    slot->stack->formatted = result;
+  }
   tsllvm_rt_heap_pop_roots(&stack_root);
   tsllvm_rt_heap_pop_roots(&holder_root);
   return result;
@@ -254,4 +257,16 @@ tsv tsllvm_rt_stack_capture(tsv target, tsv skip) {
                        snapshot_private_key(), PRIVATE_STACK, TSV_UNDEFINED);
   slot->stack = stack;
   return TSV_UNDEFINED;
+}
+
+static tsv error_capture_stack_trace(tsv self, tsv receiver, const tsv *args,
+                                     uint64_t count, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  return tsllvm_rt_stack_capture(tsllvm_rt_arg(args, count, 0),
+                                 tsllvm_rt_arg(args, count, 1));
+}
+
+static tsv make_error_capture_stack_trace(void) {
+  return native(error_capture_stack_trace, "captureStackTrace", 2);
 }

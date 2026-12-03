@@ -576,7 +576,10 @@ fn captures_trim_through_the_matching_closure_instance() {
             %target = dyn.object.new
             %site = dyn.stack.site "capture", loc("{url}":4:9)
             %frame = dyn.stack.enter %site
-            %capture = dyn.stack.capture %target through %skip
+            %error = dyn.realm.get "Error", 0
+            %key = dyn.string "captureStackTrace"
+            %capture = dyn.object.get %error, %key
+            %captured = dyn.call %capture(%target, %skip)
             dyn.stack.leave %frame
             %stack = dyn.string "stack"
             %result = dyn.object.get %target, %stack

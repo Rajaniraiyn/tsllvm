@@ -1165,8 +1165,11 @@ ERROR_CONSTRUCTOR(EvalError, EVAL_ERROR)
 ERROR_CONSTRUCTOR(URIError, URI_ERROR)
 ERROR_CONSTRUCTOR(SuppressedError, SUPPRESSED_ERROR)
 
-ERROR_STATIC_METHOD(isError, make_error_is_error)
+#ifndef TSLLVM_CONSOLE_COMPILER
+ERROR_STATIC_METHOD(captureStackTrace, make_error_capture_stack_trace)
+#endif
 ERROR_STATIC_METHOD(prepareStackTrace, make_error_prepare_stack_trace)
+ERROR_STATIC_METHOD(isError, make_error_is_error)
 
 GLOBAL_METHOD(String, fromCharCode, 1, string_from_char_code, CoerceOrAllocate)
 GLOBAL_METHOD(String, fromCodePoint, 1, string_from_code_point, CoerceOrAllocate)
