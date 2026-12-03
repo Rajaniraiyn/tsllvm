@@ -264,7 +264,8 @@ static bool isLinkDemandTransparent(mlir::Operation *op) {
              arith::SIToFPOp, arith::CmpFOp, arith::AddFOp, arith::SubFOp,
              arith::MulFOp, arith::DivFOp, PrintOp, ConsoleStatusOp,
              ThrowErrorOp, RaiseOp, RaiseAtOp, ExceptionSiteOp, ResumeRaiseOp,
-             StackSiteOp, StackFormatFrameOp, ObjectNewOp>(op);
+             StackSiteOp, StackFormatFrameOp, StackEnterOp, StackLeaveOp,
+             StackActiveSiteOp, ObjectNewOp>(op);
 }
 
 static unsigned observeLinkFeatures(mlir::Operation *op) {

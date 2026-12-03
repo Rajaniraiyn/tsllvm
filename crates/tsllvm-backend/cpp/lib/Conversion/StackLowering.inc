@@ -34,13 +34,25 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
   }
 };
 
-struct StackFormatFrameLowering : RtPattern<dyn::StackFormatFrameOp> {
+struct StackEnterLowering : RtPattern<dyn::StackEnterOp> {
   using RtPattern::RtPattern;
 
-  LogicalResult matchAndRewrite(dyn::StackFormatFrameOp op, OpAdaptor adaptor,
+  LogicalResult matchAndRewrite(dyn::StackEnterOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_stack_format_frame",
-                             {adaptor.getSite()}));
+    auto function = op->getParentOfType<FunctionOpInterface>();
+    if (!function)
+      return rw.notifyMatchFailure(op, "expected a function body");
+    auto loc = op.getLoc();
+    Value frame;
+    {
+      OpBuilder::InsertionGuard guard(rw);
+      rw.setInsertionPointToStart(&function.getFunctionBody().front());
+      // Reserve the two pointer fields of tsstack_frame once per activation.
+      frame = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.ptr(),
+                                     rt.constI64(rw, loc, 2), 0);
+    }
+    rt.call(rw, loc, "tsllvm_rt_stack_enter", {frame, adaptor.getSite()});
+    rw.replaceOp(op, frame);
     return success();
   }
 };
@@ -49,6 +61,9 @@ struct StackFormatFrameLowering : RtPattern<dyn::StackFormatFrameOp> {
 
 void populateStackPatterns(const TypeConverter &converter,
                            RewritePatternSet &patterns, Runtime &rt) {
-  patterns.add<StackSiteLowering, StackFormatFrameLowering>(
+  patterns.add<StackSiteLowering, StackEnterLowering,
+               RuntimeCallLowering<dyn::StackFormatFrameOp>,
+               RuntimeCallLowering<dyn::StackLeaveOp>,
+               RuntimeCallLowering<dyn::StackActiveSiteOp>>(
       converter, patterns.getContext(), rt);
 }

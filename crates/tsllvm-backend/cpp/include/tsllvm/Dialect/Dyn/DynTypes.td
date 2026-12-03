@@ -38,4 +38,8 @@ def Dyn_StackPCType : Dyn_Type<"StackPC", "stack_pc"> {
   let summary = "A logical program counter for a source-backed stack frame";
 }
 
+def Dyn_StackFrameType : Dyn_Type<"StackFrame", "stack_frame"> {
+  let summary = "The native scope of an active logical stack frame";
+}
+
 #endif // TSLLVM_DIALECT_DYN_DYNTYPES_TD
