@@ -11,7 +11,7 @@ const checks = [
   "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
   "compatibility", "test262-exec", "workflows", "bench",
 ] as const;
-type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl" | "runtime-rss" | "runtime-asan";
+type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl" | "runtime-rss" | "runtime-asan" | "bench-lto";
 
 const heapRssPath = /^(?:runtime\/|tests\/e2e\/heap\/|tests\/filecheck\/Conversion\/.*heap|scripts\/gc-check\.ts$|crates\/tsllvm-backend\/(?:cpp\/.*(?:Heap|Safepoint)|tests\/mlir\/Conversion\/.*heap))/;
 const runtimeAsanPath = /^(?:runtime\/|crates\/tsllvm\/src\/driver\/(?:link|runtime)\.rs$)/;
@@ -106,7 +106,10 @@ export function planCI({
   if (forced || paths === undefined || paths.some((path) => heapRssPath.test(path))) {
     selected.add("runtime-rss");
   }
-  if (has("bench")) selected.add("bench");
+  if (has("bench")) {
+    selected.add("bench");
+    if (paths?.includes("scripts/bench-lto.ts")) selected.add("bench-lto");
+  }
   if (has("test262-wide")) selected.add("test262-exec");
   if (!forced && has("skip-test262")) {
     selected.delete("test262-parse");

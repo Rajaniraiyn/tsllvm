@@ -234,6 +234,12 @@ description = "Benchmark both value encodings against Node.js and Node.js --jitl
 depends = ["build"]
 run = "node scripts/bench.ts"
 
+[tasks."bench:lto"]
+extends = "llvm"
+description = "Compare deployment-unit LLVM pipelines on Linux"
+depends = ["build"]
+run = "node scripts/bench-lto.ts"
+
 [tasks."size:check"]
 description = "Check executable sizes after the benchmark smoke and corpus tasks"
 run = "node scripts/size-report.ts"
