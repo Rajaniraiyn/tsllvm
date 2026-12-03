@@ -42,7 +42,7 @@
 // PRIVATE-NOT: tsllvm_rt_async_park
 // GUARD-DAG: llvm.call @tsllvm_rt_await_pristine
 // GUARD-DAG: llvm.call @tsllvm_rt_await_prepare
-// GUARD-DAG: llvm.call @tsllvm_rt_async_park({{.*}}) : (!llvm.ptr, i64, i64) -> i64
+// GUARD-DAG: llvm.call @tsllvm_rt_async_park_at({{.*}}) : (!llvm.ptr, i64, i64, !llvm.ptr) -> i64
 
 // RUN: %tsllvm emit-mlir %e2e/async/async-block-declaration.js | FileCheck %s --check-prefix=BLOCK-DECL
 // BLOCK-DECL-LABEL: func.func @tsjs_main()
