@@ -120,7 +120,8 @@ extern "C" int tsllvm_link_runtime(const char *const *units, size_t unitCount,
                   std::string("could not link runtime unit ") + units[index]);
   }
   auto message = writeArtifact(output, [&](llvm::raw_fd_ostream &stream) {
-    llvm::WriteBitcodeToFile(runtime, stream, /*ShouldPreserveUseListOrder=*/true);
+    llvm::WriteBitcodeToFile(runtime, stream,
+                             /*ShouldPreserveUseListOrder=*/true);
     return std::string();
   });
   return message.empty() ? 0 : fail(error, message);
