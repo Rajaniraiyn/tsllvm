@@ -450,7 +450,8 @@ jobs:
           if-no-files-found: error
 
   ci-ok:
-    if: always() && needs.plan.result != 'skipped'
+    # Check dependency failures and timeouts while the workflow is active.
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' }}
     needs: [plan, frontend, test262-parse, compiler, lint-backend, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, test262-intl, test262-atomics, workflows, bench, intl-provider, intl-runtime, runtime-rss, runtime-asan]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
