@@ -33,7 +33,43 @@ static tsstack_snapshot *find_stack_snapshot(tsv receiver, tsv *holder) {
   return NULL;
 }
 
-static tsv invoke_empty_stack_hook(tsv holder) {
+static tsv format_default_stack(tsv holder, const tsstack_snapshot *stack);
+
+static tsv call_stack_hook(tsv holder, const tsstack_snapshot *stack,
+                           tsv constructor, tsv hook, const char *label) {
+  tsprivate *prototype_slot = stack->count ? call_site_prototype_slot() : NULL;
+  bool default_hook =
+      !label || (is_function(hook) && !is_proxy(hook) &&
+                 as_function(hook)->code == error_prepare_stack_trace);
+  // The default formatter can consume PCs directly while the CallSite
+  // prototype is unobservable. A prior hook may have customized coercion.
+  if (default_hook && !prototype_slot)
+    return format_default_stack(holder, stack);
+
+  tsv rooted[] = {constructor, hook, holder, TSV_UNDEFINED};
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, rooted, 4, HEAP_ROOT_BOXED);
+  rooted[3] = tsllvm_rt_array_new();
+  if (stack->count) {
+    tsv prototype =
+        prototype_slot ? prototype_slot->value : make_call_site_prototype();
+    for (size_t i = 0; i < stack->count; ++i) {
+      tsv frame = make_call_site(prototype, stack->sites[i]);
+      if (tsllvm_rt_array_append(rooted[3], frame) == TSV_EXCEPTION) {
+        tsllvm_rt_heap_pop_roots(&roots);
+        return TSV_EXCEPTION;
+      }
+    }
+  }
+  tsv result = label ? tsllvm_rt_invoke(rooted[1], rooted[0], rooted + 2, 2,
+                                        (const uint8_t *)label, strlen(label))
+                     : error_prepare_stack_trace(TSV_UNDEFINED, TSV_UNDEFINED,
+                                                 rooted + 2, 2, TSV_UNDEFINED);
+  tsllvm_rt_heap_pop_roots(&roots);
+  return result;
+}
+
+static tsv invoke_stack_hook(tsv holder, const tsstack_snapshot *stack) {
   tsv global = tsllvm_rt_realm_global();
   tsv key = from_str(snapshot_prepare_key());
   tsv constructor = get_property(global, error_name());
@@ -58,7 +94,7 @@ static tsv invoke_empty_stack_hook(tsv holder) {
     if (hook == TSV_EXCEPTION)
       return TSV_EXCEPTION;
     if (!is_function(hook))
-      return stack_error_header(holder);
+      return call_stack_hook(holder, stack, TSV_UNDEFINED, TSV_UNDEFINED, NULL);
     label = "MainContextError.prepareStackTrace";
   }
 
@@ -66,18 +102,10 @@ static tsv invoke_empty_stack_hook(tsv holder) {
   hook = tsllvm_rt_object_get(constructor, key, NULL);
   if (hook == TSV_EXCEPTION)
     return TSV_EXCEPTION;
-  tsv args[] = {holder, tsllvm_rt_array_new()};
-  return tsllvm_rt_invoke(hook, constructor, args, 2, (const uint8_t *)label,
-                          strlen(label));
+  return call_stack_hook(holder, stack, constructor, hook, label);
 }
 
-static tsv format_stack_snapshot(tsv holder, const tsstack_snapshot *stack) {
-  if (!stack->count && !formatting_stack) {
-    formatting_stack = true;
-    tsv result = invoke_empty_stack_hook(holder);
-    formatting_stack = false;
-    return result;
-  }
+static tsv format_default_stack(tsv holder, const tsstack_snapshot *stack) {
   tsv header = stack_error_header(holder);
   if (header == TSV_EXCEPTION || !stack->count)
     return header;
@@ -90,6 +118,15 @@ static tsv format_stack_snapshot(tsv holder, const tsstack_snapshot *stack) {
               str_builder_append_string(&text, as_str(frame));
   }
   return str_builder_finish(&text, success);
+}
+
+static tsv format_stack_snapshot(tsv holder, const tsstack_snapshot *stack) {
+  if (formatting_stack)
+    return format_default_stack(holder, stack);
+  formatting_stack = true;
+  tsv result = invoke_stack_hook(holder, stack);
+  formatting_stack = false;
+  return result;
 }
 
 static tsv stack_snapshot_get(tsv self, tsv receiver, const tsv *args,

@@ -702,6 +702,98 @@ fn empty_stack_uses_the_hook_at_first_read() {
     assert_stack_program_matches_node(&test, source);
 }
 
+#[test]
+fn nonempty_stack_hook_observes_call_site_objects() {
+    let mut test = Test::new();
+    test.input = test
+        .input
+        .with_file_name("_stack")
+        .join("call-site-hook.mjs");
+    let url = url::Url::from_file_path(test.input.canonicalize().unwrap()).unwrap();
+    let source = format!(
+        r#"module {{
+          func.func private @capture(%target: !dyn.value) {{
+            %site = dyn.stack.site "capture", loc("{url}":3:9)
+            %frame = dyn.stack.enter %site
+            %captured = dyn.stack.capture %target
+            dyn.stack.leave %frame
+            return
+          }}
+          func.func private @method(%frame: !dyn.value, %key: !dyn.value) -> !dyn.value {{
+            %callee = dyn.object.get %frame, %key
+            %result = dyn.invoke %callee, %frame() "CallSite method"
+            return %result : !dyn.value
+          }}
+          func.func private @formatter(%self: !dyn.value, %receiver: !dyn.value,
+                                       %args: !dyn.args, %count: i64,
+                                       %new_target: !dyn.value) -> !dyn.value {{
+            %frames = dyn.arg %args, %count, 1
+            %zero = dyn.number 0.0
+            %frame = dyn.object.get %frames, %zero
+            %name_key = dyn.string "getFunctionName"
+            %line_key = dyn.string "getLineNumber"
+            %column_key = dyn.string "getColumnNumber"
+            %name = func.call @method(%frame, %name_key) : (!dyn.value, !dyn.value) -> !dyn.value
+            %line = func.call @method(%frame, %line_key) : (!dyn.value, !dyn.value) -> !dyn.value
+            %column = func.call @method(%frame, %column_key) : (!dyn.value, !dyn.value) -> !dyn.value
+            dyn.print(%name, %line, %column)
+            %file_key = dyn.string "getFileName"
+            %async_key = dyn.string "isAsync"
+            %constructor_key = dyn.string "isConstructor"
+            %file = func.call @method(%frame, %file_key) : (!dyn.value, !dyn.value) -> !dyn.value
+            %async = func.call @method(%frame, %async_key) : (!dyn.value, !dyn.value) -> !dyn.value
+            %constructor = func.call @method(%frame, %constructor_key) : (!dyn.value, !dyn.value) -> !dyn.value
+            dyn.print(%file, %async, %constructor)
+            %string_key = dyn.string "toString"
+            %string = func.call @method(%frame, %string_key) : (!dyn.value, !dyn.value) -> !dyn.value
+            dyn.print(%string)
+            return %frames : !dyn.value
+          }}
+          func.func private @coerce(%self: !dyn.value, %receiver: !dyn.value,
+                                    %args: !dyn.args, %count: i64,
+                                    %new_target: !dyn.value) -> !dyn.value {{
+            %text = dyn.string "custom frame"
+            return %text : !dyn.value
+          }}
+          func.func @tsjs_main() {{
+            %error = dyn.realm.get "Error", 0
+            %limit = dyn.string "stackTraceLimit"
+            %one = dyn.number 1.0
+            %configured = dyn.object.set %error, %limit, %one, 1
+            %first = dyn.object.new
+            func.call @capture(%first) : (!dyn.value) -> ()
+            %hook = dyn.closure @formatter, "", "function () {{}}", 2, false () : () -> !dyn.value
+            %prepare = dyn.string "prepareStackTrace"
+            %changed = dyn.object.set %error, %prepare, %hook, 1
+            %stack_key = dyn.string "stack"
+            %frames = dyn.object.get %first, %stack_key
+            %cached_frames = dyn.object.get %first, %stack_key
+            %cached = dyn.binary seq %frames, %cached_frames
+            dyn.print(%cached)
+            %zero = dyn.number 0.0
+            %frame = dyn.object.get %frames, %zero
+            %object = dyn.realm.get "Object", 0
+            %get_prototype_key = dyn.string "getPrototypeOf"
+            %get_prototype = dyn.object.get %object, %get_prototype_key
+            %prototype = dyn.invoke %get_prototype, %object(%frame) "getPrototypeOf"
+            %symbol = dyn.realm.get "Symbol", 0
+            %to_primitive_key = dyn.string "toPrimitive"
+            %to_primitive = dyn.object.get %symbol, %to_primitive_key
+            %coerce = dyn.closure @coerce, "", "function () {{}}", 0, false () : () -> !dyn.value
+            %custom = dyn.object.set %prototype, %to_primitive, %coerce, 1
+            %undefined = dyn.undefined
+            %reset = dyn.object.set %error, %prepare, %undefined, 1
+            %second = dyn.object.new
+            func.call @capture(%second) : (!dyn.value) -> ()
+            %result = dyn.object.get %second, %stack_key
+            dyn.print(%result)
+            return
+          }}
+        }}"#
+    );
+    assert_stack_program_matches_node(&test, &source);
+}
+
 fn assert_stack_program_matches_node(test: &Test, source: &str) {
     use tsllvm_backend::{CompileOptions, OptLevel, Outputs, SIMDUTF_BITCODE, compile_timed};
 
