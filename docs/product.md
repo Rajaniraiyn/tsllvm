@@ -404,7 +404,7 @@ using `mise run bench -- --filter 'generator-*.js'`. Async functions, async
 generators and `for await` share native frame splitting and Promise reaction
 dispatch. Top-level await also uses native suspension, with evaluation
 ordering owned by the module graph.
-See the [execution substrate](../research/design/execution-substrate.md).
+See the [execution substrate](design/execution-substrate.md).
 
 ## Ordinary objects (now)
 

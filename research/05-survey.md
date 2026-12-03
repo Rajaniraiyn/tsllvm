@@ -1,6 +1,6 @@
 # Research survey (2026-12)
 
-Research done against main at `a370d447` and a packaged release build of it. It covers seven threads, plus a measurement of large real projects. The plan built from it is in [design/roadmap.md](design/roadmap.md). Claims cite sources. Measurements name the binary and the method. Nothing in this survey changed code.
+Research done against main at `a370d447` and a packaged release build of it. It covers seven threads, plus a measurement of large real projects. The plan built from it is in [the roadmap](../docs/design/roadmap.md). Claims cite sources. Measurements name the binary and the method. Nothing in this survey changed code.
 
 ## 1. Measured state of the release binary
 
@@ -603,7 +603,7 @@ Corrections:
 - `TZ` caching was superseded by #413, not abandoned.
 - MergeFunctions saved 0 bytes in #665.
 - Copy-and-patch remains planned for runtime eval.
-- Vale, Hylo and QTT-style grades are already revived as inferred facts in [memory.md](design/memory.md).
+- Vale, Hylo and QTT-style grades are already revived as inferred facts in [memory.md](../docs/design/memory.md).
 
 **Revivals to schedule:**
 

@@ -9,7 +9,7 @@ with JS runtimes and other AOT compilers. Synchronous code can compile down to
 ordinary calls, branches and direct OS calls. There is no interpreter, libuv,
 or pair of always-on microtask and macrotask queues. Observable jobs that survive
 optimization use the shared native dispatcher.
-[Principles](../../docs/principles.md) · [Execution substrate](execution-substrate.md)
+[Principles](../principles.md) · [Execution substrate](execution-substrate.md)
 
 ## Target and link demand
 
@@ -162,9 +162,9 @@ Systems profiles add three compile-time policies, resolved through link demand. 
 | `throw` | unwind, abort-on-uncaught |
 | `isr` | no allocation, safepoint, throw or reentry |
 
-Raw memory access goes through a `tsllvm:sys` intrinsic module, with no new syntax. The per-OS page layer, purge policy and leak rules are in [roadmap phases 1 and 6](roadmap.md) and [survey §6–7](../05-survey.md).
+Raw memory access goes through a `tsllvm:sys` intrinsic module, with no new syntax. The per-OS page layer, purge policy and leak rules are in [roadmap phases 1 and 6](roadmap.md) and [survey §6–7](../../research/05-survey.md).
 
-[Native heap](../../docs/gc.md) · [Ownership research](../verified/12-memory-runtime-and-papers.md#d3-memory-manager) · [RegExp design](regexp.md) · [Linux huge pages](https://docs.kernel.org/admin-guide/mm/transhuge.html) · [Linux overcommit](https://docs.kernel.org/mm/overcommit-accounting.html) · [Windows large pages](https://learn.microsoft.com/en-us/windows/win32/memory/large-page-support) · [VirtualProtect](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualprotect) · [Apple JIT policy](https://developer.apple.com/documentation/apple-silicon/porting-just-in-time-compilers-to-apple-silicon)
+[Native heap](../gc.md) · [Ownership research](../../research/verified/12-memory-runtime-and-papers.md#d3-memory-manager) · [RegExp design](regexp.md) · [Linux huge pages](https://docs.kernel.org/admin-guide/mm/transhuge.html) · [Linux overcommit](https://docs.kernel.org/mm/overcommit-accounting.html) · [Windows large pages](https://learn.microsoft.com/en-us/windows/win32/memory/large-page-support) · [VirtualProtect](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualprotect) · [Apple JIT policy](https://developer.apple.com/documentation/apple-silicon/porting-just-in-time-compilers-to-apple-silicon)
 
 ## Toolchain and distribution
 
@@ -190,7 +190,7 @@ and runtime ABI, target data layout, libc/sysroot inputs, deployment floors,
 CPU features, capabilities and build options. Reject mismatched bitcode and
 libraries before linking. Cross compilation selects the target's startup,
 exports, libraries and package conditions independently of the build host.
-[Current product and cross-compile path](../../docs/product.md#linking) · [Clang cross-compilation](https://clang.llvm.org/docs/CrossCompilation.html) · [LLD](https://lld.llvm.org/) · [Android NDK toolchains](https://android.googlesource.com/platform/ndk/+/master/docs/BuildSystemMaintainers.md) · [Universal CRT](https://learn.microsoft.com/en-us/cpp/porting/upgrade-your-code-to-the-universal-crt) · [MinGW-w64 toolchains](https://www.mingw-w64.org/downloads/) · [compiler-rt builtins](https://compiler-rt.llvm.org/)
+[Current product and cross-compile path](../product.md#linking) · [Clang cross-compilation](https://clang.llvm.org/docs/CrossCompilation.html) · [LLD](https://lld.llvm.org/) · [Android NDK toolchains](https://android.googlesource.com/platform/ndk/+/master/docs/BuildSystemMaintainers.md) · [Universal CRT](https://learn.microsoft.com/en-us/cpp/porting/upgrade-your-code-to-the-universal-crt) · [MinGW-w64 toolchains](https://www.mingw-w64.org/downloads/) · [compiler-rt builtins](https://compiler-rt.llvm.org/)
 
 ## Release gates and sequence
 
@@ -229,4 +229,4 @@ contract is exercised.
 | [Rust std platform code](https://github.com/rust-lang/rust/tree/master/library/std/src/sys), [mio backends](https://github.com/tokio-rs/mio/tree/master/src/sys) and [Go netpoll](https://go.dev/src/runtime/netpoll.go) | Study target-specific handle ownership, readiness-to-operation transitions, parking and wakeups. tsllvm's owner and admission semantics come from Node. |
 | [Bun event loop](https://github.com/oven-sh/bun/blob/main/src/jsc/event_loop.rs), [Deno Tokio integration](https://github.com/denoland/deno/blob/main/Cargo.toml) and [Tokio runtime](https://github.com/tokio-rs/tokio/tree/master/tokio/src/runtime) | Compare host integration, batching and blocking pools. Keep runtime and engine costs visible in comparative measurements. |
 | [Shokado library host interface](https://shokado.org/library.html) | Caller-supplied memory, randomness and I/O show how a freestanding core can expose a small callback contract. |
-| [Porffor](https://github.com/CanadaHonk/porffor), [Perry](https://github.com/PerryTS/perry) and [verified JS AOT survey](../verified/10-js-ts-projects.md) | Compare native artifact size, startup and allocation with equivalent observable behavior. Track unsupported cases separately from benchmark results. |
+| [Porffor](https://github.com/CanadaHonk/porffor), [Perry](https://github.com/PerryTS/perry) and [verified JS AOT survey](../../research/verified/10-js-ts-projects.md) | Compare native artifact size, startup and allocation with equivalent observable behavior. Track unsupported cases separately from benchmark results. |
