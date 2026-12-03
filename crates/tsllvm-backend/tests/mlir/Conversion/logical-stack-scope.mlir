@@ -28,6 +28,7 @@ func.func @capture(%target: !dyn.value, %skip: !dyn.value) -> !dyn.value {
   return %result : !dyn.value
 }
 
-// CHECK-LABEL: llvm.func @capture(%[[TARGET:[^:]+]]: i64, %[[SKIP:[^:]+]]: i64)
+// CHECK-LABEL: llvm.func @capture(
+// CHECK-SAME: %[[TARGET:[^:]+]]: i64, %[[SKIP:[^:]+]]: i64)
 // CHECK: %[[RESULT:[^ ]+]] = llvm.call @tsllvm_rt_stack_capture(%[[TARGET]], %[[SKIP]])
 // CHECK-NEXT: llvm.return %[[RESULT]] : i64
