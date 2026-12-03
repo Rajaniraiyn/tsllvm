@@ -248,6 +248,9 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     for (size_t i = 0; i < stack->count; ++i) {
       heap_mark_boxed(marker, stack->frames[i].function);
       heap_mark_boxed(marker, stack->frames[i].receiver);
+      heap_mark_boxed(marker, stack->frames[i].name);
+      heap_mark_boxed(marker, stack->frames[i].type);
+      heap_mark_boxed(marker, stack->frames[i].method);
     }
     break;
   }

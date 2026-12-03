@@ -1,11 +1,3 @@
-// Source records outlive the native frames that published them.
-typedef struct {
-  const uint8_t *site;
-  tsv function;
-  tsv receiver;
-  uint32_t promise_index;
-} tsstack_snapshot_frame;
-
 struct tsstack_snapshot {
   tsv formatted;
   size_t count;
@@ -61,9 +53,7 @@ static tsv call_stack_hook(tsv holder, const tsstack_snapshot *stack,
     tsv prototype =
         prototype_slot ? prototype_slot->value : make_call_site_prototype();
     for (size_t i = 0; i < stack->count; ++i) {
-      tsv frame = make_call_site(
-          prototype, stack->frames[i].site, stack->frames[i].function,
-          stack->frames[i].receiver, stack->frames[i].promise_index);
+      tsv frame = make_call_site(prototype, &stack->frames[i]);
       if (tsllvm_rt_array_append(rooted[3], frame) == TSV_EXCEPTION) {
         tsllvm_rt_heap_pop_roots(&roots);
         return TSV_EXCEPTION;
@@ -123,11 +113,14 @@ static tsv format_default_stack(tsv holder, const tsstack_snapshot *stack) {
   bool success = str_builder_append_string(&text, as_str(header));
   for (size_t i = 0; success && i < stack->count; ++i) {
     const tsstack_snapshot_frame *entry = &stack->frames[i];
+    tsv name = entry->name == TSV_UNDEFINED ? stack_site_name(entry->site)
+                                            : entry->name;
     tsv frame =
         entry->promise_index == UINT32_MAX
-            ? tsllvm_rt_stack_format_frame(entry->site, false)
+            ? stack_format_source_frame(entry->site, name, entry->type, false)
             : format_promise_frame(entry->site, entry->promise_index, false);
-    success = str_builder_append_string(&text, snapshot_newline()) &&
+    success = frame != TSV_EXCEPTION &&
+              str_builder_append_string(&text, snapshot_newline()) &&
               str_builder_append_string(&text, as_str(frame));
   }
   return str_builder_finish(&text, success);
@@ -256,6 +249,66 @@ static const uint8_t *next_stack_site(tsstack_cursor *cursor,
   return site;
 }
 
+static tsv stack_receiver_type(tsv receiver) {
+  uint64_t slot;
+  tsobject *object = lookup(receiver, key_constructor(), &slot);
+  if (object && !(slot_flags(object, slot) &
+                  (ACCESSOR | NATIVE_PROPERTY | NAMESPACE_EXPORT))) {
+    tsv constructor = get_own(object, slot, receiver);
+    if (is_function(constructor) && !is_proxy(constructor)) {
+      tsv name = as_function(constructor)->name;
+      if (is_str(name) && as_str(name)->len)
+        return name;
+    }
+  }
+  return from_str(ascii("Object"));
+}
+
+static void capture_frame_names(tsstack_snapshot_frame *frame) {
+  frame->name = frame->type = frame->method = TSV_UNDEFINED;
+  if (!is_function(frame->function) || is_proxy(frame->function))
+    return;
+
+  tsv name = stack_site_name(frame->site);
+  if (!is_str(name)) {
+    name = as_function(frame->function)->name;
+    if (!is_str(name) || !as_str(name)->len)
+      return;
+  }
+  frame->name = name;
+  tsv receiver = frame->receiver;
+  if (!is_object(receiver) || is_proxy(receiver) || receiver == realm_global ||
+      (tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS) &
+       TSLLVM_STACK_CONSTRUCTOR))
+    return;
+
+  tsstr *key = as_str(name);
+  bool accessor = stack_accessor_name(key);
+  bool setter = accessor && key->units[0] == 's';
+  if (accessor)
+    key = str_copy_units(key->units + 4, key->len - 4);
+
+  uint64_t slot;
+  tsobject *object = lookup(receiver, key, &slot);
+  if (!object)
+    return;
+  uint8_t flags = slot_flags(object, slot);
+  if (flags & (NATIVE_PROPERTY | NAMESPACE_EXPORT))
+    return;
+
+  tsv method;
+  if (flags & ACCESSOR) {
+    tsaccessor pair = own_accessors(object, slot);
+    method = setter ? pair.set : pair.get;
+  } else {
+    method = get_own(object, slot, receiver);
+  }
+  if (method == frame->function) {
+    frame->method = from_str(key);
+    frame->type = stack_receiver_type(receiver);
+  }
+}
+
 static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
   bool enabled = is_num(limit);
   double remaining = enabled ? trunc(to_d(limit)) : 0;
@@ -281,6 +334,7 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
   for (size_t i = 0; i < count; ++i) {
     tsstack_snapshot_frame *frame = &stack->frames[i];
     frame->site = next_stack_site(&first, frame);
+    capture_frame_names(frame);
     strict |= (tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS) &
                TSLLVM_STACK_STRICT) != 0;
     if (strict)

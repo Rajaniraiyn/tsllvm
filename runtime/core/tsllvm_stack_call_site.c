@@ -1,8 +1,70 @@
+STATIC_STR(stack_location_end, ")")
+STATIC_STR(stack_location_start, " (")
+STATIC_STR(stack_type_separator, ".")
+STATIC_STR(stack_new_prefix, "new ")
+STATIC_STR(stack_async_prefix, "async ")
+STATIC_STR(stack_at_prefix, "    at ")
+STATIC_STR(stack_anonymous, "<anonymous>")
+
+static bool stack_accessor_name(const tsstr *name) {
+  return name->len > 4 && (name->units[0] == 'g' || name->units[0] == 's') &&
+         name->units[1] == 'e' && name->units[2] == 't' &&
+         name->units[3] == ' ';
+}
+
+static tsv stack_format_source_frame(const uint8_t *site, tsv name, tsv type,
+                                     bool bare) {
+  const char *file = stack_site_file(site);
+  uint32_t flags = tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS);
+  bool constructor = (flags & TSLLVM_STACK_CONSTRUCTOR) != 0;
+  if (constructor && !is_str(name))
+    name = from_str(stack_anonymous());
+  char coordinates[24];
+  size_t coordinates_len = (size_t)snprintf(
+      coordinates, sizeof(coordinates), ":%" PRIu32 ":%" PRIu32,
+      tsllvm_source_read_u32(site + TSLLVM_STACK_LINE),
+      tsllvm_source_read_u32(site + TSLLVM_STACK_COLUMN));
+  tsstr_builder text = {0};
+  bool named = is_str(name) && as_str(name)->len != 0;
+  bool qualify = named && !constructor && is_str(type) &&
+                 !stack_accessor_name(as_str(name));
+  bool ok =
+      (bare || str_builder_append_string(&text, stack_at_prefix())) &&
+      (!(flags & TSLLVM_STACK_ASYNC) ||
+       str_builder_append_string(&text, stack_async_prefix())) &&
+      (!constructor || str_builder_append_string(&text, stack_new_prefix())) &&
+      (!qualify ||
+       (str_builder_append_string(&text, as_str(type)) &&
+        str_builder_append_string(&text, stack_type_separator()))) &&
+      (!named || (str_builder_append_string(&text, as_str(name)) &&
+                  str_builder_append_string(&text, stack_location_start()))) &&
+      str_builder_append_string(
+          &text, str_from_wtf8((const uint8_t *)file, strlen(file))) &&
+      str_builder_append_string(&text,
+                                str_from_ascii(coordinates, coordinates_len)) &&
+      (!named || str_builder_append_string(&text, stack_location_end()));
+  return str_builder_finish(&text, ok);
+}
+
 STATIC_STR(call_site_key, "[[CallSiteInfo]]")
 STATIC_STR(call_site_function_key, "[[CallSiteFunction]]")
 STATIC_STR(call_site_index_key, "[[CallSitePromiseIndex]]")
+STATIC_STR(call_site_name_key, "[[CallSiteName]]")
+STATIC_STR(call_site_type_key, "[[CallSiteType]]")
+STATIC_STR(call_site_method_key, "[[CallSiteMethod]]")
 STATIC_STR(call_site_receiver_key, "[[CallSiteReceiver]]")
 STATIC_STR(call_site_prototype_key, "[[CallSitePrototype]]")
+
+// Source records outlive the native frames that published them.
+typedef struct {
+  const uint8_t *site;
+  tsv function;
+  tsv receiver;
+  tsv name;
+  tsv type;
+  tsv method;
+  uint32_t promise_index;
+} tsstack_snapshot_frame;
 
 static const uint8_t *call_site_record(tsv receiver, const char *method) {
   if (is_object(receiver) && !is_proxy(receiver)) {
@@ -22,12 +84,6 @@ static tsv call_site_file(const uint8_t *site) {
                : TSV_NULL;
 }
 
-static tsv call_site_function_name(const uint8_t *site) {
-  uint32_t length = tsllvm_source_read_u32(site + TSLLVM_STACK_NAME_LENGTH);
-  return length ? from_str(str_from_wtf8(site + TSLLVM_STACK_NAME, length))
-                : TSV_NULL;
-}
-
 static tsv call_site_coordinate(const uint8_t *site, size_t offset,
                                 uint32_t absent) {
   uint32_t coordinate = tsllvm_source_read_u32(site + offset);
@@ -45,10 +101,29 @@ static tsv call_site_promise_index(tsv receiver) {
   return index == TSV_UNDEFINED ? TSV_NULL : index;
 }
 
+static tsv call_site_name(tsv receiver, const uint8_t *site) {
+  tsv name = call_site_value(receiver, call_site_name_key());
+  return name == TSV_UNDEFINED ? stack_site_name(site) : name;
+}
+
+static tsv call_site_type(tsv receiver, const uint8_t *site) {
+  tsv type = call_site_value(receiver, call_site_type_key());
+  if (type != TSV_UNDEFINED)
+    return type;
+  return stack_site_is_combinator(site) ? from_str(ascii("Promise")) : TSV_NULL;
+}
+
+static tsv call_site_method(tsv receiver) {
+  tsv method = call_site_value(receiver, call_site_method_key());
+  return method == TSV_UNDEFINED ? TSV_NULL : method;
+}
+
 static tsv call_site_string(tsv receiver, const uint8_t *site) {
   tsv index = call_site_promise_index(receiver);
-  return is_num(index) ? format_promise_frame(site, (uint32_t)to_d(index), true)
-                       : tsllvm_rt_stack_format_frame(site, true);
+  return is_num(index)
+             ? format_promise_frame(site, (uint32_t)to_d(index), true)
+             : stack_format_source_frame(site, call_site_name(receiver, site),
+                                         call_site_type(receiver, site), true);
 }
 
 #define CALL_SITE_METHODS(METHOD)                                              \
@@ -59,16 +134,15 @@ static tsv call_site_string(tsv receiver, const uint8_t *site) {
          call_site_coordinate(site, TSLLVM_STACK_ENCLOSING_LINE, 0))           \
   METHOD(getFileName, call_site_file(site))                                    \
   METHOD(getFunction, call_site_value(receiver, call_site_function_key()))     \
-  METHOD(getFunctionName, call_site_function_name(site))                       \
+  METHOD(getFunctionName, call_site_name(receiver, site))                      \
   METHOD(getLineNumber, call_site_coordinate(site, TSLLVM_STACK_LINE, 0))      \
+  METHOD(getMethodName, call_site_method(receiver))                            \
   METHOD(getPosition,                                                          \
          call_site_coordinate(site, TSLLVM_STACK_POSITION, UINT32_MAX))        \
   METHOD(getPromiseIndex, call_site_promise_index(receiver))                   \
   METHOD(getScriptNameOrSourceURL, call_site_file(site))                       \
   METHOD(getThis, call_site_value(receiver, call_site_receiver_key()))         \
-  METHOD(getTypeName, stack_site_is_combinator(site)                           \
-                          ? from_str(ascii("Promise"))                         \
-                          : TSV_NULL)                                          \
+  METHOD(getTypeName, call_site_type(receiver, site))                          \
   METHOD(isAsync,                                                              \
          from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
                    TSLLVM_STACK_ASYNC))                                        \
@@ -129,21 +203,28 @@ static tsv make_call_site_prototype(void) {
 
 #undef CALL_SITE_METHODS
 
-static tsv make_call_site(tsv prototype, const uint8_t *site, tsv function,
-                          tsv receiver, uint32_t promise_index) {
+static void store_call_site_value(tsprivate **slots, tsstr *key, tsv value) {
+  if (value != TSV_UNDEFINED && value != TSV_NULL)
+    add_private(slots, TSV_UNDEFINED, key, PRIVATE_FIELD, value);
+}
+
+static tsv make_call_site(tsv prototype, const tsstack_snapshot_frame *entry) {
   tsv frame = object_new(prototype, TSV_HEAP_OBJECT);
-  tsprivate *slot =
-      add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
-                  call_site_key(), PRIVATE_CALL_SITE, TSV_UNDEFINED);
-  slot->call_site = site;
-  if (function != TSV_UNDEFINED)
-    add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
-                call_site_function_key(), PRIVATE_FIELD, function);
-  if (receiver != TSV_UNDEFINED)
-    add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
-                call_site_receiver_key(), PRIVATE_FIELD, receiver);
-  if (promise_index != UINT32_MAX)
-    add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
-                call_site_index_key(), PRIVATE_FIELD, from_d(promise_index));
+  tsprivate **slots = &as_object(frame)->private_elements;
+  tsprivate *slot = add_private(slots, TSV_UNDEFINED, call_site_key(),
+                                PRIVATE_CALL_SITE, TSV_UNDEFINED);
+  slot->call_site = entry->site;
+  if (entry->function != TSV_UNDEFINED)
+    add_private(slots, TSV_UNDEFINED, call_site_function_key(), PRIVATE_FIELD,
+                entry->function);
+  if (entry->receiver != TSV_UNDEFINED)
+    add_private(slots, TSV_UNDEFINED, call_site_receiver_key(), PRIVATE_FIELD,
+                entry->receiver);
+  store_call_site_value(slots, call_site_name_key(), entry->name);
+  store_call_site_value(slots, call_site_type_key(), entry->type);
+  store_call_site_value(slots, call_site_method_key(), entry->method);
+  if (entry->promise_index != UINT32_MAX)
+    add_private(slots, TSV_UNDEFINED, call_site_index_key(), PRIVATE_FIELD,
+                from_d(entry->promise_index));
   return frame;
 }

@@ -213,6 +213,8 @@ can consume PCs directly until a hook makes the realm's CallSite prototype
 observable. Subsequent formatting honors changes to CallSite coercion.
 Function and receiver identities are available to CallSite reflection
 until the first strict frame. That frame and older frames hide both.
+Method and receiver type names can still be captured from ordinary data
+properties and accessor descriptors in strict frames.
 A nested stack read during the callback uses the internal formatter.
 If the hook recaptures the holder, a successful return caches its result in
 the holder's current snapshot. `Error.captureStackTrace` is a replaceable

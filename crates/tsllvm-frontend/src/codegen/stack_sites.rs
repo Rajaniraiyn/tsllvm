@@ -130,7 +130,6 @@ impl Module<'_, '_> {
 
     fn passes_stack_receiver(&self, idx: usize) -> bool {
         self.tracks_function_identity(idx)
-            && !self.is_strict(idx)
             && !self.fns[idx].lexical_function()
             && !self.is_direct_literal(idx)
     }

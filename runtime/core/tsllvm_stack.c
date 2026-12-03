@@ -77,55 +77,20 @@ stack_site_file(const uint8_t *TSLLVM_NONNULL site) {
          tsllvm_source_read_u32(site + TSLLVM_STACK_NAME_LENGTH);
 }
 
+static tsv stack_site_name(const uint8_t *TSLLVM_NONNULL site) {
+  uint32_t name_len = tsllvm_source_read_u32(site + TSLLVM_STACK_NAME_LENGTH);
+  return name_len ? from_str(str_from_wtf8(site + TSLLVM_STACK_NAME, name_len))
+                  : TSV_NULL;
+}
+
+static tsv stack_format_source_frame(const uint8_t *TSLLVM_NONNULL site,
+                                     tsv name, tsv type, bool bare);
+
 tsv tsllvm_rt_stack_format_frame(const uint8_t *TSLLVM_NULLABLE active_site,
                                  uint64_t bare) {
   if (!active_site)
     return TSV_UNDEFINED;
   const uint8_t *site = active_site;
-  uint32_t name_len = tsllvm_source_read_u32(site + TSLLVM_STACK_NAME_LENGTH);
-  const char *name = (const char *)site + TSLLVM_STACK_NAME;
-  const char *file = stack_site_file(site);
-  size_t file_len = strlen(file);
-  uint32_t flags = tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS);
-  bool constructor = (flags & TSLLVM_STACK_CONSTRUCTOR) != 0;
-  if (constructor && !name_len) {
-    name = "<anonymous>";
-    name_len = sizeof("<anonymous>") - 1;
-  }
-  char coordinates[24];
-  size_t coordinates_len = (size_t)snprintf(
-      coordinates, sizeof(coordinates), ":%" PRIu32 ":%" PRIu32,
-      tsllvm_source_read_u32(site + TSLLVM_STACK_LINE),
-      tsllvm_source_read_u32(site + TSLLVM_STACK_COLUMN));
-  static const char prefix[] = "    at ";
-  static const char async_prefix[] = "async ";
-  static const char constructor_prefix[] = "new ";
-  size_t prefix_len = bare ? 0 : sizeof(prefix) - 1;
-  size_t async_len = flags & TSLLVM_STACK_ASYNC ? sizeof(async_prefix) - 1 : 0;
-  size_t constructor_len = constructor ? sizeof(constructor_prefix) - 1 : 0;
-  size_t len = prefix_len + async_len + constructor_len + name_len + file_len +
-               coordinates_len;
-  if (name_len)
-    len += 3;
-  char *text = xrealloc(NULL, len);
-  memcpy(text, prefix, prefix_len);
-  char *out = text + prefix_len;
-  memcpy(out, async_prefix, async_len);
-  out += async_len;
-  memcpy(out, constructor_prefix, constructor_len);
-  out += constructor_len;
-  if (name_len) {
-    memcpy(out, name, name_len);
-    out += name_len;
-    *out++ = ' ';
-    *out++ = '(';
-  }
-  memcpy(out, file, file_len);
-  out += file_len;
-  memcpy(out, coordinates, coordinates_len);
-  if (name_len)
-    out[coordinates_len] = ')';
-  tsv result = from_str(str_from_wtf8((const uint8_t *)text, len));
-  free(text);
-  return result;
+  return stack_format_source_frame(site, stack_site_name(site), TSV_NULL,
+                                   bare != 0);
 }
