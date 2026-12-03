@@ -339,8 +339,8 @@ test the PR merge commit.
 | Label | Effect |
 | --- | --- |
 | `ci:run` | Run CI on a draft. |
-| `ci:full` | Select all checks regardless of paths. On a draft, also use `ci:run` or dispatch. |
-| `ci:test262-wide` | Select Test262 execution and double its sample to `1/8` across the same eight partitions. |
+| `ci:full` | Select all checks and use the full main matrices regardless of paths. On a draft, also use `ci:run` or dispatch. |
+| `ci:test262-wide` | Select Test262 execution and run the `1/8` sample across eight partitions. |
 | `ci:skip-test262` | Skip Test262 parse and execution, including a wide sample. `ci:full` takes precedence. |
 | `ci:bench` | Add the benchmark suite. |
 | `main-fix` | Let automatic PR CI run while main is red. Adding the label triggers a new run. |
@@ -368,20 +368,24 @@ WeakRef, FinalizationRegistry, WeakMap and WeakSet with GC stress enabled.
 - `compiler` supplies downstream jobs with the compiler, its embedded
   runtime bitcode, `tsllvm-opt`, FileCheck and their shared libraries.
 - `filecheck`, `difftest`, `compatibility`, `test262-exec` and `bench` use
-  that artifact. Difftest runs both value encodings at `-O0` and `-O2`
-  with hints off, on and deliberately wrong. Each optimized configuration
-  uses four fixture shards. Compatibility runs seeded program and BigInt
+  that artifact. Difftest runs with hints off, on and deliberately wrong.
+  Ordinary PRs run one fixture half in each encoding and optimization
+  combination. The halves are assigned so each fixture runs in both encodings
+  and at both `-O0` and `-O2` across the four jobs. Main, `ci:full` and runs
+  without changed paths run both halves in each combination.
+  Compatibility runs seeded program and BigInt
   fuzzing, async schedule comparisons, the benchmark smoke, the corpus,
   and conformance and executable size gates.
 - `workflows` runs actionlint.
 
-PR Test262 execution divides the fixed `1/16` sample into eight partitions.
-A deterministic fifth of the sample runs at `-O2`, spread across all eight
-runners. The rest runs at `-O0`. Expected-pass variants inside the sample
-always run at `-O2`; entries outside it are left to the daily full run, so PR
-cost stays flat as the baseline grows. Pull requests also check that baseline
-entries have not been removed. To reproduce a partition, run
-`mise run test262:exec -- --shard 1/16 --partition 2/8 --opt 0 --optimized-sample 1/5`.
+Ordinary PR Test262 execution divides the fixed `1/32` sample into four
+partitions. Main, `ci:full`, runs without changed paths and Test262 input
+changes use the `1/16` sample across eight partitions. A deterministic fifth
+of each sample runs at `-O2`, and the rest runs at `-O0`. Expected-pass variants
+inside the sample always run at `-O2`. The daily full run checks entries outside
+the sample, so PR cost stays flat as the baseline grows. Pull requests also
+check for removed baseline entries. To reproduce a partition, run
+`mise run test262:exec -- --shard 1/32 --partition 2/4 --opt 0 --optimized-sample 1/5`.
 
 The daily and manually triggered **Test262 execution** workflow covers every
 variant at `-O2` across 32 partitions with the pinned Intl provider and at most

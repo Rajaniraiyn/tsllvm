@@ -107,11 +107,49 @@ test("applies explicit coverage overrides", () => {
   const paths = ["tests/e2e/sample.js"];
   const wide = planCI({ paths: ["README.md"], labels: ["ci:test262-wide"] });
   assert.deepEqual(wide.jobs, ["test262-exec", "intl-provider", "compiler"]);
-  assert.equal(wide.wide, true);
+  assert.equal(wide.test262Sample, "1/8");
+  assert.equal(wide.test262Partitions.length, 8);
   assert.deepEqual(planCI({ paths, labels: ["ci:test262-wide", "ci:skip-test262", "ci:bench"] }).jobs,
     ["difftest", "bench", "intl-provider", "compiler"]);
   assert.deepEqual(planCI({ paths, labels: ["ci:full", "ci:skip-test262"] }).jobs,
     planCI({ full: true }).jobs);
+});
+
+test("runs each difftest fixture in both encodings and at both optimization levels on PRs", () => {
+  const { difftestMatrix } = planCI({ paths: ["tests/e2e/sample.js"] });
+  assert.equal(difftestMatrix.length, 4);
+  for (const shard of ["1/2", "2/2"]) {
+    const jobs = difftestMatrix.filter((job) => job.shard === shard);
+    assert.deepEqual(jobs.map((job) => job.encoding).sort(), ["jsc", "nanbox"]);
+    assert.deepEqual(jobs.map((job) => job.opt).sort(), [0, 2]);
+  }
+  assert.ok(difftestMatrix.every((job) => job.llvmFacts));
+});
+
+test("keeps full matrices on main, full overrides, and missing paths", () => {
+  const paths = ["crates/tsllvm/src/main.rs"];
+  for (const plan of [planCI({ paths, full: true }), planCI({ paths, labels: ["ci:full"] }), planCI({})]) {
+    assert.equal(plan.difftestMatrix.length, 8);
+    for (const encoding of ["nanbox", "jsc"]) {
+      for (const opt of [0, 2]) {
+        const jobs = plan.difftestMatrix.filter((job) => job.encoding === encoding && job.opt === opt);
+        assert.deepEqual(jobs.map((job) => [job.shard, job.llvmFacts]), [["1/2", true], ["2/2", false]]);
+      }
+    }
+    assert.equal(plan.test262Sample, "1/16");
+    assert.deepEqual(plan.test262Partitions, ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]);
+  }
+});
+
+test("uses four Test262 partitions for ordinary PRs and eight for Test262 inputs", () => {
+  const ordinary = planCI({ paths: ["crates/tsllvm/src/main.rs"] });
+  assert.equal(ordinary.test262Sample, "1/32");
+  assert.deepEqual(ordinary.test262Partitions, ["1/4", "2/4", "3/4", "4/4"]);
+  for (const path of ["scripts/test262-exec.ts", "conformance/test262-exec.txt", ".github/workflows/run-test262-exec.yml"]) {
+    const plan = planCI({ paths: [path] });
+    assert.equal(plan.test262Sample, "1/16");
+    assert.equal(plan.test262Partitions.length, 8);
+  }
 });
 
 test("selects focused RegExp execution only for relevant changes", () => {
