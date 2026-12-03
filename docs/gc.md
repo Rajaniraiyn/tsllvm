@@ -156,9 +156,10 @@ collection interval of variation.
 `mise run difftest:asan` rebuilds Linux runtime bitcode with AddressSanitizer
 and enables LeakSanitizer during e2e. Each managed object gets an individually
 allocated payload. The exit handler releases heap-owned storage through the
-same sweep hooks used during collection. ASan checks memory accesses in runtime
-functions. Its global instrumentation and fake stacks are disabled to preserve
-demand linking and conservative stack scanning.
+same sweep hooks used during collection. The CI job uses two shards and links
+the instrumented runtime into programs built at `-O1`. ASan's global
+instrumentation and fake stacks are disabled to preserve demand linking and
+conservative stack scanning.
 
 The O2 Linux measurements below come from stack head `36ec9207` before rebasing onto the native FFI merge. Each timing is the median of three fresh processes on one runner. The switch changes collection scheduling in the same executable. Both workloads matched Node byte for byte. [CI compatibility job](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46455698692/job/141981428716)
 

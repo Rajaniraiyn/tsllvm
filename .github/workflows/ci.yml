@@ -232,7 +232,11 @@ jobs:
     needs: [plan, compiler, intl-provider]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'runtime-asan')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/use-compiler
@@ -246,7 +250,8 @@ jobs:
       - name: Compare the sanitized runtime against Node
         env:
           TSLLVM_INTL_PROVIDER: target/ci/intl-provider
-        run: mise run --skip-deps difftest:asan
+          SHARD: ${{ matrix.shard }}
+        run: mise run --skip-deps difftest:asan -- --shard "$SHARD"
 
   compatibility:
     name: ${{ matrix.encoding == 'smoke' && 'compatibility' || format('compatibility fuzz ({0}, shard {1})', matrix.encoding, matrix.shard) }}
