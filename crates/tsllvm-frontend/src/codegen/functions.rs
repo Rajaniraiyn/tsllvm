@@ -43,9 +43,11 @@ impl Module<'_, '_> {
             out.push_str(&self.emit_fn(idx, program, &mut flow, observes_realm)?);
         }
         if self.test262_host {
-            out.push_str("func.func @tsjs_main() {\n");
+            FunctionBuilder::new("tsjs_main").begin(&mut out);
             test262::emit_host_start(&mut out, &flow);
-            out.push_str("    func.call @tsjs_test262_main() : () -> ()\n    return\n}\n");
+            out.push_str("    func.call @tsjs_test262_main() : () -> ()\n");
+            FunctionBuilder::return_void(&mut out);
+            FunctionBuilder::end(&mut out, None);
         }
         out.push_str(&flow.dynamic_functions);
         flow.regexps.emit(&mut out);
@@ -154,22 +156,17 @@ impl Module<'_, '_> {
             signature.extend(["%args: !dyn.args".into(), "%argc: i64".into()]);
         }
         let is_main = idx == 0 && self.linked.is_none() && self.eval_entry.is_none();
-        let result = if is_main { "" } else { " -> !dyn.value" };
         let symbol = if is_main && self.test262_host {
             "tsjs_test262_main"
         } else {
             &info.symbol
         };
-        let visibility = if direct_literal { "private " } else { "" };
-        let linkage = if idx != 0 {
-            " attributes {dyn.closed}"
-        } else {
-            ""
-        };
-        let header = format!(
-            "func.func {visibility}@{symbol}({}){result}{linkage} {{\n",
-            signature.join(", ")
-        );
+        let signature = signature.join(", ");
+        let function = FunctionBuilder::new(symbol)
+            .arguments(&signature)
+            .returns((!is_main).then_some("!dyn.value"))
+            .private(direct_literal)
+            .closed(idx != 0);
 
         let number_entry = g.emit_hinted_number_entry(&params);
         let drives_dispatcher = is_main
@@ -341,17 +338,17 @@ impl Module<'_, '_> {
             }
         }
         g.emit_exception_exit();
-        let mut output = format!("{header}{}", g.body);
-        g.location().op(&mut output, "}");
+        let mut output = String::new();
+        function.begin(&mut output);
+        output.push_str(&g.body);
+        FunctionBuilder::end(&mut output, Some(g.location()));
         if idx != 0
             && !direct_literal
             && (!info.declaration || self.closures.materialized.contains(&idx))
         {
             let wrapper = format!("{}.entry", info.symbol);
-            let _ = writeln!(
-                output,
-                "func.func @{wrapper}(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value attributes {{dyn.closed}} {{"
-            );
+            let entry = FunctionBuilder::closure(&wrapper).closed(true);
+            entry.begin(&mut output);
             let mut args = Vec::new();
             if takes_self {
                 args.push("%self".into());
@@ -386,8 +383,8 @@ impl Module<'_, '_> {
                 info.symbol,
                 args.join(", ")
             );
-            output.push_str("    return %r : !dyn.value\n");
-            g.location().op(&mut output, "}");
+            entry.return_value(&mut output, "%r");
+            FunctionBuilder::end(&mut output, Some(g.location()));
         }
         if let Some(number_entry) = number_entry {
             output.push_str(&number_entry);

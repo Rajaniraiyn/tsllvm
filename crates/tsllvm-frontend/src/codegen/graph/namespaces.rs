@@ -38,17 +38,18 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
     let entries = graph.namespace_entries(ns.id, ns.require_facade);
     let fresh_facade = ns.require_facade && graph.has_esm_require_record(ns.id);
     let _ = writeln!(out, "dyn.global @{symbol}.slot");
-    let _ = writeln!(out, "func.func @{symbol}.get() -> !dyn.value {{");
+    FunctionBuilder::dyn_value(&format!("{symbol}.get")).begin(out);
     let _ = writeln!(out, "    %slot = dyn.global_ref @{symbol}.slot");
     out.push_str("    %old = dyn.load %slot\n    %exists = dyn.truthy %old\n    cf.cond_br %exists, ^done(%old : !dyn.value), ^create\n  ^create:\n");
-    let finish = "    dyn.store %namespace, %slot\n    cf.br ^done(%namespace : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n}\n";
+    let finish = "    dyn.store %namespace, %slot\n    cf.br ^done(%namespace : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n";
     if fresh_facade {
         let _ = writeln!(
             out,
             "    %namespace = func.call @{symbol}.create() : () -> !dyn.value"
         );
         out.push_str(finish);
-        let _ = writeln!(out, "func.func @{symbol}.create() -> !dyn.value {{");
+        FunctionBuilder::end(out, None);
+        FunctionBuilder::dyn_value(&format!("{symbol}.create")).begin(out);
     }
     out.push_str("    %namespace = dyn.namespace.new\n");
     for (index, (key, binding)) in entries.iter().enumerate() {
@@ -64,13 +65,14 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
         }
     }
     if fresh_facade {
-        out.push_str("    return %namespace : !dyn.value\n}\n");
+        out.push_str("    return %namespace : !dyn.value\n");
     } else {
         out.push_str(finish);
     }
+    FunctionBuilder::end(out, None);
     for (index, (key, binding)) in entries.iter().enumerate() {
         let Some(binding) = binding else { continue };
-        let _ = writeln!(out, "func.func @{symbol}.export{index}() -> !dyn.value {{");
+        FunctionBuilder::dyn_value(&format!("{symbol}.export{index}")).begin(out);
         let (value, value_flow) = match binding {
             LinkedBinding::Slot { slot, lexical_name } => {
                 let name = slot.symbol();
@@ -121,7 +123,8 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
             Some(namespace_flow.clone()),
             value_flow,
         );
-        let _ = writeln!(out, "    return {value} : !dyn.value\n}}");
+        let _ = writeln!(out, "    return {value} : !dyn.value");
+        FunctionBuilder::end(out, None);
     }
 }
 

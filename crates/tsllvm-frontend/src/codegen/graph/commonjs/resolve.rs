@@ -8,9 +8,9 @@ pub(super) fn emit(out: &mut String, graph: &Graph, order: &[ModuleId], flow: &m
     flow.seed(Flow::Global("cjs.resolve".into()), Fact::Function(function));
     flow.seed(Flow::Result(function), Fact::Primitive);
     flow.seed(Flow::Exception(function, None), Fact::Error);
+    FunctionBuilder::closure("cjs.resolve").begin(out);
     out.push_str(
-        r#"func.func @cjs.resolve(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {
-    %module = dyn.capture %self, 0 : !dyn.value
+        r#"    %module = dyn.capture %self, 0 : !dyn.value
     %argument = dyn.arg %args, %argc, 0
     %specifier = dyn.cjs.validate_resolve %argument
     %invalid = dyn.is_exception %specifier
@@ -62,9 +62,9 @@ pub(super) fn emit(out: &mut String, graph: &Graph, order: &[ModuleId], flow: &m
     dyn.return_exception
   ^error(%exception: !dyn.value):
     return %exception : !dyn.value
-}
 "#,
     );
+    FunctionBuilder::end(out, None);
     for &id in order {
         if graph.is_commonjs(id) && graph.require_resolutions(id).next().is_some() {
             emit_paths(out, graph, id);
@@ -73,10 +73,9 @@ pub(super) fn emit(out: &mut String, graph: &Graph, order: &[ModuleId], flow: &m
 }
 
 fn emit_paths(out: &mut String, graph: &Graph, id: ModuleId) {
-    let _ = writeln!(
-        out,
-        "func.func @mod{id}.resolve(%module: !dyn.value, %specifier: !dyn.value) -> !dyn.value {{"
-    );
+    FunctionBuilder::dyn_value(&format!("mod{id}.resolve"))
+        .arguments("%module: !dyn.value, %specifier: !dyn.value")
+        .begin(out);
     for (index, (name, path)) in graph.require_resolutions(id).enumerate() {
         let name = mlir_str(name.as_bytes());
         let _ = writeln!(
@@ -113,6 +112,7 @@ fn emit_paths(out: &mut String, graph: &Graph, id: ModuleId) {
         );
     }
     out.push_str(
-        "    dyn.throw_error EvalError, \"require.resolve() specifier is outside the closed-world build\"\n    dyn.return_exception\n}\n",
+        "    dyn.throw_error EvalError, \"require.resolve() specifier is outside the closed-world build\"\n    dyn.return_exception\n",
     );
+    FunctionBuilder::end(out, None);
 }

@@ -26,7 +26,7 @@ pub(super) fn register(out: &mut String, graph: &Graph, order: &[ModuleId]) {
 }
 
 pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
-    let _ = writeln!(out, "func.func @mod{id}.prepare() -> !dyn.value {{");
+    FunctionBuilder::dyn_value(&format!("mod{id}.prepare")).begin(out);
     let builtins = graph.static_builtins(id);
     for (index, &builtin) in builtins.iter().enumerate() {
         let link = graph.builtin_descriptor(builtin).link();
@@ -42,12 +42,12 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
     if !builtins.is_empty() {
         out.push_str("  ^error:\n    dyn.return_exception\n");
     }
-    out.push_str("}\n");
+    FunctionBuilder::end(out, None);
     if graph.is_commonjs(id) {
         return;
     }
     let prelink = graph.needs_commonjs_prelink(id);
-    let _ = writeln!(out, "func.func @mod{id}.load() -> !dyn.value {{");
+    FunctionBuilder::dyn_value(&format!("mod{id}.load")).begin(out);
     if prelink {
         commonjs::prelink::emit_gate(out, id, "^link_error", "^linked");
     }
@@ -59,8 +59,8 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
     if prelink {
         out.push_str("  ^link_error:\n    return %linkedCjs : !dyn.value\n");
     }
-    out.push_str("}\n");
-    let _ = writeln!(out, "func.func @mod{id}.evaluate() -> !dyn.value {{");
+    FunctionBuilder::end(out, None);
+    FunctionBuilder::dyn_value(&format!("mod{id}.evaluate")).begin(out);
     if prelink {
         commonjs::prelink::emit_gate(out, id, "^link_error", "^linked");
     }
@@ -71,7 +71,7 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
     if prelink {
         out.push_str("  ^link_error:\n    %error = dyn.take_exception\n    %rejected = dyn.async.rejected %error\n    return %rejected : !dyn.value\n");
     }
-    out.push_str("}\n");
+    FunctionBuilder::end(out, None);
 }
 
 impl FnGen<'_, '_, '_> {

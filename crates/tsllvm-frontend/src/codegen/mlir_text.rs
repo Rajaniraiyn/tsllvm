@@ -2,6 +2,104 @@
 
 use super::*;
 
+pub(super) struct FunctionBuilder<'a> {
+    name: &'a str,
+    arguments: &'a str,
+    result: Option<&'a str>,
+    private: bool,
+    closed: bool,
+}
+
+impl<'a> FunctionBuilder<'a> {
+    pub(super) fn new(name: &'a str) -> Self {
+        Self {
+            name,
+            arguments: "",
+            result: None,
+            private: false,
+            closed: false,
+        }
+    }
+
+    pub(super) fn dyn_value(name: &'a str) -> Self {
+        Self::new(name).returns(Some("!dyn.value"))
+    }
+
+    pub(super) fn closure(name: &'a str) -> Self {
+        Self::dyn_value(name).arguments(
+            "%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value",
+        )
+    }
+
+    pub(super) fn arguments(mut self, arguments: &'a str) -> Self {
+        self.arguments = arguments;
+        self
+    }
+
+    pub(super) fn returns(mut self, result: Option<&'a str>) -> Self {
+        self.result = result;
+        self
+    }
+
+    pub(super) fn private(mut self, private: bool) -> Self {
+        self.private = private;
+        self
+    }
+
+    pub(super) fn closed(mut self, closed: bool) -> Self {
+        self.closed = closed;
+        self
+    }
+
+    fn signature(&self, out: &mut String) {
+        let visibility = if self.private { "private " } else { "" };
+        let _ = write!(
+            out,
+            "func.func {visibility}@{}({})",
+            self.name, self.arguments
+        );
+        if let Some(result) = self.result {
+            let _ = write!(out, " -> {result}");
+        }
+        if self.closed {
+            out.push_str(" attributes {dyn.closed}");
+        }
+    }
+
+    pub(super) fn declare(&self, out: &mut String) {
+        self.signature(out);
+        out.push('\n');
+    }
+
+    pub(super) fn begin(&self, out: &mut String) {
+        self.signature(out);
+        out.push_str(" {\n");
+    }
+
+    pub(super) fn end(out: &mut String, location: Option<Location<'_>>) {
+        if let Some(location) = location {
+            location.op(out, "}");
+        } else {
+            out.push_str("}\n");
+        }
+    }
+
+    pub(super) fn write(&self, out: &mut String, body: &str) {
+        self.begin(out);
+        out.push_str(body);
+        Self::end(out, None);
+    }
+
+    pub(super) fn return_value(&self, out: &mut String, value: &str) {
+        let result = self.result.expect("function result type");
+        let _ = writeln!(out, "    return {value} : {result}");
+    }
+
+    pub(super) fn return_void(out: &mut String) {
+        out.push_str("    return\n");
+    }
+}
+
 pub(super) fn sanitize(name: &str) -> String {
     name.chars()
         .map(|c| {

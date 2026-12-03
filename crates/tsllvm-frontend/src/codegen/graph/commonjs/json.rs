@@ -41,10 +41,8 @@ impl Module<'_, '_> {
         let value = g.undefined();
         g.term(format!("return {value} : !dyn.value"));
         g.emit_exception_exit();
-        let _ = writeln!(
-            out,
-            "func.func @mod{id}.eval(%wrapper: !dyn.value, %receiver: !dyn.value) -> !dyn.value {{\n{}}}",
-            g.body
-        );
+        FunctionBuilder::dyn_value(&format!("mod{id}.eval"))
+            .arguments("%wrapper: !dyn.value, %receiver: !dyn.value")
+            .write(out, &g.body);
     }
 }

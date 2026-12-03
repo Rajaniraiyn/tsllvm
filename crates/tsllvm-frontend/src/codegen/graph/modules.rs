@@ -43,11 +43,10 @@ impl Module<'_, '_> {
         if !commonjs {
             init.hoist_functions(&program.body);
         }
-        let _ = writeln!(
-            out,
-            "func.func @mod{}.init() {{\n{}    return\n}}",
-            linked.id, init.body
-        );
+        FunctionBuilder::new(&format!("mod{}.init", linked.id)).begin(&mut out);
+        out.push_str(&init.body);
+        FunctionBuilder::return_void(&mut out);
+        FunctionBuilder::end(&mut out, None);
         let observes_realm = self.test262_host || linked.graph.observes_realm();
         if let Some(json) = linked.graph.json_source(linked.id) {
             self.emit_json_module(&mut out, flow, json);
@@ -93,7 +92,7 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
         out,
         "dyn.global @mod{id}.started\ndyn.global @mod{id}.failed\ndyn.global @mod{id}.error"
     );
-    let _ = writeln!(out, "func.func @mod{id}.load() -> !dyn.value {{");
+    FunctionBuilder::dyn_value(&format!("mod{id}.load")).begin(out);
     let _ = writeln!(
         out,
         "    %started = dyn.global_ref @mod{id}.started\n    %status = dyn.load %started\n    %seen = dyn.truthy %status"
@@ -161,9 +160,8 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
         "    %saved = dyn.global_ref @mod{id}.error\n    %thrown = dyn.load %saved\n    dyn.raise %thrown"
     );
     out.push_str("    dyn.return_exception\n");
-    out.push_str(
-        "  ^done:\n    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n}\n",
-    );
+    out.push_str("  ^done:\n    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n");
+    FunctionBuilder::end(out, None);
 }
 
 pub(in crate::codegen) fn hoistable<'b, 'a>(stmt: &'b Statement<'a>) -> Option<&'b Function<'a>> {

@@ -38,10 +38,10 @@ pub(super) fn emit_module_prototype(
         Flow::Exception(method, None),
         Flow::Exception(wrapper, None),
     );
+    out.push_str("dyn.global @cjs.prototype\n");
+    FunctionBuilder::dyn_value("cjs.prototype.get").begin(out);
     out.push_str(
-        r#"dyn.global @cjs.prototype
-func.func @cjs.prototype.get() -> !dyn.value {
-    %slot = dyn.global_ref @cjs.prototype
+        r#"    %slot = dyn.global_ref @cjs.prototype
     %old = dyn.load %slot
     %exists = dyn.truthy %old
     cf.cond_br %exists, ^done(%old : !dyn.value), ^create
@@ -55,9 +55,12 @@ func.func @cjs.prototype.get() -> !dyn.value {
     cf.br ^done(%prototype : !dyn.value)
   ^done(%value: !dyn.value):
     return %value : !dyn.value
-}
-func.func @cjs.module.require(%self: !dyn.value, %receiver: !dyn.value, %args: !dyn.args, %argc: i64, %new_target: !dyn.value) -> !dyn.value {
-    %argument = dyn.arg %args, %argc, 0
+"#,
+    );
+    FunctionBuilder::end(out, None);
+    FunctionBuilder::closure("cjs.module.require").begin(out);
+    out.push_str(
+        r#"    %argument = dyn.arg %args, %argc, 0
     %specifier = dyn.cjs.validate %argument
     %invalid = dyn.is_exception %specifier
     cf.cond_br %invalid, ^invalid_argument, ^importer
@@ -101,9 +104,9 @@ func.func @cjs.module.require(%self: !dyn.value, %receiver: !dyn.value, %args: !
     dyn.return_exception
   ^error:
     return %filename : !dyn.value
-}
 "#,
     );
+    FunctionBuilder::end(out, None);
 }
 
 impl Module<'_, '_> {
@@ -137,7 +140,7 @@ impl Module<'_, '_> {
         for index in 0..names.len() {
             let _ = writeln!(loader, "dyn.global @{}", commonjs_named(id, index));
         }
-        let _ = writeln!(loader, "func.func @mod{id}.import() -> !dyn.value {{");
+        FunctionBuilder::dyn_value(&format!("mod{id}.import")).begin(&mut loader);
         let _ = writeln!(
             loader,
             "    %seen = dyn.global_ref @mod{id}.imported\n    %failedSlot = dyn.global_ref @mod{id}.import_failed\n    %errorSlot = dyn.global_ref @mod{id}.import_error\n    %yes = dyn.bool true\n    %status = dyn.load %seen"
@@ -206,7 +209,7 @@ impl Module<'_, '_> {
         if !names.is_empty() {
             flow.seed(Flow::ModuleException(id), Fact::Error);
         }
-        loader.push_str("}\n");
+        FunctionBuilder::end(&mut loader, None);
         Location::Named("CommonJS module loader").template(out, &loader);
         self.emit_module_require(out, flow)
     }
@@ -276,11 +279,9 @@ impl Module<'_, '_> {
         open.define_data(&wrapper, "__dirname", &dir);
         open.term(format!("return {wrapper} : !dyn.value"));
         open.emit_exception_exit();
-        let _ = writeln!(
-            out,
-            "func.func @mod{id}.open(%parent: !dyn.value) -> !dyn.value {{\n{}}}",
-            open.body
-        );
+        FunctionBuilder::dyn_value(&format!("mod{id}.open"))
+            .arguments("%parent: !dyn.value")
+            .write(out, &open.body);
     }
 
     fn emit_module_require(&self, out: &mut String, flow: &mut ErrorFlow) -> Result<()> {
@@ -338,11 +339,9 @@ impl Module<'_, '_> {
             Flow::Exception(require.body_id, None),
             Flow::Global(format!("mod{id}.require.exception")),
         );
-        let _ = writeln!(
-            out,
-            "func.func @mod{id}.require(%parent: !dyn.value, %specifier: !dyn.value) -> !dyn.value {{\n{}}}",
-            require.body
-        );
+        FunctionBuilder::dyn_value(&format!("mod{id}.require"))
+            .arguments("%parent: !dyn.value, %specifier: !dyn.value")
+            .write(out, &require.body);
         Ok(())
     }
 }

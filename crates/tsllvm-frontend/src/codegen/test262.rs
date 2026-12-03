@@ -130,11 +130,7 @@ impl FnGen<'_, '_, '_> {
             thunk.start(&exit);
             thunk.term("dyn.return_exception".into());
         }
-        let _ = writeln!(
-            thunk.flow.dynamic_functions,
-            "func.func @{symbol}() -> !dyn.value {{\n{}}}",
-            thunk.body
-        );
+        FunctionBuilder::dyn_value(&symbol).write(&mut thunk.flow.dynamic_functions, &thunk.body);
         Ok(())
     }
 
