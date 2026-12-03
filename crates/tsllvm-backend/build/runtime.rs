@@ -70,7 +70,7 @@ impl Compiler {
             .include(&sources.ryu)
             .file(sources.root.join("tsllvm_rt.c"))
             .files(
-                runtime_clang::NUMBER_SOURCES
+                runtime_clang::COMMON_SOURCES
                     .iter()
                     .map(|source| sources.root.join(source)),
             );
@@ -155,13 +155,13 @@ impl Compiler {
         }
         run(&mut decimal);
 
-        let native_numbers =
+        let native_common_units =
             (env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")).then(|| {
-                runtime_clang::NUMBER_SOURCES
+                runtime_clang::COMMON_SOURCES
                     .iter()
                     .enumerate()
                     .map(|(index, source)| {
-                        let object = out.join(format!("tsllvm_numbers_{index}.o"));
+                        let object = out.join(format!("tsllvm_common_{index}.o"));
                         run(Command::new(&self.clang)
                             .args(runtime_clang::FLAGS)
                             .arg("-I")
@@ -208,7 +208,7 @@ impl Compiler {
                 .args(units)
                 .arg("-o")
                 .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
-            if let Some(numbers) = &native_numbers {
+            if let Some(units) = &native_common_units {
                 let core = out.join(format!("tsllvm_rt_{encoding}_core.o"));
                 run(compile_runtime("tsllvm_rt.c")
                     .args([
@@ -222,7 +222,7 @@ impl Compiler {
                 run(Command::new(&self.clang)
                     .args(["-r", "-nostdlib"])
                     .arg(&core)
-                    .args(numbers)
+                    .args(units)
                     .arg("-o")
                     .arg(out.join(format!("tsllvm_rt_{encoding}.o"))));
             }

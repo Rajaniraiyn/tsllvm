@@ -18,6 +18,7 @@
 #include "abi/tsllvm_source_records.h"
 #include "core/tsllvm_cold_path.h"
 #include "core/tsllvm_scratch.h"
+#include "strings/tsllvm_utf8.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -501,9 +502,6 @@ static tsstr *str_from_wtf8(const uint8_t *p, size_t n) {
 
 #include "strings/tsllvm_string_builder.c"
 #include "strings/tsllvm_string_concat.c"
-#ifndef TSLLVM_CONSOLE_COMPILER
-#include "core/tsllvm_stack.c"
-#endif
 
 static bool str_eq(const tsstr *a, const tsstr *b) {
   return a == b || (!symbol_key(a) && !symbol_key(b) && a->len == b->len &&
@@ -565,6 +563,8 @@ STATIC_STR(s_default_label, "default")
 //===----------------------------------------------------------------------===//
 // Number -> string
 //===----------------------------------------------------------------------===//
+
+#include "core/tsllvm_stack.c"
 
 #include "numbers/tsllvm_shortest_decimal.h"
 
@@ -1289,8 +1289,13 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 static tsv is_generator_function_constructor(const tsv *, uint64_t);
 static tsv is_async_function_constructor(const tsv *, uint64_t);
 static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
+static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
+  tsstr *result = str_alloc((uint32_t)length);
+  result->len = decode_utf8_units(bytes, length, result->units, false);
+  return result;
+}
+
 // clang-format off
-#include "strings/tsllvm_utf8.c"
 #include "node/tsllvm_node_errors.c"
 #include "node/tsllvm_node_buffer.c"
 #include "node/tsllvm_node_performance.c"
