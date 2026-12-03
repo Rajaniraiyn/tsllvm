@@ -14,9 +14,11 @@ export function termination(outcome: Outcome, engine: "node" | "native"): string
   if (outcome.signal) return outcome.signal;
   const status = `exit ${outcome.code}`;
   if (outcome.code === 0) return status;
-  const prefix = engine === "node" ? "" : "Uncaught ";
-  const pattern = new RegExp(`^${prefix}(Error|[A-Z][A-Za-z]*Error)(?::|$)`, "m");
-  const error = pattern.exec(outcome.stderr.toString("utf8"))?.[1];
+  const stderr = outcome.stderr.toString("utf8");
+  const nodeStyle = /\n\nNode\.js v\d+\.\d+\.\d+\n$/.test(stderr);
+  const prefix = nodeStyle ? "\\[?" : engine === "node" ? "" : "Uncaught ";
+  const pattern = new RegExp(`^${prefix}(Error|[A-Z][A-Za-z]*Error)(?::|\\]?$)`, "m");
+  const error = pattern.exec(stderr)?.[1];
   return error ? `${status} (${error})` : status;
 }
 
