@@ -36,7 +36,7 @@ static tsv format_stack_snapshot(tsv holder, const tsstack_snapshot *stack) {
   tsstr_builder text = {0};
   bool success = str_builder_append_string(&text, as_str(header));
   for (size_t i = 0; success && i < stack->count; ++i) {
-    tsv frame = tsllvm_rt_stack_format_frame(stack->sites[i]);
+    tsv frame = tsllvm_rt_stack_format_frame(stack->sites[i], false);
     success = str_builder_append_string(&text, snapshot_newline()) &&
               str_builder_append_string(&text, as_str(frame));
   }

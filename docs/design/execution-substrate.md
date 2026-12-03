@@ -172,6 +172,9 @@ through a caller. Trimming skips through the nearest matching function
 identity and applies the frame limit to the remaining sites. An absent
 match yields an empty trace, including when another closure has the same
 compiled entry.
+The PC records construction and async flags outside the display name. The
+default stack and `CallSite.prototype.toString` can share the frame formatter,
+with the line prefix supplied only for the default stack.
 
 ## 4. Residual dispatcher and OS adapters
 
