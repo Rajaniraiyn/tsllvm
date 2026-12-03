@@ -8,6 +8,7 @@
 import { globSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
+import { e2eFixtures } from "./e2e-fixtures.ts";
 import { CPUS, inShard, parseShard, pool, ROOT, run } from "./lib.ts";
 
 const { values: opts } = parseArgs({
@@ -30,7 +31,7 @@ const env = {
     .filter(Boolean).join(delimiter),
 };
 const substitutions: Record<string, string> = {
-  "%e2e": join(ROOT, "tests/e2e"),
+  "%e2e": join(ROOT, e2eFixtures),
   "%regexp-archive": join(dirname(opts.compiler!), "libtsllvm_regexp.a"),
   "%tsllvm": opts.compiler!,
   "tsllvm-opt": opts.opt!,

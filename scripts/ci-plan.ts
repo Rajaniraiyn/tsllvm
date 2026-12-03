@@ -2,6 +2,9 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, globSync, readFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import { e2eFixtures } from "./e2e-fixtures.ts";
+
+const fixturePrefix = e2eFixtures + "/";
 
 const checks = [
   "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
@@ -65,9 +68,9 @@ export function planCI({
         selected.add("test262-exec");
       } else if (path === "conformance/corpus.txt") {
         selected.add("compatibility");
-      } else if (path.startsWith("tests/e2e/")) {
+      } else if (path.startsWith(fixturePrefix)) {
         selected.add("difftest");
-        if (filecheckUsesFixture(path.slice("tests/e2e/".length), filecheckRuns)) selected.add("filecheck");
+        if (filecheckUsesFixture(path.slice(fixturePrefix.length), filecheckRuns)) selected.add("filecheck");
         if (/^tests\/e2e\/(?:console\/(?:console_hello|console_native|realm-console-link)|objects\/private-field-link)\.js$/.test(path)) {
           selected.add("compatibility");
         }
@@ -172,7 +175,7 @@ function main() {
       if (pull) {
         base = pull.base.sha;
         paths = changedPaths(pull.number, GITHUB_REPOSITORY!);
-        if (paths.some((path) => path.startsWith("tests/e2e/"))) filecheckRuns = filecheckCommands();
+        if (paths.some((path) => path.startsWith(fixturePrefix))) filecheckRuns = filecheckCommands();
       }
     } catch (error) {
       console.warn("Unable to determine changed paths; using full path selection", error);

@@ -4,8 +4,10 @@ import { join } from "node:path";
 const extension = /\.(?:[cm]?js|[cm]?ts)$/;
 const main = /^main\.(?:[cm]?js|[cm]?ts)$/;
 
-// Fixtures live in per-feature directories; the root holds only directories so
-// every fixture has a home that FileCheck and the fuzzer reducer can find.
+export const e2eFixtures = "tests/e2e";
+
+// Feature directories can contain nested groups such as node/<module>/.
+// A directory with a main entry is a single package.
 export function fixtureEntries(path: string, root = false): string[] {
   if (!statSync(path).isDirectory()) return [path];
   const children = readdirSync(path, { withFileTypes: true });
