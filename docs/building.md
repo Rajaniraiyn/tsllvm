@@ -295,6 +295,11 @@ recognizes closing keywords in PR bodies when the PR targets the default
 branch. For a child PR targeting another branch, link the issue manually in
 the PR's Development sidebar and verify closure after landing the stack.
 
+When squash-merging a stack parent, keep its remote branch while an open pull
+request targets it. Run `gh stack sync` or rebase and retarget the open children
+to their new bases. Check `gh pr list --base <old-branch> --state open` on GitHub
+and delete the old branch once the list is empty.
+
 ## CI selection
 
 `ci-ok` is the required check. The `plan` job compares the tested tree with
