@@ -76,6 +76,8 @@ export function planCI({
         if (/^tests\/e2e\/(?:console\/(?:console_hello|console_native|realm-console-link)|objects\/private-field-link)\.js$/.test(path)) {
           selected.add("compatibility");
         }
+      } else if (/^(?:tests\/filecheck|crates\/tsllvm-backend\/tests\/mlir)\//.test(path)) {
+        selected.add("filecheck");
       } else if (path.startsWith("bench/") || path === "scripts/bench.ts") {
         selected.add("bench");
       } else {

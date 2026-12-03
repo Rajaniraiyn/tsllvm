@@ -73,6 +73,19 @@ test("plans from GitHub's diff of the PR against its own base", () => {
   assert.deepEqual(changedPaths(7, repository, run), ["tests/e2e/sample.js", "conformance/corpus.txt"]);
 });
 
+test("limits FileCheck-only changes and preserves focused and full coverage", () => {
+  for (const path of ["tests/filecheck/console.mlir", "crates/tsllvm-backend/tests/mlir/Conversion/console.mlir"]) {
+    const paths = [path];
+    assert.deepEqual(planCI({ paths }).jobs, ["filecheck", "compiler"]);
+    assert.deepEqual(planCI({ paths, full: true }).jobs, planCI({ full: true }).jobs);
+    assert.deepEqual(planCI({ paths, labels: ["ci:full"] }).jobs, planCI({ full: true }).jobs);
+  }
+  assert.deepEqual(planCI({ paths: ["crates/tsllvm-backend/tests/mlir/Conversion/regexp.mlir"] }).jobs,
+    ["filecheck", "test262-regexp", "intl-provider", "compiler"]);
+  assert.deepEqual(planCI({ paths: ["crates/tsllvm-backend/tests/mlir/Conversion/native-heap-roots.mlir"] }).jobs,
+    ["filecheck", "runtime-rss", "compiler"]);
+});
+
 test("a fuzz sweep dispatch selects only compatibility and its inputs", () => {
   assert.deepEqual(planCI({ dispatch: true, full: true, fuzzSweep: true }).jobs,
     ["compiler", "intl-provider", "compatibility"]);
