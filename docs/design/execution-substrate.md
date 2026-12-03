@@ -235,20 +235,24 @@ Give each registration a terminal transition and a generation stable across enqu
 ### Fatal source locations
 
 Fatal source excerpts and JavaScript stack frames have separate lifetimes.
-For a primitive thrown from CommonJS, the fatal excerpt describes the current
+For a primitive or non-Error object thrown from CommonJS, the fatal excerpt describes the current
 throw statement. A catch discards its provenance. A finally that resumes a
 throw preserves it in an ordinary native completion slot across any nested
 work. The slot holds the address of a discardable, read-only excerpt record
-and allocates no frame snapshot. Primitive ESM startup exceptions acquire
+and allocates no frame snapshot. ESM startup exceptions in these categories acquire
 their fatal location at Node's loader rethrow boundary, including when
 evaluation suspends. Timer and tick callbacks retain the source location
-of the throw. A primitive escaping a queued microtask follows Node's
+of the throw. A non-Error value escaping a queued microtask follows Node's
 anonymous callback location.
 Generated code uses `dyn.raise_at`, `dyn.exception_site` and
 `dyn.resume_raise`. C runtime callers take and restore the pending value
 and its borrowed source site together to preserve provenance through
 host dispatch, nested formatting and synchronous iterator closing.
-Full fatal object diagnostics are tracked with the JS stack work.
+Fatal inspection of non-Error objects runs after the completion reaches the
+host. It uses the shared inspector at depth five with custom inspection
+disabled and roots the thrown value across observable `stack` property
+reads. Fatal Error inspection and broader exotic object coverage are
+tracked with the JS stack work.
 [#247](https://github.com/Rajaniraiyn/tsllvm/pull/247),
 [#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),
 [#278](https://github.com/Rajaniraiyn/tsllvm/pull/278),

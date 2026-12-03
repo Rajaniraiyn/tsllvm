@@ -448,14 +448,15 @@ status 1.
 Caught built-in errors are ordinary Error instances with class-specific
 prototypes, `.name` and `.message`. The Error, TypeError, RangeError,
 ReferenceError and SyntaxError constructors are available as values. Catch
-bindings support destructuring. Primitive fatal throws have Node-style
-source excerpts at supported CommonJS and host callback boundaries. ESM
-startup and queued microtasks use the pinned Node loader and anonymous
-callback locations, respectively.
+bindings support destructuring. Fatal primitive and ordinary object
+throws have Node-style source excerpts at supported CommonJS and host
+callback boundaries. ESM startup and queued microtasks use the pinned
+Node loader and anonymous callback locations, respectively. Fatal object
+inspection uses the shared inspector with a depth of five.
 
 The Error constructor exposes replaceable `stackTraceLimit` and
 `prepareStackTrace` properties. Full stack capture and formatting remain
 pending. The compiler rejects reads it recognizes as `Error.stack`
-and console arguments that can contain built-in errors. Fatal object
-diagnostics use the current uncaught-value display path.
+and console arguments that can contain built-in errors. Fatal Error
+diagnostics still use an uncaught-value summary.
 [Stack and fatal diagnostics coverage](https://github.com/Rajaniraiyn/tsllvm/issues/513)
