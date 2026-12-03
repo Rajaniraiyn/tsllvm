@@ -52,6 +52,7 @@ mod private_async;
 mod private_properties;
 mod process;
 mod regexp;
+mod stack_sites;
 mod statements;
 mod static_conditions;
 mod switch;
@@ -150,6 +151,7 @@ pub(crate) fn emit_module<'a, 's>(
 struct Module<'a, 's> {
     scoping: &'s Scoping,
     source: &'a str,
+    tracks_stack_sites: bool,
     throw_display_path: Option<String>,
     program_span: Span,
     locations: Locations,
@@ -263,6 +265,7 @@ struct FnGen<'m, 'a, 's> {
     strict_class: usize,
     arguments: Option<String>,
     eval_result: Option<String>,
+    stack_identity: bool,
 }
 
 impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
@@ -294,6 +297,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             strict_class: 0,
             arguments: None,
             eval_result: None,
+            stack_identity: false,
         }
     }
 

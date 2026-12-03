@@ -81,7 +81,10 @@ fn emit_modules(
         .iter()
         .map(|&id| graph.link(id))
         .collect::<Errors<Vec<_>>>()?;
-    let mut emitter = GraphEmitter::new(test262_host);
+    let tracks_stack_sites = order
+        .iter()
+        .any(|&id| stack_sites::may_observe(graph.syntax(id).0));
+    let mut emitter = GraphEmitter::new(test262_host, tracks_stack_sites);
     for linked in &linked {
         let id = linked.id;
         let (program, scoping) = graph.syntax(id);
@@ -107,14 +110,16 @@ pub(crate) struct GraphEmitter {
     flow: ErrorFlow,
     drives_dispatcher: bool,
     test262_host: bool,
+    tracks_stack_sites: bool,
 }
 
 impl GraphEmitter {
-    pub(crate) fn new(test262_host: bool) -> Self {
+    fn new(test262_host: bool, tracks_stack_sites: bool) -> Self {
         Self {
             flow: ErrorFlow::new(Vec::new()),
             drives_dispatcher: false,
             test262_host,
+            tracks_stack_sites,
         }
     }
 
@@ -133,6 +138,7 @@ impl GraphEmitter {
         module.hints = hints;
         module.test262_host = self.test262_host;
         module.test262_script_globals = self.test262_host && module.uses_test262_eval(program);
+        module.tracks_stack_sites = self.tracks_stack_sites;
         module.throw_display_path = Some(if linked.graph.is_module(linked.id) {
             linked.graph.url(linked.id).to_owned()
         } else {

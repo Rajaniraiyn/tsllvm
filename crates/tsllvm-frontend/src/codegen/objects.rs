@@ -208,12 +208,8 @@ impl FnGen<'_, '_, '_> {
                 self.value_flow(&result),
             );
         } else {
-            self.flow.read_property(
-                name,
-                self.value_flow(receiver),
-                self.value_flow(&result),
-                span,
-            );
+            self.flow
+                .read_property(name, self.value_flow(receiver), self.value_flow(&result));
         }
         result
     }

@@ -17,6 +17,8 @@ static const char *const error_names[ERROR_COUNT] = {
 static tsv make_error_prepare_stack_trace(void);
 #ifndef TSLLVM_CONSOLE_COMPILER
 static tsv make_error_capture_stack_trace(void);
+static void define_error_stack(tsv error);
+static void capture_error_stack(tsv error);
 #endif
 
 static tsv error_is_error(tsv self __attribute__((unused)),
@@ -32,6 +34,11 @@ static tsv make_error_is_error(void) {
 
 static tsv make_error(unsigned kind, tsv message, tsv options) {
   tsv value = object_new(error_prototypes[kind], TSV_HEAP_ERROR);
+#ifndef TSLLVM_CONSOLE_COMPILER
+  bool capture_stack = stack_top != NULL;
+  if (capture_stack)
+    define_error_stack(value);
+#endif
   if (message != TSV_UNDEFINED) {
     tsstr *string = to_string(message);
     if (!string)
@@ -50,6 +57,10 @@ static tsv make_error(unsigned kind, tsv message, tsv options) {
       define(as_object(value), key_cause(), cause, WRITABLE | CONFIGURABLE);
     }
   }
+#ifndef TSLLVM_CONSOLE_COMPILER
+  if (capture_stack)
+    capture_error_stack(value);
+#endif
   return value;
 }
 

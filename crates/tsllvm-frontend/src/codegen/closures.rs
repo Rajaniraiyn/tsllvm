@@ -228,6 +228,7 @@ pub(super) fn analyze_program<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
+        tracks_stack_sites: linked.is_none() && stack_sites::may_observe(program),
         throw_display_path: None,
         program_span: program.span,
         locations,
@@ -447,7 +448,7 @@ pub(super) fn analyze_program<'a, 's>(
 
     capture_worklist::propagate(&mut m, c.uses);
 
-    // Preserve the source-level Error.stack diagnostics until that flow
+    // Preserve source-level object diagnostics until the flow
     // can consume the backend's TDZ proofs. Storage selection never reads
     // this set.
     for creator in &m.fns {

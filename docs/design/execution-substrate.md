@@ -159,6 +159,11 @@ hooks need their own capture semantics before the frontend can enable those
 stack accesses.
 
 A native call scope publishes its logical PC in a thread-local chain.
+The source frontend requests scopes for ordinary calls, spread calls and
+construction when a module in the graph can observe a stack or uses an
+unresolved computed member. It publishes the caller's site after argument
+evaluation, using the property token for member calls and the `new` token
+for construction.
 Lowering reserves space in the calling activation, including for a call in
 a loop. The caller restores the prior scope before dispatching a normal
 or exceptional completion. A scope ends before suspension. Async ancestry
@@ -167,6 +172,9 @@ Capture copies the bounded sequence of read-only PCs into managed storage
 owned by a private slot on the target. A configurable, non-enumerable
 `stack` accessor formats the captured PCs on first access and caches the
 result. Assignment stores the replacement without formatting the snapshot.
+Error construction defines the stack accessor first and reads the frame
+limit after message and cause evaluation. The constructor captures when
+a source call scope is active.
 An active scope can root its function object when capture needs to trim
 through a caller. Trimming skips through the nearest matching function
 identity and applies the frame limit to the remaining sites. An absent

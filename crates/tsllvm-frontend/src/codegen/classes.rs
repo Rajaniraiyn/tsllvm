@@ -505,12 +505,8 @@ impl FnGen<'_, '_, '_> {
             ReferenceKind::Super => dyn_op_name!(SuperGet),
         };
         let result = self.checked_object_op(format!("{op} {receiver}, {base}, {key}"));
-        self.flow.read_property(
-            None,
-            self.value_flow(receiver),
-            self.value_flow(&result),
-            span,
-        );
+        self.flow
+            .read_property(None, self.value_flow(receiver), self.value_flow(&result));
         result
     }
 

@@ -60,21 +60,23 @@ impl FnGen<'_, '_, '_> {
         span: Span,
     ) -> String {
         let label = self.callee_label(callee);
-        let result = if let Some(receiver) = receiver {
-            self.op(format!(
+        let text = if let Some(receiver) = receiver {
+            format!(
                 "{dyn_op_invoke_spread} {value}, {receiver}, {list}, {label}",
                 dyn_op_invoke_spread = crate::dyn_ops::DynOp::InvokeSpread
-            ))
+            )
         } else {
-            let result = self.op(format!(
+            format!(
                 "{dyn_op_construct_spread} {value}, {list}, {label}",
                 dyn_op_construct_spread = crate::dyn_ops::DynOp::ConstructSpread
-            ));
+            )
+        };
+        let result = self.scoped_call(text, callee, span, receiver.is_none());
+        if receiver.is_none() {
             self.flow.new_object(self.value_flow(&result));
             self.flow
                 .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
-            result
-        };
+        }
         self.check_call(&result, None, value, None, span);
         result
     }
