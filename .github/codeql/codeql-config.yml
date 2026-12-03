@@ -1,0 +1,15 @@
+# Code scanning covers the code we write and ship: the compiler crates, the C
+# runtime and the tooling scripts. Fixtures and vendored sources are inputs to
+# those, so they are left out.
+paths-ignore:
+  # Conformance and differential fixtures use every corner of ECMA-262 syntax on
+  # purpose (BigInt property keys, Annex B forms, deliberate early errors), which
+  # the CodeQL JavaScript extractor reports as parse errors.
+  - tests/e2e
+  - tests/filecheck
+  - tests/host-io
+  - tests/intl
+  - conformance
+  - bench
+  # Vendored dependencies are scanned upstream and patched through third_party/patches.
+  - third_party
