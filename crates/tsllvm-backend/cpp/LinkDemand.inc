@@ -84,6 +84,34 @@ struct TemporalLinkDemand {
   bool named = false;
 };
 
+static bool isNonRealmTest262HostMethod(tsllvm::dyn::ObjectGetOp get) {
+  using namespace tsllvm::dyn;
+  if (!get)
+    return false;
+  auto key = unwrapLookupKey(get.getRight()).getDefiningOp<StringOp>();
+  return key &&
+         (key.getValue() == "detachArrayBuffer" || key.getValue() == "gc");
+}
+
+static bool observesTest262HostRealm(mlir::Value host) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  return lookupValueHasUse(host, [](OpOperand &use) {
+    auto *owner = use.getOwner();
+    if (auto get = dyn_cast<ObjectGetOp>(owner))
+      return use.getOperandNumber() != 0 || !isNonRealmTest262HostMethod(get);
+    // A direct method call also passes the host as its receiver.
+    if (auto call = dyn_cast<InvokeOp>(owner);
+        call && use.getOperandNumber() == 1) {
+      auto get =
+          unwrapLookupValue(call.getCallee()).getDefiningOp<ObjectGetOp>();
+      return !isNonRealmTest262HostMethod(get) ||
+             unwrapLookupValue(get.getLeft()) != unwrapLookupValue(use.get());
+    }
+    return true;
+  });
+}
+
 static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
                                                     bool closedWorld) {
   using namespace mlir;
@@ -108,11 +136,14 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
   };
   module.walk([&](Operation *op) {
     llvm::StringRef name;
-    if (auto get = dyn_cast<RealmGetOp>(op))
+    Value lookup;
+    if (auto get = dyn_cast<RealmGetOp>(op)) {
       name = get.getName();
-    else if (auto get = dyn_cast<ObjectGetOp>(op))
+      lookup = get.getResult();
+    } else if (auto get = dyn_cast<ObjectGetOp>(op)) {
       name = observeKey(get.getLeft(), get.getRight());
-    else if (auto has = dyn_cast<ObjectHasOp>(op))
+      lookup = get.getResult();
+    } else if (auto has = dyn_cast<ObjectHasOp>(op))
       name = observeKey(has.getLeft(), has.getRight());
     else if (auto set = dyn_cast<ObjectSetOp>(op))
       name = observeKey(set.getObject(), set.getKey());
@@ -141,9 +172,10 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
     named |= name == "Temporal";
     observesReceiverProperties |= name == "Object" || name == "Reflect" ||
                                   isa<ForInOp, BuiltinGetOp, BuiltinLinkOp>(op);
-    // Merely installing $262 does not expose the realm to the program.
-    // Reading the host can obtain a realm through either global or createRealm.
-    opaque |= name == "$262";
+    // Detaching a buffer or requesting GC only uses the native host hook.
+    // Escapes and other host properties can expose a realm.
+    if (name == "$262")
+      opaque |= !lookup || observesTest262HostRealm(lookup);
     if (isa<SloppyReceiverOp>(op) ||
         (isa<func::FuncOp>(op) && !cast<func::FuncOp>(op).isExternal()))
       receiverEscapes |=
