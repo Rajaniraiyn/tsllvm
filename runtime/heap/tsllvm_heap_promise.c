@@ -15,7 +15,9 @@ static void heap_mark_async_frame(tsheap_marker *marker,
 
 static void heap_mark_reaction(tsheap_marker *marker,
                                const tsreaction *reaction) {
-  heap_mark_external(marker, sizeof *reaction);
+  heap_mark_external(marker, reaction->kind == DELIVER_ASYNC_STACK_FRAME
+                                 ? sizeof(tsawait_reaction)
+                                 : sizeof *reaction);
   heap_mark_boxed(marker, reaction->value);
   switch (reaction->kind) {
   case DELIVER_THEN: {
@@ -30,6 +32,7 @@ static void heap_mark_reaction(tsheap_marker *marker,
     heap_mark_job(marker, &((const tsimport_job *)reaction->target)->job);
     break;
   case DELIVER_ASYNC_FRAME:
+  case DELIVER_ASYNC_STACK_FRAME:
     heap_mark_async_frame(marker, reaction->target);
     break;
   case DELIVER_MODULE:

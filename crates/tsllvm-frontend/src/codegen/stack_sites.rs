@@ -55,10 +55,6 @@ impl FnGen<'_, '_, '_> {
         span: Span,
         construct: bool,
     ) -> String {
-        if !self.m.tracks_stack_sites {
-            return self.op(text);
-        }
-
         // V8 associates member calls with the property token and ordinary
         // calls with the callee. Construction is located at the new token.
         let span = if construct {
@@ -70,9 +66,27 @@ impl FnGen<'_, '_, '_> {
                 callee => callee.span(),
             }
         };
-        let Some(source) = self.m.locations.source_line(self.m.source, span) else {
+        let Some(site) = self.stack_site(span, false) else {
             return self.op(text);
         };
+        let identity = if self.stack_identity { " as %self" } else { "" };
+        let frame = self.op(format!(
+            "{op} {site}{identity}",
+            op = crate::dyn_ops::DynOp::StackEnter
+        ));
+        let result = self.op(text);
+        self.line(format!(
+            "{op} {frame}",
+            op = crate::dyn_ops::DynOp::StackLeave
+        ));
+        result
+    }
+
+    pub(super) fn stack_site(&mut self, span: Span, async_frame: bool) -> Option<String> {
+        if !self.m.tracks_stack_sites {
+            return None;
+        }
+        let source = self.m.locations.source_line(self.m.source, span)?;
         let location = self.m.throw_display_path.as_ref().map_or_else(
             || self.m.locations.at(span).to_string(),
             |file| {
@@ -104,22 +118,12 @@ impl FnGen<'_, '_, '_> {
                     (line.number, line.prefix().encode_utf16().count() + 1)
                 })
         };
-        let site = self.op(format!(
+        let async_attr = if async_frame { ", async_frame" } else { "" };
+        Some(self.op(format!(
             "{op} {name}, loc({location}) {{utf16_column = {column} : i32, \
              utf16_position = {position} : i32, enclosing_line = {enclosing_line} : i32, \
-             enclosing_column = {enclosing_column} : i32}}",
+             enclosing_column = {enclosing_column} : i32{async_attr}}}",
             op = crate::dyn_ops::DynOp::StackSite
-        ));
-        let identity = if self.stack_identity { " as %self" } else { "" };
-        let frame = self.op(format!(
-            "{op} {site}{identity}",
-            op = crate::dyn_ops::DynOp::StackEnter
-        ));
-        let result = self.op(text);
-        self.line(format!(
-            "{op} {frame}",
-            op = crate::dyn_ops::DynOp::StackLeave
-        ));
-        result
+        )))
     }
 }

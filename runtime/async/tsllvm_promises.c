@@ -1,5 +1,4 @@
 // ECMA-262 Promise state, resolving functions, capabilities and reactions.
-typedef struct tspromise tspromise;
 typedef struct tsrejection tsrejection;
 typedef struct tsreaction tsreaction;
 typedef void (*tsdelivery)(void *, bool, tsv);
@@ -8,6 +7,7 @@ typedef enum {
   DELIVER_THEN,
   DELIVER_IMPORT,
   DELIVER_ASYNC_FRAME,
+  DELIVER_ASYNC_STACK_FRAME,
   DELIVER_MANAGED,
   DELIVER_MODULE,
   DELIVER_ITERATOR,
@@ -28,6 +28,11 @@ struct tsreaction {
   tsdelivery_kind kind;
   bool rejected;
 };
+
+typedef struct {
+  tsreaction reaction;
+  const uint8_t *site;
+} tsawait_reaction;
 
 struct tspromise {
   tsobject object;
@@ -84,7 +89,9 @@ static void enqueue_reaction(tsreaction *reaction, bool rejected, tsv value) {
 
 static tsreaction *new_reaction(tsdelivery_kind kind, tsdelivery deliver,
                                 void *target) {
-  tsreaction *reaction = heap_alloc_external(sizeof *reaction);
+  size_t bytes = kind == DELIVER_ASYNC_STACK_FRAME ? sizeof(tsawait_reaction)
+                                                   : sizeof(tsreaction);
+  tsreaction *reaction = heap_alloc_external(bytes);
   *reaction = (tsreaction){.job = {.run = run_reaction,
                                    .realm = capture_realm(),
                                    .kind = JOB_REACTION},
@@ -94,8 +101,8 @@ static tsreaction *new_reaction(tsdelivery_kind kind, tsdelivery deliver,
   return reaction;
 }
 
-static void subscribe(tspromise *promise, tsdelivery_kind kind,
-                      tsdelivery deliver, void *target) {
+static tsreaction *subscribe(tspromise *promise, tsdelivery_kind kind,
+                             tsdelivery deliver, void *target) {
   if (!promise)
     abort();
   tsreaction *reaction = new_reaction(kind, deliver, target);
@@ -108,6 +115,7 @@ static void subscribe(tspromise *promise, tsdelivery_kind kind,
       note_rejection(promise, true);
   }
   promise->handled = true;
+  return reaction;
 }
 
 static void settle(tspromise *promise, bool rejected, tsv value) {
@@ -535,14 +543,14 @@ tsv tsllvm_rt_await_prepare(tsv value) {
   return boxed_object(promise);
 }
 
-static void subscribe_await(tsv value, tsdelivery_kind kind, tsdelivery deliver,
-                            void *target) {
+static tsreaction *subscribe_await(tsv value, tsdelivery_kind kind,
+                                   tsdelivery deliver, void *target) {
   tspromise *promise = as_promise(value);
-  if (promise) {
-    subscribe(promise, kind, deliver, target);
-    return;
-  }
-  enqueue_reaction(new_reaction(kind, deliver, target), false, value);
+  if (promise)
+    return subscribe(promise, kind, deliver, target);
+  tsreaction *reaction = new_reaction(kind, deliver, target);
+  enqueue_reaction(reaction, false, value);
+  return reaction;
 }
 
 #include "tsllvm_async_disposable_stack.c"
