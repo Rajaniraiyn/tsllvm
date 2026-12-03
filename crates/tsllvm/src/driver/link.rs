@@ -1,6 +1,6 @@
 //! Link native executables and shared libraries, or publish a static archive.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Command;
 use tsllvm_backend::{DebugInfo, NativeRequirements, RUNTIME_TARGET};
@@ -64,6 +64,7 @@ pub(super) fn executable(
         .transpose()
         .map_err(|e| BuildStage::Link.error(e))?;
 
+    let runtime_objects = [runtime.as_deref(), normalization.as_deref()];
     let link = &opts.link;
     let linker = link
         .linker
@@ -133,11 +134,7 @@ pub(super) fn executable(
         cmd.arg(if macho { "-Wl,-S" } else { "-Wl,--strip-debug" });
     }
     cmd.arg(obj)
-        .args(
-            [runtime.as_deref(), normalization.as_deref()]
-                .into_iter()
-                .flatten(),
-        )
+        .args(runtime_objects.into_iter().flatten())
         .args(&link.inputs);
     if requirements.regexp_compiler {
         regexp::link(
