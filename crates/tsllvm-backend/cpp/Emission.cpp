@@ -2,11 +2,15 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/ScopeExit.h"
+#include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
+#include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Linker/Linker.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
@@ -117,3 +121,33 @@ std::string emitLLVM(llvm::Module &mod, llvm::TargetMachine &tm,
 }
 
 } // namespace tsllvm::backend
+
+extern "C" int tsllvm_link_runtime(const char *const *units, size_t unitCount,
+                                   const char *output, char **error) {
+  using namespace tsllvm::backend;
+
+  if (!unitCount)
+    return fail(error, "no runtime bitcode units");
+
+  llvm::LLVMContext context;
+  llvm::Module runtime("llvm-link", context);
+  llvm::Linker linker(runtime);
+  for (size_t index = 0; index < unitCount; ++index) {
+    auto buffer = llvm::MemoryBuffer::getFile(units[index]);
+    if (!buffer)
+      return fail(error, std::string(units[index]) + ": " +
+                             buffer.getError().message());
+    auto unit = llvm::parseBitcodeFile((*buffer)->getMemBufferRef(), context);
+    if (!unit)
+      return fail(error, llvm::toString(unit.takeError()));
+    if (linker.linkInModule(std::move(*unit)))
+      return fail(error,
+                  std::string("could not link runtime unit ") + units[index]);
+  }
+  auto message = writeArtifact(output, [&](llvm::raw_fd_ostream &stream) {
+    llvm::WriteBitcodeToFile(runtime, stream,
+                             /*ShouldPreserveUseListOrder=*/true);
+    return std::string();
+  });
+  return message.empty() ? 0 : fail(error, message);
+}
