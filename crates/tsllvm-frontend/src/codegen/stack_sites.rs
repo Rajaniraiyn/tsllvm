@@ -1,6 +1,7 @@
 //! Logical source sites for calls that may be observed by stack capture.
 
 use super::*;
+use crate::diagnostics::{LineIndex, SourceLine};
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::keyword::is_reserved_keyword;
 use oxc_syntax::scope::ScopeFlags;
@@ -29,7 +30,7 @@ impl<'a> Visit<'a> for StackObservation {
     }
 
     fn visit_identifier_reference(&mut self, name: &IdentifierReference<'a>) {
-        self.observed |= name.name.as_str() == "Reflect";
+        self.observed |= matches!(name.name.as_str(), "Reflect" | "eval");
     }
 
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
@@ -97,6 +98,7 @@ fn stack_observation_key(key: &str) -> bool {
         key,
         "captureStackTrace"
             | "stack"
+            | "eval"
             | "reject"
             | "getOwnPropertyDescriptor"
             | "getOwnPropertyNames"
@@ -108,7 +110,34 @@ fn stack_observation_key(key: &str) -> bool {
     )
 }
 
+pub(super) struct EvalStackLocation {
+    origin: String,
+    source_url: bool,
+    original_source: String,
+    lines: LineIndex,
+    added_bytes: usize,
+}
+
+impl EvalStackLocation {
+    fn source_line(&self, span: Span) -> Option<SourceLine<'_>> {
+        let offset = (span.start as usize).checked_sub(self.added_bytes)?;
+        Some(self.lines.source_line(&self.original_source, offset))
+    }
+}
+
 impl Module<'_, '_> {
+    fn eval_stack(&self) -> Option<&EvalStackLocation> {
+        self.eval_entry.as_ref()?.stack_location.as_ref()
+    }
+
+    fn stack_source_line(&self, span: Span) -> Option<SourceLine<'_>> {
+        if let Some(eval) = self.eval_stack() {
+            eval.source_line(span)
+        } else {
+            self.locations.source_line(self.source, span)
+        }
+    }
+
     pub(super) fn tracks_function_identity(&self, idx: usize) -> bool {
         self.tracks_stack_sites
             && idx != 0
@@ -168,6 +197,47 @@ fn call_open_paren(source: &str, callee: Span, call: Span) -> Option<Span> {
 }
 
 impl FnGen<'_, '_, '_> {
+    pub(super) fn eval_stack_location(
+        &self,
+        caller: Span,
+        original_source: &str,
+        program: &Program<'_>,
+        added_bytes: usize,
+    ) -> Option<EvalStackLocation> {
+        let name = self.m.fns[self.idx].name;
+        let name = if name.is_empty() { "<anonymous>" } else { name };
+        let source_url = program.comments.iter().rev().find_map(|comment| {
+            let text = comment.span.source_text(program.source_text);
+            let rest = text
+                .strip_prefix("//#")
+                .or_else(|| text.strip_prefix("//@"))?;
+            let url = rest.trim_start().strip_prefix("sourceURL=")?.trim();
+            (!url.is_empty() && !url.contains(|c: char| c.is_whitespace() || c == '\0'))
+                .then_some(url)
+        });
+        let origin = if let Some(url) = source_url {
+            url.to_owned()
+        } else if let Some(eval) = self.m.eval_stack() {
+            format!("eval at {name} ({})", eval.origin)
+        } else {
+            let source = self.m.stack_source_line(caller)?;
+            let column = source.prefix().encode_utf16().count() + 1;
+            let file = self
+                .m
+                .throw_display_path
+                .as_deref()
+                .unwrap_or("<anonymous>");
+            format!("eval at {name} ({file}:{}:{column})", source.number)
+        };
+        Some(EvalStackLocation {
+            origin,
+            source_url: source_url.is_some(),
+            original_source: original_source.to_owned(),
+            lines: LineIndex::new(original_source),
+            added_bytes,
+        })
+    }
+
     pub(super) fn scoped_call(
         &mut self,
         text: String,
@@ -250,8 +320,12 @@ impl FnGen<'_, '_, '_> {
         if !self.m.tracks_stack_sites {
             return None;
         }
-        let source = self.m.locations.source_line(self.m.source, span)?;
-        let location = self.m.throw_display_path.as_ref().map_or_else(
+        let source = self.m.stack_source_line(span)?;
+        let eval = self.m.eval_stack();
+        let file = eval
+            .map(|eval| eval.origin.as_str())
+            .or(self.m.throw_display_path.as_deref());
+        let location = file.map_or_else(
             || self.m.locations.at(span).to_string(),
             |file| {
                 format!(
@@ -266,7 +340,9 @@ impl FnGen<'_, '_, '_> {
             || (self.m.linked.is_none() && self.m.throw_display_path.is_some());
         let function = &self.m.fns[self.idx];
         let name = if self.idx == 0 {
-            if commonjs {
+            if eval.is_some() {
+                b"eval".as_slice()
+            } else if commonjs {
                 b"Object.<anonymous>".as_slice()
             } else {
                 b""
@@ -286,12 +362,9 @@ impl FnGen<'_, '_, '_> {
         } else {
             let info = &self.m.fns[self.idx];
             let span = info.method_source.unwrap_or_else(|| info.node.span());
-            self.m
-                .locations
-                .source_line(self.m.source, span)
-                .map_or((1, 1), |line| {
-                    (line.number, line.prefix().encode_utf16().count() + 1)
-                })
+            self.m.stack_source_line(span).map_or((1, 1), |line| {
+                (line.number, line.prefix().encode_utf16().count() + 1)
+            })
         };
         let async_frame = matches!(kind, FrameKind::Async);
         let frame_attr = match kind {
@@ -303,6 +376,11 @@ impl FnGen<'_, '_, '_> {
             ", strict_frame"
         } else {
             ""
+        };
+        let eval_attr = match eval {
+            Some(eval) if eval.source_url => ", eval_frame, eval_source_url",
+            Some(_) => ", eval_frame",
+            None => "",
         };
         let entry_attr = if self.idx == 0
             && !async_frame
@@ -330,7 +408,7 @@ impl FnGen<'_, '_, '_> {
         Some(self.op(format!(
             "{op} {name}, loc({location}) {{utf16_column = {column} : i32, \
              utf16_position = {position} : i32, enclosing_line = {enclosing_line} : i32, \
-             enclosing_column = {enclosing_column} : i32{frame_attr}{entry_attr}{strict_attr}{excerpt}}}",
+             enclosing_column = {enclosing_column} : i32{frame_attr}{entry_attr}{strict_attr}{eval_attr}{excerpt}}}",
             op = crate::dyn_ops::DynOp::StackSite
         )))
     }

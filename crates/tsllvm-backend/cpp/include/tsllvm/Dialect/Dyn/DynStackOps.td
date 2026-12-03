@@ -9,7 +9,8 @@ def Dyn_StackSiteOp : Dyn_Op<"stack.site", [Pure]> {
                        OptionalAttr<StrAttr>:$fatal_excerpt,
                        UnitAttr:$async_frame, UnitAttr:$constructor_frame,
                        UnitAttr:$commonjs_entry, UnitAttr:$esm_entry,
-                       UnitAttr:$strict_frame);
+                       UnitAttr:$strict_frame, UnitAttr:$eval_frame,
+                       UnitAttr:$eval_source_url);
   let results = (outs Dyn_StackPCType:$site);
   let assemblyFormat = "$display_name `,` $source attr-dict";
 }

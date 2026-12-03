@@ -15,18 +15,20 @@ pub(in crate::codegen) struct EvalEntry {
     pub(in crate::codegen) direct: Option<direct::DirectEntry>,
     inherited_directive: bool,
     commonjs_environment: bool,
+    pub(in crate::codegen) stack_location: Option<stack_sites::EvalStackLocation>,
 }
 
+const STRICT_EVAL_DIRECTIVE: &str = "\"use strict\";\n";
+
 fn strict_eval_source(source: &str) -> String {
-    const DIRECTIVE: &str = "\"use strict\";\n";
     if source.starts_with("#!") {
         let end = source
             .find(['\r', '\n', '\u{2028}', '\u{2029}'])
             .unwrap_or(source.len());
         let (header, body) = source.split_at(end);
-        format!("{header}\n{DIRECTIVE}{body}")
+        format!("{header}\n{STRICT_EVAL_DIRECTIVE}{body}")
     } else {
-        format!("{DIRECTIVE}{source}")
+        format!("{STRICT_EVAL_DIRECTIVE}{source}")
     }
 }
 
@@ -452,6 +454,7 @@ impl FnGen<'_, '_, '_> {
         direct: Option<&direct::DirectSite>,
         host_script: bool,
     ) -> Result<String> {
+        let original_source = source;
         let inherited_directive = direct.is_some_and(|site| site.strict || self.strict());
         let strict_source;
         let source = if inherited_directive {
@@ -552,6 +555,15 @@ impl FnGen<'_, '_, '_> {
             commonjs_environment,
             ..EvalEntry::default()
         };
+        if !host_script && direct.is_some() && self.m.tracks_stack_sites {
+            let added_bytes = if inherited_directive {
+                STRICT_EVAL_DIRECTIVE.len() + usize::from(original_source.starts_with("#!"))
+            } else {
+                0
+            };
+            entry.stack_location =
+                self.eval_stack_location(span, original_source, &parsed.program, added_bytes);
+        }
         if let Some(direct) = direct {
             let inherit_names = contains_direct_eval(&parsed.program);
             let mut nested_vars = Default::default();
@@ -587,6 +599,7 @@ impl FnGen<'_, '_, '_> {
         } else {
             self.m.dynamic_scope()
         };
+        let tracks_stack_sites = entry.stack_location.is_some();
         let mut module = closures::analyze_program(
             &parsed.program,
             &scoping,
@@ -594,7 +607,7 @@ impl FnGen<'_, '_, '_> {
             legacy.as_ref(),
             self.m.locations.generated(site, "eval"),
             Some(&entry),
-            false,
+            tracks_stack_sites,
         )
         .map_err(|error| CompileError {
             span: site,
@@ -642,11 +655,16 @@ impl FnGen<'_, '_, '_> {
             } else {
                 (vec![], vec![])
             };
-        let value = self.op(format!(
+        let call = format!(
             "func.call @{symbol}({}) : ({}) -> !dyn.value",
             operands.join(", "),
             types.join(", ")
-        ));
+        );
+        let value = if tracks_stack_sites {
+            self.scoped_site_op(call, span)
+        } else {
+            self.op(call)
+        };
         self.check_call(&value, Some(module.function_base), "", Some(&[]), span);
         Ok(value)
     }

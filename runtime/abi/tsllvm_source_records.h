@@ -31,6 +31,8 @@ enum {
   TSLLVM_STACK_STRICT = 16,
   TSLLVM_STACK_COMBINATOR = 32,
   TSLLVM_STACK_PROMISE_ALL = 64,
+  TSLLVM_STACK_EVAL = 128,
+  TSLLVM_STACK_EVAL_SOURCE_URL = 256,
 };
 
 static inline __attribute__((nonnull(1))) uint32_t
