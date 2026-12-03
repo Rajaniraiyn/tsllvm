@@ -276,3 +276,40 @@ Defer a shipped profile until a separate training corpus shows an
 improvement on held-out inputs. The runner's hardware-cycle probe failed
 without a diagnostic and LLVM BOLT was unavailable, so there is no
 sample-profile or post-link layout measurement from this run.
+
+## Immutable module-init string image
+
+The [#728 benchmark job](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47163485123/job/144467125627)
+compared ordinary module evaluation with an opt-in image at `e7134af44`.
+Both builds used the same compiler on one Ubuntu 24.04 runner. The
+benchmark imported a shared string prefix across a three-module ESM graph
+and printed either 4 or 128 derived labels. Startup includes process
+launch and output. Each mode used 31 alternating fresh launches with warm
+file caches. All stdout matched Node. Build time and peak compiler RSS
+are medians of three builds. Fault counts are medians from a second set
+of alternating launches.
+
+| Labels | Mode | Build (ms) | Peak RSS (KiB) | Startup median (ms) | Startup min–max (ms) | Minor faults | Major faults | ELF relocations | Linked bytes |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | ordinary | 2471.37 | 187256 | 2.507 | 2.388–2.899 | 158 | 0 | 3987 | 6875080 |
+| 4 | image | 2444.79 | 186912 | 2.491 | 2.393–2.649 | 158 | 0 | 3991 | 6866528 |
+| 128 | ordinary | 2899.41 | 190976 | 2.473 | 2.397–3.541 | 176 | 0 | 3987 | 6935112 |
+| 128 | image | 2544.31 | 189076 | 2.432 | 2.377–2.994 | 166 | 0 | 4115 | 6910144 |
+
+The pilot folded bounded ASCII string initializers across acyclic static
+ESM imports. Each image string had immutable UTF-16 units and a static
+string header with a loader relocation for the units pointer. The original
+binding store published the boxed string at runtime, preserving evaluation
+order and temporal dead zones. A frontend probe checked that the image
+appeared only with the flag enabled and disappeared when a dependency
+became mutable and effectful or introduced an import cycle.
+
+Drop this pilot. The startup medians differed by at most 0.041 ms and the
+sample ranges overlapped. With 128 labels, the image added 128 relocations
+and reduced build time by 12%, linked size by about 24 KiB, and minor faults
+by 10 in this synthetic workload. Revisit static images when profiles show
+measurable module-init cost in representative applications. A reusable
+package summary would need to fingerprint the resolved imports and the
+purity and value proofs consumed by the fold, along with the compiler,
+target, value encoding and runtime ABI. The pilot proved eligibility from
+source on each build.

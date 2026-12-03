@@ -92,7 +92,7 @@ Evidence: [survey §11–13](../../research/05-survey.md#11-compile-time-evaluat
 | M.3 | String, element and typed-array kernel variants by including one kernel twice (prerequisite for 1.10) | |
 | M.4 | A CacheIR-style IC `.def` generating guards, the miss recorder, lowering and later stencils (with 1.3) | |
 | M.5 | PDLL `dyn` rewrite rules with SMT or Alive2 checks; a test matrix generated from the manifests; ESMeta as a second oracle | |
-| M.6 | A build-time evaluator: purity facts in the manifest, binding-time analysis over module init, a sandboxed ORC build isolate, and a heap image in `.rodata`/`.data` (D15) | |
+| M.6 | A build-time evaluator: purity facts in the manifest, binding-time analysis over module init, a sandboxed ORC build isolate, and a heap image in `.rodata`/`.data` (D15) | [Drop the immutable string image pilot](../../research/measurements.md#immutable-module-init-string-image). Revisit static images when representative module graphs show measurable initialization cost |
 | M.7 | WebIDL-generated bindings for the Phase 2 Web APIs | |
 
 ## Memory model direction
