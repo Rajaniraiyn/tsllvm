@@ -8,9 +8,46 @@ use std::process::Command;
 use sha2::{Digest, Sha256};
 use tsllvm_backend::{LLVM_MAJOR, RUNTIME_SOURCES, RUNTIME_TARGET, runtime_clang};
 
-use super::{BuildOptions, Scratch, ValueEncoding, run_tool};
+use super::{
+    BuildError, BuildOptions, BuildStage, Emit, RuntimeLink, Scratch, ValueEncoding, run_tool,
+};
 
-pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, String> {
+// Use the host runtime object only for ordinary executable builds. Builds
+// that expose intermediate IR or select an explicit link ABI keep bitcode.
+pub(super) fn separate(opts: &BuildOptions, emit: &[Emit]) -> Option<&'static [u8]> {
+    #[cfg(target_os = "linux")]
+    if emit == [Emit::Exe]
+        && matches!(
+            (opts.runtime_link, opts.codegen.optimization),
+            (
+                RuntimeLink::Auto | RuntimeLink::Precompiled,
+                tsllvm_backend::OptLevel::O0
+            ) | (RuntimeLink::Precompiled, tsllvm_backend::OptLevel::O2)
+        )
+        && opts.target.is_none()
+        && opts.sysroot.is_none()
+        && opts.keep_temps.is_none()
+        && opts.codegen.pipeline.is_none()
+        && opts.codegen.arguments.is_empty()
+        && opts.codegen.target_cpu.is_none()
+        && opts.codegen.target_features.is_none()
+        && opts.codegen.relocation_model.is_none()
+        && opts.codegen.code_model.is_none()
+        && !opts.codegen.flush_native_stdio
+        && opts.link.linker.is_none()
+        && std::env::var_os("TSLLVM_CC").is_none()
+        && opts.link.inputs.is_empty()
+        && !opts.link.static_link
+        && opts.link.pie.is_none()
+    {
+        return Some(tsllvm_backend::runtime_object(opts.codegen.value_encoding));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (opts, emit);
+    None
+}
+
+pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, BuildError> {
     let target = opts.target.as_deref().unwrap_or(RUNTIME_TARGET);
     if target == RUNTIME_TARGET && opts.sysroot.is_none() {
         return Ok(Cow::Borrowed(opts.codegen.value_encoding.runtime()));
@@ -19,22 +56,25 @@ pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, String>
     let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
     let clang = PathBuf::from(clang);
     let clang = if clang.components().count() > 1 {
-        std::path::absolute(&clang).map_err(|e| format!("{}: {e}", clang.display()))?
+        std::path::absolute(&clang).map_err(|e| BuildStage::Runtime.path_error(&clang, e))?
     } else {
         clang
     };
-    let version = runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)?;
-    let scratch = Scratch::new()?;
+    let version = runtime_clang::version(&mut Command::new(&clang), LLVM_MAJOR)
+        .map_err(|error| BuildStage::Runtime.error(error))?;
+    let scratch = Scratch::in_dir(&std::env::temp_dir(), false)
+        .map_err(|error| BuildStage::Runtime.error(error))?;
     for (relative, contents) in RUNTIME_SOURCES {
         let path = scratch.dir.join(relative);
         let parent = path.parent().unwrap();
-        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        fs::write(&path, contents).map_err(|e| format!("{}: {e}", path.display()))?;
+        fs::create_dir_all(parent).map_err(|e| BuildStage::Runtime.path_error(parent, e))?;
+        fs::write(&path, contents).map_err(|e| BuildStage::Runtime.path_error(&path, e))?;
     }
 
     let mut target_flags = vec![std::ffi::OsString::from(format!("--target={target}"))];
     if let Some(sysroot) = &opts.sysroot {
-        let path = fs::canonicalize(sysroot).map_err(|e| format!("{}: {e}", sysroot.display()))?;
+        let path =
+            fs::canonicalize(sysroot).map_err(|e| BuildStage::Runtime.path_error(sysroot, e))?;
         if super::library::is_macho(opts) {
             target_flags.extend(["-isysroot".into(), path.into_os_string()]);
         } else {
@@ -52,7 +92,7 @@ fn foreign_bitcode(
     version: &str,
     scratch: &Scratch,
     target_flags: &[std::ffi::OsString],
-) -> Result<Cow<'static, [u8]>, String> {
+) -> Result<Cow<'static, [u8]>, BuildError> {
     let command = || {
         let mut cmd = Command::new(clang);
         cmd.current_dir(&scratch.dir)
@@ -67,6 +107,7 @@ fn foreign_bitcode(
     };
     let preprocessed = scratch.dir.join("runtime.i");
     run_tool(
+        BuildStage::Runtime,
         "preprocess runtime",
         command().args([
             encoding_flag,
@@ -80,7 +121,6 @@ fn foreign_bitcode(
         verbose,
     )?;
 
-    let path_error = |path: &Path, e| format!("{}: {e}", path.display());
     let mut key = Sha256::new();
     for field in [
         version.as_bytes(),
@@ -94,7 +134,9 @@ fn foreign_bitcode(
         key.update(field.len().to_le_bytes());
         key.update(field);
     }
-    key.update(fs::read(&preprocessed).map_err(|e| path_error(&preprocessed, e))?);
+    key.update(
+        fs::read(&preprocessed).map_err(|e| BuildStage::Runtime.path_error(&preprocessed, e))?,
+    );
     let mut hex = String::with_capacity(64);
     for byte in key.finalize() {
         write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
@@ -102,6 +144,7 @@ fn foreign_bitcode(
 
     let compile = |output: &Path| {
         run_tool(
+            BuildStage::Runtime,
             "compile runtime bitcode",
             command()
                 .args(["-emit-llvm", "-c", "runtime.i", "-o"])
@@ -115,9 +158,9 @@ fn foreign_bitcode(
         compile(&bc)?;
         return fs::read(&bc)
             .map(Cow::Owned)
-            .map_err(|e| path_error(&bc, e));
+            .map_err(|e| BuildStage::Runtime.path_error(&bc, e));
     };
-    fs::create_dir_all(&cache).map_err(|e| path_error(&cache, e))?;
+    fs::create_dir_all(&cache).map_err(|e| BuildStage::Runtime.path_error(&cache, e))?;
     let bc = cache.join(format!("{hex}.bc"));
     let lock_path = cache.join(format!("{hex}.lock"));
     let lock = OpenOptions::new()
@@ -125,8 +168,9 @@ fn foreign_bitcode(
         .truncate(false)
         .write(true)
         .open(&lock_path)
-        .map_err(|e| path_error(&lock_path, e))?;
-    lock.lock().map_err(|e| path_error(&lock_path, e))?;
+        .map_err(|e| BuildStage::Runtime.path_error(&lock_path, e))?;
+    lock.lock()
+        .map_err(|e| BuildStage::Runtime.path_error(&lock_path, e))?;
     match fs::read(&bc) {
         Ok(bytes) => {
             if verbose {
@@ -135,13 +179,14 @@ fn foreign_bitcode(
             return Ok(Cow::Owned(bytes));
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(path_error(&bc, e)),
+        Err(e) => return Err(BuildStage::Runtime.path_error(&bc, e)),
     }
-    let publish = Scratch::in_dir(&cache, false)?;
+    let publish =
+        Scratch::in_dir(&cache, false).map_err(|error| BuildStage::Runtime.error(error))?;
     let staging = publish.dir.join("runtime.bc");
     compile(&staging)?;
-    let bytes = fs::read(&staging).map_err(|e| path_error(&staging, e))?;
-    fs::rename(&staging, &bc).map_err(|e| path_error(&bc, e))?;
+    let bytes = fs::read(&staging).map_err(|e| BuildStage::Runtime.path_error(&staging, e))?;
+    fs::rename(&staging, &bc).map_err(|e| BuildStage::Runtime.path_error(&bc, e))?;
     Ok(Cow::Owned(bytes))
 }
 

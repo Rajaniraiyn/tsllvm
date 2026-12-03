@@ -1,12 +1,13 @@
-use super::{BuildError, BuildOptions, RUNTIME_TARGET, run_tool};
+use super::{BuildError, BuildOptions, BuildStage, run_tool};
 use std::{fs, path::Path, process::Command};
+use tsllvm_backend::RUNTIME_TARGET;
 
 pub(super) fn archive(
     opts: &BuildOptions,
     obj: &Path,
     output: &Path,
     regexp: Option<&Path>,
-) -> Result<(), String> {
+) -> Result<(), BuildError> {
     let archiver = opts
         .link
         .archiver
@@ -16,7 +17,7 @@ pub(super) fn archive(
         .unwrap_or_else(|| "ar".into());
     let archiver = if Path::new(&archiver).components().count() > 1 {
         std::path::absolute(archiver)
-            .map_err(|e| e.to_string())?
+            .map_err(|e| BuildStage::Archive.error(e))?
             .into_os_string()
     } else {
         archiver
@@ -29,25 +30,30 @@ pub(super) fn archive(
         let staged = dir.join("regexp-input.a");
         fs::hard_link(regexp, &staged)
             .or_else(|_| fs::copy(regexp, &staged).map(|_| ()))
-            .map_err(|e| format!("{}: {e}", regexp.display()))?;
+            .map_err(|e| BuildStage::Archive.path_error(regexp, e))?;
         let manifest = dir.join("archive.mri");
         fs::write(
             &manifest,
             "CREATE program.a\nADDMOD program.o\nADDLIB regexp-input.a\nSAVE\nEND\n",
         )
-        .map_err(|e| format!("{}: {e}", manifest.display()))?;
+        .map_err(|e| BuildStage::Archive.path_error(&manifest, e))?;
         cmd.current_dir(dir)
             .arg("-M")
-            .stdin(fs::File::open(manifest).map_err(|e| e.to_string())?);
+            .stdin(fs::File::open(manifest).map_err(|e| BuildStage::Archive.error(e))?);
     } else {
         cmd.arg("rcs").arg(output).arg(obj);
     }
-    run_tool("archive", &mut cmd, opts.codegen.verbose)
+    run_tool(
+        BuildStage::Archive,
+        "archive",
+        &mut cmd,
+        opts.codegen.verbose,
+    )
 }
 
 pub(super) fn validate(opts: &BuildOptions) -> Result<(), BuildError> {
     if opts.script || opts.test262_host || opts.link.static_link || opts.link.pie.is_some() {
-        return Err(BuildError::usage(
+        return Err(BuildStage::Usage.error(
             "library kinds require an ES module and do not support executable link mode flags",
         ));
     }
@@ -57,15 +63,13 @@ pub(super) fn validate(opts: &BuildOptions) -> Result<(), BuildError> {
             || !opts.link.ffi_paths.is_empty()
             || opts.link.strip)
     {
-        return Err(BuildError::usage(
+        return Err(BuildStage::Usage.error(
             "static archives do not run a native linker; pass link options when linking the archive",
         ));
     }
     if opts.kind == super::Kind::Dylib && opts.codegen.relocation_model.as_deref() == Some("static")
     {
-        return Err(BuildError::usage(
-            "shared libraries require position-independent code",
-        ));
+        return Err(BuildStage::Usage.error("shared libraries require position-independent code"));
     }
     Ok(())
 }
