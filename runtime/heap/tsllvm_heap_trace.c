@@ -233,7 +233,7 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_boxed(marker, element->brand);
     if (element->kind == PRIVATE_STACK)
       heap_mark_raw(marker, element->stack);
-    else
+    else if (element->kind != PRIVATE_CALL_SITE)
       heap_mark_boxed(marker, element->value);
     heap_mark_accessor(marker, &element->accessor);
     break;

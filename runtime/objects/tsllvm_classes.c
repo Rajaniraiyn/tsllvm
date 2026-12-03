@@ -1,6 +1,12 @@
 // Included by tsllvm_rt.c after the shared object and property operations.
 
-enum { PRIVATE_FIELD, PRIVATE_METHOD, PRIVATE_ACCESSOR, PRIVATE_STACK };
+enum {
+  PRIVATE_FIELD,
+  PRIVATE_METHOD,
+  PRIVATE_ACCESSOR,
+  PRIVATE_STACK,
+  PRIVATE_CALL_SITE,
+};
 
 typedef struct tsstack_snapshot tsstack_snapshot;
 
@@ -18,6 +24,7 @@ struct tsprivate {
   union {
     tsv value;
     tsstack_snapshot *stack;
+    const uint8_t *call_site;
   };
   tsaccessor accessor;
 };
