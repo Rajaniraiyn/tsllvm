@@ -283,7 +283,7 @@ fn main() {
         .arg("-I")
         .arg(&amalgamation)
         .args(["-emit-llvm", "-c"])
-        .arg(runtime.join("tsllvm_simdutf.cpp"))
+        .arg(runtime.join("strings/tsllvm_simdutf.cpp"))
         .arg("-o")
         .arg(out.join("tsllvm_simdutf.bc"));
     if let Some(sdk) = &sdk {
@@ -298,7 +298,7 @@ fn main() {
         .arg("-I")
         .arg(&fast_float)
         .args(["-emit-llvm", "-c"])
-        .arg(runtime.join("tsllvm_decimal.cpp"))
+        .arg(runtime.join("numbers/tsllvm_decimal.cpp"))
         .arg("-o")
         .arg(out.join("tsllvm_decimal.bc"));
     if let Some(sdk) = &sdk {
@@ -342,7 +342,7 @@ fn main() {
         run(Command::new(&clang)
             .args(runtime_clang::FLAGS)
             .args(["-c", "-fvisibility=hidden", "-fdata-sections"])
-            .arg(runtime.join("tsllvm_normalize.c"))
+            .arg(runtime.join("strings/tsllvm_normalize.c"))
             .arg("-o")
             .arg(out.join("tsllvm_normalize.o")));
     }

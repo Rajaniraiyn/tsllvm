@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 
-#include "../../../runtime/tsllvm_cold_path.h"
-#include "../../../runtime/tsllvm_rt.h"
+#include "../../../runtime/core/tsllvm_cold_path.h"
+#include "../../../runtime/core/tsllvm_rt.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -26,8 +26,8 @@ static void *xrealloc(void *pointer, size_t size) {
 
 static _Thread_local tsv pending_exception = TSV_HOLE;
 
-#include "../../../runtime/tsllvm_heap.c"
-#include "../../../runtime/tsllvm_heap_roots.c"
+#include "../../../runtime/heap/tsllvm_heap.c"
+#include "../../../runtime/heap/tsllvm_heap_roots.c"
 
 static uint64_t box_root(void *pointer) {
   uint64_t bits = (uintptr_t)pointer;

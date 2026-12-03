@@ -1,0 +1,115 @@
+// Included by tsllvm_core_builtins.c.
+
+enum { SYMBOL_HAS_DESCRIPTION = 1, SYMBOL_REGISTERED = 2 };
+
+static bool symbol_is_registered(const tsstr *symbol) {
+  return symbol->header.shape_id & SYMBOL_REGISTERED;
+}
+
+static tsstr *new_symbol(tsstr *description) {
+  uint32_t length = description ? description->len : 0;
+  tsstr *key = str_alloc(length);
+  key->header.kind = TSV_HEAP_SYMBOL;
+  // This header bit distinguishes undefined from an empty description.
+  key->header.shape_id = description ? SYMBOL_HAS_DESCRIPTION : 0;
+  if (description)
+    memcpy(key->units, description->units, length * sizeof(uint16_t));
+  return key;
+}
+
+STATIC_STR(symbol_prefix, "Symbol(")
+STATIC_STR(symbol_suffix, ")")
+
+static tsstr *symbol_description_string(tsstr *symbol) {
+  tsstr *start = str_concat(symbol_prefix(), symbol);
+  return start ? str_concat(start, symbol_suffix()) : NULL;
+}
+
+#define WELL_KNOWN(name)                                                       \
+  STATIC_STRING_VALUE(well_known_##name, TSV_HEAP_SYMBOL,                      \
+                      SYMBOL_HAS_DESCRIPTION, "Symbol." #name)
+#include "../abi/tsllvm_intrinsics.def"
+
+static tsv symbol_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                       tsv new_target) {
+  (void)self;
+  (void)receiver;
+  if (new_target != TSV_UNDEFINED)
+    return type_error("Symbol is not a constructor");
+  tsv argument = tsllvm_rt_arg(args, n, 0);
+  if (argument == TSV_UNDEFINED)
+    return from_key(new_symbol(NULL));
+  tsstr *description = to_string(argument);
+  return description ? from_key(new_symbol(description)) : TSV_EXCEPTION;
+}
+
+typedef struct symbol_registry_entry {
+  struct symbol_registry_entry *next;
+  tsstr *name;
+  tsv symbol;
+} symbol_registry_entry;
+
+static symbol_registry_entry *symbol_registry;
+
+static tsv symbol_for(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                      NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  tsstr *name = to_string(tsllvm_rt_arg(args, n, 0));
+  if (!name)
+    return TSV_EXCEPTION;
+  for (symbol_registry_entry *entry = symbol_registry; entry;
+       entry = entry->next)
+    if (str_eq(name, entry->name))
+      return entry->symbol;
+  tsstr *key = new_symbol(name);
+  key->header.shape_id |= SYMBOL_REGISTERED;
+  tsv symbol = from_key(key);
+  symbol_registry_entry *entry =
+      heap_alloc_layout(sizeof *entry, HEAP_SYMBOL_REGISTRY);
+  *entry = (symbol_registry_entry){symbol_registry, name, symbol};
+  symbol_registry = entry;
+  return symbol;
+}
+
+static tsv symbol_key_for(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                          NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  tsv symbol = tsllvm_rt_arg(args, n, 0);
+  if (!is_symbol(symbol))
+    return PROPERTY_ERROR(diagnostic_value(symbol), ascii(" is not a symbol"));
+  for (symbol_registry_entry *entry = symbol_registry; entry;
+       entry = entry->next)
+    if (symbol == entry->symbol)
+      return from_str(entry->name);
+  return TSV_UNDEFINED;
+}
+
+static tsv symbol_value(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                        NATIVE_NEW_TARGET) {
+  (void)args;
+  (void)n;
+  tsv value = unbox(receiver);
+  return is_symbol(value) ? value : builtin_receiver_error(self, "Symbol");
+}
+
+static tsv symbol_to_string(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                            NATIVE_NEW_TARGET) {
+  tsv value = symbol_value(self, receiver, args, n, TSV_UNDEFINED);
+  if (value == TSV_EXCEPTION)
+    return value;
+  tsstr *string = symbol_description_string(as_str(value));
+  return string ? from_str(string) : TSV_EXCEPTION;
+}
+
+static tsv symbol_description(tsv self, tsv receiver, const tsv *args,
+                              uint64_t n, NATIVE_NEW_TARGET) {
+  tsv value = symbol_value(self, receiver, args, n, TSV_UNDEFINED);
+  if (value == TSV_EXCEPTION)
+    return value;
+  tsstr *key = as_str(value);
+  if (!(key->header.shape_id & SYMBOL_HAS_DESCRIPTION))
+    return TSV_UNDEFINED;
+  return from_str(str_copy_units(key->units, key->len));
+}

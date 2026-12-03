@@ -13,7 +13,7 @@ def Dyn_ValueType : Dyn_Type<"Value", "value"> {
   let summary = "A boxed dynamic value";
   let description = [{
     A value of any type in the source language. Lowers to a 64-bit tagged
-    encoding (see runtime/tsllvm_rt.h).
+    encoding (see runtime/core/tsllvm_rt.h).
   }];
 }
 

@@ -14,12 +14,12 @@ type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-at
 
 const heapRssPath = /^(?:runtime\/|tests\/e2e\/heap\/|scripts\/gc-check\.ts$|crates\/tsllvm-backend\/(?:cpp\/.*(?:Heap|Safepoint)|tests\/mlir\/Conversion\/.*heap))/;
 
-const regexpPath = /^(?:runtime\/(?:regexp\/|(?:abi\/)?tsllvm_regexp)|tests\/e2e\/regexp\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
-const atomicsPath = /^(?:runtime\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|crates\/tsllvm-backend\/tests\/mlir\/Conversion\/atomics-.*\.mlir)$/;
+const regexpPath = /^(?:runtime\/(?:regexp\/|abi\/tsllvm_regexp)|tests\/e2e\/regexp\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
+const atomicsPath = /^(?:runtime\/(?:binary|async)\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|crates\/tsllvm-backend\/tests\/mlir\/Conversion\/atomics-.*\.mlir)$/;
 
-const intlProviderPath = /^(?:runtime\/(?:icu\/|(?:abi\/)?tsllvm_intl_)|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
+const intlProviderPath = /^(?:runtime\/(?:(?:icu|intl)\/|abi\/tsllvm_intl_)|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
 
-const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/intl(?:\/[a-z_]+)?\.rs|crates\/tsllvm-backend\/(?:cpp\/.*(?:Intl|Locale)\w*\.(?:td|inc|h)|tests\/mlir\/intl-)|runtime\/tsllvm_intl_locales\.c|scripts\/difftest\.ts)/;
+const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/intl(?:\/[a-z_]+)?\.rs|crates\/tsllvm-backend\/(?:cpp\/.*(?:Intl|Locale)\w*\.(?:td|inc|h)|tests\/mlir\/intl-)|scripts\/difftest\.ts)/;
 
 type Pull = { number: number; head: { ref: string }; base: { sha: string }; labels: { name: string }[] };
 

@@ -1,0 +1,365 @@
+// Included by the registry after the ordinary object operations.
+
+static tsv primitive_prototype(tsv value) {
+  init_intrinsics();
+  if (is_str(value))
+    return builtin_StringPrototype;
+  if (is_symbol(value))
+    return builtin_SymbolPrototype;
+  if (is_num(value))
+    return builtin_NumberPrototype;
+  if (is_bigint(value))
+    return builtin_BigIntPrototype;
+  if (value == TSV_TRUE || value == TSV_FALSE)
+    return builtin_BooleanPrototype;
+  return TSV_UNDEFINED;
+}
+
+static tsv new_box(tsv value, tsv proto) {
+  if (proto == TSV_UNDEFINED) {
+    type_error("Cannot convert undefined or null to object");
+    return TSV_EXCEPTION;
+  }
+  tsv box = object_new(proto, TSV_HEAP_OBJECT);
+  tsobject *obj = as_object(box);
+  obj->wrapped = value;
+  obj->has_wrapped = true;
+  if (is_str(value)) {
+    tsstr *text = as_str(value);
+    for (uint32_t i = 0; i < text->len; i++)
+      define(obj, num_to_str(i), from_str(string_slice(text, i, i + 1)),
+             ENUMERABLE);
+    define(obj, key_length(), from_d(text->len), 0);
+  }
+  return box;
+}
+
+static tsv box_primitive(tsv value) {
+  return new_box(value, primitive_prototype(value));
+}
+
+static tsv box_primitive_prototype(tsv value) {
+  return new_box(value, object_prototype);
+}
+
+static tsv to_object(tsv value) {
+  return is_object(value) ? value : box_primitive(value);
+}
+
+static tsv object_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                       NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  if (new_target != TSV_UNDEFINED && new_target != self) {
+    tsv prototype = CONSTRUCTOR_PROTOTYPE(new_target, object_prototype);
+    return prototype == TSV_EXCEPTION ? prototype
+                                      : object_new(prototype, TSV_HEAP_OBJECT);
+  }
+  tsv value = tsllvm_rt_arg(args, n, 0);
+  return nullish(value) ? tsllvm_rt_object_new() : to_object(value);
+}
+
+static tsv boolean_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                        NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  return from_bool(truthy(tsllvm_rt_arg(args, n, 0)));
+}
+
+static tsv number_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                       NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  if (!n)
+    return from_d(0);
+  tsv value = tsllvm_rt_unary_tonumeric(args[0]);
+  return is_bigint(value) ? from_d(bigint_to_double(value)) : value;
+}
+
+static tsv string_call(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                       NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  if (!n)
+    return from_str(empty_string());
+  if (is_symbol(args[0])) {
+    tsstr *text = symbol_description_string(as_str(args[0]));
+    return text ? from_str(text) : TSV_EXCEPTION;
+  }
+  return tsllvm_rt_unary_tostring(args[0]);
+}
+
+static tsv primitive_construct(tsv self, tsv receiver, const tsv *args,
+                               uint64_t n, NATIVE_NEW_TARGET) {
+  tsv value = enter_callable(self, receiver, args, n, TSV_UNDEFINED);
+  if (value == TSV_EXCEPTION)
+    return value;
+  tsv prototype = get_property(new_target, key_prototype());
+  if (prototype == TSV_EXCEPTION)
+    return prototype;
+  if (!is_object(prototype)) {
+    tsrealm *realm = get_function_realm(new_target);
+    if (!realm)
+      return TSV_EXCEPTION;
+    tsrealm *saved = enter_realm(realm);
+    init_intrinsics();
+    prototype = primitive_prototype(value);
+    leave_realm(saved);
+  }
+  return new_box(value, prototype);
+}
+
+static tsv string_construct(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                            NATIVE_NEW_TARGET) {
+  if (n && is_symbol(args[0]))
+    return tsllvm_rt_unary_tostring(args[0]);
+  return primitive_construct(self, receiver, args, n, new_target);
+}
+
+static tsv unbox(tsv receiver) {
+  if (!is_object(receiver))
+    return receiver;
+  tsobject *obj = as_object(receiver);
+  return obj->has_wrapped ? obj->wrapped : TSV_UNDEFINED;
+}
+
+static tsv builtin_receiver_error(tsv self, const char *owner) {
+  tsstr *name = as_str(as_function(self)->name);
+  char ascii_name[32];
+  for (uint32_t i = 0; i < name->len; i++)
+    ascii_name[i] = (char)name->units[i];
+  ascii_name[name->len] = 0;
+  char message[144];
+  snprintf(message, sizeof message,
+           "%s.prototype.%s requires that 'this' be a %s", owner, ascii_name,
+           owner);
+  type_error(message);
+  return TSV_EXCEPTION;
+}
+
+static tsv boolean_value(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                         NATIVE_NEW_TARGET) {
+  (void)args;
+  (void)n;
+  tsv value = unbox(receiver);
+  return value == TSV_TRUE || value == TSV_FALSE
+             ? value
+             : builtin_receiver_error(self, "Boolean");
+}
+
+static tsv boolean_string(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                          NATIVE_NEW_TARGET) {
+  tsv value = boolean_value(self, receiver, args, n, TSV_UNDEFINED);
+  return value == TSV_EXCEPTION ? value : tsllvm_rt_unary_tostring(value);
+}
+
+static tsv number_value(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                        NATIVE_NEW_TARGET) {
+  (void)args;
+  (void)n;
+  tsv value = unbox(receiver);
+  return is_num(value) ? value : builtin_receiver_error(self, "Number");
+}
+
+#include "../numbers/tsllvm_bigint_builtins.c"
+#include "../numbers/tsllvm_number_builtins.c"
+
+static tsv number_string(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                         NATIVE_NEW_TARGET) {
+  tsv value = number_value(self, receiver, NULL, 0, TSV_UNDEFINED);
+  if (value == TSV_EXCEPTION)
+    return value;
+  tsv radix = tsllvm_rt_arg(args, n, 0);
+  if (radix != TSV_UNDEFINED) {
+    radix = tsllvm_rt_unary_plus(radix);
+    if (radix == TSV_EXCEPTION)
+      return radix;
+    double r = trunc(to_d(radix));
+    if (!(r >= 2 && r <= 36))
+      return range_error("toString() radix argument must be between 2 and 36");
+    if (r != 10 && isfinite(to_d(value)) && to_d(value) != 0) {
+      // NumberToString radix conversion is supplied by the numeric formatter.
+      return number_radix_string(to_d(value), (unsigned)r);
+    }
+  }
+  return tsllvm_rt_unary_tostring(value);
+}
+
+static tsv string_value(tsv self, tsv receiver, const tsv *args, uint64_t n,
+                        NATIVE_NEW_TARGET) {
+  (void)args;
+  (void)n;
+  tsv value = unbox(receiver);
+  return is_str(value) ? value : builtin_receiver_error(self, "String");
+}
+
+static tsv function_has_instance(tsv self, tsv receiver, const tsv *args,
+                                 uint64_t n, NATIVE_NEW_TARGET) {
+  (void)self;
+  return ordinary_has_instance(tsllvm_rt_arg(args, n, 0), receiver);
+}
+
+#define NUMBER_TEST(name, condition)                                           \
+  static tsv number_is_##name(tsv self, tsv this, const tsv *args, uint64_t n, \
+                              NATIVE_NEW_TARGET) {                             \
+    (void)self;                                                                \
+    (void)this;                                                                \
+    tsv value = tsllvm_rt_arg(args, n, 0);                                     \
+    if (!is_num(value))                                                        \
+      return TSV_FALSE;                                                        \
+    double x = to_d(value);                                                    \
+    return from_bool(condition);                                               \
+  }
+NUMBER_TEST(finite, isfinite(x))
+NUMBER_TEST(nan, isnan(x))
+NUMBER_TEST(integer, isfinite(x) && trunc(x) == x)
+NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
+#undef NUMBER_TEST
+
+// clang-format off
+#include "../objects/tsllvm_object_builtins.c"
+#include "../objects/tsllvm_object_legacy_accessors.c"
+#ifndef TSLLVM_CONSOLE_COMPILER
+#include "../strings/tsllvm_template.c"
+#endif
+#include "../strings/tsllvm_string_builtins.c"
+#include "tsllvm_symbol_builtins.c"
+
+#include "tsllvm_function_builtins.c"
+#include "../objects/tsllvm_proxy.c"
+#ifndef TSLLVM_CONSOLE_COMPILER
+#include "../objects/tsllvm_reflect.c"
+#endif
+// clang-format on
+
+// Proxy has no prototype property of its own.
+static const tsv builtin_ProxyPrototype = 0;
+
+// clang-format off
+#include "../regexp/tsllvm_regexp_protocol.c"
+#include "../regexp/tsllvm_regexp_escape.c"
+
+#include "../objects/tsllvm_collections.c"
+#include "tsllvm_date.c"
+#include "tsllvm_disposable_stack.c"
+
+#include "tsllvm_intrinsic_array_results.c"
+
+#include "tsllvm_dynamic_code.c"
+// clang-format on
+
+// Each realm materializes these constructors once. Share the setup code across
+// the registry so adding a constructor does not duplicate it at another site.
+static RT_COLD tsv builtin_constructor_with_attrs(tscode call, tscode construct,
+                                                  const char *name,
+                                                  uint64_t arity, tsv prototype,
+                                                  unsigned constructor_attrs) {
+  tsv fn = native(call, name, arity);
+  as_function(fn)->construct = construct;
+  init_function(fn);
+  if (prototype) {
+    define(as_object(fn), key_prototype(), prototype, 0);
+    define(as_object(prototype), key_constructor(), fn, constructor_attrs);
+  }
+  return fn;
+}
+
+static tsv builtin_constructor(tscode call, tscode construct, const char *name,
+                               uint64_t arity, tsv prototype) {
+  return builtin_constructor_with_attrs(call, construct, name, arity, prototype,
+                                        WRITABLE | CONFIGURABLE);
+}
+
+#ifndef TSLLVM_CONSOLE_COMPILER
+static void init_iterator_helpers(void);
+#endif
+
+#include "../binary/tsllvm_binary_intrinsics.c"
+
+RT_INLINE bool constructor_available(enum intrinsic_id id) {
+  switch (id) {
+#define REALM_FAMILY(name, family)                                             \
+  case INTR_##name:                                                            \
+    return RT_LINKED(TSLLVM_LINK_##family);
+#include "../abi/tsllvm_realm_bindings.def"
+  default:
+    return true;
+  }
+}
+
+static void init_core_intrinsics(void) {
+  builtin_ObjectPrototype = object_prototype;
+  builtin_FunctionPrototype = function_prototype;
+  builtin_BooleanPrototype = box_primitive_prototype(TSV_FALSE);
+  builtin_NumberPrototype = box_primitive_prototype(from_d(0));
+  builtin_StringPrototype = box_primitive_prototype(from_str(empty_string()));
+  builtin_SymbolPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  builtin_RegExpPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  builtin_IteratorPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_COLLECTIONS))
+    init_collection_prototypes();
+  builtin_RegExpStringIteratorPrototype =
+      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_BINARY))
+    init_binary_prototypes();
+  builtin_BigIntPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_DATE))
+    builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_DISPOSAL))
+    builtin_DisposableStackPrototype =
+        object_new(object_prototype, TSV_HEAP_OBJECT);
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
+  if (constructor_available(INTR_##name))                                      \
+    builtin_##name = builtin_constructor(handler, construct_handler, #name,    \
+                                         arity, builtin_##name##Prototype);
+#define METHOD(owner, name, arity, handler, effects)                           \
+  if (builtin_##owner)                                                         \
+    install_builtin_method(builtin_##owner, #name, handler, arity);
+#ifndef TSLLVM_CONSOLE_COMPILER
+#define OPTIONAL_METHOD(owner, name, arity, handler, effects, available)       \
+  if (available())                                                             \
+    install_builtin_method(builtin_##owner, #name, handler, arity);
+#endif
+#define ALIAS(owner, name, target)                                             \
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), ascii(#name),                           \
+           get_property(builtin_##owner, ascii(#target)),                      \
+           WRITABLE | CONFIGURABLE);
+#define SYMBOL_METHOD(owner, name, arity, handler, effects, flags)             \
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), well_known_##name(),                    \
+           native(handler, "[Symbol." #name "]", arity), flags);
+#define SYMBOL_ALIAS(owner, symbol, target)                                    \
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), well_known_##symbol(),                  \
+           get_property(builtin_##owner, ascii(#target)),                      \
+           WRITABLE | CONFIGURABLE);
+#define INTRINSIC_TAG(owner, tag)                                              \
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), well_known_toStringTag(),               \
+           from_str(ascii(tag)), CONFIGURABLE);
+#define NUMBER_CONSTANT(name, value)                                           \
+  define(as_object(builtin_Number), ascii(#name), from_d(value), 0);
+#define GETTER(owner, name, handler, effects)                                  \
+  if (builtin_##owner)                                                         \
+    builtin_getter(builtin_##owner, ascii(#name), handler, "get " #name);
+#define SYMBOL_GETTER(owner, name, handler, effects)                           \
+  if (builtin_##owner)                                                         \
+    builtin_getter(builtin_##owner, well_known_##name(), handler,              \
+                   "get [Symbol." #name "]");
+#define WELL_KNOWN(name)                                                       \
+  define(as_object(builtin_Symbol), ascii(#name),                              \
+         from_key(well_known_##name()), 0);
+#include "../abi/tsllvm_intrinsics.def"
+#ifndef TSLLVM_CONSOLE_COMPILER
+  if (RT_LINKED(TSLLVM_LINK_OBJECTS))
+    init_iterator_helpers();
+#endif
+  if (RT_LINKED(TSLLVM_LINK_COLLECTIONS))
+    watch_collection_iterators();
+  if (RT_LINKED(TSLLVM_LINK_BINARY))
+    finish_binary_prototypes();
+  watch_property(as_object(builtin_IteratorPrototype), well_known_iterator(),
+                 &iterator_identity_cell);
+}

@@ -27,7 +27,7 @@ Profiled causes, in order:
    - Allocation inside ordinary functions or between awaits never collects. The root table is emitted only when the program reaches a poll point.
    - The 2 MB minimum interval collects too often where GC does run.
 2. **Property lookup: 45–75% of samples on OO code.**
-   - `own_index` (`runtime/tsllvm_objects.h`) does a linear scan with `str_eq`. Keys are not interned, so it falls back to `memcmp`.
+   - `own_index` (`runtime/objects/tsllvm_objects.c`) does a linear scan with `str_eq`. Keys are not interned, so it falls back to `memcmp`.
    - The inline cache handles one shape and only own data slots. It sits behind out-of-line calls, and prototype hits are never cached.
 3. **Construction.**
    - Every field initializer goes through generic `define`, with a lookup plus a transition search. That makes construction O(n²) per object.

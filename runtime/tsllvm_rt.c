@@ -10,13 +10,13 @@
 #define _GNU_SOURCE
 #endif
 
-#include "tsllvm_rt.h"
+#include "core/tsllvm_rt.h"
 #include "abi/tsllvm_console.h"
 #include "abi/tsllvm_intrinsic_ids.h"
 #include "abi/tsllvm_link_features.h"
 #include "abi/tsllvm_math.h"
 #include "abi/tsllvm_source_records.h"
-#include "tsllvm_cold_path.h"
+#include "core/tsllvm_cold_path.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -29,7 +29,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "tsllvm_banned_libc.h"
+#include "core/tsllvm_banned_libc.h"
 
 #define RT_INLINE static inline __attribute__((always_inline))
 #define RT_NORETURN __attribute__((noreturn))
@@ -270,16 +270,16 @@ static __attribute__((alloc_size(1))) void *heap_alloc(size_t size) {
 #define heap_alloc_layout(size, layout) heap_alloc(size)
 #define heap_charge_allocation(bytes) ((void)(bytes))
 #else
-#include "tsllvm_heap.c"
-#include "tsllvm_heap_roots.c"
+#include "heap/tsllvm_heap.c"
+#include "heap/tsllvm_heap_roots.c"
 #endif
 
 //===----------------------------------------------------------------------===//
 // Functions
 //===----------------------------------------------------------------------===//
 
-#include "tsllvm_binary.h"
-#include "tsllvm_realm_state.h"
+#include "binary/tsllvm_binary.h"
+#include "core/tsllvm_realm_state.c"
 
 typedef struct {
   tsobject object;
@@ -498,10 +498,10 @@ static tsstr *str_from_wtf8(const uint8_t *p, size_t n) {
   return s;
 }
 
-#include "tsllvm_string_builder.inc"
-#include "tsllvm_string_concat.inc"
+#include "strings/tsllvm_string_builder.c"
+#include "strings/tsllvm_string_concat.c"
 #ifndef TSLLVM_CONSOLE_COMPILER
-#include "tsllvm_stack.c"
+#include "core/tsllvm_stack.c"
 #endif
 
 static bool str_eq(const tsstr *a, const tsstr *b) {
@@ -565,7 +565,7 @@ STATIC_STR(s_default_label, "default")
 // Number -> string
 //===----------------------------------------------------------------------===//
 
-#include "tsllvm_shortest_decimal.inc"
+#include "numbers/tsllvm_shortest_decimal.c"
 
 /// Number::toString(10) (ECMA-262 6.1.6.1.20). out must hold >= 32 bytes.
 static int num_format(double d, char *out) {
@@ -726,7 +726,7 @@ static const uint16_t *scan_decimal(const uint16_t *p, const uint16_t *end,
   return q;
 }
 
-#include "tsllvm_decimal.inc"
+#include "numbers/tsllvm_decimal.c"
 
 /// StringToNumber (ECMA-262 7.1.4.1.1).
 static double str_to_num(tsstr *s) {
@@ -857,10 +857,10 @@ RT_INLINE tsstr *num_to_str_flat(double d, bool temporary) {
 
 static tsstr *num_to_str(double d) { return num_to_str_flat(d, false); }
 
-#include "tsllvm_bigint.c"
+#include "numbers/tsllvm_bigint.c"
 
 static tsv object_to_primitive(tsv v, bool string_first, bool default_hint);
-#include "tsllvm_number_coercion.inc"
+#include "numbers/tsllvm_number_coercion.c"
 tsv tsllvm_rt_unary_tostring(tsv value);
 
 static tsstr *to_string(tsv v) {
@@ -948,13 +948,13 @@ static double js_pow(double base, double exponent) {
   return js_pow_exact(base, exponent, &result) ? result : pow(base, exponent);
 }
 
-#include "tsllvm_proxy.h"
+#include "objects/tsllvm_proxy_helpers.c"
 // Object operations share the preceding exotic dispatch entry.
-#include "tsllvm_objects.h"
-#include "tsllvm_string_access.inc"
+#include "objects/tsllvm_objects.c"
+#include "strings/tsllvm_string_access.c"
 
 // Class operations use the preceding shared object primitives.
-#include "tsllvm_classes.c"
+#include "objects/tsllvm_classes.c"
 
 #ifndef TSLLVM_CONSOLE_COMPILER
 static tsv array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
@@ -962,17 +962,17 @@ static tsv object_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
 static tsv typed_array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
 #endif
 
-#include "tsllvm_array_methods.h"
-#include "tsllvm_binary.c"
-#include "tsllvm_element_hints.c"
-#include "tsllvm_regexp.c"
+#include "arrays/tsllvm_array_methods.c"
+#include "binary/tsllvm_binary.c"
+#include "core/tsllvm_element_hints.c"
+#include "regexp/tsllvm_regexp.c"
 
 #ifndef TSLLVM_CONSOLE_COMPILER
 static tsv make_generator_function_constructor(tsv prototype);
 #endif
 // clang-format off
-#include "tsllvm_resume_frame.inc"
-#include "tsllvm_generators.c"
+#include "async/tsllvm_resume_frame.c"
+#include "async/tsllvm_generators.c"
 // clang-format on
 
 //===----------------------------------------------------------------------===//
@@ -1064,7 +1064,7 @@ NUMERIC_BINOP(div, x / y)
 NUMERIC_BINOP(mod, fmod(x, y))
 NUMERIC_BINOP(exp, js_pow(x, y))
 
-#include "tsllvm_bitwise.inc"
+#include "numbers/tsllvm_bitwise.c"
 
 /// IsLessThan: 1 true, 0 false, -1 undefined (NaN involved).
 static int less_than(tsv a, tsv b) {
@@ -1218,84 +1218,84 @@ static tsv string_locale_compare(tsv, tsv, const tsv *, uint64_t,
 static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
                                NATIVE_NEW_TARGET);
 #endif
-#include "tsllvm_core_builtins.inc"
-#include "tsllvm_error_stack.c"
-#include "tsllvm_math.c"
+#include "core/tsllvm_core_builtins.c"
+#include "core/tsllvm_error_stack.c"
+#include "numbers/tsllvm_math.c"
 
-#include "tsllvm_console.inc"
+#include "console/tsllvm_console.c"
 
 #ifndef TSLLVM_CONSOLE_COMPILER
-#include "tsllvm_intl_diagnostics.c"
+#include "intl/tsllvm_intl_diagnostics.c"
 
-#include "tsllvm_atomics.c"
+#include "binary/tsllvm_atomics.c"
 
-#include "tsllvm_intl_options.c"
-#include "tsllvm_intl_result.inc"
+#include "intl/tsllvm_intl_options.c"
+#include "intl/tsllvm_intl_result.c"
 
-#include "tsllvm_intl_array_prototype.c"
+#include "intl/tsllvm_intl_array_prototype.c"
 
-#include "tsllvm_intl_locales.c"
+#include "intl/tsllvm_intl_locales.c"
 
-#include "tsllvm_intl_locale_info.c"
-#include "tsllvm_intl_locale_options.c"
+#include "intl/tsllvm_intl_locale_info.c"
+#include "intl/tsllvm_intl_locale_options.c"
 
-#include "tsllvm_intl_locale_object.c"
+#include "intl/tsllvm_intl_locale_object.c"
 
-#include "tsllvm_intl_collator.c"
-#include "tsllvm_intl_collator_object.c"
-#include "tsllvm_intl_date.c"
-#include "tsllvm_intl_digits.c"
+#include "intl/tsllvm_intl_collator.c"
+#include "intl/tsllvm_intl_collator_object.c"
+#include "intl/tsllvm_intl_date.c"
+#include "intl/tsllvm_intl_digits.c"
 
-#include "tsllvm_intl_date_options.c"
+#include "intl/tsllvm_intl_date_options.c"
 
-#include "tsllvm_intl_date_object.c"
+#include "intl/tsllvm_intl_date_object.c"
 
-#include "tsllvm_intl_display_names.c"
-#include "tsllvm_intl_display_object.c"
-#include "tsllvm_intl_list.c"
-#include "tsllvm_intl_list_object.c"
-#include "tsllvm_intl_number.c"
-#include "tsllvm_intl_number_parts.c"
+#include "intl/tsllvm_intl_display_names.c"
+#include "intl/tsllvm_intl_display_object.c"
+#include "intl/tsllvm_intl_list.c"
+#include "intl/tsllvm_intl_list_object.c"
+#include "intl/tsllvm_intl_number.c"
+#include "intl/tsllvm_intl_number_parts.c"
 
-#include "tsllvm_intl_number_options.c"
-#include "tsllvm_intl_number_range.c"
+#include "intl/tsllvm_intl_number_options.c"
+#include "intl/tsllvm_intl_number_range.c"
 
-#include "tsllvm_intl_number_object.c"
-#include "tsllvm_intl_number_prototype.c"
+#include "intl/tsllvm_intl_number_object.c"
+#include "intl/tsllvm_intl_number_prototype.c"
 
-#include "tsllvm_intl_plural.c"
+#include "intl/tsllvm_intl_plural.c"
 
-#include "tsllvm_intl_plural_options.c"
+#include "intl/tsllvm_intl_plural_options.c"
 
-#include "tsllvm_intl_plural_object.c"
+#include "intl/tsllvm_intl_plural_object.c"
 
-#include "tsllvm_intl_relative.c"
-#include "tsllvm_intl_relative_object.c"
-#include "tsllvm_intl_segmenter.c"
-#include "tsllvm_intl_segmenter_object.c"
-#include "tsllvm_intl_string_prototype.c"
-#include "tsllvm_intl_supported_values.c"
-#include "tsllvm_iterator_helpers.c"
-#include "tsllvm_json.c"
-#include "tsllvm_json_stringify.c"
+#include "arrays/tsllvm_iterator_helpers.c"
+#include "core/tsllvm_json.c"
+#include "core/tsllvm_json_stringify.c"
+#include "intl/tsllvm_intl_relative.c"
+#include "intl/tsllvm_intl_relative_object.c"
+#include "intl/tsllvm_intl_segmenter.c"
+#include "intl/tsllvm_intl_segmenter_object.c"
+#include "intl/tsllvm_intl_string_prototype.c"
+#include "intl/tsllvm_intl_supported_values.c"
 
-#include "tsllvm_console_json.c"
+#include "console/tsllvm_console_json.c"
 
 static tsv is_generator_function_constructor(const tsv *, uint64_t);
 static tsv is_async_function_constructor(const tsv *, uint64_t);
 static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
 // clang-format off
-#include "tsllvm_utf8.c"
-#include "tsllvm_node_errors.c"
-#include "tsllvm_node_buffer.c"
-#include "tsllvm_node_performance.c"
-#include "tsllvm_node_url_params.c"
+#include "strings/tsllvm_utf8.c"
+#include "node/tsllvm_node_errors.c"
+#include "node/tsllvm_node_buffer.c"
+#include "node/tsllvm_node_performance.c"
+#include "node/tsllvm_node_url_params.c"
 #ifndef TSLLVM_CONSOLE_COMPILER
-#include "tsllvm_text_encoder.c"
-#include "tsllvm_text_decoder.c"
+#include "strings/tsllvm_text_encoder.c"
+#include "strings/tsllvm_text_decoder.c"
 #endif
-#include "tsllvm_intrinsics.inc"
-#include "tsllvm_stable_own_data.c"
+#include "core/tsllvm_intrinsics.c"
+#include "objects/tsllvm_stable_own_data.c"
 // clang-format on
 
 #ifndef TSLLVM_CONSOLE_COMPILER
@@ -1304,36 +1304,36 @@ RT_NORETURN void tsllvm_rt_report_esm_exception(void);
 static RT_NORETURN void report_microtask_exception(void);
 void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 // clang-format off
-#include "tsllvm_dispatch.c"
-#include "tsllvm_promises.c"
-#include "tsllvm_async_iterator_prototype.c"
-#include "tsllvm_async_generators.c"
-#include "tsllvm_async_iterators.c"
-#include "tsllvm_async_frames.c"
-#include "tsllvm_suspendable_constructors.c"
-#include "tsllvm_module_evaluation.c"
-#include "tsllvm_commonjs.c"
-#include "tsllvm_dynamic_import.c"
-#include "tsllvm_node_events.c"
-#include "tsllvm_async_host.c"
-#include "tsllvm_atomics_async.c"
-#include "tsllvm_commonjs_cycle.c"
-#include "tsllvm_test262_host.c"
-#include "tsllvm_ffi_memory.c"
-#include "tsllvm_ffi_calls.c"
-#include "tsllvm_host_workers.c"
-#include "tsllvm_node_system_errors.c"
-#include "tsllvm_node_fs.c"
-#include "tsllvm_node_fs_promises.c"
-#include "tsllvm_node_path.c"
-#include "tsllvm_node_os.c"
-#include "tsllvm_node_process.c"
-#include "tsllvm_node_tty.c"
-#include "tsllvm_node_util.c"
-#include "tsllvm_builtin_modules.c"
-#include "tsllvm_heap_trace.c"
-#include "tsllvm_heap_sweep.c"
-#include "tsllvm_heap_checkpoint.c"
+#include "core/tsllvm_dispatch.c"
+#include "async/tsllvm_promises.c"
+#include "async/tsllvm_async_iterator_prototype.c"
+#include "async/tsllvm_async_generators.c"
+#include "async/tsllvm_async_iterators.c"
+#include "async/tsllvm_async_frames.c"
+#include "async/tsllvm_suspendable_constructors.c"
+#include "modules/tsllvm_module_evaluation.c"
+#include "modules/tsllvm_commonjs.c"
+#include "modules/tsllvm_dynamic_import.c"
+#include "node/tsllvm_node_events.c"
+#include "async/tsllvm_async_host.c"
+#include "async/tsllvm_atomics_async.c"
+#include "modules/tsllvm_commonjs_cycle.c"
+#include "core/tsllvm_test262_host.c"
+#include "ffi/tsllvm_ffi_memory.c"
+#include "ffi/tsllvm_ffi_calls.c"
+#include "core/tsllvm_host_workers.c"
+#include "node/tsllvm_node_system_errors.c"
+#include "node/tsllvm_node_fs.c"
+#include "node/tsllvm_node_fs_promises.c"
+#include "node/tsllvm_node_path.c"
+#include "node/tsllvm_node_os.c"
+#include "node/tsllvm_node_process.c"
+#include "node/tsllvm_node_tty.c"
+#include "node/tsllvm_node_util.c"
+#include "modules/tsllvm_builtin_modules.c"
+#include "heap/tsllvm_heap_trace.c"
+#include "heap/tsllvm_heap_sweep.c"
+#include "heap/tsllvm_heap_checkpoint.c"
 // clang-format on
 #endif
 
@@ -1341,7 +1341,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 // Uncaught exceptions
 //===----------------------------------------------------------------------===//
 
-#include "tsllvm_fatal_exception.c"
+#include "core/tsllvm_fatal_exception.c"
 
 //===----------------------------------------------------------------------===//
 // Entry point
@@ -1351,7 +1351,7 @@ void tsllvm_rt_flush_native_stdio(void) { fflush(NULL); }
 
 extern void tsjs_main(void);
 
-#include "tsllvm_library.c"
+#include "core/tsllvm_library.c"
 
 int main(int argc, char **argv) {
   if (RT_LINKED(TSLLVM_LINK_NODE_PERFORMANCE))
