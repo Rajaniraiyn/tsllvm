@@ -166,6 +166,26 @@ its pointer fields. The extent counts the fields and allows for extra
 padding. Exception sentinel branches carry cold-edge weights independently
 of these facts.
 
+`-C llvm-facts=check` replaces the decoded String argument and result
+attributes with explicit nonnull and alignment checks at function entry
+and before each normal return. A failed check calls `llvm.trap`. Both
+encodings produce native pointers at these boundaries, so the checks
+operate on the same representation in either build. With the default
+`-C llvm-facts=off`, the attributes go to LLVM as usual.
+
+Null and the alignment mask are properties of the pointer's address.
+Checking them can use pointer equality and low bits without reading the
+object. Allocation extent, lifetime and provenance still require
+translation validation of the decoded String producer and each use of
+`dereferenceable`. For example, a literal's boxed payload comes from the
+runtime's aligned `tsstr` allocation. NaN-box decoding clears the tag
+bits and JSC decoding takes the untagged word directly, so both recover
+the allocation's address. A private identity return preserves that
+pointer and its extent. LLVM `noundef` also requires validation of the
+producer because a comparison cannot report poison reliably. Private
+slot TBAA and any future scoped alias facts need validation across all
+potentially aliasing accesses.
+
 Intrinsic watchpoint and Number-pair guard branches favor the success edge.
 Entry heap polls favor resuming without collection. These 2000-to-1 weights
 express expected frequency. Both successors remain available, and an

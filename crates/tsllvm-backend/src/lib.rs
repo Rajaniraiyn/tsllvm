@@ -116,6 +116,7 @@ pub struct CompileOptions {
     pub sections: bool,
     pub keep_builtins: bool,
     pub disable_stable_own_data: bool,
+    pub check_llvm_facts: bool,
     pub hot_cold_splitting: bool,
     /// Native link inputs may write to C stdio in their constructors.
     pub flush_native_stdio: bool,
@@ -284,6 +285,7 @@ pub fn compile_timed_with_providers(
             (opts.keep_builtins, flag::KeepBuiltins),
             (opts.separate_runtime, flag::SeparateRuntime),
             (opts.disable_stable_own_data, flag::DisableStableOwnData),
+            (opts.check_llvm_facts, flag::CheckLlvmFacts),
             (opts.library, flag::Library),
             (opts.hot_cold_splitting, flag::HotColdSplitting),
             (

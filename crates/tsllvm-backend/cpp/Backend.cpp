@@ -528,11 +528,14 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
         pm.addInstrumentation(std::make_unique<CustomPipelineProviderDemand>(
             *module, primitiveLocaleDemand));
       // The driver's value encoding is not part of the pipeline text.
+      std::string loweringOptions = opts.flags & TsllvmJscEncoding
+                                        ? "value-encoding=jsc"
+                                        : "value-encoding=nanbox";
+      if (opts.flags & TsllvmCheckLlvmFacts)
+        loweringOptions += " check-llvm-facts=true";
       for (mlir::Pass &pass : pm.getPasses())
         if (pass.getArgument() == "tsllvm-lower-to-llvm" &&
-            mlir::failed(pass.initializeOptions(opts.flags & TsllvmJscEncoding
-                                                    ? "value-encoding=jsc"
-                                                    : "value-encoding=nanbox",
+            mlir::failed(pass.initializeOptions(loweringOptions,
                                                 [&](const llvm::Twine &msg) {
                                                   diagStream << msg << '\n';
                                                   return mlir::failure();
@@ -555,6 +558,7 @@ extern "C" int tsllvm_compile(const char *mlirText, size_t mlirLen,
                                    ? tsllvm::ValueEncoding::Jsc
                                    : tsllvm::ValueEncoding::NanBox;
       lowering.stableOwnData = !(opts.flags & TsllvmDisableStableOwnData);
+      lowering.checkLlvmFacts = opts.flags & TsllvmCheckLlvmFacts;
       pm.addPass(tsllvm::createDynToLLVM(lowering));
     }
     if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
