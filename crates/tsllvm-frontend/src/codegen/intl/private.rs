@@ -119,13 +119,13 @@ fn candidate(constructor: &NewExpression<'_>, scope: &Scoping) -> Option<NumberP
     match arguments {
         [locale, Argument::ObjectExpression(options)] => {
             let skeleton = Some(number::number_skeleton(options)?);
-            if super::intl::default_en_us(std::slice::from_ref(locale)) {
+            if en_us_locale(locale) {
                 Some(NumberPlan::EnUs(skeleton))
             } else {
                 Some(NumberPlan::Resolved(skeleton))
             }
         }
-        _ if super::intl::default_en_us(arguments) => Some(NumberPlan::EnUs(None)),
+        _ if default_en_us(arguments) => Some(NumberPlan::EnUs(None)),
         [] | [_] => Some(NumberPlan::Resolved(None)),
         _ => None,
     }
@@ -150,9 +150,7 @@ impl FnGen<'_, '_, '_> {
         let value = match mode {
             NumberPlan::EnUs(_) => self.undefined(),
             NumberPlan::Resolved(_) => {
-                let locales = constructor.arguments.get(..1).unwrap_or_default();
-                let mut tags = self.call_arguments(locales)?.into_iter();
-                let tags = tags.next().unwrap_or_else(|| self.undefined());
+                let tags = self.intl_locale_only(&constructor.arguments)?;
                 self.resolve_number_locale(&tags)
             }
         };

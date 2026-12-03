@@ -46,23 +46,13 @@ impl FnGen<'_, '_, '_> {
         {
             return Ok(None);
         }
-        let explicit_en_us = fresh
-            .arguments
-            .first()
-            .is_some_and(|locale| intl::default_en_us(std::slice::from_ref(locale)));
-        let mut constructor_args = self.call_arguments(&fresh.arguments)?.into_iter();
-        let locales = constructor_args.next().unwrap_or_else(|| self.undefined());
-        let options = constructor_args.next();
+        let explicit_en_us = fresh.arguments.first().is_some_and(en_us_locale);
+        let (locales, options) = self.intl_locale_options(&fresh.arguments)?;
         let (locale, granularity) = if explicit_en_us {
-            let granularity = match options {
-                Some(options) => {
-                    self.checked_object_op(format!("dyn.intl.segment_options {options}"))
-                }
-                None => self.number(0.0),
-            };
+            let granularity = self.intl_fixed_options(options, "dyn.intl.segment_options");
             (None, granularity)
         } else {
-            let options = options.unwrap_or_else(|| self.undefined());
+            let options = self.intl_options_or_undefined(options);
             let locale = self.val();
             let granularity = self.val();
             self.line(format!(

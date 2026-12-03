@@ -1,6 +1,7 @@
 //! Locale operations whose native provider is selected by the link view.
 use super::*;
 
+mod arguments;
 mod collator;
 mod date;
 mod digits;
@@ -14,6 +15,8 @@ pub(super) mod private;
 mod prototypes;
 mod relative;
 mod segmenter;
+
+use arguments::{default_en_us, en_us_locale, literal_option};
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
@@ -316,7 +319,7 @@ impl FnGen<'_, '_, '_> {
                 || (!default_en_us(arguments)
                     && !(matches!(arguments.as_slice(),
                 [locale, Argument::ObjectExpression(options)]
-                    if default_en_us(std::slice::from_ref(locale))
+                    if en_us_locale(locale)
                         && plural::plural_options(options).is_some())
                         && !self.intl_prototype_observable())))
         {
@@ -347,7 +350,7 @@ impl FnGen<'_, '_, '_> {
             && !has_spread(arguments)
             && !(matches!(arguments.as_slice(),
                 [locale, Argument::ObjectExpression(options)]
-                    if default_en_us(std::slice::from_ref(locale))
+                    if en_us_locale(locale)
                         && date::date_options(options, date::DateDefaults::Formatter).is_some())
                 && !self.intl_prototype_observable())
         {
@@ -360,12 +363,12 @@ impl FnGen<'_, '_, '_> {
             && arguments.len() > 1
             && !has_spread(arguments)
             && !(matches!(arguments.as_slice(), [locale, Argument::ObjectExpression(options)]
-                if default_en_us(std::slice::from_ref(locale))
+                if en_us_locale(locale)
                     && collator::collator_attributes(options).is_some())
                 && !self.intl_prototype_observable())
         {
-            let args = self.call_arguments(arguments)?;
-            let resolved = self.resolve_collator_options(&args[0], &args[1], false);
+            let (locales, options) = self.intl_locale_options_or_undefined(arguments)?;
+            let resolved = self.resolve_collator_options(&locales, &options, false);
             let mut args = self.call_arguments(&call.arguments)?.into_iter();
             let left = args.next().unwrap_or_else(|| self.undefined());
             let right = args.next().unwrap_or_else(|| self.undefined());
@@ -378,8 +381,7 @@ impl FnGen<'_, '_, '_> {
             && !default_en_us(arguments)
             && !has_spread(arguments)
         {
-            let mut locales = self.call_arguments(arguments)?.into_iter();
-            let locales = locales.next().unwrap_or_else(|| self.undefined());
+            let (locales, _) = self.intl_locale_options(arguments)?;
             let resolved = match service {
                 "Collator" => self.resolve_collator_locale(&locales),
                 _ => self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"date\"")),
@@ -401,7 +403,7 @@ impl FnGen<'_, '_, '_> {
             _ if default_en_us(arguments) => String::new(),
             [locale, Argument::ObjectExpression(options)]
                 if service == "Collator"
-                    && default_en_us(std::slice::from_ref(locale))
+                    && en_us_locale(locale)
                     && !self.intl_prototype_observable() =>
             {
                 let Some(attributes) = collator::collator_attributes(options) else {
@@ -411,7 +413,7 @@ impl FnGen<'_, '_, '_> {
             }
             [locale, Argument::ObjectExpression(options)]
                 if service == "DateTimeFormat"
-                    && default_en_us(std::slice::from_ref(locale))
+                    && en_us_locale(locale)
                     && !self.intl_prototype_observable() =>
             {
                 let Some((pattern, zone)) =
@@ -434,7 +436,7 @@ impl FnGen<'_, '_, '_> {
             }
             [locale, Argument::ObjectExpression(options)]
                 if service == "PluralRules"
-                    && default_en_us(std::slice::from_ref(locale))
+                    && en_us_locale(locale)
                     && !self.intl_prototype_observable() =>
             {
                 let Some((skeleton, ordinal)) = plural::plural_options(options) else {
@@ -473,26 +475,4 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn resolve_collator_locale(&mut self, locales: &str) -> String {
         self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"collator\""))
     }
-}
-
-pub(super) fn default_en_us(arguments: &[Argument<'_>]) -> bool {
-    matches!(arguments, [Argument::StringLiteral(locale)]
-        if locale.value.as_str().is_some_and(|tag| tag.eq_ignore_ascii_case("en-US")))
-}
-
-pub(super) fn literal_option<'a, 'ast>(
-    property: &'a ObjectPropertyKind<'ast>,
-) -> Option<(&'a str, &'a Expression<'ast>)> {
-    let ObjectPropertyKind::ObjectProperty(property) = property else {
-        return None;
-    };
-    if property.method || property.kind != PropertyKind::Init {
-        return None;
-    }
-    let key = match &property.key {
-        PropertyKey::StaticIdentifier(name) => name.name.as_str(),
-        PropertyKey::StringLiteral(name) => name.value.as_str()?,
-        _ => return None,
-    };
-    Some((key, unwrap(&property.value)))
 }

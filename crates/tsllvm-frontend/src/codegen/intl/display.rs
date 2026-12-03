@@ -11,12 +11,8 @@ impl FnGen<'_, '_, '_> {
         if has_spread(arguments) {
             return unsupported(constructor, "Intl.DisplayNames constructor spread");
         }
-        let explicit_en_us = arguments
-            .first()
-            .is_some_and(|locale| intl::default_en_us(std::slice::from_ref(locale)));
-        let mut arguments = self.call_arguments(arguments)?.into_iter();
-        let locales = arguments.next().unwrap_or_else(|| self.undefined());
-        let options = arguments.next().unwrap_or_else(|| self.undefined());
+        let explicit_en_us = arguments.first().is_some_and(en_us_locale);
+        let (locales, options) = self.intl_locale_options_or_undefined(arguments)?;
         let (locale, configuration) = if explicit_en_us {
             let configuration =
                 self.checked_object_op(format!("dyn.intl.display_options {options}"));

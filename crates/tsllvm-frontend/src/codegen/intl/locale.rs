@@ -59,9 +59,8 @@ impl FnGen<'_, '_, '_> {
         arguments: &[Argument<'_>],
         canonical: bool,
     ) -> Result<String> {
-        let mut values = self.call_arguments(arguments)?.into_iter();
-        let tag = values.next().unwrap_or_else(|| self.undefined());
-        Ok(match values.next() {
+        let (tag, options) = self.intl_locale_options(arguments)?;
+        Ok(match options {
             Some(options) => {
                 self.checked_object_op(format!("dyn.intl.locale_configure {tag}, {options}"))
             }

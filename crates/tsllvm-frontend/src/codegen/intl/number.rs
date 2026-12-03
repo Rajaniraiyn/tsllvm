@@ -43,15 +43,10 @@ impl FnGen<'_, '_, '_> {
                 self.configured_intl_number(&locale, &skeleton, &value, parts),
             ));
         }
-        let operation = if arguments
-            .first()
-            .is_some_and(|locale| intl::default_en_us(std::slice::from_ref(locale)))
-        {
+        let operation = if arguments.first().is_some_and(en_us_locale) {
             "dyn.intl.number_en_us".to_owned()
         } else {
-            let locale_args = arguments.get(..1).unwrap_or_default();
-            let mut locales = self.call_arguments(locale_args)?.into_iter();
-            let locales = locales.next().unwrap_or_else(|| self.undefined());
+            let locales = self.intl_locale_only(arguments)?;
             let locale = self.resolve_number_locale(&locales);
             format!("dyn.intl.number_at_locale {locale},")
         };
@@ -69,9 +64,7 @@ impl FnGen<'_, '_, '_> {
         service: &str,
         retain_public_locale: bool,
     ) -> Result<(String, String, String)> {
-        let mut arguments = self.call_arguments(arguments)?.into_iter();
-        let locales = arguments.next().unwrap_or_else(|| self.undefined());
-        let options = arguments.next().unwrap_or_else(|| self.undefined());
+        let (locales, options) = self.intl_locale_options_or_undefined(arguments)?;
         let locale = self.val();
         let skeleton = self.val();
         let public = self.val();
@@ -136,7 +129,7 @@ pub(super) fn number_skeleton(options: &ObjectExpression<'_>) -> Option<String> 
     let mut notation = "standard";
     let mut compact_display = "short";
     for property in &options.properties {
-        let (key, value) = super::intl::literal_option(property)?;
+        let (key, value) = literal_option(property)?;
         if digits.read(key, value)? {
             continue;
         }

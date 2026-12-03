@@ -12,20 +12,13 @@ impl FnGen<'_, '_, '_> {
         if has_spread(arguments) {
             return unsupported(constructor, "Intl.ListFormat constructor spread");
         }
-        let fixed = arguments
-            .first()
-            .is_some_and(|locale| intl::default_en_us(std::slice::from_ref(locale)));
-        let mut constructor_args = self.call_arguments(arguments)?.into_iter();
-        let locales = constructor_args.next().unwrap_or_else(|| self.undefined());
-        let options = constructor_args.next();
+        let fixed = arguments.first().is_some_and(en_us_locale);
+        let (locales, options) = self.intl_locale_options(arguments)?;
         let operation = if fixed {
-            let options = match options {
-                Some(options) => self.checked_object_op(format!("dyn.intl.list_options {options}")),
-                None => self.number(0.0),
-            };
+            let options = self.intl_fixed_options(options, "dyn.intl.list_options");
             format!("dyn.intl.list_en_us {options}")
         } else {
-            let options = options.unwrap_or_else(|| self.undefined());
+            let options = self.intl_options_or_undefined(options);
             let locale = self
                 .checked_object_op(format!("dyn.intl.list_resolve_locale {locales}, {options}"));
             let style = self.checked_object_op(format!("dyn.intl.list_style {options}"));
