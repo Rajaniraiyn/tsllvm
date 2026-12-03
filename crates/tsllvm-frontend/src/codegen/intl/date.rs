@@ -83,9 +83,7 @@ impl FnGen<'_, '_, '_> {
         &mut self,
         arguments: &[Argument<'_>],
     ) -> Result<(String, String, String, String)> {
-        let mut constructor_args = self.call_arguments(arguments)?.into_iter();
-        let locales = constructor_args.next().unwrap_or_else(|| self.undefined());
-        let options = constructor_args.next().unwrap_or_else(|| self.undefined());
+        let (locales, options) = self.intl_locale_options_or_undefined(arguments)?;
         let locale = self.val();
         let fields = self.val();
         let zone = self.val();
@@ -120,9 +118,7 @@ impl FnGen<'_, '_, '_> {
         mode: u32,
     ) -> Result<String> {
         let receiver = self.expr(object)?;
-        let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
-        let locales = arguments.next().unwrap_or_else(|| self.undefined());
-        let options = arguments.next().unwrap_or_else(|| self.undefined());
+        let (locales, options) = self.intl_locale_options_or_undefined(&call.arguments)?;
         Ok(self.checked_object_op(format!(
             "dyn.intl.date_method_options {receiver}, {locales}, {options}, {mode}"
         )))
@@ -148,7 +144,7 @@ pub(super) fn date_options<'source>(
     let mut date_style = 0;
     let mut time_style = 0;
     for property in &options.properties {
-        let (key, value) = super::intl::literal_option(property)?;
+        let (key, value) = literal_option(property)?;
         if let ("hour12", Expression::BooleanLiteral(value)) = (key, value) {
             hour12 = Some(value.value);
             continue;

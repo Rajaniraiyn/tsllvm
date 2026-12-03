@@ -13,9 +13,7 @@ impl FnGen<'_, '_, '_> {
         if has_spread(arguments) {
             return unsupported(constructor, "Intl.PluralRules constructor spread");
         }
-        let mut constructor_args = self.call_arguments(arguments)?.into_iter();
-        let locales = constructor_args.next().unwrap_or_else(|| self.undefined());
-        let options = constructor_args.next().unwrap_or_else(|| self.undefined());
+        let (locales, options) = self.intl_locale_options_or_undefined(arguments)?;
         let locale = self.val();
         let skeleton = self.val();
         let ordinal = self.val();
@@ -41,7 +39,7 @@ pub(super) fn plural_options(options: &ObjectExpression<'_>) -> Option<(String, 
     let mut ordinal = false;
     let mut digits = IntlDigits::default();
     for property in &options.properties {
-        let (key, value) = super::intl::literal_option(property)?;
+        let (key, value) = literal_option(property)?;
         if digits.read(key, value)? {
             continue;
         }

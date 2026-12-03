@@ -13,19 +13,16 @@ impl FnGen<'_, '_, '_> {
             return unsupported(constructor, "Intl.RelativeTimeFormat constructor spread");
         }
         let fixed = match arguments {
-            [locale] if intl::default_en_us(std::slice::from_ref(locale)) => Some(0),
+            [locale] if en_us_locale(locale) => Some(0),
             [locale, Argument::ObjectExpression(options), ..]
-                if intl::default_en_us(std::slice::from_ref(locale))
-                    && !self.intl_prototype_observable() =>
+                if en_us_locale(locale) && !self.intl_prototype_observable() =>
             {
                 relative_options(options)
             }
             _ => None,
         };
-        let mut constructor_args = self.call_arguments(arguments)?.into_iter();
         let configured = if fixed.is_none() {
-            let locales = constructor_args.next().unwrap_or_else(|| self.undefined());
-            let options = constructor_args.next().unwrap_or_else(|| self.undefined());
+            let (locales, options) = self.intl_locale_options_or_undefined(arguments)?;
             let locale = self.val();
             let flags = self.val();
             self.line(format!(
@@ -34,6 +31,7 @@ impl FnGen<'_, '_, '_> {
             self.check_builtin_exception(&locale);
             Some((locale, flags))
         } else {
+            self.call_arguments(arguments)?;
             None
         };
         let mut values = self.call_arguments(&call.arguments)?.into_iter();
@@ -57,7 +55,7 @@ pub(super) fn relative_options(options: &ObjectExpression<'_>) -> Option<u32> {
     let mut style = 0;
     let mut automatic = false;
     for property in &options.properties {
-        let (key, value) = super::intl::literal_option(property)?;
+        let (key, value) = literal_option(property)?;
         let Expression::StringLiteral(value) = value else {
             return None;
         };

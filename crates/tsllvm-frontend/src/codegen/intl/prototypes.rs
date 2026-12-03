@@ -103,7 +103,7 @@ impl FnGen<'_, '_, '_> {
         }
         if let Some(mode) = date_mode
             && let [locale, Argument::ObjectExpression(options), ..] = call.arguments.as_slice()
-            && super::intl::default_en_us(std::slice::from_ref(locale))
+            && en_us_locale(locale)
             && !has_spread(&call.arguments)
         {
             let defaults = match mode {
@@ -126,12 +126,11 @@ impl FnGen<'_, '_, '_> {
         }
         if let Some(mode) = date_mode
             && call.arguments.len() <= 1
-            && !super::intl::default_en_us(&call.arguments)
+            && !default_en_us(&call.arguments)
             && !has_spread(&call.arguments)
         {
             let receiver = self.expr(&member.object)?;
-            let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
-            let locales = arguments.next().unwrap_or_else(|| self.undefined());
+            let (locales, _) = self.intl_locale_options(&call.arguments)?;
             return Ok(Some(self.checked_object_op(format!(
                 "dyn.intl.date_method_at_locale {receiver}, {locales}, {mode}"
             ))));
@@ -143,11 +142,11 @@ impl FnGen<'_, '_, '_> {
         {
             let receiver = self.expr(&member.object)?;
             let attributes = number::skeleton_attribute(&skeleton);
-            let op = if super::intl::default_en_us(std::slice::from_ref(locale)) {
+            let op = if en_us_locale(locale) {
                 format!("{operation} {receiver}{attributes}")
             } else {
-                let locales = self.call_arguments(&call.arguments[..1])?;
-                let resolved = self.resolve_number_locale(&locales[0]);
+                let locales = self.intl_locale_only(&call.arguments)?;
+                let resolved = self.resolve_number_locale(&locales);
                 format!("dyn.intl.number_at_locale {resolved}, {receiver}{attributes}")
             };
             return Ok(Some(self.checked_object_op(op)));
@@ -165,12 +164,11 @@ impl FnGen<'_, '_, '_> {
         }
         if operation == "dyn.intl.number_en_us"
             && call.arguments.len() <= 1
-            && !super::intl::default_en_us(&call.arguments)
+            && !default_en_us(&call.arguments)
             && !has_spread(&call.arguments)
         {
             let receiver = self.expr(&member.object)?;
-            let mut locales = self.call_arguments(&call.arguments)?.into_iter();
-            let locales = locales.next().unwrap_or_else(|| self.undefined());
+            let (locales, _) = self.intl_locale_options(&call.arguments)?;
             let resolved = self.resolve_number_locale(&locales);
             return Ok(Some(self.checked_object_op(format!(
                 "dyn.intl.number_at_locale {resolved}, {receiver}"
@@ -178,13 +176,13 @@ impl FnGen<'_, '_, '_> {
         }
         if operation == "dyn.intl.collator_en_us"
             && call.arguments.len() <= 2
-            && !super::intl::default_en_us(call.arguments.get(1..).unwrap_or_default())
+            && !default_en_us(call.arguments.get(1..).unwrap_or_default())
             && !has_spread(&call.arguments)
         {
             let receiver = self.expr(&member.object)?;
             let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
             let right = arguments.next().unwrap_or_else(|| self.undefined());
-            let locales = arguments.next().unwrap_or_else(|| self.undefined());
+            let (locales, _) = self.take_intl_locale_options(arguments);
             let right = self.unary(UnOp::ToString, &right);
             let resolved = self.resolve_collator_locale(&locales);
             return Ok(Some(self.checked_object_op(format!(
@@ -193,7 +191,7 @@ impl FnGen<'_, '_, '_> {
         }
         if operation == "dyn.intl.collator_en_us"
             && let [_, locale, Argument::ObjectExpression(options)] = call.arguments.as_slice()
-            && super::intl::default_en_us(std::slice::from_ref(locale))
+            && en_us_locale(locale)
             && !has_spread(&call.arguments)
             && let Some(attributes) = collator::collator_attributes(options)
         {
@@ -209,14 +207,17 @@ impl FnGen<'_, '_, '_> {
             && !has_spread(&call.arguments)
         {
             let receiver = self.expr(&member.object)?;
-            let arguments = self.call_arguments(&call.arguments)?;
-            let right = self.unary(UnOp::ToString, &arguments[0]);
-            let resolved = self.resolve_collator_options(&arguments[1], &arguments[2], true);
+            let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
+            let right = arguments.next().expect("comparison argument");
+            let right = self.unary(UnOp::ToString, &right);
+            let (locales, options) = self.take_intl_locale_options(arguments);
+            let options = self.intl_options_or_undefined(options);
+            let resolved = self.resolve_collator_options(&locales, &options, true);
             return Ok(Some(self.checked_object_op(format!(
                 "dyn.intl.collator_at_locale {resolved}, {receiver}, {right}"
             ))));
         }
-        if !super::intl::default_en_us(call.arguments.get(locale_position..).unwrap_or_default())
+        if !default_en_us(call.arguments.get(locale_position..).unwrap_or_default())
             || has_spread(&call.arguments)
         {
             return unsupported(

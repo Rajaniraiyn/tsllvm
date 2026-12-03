@@ -27,7 +27,7 @@ pub(super) fn collator_attributes(options: &ObjectExpression<'_>) -> Option<Stri
     let mut search = false;
     let mut collation = None;
     for property in &options.properties {
-        let (key, value) = super::intl::literal_option(property)?;
+        let (key, value) = literal_option(property)?;
         match (key, value) {
             ("usage", Expression::StringLiteral(value)) => {
                 search = match value.value.as_str()? {
