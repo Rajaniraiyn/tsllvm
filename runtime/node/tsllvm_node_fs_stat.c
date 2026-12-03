@@ -1,18 +1,5 @@
 // Synchronous file metadata. Time objects are materialized on access.
-enum { FS_ATIME, FS_MTIME, FS_CTIME, FS_BTIME, FS_DATE_COUNT };
-enum {
-  FS_DEV,
-  FS_MODE,
-  FS_NLINK,
-  FS_UID,
-  FS_GID,
-  FS_RDEV,
-  FS_BLKSIZE,
-  FS_INO,
-  FS_SIZE,
-  FS_BLOCKS,
-  FS_FIELD_COUNT
-};
+#include "tsllvm_node_fs_stat_target.h"
 
 static const char *const node_stat_fields[] = {
     "dev",  "mode",    "nlink", "uid",  "gid",
@@ -23,13 +10,6 @@ static const char *const node_stat_ns[] = {"atimeNs", "mtimeNs", "ctimeNs",
                                            "birthtimeNs"};
 static const char *const node_stat_date[] = {"atime", "mtime", "ctime",
                                              "birthtime"};
-
-typedef struct {
-  uint64_t fields[FS_FIELD_COUNT];
-  struct timespec time[FS_DATE_COUNT];
-} tsnode_stat;
-
-#include "tsllvm_node_fs_stat_target.c"
 
 static tsv node_stat_proto[2];
 static tsstr *node_stat_dates[FS_DATE_COUNT];

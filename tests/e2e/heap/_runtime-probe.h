@@ -4,6 +4,9 @@
 #include "../../../runtime/tsllvm_rt.c"
 #undef main
 #include "../../../runtime/heap/tsllvm_heap_native_roots.c"
+#include "../../../runtime/node/tsllvm_node_fs_stat_target.c"
+#include "../../../runtime/node/tsllvm_node_os_memory.c"
+#include "../../../runtime/node/tsllvm_node_os_network_target.c"
 #include "../../../runtime/numbers/tsllvm_decimal.c"
 #include "../../../runtime/numbers/tsllvm_fdlibm.c"
 #include "../../../runtime/numbers/tsllvm_math.c"

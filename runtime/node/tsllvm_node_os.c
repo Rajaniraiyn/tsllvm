@@ -1,6 +1,6 @@
 // POSIX host queries. Each call samples the current OS state.
+#include "tsllvm_node_os_target.h"
 #include <arpa/inet.h>
-#include <ifaddrs.h>
 #include <net/if.h>
 #include <pwd.h>
 #include <signal.h>
@@ -187,8 +187,6 @@ NODE_OS_NATIVE(availableParallelism) {
   long cpus = sysconf(_SC_NPROCESSORS_ONLN);
   return from_d(cpus > 0 ? cpus : 1);
 }
-
-#include "tsllvm_node_os_memory.c"
 
 NODE_OS_NATIVE(freemem) { return from_d((double)node_os_memory(true)); }
 NODE_OS_NATIVE(totalmem) { return from_d((double)node_os_memory(false)); }

@@ -5,6 +5,9 @@ pub const VALUE_ENCODING_SOURCES: &[&str] = &["tsllvm_rt.c", "numbers/tsllvm_mat
 
 pub const COMMON_SOURCES: &[&str] = &[
     "heap/tsllvm_heap_native_roots.c",
+    "node/tsllvm_node_fs_stat_target.c",
+    "node/tsllvm_node_os_memory.c",
+    "node/tsllvm_node_os_network_target.c",
     "numbers/tsllvm_decimal.c",
     "numbers/tsllvm_fdlibm.c",
     "numbers/tsllvm_shortest_decimal.c",
