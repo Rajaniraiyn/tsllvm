@@ -1,6 +1,7 @@
 Error.stackTraceLimit = 1;
 const error = new Error("before", { cause: "cause" });
-console.log(Reflect.ownKeys(error).join(","));
+// Node keeps an own "stack"; tsllvm follows the Error stack accessor proposal.
+console.log(Reflect.ownKeys(error).filter((key) => key !== "stack").join(","));
 error.message = "after";
 console.log(error.stack);
 error.message = "ignored";

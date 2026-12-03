@@ -129,15 +129,7 @@ static tsv format_stack_snapshot(tsv holder, const tsstack_snapshot *stack) {
   return result;
 }
 
-static tsv stack_snapshot_get(tsv self, tsv receiver, const tsv *args,
-                              uint64_t count, NATIVE_NEW_TARGET) {
-  (void)self;
-  (void)args;
-  (void)count;
-  tsv holder = TSV_UNDEFINED;
-  tsstack_snapshot *stack = find_stack_snapshot(receiver, &holder);
-  if (!stack)
-    return TSV_UNDEFINED;
+static tsv format_holder_stack(tsv holder, tsstack_snapshot *stack) {
   if (stack->formatted != TSV_HOLE)
     return stack->formatted;
 
@@ -154,6 +146,16 @@ static tsv stack_snapshot_get(tsv self, tsv receiver, const tsv *args,
   tsllvm_rt_heap_pop_roots(&stack_root);
   tsllvm_rt_heap_pop_roots(&holder_root);
   return result;
+}
+
+static tsv stack_snapshot_get(tsv self, tsv receiver, const tsv *args,
+                              uint64_t count, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)args;
+  (void)count;
+  tsv holder = TSV_UNDEFINED;
+  tsstack_snapshot *stack = find_stack_snapshot(receiver, &holder);
+  return stack ? format_holder_stack(holder, stack) : TSV_UNDEFINED;
 }
 
 static tsv stack_snapshot_set(tsv self, tsv receiver, const tsv *args,
@@ -250,9 +252,62 @@ static void store_stack_snapshot(tsobject *object, tsv constructor, tsv skip) {
   slot->stack = stack;
 }
 
-static void define_error_stack(tsv error) {
-  tsaccessor pair = stack_snapshot_accessors(error_constructor(ERROR));
-  builtin_accessor(error, snapshot_stack_key(), pair.get, pair.set);
+// Error.prototype.stack follows the Error stack accessor proposal: instances
+// carry the snapshot in an internal slot and have no own "stack" property.
+static tsv error_stack_get(tsv self, tsv receiver, const tsv *args,
+                           uint64_t count, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)args;
+  (void)count;
+  if (!is_object(receiver))
+    return type_error("get Error.prototype.stack called on non-object");
+  if (!is_error(receiver))
+    return TSV_UNDEFINED;
+  tsprivate *slot = own_stack_slot(as_object(receiver));
+  if (!slot)
+    return stack_error_header(receiver);
+  return format_holder_stack(receiver, slot->stack);
+}
+
+static tsv error_stack_set(tsv self, tsv receiver, const tsv *args,
+                           uint64_t count, NATIVE_NEW_TARGET) {
+  tsrealm *realm = get_function_realm(self);
+  if (!realm)
+    return TSV_EXCEPTION;
+  tsv value = tsllvm_rt_arg(args, count, 0);
+  tsv home = REALM_STORAGE(realm, error_prototypes)[ERROR];
+  const char *message =
+      !is_object(receiver) ? "set Error.prototype.stack called on non-object"
+      : !is_str(value)     ? "Error stack must be a string"
+      : receiver == home   ? "Cannot assign to read only property 'stack' "
+                             "of object 'Error.prototype'"
+                           : NULL;
+  if (message) {
+    tsrealm *saved = enter_realm(realm);
+    type_error(message);
+    leave_realm(saved);
+    return TSV_EXCEPTION;
+  }
+  // SetterThatIgnoresPrototypeProperties(this, %Error.prototype%, "stack", v)
+  tsstr *key = snapshot_stack_key();
+  tsv found = own_descriptor(receiver, key, NULL, NULL);
+  if (found == TSV_EXCEPTION)
+    return found;
+  tsv result =
+      found == TSV_TRUE
+          ? tsllvm_rt_object_set(receiver, from_str(key), value, true)
+          : define_own_or_throw(
+                receiver, key,
+                (requested_descriptor){.value = value,
+                                       .flags = DATA_PROPERTY,
+                                       .present = DATA_PROPERTY | HAS_VALUE});
+  return result == TSV_EXCEPTION ? result : TSV_UNDEFINED;
+}
+
+static void define_error_prototype_stack(tsv prototype) {
+  builtin_accessor(prototype, snapshot_stack_key(),
+                   native(error_stack_get, "get stack", 0),
+                   native(error_stack_set, "set stack", 1));
 }
 
 static void capture_error_stack(tsv error) {

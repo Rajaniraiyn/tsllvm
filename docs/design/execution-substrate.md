@@ -177,12 +177,18 @@ An observed async function's await reaction stores its source PC. During
 resumption, capture follows the result Promise through pending, single
 await reactions and stops at a settled Promise or any other reaction shape.
 Capture copies the bounded sequence of read-only PCs into managed storage
-owned by a private slot on the target. A configurable, non-enumerable
-`stack` accessor formats the captured PCs on first access and caches the
-result. Assignment stores the replacement without formatting the snapshot.
-Error construction defines the stack accessor first and reads the frame
-limit after message and cause evaluation. The constructor captures when
-a source call scope is active.
+owned by a private slot on the target. The property layout follows the
+[Error stack accessor proposal](https://tc39.es/proposal-error-stack-accessor/),
+not V8: `Error.prototype.stack` is a configurable, non-enumerable accessor
+and Error instances have no own `stack`. The getter returns `undefined` for
+an object without [[ErrorData]], and otherwise formats the instance's
+snapshot on first access and caches the result. The string keeps Node's
+format. The setter requires a string and creates or sets an own `stack` on
+the receiver, refusing `Error.prototype` itself. `Error.captureStackTrace`
+still defines an own `stack` accessor on its target, as Node does; its
+assignment stores the replacement without formatting the snapshot.
+Error construction reads the frame limit after message and cause
+evaluation. The constructor captures when a source call scope is active.
 An active scope can root its function object when capture needs to trim
 through a caller. Trimming skips through the nearest matching function
 identity and applies the frame limit to the remaining sites. An absent
