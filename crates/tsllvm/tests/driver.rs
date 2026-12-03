@@ -653,6 +653,55 @@ fn constructor_and_async_frames_match_node() {
     assert_stack_program_matches_node(&test, &source);
 }
 
+#[test]
+fn empty_stack_uses_the_hook_at_first_read() {
+    let mut test = Test::new();
+    test.input = test.input.with_file_name("_stack").join("empty-hook.mjs");
+    let source = r#"module {
+          func.func private @formatter(%self: !dyn.value, %receiver: !dyn.value,
+                                       %args: !dyn.args, %count: i64,
+                                       %new_target: !dyn.value) -> !dyn.value {
+            %target = dyn.arg %args, %count, 0
+            %frames = dyn.arg %args, %count, 1
+            %original = dyn.capture %self, 0 : !dyn.value
+            %error = dyn.realm.get "Error", 0
+            %receiver_ok = dyn.binary seq %receiver, %error
+            %target_ok = dyn.binary seq %target, %original
+            %length_key = dyn.string "length"
+            %length = dyn.object.get %frames, %length_key
+            dyn.print(%receiver_ok, %target_ok, %length)
+            %stack_key = dyn.string "stack"
+            %nested = dyn.object.get %target, %stack_key
+            dyn.print(%nested)
+            return %frames : !dyn.value
+          }
+          func.func @tsjs_main() {
+            %error = dyn.realm.get "Error", 0
+            %limit = dyn.string "stackTraceLimit"
+            %zero = dyn.number 0.0
+            %configured = dyn.object.set %error, %limit, %zero, 1
+            %object = dyn.object.new
+            %message_key = dyn.string "message"
+            %message = dyn.string "nested"
+            %target = dyn.object.define %object, %message_key, %message, 0
+            %captured = dyn.stack.capture %target
+            %hook = dyn.closure @formatter, "", "function () {}", 2, true (%target) : (!dyn.value) -> !dyn.value
+            %prepare = dyn.string "prepareStackTrace"
+            %changed = dyn.object.set %error, %prepare, %hook, 1
+            %stack_key = dyn.string "stack"
+            %first = dyn.object.get %target, %stack_key
+            %replaced = dyn.object.set %error, %prepare, %zero, 1
+            %second = dyn.object.get %target, %stack_key
+            %length_key = dyn.string "length"
+            %length = dyn.object.get %first, %length_key
+            %cached = dyn.binary seq %first, %second
+            dyn.print(%length, %cached)
+            return
+          }
+        }"#;
+    assert_stack_program_matches_node(&test, source);
+}
+
 fn assert_stack_program_matches_node(test: &Test, source: &str) {
     use tsllvm_backend::{CompileOptions, OptLevel, Outputs, SIMDUTF_BITCODE, compile_timed};
 

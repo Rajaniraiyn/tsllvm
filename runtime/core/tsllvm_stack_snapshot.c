@@ -9,6 +9,11 @@ STATIC_STR(snapshot_stack_key, "stack")
 STATIC_STR(snapshot_private_key, "[[ErrorStackData]]")
 STATIC_STR(snapshot_accessors_key, "[[ErrorStackAccessors]]")
 STATIC_STR(snapshot_newline, "\n")
+STATIC_STR(snapshot_prepare_key, "prepareStackTrace")
+
+tsv tsllvm_rt_realm_global(void);
+
+static _Thread_local bool formatting_stack;
 
 static tsprivate *own_stack_slot(tsobject *object) {
   return find_private(object->private_elements, TSV_UNDEFINED,
@@ -28,7 +33,51 @@ static tsstack_snapshot *find_stack_snapshot(tsv receiver, tsv *holder) {
   return NULL;
 }
 
+static tsv invoke_empty_stack_hook(tsv holder) {
+  tsv global = tsllvm_rt_realm_global();
+  tsv key = from_str(snapshot_prepare_key());
+  tsv constructor = get_property(global, error_name());
+  if (constructor == TSV_EXCEPTION)
+    return TSV_EXCEPTION;
+  tsv hook = nullish(constructor)
+                 ? TSV_UNDEFINED
+                 : tsllvm_rt_object_get(constructor, key, NULL);
+  if (hook == TSV_EXCEPTION)
+    return TSV_EXCEPTION;
+
+  const char *label = "globalThis.Error.prepareStackTrace";
+  if (is_function(hook)) {
+    constructor = get_property(global, error_name());
+    if (constructor == TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+  } else {
+    tsrealm *saved = enter_realm(&primary_realm);
+    constructor = error_constructor(ERROR);
+    leave_realm(saved);
+    hook = tsllvm_rt_object_get(constructor, key, NULL);
+    if (hook == TSV_EXCEPTION)
+      return TSV_EXCEPTION;
+    if (!is_function(hook))
+      return stack_error_header(holder);
+    label = "MainContextError.prepareStackTrace";
+  }
+
+  // Node checks the member's type, then does a fresh lookup for the call.
+  hook = tsllvm_rt_object_get(constructor, key, NULL);
+  if (hook == TSV_EXCEPTION)
+    return TSV_EXCEPTION;
+  tsv args[] = {holder, tsllvm_rt_array_new()};
+  return tsllvm_rt_invoke(hook, constructor, args, 2, (const uint8_t *)label,
+                          strlen(label));
+}
+
 static tsv format_stack_snapshot(tsv holder, const tsstack_snapshot *stack) {
+  if (!stack->count && !formatting_stack) {
+    formatting_stack = true;
+    tsv result = invoke_empty_stack_hook(holder);
+    formatting_stack = false;
+    return result;
+  }
   tsv header = stack_error_header(holder);
   if (header == TSV_EXCEPTION || !stack->count)
     return header;

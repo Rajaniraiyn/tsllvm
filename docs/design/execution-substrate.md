@@ -175,6 +175,10 @@ compiled entry.
 The PC records construction and async flags outside the display name. The
 default stack and `CallSite.prototype.toString` can share the frame formatter,
 with the line prefix supplied only for the default stack.
+The first read of an empty snapshot can call `Error.prepareStackTrace`
+with the captured object and an empty array. A nested stack read during
+the callback uses the default formatter. Frames for a nonempty hook call
+require CallSite objects; the ordinary formatter can consume PCs directly.
 
 ## 4. Residual dispatcher and OS adapters
 
