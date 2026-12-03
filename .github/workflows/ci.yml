@@ -361,6 +361,21 @@ jobs:
       prefix: built-ins/Atomics/
       intl-provider: true
 
+  runtime-rss:
+    needs: [plan, compiler]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'runtime-rss')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/use-compiler
+      - uses: ./.github/actions/mise
+        with:
+          tools: node
+      - name: Check peak RSS growth
+        shell: bash
+        run: mise run --skip-deps test:gc-rss | tee -a "$GITHUB_STEP_SUMMARY"
+
   workflows:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'workflows')
@@ -398,7 +413,7 @@ jobs:
 
   ci-ok:
     if: always() && needs.plan.result != 'skipped'
-    needs: [plan, frontend, test262-parse, compiler, lint-backend, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, test262-intl, test262-atomics, workflows, bench, intl-provider, intl-runtime]
+    needs: [plan, frontend, test262-parse, compiler, lint-backend, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, test262-intl, test262-atomics, workflows, bench, intl-provider, intl-runtime, runtime-rss]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

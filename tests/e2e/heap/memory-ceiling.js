@@ -1,3 +1,4 @@
+const limit = process.argv[2] === "10x" ? 1280 : 128;
 let turns = 0;
 let checksum = 0;
 
@@ -11,7 +12,7 @@ function allocate() {
   }
   const last = batch[191];
   checksum += last.bytes[0] + last.label.length;
-  if (++turns < 128) setImmediate(allocate);
+  if (++turns < limit) setImmediate(allocate);
   else console.log(turns, checksum);
 }
 

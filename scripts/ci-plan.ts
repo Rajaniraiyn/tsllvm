@@ -10,7 +10,9 @@ const checks = [
   "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
   "compatibility", "test262-exec", "workflows", "bench",
 ] as const;
-type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl";
+type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl" | "runtime-rss";
+
+const heapRssPath = /^(?:runtime\/|tests\/e2e\/heap\/|scripts\/gc-check\.ts$|crates\/tsllvm-backend\/(?:cpp\/.*(?:Heap|Safepoint)|tests\/mlir\/Conversion\/.*heap))/;
 
 const regexpPath = /^(?:runtime\/(?:regexp\/|(?:abi\/)?tsllvm_regexp)|tests\/e2e\/regexp\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
 const atomicsPath = /^(?:runtime\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|crates\/tsllvm-backend\/tests\/mlir\/Conversion\/atomics-.*\.mlir)$/;
@@ -94,6 +96,9 @@ export function planCI({
   }
   if (paths?.some((path) => regexpPath.test(path))) selected.add("test262-regexp");
   if (paths?.some((path) => atomicsPath.test(path))) selected.add("test262-atomics");
+  if (forced || paths === undefined || paths.some((path) => heapRssPath.test(path))) {
+    selected.add("runtime-rss");
+  }
   if (has("bench")) selected.add("bench");
   if (has("test262-wide")) selected.add("test262-exec");
   if (!forced && has("skip-test262")) {
@@ -109,7 +114,7 @@ export function planCI({
     selected.add("intl-provider");
   }
   const compilerChecks = ["test262-parse", "filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-atomics", "test262-intl", "bench", "intl-runtime"] as const;
-  if (compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
+  if (selected.has("runtime-rss") || compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
   return { jobs: [...selected], wide: has("test262-wide") && selected.has("test262-exec"), reason };
 }
 

@@ -1,9 +1,14 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { ROOT, run } from "./lib.ts";
 
-const compiler = process.argv[2] ?? join(ROOT, "target/ci/tsllvm");
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { "rss-bound": { type: "boolean" } },
+});
+const compiler = positionals[0] ?? join(ROOT, "target/ci/tsllvm");
 const workload = join(ROOT, "tests/e2e/heap/memory-ceiling.js");
 const synchronous = join(ROOT, "tests/e2e/heap/synchronous-memory-ceiling.js");
 const collections = join(ROOT, "tests/e2e/heap/collection-storage.js");
@@ -32,14 +37,35 @@ function checkMemory(stderr: Buffer) {
   if (!collections || !rss || rss > 80 * 1024 || arena! > 32 * 1024 ** 2) {
     throw new Error(`collector did not bound the allocation workload\n${report[0]}`);
   }
-  return report[0];
+  return { report: report[0], rss: rss! };
 }
 
-const expected = (await checked([process.execPath, workload])).stdout;
-const expectedSynchronous = (await checked([process.execPath, synchronous])).stdout;
-const expectedCollections = (await checked([process.execPath, collections])).stdout;
-const work = mkdtempSync(join(tmpdir(), "tsllvm-gc-"));
-try {
+async function checkRssGrowth(work: string, encoding: string) {
+  for (const fixture of [workload, synchronous, collections]) {
+    const executable = join(work, "rss");
+    await checked([compiler, "build", fixture, "-O2", "-C", `value-encoding=${encoding}`, "-o", executable]);
+    async function measure(scale: string) {
+      const expected = await checked([process.execPath, fixture, scale]);
+      const actual = await checked([executable, scale], { TSLLVM_GC_STATS: "1" });
+      if (!actual.stdout.equals(expected.stdout)) throw new Error(`${fixture} ${scale} output differs from Node`);
+      return checkMemory(actual.stderr);
+    }
+    const short = await measure("1x");
+    const long = await measure("10x");
+    // A fresh process may fault in more pages before reaching the same
+    // steady state. Allow one minimum collection interval of RSS variation.
+    const limit = short.rss + 8 * 1024;
+    console.log(`${fixture} ${encoding} RSS KiB: 1x=${short.rss} 10x=${long.rss} limit=${limit}`);
+    if (long.rss > limit) {
+      throw new Error(`peak RSS grew with workload length\n1x: ${short.report}\n10x: ${long.report}`);
+    }
+  }
+}
+
+async function checkCollection(work: string) {
+  const expected = (await checked([process.execPath, workload])).stdout;
+  const expectedSynchronous = (await checked([process.execPath, synchronous])).stdout;
+  const expectedCollections = (await checked([process.execPath, collections])).stdout;
   for (const encoding of ["nanbox", "jsc"]) {
     const executable = join(work, encoding);
     const loop = join(work, `${encoding}-loop`);
@@ -54,19 +80,19 @@ try {
     const stress = await checked([executable], { TSLLVM_GC_STATS: "1", TSLLVM_GC_STRESS: "1" });
     for (const result of [normal, stress]) {
       if (!result.stdout.equals(expected)) throw new Error(`${encoding} output differs from Node`);
-      console.log(`${encoding} ${checkMemory(result.stderr)}`);
+      console.log(`${encoding} ${checkMemory(result.stderr).report}`);
     }
     const synchronousResult = await checked([loop], { TSLLVM_GC_STATS: "1" });
     if (!synchronousResult.stdout.equals(expectedSynchronous)) {
       throw new Error(`${encoding} synchronous output differs from Node`);
     }
-    console.log(`${encoding} synchronous loop ${checkMemory(synchronousResult.stderr)}`);
+    console.log(`${encoding} synchronous loop ${checkMemory(synchronousResult.stderr).report}`);
 
     const mapResult = await checked([maps], { TSLLVM_GC_STATS: "1" });
     if (!mapResult.stdout.equals(expectedCollections)) {
       throw new Error(`${encoding} Map allocation output differs from Node`);
     }
-    console.log(`${encoding} Map allocation ${checkMemory(mapResult.stderr)}`);
+    console.log(`${encoding} Map allocation ${checkMemory(mapResult.stderr).report}`);
 
     const timings = { on: [] as number[], off: [] as number[], scalar: [] as number[] };
     for (let sample = 0; sample < 3; sample++) {
@@ -82,6 +108,17 @@ try {
     console.log(`${encoding} allocation workload ${statSync(executable).size} bytes, ` +
       `${median(timings.on)} ms with GC, ${median(timings.off)} ms with GC disabled`);
     console.log(`${encoding} allocation-free control ${statSync(scalar).size} bytes, ${median(timings.scalar)} ms`);
+  }
+}
+
+const work = mkdtempSync(join(tmpdir(), "tsllvm-gc-"));
+try {
+  if (values["rss-bound"]) {
+    for (const encoding of ["nanbox", "jsc"]) {
+      await checkRssGrowth(work, encoding);
+    }
+  } else {
+    await checkCollection(work);
   }
 } finally {
   rmSync(work, { recursive: true, force: true });

@@ -59,8 +59,8 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs(["tests/e2e/node/fs/sync/main.mjs"], nodeRuns),
     ["difftest", "intl-provider", "compiler"]);
   const all = planCI({ full: true }).jobs.filter((job) =>
-    job !== "intl-runtime" && job !== "test262-intl");
-  assert.deepEqual(jobs(["runtime/core.c"]), all);
+    job !== "intl-runtime" && job !== "test262-intl" && job !== "runtime-rss");
+  assert.deepEqual(jobs(["runtime/core.c"]).filter((job) => job !== "runtime-rss"), all);
   assert.deepEqual(jobs(["new-tool.cfg"]), all);
   assert.deepEqual(jobs([".github/workflows/ci.yml"]), all);
 });
@@ -118,6 +118,19 @@ test("selects the Atomics execution shard for Atomics changes", () => {
   assert.ok(jobs.includes("intl-provider"));
   assert.ok(!planCI({ paths, labels: ["ci:skip-test262"] }).jobs.includes("test262-atomics"));
   assert.deepEqual(planCI({ paths: ["docs/product.md"] }).jobs, []);
+});
+
+test("runs the RSS bound on main and changes affecting heap workloads", () => {
+  for (const path of [
+    "runtime/tsllvm_heap.c", "scripts/gc-check.ts",
+    "tests/e2e/heap/collection-storage.js", "crates/tsllvm-backend/cpp/ProgramHeapRoots.inc",
+  ]) {
+    const { jobs } = planCI({ paths: [path] });
+    assert.ok(jobs.includes("runtime-rss"), path);
+    assert.ok(jobs.includes("compiler"), path);
+  }
+  assert.ok(planCI({ full: true }).jobs.includes("runtime-rss"));
+  assert.ok(!planCI({ paths: ["scripts/bench.ts"] }).jobs.includes("runtime-rss"));
 });
 
 
