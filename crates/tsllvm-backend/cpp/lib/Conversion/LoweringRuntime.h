@@ -62,6 +62,7 @@ struct Runtime {
   llvm::DenseSet<Value> privateSlots;
   llvm::DenseMap<Operation *, FlatSymbolRefAttr> knownClosureCalls;
   llvm::DenseMap<Operation *, unsigned> censusClasses;
+  llvm::DenseSet<Operation *> heapGeneratorInvokes;
 
   // Queries over `bindingFacts`, defined beside the analysis.
   bool numberOperand(Operation *op, unsigned operand) const;

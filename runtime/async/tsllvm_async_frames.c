@@ -5,15 +5,8 @@ typedef struct {
   tsresume_frame frame;
 } tsasync_frame;
 
-// Only the dispatcher can certify the native caller of a resumed await.
-// Match the owner so a synchronous async prefix nested inside that resume
-// cannot collect on the strength of its caller's certificate.
+// The dispatcher owns this external frame after taking its reaction.
 static _Thread_local tsasync_frame *active_await_frame;
-
-int32_t tsllvm_rt_heap_resume_poll_due(const tsresume_frame *frame) {
-  return active_await_frame && &active_await_frame->frame == frame &&
-         tsllvm_rt_heap_poll_due();
-}
 
 tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots,
                                       const uint8_t *edges) {
@@ -32,8 +25,9 @@ static void async_resume(tsasync_frame *owner, bool rejected, tsv value,
   if (from_dispatcher)
     active_await_frame = owner;
   tsv result;
-  bool completed = frame_resume(
-      &owner->frame, rejected ? RESUME_THROW : RESUME_NEXT, value, &result);
+  bool completed =
+      frame_resume(&owner->frame, rejected ? RESUME_THROW : RESUME_NEXT, value,
+                   &result, from_dispatcher);
   active_await_frame = previous;
   if (completed) {
     if (result == TSV_EXCEPTION)

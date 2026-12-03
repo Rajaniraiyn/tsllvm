@@ -88,8 +88,11 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
                                   data, count, code}));
         return success();
       }
-      name = rt.options.inlineInvoke ? "tsllvm_rt_invoke_inline"
-                                     : "tsllvm_rt_invoke";
+      if (rt.heapGeneratorInvokes.contains(op))
+        name = "tsllvm_rt_invoke_generator_resume";
+      else
+        name = rt.options.inlineInvoke ? "tsllvm_rt_invoke_inline"
+                                       : "tsllvm_rt_invoke";
       operands.push_back(adaptor.getReceiver());
     } else if constexpr (std::is_same_v<Op, dyn::ArrayInvokeOp>) {
       name = rt.options.guardArrayMethods ? "tsllvm_rt_array_invoke"

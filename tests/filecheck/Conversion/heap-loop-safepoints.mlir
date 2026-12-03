@@ -13,3 +13,7 @@
 // RUN: %tsllvm build %e2e/heap/await-resume-roots.js --emit=mlir-llvm -O2 -o - | FileCheck %s --check-prefix=AWAIT
 // AWAIT: llvm.call @tsllvm_rt_heap_resume_poll_due(
 // AWAIT: llvm.call @tsllvm_rt_heap_poll(
+
+// RUN: %tsllvm build %e2e/heap/generator-resume-roots.js --emit=mlir-llvm -O2 -o - | FileCheck %s --check-prefix=GENERATOR
+// GENERATOR-DAG: llvm.call @tsllvm_rt_invoke_generator_resume(
+// GENERATOR-DAG: llvm.call @tsllvm_rt_heap_resume_poll_due(

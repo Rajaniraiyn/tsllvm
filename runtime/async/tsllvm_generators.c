@@ -4,7 +4,7 @@ typedef struct {
 } tsgenerator;
 
 static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
-                            uint64_t kind) {
+                            uint64_t kind, bool certified) {
   if (!is_plain_object(receiver) ||
       as_object(receiver)->header.kind != TSV_HEAP_GENERATOR) {
     const char *method = kind == RESUME_NEXT    ? "next"
@@ -33,7 +33,7 @@ static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
   }
 
   tsv result;
-  if (frame_resume(frame, kind, input, &result))
+  if (frame_resume_managed(frame, generator, kind, input, &result, certified))
     return result == TSV_EXCEPTION ? result : iterator_result(result, true);
   return frame->forwarded_result ? result : iterator_result(result, false);
 }
@@ -42,13 +42,39 @@ static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
   static tsv generator_##name(tsv self __attribute__((unused)), tsv receiver,  \
                               const tsv *args, uint64_t count,                 \
                               tsv new_target __attribute__((unused))) {        \
-    return generator_resume(receiver, args, count, kind);                      \
+    return generator_resume(receiver, args, count, kind, false);               \
   }
 
 GENERATOR_METHOD(next, RESUME_NEXT)
 GENERATOR_METHOD(return, RESUME_RETURN)
 GENERATOR_METHOD(throw, RESUME_THROW)
 #undef GENERATOR_METHOD
+
+#ifndef TSLLVM_CONSOLE_COMPILER
+tsv tsllvm_rt_invoke_generator_resume(tsv callee, tsv receiver, const tsv *args,
+                                      uint64_t count, const uint8_t *label,
+                                      int64_t length) {
+  if (!is_function(callee) || !is_plain_object(receiver) ||
+      as_object(receiver)->header.kind != TSV_HEAP_GENERATOR)
+    return invoke_checked(callee, receiver, args, count, label, length);
+
+  tsfunction *function = as_function(callee);
+  uint64_t kind;
+  if (function->code == generator_next)
+    kind = RESUME_NEXT;
+  else if (function->code == generator_return)
+    kind = RESUME_RETURN;
+  else if (function->code == generator_throw)
+    kind = RESUME_THROW;
+  else
+    return call_js(callee, receiver, args, count);
+
+  tsrealm *saved = enter_realm(function->realm);
+  tsv result = generator_resume(receiver, args, count, kind, true);
+  leave_realm(saved);
+  return result;
+}
+#endif
 
 static void init_generator_intrinsics(void) {
   if (generator_prototype)

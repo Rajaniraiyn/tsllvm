@@ -147,9 +147,15 @@ The Promise dispatcher publishes an ordinary async frame and its result
 Promise while admitting an await reaction. The generated resume checks
 that publication before polling at its entry and allocating loop headers.
 The synchronous prefix of an async function can run under an arbitrary
-caller, so it has no such publication. Indirect calls, native callbacks
-and generator resumes still need active-frame coverage before they can
-poll.
+caller, so it has no such publication.
+
+Certified calls to the original synchronous generator methods publish
+their live caller roots and the generator owner. The runtime checks the
+actual callee and receiver before authorizing the frame to poll. The
+dispatcher certifies an async generator when delivering its await
+reaction and keeps its receiver and queued requests reachable during the
+resume. Other indirect calls and native callbacks still need active-frame
+coverage before they can poll.
 
 Native FFI libraries use the ordinary accessor layout and a library layout
 that traces the path, cached symbols and function wrappers. A callable
