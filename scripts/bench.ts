@@ -59,6 +59,43 @@ function stats(samplesMs: number[]) {
 }
 
 const work = mkdtempSync(join(tmpdir(), "tsllvm-bench-"));
+async function qualifyMlirPasses(source: string, expected: Buffer) {
+  const prefix = "canonicalize,tsllvm-split-suspensions,tsllvm-localize-entry-slots";
+  const promote = `${prefix},mem2reg,canonicalize`;
+  const configurations = [
+    { name: "baseline", passes: promote },
+    { name: "mem2reg off", passes: `${prefix},canonicalize` },
+    { name: "SROA", passes: `${prefix},sroa,mem2reg,canonicalize` },
+    { name: "inline", passes: `${promote},inline` },
+    { name: "SCCP", passes: `${promote},sccp` },
+    { name: "checked multiply", passes: promote, lowering: "{int32-loop-multiply=true}" },
+  ];
+  const builds = [];
+  for (const encoding of encodings) {
+    for (const { name, passes, lowering = "" } of configurations) {
+      const pipeline = `builtin.module(${passes},cse,tsllvm-lower-to-llvm${lowering})`;
+      const command = [compiler, "build", source, "-O2", "-C", `value-encoding=${encoding}`,
+        "-C", "keep-builtins=all", "--pipeline", pipeline];
+      const { stdout: ir } = await measure([...command, "--emit=mlir-llvm", "-o", "-"], 30_000, "ast");
+      const text = ir.toString();
+      const allocas = [...text.matchAll(/\bllvm\.alloca\b/g)].length;
+      const calls = [...text.matchAll(/\bllvm\.call @/g)].length;
+      const checkedProducts = [...text.matchAll(/\bllvm\.intr\.smul\.with\.overflow\b/g)].length;
+      if (name === "checked multiply" && !checkedProducts)
+        throw new Error(`${source}: expected checked signed multiply in the LLVM dialect`);
+
+      const executable = join(work, "mlir-passes.out");
+      const { ms: compileMs } = await measure([...command, "-o", executable], 180_000, "ast");
+      const { stdout } = await measure([executable], 30_000);
+      if (!stdout.equals(expected))
+        throw new Error(`${source} (${encoding}, ${name}): checksum differs from Node`);
+      builds.push({ encoding, name, pipeline, irBytes: ir.byteLength, allocas, calls,
+        checkedProducts, compileMs, binaryBytes: statSync(executable).size });
+    }
+  }
+  return builds;
+}
+
 async function benchmark(file: string, index: number) {
   const annotationHints = basename(file) === "annotated-arithmetic.ts";
   const original = join(ROOT, file);
@@ -184,6 +221,7 @@ async function benchmark(file: string, index: number) {
     builds,
     timings: modes.map((mode) => ({ mode, ...stats(samples.get(mode)!) })),
     forcedMissTimings: forcedMissModes.map((mode) => ({ mode, ...stats(missSamples.get(mode)!) })),
+    mlirPasses: basename(file) === "mlir-passes.ts" ? await qualifyMlirPasses(source, expected) : [],
   };
 }
 
@@ -288,6 +326,15 @@ const markdown = [
       const off = timings.find(({ mode }) => mode === predictionOffModes[i])!;
       return `| ${encoding} | ${formatTiming(on)} | ${formatTiming(off)} |`;
     }),
+  ]),
+  ...results.filter(({ mlirPasses }) => mlirPasses.length).flatMap(({ mlirPasses }) => [
+    "",
+    "MLIR pass qualification uses the same TypeScript hints and preserves all built-ins in every pipeline. Each build matches Node's checksum.",
+    "",
+    "| Encoding | Pipeline variant | LLVM dialect (bytes) | Allocas | Direct calls | Checked products | Compile (ms) | Binary (bytes) |",
+    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ...mlirPasses.map(({ encoding, name, irBytes, allocas, calls, checkedProducts, compileMs, binaryBytes }) =>
+      `| ${encoding} | ${name} | ${irBytes} | ${allocas} | ${calls} | ${checkedProducts} | ${fmt(compileMs)} | ${binaryBytes} |`),
   ]),
 ].join("\n") + "\n";
 

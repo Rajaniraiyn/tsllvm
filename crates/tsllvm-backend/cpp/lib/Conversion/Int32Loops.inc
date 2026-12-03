@@ -22,7 +22,8 @@ class Int32Loops {
   };
 
 public:
-  explicit Int32Loops(const LoweringFacts &facts) : facts(facts) {}
+  Int32Loops(const LoweringFacts &facts, bool multiply)
+      : facts(facts), multiply(multiply) {}
 
   void rewrite(ModuleOp module) {
     module.walk([&](func::FuncOp fn) {
@@ -131,7 +132,8 @@ private:
           if (!comparison(cmp.getPredicate()) || !canUse(cmp.getLhs()) ||
               !canUse(cmp.getRhs()))
             return std::nullopt;
-        } else if (isa<arith::AddFOp, arith::SubFOp>(op)) {
+        } else if (isa<arith::AddFOp, arith::SubFOp>(op) ||
+                   (multiply && isa<arith::MulFOp>(op))) {
           if (!canUse(op.getOperand(0)) || !canUse(op.getOperand(1)))
             return std::nullopt;
           exact.insert(op.getResult(0));
@@ -211,16 +213,34 @@ private:
           continue;
         }
         Value checked;
-        if (isa<arith::AddFOp>(op))
+        bool isMultiply = isa<arith::MulFOp>(op);
+        if (isMultiply)
+          checked =
+              LLVM::SMulWithOverflowOp::create(builder, site, pair, lhs, rhs);
+        else if (isa<arith::AddFOp>(op))
           checked =
               LLVM::SAddWithOverflowOp::create(builder, site, pair, lhs, rhs);
         else
           checked =
               LLVM::SSubWithOverflowOp::create(builder, site, pair, lhs, rhs);
-        mapped[op->getResult(0)] = LLVM::ExtractValueOp::create(
-            builder, site, checked, ArrayRef<int64_t>{0});
+        Value result = LLVM::ExtractValueOp::create(builder, site, checked,
+                                                    ArrayRef<int64_t>{0});
+        mapped[op->getResult(0)] = result;
         Value failed = LLVM::ExtractValueOp::create(builder, site, checked,
                                                     ArrayRef<int64_t>{1});
+        if (isMultiply) {
+          // A zero product with opposite signs is -0 in JS. Resume the
+          // original Number loop from before this iteration to preserve it.
+          Value zero = arith::ConstantIntOp::create(builder, site, 0, 32);
+          Value zeroProduct = arith::CmpIOp::create(
+              builder, site, arith::CmpIPredicate::eq, result, zero);
+          Value signs = arith::XOrIOp::create(builder, site, lhs, rhs);
+          Value oppositeSigns = arith::CmpIOp::create(
+              builder, site, arith::CmpIPredicate::slt, signs, zero);
+          Value negativeZero =
+              arith::AndIOp::create(builder, site, zeroProduct, oppositeSigns);
+          failed = arith::OrIOp::create(builder, site, failed, negativeZero);
+        }
         if (overflow)
           failed = arith::OrIOp::create(builder, site, overflow, failed);
         overflow = failed;
@@ -250,4 +270,5 @@ private:
   }
 
   const LoweringFacts &facts;
+  bool multiply;
 };

@@ -38,6 +38,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
            "Use a single checked conversion for Number bitwise operands">,
     Option<"nativeWordReuse", "native-word-reuse", "bool", "true",
            "Keep exact int32 joins and reuse already available bitwise words">,
+    Option<"int32LoopMultiply", "int32-loop-multiply", "bool", "false",
+           "Version exact int32 loops with checked signed multiplication">,
     Option<"literalPropertyCache", "literal-property-cache", "bool", "true",
            "Use private access plans for constant property names">,
     Option<"nativeIndexedAccess", "native-indexed-access", "bool", "true",

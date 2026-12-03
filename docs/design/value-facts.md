@@ -8,6 +8,12 @@ Attach facts to the shared core's SSA values, logical slots, allocation identiti
 promotion. Current consumers include lexical reads, capture-copy selection,
 native bool/Number/String storage and counted Number loops. The int32 loop
 version transfers the pre-iteration state to compiled f64 on overflow.
+The opt-in `int32-loop-multiply` lowering option extends the same version
+to exact signed multiplication. `llvm.smul.with.overflow` supplies the
+product and the overflow bit. A zero product with opposite operand signs
+also resumes the f64 loop so JavaScript observes negative zero. The
+existing exact-int32 proof excludes incoming NaNs and negative zero.
+Inputs that need coercion stay on the generic compiled path.
 TypeScript predictions still need representation checks. A bounded synchronous leaf with a
 Number return prediction can dispatch at entry to a private f64 function
 for a pure arithmetic expression over Number-predicted parameters. The
@@ -268,6 +274,16 @@ encodings. The two Node runs and every native run must agree on the
 checksum. These measurements cover bounded expression bodies with
 observable results, so they inform clone costs before extending
 specialization across effects or loop boundaries.
+
+The MLIR pass qualification benchmark uses one pipeline baseline with
+the current local promotion and compares one change at a time. It removes
+`mem2reg`, adds `sroa` ahead of promotion, adds either `inline` or `sccp`
+before CSE, and enables checked multiplication. The standard Func inliner
+extension lets the experiment inline native arithmetic bodies. Dynamic
+operations still need their own legality interfaces before they can
+participate in inlining. The benchmark records LLVM dialect size, stack
+allocations, direct calls, checked products, compile time, and executable
+size for each encoding. Every configuration must match Node's checksum.
 
 ## 6. Prior art and the mechanism to carry over
 
