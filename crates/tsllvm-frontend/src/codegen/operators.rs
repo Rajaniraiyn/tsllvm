@@ -51,8 +51,7 @@ impl BinOp {
             Self::BitwiseOr => "bitor",
             Self::BitwiseXor => "bitxor",
             Self::BitwiseAnd => "bitand",
-            Self::In => "object.has",
-            Self::Instanceof => "instanceof",
+            Self::In | Self::Instanceof => unreachable!("object operators have dedicated Dyn ops"),
         }
     }
 }
@@ -117,8 +116,10 @@ impl UnOp {
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn binary(&mut self, kind: BinOp, a: &str, b: &str) -> String {
-        if matches!(kind, BinOp::In | BinOp::Instanceof) {
-            return self.checked_object_op(format!("dyn.{} {a}, {b}", kind.mlir_name()));
+        match kind {
+            BinOp::In => return self.checked_object_op(format!("dyn.object.has {a}, {b}")),
+            BinOp::Instanceof => return self.checked_object_op(format!("dyn.instanceof {a}, {b}")),
+            _ => {}
         }
         let op = format!("dyn.binary {} {a}, {b}", kind.mlir_name());
         if kind != BinOp::Addition {
