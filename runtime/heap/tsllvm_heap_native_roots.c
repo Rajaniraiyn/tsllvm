@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
-#include "tsllvm_heap_roots.h"
+#include "../abi/tsllvm_heap_roots.h"
 
 #ifdef TSLLVM_NATIVE_STACK_ROOTS
 #include <pthread.h>
