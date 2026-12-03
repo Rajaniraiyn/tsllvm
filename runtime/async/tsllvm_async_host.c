@@ -415,15 +415,13 @@ static void checkpoint(bool batch) {
 // Optional native providers expose completed jobs to this isolate. They
 // publish only native data and may never enter JavaScript on their threads.
 static tsjob *(*host_poll)(int timeout);
-static uint64_t host_request_refs;
 
 static void run_host_completions(int timeout) {
   tsjob *batch = host_poll(timeout);
   while (batch) {
     tsjob *job = batch;
     batch = batch->next;
-    --host_request_refs;
-    run_job(job);
+    host_deliver_request(job);
     checkpoint(false);
   }
 }

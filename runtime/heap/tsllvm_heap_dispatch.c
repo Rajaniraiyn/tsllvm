@@ -50,7 +50,7 @@ static void heap_mark_jobs(tsheap_marker *marker, const tsjobs *queue) {
 }
 
 static void heap_mark_dispatch_roots(tsheap_marker *marker) {
-  for (const tsworker_request *request = host_pending_workers; request;
+  for (const tshost_request *request = host_pending_requests; request;
        request = request->pending_next)
     for (size_t i = 0; i < request->retained_count; ++i)
       heap_mark_boxed(marker, request->retained[i]);
