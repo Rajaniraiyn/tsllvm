@@ -269,6 +269,10 @@ description = "Compare the real-world corpus against Node.js and check the passi
 depends = ["build"]
 run = "node scripts/corpus.ts"
 
+[tasks."profile:frontend"]
+description = "Measure wall time and peak RSS on two pinned large package inputs (Linux)"
+run = "node scripts/profile-frontend.ts"
+
 [tasks."fuzz:bigint"]
 description = "Compare seeded BigInt expressions against Node in both encodings"
 run = "node scripts/fuzz-bigint.ts"

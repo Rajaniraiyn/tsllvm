@@ -248,6 +248,7 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run fuzz` | compare generated programs against Node and reduce divergences to replayable JS fixtures |
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
 | `mise run corpus` | compare real-world programs against Node and report the first unsupported construct per program |
+| `mise run profile:frontend` | measure front-end wall time and peak RSS on pinned Babel parser and TypeScript CLI sources on Linux |
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format, clippy |
 | `mise run generate` | regenerate the checked-in Unicode and Intl tables |
 
@@ -263,6 +264,14 @@ report to stdout and exits with status 1 if a selected program fails to match
 Node. Full corpus runs own the reports in `out/` and baseline updates.
 Downloaded and cached corpus sources must match
 the SHA-256 checksums in the corpus manifest.
+
+Run `mise run profile:frontend -- --tsllvm /path/to/tsllvm --work-dir /path/to/scratch`
+with GNU time and GNU timeout. The task verifies the npm archive digests, stages
+the two unmodified inputs and measures `build --emit=dyn --time-phases` one input
+at a time. It reports the input size, exit status, wall time, peak RSS, available
+phase timings, ErrorFlow counters and diagnostics as JSON. `--timeout-seconds` changes the per-input
+60-second limit. A timed-out command has exit status 124 and may have no final
+phase record.
 
 On Ubuntu x86-64, `mise -E cross bootstrap packages apply` installs the AArch64
 and musl tools, and `mise run test:native:cross` adds cross-target object and
