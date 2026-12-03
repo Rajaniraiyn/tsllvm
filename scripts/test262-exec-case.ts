@@ -48,6 +48,27 @@ export function programFor(
   return parts.join("\n;\n");
 }
 
+export function temporalObserverHarness(source: string, path: string, revision: string): string {
+  // These pinned Array.fromAsync and Iterator.from cases only use the observers.
+  // Preserve their upstream implementations and test bodies verbatim. Recheck
+  // the includes and dependencies when the suite advances.
+  if (revision !== "4e4505c343d64b3c25da2338f2594504b0728594" ||
+    !(path.startsWith("built-ins/Array/fromAsync/") || path.startsWith("built-ins/Iterator/from/"))) {
+    return source;
+  }
+  const preludeEnd = source.indexOf('const SKIP_SYMBOL = Symbol("Skip");');
+  const observersStart = source.indexOf("  observeProperty(");
+  const substituteStart = source.indexOf("  /*\n   * Used for substituteMethod");
+  const bagStart = source.indexOf("  propertyBagObserver(");
+  const observersEnd = source.indexOf("  /*\n   * An object containing further methods");
+  if (!(preludeEnd > 0 && preludeEnd < observersStart && observersStart < substituteStart &&
+    substituteStart < bagStart && bagStart < observersEnd)) {
+    throw new Error("unexpected observer layout in pinned temporalHelpers.js");
+  }
+  return source.slice(0, preludeEnd) + "var TemporalHelpers = {\n" +
+    source.slice(observersStart, substituteStart) + source.slice(bagStart, observersEnd) + "};\n";
+}
+
 export function isFixture(path: string) {
   return basename(path).includes("_FIXTURE");
 }

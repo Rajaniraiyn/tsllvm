@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT, type Outcome } from "./lib.ts";
 import {
-  compileResult, programFor, runtimeResult, stageSources, takeCompileTimings, withModuleEntry,
+  compileResult, programFor, runtimeResult, stageSources, takeCompileTimings, temporalObserverHarness,
+  withModuleEntry,
 } from "./test262-exec-case.ts";
 import { summarize } from "./test262-exec-report.ts";
 import { parseMeta } from "./test262-meta.ts";
@@ -30,6 +31,25 @@ test("assembles harness files in evaluation order and preserves raw source", () 
   assert.equal(programFor(raw, parseMeta(raw), false, () => assert.fail("raw loaded a harness")), raw);
   assert.deepEqual(variants(parseMeta("/*---\nflags: [noStrict]\n---*/")).map(([mode]) => mode), ["sloppy"]);
   assert.deepEqual(variants(parseMeta("")).map(([mode]) => mode), ["sloppy", "strict"]);
+});
+
+test("projects the pinned property observers only for the reviewed suite directories", () => {
+  const revision = "4e4505c343d64b3c25da2338f2594504b0728594";
+  const prelude = "function formatPropertyName(key) { return String(key); }\n";
+  const observers = [
+    "  observeProperty() {},\n  observeMethod() {},\n",
+    "  propertyBagObserver() {},\n  toPrimitiveObserver() {},\n",
+  ];
+  const source = prelude + 'const SKIP_SYMBOL = Symbol("Skip");\nvar TemporalHelpers = {\n' +
+    "  checkDuration() { return Temporal.Duration; },\n" + observers[0] +
+    "  /*\n   * Used for substituteMethod\n   */\n  substituteMethod() {},\n" + observers[1] +
+    "  /*\n   * An object containing further methods\n   */\n  ISO: {},\n};\n";
+  const observer = prelude + "var TemporalHelpers = {\n" + observers.join("") + "};\n";
+  const arrayCase = "built-ins/Array/fromAsync/asyncitems-arraylike-promise.js";
+  assert.equal(temporalObserverHarness(source, arrayCase, revision), observer);
+  assert.equal(temporalObserverHarness(source, "built-ins/Iterator/from/get-return-method-when-call-return.js", revision), observer);
+  assert.equal(temporalObserverHarness(source, "built-ins/Temporal/Duration/prototype/add/basic.js", revision), source);
+  assert.equal(temporalObserverHarness(source, arrayCase, "next suite revision"), source);
 });
 
 test("stages cyclic Test262 fixtures through an ordinary module", async (t) => {
