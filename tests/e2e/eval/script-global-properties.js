@@ -17,3 +17,4 @@ try {
   console.log(error.name, error.message);
 }
 console.log(lexical);
+// difftest: script

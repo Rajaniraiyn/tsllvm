@@ -621,6 +621,14 @@ sibling `name.c` into a shared library and an archive in the fixture's scratch
 directory. CI compares Node's `dlopen` result with tsllvm's loader and both
 native link modes.
 
+Use `// difftest: script` for fixtures that exercise script-global bindings.
+tsllvm builds them with `--script` and Node evaluates them with `-e` under
+the CommonJS input goal. `// difftest: disallow-string-codegen` adds Node's
+`--disallow-code-generation-from-strings` flag for fixtures that check that
+host policy. `// difftest: compare-merged-output` compares writes across
+stdout and stderr in order, with the process ID in Node-style warnings
+removed from the comparison.
+
 ## Toolchain policy
 
 The toolchain is frozen at Rust 1.100.1, LLVM/MLIR 23 and Node 26. Upgrades are deliberate PRs that change one pin at a time.

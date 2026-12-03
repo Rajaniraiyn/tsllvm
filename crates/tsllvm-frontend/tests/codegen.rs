@@ -28,7 +28,12 @@ fn e2e_fixtures_lower() {
                 checked += lower(&path);
             } else if path.is_file() && path.extension().is_some_and(|ext| ext == "js") {
                 let src = std::fs::read_to_string(&path).unwrap();
-                if let Err(e) = tsllvm_frontend::compile_to_mlir(&path, &src) {
+                let lowered = if src.lines().any(|line| line == "// difftest: script") {
+                    tsllvm_frontend::compile_script_to_mlir(&path, &src, false)
+                } else {
+                    tsllvm_frontend::compile_to_mlir(&path, &src)
+                };
+                if let Err(e) = lowered {
                     panic!("{}: {e:?}", path.display());
                 }
                 checked += 1;
