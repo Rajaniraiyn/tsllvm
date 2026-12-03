@@ -1,5 +1,6 @@
 #include "tsllvm_icu_locale_case.h"
 #include "../abi/tsllvm_layout.h"
+#include "tsllvm_icu_buffer.h"
 #include "tsllvm_icu_provider.h"
 
 #include <stdint.h>
@@ -26,18 +27,19 @@ uint16_t *tsllvm_icu_locale_case(const char *tag, const uint16_t *text,
   const char *locale = case_language(tag ? tag : uloc_getDefault());
   UErrorCode status = U_ZERO_ERROR;
   int32_t size = u_strToUpper(NULL, 0, text, length, locale, &status);
-  if (U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR)
+  if (!tsllvm_icu_preflight_ok(status))
     return NULL;
   if (size < 0 || (uint32_t)size > TSLLVM_MAX_STRING_LENGTH) {
     *output_length = -1;
     return NULL;
   }
-  uint16_t *result = malloc(((size_t)size + 1) * sizeof *result);
+  int32_t capacity = tsllvm_icu_terminated_capacity(size);
+  uint16_t *result = malloc((size_t)capacity * sizeof *result);
   if (!result)
     return NULL;
   status = U_ZERO_ERROR;
   *output_length =
-      u_strToUpper(result, size + 1, text, length, locale, &status);
+      u_strToUpper(result, capacity, text, length, locale, &status);
   if (U_FAILURE(status)) {
     free(result);
     return NULL;

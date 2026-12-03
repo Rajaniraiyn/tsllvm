@@ -1,4 +1,5 @@
 #include "tsllvm_icu_date_parts.h"
+#include "tsllvm_icu_buffer.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -82,16 +83,17 @@ int32_t tsllvm_icu_date_emit_parts(tsllvm_icu_date_format *format,
   UDateFormat *raw = (UDateFormat *)format;
   UErrorCode status = U_ZERO_ERROR;
   int32_t size = udat_format(raw, milliseconds, NULL, 0, NULL, &status);
-  if (status != U_BUFFER_OVERFLOW_ERROR || size <= 0 || size == INT32_MAX) {
+  int32_t capacity = tsllvm_icu_preflight_capacity(status, size);
+  if (!capacity) {
     return 0;
   }
-  UChar *text = malloc(((size_t)size + 1) * sizeof *text);
+  UChar *text = malloc((size_t)capacity * sizeof *text);
   if (!text) {
     return 0;
   }
   status = U_ZERO_ERROR;
   UFieldPositionIterator *positions = ufieldpositer_open(&status);
-  int32_t length = udat_formatForFields(raw, milliseconds, text, size + 1,
+  int32_t length = udat_formatForFields(raw, milliseconds, text, capacity,
                                         positions, &status);
   bool valid = false;
   if (U_SUCCESS(status) && length >= 0 && length <= size) {
