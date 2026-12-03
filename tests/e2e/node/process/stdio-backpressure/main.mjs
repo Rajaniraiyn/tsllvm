@@ -15,4 +15,4 @@ console.log('console suffix');
 stderr.write('queued ' + first + ' ' + second + ' ' + stdout.writableNeedDrain + '\n');
 setImmediate(() => stderr.write('difftest: release stdout\n'));
 process.on('beforeExit', () => stderr.write('beforeExit\n'));
-process.on('exit', () => stdout.write('exit\n'));
+process.on('exit', () => stderr.write('exit\n'));
