@@ -217,3 +217,62 @@ The packaged release build against Node 26.12 on one machine is in [survey §1](
 - more RSS where garbage is allocated outside collection points
 
 The profiled causes and fixes are [roadmap phase 1](../docs/design/roadmap.md#phase-1-throughput-and-memory-the-measured-gaps).
+
+## Deployment-unit LLVM pipelines
+
+The [#726 benchmark job](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47134899332/job/144357168683)
+compared three existing benchmark workloads with LLVM 23.1.4, NaN-box
+values and `-O2` on one Linux x86-64 runner. Runtime is the median of
+11 fresh processes, including startup. Each process matched Node. Build
+wall time is a single sample. Peak RSS is the largest peak across the
+sequential build stages and text bytes are the ELF `.text` size. The
+startup check also verified the absence of unused decimal and RegExp
+provider definitions in every mode.
+
+`Default` links runtime bitcode and uses tsllvm's current per-module
+optimizer. `Precompiled` uses the existing small runtime importer.
+Literal specialization and outlining vary the production pipeline.
+The external variants start from the same already linked `-O0` bitcode.
+ThinLTO adds a synthetic two-way split and summary-based import, which
+exercises LLVM's importer and leaves package boundaries and incremental
+reuse for a separate experiment. The instrumented build trains on
+one execution of each measured input. Reproduce with
+`mise run --skip-deps bench:lto` after building the compiler.
+
+Each table cell gives **build ms / peak MiB / runtime ms / text bytes**.
+
+| Pipeline | Startup | Array | Closure |
+| --- | ---: | ---: | ---: |
+| default | 282 / 171.1 / 1.44 / 331 | 2324 / 182.8 / 7.60 / 1,686,434 | 2416 / 183.7 / 5.57 / 1,700,034 |
+| precompiled | 105 / 136.1 / 1.57 / 701,442 | 163 / 140.5 / 10.50 / 1,135,394 | 165 / 142.1 / 6.51 / 1,132,722 |
+| literal-specialization | 267 / 171.6 / 1.43 / 331 | 2304 / 183.0 / 7.67 / 1,686,434 | 2430 / 183.6 / 5.61 / 1,700,034 |
+| outlining | 278 / 171.6 / 1.44 / 331 | 2392 / 182.9 / 7.49 / 1,689,010 | 2490 / 183.8 / 5.62 / 1,702,722 |
+| linked-default | 302 / 159.1 / 1.46 / 331 | 2515 / 163.5 / 7.60 / 1,686,434 | 2588 / 165.1 / 5.65 / 1,700,034 |
+| full-post-link | 297 / 159.1 / 1.47 / 331 | 2253 / 163.5 / 7.59 / 1,703,778 | 2288 / 165.1 / 5.52 / 1,717,378 |
+| full-pre-post-link | 309 / 159.1 / 1.46 / 331 | 3214 / 163.5 / 7.64 / 1,703,714 | 3289 / 165.1 / 5.61 / 1,715,762 |
+| thin-import | 333 / 159.1 / 1.45 / 553 | 2732 / 163.5 / 8.67 / 1,726,242 | 2872 / 165.1 / 5.63 / 1,764,498 |
+| instrumentation-pgo | 299 / 159.1 / 1.47 / 316 | 2692 / 163.5 / 7.18 / 1,684,802 | 2626 / 165.1 / 5.58 / 1,691,506 |
+
+Keep the current whole-bitcode default. Post-link LTO alone had similar
+runtime, with about 17 KiB more text in each CPU workload. Adding the
+pre-link passes increased CPU-workload build times with no corresponding
+runtime gain. Literal specialization preserved text size and had nearly
+identical runtime. Outlining added text on the two CPU workloads and
+had little effect on runtime.
+
+Keep the existing precompiled importer for inexpensive builds. It
+cut the array and closure builds from over two seconds to about 165 ms,
+while adding runtime cost. The synthetic ThinLTO pipeline reduced the
+peak build-stage RSS relative to the production build on those workloads.
+It took longer to build, increased text size, and slowed the array workload
+from 7.60 to 8.67 ms. Test ThinLTO with reusable package partitions before
+considering an importer replacement.
+
+Instrumentation PGO reduced the array workload from 7.60 to 7.18 ms
+against the unprofiled pipeline on the same bitcode. It made little
+runtime difference on startup and closure. Training added 3.45 seconds
+of build and merge time for the array case and 3.56 seconds for closure.
+Defer a shipped profile until a separate training corpus shows an
+improvement on held-out inputs. The runner's hardware-cycle probe failed
+without a diagnostic and LLVM BOLT was unavailable, so there is no
+sample-profile or post-link layout measurement from this run.

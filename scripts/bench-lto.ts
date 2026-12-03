@@ -39,7 +39,9 @@ async function checked(args: string[], cwd: string) {
 async function probe(args: string[]) {
   try {
     const outcome = await run(args, { cwd: work, env: nodeEnv, timeoutMs: 5_000 });
-    return { available: outcome.code === 0, detail: (outcome.stderr.length ? outcome.stderr : outcome.stdout).toString().trim() };
+    const status = outcome.timedOut ? "timed out" : outcome.signal ?? `exit ${outcome.code}`;
+    const detail = (outcome.stderr.length ? outcome.stderr : outcome.stdout).toString().trim();
+    return { available: outcome.code === 0, detail: detail || `${args[0]}: ${status}` };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return { available: false, detail: `${args[0]} is absent` };
