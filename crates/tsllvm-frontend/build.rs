@@ -1,5 +1,7 @@
 use std::{env, fs, path::PathBuf};
 
+#[path = "../build_support/def.rs"]
+mod def;
 #[path = "build/intrinsic_registry.rs"]
 mod intrinsic_registry;
 
@@ -19,6 +21,7 @@ fn main() {
         println!("cargo::rerun-if-changed={}", runtime.join(input).display());
     }
     println!("cargo::rerun-if-changed=build/intrinsic_registry.c");
+    println!("cargo::rerun-if-changed=../build_support/def.rs");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     let registry = intrinsic_registry::preprocess(
         || cc::Build::new().get_compiler().to_command(),

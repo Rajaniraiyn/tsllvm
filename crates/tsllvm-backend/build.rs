@@ -12,6 +12,8 @@ use std::process::Command;
 
 #[path = "build/backend_abi.rs"]
 mod backend_abi;
+#[path = "../build_support/def.rs"]
+mod def;
 #[path = "build/link_llvm.rs"]
 mod link_llvm;
 #[path = "build/llvm_config.rs"]
@@ -365,6 +367,7 @@ fn main() {
     println!("cargo::rustc-env=TSLLVM_RUNTIME_TARGET={target}");
 
     println!("cargo::rerun-if-changed=build");
+    println!("cargo::rerun-if-changed=../build_support/def.rs");
     println!("cargo::rerun-if-changed=src/runtime_clang.rs");
     println!("cargo::rerun-if-changed=cpp");
     println!("cargo::rerun-if-changed=../../runtime");
