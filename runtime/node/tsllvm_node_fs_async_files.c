@@ -290,8 +290,7 @@ static bool watch_fs_pipe(tsfs_file *file) {
   return false;
 }
 
-static void complete_fs_file(tsjob *job) {
-  tsfs_file *file = (tsfs_file *)job;
+static void fs_file_observe_abort(tsfs_file *file) {
   if (file->roots[FS_FILE_REASON] == TSV_HOLE && !file->error &&
       node_fs_check_abort(file->roots[FS_FILE_SIGNAL]) == TSV_EXCEPTION) {
     file->roots[FS_FILE_REASON] = tsllvm_rt_take_exception();
@@ -299,11 +298,20 @@ static void complete_fs_file(tsjob *job) {
     if (file->fd >= 0)
       file->phase = FS_FILE_CLOSE;
   }
+}
+
+static void complete_fs_file(tsjob *job) {
+  tsfs_file *file = (tsfs_file *)job;
+  fs_file_observe_abort(file);
   if (file->phase == FS_FILE_TRANSFER && file->defer_read) {
     file->defer_read = false;
     if (!node_fs_prepare_destination(file)) {
       file->roots[FS_FILE_REASON] = tsllvm_rt_take_exception();
       file->phase = FS_FILE_CLOSE;
+    } else {
+      // The buffer callback can abort synchronously. The open request has
+      // retired, so the only further submission on abort is the close.
+      fs_file_observe_abort(file);
     }
   }
   if (file->phase == FS_FILE_TRANSFER && file->poll_pipe) {
