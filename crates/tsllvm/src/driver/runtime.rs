@@ -147,6 +147,7 @@ fn compile_bitcode(
             .args(runtime_clang::FLAGS);
         cmd
     };
+    let temporal = host && !TEMPORAL_BITCODE.is_empty();
     let verbose = opts.codegen.verbose;
     let encoding_flag = match opts.codegen.value_encoding {
         ValueEncoding::Nanbox => "-DTSV_USE_JSC=0",
@@ -169,7 +170,7 @@ fn compile_bitcode(
     for (index, source) in runtime_clang::bitcode_sources().enumerate() {
         let input = format!("runtime-{index}.i");
         let mut preprocess = command();
-        if sanitize && source == "tsllvm_rt.c" && !TEMPORAL_BITCODE.is_empty() {
+        if temporal && source == "tsllvm_rt.c" {
             preprocess.args(["-DTSLLVM_WITH_TEMPORAL", "-Itemporal-capi"]);
         }
         run_tool(
