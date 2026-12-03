@@ -113,6 +113,7 @@ fn stack_observation_key(key: &str) -> bool {
 pub(super) struct EvalStackLocation {
     origin: String,
     source_url: bool,
+    indirect: bool,
     original_source: String,
     lines: LineIndex,
     added_bytes: usize,
@@ -203,6 +204,7 @@ impl FnGen<'_, '_, '_> {
         original_source: &str,
         program: &Program<'_>,
         added_bytes: usize,
+        indirect: bool,
     ) -> Option<EvalStackLocation> {
         let name = self.m.fns[self.idx].name;
         let name = if name.is_empty() { "<anonymous>" } else { name };
@@ -232,6 +234,7 @@ impl FnGen<'_, '_, '_> {
         Some(EvalStackLocation {
             origin,
             source_url: source_url.is_some(),
+            indirect,
             original_source: original_source.to_owned(),
             lines: LineIndex::new(original_source),
             added_bytes,
@@ -286,8 +289,38 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn scoped_site_op(&mut self, text: String, span: Span) -> String {
+        self.with_stack_site(span, |g| g.op(text))
+    }
+
+    pub(super) fn scoped_eval_call(&mut self, text: String, span: Span, indirect: bool) -> String {
+        self.with_stack_site(span, |g| {
+            if !indirect {
+                return g.op(text);
+            }
+            let original = g.native_intrinsic_call(
+                crate::intrinsic_registry::internal_intrinsic("eval_original"),
+                &[],
+            );
+            let site = g.op(format!(
+                r#"{stack_site} "eval", loc("<anonymous>":1:1) {{eval_builtin}}"#,
+                stack_site = crate::dyn_ops::DynOp::StackSite,
+            ));
+            let frame = g.op(format!(
+                "{stack_enter} {site} as {original}",
+                stack_enter = crate::dyn_ops::DynOp::StackEnter,
+            ));
+            let result = g.op(text);
+            g.line(format!(
+                "{leave} {frame}",
+                leave = crate::dyn_ops::DynOp::StackLeave
+            ));
+            result
+        })
+    }
+
+    fn with_stack_site(&mut self, span: Span, emit: impl FnOnce(&mut Self) -> String) -> String {
         let Some(mut site) = self.stack_site(span, FrameKind::Ordinary) else {
-            return self.op(text);
+            return emit(self);
         };
         if self.m.records_constructor_kind(self.idx) {
             let constructor = self.stack_site(span, FrameKind::Constructor).unwrap();
@@ -300,15 +333,18 @@ impl FnGen<'_, '_, '_> {
         }
         let identity = if self.stack_identity { " as %self" } else { "" };
         let receiver = if self.m.passes_stack_receiver(self.idx) {
-            " with %receiver"
+            Some("%receiver".to_owned())
+        } else if self.idx == 0 && self.m.eval_stack().is_some_and(|eval| eval.indirect) {
+            Some(self.realm_global())
         } else {
-            ""
+            None
         };
+        let receiver = receiver.map_or_else(String::new, |receiver| format!(" with {receiver}"));
         let frame = self.op(format!(
             "{op} {site}{identity}{receiver}",
             op = crate::dyn_ops::DynOp::StackEnter
         ));
-        let result = self.op(text);
+        let result = emit(self);
         self.line(format!(
             "{op} {frame}",
             op = crate::dyn_ops::DynOp::StackLeave

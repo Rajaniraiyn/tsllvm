@@ -25,3 +25,9 @@ const named = eval("new Error('named')\n//# sourceURL=stack-eval.js").stack[0];
 console.log(JSON.stringify(named));
 const nested = eval("eval(\"new Error('nested eval')\")").stack[0];
 console.log(JSON.stringify(nested));
+const indirect = eval;
+for (const frame of indirect("new Error('indirect')").stack) {
+  console.log(JSON.stringify(frame));
+}
+const trimmed = indirect("const target = {}; Error.captureStackTrace(target, eval); target");
+console.log(JSON.stringify(trimmed.stack[0]));

@@ -10,7 +10,7 @@ def Dyn_StackSiteOp : Dyn_Op<"stack.site", [Pure]> {
                        UnitAttr:$async_frame, UnitAttr:$constructor_frame,
                        UnitAttr:$commonjs_entry, UnitAttr:$esm_entry,
                        UnitAttr:$strict_frame, UnitAttr:$eval_frame,
-                       UnitAttr:$eval_source_url);
+                       UnitAttr:$eval_source_url, UnitAttr:$eval_builtin);
   let results = (outs Dyn_StackPCType:$site);
   let assemblyFormat = "$display_name `,` $source attr-dict";
 }

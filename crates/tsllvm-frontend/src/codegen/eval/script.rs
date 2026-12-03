@@ -555,14 +555,19 @@ impl FnGen<'_, '_, '_> {
             commonjs_environment,
             ..EvalEntry::default()
         };
-        if !host_script && direct.is_some() && self.m.tracks_stack_sites {
+        if !host_script && self.m.tracks_stack_sites {
             let added_bytes = if inherited_directive {
                 STRICT_EVAL_DIRECTIVE.len() + usize::from(original_source.starts_with("#!"))
             } else {
                 0
             };
-            entry.stack_location =
-                self.eval_stack_location(span, original_source, &parsed.program, added_bytes);
+            entry.stack_location = self.eval_stack_location(
+                span,
+                original_source,
+                &parsed.program,
+                added_bytes,
+                direct.is_none(),
+            );
         }
         if let Some(direct) = direct {
             let inherit_names = contains_direct_eval(&parsed.program);
@@ -661,7 +666,7 @@ impl FnGen<'_, '_, '_> {
             types.join(", ")
         );
         let value = if tracks_stack_sites {
-            self.scoped_site_op(call, span)
+            self.scoped_eval_call(call, span, direct.is_none())
         } else {
             self.op(call)
         };

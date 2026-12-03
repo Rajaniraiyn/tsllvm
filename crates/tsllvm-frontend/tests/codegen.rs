@@ -75,7 +75,7 @@ fn emits_source_call_scopes_for_stack_capture() {
 
 #[test]
 fn emits_direct_eval_stack_positions_from_original_source() {
-    let source = include_str!("../../../tests/e2e/control/error-stack-direct-eval.cjs");
+    let source = include_str!("../../../tests/e2e/control/error-stack-eval.cjs");
     let mlir = compile(source).unwrap();
     assert!(
         mlir.lines().any(|line| {

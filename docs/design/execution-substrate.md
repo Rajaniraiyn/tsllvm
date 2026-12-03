@@ -174,10 +174,11 @@ Lowering reserves space in the calling activation, including for a call in
 a loop. The caller restores the prior scope before dispatching a normal
 or exceptional completion. A scope ends before suspension. Async ancestry
 comes from the Promise reaction records described in the async design.
-Ahead-of-time direct eval publishes its caller's site before entering the
-generated script. Its own logical PCs retain the eval origin or source URL
-and use coordinates from the original source string, including when parsing
-inserted a strict-mode directive.
+Ahead-of-time eval publishes its caller's site before entering the generated
+script. Indirect eval also publishes the original eval function for identity
+trimming and displays its built-in frame. Script PCs retain the eval origin
+or source URL and use coordinates from the original source string, including
+when parsing inserted a strict-mode directive.
 An observed async function's await reaction stores its source PC. During
 resumption, capture follows the result Promise through pending, single
 await reactions. Native `Promise.all`, `Promise.allSettled`, and

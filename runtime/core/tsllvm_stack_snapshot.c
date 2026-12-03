@@ -267,8 +267,13 @@ static tsv stack_receiver_type(tsv receiver) {
 
 static void capture_frame_names(tsstack_snapshot_frame *frame) {
   frame->name = frame->type = frame->method = TSV_UNDEFINED;
-  if (tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS) &
-      TSLLVM_STACK_COMMONJS_ENTRY) {
+  uint32_t frame_flags =
+      tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS);
+  if (frame_flags & TSLLVM_STACK_EVAL_BUILTIN) {
+    frame->function = TSV_UNDEFINED;
+    return;
+  }
+  if (frame_flags & TSLLVM_STACK_COMMONJS_ENTRY) {
     frame->type = from_str(ascii("Object"));
     return;
   }
