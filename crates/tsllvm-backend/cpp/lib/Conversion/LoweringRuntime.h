@@ -67,7 +67,7 @@ struct Runtime {
   bool numberOperand(Operation *op, unsigned operand) const;
   bool hasStringOperand(Operation *op) const;
   bool hasNumberKey(Operation *op) const;
-  bool hasLiteralKey(Operation *op) const;
+  StringAttr literalKey(Operation *op) const;
 
   uint64_t immediate(tsv_immediate kind) const {
     return (options.useJscEncoding ? TSV_JSC_SPECIAL : TSV_NANBOX_SPECIAL) +
@@ -166,12 +166,36 @@ struct Runtime {
     return LLVM::AddressOfOp::create(b, loc, newCacheSlot(b, prefix));
   }
 
-  Value stringValue(OpBuilder &b, Location loc, StringRef bytes,
-                    bool nativeRef = false) {
+  Value literalReadCache(OpBuilder &b, Location loc) {
+    LLVM::GlobalOp global;
+    {
+      OpBuilder::InsertionGuard guard(b);
+      b.setInsertionPointToStart(module.getBody());
+      auto type = LLVM::LLVMArrayType::get(i64(), sizeof(tsliteral_read_cache) /
+                                                      sizeof(uint64_t));
+      global = LLVM::GlobalOp::create(
+          b, module.getLoc(), type, /*isConstant=*/false,
+          LLVM::Linkage::Private,
+          (Twine("tsjs.cache.") + Twine(counter++)).str(), Attribute{},
+          alignof(tsliteral_read_cache));
+      Block *initializer = b.createBlock(&global.getInitializerRegion());
+      b.setInsertionPointToStart(initializer);
+      Value zero = LLVM::ZeroOp::create(b, loc, type);
+      LLVM::ReturnOp::create(b, loc, ValueRange{zero});
+    }
+    return LLVM::AddressOfOp::create(b, loc, global);
+  }
+
+  Value stringStorage(OpBuilder &b, Location loc, StringRef bytes) {
     auto &global = strings[bytes].cache;
     if (!global)
       global = newCacheSlot(b, TSLLVM_RAW_CACHE_PREFIX);
-    Value cache = LLVM::AddressOfOp::create(b, loc, global);
+    return LLVM::AddressOfOp::create(b, loc, global);
+  }
+
+  Value stringValue(OpBuilder &b, Location loc, StringRef bytes,
+                    bool nativeRef = false) {
+    Value cache = stringStorage(b, loc, bytes);
     Value data = bytesPtr(b, loc, bytes);
     Value len = constI64(b, loc, bytes.size());
     return nativeRef

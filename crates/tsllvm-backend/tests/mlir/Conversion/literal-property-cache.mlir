@@ -2,10 +2,13 @@
 // RUN: tsllvm-opt %s --tsllvm-lower-to-llvm=value-encoding=jsc | FileCheck %s --check-prefix=CACHE
 // RUN: tsllvm-opt %s '--tsllvm-lower-to-llvm=literal-property-cache=false' | FileCheck %s --check-prefix=GENERIC
 
+// CACHE: llvm.mlir.global private @[[READ:tsjs.cache.[0-9]+]]() {{.*}} : !llvm.array<8 x i64>
 // CACHE-LABEL: llvm.func @read_write(
-// CACHE: llvm.call @tsllvm_rt_string_lit(
-// CACHE: %[[USE:.*]] = llvm.mlir.addressof @tsjs.cache.
-// CACHE: llvm.call @tsllvm_rt_object_get_literal({{.*}}, %[[USE]])
+// CACHE: %[[STRING:.*]] = llvm.mlir.addressof @[[ATOM:tsjs.literal.raw.[0-9]+]]
+// CACHE: llvm.call @tsllvm_rt_string_lit(%[[STRING]],
+// CACHE: %[[USE:.*]] = llvm.mlir.addressof @[[READ]]
+// CACHE: %[[KEY:.*]] = llvm.mlir.addressof @[[ATOM]]
+// CACHE: llvm.call @tsllvm_rt_object_get_literal({{.*}}, %[[USE]], %[[KEY]])
 // CACHE: %[[DEF:.*]] = llvm.mlir.addressof @tsjs.cache.
 // CACHE: llvm.call @tsllvm_rt_object_set_literal({{.*}}, %[[DEF]])
 // GENERIC-LABEL: llvm.func @read_write(

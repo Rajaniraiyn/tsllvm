@@ -48,3 +48,42 @@ function replace() {
   return 1;
 }
 console.log(invoke(receiver, replace), invoke(receiver, replace));
+
+function read(object) {
+  return object.x;
+}
+
+const one = { x: 1 };
+const two = { x: 2 };
+const middle = Object.create(one);
+const left = Object.create(middle);
+const right = Object.create(two);
+left.tag = "left";
+right.tag = "right";
+const own = { x: 3 };
+const rearranged = { extra: 0, x: 4 };
+console.log(read(own), read(left), read(right), read(rearranged));
+console.log(read(right), read(left), read(own), read(rearranged));
+one.x = 5;
+console.log(read(left));
+Object.setPrototypeOf(right, one);
+console.log(read(right));
+middle.x = 6;
+console.log(read(left));
+delete middle.x;
+console.log(read(left));
+Object.defineProperty(one, "x", {
+  get() {
+    return this.tag;
+  },
+});
+console.log(read(left), read(right));
+Object.setPrototypeOf(
+  middle,
+  new Proxy({}, {
+    get(target, key, actualReceiver) {
+      return key + ":" + actualReceiver.tag;
+    },
+  }),
+);
+console.log(read(left), read({ a: 0, b: 0, x: 7 }), read({}));
