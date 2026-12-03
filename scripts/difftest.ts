@@ -171,7 +171,7 @@ const results = await pool(cases, CPUS, async ({ file, fixture, library, hints }
       const { name } = executables[index]!;
       // Some fixtures expect a nonzero exit. Reject sanitizer diagnostics
       // independently of whether that exit matches the oracle.
-      if (sanitizeRuntime && /(?:ERROR|SUMMARY): (?:AddressSanitizer|LeakSanitizer)|AddressSanitizer:DEADLYSIGNAL/.test(got.stderr.toString())) {
+      if (sanitizeRuntime && /(?:ERROR|SUMMARY): (?:AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer)|AddressSanitizer:DEADLYSIGNAL/.test(got.stderr.toString())) {
         failures.push(`${name} sanitizer report:\n${got.stderr}`);
         continue;
       }
