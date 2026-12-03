@@ -420,6 +420,20 @@ jobs:
           tools: actionlint
       - run: actionlint
 
+  runtime-fd:
+    needs: [plan, compiler]
+    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'runtime-fd')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/use-compiler
+      - uses: ./.github/actions/mise
+        with:
+          tools: node
+      - name: Check descriptor release at idle and exit
+        run: mise run --skip-deps test:fd
+
   bench:
     needs: [plan, compiler]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'bench')
@@ -452,7 +466,7 @@ jobs:
   ci-ok:
     # Check dependency failures and timeouts while the workflow is active.
     if: ${{ !cancelled() && needs.plan.result != 'skipped' }}
-    needs: [plan, frontend, test262-parse, compiler, lint-backend, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, test262-intl, test262-atomics, workflows, bench, intl-provider, intl-runtime, runtime-rss, runtime-asan]
+    needs: [plan, frontend, test262-parse, compiler, lint-backend, native-tests, filecheck, difftest, compatibility, test262-exec, test262-regexp, test262-intl, test262-atomics, workflows, bench, intl-provider, intl-runtime, runtime-rss, runtime-asan, runtime-fd]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

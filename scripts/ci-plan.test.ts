@@ -59,8 +59,8 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs(["tests/e2e/node/fs/sync/main.mjs"], nodeRuns),
     ["difftest", "intl-provider", "compiler"]);
   const all = planCI({ full: true }).jobs.filter((job) =>
-    job !== "intl-runtime" && job !== "test262-intl" && job !== "runtime-rss" && job !== "runtime-asan");
-  assert.deepEqual(jobs(["runtime/core.c"]).filter((job) => job !== "runtime-rss" && job !== "runtime-asan"), all);
+    job !== "intl-runtime" && job !== "test262-intl" && job !== "runtime-rss" && job !== "runtime-asan" && job !== "runtime-fd");
+  assert.deepEqual(jobs(["runtime/core.c"]).filter((job) => job !== "runtime-rss" && job !== "runtime-asan" && job !== "runtime-fd"), all);
   assert.deepEqual(jobs(["new-tool.cfg"]), all);
   assert.deepEqual(jobs([".github/workflows/ci.yml"]), all);
 });
@@ -101,6 +101,16 @@ test("a fuzz sweep dispatch selects only compatibility and its inputs", () => {
   assert.deepEqual(planCI({ dispatch: true, full: true, fuzzSweep: true }).jobs,
     ["compiler", "intl-provider", "compatibility"]);
   assert.deepEqual(planCI({ paths: ["README.md"], fuzzSweep: true }).jobs, []);
+});
+
+test("runs the descriptor probe for changes to the runtime or probe and on main", () => {
+  for (const path of ["runtime/tsllvm_node_fs_async_files.c", "scripts/fd-check.ts", "tests/e2e/heap/_fd-count/main.mjs"]) {
+    const { jobs } = planCI({ paths: [path] });
+    assert.ok(jobs.includes("runtime-fd"), path);
+    assert.ok(jobs.includes("compiler"), path);
+  }
+  assert.ok(planCI({ full: true }).jobs.includes("runtime-fd"));
+  assert.ok(!planCI({ paths: ["scripts/bench.ts"] }).jobs.includes("runtime-fd"));
 });
 
 test("applies explicit coverage overrides", () => {

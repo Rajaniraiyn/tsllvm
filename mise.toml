@@ -154,6 +154,11 @@ description = "Check peak RSS at 1x and 10x workload lengths in both value encod
 depends = ["build"]
 run = "node scripts/gc-check.ts --rss-bound"
 
+[tasks."test:fd"]
+description = "Check Linux file descriptor counts at idle and exit"
+depends = ["build"]
+run = "node scripts/fd-check.ts"
+
 [tasks.test262]
 description = "test262 parse-phase conformance of the front end"
 depends = ["build"]
