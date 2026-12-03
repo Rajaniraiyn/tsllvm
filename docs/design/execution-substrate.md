@@ -287,6 +287,18 @@ publishes, and a completion already harvested by the owner is delivered once
 with the selected callback. The pending roots and native request remain live
 through that admission.
 
+### Stdio writes
+
+Port Node's observed Writable admission and drain ordering to native code.
+Files and Unix terminals write synchronously. Unix pipes and sockets try a
+nonblocking write and keep the unsent bytes in a FIFO. The same generation-safe
+readiness provider used for FIFO reads admits one-shot write readiness. Count
+each chunk's full length through retirement, and deliver `drain` when a queue
+that crossed its high-water mark empties, before the completing write callbacks.
+Console records on an open stdio stream follow queued writes. Pending writes
+keep the loop alive through natural exit. Explicit exit can leave bytes queued.
+[Node process I/O](https://nodejs.org/download/release/v26.13.1/docs/api/process.html#note-on-process-io) · [Node Writable ordering](https://github.com/nodejs/node/blob/v26.13.1/lib/internal/streams/writable.js)
+
 ### Fatal source locations
 
 Fatal source excerpts and JavaScript stack frames have separate lifetimes.

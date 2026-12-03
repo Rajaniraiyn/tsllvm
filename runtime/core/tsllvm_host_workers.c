@@ -17,12 +17,13 @@ struct tsworker_request {
   tsworker_lane *lane;
 };
 
-typedef struct tsread_watch {
-  struct tsread_watch *next;
+typedef struct tshost_watch {
+  struct tshost_watch *next;
   uintptr_t generation;
   tshost_request *request;
   int fd;
-} tsread_watch;
+  bool writable;
+} tshost_watch;
 
 #ifdef __clang__
 typedef pthread_mutex_t tsworker_mutex __attribute__((capability("mutex")));
@@ -56,7 +57,7 @@ static tsjobs worker_finished WORKER_GUARDED_BY(worker_lock);
 // The dispatcher sets the descriptor before pthread_create publishes it to the
 // workers. It stays fixed once a worker has started.
 static int worker_wake = -1;
-static tsread_watch *host_read_watches;
+static tshost_watch *host_watches;
 static uintptr_t host_watch_generation;
 static void (*host_harvest_ring)(tsjobs *);
 enum { HOST_POLL_BATCH = 16 };
@@ -107,14 +108,16 @@ static int host_poll_events(int timeout, uintptr_t *events) {
   return count;
 }
 
-static int host_register_read(int fd, uintptr_t generation) {
-  struct epoll_event event = {.events = EPOLLIN | EPOLLONESHOT,
+static int host_register_watch(int fd, uintptr_t generation, bool writable) {
+  struct epoll_event event = {.events = (writable ? EPOLLOUT : EPOLLIN) |
+                                        EPOLLONESHOT,
                               .data.u64 = generation};
   return epoll_ctl(worker_epoll, EPOLL_CTL_ADD, fd, &event);
 }
 
-static void host_unregister_read(int fd, bool cancel __attribute__((unused))) {
-  epoll_ctl(worker_epoll, EPOLL_CTL_DEL, fd, NULL);
+static void host_unregister_watch(tshost_watch *watch,
+                                  bool cancel __attribute__((unused))) {
+  epoll_ctl(worker_epoll, EPOLL_CTL_DEL, watch->fd, NULL);
 }
 #else
 enum { WORKER_WAKE_EVENT = 1 };
@@ -157,18 +160,19 @@ static int host_poll_events(int timeout, uintptr_t *events) {
   return count;
 }
 
-static int host_register_read(int fd, uintptr_t generation) {
+static int host_register_watch(int fd, uintptr_t generation, bool writable) {
   struct kevent event;
-  EV_SET(&event, fd, EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0,
-         (void *)generation);
+  EV_SET(&event, fd, writable ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT,
+         0, 0, (void *)generation);
   return kevent(worker_wake, &event, 1, NULL, 0, NULL);
 }
 
-static void host_unregister_read(int fd, bool cancel) {
+static void host_unregister_watch(tshost_watch *watch, bool cancel) {
   // EV_ONESHOT removes the filter during a normal harvest.
   if (cancel) {
     struct kevent event;
-    EV_SET(&event, fd, EVFILT_READ, EV_DELETE, 0, 0, NULL);
+    EV_SET(&event, watch->fd, watch->writable ? EVFILT_WRITE : EVFILT_READ,
+           EV_DELETE, 0, 0, NULL);
     while (kevent(worker_wake, &event, 1, NULL, 0, NULL) < 0 &&
            errno == EINTR) {
     }
@@ -219,45 +223,48 @@ static tsjob *host_provider_poll(int timeout) {
     if (!events[i])
       continue;
     // A kernel event carries a generation, never a reusable fd or pointer.
-    tsread_watch **link = &host_read_watches;
+    tshost_watch **link = &host_watches;
     while (*link && (*link)->generation != events[i])
       link = &(*link)->next;
-    tsread_watch *watch = *link;
+    tshost_watch *watch = *link;
     if (watch) {
       *link = watch->next;
-      host_unregister_read(watch->fd, false);
+      host_unregister_watch(watch, false);
       append_job(&batch, &watch->request->completion);
     }
   }
   return batch.first;
 }
 
-static void host_cancel_read(tshost_request *request) {
-  tsread_watch **link = &host_read_watches;
+static void host_cancel_watch(tshost_request *request) {
+  tshost_watch **link = &host_watches;
   while (*link && (*link)->request != request)
     link = &(*link)->next;
   if (*link) {
-    tsread_watch *watch = *link;
+    tshost_watch *watch = *link;
     *link = watch->next;
-    host_unregister_read(watch->fd, true);
+    host_unregister_watch(watch, true);
     host_publish_finished(request);
   }
 }
 
-static bool host_watch_read(tsread_watch *watch, int fd,
-                            tshost_request *request, const tsv *retained,
-                            size_t retained_count) {
-  if (host_watch_generation == UINTPTR_MAX)
+static bool host_watch_fd(tshost_watch *watch, int fd, bool writable,
+                          tshost_request *request, const tsv *retained,
+                          size_t retained_count) {
+  if (host_watch_generation == UINTPTR_MAX) {
+    errno = EOVERFLOW;
     return false;
+  }
   uintptr_t generation = ++host_watch_generation;
-  if (host_register_read(fd, generation) < 0)
+  if (host_register_watch(fd, generation, writable) < 0)
     return false;
-  *watch = (tsread_watch){.next = host_read_watches,
+  *watch = (tshost_watch){.next = host_watches,
                           .generation = generation,
                           .request = request,
-                          .fd = fd};
-  host_read_watches = watch;
-  host_track_request(request, retained, retained_count, host_cancel_read);
+                          .fd = fd,
+                          .writable = writable};
+  host_watches = watch;
+  host_track_request(request, retained, retained_count, host_cancel_watch);
   return true;
 }
 
@@ -324,16 +331,18 @@ static void host_cancel_worker(tshost_request *host) {
     worker_notify();
 }
 #else
+static int host_start_provider(void) { return ENOSYS; }
 static void host_cancel_worker(tshost_request *request
                                __attribute__((unused))) {}
 static int host_start_workers(tsworker_lane *lane __attribute__((unused))) {
   return ENOSYS;
 }
-static bool host_watch_read(tsread_watch *watch __attribute__((unused)),
-                            int fd __attribute__((unused)),
-                            tshost_request *request __attribute__((unused)),
-                            const tsv *retained __attribute__((unused)),
-                            size_t count __attribute__((unused))) {
+static bool host_watch_fd(tshost_watch *watch __attribute__((unused)),
+                          int fd __attribute__((unused)),
+                          bool writable __attribute__((unused)),
+                          tshost_request *request __attribute__((unused)),
+                          const tsv *retained __attribute__((unused)),
+                          size_t count __attribute__((unused))) {
   return false;
 }
 #endif

@@ -21,7 +21,7 @@ enum {
 
 typedef struct {
   tsworker_request worker;
-  tsread_watch read_watch;
+  tshost_watch read_watch;
   tsv roots[FS_FILE_ROOT_COUNT];
   char *path;
   uint8_t *bytes;
@@ -277,8 +277,8 @@ static bool watch_fs_pipe(tsfs_file *file) {
     }
     file->pipe_blocking_flags = flags;
   }
-  if (host_watch_read(&file->read_watch, file->fd, &file->worker.host,
-                      file->roots, FS_FILE_ROOT_COUNT)) {
+  if (host_watch_fd(&file->read_watch, file->fd, false, &file->worker.host,
+                    file->roots, FS_FILE_ROOT_COUNT)) {
     file->pipe_ready = true;
     return true;
   }

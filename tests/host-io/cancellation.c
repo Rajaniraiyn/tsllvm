@@ -4,6 +4,7 @@
 #define RT_HIDDEN
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -107,8 +108,8 @@ static void test_readiness(void) {
   assert(pipe(fds) == 0);
   int fd = fds[0];
   tshost_request request = {.completion.run = normal_delivery};
-  tsread_watch watch;
-  assert(host_watch_read(&watch, fd, &request, NULL, 0));
+  tshost_watch watch;
+  assert(host_watch_fd(&watch, fd, false, &request, NULL, 0));
   assert(write(fds[1], "x", 1) == 1);
   assert(tsllvm_host_cancel_request(request.generation, cancel_delivery));
   uint64_t stale = request.generation;
@@ -117,7 +118,7 @@ static void test_readiness(void) {
   admit(host_poll(1000));
   assert(cancelled == 3 && delivered == 3 && !host_request_refs);
 
-  assert(host_watch_read(&watch, fd, &request, NULL, 0));
+  assert(host_watch_fd(&watch, fd, false, &request, NULL, 0));
   assert(!tsllvm_host_cancel_request(stale, cancel_delivery));
   admit(host_poll(0));
   assert(host_request_refs == 1 && delivered == 3);
@@ -129,6 +130,33 @@ static void test_readiness(void) {
   admit(host_poll(0));
   assert(cancelled == 4 && delivered == 3 && !host_request_refs);
   assert(close(fd) == 0 && close(fds[1]) == 0);
+}
+
+static void test_writable(void) {
+  int fds[2];
+  assert(pipe(fds) == 0);
+  assert(fcntl(fds[1], F_SETFL, O_NONBLOCK) == 0);
+  char bytes[4096] = {0};
+  size_t pending = 0;
+  ssize_t count;
+  while ((count = write(fds[1], bytes, sizeof bytes)) > 0)
+    pending += (size_t)count;
+  assert(pending && count == -1 && (errno == EAGAIN || errno == EWOULDBLOCK));
+
+  unsigned before = delivered;
+  tshost_request request = {.completion.run = normal_delivery};
+  tshost_watch watch;
+  assert(host_watch_fd(&watch, fds[1], true, &request, NULL, 0));
+  assert(!host_poll(0) && host_request_refs == 1);
+  while (pending) {
+    count =
+        read(fds[0], bytes, pending < sizeof bytes ? pending : sizeof bytes);
+    assert(count > 0);
+    pending -= (size_t)count;
+  }
+  admit(host_poll(1000));
+  assert(delivered == before + 1 && !host_request_refs);
+  assert(close(fds[0]) == 0 && close(fds[1]) == 0);
 }
 
 static void test_ring(void) {
@@ -189,5 +217,6 @@ int main(void) {
     defined(SYS_io_uring_enter) && defined(IORING_FEAT_EXT_ARG)
   test_ring_acknowledgement();
 #endif
-  assert(!host_pending_requests && !host_read_watches);
+  test_writable();
+  assert(!host_pending_requests && !host_watches);
 }

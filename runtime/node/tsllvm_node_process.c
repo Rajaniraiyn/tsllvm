@@ -1,5 +1,8 @@
 // Host process metadata and stdio. Environment reads/writes operate on the
 // actual process environment so other native services see the same values.
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/stat.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -13,7 +16,28 @@
 static int native_argc;
 static char **native_argv;
 static tsv process_exec_path;
-static tsv process_output[2];
+enum { PROCESS_HIGH_WATER_MARK = 65536 };
+
+typedef struct tsstdio_chunk {
+  struct tsstdio_chunk *next;
+  tsv callback;
+  size_t length, offset, charge;
+  uint8_t bytes[];
+} tsstdio_chunk;
+
+typedef struct {
+  tshost_request request;
+  tshost_watch watch;
+  tsv stream;
+  tsstdio_chunk *first, *last, *completed;
+  tsstdio_chunk *write_cursor, *write_end;
+  size_t queued_bytes;
+  int fd, error;
+  bool nonblocking, need_drain;
+} tsstdio_output;
+
+static tsstdio_output process_output[2];
+static tsv load_node_events(void);
 
 extern char **environ;
 
@@ -245,6 +269,154 @@ NODE_PROCESS_NATIVE(hrtime) {
   return result;
 }
 
+static int stdio_write_bytes(tsstdio_output *output, const uint8_t *bytes,
+                             size_t length, size_t *offset, bool once) {
+  while (*offset < length) {
+    ssize_t count = write(output->fd, bytes + *offset, length - *offset);
+    if (count < 0 && errno == EINTR)
+      continue;
+    if (count <= 0)
+      return count < 0 ? errno : EIO;
+    *offset += count;
+    if (once)
+      break;
+  }
+  return 0;
+}
+
+static int stdio_wait_writable(tsstdio_output *output) {
+  int error = host_start_provider();
+  if (error)
+    return error;
+  return host_watch_fd(&output->watch, output->fd, true, &output->request, NULL,
+                       0)
+             ? 0
+             : errno;
+}
+
+static void stdio_call(tsv callback, tsv error) {
+  if (is_function(callback) &&
+      call_js(callback, TSV_UNDEFINED, &error, 1) == TSV_EXCEPTION)
+    host_uncaught(UNCAUGHT_CALLBACK);
+}
+
+static void stdio_complete(tsjob *job) {
+  tsstdio_output *output = (tsstdio_output *)job;
+  tsstdio_chunk **completed_tail = &output->completed;
+  int error = 0;
+  while (output->write_cursor) {
+    tsstdio_chunk *chunk = output->write_cursor;
+    error = stdio_write_bytes(output, chunk->bytes, chunk->length,
+                              &chunk->offset, false);
+    if (error == EAGAIN || error == EWOULDBLOCK) {
+      error = stdio_wait_writable(output);
+      if (!error)
+        break;
+    }
+    if (error)
+      break;
+    output->write_cursor = chunk->next;
+    if (chunk != output->write_end)
+      continue;
+
+    // Node retires the buffered group together after the entire write.
+    *completed_tail = output->first;
+    output->first = output->write_cursor;
+    output->write_end = output->first ? output->last : NULL;
+    chunk->next = NULL;
+    for (tsstdio_chunk *finished = *completed_tail; finished;
+         finished = finished->next)
+      output->queued_bytes -= finished->charge;
+    completed_tail = &chunk->next;
+  }
+  if (!output->first)
+    output->last = NULL;
+  output->error = error;
+  if (!output->queued_bytes && output->need_drain) {
+    output->need_drain = false;
+    if (event_emit_with_type(output->stream, from_str(ascii("drain")), NULL,
+                             0) == TSV_EXCEPTION)
+      host_uncaught(UNCAUGHT_CALLBACK);
+  }
+  while (output->completed) {
+    tsstdio_chunk *chunk = output->completed;
+    stdio_call(chunk->callback, TSV_NULL);
+    output->completed = chunk->next;
+    free(chunk);
+  }
+  if (error) {
+    node_errno_exception(error, "write", NULL, NULL);
+    tsv reason = tsllvm_rt_take_exception();
+    tsheap_roots roots;
+    tsllvm_rt_heap_push_roots(&roots, &reason, 1, HEAP_ROOT_BOXED);
+    while (output->first) {
+      tsstdio_chunk *chunk = output->first;
+      output->queued_bytes -= chunk->charge;
+      stdio_call(chunk->callback, reason);
+      output->first = chunk->next;
+      free(chunk);
+    }
+    output->last = NULL;
+    output->write_cursor = output->write_end = NULL;
+    output->need_drain = false;
+    if (event_emit_with_type(output->stream, from_str(ascii("error")), &reason,
+                             1) == TSV_EXCEPTION)
+      host_uncaught(UNCAUGHT_CALLBACK);
+    tsllvm_rt_heap_pop_roots(&roots);
+  }
+}
+
+static int stdio_submit(tsstdio_output *output, const uint8_t *bytes,
+                        size_t length, tsv callback) {
+  if (output->error)
+    return output->error;
+  size_t offset = 0;
+  if (!output->first) {
+    int error =
+        stdio_write_bytes(output, bytes, length, &offset, output->nonblocking);
+    if (!error && offset == length) {
+      if (is_function(callback) && !host_exiting) {
+        activate_dynamic_dispatcher();
+        tsv success = TSV_NULL;
+        enqueue_callback(&next_ticks, callback, &success, 1);
+      }
+      return 0;
+    }
+    if (error &&
+        (!output->nonblocking || (error != EAGAIN && error != EWOULDBLOCK)))
+      return error;
+    error = stdio_wait_writable(output);
+    if (error)
+      return error;
+    activate_dynamic_dispatcher();
+  }
+  size_t pending = length - offset;
+  tsstdio_chunk *chunk = heap_alloc_external(sizeof *chunk + pending);
+  *chunk = (tsstdio_chunk){
+      .callback = callback, .length = pending, .charge = length};
+  if (pending)
+    memcpy(chunk->bytes, bytes + offset, pending);
+  if (output->last) {
+    output->last->next = chunk;
+  } else {
+    output->first = chunk;
+    output->write_cursor = output->write_end = chunk;
+  }
+  output->last = chunk;
+  output->queued_bytes += length;
+  return 0;
+}
+
+static bool stdio_console_write(int fd, const char *bytes, size_t length) {
+  if (fd != STDOUT_FILENO && fd != STDERR_FILENO)
+    return false;
+  tsstdio_output *output = &process_output[fd == STDERR_FILENO];
+  if (!output->nonblocking)
+    return false;
+  stdio_submit(output, (const uint8_t *)bytes, length, TSV_UNDEFINED);
+  return true;
+}
+
 NODE_PROCESS_NATIVE(write) {
   tsv input = array_argument(args, n, 0);
   tsv encoding = array_argument(args, n, 1);
@@ -253,7 +425,8 @@ NODE_PROCESS_NATIVE(write) {
     callback = encoding;
     encoding = TSV_UNDEFINED;
   }
-  int fd = (int)to_d(capture_slot(self, 0)->value);
+  tsstdio_output *output =
+      &process_output[capture_slot(self, 0)->value == TSV_TRUE];
   const uint8_t *bytes = NULL;
   uint8_t *owned = NULL;
   size_t length = 0;
@@ -277,44 +450,79 @@ NODE_PROCESS_NATIVE(write) {
                              "an instance of Buffer or Uint8Array",
                              input);
   }
-  bool ready = length < 65536;
-  int error = 0;
-  while (length) {
-    ssize_t count = write(fd, bytes, length);
-    if (count < 0 && errno == EINTR)
-      continue;
-    if (count <= 0) {
-      error = count < 0 ? errno : EIO;
-      break;
-    }
-    bytes += count;
-    length -= count;
-  }
+  int error = stdio_submit(output, bytes, length, callback);
   free(owned);
   if (error)
     return node_errno_exception(error, "write", NULL, NULL);
-  if (is_function(callback)) {
-    tsv success = TSV_NULL;
-    enqueue_callback(&next_ticks, callback, &success, 1);
-  }
+  bool ready = output->queued_bytes < PROCESS_HIGH_WATER_MARK;
+  output->need_drain |= !ready;
   return from_bool(ready);
 }
 
+NODE_PROCESS_NATIVE(writable_length) {
+  return from_d(
+      process_output[capture_slot(self, 0)->value == TSV_TRUE].queued_bytes);
+}
+
+NODE_PROCESS_NATIVE(writable_need_drain) {
+  return from_bool(
+      process_output[capture_slot(self, 0)->value == TSV_TRUE].need_drain);
+}
+
+static void stdio_define_getter(tsv stream, const char *name, tscode handler,
+                                bool error) {
+  tsv getter = tsllvm_rt_closure(handler, from_str(ascii("get")),
+                                 from_str(native_source()), 0, 0, 1);
+  capture_slot(getter, 0)->value = from_bool(error);
+  tsaccessor *slot = heap_alloc_layout(sizeof *slot, HEAP_ACCESSOR);
+  *slot = (tsaccessor){getter, TSV_UNDEFINED};
+  define(as_object(stream), ascii(name), (uintptr_t)slot, ACCESSOR);
+}
+
 static tsv process_stdio(bool error) {
-  if (process_output[error])
-    return process_output[error];
+  tsstdio_output *output = &process_output[error];
+  if (output->stream)
+    return output->stream;
+  load_node_events();
   int fd = error ? STDERR_FILENO : STDOUT_FILENO;
-  tsv stream = tsllvm_rt_object_new();
+  bool tty = isatty(fd);
+  tsv stream = object_new(event_emitter_proto, TSV_HEAP_OBJECT);
+  output->stream = stream;
+  output->fd = fd;
+  output->request.completion.run = stdio_complete;
+  if (emitter_initialize(stream) == TSV_EXCEPTION) {
+    output->stream = 0;
+    return TSV_EXCEPTION;
+  }
   tsv write = tsllvm_rt_closure(node_process_write, from_str(ascii("write")),
                                 from_str(native_source()), 3, 0, 1);
-  capture_slot(write, 0)->value = from_d(fd);
+  capture_slot(write, 0)->value = from_bool(error);
   define(as_object(stream), ascii("write"), write, DATA_PROPERTY);
   define(as_object(stream), ascii("fd"), from_d(fd), DATA_PROPERTY);
-  define(as_object(stream), ascii("writableHighWaterMark"), from_d(65536),
-         DATA_PROPERTY);
-  if (isatty(fd))
+  define(as_object(stream), ascii("writableHighWaterMark"),
+         from_d(PROCESS_HIGH_WATER_MARK), DATA_PROPERTY);
+  stdio_define_getter(stream, "writableLength", node_process_writable_length,
+                      error);
+  stdio_define_getter(stream, "writableNeedDrain",
+                      node_process_writable_need_drain, error);
+  if (tty)
     define(as_object(stream), ascii("isTTY"), TSV_TRUE, DATA_PROPERTY);
-  return process_output[error] = stream;
+  struct stat status;
+  if (!tty && fstat(fd, &status) == 0 &&
+      (S_ISFIFO(status.st_mode) || S_ISSOCK(status.st_mode))) {
+    int flags = fcntl(fd, F_GETFL);
+    if (flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0) {
+      output->nonblocking = true;
+      console_host_write = stdio_console_write;
+      struct sigaction action;
+      if (sigaction(SIGPIPE, NULL, &action) == 0 &&
+          action.sa_handler == SIG_DFL) {
+        action.sa_handler = SIG_IGN;
+        sigaction(SIGPIPE, &action, NULL);
+      }
+    }
+  }
+  return stream;
 }
 
 NODE_PROCESS_NATIVE(stdout) { return process_stdio(false); }

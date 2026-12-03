@@ -62,6 +62,7 @@ export function run(
     env?: NodeJS.ProcessEnv;
     cwd?: string;
     maxOutputBytes?: number;
+    stdoutGate?: string;
     killGroup?: boolean;
   } = {},
 ): Promise<Outcome> {
@@ -82,7 +83,23 @@ export function run(
       remaining = Math.max(0, remaining - b.length);
     }
     child.stdout!.on("data", (b: Buffer) => capture(out, b));
-    child.stderr!.on("data", (b: Buffer) => capture(err, b));
+    let gate = opts.stdoutGate;
+    let gateTail = "";
+    if (gate) {
+      child.stdout!.pause();
+      child.on("exit", () => child.stdout!.resume());
+    }
+    child.stderr!.on("data", (b: Buffer) => {
+      capture(err, b);
+      if (!gate) return;
+      const text = gateTail + b.toString("utf8");
+      if (text.includes(gate)) {
+        gate = undefined;
+        child.stdout!.resume();
+      } else {
+        gateTail = text.slice(1 - gate.length);
+      }
+    });
     let timedOut = false;
     const timer = opts.timeoutMs
       ? setTimeout(() => {
