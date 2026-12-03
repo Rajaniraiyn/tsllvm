@@ -8,7 +8,9 @@ function capture() {
 }
 function strict() {
   "use strict";
-  return capture();
+  // Not a tail call: a proper tail call would drop this frame.
+  const stack = capture();
+  return stack;
 }
 function outer(action) {
   return action();

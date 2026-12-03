@@ -46,10 +46,10 @@
 // LLVM-NEXT:  llvm.intr.stackrestore
 // LLVM:       %[[SP:.+]] = llvm.intr.stacksave : !llvm.ptr
 // LLVM-NEXT:  %[[FRAME:.+]] = llvm.alloca %{{.+}} x i64
-// LLVM-NEXT:  llvm.call @tsllvm_rt_stack_enter(%[[FRAME]],
+// LLVM-NEXT:  llvm.call @tsllvm_rt_stack_enter{{(_with_receiver)?}}(%[[FRAME]],
 // LLVM-NEXT:  llvm.call @{{.*}}tsjs_pick_{{[0-9]+}}(
 // LLVM-NEXT:  llvm.call @tsllvm_rt_stack_leave(%[[FRAME]])
 // LLVM-NEXT:  llvm.intr.stackrestore %[[SP]]
-// LLVM-NOT:   llvm.call @tsllvm_rt_stack_enter(
+// LLVM-NOT:   llvm.call @tsllvm_rt_stack_enter
 // LLVM:       llvm.call @tsllvm_rt_invoke_inline(
 // LLVM:       llvm.return
