@@ -282,6 +282,7 @@ def tsllvm_rt_builtin_console : RuntimeEntry<ABI_tsv, [ABI_uint64_t]>;
 def tsllvm_rt_builtin_count : RuntimeEntry<ABI_tsv, [ABI_const_tsv_Ptr, ABI_uint64_t]>;
 def tsllvm_rt_builtin_countReset : RuntimeEntry<ABI_tsv, [ABI_const_tsv_Ptr, ABI_uint64_t]>;
 def tsllvm_rt_builtin_debug : RuntimeEntry<ABI_tsv, [ABI_const_tsv_Ptr, ABI_uint64_t]>;
+def tsllvm_rt_builtin_dns_promises : RuntimeEntry<ABI_tsv, [ABI_uint64_t]>;
 def tsllvm_rt_builtin_error : RuntimeEntry<ABI_tsv, [ABI_const_tsv_Ptr, ABI_uint64_t]>;
 def tsllvm_rt_builtin_eval_assign_global : RuntimeEntry<ABI_tsv, [ABI_const_tsv_Ptr, ABI_uint64_t]>;
 def tsllvm_rt_builtin_eval_check_global : RuntimeEntry<ABI_tsv, [ABI_const_tsv_Ptr, ABI_uint64_t]>;
