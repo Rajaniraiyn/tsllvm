@@ -1,25 +1,5 @@
 // Included with the Promise capability and reaction implementation.
 
-static tsv make_aggregate_error(tsv errors, tsv message, tsv options,
-                                tsv new_target) {
-  tsv prototype = aggregate_error_prototype;
-  if (new_target != TSV_UNDEFINED &&
-      new_target != aggregate_error_constructor) {
-    prototype = LAZY_CONSTRUCTOR_PROTOTYPE(
-        new_target, aggregate_error_prototype, init_aggregate_error);
-    if (prototype == TSV_EXCEPTION)
-      return prototype;
-  }
-  tsv error = make_error(ERROR, message, options);
-  if (error != TSV_EXCEPTION) {
-    as_object(error)->properties.prototype = prototype;
-    if (errors != TSV_HOLE)
-      define(as_object(error), ascii("errors"), errors,
-             WRITABLE | CONFIGURABLE);
-  }
-  return error;
-}
-
 PROMISE_NATIVE(aggregate_error_call) {
   tsv error = make_aggregate_error(TSV_HOLE, tsllvm_rt_arg(args, count, 1),
                                    tsllvm_rt_arg(args, count, 2), new_target);
