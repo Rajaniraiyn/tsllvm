@@ -1,5 +1,5 @@
-constexpr StringLiteral AwaitResumeAttr =
-    dyn::DynDialect::AwaitResumeAttrHelper::getNameStr();
+constexpr StringLiteral ResumableEntryAttr =
+    dyn::DynDialect::ResumableEntryAttrHelper::getNameStr();
 
 static bool isAllocatingHeapOp(Operation &op) {
   return isa<dyn::ObjectNewOp, dyn::ArrayNewOp, dyn::ClosureOp, dyn::CellOp>(
@@ -51,7 +51,7 @@ classifyHeapRoots(ArrayRef<Value> live,
 
   LiveHeapRoots roots;
   for (Value root : sorted) {
-    // The ready reaction publishes its external frame through the runtime.
+    // The runtime publishes a certified resume frame through its owner.
     if (root == activeFrame)
       continue;
     Type type = root.getType();
@@ -84,13 +84,29 @@ classifyHeapRoots(ArrayRef<Value> live,
   return roots;
 }
 
+static bool mayInvokeGeneratorResume(Operation &op) {
+  auto invoke = dyn_cast<dyn::InvokeOp>(&op);
+  if (!invoke)
+    return false;
+  auto lookup = invoke.getCallee().getDefiningOp<dyn::ObjectGetOp>();
+  if (!lookup)
+    return false;
+  auto name = lookup.getRight().getDefiningOp<dyn::StringOp>();
+  return name && (name.getValue() == "next" || name.getValue() == "return" ||
+                  name.getValue() == "throw");
+}
+
 // A safepoint in a direct callee requires a complete chain of prepared
 // callers. Reject an entire callee if any incoming edge is uncovered.
-static void insertHeapPolls(ModuleOp module) {
+static void insertHeapPolls(Runtime &rt) {
+  ModuleOp module = rt.module;
   auto entry = module.lookupSymbol<func::FuncOp>("tsjs_main");
   if (!entry || entry.isExternal() || entry.getNumArguments())
     return;
 
+  const bool hasGenerators =
+      module.walk([](dyn::FrameCreateOp) { return WalkResult::interrupt(); })
+          .wasInterrupted();
   auto callers = collectPrivateCallers(module, /*includeClosed=*/true);
   llvm::DenseMap<Operation *, Operation *> targets;
   for (const auto &[callee, calls] : callers)
@@ -105,7 +121,7 @@ static void insertHeapPolls(ModuleOp module) {
   llvm::MapVector<Block *, PollSite> pollRoots;
   for (auto fn : module.getOps<func::FuncOp>()) {
     Value activeFrame;
-    if (fn->hasAttr(AwaitResumeAttr))
+    if (fn->hasAttr(ResumableEntryAttr))
       activeFrame = fn.getArgument(0);
     else if (fn != entry && !callers.count(fn))
       continue;
@@ -130,7 +146,8 @@ static void insertHeapPolls(ModuleOp module) {
       for (Operation &op : llvm::reverse(block)) {
         for (Value result : op.getResults())
           live.erase(result);
-        if (!activeFrame && targets.count(&op)) {
+        if (!activeFrame && (targets.count(&op) ||
+                             (hasGenerators && mayInvokeGeneratorResume(op)))) {
           // Call results do not exist yet. Operands used only by the callee
           // become the callee's responsibility once it receives them.
           SmallVector<Value> across(live.begin(), live.end());
@@ -189,6 +206,18 @@ static void insertHeapPolls(ModuleOp module) {
     site.roots.materializeSlots(builder, loc);
     dyn::HeapPollOp::create(builder, loc, site.activeFrame, site.roots.boxed);
   }
+  for (auto &[op, roots] : callRoots) {
+    if (targets.count(op))
+      continue;
+    Operation *fn = op->getParentOfType<func::FuncOp>();
+    if (fn != entry && !certified.contains(fn))
+      continue;
+    // Only the runtime's matching native generator method may use the
+    // certificate. A replaceable method still takes the ordinary call path.
+    rt.heapGeneratorInvokes.insert(op);
+    if (polling.insert(fn).second)
+      pending.push_back(fn);
+  }
   while (!pending.empty()) {
     Operation *callee = pending.pop_back_val();
     auto it = callers.find(callee);
@@ -203,7 +232,8 @@ static void insertHeapPolls(ModuleOp module) {
 
   for (auto &[op, roots] : callRoots) {
     Operation *callee = targets.lookup(op);
-    if (!certified.contains(callee) || !polling.contains(callee))
+    if (!rt.heapGeneratorInvokes.contains(op) &&
+        (!certified.contains(callee) || !polling.contains(callee)))
       continue;
     Location loc = op->getLoc();
     OpBuilder builder(op);

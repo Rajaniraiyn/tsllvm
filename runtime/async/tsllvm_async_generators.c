@@ -62,11 +62,12 @@ static void drain_generator(tsasync_generator *generator) {
 }
 
 static void run_async_generator(tsasync_generator *generator, unsigned kind,
-                                tsv value) {
+                                tsv value, bool from_dispatcher) {
   do {
     generator->executing = true;
     tsv result;
-    bool completed = frame_resume(&generator->frame, kind, value, &result);
+    bool completed = frame_resume_managed(&generator->frame, generator, kind,
+                                          value, &result, from_dispatcher);
     if (generator->awaiting)
       return;
     if (completed) {
@@ -91,7 +92,8 @@ static void run_async_generator(tsasync_generator *generator, unsigned kind,
 static void async_generator_delivery(void *target, bool rejected, tsv value) {
   tsasync_generator *generator = target;
   generator->awaiting = false;
-  run_async_generator(generator, rejected ? RESUME_THROW : RESUME_NEXT, value);
+  run_async_generator(generator, rejected ? RESUME_THROW : RESUME_NEXT, value,
+                      true);
 }
 
 tsv tsllvm_rt_async_generator_park(tsresume_frame *frame, tsv value,
@@ -133,7 +135,7 @@ static tsv request_async_generator(tsv receiver, unsigned kind, tsv value) {
       generator->draining = true;
       drain_generator(generator);
     } else {
-      run_async_generator(generator, kind, value);
+      run_async_generator(generator, kind, value, false);
     }
   }
   return boxed_object(result);

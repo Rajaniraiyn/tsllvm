@@ -40,9 +40,8 @@ static LogicalResult splitActivation(Operation *start, Block *body,
   std::string resumeName = (factory.getSymName() + ".resume").str();
   auto resume = func::FuncOp::create(builder, loc, resumeName, resumeType);
   resume.setPrivate();
-  if (!generatorFunction)
-    resume->setAttr(dyn::DynDialect::AwaitResumeAttrHelper::getNameStr(),
-                    builder.getUnitAttr());
+  resume->setAttr(dyn::DynDialect::ResumableEntryAttrHelper::getNameStr(),
+                  builder.getUnitAttr());
 
   Block *entry = resume.addEntryBlock();
   Value frame = entry->getArgument(0);

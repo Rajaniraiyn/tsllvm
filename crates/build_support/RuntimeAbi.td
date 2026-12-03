@@ -641,6 +641,9 @@ def tsllvm_rt_intrinsic_value : RuntimeEntry<ABI_tsv, [ABI_uint64_t]>;
 def tsllvm_rt_invoke :
     RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_const_tsv_Ptr, ABI_uint64_t, ABI_const_uint8_t_Ptr,
         ABI_int64_t], ["noinline"]>;
+def tsllvm_rt_invoke_generator_resume :
+    RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_const_tsv_Ptr, ABI_uint64_t, ABI_const_uint8_t_Ptr,
+        ABI_int64_t]>;
 def tsllvm_rt_invoke_inline :
     RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_const_tsv_Ptr, ABI_uint64_t, ABI_const_uint8_t_Ptr,
         ABI_int64_t], ["always_inline"]>;

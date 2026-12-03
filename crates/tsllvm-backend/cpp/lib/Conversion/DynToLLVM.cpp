@@ -236,10 +236,10 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
           rt.knownClosureCalls.try_emplace(invoke, entry);
       });
     }
-    insertHeapPolls(module);
+    insertHeapPolls(rt);
     module.walk([](func::FuncOp fn) {
       fn->removeAttr(ClosedFunctionAttr);
-      fn->removeAttr(AwaitResumeAttr);
+      fn->removeAttr(ResumableEntryAttr);
       for (unsigned i = 0; i < fn.getNumArguments(); ++i)
         fn.removeArgAttr(i, OrdinaryArgumentAttr);
     });

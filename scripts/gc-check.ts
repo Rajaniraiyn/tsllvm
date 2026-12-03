@@ -13,6 +13,7 @@ const workload = join(ROOT, "tests/e2e/heap/memory-ceiling.js");
 const synchronous = join(ROOT, "tests/e2e/heap/synchronous-memory-ceiling.js");
 const functions = join(ROOT, "tests/e2e/heap/function-memory-ceiling.js");
 const awaits = join(ROOT, "tests/e2e/heap/await-resume-roots.js");
+const generators = join(ROOT, "tests/e2e/heap/generator-resume-roots.js");
 const collections = join(ROOT, "tests/e2e/heap/collection-storage.js");
 const env = {
   ...process.env,
@@ -69,12 +70,16 @@ async function checkCollection(work: string) {
   const expectedSynchronous = (await checked([process.execPath, synchronous])).stdout;
   const expectedFunctions = (await checked([process.execPath, functions])).stdout;
   const expectedAwait = (await checked([process.execPath, awaits])).stdout;
+  const generatorModes = ["sync", "async"];
+  const expectedGenerators = await Promise.all(generatorModes.map(async mode =>
+    (await checked([process.execPath, generators, mode])).stdout));
   const expectedCollections = (await checked([process.execPath, collections])).stdout;
   for (const encoding of ["nanbox", "jsc"]) {
     const executable = join(work, encoding);
     const loop = join(work, `${encoding}-loop`);
     const calls = join(work, `${encoding}-calls`);
     const resumes = join(work, `${encoding}-resumes`);
+    const generator = join(work, `${encoding}-generators`);
     const maps = join(work, `${encoding}-maps`);
     const scalar = join(work, `${encoding}-scalar`);
     const options = ["-O2", "-C", `value-encoding=${encoding}`];
@@ -82,6 +87,7 @@ async function checkCollection(work: string) {
     await checked([compiler, "build", synchronous, ...options, "-o", loop]);
     await checked([compiler, "build", functions, ...options, "-o", calls]);
     await checked([compiler, "build", awaits, ...options, "-o", resumes]);
+    await checked([compiler, "build", generators, ...options, "-o", generator]);
     await checked([compiler, "build", collections, ...options, "-o", maps]);
     await checked([compiler, "build", join(ROOT, "bench/int32-loop.js"), ...options, "-o", scalar]);
     const normal = await checked([executable], { TSLLVM_GC_STATS: "1" });
@@ -109,6 +115,15 @@ async function checkCollection(work: string) {
       throw new Error(`${encoding} await resume did not preserve live roots under collection\n${awaitReport.report}`);
     }
     console.log(`${encoding} await resume ${awaitReport.report}`);
+
+    for (const [index, mode] of generatorModes.entries()) {
+      const result = await checked([generator, mode], { TSLLVM_GC_STATS: "1", TSLLVM_GC_STRESS: "1" });
+      const report = checkMemory(result.stderr);
+      if (!result.stdout.equals(expectedGenerators[index]!) || report.collections < 16) {
+        throw new Error(`${encoding} ${mode} generator lost live roots under collection\n${report.report}`);
+      }
+      console.log(`${encoding} ${mode} generator ${report.report}`);
+    }
 
     const mapResult = await checked([maps], { TSLLVM_GC_STATS: "1" });
     if (!mapResult.stdout.equals(expectedCollections)) {
