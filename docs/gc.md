@@ -30,6 +30,12 @@ Evidence: [survey §1 and §7](../research/05-survey.md).
 
 ## Allocation audit
 
+`mise run test:fd` snapshots Linux descriptors at idle and exit after
+synchronous and asynchronous file operations. It also runs with a deliberately
+open descriptor to verify both snapshots catch a leak. The heap FileCheck
+probes exercise native ownership and sweep hooks, bound the dynamic shape
+cache, and check native allocation charging.
+
 | Storage | Allocation and release before the heap milestone |
 | --- | --- |
 | Ordinary objects and arrays | Boxed headers have process lifetime. Objects keep four slots inline. Growing out-of-line slots and dictionary storage leaves the replaced block allocated. Arrays release replaced element storage and release their dense storage when switching to sparse representation. |
