@@ -152,6 +152,8 @@ and suspension. The LLVM lowering can represent the PC as an address into
 read-only, independently discardable records derived from MLIR locations.
 Keep the source line and column separate from the frame's display name and
 use Node's UTF-16 column when it differs from the compiler's byte column.
+Record the UTF-16 offset into the script and the enclosing function's
+coordinates for CallSite introspection.
 The host supplies display names and paths for frames whose formatting depends
 on the calling form or the loader. Capture these PCs at Error construction
 and defer formatting to stack access. Async ancestry, host frames and stack

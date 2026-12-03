@@ -91,8 +91,23 @@ impl FnGen<'_, '_, '_> {
         };
         let name = mlir_str(name.as_bytes());
         let column = source.prefix().encode_utf16().count() + 1;
+        let position = source.utf16_start + column - 1;
+        let (enclosing_line, enclosing_column) = if self.idx == 0 {
+            (1, 1)
+        } else {
+            let info = &self.m.fns[self.idx];
+            let span = info.method_source.unwrap_or_else(|| info.node.span());
+            self.m
+                .locations
+                .source_line(self.m.source, span)
+                .map_or((1, 1), |line| {
+                    (line.number, line.prefix().encode_utf16().count() + 1)
+                })
+        };
         let site = self.op(format!(
-            "{op} {name}, loc({location}) {{utf16_column = {column} : i32}}",
+            "{op} {name}, loc({location}) {{utf16_column = {column} : i32, \
+             utf16_position = {position} : i32, enclosing_line = {enclosing_line} : i32, \
+             enclosing_column = {enclosing_column} : i32}}",
             op = crate::dyn_ops::DynOp::StackSite
         ));
         let identity = if self.stack_identity { " as %self" } else { "" };
