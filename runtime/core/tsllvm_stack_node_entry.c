@@ -3,13 +3,15 @@
 #define STACK_U32(value)                                                       \
   (uint8_t)(value), (uint8_t)((value) >> 8), (uint8_t)((value) >> 16),         \
       (uint8_t)((value) >> 24)
-#define NODE_FRAME(id, name, path, line, column, flags)                        \
+#define NODE_FRAME_AT(id, name, path, line, column, flags, position)           \
   static const struct {                                                        \
     uint8_t fields[TSLLVM_STACK_NAME];                                         \
     const char text[sizeof(name path)];                                        \
   } id = {{STACK_U32(sizeof(name) - 1), STACK_U32(line), STACK_U32(column),    \
-           STACK_U32(flags), STACK_U32(UINT32_MAX)},                           \
+           STACK_U32(flags), STACK_U32(position)},                             \
           name path}
+#define NODE_FRAME(id, name, path, line, column, flags)                        \
+  NODE_FRAME_AT(id, name, path, line, column, flags, UINT32_MAX)
 
 #define CJS_LOADER "node:internal/modules/cjs/loader"
 NODE_FRAME(node_module_compile, "Module._compile", CJS_LOADER, 1968, 14, 0);
@@ -36,8 +38,12 @@ NODE_FRAME(node_promise_any, "any", "", 0, 0,
            TSLLVM_STACK_ASYNC | TSLLVM_STACK_COMBINATOR);
 NODE_FRAME(node_promise_all_settled, "allSettled", "", 0, 0,
            TSLLVM_STACK_ASYNC | TSLLVM_STACK_COMBINATOR);
+NODE_FRAME_AT(node_generator_next, "next", "", 0, 0, 0, 0);
+NODE_FRAME_AT(node_generator_throw, "throw", "", 0, 0, 0, 0);
+NODE_FRAME_AT(node_generator_return, "return", "", 0, 0, 0, 0);
 
 #undef NODE_FRAME
+#undef NODE_FRAME_AT
 #undef STACK_U32
 
 static const uint8_t *const node_cjs_entry_frames[] = {

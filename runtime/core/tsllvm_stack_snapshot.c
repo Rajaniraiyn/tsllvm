@@ -266,6 +266,13 @@ static tsv stack_receiver_type(tsv receiver) {
 
 static void capture_frame_names(tsstack_snapshot_frame *frame) {
   frame->name = frame->type = frame->method = TSV_UNDEFINED;
+  tsv receiver = frame->receiver;
+  if (!*stack_site_file(frame->site) && is_plain_object(receiver) &&
+      as_object(receiver)->header.kind == TSV_HEAP_GENERATOR) {
+    frame->name = frame->method = stack_site_name(frame->site);
+    frame->type = generator_stack_type(receiver);
+    return;
+  }
   if (!is_function(frame->function) || is_proxy(frame->function))
     return;
 
@@ -276,7 +283,6 @@ static void capture_frame_names(tsstack_snapshot_frame *frame) {
       return;
   }
   frame->name = name;
-  tsv receiver = frame->receiver;
   if (!is_object(receiver) || is_proxy(receiver) || receiver == realm_global ||
       (tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS) &
        TSLLVM_STACK_CONSTRUCTOR))

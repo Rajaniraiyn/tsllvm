@@ -39,9 +39,10 @@ static tsv stack_format_source_frame(const uint8_t *site, tsv name, tsv type,
       (!named || (str_builder_append_string(&text, as_str(name)) &&
                   str_builder_append_string(&text, stack_location_start()))) &&
       str_builder_append_string(
-          &text, str_from_wtf8((const uint8_t *)file, strlen(file))) &&
-      str_builder_append_string(&text,
-                                str_from_ascii(coordinates, coordinates_len)) &&
+          &text, *file ? str_from_wtf8((const uint8_t *)file, strlen(file))
+                       : stack_anonymous()) &&
+      (!*file || str_builder_append_string(
+                     &text, str_from_ascii(coordinates, coordinates_len))) &&
       (!named || str_builder_append_string(&text, stack_location_end()));
   return str_builder_finish(&text, ok);
 }

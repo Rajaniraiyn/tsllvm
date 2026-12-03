@@ -2,6 +2,7 @@
 
 use super::*;
 use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::keyword::is_reserved_keyword;
 use oxc_syntax::scope::ScopeFlags;
 
 pub(super) fn may_observe(program: &Program<'_>) -> bool {
@@ -146,6 +147,25 @@ pub(super) enum FrameKind {
     Async,
 }
 
+fn call_open_paren(source: &str, callee: Span, call: Span) -> Option<Span> {
+    let suffix = source.get(callee.end as usize..call.end as usize)?;
+    let mut tail = suffix;
+    loop {
+        tail = tail.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        if tail.starts_with('(') {
+            let start = call.end - tail.len() as u32;
+            return Some(Span::new(start, start + 1));
+        }
+        tail = if let Some(comment) = tail.strip_prefix("/*") {
+            comment.split_once("*/")?.1
+        } else if let Some(comment) = tail.strip_prefix("//") {
+            &comment[comment.find(['\n', '\r', '\u{2028}', '\u{2029}'])?..]
+        } else {
+            tail.strip_prefix("?.")?
+        };
+    }
+}
+
 impl FnGen<'_, '_, '_> {
     pub(super) fn scoped_call(
         &mut self,
@@ -154,14 +174,40 @@ impl FnGen<'_, '_, '_> {
         span: Span,
         construct: bool,
     ) -> String {
-        // V8 associates member calls with the property token and ordinary
-        // calls with the callee. Construction is located at the new token.
+        // V8 associates ordinary dotted calls with the identifier. For
+        // computed keys and keyword tokens it uses the opening parenthesis.
         let span = if construct {
             span
         } else {
             match unwrap(callee) {
-                Expression::StaticMemberExpression(member) => member.property.span,
-                Expression::ComputedMemberExpression(member) => member.expression.span(),
+                Expression::StaticMemberExpression(member) => {
+                    let name = member.property.span.source_text(self.m.source);
+                    if is_reserved_keyword(name)
+                        && !matches!(
+                            name,
+                            "await"
+                                | "yield"
+                                | "let"
+                                | "static"
+                                | "super"
+                                | "implements"
+                                | "interface"
+                                | "package"
+                                | "private"
+                                | "protected"
+                                | "public"
+                        )
+                    {
+                        call_open_paren(self.m.source, callee.span(), span)
+                            .unwrap_or(member.property.span)
+                    } else {
+                        member.property.span
+                    }
+                }
+                Expression::ComputedMemberExpression(member) => {
+                    call_open_paren(self.m.source, callee.span(), span)
+                        .unwrap_or_else(|| member.expression.span())
+                }
                 callee => callee.span(),
             }
         };

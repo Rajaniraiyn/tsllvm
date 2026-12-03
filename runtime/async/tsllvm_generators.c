@@ -3,8 +3,18 @@ typedef struct {
   tsresume_frame frame;
 } tsgenerator;
 
-static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
-                            uint64_t kind, bool certified) {
+#ifndef TSLLVM_CONSOLE_COMPILER
+STATIC_STR(generator_stack_name_key, "[[GeneratorStackName]]")
+
+static tsv generator_stack_type(tsv receiver) {
+  tsprivate *name = find_private(as_object(receiver)->private_elements,
+                                 TSV_UNDEFINED, generator_stack_name_key());
+  return name ? name->value : from_str(ascii("Generator"));
+}
+#endif
+
+static tsv generator_resume(tsv self, tsv receiver, const tsv *args,
+                            uint64_t count, uint64_t kind, bool certified) {
   if (!is_plain_object(receiver) ||
       as_object(receiver)->header.kind != TSV_HEAP_GENERATOR) {
     const char *method = kind == RESUME_NEXT    ? "next"
@@ -33,16 +43,34 @@ static tsv generator_resume(tsv receiver, const tsv *args, uint64_t count,
   }
 
   tsv result;
-  if (frame_resume_managed(frame, generator, kind, input, &result, certified))
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsstack_frame scope;
+  if (RT_LINKED(TSLLVM_LINK_STACKS)) {
+    const void *site = kind == RESUME_NEXT ? (const void *)&node_generator_next
+                       : kind == RESUME_THROW
+                           ? (const void *)&node_generator_throw
+                           : (const void *)&node_generator_return;
+    tsllvm_rt_stack_enter_with_receiver(&scope, site, self, receiver);
+  }
+#else
+  (void)self;
+#endif
+  bool completed =
+      frame_resume_managed(frame, generator, kind, input, &result, certified);
+#ifndef TSLLVM_CONSOLE_COMPILER
+  if (RT_LINKED(TSLLVM_LINK_STACKS))
+    tsllvm_rt_stack_leave(&scope);
+#endif
+  if (completed)
     return result == TSV_EXCEPTION ? result : iterator_result(result, true);
   return frame->forwarded_result ? result : iterator_result(result, false);
 }
 
 #define GENERATOR_METHOD(name, kind)                                           \
-  static tsv generator_##name(tsv self __attribute__((unused)), tsv receiver,  \
-                              const tsv *args, uint64_t count,                 \
+  static tsv generator_##name(tsv self, tsv receiver, const tsv *args,         \
+                              uint64_t count,                                  \
                               tsv new_target __attribute__((unused))) {        \
-    return generator_resume(receiver, args, count, kind, false);               \
+    return generator_resume(self, receiver, args, count, kind, false);         \
   }
 
 GENERATOR_METHOD(next, RESUME_NEXT)
@@ -70,7 +98,7 @@ tsv tsllvm_rt_invoke_generator_resume(tsv callee, tsv receiver, const tsv *args,
     return call_js(callee, receiver, args, count);
 
   tsrealm *saved = enter_realm(function->realm);
-  tsv result = generator_resume(receiver, args, count, kind, true);
+  tsv result = generator_resume(callee, receiver, args, count, kind, true);
   leave_realm(saved);
   return result;
 }
@@ -126,6 +154,15 @@ tsv tsllvm_rt_frame_create(tsv function, tsresume resume, uint64_t slots,
       (tsgenerator){.object = {.header = {0, 0, TSV_HEAP_GENERATOR},
                                .properties = {.prototype = prototype}}};
   frame_init(&generator->frame, resume, edges, bytes);
+#ifndef TSLLVM_CONSOLE_COMPILER
+  if (RT_LINKED(TSLLVM_LINK_STACKS) && is_function(function) &&
+      !is_proxy(function)) {
+    tsv name = as_function(function)->name;
+    if (is_str(name) && as_str(name)->len)
+      add_private(&generator->object.private_elements, TSV_UNDEFINED,
+                  generator_stack_name_key(), PRIVATE_FIELD, name);
+  }
+#endif
   tsv result = (uintptr_t)generator;
 #if !TSV_USE_JSC
   result |= TSV_NANBOX_OBJECT;
