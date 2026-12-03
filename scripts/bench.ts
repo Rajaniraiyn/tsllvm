@@ -244,6 +244,9 @@ const results = [];
 try {
   if (octane.length) {
     const sources = await fetchSource("octane");
+    // The drivers call the workloads directly. Keep their registration calls
+    // valid without pulling Octane's own timing and scoring code into the build.
+    sources.set("base.js", Buffer.from("function BenchmarkSuite() {}\nfunction Benchmark() {}\n"));
     for (const program of octane) {
       const directory = join(work, program.id);
       mkdirSync(directory);
