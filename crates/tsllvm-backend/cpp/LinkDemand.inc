@@ -90,29 +90,76 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
   using namespace tsllvm::dyn;
   RealmBindings bindings{};
   bool opaque = !closedWorld;
+  bool receiverEscapes = false;
+  bool observesReceiverProperties = false;
   bool named = false;
+  auto observeKey = [&](Value receiver, Value value) {
+    auto key = unwrapLookupKey(value).getDefiningOp<StringOp>();
+    auto name = key ? key.getValue() : llvm::StringRef{};
+    observesReceiverProperties |=
+        !key || llvm::StringSwitch<bool>(name)
+                    .Cases({"Temporal", "$262", "get", "has", "ownKeys",
+                            "getOwnPropertyNames", "getOwnPropertyDescriptor",
+                            "getOwnPropertyDescriptors", "defineProperty",
+                            "defineProperties", "keys"},
+                           true)
+                    .Default(false);
+    return isRealmGlobalValue(receiver) ? name : llvm::StringRef{};
+  };
   module.walk([&](Operation *op) {
     llvm::StringRef name;
     if (auto get = dyn_cast<RealmGetOp>(op))
       name = get.getName();
-    else if (auto member = dyn_cast<ObjectGetOp>(op);
-             member && isRealmGlobalValue(member.getLeft())) {
-      if (auto key =
-              unwrapLookupKey(member.getRight()).getDefiningOp<StringOp>())
-        name = key.getValue();
+    else if (auto get = dyn_cast<ObjectGetOp>(op))
+      name = observeKey(get.getLeft(), get.getRight());
+    else if (auto has = dyn_cast<ObjectHasOp>(op))
+      name = observeKey(has.getLeft(), has.getRight());
+    else if (auto set = dyn_cast<ObjectSetOp>(op))
+      name = observeKey(set.getObject(), set.getKey());
+    else if (auto remove = dyn_cast<ObjectDeleteOp>(op))
+      name = observeKey(remove.getObject(), remove.getKey());
+    else if (auto call = dyn_cast<IntrinsicCallOp>(op)) {
+      auto binding = realmBindingForIntrinsic(call.getId());
+      observesReceiverProperties |=
+          binding == TSLLVM_REALM_Object || binding == TSLLVM_REALM_Reflect;
+      switch (call.getId()) {
+      case INTR_eval_assign_global:
+      case INTR_eval_check_global:
+      case INTR_eval_define_global:
+      case INTR_eval_resolve_global:
+      case INTR_script_delete_global:
+        if (!call.getArgs().empty()) {
+          if (auto key = unwrapLookupKey(call.getArgs().front())
+                             .getDefiningOp<StringOp>())
+            name = key.getValue();
+          else
+            opaque = true;
+        }
+        break;
+      }
     }
     named |= name == "Temporal";
+    observesReceiverProperties |= name == "Object" || name == "Reflect" ||
+                                  isa<ForInOp, BuiltinGetOp, BuiltinLinkOp>(op);
     // Merely installing $262 does not expose the realm to the program.
     // Reading the host can obtain a realm through either global or createRealm.
     opaque |= name == "$262";
-    if (!opaque &&
-        (isa<RealmGetOp, RealmGlobalOp, SloppyReceiverOp, func::FuncOp>(op) ||
-         isa<LLVM::LLVMDialect>(op->getDialect())))
+    if (isa<SloppyReceiverOp>(op) ||
+        (isa<func::FuncOp>(op) && !cast<func::FuncOp>(op).isExternal()))
+      receiverEscapes |=
+          observeRealmBindings(op, bindings, /*allowNamedUses=*/true)
+              .wasInterrupted();
+    else if (!opaque && (isa<RealmGetOp, RealmGlobalOp, func::FuncOp>(op) ||
+                         isa<LLVM::LLVMDialect>(op->getDialect())))
       opaque = observeRealmBindings(op, bindings, /*allowNamedUses=*/true)
                    .wasInterrupted();
     return named ? WalkResult::interrupt() : WalkResult::advance();
   });
-  return {opaque || named || bindings[TSLLVM_REALM_Temporal] != 0, named};
+  // Passing a possible realm receiver through closed program code only exposes
+  // Temporal if the program can look up its name or inspect property names.
+  return {opaque || named || bindings[TSLLVM_REALM_Temporal] != 0 ||
+              (receiverEscapes && observesReceiverProperties),
+          named};
 }
 
 static bool intrinsicNeedsNativeDispatch(uint64_t id) {
@@ -314,6 +361,8 @@ static PrimitiveLocaleDemand collectProviderDemand(mlir::ModuleOp module,
                                           : WalkResult::advance();
   });
   bindings[TSLLVM_REALM_console] = 0;
+  // Temporal parses its inputs in the native provider.
+  bindings[TSLLVM_REALM_Temporal] = 0;
   regexpRequired = regexp || llvm::any_of(bindings, [](uint8_t binding) {
                      return binding != 0;
                    });

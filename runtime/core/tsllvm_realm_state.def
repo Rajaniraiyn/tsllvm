@@ -158,6 +158,7 @@ REALM_FIELD(tsv, text_encoder_prototype, )
 REALM_FIELD(tsv, text_decoder_constructor, )
 REALM_FIELD(tsv, text_decoder_prototype, )
 #ifdef TSLLVM_WITH_TEMPORAL
+REALM_FIELD(tsv, temporal_namespace, )
 REALM_FIELD(tsv, temporal_duration_constructor, )
 REALM_FIELD(tsv, temporal_duration_prototype, )
 #endif

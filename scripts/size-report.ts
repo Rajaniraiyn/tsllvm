@@ -23,7 +23,7 @@ const probes = [
   ["wrapped console", "console/realm-console-link.js", 425_984],
   ["ordinary locale-named keys", "intl/primitive-locale-own-key.js", 524_288],
   ["private field loop", "objects/private-field-link.js", 524_288],
-  ["Temporal.Duration", "temporal/duration.js", 655_360],
+  ["Temporal.Duration", "temporal/size.js", 655_360],
 ] as const;
 const work = await mkdtemp(join(tmpdir(), "tsllvm-size-"));
 const rows: { name: string; bytes: number | undefined; limit: number }[] = [];
