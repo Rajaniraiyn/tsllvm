@@ -178,9 +178,10 @@ char *tsllvm_icu_display_resolved_locale(const char *tag, int32_t options) {
   char locale[ULOC_FULLNAME_CAPACITY];
   UErrorCode status = U_ZERO_ERROR;
   if (type == TSLLVM_DISPLAY_DATE_TIME_FIELD) {
-    if (strlen(tag) >= sizeof locale)
+    size_t length = strlen(tag);
+    if (length >= sizeof locale)
       return NULL;
-    strcpy(locale, tag);
+    memcpy(locale, tag, length + 1);
   } else {
     ULocaleDisplayNames *display = open_display_names(tag, options, &status);
     if (U_FAILURE(status) || !display) {

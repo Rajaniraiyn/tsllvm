@@ -224,7 +224,7 @@ static tsv intl_number_skeleton(tsv options, const char *service,
                                                                     : unit;
     snprintf(measure, sizeof measure, "unit/%s ", display);
   } else if (style == INTL_NUMBER_PERCENT) {
-    strcpy(measure, "percent scale/100 ");
+    memcpy(measure, "percent scale/100 ", sizeof "percent scale/100 ");
   }
   static const char *const grouping_tokens[] = {" group-off", "", " group-min2",
                                                 " group-on-aligned"};
@@ -235,8 +235,9 @@ static tsv intl_number_skeleton(tsv options, const char *service,
        " sign-negative"},
       {" sign-accounting", " sign-accounting-always", " sign-never",
        " sign-accounting-except-zero", " sign-accounting-negative"}};
-  char precision[256];
-  intl_digits_skeleton(&digits, precision);
+  char precision[INTL_DIGITS_SKELETON_CAPACITY];
+  if (!intl_digits_skeleton(&digits, precision))
+    return range_error("ICU error");
   char skeleton[384];
   int length =
       snprintf(skeleton, sizeof skeleton, "%s%s%s%s%s%s", measure, precision,

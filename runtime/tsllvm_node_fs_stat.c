@@ -131,19 +131,19 @@ static void node_stat_init(void) {
 #undef NODE_STAT_METHOD
   for (unsigned i = 0; i < FS_DATE_COUNT; ++i)
     node_stat_dates[i] = new_symbol(ascii(node_stat_date[i]));
-  static const tscode gets[] = {node_fs_stat_get_atime, node_fs_stat_get_mtime,
-                                node_fs_stat_get_ctime,
-                                node_fs_stat_get_birthtime};
-  static const tscode sets[] = {node_fs_stat_set_atime, node_fs_stat_set_mtime,
-                                node_fs_stat_set_ctime,
-                                node_fs_stat_set_birthtime};
+  static const tscode getters[] = {
+      node_fs_stat_get_atime, node_fs_stat_get_mtime, node_fs_stat_get_ctime,
+      node_fs_stat_get_birthtime};
+  static const tscode setters[] = {
+      node_fs_stat_set_atime, node_fs_stat_set_mtime, node_fs_stat_set_ctime,
+      node_fs_stat_set_birthtime};
   for (unsigned i = 0; i < 2; ++i) {
     tsv prototype = object_new(base, TSV_HEAP_OBJECT);
     node_stat_proto[i] = prototype;
     for (unsigned t = 0; t < FS_DATE_COUNT; ++t) {
       tsaccessor *entry = heap_alloc_layout(sizeof *entry, HEAP_ACCESSOR);
-      *entry =
-          (tsaccessor){native(gets[t], "get", 0), native(sets[t], "set", 1)};
+      *entry = (tsaccessor){native(getters[t], "get", 0),
+                            native(setters[t], "set", 1)};
       define(as_object(prototype), ascii(node_stat_date[t]), (uintptr_t)entry,
              ACCESSOR | CONFIGURABLE | ENUMERABLE);
     }

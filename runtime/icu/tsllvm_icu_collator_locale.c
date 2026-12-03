@@ -97,7 +97,10 @@ static void apply_options(char *locale, int32_t capacity, int32_t flags,
 static char *resolved_collator_tag(const char *icu_locale, int32_t flags,
                                    const char *collation) {
   char locale[ULOC_FULLNAME_CAPACITY * 2];
-  strcpy(locale, icu_locale);
+  size_t length = strlen(icu_locale);
+  if (length >= sizeof locale)
+    return NULL;
+  memcpy(locale, icu_locale, length + 1);
   UErrorCode status = U_ZERO_ERROR;
   const char *tailoring = tsllvm_icu_collator_tailoring(locale, collation);
   char keyword[32];

@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "tsllvm_banned_libc.h"
+
 typedef struct {
   uint32_t point;
   uint16_t offset;
