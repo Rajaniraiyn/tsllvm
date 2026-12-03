@@ -21,14 +21,18 @@
 // RUN: %tsllvm build %e2e/iterators/iterator-protocol.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=CALL
 // CALL-DAG: llvm.call @tsllvm_rt_invoke_spread({{.*}}) : (i64, i64, i64, !llvm.ptr, i64) -> i64
 
-// RUN: %tsllvm build %e2e/iterators/iterator-close.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=RUNTIME
-// RUNTIME-LABEL: define {{.*}}@tsllvm_rt_iterator_collect(
-// RUNTIME: call {{.*}}@iterator_step(ptr {{.*}}, i1 {{.*}}true)
-// RUNTIME-LABEL: define {{.*}}@collection_constructor(
-// RUNTIME: call {{.*}}@iterator_step(ptr {{.*}}, i1 {{.*}}true)
-// RUNTIME-LABEL: define {{.*}}@promise_combine(
-// RUNTIME: call {{.*}}@iterator_step(ptr {{.*}}, i1 {{.*}}true)
-// RUNTIME-LABEL: define {{.*}}@aggregate_error_call(
-// RUNTIME-NOT: {{^}}}
-// RUNTIME: call {{.*}}@tsllvm_rt_iterator_collect(ptr {{.*}})
-// RUNTIME: {{^}}}
+// Check each function independently because LTO can reorder definitions.
+// RUN: ir=$(mktemp) && trap 'rm -f "$ir"' EXIT && %tsllvm build %e2e/iterators/iterator-close.js --emit=llvm-ir -O0 -o "$ir" && for prefix in COLLECT COLLECTION PROMISE AGGREGATE; do FileCheck %s --check-prefix="$prefix" < "$ir" || exit 1; done
+// COLLECT-LABEL: define {{.*}}@tsllvm_rt_iterator_collect(
+// COLLECT-NOT: {{^}}}
+// COLLECT: call {{.*}}@iterator_step(ptr {{.*}}, i1 {{.*}}true)
+// COLLECTION-LABEL: define {{.*}}@collection_constructor(
+// COLLECTION-NOT: {{^}}}
+// COLLECTION: call {{.*}}@iterator_step(ptr {{.*}}, i1 {{.*}}true)
+// PROMISE-LABEL: define {{.*}}@promise_combine(
+// PROMISE-NOT: {{^}}}
+// PROMISE: call {{.*}}@iterator_step(ptr {{.*}}, i1 {{.*}}true)
+// AGGREGATE-LABEL: define {{.*}}@aggregate_error_call(
+// AGGREGATE-NOT: {{^}}}
+// AGGREGATE: call {{.*}}@tsllvm_rt_iterator_collect(ptr {{.*}})
+// AGGREGATE: {{^}}}
