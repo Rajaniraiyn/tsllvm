@@ -484,6 +484,10 @@ jobs:
         run: |
           mise run --skip-deps bench:heap-census
           cat out/heap-census.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Benchmark native unlink providers
+        run: |
+          mise run --skip-deps bench:io
+          cat out/bench-io.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: value-encoding-benchmarks
@@ -494,6 +498,8 @@ jobs:
             out/bench-lto.json
             out/heap-census.md
             out/heap-census.json
+            out/bench-io.md
+            out/bench-io.json
           if-no-files-found: error
 
   ci-ok:

@@ -349,6 +349,12 @@ Each implemented construct or optimization needs e2e fixtures in `tests/e2e/*.js
 
 Extend `mise run bench` with same-program native variants for generic splitting, switched resume, and proof-driven direct code. Measure allocations by kind, live frame bytes and bytes touched per transition, resumes and ready operations, peak RSS, cache misses, branch misses, text and unwind data size, startup, compile time, throughput and tail latency. Include generator pipelines, a private chain with and without a sibling observer, fanout, reentrant emitter dispatch, timer cardinality, and I/O load with measured syscall and context-switch counts. Report hardware, target, sample spread, and linked size under size and speed profiles. Consume identical outputs and hold observer conditions fixed. Use those measurements to choose frame entry style, pooling, deadline index, and specialization budget. The expected scheduler cost for a purely synchronous executable is zero linked scheduler code, zero initialization and zero allocations attributable to scheduling.
 
+The Linux `bench:io` task runs the same executable with default selection
+and with the ring forced off. It times submission through the Promise
+reaction and reports p95 and p99. Separate runs with `TSLLVM_IO_STATS=1`
+count harvested wakeups, nonempty batches and successful ring operations.
+The ring count identifies runners that use the fallback for every request.
+
 ## 6. Risks and profiles
 
 - **Strong ordering can starve the host.** An endless job or tick drain can indefinitely delay I/O and timers. Entry classes, batch fences and rejection checks consume cycles when observable. The default must reproduce starvation, cancellation points and error routing. Eliminate that work through proof and LTO.
