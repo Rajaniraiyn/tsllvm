@@ -313,3 +313,23 @@ package summary would need to fingerprint the resolved imports and the
 purity and value proofs consumed by the fold, along with the compiler,
 target, value encoding and runtime ABI. The pilot proved eligibility from
 source on each build.
+
+## Large-package front-end probe
+
+`mise run profile:frontend` stages the pinned npm inputs without changes. The
+table records a bounded 8-second Linux probe for each input. The main tool was
+the compiler from [CI run 47102357268](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47102357268).
+The candidate was the packaged compiler from [PR CI run 47111442366](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47111442366).
+
+| Input | Main result | Candidate result |
+| --- | --- | --- |
+| @babel/parser 7.28.5, 512,279 bytes | timed out at 8.00 s, 589,436 KiB peak RSS | lowered to dyn MLIR in 0.14 s, 141,324 KiB peak RSS |
+| TypeScript 5.9.3 CLI, 6,213,092 bytes | `node:crypto` diagnostic at 0.13 s, 128,768 KiB peak RSS | same diagnostic at 0.08 s, 131,036 KiB peak RSS |
+
+A stack sample of the main Babel probe reached `ErrorFlow::validate`. The
+candidate found no source for a checked observation and skipped the fixpoint
+after 56,990 initial flow edges. A consumer that calls the pinned Babel parser
+also reached dyn MLIR in 0.12 s. Its native build exceeded the 8-second probe
+budget, so native output remains unverified. The TypeScript diagnostic arrives
+before the fixpoint, so the profile has no ErrorFlow counters for that input. The
+`node:crypto` work is tracked in [#739](https://github.com/Rajaniraiyn/tsllvm/issues/739).

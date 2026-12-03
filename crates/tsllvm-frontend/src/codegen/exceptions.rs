@@ -296,13 +296,46 @@ impl ErrorFlow {
         self.connect(Flow::Exception(target, None), call.exception.clone());
     }
 
+    fn needs_validation(&self) -> bool {
+        !self.prints.is_empty()
+            || !self.hidden_formats.is_empty()
+            || self.pending.iter().any(|(_, fact)| {
+                matches!(fact, Fact::Intrinsic(_))
+                    || !self.text_decoder_labels.is_empty()
+                        && matches!(fact, Fact::TextDecoderConstructor | Fact::RealmGlobal)
+            })
+    }
+
     pub(super) fn validate(mut self) -> std::result::Result<(), (usize, CompileError)> {
+        let profile = std::env::var_os("TSLLVM_PROFILE_FRONTEND").is_some();
+        let report = |flow: &Self, reached_facts: usize, complete: bool| {
+            let edges: usize = flow.edges.values().map(Vec::len).sum();
+            eprintln!(
+                r#"tsllvm-error-flow: {{"complete":{complete},"reached_facts":{reached_facts},"edges":{edges}}}"#
+            );
+        };
+        let mut reached_facts = 0usize;
+        if profile {
+            report(&self, reached_facts, false);
+        }
+        if !self.needs_validation() {
+            if profile {
+                report(&self, reached_facts, true);
+            }
+            return Ok(());
+        }
         // New indirect targets add edges as their function objects reach a call.
         // Each (value, fact) is processed once; all existing facts cross new edges.
         let mut object_aliases = HashMap::<usize, Vec<Flow>>::new();
         while let Some((value, fact)) = self.pending.pop() {
             if !self.facts.entry(value.clone()).or_default().insert(fact) {
                 continue;
+            }
+            if profile {
+                reached_facts += 1;
+                if reached_facts.is_multiple_of(262_144) {
+                    report(&self, reached_facts, false);
+                }
             }
             if let Some(edges) = self.edges.get(&value) {
                 self.pending
@@ -444,6 +477,9 @@ impl ErrorFlow {
                     }
                 }
             }
+        }
+        if profile {
+            report(&self, reached_facts, true);
         }
         for (callee, module, span) in self.text_decoder_labels {
             if self

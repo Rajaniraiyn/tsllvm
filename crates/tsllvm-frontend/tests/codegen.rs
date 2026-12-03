@@ -315,6 +315,10 @@ fn object_model_diagnostics_cover_unsupported_observations() {
             "const e = TypeError(); const outer = { inner: { e } }; console.log(outer);",
             "Node.js stack formatting",
         ),
+        (
+            "const obj = { make: () => new Error() }; console.log(obj.make());",
+            "Node.js stack formatting",
+        ),
     ] {
         let errors = compile(source).unwrap_err();
         assert!(errors[0].contains(construct), "{errors:?}");
