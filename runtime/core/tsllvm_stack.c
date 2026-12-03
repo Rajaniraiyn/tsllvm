@@ -1,32 +1,32 @@
 typedef struct tsstack_frame {
-  const struct tsstack_frame *_Nullable caller;
-  const uint8_t *_Nullable site;
+  const struct tsstack_frame *TSLLVM_NULLABLE caller;
+  const uint8_t *TSLLVM_NULLABLE site;
 } tsstack_frame;
 
 _Static_assert(sizeof(tsstack_frame) == 2 * sizeof(void *),
                "StackEnterLowering allocates two pointer fields");
 
-static _Thread_local const tsstack_frame *_Nullable stack_top;
+static _Thread_local const tsstack_frame *TSLLVM_NULLABLE stack_top;
 
-void tsllvm_rt_stack_enter(tsstack_frame *_Nonnull frame,
-                           const uint8_t *_Nullable site) {
+void tsllvm_rt_stack_enter(tsstack_frame *TSLLVM_NONNULL frame,
+                           const uint8_t *TSLLVM_NULLABLE site) {
   *frame = (tsstack_frame){stack_top, site};
   stack_top = frame;
 }
 
-void tsllvm_rt_stack_leave(tsstack_frame *_Nonnull frame) {
+void tsllvm_rt_stack_leave(tsstack_frame *TSLLVM_NONNULL frame) {
   assert(stack_top == frame);
   stack_top = frame->caller;
 }
 
-const uint8_t *_Nullable tsllvm_rt_stack_site_at(uint64_t depth) {
+const uint8_t *TSLLVM_NULLABLE tsllvm_rt_stack_site_at(uint64_t depth) {
   const tsstack_frame *frame = stack_top;
   for (; frame && depth; --depth)
     frame = frame->caller;
   return frame ? frame->site : NULL;
 }
 
-tsv tsllvm_rt_stack_format_frame(const uint8_t *_Nullable active_site) {
+tsv tsllvm_rt_stack_format_frame(const uint8_t *TSLLVM_NULLABLE active_site) {
   if (!active_site)
     return TSV_UNDEFINED;
   const uint8_t *site = active_site;
