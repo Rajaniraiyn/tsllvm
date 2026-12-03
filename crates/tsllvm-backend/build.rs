@@ -162,7 +162,7 @@ fn main() {
     );
     runtime_abi::generate(
         &bindir.join("llvm-tblgen"),
-        &runtime.join("abi/RuntimeAbi.td"),
+        &manifest.join("../build_support/RuntimeAbi.td"),
         &gen_inc,
     );
 
@@ -387,6 +387,7 @@ fn main() {
 
     println!("cargo::rerun-if-changed=build");
     println!("cargo::rerun-if-changed=../build_support/def.rs");
+    println!("cargo::rerun-if-changed=../build_support/RuntimeAbi.td");
     println!("cargo::rerun-if-changed=src/runtime_clang.rs");
     println!("cargo::rerun-if-changed=cpp");
     println!("cargo::rerun-if-changed=../../runtime");
