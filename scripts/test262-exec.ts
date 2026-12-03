@@ -9,7 +9,8 @@ import { parseArgs } from "node:util";
 import { CPUS, inShard, parseShard, pool, ROOT, run, testRuntimeLink } from "./lib.ts";
 import { compileCacheAnchor } from "./test262-exec-cache.ts";
 import {
-  compileResult, isFixture, programFor, runtimeResult, stageSources, takeCompileTimings, withModuleEntry,
+  compileResult, isFixture, programFor, runtimeResult, stageSources, takeCompileTimings, temporalObserverHarness,
+  withModuleEntry,
 } from "./test262-exec-case.ts";
 import { type CaseResult, markdown, summarize } from "./test262-exec-report.ts";
 import { type Meta, parseMeta } from "./test262-meta.ts";
@@ -109,7 +110,8 @@ try {
     const source = await readFile(join(testDir, c.path), "utf8");
     const program = programFor(source, meta, c.strict, (name) => {
       if (!harnessCache.has(name)) harnessCache.set(name, readFileSync(join(test262, "harness", name), "utf8"));
-      return harnessCache.get(name)!;
+      const contents = harnessCache.get(name)!;
+      return name === "temporalHelpers.js" ? temporalObserverHarness(contents, c.path, revision) : contents;
     });
     const optimize = baseline.has(id) || (optimizedSample && inShard(`optimized:${id}`, ...optimizedSample));
     const opt = optimize ? "-O2" : `-O${opts.opt}`;
