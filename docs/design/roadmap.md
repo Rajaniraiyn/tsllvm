@@ -2,7 +2,7 @@
 
 [GitHub milestones](https://github.com/Rajaniraiyn/tsllvm/milestones) track active work, with native sub-issues for deliverables and dependencies for prerequisites. Milestones use completion criteria without due dates. This document records design decisions, evidence and deferred options.
 
-Plan as of main at `b1f87a31` (2026-12-02). The evidence is in the [research survey](../05-survey.md). Status markers: **done** (merged, with PR), **partial**, or blank (open). Work alternates **feature sprints** with **consolidation passes**:
+Plan as of main at `b1f87a31` (2026-12-02). The evidence is in the [research survey](../../research/05-survey.md). Status markers: **done** (merged, with PR), **partial**, or blank (open). Work alternates **feature sprints** with **consolidation passes**:
 
 - **Feature sprint:**
   - one owner per area
@@ -11,9 +11,9 @@ Plan as of main at `b1f87a31` (2026-12-02). The evidence is in the [research sur
 - **Consolidation pass:**
   - merge or close every open PR, recording deferred work as issues
   - consolidate area by area, with measured PRs only
-  - record the measurements in [measurements.md](../measurements.md)
+  - record the measurements in [measurements.md](../../research/measurements.md)
 
-Every item keeps the [principles](../../docs/principles.md):
+Every item keeps the [principles](../principles.md):
 - observably identical to Node and ECMA-262
 - native underneath
 - one mechanism for many behaviors
@@ -45,7 +45,7 @@ Every item keeps the [principles](../../docs/principles.md):
 
 ## Phase 0: use what LLVM already does
 
-Evidence: [survey §10](../05-survey.md#10-what-llvm-and-mlir-already-do).
+Evidence: [survey §10](../../research/05-survey.md#10-what-llvm-and-mlir-already-do).
 
 | # | Work | Status |
 |---|---|---|
@@ -55,13 +55,13 @@ Evidence: [survey §10](../05-survey.md#10-what-llvm-and-mlir-already-do).
 | 0.4 | Attributed opaque allocation calls (`allockind`, `allocsize`, `alloc-family`) plus a port of Julia's AllocOpt; inline the bump allocator late | |
 | 0.5 | LLVM facts from DynToLLVM: TBAA for JS slots and shapes, `!invariant.group` on shape loads, `!range` on tags, `noundef`, and `cold`/`!prof` on guard and IC-miss edges, validated with Alive2 | |
 | 0.6 | LTO pre-link and post-link pipelines, ThinLTO in place of `RuntimeImport.cpp`, a shipped runtime PGO profile | |
-| 0.8 | Exact-semantics intrinsic lowerings ([survey §15](../05-survey.md#15-js-operations-mapped-onto-llvm-intrinsics-with-exact-semantics)): Math.max/min/round/sign/fround/imul/clz32, ToInt32 fast path, clamped stores, DataView bswap, typed-array fill/indexOf, String indexOf first-unit scan, `smul.with.overflow`; each with a Node difftest corner-case list | **partial**: all but `smul.with.overflow` (#652, #653, #654) |
+| 0.8 | Exact-semantics intrinsic lowerings ([survey §15](../../research/05-survey.md#15-js-operations-mapped-onto-llvm-intrinsics-with-exact-semantics)): Math.max/min/round/sign/fround/imul/clz32, ToInt32 fast path, clamped stores, DataView bswap, typed-array fill/indexOf, String indexOf first-unit scan, `smul.with.overflow`; each with a Node difftest corner-case list | **partial**: all but `smul.with.overflow` (#652, #653, #654) |
 | 0.9 | Baseline CPU decision (x86-64-v2 or inline SSE2 rounding) so floor/ceil/trunc inline; Rust-style function attributes; cold `!prof` on exception checks; MergeFunctions + machine outliner at `-Oz`; stripped or compressed DWARF by default | **done** (#662, #663, #665) |
 | 0.7 | MLIR `CallOpInterface`, `DialectInlinerInterface` and `Destructurable*` on `dyn`, then add inline, sccp and symbol-dce | |
 
 ## Giving LLVM every fact we have
 
-Evidence: [survey §19](../05-survey.md#19-giving-llvm-every-fact-we-have). Every fact must be provable or guard-dominated, and checked by the trap mode.
+Evidence: [survey §19](../../research/05-survey.md#19-giving-llvm-every-fact-we-have). Every fact must be provable or guard-dominated, and checked by the trap mode.
 
 | # | Work | Status |
 |---|---|---|
@@ -83,7 +83,7 @@ Evidence: [survey §19](../05-survey.md#19-giving-llvm-every-fact-we-have). Ever
 
 ## Internal metaprogramming and build-time evaluation
 
-Evidence: [survey §11–13](../05-survey.md#11-compile-time-evaluation-no-new-syntax). Everything here is internal: no new syntax, behavior or API.
+Evidence: [survey §11–13](../../research/05-survey.md#11-compile-time-evaluation-no-new-syntax). Everything here is internal: no new syntax, behavior or API.
 
 | # | Work | Status |
 |---|---|---|
@@ -99,7 +99,7 @@ Evidence: [survey §11–13](../05-survey.md#11-compile-time-evaluation-no-new-s
 
 [memory.md](memory.md) designs static-first memory management: compile-time placement and deterministic release points, with a cycle reclaimer linked only when a proof fails. It starts with a heap census and a reporting-only classifier, and has kill criteria that fall back to item 1.1 below.
 
-[Survey §14](../05-survey.md#14-layered-memory-management-instead-of-a-traditional-gc) layers memory management so that most objects never reach a collector:
+[Survey §14](../../research/05-survey.md#14-layered-memory-management-instead-of-a-traditional-gc) layers memory management so that most objects never reach a collector:
 
 1. **L0, compile-time placement:** sinking, stack, regions, immortal heap image.
 2. **L1, ownership RC with reuse.**
@@ -110,7 +110,7 @@ Evidence: [survey §11–13](../05-survey.md#11-compile-time-evaluation-no-new-s
 
 ## Easy and mid wins from other projects and languages
 
-Evidence: [survey §16–18](../05-survey.md#16-lessons-from-perry-scriptc-j8-and-bun).
+Evidence: [survey §16–18](../../research/05-survey.md#16-lessons-from-perry-scriptc-j8-and-bun).
 
 | # | Work | Effort | Status |
 |---|---|---|---|
@@ -128,10 +128,10 @@ Evidence: [survey §16–18](../05-survey.md#16-lessons-from-perry-scriptc-j8-an
 | W.12 | JSON shape caches and stringify templates; simdjson-style indexing | Mid | |
 | W.13 | Prelinked module graph; profile-ordered text and rodata; runtime-free tiny programs | Mid | |
 | W.14 | Higher-order function cloning per inline closure; by-value captures; Map get/set fusion | Mid | |
-| W.15 | Trusted-hint tiers T1–T5 with the new lie modes, under [principle 6](../../docs/principles.md#6-typescript-is-never-slower-than-its-javascript) (on ≥ stripped; lying ≈ stripped; CI-gated) ([survey §17](../05-survey.md#17-trusting-typescript-hints-more-and-automatic-parallelism)) | Mid–Hard | |
+| W.15 | Trusted-hint tiers T1–T5 with the new lie modes, under [principle 6](../principles.md#6-typescript-is-never-slower-than-its-javascript) (on ≥ stripped; lying ≈ stripped; CI-gated) ([survey §17](../../research/05-survey.md#17-trusting-typescript-hints-more-and-automatic-parallelism)) | Mid–Hard | |
 | W.16 | Automatic parallelism P1–P3 | Mid–Hard | |
-| W.17 | Inferred regions with a strategy per region, CTRC, SCC counting for frozen graphs, sticky-mark young collection ([survey §18](../05-survey.md#18-experimental-languages-memory-and-data-structures)) | Hard | |
-| W.18 | From [survey §20](../05-survey.md#20-abandoned-proposals-we-can-do-better): identity-free flattening plus in-place construction; macrotask regions; borrowed-parameter summaries; per-function error ABI; compiler-inserted frees; per-task temporary allocator | Mid–Hard | |
+| W.17 | Inferred regions with a strategy per region, CTRC, SCC counting for frozen graphs, sticky-mark young collection ([survey §18](../../research/05-survey.md#18-experimental-languages-memory-and-data-structures)) | Hard | |
+| W.18 | From [survey §20](../../research/05-survey.md#20-abandoned-proposals-we-can-do-better): identity-free flattening plus in-place construction; macrotask regions; borrowed-parameter summaries; per-function error ABI; compiler-inserted frees; per-task temporary allocator | Mid–Hard | |
 | W.19 | From survey §20: inferred SoA; composite keys and hash-consing of frozen graphs; relative-pointer heap image; TI-style definite properties and static elements kinds | Mid | |
 
 ## Phase 1: throughput and memory (the measured gaps)
@@ -154,7 +154,7 @@ Long object-heavy programs lose to Node by 5–14×, and garbage allocated insid
 
 ## Phase 2: real projects
 
-The [big-project probe](../05-survey.md#9-large-real-projects) found that with the packaged release build, 2 of 18 well-known projects build and match Node (semver and json5). Five more pass with the Intl provider or small shims. Unblock in order of projects unblocked.
+The [big-project probe](../../research/05-survey.md#9-large-real-projects) found that with the packaged release build, 2 of 18 well-known projects build and match Node (semver and json5). Five more pass with the Intl provider or small shims. Unblock in order of projects unblocked.
 
 0. **Correctness and coverage first:**
    - **Ship the Intl provider** (1.11).
@@ -245,7 +245,7 @@ The [big-project probe](../05-survey.md#9-large-real-projects) found that with t
 
 ## Revivals of rejected decisions
 
-Evidence: [survey §21](../05-survey.md#21-revisiting-rejected-decisions-as-hybrids). Every rejection records its blocking condition and the trigger that would revive it.
+Evidence: [survey §21](../../research/05-survey.md#21-revisiting-rejected-decisions-as-hybrids). Every rejection records its blocking condition and the trigger that would revive it.
 
 | # | Revival | Status |
 |---|---|---|

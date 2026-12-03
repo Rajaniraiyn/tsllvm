@@ -216,4 +216,4 @@ The packaged release build against Node 26.12 on one machine is in [survey §1](
 - 5–14× slower on long object-heavy programs (Richards, DeltaBlue, Splay, n-body)
 - more RSS where garbage is allocated outside collection points
 
-The profiled causes and fixes are [roadmap phase 1](design/roadmap.md#phase-1-throughput-and-memory-the-measured-gaps).
+The profiled causes and fixes are [roadmap phase 1](../docs/design/roadmap.md#phase-1-throughput-and-memory-the-measured-gaps).

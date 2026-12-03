@@ -9,7 +9,7 @@ General active-frame safepoints remain open. Non-moving
 allocation preserves the boxed ABI and addresses of captured cells and
 frame interiors. The compiler can still promote local slots to SSA and
 fuse private generator frames.
-[Shared core](../research/design/unified-core.md) · [Execution substrate](../research/design/execution-substrate.md)
+[Shared core](design/unified-core.md) · [Execution substrate](design/execution-substrate.md)
 
 **Measured gap (2026-12-01):** because collection runs only at those points, allocation inside ordinary functions or between awaits never collects:
 
@@ -20,11 +20,11 @@ fuse private generator frames.
 | DeltaBlue ×100 | 143 MB | 71 MB |
 
 Planned fixes:
-- general safepoints ([roadmap 1.1](../research/design/roadmap.md#phase-1-throughput-and-memory-the-measured-gaps))
+- general safepoints ([roadmap 1.1](design/roadmap.md#phase-1-throughput-and-memory-the-measured-gaps))
 - the native page layer (`tspal`) and purge policy (roadmap 1.8)
 - the leak rules (roadmap 1.9)
 
-Direction: [static-first memory management](../research/design/memory.md) would replace this collector as the default if its measured gates pass, and keep it as a test oracle.
+Direction: [static-first memory management](design/memory.md) would replace this collector as the default if its measured gates pass, and keep it as a test oracle.
 
 Evidence: [survey §1 and §7](../research/05-survey.md).
 

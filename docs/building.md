@@ -128,7 +128,7 @@ oracle. On Linux x64, run `mise run intl:oracle-data -- /path/to/icudt78l.dat`
 with GNU `readelf` installed to extract the verified little-endian source
 bundle. The output directory must already exist. Bundle generation is a
 toolchain preparation step. Ordinary compiler builds do not use this task.
-See the [Intl design](../research/design/intl.md) for version and packaging
+See the [Intl design](design/intl.md) for version and packaging
 details.
 
 To prepare and check the full Linux x64 provider, run

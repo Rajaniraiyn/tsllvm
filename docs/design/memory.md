@@ -1,8 +1,8 @@
 # Static-first memory management
 
-Design as of main at `c370589d` (2026-12-02). Nothing here is implemented. It refines the layered plan in [survey §14](../05-survey.md#14-layered-memory-management-instead-of-a-traditional-gc) and the decisions in [verified/12 Part D](../verified/12-memory-runtime-and-papers.md#part-d-concrete-design-decisions-for-tsllvm) (D2 header, D3 pipeline), and replaces the collector in [gc.md](../../docs/gc.md) only if the gates in [§8](#12-phases-gates-and-kill-criteria) pass. Survey §14–19 land with [#644](https://github.com/Rajaniraiyn/tsllvm/pull/644).
+Design as of main at `c370589d` (2026-12-02). Nothing here is implemented. It refines the layered plan in [survey §14](../../research/05-survey.md#14-layered-memory-management-instead-of-a-traditional-gc) and the decisions in [verified/12 Part D](../../research/verified/12-memory-runtime-and-papers.md#part-d-concrete-design-decisions-for-tsllvm) (D2 header, D3 pipeline), and replaces the collector in [gc.md](../gc.md) only if the gates in [§8](#12-phases-gates-and-kill-criteria) pass. Survey §14–19 land with [#644](https://github.com/Rajaniraiyn/tsllvm/pull/644).
 
-Everything is inferred. There is no new syntax, annotation or behavior, and a failed proof costs speed or memory, never correctness ([principles](../../docs/principles.md) 1, 5 and 6: a TypeScript hint may nominate a placement, but only a proof or a count licenses a free).
+Everything is inferred. There is no new syntax, annotation or behavior, and a failed proof costs speed or memory, never correctness ([principles](../principles.md) 1, 5 and 6: a TypeScript hint may nominate a placement, but only a proof or a count licenses a free).
 
 **Stance.** This is not a collector that runs less often. It is compile-time memory management with deterministic release points. Every object has a release point the compiler can name: a frame exit, a region exit, a proven last use, or the instruction where its count reaches zero. Nothing is discovered by searching the heap. The one exception is the residual cycle reclaimer of [§7](#7-the-residual-reclaimer), which exists because of the undecidability boundary in §1 and is linked only when a proof fails.
 
@@ -67,7 +67,7 @@ runtime bitcode   allocator, counts, optional reclaimer, optional weak tables
 | 1 | SSA | grade 0, or identity and layout never observed | nothing to reclaim |
 | 2 | Stack | escape ≤ frame, bounded size | frame exit |
 | 3 | Region | escape ≤ an inferred region, bounded count per region instance | one O(1) region free |
-| 4 | Immortal image | built at compile time ([survey §11](../05-survey.md#11-compile-time-evaluation-no-new-syntax)), or module-lifetime and bounded by program text | never |
+| 4 | Immortal image | built at compile time ([survey §11](../../research/05-survey.md#11-compile-time-evaluation-no-new-syntax)), or module-lifetime and bounded by program text | never |
 | 5 | Unique heap | grade 1 on every path | static free or reuse at last use |
 | 6 | RC heap | shape verdict acyclic or owner-group | count reaching zero |
 | 7 | Cycle-candidate heap | none (the default) | count reaching zero, or the reclaimer |
@@ -80,7 +80,7 @@ Class 7 is the top of the lattice. Every analysis may give up and answer ω, hea
 
 ### Shape verdict in two tiers
 
-1. **Site graph** (cheap, whole program). Nodes are allocation sites. There is an edge *s → t* if some strong reference in an object from *s* may point to an object from *t*. Edges come from points-to over every edge kind the layout ABI declares: properties, elements, prototype, closure captures, Map and Set entries, promise reactions, bound targets, frame spills. An opaque layout has edges to everything. A site outside every cycle of this graph (including self-loops) is **acyclic**. This is Nim's `canFormAcycle` moved from types to sites ([verified/12 A3](../verified/12-memory-runtime-and-papers.md#a3-nim-arc-orc-and-yrc)).
+1. **Site graph** (cheap, whole program). Nodes are allocation sites. There is an edge *s → t* if some strong reference in an object from *s* may point to an object from *t*. Edges come from points-to over every edge kind the layout ABI declares: properties, elements, prototype, closure captures, Map and Set entries, promise reactions, bound targets, frame spills. An opaque layout has edges to everything. A site outside every cycle of this graph (including self-loops) is **acyclic**. This is Nim's `canFormAcycle` moved from types to sites ([verified/12 A3](../../research/verified/12-memory-runtime-and-papers.md#a3-nim-arc-orc-and-yrc)).
 2. **Restricted shape analysis** (only for sites inside a site-graph cycle that are hot or large). Lists and trees always fail tier 1 (`Node → Node`). Tier 2 tries a fixed menu of invariants, checked by a three-valued abstract interpretation with separation-logic frames:
    - **Birth order.** Every store into the cycle's sites writes an older object into a fresh, unpublished one. Edges then point from younger to older, so the heap is a DAG. This covers persistent updates, bottom-up builders and `JSON.parse` results.
    - **Unique-owner tree.** Every object from these sites has at most one incoming owning reference, and stores move ownership. A reachable cycle would need in-degree 2 somewhere.
@@ -108,8 +108,8 @@ Full TVLA is exponential in the predicate set. The fixed menu keeps it bounded, 
 | MLton defunctionalization ([paper](https://doi.org/10.1145/1159876.1159877) [B]) | Adopt under closed-world proof | When points-to gives a call site a closed set of lambdas, the closure is a tag plus a fixed-size environment and the call is a switch. A function *object* is materialized only when its identity or properties are observed (principle 1) |
 | One-Shot Bufferize ([docs](https://mlir.llvm.org/docs/Bufferization/) [V]) | Adopt the analysis, spike the pass | Its read-after-write conflict analysis on SSA use-def chains decides in-place versus copy for unique arrays and typed arrays. The pass itself skips ops that are not tensor-typed, so `dyn` needs its own interface. Spike: lower proven-unique numeric kernels to `tensor` and reuse the pass and its ownership-based deallocation |
 | ASAP ([Proust](https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-908.html) [V]) | Adopt for class 5 only | A synthesized per-shape traversal frees a unique subtree at last use. ASAP's general scan-at-run-time fallback is not used; the fallback here is a count |
-| Allocation attributes and AllocOpt ([survey §19](../05-survey.md#19-giving-llvm-every-fact-we-have), roadmap 0.4) | Adopt | See §9 |
-| GoFree, OCaml exclaves, Verona SCC counting, CTRC ([survey §18](../05-survey.md#18-experimental-languages-memory-and-data-structures)) | As already surveyed | Compiler-inserted frees are class 5. Exclaves are caller-frame placement in class 2. SCC counting is the owner group and the frozen image |
+| Allocation attributes and AllocOpt ([survey §19](../../research/05-survey.md#19-giving-llvm-every-fact-we-have), roadmap 0.4) | Adopt | See §9 |
+| GoFree, OCaml exclaves, Verona SCC counting, CTRC ([survey §18](../../research/05-survey.md#18-experimental-languages-memory-and-data-structures)) | As already surveyed | Compiler-inserted frees are class 5. Exclaves are caller-frame placement in class 2. SCC counting is the owner group and the frozen image |
 
 ## 4. JS obstacles
 
@@ -125,7 +125,7 @@ Full TVLA is exponential in the predicate set. The fixed menu keeps it bounded, 
 | Getters, setters | A property read or write may run code | Same rule, unless a shape proof or guard excludes accessors. A setter may retain the value, so an unproved store is an escape |
 | WeakMap, WeakRef, FinalizationRegistry | Reachability becomes observable | [§5](#5-weak-references-at-deterministic-release-points) |
 | Module namespaces | Module environments and namespace objects | Modules are never unloaded, so module records and namespaces are immortal. Their slots hold counted references. A cycle through an immortal object is not garbage |
-| Workers, SharedArrayBuffer | Threads | One heap per isolate, with no pointers between isolates (Pony ORCA's isolation, without its message protocol), so counts stay non-atomic. Automatically parallel loops ([survey §17](../05-survey.md#17-trusting-typescript-hints-more-and-automatic-parallelism)) give each task a MaPLe-style leaf region; the loop is proven pure, so leaves cannot point at each other, and a join hands the leaf's pages to the parent. `postMessage` clones by destination passing into the receiver's heap. Transfer moves a unique backing store. A SharedArrayBuffer backing store is the only shared allocation: it has an atomic count, touched at creation and release only, and holds no pointers. Port links across isolates are generational, so no strong cross-isolate cycle exists. Terminating a Worker frees its pages and runs its resource release list |
+| Workers, SharedArrayBuffer | Threads | One heap per isolate, with no pointers between isolates (Pony ORCA's isolation, without its message protocol), so counts stay non-atomic. Automatically parallel loops ([survey §17](../../research/05-survey.md#17-trusting-typescript-hints-more-and-automatic-parallelism)) give each task a MaPLe-style leaf region; the loop is proven pure, so leaves cannot point at each other, and a join hands the leaf's pages to the parent. `postMessage` clones by destination passing into the receiver's heap. Transfer moves a unique backing store. A SharedArrayBuffer backing store is the only shared allocation: it has an atomic count, touched at creation and release only, and holds no pointers. Port links across isolates are generational, so no strong cross-isolate cycle exists. Terminating a Worker frees its pages and runs its resource release list |
 | Heap out of memory | Node prints `FATAL ERROR: … JavaScript heap out of memory` and aborts [R] | Live bytes are counted against Node's limit (`--max-old-space-size`). At the limit, run the reclaimer over all candidates if it is linked, then print Node's message and abort. C4 is what makes this match Node for programs that fit in Node |
 
 ## 5. Weak references at deterministic release points
@@ -154,7 +154,7 @@ WeakRef and FinalizationRegistry are tied to release points, not to a collector.
 - A count held by the kept list means the count cannot reach zero inside the job.
 - A static free of an object that may have been passed to `new WeakRef` or returned by `deref` in the current job moves to the checkpoint: the kept list becomes the last owner.
 - A pinned region defers its reset to the checkpoint. A pinned stack object is placed in a region instead.
-- The dispatcher empties the kept list at the existing host checkpoint, after the microtask queue drains ([gc.md](../../docs/gc.md#weak-references)). Releases triggered there run their hooks and queue cleanup jobs.
+- The dispatcher empties the kept list at the existing host checkpoint, after the microtask queue drains ([gc.md](../gc.md#weak-references)). Releases triggered there run their hooks and queue cleanup jobs.
 
 So a target seen by `deref()` in a job is the same object for every later `deref()` in that job.
 
@@ -192,13 +192,13 @@ So a target seen by `deref()` in a job is the same object for every later `deref
 - **Algorithm:** synchronous trial deletion as in D3.6: candidates buffered on decrement-to-nonzero, colour bits in side metadata, adaptive threshold, the `rcSum == edges` shortcut, the re-entrancy guard.
 - **Scope:** only objects from cycle-candidate sites are buffered. A field move (`x = a.f; a.f = y` with nothing in between) is a transfer with no count change, so tree rotations do not flood the buffer.
 - **Region-scoped trace** is the alternative for a region whose contents are known and whose roots are its few entry points. It is a later optimization, not a second mechanism.
-- **Linking:** through `tsllvm_rt_link_features`, like every other strategy ([survey §12](../05-survey.md#12-per-site-and-per-instance-strategies)). No candidate site means no reclaimer, no candidate buffer and no colour metadata.
+- **Linking:** through `tsllvm_rt_link_features`, like every other strategy ([survey §12](../../research/05-survey.md#12-per-site-and-per-instance-strategies)). No candidate site means no reclaimer, no candidate buffer and no colour metadata.
 - **Size:** survey §14 estimates 4–6 KB beyond the allocator.
 - **The existing mark-sweep** stops being a product path. It stays behind `-C memory=trace` as the fallback until the gates pass, and afterwards as a test oracle ([§9](#11-verification)).
 
 ## 8. Native memory per target and per-site allocators
 
-Placement classes map onto the page layer `tspal` of [survey §7](../05-survey.md#7-memory) (roadmap 1.8). Each OS gets its native calls, not a common subset.
+Placement classes map onto the page layer `tspal` of [survey §7](../../research/05-survey.md#7-memory) (roadmap 1.8). Each OS gets its native calls, not a common subset.
 
 | Operation | Linux | macOS | Windows | Freestanding |
 |---|---|---|---|---|
@@ -217,7 +217,7 @@ Placement classes map onto the page layer `tspal` of [survey §7](../05-survey.m
 
 **The heap image uses copy-on-write pages.** Deeply immutable build-time objects sit in `.rodata` and are shared between processes. The rest of the image is in `.data`, mapped copy-on-write. Image objects are immortal, so no count is ever written to them and their pages stay clean and shared until the program itself mutates one (the reason CPython adopted [PEP 683](https://peps.python.org/pep-0683/) [R]). First-touch ordering of the image (survey §18) keeps startup faults low.
 
-**Per-site allocator selection** ([survey §12](../05-survey.md#12-per-site-and-per-instance-strategies), roadmap M.1). Each site carries an MLIR attribute, and unused allocators are deleted at link time.
+**Per-site allocator selection** ([survey §12](../../research/05-survey.md#12-per-site-and-per-instance-strategies), roadmap M.1). Each site carries an MLIR attribute, and unused allocators are deleted at link time.
 
 | Allocator | Used by | Fast path | Free |
 |---|---|---|---|
@@ -256,7 +256,7 @@ An internal representation choice with no syntax or behavior change. Evaluated h
 
 **Soundness.**
 - A compressed slot can only be written with a reference into its cage or the image. That holds by construction: every object of an isolate is in its cage, and a region-relative store is licensed only by the region proof. Large ArrayBuffer bytes live outside the cage and are reached through 64-bit raw pointers, never `ref32`.
-- **LLVM provenance** ([synthesis D6](../00-synthesis.md)). Encode is `ptrtoint`, subtract, shift, truncate. Decode is extend, shift, add, `inttoptr`. Decode is never a `getelementptr` from the cage base: the allocator's results are `noalias`, so a pointer derived from the cage base must not be used to reach them. Encoding exposes the object's address, which is correct, because a reference stored in the heap has escaped. This is the same shape as today's NaN-box decode. The address space stays integral (D9). Alive2 and `-C llvm-facts=check` cover it, and decoded pointers carry `!nonnull` and `!align`.
+- **LLVM provenance** ([synthesis D6](../../research/00-synthesis.md)). Encode is `ptrtoint`, subtract, shift, truncate. Decode is extend, shift, add, `inttoptr`. Decode is never a `getelementptr` from the cage base: the allocator's results are `noalias`, so a pointer derived from the cage base must not be used to reach them. Encoding exposes the object's address, which is correct, because a reference stored in the heap has escaped. This is the same shape as today's NaN-box decode. The address space stays integral (D9). Alive2 and `-C llvm-facts=check` cover it, and decoded pointers carry `!nonnull` and `!align`.
 - **Conservative stack scan.** LLVM may keep a loaded 32-bit offset in a register across a call and decode later, which a conservative scan cannot recognize. In the default mode this does not matter: there is no scan, and a borrow across a call that may overwrite the field takes a count, which needs the decoded pointer first. The `-C memory=trace` fallback builds with compression off. The oracle lane traces the heap precisely through layouts, which know each slot's width.
 
 **Effect, and the gate.**
@@ -305,7 +305,7 @@ Decision: implement Steensgaard and Andersen on `dyn`, where sites, shapes and e
 ## 11. Verification
 
 **Native resources.** Per [roadmap rule 5](roadmap.md#rules-that-apply-to-every-item):
-- Every native resource has a resource layout with a release hook and a Node-defined lifetime ([survey §7](../05-survey.md#7-memory)).
+- Every native resource has a resource layout with a release hook and a Node-defined lifetime ([survey §7](../../research/05-survey.md#7-memory)).
 - `using` and `DisposableStack` give the compiler a visible end of lifetime: dispose runs at scope exit as the spec requires, and the storage is then freed or reused if unique.
 - A resource that is not disposed is released when its count reaches zero. That is earlier than a tracing GC would do it, and within what Node allows.
 - Resource layouts are never placed in a region, so a region reset never has to run a release hook that can fail or block.
@@ -327,7 +327,7 @@ Decision: implement Steensgaard and Andersen on `dyn`, where sites, shapes and e
 
 ## 12. Phases, gates and kill criteria
 
-Baselines are from [survey §1](../05-survey.md#1-measured-state-of-the-release-binary) and [gc.md](../../docs/gc.md). Thresholds marked * are proposals to confirm in Phase A. Roadmap 1.1 (general safepoints for the tracer) proceeds in parallel: it is the fallback if a kill criterion fires.
+Baselines are from [survey §1](../../research/05-survey.md#1-measured-state-of-the-release-binary) and [gc.md](../gc.md). Thresholds marked * are proposals to confirm in Phase A. Roadmap 1.1 (general safepoints for the tracer) proceeds in parallel: it is the fallback if a kill criterion fires.
 
 | Phase | Build | Gate |
 |---|---|---|
@@ -373,7 +373,7 @@ No number below exists yet. This is the plan for getting them.
 | Swift | ARC without whole-program reuse or regions; manual `weak` |
 | Rust | Static ownership with annotations; the floor for memory overhead |
 
-Results go in [measurements.md](../measurements.md) with the method, like every other measurement.
+Results go in [measurements.md](../../research/measurements.md) with the method, like every other measurement.
 
 ## 14. Against Rust, honestly
 
