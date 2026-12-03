@@ -166,6 +166,10 @@ impl FnGen<'_, '_, '_> {
                 callee => callee.span(),
             }
         };
+        self.scoped_site_op(text, span)
+    }
+
+    pub(super) fn scoped_site_op(&mut self, text: String, span: Span) -> String {
         let Some(mut site) = self.stack_site(span, FrameKind::Ordinary) else {
             return self.op(text);
         };
@@ -214,12 +218,21 @@ impl FnGen<'_, '_, '_> {
         );
         let commonjs = self.m.is_commonjs()
             || (self.m.linked.is_none() && self.m.throw_display_path.is_some());
-        let name = if self.idx == 0 && commonjs {
-            "Object.<anonymous>"
+        let function = &self.m.fns[self.idx];
+        let name = if self.idx == 0 {
+            if commonjs {
+                b"Object.<anonymous>".as_slice()
+            } else {
+                b""
+            }
         } else {
-            self.m.fns[self.idx].name
+            self.m
+                .closures
+                .accessor_names
+                .get(&function.node.span().start)
+                .map_or(function.name.as_bytes(), Vec::as_slice)
         };
-        let name = mlir_str(name.as_bytes());
+        let name = mlir_str(name);
         let column = source.prefix().encode_utf16().count() + 1;
         let position = source.utf16_start + column - 1;
         let (enclosing_line, enclosing_column) = if self.idx == 0 {

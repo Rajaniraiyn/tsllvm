@@ -30,6 +30,7 @@ pub(super) struct PropertyReference {
     pub(super) receiver: String,
     key: String,
     base: String,
+    stack_site: Span,
 }
 
 impl FnInfo<'_> {
@@ -427,6 +428,7 @@ impl FnGen<'_, '_, '_> {
             receiver,
             key,
             base,
+            stack_site: computed.map_or(span, GetSpan::span),
         })
     }
 
@@ -435,11 +437,14 @@ impl FnGen<'_, '_, '_> {
         member: &MemberExpression<'_>,
         receiver: String,
     ) -> Result<PropertyReference> {
-        let key = match member {
-            MemberExpression::StaticMemberExpression(member) => {
-                self.string(member.property.name.as_js_str().as_bytes())
+        let (key, stack_site) = match member {
+            MemberExpression::StaticMemberExpression(member) => (
+                self.string(member.property.name.as_js_str().as_bytes()),
+                member.property.span,
+            ),
+            MemberExpression::ComputedMemberExpression(member) => {
+                (self.expr(&member.expression)?, member.expression.span())
             }
-            MemberExpression::ComputedMemberExpression(member) => self.expr(&member.expression)?,
             MemberExpression::PrivateFieldExpression(member) => {
                 let (base, key) = self.private_key(&member.field)?;
                 return Ok(PropertyReference {
@@ -447,6 +452,7 @@ impl FnGen<'_, '_, '_> {
                     receiver,
                     key,
                     base,
+                    stack_site: member.field.span,
                 });
             }
         };
@@ -455,6 +461,7 @@ impl FnGen<'_, '_, '_> {
             receiver,
             key,
             base: String::new(),
+            stack_site,
         })
     }
 
@@ -488,7 +495,13 @@ impl FnGen<'_, '_, '_> {
             .constant_strings
             .get(&reference.key)
             .and_then(|name| crate::intrinsic_registry::array_intrinsic(name));
-        let value = self.object_get_for_call(&reference.receiver, &reference.key, span, intrinsic);
+        let value = self.object_get_for_call(
+            &reference.receiver,
+            &reference.key,
+            span,
+            reference.stack_site,
+            intrinsic,
+        );
         (value, intrinsic)
     }
 
@@ -498,13 +511,17 @@ impl FnGen<'_, '_, '_> {
             receiver,
             key,
             base,
+            stack_site,
         } = r;
         let op = match kind {
-            ReferenceKind::Ordinary => return self.object_get(receiver, key, span),
+            ReferenceKind::Ordinary => {
+                return self.object_get_for_call(receiver, key, span, *stack_site, None);
+            }
             ReferenceKind::Private => dyn_op_name!(PrivateGet),
             ReferenceKind::Super => dyn_op_name!(SuperGet),
         };
-        let result = self.checked_object_op(format!("{op} {receiver}, {base}, {key}"));
+        let result = self.scoped_site_op(format!("{op} {receiver}, {base}, {key}"), *stack_site);
+        self.check_builtin_exception(&result);
         self.flow
             .read_property(None, self.value_flow(receiver), self.value_flow(&result));
         result
@@ -516,6 +533,7 @@ impl FnGen<'_, '_, '_> {
             receiver,
             key,
             base,
+            ..
         } = r;
         let strict = u8::from(self.strict());
         let op = match kind {

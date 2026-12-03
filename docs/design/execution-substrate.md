@@ -166,6 +166,7 @@ construction when a module in the graph can observe a stack or uses an
 unresolved computed member. It publishes the caller's site after argument
 evaluation, using the property token for member calls and the `new` token
 for construction.
+Property reads publish a source scope while an accessor runs.
 The executable linker can omit automatic capture and the capture method
 when the program has no logical sites, explicit capture, or lookup that
 could expose the method.

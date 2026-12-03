@@ -60,8 +60,8 @@ fn emits_source_call_scopes_for_stack_capture() {
         leaf(target);
         target.stack;"#;
     let mlir = compile(source).unwrap();
-    assert_eq!(mlir.matches("dyn.stack.enter ").count(), 2, "{mlir}");
-    assert_eq!(mlir.matches("dyn.stack.leave ").count(), 2, "{mlir}");
+    assert_eq!(mlir.matches("dyn.stack.enter ").count(), 4, "{mlir}");
+    assert_eq!(mlir.matches("dyn.stack.leave ").count(), 4, "{mlir}");
     assert!(
         mlir.contains(
             r#"dyn.stack.site "leaf", loc("t.js":1:42) {utf16_column = 40 : i32, utf16_position = 39 : i32, enclosing_line = 1 : i32, enclosing_column = 1 : i32}"#
