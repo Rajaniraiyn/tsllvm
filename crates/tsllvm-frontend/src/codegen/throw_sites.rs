@@ -35,8 +35,9 @@ impl FnGen<'_, '_, '_> {
             let excerpt = excerpt(path, source);
             self.propagate_throw(self.value_flow(&value), |g| {
                 g.line(format!(
-                    "dyn.raise_at {value}, {}",
-                    mlir_str(excerpt.as_bytes())
+                    "{dyn_op_raise_at} {value}, {}",
+                    mlir_str(excerpt.as_bytes()),
+                    dyn_op_raise_at = crate::dyn_ops::DynOp::RaiseAt
                 ));
             });
         } else {

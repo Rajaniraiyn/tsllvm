@@ -47,9 +47,18 @@ impl FnGen<'_, '_, '_> {
         let locale = self.intl_locale_tag(&fresh.arguments, true)?;
         self.call_arguments(&call.arguments)?;
         let operation = match query {
-            Some(query) => format!("dyn.intl.locale_values {locale}, {query}"),
-            None if name == "getWeekInfo" => format!("dyn.intl.locale_info {locale} {{week}}"),
-            None => format!("dyn.intl.locale_info {locale}"),
+            Some(query) => format!(
+                "{dyn_op_intl_locale_values} {locale}, {query}",
+                dyn_op_intl_locale_values = crate::dyn_ops::DynOp::IntlLocaleValues
+            ),
+            None if name == "getWeekInfo" => format!(
+                "{dyn_op_intl_locale_info} {locale} {{week}}",
+                dyn_op_intl_locale_info = crate::dyn_ops::DynOp::IntlLocaleInfo
+            ),
+            None => format!(
+                "{dyn_op_intl_locale_info} {locale}",
+                dyn_op_intl_locale_info = crate::dyn_ops::DynOp::IntlLocaleInfo
+            ),
         };
         Ok(Some(self.checked_object_op(operation)))
     }
@@ -61,10 +70,14 @@ impl FnGen<'_, '_, '_> {
     ) -> Result<String> {
         let (tag, options) = self.intl_locale_options(arguments)?;
         Ok(match options {
-            Some(options) => {
-                self.checked_object_op(format!("dyn.intl.locale_configure {tag}, {options}"))
-            }
-            None if canonical => self.checked_object_op(format!("dyn.intl.locale_to_string {tag}")),
+            Some(options) => self.checked_object_op(format!(
+                "{dyn_op_intl_locale_configure} {tag}, {options}",
+                dyn_op_intl_locale_configure = crate::dyn_ops::DynOp::IntlLocaleConfigure
+            )),
+            None if canonical => self.checked_object_op(format!(
+                "{dyn_op_intl_locale_to_string} {tag}",
+                dyn_op_intl_locale_to_string = crate::dyn_ops::DynOp::IntlLocaleToString
+            )),
             None => tag,
         })
     }
@@ -114,8 +127,10 @@ impl FnGen<'_, '_, '_> {
         }
         let locale = self.intl_locale_tag(&fresh.arguments, true)?;
         self.call_arguments(&transform.arguments)?;
-        let result =
-            self.checked_object_op(format!("dyn.intl.locale_transform {locale}, {maximize}"));
+        let result = self.checked_object_op(format!(
+            "{dyn_op_intl_locale_transform} {locale}, {maximize}",
+            dyn_op_intl_locale_transform = crate::dyn_ops::DynOp::IntlLocaleTransform
+        ));
         self.call_arguments(&call.arguments)?;
         Ok(Some(result))
     }

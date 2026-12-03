@@ -49,14 +49,15 @@ impl FnGen<'_, '_, '_> {
         let explicit_en_us = fresh.arguments.first().is_some_and(en_us_locale);
         let (locales, options) = self.intl_locale_options(&fresh.arguments)?;
         let (locale, granularity) = if explicit_en_us {
-            let granularity = self.intl_fixed_options(options, "dyn.intl.segment_options");
+            let granularity = self.intl_fixed_options(options, dyn_op_name!(IntlSegmentOptions));
             (None, granularity)
         } else {
             let options = self.intl_options_or_undefined(options);
             let locale = self.val();
             let granularity = self.val();
             self.line(format!(
-                "{locale}, {granularity} = dyn.intl.segment_configure {locales}, {options}"
+                "{locale}, {granularity} = {dyn_op_intl_segment_configure} {locales}, {options}",
+                dyn_op_intl_segment_configure = crate::dyn_ops::DynOp::IntlSegmentConfigure
             ));
             self.check_builtin_exception(&locale);
             (Some(locale), granularity)
@@ -68,9 +69,16 @@ impl FnGen<'_, '_, '_> {
         let index = arguments.next().unwrap_or_else(|| self.undefined());
         let containing = match locale {
             Some(locale) => {
-                format!("dyn.intl.segment_containing {locale}, {granularity}, {text}, {index}")
+                format!(
+                    "{dyn_op_intl_segment_containing} {locale}, {granularity}, {text}, {index}",
+                    dyn_op_intl_segment_containing = crate::dyn_ops::DynOp::IntlSegmentContaining
+                )
             }
-            None => format!("dyn.intl.segment_containing_en_us {granularity}, {text}, {index}"),
+            None => format!(
+                "{dyn_op_intl_segment_containing_en_us} {granularity}, {text}, {index}",
+                dyn_op_intl_segment_containing_en_us =
+                    crate::dyn_ops::DynOp::IntlSegmentContainingEnUS
+            ),
         };
         Ok(Some(self.checked_object_op(containing)))
     }

@@ -14,7 +14,8 @@ impl FnGen<'_, '_, '_> {
             ""
         };
         self.checked_object_op(format!(
-            "dyn.intl.collator_options {locales}, {options}{attributes}"
+            "{dyn_op_intl_collator_options} {locales}, {options}{attributes}",
+            dyn_op_intl_collator_options = crate::dyn_ops::DynOp::IntlCollatorOptions
         ))
     }
 }

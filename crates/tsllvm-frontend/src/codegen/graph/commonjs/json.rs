@@ -18,21 +18,30 @@ impl Module<'_, '_> {
         };
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let text = g.string(text.as_bytes());
-        let parsed = g.op(format!("dyn.intrinsic.call {parse} ({text})"));
-        let parsed_failed = g.op(format!("dyn.is_exception {parsed}"));
+        let parsed = g.op(format!(
+            "{dyn_op_intrinsic_call} {parse} ({text})",
+            dyn_op_intrinsic_call = crate::dyn_ops::DynOp::IntrinsicCall
+        ));
+        let parsed_failed = g.op(format!(
+            "{dyn_op_is_exception} {parsed}",
+            dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
+        ));
         let failed = g.block();
         let success = g.block();
         g.term(format!("cf.cond_br {parsed_failed}, {failed}, {success}"));
         g.start(&failed);
-        let error = g.op("dyn.take_exception".into());
+        let error = g.op(dyn_op_name!(TakeException).into());
         let message_key = g.string(b"message");
         let original = g.object_get(&error, &message_key, Span::default());
         let filename = linked.graph.filename(id).unwrap_or_default();
         let prefix = g.string(format!("{filename}: ").as_bytes());
         let message = g.binary(BinOp::Addition, &prefix, &original);
         g.object_set(&error, &message_key, &message);
-        g.line(format!("dyn.raise {error}"));
-        g.term("dyn.return_exception".into());
+        g.line(format!(
+            "{dyn_op_raise} {error}",
+            dyn_op_raise = crate::dyn_ops::DynOp::Raise
+        ));
+        g.term(dyn_op_name!(ReturnException).into());
         g.flow.seed(Flow::Exception(g.body_id, None), Fact::Error);
 
         g.start(&success);

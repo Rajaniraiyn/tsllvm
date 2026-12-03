@@ -31,9 +31,15 @@ impl Module<'_, '_> {
         let evaluation = if tla {
             let filename = graph.filename(id).unwrap_or_default();
             let file = loader.string(filename.as_bytes());
-            format!("dyn.cjs.async_module %parent, {file}")
+            format!(
+                "{dyn_op_common_jsasync_module} %parent, {file}",
+                dyn_op_common_jsasync_module = crate::dyn_ops::DynOp::CommonJSAsyncModule
+            )
         } else if let Some(origin) = origin {
-            format!("dyn.module.require {id}, false from {origin}")
+            format!(
+                "{dyn_op_module_require} {id}, false from {origin}",
+                dyn_op_module_require = crate::dyn_ops::DynOp::ModuleRequire
+            )
         } else {
             format!("func.call @mod{id}.load() : () -> !dyn.value")
         };
@@ -93,8 +99,14 @@ impl FnGen<'_, '_, '_> {
             let filename = graph.filename(import.id).unwrap_or_default();
             let importer = graph.filename(import.importer).unwrap_or_default();
             let key = self.string(filename.as_bytes());
-            let record = self.checked_object_op(format!("dyn.object.get {cache}, {key}"));
-            let executing = self.op(format!("dyn.cjs.executing {record}"));
+            let record = self.checked_object_op(format!(
+                "{dyn_op_object_get} {cache}, {key}",
+                dyn_op_object_get = crate::dyn_ops::DynOp::ObjectGet
+            ));
+            let executing = self.op(format!(
+                "{dyn_op_common_jsexecuting} {record}",
+                dyn_op_common_jsexecuting = crate::dyn_ops::DynOp::CommonJSExecuting
+            ));
             self.reject_require_cycle(
                 &executing,
                 &format!(
@@ -106,13 +118,19 @@ impl FnGen<'_, '_, '_> {
     }
 
     fn check_active_esm(&mut self, target: usize, filename: &str, importer: &str) {
-        let evaluating = self.op(format!("dyn.module.evaluating {target}"));
+        let evaluating = self.op(format!(
+            "{dyn_op_module_evaluating} {target}",
+            dyn_op_module_evaluating = crate::dyn_ops::DynOp::ModuleEvaluating
+        ));
         let evaluating = self.truthy(&evaluating);
         let active = self.block();
         let evaluate = self.block();
         self.term(format!("cf.cond_br {evaluating}, {active}, {evaluate}"));
         self.start(&active);
-        let origin = self.op(format!("dyn.module.require_origin {target}"));
+        let origin = self.op(format!(
+            "{dyn_op_module_require_origin} {target}",
+            dyn_op_module_require_origin = crate::dyn_ops::DynOp::ModuleRequireOrigin
+        ));
         let prefix = format!("Cannot require() ES Module {filename} in a cycle. (from ");
         let prefix = self.string(prefix.as_bytes());
         let previously_required = self.truthy(&origin);
@@ -125,7 +143,10 @@ impl FnGen<'_, '_, '_> {
         let message = self.binary(BinOp::Addition, &prefix, &origin);
         let suffix = self.string(b")");
         let message = self.binary(BinOp::Addition, &message, &suffix);
-        self.checked_object_op(format!("dyn.cjs.cycle {message}"));
+        self.checked_object_op(format!(
+            "{dyn_op_common_jscycle} {message}",
+            dyn_op_common_jscycle = crate::dyn_ops::DynOp::CommonJSCycle
+        ));
         self.jump(&evaluate);
 
         self.start(&first);
@@ -136,7 +157,10 @@ impl FnGen<'_, '_, '_> {
               of the dependency in the graph lazily loaded.",
         );
         let message = self.binary(BinOp::Addition, &message, &extra);
-        self.checked_object_op(format!("dyn.cjs.cycle {message}"));
+        self.checked_object_op(format!(
+            "{dyn_op_common_jscycle} {message}",
+            dyn_op_common_jscycle = crate::dyn_ops::DynOp::CommonJSCycle
+        ));
         self.start(&evaluate);
     }
 
@@ -147,7 +171,10 @@ impl FnGen<'_, '_, '_> {
         self.term(format!("cf.cond_br {active}, {cycle}, {evaluate}"));
         self.start(&cycle);
         let message = self.string(message.as_bytes());
-        self.checked_object_op(format!("dyn.cjs.cycle {message}"));
+        self.checked_object_op(format!(
+            "{dyn_op_common_jscycle} {message}",
+            dyn_op_common_jscycle = crate::dyn_ops::DynOp::CommonJSCycle
+        ));
         self.start(&evaluate);
     }
 }

@@ -74,7 +74,7 @@ impl FnGen<'_, '_, '_> {
             ChainUse::Delete => {
                 let result = match operand {
                     Operand::Property(reference) => self.delete_reference(&reference),
-                    _ => self.bounded("dyn.bool true".into(), 4),
+                    _ => self.bounded(concat!(dyn_op_name!(Bool), " true").into(), 4),
                 };
                 (result, None)
             }
@@ -88,7 +88,7 @@ impl FnGen<'_, '_, '_> {
         }
         self.start(&short);
         let short_value = match use_ {
-            ChainUse::Delete => self.bounded("dyn.bool true".into(), 4),
+            ChainUse::Delete => self.bounded(concat!(dyn_op_name!(Bool), " true").into(), 4),
             _ => self.undefined(),
         };
         if let Some(receiver) = receiver {
@@ -178,7 +178,10 @@ impl FnGen<'_, '_, '_> {
     }
 
     fn chain_guard(&mut self, value: &str, short: &str) {
-        let nullish = self.op(format!("dyn.is_nullish {value}"));
+        let nullish = self.op(format!(
+            "{dyn_op_is_nullish} {value}",
+            dyn_op_is_nullish = crate::dyn_ops::DynOp::IsNullish
+        ));
         let proceed = self.block();
         self.term(format!("cf.cond_br {nullish}, {short}, {proceed}"));
         self.start(&proceed);

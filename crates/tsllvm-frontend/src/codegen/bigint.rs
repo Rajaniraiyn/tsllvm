@@ -6,7 +6,11 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn bigint_decimal(&mut self, decimal: &str) -> String {
-        let value = self.op(format!("dyn.bigint {}", mlir_str(decimal.as_bytes())));
+        let value = self.op(format!(
+            "{dyn_op_big_int} {}",
+            mlir_str(decimal.as_bytes()),
+            dyn_op_big_int = crate::dyn_ops::DynOp::BigInt
+        ));
         self.flow.seed(self.value_flow(&value), Fact::BigInt);
         if decimal.len() > 15 {
             self.check_builtin_exception(&value);

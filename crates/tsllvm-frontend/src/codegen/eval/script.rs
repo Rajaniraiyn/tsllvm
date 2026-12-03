@@ -224,7 +224,14 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn store_eval_global(&mut self, name: &str, value: &str, reference: Option<&str>) {
         let key = self.string(name.as_bytes());
-        let strict = self.bounded(format!("dyn.bool {}", self.strict()), 5);
+        let strict = self.bounded(
+            format!(
+                "{dyn_op_bool} {}",
+                self.strict(),
+                dyn_op_bool = crate::dyn_ops::DynOp::Bool
+            ),
+            5,
+        );
         let mut args = vec![key, value.to_owned(), strict];
         args.extend(reference.map(str::to_owned));
         self.native_intrinsic_call(internal_intrinsic("eval_assign_global"), &args);
@@ -237,7 +244,13 @@ impl FnGen<'_, '_, '_> {
     pub(in crate::codegen) fn define_eval_global(&mut self, name: &str, value: Option<&str>) {
         let key = self.string(name.as_bytes());
         let configurable = self.m.eval_entry.is_some() && !self.m.host_script();
-        let flag = self.bounded(format!("dyn.bool {configurable}"), 5);
+        let flag = self.bounded(
+            format!(
+                "{dyn_op_bool} {configurable}",
+                dyn_op_bool = crate::dyn_ops::DynOp::Bool
+            ),
+            5,
+        );
         let mut args = vec![key, flag];
         if let Some(value) = value {
             args.push(value.to_owned());
@@ -295,7 +308,10 @@ impl FnGen<'_, '_, '_> {
         for &symbol in lexicals {
             let key = self.string(self.m.scoping.symbol_name(symbol).as_bytes());
             let konst = self.m.scoping.symbol_flags(symbol).is_const_variable();
-            let konst = self.op(format!("dyn.bool {konst}"));
+            let konst = self.op(format!(
+                "{dyn_op_bool} {konst}",
+                dyn_op_bool = crate::dyn_ops::DynOp::Bool
+            ));
             self.native_intrinsic_call(internal_intrinsic("script_declare_lexical"), &[key, konst]);
         }
     }
@@ -316,7 +332,10 @@ impl FnGen<'_, '_, '_> {
 
     pub(in crate::codegen) fn save_eval_result(&mut self, value: &str) {
         if let Some(slot) = self.eval_result.clone() {
-            self.line(format!("dyn.store {value}, {slot}"));
+            self.line(format!(
+                "{dyn_op_store} {value}, {slot}",
+                dyn_op_store = crate::dyn_ops::DynOp::Store
+            ));
             self.flow
                 .connect(self.value_flow(value), self.value_flow(&slot));
         }
@@ -324,7 +343,10 @@ impl FnGen<'_, '_, '_> {
 
     pub(in crate::codegen) fn load_eval_result(&mut self) -> Option<String> {
         let slot = self.eval_result.clone()?;
-        let value = self.op(format!("dyn.load {slot}"));
+        let value = self.op(format!(
+            "{dyn_op_load} {slot}",
+            dyn_op_load = crate::dyn_ops::DynOp::Load
+        ));
         self.flow
             .connect(self.value_flow(&slot), self.value_flow(&value));
         Some(value)
@@ -338,7 +360,7 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(in crate::codegen) fn eval_body(&mut self, program: &Program<'_>) -> Result<()> {
-        self.eval_result = Some(self.op("dyn.local".into()));
+        self.eval_result = Some(self.op(dyn_op_name!(Local).into()));
         let entry = self.m.eval_entry.as_ref().unwrap();
         if program.directives.len() > usize::from(entry.inherited_directive)
             && let Some(directive) = program.directives.last()

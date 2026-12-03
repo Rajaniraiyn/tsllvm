@@ -33,9 +33,10 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn realm_get(&mut self, name: &str, allow_missing: bool) -> String {
         let value = self.checked_object_op(format!(
-            "dyn.realm.get {}, {}",
+            "{dyn_op_realm_get} {}, {}",
             mlir_str(name.as_bytes()),
-            u8::from(allow_missing)
+            u8::from(allow_missing),
+            dyn_op_realm_get = crate::dyn_ops::DynOp::RealmGet
         ));
         let fact = match name {
             "BigInt" => Fact::BigIntConstructor,
@@ -49,7 +50,7 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn realm_global(&mut self) -> String {
-        let value = self.op("dyn.realm.global".into());
+        let value = self.op(dyn_op_name!(RealmGlobal).into());
         self.flow.seed(self.value_flow(&value), Fact::RealmGlobal);
         value
     }
@@ -171,7 +172,10 @@ impl FnGen<'_, '_, '_> {
 
         // Resolve and snapshot the reference before evaluating any argument.
         // The same guard result chooses dispatch after argument evaluation.
-        let pristine = self.op(format!("dyn.intrinsic.pristine {id}"));
+        let pristine = self.op(format!(
+            "{dyn_op_intrinsic_pristine} {id}",
+            dyn_op_intrinsic_pristine = crate::dyn_ops::DynOp::IntrinsicPristine
+        ));
         let miss = self.block();
         let resolved = self.block();
         let unused = self.undefined();
@@ -202,7 +206,10 @@ impl FnGen<'_, '_, '_> {
             _ => false,
         };
         let native_callee = if recover_original {
-            let original = self.op(format!("dyn.intrinsic.value {id}"));
+            let original = self.op(format!(
+                "{dyn_op_intrinsic_value} {id}",
+                dyn_op_intrinsic_value = crate::dyn_ops::DynOp::IntrinsicValue
+            ));
             let same = self.binary(BinOp::StrictEquality, &callee, &original);
             self.truthy(&same)
         } else {
@@ -245,9 +252,10 @@ impl FnGen<'_, '_, '_> {
             return self.native_intrinsic_call(intrinsic.id, operands);
         }
         self.line(format!(
-            "dyn.print({}){}",
+            "{dyn_op_print}({}){}",
             operands.join(", "),
-            intrinsic.attribute()
+            intrinsic.attribute(),
+            dyn_op_print = crate::dyn_ops::DynOp::Print
         ));
         if operands
             .iter()
@@ -255,13 +263,17 @@ impl FnGen<'_, '_, '_> {
         {
             return self.undefined();
         }
-        let status = self.op("dyn.console.status".into());
+        let status = self.op(dyn_op_name!(ConsoleStatus).into());
         self.check_console_exception(&status);
         status
     }
 
     pub(super) fn native_intrinsic_call(&mut self, id: usize, args: &[String]) -> String {
-        self.checked_object_op(format!("dyn.intrinsic.call {id} ({})", args.join(", ")))
+        self.checked_object_op(format!(
+            "{dyn_op_intrinsic_call} {id} ({})",
+            args.join(", "),
+            dyn_op_intrinsic_call = crate::dyn_ops::DynOp::IntrinsicCall
+        ))
     }
 
     pub(super) fn call_arguments(&mut self, arguments: &[Argument<'_>]) -> Result<Vec<String>> {

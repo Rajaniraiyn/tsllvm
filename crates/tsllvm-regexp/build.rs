@@ -17,16 +17,7 @@ fn camel(name: &str) -> String {
 
 // Mirror the emitter's op codes from the helper manifest.
 fn generate_ops(out: &Path) {
-    let source = def::preprocess(
-        &mut cc::Build::new().get_compiler().to_command(),
-        Path::new(HELPERS),
-        &[
-            "REGEXP_STEP",
-            "REGEXP_CHARACTER",
-            "REGEXP_OP",
-            "REGEXP_EXIT",
-        ],
-    );
+    let source = include_str!("../build_support/generated/regexp_helpers.rows");
     let [mut steps, mut names, mut ops, mut exits] = [(); 4].map(|()| String::new());
     for (
         op,
@@ -35,7 +26,7 @@ fn generate_ops(out: &Path) {
             record,
             fields,
         },
-    ) in def::rows(&source).enumerate()
+    ) in def::rows(source).enumerate()
     {
         let [name] = fields.as_slice() else {
             panic!("invalid RegExp helper record: {line}");
@@ -69,8 +60,9 @@ fn generate_ops(out: &Path) {
 }
 
 fn main() {
+    def::check_generated();
     let source = "../../runtime/regexp/tsllvm_regexp_native.c";
-    for path in ["../../runtime/regexp", HELPERS, "../build_support/def.rs"] {
+    for path in ["../../runtime/regexp", HELPERS] {
         println!("cargo:rerun-if-changed={path}");
     }
     generate_ops(&PathBuf::from(env::var_os("OUT_DIR").unwrap()));

@@ -71,8 +71,8 @@ impl FnGen<'_, '_, '_> {
         let source = mlir_str(source);
         let names = mlir_str(&names);
         let value = self.op(format!(
-            "dyn.regexp.new @{name}, {source}, {}, {registers}, {captures}, {states}, {names}",
-            flags.bits()
+            "{dyn_op_reg_exp_new} @{name}, {source}, {}, {registers}, {captures}, {states}, {names}",
+            flags.bits(), dyn_op_reg_exp_new = crate::dyn_ops::DynOp::RegExpNew
         ));
         self.flow.new_object(self.value_flow(&value));
         value
@@ -150,7 +150,7 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn require_regexp_compiler(&mut self) {
-        self.line("dyn.regexp.require".into());
+        self.line(dyn_op_name!(RegExpRequire).into());
     }
 
     fn regexp_call(
@@ -163,10 +163,14 @@ impl FnGen<'_, '_, '_> {
         if !construct {
             return self.native_intrinsic_call(intrinsic, values);
         }
-        let callee = self.op(format!("dyn.intrinsic.value {intrinsic}"));
+        let callee = self.op(format!(
+            "{dyn_op_intrinsic_value} {intrinsic}",
+            dyn_op_intrinsic_value = crate::dyn_ops::DynOp::IntrinsicValue
+        ));
         let result = self.op(format!(
-            "dyn.construct {callee}({}) \"RegExp\"",
-            values.join(", ")
+            "{dyn_op_construct} {callee}({}) \"RegExp\"",
+            values.join(", "),
+            dyn_op_construct = crate::dyn_ops::DynOp::Construct
         ));
         self.flow.new_object(self.value_flow(&result));
         self.check_call(&result, None, &callee, Some(values), span);

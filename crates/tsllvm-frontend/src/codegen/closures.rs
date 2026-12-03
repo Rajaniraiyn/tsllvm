@@ -95,7 +95,10 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn capture_op(&self, index: usize, ty: &str) -> String {
         let entry = &self.m.fns[self.idx].symbol;
-        format!("dyn.capture %self, {index} {{environment = @{entry}.entry}} : {ty}")
+        format!(
+            "{dyn_op_capture} %self, {index} {{environment = @{entry}.entry}} : {ty}",
+            dyn_op_capture = crate::dyn_ops::DynOp::Capture
+        )
     }
 }
 

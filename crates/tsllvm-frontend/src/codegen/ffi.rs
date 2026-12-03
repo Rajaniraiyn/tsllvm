@@ -227,9 +227,10 @@ impl FnGen<'_, '_, '_> {
         let callee = self.op(builtin.access(*slot));
         let args = self.call_arguments(&call.arguments)?;
         let result = self.op(format!(
-            "dyn.ffi.open {callee}({}) [{}]{mode}",
+            "{dyn_op_ffi_open} {callee}({}) [{}]{mode}",
             args.join(", "),
-            entries.join(", ")
+            entries.join(", "),
+            dyn_op_ffi_open = crate::dyn_ops::DynOp::FfiOpen
         ));
         self.check_builtin_exception(&result);
         Ok(Some(result))

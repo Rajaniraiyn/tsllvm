@@ -85,15 +85,27 @@ pub(crate) struct Builtin {
 
 impl Builtin {
     pub(crate) fn access(self, slot: usize) -> String {
-        format!("dyn.builtin.get {}, {slot}", self.id)
+        format!(
+            "{dyn_op_builtin_get} {}, {slot}",
+            self.id,
+            dyn_op_builtin_get = crate::dyn_ops::DynOp::BuiltinGet
+        )
     }
 
     pub(crate) fn link(self) -> String {
-        format!("dyn.builtin.link {}", self.id)
+        format!(
+            "{dyn_op_builtin_link} {}",
+            self.id,
+            dyn_op_builtin_link = crate::dyn_ops::DynOp::BuiltinLink
+        )
     }
 
     pub(crate) fn require_property_alias(self) -> String {
-        format!("dyn.builtin.get {}, -2", self.id)
+        format!(
+            "{dyn_op_builtin_get} {}, -2",
+            self.id,
+            dyn_op_builtin_get = crate::dyn_ops::DynOp::BuiltinGet
+        )
     }
 }
 

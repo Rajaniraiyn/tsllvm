@@ -13,8 +13,15 @@ impl FnGen<'_, '_, '_> {
             Expression::NumericLiteral(n) => Ok(self.number(n.value)),
             Expression::BigIntLiteral(n) => Ok(self.bigint_literal(n)),
             Expression::StringLiteral(s) => Ok(self.string(s.value.as_bytes())),
-            Expression::BooleanLiteral(b) => Ok(self.bounded(format!("dyn.bool {}", b.value), 5)),
-            Expression::NullLiteral(_) => Ok(self.bounded("dyn.null".into(), 4)),
+            Expression::BooleanLiteral(b) => Ok(self.bounded(
+                format!(
+                    "{dyn_op_bool} {}",
+                    b.value,
+                    dyn_op_bool = crate::dyn_ops::DynOp::Bool
+                ),
+                5,
+            )),
+            Expression::NullLiteral(_) => Ok(self.bounded(dyn_op_name!(Null).into(), 4)),
             Expression::Identifier(id) => {
                 let value = self.read_ident(id)?;
                 Ok(self.hint_value(value, id.span))
@@ -223,7 +230,8 @@ impl FnGen<'_, '_, '_> {
         let label = self.callee_label(callee);
         let args_text = args.join(", ");
         let result = self.op(format!(
-            "dyn.array.invoke {value}, {receiver}({args_text}) {label}, {id}"
+            "{dyn_op_array_invoke} {value}, {receiver}({args_text}) {label}, {id}",
+            dyn_op_array_invoke = crate::dyn_ops::DynOp::ArrayInvoke
         ));
         self.check_call(&result, None, value, Some(&args), c.span);
         Ok(result)

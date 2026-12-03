@@ -16,6 +16,8 @@ fn reference(value: &Value) -> &str {
 pub fn generate(tblgen: &Path, input: &Path, output_dir: &Path) {
     let output = Command::new(tblgen)
         .arg("--dump-json")
+        .arg("-I")
+        .arg(input.parent().expect("runtime ABI source directory"))
         .arg(input)
         .output()
         .expect("run llvm-tblgen on the runtime ABI");

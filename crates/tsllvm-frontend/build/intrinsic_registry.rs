@@ -18,13 +18,9 @@ fn checked_output(command: &mut Command) -> Output {
     output
 }
 
-pub(super) fn preprocess(cc: impl Fn() -> Command, runtime: &Path, out: &Path) -> String {
-    let records = def::preprocess(
-        cc().args(["-Werror", "-I"]).arg(runtime),
-        Path::new("build/intrinsic_registry.c"),
-        &[],
-    );
-    let (rust, assertions) = generate(&records);
+pub(super) fn generate_checked(cc: impl Fn() -> Command, runtime: &Path, out: &Path) -> String {
+    let records = include_str!("../../build_support/generated/intrinsic_registry.rows");
+    let (rust, assertions) = generate(records);
     let check = out.join("intrinsic_id_check.c");
     fs::write(&check, assertions).expect("write intrinsic ABI assertions");
     checked_output(
@@ -202,7 +198,7 @@ fn generate(source: &str) -> (String, String) {
                 .unwrap();
                 continue;
             }
-            _ => panic!("unrecognized preprocessed intrinsic record: {line}"),
+            _ => panic!("unrecognized generated intrinsic record: {line}"),
         };
         writeln!(assertions, "CHECK_ID({enum_name}, {id});").unwrap();
         id += 1;

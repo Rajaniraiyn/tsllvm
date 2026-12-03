@@ -92,7 +92,10 @@ impl FnGen<'_, '_, '_> {
         key: Option<&str>,
         property_load: bool,
     ) {
-        let nullish = self.op(format!("dyn.is_nullish {value}"));
+        let nullish = self.op(format!(
+            "{dyn_op_is_nullish} {value}",
+            dyn_op_is_nullish = crate::dyn_ops::DynOp::IsNullish
+        ));
         let failure = self.block();
         let success = self.block();
         self.term(format!("cf.cond_br {nullish}, {failure}, {success}"));

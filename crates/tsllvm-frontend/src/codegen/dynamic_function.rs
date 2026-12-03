@@ -258,7 +258,10 @@ impl FunctionKind {
         let intrinsic = match self {
             Self::Ordinary => {
                 let id = global_constructor("Function").unwrap().id;
-                let original = g.op(format!("dyn.intrinsic.value {id}"));
+                let original = g.op(format!(
+                    "{dyn_op_intrinsic_value} {id}",
+                    dyn_op_intrinsic_value = crate::dyn_ops::DynOp::IntrinsicValue
+                ));
                 return g.binary(BinOp::StrictEquality, callee, &original);
             }
             Self::Generator => "is_generator_function_constructor",
@@ -514,8 +517,15 @@ impl FnGen<'_, '_, '_> {
     }
 
     fn load_script_global(&mut self, global: &ScriptGlobal) -> String {
-        let slot = self.op(format!("dyn.global_ref @{}", global.slot));
-        let value = self.op(format!("dyn.load {slot}"));
+        let slot = self.op(format!(
+            "{dyn_op_global_ref} @{}",
+            global.slot,
+            dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef
+        ));
+        let value = self.op(format!(
+            "{dyn_op_load} {slot}",
+            dyn_op_load = crate::dyn_ops::DynOp::Load
+        ));
         self.flow
             .connect(Flow::Global(global.slot.clone()), self.value_flow(&value));
         value

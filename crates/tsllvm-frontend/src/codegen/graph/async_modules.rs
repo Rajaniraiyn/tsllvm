@@ -4,7 +4,12 @@ use super::*;
 use crate::modules::{Graph, ModuleId};
 
 pub(super) fn register(out: &mut String, graph: &Graph, order: &[ModuleId]) {
-    let _ = writeln!(out, "    dyn.module.allocate {}", graph.module_count());
+    let _ = writeln!(
+        out,
+        "    {dyn_op_module_allocate} {}",
+        graph.module_count(),
+        dyn_op_module_allocate = crate::dyn_ops::DynOp::ModuleAllocate
+    );
     for &id in order {
         let commonjs = graph.is_commonjs(id);
         let body = if commonjs { "import" } else { "eval" };
@@ -16,11 +21,16 @@ pub(super) fn register(out: &mut String, graph: &Graph, order: &[ModuleId]) {
         let tla = graph.has_top_level_await(id);
         let _ = writeln!(
             out,
-            "    dyn.module.define {id}, @mod{id}.{body}, @mod{id}.prepare, {tla}, {commonjs}, {}",
-            dependencies.len()
+            "    {dyn_op_module_define} {id}, @mod{id}.{body}, @mod{id}.prepare, {tla}, {commonjs}, {}",
+            dependencies.len(),
+            dyn_op_module_define = crate::dyn_ops::DynOp::ModuleDefine
         );
         for (index, dependency) in dependencies.into_iter().enumerate() {
-            let _ = writeln!(out, "    dyn.module.edge {id}, {index}, {dependency}");
+            let _ = writeln!(
+                out,
+                "    {dyn_op_module_edge} {id}, {index}, {dependency}",
+                dyn_op_module_edge = crate::dyn_ops::DynOp::ModuleEdge
+            );
         }
     }
 }
@@ -33,14 +43,23 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
         let _ = writeln!(
             out,
             "    %builtin{index} = {link}
-    %failed{index} = dyn.is_exception %builtin{index}
+    %failed{index} = {dyn_op_is_exception} %builtin{index}
     cf.cond_br %failed{index}, ^error, ^next{index}
-  ^next{index}:"
+  ^next{index}:",
+            dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
         );
     }
-    out.push_str("    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n");
+    out.push_str(concat!(
+        "    %undefined = ",
+        dyn_op_name!(Undefined),
+        "\n    return %undefined : !dyn.value\n"
+    ));
     if !builtins.is_empty() {
-        out.push_str("  ^error:\n    dyn.return_exception\n");
+        out.push_str(concat!(
+            "  ^error:\n    ",
+            dyn_op_name!(ReturnException),
+            "\n"
+        ));
     }
     FunctionBuilder::end(out, None);
     if graph.is_commonjs(id) {
@@ -53,8 +72,9 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
     }
     let _ = writeln!(
         out,
-        "    %result = dyn.module.require {id}, {}\n    return %result : !dyn.value",
-        graph.reaches_top_level_await(id)
+        "    %result = {dyn_op_module_require} {id}, {}\n    return %result : !dyn.value",
+        graph.reaches_top_level_await(id),
+        dyn_op_module_require = crate::dyn_ops::DynOp::ModuleRequire
     );
     if prelink {
         out.push_str("  ^link_error:\n    return %linkedCjs : !dyn.value\n");
@@ -66,10 +86,17 @@ pub(super) fn emit_loader(out: &mut String, graph: &Graph, id: ModuleId) {
     }
     let _ = writeln!(
         out,
-        "    %result = dyn.module.evaluate {id}\n    return %result : !dyn.value"
+        "    %result = {dyn_op_module_evaluate} {id}\n    return %result : !dyn.value",
+        dyn_op_module_evaluate = crate::dyn_ops::DynOp::ModuleEvaluate
     );
     if prelink {
-        out.push_str("  ^link_error:\n    %error = dyn.take_exception\n    %rejected = dyn.async.rejected %error\n    return %rejected : !dyn.value\n");
+        out.push_str(concat!(
+            "  ^link_error:\n    %error = ",
+            dyn_op_name!(TakeException),
+            "\n    %rejected = ",
+            dyn_op_name!(AsyncRejected),
+            " %error\n    return %rejected : !dyn.value\n"
+        ));
     }
     FunctionBuilder::end(out, None);
 }
@@ -96,9 +123,10 @@ impl FnGen<'_, '_, '_> {
             "Warning: Detected unsettled top-level await at {url}:{line}\n{text}\n{caret}^\n\n\n\n"
         );
         self.line(format!(
-            "dyn.module.await_location {}, {}",
+            "{dyn_op_module_await_location} {}, {}",
             linked.id,
-            mlir_str(warning.as_bytes())
+            mlir_str(warning.as_bytes()),
+            dyn_op_module_await_location = crate::dyn_ops::DynOp::ModuleAwaitLocation
         ));
     }
 

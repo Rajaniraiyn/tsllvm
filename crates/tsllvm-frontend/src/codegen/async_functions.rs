@@ -91,7 +91,10 @@ pub(super) fn needs_dispatcher(program: &Program<'_>, scoping: &Scoping) -> bool
 impl FnGen<'_, '_, '_> {
     pub(super) fn async_start(&mut self) {
         let body = self.block();
-        self.term(format!("dyn.async.start {body}"));
+        self.term(format!(
+            "{dyn_op_async_start} {body}",
+            dyn_op_async_start = crate::dyn_ops::DynOp::AsyncStart
+        ));
         self.start(&body);
     }
 
@@ -112,7 +115,10 @@ impl FnGen<'_, '_, '_> {
     }
 
     fn await_value_at(&mut self, value: &str, span: Option<Span>) -> String {
-        let prepared = self.checked_object_op(format!("dyn.await.prepare {value}"));
+        let prepared = self.checked_object_op(format!(
+            "{dyn_op_await_prepare} {value}",
+            dyn_op_await_prepare = crate::dyn_ops::DynOp::AwaitPrepare
+        ));
         if let Some(span) = span {
             self.module_await_location(span);
         }
@@ -121,7 +127,10 @@ impl FnGen<'_, '_, '_> {
 
     fn await_prepared(&mut self, prepared: &str) -> String {
         let resume = self.block();
-        self.term(format!("dyn.await {prepared}, {resume}"));
+        self.term(format!(
+            "{dyn_op_await} {prepared}, {resume}",
+            dyn_op_await = crate::dyn_ops::DynOp::Await
+        ));
         let (kind, input) = self.resume_block(&resume);
         let thrown = self.resume_kind(&kind, 2);
         let reject = self.block();
@@ -178,7 +187,7 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         };
 
-        let pristine = self.op("dyn.await.pristine".into());
+        let pristine = self.op(dyn_op_name!(AwaitPristine).into());
         let condition = self.truthy(&pristine);
         let fast = self.block();
         let generic = self.block();
@@ -189,7 +198,10 @@ impl FnGen<'_, '_, '_> {
         self.term(format!("cf.br {merge}({scalar} : !dyn.value)"));
         self.start(&generic);
         let promise = self.call(call)?;
-        let prepared = self.checked_object_op(format!("dyn.await.prepare {promise}"));
+        let prepared = self.checked_object_op(format!(
+            "{dyn_op_await_prepare} {promise}",
+            dyn_op_await_prepare = crate::dyn_ops::DynOp::AwaitPrepare
+        ));
         self.term(format!("cf.br {merge}({prepared} : !dyn.value)"));
         let value = self.val();
         self.start(&format!("{merge}({value}: !dyn.value)"));
@@ -210,16 +222,25 @@ pub(super) fn scalar_literal(value: &Expression<'_>) -> bool {
 impl FnGen<'_, '_, '_> {
     pub(super) fn async_iterator_open(&mut self, source: &str, message: &str) -> String {
         let message = mlir_str(message.as_bytes());
-        let record = self.op(format!("dyn.async_iterator.open {source}, {message}"));
-        let status = self.op("dyn.console.status".into());
+        let record = self.op(format!(
+            "{dyn_op_async_iterator_open} {source}, {message}",
+            dyn_op_async_iterator_open = crate::dyn_ops::DynOp::AsyncIteratorOpen
+        ));
+        let status = self.op(dyn_op_name!(ConsoleStatus).into());
         self.check_builtin_exception(&status);
         record
     }
 
     pub(super) fn async_iterator_next(&mut self, record: &str, span: Span) -> String {
-        let promise = self.checked_object_op(format!("dyn.async_iterator.next {record}"));
+        let promise = self.checked_object_op(format!(
+            "{dyn_op_async_iterator_next} {record}",
+            dyn_op_async_iterator_next = crate::dyn_ops::DynOp::AsyncIteratorNext
+        ));
         let result = self.await_value_at(&promise, Some(span));
-        self.checked_object_op(format!("dyn.async_iterator.result {result}"))
+        self.checked_object_op(format!(
+            "{dyn_op_async_iterator_result} {result}",
+            dyn_op_async_iterator_result = crate::dyn_ops::DynOp::AsyncIteratorResult
+        ))
     }
 
     pub(super) fn close_async_iterator(
@@ -232,15 +253,24 @@ impl FnGen<'_, '_, '_> {
         if let Some(suppress) = &suppress {
             self.handlers.push(suppress.clone());
         }
-        let result = self.checked_object_op(format!("dyn.async_iterator.close {record}"));
-        let needed = self.op(format!("dyn.async_iterator.close_needed {record}"));
+        let result = self.checked_object_op(format!(
+            "{dyn_op_async_iterator_close} {record}",
+            dyn_op_async_iterator_close = crate::dyn_ops::DynOp::AsyncIteratorClose
+        ));
+        let needed = self.op(format!(
+            "{dyn_op_async_iterator_close_needed} {record}",
+            dyn_op_async_iterator_close_needed = crate::dyn_ops::DynOp::AsyncIteratorCloseNeeded
+        ));
         let needed = self.truthy(&needed);
         let wait = self.block();
         let done = self.block();
         self.term(format!("cf.cond_br {needed}, {wait}, {done}"));
         self.start(&wait);
         let result = self.await_value_at(&result, span);
-        self.checked_object_op(format!("dyn.async_iterator.result {result}"));
+        self.checked_object_op(format!(
+            "{dyn_op_async_iterator_result} {result}",
+            dyn_op_async_iterator_result = crate::dyn_ops::DynOp::AsyncIteratorResult
+        ));
         self.jump(&done);
         if let Some(suppress) = suppress {
             self.handlers.pop();
@@ -262,9 +292,13 @@ impl FnGen<'_, '_, '_> {
         ));
         let (kind, input) = self.resume_block(&step);
         let result = self.checked_object_op(format!(
-            "dyn.async_iterator.delegate {record}, {kind}, {input}"
+            "{dyn_op_async_delegate} {record}, {kind}, {input}",
+            dyn_op_async_delegate = crate::dyn_ops::DynOp::AsyncDelegate
         ));
-        let action = self.op(format!("dyn.async_iterator.delegate_action {record}"));
+        let action = self.op(format!(
+            "{dyn_op_async_delegate_action} {record}",
+            dyn_op_async_delegate_action = crate::dyn_ops::DynOp::AsyncDelegateAction
+        ));
         let missing_return = self.resume_kind(&action, 1);
         let return_block = self.block();
         let dispatch = self.block();
@@ -291,7 +325,10 @@ impl FnGen<'_, '_, '_> {
 
         self.start(&await_result);
         let result = self.await_value(&result);
-        let result = self.checked_object_op(format!("dyn.async_iterator.result {result}"));
+        let result = self.checked_object_op(format!(
+            "{dyn_op_async_iterator_result} {result}",
+            dyn_op_async_iterator_result = crate::dyn_ops::DynOp::AsyncIteratorResult
+        ));
         let key = self.string(b"done");
         let done = self.object_get(&result, &key, span);
         let done = self.truthy(&done);
@@ -310,22 +347,31 @@ impl FnGen<'_, '_, '_> {
         ));
         self.start(&send_return);
         // An awaited rejection is delivered to the delegated throw method.
-        let prepared = self.op(format!("dyn.await.prepare {sent}"));
-        let failed = self.op(format!("dyn.is_exception {prepared}"));
+        let prepared = self.op(format!(
+            "{dyn_op_await_prepare} {sent}",
+            dyn_op_await_prepare = crate::dyn_ops::DynOp::AwaitPrepare
+        ));
+        let failed = self.op(format!(
+            "{dyn_op_is_exception} {prepared}",
+            dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
+        ));
         let setup_throw = self.block();
         let await_return = self.block();
         self.term(format!(
             "cf.cond_br {failed}, {setup_throw}, {await_return}"
         ));
         self.start(&setup_throw);
-        let exception = self.op("dyn.take_exception".into());
+        let exception = self.op(dyn_op_name!(TakeException).into());
         let thrown = self.op("arith.constant 2 : i64".into());
         self.term(format!(
             "cf.br {step}({thrown}, {exception} : i64, !dyn.value)"
         ));
         self.start(&await_return);
         let ready = self.block();
-        self.term(format!("dyn.await {prepared}, {ready}"));
+        self.term(format!(
+            "{dyn_op_await} {prepared}, {ready}",
+            dyn_op_await = crate::dyn_ops::DynOp::Await
+        ));
         let (delivery, payload) = self.resume_block(&ready);
         let rejected = self.resume_kind(&delivery, 2);
         let preserved = self.op(format!(
