@@ -152,7 +152,11 @@ static bool intl_read_digits(tsv options, const char *service, int min_default,
 
 // Fraction precision is bounded at 100 digits, significant precision at 21,
 // and integer-width at 21. The caller provides room for 256 ASCII characters.
-static void intl_digits_skeleton(const intl_digit_options *digits, char *out) {
+enum { INTL_DIGITS_SKELETON_CAPACITY = 256 };
+
+static bool
+intl_digits_skeleton(const intl_digit_options *digits,
+                     char out[static INTL_DIGITS_SKELETON_CAPACITY]) {
   char *cursor = out;
   int min_frac = digits->min_fraction, max_frac = digits->max_fraction;
   if (digits->increment != 1) {
@@ -200,14 +204,22 @@ static void intl_digits_skeleton(const intl_digit_options *digits, char *out) {
     *cursor++ = '/';
     *cursor++ = 'w';
   }
-  cursor += sprintf(cursor, " rounding-mode-%s",
-                    intl_icu_rounding_modes[digits->rounding]);
+  size_t remaining = INTL_DIGITS_SKELETON_CAPACITY - (size_t)(cursor - out);
+  int rounded = snprintf(cursor, remaining, " rounding-mode-%s",
+                         intl_icu_rounding_modes[digits->rounding]);
+  if (rounded < 0 || (size_t)rounded >= remaining)
+    return false;
+  cursor += rounded;
+  remaining -= (size_t)rounded;
   if (digits->width > 1) {
     const char integer_width[] = " integer-width/*";
+    if (sizeof integer_width - 1 + (size_t)digits->width >= remaining)
+      return false;
     memcpy(cursor, integer_width, sizeof integer_width - 1);
     cursor += sizeof integer_width - 1;
     memset(cursor, '0', (size_t)digits->width);
     cursor += digits->width;
   }
   *cursor = 0;
+  return true;
 }

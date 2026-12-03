@@ -30,9 +30,10 @@ static void date_text(date_resolved_output out, const char *key,
 static bool date_public_language_tag(const char *locale, char *tag,
                                      const char *hour, bool override) {
   char visible[ULOC_FULLNAME_CAPACITY];
-  if (strlen(locale) >= sizeof visible)
+  size_t length = strlen(locale);
+  if (length >= sizeof visible)
     return false;
-  strcpy(visible, locale);
+  memcpy(visible, locale, length + 1);
   UErrorCode status = U_ZERO_ERROR;
   if (override) {
     char old_hour[4] = {0};

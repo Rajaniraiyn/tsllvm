@@ -52,8 +52,11 @@ static tsv configure_intl_plural(intl_canonicalizer canonicalize,
     free(locale);
     return TSV_EXCEPTION;
   }
-  char precision[256], format[280];
-  intl_digits_skeleton(&digits, precision);
+  char precision[INTL_DIGITS_SKELETON_CAPACITY], format[280];
+  if (!intl_digits_skeleton(&digits, precision)) {
+    free(locale);
+    return range_error("ICU error");
+  }
   static const char *const tokens[] = {"", " scientific", " engineering",
                                        " compact-short", " compact-long"};
   int length = snprintf(format, sizeof format, "%s%s", precision,

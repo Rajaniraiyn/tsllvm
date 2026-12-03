@@ -29,6 +29,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "tsllvm_banned_libc.h"
+
 #define RT_INLINE static inline __attribute__((always_inline))
 #define RT_NORETURN __attribute__((noreturn))
 #if defined(__ELF__) || defined(__MACH__)

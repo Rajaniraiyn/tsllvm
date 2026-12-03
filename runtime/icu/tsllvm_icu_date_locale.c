@@ -94,7 +94,7 @@ static char *resolve_date_locale(const char *const *requests,
     return NULL;
   char visible[ULOC_FULLNAME_CAPACITY];
   if (public_locale)
-    strcpy(visible, locale);
+    memcpy(visible, locale, strlen(locale) + 1);
   if (calendar_opt && calendar_keyword(locale, calendar_opt, &status) &&
       public_locale && strcmp(calendar_opt, calendar) != 0)
     uloc_setKeywordValue("calendar", NULL, visible, sizeof visible, &status);

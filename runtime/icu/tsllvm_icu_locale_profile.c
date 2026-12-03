@@ -23,7 +23,7 @@ void tsllvm_icu_load_locale_profile(tsllvm_icu_locale_profile *profile,
 const char *tsllvm_icu_host_locale(char tag[ULOC_FULLNAME_CAPACITY]) {
   const char *locale = uloc_getDefault();
   if (strcmp(locale, "en_US_POSIX") == 0 || strcmp(locale, "c") == 0) {
-    strcpy(tag, "en-US");
+    memcpy(tag, "en-US", sizeof "en-US");
     return "en_US";
   }
   UErrorCode status = U_ZERO_ERROR;
@@ -31,7 +31,7 @@ const char *tsllvm_icu_host_locale(char tag[ULOC_FULLNAME_CAPACITY]) {
   uloc_getBaseName(locale, base, sizeof base, &status);
   uloc_toLanguageTag(base, tag, ULOC_FULLNAME_CAPACITY, false, &status);
   if (U_FAILURE(status))
-    strcpy(tag, "und");
+    memcpy(tag, "und", sizeof "und");
   return locale;
 }
 

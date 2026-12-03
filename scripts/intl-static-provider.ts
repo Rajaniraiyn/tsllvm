@@ -78,6 +78,7 @@ function buildAdapterArchive(provider: string): void {
       run(cc, [
         "-std=c11", "-O2", "-fPIC", "-ffunction-sections", "-fdata-sections",
         "-DU_STATIC_IMPLEMENTATION", "-Wall", "-Wextra", "-Werror", "-I", include,
+        "-include", join(ROOT, "runtime", "tsllvm_banned_libc.h"),
         "-c", `${source}.c`, "-o", object,
       ], ROOT);
       cpSync(`${source}.h`, join(include, `${name}.h`));
