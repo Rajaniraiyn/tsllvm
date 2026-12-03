@@ -263,7 +263,12 @@ impl Compiler {
 
         // Bundle the runtime for foreign builds from the same directory Cargo
         // tracks for the embedded host bitcode.
-        bundle_runtime(&sources.root, &sources.ryu, &out.join("runtime_sources.rs"));
+        bundle_runtime(
+            &sources.root,
+            &sources.ryu,
+            temporal.as_ref().map(|_| temporal_headers.as_path()),
+            &out.join("runtime_sources.rs"),
+        );
         println!("cargo::rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
         let target = if self.sdk.is_some() {
@@ -290,7 +295,7 @@ impl Compiler {
     }
 }
 
-fn bundle_runtime(runtime: &Path, ryu: &Path, output: &Path) {
+fn bundle_runtime(runtime: &Path, ryu: &Path, temporal_headers: Option<&Path>, output: &Path) {
     use std::fmt::Write as _;
 
     let icu = runtime.join("icu");
@@ -326,6 +331,18 @@ fn bundle_runtime(runtime: &Path, ryu: &Path, output: &Path) {
         let relative = format!("ryu/{file}");
         let path = ryu.join(&relative);
         writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
+    }
+    if let Some(directory) = temporal_headers {
+        let mut headers: Vec<_> = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "h"))
+            .collect();
+        headers.sort();
+        for path in headers {
+            let relative = Path::new("temporal-capi").join(path.file_name().unwrap());
+            writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
+        }
     }
     sources.push_str("]\n");
     std::fs::write(output, sources).unwrap();

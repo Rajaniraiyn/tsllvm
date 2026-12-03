@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use sha2::{Digest, Sha256};
-use tsllvm_backend::{LLVM_MAJOR, RUNTIME_SOURCES, RUNTIME_TARGET, runtime_clang};
+use tsllvm_backend::{
+    LLVM_MAJOR, RUNTIME_SOURCES, RUNTIME_TARGET, TEMPORAL_BITCODE, runtime_clang,
+};
 
 use super::{
     BuildError, BuildOptions, BuildStage, Emit, RuntimeLink, Scratch, ValueEncoding, run_tool,
@@ -166,10 +168,14 @@ fn compile_bitcode(
     let mut inputs = Vec::new();
     for (index, source) in runtime_clang::bitcode_sources().enumerate() {
         let input = format!("runtime-{index}.i");
+        let mut preprocess = command();
+        if sanitize && source == "tsllvm_rt.c" && !TEMPORAL_BITCODE.is_empty() {
+            preprocess.args(["-DTSLLVM_WITH_TEMPORAL", "-Itemporal-capi"]);
+        }
         run_tool(
             BuildStage::Runtime,
             "preprocess runtime",
-            command().args([
+            preprocess.args([
                 encoding_flag,
                 if host {
                     "-DTSLLVM_WITH_FAST_FLOAT"
