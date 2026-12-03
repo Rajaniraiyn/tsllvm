@@ -63,19 +63,19 @@ impl FnGen<'_, '_, '_> {
                     Expression::StringLiteral(_) | Expression::TemplateLiteral(_),
                 ) => (
                     "String.prototype.localeCompare",
-                    "dyn.intl.collator_en_us",
+                    dyn_op_name!(IntlCollatorEnUS),
                     1,
                     None,
                 ),
                 ("toLocaleString", Expression::BigIntLiteral(_)) => (
                     "BigInt.prototype.toLocaleString",
-                    "dyn.intl.number_en_us",
+                    dyn_op_name!(IntlNumberEnUS),
                     0,
                     None,
                 ),
                 ("toLocaleString", _) if literal_number(receiver) => (
                     "Number.prototype.toLocaleString",
-                    "dyn.intl.number_en_us",
+                    dyn_op_name!(IntlNumberEnUS),
                     0,
                     None,
                 ),
@@ -90,7 +90,7 @@ impl FnGen<'_, '_, '_> {
                         "toLocaleTimeString" => ("Date.prototype.toLocaleTimeString", 2),
                         _ => return Ok(None),
                     };
-                    (name, "dyn.intl.date_method_en_us", 0, Some(mode))
+                    (name, dyn_op_name!(IntlDateMethodEnUS), 0, Some(mode))
                 }
                 _ => return Ok(None),
             };
@@ -132,10 +132,11 @@ impl FnGen<'_, '_, '_> {
             let receiver = self.expr(&member.object)?;
             let (locales, _) = self.intl_locale_options(&call.arguments)?;
             return Ok(Some(self.checked_object_op(format!(
-                "dyn.intl.date_method_at_locale {receiver}, {locales}, {mode}"
+                "{dyn_op_intl_date_method_at_locale} {receiver}, {locales}, {mode}",
+                dyn_op_intl_date_method_at_locale = crate::dyn_ops::DynOp::IntlDateMethodAtLocale
             ))));
         }
-        if operation == "dyn.intl.number_en_us"
+        if operation == dyn_op_name!(IntlNumberEnUS)
             && let [locale, Argument::ObjectExpression(options)] = call.arguments.as_slice()
             && !has_spread(&call.arguments)
             && let Some(skeleton) = number::number_skeleton(options)
@@ -147,11 +148,14 @@ impl FnGen<'_, '_, '_> {
             } else {
                 let locales = self.intl_locale_only(&call.arguments)?;
                 let resolved = self.resolve_number_locale(&locales);
-                format!("dyn.intl.number_at_locale {resolved}, {receiver}{attributes}")
+                format!(
+                    "{dyn_op_intl_number_at_locale} {resolved}, {receiver}{attributes}",
+                    dyn_op_intl_number_at_locale = crate::dyn_ops::DynOp::IntlNumberAtLocale
+                )
             };
             return Ok(Some(self.checked_object_op(op)));
         }
-        if operation == "dyn.intl.number_en_us"
+        if operation == dyn_op_name!(IntlNumberEnUS)
             && call.arguments.len() >= 2
             && !has_spread(&call.arguments)
         {
@@ -162,7 +166,7 @@ impl FnGen<'_, '_, '_> {
                 self.configured_intl_number(&locale, &skeleton, &receiver, false),
             ));
         }
-        if operation == "dyn.intl.number_en_us"
+        if operation == dyn_op_name!(IntlNumberEnUS)
             && call.arguments.len() <= 1
             && !default_en_us(&call.arguments)
             && !has_spread(&call.arguments)
@@ -171,10 +175,11 @@ impl FnGen<'_, '_, '_> {
             let (locales, _) = self.intl_locale_options(&call.arguments)?;
             let resolved = self.resolve_number_locale(&locales);
             return Ok(Some(self.checked_object_op(format!(
-                "dyn.intl.number_at_locale {resolved}, {receiver}"
+                "{dyn_op_intl_number_at_locale} {resolved}, {receiver}",
+                dyn_op_intl_number_at_locale = crate::dyn_ops::DynOp::IntlNumberAtLocale
             ))));
         }
-        if operation == "dyn.intl.collator_en_us"
+        if operation == dyn_op_name!(IntlCollatorEnUS)
             && call.arguments.len() <= 2
             && !default_en_us(call.arguments.get(1..).unwrap_or_default())
             && !has_spread(&call.arguments)
@@ -186,10 +191,11 @@ impl FnGen<'_, '_, '_> {
             let right = self.unary(UnOp::ToString, &right);
             let resolved = self.resolve_collator_locale(&locales);
             return Ok(Some(self.checked_object_op(format!(
-                "dyn.intl.collator_at_locale {resolved}, {receiver}, {right}"
+                "{dyn_op_intl_collator_at_locale} {resolved}, {receiver}, {right}",
+                dyn_op_intl_collator_at_locale = crate::dyn_ops::DynOp::IntlCollatorAtLocale
             ))));
         }
-        if operation == "dyn.intl.collator_en_us"
+        if operation == dyn_op_name!(IntlCollatorEnUS)
             && let [_, locale, Argument::ObjectExpression(options)] = call.arguments.as_slice()
             && en_us_locale(locale)
             && !has_spread(&call.arguments)
@@ -202,7 +208,7 @@ impl FnGen<'_, '_, '_> {
                 arguments[0]
             ))));
         }
-        if operation == "dyn.intl.collator_en_us"
+        if operation == dyn_op_name!(IntlCollatorEnUS)
             && call.arguments.len() > 2
             && !has_spread(&call.arguments)
         {
@@ -214,7 +220,8 @@ impl FnGen<'_, '_, '_> {
             let options = self.intl_options_or_undefined(options);
             let resolved = self.resolve_collator_options(&locales, &options, true);
             return Ok(Some(self.checked_object_op(format!(
-                "dyn.intl.collator_at_locale {resolved}, {receiver}, {right}"
+                "{dyn_op_intl_collator_at_locale} {resolved}, {receiver}, {right}",
+                dyn_op_intl_collator_at_locale = crate::dyn_ops::DynOp::IntlCollatorAtLocale
             ))));
         }
         if !default_en_us(call.arguments.get(locale_position..).unwrap_or_default())

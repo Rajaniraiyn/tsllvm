@@ -108,6 +108,7 @@ def ABI_tscode : RuntimeType<"tscode", "Ptr">;
 def ABI_tscode_Nonnull : RuntimeType<"tscode _Nonnull", "Ptr">;
 def ABI_tsdisposable_resource_Ptr_Ptr : RuntimeType<"tsdisposable_resource **", "Ptr">;
 def ABI_tsforin_Ptr : RuntimeType<"tsforin *", "Ptr">;
+def ABI_tsheap_frame_roots_Ptr : RuntimeType<"tsheap_frame_roots *", "Ptr">;
 def ABI_tsiterator_record_Ptr : RuntimeType<"tsiterator_record *", "Ptr">;
 def ABI_tsllvm_icu_date_describe_fn : RuntimeType<"tsllvm_icu_date_describe_fn", "Ptr">;
 def ABI_tsllvm_icu_date_parts_fn : RuntimeType<"tsllvm_icu_date_parts_fn", "Ptr">;
@@ -444,6 +445,10 @@ def tsllvm_rt_heap_poll :
     RuntimeEntry<ABI_void, [ABI_const_uint64_t_Ptr, ABI_uint64_t, ABI_uint64_t], ["RT_COLD_PATH"],
         ["cold"]>;
 def tsllvm_rt_heap_poll_due : RuntimeEntry<ABI_int32_t, []>;
+def tsllvm_rt_heap_pop_frame : RuntimeEntry<ABI_void, [ABI_tsheap_frame_roots_Ptr]>;
+def tsllvm_rt_heap_push_frame :
+    RuntimeEntry<ABI_void, [ABI_tsheap_frame_roots_Ptr, ABI_const_uint64_t_Ptr,
+        ABI_uint64_t, ABI_uint64_t]>;
 def tsllvm_rt_home_base : RuntimeEntry<ABI_tsv, [ABI_tsv]>;
 def tsllvm_rt_home_get : RuntimeEntry<ABI_tsv, [ABI_tsv]>;
 def tsllvm_rt_home_set : RuntimeEntry<ABI_void, [ABI_tsv, ABI_tsv]>;

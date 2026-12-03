@@ -1,5 +1,8 @@
 //! tsllvm front end: parsing, early errors, and lowering to the `dyn` dialect.
 
+#[macro_use]
+mod dyn_ops;
+
 mod analysis;
 mod codegen;
 mod diagnostics;

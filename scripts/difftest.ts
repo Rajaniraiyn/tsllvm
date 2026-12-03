@@ -51,6 +51,7 @@ const work = mkdtempSync(join(tmpdir(), "tsllvm-difftest-"));
 const t0 = performance.now();
 const cases = files.flatMap((file) => hintModes.map((hints) => ({ file, hints })));
 const runtimeLink = testRuntimeLink();
+const sanitizeRuntime = process.env.TSLLVM_RUNTIME_ASAN === "1";
 const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const fixture = readFileSync(file, "utf8");
   const library = /^\/\/ difftest: ffi-library ([A-Za-z0-9_-]+)\r?$/m.exec(fixture)?.[1];
@@ -99,6 +100,7 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const locales = /^\/\/ difftest: locale ([A-Za-z0-9_.@+ -]+)\r?$/m.exec(fixture)?.[1]?.trim().split(/ +/) ?? [undefined];
   const compareStderr = /^\/\/ difftest: compare-stderr\r?\n/.test(fixture);
   const compareMergedOutput = /^\/\/ difftest: compare-merged-output\r?$/m.test(fixture);
+  const namedPipe = /^\/\/ difftest: named-pipe\r?$/m.test(fixture);
   // Merge descriptors in the child so ordering is captured before Node reads the pipe.
   const executionCommand = (args: string[]) => compareMergedOutput
     ? ["bash", "-c", 'exec "$@" 2>&1', "difftest", ...args]
@@ -108,11 +110,23 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
     ? { ...output, stdout: Buffer.from(output.stdout.toString("latin1").replace(/\(node:\d+\)(?= Warning:)/g, "(node:PID)"), "latin1") }
     : output;
   const failures: string[] = [];
-  const hosts = locales.flatMap((locale) => zones.map((zone) => ({
+  const ioUring = /^\/\/ difftest: io-uring-fallback\r?$/m.test(fixture) ? [undefined, "off"] : [undefined];
+  const hosts = locales.flatMap((locale) => zones.flatMap((zone) => ioUring.map((ring) => ({
     ...(locale === undefined ? {} : { LC_ALL: locale }),
     ...(zone === undefined ? {} : { TZ: zone }),
-  })));
-  for (const host of hosts) {
+    ...(ring === undefined ? {} : { TSLLVM_IO_URING: ring }),
+  }))));
+  const runFixture = async (args: string[], env: NodeJS.ProcessEnv, id: string) => {
+    let directory = cwd;
+    if (namedPipe) {
+      directory = join(work, id);
+      mkdirSync(directory);
+      const created = await run(["mkfifo", "input"], { cwd: directory, timeoutMs });
+      if (created.code !== 0) throw new Error(`mkfifo input failed: ${created.stderr}`);
+    }
+    return run(executionCommand(args), { cwd: directory, timeoutMs, env });
+  };
+  for (const [hostIndex, host] of hosts.entries()) {
     const env = {
       ...process.env,
       ...consoleEnv,
@@ -120,11 +134,17 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
       ...(seed === undefined ? {} : { TSLLVM_RANDOM_SEED: seed }),
     };
     const [want, ...outputs] = await Promise.all([
-      run(executionCommand([opts.node!, ...nodeFlags, ...nodeInput]), { cwd, timeoutMs, env: { ...nodeEnv, ...consoleEnv, ...host } }),
-      ...executables.map(({ path }) => run(executionCommand([path]), { cwd, timeoutMs, env })),
+      runFixture([opts.node!, ...nodeFlags, ...nodeInput], { ...nodeEnv, ...consoleEnv, ...host }, `${i}-${hostIndex}-node`),
+      ...executables.map(({ path }, index) => runFixture([path], env, `${i}-${hostIndex}-${index}`)),
     ]);
     for (const [index, got] of outputs.entries()) {
       const { name } = executables[index]!;
+      // Some fixtures expect a nonzero exit. Reject sanitizer diagnostics
+      // independently of whether that exit matches the oracle.
+      if (sanitizeRuntime && /(?:ERROR|SUMMARY): (?:AddressSanitizer|LeakSanitizer)|AddressSanitizer:DEADLYSIGNAL/.test(got.stderr.toString())) {
+        failures.push(`${name} sanitizer report:\n${got.stderr}`);
+        continue;
+      }
       const msg: string[] = [];
       const { node, native, interrupted, stdout } = compare(normalizeOutput(want), normalizeOutput(got));
       if (interrupted || node !== native) msg.push(`termination: node=${node} tsllvm=${native}`);

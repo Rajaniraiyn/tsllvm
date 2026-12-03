@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 use tsllvm_backend::{DebugInfo, NativeRequirements, RUNTIME_TARGET};
 
-use super::{BuildError, BuildOptions, BuildStage, intl, library, regexp, run_tool};
+use super::{BuildError, BuildOptions, BuildStage, intl, library, regexp, run_tool, runtime};
 
 pub(super) fn validate_archive(requirements: &NativeRequirements) -> Result<(), BuildError> {
     if let Some((_, construct)) = intl::required_services(requirements) {
@@ -75,8 +75,18 @@ pub(super) fn executable(
         return Err(BuildStage::Link
             .error("linking an explicit foreign target requires --linker or TSLLVM_CC"));
     }
-    let linker = linker.unwrap_or_else(|| "cc".into());
+    let sanitize = runtime::address_sanitizer();
+    let linker = linker.unwrap_or_else(|| {
+        if sanitize {
+            runtime::clang()
+        } else {
+            "cc".into()
+        }
+    });
     let mut cmd = Command::new(&linker);
+    if sanitize {
+        cmd.arg("-fsanitize=address");
+    }
     if let Some(target) = &opts.target {
         let name = Path::new(&linker).file_name().and_then(OsStr::to_str);
         if name.is_some_and(|name| name == "clang" || name.starts_with("clang-")) {
@@ -130,7 +140,7 @@ pub(super) fn executable(
     }
     if link.strip {
         cmd.arg(if macho { "-Wl,-S,-x" } else { "-s" });
-    } else if matches!(opts.codegen.debug_info, DebugInfo::None) {
+    } else if !sanitize && matches!(opts.codegen.debug_info, DebugInfo::None) {
         cmd.arg(if macho { "-Wl,-S" } else { "-Wl,--strip-debug" });
     }
     cmd.arg(obj)

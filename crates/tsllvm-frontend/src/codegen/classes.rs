@@ -86,7 +86,8 @@ impl FnGen<'_, '_, '_> {
             ] {
                 if used {
                     self.line(format!(
-                        "{variable} = dyn.capture %self, {capture} : !dyn.value"
+                        "{variable} = {dyn_op_capture} %self, {capture} : !dyn.value",
+                        dyn_op_capture = crate::dyn_ops::DynOp::Capture
                     ));
                     capture += 1;
                 }
@@ -94,18 +95,24 @@ impl FnGen<'_, '_, '_> {
         } else {
             if f.class.derived {
                 let hole = self.hole();
-                self.line(format!("%lexthis = dyn.cell {hole}"));
+                self.line(format!(
+                    "%lexthis = {dyn_op_cell} {hole}",
+                    dyn_op_cell = crate::dyn_ops::DynOp::Cell
+                ));
             }
             if f.class.home {
-                self.line("%home = dyn.home.get %self".into());
+                self.line(concat!("%home = ", dyn_op_name!(HomeGet), " %self").into());
             }
         }
     }
 
     pub(super) fn this_value(&mut self, _: Span) -> Result<String> {
         if self.m.receiver_is_cell(self.idx) {
-            let value = self.op("dyn.load %lexthis".into());
-            return Ok(self.checked_object_op(format!("dyn.constructor.this {value}")));
+            let value = self.op(concat!(dyn_op_name!(Load), " %lexthis").into());
+            return Ok(self.checked_object_op(format!(
+                "{dyn_op_constructor_this} {value}",
+                dyn_op_constructor_this = crate::dyn_ops::DynOp::ConstructorThis
+            )));
         }
         Ok("%receiver".into())
     }
@@ -130,17 +137,22 @@ impl FnGen<'_, '_, '_> {
             return unsupported(call.span, "`super()` outside a derived constructor");
         }
         let constructor = self.constructor_value();
-        let base = self.op(format!("dyn.home.base {constructor}"));
+        let base = self.op(format!(
+            "{dyn_op_home_base} {constructor}",
+            dyn_op_home_base = crate::dyn_ops::DynOp::HomeBase
+        ));
         if has_spread(&call.arguments) {
             let list = self.spread_arguments(&call.arguments)?;
             return Ok(self.checked_object_op(format!(
-                "dyn.super.spread {base}, {constructor}, %new_target, %lexthis, {list}"
+                "{dyn_op_super_spread} {base}, {constructor}, %new_target, %lexthis, {list}",
+                dyn_op_super_spread = crate::dyn_ops::DynOp::SuperSpread
             )));
         }
         let args = self.call_arguments(&call.arguments)?;
         Ok(self.checked_object_op(format!(
-            "dyn.super.call {base}, {constructor}, %new_target, %lexthis({})",
-            args.join(", ")
+            "{dyn_op_super_call} {base}, {constructor}, %new_target, %lexthis({})",
+            args.join(", "),
+            dyn_op_super_call = crate::dyn_ops::DynOp::SuperCall
         )))
     }
 
@@ -201,7 +213,10 @@ impl FnGen<'_, '_, '_> {
             Some(parent) => self.expr(&parent.expression)?,
             None => self.hole(),
         };
-        let parent = self.checked_object_op(format!("dyn.class.parent {heritage}"));
+        let parent = self.checked_object_op(format!(
+            "{dyn_op_class_parent} {heritage}",
+            dyn_op_class_parent = crate::dyn_ops::DynOp::ClassParent
+        ));
         let body = class.body.body.iter().find_map(|element| match element {
             ClassElement::MethodDefinition(method)
                 if method.kind == MethodDefinitionKind::Constructor
@@ -218,7 +233,8 @@ impl FnGen<'_, '_, '_> {
         let source = self
             .string(&self.m.source.as_bytes()[class.span.start as usize..class.span.end as usize]);
         let value = self.op(format!(
-            "dyn.class.create {entry}, {name}, {source}, {heritage}, {parent}"
+            "{dyn_op_class_create} {entry}, {name}, {source}, {heritage}, {parent}",
+            dyn_op_class_create = crate::dyn_ops::DynOp::ClassCreate
         ));
         if self.m.bindings.contains_key(&brand) {
             self.store_binding(brand, &value);
@@ -230,7 +246,10 @@ impl FnGen<'_, '_, '_> {
             );
         }
         self.flow.new_object(self.value_flow(&value));
-        let prototype = self.op(format!("dyn.class.prototype {value}"));
+        let prototype = self.op(format!(
+            "{dyn_op_class_prototype} {value}",
+            dyn_op_class_prototype = crate::dyn_ops::DynOp::ClassPrototype
+        ));
         let mut static_initializers = Vec::new();
         for element in &class.body.body {
             match element {
@@ -278,7 +297,8 @@ impl FnGen<'_, '_, '_> {
                     }
                     let mode = kind | (u8::from(private) << 2) | (u8::from(method.r#static) << 3);
                     self.checked_object_op(format!(
-                        "dyn.class.method {value}, {home}, {key}, {function}, {mode}"
+                        "{dyn_op_class_method} {value}, {home}, {key}, {function}, {mode}",
+                        dyn_op_class_method = crate::dyn_ops::DynOp::ClassMethod
                     ));
                 }
                 ClassElement::PropertyDefinition(field) => {
@@ -290,7 +310,10 @@ impl FnGen<'_, '_, '_> {
                     }
                     let key = self.class_key(&field.key)?;
                     if field.r#static && field.key.is_computed() {
-                        self.checked_object_op(format!("dyn.class.static_key {key}"));
+                        self.checked_object_op(format!(
+                            "{dyn_op_class_static_key} {key}",
+                            dyn_op_class_static_key = crate::dyn_ops::DynOp::ClassStaticKey
+                        ));
                     }
                     let private = matches!(field.key, PropertyKey::PrivateIdentifier(_));
                     let initializer =
@@ -310,8 +333,9 @@ impl FnGen<'_, '_, '_> {
                         static_initializers.push((key, initializer, u8::from(private)));
                     } else {
                         self.op(format!(
-                            "dyn.class.field {value}, {key}, {initializer}, {}",
-                            u8::from(private)
+                            "{dyn_op_class_field} {value}, {key}, {initializer}, {}",
+                            u8::from(private),
+                            dyn_op_class_field = crate::dyn_ops::DynOp::ClassField
                         ));
                     }
                 }
@@ -331,7 +355,10 @@ impl FnGen<'_, '_, '_> {
             self.store_binding(inner, &value);
         }
         for (key, init, mode) in static_initializers {
-            self.checked_object_op(format!("dyn.class.static {value}, {key}, {init}, {mode}"));
+            self.checked_object_op(format!(
+                "{dyn_op_class_static} {value}, {key}, {init}, {mode}",
+                dyn_op_class_static = crate::dyn_ops::DynOp::ClassStatic
+            ));
         }
         Ok(value)
     }
@@ -352,7 +379,10 @@ impl FnGen<'_, '_, '_> {
     fn named_field_function(&mut self, expression: &Expression<'_>) -> String {
         let target = self.m.closures.expressions[&expression.span().start];
         let closure = self.make_closure(target, "");
-        let value = self.op(format!("dyn.function.set_name {closure}, %field_key"));
+        let value = self.op(format!(
+            "{dyn_op_function_set_name} {closure}, %field_key",
+            dyn_op_function_set_name = crate::dyn_ops::DynOp::FunctionSetName
+        ));
         self.flow
             .connect(self.value_flow(&closure), self.value_flow(&value));
         value
@@ -372,7 +402,7 @@ impl FnGen<'_, '_, '_> {
             Some(expr) => self.expr(expr)?,
             None => self.string(name),
         };
-        let base = self.op("dyn.home.base %home".into());
+        let base = self.op(concat!(dyn_op_name!(HomeBase), " %home").into());
         Ok(PropertyReference {
             kind: ReferenceKind::Super,
             receiver,
@@ -421,7 +451,10 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn private_in(&mut self, expr: &PrivateInExpression<'_>) -> Result<String> {
         let value = self.expr(&expr.right)?;
         let (base, key) = self.private_key(&expr.left)?;
-        Ok(self.checked_object_op(format!("dyn.private.has {value}, {base}, {key}")))
+        Ok(self.checked_object_op(format!(
+            "{dyn_op_private_has} {value}, {base}, {key}",
+            dyn_op_private_has = crate::dyn_ops::DynOp::PrivateHas
+        )))
     }
 
     pub(super) fn get_call_reference(
@@ -449,8 +482,8 @@ impl FnGen<'_, '_, '_> {
         } = r;
         let op = match kind {
             ReferenceKind::Ordinary => return self.object_get(receiver, key, span),
-            ReferenceKind::Private => "dyn.private.get",
-            ReferenceKind::Super => "dyn.super.get",
+            ReferenceKind::Private => dyn_op_name!(PrivateGet),
+            ReferenceKind::Super => dyn_op_name!(SuperGet),
         };
         let result = self.checked_object_op(format!("{op} {receiver}, {base}, {key}"));
         self.flow.read_property(
@@ -472,9 +505,15 @@ impl FnGen<'_, '_, '_> {
         let strict = u8::from(self.strict());
         let op = match kind {
             ReferenceKind::Ordinary => return self.object_set(receiver, key, value),
-            ReferenceKind::Private => format!("dyn.private.set {receiver}, {base}, {key}, {value}"),
+            ReferenceKind::Private => format!(
+                "{dyn_op_private_set} {receiver}, {base}, {key}, {value}",
+                dyn_op_private_set = crate::dyn_ops::DynOp::PrivateSet
+            ),
             ReferenceKind::Super => {
-                format!("dyn.super.set {receiver}, {base}, {key}, {value}, {strict}")
+                format!(
+                    "{dyn_op_super_set} {receiver}, {base}, {key}, {value}, {strict}",
+                    dyn_op_super_set = crate::dyn_ops::DynOp::SuperSet
+                )
             }
         };
         self.flow.write_property(
@@ -494,10 +533,14 @@ impl FnGen<'_, '_, '_> {
         } = r;
         let strict = u8::from(self.strict());
         match kind {
-            ReferenceKind::Ordinary => {
-                self.checked_object_op(format!("dyn.object.delete {receiver}, {key}, {strict}"))
-            }
-            ReferenceKind::Super => self.checked_object_op(format!("dyn.super.delete {key}")),
+            ReferenceKind::Ordinary => self.checked_object_op(format!(
+                "{dyn_op_object_delete} {receiver}, {key}, {strict}",
+                dyn_op_object_delete = crate::dyn_ops::DynOp::ObjectDelete
+            )),
+            ReferenceKind::Super => self.checked_object_op(format!(
+                "{dyn_op_super_delete} {key}",
+                dyn_op_super_delete = crate::dyn_ops::DynOp::SuperDelete
+            )),
             ReferenceKind::Private => unreachable!("private deletion is an early error"),
         }
     }

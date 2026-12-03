@@ -189,12 +189,16 @@ impl FnGen<'_, '_, '_> {
         let parts = member.property.name == "formatToParts";
         let op = match mode {
             NumberPlan::EnUs(skeleton) => format!(
-                "dyn.intl.number_en_us {value}{}",
-                number::number_attributes(skeleton.as_deref(), parts)
+                "{dyn_op_intl_number_en_us} {value}{}",
+                number::number_attributes(skeleton.as_deref(), parts),
+                dyn_op_intl_number_en_us = crate::dyn_ops::DynOp::IntlNumberEnUS
             ),
             NumberPlan::Resolved(skeleton) => {
                 let attributes = number::number_attributes(skeleton.as_deref(), parts);
-                format!("dyn.intl.number_at_locale {state}, {value}{attributes}")
+                format!(
+                    "{dyn_op_intl_number_at_locale} {state}, {value}{attributes}",
+                    dyn_op_intl_number_at_locale = crate::dyn_ops::DynOp::IntlNumberAtLocale
+                )
             }
         };
         Ok(Some(self.checked_object_op(op)))

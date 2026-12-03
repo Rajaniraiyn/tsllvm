@@ -68,13 +68,14 @@ impl FnGen<'_, '_, '_> {
             let callee = self.intl_namespace_function(name);
             let args = self.call_arguments(&call.arguments)?;
             return Ok(Some(self.checked_object_op(format!(
-                "dyn.call {callee}({})",
-                args.join(", ")
+                "{dyn_op_call} {callee}({})",
+                args.join(", "),
+                dyn_op_call = crate::dyn_ops::DynOp::Call
             ))));
         }
         let operation = match name {
-            "getCanonicalLocales" => "dyn.intl.canonicalize_locales",
-            "supportedValuesOf" => "dyn.intl.supported_values",
+            "getCanonicalLocales" => dyn_op_name!(IntlCanonicalizeLocales),
+            "supportedValuesOf" => dyn_op_name!(IntlSupportedValues),
             _ => unreachable!("only standalone Intl functions reach this path"),
         };
         let arguments = self.call_arguments(&call.arguments)?;
@@ -128,17 +129,17 @@ impl FnGen<'_, '_, '_> {
 
     fn intl_namespace_function(&mut self, service: &str) -> String {
         let operation = match service {
-            "getCanonicalLocales" => "dyn.intl.canonicalizer_value",
-            "supportedValuesOf" => "dyn.intl.supported_values_value",
-            "Collator" => "dyn.intl.collator_value",
-            "DateTimeFormat" => "dyn.intl.date_value",
-            "DisplayNames" => "dyn.intl.display_value",
-            "ListFormat" => "dyn.intl.list_value",
-            "Locale" => "dyn.intl.locale_value",
-            "NumberFormat" => "dyn.intl.number_value",
-            "PluralRules" => "dyn.intl.plural_value",
-            "RelativeTimeFormat" => "dyn.intl.relative_value",
-            "Segmenter" => "dyn.intl.segmenter_value",
+            "getCanonicalLocales" => dyn_op_name!(IntlCanonicalizerValue),
+            "supportedValuesOf" => dyn_op_name!(IntlSupportedValuesValue),
+            "Collator" => dyn_op_name!(IntlCollatorValue),
+            "DateTimeFormat" => dyn_op_name!(IntlDateValue),
+            "DisplayNames" => dyn_op_name!(IntlDisplayValue),
+            "ListFormat" => dyn_op_name!(IntlListValue),
+            "Locale" => dyn_op_name!(IntlLocaleValue),
+            "NumberFormat" => dyn_op_name!(IntlNumberValue),
+            "PluralRules" => dyn_op_name!(IntlPluralValue),
+            "RelativeTimeFormat" => dyn_op_name!(IntlRelativeValue),
+            "Segmenter" => dyn_op_name!(IntlSegmenterValue),
             _ => unreachable!("only materializable Intl functions are recognized"),
         };
         self.op(operation.to_owned())
@@ -192,7 +193,8 @@ impl FnGen<'_, '_, '_> {
         }
         let tag = self.intl_locale_tag(&fresh.arguments, false)?;
         Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.locale_property {tag}, {property}"
+            "{dyn_op_intl_locale_property} {tag}, {property}",
+            dyn_op_intl_locale_property = crate::dyn_ops::DynOp::IntlLocaleProperty
         ))))
     }
 
@@ -252,24 +254,24 @@ impl FnGen<'_, '_, '_> {
         }
         let (operation, binary) = match (service, method.property.name.as_str()) {
             ("NumberFormat", "format" | "formatToParts" | "formatRange" | "formatRangeToParts") => {
-                ("dyn.intl.number_en_us", false)
+                (dyn_op_name!(IntlNumberEnUS), false)
             }
-            ("Collator", "compare") => ("dyn.intl.collator_en_us", true),
+            ("Collator", "compare") => (dyn_op_name!(IntlCollatorEnUS), true),
             (
                 "DateTimeFormat",
                 "format" | "formatToParts" | "formatRange" | "formatRangeToParts",
-            ) => ("dyn.intl.date_en_us", false),
+            ) => (dyn_op_name!(IntlDateEnUS), false),
             ("PluralRules", "select" | "selectRange") if construct => {
-                ("dyn.intl.plural_en_us", false)
+                (dyn_op_name!(IntlPluralEnUS), false)
             }
             ("RelativeTimeFormat", "format" | "formatToParts") if construct => {
-                ("dyn.intl.relative_en_us", true)
+                (dyn_op_name!(IntlRelativeEnUS), true)
             }
-            ("Locale", "toString") if construct => ("dyn.intl.locale_to_string", false),
+            ("Locale", "toString") if construct => (dyn_op_name!(IntlLocaleToString), false),
             ("ListFormat", "format" | "formatToParts") if construct => {
-                ("dyn.intl.list_en_us", false)
+                (dyn_op_name!(IntlListEnUS), false)
             }
-            ("DisplayNames", "of") if construct => ("dyn.intl.display_name_en_us", false),
+            ("DisplayNames", "of") if construct => (dyn_op_name!(IntlDisplayNameEnUS), false),
             _ => return Ok(None),
         };
         let observes_lookup = service != "DateTimeFormat" && self.intl_lookup_observable();
@@ -373,7 +375,8 @@ impl FnGen<'_, '_, '_> {
             let left = args.next().unwrap_or_else(|| self.undefined());
             let right = args.next().unwrap_or_else(|| self.undefined());
             return Ok(Some(self.checked_object_op(format!(
-                "dyn.intl.collator_at_locale {resolved}, {left}, {right}"
+                "{dyn_op_intl_collator_at_locale} {resolved}, {left}, {right}",
+                dyn_op_intl_collator_at_locale = crate::dyn_ops::DynOp::IntlCollatorAtLocale
             ))));
         }
         if matches!(service, "Collator" | "DateTimeFormat")
@@ -384,16 +387,26 @@ impl FnGen<'_, '_, '_> {
             let (locales, _) = self.intl_locale_options(arguments)?;
             let resolved = match service {
                 "Collator" => self.resolve_collator_locale(&locales),
-                _ => self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"date\"")),
+                _ => self.checked_object_op(format!(
+                    "{dyn_op_intl_resolve_locale} {locales}, \"date\"",
+                    dyn_op_intl_resolve_locale = crate::dyn_ops::DynOp::IntlResolveLocale
+                )),
             };
             let mut values = self.call_arguments(&call.arguments)?.into_iter();
             let value = values.next().unwrap_or_else(|| self.undefined());
             let op = match service {
                 "Collator" => {
                     let right = values.next().unwrap_or_else(|| self.undefined());
-                    format!("dyn.intl.collator_at_locale {resolved}, {value}, {right}")
+                    format!(
+                        "{dyn_op_intl_collator_at_locale} {resolved}, {value}, {right}",
+                        dyn_op_intl_collator_at_locale =
+                            crate::dyn_ops::DynOp::IntlCollatorAtLocale
+                    )
                 }
-                _ => format!("dyn.intl.date_at_locale {resolved}, {value}"),
+                _ => format!(
+                    "{dyn_op_intl_date_at_locale} {resolved}, {value}",
+                    dyn_op_intl_date_at_locale = crate::dyn_ops::DynOp::IntlDateAtLocale
+                ),
             };
             return Ok(Some(self.checked_object_op(op)));
         }
@@ -426,7 +439,10 @@ impl FnGen<'_, '_, '_> {
                     date::DateZone::Utc => ", utc",
                     date::DateZone::Named(text) => {
                         let zone = self.string(text);
-                        let resolved = self.checked_object_op(format!("dyn.intl.date_zone {zone}"));
+                        let resolved = self.checked_object_op(format!(
+                            "{dyn_op_intl_date_zone} {zone}",
+                            dyn_op_intl_date_zone = crate::dyn_ops::DynOp::IntlDateZone
+                        ));
                         zone_operand = format!(" zone {resolved}");
                         ""
                     }
@@ -453,7 +469,7 @@ impl FnGen<'_, '_, '_> {
             }
         };
         if prime_default_zone {
-            self.checked_object_op("dyn.intl.date_prepare".to_owned());
+            self.checked_object_op(dyn_op_name!(IntlDatePrepare).to_owned());
         }
         let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
         let left = arguments.next().unwrap_or_else(|| self.undefined());
@@ -469,10 +485,16 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn resolve_number_locale(&mut self, locales: &str) -> String {
-        self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"number\""))
+        self.checked_object_op(format!(
+            "{dyn_op_intl_resolve_locale} {locales}, \"number\"",
+            dyn_op_intl_resolve_locale = crate::dyn_ops::DynOp::IntlResolveLocale
+        ))
     }
 
     pub(super) fn resolve_collator_locale(&mut self, locales: &str) -> String {
-        self.checked_object_op(format!("dyn.intl.resolve_locale {locales}, \"collator\""))
+        self.checked_object_op(format!(
+            "{dyn_op_intl_resolve_locale} {locales}, \"collator\"",
+            dyn_op_intl_resolve_locale = crate::dyn_ops::DynOp::IntlResolveLocale
+        ))
     }
 }

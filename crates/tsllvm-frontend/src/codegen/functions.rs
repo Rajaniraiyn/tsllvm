@@ -19,9 +19,13 @@ impl Module<'_, '_> {
         globals.sort_unstable_by_key(|(sym, _, _)| sym.index());
         for (sym, name, lexical) in globals {
             let initial = if lexical { " {lexical}" } else { "" };
-            self.locations
-                .at(self.scoping.symbol_span(sym))
-                .op(out, format_args!("dyn.global @{name}{initial}"));
+            self.locations.at(self.scoping.symbol_span(sym)).op(
+                out,
+                format_args!(
+                    "{dyn_op_global} @{name}{initial}",
+                    dyn_op_global = crate::dyn_ops::DynOp::Global
+                ),
+            );
             if !lexical && !self.closures.declarations.contains_key(&sym) {
                 flow.seed(Flow::Global(name.clone()), Fact::Primitive);
             }
@@ -174,7 +178,7 @@ impl Module<'_, '_> {
                 || self.has_eval
                 || async_functions::needs_dispatcher(program, self.scoping));
         if drives_dispatcher {
-            g.line("dyn.async.install".into());
+            g.line(dyn_op_name!(AsyncInstall).into());
             if let Some(entry) = self.entry_path {
                 process::emit_entry(&mut g.body, entry);
             }
@@ -183,10 +187,17 @@ impl Module<'_, '_> {
             g.async_start();
         }
         if sloppy_receiver || sloppy_wrapper {
-            g.line("%receiver = dyn.realm.sloppy_receiver %receiver_raw".into());
+            g.line(
+                concat!(
+                    "%receiver = ",
+                    dyn_op_name!(SloppyReceiver),
+                    " %receiver_raw"
+                )
+                .into(),
+            );
         }
         if idx == 0 && direct.is_none() && info.class.new_target {
-            g.line("%new_target = dyn.undefined".into());
+            g.line(concat!("%new_target = ", dyn_op_name!(Undefined)).into());
         }
         if idx == 0
             && self.linked.is_none()
@@ -197,11 +208,11 @@ impl Module<'_, '_> {
                 .is_none_or(|entry| entry.direct.is_none())
         {
             let op = if program.source_type.is_commonjs() {
-                "dyn.object.new"
+                dyn_op_name!(ObjectNew)
             } else if program.source_type.is_script() {
-                "dyn.realm.global"
+                dyn_op_name!(RealmGlobal)
             } else {
-                "dyn.undefined"
+                dyn_op_name!(Undefined)
             };
             g.line(format!("%receiver = {op}"));
         }
@@ -228,7 +239,7 @@ impl Module<'_, '_> {
             g.line(format!("%wrapper = {}", g.capture_op(i, "!dyn.value")));
         }
         if idx == 0 && !commonjs && self.linked.is_some() && info.uses_this {
-            g.line("%receiver = dyn.undefined".into());
+            g.line(concat!("%receiver = ", dyn_op_name!(Undefined)).into());
         }
         if info.captures_arguments() {
             let i = info.captures.len() + usize::from(info.captures_this()) + usize::from(commonjs);
@@ -258,7 +269,7 @@ impl Module<'_, '_> {
                 unreachable!()
             };
             if !self.closures.cells.contains(&sym) {
-                let slot = g.op("dyn.local".into());
+                let slot = g.op(dyn_op_name!(Local).into());
                 g.locals.insert(sym, slot);
             } else if !lexical {
                 let u = if self.eval_variables.owned.contains(&sym) {
@@ -272,7 +283,10 @@ impl Module<'_, '_> {
             if let Some(i) = params.iter().rposition(|&(param, _)| param == sym) {
                 let hint = g.hint_attr(params[i].1);
                 let slot = &g.locals[&sym];
-                g.line(format!("dyn.store %arg{i}, {slot}{hint}"));
+                g.line(format!(
+                    "{dyn_op_store} %arg{i}, {slot}{hint}",
+                    dyn_op_store = crate::dyn_ops::DynOp::Store
+                ));
                 g.flow
                     .connect(Flow::Argument(g.function_id(idx), i), g.binding_flow(sym));
             } else if commonjs
@@ -327,8 +341,9 @@ impl Module<'_, '_> {
             if is_main {
                 if drives_dispatcher {
                     g.line(format!(
-                        "dyn.async.drain {}",
-                        program.source_type.is_module()
+                        "{dyn_op_async_drain} {}",
+                        program.source_type.is_module(),
+                        dyn_op_async_drain = crate::dyn_ops::DynOp::AsyncDrain
                     ));
                 }
                 g.term("return".into());
@@ -360,14 +375,19 @@ impl Module<'_, '_> {
                 args.push("%new_target".into());
             }
             if field_initializer {
-                g.location()
-                    .op(&mut output, "    %field_key = dyn.arg %args, %argc, 0");
+                g.location().op(
+                    &mut output,
+                    concat!("    %field_key = ", dyn_op_name!(Arg), " %args, %argc, 0"),
+                );
                 args.push("%field_key".into());
             }
             for i in 0..arg_count {
                 g.location().op(
                     &mut output,
-                    format_args!("    %a{i} = dyn.arg %args, %argc, {i}"),
+                    format_args!(
+                        "    %a{i} = {dyn_op_arg} %args, %argc, {i}",
+                        dyn_op_arg = crate::dyn_ops::DynOp::Arg
+                    ),
                 );
                 args.push(format!("%a{i}"));
             }
@@ -498,13 +518,25 @@ impl FnGen<'_, '_, '_> {
         function_id: usize,
         spec: &str,
     ) -> String {
-        let value = self.op(format!("dyn.closure {spec}"));
+        let value = self.op(format!(
+            "{dyn_op_closure} {spec}",
+            dyn_op_closure = crate::dyn_ops::DynOp::Closure
+        ));
         let value = if f.is_generator() && f.is_async() {
-            self.op(format!("dyn.async_generator.function {value}"))
+            self.op(format!(
+                "{dyn_op_async_generator_function} {value}",
+                dyn_op_async_generator_function = crate::dyn_ops::DynOp::AsyncGeneratorFunction
+            ))
         } else if f.is_generator() {
-            self.op(format!("dyn.generator.function {value}"))
+            self.op(format!(
+                "{dyn_op_generator_function} {value}",
+                dyn_op_generator_function = crate::dyn_ops::DynOp::GeneratorFunction
+            ))
         } else if f.is_async() {
-            self.op(format!("dyn.async.function {value}"))
+            self.op(format!(
+                "{dyn_op_async_function} {value}",
+                dyn_op_async_function = crate::dyn_ops::DynOp::AsyncFunction
+            ))
         } else {
             value
         };

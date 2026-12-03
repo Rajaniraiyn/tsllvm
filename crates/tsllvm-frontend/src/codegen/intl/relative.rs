@@ -26,7 +26,8 @@ impl FnGen<'_, '_, '_> {
             let locale = self.val();
             let flags = self.val();
             self.line(format!(
-                "{locale}, {flags} = dyn.intl.relative_configure {locales}, {options}"
+                "{locale}, {flags} = {dyn_op_intl_relative_configure} {locales}, {options}",
+                dyn_op_intl_relative_configure = crate::dyn_ops::DynOp::IntlRelativeConfigure
             ));
             self.check_builtin_exception(&locale);
             Some((locale, flags))
@@ -39,12 +40,16 @@ impl FnGen<'_, '_, '_> {
         let unit = values.next().unwrap_or_else(|| self.undefined());
         let operation = if let Some((locale, flags)) = configured {
             let attributes = if parts { " {parts}" } else { "" };
-            format!("dyn.intl.relative_at_locale {locale}, {flags}, {value}, {unit}{attributes}")
+            format!(
+                "{dyn_op_intl_relative_at_locale} {locale}, {flags}, {value}, {unit}{attributes}",
+                dyn_op_intl_relative_at_locale = crate::dyn_ops::DynOp::IntlRelativeAtLocale
+            )
         } else {
             let flags = fixed.expect("static options already selected");
             let attributes = if parts { ", parts" } else { "" };
             format!(
-                "dyn.intl.relative_en_us {value}, {unit} {{options = {flags} : i32{attributes}}}"
+                "{dyn_op_intl_relative_en_us} {value}, {unit} {{options = {flags} : i32{attributes}}}",
+                dyn_op_intl_relative_en_us = crate::dyn_ops::DynOp::IntlRelativeEnUS
             )
         };
         Ok(Some(self.checked_object_op(operation)))

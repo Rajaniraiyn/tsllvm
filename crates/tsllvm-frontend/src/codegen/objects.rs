@@ -38,7 +38,7 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn object_literal(&mut self, literal: &ObjectExpression<'_>) -> Result<String> {
-        let mut object = self.op("dyn.object.new".into());
+        let mut object = self.op(dyn_op_name!(ObjectNew).into());
         self.flow.new_object(self.value_flow(&object));
         let private = (!self.m.test262_host)
             .then(|| {
@@ -86,7 +86,10 @@ impl FnGen<'_, '_, '_> {
                 && let Some(&target) = self.m.closures.expressions.get(&prop.value.span().start)
                 && self.m.fns[target].class.home
             {
-                self.line(format!("dyn.home.set {value}, {object}"));
+                self.line(format!(
+                    "{dyn_op_home_set} {value}, {object}",
+                    dyn_op_home_set = crate::dyn_ops::DynOp::HomeSet
+                ));
             }
             if mode == 0 {
                 if let Some(symbol) = private {
@@ -113,7 +116,10 @@ impl FnGen<'_, '_, '_> {
                 );
             }
             let mode = mode | (u8::from(infer_name) << 2);
-            let op = format!("dyn.object.define {object}, {key}, {value}, {mode}");
+            let op = format!(
+                "{dyn_op_object_define} {object}, {key}, {value}, {mode}",
+                dyn_op_object_define = crate::dyn_ops::DynOp::ObjectDefine
+            );
             let defined = if mode >= 6 {
                 self.checked_object_op(op)
             } else {
@@ -173,7 +179,10 @@ impl FnGen<'_, '_, '_> {
             .property(span)
             .filter(|_| self.constant_strings.contains_key(key));
         let result = self.checked_object_op(match intrinsic {
-            Some(id) => format!("dyn.array.method {receiver}, {key}, {id}"),
+            Some(id) => format!(
+                "{dyn_op_array_method} {receiver}, {key}, {id}",
+                dyn_op_array_method = crate::dyn_ops::DynOp::ArrayMethod
+            ),
             None => {
                 let attrs = if let Some(hint) = prediction {
                     let readonly = if hint.readonly { ", readonly_hint" } else { "" };
@@ -183,7 +192,10 @@ impl FnGen<'_, '_, '_> {
                 } else {
                     String::new()
                 };
-                format!("dyn.object.get {receiver}, {key}{attrs}")
+                format!(
+                    "{dyn_op_object_get} {receiver}, {key}{attrs}",
+                    dyn_op_object_get = crate::dyn_ops::DynOp::ObjectGet
+                )
             }
         });
         let name = self.constant_strings.get(key).map(Vec::as_slice);
@@ -219,7 +231,8 @@ impl FnGen<'_, '_, '_> {
         let strict = u8::from(self.strict());
         self.record_property_write(receiver, key, value);
         let result = self.checked_object_op(format!(
-            "dyn.object.set {receiver}, {key}, {value}, {strict}"
+            "{dyn_op_object_set} {receiver}, {key}, {value}, {strict}",
+            dyn_op_object_set = crate::dyn_ops::DynOp::ObjectSet
         ));
         self.flow
             .connect(self.value_flow(value), self.value_flow(&result));
@@ -286,26 +299,29 @@ impl FnGen<'_, '_, '_> {
                 |g, symbol, _| {
                     let absent = g.hole();
                     g.store_binding(symbol, &absent);
-                    Ok(g.bounded("dyn.bool true".into(), 4))
+                    Ok(g.bounded(concat!(dyn_op_name!(Bool), " true").into(), 4))
                 },
                 |g, fallback| g.delete_ident(id, fallback),
             );
         }
         self.expr(operand)?;
-        Ok(self.bounded("dyn.bool true".into(), 4))
+        Ok(self.bounded(concat!(dyn_op_name!(Bool), " true").into(), 4))
     }
 
     fn delete_ident(&mut self, id: &IdentifierReference<'_>, fallback: Fallback) -> Result<String> {
         if matches!(fallback, Fallback::Binding(_)) {
-            return Ok(self.bounded("dyn.bool false".into(), 5));
+            return Ok(self.bounded(concat!(dyn_op_name!(Bool), " false").into(), 5));
         }
         if self.symbol(id).is_none() && id.name == "arguments" && self.has_arguments_binding() {
-            return Ok(self.bounded("dyn.bool false".into(), 5));
+            return Ok(self.bounded(concat!(dyn_op_name!(Bool), " false").into(), 5));
         }
         if matches!(fallback, Fallback::Realm) {
             let global = self.realm_global();
             let key = self.string(id.name.as_bytes());
-            return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
+            return Ok(self.checked_object_op(format!(
+                "{dyn_op_object_delete} {global}, {key}, 0",
+                dyn_op_object_delete = crate::dyn_ops::DynOp::ObjectDelete
+            )));
         }
         if self.m.host_script() && self.symbol(id).is_none() {
             let key = self.string(id.name.as_bytes());
@@ -315,18 +331,21 @@ impl FnGen<'_, '_, '_> {
             ));
         }
         if self.script_global(id).is_some() {
-            return Ok(self.bounded("dyn.bool false".into(), 5));
+            return Ok(self.bounded(concat!(dyn_op_name!(Bool), " false").into(), 5));
         }
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
             && graph::commonjs::PARAMS.contains(&id.name.as_str())
         {
-            return Ok(self.bounded("dyn.bool false".into(), 5));
+            return Ok(self.bounded(concat!(dyn_op_name!(Bool), " false").into(), 5));
         }
         if self.symbol(id).is_none() && realm_binding(id.name.as_str()) {
             let global = self.realm_global();
             let key = self.string(id.name.as_bytes());
-            return Ok(self.checked_object_op(format!("dyn.object.delete {global}, {key}, 0")));
+            return Ok(self.checked_object_op(format!(
+                "{dyn_op_object_delete} {global}, {key}, 0",
+                dyn_op_object_delete = crate::dyn_ops::DynOp::ObjectDelete
+            )));
         }
         if self.symbol(id).is_none() && is_host_global(id.name.as_str()) {
             return unsupported(id.span, "deleting a global property");
@@ -344,7 +363,13 @@ impl FnGen<'_, '_, '_> {
         }
         let deleted = self.symbol(id).is_none()
             && !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity");
-        Ok(self.bounded(format!("dyn.bool {deleted}"), 5))
+        Ok(self.bounded(
+            format!(
+                "{dyn_op_bool} {deleted}",
+                dyn_op_bool = crate::dyn_ops::DynOp::Bool
+            ),
+            5,
+        ))
     }
 
     pub(super) fn observe_console_arguments(&mut self, values: &[String], args: &[Argument<'_>]) {
@@ -422,17 +447,26 @@ impl FnGen<'_, '_, '_> {
             None
         };
         let value = self.expr(&node.right)?;
-        let iter = self.op(format!("dyn.for_in {value}"));
+        let iter = self.op(format!(
+            "{dyn_op_for_in} {value}",
+            dyn_op_for_in = crate::dyn_ops::DynOp::ForIn
+        ));
         let next = self.block();
         let body = self.block();
         let exit = self.block();
         self.start(&next);
-        let key = self.op(format!("dyn.for_in.next {iter}"));
+        let key = self.op(format!(
+            "{dyn_op_for_in_next} {iter}",
+            dyn_op_for_in_next = crate::dyn_ops::DynOp::ForInNext
+        ));
         if self.m.linked.is_some() {
             self.check_builtin_exception(&key);
         }
         self.flow.seed(self.value_flow(&key), Fact::Primitive);
-        let done = self.op(format!("dyn.is_nullish {key}"));
+        let done = self.op(format!(
+            "{dyn_op_is_nullish} {key}",
+            dyn_op_is_nullish = crate::dyn_ops::DynOp::IsNullish
+        ));
         self.term(format!("cf.cond_br {done}, {exit}, {body}"));
         self.start(&body);
         if let Some((pattern, lexical)) = declaration {

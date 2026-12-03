@@ -50,6 +50,8 @@ static void heap_mark_jobs(tsheap_marker *marker, const tsjobs *queue) {
 }
 
 static void heap_mark_dispatch_roots(tsheap_marker *marker) {
+  if (!RT_LINKED(TSLLVM_LINK_HOST_JOBS))
+    return;
   for (const tshost_request *request = host_pending_requests; request;
        request = request->pending_next)
     for (size_t i = 0; i < request->retained_count; ++i)

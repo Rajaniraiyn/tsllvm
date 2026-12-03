@@ -2,7 +2,7 @@ use super::*;
 
 impl FnGen<'_, '_, '_> {
     pub(super) fn spread_arguments(&mut self, arguments: &[Argument<'_>]) -> Result<String> {
-        let list = self.op("dyn.array.new".into());
+        let list = self.op(dyn_op_name!(ArrayNew).into());
         for argument in arguments {
             if let Argument::SpreadElement(spread) = argument {
                 let source = self.expr(&spread.argument)?;
@@ -13,12 +13,18 @@ impl FnGen<'_, '_, '_> {
                     )
                     .as_bytes(),
                 );
-                self.checked_object_op(format!("dyn.array.spread {list}, {source}, {label}"));
+                self.checked_object_op(format!(
+                    "{dyn_op_array_spread} {list}, {source}, {label}",
+                    dyn_op_array_spread = crate::dyn_ops::DynOp::ArraySpread
+                ));
             } else {
                 let value = self.expr(argument.to_expression())?;
                 self.flow
                     .connect(self.value_flow(&value), Flow::ArrayElement);
-                self.checked_object_op(format!("dyn.array.append {list}, {value}"));
+                self.checked_object_op(format!(
+                    "{dyn_op_array_append} {list}, {value}",
+                    dyn_op_array_append = crate::dyn_ops::DynOp::ArrayAppend
+                ));
             }
         }
         Ok(list)
@@ -56,10 +62,14 @@ impl FnGen<'_, '_, '_> {
         let label = self.callee_label(callee);
         let result = if let Some(receiver) = receiver {
             self.op(format!(
-                "dyn.invoke_spread {value}, {receiver}, {list}, {label}"
+                "{dyn_op_invoke_spread} {value}, {receiver}, {list}, {label}",
+                dyn_op_invoke_spread = crate::dyn_ops::DynOp::InvokeSpread
             ))
         } else {
-            let result = self.op(format!("dyn.construct_spread {value}, {list}, {label}"));
+            let result = self.op(format!(
+                "{dyn_op_construct_spread} {value}, {list}, {label}",
+                dyn_op_construct_spread = crate::dyn_ops::DynOp::ConstructSpread
+            ));
             self.flow.new_object(self.value_flow(&result));
             self.flow
                 .seed_builtin_exception(self.body_id, self.handlers.last().cloned());
@@ -73,16 +83,20 @@ impl FnGen<'_, '_, '_> {
         let function = &self.m.fns[self.idx];
         let persistent = function.is_generator() || function.is_async();
         let record = self.op(format!(
-            "dyn.iterator.open {source}, {message}, {persistent}"
+            "{dyn_op_iterator_open} {source}, {message}, {persistent}",
+            dyn_op_iterator_open = crate::dyn_ops::DynOp::IteratorOpen
         ));
-        let status = self.op("dyn.console.status".into());
+        let status = self.op(dyn_op_name!(ConsoleStatus).into());
         self.check_builtin_exception(&status);
         record
     }
 
     pub(super) fn iterator_step(&mut self, record: &str, read: bool) -> String {
-        let value =
-            self.checked_object_op(format!("dyn.iterator.step {record}, {}", u8::from(read)));
+        let value = self.checked_object_op(format!(
+            "{dyn_op_iterator_step} {record}, {}",
+            u8::from(read),
+            dyn_op_iterator_step = crate::dyn_ops::DynOp::IteratorStep
+        ));
         self.flow
             .connect(Flow::ArrayElement, self.value_flow(&value));
         self.flow
@@ -91,7 +105,10 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn iterator_collect(&mut self, record: &str) -> String {
-        let array = self.checked_object_op(format!("dyn.iterator.collect {record}"));
+        let array = self.checked_object_op(format!(
+            "{dyn_op_iterator_collect} {record}",
+            dyn_op_iterator_collect = crate::dyn_ops::DynOp::IteratorCollect
+        ));
         self.flow.new_object(self.value_flow(&array));
         self.flow.seed(self.value_flow(&array), Fact::Array);
         array
@@ -155,7 +172,10 @@ impl FnGen<'_, '_, '_> {
             let key = self.string(b"done");
             self.object_get(&result, &key, node.span)
         } else {
-            self.op(format!("dyn.iterator.done {record}"))
+            self.op(format!(
+                "{dyn_op_iterator_done} {record}",
+                dyn_op_iterator_done = crate::dyn_ops::DynOp::IteratorDone
+            ))
         };
         let done = self.truthy(&done);
         self.term(format!("cf.cond_br {done}, {exit}, {body}"));

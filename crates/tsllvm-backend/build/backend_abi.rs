@@ -1,18 +1,10 @@
 //! Generates src/lib.rs's mirror of cpp/BackendAbi.def.
 
 use crate::def;
-use std::{fmt::Write as _, path::Path, process::Command};
+use std::fmt::Write as _;
 
-const RECORDS: [&str; 5] = [
-    "COMPILE_OPTION",
-    "COMPILE_FLAG",
-    "LINK_REQUIREMENT",
-    "ICU_ENTRY",
-    "PHASE_TIMING",
-];
-
-pub fn generate(mut cc: Command, input: &Path) -> String {
-    let source = def::preprocess(&mut cc, input, &RECORDS);
+pub fn generate() -> String {
+    let source = include_str!("../../build_support/generated/backend_abi.rows");
     let [
         mut options,
         mut flags,
@@ -24,7 +16,7 @@ pub fn generate(mut cc: Command, input: &Path) -> String {
         line,
         record,
         fields,
-    } in def::rows(&source)
+    } in def::rows(source)
     {
         let (out, row): (&mut String, _) = match (record, fields.as_slice()) {
             ("COMPILE_OPTION", [ty, name]) => {

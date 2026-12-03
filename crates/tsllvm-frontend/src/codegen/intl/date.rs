@@ -60,7 +60,8 @@ impl FnGen<'_, '_, '_> {
         };
         let attributes = pattern.attributes(flags);
         Ok(self.checked_object_op(format!(
-            "dyn.intl.date_en_us {receiver}{operand}{attributes}"
+            "{dyn_op_intl_date_en_us} {receiver}{operand}{attributes}",
+            dyn_op_intl_date_en_us = crate::dyn_ops::DynOp::IntlDateEnUS
         )))
     }
 
@@ -75,7 +76,7 @@ impl FnGen<'_, '_, '_> {
         let value = values.next().unwrap_or_else(|| self.undefined());
         let attributes = if parts { " {parts}" } else { "" };
         Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.date_configured {locale}, {fields}, {zone}, {flags}, {value}{attributes}"
+            "{dyn_op_intl_date_configured} {locale}, {fields}, {zone}, {flags}, {value}{attributes}", dyn_op_intl_date_configured = crate::dyn_ops::DynOp::IntlDateConfigured
         ))))
     }
 
@@ -89,7 +90,7 @@ impl FnGen<'_, '_, '_> {
         let zone = self.val();
         let flags = self.val();
         self.line(format!(
-            "{locale}, {fields}, {zone}, {flags} = dyn.intl.date_configure {locales}, {options}"
+            "{locale}, {fields}, {zone}, {flags} = {dyn_op_intl_date_configure} {locales}, {options}", dyn_op_intl_date_configure = crate::dyn_ops::DynOp::IntlDateConfigure
         ));
         self.check_builtin_exception(&locale);
         Ok((locale, fields, zone, flags))
@@ -107,7 +108,7 @@ impl FnGen<'_, '_, '_> {
         let end = values.next().unwrap_or_else(|| self.undefined());
         let attributes = if parts { " {parts}" } else { "" };
         Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.date_range {locale}, {fields}, {zone}, {flags}, {start}, {end}{attributes}"
+            "{dyn_op_intl_date_range} {locale}, {fields}, {zone}, {flags}, {start}, {end}{attributes}", dyn_op_intl_date_range = crate::dyn_ops::DynOp::IntlDateRange
         ))))
     }
 
@@ -120,7 +121,8 @@ impl FnGen<'_, '_, '_> {
         let receiver = self.expr(object)?;
         let (locales, options) = self.intl_locale_options_or_undefined(&call.arguments)?;
         Ok(self.checked_object_op(format!(
-            "dyn.intl.date_method_options {receiver}, {locales}, {options}, {mode}"
+            "{dyn_op_intl_date_method_options} {receiver}, {locales}, {options}, {mode}",
+            dyn_op_intl_date_method_options = crate::dyn_ops::DynOp::IntlDateMethodOptions
         )))
     }
 }

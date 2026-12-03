@@ -5,3 +5,7 @@
 // LOOP: llvm.cond_br
 // LOOP: llvm.call @tsllvm_rt_heap_poll(
 // SCALAR: llvm.func
+
+// RUN: %tsllvm build %e2e/heap/function-memory-ceiling.js --emit=mlir-llvm -O2 -o - | FileCheck %s --check-prefix=CALLER
+// CALLER: llvm.call @tsllvm_rt_heap_push_frame(
+// CALLER: llvm.call @tsllvm_rt_heap_pop_frame(

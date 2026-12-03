@@ -178,6 +178,10 @@ collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
       demand.features &= ~TSLLVM_LINK_REALMS;
     if (!nativeDispatch || asyncDrain)
       demand.features &= ~TSLLVM_LINK_NATIVE_DISPATCH;
+    if (nativeDispatch || asyncDrain)
+      demand.features |= TSLLVM_LINK_HOST_JOBS;
+    else
+      demand.features &= ~TSLLVM_LINK_HOST_JOBS;
   }
   demand.dateLocale =
       scanDate && (demand.features & TSLLVM_LINK_DATE) && date.required();

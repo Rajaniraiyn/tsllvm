@@ -27,9 +27,9 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn register_disposable(&mut self, value: &str, asynchronous: bool) {
         let stack = &self.disposal.as_ref().expect("active disposal scope").stack;
         let op = if asynchronous {
-            "dyn.disposal.add_async"
+            dyn_op_name!(DisposalAddAsync)
         } else {
-            "dyn.disposal.add"
+            dyn_op_name!(DisposalAdd)
         };
         self.checked_object_op(format!("{op} {stack}, {value}"));
     }
@@ -74,7 +74,10 @@ impl FnGen<'_, '_, '_> {
         }
         let persistent =
             function.is_async() || function.is_generator() || self.m.async_module_body(self.idx);
-        let stack = self.op(format!("dyn.disposal.open {persistent}"));
+        let stack = self.op(format!(
+            "{dyn_op_disposal_open} {persistent}",
+            dyn_op_disposal_open = crate::dyn_ops::DynOp::DisposalOpen
+        ));
         let exit = self.block();
         let depth = self.finalizers.len();
         let unwind = self.begin_cleanup();
@@ -100,7 +103,8 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn dispose_async_scope(&mut self, stack: &str, pending: &str, has_pending: bool) {
         let state = self.op(format!(
-            "dyn.disposal.begin_async {stack}, {pending}, {has_pending}"
+            "{dyn_op_disposal_begin_async} {stack}, {pending}, {has_pending}",
+            dyn_op_disposal_begin_async = crate::dyn_ops::DynOp::DisposalBeginAsync
         ));
         let step = self.block();
         let normal = self.op("arith.constant 0 : i64".into());
@@ -109,14 +113,23 @@ impl FnGen<'_, '_, '_> {
             "cf.br {step}({normal}, {undefined} : i64, !dyn.value)"
         ));
         let (kind, input) = self.resume_block(&step);
-        let next = self.checked_object_op(format!("dyn.disposal.advance {state}, {kind}, {input}"));
-        let finished = self.op(format!("dyn.disposal.done {next}"));
+        let next = self.checked_object_op(format!(
+            "{dyn_op_disposal_advance} {state}, {kind}, {input}",
+            dyn_op_disposal_advance = crate::dyn_ops::DynOp::DisposalAdvance
+        ));
+        let finished = self.op(format!(
+            "{dyn_op_disposal_done} {next}",
+            dyn_op_disposal_done = crate::dyn_ops::DynOp::DisposalDone
+        ));
         let finished = self.truthy(&finished);
         let exit = self.block();
         let suspend = self.block();
         self.term(format!("cf.cond_br {finished}, {exit}, {suspend}"));
         self.start(&suspend);
-        self.term(format!("dyn.await {next}, {step}"));
+        self.term(format!(
+            "{dyn_op_await} {next}, {step}",
+            dyn_op_await = crate::dyn_ops::DynOp::Await
+        ));
         self.start(&exit);
     }
 }

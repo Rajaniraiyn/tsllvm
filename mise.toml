@@ -88,12 +88,18 @@ run = [
 description = "All formatting and lints (needs LLVM)"
 depends = ["lint:frontend", "lint:backend"]
 
+[tasks."generate:declarations"]
+extends = "llvm"
+description = "Generate the C and Rust declaration views and Dyn builders"
+run = "node scripts/generate-declarations.ts"
+
 [tasks."lint:backend"]
 extends = "llvm"
 description = "C/C++ formatting and Clippy with LLVM enabled"
 depends = ["deps:submodules"]
 run = [
   "git ls-files -z '*.c' '*.cpp' '*.h' 'crates/tsllvm-backend/*.inc' | xargs -0 clang-format --dry-run -Werror",
+  "node scripts/generate-declarations.ts --check",
   "cargo clippy --workspace --all-targets --profile ci --locked -- -D warnings",
 ]
 
@@ -196,6 +202,13 @@ run = [
   "node scripts/difftest.ts --hints all --value-encoding jsc",
   "node scripts/difftest.ts --hints all --value-encoding jsc --opt 0",
 ]
+
+[tasks."difftest:asan"]
+description = "Compare e2e with Node using AddressSanitizer and LeakSanitizer on the Linux runtime"
+depends = ["build"]
+tools = { "conda:clang-23" = "{{ vars.llvm }}" }
+env = { TSLLVM_RUNTIME_ASAN = "1", TSLLVM_TEST_FULL_LTO = "1", ASAN_OPTIONS = "detect_leaks=1:halt_on_error=1" }
+run = "node scripts/difftest.ts --opt 1"
 
 [tasks."difftest:bitcode"]
 description = "Compare the default optimized whole-runtime bitcode path against Node.js"

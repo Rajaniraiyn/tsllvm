@@ -35,16 +35,25 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn slot(&mut self, sym: SymbolId) -> String {
         if self.m.host_lexical(sym) {
             let name = mlir_str(self.m.scoping.symbol_name(sym).as_bytes());
-            return self.op(format!("dyn.test262.lexical_ref {name}"));
+            return self.op(format!(
+                "{dyn_op_test262_lexical_ref} {name}",
+                dyn_op_test262_lexical_ref = crate::dyn_ops::DynOp::Test262LexicalRef
+            ));
         }
         match &self.m.bindings[&sym] {
-            Binding::Global { name, .. } => self.op(format!("dyn.global_ref @{name}")),
+            Binding::Global { name, .. } => self.op(format!(
+                "{dyn_op_global_ref} @{name}",
+                dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef
+            )),
             _ => self.locals[&sym].clone(),
         }
     }
 
     pub(super) fn open_cell(&mut self, sym: SymbolId, value: &str) {
-        let cell = self.op(format!("dyn.cell {value}"));
+        let cell = self.op(format!(
+            "{dyn_op_cell} {value}",
+            dyn_op_cell = crate::dyn_ops::DynOp::Cell
+        ));
         self.locals.insert(sym, cell);
         self.flow
             .connect(self.value_flow(value), self.binding_flow(sym));
@@ -61,7 +70,10 @@ impl FnGen<'_, '_, '_> {
         let value = if matches!(self.m.bindings[&sym], Binding::SelfName { .. }) {
             slot
         } else {
-            self.op(format!("dyn.load {slot}"))
+            self.op(format!(
+                "{dyn_op_load} {slot}",
+                dyn_op_load = crate::dyn_ops::DynOp::Load
+            ))
         };
         let source = self
             .reaching_stores
@@ -82,7 +94,10 @@ impl FnGen<'_, '_, '_> {
             return;
         }
         let slot = self.slot(sym);
-        self.line(format!("dyn.store {value}, {slot}"));
+        self.line(format!(
+            "{dyn_op_store} {value}, {slot}",
+            dyn_op_store = crate::dyn_ops::DynOp::Store
+        ));
         let source = self.value_flow(value);
         self.flow.connect(source.clone(), self.binding_flow(sym));
         if self.tracks_reaching_store(sym) {
@@ -121,8 +136,9 @@ impl FnGen<'_, '_, '_> {
             format!(" {{message = {}}}", mlir_str(message.as_bytes()))
         });
         let result = self.op(format!(
-            "dyn.check_init {value}, {}{diagnostic}",
-            mlir_str(name.as_bytes())
+            "{dyn_op_check_init} {value}, {}{diagnostic}",
+            mlir_str(name.as_bytes()),
+            dyn_op_check_init = crate::dyn_ops::DynOp::CheckInit
         ));
         self.check_tdz_exception(&result, may_throw);
         self.flow

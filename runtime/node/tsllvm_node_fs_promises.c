@@ -12,6 +12,7 @@ typedef struct {
   tsfs_path_args args;
   tsfs_path_op op;
   int error;
+  bool ring;
 } tsfs_operation;
 
 static void execute_fs_operation(tsworker_request *worker) {
@@ -24,6 +25,14 @@ static void execute_fs_operation(tsworker_request *worker) {
 
 static void complete_fs_operation(tsjob *job) {
   tsfs_operation *request = (tsfs_operation *)job;
+  if (request->ring && (request->error == EOPNOTSUPP ||
+                        request->error == ENOSYS || request->error == EINTR)) {
+    request->ring = false;
+    int error = host_submit(&request->worker, &request->promise, 1);
+    if (!error)
+      return;
+    request->error = error;
+  }
   const tsfs_path_descriptor *operation = &fs_path_operations[request->op];
   tsv result = fs_path_result(operation, &request->args, request->error);
   if (result == TSV_EXCEPTION)
@@ -53,6 +62,12 @@ static tsv submit_fs_operation(tsfs_path_op op, const tsv *args,
       .args = native,
       .op = op,
   };
+  if (op == FS_PATH_UNLINK &&
+      host_ring_unlink(&request->worker.host, request->args.path,
+                       &request->promise, &request->error)) {
+    request->ring = true;
+    return boxed_object(promise);
+  }
   int submission_error = host_submit(&request->worker, &request->promise, 1);
   if (submission_error) {
     request->error = submission_error;

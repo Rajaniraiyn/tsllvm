@@ -28,9 +28,11 @@ pub(super) fn render(graph: Graph, name: &str) -> String {
     if graph.resumptions.is_empty() {
         out.push_str("  ^fail:\n    return %no : i32\n");
     } else {
-        out.push_str(
-            "  ^fail:\n    %resume = dyn.regexp.step \"pop\" %rx, %zero, %zero\n    cf.switch %resume : i64, [\n      default: ^miss",
-        );
+        out.push_str(concat!(
+            "  ^fail:\n    %resume = ",
+            dyn_op_name!(RegExpStep),
+            " \"pop\" %rx, %zero, %zero\n    cf.switch %resume : i64, [\n      default: ^miss"
+        ));
         for target in graph.resumptions {
             let _ = write!(out, ",\n      {target}: ^r{target}");
         }
@@ -70,9 +72,10 @@ impl Renderer<'_> {
             Instruction::Step(action, a, b) => {
                 let name = action.name();
                 format!(
-                    "dyn.regexp.step \"{name}\" %rx, {}, {}",
+                    "{dyn_op_reg_exp_step} \"{name}\" %rx, {}, {}",
                     self.value(a),
-                    self.value(b)
+                    self.value(b),
+                    dyn_op_reg_exp_step = crate::dyn_ops::DynOp::RegExpStep
                 )
             }
             Instruction::Character(ranges, mode) => {
@@ -80,7 +83,11 @@ impl Renderer<'_> {
                     .into_iter()
                     .flat_map(|(lo, hi)| lo.to_le_bytes().into_iter().chain(hi.to_le_bytes()))
                     .collect();
-                format!("dyn.regexp.character %rx, {}, {mode}", mlir_str(&bytes))
+                format!(
+                    "{dyn_op_reg_exp_character} %rx, {}, {mode}",
+                    mlir_str(&bytes),
+                    dyn_op_reg_exp_character = crate::dyn_ops::DynOp::RegExpCharacter
+                )
             }
             Instruction::Compare(predicate, a, b) => {
                 let predicate = match predicate {

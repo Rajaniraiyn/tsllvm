@@ -477,6 +477,8 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
                              llvm::toString(std::move(err)));
   }
   const bool library = opts.flags & TsllvmLibrary;
+  if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
+    anchorRuntimeEntryDebugInfo(*mod);
   if (opts.flags & TsllvmFlushNativeStdio) {
     // Constructors in explicitly linked native inputs can buffer stdio
     // output before main. Publish it before the first direct console write.
@@ -485,6 +487,8 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
     if (!main || main->isDeclaration() || !flush)
       return fail(error, "missing runtime entry points for native stdio");
     llvm::IRBuilder<> entry(&main->getEntryBlock().front());
+    if (auto *scope = main->getSubprogram())
+      entry.SetCurrentDebugLocation(llvm::DILocation::get(llctx, 0, 0, scope));
     entry.CreateCall(flush);
   }
   const llvm::StringRef entryName = separateRuntime ? "tsjs_main" : "main";
@@ -504,9 +508,6 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
   });
   if (featureFlag)
     specializeLinkFeatureLoads(*mod, *featureFlag, linkFeatures);
-  if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
-    anchorRuntimeEntryDebugInfo(*mod);
-
   std::string verify;
   llvm::raw_string_ostream verifyStream(verify);
   if (llvm::verifyModule(*mod, &verifyStream))

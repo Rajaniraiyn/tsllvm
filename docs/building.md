@@ -272,6 +272,13 @@ executable emission to the workspace tests, as CI does. Elsewhere, set
 
 ## Contributing
 
+Edit `crates/build_support/Declarations.td` and its runtime ABI include when
+changing shared declarations. Run `mise run generate:declarations` after an edit
+to those declarations or the Dyn ODS. The generated C views and Rust projections
+are checked in so frontend and RegExp builds can run without LLVM. Backend lint
+reads the declarations and MLIR ODS with `llvm-tblgen --dump-json` and reports
+stale files.
+
 Check [open issues](https://github.com/Rajaniraiyn/tsllvm/issues) and
 [milestones](https://github.com/Rajaniraiyn/tsllvm/milestones) before starting a change.
 Use a sub-issue when a deliverable can be implemented and verified independently,
@@ -307,6 +314,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | RegExp implementation and fixtures | The normal path checks plus all `built-ins/RegExp/` execution variants with the pinned Intl provider |
 | Atomics implementation and fixtures | The normal path checks plus all `built-ins/Atomics/` execution variants with the pinned Intl provider |
 | Intl implementation and provider fixtures | The normal path checks plus an `intl402/` Test262 shard with the pinned provider |
+| Runtime sources or driver runtime build and link code | The normal path checks plus Linux e2e with AddressSanitizer and LeakSanitizer |
 
 Mixed changes take the union. Missing change information selects all checks.
 Difftest, compatibility and provider-backed Test262 jobs stage the pinned
@@ -379,6 +387,10 @@ The daily and manually triggered **Test262 execution** workflow covers every
 variant at `-O2` across 32 partitions with the pinned Intl provider and at most
 eight runners active at once. Each PR and full-run partition uploads its JSON
 and Markdown reports.
+Execution steps have five minutes for the standard sample, eight for wide
+and focused shards, and 58 for full-run shards. The weak-collection stress
+step has its own three-minute budget. Job timeouts allow five additional
+minutes for checkout, tool setup, artifact restores, and report upload.
 Test262 CI reports include per-variant phase timings in nanoseconds. Pass
 `--time-phases` to the runner to include these locally. Fresh builds report
 front end, MLIR parsing and passes, runtime bitcode preparation, load and link,
@@ -414,8 +426,9 @@ changes the project's size targets.
 Locally, pass test path prefixes to focus an execution run, or run the full
 suite with `--update-baseline` to record newly passing variants after checking
 all existing entries in `conformance/test262-exec.txt`. Local builds and
-unsupported diagnostics are reused from `.cache/test262-exec/` and keyed by
-the compiler, source and optimization level.
+unsupported diagnostics are reused from `.cache/test262-exec/`. The cache key
+includes the compiler, source, optimization level, Intl provider archives and
+objects, and the RegExp archive selected by the driver's host lookup.
 
 The parse baseline lists expected failures. Front-end CI fails when a known
 parse failure starts passing, so the PR that fixes it also removes it from

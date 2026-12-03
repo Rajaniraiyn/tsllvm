@@ -11,6 +11,7 @@ const { values, positionals } = parseArgs({
 const compiler = positionals[0] ?? join(ROOT, "target/ci/tsllvm");
 const workload = join(ROOT, "tests/e2e/heap/memory-ceiling.js");
 const synchronous = join(ROOT, "tests/e2e/heap/synchronous-memory-ceiling.js");
+const functions = join(ROOT, "tests/e2e/heap/function-memory-ceiling.js");
 const collections = join(ROOT, "tests/e2e/heap/collection-storage.js");
 const env = {
   ...process.env,
@@ -37,11 +38,11 @@ function checkMemory(stderr: Buffer) {
   if (!collections || !rss || rss > 80 * 1024 || arena! > 32 * 1024 ** 2) {
     throw new Error(`collector did not bound the allocation workload\n${report[0]}`);
   }
-  return { report: report[0], rss: rss! };
+  return { report: report[0], rss, collections };
 }
 
 async function checkRssGrowth(work: string, encoding: string) {
-  for (const fixture of [workload, synchronous, collections]) {
+  for (const fixture of [workload, synchronous, functions, collections]) {
     const executable = join(work, "rss");
     await checked([compiler, "build", fixture, "-O2", "-C", `value-encoding=${encoding}`, "-o", executable]);
     async function measure(scale: string) {
@@ -65,15 +66,18 @@ async function checkRssGrowth(work: string, encoding: string) {
 async function checkCollection(work: string) {
   const expected = (await checked([process.execPath, workload])).stdout;
   const expectedSynchronous = (await checked([process.execPath, synchronous])).stdout;
+  const expectedFunctions = (await checked([process.execPath, functions])).stdout;
   const expectedCollections = (await checked([process.execPath, collections])).stdout;
   for (const encoding of ["nanbox", "jsc"]) {
     const executable = join(work, encoding);
     const loop = join(work, `${encoding}-loop`);
+    const calls = join(work, `${encoding}-calls`);
     const maps = join(work, `${encoding}-maps`);
     const scalar = join(work, `${encoding}-scalar`);
     const options = ["-O2", "-C", `value-encoding=${encoding}`];
     await checked([compiler, "build", workload, ...options, "-o", executable]);
     await checked([compiler, "build", synchronous, ...options, "-o", loop]);
+    await checked([compiler, "build", functions, ...options, "-o", calls]);
     await checked([compiler, "build", collections, ...options, "-o", maps]);
     await checked([compiler, "build", join(ROOT, "bench/int32-loop.js"), ...options, "-o", scalar]);
     const normal = await checked([executable], { TSLLVM_GC_STATS: "1" });
@@ -87,6 +91,13 @@ async function checkCollection(work: string) {
       throw new Error(`${encoding} synchronous output differs from Node`);
     }
     console.log(`${encoding} synchronous loop ${checkMemory(synchronousResult.stderr).report}`);
+
+    const functionResult = await checked([calls], { TSLLVM_GC_STATS: "1", TSLLVM_GC_STRESS: "1" });
+    const functionReport = checkMemory(functionResult.stderr);
+    if (!functionResult.stdout.equals(expectedFunctions) || functionReport.collections < 16) {
+      throw new Error(`${encoding} direct loop failed under forced collection\n${functionReport.report}`);
+    }
+    console.log(`${encoding} direct call ${functionReport.report}`);
 
     const mapResult = await checked([maps], { TSLLVM_GC_STATS: "1" });
     if (!mapResult.stdout.equals(expectedCollections)) {

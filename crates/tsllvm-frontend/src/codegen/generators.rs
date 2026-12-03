@@ -10,9 +10,9 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn generator_start(&mut self) {
         let body = self.block();
         let op = if self.m.fns[self.idx].is_async() {
-            "dyn.async_generator.start"
+            dyn_op_name!(AsyncGeneratorStart)
         } else {
-            "dyn.generator.start"
+            dyn_op_name!(GeneratorStart)
         };
         self.term(format!("{op} %self, {body}"));
         // Parameter initialization executes on call. Its failures return to
@@ -66,8 +66,9 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn suspend(&mut self, value: &str, delegate: bool) -> (String, String) {
         let resume = self.block();
         self.term(format!(
-            "dyn.suspend {value}, {}, {resume}",
-            u8::from(delegate)
+            "{dyn_op_suspend} {value}, {}, {resume}",
+            u8::from(delegate),
+            dyn_op_suspend = crate::dyn_ops::DynOp::Suspend
         ));
         self.resume_block(&resume)
     }
@@ -93,8 +94,14 @@ impl FnGen<'_, '_, '_> {
             "cf.br {step}({next_kind}, {undefined} : i64, !dyn.value)"
         ));
         let (kind, input) = self.resume_block(&step);
-        let result = self.checked_object_op(format!("dyn.delegate.step {record}, {kind}, {input}"));
-        let done = self.op(format!("dyn.iterator.done {record}"));
+        let result = self.checked_object_op(format!(
+            "{dyn_op_delegate_step} {record}, {kind}, {input}",
+            dyn_op_delegate_step = crate::dyn_ops::DynOp::DelegateStep
+        ));
+        let done = self.op(format!(
+            "{dyn_op_iterator_done} {record}",
+            dyn_op_iterator_done = crate::dyn_ops::DynOp::IteratorDone
+        ));
         let done = self.truthy(&done);
         let finished = self.block();
         let forward = self.block();

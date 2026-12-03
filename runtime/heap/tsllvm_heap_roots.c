@@ -1,6 +1,6 @@
 // Included after the heap allocator. The index is built once for a root walk,
 // leaving ordinary allocation free of address indexing.
-#include "tsllvm_heap_roots.h"
+#include "../abi/tsllvm_heap_roots.h"
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
@@ -144,6 +144,18 @@ void tsllvm_rt_heap_pop_roots(tsheap_roots *range) {
   if (heap_roots != range)
     fatal("heap root ranges must be popped in reverse order");
   heap_roots = range->previous;
+}
+
+void tsllvm_rt_heap_push_frame(tsheap_frame_roots *frame, const uint64_t *slots,
+                               uint64_t boxed, uint64_t raw) {
+  tsllvm_rt_heap_push_roots(&frame->boxed, slots, boxed, HEAP_ROOT_BOXED);
+  tsllvm_rt_heap_push_roots(&frame->raw, raw ? slots + boxed : NULL, raw,
+                            HEAP_ROOT_RAW);
+}
+
+void tsllvm_rt_heap_pop_frame(tsheap_frame_roots *frame) {
+  tsllvm_rt_heap_pop_roots(&frame->raw);
+  tsllvm_rt_heap_pop_roots(&frame->boxed);
 }
 
 static void heap_visit_explicit_roots(const tsheap_index *index,

@@ -7,6 +7,7 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CPUS, inShard, parseShard, pool, ROOT, run, testRuntimeLink } from "./lib.ts";
+import { compileCacheAnchor } from "./test262-exec-cache.ts";
 import {
   compileResult, isFixture, programFor, runtimeResult, stageSources, takeCompileTimings, withModuleEntry,
 } from "./test262-exec-case.ts";
@@ -47,12 +48,7 @@ const test262 = await fetchTest262();
 const revision = readFileSync(join(test262, ".revision"), "utf8").trim();
 const testDir = join(test262, "test");
 const allFiles = globSync("**/*", { cwd: testDir, withFileTypes: true }).filter((entry) => entry.isFile());
-// Executables are keyed by the compiler binary, suite revision, link mode and
-// compiler environment. Clear .cache/test262-exec after changing link inputs.
-const anchor = createHash("sha256").update(readFileSync(compiler)).update(JSON.stringify([
-  revision, process.platform, process.arch, runtimeLink,
-  Object.entries(process.env).filter(([key]) => key.startsWith("TSLLVM_")).sort(),
-]));
+const anchor = await compileCacheAnchor(compiler, revision, runtimeLink, process.env);
 
 interface Case {
   id: string;

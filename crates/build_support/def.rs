@@ -1,23 +1,25 @@
-//! Reads preprocessed X-macro tables for the Cargo build scripts.
+//! Reads the checked-in Rust projections of the TableGen declarations.
 
-use std::{path::Path, process::Command};
-
-pub fn preprocess(cc: &mut Command, input: &Path, records: &[&str]) -> String {
-    // A self-referencing macro survives preprocessing as a row.
-    for record in records {
-        cc.arg(format!("-D{record}(...)={record}(__VA_ARGS__)"));
+pub fn check_generated() {
+    for path in ["Declarations.td", "generated", "def.rs"] {
+        println!("cargo::rerun-if-changed=../build_support/{path}");
     }
-    let output = cc
-        .args(["-E", "-P", "-x", "c"])
-        .arg(input)
-        .output()
-        .unwrap_or_else(|error| panic!("{cc:?}: {error}"));
-    assert!(
-        output.status.success(),
-        "{cc:?}:\n{}",
-        String::from_utf8_lossy(&output.stderr)
+    check_fingerprint(
+        include_bytes!("Declarations.td").iter().copied(),
+        include_str!("generated/declarations.fnv"),
+        "declarations",
     );
-    String::from_utf8(output.stdout).expect("UTF-8 preprocessed declarations")
+}
+
+pub fn check_fingerprint(bytes: impl Iterator<Item = u8>, expected: &str, name: &str) {
+    let actual = bytes.fold(0x811c9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(16777619)
+    });
+    let expected = u32::from_str_radix(expected.trim(), 16).expect("declaration fingerprint");
+    assert_eq!(
+        actual, expected,
+        "stale {name}. Run mise run generate:declarations."
+    );
 }
 
 pub struct Row<'a> {
@@ -35,7 +37,7 @@ pub fn rows(source: &str) -> impl Iterator<Item = Row<'_>> {
             let (record, fields) = line
                 .split_once('(')
                 .and_then(|(record, fields)| Some((record.trim_end(), fields.strip_suffix(')')?)))
-                .unwrap_or_else(|| panic!("invalid preprocessed declaration: {line}"));
+                .unwrap_or_else(|| panic!("invalid generated declaration: {line}"));
             Row {
                 line,
                 record,

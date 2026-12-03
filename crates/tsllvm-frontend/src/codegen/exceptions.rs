@@ -611,7 +611,10 @@ impl FnGen<'_, '_, '_> {
     fn branch_if_exception(&mut self, result: &str) {
         let dest = self.exception_dest();
         let ok = self.block();
-        let failed = self.op(format!("dyn.is_exception {result}"));
+        let failed = self.op(format!(
+            "{dyn_op_is_exception} {result}",
+            dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
+        ));
         // This fresh normal successor has no other predecessor.
         let reaching_stores = std::mem::take(&mut self.reaching_stores);
         self.term(format!("cf.cond_br {failed}, {dest}, {ok}"));
@@ -626,7 +629,11 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn throw_error_wtf8(&mut self, kind: &str, msg: &[u8]) {
         let dest = self.exception_dest();
         self.flow.seed(self.exception_flow(), Fact::Error);
-        self.line(format!("dyn.throw_error {kind}, {}", mlir_str(msg)));
+        self.line(format!(
+            "{dyn_op_throw_error} {kind}, {}",
+            mlir_str(msg),
+            dyn_op_throw_error = crate::dyn_ops::DynOp::ThrowError
+        ));
         self.jump(&dest);
     }
 
@@ -636,7 +643,7 @@ impl FnGen<'_, '_, '_> {
     }
 
     fn take_pending_exception(&mut self, landing: &str) -> String {
-        let value = self.op("dyn.take_exception".into());
+        let value = self.op(dyn_op_name!(TakeException).into());
         self.flow.connect(
             Flow::Exception(self.body_id, Some(landing.into())),
             self.value_flow(&value),
@@ -657,9 +664,9 @@ impl FnGen<'_, '_, '_> {
         };
         self.start(&exit);
         if self.idx == 0 && self.m.linked.is_none() && self.m.eval_entry.is_none() {
-            self.term("dyn.report_exception".into());
+            self.term(dyn_op_name!(ReportException).into());
         } else {
-            self.term("dyn.return_exception".into());
+            self.term(dyn_op_name!(ReturnException).into());
         }
     }
 
@@ -688,8 +695,11 @@ impl FnGen<'_, '_, '_> {
                 if self.m.fns[self.idx].class.derived {
                     // Constructor return validation occurs outside the constructor's
                     // own handlers, after its pending finally regions have run.
-                    let receiver = self.op("dyn.load %lexthis".into());
-                    let result = self.op(format!("dyn.constructor.return {receiver}, {value}"));
+                    let receiver = self.op(concat!(dyn_op_name!(Load), " %lexthis").into());
+                    let result = self.op(format!(
+                        "{dyn_op_constructor_return} {receiver}, {value}",
+                        dyn_op_constructor_return = crate::dyn_ops::DynOp::ConstructorReturn
+                    ));
                     self.term(format!("return {result} : !dyn.value"));
                 } else {
                     self.term(format!("return {value} : !dyn.value"));
@@ -697,7 +707,12 @@ impl FnGen<'_, '_, '_> {
             }
             Completion::Throw => {
                 let (value, flow) = payload.expect("thrown value");
-                self.propagate_throw(flow, |g| g.line(format!("dyn.raise {value}")));
+                self.propagate_throw(flow, |g| {
+                    g.line(format!(
+                        "{dyn_op_raise} {value}",
+                        dyn_op_raise = crate::dyn_ops::DynOp::Raise
+                    ))
+                });
             }
         }
     }
@@ -746,7 +761,7 @@ impl FnGen<'_, '_, '_> {
             .m
             .throw_display_path
             .is_some()
-            .then(|| self.op("dyn.exception_site".into()));
+            .then(|| self.op(dyn_op_name!(ExceptionSite).into()));
         let value = self.take_pending_exception(landing);
         self.save_completion(
             Completion::Throw,
@@ -839,9 +854,15 @@ impl FnGen<'_, '_, '_> {
                 if async_site.is_some() {
                     g.close_async_iterator(record, *completion == Completion::Throw, async_site);
                 } else if *completion == Completion::Throw {
-                    g.op(format!("dyn.iterator.close_abrupt {record}"));
+                    g.op(format!(
+                        "{dyn_op_iterator_close_abrupt} {record}",
+                        dyn_op_iterator_close_abrupt = crate::dyn_ops::DynOp::IteratorCloseAbrupt
+                    ));
                 } else {
-                    g.checked_object_op(format!("dyn.iterator.close {record}"));
+                    g.checked_object_op(format!(
+                        "{dyn_op_iterator_close} {record}",
+                        dyn_op_iterator_close = crate::dyn_ops::DynOp::IteratorClose
+                    ));
                 }
             },
         );
@@ -874,7 +895,8 @@ impl FnGen<'_, '_, '_> {
                     g.dispose_async_scope(stack, &pending, has_pending);
                 } else {
                     g.checked_object_op(format!(
-                        "dyn.disposal.close {stack}, {pending}, {has_pending}, {persistent}"
+                        "{dyn_op_disposal_close} {stack}, {pending}, {has_pending}, {persistent}",
+                        dyn_op_disposal_close = crate::dyn_ops::DynOp::DisposalClose
                     ));
                 }
             },
@@ -935,7 +957,10 @@ impl FnGen<'_, '_, '_> {
             let flow = Flow::Saved(self.body_id, finally.entry.clone(), index);
             if let Some(source) = source.filter(|_| completion == Completion::Throw) {
                 self.propagate_throw(flow, |g| {
-                    g.line(format!("dyn.resume_raise {value}, {source}"))
+                    g.line(format!(
+                        "{dyn_op_resume_raise} {value}, {source}",
+                        dyn_op_resume_raise = crate::dyn_ops::DynOp::ResumeRaise
+                    ))
                 });
             } else {
                 let payload =

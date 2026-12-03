@@ -1325,6 +1325,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "ffi/tsllvm_ffi_memory.c"
 #include "ffi/tsllvm_ffi_calls.c"
 #include "core/tsllvm_host_workers.c"
+#include "core/tsllvm_host_uring.c"
 #include "node/tsllvm_node_system_errors.c"
 #include "node/tsllvm_node_fs.c"
 #include "node/tsllvm_node_fs_promises.c"
@@ -1357,6 +1358,10 @@ extern void tsjs_main(void);
 #include "core/tsllvm_library.c"
 
 int main(int argc, char **argv) {
+#if TSLLVM_HEAP_ASAN
+  if (atexit(heap_sanitizer_teardown))
+    fatal("could not register sanitizer heap teardown");
+#endif
   if (RT_LINKED(TSLLVM_LINK_NODE_PERFORMANCE))
     node_performance_start();
   native_argc = argc;

@@ -64,6 +64,7 @@ namespace tsllvm::lowering {
 #include "BindingSlots.inc"
 #include "CellEscape.inc"
 #include "ClosedCallInputs.inc"
+#include "HeapSafepointAnalysis.inc"
 #include "SlotControlFlow.inc"
 #include "SlotFacts.inc"
 
@@ -225,11 +226,6 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
           .rewrite(module, nativeCalls, nativeWordReuse.getValue());
       Int32Loops(rt.bindingFacts, int32LoopMultiply.getValue()).rewrite(module);
     }
-    module.walk([](func::FuncOp fn) {
-      fn->removeAttr(ClosedFunctionAttr);
-      for (unsigned i = 0; i < fn.getNumArguments(); ++i)
-        fn.removeArgAttr(i, OrdinaryArgumentAttr);
-    });
     if (stableOwnData.getValue())
       reuseStableOwnData(module);
     if (directClosureCalls.getValue()) {
@@ -239,7 +235,12 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
           rt.knownClosureCalls.try_emplace(invoke, entry);
       });
     }
-    insertEntryHeapPolls(module);
+    insertHeapPolls(module);
+    module.walk([](func::FuncOp fn) {
+      fn->removeAttr(ClosedFunctionAttr);
+      for (unsigned i = 0; i < fn.getNumArguments(); ++i)
+        fn.removeArgAttr(i, OrdinaryArgumentAttr);
+    });
     weightColdBranches(module, rt.options.exceptionBranchWeights,
                        rt.options.coldPathWeights &&
                            !rt.options.forceIntrinsicMiss);

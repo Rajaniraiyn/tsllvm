@@ -108,19 +108,33 @@ impl FnGen<'_, '_, '_> {
         let generic = self.block();
         for index in (0..params.len()).step_by(2) {
             let other = (index + 1).min(params.len() - 1);
-            let numbers = self.op(format!("dyn.number_pair %arg{index}, %arg{other}"));
+            let numbers = self.op(format!(
+                "{dyn_op_number_pair} %arg{index}, %arg{other}",
+                dyn_op_number_pair = crate::dyn_ops::DynOp::NumberPair
+            ));
             let hit = self.block();
             self.term(format!("cf.cond_br {numbers}, {hit}, {generic}"));
             self.start(&hit);
         }
 
         let args = (0..params.len())
-            .map(|index| self.op(format!("dyn.unbox_scalar %arg{index} : f64")))
+            .map(|index| {
+                self.op(format!(
+                    "{dyn_op_unbox_scalar} %arg{index} : f64",
+                    dyn_op_unbox_scalar = crate::dyn_ops::DynOp::UnboxScalar
+                ))
+            })
             .collect::<Vec<_>>()
             .join(", ");
         let types = vec!["f64"; params.len()].join(", ");
         let number = self.op(format!("func.call @{name}({args}) : ({types}) -> f64"));
-        let value = self.bounded(format!("dyn.box_scalar {number} : f64"), 40);
+        let value = self.bounded(
+            format!(
+                "{dyn_op_box_scalar} {number} : f64",
+                dyn_op_box_scalar = crate::dyn_ops::DynOp::BoxScalar
+            ),
+            40,
+        );
         self.complete(Completion::Return, Some(&value));
         self.start(&generic);
 

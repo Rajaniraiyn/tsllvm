@@ -44,11 +44,14 @@ impl FnGen<'_, '_, '_> {
             ));
         }
         let operation = if arguments.first().is_some_and(en_us_locale) {
-            "dyn.intl.number_en_us".to_owned()
+            dyn_op_name!(IntlNumberEnUS).to_owned()
         } else {
             let locales = self.intl_locale_only(arguments)?;
             let locale = self.resolve_number_locale(&locales);
-            format!("dyn.intl.number_at_locale {locale},")
+            format!(
+                "{dyn_op_intl_number_at_locale} {locale},",
+                dyn_op_intl_number_at_locale = crate::dyn_ops::DynOp::IntlNumberAtLocale
+            )
         };
         let mut values = self.call_arguments(&call.arguments)?.into_iter();
         let value = values.next().unwrap_or_else(|| self.undefined());
@@ -75,7 +78,7 @@ impl FnGen<'_, '_, '_> {
         };
         let service = mlir_str(service.as_bytes());
         self.line(format!(
-            "{locale}, {skeleton}, {public} = dyn.intl.number_configure {locales}, {options} {{service = {service}{retain}}}"
+            "{locale}, {skeleton}, {public} = {dyn_op_intl_number_configure} {locales}, {options} {{service = {service}{retain}}}", dyn_op_intl_number_configure = crate::dyn_ops::DynOp::IntlNumberConfigure
         ));
         self.check_builtin_exception(&locale);
         Ok((locale, skeleton, public))
@@ -98,7 +101,8 @@ impl FnGen<'_, '_, '_> {
         let end = values.next().unwrap_or_else(|| self.undefined());
         let attributes = number_attributes(None, parts);
         Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.number_range {locale}, {public}, {skeleton}, {start}, {end}{attributes}"
+            "{dyn_op_intl_number_range} {locale}, {public}, {skeleton}, {start}, {end}{attributes}",
+            dyn_op_intl_number_range = crate::dyn_ops::DynOp::IntlNumberRange
         ))))
     }
 
@@ -111,7 +115,8 @@ impl FnGen<'_, '_, '_> {
     ) -> String {
         let attributes = number_attributes(None, parts);
         self.checked_object_op(format!(
-            "dyn.intl.number_configured {locale}, {skeleton}, {value}{attributes}"
+            "{dyn_op_intl_number_configured} {locale}, {skeleton}, {value}{attributes}",
+            dyn_op_intl_number_configured = crate::dyn_ops::DynOp::IntlNumberConfigured
         ))
     }
 }

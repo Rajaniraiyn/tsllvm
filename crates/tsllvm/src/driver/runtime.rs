@@ -12,11 +12,20 @@ use super::{
     BuildError, BuildOptions, BuildStage, Emit, RuntimeLink, Scratch, ValueEncoding, run_tool,
 };
 
+pub(super) fn address_sanitizer() -> bool {
+    std::env::var_os("TSLLVM_RUNTIME_ASAN").is_some_and(|value| value == "1")
+}
+
+pub(super) fn clang() -> std::ffi::OsString {
+    std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into())
+}
+
 // Use the host runtime object only for ordinary executable builds. Builds
 // that expose intermediate IR or select an explicit link ABI keep bitcode.
 pub(super) fn separate(opts: &BuildOptions, emit: &[Emit]) -> Option<&'static [u8]> {
     #[cfg(target_os = "linux")]
     if emit == [Emit::Exe]
+        && !address_sanitizer()
         && matches!(
             (opts.runtime_link, opts.codegen.optimization),
             (
@@ -49,12 +58,18 @@ pub(super) fn separate(opts: &BuildOptions, emit: &[Emit]) -> Option<&'static [u
 
 pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, BuildError> {
     let target = opts.target.as_deref().unwrap_or(RUNTIME_TARGET);
-    if target == RUNTIME_TARGET && opts.sysroot.is_none() {
+    let host = target == RUNTIME_TARGET && opts.sysroot.is_none();
+    let sanitize = address_sanitizer();
+    if sanitize && (!host || !cfg!(target_os = "linux")) {
+        return Err(
+            BuildStage::Runtime.error("TSLLVM_RUNTIME_ASAN requires the native Linux target")
+        );
+    }
+    if host && !sanitize {
         return Ok(Cow::Borrowed(opts.codegen.value_encoding.runtime()));
     }
 
-    let clang = std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into());
-    let clang = PathBuf::from(clang);
+    let clang = PathBuf::from(clang());
     let clang = if clang.components().count() > 1 {
         std::path::absolute(&clang).map_err(|e| BuildStage::Runtime.path_error(&clang, e))?
     } else {
@@ -83,15 +98,29 @@ pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, BuildEr
             target_flags.push(flag);
         }
     }
-    foreign_bitcode(opts, &clang, &version, &scratch, &target_flags)
+    if sanitize {
+        // Keep the native stack visible to the conservative root scanner.
+        // ASan global registration would retain otherwise unused runtime code
+        // and wrap the globals the backend specializes when linking bitcode.
+        target_flags.extend([
+            "-fsanitize=address".into(),
+            "-fsanitize-address-use-after-return=never".into(),
+            "-fno-omit-frame-pointer".into(),
+            "-gline-tables-only".into(),
+            "-mllvm".into(),
+            "-asan-globals=0".into(),
+        ]);
+    }
+    compile_bitcode(opts, &clang, &version, &scratch, &target_flags, sanitize)
 }
 
-fn foreign_bitcode(
+fn compile_bitcode(
     opts: &BuildOptions,
     clang: &Path,
     version: &str,
     scratch: &Scratch,
     target_flags: &[std::ffi::OsString],
+    sanitize: bool,
 ) -> Result<Cow<'static, [u8]>, BuildError> {
     let command = || {
         let mut cmd = Command::new(clang);
@@ -111,7 +140,11 @@ fn foreign_bitcode(
         "preprocess runtime",
         command().args([
             encoding_flag,
-            "-DTSLLVM_SCALAR_TEXT",
+            if sanitize {
+                "-DTSLLVM_WITH_FAST_FLOAT"
+            } else {
+                "-DTSLLVM_SCALAR_TEXT"
+            },
             "-I.",
             "-E",
             "tsllvm_rt.c",

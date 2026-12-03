@@ -123,7 +123,10 @@ impl FnGen<'_, '_, '_> {
         }
         if let Some(rest) = rest {
             let start = params.items.len();
-            let array = self.checked_object_op(format!("dyn.rest %args, %argc, {start}"));
+            let array = self.checked_object_op(format!(
+                "{dyn_op_rest} %args, %argc, {start}",
+                dyn_op_rest = crate::dyn_ops::DynOp::Rest
+            ));
             self.flow.new_object(self.value_flow(&array));
             self.flow.seed(self.value_flow(&array), Fact::Array);
             self.flow.write_array_element(
@@ -172,7 +175,10 @@ impl FnGen<'_, '_, '_> {
             return unsupported(key.span(), "this property key");
         };
         let value = self.expr(expr)?;
-        Ok(self.checked_object_op(format!("dyn.property.key {value}")))
+        Ok(self.checked_object_op(format!(
+            "{dyn_op_property_key} {value}",
+            dyn_op_property_key = crate::dyn_ops::DynOp::PropertyKey
+        )))
     }
 
     pub(super) fn bind_pattern(
@@ -246,14 +252,15 @@ impl FnGen<'_, '_, '_> {
         let target = match target {
             Some(target) => target,
             None => {
-                fresh = self.op("dyn.object.new".into());
+                fresh = self.op(dyn_op_name!(ObjectNew).into());
                 self.flow.new_object(self.value_flow(&fresh));
                 &fresh
             }
         };
         let result = self.checked_object_op(format!(
-            "dyn.object.copy_data_properties {target}, {source}({})",
-            excluded.join(", ")
+            "{dyn_op_copy_data_properties} {target}, {source}({})",
+            excluded.join(", "),
+            dyn_op_copy_data_properties = crate::dyn_ops::DynOp::CopyDataProperties
         ));
         self.flow
             .connect(self.value_flow(target), self.value_flow(&result));
