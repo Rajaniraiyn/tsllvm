@@ -47,6 +47,7 @@ static tsjobs worker_finished WORKER_GUARDED_BY(worker_lock);
 static int worker_wake = -1;
 static tsread_watch *host_read_watches;
 static uintptr_t host_watch_generation;
+static void (*host_harvest_ring)(tsjobs *);
 enum { HOST_POLL_BATCH = 16 };
 
 #ifdef __linux__
@@ -186,6 +187,8 @@ static tsjob *host_provider_poll(int timeout) {
       batch = worker_finished;
       worker_finished = (tsjobs){0};
       pthread_mutex_unlock(&worker_lock);
+      if (host_harvest_ring)
+        host_harvest_ring(&batch);
       break;
     }
   }
@@ -223,25 +226,43 @@ static bool host_watch_read(tsread_watch *watch, int fd,
   return true;
 }
 
-static int host_start_workers(void) {
+static int host_start_provider(void) {
   if (worker_wake >= 0)
     return 0;
   worker_wake = worker_open_wake();
   if (worker_wake < 0)
     return errno;
+  host_poll = host_provider_poll;
+  return 0;
+}
+
+static void host_stop_provider(void) {
+  worker_close_wake();
+  worker_wake = -1;
+  host_poll = NULL;
+}
+
+static int host_start_workers(void) {
+  static bool started;
+  if (started)
+    return 0;
+  bool provider_open = worker_wake >= 0;
+  int error = host_start_provider();
+  if (error)
+    return error;
   for (unsigned i = 0; i < 4; ++i) {
     pthread_t thread;
-    int error = pthread_create(&thread, NULL, host_worker, NULL);
+    error = pthread_create(&thread, NULL, host_worker, NULL);
     if (error) {
       if (i)
         break;
-      worker_close_wake();
-      worker_wake = -1;
+      if (!provider_open)
+        host_stop_provider();
       return error;
     }
     pthread_detach(thread);
   }
-  host_poll = host_provider_poll;
+  started = true;
   return 0;
 }
 #else
