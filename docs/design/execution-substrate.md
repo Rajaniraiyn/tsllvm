@@ -262,11 +262,6 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
   `TSLLVM_IO_URING=off` forces the pool for comparison. The owner can request
   ring cancellation by the original token. The cancel CQE releases its
   submission slot, and the original CQE acknowledges terminal ownership.
-  The Linux `bench:io` task runs the same executable with default selection
-  and with the ring forced off. It times submission through the Promise
-  reaction and reports p95 and p99. Separate runs with `TSLLVM_IO_STATS=1`
-  count harvested wakeups, nonempty batches and successful ring operations,
-  so the report can identify a runner on which the ring was unavailable.
 - **DNS.** `node:dns/promises.lookupService` submits `getnameinfo` to a
   lazy lane with up to two threads and its own waiting queue. Blocking name
   lookups cannot occupy the filesystem workers. Both lanes publish to the
@@ -353,6 +348,12 @@ Each implemented construct or optimization needs e2e fixtures in `tests/e2e/*.js
 - Generate bounded JS programs in TypeScript on Node 26, varying nesting, module entry, known producer/consumer shape, throws, captured state, settlement and handler attachment, promises, generators, timers, immediates and cancellations. Stamp outputs with registration and callback IDs. Compare exact output and status when deterministic. For race cases derive constraints from the API/source and controlled stimuli, then require both traces to satisfy those constraints. Repeated Node runs help find races but cannot define a whitelist of all valid traces. Save seed, module mode, exact oracle/OS versions, stimuli and trace, shrink the program while preserving the ordering failure, and promote it to a fixture. Split bounded CI replay from longer fuzz and stress runs. Include long private chains, starvation probes with subprocess timeouts, bursts of completions, and close or cancel races.
 
 Extend `mise run bench` with same-program native variants for generic splitting, switched resume, and proof-driven direct code. Measure allocations by kind, live frame bytes and bytes touched per transition, resumes and ready operations, peak RSS, cache misses, branch misses, text and unwind data size, startup, compile time, throughput and tail latency. Include generator pipelines, a private chain with and without a sibling observer, fanout, reentrant emitter dispatch, timer cardinality, and I/O load with measured syscall and context-switch counts. Report hardware, target, sample spread, and linked size under size and speed profiles. Consume identical outputs and hold observer conditions fixed. Use those measurements to choose frame entry style, pooling, deadline index, and specialization budget. The expected scheduler cost for a purely synchronous executable is zero linked scheduler code, zero initialization and zero allocations attributable to scheduling.
+
+The Linux `bench:io` task runs the same executable with default selection
+and with the ring forced off. It times submission through the Promise
+reaction and reports p95 and p99. Separate runs with `TSLLVM_IO_STATS=1`
+count harvested wakeups, nonempty batches and successful ring operations.
+The ring count identifies runners that use the fallback for every request.
 
 ## 6. Risks and profiles
 
