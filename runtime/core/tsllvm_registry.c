@@ -1,3 +1,93 @@
+// Core prototype and realm registration from the intrinsic manifest.
+
+RT_INLINE bool constructor_available(enum intrinsic_id id) {
+  switch (id) {
+#define REALM_FAMILY(name, family)                                             \
+  case INTR_##name:                                                            \
+    return RT_LINKED(TSLLVM_LINK_##family);
+#include "../abi/tsllvm_realm_bindings.def"
+  default:
+    return true;
+  }
+}
+
+static void init_core_intrinsics(void) {
+  builtin_ObjectPrototype = object_prototype;
+  builtin_FunctionPrototype = function_prototype;
+  builtin_BooleanPrototype = box_primitive_prototype(TSV_FALSE);
+  builtin_NumberPrototype = box_primitive_prototype(from_d(0));
+  builtin_StringPrototype = box_primitive_prototype(from_str(empty_string()));
+  builtin_SymbolPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  builtin_RegExpPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  builtin_IteratorPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_COLLECTIONS))
+    init_collection_prototypes();
+  builtin_RegExpStringIteratorPrototype =
+      object_new(builtin_IteratorPrototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_BINARY))
+    init_binary_prototypes();
+  builtin_BigIntPrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_DATE))
+    builtin_DatePrototype = object_new(object_prototype, TSV_HEAP_OBJECT);
+  if (RT_LINKED(TSLLVM_LINK_DISPOSAL))
+    builtin_DisposableStackPrototype =
+        object_new(object_prototype, TSV_HEAP_OBJECT);
+#define CONSOLE(name, formatter, args, effects, specialization)
+#define CONSTRUCTOR(name, arity, handler, construct_handler, effects)          \
+  if (constructor_available(INTR_##name))                                      \
+    builtin_##name = builtin_constructor(handler, construct_handler, #name,    \
+                                         arity, builtin_##name##Prototype);
+#define METHOD(owner, name, arity, handler, effects)                           \
+  if (builtin_##owner)                                                         \
+    install_builtin_method(builtin_##owner, #name, handler, arity);
+#ifndef TSLLVM_CONSOLE_COMPILER
+#define OPTIONAL_METHOD(owner, name, arity, handler, effects, available)       \
+  if (available())                                                             \
+    install_builtin_method(builtin_##owner, #name, handler, arity);
+#endif
+#define ALIAS(owner, name, target)                                             \
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), ascii(#name),                           \
+           get_property(builtin_##owner, ascii(#target)),                      \
+           WRITABLE | CONFIGURABLE);
+#define SYMBOL_METHOD(owner, name, arity, handler, effects, flags)             \
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), well_known_##name(),                    \
+           native(handler, "[Symbol." #name "]", arity), flags);
+#define SYMBOL_ALIAS(owner, symbol, target)                                    \
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), well_known_##symbol(),                  \
+           get_property(builtin_##owner, ascii(#target)),                      \
+           WRITABLE | CONFIGURABLE);
+#define INTRINSIC_TAG(owner, tag)                                              \
+  if (builtin_##owner)                                                         \
+    define(as_object(builtin_##owner), well_known_toStringTag(),               \
+           from_str(ascii(tag)), CONFIGURABLE);
+#define NUMBER_CONSTANT(name, value)                                           \
+  define(as_object(builtin_Number), ascii(#name), from_d(value), 0);
+#define GETTER(owner, name, handler, effects)                                  \
+  if (builtin_##owner)                                                         \
+    builtin_getter(builtin_##owner, ascii(#name), handler, "get " #name);
+#define SYMBOL_GETTER(owner, name, handler, effects)                           \
+  if (builtin_##owner)                                                         \
+    builtin_getter(builtin_##owner, well_known_##name(), handler,              \
+                   "get [Symbol." #name "]");
+#define WELL_KNOWN(name)                                                       \
+  define(as_object(builtin_Symbol), ascii(#name),                              \
+         from_key(well_known_##name()), 0);
+#include "../abi/tsllvm_intrinsics.def"
+#ifndef TSLLVM_CONSOLE_COMPILER
+  if (RT_LINKED(TSLLVM_LINK_OBJECTS))
+    init_iterator_helpers();
+#endif
+  if (RT_LINKED(TSLLVM_LINK_COLLECTIONS))
+    watch_collection_iterators();
+  if (RT_LINKED(TSLLVM_LINK_BINARY))
+    finish_binary_prototypes();
+  watch_property(as_object(builtin_IteratorPrototype), well_known_iterator(),
+                 &iterator_identity_cell);
+}
+
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "../abi/tsllvm_realm_bindings.h"
 

@@ -46,7 +46,6 @@ typedef struct {
 } tscapability;
 
 static void init_promise(void);
-static void init_aggregate_error(void);
 static void note_rejection(tspromise *, bool handled);
 
 static tsstr *promise_receiver_description(tsv value) {
@@ -577,18 +576,3 @@ static void init_promise(void) {
 #undef METHOD
 #undef CONSTRUCTOR
 #undef CONSOLE
-
-static void init_aggregate_error(void) {
-  if (aggregate_error_constructor)
-    return;
-  tsv error = error_constructor(ERROR);
-  aggregate_error_prototype =
-      object_new(error_prototypes[ERROR], TSV_HEAP_OBJECT);
-  aggregate_error_constructor = make_AggregateError(aggregate_error_prototype);
-  as_object(aggregate_error_constructor)->properties.prototype = error;
-  define(as_object(aggregate_error_prototype), key_name(),
-         as_function(aggregate_error_constructor)->name,
-         WRITABLE | CONFIGURABLE);
-  define(as_object(aggregate_error_prototype), key_message(),
-         from_str(empty_string()), WRITABLE | CONFIGURABLE);
-}
