@@ -7,7 +7,7 @@
 //
 // usage: node scripts/difftest.ts [--shard I/N] [--opt N] [--hints off|on|lie|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -38,6 +38,25 @@ if (opts["check-llvm-facts"]) codegen.push("-C", "llvm-facts=check");
 if (opts["intl-locales"] !== undefined) codegen.push("-C", `intl-locales=${opts["intl-locales"]}`);
 const timeoutMs = Number(opts.timeout) * 1000;
 
+async function buildFixtureLibrary(source: string, name: string, directory: string) {
+  mkdirSync(directory);
+  const object = join(directory, `${name}.o`);
+  const shared = join(directory, `lib${name}.so`);
+  const archive = join(directory, `lib${name}.a`);
+  for (const command of [
+    ["cc", "-fPIC", "-c", source, "-o", object],
+    ["cc", "-shared", object, "-o", shared],
+    ["ar", "rcs", archive, object],
+  ]) {
+    const built = await run(command, { timeoutMs });
+    if (built.code !== 0) {
+      const reason = built.timedOut ? "timed out" : built.signal ?? `exit ${built.code}`;
+      return `FFI fixture library build failed (${reason}):\n  $ ${command.join(" ")}\n${built.stderr}`;
+    }
+  }
+  return { shared, archive };
+}
+
 const [shard, shards] = parseShard(opts.shard!, "--shard");
 const entriesToRun = positionals.length
   ? positionals.flatMap((file) => fixtureEntries(resolve(file)))
@@ -49,12 +68,25 @@ if (!files.length) throw new Error("difftest: no tests found");
 
 const work = mkdtempSync(join(tmpdir(), "tsllvm-difftest-"));
 const t0 = performance.now();
-const cases = files.flatMap((file) => hintModes.map((hints) => ({ file, hints })));
+const fixtures = files.map((file) => {
+  const fixture = readFileSync(file, "utf8");
+  const name = /^\/\/ difftest: ffi-library ([A-Za-z0-9_-]+)\r?$/m.exec(fixture)?.[1];
+  const library = name ? { name, source: join(dirname(file), `${name}.c`) } : undefined;
+  return { file, fixture, library };
+});
+// Build each native fixture before starting the parallel compiler work.
+const libraries = new Map<string, Awaited<ReturnType<typeof buildFixtureLibrary>>>();
+for (const { library } of fixtures) {
+  if (library && !libraries.has(library.source)) {
+    const directory = join(work, `ffi-${libraries.size}`);
+    libraries.set(library.source, await buildFixtureLibrary(library.source, library.name, directory));
+  }
+}
+if (libraries.size) console.log(`FFI fixture library build attempts ${libraries.size}`);
+const cases = fixtures.flatMap((fixture) => hintModes.map((hints) => ({ ...fixture, hints })));
 const runtimeLink = testRuntimeLink();
 const sanitizeRuntime = process.env.TSLLVM_RUNTIME_ASAN === "1";
-const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
-  const fixture = readFileSync(file, "utf8");
-  const library = /^\/\/ difftest: ffi-library ([A-Za-z0-9_-]+)\r?$/m.exec(fixture)?.[1];
+const results = await pool(cases, CPUS, async ({ file, fixture, library, hints }, i) => {
   const test262Host = /^\/\/ difftest: test262-host\r?$/m.test(fixture);
   const script = /^\/\/ difftest: script\r?$/m.test(fixture);
   const buildFlags = test262Host ? ["--test262-host"] : [];
@@ -62,23 +94,15 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const executables = [{ name: "dlopen", args: [] as string[], path: join(work, `${i}.out`) }];
   let cwd: string | undefined;
   if (library) {
+    const prepared = libraries.get(library.source)!;
+    if (typeof prepared === "string") return prepared;
     cwd = join(work, String(i));
     mkdirSync(cwd);
-    const object = join(cwd, `${library}.o`);
-    const shared = join(cwd, `lib${library}.so`);
-    const archive = join(cwd, `lib${library}.a`);
-    for (const command of [
-      ["cc", "-fPIC", "-c", join(dirname(file), `${library}.c`), "-o", object],
-      ["cc", "-shared", object, "-o", shared],
-      ["ar", "rcs", archive, object],
-    ]) {
-      const built = await run(command, { timeoutMs });
-      if (built.code !== 0) {
-        const reason = built.timedOut ? "timed out" : built.signal ?? `exit ${built.code}`;
-        return `FFI fixture library build failed (${reason}):\n  $ ${command.join(" ")}\n${built.stderr}`;
-      }
-    }
-    const binding = ["--ffi-link", `./lib${library}.so`];
+    const shared = join(cwd, `lib${library.name}.so`);
+    const archive = join(cwd, `lib${library.name}.a`);
+    copyFileSync(prepared.shared, shared);
+    copyFileSync(prepared.archive, archive);
+    const binding = ["--ffi-link", `./lib${library.name}.so`];
     executables.push(
       { name: "linked shared library", args: [...binding, "--link-arg", shared], path: join(cwd, "shared.out") },
       { name: "linked archive", args: [...binding, "--link-arg", archive], path: join(cwd, "static.out") },
