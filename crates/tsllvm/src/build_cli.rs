@@ -18,7 +18,7 @@ pub fn build(build: &Build) -> ExitCode {
 pub fn run(run: &Run, program_args: &[OsString]) -> ExitCode {
     let scratch = match tsllvm::driver::Scratch::new() {
         Ok(scratch) => scratch,
-        Err(e) => return super::io_error(&e),
+        Err(e) => return report(Err(e)),
     };
     let exe = scratch.path().join(if cfg!(windows) {
         "program.exe"

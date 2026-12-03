@@ -1,17 +1,22 @@
 //! Build stages and the native linker driver.
 
+mod backend;
+mod error;
+mod frontend;
 mod intl;
 mod library;
+mod link;
 mod regexp;
 mod runtime;
 
+pub use error::{BuildError, BuildStage};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub use tsllvm_backend::ValueEncoding;
-use tsllvm_backend::{CompileOptions, DebugInfo, NativeRequirements, Outputs, RUNTIME_TARGET};
+use tsllvm_backend::{CompileOptions, Outputs};
 
 /// A private directory removed when the build or run finishes.
 pub struct Scratch {
@@ -20,15 +25,15 @@ pub struct Scratch {
 }
 
 impl Scratch {
-    pub fn new() -> Result<Self, String> {
-        Self::in_dir(&std::env::temp_dir(), false)
+    pub fn new() -> Result<Self, BuildError> {
+        Self::in_dir(&std::env::temp_dir(), false).map_err(|error| BuildStage::Io.error(error))
     }
 
     pub fn path(&self) -> &Path {
         &self.dir
     }
 
-    fn in_dir(root: &Path, keep: bool) -> Result<Self, String> {
+    fn in_dir(root: &Path, keep: bool) -> io::Result<Self> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let mut create = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -42,7 +47,7 @@ impl Scratch {
             match create.create(&dir) {
                 Ok(()) => return Ok(Self { dir, keep }),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(format!("{}: {e}", dir.display())),
+                Err(e) => return Err(io::Error::new(e.kind(), format!("{}: {e}", dir.display()))),
             }
         }
     }
@@ -164,55 +169,22 @@ pub struct LinkOptions {
     pub strip: bool,
 }
 
-// Use the host runtime object only for ordinary executable builds. Builds
-// that expose intermediate IR or select an explicit link ABI keep bitcode.
-fn separate_runtime(opts: &BuildOptions, emit: &[Emit]) -> Option<&'static [u8]> {
-    #[cfg(target_os = "linux")]
-    if emit == [Emit::Exe]
-        && matches!(
-            (opts.runtime_link, opts.codegen.optimization),
-            (
-                RuntimeLink::Auto | RuntimeLink::Precompiled,
-                tsllvm_backend::OptLevel::O0
-            ) | (RuntimeLink::Precompiled, tsllvm_backend::OptLevel::O2)
-        )
-        && opts.target.is_none()
-        && opts.sysroot.is_none()
-        && opts.keep_temps.is_none()
-        && opts.codegen.pipeline.is_none()
-        && opts.codegen.arguments.is_empty()
-        && opts.codegen.target_cpu.is_none()
-        && opts.codegen.target_features.is_none()
-        && opts.codegen.relocation_model.is_none()
-        && opts.codegen.code_model.is_none()
-        && !opts.codegen.flush_native_stdio
-        && opts.link.linker.is_none()
-        && std::env::var_os("TSLLVM_CC").is_none()
-        && opts.link.inputs.is_empty()
-        && !opts.link.static_link
-        && opts.link.pie.is_none()
-    {
-        return Some(tsllvm_backend::runtime_object(opts.codegen.value_encoding));
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = (opts, emit);
-    None
+fn write(path: &Path, data: &str) -> Result<(), BuildError> {
+    std::fs::write(path, data).map_err(|e| BuildStage::Io.path_error(path, e))
 }
 
-fn write(path: &Path, data: &str) -> Result<(), String> {
-    std::fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn copy(from: &Path, to: &Path) -> Result<(), String> {
+fn copy(from: &Path, to: &Path) -> Result<(), BuildError> {
     if to == Path::new("-") {
-        let mut src = std::fs::File::open(from).map_err(|e| format!("{}: {e}", from.display()))?;
-        io::copy(&mut src, &mut io::stdout().lock()).map_err(|e| format!("stdout: {e}"))?;
+        let mut src = std::fs::File::open(from).map_err(|e| BuildStage::Io.path_error(from, e))?;
+        io::copy(&mut src, &mut io::stdout().lock())
+            .map_err(|e| BuildStage::Io.error(format_args!("stdout: {e}")))?;
     } else {
         let parent = to.parent().filter(|path| !path.as_os_str().is_empty());
-        let stage = Scratch::in_dir(parent.unwrap_or(Path::new(".")), false)?;
+        let stage = Scratch::in_dir(parent.unwrap_or(Path::new(".")), false)
+            .map_err(|error| BuildStage::Io.error(error))?;
         let staged = stage.path().join("artifact");
-        std::fs::copy(from, &staged).map_err(|e| format!("{}: {e}", to.display()))?;
-        std::fs::rename(&staged, to).map_err(|e| format!("{}: {e}", to.display()))?;
+        std::fs::copy(from, &staged).map_err(|e| BuildStage::Io.path_error(to, e))?;
+        std::fs::rename(&staged, to).map_err(|e| BuildStage::Io.path_error(to, e))?;
     }
     Ok(())
 }
@@ -221,54 +193,12 @@ fn output_path(path: &Path) -> io::Result<PathBuf> {
     std::fs::canonicalize(path).or_else(|_| std::path::absolute(path))
 }
 
-#[derive(Debug)]
-pub struct BuildError {
-    pub status: u8,
-    pub message: String,
-}
-
-impl BuildError {
-    fn usage(message: impl Into<String>) -> Self {
-        Self {
-            status: 2,
-            message: format!("error[TSL0001]: {}", message.into()),
-        }
-    }
-
-    fn failed(code: &str, stage: &str, message: String) -> Self {
-        Self {
-            status: 1,
-            message: format!("error[{code}]: {stage}: {message}"),
-        }
-    }
-}
-
-impl From<String> for BuildError {
-    fn from(message: String) -> Self {
-        Self {
-            status: 2,
-            message: format!("error[TSL0002]: {message}"),
-        }
-    }
-}
-
 #[derive(Default)]
 pub struct BuildTimings {
     pub frontend: u64,
     pub runtime_prepare: u64,
     pub backend: tsllvm_backend::PhaseTimings,
     pub system_link: u64,
-}
-
-fn frontend_error(input: &Path, errors: Vec<String>) -> BuildError {
-    BuildError {
-        status: 1,
-        message: if errors.is_empty() {
-            format!("{}: error[TSL1001]: parsing failed", input.display())
-        } else {
-            errors.join("\n")
-        },
-    }
 }
 
 fn timed<T>(elapsed: Option<&mut u64>, f: impl FnOnce() -> T) -> T {
@@ -303,7 +233,7 @@ pub fn build_timed(
         library::validate(opts)?;
     }
     if opts.link.archiver.is_some() && opts.kind != Kind::Staticlib {
-        return Err(BuildError::usage("--archiver requires --kind=staticlib"));
+        return Err(BuildStage::Usage.error("--archiver requires --kind=staticlib"));
     }
     if emit.iter().any(|kind| match kind {
         Emit::Header => !is_library,
@@ -311,26 +241,23 @@ pub fn build_timed(
         Emit::Staticlib | Emit::Dylib => *kind != primary,
         _ => false,
     }) {
-        return Err(BuildError::usage(
-            "requested --emit is incompatible with --kind",
-        ));
+        return Err(BuildStage::Usage.error("requested --emit is incompatible with --kind"));
     }
-    let runtime_object = separate_runtime(opts, emit);
+    let runtime_object = runtime::separate(opts, emit);
     if opts.runtime_link == RuntimeLink::Precompiled && runtime_object.is_none() {
-        return Err(BuildError::usage(
+        return Err(BuildStage::Usage.error(
             "--runtime-link=precompiled requires an ordinary Linux host executable build at -O0 or -O2",
         ));
     }
     let last = *emit.iter().max().expect("at least one artifact");
     let macho = library::is_macho(opts);
     if emit.contains(&Emit::Exe) && macho && opts.link.static_link {
-        return Err(BuildError::usage(
-            "macOS executable linking requires libSystem; --static is unavailable",
-        ));
+        return Err(BuildStage::Usage
+            .error("macOS executable linking requires libSystem; --static is unavailable"));
     }
     let stem = input
         .file_stem()
-        .ok_or_else(|| BuildError::usage("the input has no filename"))?;
+        .ok_or_else(|| BuildStage::Usage.error("the input has no filename"))?;
     let mut lib_base = OsString::from("lib");
     lib_base.push(stem);
     let base = output
@@ -347,9 +274,7 @@ pub fn build_timed(
         })
         .collect();
     if output == Some(Path::new("-")) && (emit.len() != 1 || last >= Emit::Exe) {
-        return Err(BuildError::usage(
-            "-o - requires a single non-linked artifact",
-        ));
+        return Err(BuildStage::Usage.error("-o - requires a single non-linked artifact"));
     }
     if is_library && emit.contains(&primary) && !emit.contains(&Emit::Header) {
         let library_path = &destinations
@@ -359,27 +284,25 @@ pub fn build_timed(
             .1;
         let header = library_path.with_extension("h");
         if header == *library_path {
-            return Err(BuildError::usage(
-                "library and header output paths would collide",
-            ));
+            return Err(BuildStage::Usage.error("library and header output paths would collide"));
         }
         destinations.push((Emit::Header, header));
     }
 
     let source_path =
-        std::fs::canonicalize(input).map_err(|e| format!("{}: {e}", input.display()))?;
+        std::fs::canonicalize(input).map_err(|e| BuildStage::Io.path_error(input, e))?;
     for (_, dest) in &destinations {
         if dest != Path::new("-") && output_path(dest).is_ok_and(|path| path == source_path) {
-            return Err(BuildError::usage(format!(
+            return Err(BuildStage::Usage.error(format!(
                 "output would overwrite the input: {}",
                 dest.display()
             )));
         }
     }
-    let source = std::fs::read_to_string(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let source = std::fs::read_to_string(input).map_err(|e| BuildStage::Io.path_error(input, e))?;
     let scratch = if let Some(root) = &opts.keep_temps {
-        std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
-        let scratch = Scratch::in_dir(root, true)?;
+        std::fs::create_dir_all(root).map_err(|e| BuildStage::Io.path_error(root, e))?;
+        let scratch = Scratch::in_dir(root, true).map_err(|error| BuildStage::Io.error(error))?;
         eprintln!("tsllvm: keeping intermediates in {}", scratch.dir.display());
         scratch
     } else {
@@ -396,43 +319,16 @@ pub fn build_timed(
                 && last >= kind
                 && matches!(kind, Emit::Dyn | Emit::MlirLlvm | Emit::LlvmIr | Emit::Obj))
     };
+    let frontend_outputs = frontend::Outputs {
+        tokens: needed(Emit::Tokens).then(|| artifact(Emit::Tokens)),
+        ast: needed(Emit::Ast).then(|| artifact(Emit::Ast)),
+        header: destinations
+            .iter()
+            .any(|(kind, _)| *kind == Emit::Header)
+            .then(|| artifact(Emit::Header)),
+    };
     let mlir = timed(timings.as_deref_mut().map(|t| &mut t.frontend), || {
-        if needed(Emit::Tokens) || needed(Emit::Ast) {
-            let views = tsllvm_frontend::inspect(
-                input,
-                &source,
-                opts.script,
-                needed(Emit::Tokens),
-                needed(Emit::Ast),
-            )
-            .map_err(|errors| frontend_error(input, errors))?;
-            for (kind, data) in [(Emit::Tokens, views.tokens), (Emit::Ast, views.ast)] {
-                if let Some(data) = data {
-                    write(&artifact(kind), &data)?;
-                }
-            }
-        }
-        if last < Emit::Dyn {
-            return Ok(String::new());
-        }
-        if opts.codegen.verbose {
-            eprintln!("tsllvm: compile {} to dyn MLIR", input.display());
-        }
-        if is_library {
-            let (mlir, header) =
-                tsllvm_frontend::compile_library(input, &source, &opts.link.ffi_paths)
-                    .map_err(|errors| frontend_error(input, errors))?;
-            if destinations.iter().any(|(kind, _)| *kind == Emit::Header) {
-                write(&artifact(Emit::Header), &header)?;
-            }
-            return Ok(mlir);
-        }
-        if opts.script {
-            tsllvm_frontend::compile_script_to_mlir(input, &source, opts.test262_host)
-        } else {
-            tsllvm_frontend::compile(input, &source, &opts.link.ffi_paths, opts.test262_host)
-        }
-        .map_err(|errors| frontend_error(input, errors))
+        frontend::compile(input, &source, opts, last >= Emit::Dyn, frontend_outputs)
     })?;
     if last >= Emit::Obj {
         regexp::validate(&mlir, opts)?;
@@ -453,78 +349,37 @@ pub fn build_timed(
             timed(
                 timings.as_deref_mut().map(|t| &mut t.runtime_prepare),
                 || runtime::bitcode(opts),
-            )
-            .map_err(|e| BuildError::failed("TSL2002", "runtime bitcode", e))?
+            )?
         } else {
             Default::default()
         };
-        let host_runtime = runtime_object.is_none()
-            && opts.sysroot.is_none()
-            && opts.target.as_deref().unwrap_or(RUNTIME_TARGET) == RUNTIME_TARGET;
-        let providers = tsllvm_backend::RuntimeBitcode {
-            core: &runtime,
-            simdutf: if host_runtime {
-                tsllvm_backend::SIMDUTF_BITCODE
-            } else {
-                &[]
+        requirements = Some(backend::compile(
+            &mlir,
+            &runtime,
+            opts,
+            runtime_object.is_some(),
+            Outputs {
+                lowered_mlir: lowered_mlir.as_deref(),
+                llvm_ir: llvm_ir.as_deref(),
+                bitcode: bitcode.as_deref(),
+                assembly: assembly.as_deref(),
+                object: object.as_deref(),
             },
-            fast_float: if host_runtime {
-                tsllvm_backend::FAST_FLOAT_BITCODE
-            } else {
-                &[]
-            },
-        };
-        let mut codegen = opts.codegen.clone();
-        codegen.target = Some(opts.target.as_deref().unwrap_or(RUNTIME_TARGET).into());
-        // A linker-only sysroot override selects the target C toolchain.
-        // Other native link arguments can introduce application code.
-        codegen.flush_native_stdio |= opts
-            .link
-            .inputs
-            .iter()
-            .any(|arg| !arg.starts_with("--sysroot="));
-        codegen.separate_runtime = runtime_object.is_some();
-        codegen.library = is_library;
-        codegen.sections |= codegen.separate_runtime;
-        requirements = Some(
-            tsllvm_backend::compile_timed_with_providers(
-                &mlir,
-                providers,
-                &codegen,
-                Outputs {
-                    lowered_mlir: lowered_mlir.as_deref(),
-                    llvm_ir: llvm_ir.as_deref(),
-                    bitcode: bitcode.as_deref(),
-                    assembly: assembly.as_deref(),
-                    object: object.as_deref(),
-                },
-                timings.as_deref_mut().map(|t| &mut t.backend),
-            )
-            .map_err(|e| BuildError::failed("TSL2003", "native code generation", e))?,
-        );
+            timings.as_deref_mut().map(|t| &mut t.backend),
+        )?);
     }
     let requirements = requirements.unwrap_or_default();
     if last == Emit::Staticlib {
-        if let Some((_, construct)) = intl::required_services(&requirements) {
-            return Err(BuildError::failed(
-                "TSL2004",
-                "archive",
-                format!(
-                    "{construct} requires provider linking, which is unavailable for static libraries"
-                ),
-            ));
-        }
+        link::validate_archive(&requirements)?;
         timed(timings.map(|t| &mut t.system_link), || {
-            let regex = if requirements.regexp_compiler {
-                Some(regexp::archive(opts, scratch.path())?.ok_or(
-                    "runtime RegExp requires libtsllvm_regexp.a for the target; set TSLLVM_REGEXP_ARCHIVE",
-                )?)
-            } else {
-                None
-            };
-            library::archive(opts, &artifact(Emit::Obj), &artifact(last), regex.as_deref())
-        })
-        .map_err(|e| BuildError::failed("TSL2004", "archive", e))?;
+            link::archive(
+                opts,
+                &artifact(Emit::Obj),
+                &artifact(last),
+                scratch.path(),
+                requirements,
+            )
+        })?;
     } else if matches!(last, Emit::Exe | Emit::Dylib) {
         let library_name = if last == Emit::Dylib {
             destinations
@@ -535,40 +390,23 @@ pub fn build_timed(
             None
         };
         timed(timings.map(|t| &mut t.system_link), || {
-            let runtime = runtime_object
-                .filter(|_| requirements.precompiled_runtime)
-                .map(|bytes| {
-                    let path = scratch.path().join("runtime.o");
-                    std::fs::write(&path, bytes).map(|()| path)
-                })
-                .transpose()
-                .map_err(|e| e.to_string())?;
-            let normalization = (runtime.is_some() && requirements.normalization)
-                .then(tsllvm_backend::normalization_object)
-                .flatten()
-                .map(|bytes| {
-                    let path = scratch.path().join("normalize.o");
-                    std::fs::write(&path, bytes).map(|()| path)
-                })
-                .transpose()
-                .map_err(|e| e.to_string())?;
-            link(
+            link::executable(
                 opts,
                 &artifact(Emit::Obj),
-                [runtime.as_deref(), normalization.as_deref()],
                 &artifact(last),
+                scratch.path(),
+                runtime_object,
                 requirements,
                 library_name,
             )
-        })
-        .map_err(|e| BuildError::failed("TSL2004", "link", e))?;
+        })?;
     }
     for (kind, dest) in destinations {
         let artifact = artifact(kind);
         copy(&artifact, &dest)?;
         if opts.print_size {
             let bytes = std::fs::metadata(&artifact)
-                .map_err(|e| format!("{}: {e}", artifact.display()))?
+                .map_err(|e| BuildStage::Io.path_error(&artifact, e))?
                 .len();
             eprintln!("tsllvm-size: {bytes} bytes {}", dest.display());
         }
@@ -576,113 +414,28 @@ pub fn build_timed(
     Ok(())
 }
 
-fn run_tool(stage: &str, cmd: &mut Command, verbose: bool) -> Result<(), String> {
+fn run_tool(
+    stage: BuildStage,
+    tool: &str,
+    cmd: &mut Command,
+    verbose: bool,
+) -> Result<(), BuildError> {
     if verbose {
-        eprintln!("tsllvm: {stage}: {cmd:?}");
+        eprintln!("tsllvm: {tool}: {cmd:?}");
     }
     let out = cmd
         .output()
-        .map_err(|e| format!("{stage}: {:?}: {e}", cmd.get_program()))?;
+        .map_err(|e| stage.error(format_args!("{tool}: {:?}: {e}", cmd.get_program())))?;
     if !out.status.success() {
-        return Err(format!(
-            "{stage} failed ({}): {cmd:?}\n{}{}",
+        return Err(stage.error(format_args!(
+            "{tool} failed ({}): {cmd:?}\n{}{}",
             out.status,
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
-        ));
+        )));
     }
     if !out.stderr.is_empty() {
         eprint!("{}", String::from_utf8_lossy(&out.stderr));
     }
     Ok(())
-}
-
-fn link(
-    opts: &BuildOptions,
-    obj: &Path,
-    runtime_objects: [Option<&Path>; 2],
-    output: &Path,
-    requirements: NativeRequirements,
-    library_name: Option<&OsStr>,
-) -> Result<(), String> {
-    let link = &opts.link;
-    let linker = link
-        .linker
-        .as_ref()
-        .map(|path| path.as_os_str().to_owned())
-        .or_else(|| std::env::var_os("TSLLVM_CC"));
-    if linker.is_none() && opts.target.as_deref().is_some_and(|t| t != RUNTIME_TARGET) {
-        return Err("linking an explicit foreign target requires --linker or TSLLVM_CC".into());
-    }
-    let linker = linker.unwrap_or_else(|| "cc".into());
-    let mut cmd = Command::new(&linker);
-    if let Some(target) = &opts.target {
-        let name = Path::new(&linker).file_name().and_then(OsStr::to_str);
-        if name.is_some_and(|name| name == "clang" || name.starts_with("clang-")) {
-            cmd.arg(format!("--target={target}"));
-        }
-    }
-    let macho = library::is_macho(opts);
-    if macho
-        && std::env::var_os("MACOSX_DEPLOYMENT_TARGET").is_none()
-        && let Some(version) =
-            library::macos_deployment_version(opts.target.as_deref().unwrap_or(RUNTIME_TARGET))
-    {
-        cmd.arg(format!("-mmacosx-version-min={version}"));
-    }
-    if let Some(root) = &opts.sysroot {
-        cmd.arg(if macho { "-isysroot" } else { "--sysroot" })
-            .arg(root);
-    }
-    if let Some(name) = library_name {
-        if macho {
-            let mut install_name = OsString::from("@rpath/");
-            install_name.push(name);
-            cmd.args(["-dynamiclib", "-Xlinker", "-install_name", "-Xlinker"])
-                .arg(install_name);
-        } else {
-            cmd.args(["-shared", "-Xlinker", "-soname", "-Xlinker"])
-                .arg(name);
-        }
-    }
-    match (link.static_link, link.pie) {
-        (true, Some(true)) => {
-            cmd.arg("-static-pie");
-        }
-        (true, _) => {
-            cmd.arg("-static");
-        }
-        (false, Some(true)) => {
-            cmd.arg("-pie");
-        }
-        (false, Some(false)) => {
-            cmd.arg("-no-pie");
-        }
-        (false, None) => {}
-    }
-    if opts.codegen.sections || runtime_objects.iter().any(Option::is_some) {
-        cmd.arg(if macho {
-            "-Wl,-dead_strip"
-        } else {
-            "-Wl,--gc-sections"
-        });
-    }
-    if link.strip {
-        cmd.arg(if macho { "-Wl,-S,-x" } else { "-s" });
-    } else if matches!(opts.codegen.debug_info, DebugInfo::None) {
-        cmd.arg(if macho { "-Wl,-S" } else { "-Wl,--strip-debug" });
-    }
-    cmd.arg(obj)
-        .args(runtime_objects.into_iter().flatten())
-        .args(&link.inputs);
-    if requirements.regexp_compiler {
-        regexp::link(
-            &mut cmd,
-            opts,
-            output.parent().expect("link output directory"),
-        )?;
-    }
-    intl::link(&mut cmd, opts, requirements)?;
-    cmd.arg("-lm").arg("-o").arg(output);
-    run_tool("link", &mut cmd, opts.codegen.verbose).map_err(regexp::explain_link_error)
 }

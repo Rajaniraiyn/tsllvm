@@ -1,6 +1,7 @@
 //! Link the target-specific ICU service archives only on demand.
-use super::{BuildOptions, NativeRequirements, RUNTIME_TARGET};
+use super::{BuildError, BuildOptions, BuildStage};
 use std::{path::PathBuf, process::Command};
+use tsllvm_backend::{NativeRequirements, RUNTIME_TARGET};
 
 pub(super) fn required_services(
     requirements: &NativeRequirements,
@@ -81,7 +82,7 @@ pub(super) fn link(
     cmd: &mut Command,
     opts: &BuildOptions,
     requirements: NativeRequirements,
-) -> Result<(), String> {
+) -> Result<(), BuildError> {
     let Some((services, construct)) = required_services(&requirements) else {
         return Ok(());
     };
@@ -91,17 +92,21 @@ pub(super) fn link(
             .as_deref()
             .is_some_and(|target| target != RUNTIME_TARGET)
     {
-        return Err(format!(
+        return Err(BuildStage::Link.error(format_args!(
             "{construct} requires a native Linux x86-64 ICU provider"
-        ));
+        )));
     }
     let provider = match std::env::var_os("TSLLVM_INTL_PROVIDER") {
         Some(path) => PathBuf::from(path),
         None => {
-            let compiler = std::env::current_exe().map_err(|error| error.to_string())?;
+            let compiler =
+                std::env::current_exe().map_err(|error| BuildStage::Link.error(error))?;
             compiler
                 .parent()
-                .ok_or("cannot locate the directory containing the tsllvm compiler")?
+                .ok_or_else(|| {
+                    BuildStage::Link
+                        .error("cannot locate the directory containing the tsllvm compiler")
+                })?
                 .join("intl-provider")
         }
     };
@@ -136,9 +141,9 @@ pub(super) fn link(
                 .split(',')
                 .any(|tag| tag.eq_ignore_ascii_case("en-US"))
         {
-            return Err(format!(
+            return Err(BuildStage::Link.error(format_args!(
                 "the native en-US {construct} path requires en-US in -C intl-locales"
-            ));
+            )));
         }
         inputs.push(provider.join("lib/libicui18n.a"));
         inputs.push(provider.join("lib/libicuuc.a"));
@@ -168,10 +173,10 @@ pub(super) fn link(
     }
     for input in inputs {
         if !input.is_file() {
-            return Err(format!(
+            return Err(BuildStage::Link.error(format_args!(
                 "{construct} requires {} from the pinned ICU provider",
                 input.display(),
-            ));
+            )));
         }
         cmd.arg(input);
     }
