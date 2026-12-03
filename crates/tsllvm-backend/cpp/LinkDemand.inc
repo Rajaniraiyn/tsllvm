@@ -112,6 +112,27 @@ static bool observesTest262HostRealm(mlir::Value host) {
   });
 }
 
+static bool observesObjectReflection(mlir::Value object) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  return lookupValueHasUse(object, [](OpOperand &use) {
+    auto get = dyn_cast<ObjectGetOp>(use.getOwner());
+    if (!get || use.getOperandNumber() != 0)
+      return true;
+    auto key = unwrapLookupKey(get.getRight()).getDefiningOp<StringOp>();
+    if (!key || key.getValue() != "prototype")
+      return true;
+    // The inherited brand-tag method cannot enumerate the receiver's names.
+    return lookupValueHasUse(get.getResult(), [](OpOperand &prototypeUse) {
+      auto method = dyn_cast<ObjectGetOp>(prototypeUse.getOwner());
+      if (!method || prototypeUse.getOperandNumber() != 0)
+        return true;
+      auto key = unwrapLookupKey(method.getRight()).getDefiningOp<StringOp>();
+      return !key || key.getValue() != "toString";
+    });
+  });
+}
+
 static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
                                                     bool closedWorld) {
   using namespace mlir;
@@ -125,13 +146,14 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
     auto key = unwrapLookupKey(value).getDefiningOp<StringOp>();
     auto name = key ? key.getValue() : llvm::StringRef{};
     observesReceiverProperties |=
-        !key || llvm::StringSwitch<bool>(name)
-                    .Cases({"Temporal", "$262", "get", "has", "ownKeys",
-                            "getOwnPropertyNames", "getOwnPropertyDescriptor",
-                            "getOwnPropertyDescriptors", "defineProperty",
-                            "defineProperties", "keys"},
-                           true)
-                    .Default(false);
+        (!key && !isNumericPropertyKey(value)) ||
+        llvm::StringSwitch<bool>(name)
+            .Cases({"Temporal", "$262", "get", "has", "ownKeys",
+                    "getOwnPropertyNames", "getOwnPropertyDescriptor",
+                    "getOwnPropertyDescriptors", "defineProperty",
+                    "defineProperties", "keys"},
+                   true)
+            .Default(false);
     return isRealmGlobalValue(receiver) ? name : llvm::StringRef{};
   };
   module.walk([&](Operation *op) {
@@ -170,8 +192,9 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
       }
     }
     named |= name == "Temporal";
-    observesReceiverProperties |= name == "Object" || name == "Reflect" ||
-                                  isa<ForInOp, BuiltinGetOp, BuiltinLinkOp>(op);
+    observesReceiverProperties |=
+        (name == "Object" && (!lookup || observesObjectReflection(lookup))) ||
+        name == "Reflect" || isa<ForInOp, BuiltinGetOp, BuiltinLinkOp>(op);
     // Detaching a buffer or requesting GC only uses the native host hook.
     // Escapes and other host properties can expose a realm.
     if (name == "$262")

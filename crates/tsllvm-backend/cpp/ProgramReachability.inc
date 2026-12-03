@@ -19,6 +19,35 @@ static mlir::Value unwrapLookupKey(mlir::Value value) {
   return value;
 }
 
+static bool isNumericPropertyKey(mlir::Value value) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  auto numeric = [](Value candidate) {
+    Operation *op = unwrapLookupValue(candidate).getDefiningOp();
+    if (isa_and_nonnull<NumberOp, BigIntOp>(op))
+      return true;
+    if (auto unary = dyn_cast_or_null<UnaryOp>(op))
+      return unary.getKind() == UnaryKind::Tonumeric ||
+             unary.getKind() == UnaryKind::Inc ||
+             unary.getKind() == UnaryKind::Dec;
+    return false;
+  };
+  value = unwrapLookupKey(value);
+  if (numeric(value))
+    return true;
+  auto load = value.getDefiningOp<LoadOp>();
+  if (!load || !load.getRef().getDefiningOp<LocalOp>())
+    return false;
+  // Lexical slots can also hold the TDZ marker before their numeric stores.
+  return llvm::all_of(load.getRef().getUsers(), [&](Operation *user) {
+    if (isa<LoadOp>(user))
+      return true;
+    auto store = dyn_cast<StoreOp>(user);
+    return store && store.getRef() == load.getRef() &&
+           numeric(store.getValue());
+  });
+}
+
 static bool
 lookupValueHasUse(mlir::Value value,
                   llvm::function_ref<bool(mlir::OpOperand &)> matches) {
