@@ -17,10 +17,9 @@ struct IntlSegmentConfigureLowering : RtPattern<dyn::IntlSegmentConfigureOp> {
                               rt.ptr(), {rt.ptr(), rt.i64()});
     Value canonicalizer = LLVM::AddressOfOp::create(rw, loc, canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
-    Value locale =
-        rt.call(rw, loc, "tsllvm_rt_intl_segment_configure", rt.i64(),
-                {canonicalizer, resolver, adaptor.getLocales(),
-                 adaptor.getOptions(), granularitySlot});
+    Value locale = rt.call(rw, loc, "tsllvm_rt_intl_segment_configure",
+                           {canonicalizer, resolver, adaptor.getLocales(),
+                            adaptor.getOptions(), granularitySlot});
     Value granularity =
         LLVM::LoadOp::create(rw, loc, rt.i64(), granularitySlot);
     rw.replaceOp(op, {locale, granularity});

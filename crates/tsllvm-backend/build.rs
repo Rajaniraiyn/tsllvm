@@ -18,6 +18,8 @@ mod def;
 mod link_llvm;
 #[path = "build/llvm_config.rs"]
 mod llvm_config;
+#[path = "build/runtime_abi.rs"]
+mod runtime_abi;
 use llvm_config::{LLVM_MAJOR, clang, llvm_config, query};
 #[path = "src/runtime_clang.rs"]
 mod runtime_clang;
@@ -158,6 +160,11 @@ fn main() {
         &["-gen-pass-decls", "-name", "DynTransforms"],
         &gen_inc.join("tsllvm/Dialect/Dyn/Transforms/Passes.h.inc"),
     );
+    runtime_abi::generate(
+        &bindir.join("llvm-tblgen"),
+        &manifest.join("../build_support/RuntimeAbi.td"),
+        &gen_inc,
+    );
 
     // --- C++ --------------------------------------------------------------
     std::fs::write(
@@ -192,6 +199,7 @@ fn main() {
             cpp.join("lib/Conversion/DynToLLVMObjects.cpp"),
             cpp.join("lib/Conversion/DynToLLVMControl.cpp"),
             cpp.join("lib/Conversion/DynToLLVMIntl.cpp"),
+            cpp.join("lib/Conversion/RuntimeDeclarations.cpp"),
             cpp.join("OptMain.cpp"),
             cpp.join("Backend.cpp"),
             cpp.join("RuntimeImport.cpp"),
@@ -311,6 +319,9 @@ fn main() {
             let mut command = Command::new(&clang);
             command
                 .args(runtime_clang::FLAGS)
+                .arg("-DTSLLVM_CHECK_RUNTIME_ABI")
+                .arg("-isystem")
+                .arg(&gen_inc)
                 .arg("-I")
                 .arg(&ryu)
                 .arg("-c")
@@ -376,6 +387,7 @@ fn main() {
 
     println!("cargo::rerun-if-changed=build");
     println!("cargo::rerun-if-changed=../build_support/def.rs");
+    println!("cargo::rerun-if-changed=../build_support/RuntimeAbi.td");
     println!("cargo::rerun-if-changed=src/runtime_clang.rs");
     println!("cargo::rerun-if-changed=cpp");
     println!("cargo::rerun-if-changed=../../runtime");

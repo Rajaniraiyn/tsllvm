@@ -7,7 +7,7 @@ struct RegExpNewLowering : RtPattern<dyn::RegExpNewOp> {
     Location loc = op.getLoc();
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_regexp_new", rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_regexp_new",
                              {entry, rt.bytesPtr(rw, loc, op.getSource()),
                               rt.constI64(rw, loc, op.getSource().size()),
                               rt.constI64(rw, loc, op.getFlags()),
@@ -30,7 +30,7 @@ struct RegExpStepLowering : RtPattern<dyn::RegExpStepOp> {
     if (entry.empty())
       return op.emitOpError("unknown RegExp matcher action");
     rw.replaceOp(op,
-                 rt.call(rw, op.getLoc(), entry, rt.i64(),
+                 rt.call(rw, op.getLoc(), entry,
                          {adaptor.getState(), adaptor.getA(), adaptor.getB()}));
     return success();
   }
@@ -44,7 +44,7 @@ struct RegExpCharacterLowering : RtPattern<dyn::RegExpCharacterOp> {
     StringRef ranges = op.getRanges();
     if (ranges.size() % 8 != 0)
       return op.emitOpError("expected little-endian pairs of 32-bit bounds");
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_regexp_character", rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_regexp_character",
                              {adaptor.getState(), rt.bytesPtr(rw, loc, ranges),
                               rt.constI64(rw, loc, ranges.size() / 8),
                               rt.constI64(rw, loc, op.getMode())}));

@@ -40,7 +40,7 @@ struct StackFormatFrameLowering : RtPattern<dyn::StackFormatFrameOp> {
   LogicalResult matchAndRewrite(dyn::StackFormatFrameOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_stack_format_frame",
-                             rt.i64(), {adaptor.getSite()}));
+                             {adaptor.getSite()}));
     return success();
   }
 };

@@ -10,7 +10,7 @@ struct IntlLocaleValuesLowering : RtPattern<dyn::IntlLocaleValuesOp> {
                              {rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
     Value provider = LLVM::AddressOfOp::create(rw, loc, values);
     Value query = rt.constI32(rw, loc, op.getQuery());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_locale_values", rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_locale_values",
                              {provider, adaptor.getLocale(), query}));
     return success();
   }
@@ -31,7 +31,7 @@ struct IntlLocaleInfoLowering : RtPattern<dyn::IntlLocaleInfoOp> {
     rw.replaceOp(op, rt.call(rw, loc,
                              week ? "tsllvm_rt_intl_locale_week_info"
                                   : "tsllvm_rt_intl_locale_text_info",
-                             rt.i64(), {entry, adaptor.getLocale()}));
+                             {entry, adaptor.getLocale()}));
     return success();
   }
 };

@@ -28,7 +28,7 @@ struct IntlNumberConfigureLowering : RtPattern<dyn::IntlNumberConfigureOp> {
     Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
     Value currencySize = LLVM::AddressOfOp::create(rw, loc, digits);
     Value service = rt.bytesPtr(rw, loc, op.getService());
-    Value locale = rt.call(rw, loc, "tsllvm_rt_intl_number_configure", rt.i64(),
+    Value locale = rt.call(rw, loc, "tsllvm_rt_intl_number_configure",
                            {canonicalizer, resolver, currencySize, service,
                             adaptor.getLocales(), adaptor.getOptions(),
                             skeletonSlot, publicSlot});
@@ -52,7 +52,7 @@ struct IntlNumberRangeLowering : RtPattern<dyn::IntlNumberRangeOp> {
                               rt.i32(), rt.ptr(), rt.ptr()});
     Value provider = LLVM::AddressOfOp::create(rw, loc, format);
     Value parts = rt.constI32(rw, loc, op.getParts());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_number_range", rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_number_range",
                              {provider, adaptor.getLocale(),
                               adaptor.getPublicLocale(), adaptor.getSkeleton(),
                               adaptor.getStart(), adaptor.getEnd(), parts}));
@@ -79,7 +79,6 @@ struct IntlNumberConfiguredLowering : RtPattern<dyn::IntlNumberConfiguredOp> {
     rw.replaceOp(op, rt.call(rw, loc,
                              parts ? "tsllvm_rt_intl_number_parts_configured"
                                    : "tsllvm_rt_intl_number_configured",
-                             rt.i64(),
                              {provider, adaptor.getLocale(),
                               adaptor.getSkeleton(), adaptor.getValue()}));
     return success();

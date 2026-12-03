@@ -18,8 +18,8 @@ struct DisposalOpenLowering : RtPattern<dyn::DisposalOpenOp> {
       storage = LLVM::AllocaOp::create(rw, loc, rt.ptr(), rt.ptr(),
                                        rt.constI64(rw, loc, 1), 8);
     }
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_disposal_scope_open", rt.ptr(),
-                             {storage}));
+    rw.replaceOp(op,
+                 rt.call(rw, loc, "tsllvm_rt_disposal_scope_open", {storage}));
     return success();
   }
 };
@@ -30,11 +30,10 @@ struct DisposalCloseLowering : RtPattern<dyn::DisposalCloseOp> {
   LogicalResult matchAndRewrite(dyn::DisposalCloseOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    rw.replaceOp(op,
-                 rt.call(rw, loc, "tsllvm_rt_disposal_scope_close", rt.i64(),
-                         {adaptor.getStack(), adaptor.getPendingThrow(),
-                          rt.constI64(rw, loc, op.getHasPendingThrow()),
-                          rt.constI64(rw, loc, op.getPersistent())}));
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_disposal_scope_close",
+                             {adaptor.getStack(), adaptor.getPendingThrow(),
+                              rt.constI64(rw, loc, op.getHasPendingThrow()),
+                              rt.constI64(rw, loc, op.getPersistent())}));
     return success();
   }
 };
@@ -46,7 +45,6 @@ struct DisposalBeginAsyncLowering : RtPattern<dyn::DisposalBeginAsyncOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_disposal_scope_begin_async",
-                             rt.ptr(),
                              {adaptor.getStack(), adaptor.getPendingThrow(),
                               rt.constI64(rw, loc, op.getHasPendingThrow())}));
     return success();
@@ -60,12 +58,9 @@ void populateDisposalPatterns(const TypeConverter &converter,
   MLIRContext *ctx = patterns.getContext();
   patterns.add<DisposalOpenLowering, DisposalCloseLowering,
                DisposalBeginAsyncLowering>(converter, ctx, rt);
-  patterns.add<RuntimeCallLowering<dyn::DisposalAddOp>>(
-      converter, ctx, rt, "tsllvm_rt_disposal_scope_add");
-  patterns.add<RuntimeCallLowering<dyn::DisposalAddAsyncOp>>(
-      converter, ctx, rt, "tsllvm_rt_disposal_scope_add_async");
-  patterns.add<RuntimeCallLowering<dyn::DisposalAdvanceOp>>(
-      converter, ctx, rt, "tsllvm_rt_disposal_scope_advance");
-  patterns.add<RuntimeCallLowering<dyn::DisposalDoneOp>>(
-      converter, ctx, rt, "tsllvm_rt_disposal_scope_done");
+  patterns.add<RuntimeCallLowering<dyn::DisposalAddOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::DisposalAddAsyncOp>>(converter, ctx,
+                                                             rt);
+  patterns.add<RuntimeCallLowering<dyn::DisposalAdvanceOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::DisposalDoneOp>>(converter, ctx, rt);
 }

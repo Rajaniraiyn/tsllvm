@@ -4,6 +4,7 @@
 #ifndef TSLLVM_CONVERSION_LOWERINGRUNTIME_H
 #define TSLLVM_CONVERSION_LOWERINGRUNTIME_H
 
+#include "IntlProviderABI.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
 #include "tsllvm/Dialect/Dyn/DynOps.h"
 #include "tsllvm/Dialect/Dyn/DynTypes.h"
@@ -86,12 +87,12 @@ struct Runtime {
                                     LLVM::LLVMFunctionType::get(result, args));
   }
 
-  Value call(OpBuilder &b, Location loc, StringRef name, Type result,
-             ValueRange args) {
-    SmallVector<Type> types(args.getTypes());
-    auto fn = declare(b, name, result, types);
+  LLVM::LLVMFuncOp declare(OpBuilder &b, StringRef name);
+
+  Value call(OpBuilder &b, Location loc, StringRef name, ValueRange args) {
+    auto fn = declare(b, name);
     auto call = LLVM::CallOp::create(b, loc, fn, args);
-    if (isa<LLVM::LLVMVoidType>(result))
+    if (isa<LLVM::LLVMVoidType>(fn.getFunctionType().getReturnType()))
       return {};
     return call.getResult();
   }
@@ -171,10 +172,9 @@ struct Runtime {
     Value cache = LLVM::AddressOfOp::create(b, loc, global);
     Value data = bytesPtr(b, loc, bytes);
     Value len = constI64(b, loc, bytes.size());
-    return nativeRef ? call(b, loc, "tsllvm_rt_string_ref_lit", ptr(),
-                            {cache, data, len})
-                     : call(b, loc, "tsllvm_rt_string_lit", i64(),
-                            {cache, data, len});
+    return nativeRef
+               ? call(b, loc, "tsllvm_rt_string_ref_lit", {cache, data, len})
+               : call(b, loc, "tsllvm_rt_string_lit", {cache, data, len});
   }
 };
 
@@ -225,22 +225,6 @@ LLVM::LLVMFuncOp declareLayout(Runtime &rt, OpBuilder &b, StringRef name,
   return rt.declare(b, name, layoutType<Result>(rt), types);
 }
 
-template <typename Result, typename... Args>
-Value callLayout(Runtime &rt, OpBuilder &b, Location loc, StringRef name,
-                 Result (*signature)(Args...), ValueRange args) {
-  auto fn = declareLayout(rt, b, name, signature);
-  auto call = LLVM::CallOp::create(b, loc, fn, args);
-  if constexpr (!std::is_void_v<Result>)
-    return call.getResult();
-  return {};
-}
-
-// The pointer appears only in an unevaluated expression. The compiler never
-// links a native runtime entry to emit a declaration for it.
-#define CALL_LAYOUT(entry, ...)                                                \
-  callLayout(rt, rw, loc, #entry, static_cast<decltype(&entry)>(nullptr),      \
-             ValueRange{__VA_ARGS__})
-
 inline void appendRuntimeAttribute(Runtime &rt, OpBuilder &builder,
                                    Location loc, SmallVectorImpl<Value> &args,
                                    uint64_t value) {
@@ -267,51 +251,40 @@ constexpr RuntimeCallProvider runtimeCallProvider(StringRef symbol) {
           }};
 }
 
+template <typename Op> struct RuntimePatternConfig;
+
+#include "RuntimePatterns.inc"
+
 // Lower operations whose operands already match the native ABI. Prepend
 // fixed provider addresses or append an attribute when the call requires it.
-template <typename Op, auto Attribute = nullptr, typename Entry = void>
-struct RuntimeCallLowering : RtPattern<Op> {
+template <typename Op> struct RuntimeCallLowering : RtPattern<Op> {
+  using RtPattern<Op>::RtPattern;
   using RtPattern<Op>::rt;
   using typename RtPattern<Op>::OpAdaptor;
-
-  RuntimeCallLowering(const TypeConverter &converter, MLIRContext *ctx,
-                      Runtime &rt, StringRef entry,
-                      ArrayRef<RuntimeCallProvider> providers = {})
-      : RtPattern<Op>(converter, ctx, rt), entry(entry), providers(providers) {}
+  using Config = RuntimePatternConfig<Op>;
 
   LogicalResult matchAndRewrite(Op op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     SmallVector<Value> args;
-    for (const auto &provider : providers) {
+    for (const auto &provider : Config::providers()) {
       auto function = provider.declare(rt, rw, provider.symbol);
       args.push_back(LLVM::AddressOfOp::create(rw, loc, function));
     }
     auto operands = adaptor.getOperands();
     args.append(operands.begin(), operands.end());
-    if constexpr (Attribute != nullptr)
-      appendRuntimeAttribute(rt, rw, loc, args, (op.*Attribute)());
+    if constexpr (Config::attribute != nullptr)
+      appendRuntimeAttribute(rt, rw, loc, args, (op.*Config::attribute)());
 
     unsigned results = op->getNumResults();
     assert(results <= 1 && "expected at most one native result");
-    Value value;
-    if constexpr (std::is_void_v<Entry>) {
-      Type result = results ? this->getTypeConverter()->convertType(
-                                  op->getResult(0).getType())
-                            : rt.voidTy();
-      value = rt.call(rw, loc, entry, result, args);
-    } else {
-      value = callLayout(rt, rw, loc, entry, static_cast<Entry>(nullptr), args);
-    }
+    Value value = rt.call(rw, loc, Config::entry, args);
     if (results)
       rw.replaceOp(op, value);
     else
       rw.eraseOp(op);
     return success();
   }
-
-  StringRef entry;
-  SmallVector<RuntimeCallProvider, 0> providers;
 };
 
 //===----------------------------------------------------------------------===//

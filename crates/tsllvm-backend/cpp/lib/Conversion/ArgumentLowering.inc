@@ -7,8 +7,7 @@ struct ArgLowering : RtPattern<dyn::ArgOp> {
     Value index = rt.constI64(rw, loc, op.getIndex());
     Value args = adaptor.getArgs(), count = adaptor.getCount();
     if (!rt.options.inlineArgumentLoads) {
-      rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_arg", rt.i64(),
-                               {args, count, index}));
+      rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_arg", {args, count, index}));
       return success();
     }
 

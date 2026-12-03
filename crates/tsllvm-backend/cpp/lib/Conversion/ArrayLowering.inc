@@ -67,7 +67,7 @@ struct ArrayMethodLowering : RtPattern<dyn::ArrayMethodOp> {
     operands.push_back(rt.cacheSlot(rw, loc));
     StringRef entry = rt.options.guardArrayMethods ? "tsllvm_rt_array_method"
                                                    : "tsllvm_rt_object_get";
-    rw.replaceOp(op, rt.call(rw, loc, entry, rt.i64(), operands));
+    rw.replaceOp(op, rt.call(rw, loc, entry, operands));
     return success();
   }
 };
@@ -78,7 +78,7 @@ struct ArraySpreadLowering : RtPattern<dyn::ArraySpreadOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     StringRef message = op.getMessage();
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_array_spread", rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_array_spread",
                              {adaptor.getTarget(), adaptor.getSource(),
                               rt.bytesPtr(rw, loc, message),
                               rt.constI64(rw, loc, message.size())}));
@@ -93,13 +93,10 @@ void populateArrayPatterns(const TypeConverter &converter,
   MLIRContext *ctx = patterns.getContext();
   patterns.add<ArrayMethodLowering, CallLowering<dyn::ArrayInvokeOp>>(converter,
                                                                       ctx, rt);
-  patterns.add<RuntimeCallLowering<dyn::ArrayNewOp>>(converter, ctx, rt,
-                                                     "tsllvm_rt_array_new");
-  patterns.add<RuntimeCallLowering<dyn::ArrayConstructorOp>>(
-      converter, ctx, rt, "tsllvm_rt_array_constructor");
-  patterns.add<RuntimeCallLowering<dyn::ArrayAppendOp>>(
-      converter, ctx, rt, "tsllvm_rt_array_append");
-  patterns.add<RuntimeCallLowering<dyn::ArrayElideOp>>(converter, ctx, rt,
-                                                       "tsllvm_rt_array_elide");
+  patterns.add<RuntimeCallLowering<dyn::ArrayNewOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::ArrayConstructorOp>>(converter, ctx,
+                                                             rt);
+  patterns.add<RuntimeCallLowering<dyn::ArrayAppendOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::ArrayElideOp>>(converter, ctx, rt);
   patterns.add<ArraySpreadLowering>(converter, ctx, rt);
 }

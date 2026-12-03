@@ -18,10 +18,9 @@ struct IntlRelativeConfigureLowering : RtPattern<dyn::IntlRelativeConfigureOp> {
                    {rt.ptr(), rt.i64(), rt.ptr(), rt.ptr()});
     Value canonicalizer = LLVM::AddressOfOp::create(rw, loc, canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
-    Value locale =
-        rt.call(rw, loc, "tsllvm_rt_intl_relative_configure", rt.i64(),
-                {canonicalizer, resolver, adaptor.getLocales(),
-                 adaptor.getOptions(), flagsSlot});
+    Value locale = rt.call(rw, loc, "tsllvm_rt_intl_relative_configure",
+                           {canonicalizer, resolver, adaptor.getLocales(),
+                            adaptor.getOptions(), flagsSlot});
     Value flags = LLVM::LoadOp::create(rw, loc, rt.i64(), flagsSlot);
     rw.replaceOp(op, {locale, flags});
     return success();
@@ -47,7 +46,6 @@ struct IntlRelativeAtLocaleLowering : RtPattern<dyn::IntlRelativeAtLocaleOp> {
     rw.replaceOp(op, rt.call(rw, loc,
                              parts ? "tsllvm_rt_intl_relative_parts_at_locale"
                                    : "tsllvm_rt_intl_relative_at_locale",
-                             rt.i64(),
                              {provider, adaptor.getLocale(), adaptor.getFlags(),
                               adaptor.getValue(), adaptor.getUnit()}));
     return success();

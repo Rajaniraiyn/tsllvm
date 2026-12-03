@@ -192,11 +192,11 @@ static LLVM::LLVMFuncOp emitFfiWrapper(ConversionPatternRewriter &rw,
   }
   auto cleanup = [&] {
     if (temporaries)
-      rt.call(rw, loc, "tsllvm_rt_ffi_free_strings", rt.voidTy(),
+      rt.call(rw, loc, "tsllvm_rt_ffi_free_strings",
               {temporaries, temporaryCount});
   };
 
-  Value target = rt.call(rw, loc, "tsllvm_rt_ffi_prepare", rt.ptr(),
+  Value target = rt.call(rw, loc, "tsllvm_rt_ffi_prepare",
                          {entry->getArgument(0), entry->getArgument(3), count});
   Value closed =
       LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq, target, zero);
@@ -218,11 +218,11 @@ static LLVM::LLVMFuncOp emitFfiWrapper(ConversionPatternRewriter &rw,
   for (auto [i, code] : llvm::enumerate(arguments)) {
     Value index = rt.constI64(rw, loc, i);
     Value boxed =
-        rt.call(rw, loc, "tsllvm_rt_arg", rt.i64(),
+        rt.call(rw, loc, "tsllvm_rt_arg",
                 {entry->getArgument(2), entry->getArgument(3), index});
     Value temporary = code == 'p' ? pointerSlots[pointerIndex++] : zero;
     Value converted =
-        rt.call(rw, loc, "tsllvm_rt_ffi_convert", rt.i32(),
+        rt.call(rw, loc, "tsllvm_rt_ffi_convert",
                 {boxed, rt.constI64(rw, loc, code), index, bits, temporary});
     Value invalid = LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq,
                                          converted, rt.constI32(rw, loc, 0));
@@ -255,7 +255,7 @@ static LLVM::LLVMFuncOp emitFfiWrapper(ConversionPatternRewriter &rw,
     result = rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED));
   } else {
     Value raw = ffiToBits(rw, loc, call.getResult(), returnCode, rt);
-    result = rt.call(rw, loc, "tsllvm_rt_ffi_box", rt.i64(),
+    result = rt.call(rw, loc, "tsllvm_rt_ffi_box",
                      {rt.constI64(rw, loc, returnCode), raw});
   }
   LLVM::ReturnOp::create(rw, loc, ValueRange{result});
@@ -291,13 +291,13 @@ struct FfiOpenLowering : RtPattern<dyn::FfiOpenOp> {
     Value argv = rt.stackArgs(rw, op, adaptor.getArgs());
     if (!argv)
       return op.emitOpError("requires a function body");
-    Value state = rt.call(rw, loc, "tsllvm_rt_ffi_open_begin", rt.ptr(),
+    Value state = rt.call(rw, loc, "tsllvm_rt_ffi_open_begin",
                           {adaptor.getCallee(), argv,
                            rt.constI64(rw, loc, adaptor.getArgs().size()),
                            rt.constI32(rw, loc, op.getLinked())});
     for (auto [name, signature] : entries) {
       if (name == "!type" || name == "!value") {
-        rt.call(rw, loc, "tsllvm_rt_ffi_open_error", rt.voidTy(),
+        rt.call(rw, loc, "tsllvm_rt_ffi_open_error",
                 {state, rt.constI32(rw, loc, name == "!type"),
                  rt.bytesPtr(rw, loc, signature)});
         break;
@@ -330,12 +330,11 @@ struct FfiOpenLowering : RtPattern<dyn::FfiOpenOp> {
       }
       auto wrapper = emitFfiWrapper(rw, loc, signature, rt, symbol, abi);
       Value code = LLVM::AddressOfOp::create(rw, loc, wrapper);
-      rt.call(rw, loc, "tsllvm_rt_ffi_open_bind", rt.voidTy(),
+      rt.call(rw, loc, "tsllvm_rt_ffi_open_bind",
               {state, rt.bytesPtr(rw, loc, name), code, pointer,
                rt.constI64(rw, loc, signature.size() - 1)});
     }
-    rw.replaceOp(
-        op, rt.call(rw, loc, "tsllvm_rt_ffi_open_finish", rt.i64(), {state}));
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_ffi_open_finish", {state}));
     return success();
   }
 };

@@ -45,7 +45,7 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
         args.push_back(rt.cacheSlot(rw, loc));
       }
     }
-    rw.replaceOp(op, rt.call(rw, loc, callee, rt.i64(), args));
+    rw.replaceOp(op, rt.call(rw, loc, callee, args));
     return success();
   }
 
@@ -69,9 +69,9 @@ template <typename Op> struct NamespaceExportLowering : RtPattern<Op> {
       reader = LLVM::ZeroOp::create(rw, loc, rt.ptr());
       marker = TSV_IMM_TRUE;
     }
-    CALL_LAYOUT(tsllvm_rt_namespace_export, adaptor.getObject(),
-                adaptor.getKey(), reader,
-                rt.constI64(rw, loc, rt.immediate(marker)));
+    rt.call(rw, loc, "tsllvm_rt_namespace_export",
+            {adaptor.getObject(), adaptor.getKey(), reader,
+             rt.constI64(rw, loc, rt.immediate(marker))});
     rw.eraseOp(op);
     return success();
   }
@@ -86,36 +86,21 @@ void populateObjectPatterns(const TypeConverter &converter,
       converter, ctx, rt, "tsllvm_rt_object_get_i32_key");
   patterns.add<PropertyAccessLowering<dyn::ObjectSetI32Op>>(
       converter, ctx, rt, "tsllvm_rt_object_set_i32_key");
-  patterns.add<RuntimeCallLowering<dyn::ObjectNewOp, nullptr,
-                                   decltype(&tsllvm_rt_object_new)>>(
-      converter, ctx, rt, "tsllvm_rt_object_new");
-  patterns.add<RuntimeCallLowering<dyn::NamespaceNewOp, nullptr,
-                                   decltype(&tsllvm_rt_namespace_new)>>(
-      converter, ctx, rt, "tsllvm_rt_namespace_new");
+  patterns.add<RuntimeCallLowering<dyn::ObjectNewOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::NamespaceNewOp>>(converter, ctx, rt);
   patterns.add<NamespaceExportLowering<dyn::NamespaceExportOp>,
                NamespaceExportLowering<dyn::NamespaceMarkerOp>>(converter, ctx,
                                                                 rt);
-  patterns.add<RuntimeCallLowering<dyn::ObjectOwnExportOp>>(
-      converter, ctx, rt, "tsllvm_rt_object_own_export");
-  patterns.add<RuntimeCallLowering<dyn::ForInOp>>(converter, ctx, rt,
-                                                  "tsllvm_rt_for_in");
-  patterns.add<RuntimeCallLowering<dyn::ForInNextOp>>(converter, ctx, rt,
-                                                      "tsllvm_rt_for_in_next");
-  patterns.add<RuntimeCallLowering<dyn::PropertyKeyOp>>(
-      converter, ctx, rt, "tsllvm_rt_property_key");
+  patterns.add<RuntimeCallLowering<dyn::ObjectOwnExportOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::ForInOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::ForInNextOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::PropertyKeyOp>>(converter, ctx, rt);
   patterns.add<PropertyAccessLowering<dyn::ObjectGetOp>>(
       converter, ctx, rt, "tsllvm_rt_object_get");
-  patterns.add<
-      RuntimeCallLowering<dyn::ObjectDefineOp, &dyn::ObjectDefineOp::getMode,
-                          decltype(&tsllvm_rt_object_define)>>(
-      converter, ctx, rt, "tsllvm_rt_object_define");
+  patterns.add<RuntimeCallLowering<dyn::ObjectDefineOp>>(converter, ctx, rt);
   patterns.add<PropertyAccessLowering<dyn::ObjectSetOp>>(
       converter, ctx, rt, "tsllvm_rt_object_set");
-  patterns.add<
-      RuntimeCallLowering<dyn::ObjectDeleteOp, &dyn::ObjectDeleteOp::getMode>>(
-      converter, ctx, rt, "tsllvm_rt_object_delete");
-  patterns.add<RuntimeCallLowering<dyn::ObjectHasOp>>(converter, ctx, rt,
-                                                      "tsllvm_rt_object_has");
-  patterns.add<RuntimeCallLowering<dyn::InstanceOfOp>>(converter, ctx, rt,
-                                                       "tsllvm_rt_instanceof");
+  patterns.add<RuntimeCallLowering<dyn::ObjectDeleteOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::ObjectHasOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::InstanceOfOp>>(converter, ctx, rt);
 }

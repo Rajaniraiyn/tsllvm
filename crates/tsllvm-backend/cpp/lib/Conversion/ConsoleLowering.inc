@@ -67,10 +67,10 @@ void prepareConsoleCalls(Runtime &rt, bool fold) {
       rt.call(b, loc,
               rt.groupedConsole ? "tsllvm_rt_console_write_grouped"
                                 : "tsllvm_rt_console_write",
-              rt.voidTy(), {fd, data, count});
+              {fd, data, count});
     }
     if (method == TS_CONSOLE_GROUP)
-      rt.call(b, loc, "tsllvm_rt_console_group", rt.voidTy(), {});
+      rt.call(b, loc, "tsllvm_rt_console_group", {});
     op.erase();
     for (Operation *producer : producers)
       if (isOpTriviallyDead(producer))
@@ -88,7 +88,7 @@ struct PrintLowering : RtPattern<dyn::PrintOp> {
     ts_console_method method = consoleMethod(op.getMethodAttr());
     ValueRange args = adaptor.getArgs();
     if (method == TS_CONSOLE_GROUP_END) {
-      rt.call(rw, loc, "tsllvm_rt_console_group_end", rt.voidTy(), {});
+      rt.call(rw, loc, "tsllvm_rt_console_group_end", {});
     } else {
       Value grouped = rt.constI32(rw, loc, rt.groupedConsole);
       if (method == TS_CONSOLE_COUNT || method == TS_CONSOLE_COUNT_RESET) {
@@ -96,21 +96,18 @@ struct PrintLowering : RtPattern<dyn::PrintOp> {
         Value label =
             args.empty() ? rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED))
                          : args.front();
-        rt.call(rw, loc, "tsllvm_rt_console_count", rt.voidTy(),
-                {reset, label, grouped});
+        rt.call(rw, loc, "tsllvm_rt_console_count", {reset, label, grouped});
       } else if ((method == TS_CONSOLE_LOG || method == TS_CONSOLE_ERROR) &&
                  args.size() == 1) {
         Value fd = rt.constI32(rw, loc, consoleStream(method));
-        rt.call(rw, loc, "tsllvm_rt_console_one", rt.voidTy(),
-                {fd, args.front(), grouped});
+        rt.call(rw, loc, "tsllvm_rt_console_one", {fd, args.front(), grouped});
       } else {
         Value data = rt.stackArgs(rw, op, args);
         if (!data)
           return rw.notifyMatchFailure(op, "expected a function body");
         Value kind = rt.constI32(rw, loc, method);
         Value count = rt.constI64(rw, loc, args.size());
-        rt.call(rw, loc, "tsllvm_rt_console", rt.voidTy(),
-                {kind, data, count, grouped});
+        rt.call(rw, loc, "tsllvm_rt_console", {kind, data, count, grouped});
       }
     }
     rw.eraseOp(op);
@@ -122,8 +119,7 @@ struct ConsoleStatusLowering : RtPattern<dyn::ConsoleStatusOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::ConsoleStatusOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(
-        op, rt.call(rw, op.getLoc(), "tsllvm_rt_console_status", rt.i64(), {}));
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_console_status", {}));
     return success();
   }
 };

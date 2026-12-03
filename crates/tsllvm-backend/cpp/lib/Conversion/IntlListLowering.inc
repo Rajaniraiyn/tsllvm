@@ -17,7 +17,6 @@ struct IntlListAtLocaleLowering : RtPattern<dyn::IntlListAtLocaleOp> {
     rw.replaceOp(op, rt.call(rw, loc,
                              parts ? "tsllvm_rt_intl_list_parts_at_locale"
                                    : "tsllvm_rt_intl_list_at_locale",
-                             rt.i64(),
                              {provider, adaptor.getLocale(),
                               adaptor.getOptions(), adaptor.getIterable()}));
     return success();

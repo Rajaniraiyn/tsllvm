@@ -7,7 +7,8 @@ struct CellLowering : RtPattern<dyn::CellOp> {
   LogicalResult matchAndRewrite(dyn::CellOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    rw.replaceOp(op, CALL_LAYOUT(tsllvm_rt_cell, adaptor.getInitial()));
+    rw.replaceOp(op,
+                 rt.call(rw, loc, "tsllvm_rt_cell", {adaptor.getInitial()}));
     return success();
   }
 };
@@ -25,15 +26,15 @@ struct ClosureLowering : RtPattern<dyn::ClosureOp> {
     Value ordinary = LLVM::ConstantOp::create(
         rw, loc, rt.i32(), rw.getI32IntegerAttr(op.getOrdinary()));
     Value count = rt.constI64(rw, loc, adaptor.getCaptures().size());
-    Value fn = CALL_LAYOUT(tsllvm_rt_closure, code, name, source, arity,
-                           ordinary, count);
+    Value fn = rt.call(rw, loc, "tsllvm_rt_closure",
+                       {code, name, source, arity, ordinary, count});
     for (auto [i, capture] : llvm::enumerate(adaptor.getCaptures())) {
       Value index = rt.constI64(rw, loc, i);
       if (isa<dyn::RefType>(op.getCaptures()[i].getType()))
-        CALL_LAYOUT(tsllvm_rt_capture_set_ref, fn, index, capture);
+        rt.call(rw, loc, "tsllvm_rt_capture_set_ref", {fn, index, capture});
       else
-        CALL_LAYOUT(tsllvm_rt_capture_set_value, fn, index,
-                    nativeSlotBits(rw, loc, capture, rt));
+        rt.call(rw, loc, "tsllvm_rt_capture_set_value",
+                {fn, index, nativeSlotBits(rw, loc, capture, rt)});
     }
     rw.replaceOp(op, fn);
     return success();
@@ -47,9 +48,10 @@ struct CaptureLowering : RtPattern<dyn::CaptureOp> {
     Location loc = op.getLoc();
     Value fn = adaptor.getFunction();
     Value index = rt.constI64(rw, loc, op.getIndex());
-    Value loaded = isa<dyn::RefType>(op.getResult().getType())
-                       ? CALL_LAYOUT(tsllvm_rt_capture_ref, fn, index)
-                       : CALL_LAYOUT(tsllvm_rt_capture_value, fn, index);
+    Value loaded =
+        isa<dyn::RefType>(op.getResult().getType())
+            ? rt.call(rw, loc, "tsllvm_rt_capture_ref", {fn, index})
+            : rt.call(rw, loc, "tsllvm_rt_capture_value", {fn, index});
     Type type = getTypeConverter()->convertType(op.getResult().getType());
     rw.replaceOp(op, fromNativeSlotBits(rw, loc, loaded, type));
     return success();
@@ -70,7 +72,7 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
       return rw.notifyMatchFailure(op, "expected a function body");
     if constexpr (std::is_same_v<Op, dyn::ArrayInvokeOp>) {
       if (rt.options.elideArrayGuards) {
-        rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_array_direct", rt.i64(),
+        rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_array_direct",
                                  {adaptor.getReceiver(), data, count,
                                   rt.constI64(rw, loc, op.getId())}));
         return success();
@@ -81,9 +83,9 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
     if constexpr (std::is_same_v<Op, dyn::InvokeOp>) {
       if (auto entry = rt.knownClosureCalls.lookup(op)) {
         Value code = LLVM::AddressOfOp::create(rw, loc, rt.ptr(), entry);
-        rw.replaceOp(op,
-                     CALL_LAYOUT(tsllvm_rt_invoke_known, adaptor.getCallee(),
-                                 adaptor.getReceiver(), data, count, code));
+        rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_invoke_known",
+                                 {adaptor.getCallee(), adaptor.getReceiver(),
+                                  data, count, code}));
         return success();
       }
       name = rt.options.inlineInvoke ? "tsllvm_rt_invoke_inline"
@@ -103,7 +105,7 @@ template <typename Op> struct CallLowering : RtPattern<Op> {
       if (rt.options.guardArrayMethods)
         operands.push_back(rt.constI64(rw, loc, op.getId()));
     }
-    rw.replaceOp(op, rt.call(rw, loc, name, rt.i64(), operands));
+    rw.replaceOp(op, rt.call(rw, loc, name, operands));
     return success();
   }
 };

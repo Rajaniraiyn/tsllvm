@@ -18,7 +18,7 @@ struct IntlPluralConfigureLowering : RtPattern<dyn::IntlPluralConfigureOp> {
                               {rt.ptr(), rt.i64()});
     Value canonicalizer = LLVM::AddressOfOp::create(rw, loc, canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
-    Value locale = rt.call(rw, loc, "tsllvm_rt_intl_plural_configure", rt.i64(),
+    Value locale = rt.call(rw, loc, "tsllvm_rt_intl_plural_configure",
                            {canonicalizer, resolver, adaptor.getLocales(),
                             adaptor.getOptions(), skeletonSlot, ordinalSlot});
     Value skeleton = LLVM::LoadOp::create(rw, loc, rt.i64(), skeletonSlot);
