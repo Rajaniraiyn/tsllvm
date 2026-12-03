@@ -164,7 +164,7 @@ impl GraphEmitter {
         let mut entry = String::new();
         FunctionBuilder::new("tsjs_main").begin(&mut entry);
         if self.drives_dispatcher {
-            entry.push_str("    dyn.async.install\n");
+            entry.push_str(concat!("    ", dyn_op_name!(AsyncInstall), "\n"));
             process::emit_entry(&mut entry, graph.entry_path());
         }
         if self.test262_host {
@@ -181,27 +181,44 @@ impl GraphEmitter {
                 if prelink {
                     commonjs::prelink::emit_gate(&mut entry, 0, "^link_error", "^linked");
                 }
-                entry.push_str("    dyn.module.entry 0\n    dyn.async.drain true\n");
+                entry.push_str(concat!(
+                    "    ",
+                    dyn_op_name!(ModuleEntry),
+                    " 0\n    ",
+                    dyn_op_name!(AsyncDrain),
+                    " true\n"
+                ));
                 FunctionBuilder::return_void(&mut entry);
                 if prelink {
-                    entry.push_str("  ^link_error:\n    dyn.report_exception {esm_startup}\n");
+                    entry.push_str(concat!(
+                        "  ^link_error:\n    ",
+                        dyn_op_name!(ReportException),
+                        " {esm_startup}\n"
+                    ));
                 }
                 FunctionBuilder::end(&mut entry, None);
                 Location::Named("module entry").template(out, &entry);
                 return Ok(());
             }
         }
-        entry.push_str(
+        entry.push_str(concat!(
             "    %result = func.call @mod0.load() : () -> !dyn.value\n\
-             \x20   %failed = dyn.is_exception %result\n\
+             \x20   %failed = ",
+            dyn_op_name!(IsException),
+            " %result\n\
              \x20   cf.cond_br %failed, ^error, ^done\n\
-             \x20 ^done:\n",
-        );
+             \x20 ^done:\n"
+        ));
         if self.drives_dispatcher {
-            let _ = writeln!(entry, "    dyn.async.drain {}", !graph.is_commonjs(0));
+            let _ = writeln!(
+                entry,
+                "    {dyn_op_async_drain} {}",
+                !graph.is_commonjs(0),
+                dyn_op_async_drain = crate::dyn_ops::DynOp::AsyncDrain
+            );
         }
         FunctionBuilder::return_void(&mut entry);
-        entry.push_str("  ^error:\n    dyn.report_exception");
+        entry.push_str(concat!("  ^error:\n    ", dyn_op_name!(ReportException)));
         if graph.is_module(0) {
             entry.push_str(" {esm_startup}");
         }

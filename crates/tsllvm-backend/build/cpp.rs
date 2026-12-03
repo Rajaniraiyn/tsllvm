@@ -9,14 +9,7 @@ pub fn compile(
     gen_inc: &Path,
     out: &Path,
 ) {
-    std::fs::write(
-        out.join("backend_abi.rs"),
-        backend_abi::generate(
-            cc::Build::new().get_compiler().to_command(),
-            &cpp.join("BackendAbi.def"),
-        ),
-    )
-    .unwrap();
+    std::fs::write(out.join("backend_abi.rs"), backend_abi::generate()).unwrap();
     let mut build = cc::Build::new();
     // cc enables -Wall -Wextra. MLIR, LLVM and TableGen output are system
     // headers, so only our own sources report. Like LLVM's own build, accept

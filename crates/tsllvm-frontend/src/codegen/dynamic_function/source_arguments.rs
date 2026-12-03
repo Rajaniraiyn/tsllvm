@@ -81,8 +81,14 @@ impl StaticArgument {
                 g.string(text.as_bytes())
             }
             Self::Undefined => g.undefined(),
-            Self::Null => g.bounded("dyn.null".into(), 4),
-            Self::Boolean(value) => g.bounded(format!("dyn.bool {value}"), 5),
+            Self::Null => g.bounded(dyn_op_name!(Null).into(), 4),
+            Self::Boolean(value) => g.bounded(
+                format!(
+                    "{dyn_op_bool} {value}",
+                    dyn_op_bool = crate::dyn_ops::DynOp::Bool
+                ),
+                5,
+            ),
             Self::Number(value) => g.number(*value),
             Self::BigInt(decimal) => g.bigint_decimal(decimal),
         }

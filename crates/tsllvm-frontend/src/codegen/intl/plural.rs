@@ -18,7 +18,8 @@ impl FnGen<'_, '_, '_> {
         let skeleton = self.val();
         let ordinal = self.val();
         self.line(format!(
-            "{locale}, {skeleton}, {ordinal} = dyn.intl.plural_configure {locales}, {options}"
+            "{locale}, {skeleton}, {ordinal} = {dyn_op_intl_plural_configure} {locales}, {options}",
+            dyn_op_intl_plural_configure = crate::dyn_ops::DynOp::IntlPluralConfigure
         ));
         self.check_builtin_exception(&locale);
         let mut values = self.call_arguments(&call.arguments)?.into_iter();
@@ -26,11 +27,13 @@ impl FnGen<'_, '_, '_> {
         if range {
             let end = values.next().unwrap_or_else(|| self.undefined());
             return Ok(Some(self.checked_object_op(format!(
-                "dyn.intl.plural_range {locale}, {skeleton}, {ordinal}, {value}, {end}"
+                "{dyn_op_intl_plural_range} {locale}, {skeleton}, {ordinal}, {value}, {end}",
+                dyn_op_intl_plural_range = crate::dyn_ops::DynOp::IntlPluralRange
             ))));
         }
         Ok(Some(self.checked_object_op(format!(
-            "dyn.intl.plural_at_locale {locale}, {skeleton}, {ordinal}, {value}"
+            "{dyn_op_intl_plural_at_locale} {locale}, {skeleton}, {ordinal}, {value}",
+            dyn_op_intl_plural_at_locale = crate::dyn_ops::DynOp::IntlPluralAtLocale
         ))))
     }
 }

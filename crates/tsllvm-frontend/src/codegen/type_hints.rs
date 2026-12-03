@@ -16,7 +16,10 @@ impl FnGen<'_, '_, '_> {
         if attr.is_empty() {
             return value;
         }
-        let hinted = self.op(format!("dyn.type_hint {value}{attr}"));
+        let hinted = self.op(format!(
+            "{dyn_op_type_hint} {value}{attr}",
+            dyn_op_type_hint = crate::dyn_ops::DynOp::TypeHint
+        ));
         self.flow
             .connect(self.value_flow(&value), self.value_flow(&hinted));
         if let Some(&bound) = self.string_bounds.get(&value) {
@@ -60,11 +63,20 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn hinted_sub(&mut self, lhs: &str, rhs: &str) -> super::Result<String> {
-        let numeric = self.op(format!("dyn.number_pair {lhs}, {rhs}"));
+        let numeric = self.op(format!(
+            "{dyn_op_number_pair} {lhs}, {rhs}",
+            dyn_op_number_pair = crate::dyn_ops::DynOp::NumberPair
+        ));
         self.guarded_value(
             &numeric,
             |g| {
-                let value = g.bounded(format!("dyn.number_sub {lhs}, {rhs}"), 40);
+                let value = g.bounded(
+                    format!(
+                        "{dyn_op_number_sub} {lhs}, {rhs}",
+                        dyn_op_number_sub = crate::dyn_ops::DynOp::NumberSub
+                    ),
+                    40,
+                );
                 g.flow.seed(g.value_flow(&value), super::Fact::Primitive);
                 Ok(value)
             },

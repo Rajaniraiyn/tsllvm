@@ -117,11 +117,25 @@ impl UnOp {
 impl FnGen<'_, '_, '_> {
     pub(super) fn binary(&mut self, kind: BinOp, a: &str, b: &str) -> String {
         match kind {
-            BinOp::In => return self.checked_object_op(format!("dyn.object.has {a}, {b}")),
-            BinOp::Instanceof => return self.checked_object_op(format!("dyn.instanceof {a}, {b}")),
+            BinOp::In => {
+                return self.checked_object_op(format!(
+                    "{dyn_op_object_has} {a}, {b}",
+                    dyn_op_object_has = crate::dyn_ops::DynOp::ObjectHas
+                ));
+            }
+            BinOp::Instanceof => {
+                return self.checked_object_op(format!(
+                    "{dyn_op_instance_of} {a}, {b}",
+                    dyn_op_instance_of = crate::dyn_ops::DynOp::InstanceOf
+                ));
+            }
             _ => {}
         }
-        let op = format!("dyn.binary {} {a}, {b}", kind.mlir_name());
+        let op = format!(
+            "{dyn_op_binary} {} {a}, {b}",
+            kind.mlir_name(),
+            dyn_op_binary = crate::dyn_ops::DynOp::Binary
+        );
         if kind != BinOp::Addition {
             let can_coerce = !matches!(kind, BinOp::StrictEquality | BinOp::StrictInequality)
                 && !(self.string_bounds.contains_key(a) && self.string_bounds.contains_key(b));
@@ -171,7 +185,11 @@ impl FnGen<'_, '_, '_> {
         result
     }
     pub(super) fn unary(&mut self, kind: UnOp, a: &str) -> String {
-        let op = format!("dyn.unary {} {a}", kind.mlir_name());
+        let op = format!(
+            "{dyn_op_unary} {} {a}",
+            kind.mlir_name(),
+            dyn_op_unary = crate::dyn_ops::DynOp::Unary
+        );
         if kind == UnOp::ToString {
             if let Some(&bound) = self.string_bounds.get(a) {
                 return self.bounded(op, bound);
@@ -200,7 +218,10 @@ impl FnGen<'_, '_, '_> {
         result
     }
     pub(super) fn truthy(&mut self, a: &str) -> String {
-        self.op(format!("dyn.truthy {a}"))
+        self.op(format!(
+            "{dyn_op_truthy} {a}",
+            dyn_op_truthy = crate::dyn_ops::DynOp::Truthy
+        ))
     }
 
     pub(super) fn short_circuit(
@@ -225,7 +246,10 @@ impl FnGen<'_, '_, '_> {
                 ));
             }
             LogicalOperator::Coalesce => {
-                let c = self.op(format!("dyn.is_nullish {lhs}"));
+                let c = self.op(format!(
+                    "{dyn_op_is_nullish} {lhs}",
+                    dyn_op_is_nullish = crate::dyn_ops::DynOp::IsNullish
+                ));
                 self.term(format!(
                     "cf.cond_br {c}, {rhs_b}, {join}({lhs} : !dyn.value)"
                 ));

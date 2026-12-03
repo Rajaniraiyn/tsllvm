@@ -336,7 +336,13 @@ impl FnGen<'_, '_, '_> {
         list: &str,
         exact: bool,
     ) -> String {
-        let exact = self.bounded(format!("dyn.bool {exact}"), 5);
+        let exact = self.bounded(
+            format!(
+                "{dyn_op_bool} {exact}",
+                dyn_op_bool = crate::dyn_ops::DynOp::Bool
+            ),
+            5,
+        );
         let mut expected = vec![list.to_owned(), exact];
         for value in values {
             expected.push(value.constant(self));
@@ -393,7 +399,14 @@ impl FnGen<'_, '_, '_> {
         values: &[StaticArgument],
         span: Span,
     ) -> Result<String> {
-        let allow_nullish = self.bounded(format!("dyn.bool {}", apply.allow_nullish), 5);
+        let allow_nullish = self.bounded(
+            format!(
+                "{dyn_op_bool} {}",
+                apply.allow_nullish,
+                dyn_op_bool = crate::dyn_ops::DynOp::Bool
+            ),
+            5,
+        );
         let list = self.native_intrinsic_call(
             internal_intrinsic("snapshot_apply_arguments"),
             &[apply.list.to_owned(), allow_nullish],
@@ -480,7 +493,13 @@ impl FnGen<'_, '_, '_> {
         let Some(source) = target.prepare(self, &values, call.span)? else {
             return Ok(None);
         };
-        let apply = self.bounded(format!("dyn.bool {is_apply}"), 5);
+        let apply = self.bounded(
+            format!(
+                "{dyn_op_bool} {is_apply}",
+                dyn_op_bool = crate::dyn_ops::DynOp::Bool
+            ),
+            5,
+        );
         let same_method = self.native_intrinsic_call(
             internal_intrinsic("matches_dynamic_forwarder"),
             &[method.to_owned(), apply],

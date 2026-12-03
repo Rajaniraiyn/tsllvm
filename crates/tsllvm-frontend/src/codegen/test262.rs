@@ -128,7 +128,7 @@ impl FnGen<'_, '_, '_> {
         }
         if let Some(exit) = thunk.exception_exit.take() {
             thunk.start(&exit);
-            thunk.term("dyn.return_exception".into());
+            thunk.term(dyn_op_name!(ReturnException).into());
         }
         FunctionBuilder::dyn_value(&symbol).write(&mut thunk.flow.dynamic_functions, &thunk.body);
         Ok(())
@@ -144,12 +144,13 @@ impl FnGen<'_, '_, '_> {
 }
 
 pub(super) fn emit_host_start(out: &mut String, flow: &ErrorFlow) {
-    out.push_str("    dyn.test262.install\n");
+    out.push_str(concat!("    ", dyn_op_name!(Test262Install), "\n"));
     for (source, symbol) in &flow.test262_scripts {
         let _ = writeln!(
             out,
-            "    dyn.test262.script {}, @{symbol}",
-            mlir_str(source.as_bytes())
+            "    {dyn_op_test262_script} {}, @{symbol}",
+            mlir_str(source.as_bytes()),
+            dyn_op_test262_script = crate::dyn_ops::DynOp::Test262Script
         );
     }
 }
@@ -173,7 +174,13 @@ mod tests {
         };
         let mlir = emit_module(&parsed.program, semantic.semantic.scoping(), options)
             .expect("compile the Test262 host fixture");
-        assert!(mlir.contains("dyn.test262.script \"count\", @tsjs_test262_script."));
-        assert!(mlir.contains("dyn.test262.script \"this\", @tsjs_test262_script."));
+        assert!(mlir.contains(concat!(
+            dyn_op_name!(Test262Script),
+            " \"count\", @tsjs_test262_script."
+        )));
+        assert!(mlir.contains(concat!(
+            dyn_op_name!(Test262Script),
+            " \"this\", @tsjs_test262_script."
+        )));
     }
 }

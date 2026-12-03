@@ -26,12 +26,16 @@ impl FnGen<'_, '_, '_> {
             return Ok(None);
         }
         let receiver = self.expr(object)?;
-        let function = self.checked_object_op(format!("dyn.intl.locale_compare_lookup {receiver}"));
+        let function = self.checked_object_op(format!(
+            "{dyn_op_intl_locale_compare_lookup} {receiver}",
+            dyn_op_intl_locale_compare_lookup = crate::dyn_ops::DynOp::IntlLocaleCompareLookup
+        ));
         let args = self.call_arguments(&call.arguments)?;
         let label = self.callee_label(callee);
         let result = self.op(format!(
-            "dyn.intl.locale_compare_invoke {function}, {receiver}({}) {label}",
-            args.join(", ")
+            "{dyn_op_intl_locale_compare_invoke} {function}, {receiver}({}) {label}",
+            args.join(", "),
+            dyn_op_intl_locale_compare_invoke = crate::dyn_ops::DynOp::IntlLocaleCompareInvoke
         ));
         self.check_call(&result, None, &function, Some(&args), call.span);
         Ok(Some(result))

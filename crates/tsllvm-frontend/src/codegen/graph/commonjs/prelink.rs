@@ -18,56 +18,72 @@ pub(in crate::codegen) fn emit(out: &mut String, graph: &Graph, order: &[ModuleI
             let _ = writeln!(
                 out,
                 r#"    %linked{index} = func.call @mod{target}.prelink() : () -> !dyn.value
-    %failed{index} = dyn.is_exception %linked{index}
+    %failed{index} = {dyn_op_is_exception} %linked{index}
     cf.cond_br %failed{index}, ^error(%linked{index} : !dyn.value), ^next{index}
   ^next{index}:"#,
+                dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
             );
         }
         out.push_str(
-            "    %void = dyn.undefined\n    return %void : !dyn.value\n  ^error(%exception: !dyn.value):\n    return %exception : !dyn.value\n",
+            concat!("    %void = ", dyn_op_name!(Undefined), "\n    return %void : !dyn.value\n  ^error(%exception: !dyn.value):\n    return %exception : !dyn.value\n"),
         );
         FunctionBuilder::end(out, None);
     }
 }
 
 fn emit_record(out: &mut String, id: ModuleId, filename: &str) {
-    let _ = writeln!(out, "dyn.global @mod{id}.prelinked");
+    let _ = writeln!(
+        out,
+        "{dyn_op_global} @mod{id}.prelinked",
+        dyn_op_global = crate::dyn_ops::DynOp::Global
+    );
     FunctionBuilder::dyn_value(&format!("mod{id}.prelink")).begin(out);
     let _ = writeln!(
         out,
-        r#"    %void = dyn.undefined
-    %slot = dyn.global_ref @mod{id}.prelinked
-    %linked = dyn.load %slot
-    %ready = dyn.truthy %linked
+        r#"    %void = {dyn_op_undefined}
+    %slot = {dyn_op_global_ref} @mod{id}.prelinked
+    %linked = {dyn_op_load} %slot
+    %ready = {dyn_op_truthy} %linked
     cf.cond_br %ready, ^done, ^lookup
   ^lookup:
     %cache = func.call @cjs.cache.get() : () -> !dyn.value
-    %filename = dyn.string {filename}
-    %record = dyn.object.get %cache, %filename
-    %lookupFailed = dyn.is_exception %record
+    %filename = {dyn_op_string} {filename}
+    %record = {dyn_op_object_get} %cache, %filename
+    %lookupFailed = {dyn_op_is_exception} %record
     cf.cond_br %lookupFailed, ^error(%record : !dyn.value), ^present
   ^present:
-    %exists = dyn.truthy %record
+    %exists = {dyn_op_truthy} %record
     cf.cond_br %exists, ^mark, ^create
   ^create:
     %wrapper = func.call @mod{id}.open(%void) : (!dyn.value) -> !dyn.value
-    %openFailed = dyn.is_exception %wrapper
+    %openFailed = {dyn_op_is_exception} %wrapper
     cf.cond_br %openFailed, ^error(%wrapper : !dyn.value), ^publish
   ^publish:
-    %key = dyn.string "module"
-    %module = dyn.object.get %wrapper, %key
-    %staged = dyn.cjs.stage_wrapper %module, %wrapper
-    %published = dyn.object.set %cache, %filename, %module, 1
-    %writeFailed = dyn.is_exception %published
+    %key = {dyn_op_string} "module"
+    %module = {dyn_op_object_get} %wrapper, %key
+    %staged = {dyn_op_common_jsstage_wrapper} %module, %wrapper
+    %published = {dyn_op_object_set} %cache, %filename, %module, 1
+    %writeFailed = {dyn_op_is_exception} %published
     cf.cond_br %writeFailed, ^error(%published : !dyn.value), ^mark
   ^mark:
-    %yes = dyn.bool true
-    dyn.store %yes, %slot
+    %yes = {dyn_op_bool} true
+    {dyn_op_store} %yes, %slot
     cf.br ^done
   ^done:
     return %void : !dyn.value
   ^error(%exception: !dyn.value):
     return %exception : !dyn.value"#,
+        dyn_op_undefined = crate::dyn_ops::DynOp::Undefined,
+        dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef,
+        dyn_op_load = crate::dyn_ops::DynOp::Load,
+        dyn_op_truthy = crate::dyn_ops::DynOp::Truthy,
+        dyn_op_string = crate::dyn_ops::DynOp::String,
+        dyn_op_object_get = crate::dyn_ops::DynOp::ObjectGet,
+        dyn_op_is_exception = crate::dyn_ops::DynOp::IsException,
+        dyn_op_common_jsstage_wrapper = crate::dyn_ops::DynOp::CommonJSStageWrapper,
+        dyn_op_object_set = crate::dyn_ops::DynOp::ObjectSet,
+        dyn_op_bool = crate::dyn_ops::DynOp::Bool,
+        dyn_op_store = crate::dyn_ops::DynOp::Store
     );
     FunctionBuilder::end(out, None);
 }
@@ -76,8 +92,9 @@ pub(in crate::codegen) fn emit_gate(out: &mut String, id: ModuleId, failure: &st
     let _ = writeln!(
         out,
         r#"    %linkedCjs = func.call @mod{id}.link_cjs() : () -> !dyn.value
-    %linkFailed = dyn.is_exception %linkedCjs
+    %linkFailed = {dyn_op_is_exception} %linkedCjs
     cf.cond_br %linkFailed, {failure}, {next}
   {next}:"#,
+        dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
     );
 }

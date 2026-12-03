@@ -26,7 +26,10 @@ impl FnGen<'_, '_, '_> {
     pub(super) fn initialize_arguments(&mut self, params: &[(SymbolId, Span)]) {
         let mapped = !self.m.is_strict(self.idx)
             && patterns::simple_parameters(self.m.fns[self.idx].node.params().unwrap());
-        let object = self.op(format!("dyn.arguments.new %self, %args, %argc, {mapped}"));
+        let object = self.op(format!(
+            "{dyn_op_arguments_new} %self, %args, %argc, {mapped}",
+            dyn_op_arguments_new = crate::dyn_ops::DynOp::ArgumentsNew
+        ));
         let flow = self.value_flow(&object);
         self.flow.new_object(flow.clone());
         self.flow.seed(flow.clone(), Fact::ArgumentsObject);
@@ -45,14 +48,20 @@ impl FnGen<'_, '_, '_> {
             for (index, &(sym, _)) in params.iter().enumerate() {
                 if !params[index + 1..].iter().any(|&(later, _)| later == sym) {
                     let slot = self.slot(sym);
-                    self.line(format!("dyn.arguments.map {object}, {slot}, {index}"));
+                    self.line(format!(
+                        "{dyn_op_arguments_map} {object}, {slot}, {index}",
+                        dyn_op_arguments_map = crate::dyn_ops::DynOp::ArgumentsMap
+                    ));
                     self.flow
                         .write_property(None, Some(flow.clone()), self.binding_flow(sym));
                     self.flow.map_argument(flow.clone(), self.binding_flow(sym));
                 }
             }
         }
-        self.arguments = Some(self.op(format!("dyn.cell {object}")));
+        self.arguments = Some(self.op(format!(
+            "{dyn_op_cell} {object}",
+            dyn_op_cell = crate::dyn_ops::DynOp::Cell
+        )));
         if let Some(sym) = self.m.fns[self.idx].arguments_var {
             self.store_binding(sym, &object);
         }
@@ -70,7 +79,10 @@ impl FnGen<'_, '_, '_> {
         let Some(slot) = &self.arguments else {
             return unsupported(span, "top-level CommonJS `arguments`");
         };
-        let value = self.op(format!("dyn.load {slot}"));
+        let value = self.op(format!(
+            "{dyn_op_load} {slot}",
+            dyn_op_load = crate::dyn_ops::DynOp::Load
+        ));
         self.flow.connect(
             Flow::Arguments(self.arguments_owner()),
             self.value_flow(&value),
@@ -82,7 +94,10 @@ impl FnGen<'_, '_, '_> {
         let Some(slot) = &self.arguments else {
             return unsupported(span, "assignment to an unmodeled `arguments` binding");
         };
-        self.line(format!("dyn.store {value}, {slot}"));
+        self.line(format!(
+            "{dyn_op_store} {value}, {slot}",
+            dyn_op_store = crate::dyn_ops::DynOp::Store
+        ));
         self.flow.connect(
             self.value_flow(value),
             Flow::Arguments(self.arguments_owner()),

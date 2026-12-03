@@ -497,7 +497,10 @@ impl FnGen<'_, '_, '_> {
 
     fn eval_binding_candidate(&mut self, symbol: SymbolId) -> (SymbolId, String, String) {
         let value = self.load_binding(symbol);
-        let present = self.op(format!("dyn.binding.present {value}"));
+        let present = self.op(format!(
+            "{dyn_op_binding_present} {value}",
+            dyn_op_binding_present = crate::dyn_ops::DynOp::BindingPresent
+        ));
         (symbol, present, value)
     }
 

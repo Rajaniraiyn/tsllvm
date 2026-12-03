@@ -525,16 +525,34 @@ impl DirectEntry {
                         match import {
                             LinkedBinding::Slot { slot, .. } => {
                                 let name = slot.symbol();
-                                (g.op(format!("dyn.global_ref @{name}")), Flow::Global(name))
+                                (
+                                    g.op(format!(
+                                        "{dyn_op_global_ref} @{name}",
+                                        dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef
+                                    )),
+                                    Flow::Global(name),
+                                )
                             }
                             import => {
                                 let value = g.read_module_binding(import, span)?;
-                                (g.op(format!("dyn.cell {value}")), g.value_flow(&value))
+                                (
+                                    g.op(format!(
+                                        "{dyn_op_cell} {value}",
+                                        dyn_op_cell = crate::dyn_ops::DynOp::Cell
+                                    )),
+                                    g.value_flow(&value),
+                                )
                             }
                         }
                     } else if matches!(g.m.bindings[&sym], Binding::SelfName { .. }) {
                         let value = g.load_binding(sym);
-                        (g.op(format!("dyn.cell {value}")), g.binding_flow(sym))
+                        (
+                            g.op(format!(
+                                "{dyn_op_cell} {value}",
+                                dyn_op_cell = crate::dyn_ops::DynOp::Cell
+                            )),
+                            g.binding_flow(sym),
+                        )
                     } else {
                         (g.slot(sym), g.binding_flow(sym))
                     }

@@ -42,8 +42,14 @@ fn index(key: &[u8]) -> Option<u32> {
 impl FnGen<'_, '_, '_> {
     fn emit_json_primitive(&mut self, value: JsonPrimitive) -> String {
         match value {
-            JsonPrimitive::Null => self.bounded("dyn.null".into(), 4),
-            JsonPrimitive::Boolean(value) => self.bounded(format!("dyn.bool {value}"), 5),
+            JsonPrimitive::Null => self.bounded(dyn_op_name!(Null).into(), 4),
+            JsonPrimitive::Boolean(value) => self.bounded(
+                format!(
+                    "{dyn_op_bool} {value}",
+                    dyn_op_bool = crate::dyn_ops::DynOp::Bool
+                ),
+                5,
+            ),
             JsonPrimitive::Number(value) => self.number(value),
             JsonPrimitive::String(value) => self.string(value.as_bytes()),
         }

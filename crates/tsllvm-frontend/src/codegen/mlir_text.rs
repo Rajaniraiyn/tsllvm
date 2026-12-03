@@ -200,17 +200,28 @@ impl FnGen<'_, '_, '_> {
     }
 
     pub(super) fn undefined(&mut self) -> String {
-        self.bounded("dyn.undefined".into(), 9)
+        self.bounded(dyn_op_name!(Undefined).into(), 9)
     }
     pub(super) fn hole(&mut self) -> String {
-        self.op("dyn.hole".into())
+        self.op(dyn_op_name!(Hole).into())
     }
     pub(super) fn number(&mut self, d: f64) -> String {
-        self.bounded(format!("dyn.number 0x{:016X}", d.to_bits()), 40)
+        self.bounded(
+            format!(
+                "{dyn_op_number} 0x{:016X}",
+                d.to_bits(),
+                dyn_op_number = crate::dyn_ops::DynOp::Number
+            ),
+            40,
+        )
     }
     pub(super) fn string(&mut self, bytes: &[u8]) -> String {
         let value = self.bounded(
-            format!("dyn.string {}", mlir_str(bytes)),
+            format!(
+                "{dyn_op_string} {}",
+                mlir_str(bytes),
+                dyn_op_string = crate::dyn_ops::DynOp::String
+            ),
             bytes.len() as u32,
         );
         self.constant_strings.insert(value.clone(), bytes.to_vec());

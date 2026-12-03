@@ -37,11 +37,29 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
     flow.new_object(namespace_flow.clone());
     let entries = graph.namespace_entries(ns.id, ns.require_facade);
     let fresh_facade = ns.require_facade && graph.has_esm_require_record(ns.id);
-    let _ = writeln!(out, "dyn.global @{symbol}.slot");
+    let _ = writeln!(
+        out,
+        "{dyn_op_global} @{symbol}.slot",
+        dyn_op_global = crate::dyn_ops::DynOp::Global
+    );
     FunctionBuilder::dyn_value(&format!("{symbol}.get")).begin(out);
-    let _ = writeln!(out, "    %slot = dyn.global_ref @{symbol}.slot");
-    out.push_str("    %old = dyn.load %slot\n    %exists = dyn.truthy %old\n    cf.cond_br %exists, ^done(%old : !dyn.value), ^create\n  ^create:\n");
-    let finish = "    dyn.store %namespace, %slot\n    cf.br ^done(%namespace : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n";
+    let _ = writeln!(
+        out,
+        "    %slot = {dyn_op_global_ref} @{symbol}.slot",
+        dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef
+    );
+    out.push_str(concat!(
+        "    %old = ",
+        dyn_op_name!(Load),
+        " %slot\n    %exists = ",
+        dyn_op_name!(Truthy),
+        " %old\n    cf.cond_br %exists, ^done(%old : !dyn.value), ^create\n  ^create:\n"
+    ));
+    let finish = concat!(
+        "    ",
+        dyn_op_name!(Store),
+        " %namespace, %slot\n    cf.br ^done(%namespace : !dyn.value)\n  ^done(%value: !dyn.value):\n    return %value : !dyn.value\n"
+    );
     if fresh_facade {
         let _ = writeln!(
             out,
@@ -51,17 +69,30 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
         FunctionBuilder::end(out, None);
         FunctionBuilder::dyn_value(&format!("{symbol}.create")).begin(out);
     }
-    out.push_str("    %namespace = dyn.namespace.new\n");
+    out.push_str(concat!(
+        "    %namespace = ",
+        dyn_op_name!(NamespaceNew),
+        "\n"
+    ));
     for (index, (key, binding)) in entries.iter().enumerate() {
         let attr = mlir_str(key.as_bytes());
-        let _ = writeln!(out, "    %key{index} = dyn.string {attr}");
+        let _ = writeln!(
+            out,
+            "    %key{index} = {dyn_op_string} {attr}",
+            dyn_op_string = crate::dyn_ops::DynOp::String
+        );
         if binding.is_some() {
             let _ = writeln!(
                 out,
-                "    dyn.namespace.export %namespace, %key{index}, @{symbol}.export{index}"
+                "    {dyn_op_namespace_export} %namespace, %key{index}, @{symbol}.export{index}",
+                dyn_op_namespace_export = crate::dyn_ops::DynOp::NamespaceExport
             );
         } else {
-            let _ = writeln!(out, "    dyn.namespace.marker %namespace, %key{index}");
+            let _ = writeln!(
+                out,
+                "    {dyn_op_namespace_marker} %namespace, %key{index}",
+                dyn_op_namespace_marker = crate::dyn_ops::DynOp::NamespaceMarker
+            );
         }
     }
     if fresh_facade {
@@ -78,13 +109,16 @@ fn emit_namespace(out: &mut String, graph: &Graph, flow: &mut ErrorFlow, ns: Nam
                 let name = slot.symbol();
                 let _ = writeln!(
                     out,
-                    "    %slot = dyn.global_ref @{name}\n    %value = dyn.load %slot"
+                    "    %slot = {dyn_op_global_ref} @{name}\n    %value = {dyn_op_load} %slot",
+                    dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef,
+                    dyn_op_load = crate::dyn_ops::DynOp::Load
                 );
                 let value = if let Some(lexical_name) = lexical_name {
                     let _ = writeln!(
                         out,
-                        "    %binding = dyn.check_init %value, {}",
-                        mlir_str(lexical_name.as_bytes())
+                        "    %binding = {dyn_op_check_init} %value, {}",
+                        mlir_str(lexical_name.as_bytes()),
+                        dyn_op_check_init = crate::dyn_ops::DynOp::CheckInit
                     );
                     "%binding"
                 } else {

@@ -129,8 +129,9 @@ impl FnGen<'_, '_, '_> {
         let receiver = self.read_ident(counted.receiver)?;
         let span = self.val();
         self.line(format!(
-            "{span}:2 = dyn.binary.f64_span {receiver}, {initial}, {}",
-            counted.count
+            "{span}:2 = {dyn_op_binary_float64_span} {receiver}, {initial}, {}",
+            counted.count,
+            dyn_op_binary_float64_span = crate::dyn_ops::DynOp::BinaryFloat64Span
         ));
         let fast = self.block();
         let generic = self.block();
@@ -147,7 +148,10 @@ impl FnGen<'_, '_, '_> {
         let result = self.val();
         let is_sum = matches!(counted.kernel, Kernel::Sum(_));
         if is_sum {
-            let initial = self.op(format!("dyn.number.unbox {initial}"));
+            let initial = self.op(format!(
+                "{dyn_op_number_unbox} {initial}",
+                dyn_op_number_unbox = crate::dyn_ops::DynOp::NumberUnbox
+            ));
             self.term(format!("cf.br {test}({zero}, {initial} : i64, f64)"));
             self.start(&format!("{test}({index}: i64, {result}: f64)"));
         } else {
@@ -160,7 +164,10 @@ impl FnGen<'_, '_, '_> {
         let next = self.op(format!("arith.addi {index}, {one} : i64"));
         match counted.kernel {
             Kernel::Sum(_) => {
-                let value = self.op(format!("dyn.binary.f64_load {span}#0, {index}"));
+                let value = self.op(format!(
+                    "{dyn_op_binary_float64_load} {span}#0, {index}",
+                    dyn_op_binary_float64_load = crate::dyn_ops::DynOp::BinaryFloat64Load
+                ));
                 let sum = self.op(format!("arith.addf {result}, {value} : f64"));
                 self.term(format!("cf.br {test}({next}, {sum} : i64, f64)"));
             }
@@ -171,13 +178,19 @@ impl FnGen<'_, '_, '_> {
                     }
                     _ => self.op(format!("arith.uitofp {index} : i64 to f64")),
                 };
-                self.line(format!("dyn.binary.f64_store {span}#0, {index}, {value}"));
+                self.line(format!(
+                    "{dyn_op_binary_float64_store} {span}#0, {index}, {value}",
+                    dyn_op_binary_float64_store = crate::dyn_ops::DynOp::BinaryFloat64Store
+                ));
                 self.term(format!("cf.br {test}({next} : i64)"));
             }
         }
         self.start(&done);
         if let Kernel::Sum(accumulator) = counted.kernel {
-            let boxed = self.op(format!("dyn.number.box {result}"));
+            let boxed = self.op(format!(
+                "{dyn_op_number_box} {result}",
+                dyn_op_number_box = crate::dyn_ops::DynOp::NumberBox
+            ));
             self.flow.seed(self.value_flow(&boxed), Fact::Primitive);
             self.store_binding(self.symbol(accumulator).expect("checked local"), &boxed);
         }

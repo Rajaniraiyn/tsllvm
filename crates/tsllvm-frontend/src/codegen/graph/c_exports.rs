@@ -123,11 +123,17 @@ impl Export<'_> {
         out.push_str("    func.call @tsllvm_rt_library_enter() : () -> ()\n");
         let _ = writeln!(
             out,
-            "    %slot = dyn.global_ref @{slot}\n    %callee = dyn.load %slot"
+            "    %slot = {dyn_op_global_ref} @{slot}\n    %callee = {dyn_op_load} %slot",
+            dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef,
+            dyn_op_load = crate::dyn_ops::DynOp::Load
         );
-        out.push_str("    %this = dyn.undefined\n");
+        out.push_str(concat!("    %this = ", dyn_op_name!(Undefined), "\n"));
         for i in 0..self.arity {
-            let _ = writeln!(out, "    %value{i} = dyn.box_scalar %arg{i} : f64");
+            let _ = writeln!(
+                out,
+                "    %value{i} = {dyn_op_box_scalar} %arg{i} : f64",
+                dyn_op_box_scalar = crate::dyn_ops::DynOp::BoxScalar
+            );
         }
         let values = (0..self.arity)
             .map(|i| format!("%value{i}"))
@@ -135,30 +141,44 @@ impl Export<'_> {
             .join(", ");
         let _ = writeln!(
             out,
-            "    %result = dyn.invoke %callee, %this({values}) \"{name}\""
+            "    %result = {dyn_op_invoke} %callee, %this({values}) \"{name}\"",
+            dyn_op_invoke = crate::dyn_ops::DynOp::Invoke
         );
-        out.push_str(
-            "    %threw = dyn.is_exception %result\n\x20   cf.cond_br %threw, ^error, ^returned\n\x20 ^returned:\n",
-        );
+        out.push_str(concat!(
+            "    %threw = ",
+            dyn_op_name!(IsException),
+            " %result\n\x20   cf.cond_br %threw, ^error, ^returned\n\x20 ^returned:\n"
+        ));
         if self.returns_number {
-            out.push_str(
-                "    %valid = dyn.number_pair %result, %result\n\
+            out.push_str(concat!(
+                "    %valid = ",
+                dyn_op_name!(NumberPair),
+                " %result, %result\n\
                  \x20   cf.cond_br %valid, ^finish, ^mismatch\n\
-                 \x20 ^mismatch:\n",
-            );
+                 \x20 ^mismatch:\n"
+            ));
             let _ = writeln!(
                 out,
-                "    dyn.throw_error TypeError, \"{name} returned a non-number\"\n    cf.br ^error\n  ^finish:"
+                "    {dyn_op_throw_error} TypeError, \"{name} returned a non-number\"\n    cf.br ^error\n  ^finish:",
+                dyn_op_throw_error = crate::dyn_ops::DynOp::ThrowError
             );
         }
         out.push_str("    func.call @tsllvm_rt_library_leave() : () -> ()\n");
         if self.returns_number {
-            out.push_str("    %native = dyn.unbox_scalar %result : f64\n");
+            out.push_str(concat!(
+                "    %native = ",
+                dyn_op_name!(UnboxScalar),
+                " %result : f64\n"
+            ));
             function.return_value(out, "%native");
         } else {
             FunctionBuilder::return_void(out);
         }
-        out.push_str("  ^error:\n    dyn.report_exception\n");
+        out.push_str(concat!(
+            "  ^error:\n    ",
+            dyn_op_name!(ReportException),
+            "\n"
+        ));
         FunctionBuilder::end(out, None);
     }
 }
@@ -177,9 +197,14 @@ mod tests {
         assert!(header.contains("void tsllvm_c_reset(double);"));
         assert!(mlir.contains("func.func @tsllvm_c_add(%arg0: f64) -> f64"));
         let (entry, wrapper) = mlir.split_once("func.func @tsllvm_c_add").unwrap();
-        let (_, binding) = wrapper.split_once("dyn.global_ref @").unwrap();
+        let (_, binding) = wrapper
+            .split_once(concat!(dyn_op_name!(GlobalRef), " @"))
+            .unwrap();
         let binding = binding.lines().next().unwrap();
-        assert!(entry.contains(&format!("dyn.global @{binding}")));
+        assert!(entry.contains(&format!(
+            "{dyn_op_global} @{binding}",
+            dyn_op_global = crate::dyn_ops::DynOp::Global
+        )));
         let unsupported = source.replace("value: number", "value: string");
         assert!(
             crate::compile_library(&path, &unsupported, &[]).unwrap_err()[0]

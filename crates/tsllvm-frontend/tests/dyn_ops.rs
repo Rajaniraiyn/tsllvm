@@ -62,7 +62,18 @@ fn emitted_dyn_ops_are_registered() {
     let frontend = Path::new(env!("CARGO_MANIFEST_DIR"));
     let dialect = frontend.join("../tsllvm-backend/cpp/include/tsllvm/Dialect/Dyn");
     let registered = registered_ops(&dialect);
-    let mut emitted = BTreeSet::new();
+    let generated = include_str!("../../build_support/generated/dyn_ops.rs");
+    let builders: BTreeSet<_> = generated
+        .lines()
+        .filter_map(|line| {
+            let (_, name) = line.split_once("=> \"dyn.")?;
+            name.strip_suffix("\",").map(str::to_owned)
+        })
+        .collect();
+    assert_eq!(
+        registered, builders,
+        "generated Dyn builders must match ODS"
+    );
     let mut errors = BTreeSet::new();
 
     for path in rust_sources(&frontend.join("src")) {
@@ -83,26 +94,16 @@ fn emitted_dyn_ops_are_registered() {
                 if matches!(mnemonic, "closed" | "ordinary" | "realm_receiver") {
                     continue;
                 }
-                if mnemonic.is_empty() {
-                    errors.insert(format!(
-                        "{file}:{}: spell out the Dyn op name",
-                        line_index + 1
-                    ));
-                } else if !registered.contains(mnemonic) {
-                    errors.insert(format!(
-                        "{file}:{}: unregistered op dyn.{mnemonic}",
-                        line_index + 1
-                    ));
-                } else {
-                    emitted.insert(mnemonic.to_owned());
-                }
+                errors.insert(format!(
+                    "{file}:{}: use an ODS builder for dyn.{mnemonic}",
+                    line_index + 1
+                ));
             }
         }
     }
-    assert!(!emitted.is_empty(), "found no frontend Dyn operations");
     assert!(
         errors.is_empty(),
-        "Dyn op names must match ODS:\n{}",
+        "frontend Dyn operations must use generated builders:\n{}",
         errors.into_iter().collect::<Vec<_>>().join("\n")
     );
 }

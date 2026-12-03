@@ -152,7 +152,8 @@ impl FnGen<'_, '_, '_> {
         let limit = self.expr(fold.call.arguments[0].to_expression())?;
         let initial = self.load_binding(fold.accumulator);
         let guard = self.op(format!(
-            "dyn.generator.fold_guard {callee}, {initial}, {limit}"
+            "{dyn_op_generator_fold_guard} {callee}, {initial}, {limit}",
+            dyn_op_generator_fold_guard = crate::dyn_ops::DynOp::GeneratorFoldGuard
         ));
         let fast = self.block();
         let generic = self.block();
@@ -163,8 +164,14 @@ impl FnGen<'_, '_, '_> {
         self.term(format!("cf.cond_br {guard}, {fast}, {generic}"));
 
         self.start(&fast);
-        let bound = self.op(format!("dyn.number.unbox {limit}"));
-        let initial = self.op(format!("dyn.number.unbox {initial}"));
+        let bound = self.op(format!(
+            "{dyn_op_number_unbox} {limit}",
+            dyn_op_number_unbox = crate::dyn_ops::DynOp::NumberUnbox
+        ));
+        let initial = self.op(format!(
+            "{dyn_op_number_unbox} {initial}",
+            dyn_op_number_unbox = crate::dyn_ops::DynOp::NumberUnbox
+        ));
         let counter = self.op(format!(
             "arith.constant 0x{:016X} : f64",
             fold.initial_index.to_bits()
@@ -184,7 +191,10 @@ impl FnGen<'_, '_, '_> {
         let increment = self.op(format!("arith.addf {counter}, {one} : f64"));
         self.term(format!("cf.br {test}({increment}, {total} : f64, f64)"));
         self.start(&finish);
-        let result = self.op(format!("dyn.number.box {sum}"));
+        let result = self.op(format!(
+            "{dyn_op_number_box} {sum}",
+            dyn_op_number_box = crate::dyn_ops::DynOp::NumberBox
+        ));
         self.flow.seed(self.value_flow(&result), Fact::Primitive);
         self.store_binding(fold.accumulator, &result);
         self.jump(exit);
@@ -192,7 +202,10 @@ impl FnGen<'_, '_, '_> {
         self.start(&generic);
         let receiver = self.undefined();
         let label = self.callee_label(&fold.call.callee);
-        let iterator = self.op(format!("dyn.invoke {callee}, {receiver}({limit}) {label}"));
+        let iterator = self.op(format!(
+            "{dyn_op_invoke} {callee}, {receiver}({limit}) {label}",
+            dyn_op_invoke = crate::dyn_ops::DynOp::Invoke
+        ));
         self.check_call(&iterator, None, &callee, Some(&[limit]), fold.call.span);
         Ok(Some(iterator))
     }

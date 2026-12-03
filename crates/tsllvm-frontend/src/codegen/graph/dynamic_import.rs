@@ -24,15 +24,24 @@ impl FnGen<'_, '_, '_> {
             }
         }
         let source = self.expr(&node.source)?;
-        let specifier = self.op(format!("dyn.async.import_string {source}"));
-        let failed = self.op(format!("dyn.is_exception {specifier}"));
+        let specifier = self.op(format!(
+            "{dyn_op_import_string} {source}",
+            dyn_op_import_string = crate::dyn_ops::DynOp::ImportString
+        ));
+        let failed = self.op(format!(
+            "{dyn_op_is_exception} {specifier}",
+            dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
+        ));
         let error = self.block();
         let dispatch = self.block();
         let done = self.block();
         self.term(format!("cf.cond_br {failed}, {error}, {dispatch}"));
         self.start(&error);
-        let exception = self.op("dyn.take_exception".into());
-        let rejected = self.op(format!("dyn.async.rejected {exception}"));
+        let exception = self.op(dyn_op_name!(TakeException).into());
+        let rejected = self.op(format!(
+            "{dyn_op_async_rejected} {exception}",
+            dyn_op_async_rejected = crate::dyn_ops::DynOp::AsyncRejected
+        ));
         self.term(format!("cf.br {done}({rejected} : !dyn.value)"));
 
         self.start(&dispatch);
@@ -52,11 +61,15 @@ impl FnGen<'_, '_, '_> {
             let getter = format!("@{}.get", namespace.symbol());
             let promise = if graph.builtin(*id) {
                 let initialized = self.op(graph.builtin_descriptor(*id).link());
-                self.op(format!("dyn.async.import_builtin {getter}, {initialized}"))
+                self.op(format!(
+                    "{dyn_op_import_builtin} {getter}, {initialized}",
+                    dyn_op_import_builtin = crate::dyn_ops::DynOp::ImportBuiltin
+                ))
             } else if graph.uses_module_evaluation_table() && !graph.is_commonjs(*id) {
                 let depth = graph.dynamic_dependency_depth(*id);
                 self.op(format!(
-                    "dyn.module.import {id}, @mod{id}.evaluate, {getter}, {depth}"
+                    "{dyn_op_module_import} {id}, @mod{id}.evaluate, {getter}, {depth}",
+                    dyn_op_module_import = crate::dyn_ops::DynOp::ModuleImport
                 ))
             } else {
                 let (loader, status) = if graph.is_commonjs(*id) {
@@ -64,17 +77,24 @@ impl FnGen<'_, '_, '_> {
                 } else {
                     ("load", "started")
                 };
-                let loaded = self.op(format!("dyn.global_ref @mod{id}.{status}"));
+                let loaded = self.op(format!(
+                    "{dyn_op_global_ref} @mod{id}.{status}",
+                    dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef
+                ));
                 let depth = graph.dynamic_dependency_depth(*id);
                 self.op(format!(
-                    "dyn.async.import @mod{id}.{loader}, {getter}, {loaded}, {depth}"
+                    "{dyn_op_import_module} @mod{id}.{loader}, {getter}, {loaded}, {depth}",
+                    dyn_op_import_module = crate::dyn_ops::DynOp::ImportModule
                 ))
             };
             self.term(format!("cf.br {done}({promise} : !dyn.value)"));
             self.start(&next);
         }
         let importer = self.string(graph.filename(linked.id).unwrap_or("").as_bytes());
-        let rejected = self.op(format!("dyn.async.import_missing {specifier}, {importer}"));
+        let rejected = self.op(format!(
+            "{dyn_op_import_missing} {specifier}, {importer}",
+            dyn_op_import_missing = crate::dyn_ops::DynOp::ImportMissing
+        ));
         self.term(format!("cf.br {done}({rejected} : !dyn.value)"));
         let promise = self.val();
         self.start(&format!("{done}({promise}: !dyn.value)"));

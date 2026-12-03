@@ -35,6 +35,7 @@ fn run(cmd: &mut Command) {
 }
 
 fn main() {
+    def::check_generated();
     let llvm = llvm_config::discover();
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let cpp = manifest.join("cpp");
@@ -49,7 +50,7 @@ fn main() {
         &llvm,
         &inc,
         &gen_inc,
-        &manifest.join("../build_support/RuntimeAbi.td"),
+        &manifest.join("../build_support/Declarations.td"),
     );
     cpp::compile(&llvm, &cpp, &inc, &sources.root, &gen_inc, &out);
     let compiler = runtime::Compiler::new(&llvm.bindir);
@@ -64,7 +65,6 @@ fn main() {
     compiler.compile(&llvm, &manifest, &sources, &out, &gen_inc);
 
     println!("cargo::rerun-if-changed=build");
-    println!("cargo::rerun-if-changed=../build_support/def.rs");
     println!("cargo::rerun-if-changed=../build_support/RuntimeAbi.td");
     println!("cargo::rerun-if-changed=src/runtime_clang.rs");
     println!("cargo::rerun-if-changed=cpp");

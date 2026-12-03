@@ -21,9 +21,13 @@ impl Module<'_, '_> {
                 match &decl.declaration {
                     ExportDefaultDeclarationKind::FunctionDeclaration(f) if f.id.is_some() => {}
                     ExportDefaultDeclarationKind::FunctionDeclaration(f) => {
-                        self.locations
-                            .at(decl.span)
-                            .op(&mut out, format_args!("dyn.global @{default}"));
+                        self.locations.at(decl.span).op(
+                            &mut out,
+                            format_args!(
+                                "{dyn_op_global} @{default}",
+                                dyn_op_global = crate::dyn_ops::DynOp::Global
+                            ),
+                        );
                         let value = init.with_span(f.span, |g| {
                             g.make_closure(self.closures.expressions[&f.span.start], "default")
                         });
@@ -33,9 +37,13 @@ impl Module<'_, '_> {
                     }
                     ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => {}
                     _ => {
-                        self.locations
-                            .at(decl.span)
-                            .op(&mut out, format_args!("dyn.global @{default} {{lexical}}"));
+                        self.locations.at(decl.span).op(
+                            &mut out,
+                            format_args!(
+                                "{dyn_op_global} @{default} {{lexical}}",
+                                dyn_op_global = crate::dyn_ops::DynOp::Global
+                            ),
+                        );
                     }
                 }
             }
@@ -90,16 +98,30 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
     let id = linked.id;
     let _ = writeln!(
         out,
-        "dyn.global @mod{id}.started\ndyn.global @mod{id}.failed\ndyn.global @mod{id}.error"
+        "{dyn_op_global} @mod{id}.started\n{dyn_op_global} @mod{id}.failed\n{dyn_op_global} @mod{id}.error",
+        dyn_op_global = crate::dyn_ops::DynOp::Global
     );
     FunctionBuilder::dyn_value(&format!("mod{id}.load")).begin(out);
     let _ = writeln!(
         out,
-        "    %started = dyn.global_ref @mod{id}.started\n    %status = dyn.load %started\n    %seen = dyn.truthy %status"
+        "    %started = {dyn_op_global_ref} @mod{id}.started\n    %status = {dyn_op_load} %started\n    %seen = {dyn_op_truthy} %status",
+        dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef,
+        dyn_op_load = crate::dyn_ops::DynOp::Load,
+        dyn_op_truthy = crate::dyn_ops::DynOp::Truthy
     );
-    let _ = writeln!(out, "    %failed = dyn.global_ref @mod{id}.failed");
+    let _ = writeln!(
+        out,
+        "    %failed = {dyn_op_global_ref} @mod{id}.failed",
+        dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef
+    );
     out.push_str("    cf.cond_br %seen, ^cached, ^start\n");
-    out.push_str("  ^start:\n    %yes = dyn.bool true\n    dyn.store %yes, %started\n");
+    out.push_str(concat!(
+        "  ^start:\n    %yes = ",
+        dyn_op_name!(Bool),
+        " true\n    ",
+        dyn_op_name!(Store),
+        " %yes, %started\n"
+    ));
     if linked.graph.needs_commonjs_prelink(id) {
         commonjs::prelink::emit_gate(out, id, "^error", "^linked");
     }
@@ -108,9 +130,10 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
         let _ = writeln!(
             out,
             "    %builtin{index} = {link}
-    %builtinError{index} = dyn.is_exception %builtin{index}
+    %builtinError{index} = {dyn_op_is_exception} %builtin{index}
     cf.cond_br %builtinError{index}, ^error, ^builtinNext{index}
-  ^builtinNext{index}:"
+  ^builtinNext{index}:",
+            dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
         );
     }
     for (index, dependency) in linked.graph.dependencies(id).enumerate() {
@@ -122,45 +145,76 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
         let _ = writeln!(
             out,
             r#"    %dependency{index} = func.call @mod{dependency}.{thunk}() : () -> !dyn.value
-    %depError{index} = dyn.is_exception %dependency{index}
+    %depError{index} = {dyn_op_is_exception} %dependency{index}
     cf.cond_br %depError{index}, ^error, ^next{index}
-  ^next{index}:"#
+  ^next{index}:"#,
+            dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
         );
     }
     let _ = writeln!(
         out,
-        "    %result = func.call @mod{id}.eval() : () -> !dyn.value\n    %bodyError = dyn.is_exception %result\n    cf.cond_br %bodyError, ^error, ^done"
+        "    %result = func.call @mod{id}.eval() : () -> !dyn.value\n    %bodyError = {dyn_op_is_exception} %result\n    cf.cond_br %bodyError, ^error, ^done",
+        dyn_op_is_exception = crate::dyn_ops::DynOp::IsException
     );
     out.push_str("  ^error:\n");
-    let _ = writeln!(out, "    %errorSlot = dyn.global_ref @mod{id}.error");
-    out.push_str("    %error = dyn.take_exception\n    dyn.store %error, %errorSlot\n    dyn.store %yes, %failed\n");
+    let _ = writeln!(
+        out,
+        "    %errorSlot = {dyn_op_global_ref} @mod{id}.error",
+        dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef
+    );
+    out.push_str(concat!(
+        "    %error = ",
+        dyn_op_name!(TakeException),
+        "\n    ",
+        dyn_op_name!(Store),
+        " %error, %errorSlot\n    ",
+        dyn_op_name!(Store),
+        " %yes, %failed\n"
+    ));
     for peer in linked.graph.esm_peers(id) {
         // A dependency that finished earlier in the active SCC still shares
         // the evaluation error. Modules that were never entered remain linked.
         let _ = writeln!(
             out,
-            r#"    %peerStart{peer} = dyn.global_ref @mod{peer}.started
-    %peerStatus{peer} = dyn.load %peerStart{peer}
-    %peerSeen{peer} = dyn.truthy %peerStatus{peer}
+            r#"    %peerStart{peer} = {dyn_op_global_ref} @mod{peer}.started
+    %peerStatus{peer} = {dyn_op_load} %peerStart{peer}
+    %peerSeen{peer} = {dyn_op_truthy} %peerStatus{peer}
     cf.cond_br %peerSeen{peer}, ^fail{peer}, ^after{peer}
   ^fail{peer}:
-    %peerFailed{peer} = dyn.global_ref @mod{peer}.failed
-    %peerError{peer} = dyn.global_ref @mod{peer}.error
-    dyn.store %yes, %peerFailed{peer}
-    dyn.store %error, %peerError{peer}
+    %peerFailed{peer} = {dyn_op_global_ref} @mod{peer}.failed
+    %peerError{peer} = {dyn_op_global_ref} @mod{peer}.error
+    {dyn_op_store} %yes, %peerFailed{peer}
+    {dyn_op_store} %error, %peerError{peer}
     cf.br ^after{peer}
-  ^after{peer}:"#
+  ^after{peer}:"#,
+            dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef,
+            dyn_op_load = crate::dyn_ops::DynOp::Load,
+            dyn_op_truthy = crate::dyn_ops::DynOp::Truthy,
+            dyn_op_store = crate::dyn_ops::DynOp::Store
         );
     }
-    out.push_str("    dyn.raise %error\n");
-    out.push_str("    dyn.return_exception\n");
-    out.push_str("  ^cached:\n    %failure = dyn.load %failed\n    %hasError = dyn.truthy %failure\n    cf.cond_br %hasError, ^rethrow, ^done\n  ^rethrow:\n");
+    out.push_str(concat!("    ", dyn_op_name!(Raise), " %error\n"));
+    out.push_str(concat!("    ", dyn_op_name!(ReturnException), "\n"));
+    out.push_str(concat!(
+        "  ^cached:\n    %failure = ",
+        dyn_op_name!(Load),
+        " %failed\n    %hasError = ",
+        dyn_op_name!(Truthy),
+        " %failure\n    cf.cond_br %hasError, ^rethrow, ^done\n  ^rethrow:\n"
+    ));
     let _ = writeln!(
         out,
-        "    %saved = dyn.global_ref @mod{id}.error\n    %thrown = dyn.load %saved\n    dyn.raise %thrown"
+        "    %saved = {dyn_op_global_ref} @mod{id}.error\n    %thrown = {dyn_op_load} %saved\n    {dyn_op_raise} %thrown",
+        dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef,
+        dyn_op_load = crate::dyn_ops::DynOp::Load,
+        dyn_op_raise = crate::dyn_ops::DynOp::Raise
     );
-    out.push_str("    dyn.return_exception\n");
-    out.push_str("  ^done:\n    %undefined = dyn.undefined\n    return %undefined : !dyn.value\n");
+    out.push_str(concat!("    ", dyn_op_name!(ReturnException), "\n"));
+    out.push_str(concat!(
+        "  ^done:\n    %undefined = ",
+        dyn_op_name!(Undefined),
+        "\n    return %undefined : !dyn.value\n"
+    ));
     FunctionBuilder::end(out, None);
 }
 
@@ -268,7 +322,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             let origin = self.string(origin.as_bytes());
             self.check_mixed_require_cycle(target, &origin);
             let tla = linked.graph.reaches_top_level_await(target);
-            format!("dyn.module.require {target}, {tla} from {origin}")
+            format!(
+                "{dyn_op_module_require} {target}, {tla} from {origin}",
+                dyn_op_module_require = crate::dyn_ops::DynOp::ModuleRequire
+            )
         } else {
             format!("func.call @mod{target}.load() : () -> !dyn.value")
         };
@@ -320,8 +377,14 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
     }
 
     pub(in crate::codegen) fn store_global(&mut self, name: &str, value: &str) {
-        let slot = self.op(format!("dyn.global_ref @{name}"));
-        self.line(format!("dyn.store {value}, {slot}"));
+        let slot = self.op(format!(
+            "{dyn_op_global_ref} @{name}",
+            dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef
+        ));
+        self.line(format!(
+            "{dyn_op_store} {value}, {slot}",
+            dyn_op_store = crate::dyn_ops::DynOp::Store
+        ));
         self.flow
             .connect(self.value_flow(value), Flow::Global(name.into()));
     }
@@ -361,8 +424,14 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         match binding {
             LinkedBinding::Slot { slot, lexical_name } => {
                 let name = slot.symbol();
-                let slot = self.op(format!("dyn.global_ref @{name}"));
-                let value = self.op(format!("dyn.load {slot}"));
+                let slot = self.op(format!(
+                    "{dyn_op_global_ref} @{name}",
+                    dyn_op_global_ref = crate::dyn_ops::DynOp::GlobalRef
+                ));
+                let value = self.op(format!(
+                    "{dyn_op_load} {slot}",
+                    dyn_op_load = crate::dyn_ops::DynOp::Load
+                ));
                 self.flow
                     .connect(Flow::Global(name), self.value_flow(&value));
                 Ok(match lexical_name {
@@ -495,7 +564,9 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
                 self.load_required_module(target, None);
                 if property == "__esModule" && matches!(binding, LinkedBinding::RequireNamespace(_))
                 {
-                    return Ok(Some(self.bounded("dyn.bool true".into(), 4)));
+                    return Ok(Some(
+                        self.bounded(concat!(dyn_op_name!(Bool), " true").into(), 4),
+                    ));
                 }
                 return match linked.graph.member(target, property, span)? {
                     Some(binding) => self.read_module_binding(&binding, span).map(Some),
