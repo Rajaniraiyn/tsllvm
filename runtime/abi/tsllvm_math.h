@@ -9,7 +9,8 @@ extern "C" {
 #endif
 
 // Host-only evaluation of a pristine Math call on primitive constants.
-ts_constant tsllvm_math_const_eval(uint64_t id, const ts_constant *args,
+ts_constant tsllvm_math_const_eval(uint64_t id,
+                                   const ts_constant *TSLLVM_NULLABLE args,
                                    size_t count);
 
 #ifdef __cplusplus

@@ -2,6 +2,7 @@
 #ifndef TSLLVM_LAYOUT_H
 #define TSLLVM_LAYOUT_H
 
+#include "tsllvm_nullability.h"
 #include "tsllvm_value.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -64,8 +65,8 @@ typedef struct tsstr_buffer tsstr_buffer;
 struct tsstr {
   tsheapheader header;
   uint32_t len;
-  uint16_t *units;
-  tsstr_buffer *buffer;
+  uint16_t *TSLLVM_NONNULL units;
+  tsstr_buffer *TSLLVM_NULLABLE buffer;
 };
 typedef struct tsproperty tsproperty;
 typedef struct tsprivate tsprivate;
@@ -73,10 +74,10 @@ typedef struct tsclass tsclass;
 typedef struct tswatchlink tswatchlink;
 typedef struct {
   tsv prototype;
-  uint64_t *slots;
-  tsproperty *dictionary;
-  uint32_t *dictionary_indices;
-  tswatchlink *watchpoints;
+  uint64_t *TSLLVM_NULLABLE slots;
+  tsproperty *TSLLVM_NULLABLE dictionary;
+  uint32_t *TSLLVM_NULLABLE dictionary_indices;
+  tswatchlink *TSLLVM_NULLABLE watchpoints;
   uint64_t inline_slots[4];
   uint32_t count;
   uint32_t capacity;
@@ -90,17 +91,17 @@ typedef struct {
 typedef struct {
   tsheapheader header;
   tsproperties properties;
-  tsprivate *private_elements;
+  tsprivate *TSLLVM_NULLABLE private_elements;
   tsv wrapped;
   bool has_wrapped;
 } tsobject;
 
-typedef tsv (*tscode)(tsv self, tsv receiver, const tsv *args, uint64_t count,
-                      tsv new_target);
+typedef tsv (*tscode)(tsv self, tsv receiver, const tsv *TSLLVM_NULLABLE args,
+                      uint64_t count, tsv new_target);
 
 typedef union {
   tsv value;
-  tscell *ref;
+  tscell *TSLLVM_NULLABLE ref;
 } tscapture;
 
 // Namespace exports live in the ordinary slot array. A static export is a
@@ -174,18 +175,26 @@ tsv tsllvm_rt_stable_own_data(tsv receiver, tsv key);
 tsv tsllvm_rt_stable_own_data_hinted(tsv receiver, tsv key, uint64_t slot);
 tsv tsllvm_rt_object_define(tsv object, tsv key, tsv value, uint64_t mode);
 tsv tsllvm_rt_namespace_new(void);
-void tsllvm_rt_namespace_export(tsv object, tsv key, tsnamespace_reader reader,
+void tsllvm_rt_namespace_export(tsv object, tsv key,
+                                tsnamespace_reader TSLLVM_NULLABLE reader,
                                 tsv value);
-void *tsllvm_rt_cell_alloc(void);
-tscell *tsllvm_rt_cell(tsv initial);
-tsv tsllvm_rt_closure(tscode code, tsv name, tsv source, uint64_t arity,
-                      int32_t ordinary, uint64_t count);
-tsv tsllvm_rt_invoke_known(tsv callee, tsv receiver, const tsv *args,
-                           uint64_t count, tscode entry);
+void *TSLLVM_NONNULL tsllvm_rt_cell_alloc(void)
+    __attribute__((returns_nonnull));
+tscell *TSLLVM_NONNULL tsllvm_rt_cell(tsv initial)
+    __attribute__((returns_nonnull));
+tsv tsllvm_rt_closure(tscode TSLLVM_NONNULL code, tsv name, tsv source,
+                      uint64_t arity, int32_t ordinary, uint64_t count)
+    __attribute__((nonnull(1)));
+tsv tsllvm_rt_invoke_known(tsv callee, tsv receiver,
+                           const tsv *TSLLVM_NULLABLE args, uint64_t count,
+                           tscode TSLLVM_NONNULL entry)
+    __attribute__((nonnull(5)));
 void tsllvm_rt_capture_set_value(tsv fn, uint64_t index, tsv value);
-void tsllvm_rt_capture_set_ref(tsv fn, uint64_t index, tscell *ref);
+void tsllvm_rt_capture_set_ref(tsv fn, uint64_t index,
+                               tscell *TSLLVM_NONNULL ref)
+    __attribute__((nonnull(3)));
 tsv tsllvm_rt_capture_value(tsv fn, uint64_t index);
-tscell *tsllvm_rt_capture_ref(tsv fn, uint64_t index);
+tscell *TSLLVM_NULLABLE tsllvm_rt_capture_ref(tsv fn, uint64_t index);
 
 #ifdef __cplusplus
 }

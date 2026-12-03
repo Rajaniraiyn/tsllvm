@@ -218,6 +218,7 @@ fn main() {
         .compiler(&clang)
         .define("TSLLVM_CONSOLE_COMPILER", None)
         .warnings_into_errors(true)
+        .flag("-Wnullable-to-nonnull-conversion")
         .flag("-ffp-contract=off")
         .include(&ryu)
         .file(runtime.join("tsllvm_rt.c"));

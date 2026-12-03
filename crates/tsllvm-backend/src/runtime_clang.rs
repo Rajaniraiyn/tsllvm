@@ -10,6 +10,7 @@ pub const FLAGS: &[&str] = &[
     "-fno-rtti",
     "-Wall",
     "-Wextra",
+    "-Wnullable-to-nonnull-conversion",
     "-Wunused-function",
     "-Werror",
 ];
