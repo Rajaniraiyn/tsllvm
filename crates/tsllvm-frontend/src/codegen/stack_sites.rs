@@ -188,6 +188,20 @@ impl FnGen<'_, '_, '_> {
                 })
         };
         let async_attr = if async_frame { ", async_frame" } else { "" };
+        let entry_attr = if self.idx == 0
+            && !async_frame
+            && self.m.linked.as_ref().is_none_or(|linked| linked.id == 0)
+        {
+            if commonjs {
+                ", commonjs_entry"
+            } else if self.m.linked.is_some() {
+                ", esm_entry"
+            } else {
+                ""
+            }
+        } else {
+            ""
+        };
         let excerpt = self
             .m
             .throw_display_path
@@ -200,7 +214,7 @@ impl FnGen<'_, '_, '_> {
         Some(self.op(format!(
             "{op} {name}, loc({location}) {{utf16_column = {column} : i32, \
              utf16_position = {position} : i32, enclosing_line = {enclosing_line} : i32, \
-             enclosing_column = {enclosing_column} : i32{async_attr}{excerpt}}}",
+             enclosing_column = {enclosing_column} : i32{async_attr}{entry_attr}{excerpt}}}",
             op = crate::dyn_ops::DynOp::StackSite
         )))
     }

@@ -504,6 +504,7 @@ static tsstr *str_from_wtf8(const uint8_t *p, size_t n) {
 #include "strings/tsllvm_string_concat.c"
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "core/tsllvm_stack.c"
+#include "core/tsllvm_stack_node_entry.c"
 #endif
 
 static bool str_eq(const tsstr *a, const tsstr *b) {

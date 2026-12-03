@@ -195,8 +195,11 @@ already materializes a function object. Trimming skips through the nearest match
 identity and applies the frame limit to the remaining sites. An absent
 match yields an empty trace, including when another closure has the same
 compiled entry.
-The PC records construction and async flags outside the display name. The
-default stack and `CallSite.prototype.toString` can share the frame formatter,
+The PC records construction and async flags outside the display name.
+At synchronous process entry, the bottom source PC selects the pinned
+CommonJS or ESM loader frames. A module resuming from await uses its
+reaction ancestry. The default stack and `CallSite.prototype.toString`
+can share the frame formatter,
 with the line prefix supplied only for the default stack.
 The first read of a snapshot can call `Error.prepareStackTrace` with the
 captured object and an array of CallSite objects. The default formatter

@@ -205,23 +205,36 @@ static const tsstack_frame *first_stack_frame(tsv skip, tspromise **async) {
   return NULL;
 }
 
+typedef struct {
+  const tsstack_frame *sync;
+  const uint8_t *const *entry;
+  tspromise *async;
+} tsstack_cursor;
+
+static const uint8_t *next_stack_site(tsstack_cursor *cursor) {
+  while (cursor->sync) {
+    const uint8_t *site = cursor->sync->site;
+    cursor->sync = cursor->sync->caller;
+    if (site) {
+      if (!cursor->sync && !cursor->async)
+        cursor->entry = node_entry_frames(site);
+      return site;
+    }
+  }
+  if (cursor->entry && *cursor->entry)
+    return *cursor->entry++;
+  return next_async_stack_site(&cursor->async);
+}
+
 static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
   bool enabled = is_num(limit);
   double remaining = enabled ? trunc(to_d(limit)) : 0;
-  tspromise *async = active_async_stack_result();
-  const tsstack_frame *first =
-      remaining > 0 ? first_stack_frame(skip, &async) : NULL;
+  tsstack_cursor first = {.async = active_async_stack_result()};
+  if (remaining > 0)
+    first.sync = first_stack_frame(skip, &first.async);
   size_t count = 0;
-  for (const tsstack_frame *frame = first; frame && remaining > 0;
-       frame = frame->caller) {
-    if (frame->site) {
-      ++count;
-      --remaining;
-    }
-  }
-  size_t sync_count = count;
-  for (tspromise *cursor = async;
-       remaining > 0 && next_async_stack_site(&cursor);) {
+  for (tsstack_cursor cursor = first;
+       remaining > 0 && next_stack_site(&cursor);) {
     ++count;
     --remaining;
   }
@@ -232,13 +245,8 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
       sizeof *stack + count * sizeof stack->sites[0], HEAP_STACK_SNAPSHOT);
   stack->formatted = enabled ? TSV_HOLE : TSV_UNDEFINED;
   stack->count = count;
-  size_t i = 0;
-  for (const tsstack_frame *frame = first; i < sync_count;
-       frame = frame->caller)
-    if (frame->site)
-      stack->sites[i++] = frame->site;
-  for (; i < count; ++i)
-    stack->sites[i] = next_async_stack_site(&async);
+  for (size_t i = 0; i < count; ++i)
+    stack->sites[i] = next_stack_site(&first);
   return stack;
 }
 

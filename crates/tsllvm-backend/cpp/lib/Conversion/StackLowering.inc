@@ -33,6 +33,10 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
       flags |= TSLLVM_STACK_ASYNC;
     if (op.getConstructorFrame())
       flags |= TSLLVM_STACK_CONSTRUCTOR;
+    if (op.getCommonjsEntry())
+      flags |= TSLLVM_STACK_COMMONJS_ENTRY;
+    if (op.getEsmEntry())
+      flags |= TSLLVM_STACK_ESM_ENTRY;
     tsllvm_source_write_u32(fields + TSLLVM_STACK_FLAGS, flags);
     tsllvm_source_write_u32(fields + TSLLVM_STACK_POSITION,
                             op.getUtf16Position().value_or(UINT32_MAX));

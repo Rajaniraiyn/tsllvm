@@ -26,6 +26,8 @@ enum {
 enum {
   TSLLVM_STACK_ASYNC = 1,
   TSLLVM_STACK_CONSTRUCTOR = 2,
+  TSLLVM_STACK_COMMONJS_ENTRY = 4,
+  TSLLVM_STACK_ESM_ENTRY = 8,
 };
 
 static inline __attribute__((nonnull(1))) uint32_t
