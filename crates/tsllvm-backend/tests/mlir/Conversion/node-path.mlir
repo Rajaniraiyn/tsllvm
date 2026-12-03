@@ -1,6 +1,6 @@
-// RUN: %tsllvm build %e2e/node-path/main.mjs --emit=mlir-llvm -o - | FileCheck %s
-// RUN: %tsllvm build %e2e/node-path/main.mjs --emit=llvm-ir -O2 -o - | FileCheck %s --check-prefix=LINK --implicit-check-not=dynamic_dispatcher
-// RUN: %tsllvm build %e2e/node-path-alias/main.cjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ALIAS
+// RUN: %tsllvm build %e2e/node/path/default/main.mjs --emit=mlir-llvm -o - | FileCheck %s
+// RUN: %tsllvm build %e2e/node/path/default/main.mjs --emit=llvm-ir -O2 -o - | FileCheck %s --check-prefix=LINK --implicit-check-not=dynamic_dispatcher
+// RUN: %tsllvm build %e2e/node/path/alias/main.cjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ALIAS
 // CHECK-LABEL: llvm.func @mod0.eval
 // CHECK-DAG: llvm.call @tsllvm_rt_builtin_path(
 // CHECK-DAG: llvm.call @tsllvm_rt_builtin_path_win32(

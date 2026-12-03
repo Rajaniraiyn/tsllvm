@@ -66,7 +66,7 @@ try {
   } else {
     const platformSmoke = join(scratch, 'platform.mjs');
     const sample = join(scratch, 'stat-sample');
-    await copyFile('tests/e2e/node-platform/main.mjs', platformSmoke);
+    await copyFile('tests/e2e/node/platform/main.mjs', platformSmoke);
     await writeFile(sample, 'stat sample\n');
     await utimes(sample, 1_600_000_000.125, 1_600_000_001.25);
     const expected = execFileSync(process.execPath, [platformSmoke, sample]);

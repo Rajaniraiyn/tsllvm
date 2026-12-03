@@ -53,6 +53,11 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
     ["difftest", "compatibility", "intl-provider", "compiler"]);
   assert.deepEqual(jobs(["tests/e2e/pkg/dep.mjs"], ["%tsllvm build %e2e/pkg/main.mjs"]),
     ["difftest", "filecheck", "intl-provider", "compiler"]);
+  const nodeRuns = ["%tsllvm build %e2e/node/fs/promises/main.mjs | FileCheck %s"];
+  assert.deepEqual(jobs(["tests/e2e/node/fs/promises/dep.mjs"], nodeRuns),
+    ["difftest", "filecheck", "intl-provider", "compiler"]);
+  assert.deepEqual(jobs(["tests/e2e/node/fs/sync/main.mjs"], nodeRuns),
+    ["difftest", "intl-provider", "compiler"]);
   const all = planCI({ full: true }).jobs.filter((job) =>
     job !== "intl-runtime" && job !== "test262-intl");
   assert.deepEqual(jobs(["runtime/core.c"]), all);

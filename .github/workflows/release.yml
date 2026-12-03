@@ -15,7 +15,7 @@ on:
       - 'scripts/intl-*.ts'
       - 'scripts/package-release.ts'
       - 'tests/e2e/intl/with-provider/release-package*.js'
-      - 'tests/e2e/node-platform/main.mjs'
+      - 'tests/e2e/node/platform/main.mjs'
   push:
     tags: ['v*']
 
