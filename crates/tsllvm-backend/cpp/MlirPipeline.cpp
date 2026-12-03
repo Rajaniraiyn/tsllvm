@@ -36,11 +36,13 @@
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -92,9 +94,12 @@ int compileProgram(llvm::StringRef mlirText, const RuntimeBitcode &bitcode,
       !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio));
   bool regexpRequired = true;
   const bool pruneRuntime = emitsLLVM && !separateRuntime && closedWorld;
+  if (emitsLLVM && decimalPolicy == DecimalPolicy::FastFloat &&
+      (separateRuntime || !bitcode.decimal.size))
+    return fail(error, "fast-float requires host runtime bitcode");
   const auto initialDemand = collectInitialLinkDemand(
       *module, pruneRuntime, pruneRuntime && opts.optLevel, closedWorld,
-      emitsLLVM);
+      emitsLLVM, emitsLLVM && (opts.flags & TsllvmVerbose));
   PrimitiveLocaleDemand primitiveLocaleDemand;
   if (requirements) {
     *requirements = initialDemand.normalization ? TsllvmLink_normalization : 0;

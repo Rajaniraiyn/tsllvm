@@ -174,8 +174,6 @@ extern "C" {
 #endif
 
 tsv tsllvm_rt_object_new(void);
-tsv tsllvm_rt_stable_own_data(tsv receiver, tsv key);
-tsv tsllvm_rt_stable_own_data_hinted(tsv receiver, tsv key, uint64_t slot);
 tsv tsllvm_rt_object_define(tsv object, tsv key, tsv value, uint64_t mode);
 tsv tsllvm_rt_namespace_new(void);
 void tsllvm_rt_namespace_export(tsv object, tsv key,

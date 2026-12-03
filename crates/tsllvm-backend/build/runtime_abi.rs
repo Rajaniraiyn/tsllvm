@@ -26,6 +26,22 @@ pub fn generate(tblgen: &Path, input: &Path, output_dir: &Path) {
         String::from_utf8_lossy(&output.stderr)
     );
     let records: Value = serde_json::from_slice(&output.stdout).expect("runtime ABI records");
+    let mut choices = String::new();
+    for name in list(&records["!instanceof"]["DecimalParserChoice"])
+        .iter()
+        .map(text)
+    {
+        let choice = &records[name];
+        writeln!(
+            choices,
+            "DECIMAL_POLICY({name}, {:?}, {:?})",
+            text(&choice["Spelling"]),
+            text(&choice["Description"])
+        )
+        .unwrap();
+    }
+    fs::write(output_dir.join("DecimalParserChoices.inc"), choices).unwrap();
+
     let mut entries: Vec<_> = list(&records["!instanceof"]["RuntimeEntry"])
         .iter()
         .map(text)

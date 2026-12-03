@@ -31,10 +31,11 @@ const wrongHintModes = ["nanbox+wrong-hints", "jsc+wrong-hints"] as const;
 const baseModes = [...encodings, "node", "node --jitless"] as const;
 const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
 const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as const;
+const scalarDecimalModes = ["nanbox+decimal-scalar", "jsc+decimal-scalar"] as const;
 const baselineModes = ["nanbox+baseline", "jsc+baseline"] as const;
 const comparisonModes = ["nanbox+comparison", "jsc+comparison"] as const;
 const baselinePipeline = opts["baseline-pipeline"] || undefined;
-type NativeMode = (typeof encodings | typeof hintModes | typeof wrongHintModes | typeof projectionOffModes | typeof baselineModes | typeof comparisonModes)[number];
+type NativeMode = (typeof encodings | typeof hintModes | typeof wrongHintModes | typeof projectionOffModes | typeof scalarDecimalModes | typeof baselineModes | typeof comparisonModes)[number];
 type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes)[number] | "c";
 
 async function measure(command: string[], timeoutMs: number, hints = "off", layoutOff?: boolean) {
@@ -143,6 +144,10 @@ async function benchmark(file: string, index: number) {
     if (!mlir.includes("llvm.call @tsllvm_rt_stable_own_data"))
       throw new Error(`${file}: expected a stable own-data proof in the benchmark`);
   }
+  if (basename(file) === "decimal-parser.js") {
+    modes.push(...scalarDecimalModes);
+    nativeModes.push(...scalarDecimalModes);
+  }
   if (existsSync(cSource)) modes.push("c");
   if (baselinePipeline) {
     modes.push(...baselineModes, ...comparisonModes);
@@ -170,6 +175,7 @@ async function benchmark(file: string, index: number) {
     }
     const cmd = [compiler, "build", input, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`];
     if (mode.endsWith("+projection-off")) cmd.push("-C", "stable-own-data=off");
+    if (mode.endsWith("+decimal-scalar")) cmd.push("-Xllvm", "-tsllvm-decimal-parser=scalar");
     if (baselinePipeline && mode.endsWith("+baseline")) cmd.push("--pipeline", baselinePipeline);
     if (mode.endsWith("+baseline") || mode.endsWith("+comparison")) cmd.push("-C", "keep-builtins=all");
     const { ms: compileMs } = await measure(
@@ -315,6 +321,17 @@ const markdown = [
       const onBuild = builds.find(({ mode }) => mode === encoding)!;
       const offBuild = builds.find(({ mode }) => mode === off)!;
       return `| ${[encoding, formatTiming(onTime), formatTiming(offTime), formatBuild(onBuild), formatBuild(offBuild)].join(" | ")} |`;
+    }),
+  ]),
+  ...results.filter(({ name }) => name === "decimal-parser").flatMap(({ timings, builds }) => [
+    "",
+    "| Encoding | Automatic parser (ms) | Scalar parser (ms) | Automatic build (ms / bytes) | Scalar build (ms / bytes) |",
+    "| --- | ---: | ---: | ---: | ---: |",
+    ...encodings.map((encoding, i) => {
+      const scalar = scalarDecimalModes[i]!;
+      const timing = (mode: NativeMode) => formatTiming(timings.find((sample) => sample.mode === mode)!);
+      const build = (mode: NativeMode) => formatBuild(builds.find((sample) => sample.mode === mode)!);
+      return `| ${[encoding, timing(encoding), timing(scalar), build(encoding), build(scalar)].join(" | ")} |`;
     }),
   ]),
   ...results.filter(({ name }) => name === "class-layout").flatMap(({ timings }) => [
