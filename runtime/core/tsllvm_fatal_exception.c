@@ -158,8 +158,12 @@ static RT_NORETURN RT_COLD void report_with_excerpt(tsv value,
                                                     size_t length,
                                                     bool esm_startup) {
   if (is_error(value)) {
+    // Error.prototype.stack is an accessor, so instances carry the snapshot
+    // in a private slot; Error.captureStackTrace or an assignment leaves an
+    // own stack property instead.
     if (RT_LINKED(TSLLVM_LINK_STACKS) &&
-        own_slot(as_object(value), fatal_stack_key()) != MISSING_SLOT)
+        (own_stack_slot(as_object(value)) ||
+         own_slot(as_object(value), fatal_stack_key()) != MISSING_SLOT))
       report_error_stack(value, excerpt, length, esm_startup);
     report_exception_value(value);
   }
