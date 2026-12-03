@@ -112,6 +112,7 @@ test("selects focused RegExp execution only for relevant changes", () => {
     "runtime/regexp/tsllvm_regexp_native.c",
     "runtime/abi/tsllvm_regexp_helpers.def",
     "tests/e2e/regexp/regexp-computed.js",
+    "tests/filecheck/Conversion/regexp.mlir",
   ]) {
     const paths = [path];
     const { jobs } = planCI({ paths });
@@ -128,22 +129,23 @@ test("selects the Atomics execution shard for Atomics changes", () => {
     "runtime/binary/tsllvm_atomics.c",
     "runtime/async/tsllvm_atomics_async.c",
     "tests/e2e/arrays/atomics-wait.js",
+    "tests/filecheck/Conversion/atomics-access.mlir",
   ]) {
-    assert.ok(planCI({ paths: [path] }).jobs.includes("test262-atomics"), path);
+    const paths = [path];
+    const { jobs } = planCI({ paths });
+    assert.ok(jobs.includes("test262-atomics"), path);
+    assert.ok(jobs.includes("compiler"), path);
+    assert.ok(jobs.includes("intl-provider"), path);
+    assert.ok(!planCI({ paths, labels: ["ci:skip-test262"] }).jobs.includes("test262-atomics"), path);
   }
-  const paths = ["tests/e2e/arrays/atomics-wait.js"];
-  const { jobs } = planCI({ paths });
-  assert.ok(jobs.includes("test262-atomics"));
-  assert.ok(jobs.includes("compiler"));
-  assert.ok(jobs.includes("intl-provider"));
-  assert.ok(!planCI({ paths, labels: ["ci:skip-test262"] }).jobs.includes("test262-atomics"));
   assert.deepEqual(planCI({ paths: ["docs/product.md"] }).jobs, []);
 });
 
 test("runs the RSS bound on main and changes affecting heap workloads", () => {
   for (const path of [
     "runtime/heap/tsllvm_heap.c", "scripts/gc-check.ts",
-    "tests/e2e/heap/collection-storage.js", "crates/tsllvm-backend/cpp/ProgramHeapRoots.inc",
+    "tests/e2e/heap/collection-storage.js", "tests/filecheck/Conversion/heap-static-roots.mlir",
+    "crates/tsllvm-backend/cpp/ProgramHeapRoots.inc",
   ]) {
     const { jobs } = planCI({ paths: [path] });
     assert.ok(jobs.includes("runtime-rss"), path);
@@ -162,7 +164,7 @@ test("selects the static Intl provider for relevant stack changes", () => {
     "crates/tsllvm-backend/cpp/lib/Conversion/IntlDateLowering.inc",
     "crates/tsllvm-backend/cpp/include/tsllvm/Dialect/Dyn/DynIntlNumberOps.td",
     "crates/tsllvm-backend/cpp/lib/Conversion/DateLocaleReachability.inc",
-    "crates/tsllvm-backend/tests/mlir/intl-number-format.mlir",
+    "tests/filecheck/intl-number-objects.mlir",
   ]) {
     assert.ok(planCI({ paths: [path] }).jobs.includes("intl-provider"), path);
     assert.ok(planCI({ paths: [path] }).jobs.includes("intl-runtime"), path);
