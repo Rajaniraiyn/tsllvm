@@ -131,11 +131,23 @@ impl Module<'_, '_> {
         self.eval_entry.as_ref()?.stack_location.as_ref()
     }
 
-    fn stack_source_line(&self, span: Span) -> Option<SourceLine<'_>> {
+    pub(super) fn stack_source_line(&self, span: Span) -> Option<SourceLine<'_>> {
         if let Some(eval) = self.eval_stack() {
             eval.source_line(span)
         } else {
             self.locations.source_line(self.source, span)
+        }
+    }
+
+    pub(super) fn fatal_excerpt_path(&self) -> Option<&str> {
+        if let Some(eval) = self.eval_stack() {
+            Some(if eval.source_url {
+                &eval.origin
+            } else {
+                "<anonymous_script>"
+            })
+        } else {
+            self.throw_display_path.as_deref()
         }
     }
 
@@ -434,8 +446,7 @@ impl FnGen<'_, '_, '_> {
         };
         let excerpt = self
             .m
-            .throw_display_path
-            .as_deref()
+            .fatal_excerpt_path()
             .filter(|_| !async_frame)
             .map_or_else(String::new, |path| {
                 let excerpt = super::throw_sites::excerpt(path, source);

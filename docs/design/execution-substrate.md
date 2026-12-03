@@ -368,6 +368,8 @@ host. It uses the shared inspector at depth five with custom inspection
 disabled and roots the thrown value across observable `stack` property
 reads. For an Error with an own stack, startup reports use the CommonJS
 throw excerpt or the ESM creation excerpt from its first captured PC.
+Eval excerpts use the evaluated script's source URL or Node's anonymous
+script label, with coordinates from the evaluated text.
 When ESM has no usable creation frame, the report uses the loader rethrow
 excerpt. Queued microtask Errors and unhandled Error rejections also use a
 captured creation excerpt when one is available. The shared inspector
