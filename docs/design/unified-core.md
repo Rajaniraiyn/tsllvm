@@ -71,6 +71,12 @@ and the symbol last. Export descriptors continue to read the live bindings.
 
 **Coverage.** Ratchet test262 object descriptors and key order, function reflection, namespace identity and descriptors, mapped arguments, iterator branding, and errors as ordinary thrown objects. Use corpus probes for Error inspection, accessor-heavy options and registry objects. FileCheck a proven own-property load, a generic prototype/exotic path and a namespace IC hitting a live cell. Test deletion, representation widening, and failed writes after warming the same site.
 
+Small Map and Set instances search the stable entries directly. On the
+fifth insertion they build an index over the same entries. Promotion
+preserves list order and live cursor positions. The
+`TSLLVM_DISABLE_SMALL_COLLECTION_LINEAR` switch builds the index eagerly
+for comparison.
+
 ## 3. Predicates guard native specializations
 
 Use one guard contract with an explicit predicate and compiled failure edge. A local predicate tests a current value's representation, identity or layout. A dependency predicate checks a watchpoint for a fact whose truth depends on shared mutable state. TS hints and profiles select candidates and budgets. They never attest to the predicate, and a point-in-time tag comparison needs no global watchpoint. An import's liveness is guaranteed by aliasing. A specialization that assumes a particular exported *value* must check that value or depend on initialization and writes to the exporting cell.

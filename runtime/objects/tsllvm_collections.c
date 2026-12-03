@@ -89,6 +89,13 @@ static tsv collection_object_value(tsobject *object) {
   return value;
 }
 
+static bool small_collection_linear_search(void) {
+  static int enabled;
+  if (!enabled)
+    enabled = getenv("TSLLVM_DISABLE_SMALL_COLLECTION_LINEAR") ? -1 : 1;
+  return enabled > 0;
+}
+
 static tsv collection_new(tscollection_kind kind, tsv prototype) {
   tscollection *object = heap_alloc_layout(sizeof *object, HEAP_COLLECTION);
   *object = (tscollection){.object = {.header = {0, 0, TSV_HEAP_COLLECTION},
@@ -96,6 +103,8 @@ static tsv collection_new(tscollection_kind kind, tsv prototype) {
                            .kind = kind};
   if (kind <= COLLECTION_WEAK_SET)
     object->data.table.order.previous = &object->data.table.order;
+  if (kind <= COLLECTION_SET)
+    object->data.table.allow_linear = small_collection_linear_search();
   return collection_object_value(&object->object);
 }
 

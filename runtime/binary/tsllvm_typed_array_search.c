@@ -1,4 +1,11 @@
 // Included by tsllvm_typed_array_methods.c after the storage codecs.
+static bool use_typed_array_byte_search(void) {
+  static int enabled;
+  if (!enabled)
+    enabled = getenv("TSLLVM_DISABLE_TYPED_ARRAY_BYTE_SEARCH") ? -1 : 1;
+  return enabled > 0;
+}
+
 static int64_t find_typed_array_element(tsview *view, int64_t start,
                                         int64_t stop, int64_t step, tsv sought,
                                         bool same_value_zero) {
@@ -31,6 +38,19 @@ static int64_t find_typed_array_element(tsview *view, int64_t start,
   if (!is_num(sought))
     return -1;
   double number = to_d(sought);
+  if (view->type <= BIN_UINT8_CLAMPED && step > 0 && stop - start >= 32 &&
+      !((tsbuffer *)as_object(view->buffer))->shared &&
+      use_typed_array_byte_search()) {
+    int min = view->type == BIN_INT8 ? INT8_MIN : 0;
+    int max = view->type == BIN_INT8 ? INT8_MAX : UINT8_MAX;
+    if (!(number >= min && number <= max) || trunc(number) != number)
+      return -1;
+    // The validated range is contiguous. libc can search it with the target's
+    // vector implementation without boxing array elements.
+    const uint8_t *match =
+        memchr(bytes + start, (uint8_t)(int)number, (size_t)(stop - start));
+    return match ? match - bytes : -1;
+  }
   bool match_nan = same_value_zero && isnan(number);
   switch (view->type) {
   case BIN_INT8:
