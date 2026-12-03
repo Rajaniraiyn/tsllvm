@@ -40,7 +40,7 @@ impl FnGen<'_, '_, '_> {
             let matched = self.block();
             let next = self.block();
             let expected = self.string(name.as_bytes());
-            let same = self.binary("seq", &specifier, &expected);
+            let same = self.binary(BinOp::StrictEquality, &specifier, &expected);
             let same = self.truthy(&same);
             self.term(format!("cf.cond_br {same}, {matched}, {next}"));
             self.start(&matched);

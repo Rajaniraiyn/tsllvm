@@ -259,7 +259,7 @@ impl FunctionKind {
             Self::Ordinary => {
                 let id = global_constructor("Function").unwrap().id;
                 let original = g.op(format!("dyn.intrinsic.value {id}"));
-                return g.binary("seq", callee, &original);
+                return g.binary(BinOp::StrictEquality, callee, &original);
             }
             Self::Generator => "is_generator_function_constructor",
             Self::Async => "is_async_function_constructor",

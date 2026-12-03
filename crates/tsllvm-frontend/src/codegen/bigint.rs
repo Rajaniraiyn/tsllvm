@@ -16,8 +16,8 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn numeric_update(&mut self, operator: UpdateOperator, value: &str) -> String {
         let kind = match operator {
-            UpdateOperator::Increment => "inc",
-            UpdateOperator::Decrement => "dec",
+            UpdateOperator::Increment => UnOp::Increment,
+            UpdateOperator::Decrement => UnOp::Decrement,
         };
         self.unary(kind, value)
     }

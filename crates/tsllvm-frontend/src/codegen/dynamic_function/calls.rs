@@ -308,7 +308,7 @@ impl FnGen<'_, '_, '_> {
                 }
             }
             let expected = value.constant(self);
-            let same = self.binary("seq", actual, &expected);
+            let same = self.binary(BinOp::StrictEquality, actual, &expected);
             let same = self.truthy(&same);
             condition = Some(condition.map_or(same.clone(), |previous| {
                 self.op(format!("arith.andi {previous}, {same} : i1"))

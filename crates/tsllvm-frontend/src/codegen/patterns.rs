@@ -145,7 +145,7 @@ impl FnGen<'_, '_, '_> {
             return Ok(input.into());
         };
         let undefined = self.undefined();
-        let equal = self.binary("seq", input, &undefined);
+        let equal = self.binary(BinOp::StrictEquality, input, &undefined);
         let missing = self.truthy(&equal);
         let evaluate = self.block();
         let present = self.block();

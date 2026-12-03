@@ -300,7 +300,7 @@ impl Module<'_, '_> {
             let known = require.block();
             let next = require.block();
             let name = require.string(specifier.as_bytes());
-            let same = require.binary("seq", "%specifier", &name);
+            let same = require.binary(BinOp::StrictEquality, "%specifier", &name);
             let same = require.truthy(&same);
             require.term(format!("cf.cond_br {same}, {known}, {next}"));
             require.start(&known);
@@ -352,7 +352,7 @@ impl FnGen<'_, '_, '_> {
         let cache = self.op("func.call @cjs.cache.get() : () -> !dyn.value".into());
         let record = self.object_get(&cache, "%specifier", span);
         let undefined = self.undefined();
-        let missing = self.binary("seq", &record, &undefined);
+        let missing = self.binary(BinOp::StrictEquality, &record, &undefined);
         let missing = self.truthy(&missing);
         let builtin = self.block();
         let cached = self.block();

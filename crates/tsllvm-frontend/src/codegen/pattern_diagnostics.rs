@@ -98,7 +98,7 @@ impl FnGen<'_, '_, '_> {
         self.term(format!("cf.cond_br {nullish}, {failure}, {success}"));
         self.start(&failure);
         let undefined = self.undefined();
-        let equal = self.binary("seq", value, &undefined);
+        let equal = self.binary(BinOp::StrictEquality, value, &undefined);
         let missing = self.truthy(&equal);
         let undefined_block = self.block();
         let null_block = self.block();

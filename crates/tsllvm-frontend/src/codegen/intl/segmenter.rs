@@ -73,7 +73,7 @@ impl FnGen<'_, '_, '_> {
         };
         let mut arguments = self.call_arguments(&segment_call.arguments)?.into_iter();
         let input = arguments.next().unwrap_or_else(|| self.undefined());
-        let text = self.unary("tostring", &input);
+        let text = self.unary(UnOp::ToString, &input);
         let mut arguments = self.call_arguments(&call.arguments)?.into_iter();
         let index = arguments.next().unwrap_or_else(|| self.undefined());
         let containing = match locale {

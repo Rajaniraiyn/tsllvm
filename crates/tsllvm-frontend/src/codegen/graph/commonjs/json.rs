@@ -29,7 +29,7 @@ impl Module<'_, '_> {
         let original = g.object_get(&error, &message_key, Span::default());
         let filename = linked.graph.filename(id).unwrap_or_default();
         let prefix = g.string(format!("{filename}: ").as_bytes());
-        let message = g.binary("add", &prefix, &original);
+        let message = g.binary(BinOp::Addition, &prefix, &original);
         g.object_set(&error, &message_key, &message);
         g.line(format!("dyn.raise {error}"));
         g.term("dyn.return_exception".into());

@@ -86,7 +86,7 @@ impl FnGen<'_, '_, '_> {
             for (case, body) in statement.cases.iter().zip(&bodies) {
                 let Some(test) = &case.test else { continue };
                 let candidate = self.expr(test)?;
-                let equal = self.binary("seq", &discriminant, &candidate);
+                let equal = self.binary(BinOp::StrictEquality, &discriminant, &candidate);
                 let matched = self.truthy(&equal);
                 let next = self.block();
                 self.term(format!("cf.cond_br {matched}, {body}, {next}"));

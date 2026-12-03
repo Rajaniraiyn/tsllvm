@@ -77,6 +77,7 @@ use graph::symbols::{commonjs_named, default_name, global_name};
 pub(crate) use graph::{emit_graph, emit_library};
 use locations::{Location, Locations};
 use mlir_text::{mlir_str, sanitize};
+use operators::{BinOp, UnOp};
 use pattern_diagnostics::PatternOrigin;
 
 type Result<T> = std::result::Result<T, CompileError>;
