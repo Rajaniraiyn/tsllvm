@@ -34,7 +34,7 @@ static const uint8_t *next_async_stack_site(tspromise **result,
     *result = parent->result;
     return ((const tsawait_reaction *)reaction)->site;
   }
-  if (reaction->kind == DELIVER_THEN) {
+  if (RT_LINKED(TSLLVM_LINK_HOST_JOBS) && reaction->kind == DELIVER_THEN) {
     const tsthen *then = reaction->target;
     const tscombine_element *element =
         async_stack_combine_element(then->fulfilled, combine_fulfill);

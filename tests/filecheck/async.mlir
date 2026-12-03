@@ -14,7 +14,7 @@
 // SPLIT-DAG: func.func private @{{.*}}.resume(
 // ABI-DAG: llvm.call @tsllvm_rt_async_install({{.*}}) : () -> ()
 // ABI-DAG: llvm.call @tsllvm_rt_async_frame
-// ABI-DAG: llvm.call @tsllvm_rt_async_park({{.*}}) : (!llvm.ptr, i64, i64) -> i64
+// ABI-DAG: llvm.call @tsllvm_rt_async_park_at({{.*}}) : (!llvm.ptr, i64, i64, !llvm.ptr) -> i64
 // ABI-DAG: llvm.call @tsllvm_rt_async_drain({{.*}}) : (i64) -> ()
 // STACK: llvm.call @tsllvm_rt_async_park_at({{.*}}) : (!llvm.ptr, i64, i64, !llvm.ptr) -> i64
 // GEN-DAG: llvm.call @tsllvm_rt_async_generator_create

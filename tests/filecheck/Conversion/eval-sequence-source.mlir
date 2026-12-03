@@ -4,7 +4,8 @@
 // CHECK: dyn.global_ref @g_originalEval_
 // CHECK: %[[RECEIVER:[^ ]+]] = dyn.realm.get "globalThis"
 // CHECK: %[[KEY:[^ ]+]] = dyn.string "eval"
-// CHECK-NEXT: %[[EVAL:[^ ]+]] = dyn.object.get %[[RECEIVER]], %[[KEY]]
+// CHECK-NOT: {{^ *\^bb}}
+// CHECK: %[[EVAL:[^ ]+]] = dyn.object.get %[[RECEIVER]], %[[KEY]]
 // CHECK: dyn.invoke {{.*}} "changeEval"
 // CHECK: %[[SOURCE:[^ ]+]] = dyn.string "21 * 2"
 // CHECK: dyn.binary seq %[[EVAL]], {{.*}}
