@@ -467,14 +467,19 @@ static void heap_mark_dispose(tsheap_marker *marker, bool clear_marks) {
   free(marker->index.pages);
 }
 
-tsheap_trace_stats tsllvm_rt_heap_trace(void) {
+RT_INLINE tsheap_trace_stats heap_trace(bool native_roots) {
   tsheap_marker marker = {.index = heap_index()};
   heap_mark_roots(&marker);
 #ifdef TSLLVM_NATIVE_STACK_ROOTS
-  marker.stats.native_roots_complete =
-      heap_visit_native_roots(&marker.index, heap_mark_root, &marker);
+  if (native_roots)
+    marker.stats.native_roots_complete =
+        heap_visit_native_roots(&marker.index, heap_mark_root, &marker);
+#else
+  (void)native_roots;
 #endif
   heap_mark_closure(&marker);
   heap_mark_dispose(&marker, true);
   return marker.stats;
 }
+
+tsheap_trace_stats tsllvm_rt_heap_trace(void) { return heap_trace(true); }

@@ -1389,7 +1389,9 @@ void tsllvm_rt_heap_census_label(tsv value, const char *name,
 }
 
 static void heap_census_at_exit(void) {
-  tsllvm_rt_heap_trace();
+  // The program has returned. Use the published roots, as scheduled sweep
+  // does, so the report does not need the native stack-walk instructions.
+  heap_trace(false);
   census_report();
 }
 #endif
