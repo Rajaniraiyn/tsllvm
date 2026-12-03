@@ -550,8 +550,10 @@ static tsv inspect_error_text(tsv value, tsinspect_options *options,
     return stack_error_header(value);
 
   tsv rooted[] = {value, stack};
+#ifndef TSLLVM_CONSOLE_COMPILER
   tsheap_roots roots;
   tsllvm_rt_heap_push_roots(&roots, rooted, 2, HEAP_ROOT_BOXED);
+#endif
   CONSOLE_LINE(details);
   put_indent(&details, 4);
   unsigned stack_depth = 2;
@@ -566,7 +568,9 @@ static tsv inspect_error_text(tsv value, tsinspect_options *options,
             str_builder_append_string(&text, as_str(header)) &&
             str_builder_append(&text, details.units, details.len);
   dispose_line(&details);
+#ifndef TSLLVM_CONSOLE_COMPILER
   tsllvm_rt_heap_pop_roots(&roots);
+#endif
   return str_builder_finish(&text, ok);
 }
 
