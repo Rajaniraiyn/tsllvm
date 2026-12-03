@@ -3,7 +3,6 @@
 #define main tsllvm_runtime_main
 #include "../../../runtime/tsllvm_rt.c"
 #undef main
-#include "../../../runtime/core/tsllvm_stack.c"
 #include "../../../runtime/numbers/tsllvm_decimal.c"
 #include "../../../runtime/numbers/tsllvm_fdlibm.c"
 #include "../../../runtime/numbers/tsllvm_math.c"
