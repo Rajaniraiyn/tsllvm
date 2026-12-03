@@ -146,6 +146,19 @@ static bool collection_is_map(tscollection_kind kind) {
   return kind == COLLECTION_MAP || kind == COLLECTION_WEAK_MAP;
 }
 
+static bool read_iterable_entry(tsv item, tsv entry[2]) {
+  if (!is_object(item)) {
+    PROPERTY_ERROR(ascii("Iterator value "), collection_diagnostic(item),
+                   ascii(" is not an entry object"));
+    return false;
+  }
+  entry[0] = indexed_get(item, 0, false);
+  if (entry[0] == TSV_EXCEPTION)
+    return false;
+  entry[1] = indexed_get(item, 1, false);
+  return entry[1] != TSV_EXCEPTION;
+}
+
 static tsv collection_constructor(tscollection_kind kind, tsv self,
                                   const tsv *args, uint64_t n, tsv new_target) {
   if (new_target == TSV_UNDEFINED)
@@ -208,18 +221,8 @@ static tsv collection_constructor(tscollection_kind kind, tsv self,
   tsv item;
   while (iterator_next_value(&record, &item)) {
     tsv inputs[] = {item, TSV_UNDEFINED};
-    if (map) {
-      if (!is_object(item)) {
-        PROPERTY_ERROR(ascii("Iterator value "), collection_diagnostic(item),
-                       ascii(" is not an entry object"));
-        return iterator_close_throw(&record);
-      }
-      inputs[0] = indexed_get(item, 0, false);
-      inputs[1] = inputs[0] == TSV_EXCEPTION ? TSV_EXCEPTION
-                                             : indexed_get(item, 1, false);
-      if (inputs[1] == TSV_EXCEPTION)
-        return iterator_close_throw(&record);
-    }
+    if (map && !read_iterable_entry(item, inputs))
+      return iterator_close_throw(&record);
     if (enter_callable(adder, result, inputs, map ? 2 : 1, TSV_UNDEFINED) ==
         TSV_EXCEPTION)
       return iterator_close_throw(&record);
@@ -802,6 +805,33 @@ static tsv object_group_by(tsv self, tsv receiver, const tsv *args, uint64_t n,
   (void)self;
   (void)receiver;
   return group_by(false, args, n);
+}
+
+static tsv object_from_entries(tsv self, tsv receiver, const tsv *args,
+                               uint64_t n, NATIVE_NEW_TARGET) {
+  (void)self;
+  (void)receiver;
+  tsv iterable = tsllvm_rt_arg(args, n, 0);
+  if (nullish(iterable)) {
+    type_error("undefined is not iterable");
+    return TSV_EXCEPTION;
+  }
+  tsv result = tsllvm_rt_object_new();
+  tsiterator_record record;
+  if (!iterator_open(&record, iterable, ":", 1))
+    return TSV_EXCEPTION;
+
+  tsv item;
+  while (iterator_next_value(&record, &item)) {
+    tsv entry[2];
+    if (!read_iterable_entry(item, entry))
+      return iterator_close_throw(&record);
+    tsv key = tsllvm_rt_property_key(entry[0]);
+    if (key == TSV_EXCEPTION)
+      return iterator_close_throw(&record);
+    define(as_object(result), as_str(key), entry[1], DATA_PROPERTY);
+  }
+  return item == TSV_EXCEPTION ? item : result;
 }
 
 static tsv collection_species(tsv self, tsv receiver, const tsv *args,
