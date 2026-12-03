@@ -14,13 +14,17 @@ func.func @loop(%runs: i1, %identity: !dyn.value) {
   return
 }
 
+// The frame is reserved only while its call runs, including in a loop.
 // CHECK-LABEL: llvm.func @loop
-// CHECK: %[[FRAME:[^ ]+]] = llvm.alloca {{.*}} x i64
+// CHECK-NOT: llvm.alloca
 // CHECK: llvm.br
 // CHECK: %[[SITE:[^ ]+]] = llvm.mlir.addressof
-// CHECK: llvm.call @tsllvm_rt_stack_enter(%[[FRAME]], %[[SITE]], %{{[^)]+}})
+// CHECK: %[[SP:[^ ]+]] = llvm.intr.stacksave
+// CHECK-NEXT: %[[FRAME:[^ ]+]] = llvm.alloca {{.*}} x i64
+// CHECK-NEXT: llvm.call @tsllvm_rt_stack_enter(%[[FRAME]], %[[SITE]], %{{[^)]+}})
 // CHECK-NEXT: llvm.call @callback()
 // CHECK-NEXT: llvm.call @tsllvm_rt_stack_leave(%[[FRAME]])
+// CHECK-NEXT: llvm.intr.stackrestore %[[SP]]
 // CHECK-NEXT: llvm.cond_br
 
 func.func @capture(%target: !dyn.value, %skip: !dyn.value) -> !dyn.value {

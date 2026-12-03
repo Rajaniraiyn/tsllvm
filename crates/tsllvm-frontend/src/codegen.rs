@@ -273,6 +273,7 @@ struct FnGen<'m, 'a, 's> {
     arguments: Option<String>,
     eval_result: Option<String>,
     stack_identity: bool,
+    tail_calls: Vec<Span>,
 }
 
 impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
@@ -305,6 +306,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
             arguments: None,
             eval_result: None,
             stack_identity: false,
+            tail_calls: Vec::new(),
         }
     }
 

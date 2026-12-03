@@ -265,7 +265,7 @@ impl FnGen<'_, '_, '_> {
                     return unsupported(r.span, "top-level return");
                 }
                 let v = match &r.argument {
-                    Some(e) => self.expr(e)?,
+                    Some(e) => self.returned_expr(e)?,
                     None => self.undefined(),
                 };
                 let function = &self.m.fns[self.idx];

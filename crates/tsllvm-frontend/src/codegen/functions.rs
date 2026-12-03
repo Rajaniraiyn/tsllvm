@@ -332,7 +332,7 @@ impl Module<'_, '_> {
             FunctionNode::Arrow(f) => match &f.body {
                 ArrowFunctionBody::FunctionBody(b) => g.function_body(&b.statements)?,
                 body => {
-                    let v = g.expr(body.to_expression())?;
+                    let v = g.returned_expr(body.to_expression())?;
                     g.complete(Completion::Return, Some(&v));
                 }
             },
