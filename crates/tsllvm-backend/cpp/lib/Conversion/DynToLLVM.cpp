@@ -72,6 +72,7 @@ namespace tsllvm::lowering {
 #include "KnownClosureTargets.inc"
 #include "NativeCallSignatures.inc"
 #include "NativeStorage.inc"
+#include "NativeStringChecks.inc"
 #include "PrivateObjectFields.inc"
 #include "PrivatePackedArrays.inc"
 
@@ -283,8 +284,12 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     populateIntlDatePatterns(converter, patterns, rt);
     populateStackPatterns(converter, patterns, rt);
 
-    if (failed(applyFullConversion(module, target, std::move(patterns))))
+    if (failed(applyFullConversion(module, target, std::move(patterns)))) {
       signalPassFailure();
+      return;
+    }
+    if (checkLlvmFacts.getValue() && nativeCallContracts.getValue())
+      checkNativeStringContracts(module);
   }
 };
 

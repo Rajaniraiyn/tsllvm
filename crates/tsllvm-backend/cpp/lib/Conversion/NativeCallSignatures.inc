@@ -1,6 +1,7 @@
 struct NativeStringABI {
   uint64_t extent;
   uint64_t alignment;
+  unsigned addressBits;
 };
 
 static std::optional<NativeStringABI> nativeStringABI(ModuleOp module) {
@@ -20,7 +21,8 @@ static std::optional<NativeStringABI> nativeStringABI(ModuleOp module) {
       sizeof(tsheapheader::rc) + sizeof(tsheapheader::shape_id) +
       sizeof(tsheapheader::kind) + sizeof(tsstr::len);
   return NativeStringABI{fixedBytes + 2 * layout->getPointerSize(),
-                         layout->getPointerABIAlignment(0).value()};
+                         layout->getPointerABIAlignment(0).value(),
+                         layout->getIndexSizeInBits(0)};
 }
 
 static SmallVector<NamedAttribute, 4>

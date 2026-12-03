@@ -124,7 +124,6 @@ fn planned_options_name_their_tracking_issue() {
     for (args, flag, issue) in [
         ("build --lto=thin in.js", "--lto", 726),
         ("run --lto full in.js", "--lto", 726),
-        ("build -C llvm-facts=check in.js", "-C llvm-facts", 722),
         ("run -Cmem-facts=check in.js", "-C mem-facts", 717),
         ("build -C memory=static in.js", "-C memory", 717),
         ("build -C alloc=arena in.js", "-C alloc", 754),

@@ -65,7 +65,7 @@ Evidence: [survey §19](../../research/05-survey.md#19-giving-llvm-every-fact-we
 
 | # | Work | Status |
 |---|---|---|
-| F.1 | `-C llvm-facts=check`: lower every emitted fact to a trap-on-violation check; CI difftest crossed with hint modes and encodings | |
+| F.1 | `-C llvm-facts=check`: lower representable facts to trap-on-violation checks; CI difftest crossed with hint modes and encodings | Decoded String nonnull and alignment checks with focused CI coverage |
 | F.2 | `branch_weights` (1:2000) and `cold` on exception, safepoint and IC-miss edges | **done** (#663, #666) |
 | F.3 | Runtime C attributes: `cold noinline preserve_most` thunks for IC misses, the allocation slow path and heap poll; `returns_nonnull`/`assume_aligned` on the allocator; `pure`/`const` on proven helpers | **partial**: `preserve_most` cold thunks (#668) |
 | F.4 | HotColdSplitting through PassBuilder | **done**, opt-in (#670) |

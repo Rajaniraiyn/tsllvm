@@ -50,4 +50,5 @@ Code generation options (-C key=value):
   value-encoding=nanbox|jsc       Boxed value layout (default nanbox)
   keep-builtins=reachable|all     Runtime reachability profile (default reachable)
   stable-own-data=on|off          Reuse proven stable data snapshots (default on)
+  llvm-facts=off|check           Check decoded String ABI facts at runtime (default off)
   hot-cold-splitting=on|off       Outline cold LLVM regions in optimized builds (default off)

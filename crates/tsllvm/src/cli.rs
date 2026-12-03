@@ -27,6 +27,7 @@ Code generation options (-C key=value):
   value-encoding=nanbox|jsc       Boxed value layout (default nanbox)
   keep-builtins=reachable|all     Runtime reachability profile (default reachable)
   stable-own-data=on|off          Reuse proven stable data snapshots (default on)
+  llvm-facts=off|check           Check decoded String ABI facts at runtime (default off)
   hot-cold-splitting=on|off       Outline cold LLVM regions in optimized builds (default off)";
 
 /// Compile JavaScript and TypeScript to native code
@@ -327,6 +328,7 @@ pub enum Codegen {
     ValueEncoding(ValueEncoding),
     KeepBuiltins(Builtins),
     StableOwnData(Switch),
+    LlvmFacts(Facts),
     HotColdSplitting(Switch),
     Planned(Planned),
 }
@@ -337,8 +339,6 @@ pub enum Codegen {
     reason = "Command::parked refuses these before a build reads them"
 )]
 pub enum Planned {
-    /// Trap when an emitted LLVM fact does not hold.
-    LlvmFacts(Facts),
     /// Trap when a static memory fact does not hold.
     MemFacts(Facts),
     /// Heap management strategy.
@@ -399,7 +399,7 @@ impl FromStr for Codegen {
             "keep-builtins" => Self::KeepBuiltins(choice(key, value)?),
             "stable-own-data" => Self::StableOwnData(choice(key, value)?),
             "hot-cold-splitting" => Self::HotColdSplitting(choice(key, value)?),
-            "llvm-facts" => Self::Planned(Planned::LlvmFacts(choice(key, value)?)),
+            "llvm-facts" => Self::LlvmFacts(choice(key, value)?),
             "mem-facts" => Self::Planned(Planned::MemFacts(choice(key, value)?)),
             "memory" => Self::Planned(Planned::Memory(choice(key, value)?)),
             "alloc" => Self::Planned(Planned::Alloc(choice(key, value)?)),
@@ -684,7 +684,6 @@ impl Command {
         };
         let (flag, issue) = native.lto.map(|_| ("--lto", 726)).or_else(|| {
             native.codegen.iter().find_map(|option| match option {
-                Codegen::Planned(Planned::LlvmFacts(_)) => Some(("-C llvm-facts", 722)),
                 Codegen::Planned(Planned::MemFacts(_)) => Some(("-C mem-facts", 717)),
                 Codegen::Planned(Planned::Memory(_)) => Some(("-C memory", 717)),
                 Codegen::Planned(Planned::Alloc(_)) => Some(("-C alloc", 754)),
@@ -734,6 +733,7 @@ impl Native {
                 Codegen::ValueEncoding(encoding) => codegen.value_encoding = *encoding,
                 Codegen::KeepBuiltins(set) => codegen.keep_builtins = *set == Builtins::All,
                 Codegen::StableOwnData(on) => codegen.disable_stable_own_data = *on == Switch::Off,
+                Codegen::LlvmFacts(mode) => codegen.check_llvm_facts = matches!(mode, Facts::Check),
                 Codegen::HotColdSplitting(on) => codegen.hot_cold_splitting = *on == Switch::On,
                 Codegen::Planned(_) => unreachable!("Command::parked refuses planned options"),
             }

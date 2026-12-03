@@ -24,6 +24,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
            "Propagate value facts from complete sets of native callers">,
     Option<"nativeCallContracts", "native-call-contracts", "bool", "true",
            "Export native argument and result proofs as LLVM ABI attributes">,
+    Option<"checkLlvmFacts", "check-llvm-facts", "bool", "false",
+           "Trap on invalid nonnull or alignment facts for native String pointers">,
     Option<"exceptionBranchWeights", "exception-branch-weights", "bool", "true",
            "Weight explicit exception edges as unlikely">,
     Option<"inlineArgumentLoads", "inline-argument-loads", "bool", "true",

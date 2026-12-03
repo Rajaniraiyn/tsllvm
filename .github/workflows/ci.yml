@@ -221,6 +221,12 @@ jobs:
           ENCODING: ${{ matrix.encoding }}
           SHARD: ${{ matrix.shard }}
         run: mise run --skip-deps difftest -- --opt "$OPT" --value-encoding "$ENCODING" --shard "$SHARD"
+      - name: Check decoded String facts against Node
+        if: matrix.shard == '1/2'
+        env:
+          OPT: ${{ matrix.opt }}
+          ENCODING: ${{ matrix.encoding }}
+        run: mise run --skip-deps difftest -- --opt "$OPT" --value-encoding "$ENCODING" --check-llvm-facts tests/e2e/bindings/checked-string-facts.ts
 
   compatibility:
     name: ${{ matrix.encoding == 'smoke' && 'compatibility' || format('compatibility fuzz ({0}, shard {1})', matrix.encoding, matrix.shard) }}
