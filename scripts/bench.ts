@@ -26,8 +26,12 @@ const runs = Number(opts.runs);
 if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
 const compiler = resolve(opts.tsllvm!);
 const files = globSync(`bench/${opts.filter}`, { cwd: ROOT }).sort();
+const octaneEntrypoints = new Map([
+  ["octane-richards", "runRichards"],
+  ["octane-deltablue", "deltaBlue"],
+]);
 const octane = programs.filter(({ id, entry }) =>
-  (id === "octane-richards" || id === "octane-deltablue") && matchesGlob(entry, opts.filter!));
+  octaneEntrypoints.has(id) && matchesGlob(entry, opts.filter!));
 if (!files.length && !octane.length) throw new Error("no matching benchmarks");
 
 const encodings = ["nanbox", "jsc"] as const;
@@ -244,7 +248,11 @@ try {
       const directory = join(work, program.id);
       mkdirSync(directory);
       await stage(program, directory, sources);
-      files.push(join(directory, program.entry));
+      const file = join(directory, program.entry);
+      // The corpus driver runs the first iteration and checks the result.
+      // Repeat to match the 100-iteration workloads in the research survey.
+      writeFileSync(file, `\nfor (let i = 1; i < 100; ++i) ${octaneEntrypoints.get(program.id)!}();\n`, { flag: "a" });
+      files.push(file);
     }
   }
   for (const [index, file] of files.entries()) results.push(await benchmark(file, index));
