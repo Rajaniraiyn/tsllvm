@@ -448,7 +448,7 @@ pub(super) fn analyze_program<'a, 's>(
 
     capture_worklist::propagate(&mut m, c.uses);
 
-    // Preserve the source-level Error.stack diagnostics until that flow
+    // Preserve source-level object diagnostics until the flow
     // can consume the backend's TDZ proofs. Storage selection never reads
     // this set.
     for creator in &m.fns {

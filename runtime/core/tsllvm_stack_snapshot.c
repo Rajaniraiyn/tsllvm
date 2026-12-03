@@ -228,6 +228,26 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
   return stack;
 }
 
+static void store_stack_snapshot(tsobject *object, tsv constructor, tsv skip) {
+  tsstack_snapshot *stack =
+      snapshot_active_stack(stack_capture_limit(constructor), skip);
+  tsprivate *slot = own_stack_slot(object);
+  if (!slot)
+    slot = add_private(&object->private_elements, TSV_UNDEFINED,
+                       snapshot_private_key(), PRIVATE_STACK, TSV_UNDEFINED);
+  slot->stack = stack;
+}
+
+static void define_error_stack(tsv error) {
+  tsaccessor pair = stack_snapshot_accessors(error_constructor(ERROR));
+  builtin_accessor(error, snapshot_stack_key(), pair.get, pair.set);
+}
+
+static void capture_error_stack(tsv error) {
+  store_stack_snapshot(as_object(error), error_constructor(ERROR),
+                       TSV_UNDEFINED);
+}
+
 tsv tsllvm_rt_stack_capture(tsv target, tsv skip) {
   if (!is_object(target) || is_proxy(target)) {
     type_error("invalid_argument");
@@ -249,13 +269,7 @@ tsv tsllvm_rt_stack_capture(tsv target, tsv skip) {
   if (define_own_or_throw(target, key, desc) == TSV_EXCEPTION)
     return TSV_EXCEPTION;
 
-  tsstack_snapshot *stack =
-      snapshot_active_stack(stack_capture_limit(constructor), skip);
-  tsprivate *slot = own_stack_slot(object);
-  if (!slot)
-    slot = add_private(&object->private_elements, TSV_UNDEFINED,
-                       snapshot_private_key(), PRIVATE_STACK, TSV_UNDEFINED);
-  slot->stack = stack;
+  store_stack_snapshot(object, constructor, skip);
   return TSV_UNDEFINED;
 }
 

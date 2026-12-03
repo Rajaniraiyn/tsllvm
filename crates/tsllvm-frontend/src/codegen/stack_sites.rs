@@ -19,11 +19,11 @@ impl<'a> Visit<'a> for StackObservation {
     }
 
     fn visit_identifier_name(&mut self, name: &IdentifierName<'a>) {
-        self.0 |= matches!(name.name.as_str(), "captureStackTrace" | "stack");
+        self.0 |= stack_observation_key(name.name.as_str());
     }
 
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
-        self.0 |= matches!(literal.value.as_str(), Some("captureStackTrace" | "stack"));
+        self.0 |= literal.value.as_str().is_some_and(stack_observation_key);
     }
 
     fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
@@ -34,6 +34,17 @@ impl<'a> Visit<'a> for StackObservation {
             _ => self.0 = true,
         }
     }
+}
+
+fn stack_observation_key(key: &str) -> bool {
+    matches!(
+        key,
+        "captureStackTrace"
+            | "stack"
+            | "getOwnPropertyNames"
+            | "getOwnPropertyDescriptors"
+            | "ownKeys"
+    )
 }
 
 impl FnGen<'_, '_, '_> {

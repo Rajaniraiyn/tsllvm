@@ -90,7 +90,6 @@ pub(super) struct ErrorFlow {
     property_writes: HashMap<Flow, Vec<Flow>>,
     property_copies: HashMap<Flow, Vec<Flow>>,
     argument_maps: HashMap<Flow, Vec<Flow>>,
-    stack_reads: Vec<(Flow, usize, Span)>,
     array_prototypes: HashMap<Flow, Vec<Flow>>,
     pub(super) bigint_edges: HashMap<Flow, Vec<(Flow, Fact)>>,
     builtin_members: HashMap<Flow, Vec<(Vec<u8>, Flow)>>,
@@ -120,7 +119,6 @@ impl ErrorFlow {
             property_writes: HashMap::new(),
             property_copies: HashMap::new(),
             argument_maps: HashMap::new(),
-            stack_reads: Vec::new(),
             array_prototypes: HashMap::new(),
             bigint_edges: HashMap::new(),
             builtin_members: HashMap::new(),
@@ -230,13 +228,7 @@ impl ErrorFlow {
             .push(value);
     }
 
-    pub(super) fn read_property(
-        &mut self,
-        name: Option<&[u8]>,
-        receiver: Flow,
-        value: Flow,
-        span: Span,
-    ) {
+    pub(super) fn read_property(&mut self, name: Option<&[u8]>, receiver: Flow, value: Flow) {
         if let Some(name) = name {
             if matches!(
                 name,
@@ -267,10 +259,6 @@ impl ErrorFlow {
                     .entry(receiver.clone())
                     .or_default()
                     .push(value.clone());
-            }
-            if name == b"stack" {
-                self.stack_reads
-                    .push((receiver, self.module, self.dynamic_site.unwrap_or(span)));
             }
         } else {
             self.connect(Flow::AnyProperty, value);
@@ -468,15 +456,6 @@ impl ErrorFlow {
                     span,
                     "TextDecoder labels other than a known UTF-8 label",
                 );
-            }
-        }
-        for (receiver, module, span) in self.stack_reads {
-            if self
-                .facts
-                .get(&receiver)
-                .is_some_and(|facts| facts.contains(&Fact::Error))
-            {
-                return flow_error(module, span, "reading Error.stack");
             }
         }
         for (value, module, span) in self.hidden_formats {
