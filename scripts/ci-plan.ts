@@ -127,6 +127,7 @@ export function planCI({
     if (paths?.includes("scripts/bench-lto.ts")) selected.add("bench-lto");
     if (paths?.some((path) => /(?:heap_census|gc-census|heap-escaping-control)\./.test(path))) {
       selected.add("heap-census");
+      selected.add("intl-provider");
     }
   }
   if (has("test262-wide")) selected.add("test262-exec");
