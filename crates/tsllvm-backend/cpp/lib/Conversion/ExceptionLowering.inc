@@ -12,8 +12,7 @@ struct ThrowErrorLowering : RtPattern<dyn::ThrowErrorOp> {
     Value klen = rt.constI64(rw, loc, kindName.size());
     Value msg = rt.bytesPtr(rw, loc, op.getMessage());
     Value mlen = rt.constI64(rw, loc, op.getMessage().size());
-    rt.call(rw, loc, "tsllvm_rt_throw_error", rt.voidTy(),
-            {kind, klen, msg, mlen});
+    rt.call(rw, loc, "tsllvm_rt_throw_error", {kind, klen, msg, mlen});
     rw.eraseOp(op);
     return success();
   }
@@ -23,8 +22,7 @@ struct RaiseLowering : RtPattern<dyn::RaiseOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::RaiseOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rt.call(rw, op.getLoc(), "tsllvm_rt_raise", rt.voidTy(),
-            {adaptor.getValue()});
+    rt.call(rw, op.getLoc(), "tsllvm_rt_raise", {adaptor.getValue()});
     rw.eraseOp(op);
     return success();
   }
@@ -34,8 +32,7 @@ struct TakeExceptionLowering : RtPattern<dyn::TakeExceptionOp> {
   using RtPattern::RtPattern;
   LogicalResult matchAndRewrite(dyn::TakeExceptionOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(
-        op, rt.call(rw, op.getLoc(), "tsllvm_rt_take_exception", rt.i64(), {}));
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_take_exception", {}));
     return success();
   }
 };
@@ -68,9 +65,7 @@ struct ReportExceptionLowering : RtPattern<dyn::ReportExceptionOp> {
                                 ConversionPatternRewriter &rw) const override {
     auto name = op.getEsmStartup() ? "tsllvm_rt_report_esm_exception"
                                    : "tsllvm_rt_report_exception";
-    auto report = rt.declare(rw, name, rt.voidTy(), {});
-    report.setNoreturnAttr(rw.getUnitAttr());
-    report.setColdAttr(rw.getUnitAttr());
+    auto report = rt.declare(rw, name);
     LLVM::CallOp::create(rw, op.getLoc(), report, ValueRange{});
     rw.replaceOpWithNewOp<LLVM::UnreachableOp>(op);
     return success();

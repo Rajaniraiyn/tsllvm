@@ -75,12 +75,12 @@ struct StableOwnDataLowering : RtPattern<dyn::StableOwnDataOp> {
     Value value = hole;
     if (!rt.options.forceIntrinsicMiss) {
       if (auto slot = op.getHintedSlotAttr())
-        value =
-            CALL_LAYOUT(tsllvm_rt_stable_own_data_hinted, adaptor.getObject(),
-                        adaptor.getKey(), rt.constI64(rw, loc, slot.getInt()));
+        value = rt.call(rw, loc, "tsllvm_rt_stable_own_data_hinted",
+                        {adaptor.getObject(), adaptor.getKey(),
+                         rt.constI64(rw, loc, slot.getInt())});
       else
-        value = CALL_LAYOUT(tsllvm_rt_stable_own_data, adaptor.getObject(),
-                            adaptor.getKey());
+        value = rt.call(rw, loc, "tsllvm_rt_stable_own_data",
+                        {adaptor.getObject(), adaptor.getKey()});
     }
     Value valid =
         LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::ne, value, hole);

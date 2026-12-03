@@ -39,11 +39,10 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
         return success();
       }
       Value id = rt.constI64(rw, loc, op.getId());
-      Value pristine =
-          rt.call(rw, loc, "tsllvm_rt_intrinsic_pristine", rt.i32(), {id});
+      Value pristine = rt.call(rw, loc, "tsllvm_rt_intrinsic_pristine", {id});
       result = LLVM::TruncOp::create(rw, loc, rw.getI1Type(), pristine);
     } else if constexpr (std::is_same_v<Op, dyn::RealmGlobalOp>) {
-      result = rt.call(rw, loc, "tsllvm_rt_realm_global", rt.i64(), {});
+      result = rt.call(rw, loc, "tsllvm_rt_realm_global", {});
     } else if constexpr (std::is_same_v<Op, dyn::BuiltinLinkOp> ||
                          std::is_same_v<Op, dyn::BuiltinGetOp>) {
       StringRef symbol;
@@ -59,7 +58,7 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
       uint64_t slot = UINT64_MAX;
       if constexpr (std::is_same_v<Op, dyn::BuiltinGetOp>)
         slot = op.getSlot();
-      result = rt.call(rw, loc, symbol, rt.i64(), {rt.constI64(rw, loc, slot)});
+      result = rt.call(rw, loc, symbol, {rt.constI64(rw, loc, slot)});
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicCallOp>) {
       ValueRange args = adaptor.getArgs();
       IntrinsicTarget target = intrinsicTarget(op.getId());
@@ -71,20 +70,20 @@ template <typename Op> struct IntrinsicLowering : RtPattern<Op> {
       if (!data)
         return rw.notifyMatchFailure(op, "expected a function body");
       Value count = rt.constI64(rw, loc, args.size());
-      result = rt.call(rw, loc, target.runtime, rt.i64(), {data, count});
+      result = rt.call(rw, loc, target.runtime, {data, count});
     } else if constexpr (std::is_same_v<Op, dyn::IntrinsicValueOp>) {
-      result = rt.call(rw, loc, "tsllvm_rt_intrinsic_value", rt.i64(),
+      result = rt.call(rw, loc, "tsllvm_rt_intrinsic_value",
                        {rt.constI64(rw, loc, op.getId())});
     } else if constexpr (std::is_same_v<Op, dyn::SloppyReceiverOp>) {
-      result = rt.call(rw, loc, "tsllvm_rt_sloppy_receiver", rt.i64(),
-                       {adaptor.getValue()});
+      result =
+          rt.call(rw, loc, "tsllvm_rt_sloppy_receiver", {adaptor.getValue()});
     } else {
       StringRef name = op.getName();
       Value key = rt.bytesPtr(rw, loc, name);
       Value length = rt.constI64(rw, loc, name.size());
       Value allowMissing = rt.constI64(rw, loc, op.getAllowMissing());
-      result = rt.call(rw, loc, "tsllvm_rt_realm_get", rt.i64(),
-                       {key, length, allowMissing});
+      result =
+          rt.call(rw, loc, "tsllvm_rt_realm_get", {key, length, allowMissing});
     }
     rw.replaceOp(op, result);
     return success();

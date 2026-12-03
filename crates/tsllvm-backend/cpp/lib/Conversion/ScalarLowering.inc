@@ -108,7 +108,7 @@ struct BoxScalarLowering : RtPattern<dyn::BoxScalarOp> {
 static Value lowerNumberToInt32(ConversionPatternRewriter &rw, Location loc,
                                 Value number, Block *before, Runtime &rt) {
   if (rt.options.forceIntrinsicMiss)
-    return rt.call(rw, loc, "tsllvm_rt_number_to_int32", rt.i32(), {number});
+    return rt.call(rw, loc, "tsllvm_rt_number_to_int32", {number});
 
   Block *entry = rw.getInsertionBlock();
   Block *fast = rw.createBlock(before);
@@ -136,8 +136,7 @@ static Value lowerNumberToInt32(ConversionPatternRewriter &rw, Location loc,
   LLVM::BrOp::create(rw, loc, ValueRange{low}, join);
 
   rw.setInsertionPointToEnd(slow);
-  Value converted =
-      rt.call(rw, loc, "tsllvm_rt_number_to_int32", rt.i32(), {number});
+  Value converted = rt.call(rw, loc, "tsllvm_rt_number_to_int32", {number});
   LLVM::BrOp::create(rw, loc, ValueRange{converted}, join);
 
   rw.setInsertionPointToEnd(join);
@@ -180,8 +179,7 @@ template <typename Op> struct StringRefPredicateLowering : RtPattern<Op> {
     StringRef helper = std::is_same_v<Op, dyn::StringRefTruthyOp>
                            ? "tsllvm_rt_string_ref_truthy"
                            : "tsllvm_rt_string_ref_equal";
-    Value result =
-        rt.call(rw, op.getLoc(), helper, rt.i32(), adaptor.getOperands());
+    Value result = rt.call(rw, op.getLoc(), helper, adaptor.getOperands());
     rw.template replaceOpWithNewOp<LLVM::TruncOp>(op, rw.getI1Type(), result);
     return success();
   }

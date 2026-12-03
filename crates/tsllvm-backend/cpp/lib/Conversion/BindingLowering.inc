@@ -12,7 +12,7 @@ struct CopyDataPropertiesLowering : RtPattern<dyn::CopyDataPropertiesOp> {
     Value keys = rt.stackArgs(rw, op, excluded);
     Value count = rt.constI64(rw, loc, excluded.size());
     rw.replaceOp(
-        op, rt.call(rw, loc, "tsllvm_rt_copy_data_properties", rt.i64(),
+        op, rt.call(rw, loc, "tsllvm_rt_copy_data_properties",
                     {adaptor.getTarget(), adaptor.getSource(), keys, count}));
     return success();
   }
@@ -25,7 +25,7 @@ struct ArgumentsNewLowering : RtPattern<dyn::ArgumentsNewOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     Value mapped = rt.constI64(rw, loc, op.getMapped());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_arguments_new", rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_arguments_new",
                              {adaptor.getFunction(), adaptor.getArgs(),
                               adaptor.getCount(), mapped}));
     return success();
@@ -39,7 +39,7 @@ struct ArgumentsMapLowering : RtPattern<dyn::ArgumentsMapOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     Value index = rt.constI64(rw, loc, op.getIndex());
-    rt.call(rw, loc, "tsllvm_rt_arguments_map", rt.voidTy(),
+    rt.call(rw, loc, "tsllvm_rt_arguments_map",
             {adaptor.getObject(), adaptor.getCell(), index});
     rw.eraseOp(op);
     return success();

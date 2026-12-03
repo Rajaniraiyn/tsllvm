@@ -1364,4 +1364,8 @@ int main(int argc, char **argv) {
   heap_report_host_collection();
   return 0;
 }
+
+#ifdef TSLLVM_CHECK_RUNTIME_ABI
+#include "RuntimePrototypes.h"
+#endif
 #endif

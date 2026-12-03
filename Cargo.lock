@@ -1230,6 +1230,7 @@ name = "tsllvm-backend"
 version = "0.0.0"
 dependencies = [
  "cc",
+ "serde_json",
  "zstd-sys",
 ]
 

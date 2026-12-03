@@ -15,8 +15,7 @@ struct RaiseAtLowering : RtPattern<dyn::RaiseAtOp> {
                             excerpt.size());
     row.append(excerpt.data(), excerpt.size());
     Value site = rt.bytesPtr(rw, loc, row);
-    rt.call(rw, loc, "tsllvm_rt_raise_at", rt.voidTy(),
-            {adaptor.getValue(), site});
+    rt.call(rw, loc, "tsllvm_rt_raise_at", {adaptor.getValue(), site});
     rw.eraseOp(op);
     return success();
   }
@@ -27,8 +26,7 @@ struct ExceptionSiteLowering : RtPattern<dyn::ExceptionSiteOp> {
 
   LogicalResult matchAndRewrite(dyn::ExceptionSiteOp op, OpAdaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rw.replaceOp(
-        op, rt.call(rw, op.getLoc(), "tsllvm_rt_exception_site", rt.i64(), {}));
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_exception_site", {}));
     return success();
   }
 };
@@ -38,7 +36,7 @@ struct ResumeRaiseLowering : RtPattern<dyn::ResumeRaiseOp> {
 
   LogicalResult matchAndRewrite(dyn::ResumeRaiseOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    rt.call(rw, op.getLoc(), "tsllvm_rt_resume_raise", rt.voidTy(),
+    rt.call(rw, op.getLoc(), "tsllvm_rt_resume_raise",
             {adaptor.getValue(), adaptor.getSite()});
     rw.eraseOp(op);
     return success();

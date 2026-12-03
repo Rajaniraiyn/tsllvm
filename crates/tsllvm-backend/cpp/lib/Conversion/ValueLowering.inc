@@ -57,8 +57,7 @@ struct UnaryLowering : RtPattern<dyn::UnaryOp> {
                                 ConversionPatternRewriter &rw) const override {
     std::string fn =
         ("tsllvm_rt_unary_" + dyn::stringifyUnaryKind(op.getKind())).str();
-    rw.replaceOp(
-        op, rt.call(rw, op.getLoc(), fn, rt.i64(), {adaptor.getOperand()}));
+    rw.replaceOp(op, rt.call(rw, op.getLoc(), fn, {adaptor.getOperand()}));
     return success();
   }
 };
@@ -68,8 +67,7 @@ struct TruthyLowering : RtPattern<dyn::TruthyOp> {
   LogicalResult matchAndRewrite(dyn::TruthyOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    Value r =
-        rt.call(rw, loc, "tsllvm_rt_truthy", rt.i32(), {adaptor.getValue()});
+    Value r = rt.call(rw, loc, "tsllvm_rt_truthy", {adaptor.getValue()});
     Value zero =
         LLVM::ConstantOp::create(rw, loc, rt.i32(), rw.getI32IntegerAttr(0));
     rw.replaceOp(
@@ -172,7 +170,7 @@ struct CheckInitLowering : RtPattern<dyn::CheckInitOp> {
                                            "' before initialization";
     Value bytes = rt.bytesPtr(rw, loc, message);
     Value len = rt.constI64(rw, loc, message.size());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_check_init", rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_check_init",
                              {adaptor.getValue(), bytes, len}));
     return success();
   }

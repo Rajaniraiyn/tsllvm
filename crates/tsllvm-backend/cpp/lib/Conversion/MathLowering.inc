@@ -78,8 +78,7 @@ static void lowerMath(dyn::IntrinsicCallOp op, ValueRange inputs,
     Value scalar;
     if (i < inputs.size()) {
       // Every ToNumber runs in order. Only an abrupt completion exits early.
-      Value number =
-          rt.call(rw, loc, "tsllvm_rt_unary_plus", rt.i64(), {inputs[i]});
+      Value number = rt.call(rw, loc, "tsllvm_rt_unary_plus", {inputs[i]});
       Value failed = LLVM::ICmpOp::create(rw, loc, LLVM::ICmpPredicate::eq,
                                           number, exception);
       Block *coerce = rw.getInsertionBlock();

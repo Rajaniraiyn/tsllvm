@@ -25,3 +25,4 @@ workspace = true
 
 [build-dependencies]
 cc = { version = "1.12", features = ["parallel"] }
+serde_json.workspace = true

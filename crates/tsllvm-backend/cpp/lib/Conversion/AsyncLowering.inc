@@ -9,8 +9,7 @@ struct AwaitPristineLowering : RtPattern<dyn::AwaitPristineOp> {
     if (rt.options.forceIntrinsicMiss)
       rw.replaceOp(op, rt.constI64(rw, loc, rt.immediate(TSV_IMM_FALSE)));
     else
-      rw.replaceOp(op,
-                   rt.call(rw, loc, "tsllvm_rt_await_pristine", rt.i64(), {}));
+      rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_await_pristine", {}));
     return success();
   }
 };
@@ -25,7 +24,7 @@ struct ImportModuleLowering : RtPattern<dyn::ImportModuleOp> {
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getLoaderAttr());
     Value ns = LLVM::AddressOfOp::create(rw, loc, rt.ptr(),
                                          op.getNamespaceEntryAttr());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_import_module", rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_import_module",
                              {loader, ns, adaptor.getStatus(),
                               rt.constI64(rw, loc, op.getDepth())}));
     return success();
@@ -40,7 +39,7 @@ struct ImportBuiltinLowering : RtPattern<dyn::ImportBuiltinOp> {
     Location loc = op.getLoc();
     Value ns = LLVM::AddressOfOp::create(rw, loc, rt.ptr(),
                                          op.getNamespaceEntryAttr());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_import_builtin", rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_import_builtin",
                              {ns, adaptor.getInitialized()}));
     return success();
   }
@@ -54,7 +53,7 @@ struct AsyncIteratorOpenLowering : RtPattern<dyn::AsyncIteratorOpenOp> {
     Location loc = op.getLoc();
     StringRef message = op.getMessage();
     rw.replaceOp(op,
-                 rt.call(rw, loc, "tsllvm_rt_async_iterator_open", rt.ptr(),
+                 rt.call(rw, loc, "tsllvm_rt_async_iterator_open",
                          {adaptor.getSource(), rt.bytesPtr(rw, loc, message),
                           rt.constI64(rw, loc, message.size())}));
     return success();
@@ -74,7 +73,7 @@ struct AsyncGeneratorCreateLowering : RtPattern<dyn::AsyncGeneratorCreateOp> {
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
     rw.replaceOp(
-        op, rt.call(rw, loc, "tsllvm_rt_async_generator_create", rt.i64(),
+        op, rt.call(rw, loc, "tsllvm_rt_async_generator_create",
                     {adaptor.getFunction(), entry,
                      rt.constI64(rw, loc, op.getLayout().size()), *edges}));
     return success();
@@ -94,7 +93,7 @@ struct AsyncFrameLowering : RtPattern<dyn::AsyncFrameOp> {
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
     rw.replaceOp(
         op,
-        rt.call(rw, loc, "tsllvm_rt_async_frame", rt.ptr(),
+        rt.call(rw, loc, "tsllvm_rt_async_frame",
                 {entry, rt.constI64(rw, loc, op.getLayout().size()), *edges}));
     return success();
   }
@@ -108,7 +107,7 @@ struct AsyncParkLowering : RtPattern<dyn::AsyncParkOp> {
     Location loc = op.getLoc();
     StringRef park = op.getGenerator() ? "tsllvm_rt_async_generator_park"
                                        : "tsllvm_rt_async_park";
-    rw.replaceOp(op, rt.call(rw, loc, park, rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, park,
                              {adaptor.getFrame(), adaptor.getValue(),
                               rt.constI64(rw, loc, op.getState())}));
     return success();
@@ -124,37 +123,27 @@ void populateAsyncPatterns(const TypeConverter &converter,
       .add<AwaitPristineLowering, ImportModuleLowering, ImportBuiltinLowering,
            AsyncIteratorOpenLowering, AsyncGeneratorCreateLowering,
            AsyncFrameLowering, AsyncParkLowering>(converter, ctx, rt);
-  patterns.add<RuntimeCallLowering<dyn::AsyncGeneratorFrameRefOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_generator_frame_ref");
-  patterns.add<RuntimeCallLowering<dyn::AsyncInstallOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_install");
-  patterns.add<
-      RuntimeCallLowering<dyn::AsyncDrainOp, &dyn::AsyncDrainOp::getModule>>(
-      converter, ctx, rt, "tsllvm_rt_async_drain");
-  patterns.add<RuntimeCallLowering<dyn::AsyncGeneratorFunctionOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_generator_function");
-  patterns.add<RuntimeCallLowering<dyn::AsyncRunOp>>(converter, ctx, rt,
-                                                     "tsllvm_rt_async_run");
-  patterns.add<RuntimeCallLowering<dyn::AwaitPrepareOp>>(
-      converter, ctx, rt, "tsllvm_rt_await_prepare");
-  patterns.add<RuntimeCallLowering<dyn::AsyncFunctionOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_function");
-  patterns.add<RuntimeCallLowering<dyn::AsyncIteratorNextOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_iterator_next");
-  patterns.add<RuntimeCallLowering<dyn::AsyncIteratorCloseOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_iterator_close");
-  patterns.add<RuntimeCallLowering<dyn::AsyncIteratorCloseNeededOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_iterator_close_needed");
-  patterns.add<RuntimeCallLowering<dyn::AsyncIteratorResultOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_iterator_result");
-  patterns.add<RuntimeCallLowering<dyn::ImportStringOp>>(
-      converter, ctx, rt, "tsllvm_rt_import_string");
-  patterns.add<RuntimeCallLowering<dyn::AsyncRejectedOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_rejected");
-  patterns.add<RuntimeCallLowering<dyn::ImportMissingOp>>(
-      converter, ctx, rt, "tsllvm_rt_import_missing");
-  patterns.add<RuntimeCallLowering<dyn::AsyncDelegateOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_delegate");
-  patterns.add<RuntimeCallLowering<dyn::AsyncDelegateActionOp>>(
-      converter, ctx, rt, "tsllvm_rt_async_delegate_action");
+  patterns.add<RuntimeCallLowering<dyn::AsyncGeneratorFrameRefOp>>(converter,
+                                                                   ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncInstallOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncDrainOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncGeneratorFunctionOp>>(converter,
+                                                                   ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncRunOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AwaitPrepareOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncFunctionOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncIteratorNextOp>>(converter, ctx,
+                                                              rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncIteratorCloseOp>>(converter, ctx,
+                                                               rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncIteratorCloseNeededOp>>(converter,
+                                                                     ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncIteratorResultOp>>(converter, ctx,
+                                                                rt);
+  patterns.add<RuntimeCallLowering<dyn::ImportStringOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncRejectedOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::ImportMissingOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncDelegateOp>>(converter, ctx, rt);
+  patterns.add<RuntimeCallLowering<dyn::AsyncDelegateActionOp>>(converter, ctx,
+                                                                rt);
 }

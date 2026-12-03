@@ -17,10 +17,9 @@ struct IntlDisplayConfigureLowering : RtPattern<dyn::IntlDisplayConfigureOp> {
                               {rt.ptr(), rt.i64()});
     Value canonicalizer = LLVM::AddressOfOp::create(rw, loc, canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
-    Value locale =
-        rt.call(rw, loc, "tsllvm_rt_intl_display_configure", rt.i64(),
-                {canonicalizer, resolver, adaptor.getLocales(),
-                 adaptor.getOptions(), slot});
+    Value locale = rt.call(rw, loc, "tsllvm_rt_intl_display_configure",
+                           {canonicalizer, resolver, adaptor.getLocales(),
+                            adaptor.getOptions(), slot});
     Value configuration = LLVM::LoadOp::create(rw, loc, rt.i64(), slot);
     rw.replaceOp(op, {locale, configuration});
     return success();

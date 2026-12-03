@@ -58,8 +58,7 @@ struct IntlDateConfigureLowering : RtPattern<dyn::IntlDateConfigureOp> {
     SmallVector<Value> args = date_configuration_providers(rt, rw, loc);
     args.append(
         {adaptor.getLocales(), adaptor.getOptions(), fields, zone, flags});
-    Value locale =
-        rt.call(rw, loc, "tsllvm_rt_intl_date_configure", rt.i64(), args);
+    Value locale = rt.call(rw, loc, "tsllvm_rt_intl_date_configure", args);
     SmallVector<Value> values{locale};
     for (Value slot : {fields, zone, flags})
       values.push_back(LLVM::LoadOp::create(rw, loc, rt.i64(), slot));
@@ -83,7 +82,7 @@ struct IntlDateConfiguredLowering : RtPattern<dyn::IntlDateConfiguredOp> {
       format = date_options_provider(rt, rw, loc);
       runtime = "tsllvm_rt_intl_date_configured";
     }
-    rw.replaceOp(op, rt.call(rw, loc, runtime, rt.i64(),
+    rw.replaceOp(op, rt.call(rw, loc, runtime,
                              {format, adaptor.getLocale(), adaptor.getFields(),
                               adaptor.getZone(), adaptor.getFlags(),
                               adaptor.getValue()}));
@@ -102,8 +101,8 @@ struct IntlDateMethodOptionsLowering : RtPattern<dyn::IntlDateMethodOptionsOp> {
     args.append({date_options_provider(rt, rw, loc), adaptor.getReceiver(),
                  adaptor.getLocales(), adaptor.getOptions(),
                  rt.constI32(rw, loc, op.getMode())});
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_date_method_options",
-                             rt.i64(), args));
+    rw.replaceOp(op,
+                 rt.call(rw, loc, "tsllvm_rt_intl_date_method_options", args));
     return success();
   }
 };
@@ -117,7 +116,7 @@ struct IntlDateRangeLowering : RtPattern<dyn::IntlDateRangeOp> {
     Value provider = date_range_provider(rt, rw, loc);
     Value parts = rt.constI32(rw, loc, op.getParts());
     rw.replaceOp(op,
-                 rt.call(rw, loc, "tsllvm_rt_intl_date_range", rt.i64(),
+                 rt.call(rw, loc, "tsllvm_rt_intl_date_range",
                          {provider, adaptor.getLocale(), adaptor.getFields(),
                           adaptor.getZone(), adaptor.getFlags(),
                           adaptor.getStart(), adaptor.getEnd(), parts}));

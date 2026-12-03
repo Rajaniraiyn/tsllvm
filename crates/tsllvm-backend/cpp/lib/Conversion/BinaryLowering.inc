@@ -12,7 +12,7 @@ struct BinaryFloat64SpanLowering : RtPattern<dyn::BinaryFloat64SpanOp> {
     Value span = null;
     if (!rt.options.forceIntrinsicMiss) {
       Value count = rt.constI64(rw, loc, op.getCount());
-      span = rt.call(rw, loc, "tsllvm_rt_f64_span", rt.ptr(),
+      span = rt.call(rw, loc, "tsllvm_rt_f64_span",
                      {adaptor.getView(), adaptor.getInitial(), count});
     }
     Value valid =

@@ -17,8 +17,8 @@ struct BigIntLowering : RtPattern<dyn::BigIntOp> {
     Value cache = rt.cacheSlot(rw, loc, TSLLVM_BOXED_CACHE_PREFIX);
     Value bytes = rt.bytesPtr(rw, loc, text);
     Value length = rt.constI64(rw, loc, text.size());
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_bigint_lit", rt.i64(),
-                             {cache, bytes, length}));
+    rw.replaceOp(
+        op, rt.call(rw, loc, "tsllvm_rt_bigint_lit", {cache, bytes, length}));
     return success();
   }
 };
