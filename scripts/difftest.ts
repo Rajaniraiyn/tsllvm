@@ -110,10 +110,12 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
     ? { ...output, stdout: Buffer.from(output.stdout.toString("latin1").replace(/\(node:\d+\)(?= Warning:)/g, "(node:PID)"), "latin1") }
     : output;
   const failures: string[] = [];
-  const hosts = locales.flatMap((locale) => zones.map((zone) => ({
+  const ioUring = /^\/\/ difftest: io-uring-fallback\r?$/m.test(fixture) ? [undefined, "off"] : [undefined];
+  const hosts = locales.flatMap((locale) => zones.flatMap((zone) => ioUring.map((ring) => ({
     ...(locale === undefined ? {} : { LC_ALL: locale }),
     ...(zone === undefined ? {} : { TZ: zone }),
-  })));
+    ...(ring === undefined ? {} : { TSLLVM_IO_URING: ring }),
+  }))));
   const runFixture = async (args: string[], env: NodeJS.ProcessEnv, id: string) => {
     let directory = cwd;
     if (namedPipe) {

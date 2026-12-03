@@ -241,9 +241,12 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
   Whole-file writes prepare the same byte span on the isolate. A synchronous
   write can borrow a view's span for the call. A request submitted to the pool
   owns its span, including a copy when the source is a view.
-  The pool works for mounts and environments where ring operations are
-  unavailable. Ring capability selection and cancellation can use the same
-  admission boundary when those adapters are added.
+  Linux Promise-based unlink probes a native io_uring instance on first use.
+  The ring stays bounded by its request slots and delivers terminal results
+  in the shared eventfd harvest. The blocking pool handles an unsupported
+  ring or operation and submissions that could not enter the ring.
+  `TSLLVM_IO_URING=off` forces the pool for comparison. Ring cancellation
+  will use the same admission boundary.
 - **FIFO reads.** A path-based `fs.promises.readFile` can switch a FIFO it
   opened to nonblocking reads after the worker returns the descriptor.
   The epoll or kqueue wait harvests descriptor events alongside worker
