@@ -69,6 +69,12 @@ accessor or unrecognized shape uses ordinary lookup. The
 `literal-property-cache=false` lowering option selects ordinary lookup
 for the whole site.
 
+Fresh base-class receivers use a precomputed shape for a prefix of
+distinct public fields with literal initializers. The runtime installs
+that prefix before it calls any initializer that can observe the receiver.
+Derived constructors still define fields on the object their super
+constructor returns, using its ordinary or exotic definition semantics.
+
 Represent virtual objects by an allocation identity and known state in SSA and materialize each identity once before any use that needs a JS value or heap identity. Unknown calls, weak references, reflection, cross-realm exposure, or host instrumentation can make it observable. Simpler first versions commit to a materialized path before any observable work if those uses cannot be ruled out. A late materialization recipe must preserve aliases, cycles, creation metadata, prototype and property order, plus already published Promise or iterator state. Error stack capture belongs to the construction site, even if stack formatting or allocation is delayed. Constant property reads, known identity comparisons and direct closure calls may use proof without forcing allocation.
 
 **Payoff and cost.** An IC miss and a generic property access share the same native semantics. Shape and escape proofs can remove allocations, boxing, and property indirection for object literals, nonescaping closures, short-lived iterators and direct builtin calls. Shape transitions and polymorphic caches cost metadata and can bloat code. Keep the bounded own-property IC first, add dependency-backed cache entries incrementally, and measure before widening. Materializing a realm's native objects lazily requires a stable canonical identity and graph, including initialization when reentry becomes possible. [V8 fast properties](https://v8.dev/blog/fast-properties) · [SpiderMonkey shared and dictionary shapes](https://github.com/mozilla-firefox/firefox/blob/main/js/src/vm/Shape.h#L46) · [Hermes HiddenClass and parent cache epoch](https://github.com/facebook/hermes/blob/static_h/lib/VM/JSObject.cpp) · [Truffle Shape](https://www.graalvm.org/truffle/javadoc/com/oracle/truffle/api/object/Shape.html)

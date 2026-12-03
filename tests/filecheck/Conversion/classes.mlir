@@ -58,6 +58,11 @@
 // NAMED: dyn.function.set_name {{.*}}, %field_key
 // NAMED: dyn.class.create {{[^,]+}}, %field_key,
 // SHAPE: undefined 17 undefined
+// SHAPE-NEXT: 5 true null undefined first,second,third,fourth 7
+// SHAPE-NEXT: 5 true null undefined first,second,third,fourth 7
+// SHAPE-NEXT: define a 1
+// SHAPE-NEXT: define b 2
+// SHAPE-NEXT: 2
 
 // RUN: %tsllvm build %e2e/modules/modules-classes/main.mjs --emit=dyn -o - | FileCheck %s --check-prefix=LINK
 // LINK: dyn.check_init {{.*}}, "Cyclic"
