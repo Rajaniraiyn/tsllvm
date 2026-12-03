@@ -409,6 +409,9 @@ static void checkpoint(bool batch) {
     drain_jobs(&next_ticks);
     microtask_checkpoint();
   } while (next_ticks.first || process_rejections());
+#ifdef TSLLVM_HEAP_CENSUS
+  ++census_turn;
+#endif
 }
 
 #include "tsllvm_finalization_jobs.c"

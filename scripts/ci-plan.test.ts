@@ -152,6 +152,13 @@ test("uses four Test262 partitions for ordinary PRs and eight for Test262 inputs
   }
 });
 
+test("reports heap census in the benchmark job for a labelled census change", () => {
+  const paths = ["scripts/gc-census.ts"];
+  assert.ok(planCI({ paths, labels: ["ci:bench"] }).jobs.includes("heap-census"));
+  assert.ok(!planCI({ paths }).jobs.includes("heap-census"));
+  assert.ok(!planCI({ paths: ["bench/int32-loop.js"], labels: ["ci:bench"] }).jobs.includes("heap-census"));
+});
+
 test("selects focused RegExp execution only for relevant changes", () => {
   for (const path of [
     "crates/tsllvm-frontend/src/codegen/regexp/mlir.rs",

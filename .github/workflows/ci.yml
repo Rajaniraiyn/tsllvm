@@ -439,6 +439,15 @@ jobs:
         if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'bench-lto')
         shell: bash
         run: mise run --skip-deps bench:lto | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/mise
+        if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'heap-census')
+        with:
+          tools: conda:clang-23
+      - name: Measure heap census
+        if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'heap-census')
+        run: |
+          mise run --skip-deps bench:heap-census
+          cat out/heap-census.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: value-encoding-benchmarks
@@ -447,6 +456,8 @@ jobs:
             out/bench.json
             out/bench-lto.md
             out/bench-lto.json
+            out/heap-census.md
+            out/heap-census.json
           if-no-files-found: error
 
   ci-ok:

@@ -16,6 +16,10 @@ pub(super) fn address_sanitizer() -> bool {
     std::env::var_os("TSLLVM_RUNTIME_ASAN").is_some_and(|value| value == "1")
 }
 
+fn heap_census() -> bool {
+    std::env::var_os("TSLLVM_HEAP_CENSUS").is_some_and(|value| value == "1")
+}
+
 pub(super) fn clang() -> std::ffi::OsString {
     std::env::var_os("TSLLVM_CLANG").unwrap_or_else(|| "clang-23".into())
 }
@@ -26,6 +30,7 @@ pub(super) fn separate(opts: &BuildOptions, emit: &[Emit]) -> Option<&'static [u
     #[cfg(target_os = "linux")]
     if emit == [Emit::Exe]
         && !address_sanitizer()
+        && !heap_census()
         && matches!(
             (opts.runtime_link, opts.codegen.optimization),
             (
@@ -60,12 +65,17 @@ pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, BuildEr
     let target = opts.target.as_deref().unwrap_or(RUNTIME_TARGET);
     let host = target == RUNTIME_TARGET && opts.sysroot.is_none();
     let sanitize = address_sanitizer();
+    let census = heap_census();
     if sanitize && (!host || !cfg!(target_os = "linux")) {
         return Err(
             BuildStage::Runtime.error("TSLLVM_RUNTIME_ASAN requires the native Linux target")
         );
     }
-    if host && !sanitize {
+    if census && (!host || opts.codegen.pipeline.is_some()) {
+        return Err(BuildStage::Runtime
+            .error("TSLLVM_HEAP_CENSUS requires the native target and default lowering pipeline"));
+    }
+    if host && !sanitize && !census {
         return Ok(Cow::Borrowed(opts.codegen.value_encoding.runtime()));
     }
 
@@ -111,7 +121,10 @@ pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, BuildEr
             "-asan-globals=0".into(),
         ]);
     }
-    compile_bitcode(opts, &clang, &version, &scratch, &target_flags, sanitize)
+    if census {
+        target_flags.push("-DTSLLVM_HEAP_CENSUS".into());
+    }
+    compile_bitcode(opts, &clang, &version, &scratch, &target_flags, host)
 }
 
 fn compile_bitcode(
@@ -120,7 +133,7 @@ fn compile_bitcode(
     version: &str,
     scratch: &Scratch,
     target_flags: &[std::ffi::OsString],
-    sanitize: bool,
+    host: bool,
 ) -> Result<Cow<'static, [u8]>, BuildError> {
     let command = || {
         let mut cmd = Command::new(clang);
@@ -155,7 +168,7 @@ fn compile_bitcode(
             "preprocess runtime",
             command().args([
                 encoding_flag,
-                if sanitize {
+                if host {
                     "-DTSLLVM_WITH_FAST_FLOAT"
                 } else {
                     "-DTSLLVM_SCALAR_TEXT"

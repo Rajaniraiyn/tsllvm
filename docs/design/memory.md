@@ -344,6 +344,27 @@ Baselines are from [survey §1](../../research/05-survey.md#1-measured-state-of-
 - **K3.** A static free is found unsound and check mode did not catch it. That analysis is off by default until check mode can.
 - **K4.** The compile-time gate fails after budgets are tightened. Tier 2 becomes opt-in.
 
+### Phase A census
+
+`mise run bench:heap-census` compares the normal executable with one built
+with `TSLLVM_HEAP_CENSUS=1`. The latter records requested bytes, the most
+recent traced live bytes, peak outstanding allocation count, and observed
+deaths before or after a host checkpoint. These are collector observations.
+An allocation can become unreachable before the sweep that records its death.
+Native bytes charged to the collector are included in the gate denominator.
+
+The first reporting-only classifier proves a lower bound on classes 1–6.
+It follows the receiver aliases of ordinary own data definitions from a
+literal. An unused literal is an SSA candidate and a literal confined to
+those definitions is a unique heap candidate. An unmodelled use or join
+falls to class 7. The known string layout can only retain its immutable
+backing and is acyclic. Sites not attributed to a literal retain their
+runtime source locations. The census records observed strong edges between
+sites and reports live bytes at sites in a cycle of that graph. A site
+cycle is a conservative estimate because it can join edges from different
+allocation instances or different snapshots. This first gate does not use
+an interprocedural points-to solver.
+
 ## 13. Comparison plan
 
 No number below exists yet. This is the plan for getting them.

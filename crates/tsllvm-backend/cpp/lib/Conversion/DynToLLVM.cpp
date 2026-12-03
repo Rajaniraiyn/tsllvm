@@ -157,6 +157,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     options.inlineInvoke = inlineInvoke;
     options.wideBitwise = wideBitwise;
     options.literalPropertyCache = literalPropertyCache;
+    options.heapCensus = heapCensus;
     LoweringFacts bindingFacts;
     Runtime rt(module, options, bindingFacts);
     prepareConsoleCalls(rt, foldConsole.getValue());
@@ -245,6 +246,12 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     weightColdBranches(module, rt.options.exceptionBranchWeights,
                        rt.options.coldPathWeights &&
                            !rt.options.forceIntrinsicMiss);
+    if (options.heapCensus)
+      module.walk([&](Operation *op) {
+        if (isa<dyn::ObjectNewOp, dyn::ArrayNewOp>(op))
+          rt.censusClasses.insert({op, censusPlacement(op->getResult(0))});
+      });
+
     RewritePatternSet patterns(ctx);
     populateFuncToLLVMConversionPatterns(converter, patterns);
     cf::populateControlFlowToLLVMConversionPatterns(converter, patterns);

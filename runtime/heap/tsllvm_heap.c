@@ -65,6 +65,10 @@ typedef enum {
   HEAP_STACK_SNAPSHOT,
 } tsheap_layout;
 
+#ifdef TSLLVM_HEAP_CENSUS
+#include "tsllvm_heap_census.c"
+#endif
+
 typedef struct tsheap_page {
   struct tsheap_page *next;
   struct tsheap_page *reusable_next;
@@ -73,6 +77,9 @@ typedef struct tsheap_page {
   size_t capacity;
   size_t first_free;
   unsigned char *layouts;
+#ifdef TSLLVM_HEAP_CENSUS
+  tsheap_census_slot *census_slots;
+#endif
 #if TSLLVM_HEAP_ASAN
   unsigned char *bytes;
 #else
@@ -92,10 +99,17 @@ static _Thread_local size_t heap_span_bytes;
 static _Thread_local size_t heap_peak_span_bytes;
 static _Thread_local bool heap_has_opaque_allocations;
 
-static void heap_charge_allocation(size_t bytes) {
+static void heap_charge_debt(size_t bytes) {
   heap_allocation_debt = bytes > SIZE_MAX - heap_allocation_debt
                              ? SIZE_MAX
                              : heap_allocation_debt + bytes;
+}
+
+static void heap_charge_allocation(size_t bytes) {
+  heap_charge_debt(bytes);
+#ifdef TSLLVM_HEAP_CENSUS
+  census_native_bytes += bytes;
+#endif
 }
 
 // Native storage retired by its owner, with live bytes counted by the marker.
@@ -146,11 +160,48 @@ static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
                         .layouts = payload + bytes};
 #endif
   heap_pages = page;
-  heap_charge_allocation(reserved);
+#ifdef TSLLVM_HEAP_CENSUS
+  page->census_slots = xcalloc(capacity, sizeof *page->census_slots);
+#endif
+  heap_charge_debt(reserved);
   heap_span_bytes += reserved;
   if (heap_span_bytes > heap_peak_span_bytes)
     heap_peak_span_bytes = heap_span_bytes;
   return page;
+}
+
+#ifdef TSLLVM_HEAP_CENSUS
+static _Thread_local const char *census_native_site;
+static _Thread_local size_t census_requested;
+static _Thread_local void *census_last_address;
+static _Thread_local tsheap_census_slot *census_last_slot;
+static _Thread_local size_t census_previous_peak;
+
+static void census_account(tsheap_census_slot *slot, size_t id, size_t bytes) {
+  tsheap_census_site *site = &census_sites[id - 1];
+  *slot = (tsheap_census_slot){.site = id, .bytes = bytes, .turn = census_turn};
+  census_previous_peak = site->peak;
+  ++site->allocated;
+  ++site->pending;
+  if (site->pending > site->peak)
+    site->peak = site->pending;
+  site->allocated_bytes += bytes;
+  site->live_bytes += bytes;
+}
+#endif
+
+RT_INLINE void heap_record_layout(tsheap_page *page, size_t slot,
+                                  tsheap_layout layout) {
+  page->layouts[slot] = (unsigned char)layout;
+#ifdef TSLLVM_HEAP_CENSUS
+  const char *name = census_native_site;
+  // String headers can only retain their immutable leaf backing.
+  unsigned placement = layout == HEAP_STRING ? 6 : 7;
+  size_t id = census_find_site(name, layout, placement);
+  census_last_address = page->bytes + slot * page->stride;
+  census_last_slot = &page->census_slots[slot];
+  census_account(census_last_slot, id, census_requested);
+#endif
 }
 
 #if !TSLLVM_HEAP_ASAN
@@ -164,7 +215,7 @@ static RT_COLD tsheap_page *heap_grow(size_t index, size_t stride) {
 RT_INLINE void *heap_bump(tsheap_page *page, size_t stride,
                           tsheap_layout layout) {
   void *result = page->bytes + page->used * stride;
-  page->layouts[page->used++] = (unsigned char)layout;
+  heap_record_layout(page, page->used++, layout);
   return result;
 }
 
@@ -177,7 +228,7 @@ static RT_COLD_PATH void *heap_alloc_slow(size_t index, size_t stride,
     size_t slot = page->first_free - 1;
     void *result = page->bytes + slot * stride;
     memcpy(&page->first_free, result, sizeof page->first_free);
-    page->layouts[slot] = (unsigned char)layout;
+    heap_record_layout(page, slot, layout);
     if (!page->first_free && page->used == page->capacity)
       heap_reusable[index] = page->reusable_next;
     return result;
@@ -200,13 +251,13 @@ heap_alloc_layout(size_t size, tsheap_layout layout) {
 #if TSLLVM_HEAP_ASAN
   tsheap_page *page = heap_new_page(size ? size : 1, 1);
   page->used = 1;
-  *page->layouts = (unsigned char)layout;
+  heap_record_layout(page, 0, layout);
   return page->bytes;
 #else
   if (__builtin_expect(size > HEAP_SMALL_LIMIT, 0)) {
     tsheap_page *page = heap_new_page(size, 1);
     page->used = 1;
-    *page->layouts = (unsigned char)layout;
+    heap_record_layout(page, 0, layout);
     return page->bytes;
   }
 
@@ -219,3 +270,22 @@ heap_alloc_layout(size_t size, tsheap_layout layout) {
   return heap_bump(page, stride, layout);
 #endif
 }
+
+#ifdef TSLLVM_HEAP_CENSUS
+RT_INLINE void *heap_alloc_census_site(size_t size, tsheap_layout layout,
+                                       const char *site) {
+  const char *previous_site = census_native_site;
+  size_t previous_size = census_requested;
+  census_native_site = site;
+  census_requested = size;
+  void *allocation = heap_alloc_layout(size, layout);
+  census_native_site = previous_site;
+  census_requested = previous_size;
+  return allocation;
+}
+#define TSLLVM_CENSUS_STRINGIFY_(line) #line
+#define TSLLVM_CENSUS_STRINGIFY(line) TSLLVM_CENSUS_STRINGIFY_(line)
+#define heap_alloc_layout(size, layout)                                        \
+  heap_alloc_census_site(size, layout,                                         \
+                         __FILE__ ":" TSLLVM_CENSUS_STRINGIFY(__LINE__))
+#endif

@@ -164,8 +164,12 @@ static bool heap_sweep_page(tsheap_page *page) {
       continue;
     }
     tsheap_slot slot = {page, i};
-    if (page->layouts[i] != HEAP_FREE)
+    if (page->layouts[i] != HEAP_FREE) {
+#ifdef TSLLVM_HEAP_CENSUS
+      census_retire(&page->census_slots[i]);
+#endif
       heap_drop_slot(slot);
+    }
     page->layouts[i] = HEAP_FREE;
 #if !TSLLVM_HEAP_ASAN
     if (page->stride <= HEAP_SMALL_LIMIT) {
@@ -178,6 +182,9 @@ static bool heap_sweep_page(tsheap_page *page) {
 }
 
 static void heap_sweep(void) {
+#ifdef TSLLVM_HEAP_CENSUS
+  census_last_slot = NULL;
+#endif
 #if !TSLLVM_HEAP_ASAN
   memset(heap_current, 0, sizeof heap_current);
   memset(heap_reusable, 0, sizeof heap_reusable);
@@ -189,6 +196,9 @@ static void heap_sweep(void) {
       heap_span_bytes -= sizeof *page + page->capacity * (page->stride + 1);
 #if TSLLVM_HEAP_ASAN
       free(page->bytes);
+#endif
+#ifdef TSLLVM_HEAP_CENSUS
+      free(page->census_slots);
 #endif
       free(page);
       continue;

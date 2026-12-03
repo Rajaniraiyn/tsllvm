@@ -37,6 +37,7 @@ struct LoweringOptions {
   bool inlineInvoke = true;
   bool wideBitwise = true;
   bool literalPropertyCache = true;
+  bool heapCensus = false;
 };
 
 /// Operand facts the slot analysis records before lowering (SlotFacts.inc).
@@ -60,6 +61,7 @@ struct Runtime {
   LoweringFacts &bindingFacts;
   llvm::DenseSet<Value> privateSlots;
   llvm::DenseMap<Operation *, FlatSymbolRefAttr> knownClosureCalls;
+  llvm::DenseMap<Operation *, unsigned> censusClasses;
 
   // Queries over `bindingFacts`, defined beside the analysis.
   bool numberOperand(Operation *op, unsigned operand) const;
@@ -255,6 +257,25 @@ template <typename Op> struct RuntimePatternConfig;
 
 #include "RuntimePatterns.inc"
 
+// Follow the result aliases of ordinary own definitions. Publishing the
+// receiver, joining it through a block argument, or any unmodelled use leaves
+// the site in the cycle-candidate class.
+inline unsigned censusPlacement(Value allocation) {
+  if (allocation.use_empty())
+    return 1;
+  SmallVector<Value> aliases{allocation};
+  while (!aliases.empty()) {
+    for (OpOperand &use : aliases.pop_back_val().getUses()) {
+      auto define = dyn_cast<dyn::ObjectDefineOp>(use.getOwner());
+      if (use.getOperandNumber() != 0 || !define || define.getMode() ||
+          !define.getKey().getDefiningOp<dyn::StringOp>())
+        return 7;
+      aliases.push_back(define.getResult());
+    }
+  }
+  return 5;
+}
+
 // Lower operations whose operands already match the native ABI. Prepend
 // fixed provider addresses or append an attribute when the call requires it.
 template <typename Op> struct RuntimeCallLowering : RtPattern<Op> {
@@ -279,6 +300,24 @@ template <typename Op> struct RuntimeCallLowering : RtPattern<Op> {
     unsigned results = op->getNumResults();
     assert(results <= 1 && "expected at most one native result");
     Value value = rt.call(rw, loc, Config::entry, args);
+    if constexpr (std::is_same_v<Op, dyn::ObjectNewOp> ||
+                  std::is_same_v<Op, dyn::ArrayNewOp>) {
+      if (rt.options.heapCensus) {
+        std::string label = op->getName().getStringRef().str();
+        if (auto source = loc->findInstanceOf<FileLineColLoc>())
+          label = (llvm::Twine(source.getFilename().getValue()) + ":" +
+                   llvm::Twine(source.getLine()) + ":" +
+                   llvm::Twine(source.getColumn()) + " " + label)
+                      .str();
+        auto report = rt.declare(rw, "tsllvm_rt_heap_census_label", rt.voidTy(),
+                                 {rt.i64(), rt.ptr(), rt.i32()});
+        unsigned placement = rt.censusClasses.lookup(op.getOperation());
+        LLVM::CallOp::create(
+            rw, loc, report,
+            ValueRange{value, rt.bytesPtr(rw, loc, label),
+                       rt.constI32(rw, loc, placement ? placement : 7)});
+      }
+    }
     if (results)
       rw.replaceOp(op, value);
     else
