@@ -29,6 +29,7 @@ def ABI_const_tsv_Nullable_Ptr : RuntimeType<"const tsv * _Nullable", "Ptr">;
 def ABI_const_tsv_Ptr : RuntimeType<"const tsv *", "Ptr">;
 def ABI_const_uint64_t_Ptr : RuntimeType<"const uint64_t *", "Ptr">;
 def ABI_const_uint8_t_Ptr : RuntimeType<"const uint8_t *", "Ptr">;
+def ABI_const_uint8_t_Nullable_Ptr : RuntimeType<"const uint8_t * _Nullable", "Ptr">;
 def ABI_double : RuntimeType<"double", "F64">;
 def ABI_int32_t : RuntimeType<"int32_t", "I32">;
 def ABI_int64_t : RuntimeType<"int64_t", "Word">;
@@ -107,6 +108,7 @@ def ABI_tsmodule_entry : RuntimeType<"tsmodule_entry", "Ptr">;
 def ABI_tsnamespace_reader_Nullable : RuntimeType<"tsnamespace_reader _Nullable", "Ptr">;
 def ABI_tsresume : RuntimeType<"tsresume", "Ptr">;
 def ABI_tsresume_frame_Ptr : RuntimeType<"tsresume_frame *", "Ptr">;
+def ABI_tsstack_frame_Nonnull_Ptr : RuntimeType<"struct tsstack_frame * _Nonnull", "Ptr">;
 def ABI_tsstr_Ptr : RuntimeType<"tsstr *", "Ptr">;
 def ABI_tsv : RuntimeType<"tsv", "Word">;
 def ABI_tsv_Ptr : RuntimeType<"tsv *", "Ptr">;
@@ -760,7 +762,12 @@ def tsllvm_rt_resume_raise : RuntimeEntry<ABI_void, [ABI_tsv, ABI_uint64_t]>;
 def tsllvm_rt_sloppy_receiver : RuntimeEntry<ABI_tsv, [ABI_tsv]>;
 def tsllvm_rt_stable_own_data : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv]>;
 def tsllvm_rt_stable_own_data_hinted : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_uint64_t]>;
-def tsllvm_rt_stack_format_frame : RuntimeEntry<ABI_tsv, [ABI_const_uint8_t_Ptr]>;
+def tsllvm_rt_stack_enter :
+    RuntimeEntry<ABI_void, [ABI_tsstack_frame_Nonnull_Ptr, ABI_const_uint8_t_Nullable_Ptr]>;
+def tsllvm_rt_stack_format_frame : RuntimeEntry<ABI_tsv, [ABI_const_uint8_t_Nullable_Ptr]>;
+def tsllvm_rt_stack_leave : RuntimeEntry<ABI_void, [ABI_tsstack_frame_Nonnull_Ptr]>;
+def tsllvm_rt_stack_site_at :
+    RuntimeEntry<ABI_const_uint8_t_Nullable_Ptr, [ABI_uint64_t]>;
 def tsllvm_rt_string_lit :
     RuntimeEntry<ABI_tsv, [ABI_uint64_t_Ptr, ABI_const_char_Ptr, ABI_int64_t]>;
 def tsllvm_rt_string_ref_equal :
@@ -944,6 +951,9 @@ def IteratorDoneOp : RuntimePattern<tsllvm_rt_iterator_done>;
 def IteratorCloseOp : RuntimePattern<tsllvm_rt_iterator_close>;
 def IteratorCloseAbruptOp : RuntimePattern<tsllvm_rt_iterator_close_abrupt>;
 def IteratorCollectOp : RuntimePattern<tsllvm_rt_iterator_collect>;
+def StackActiveSiteOp : RuntimePattern<tsllvm_rt_stack_site_at>;
+def StackFormatFrameOp : RuntimePattern<tsllvm_rt_stack_format_frame>;
+def StackLeaveOp : RuntimePattern<tsllvm_rt_stack_leave>;
 def ObjectNewOp : RuntimePattern<tsllvm_rt_object_new>;
 def NamespaceNewOp : RuntimePattern<tsllvm_rt_namespace_new>;
 def ObjectOwnExportOp : RuntimePattern<tsllvm_rt_object_own_export>;

@@ -137,6 +137,9 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     converter.addConversion([](dyn::StackPCType t) -> Type {
       return LLVM::LLVMPointerType::get(t.getContext());
     });
+    converter.addConversion([](dyn::StackFrameType t) -> Type {
+      return LLVM::LLVMPointerType::get(t.getContext());
+    });
 
     LLVMConversionTarget target(*ctx);
     target.addLegalOp<ModuleOp>();

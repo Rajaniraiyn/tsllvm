@@ -9,7 +9,28 @@ def Dyn_StackSiteOp : Dyn_Op<"stack.site", [Pure]> {
 
 def Dyn_StackFormatFrameOp : Dyn_Op<"stack.format_frame"> {
   let summary = "Format a recorded logical PC as one ordinary Node stack frame";
+  let description = "Returns undefined if the logical PC is absent.";
   let arguments = (ins Dyn_StackPCType:$site);
   let results = (outs Dyn_ValueType:$result);
   let assemblyFormat = "$site attr-dict";
+}
+
+def Dyn_StackEnterOp : Dyn_Op<"stack.enter"> {
+  let summary = "Publish a source site for the duration of a call";
+  let arguments = (ins Dyn_StackPCType:$site);
+  let results = (outs Dyn_StackFrameType:$frame);
+  let assemblyFormat = "$site attr-dict";
+}
+
+def Dyn_StackLeaveOp : Dyn_Op<"stack.leave"> {
+  let summary = "Restore the caller's logical frame";
+  let arguments = (ins Dyn_StackFrameType:$frame);
+  let assemblyFormat = "$frame attr-dict";
+}
+
+def Dyn_StackActiveSiteOp : Dyn_Op<"stack.active_site"> {
+  let summary = "Read the logical PC at a depth in the active stack";
+  let arguments = (ins I64:$depth);
+  let results = (outs Dyn_StackPCType:$site);
+  let assemblyFormat = "$depth attr-dict";
 }
