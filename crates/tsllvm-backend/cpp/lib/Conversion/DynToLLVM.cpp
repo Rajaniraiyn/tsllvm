@@ -223,7 +223,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
       ScalarBindings(ctx, rt.bindingFacts, storage, rt.options.wideBitwise,
                      nativeIndexedAccess.getValue())
           .rewrite(module, nativeCalls, nativeWordReuse.getValue());
-      Int32Loops(rt.bindingFacts).rewrite(module);
+      Int32Loops(rt.bindingFacts, int32LoopMultiply.getValue()).rewrite(module);
     }
     module.walk([](func::FuncOp fn) {
       fn->removeAttr(ClosedFunctionAttr);

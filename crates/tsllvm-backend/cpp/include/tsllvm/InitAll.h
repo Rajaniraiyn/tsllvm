@@ -7,6 +7,7 @@
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"
+#include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/DialectRegistry.h"
@@ -19,6 +20,7 @@ inline void registerAllDialects(mlir::DialectRegistry &registry) {
   registry.insert<dyn::DynDialect, mlir::arith::ArithDialect,
                   mlir::cf::ControlFlowDialect, mlir::func::FuncDialect,
                   mlir::LLVM::LLVMDialect>();
+  mlir::func::registerInlinerExtension(registry);
 }
 
 // The passes a textual pipeline (--pipeline, tsllvm-opt) may name.
