@@ -69,7 +69,7 @@ export function planCI({
       difftestMatrix: [], test262Sample: "1/16", test262Partitions: [],
     };
   }
-  const selected = new Set<Check>();
+  const selected = new Set<Check | "heap-census">();
   const has = (name: string) => labels.includes("ci:" + name);
   const forced = full || has("full");
   const fullMatrix = forced || paths === undefined;
@@ -129,6 +129,10 @@ export function planCI({
   if (has("bench")) {
     selected.add("bench");
     if (paths?.includes("scripts/bench-lto.ts")) selected.add("bench-lto");
+    if (paths?.some((path) => /(?:heap_census|gc-census|heap-escaping-control)\./.test(path))) {
+      selected.add("heap-census");
+      selected.add("intl-provider");
+    }
   }
   if (has("test262-wide")) selected.add("test262-exec");
   if (!forced && has("skip-test262")) {

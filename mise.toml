@@ -249,6 +249,12 @@ description = "Compare deployment-unit LLVM pipelines on Linux"
 depends = ["build"]
 run = "node scripts/bench-lto.ts"
 
+[tasks."bench:heap-census"]
+description = "Measure heap census overhead and the allocation-site gate"
+depends = ["build"]
+tools = { "conda:clang-23" = "{{ vars.llvm }}" }
+run = "node scripts/gc-census.ts"
+
 [tasks."size:check"]
 description = "Check executable sizes after the benchmark smoke and corpus tasks"
 run = "node scripts/size-report.ts"

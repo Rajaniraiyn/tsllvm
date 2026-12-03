@@ -41,6 +41,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string>
@@ -182,6 +183,8 @@ int compileProgram(llvm::StringRef mlirText, const RuntimeBitcode &bitcode,
       lowering.valueEncoding = opts.flags & TsllvmJscEncoding
                                    ? tsllvm::ValueEncoding::Jsc
                                    : tsllvm::ValueEncoding::NanBox;
+      if (const char *census = std::getenv("TSLLVM_HEAP_CENSUS"))
+        lowering.heapCensus = llvm::StringRef(census) == "1";
       lowering.stableOwnData = !(opts.flags & TsllvmDisableStableOwnData);
       lowering.checkLlvmFacts = opts.flags & TsllvmCheckLlvmFacts;
       pm.addPass(tsllvm::createDynToLLVM(lowering));

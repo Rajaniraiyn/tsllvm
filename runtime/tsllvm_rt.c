@@ -1367,10 +1367,43 @@ extern void tsjs_main(void);
 
 #include "core/tsllvm_library.c"
 
+#ifdef TSLLVM_HEAP_CENSUS
+// The compiler calls this immediately after constructing a literal. Attribute
+// its returned allocation only if it is also the last recorded allocation.
+void tsllvm_rt_heap_census_label(tsv value, const char *name,
+                                 uint32_t placement) {
+  if (!census_last_slot ||
+      heap_unbox_root(value) != (uintptr_t)census_last_address)
+    return;
+  tsheap_census_slot *slot = census_last_slot;
+  tsheap_census_site *previous = &census_sites[slot->site - 1];
+  size_t bytes = slot->bytes;
+  tsheap_layout layout = previous->layout;
+  --previous->allocated;
+  --previous->pending;
+  previous->allocated_bytes -= bytes;
+  previous->live_bytes -= bytes;
+  previous->peak = census_previous_peak;
+  census_account(slot, census_find_site(name, layout, placement), bytes);
+  census_last_slot = NULL;
+}
+
+static void heap_census_at_exit(void) {
+  // The program has returned. Use the published roots, as scheduled sweep
+  // does, so the report does not need the native stack-walk instructions.
+  heap_trace(false);
+  census_report();
+}
+#endif
+
 int main(int argc, char **argv) {
 #if TSLLVM_HEAP_ASAN
   if (atexit(heap_sanitizer_teardown))
     fatal("could not register sanitizer heap teardown");
+#endif
+#ifdef TSLLVM_HEAP_CENSUS
+  if (atexit(heap_census_at_exit))
+    fatal("could not register heap census");
 #endif
   if (RT_LINKED(TSLLVM_LINK_NODE_PERFORMANCE))
     node_performance_start();

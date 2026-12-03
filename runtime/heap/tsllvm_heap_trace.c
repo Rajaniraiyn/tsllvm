@@ -18,6 +18,10 @@ static void heap_mark_address(tsheap_marker *marker, uintptr_t address) {
   if (!slot.page)
     return;
   unsigned char *layout = heap_slot_layout(slot);
+#ifdef TSLLVM_HEAP_CENSUS
+  census_visit_site(&slot.page->census_slots[slot.offset],
+                    (*layout & HEAP_MARKED) != 0);
+#endif
   if (*layout & HEAP_MARKED)
     return;
   *layout |= HEAP_MARKED;
@@ -417,6 +421,9 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
 }
 
 static void heap_mark_roots(tsheap_marker *marker) {
+#ifdef TSLLVM_HEAP_CENSUS
+  census_start_sample();
+#endif
   heap_visit_explicit_roots(&marker->index, heap_mark_root, marker);
   heap_mark_static_roots(marker);
   heap_mark_builtin_modules(marker);
@@ -439,8 +446,15 @@ static void heap_mark_closure(tsheap_marker *marker) {
         __builtin_prefetch(
             heap_slot_base(marker->work[scanned + PREFETCH_DISTANCE]));
       // Marking children may grow the worklist, so reload it each iteration.
-      heap_mark_children(marker, marker->work[scanned]);
+      tsheap_slot slot = marker->work[scanned];
+#ifdef TSLLVM_HEAP_CENSUS
+      census_source_slot = slot.page->census_slots[slot.offset].site;
+#endif
+      heap_mark_children(marker, slot);
     }
+#ifdef TSLLVM_HEAP_CENSUS
+    census_source_slot = 0;
+#endif
     heap_mark_ephemerons(marker);
   } while (scanned < marker->count);
 }
@@ -453,14 +467,19 @@ static void heap_mark_dispose(tsheap_marker *marker, bool clear_marks) {
   free(marker->index.pages);
 }
 
-tsheap_trace_stats tsllvm_rt_heap_trace(void) {
+RT_INLINE tsheap_trace_stats heap_trace(bool native_roots) {
   tsheap_marker marker = {.index = heap_index()};
   heap_mark_roots(&marker);
 #ifdef TSLLVM_NATIVE_STACK_ROOTS
-  marker.stats.native_roots_complete =
-      heap_visit_native_roots(&marker.index, heap_mark_root, &marker);
+  if (native_roots)
+    marker.stats.native_roots_complete =
+        heap_visit_native_roots(&marker.index, heap_mark_root, &marker);
+#else
+  (void)native_roots;
 #endif
   heap_mark_closure(&marker);
   heap_mark_dispose(&marker, true);
   return marker.stats;
 }
+
+tsheap_trace_stats tsllvm_rt_heap_trace(void) { return heap_trace(true); }

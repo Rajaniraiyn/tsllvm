@@ -344,6 +344,49 @@ Baselines are from [survey §1](../../research/05-survey.md#1-measured-state-of-
 - **K3.** A static free is found unsound and check mode did not catch it. That analysis is off by default until check mode can.
 - **K4.** The compile-time gate fails after budgets are tightened. Tier 2 becomes opt-in.
 
+### Phase A census
+
+`mise run bench:heap-census` compares the normal executable with one built
+with `TSLLVM_HEAP_CENSUS=1`. The latter records requested bytes, the most
+recent traced live bytes, peak outstanding allocation count, and observed
+deaths before or after a host checkpoint. These are collector observations.
+An allocation can become unreachable before the sweep that records its death.
+Native bytes charged to the collector are included in the gate denominator.
+
+The first reporting-only classifier proves a lower bound on classes 1–6.
+It follows the receiver aliases of ordinary own data definitions from a
+literal. An unused literal is an SSA candidate and a literal confined to
+those definitions is a unique heap candidate. An unmodelled use or join
+falls to class 7. The known string layout can only retain its immutable
+backing and is acyclic. Runtime-only allocations retain their C source
+locations. The census records observed strong edges between
+sites and reports live bytes at sites in a cycle of that graph. A site
+cycle is a conservative estimate because it can join edges from different
+allocation instances or different snapshots. The gate uses these
+conservative facts.
+
+The [CI bench run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47124520342/job/144323457448)
+measured the NaN-box build at `-O2`. Both builds matched Node on all four
+workloads. Times are medians of three fresh processes per build.
+
+| Workload | Managed allocations | Allocated bytes | Classes 1–6 bytes | Live bytes | Live bytes at cyclic sites | Swept before next checkpoint | Baseline ms | Census ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Splay | 1,328,698 | 203,922,716 | 58,698,060 | 329,434 | 135,456 | 0 | 335.80 | 381.48 |
+| Richards | 7,820 | 587,048 | 304,264 | 339,776 | 141,296 | 0 | 11.11 | 11.92 |
+| DeltaBlue | 26,303 | 1,600,066 | 882,778 | 360,512 | 150,208 | 0 | 15.84 | 16.84 |
+| Escaping control | 10,913 | 1,135,216 | 267,240 | 769,398 | 632,456 | 0 | 5.54 | 7.04 |
+
+The census took 1.14×, 1.07×, and 1.06× the baseline time on Splay, Richards,
+and DeltaBlue, respectively, and 1.27× on the escaping control. The cycle
+column counts sampled live bytes at sites in an observed cycle of the site
+graph. The same-checkpoint sweep count was zero in each run.
+
+Classes 1–6 account for **29.05%** of allocated bytes across the three Octane
+workloads combined. The escaping control is excluded from the gate. Apply K1
+with the current classifier. Keep tracing as the fallback and stop after
+Phases B and C. Defer counted ownership and cycle-only reclamation until a
+census can prove coverage for at least half of allocated bytes.
+
 ## 13. Comparison plan
 
 No number below exists yet. This is the plan for getting them.

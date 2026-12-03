@@ -48,6 +48,8 @@ def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
            "Replace private own data fields with promotable binding slots">,
     Option<"privatePackedArrays", "private-packed-arrays", "bool", "true",
            "Keep private packed int32 array literals in native stack storage">,
+    Option<"heapCensus", "heap-census", "bool", "false",
+           "Attribute literal allocations in the instrumented runtime">,
     Option<"foldConsole", "fold-console", "bool", "true",
            "Preformat constant console lines">,
     Option<"guardArrayMethods", "guard-array-methods", "bool", "true",
