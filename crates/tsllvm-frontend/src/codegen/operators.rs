@@ -2,25 +2,141 @@
 
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BinOp {
+    Equality,
+    Inequality,
+    StrictEquality,
+    StrictInequality,
+    LessThan,
+    LessEqualThan,
+    GreaterThan,
+    GreaterEqualThan,
+    Addition,
+    Subtraction,
+    Multiplication,
+    Division,
+    Remainder,
+    Exponential,
+    ShiftLeft,
+    ShiftRight,
+    ShiftRightZeroFill,
+    BitwiseOr,
+    BitwiseXor,
+    BitwiseAnd,
+    In,
+    Instanceof,
+}
+
+impl BinOp {
+    fn mlir_name(self) -> &'static str {
+        match self {
+            Self::Equality => "eq",
+            Self::Inequality => "ne",
+            Self::StrictEquality => "seq",
+            Self::StrictInequality => "sne",
+            Self::LessThan => "lt",
+            Self::LessEqualThan => "le",
+            Self::GreaterThan => "gt",
+            Self::GreaterEqualThan => "ge",
+            Self::Addition => "add",
+            Self::Subtraction => "sub",
+            Self::Multiplication => "mul",
+            Self::Division => "div",
+            Self::Remainder => "mod",
+            Self::Exponential => "exp",
+            Self::ShiftLeft => "shl",
+            Self::ShiftRight => "sar",
+            Self::ShiftRightZeroFill => "shr",
+            Self::BitwiseOr => "bitor",
+            Self::BitwiseXor => "bitxor",
+            Self::BitwiseAnd => "bitand",
+            Self::In => "object.has",
+            Self::Instanceof => "instanceof",
+        }
+    }
+}
+
+impl From<BinaryOperator> for BinOp {
+    fn from(operator: BinaryOperator) -> Self {
+        match operator {
+            BinaryOperator::Equality => Self::Equality,
+            BinaryOperator::Inequality => Self::Inequality,
+            BinaryOperator::StrictEquality => Self::StrictEquality,
+            BinaryOperator::StrictInequality => Self::StrictInequality,
+            BinaryOperator::LessThan => Self::LessThan,
+            BinaryOperator::LessEqualThan => Self::LessEqualThan,
+            BinaryOperator::GreaterThan => Self::GreaterThan,
+            BinaryOperator::GreaterEqualThan => Self::GreaterEqualThan,
+            BinaryOperator::Addition => Self::Addition,
+            BinaryOperator::Subtraction => Self::Subtraction,
+            BinaryOperator::Multiplication => Self::Multiplication,
+            BinaryOperator::Division => Self::Division,
+            BinaryOperator::Remainder => Self::Remainder,
+            BinaryOperator::Exponential => Self::Exponential,
+            BinaryOperator::ShiftLeft => Self::ShiftLeft,
+            BinaryOperator::ShiftRight => Self::ShiftRight,
+            BinaryOperator::ShiftRightZeroFill => Self::ShiftRightZeroFill,
+            BinaryOperator::BitwiseOR => Self::BitwiseOr,
+            BinaryOperator::BitwiseXOR => Self::BitwiseXor,
+            BinaryOperator::BitwiseAnd => Self::BitwiseAnd,
+            BinaryOperator::In => Self::In,
+            BinaryOperator::Instanceof => Self::Instanceof,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum UnOp {
+    Plus,
+    Negate,
+    LogicalNot,
+    BitwiseNot,
+    Typeof,
+    ToString,
+    ToNumeric,
+    Increment,
+    Decrement,
+}
+
+impl UnOp {
+    fn mlir_name(self) -> &'static str {
+        match self {
+            Self::Plus => "plus",
+            Self::Negate => "neg",
+            Self::LogicalNot => "not",
+            Self::BitwiseNot => "bitnot",
+            Self::Typeof => "typeof",
+            Self::ToString => "tostring",
+            Self::ToNumeric => "tonumeric",
+            Self::Increment => "inc",
+            Self::Decrement => "dec",
+        }
+    }
+}
+
 impl FnGen<'_, '_, '_> {
-    pub(super) fn binary(&mut self, kind: &str, a: &str, b: &str) -> String {
-        let op = format!("dyn.binary {kind} {a}, {b}");
-        if kind != "add" {
-            let can_coerce = !matches!(kind, "seq" | "sne")
+    pub(super) fn binary(&mut self, kind: BinOp, a: &str, b: &str) -> String {
+        if matches!(kind, BinOp::In | BinOp::Instanceof) {
+            return self.checked_object_op(format!("dyn.{} {a}, {b}", kind.mlir_name()));
+        }
+        let op = format!("dyn.binary {} {a}, {b}", kind.mlir_name());
+        if kind != BinOp::Addition {
+            let can_coerce = !matches!(kind, BinOp::StrictEquality | BinOp::StrictInequality)
                 && !(self.string_bounds.contains_key(a) && self.string_bounds.contains_key(b));
             let numeric = matches!(
                 kind,
-                "sub"
-                    | "mul"
-                    | "div"
-                    | "mod"
-                    | "exp"
-                    | "bitand"
-                    | "bitor"
-                    | "bitxor"
-                    | "shl"
-                    | "sar"
-                    | "shr"
+                BinOp::Subtraction
+                    | BinOp::Multiplication
+                    | BinOp::Division
+                    | BinOp::Remainder
+                    | BinOp::Exponential
+                    | BinOp::BitwiseAnd
+                    | BinOp::BitwiseOr
+                    | BinOp::BitwiseXor
+                    | BinOp::ShiftLeft
+                    | BinOp::ShiftRight
+                    | BinOp::ShiftRightZeroFill
             );
             let result = if numeric && can_coerce {
                 let result = self.op(op);
@@ -53,9 +169,9 @@ impl FnGen<'_, '_, '_> {
         self.propagate_bigint(b, &result);
         result
     }
-    pub(super) fn unary(&mut self, kind: &str, a: &str) -> String {
-        let op = format!("dyn.unary {kind} {a}");
-        if kind == "tostring" {
+    pub(super) fn unary(&mut self, kind: UnOp, a: &str) -> String {
+        let op = format!("dyn.unary {} {a}", kind.mlir_name());
+        if kind == UnOp::ToString {
             if let Some(&bound) = self.string_bounds.get(a) {
                 return self.bounded(op, bound);
             }
@@ -65,7 +181,10 @@ impl FnGen<'_, '_, '_> {
             return result;
         }
         let known_bounded = self.string_bounds.contains_key(a);
-        let keeps_bigint = matches!(kind, "neg" | "tonumeric" | "bitnot" | "inc" | "dec");
+        let keeps_bigint = matches!(
+            kind,
+            UnOp::Negate | UnOp::ToNumeric | UnOp::BitwiseNot | UnOp::Increment | UnOp::Decrement
+        );
         let result = if keeps_bigint && !known_bounded {
             let result = self.op(op);
             self.flow.seed(self.value_flow(&result), Fact::Primitive);
@@ -74,7 +193,7 @@ impl FnGen<'_, '_, '_> {
         } else {
             self.bounded(op, 40)
         };
-        if !known_bounded && (keeps_bigint || kind == "plus") {
+        if !known_bounded && (keeps_bigint || kind == UnOp::Plus) {
             self.check_coercion_exception(&result, &[a]);
         }
         result
@@ -132,27 +251,28 @@ impl FnGen<'_, '_, '_> {
             let plan = self.prepare_eval_reference(id);
             return plan.dispatch(
                 self,
-                |g, _, value| Ok(g.unary("typeof", value)),
+                |g, _, value| Ok(g.unary(UnOp::Typeof, value)),
                 |g, fallback| {
                     let value = match fallback {
                         Fallback::Realm => g.read_eval_global(id.name.as_str(), true),
                         Fallback::Binding(symbol) => g.read_named_binding(symbol, id),
                         Fallback::Original => return g.typeof_ident(id),
                     };
-                    Ok(g.unary("typeof", &value))
+                    Ok(g.unary(UnOp::Typeof, &value))
                 },
             );
         }
         let v = self.expr(&u.argument)?;
-        Ok(match u.operator {
-            UnaryOperator::UnaryPlus => self.unary("plus", &v),
-            UnaryOperator::UnaryNegation => self.unary("neg", &v),
-            UnaryOperator::LogicalNot => self.unary("not", &v),
-            UnaryOperator::BitwiseNot => self.unary("bitnot", &v),
-            UnaryOperator::Typeof => self.unary("typeof", &v),
-            UnaryOperator::Void => self.undefined(),
+        let kind = match u.operator {
+            UnaryOperator::UnaryPlus => UnOp::Plus,
+            UnaryOperator::UnaryNegation => UnOp::Negate,
+            UnaryOperator::LogicalNot => UnOp::LogicalNot,
+            UnaryOperator::BitwiseNot => UnOp::BitwiseNot,
+            UnaryOperator::Typeof => UnOp::Typeof,
+            UnaryOperator::Void => return Ok(self.undefined()),
             UnaryOperator::Delete => return unsupported(u.span, "`delete`"),
-        })
+        };
+        Ok(self.unary(kind, &v))
     }
 
     fn typeof_ident(&mut self, id: &IdentifierReference<'_>) -> Result<String> {
@@ -164,11 +284,11 @@ impl FnGen<'_, '_, '_> {
             && graph::commonjs::PARAMS.contains(&id.name.as_str())
         {
             let value = self.wrapper_get(id.name.as_str());
-            return Ok(self.unary("typeof", &value));
+            return Ok(self.unary(UnOp::Typeof, &value));
         }
         if let Some(global) = self.script_global(id).cloned() {
             let value = self.read_script_global(&global, id.name.as_str());
-            return Ok(self.unary("typeof", &value));
+            return Ok(self.unary(UnOp::Typeof, &value));
         }
         match self.symbol(id) {
             Some(sym) if self.direct_declaration(sym).is_some() => {
@@ -176,19 +296,19 @@ impl FnGen<'_, '_, '_> {
             }
             Some(sym) if let Some(name) = self.eval_global_name(sym) => {
                 let value = self.read_eval_global(&name, true);
-                return Ok(self.unary("typeof", &value));
+                return Ok(self.unary(UnOp::Typeof, &value));
             }
             None if id.name == "arguments" && self.has_arguments_binding() => {}
             None if self.m.host_script() => {
                 let value = self.read_eval_global(id.name.as_str(), true);
-                return Ok(self.unary("typeof", &value));
+                return Ok(self.unary(UnOp::Typeof, &value));
             }
             None if id.name.as_str() == "Array" && !self.observes_realm => {
                 return Ok(self.string(b"function"));
             }
             None if self.has_realm_binding(id.name.as_str()) => {
                 let value = self.realm_get(id.name.as_str(), true);
-                return Ok(self.unary("typeof", &value));
+                return Ok(self.unary(UnOp::Typeof, &value));
             }
             None if is_host_global(id.name.as_str()) => {
                 if let Some(kind) = self.static_node_global_type(id.name.as_str()) {
@@ -198,7 +318,7 @@ impl FnGen<'_, '_, '_> {
             }
             None if self.reads_realm_globals() => {
                 let value = self.read_eval_global(id.name.as_str(), true);
-                return Ok(self.unary("typeof", &value));
+                return Ok(self.unary(UnOp::Typeof, &value));
             }
             None if !matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity") => {
                 return Ok(self.string(b"undefined"));
@@ -207,7 +327,7 @@ impl FnGen<'_, '_, '_> {
         }
         let value = self.read_ident_base(id)?;
         let value = self.hint_value(value, id.span);
-        Ok(self.unary("typeof", &value))
+        Ok(self.unary(UnOp::Typeof, &value))
     }
 
     pub(super) fn assign(&mut self, a: &AssignmentExpression<'_>) -> Result<String> {
@@ -236,21 +356,11 @@ impl FnGen<'_, '_, '_> {
                 Ok(v)
             });
         }
-        let kind = match a.operator {
-            AssignmentOperator::Addition => "add",
-            AssignmentOperator::Subtraction => "sub",
-            AssignmentOperator::Multiplication => "mul",
-            AssignmentOperator::Division => "div",
-            AssignmentOperator::Remainder => "mod",
-            AssignmentOperator::Exponential => "exp",
-            AssignmentOperator::ShiftLeft => "shl",
-            AssignmentOperator::ShiftRight => "sar",
-            AssignmentOperator::ShiftRightZeroFill => "shr",
-            AssignmentOperator::BitwiseOR => "bitor",
-            AssignmentOperator::BitwiseXOR => "bitxor",
-            AssignmentOperator::BitwiseAnd => "bitand",
-            _ => unreachable!(),
-        };
+        let kind = BinOp::from(
+            a.operator
+                .to_binary_operator()
+                .expect("compound assignment"),
+        );
         let cur = self.read_ident(id)?;
         let rhs = self.expr(&a.right)?;
         let v = self.binary(kind, &cur, &rhs);

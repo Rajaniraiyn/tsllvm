@@ -203,7 +203,7 @@ impl FnGen<'_, '_, '_> {
         };
         let native_callee = if recover_original {
             let original = self.op(format!("dyn.intrinsic.value {id}"));
-            let same = self.binary("seq", &callee, &original);
+            let same = self.binary(BinOp::StrictEquality, &callee, &original);
             self.truthy(&same)
         } else {
             pristine

@@ -126,20 +126,20 @@ impl FnGen<'_, '_, '_> {
             "cf.cond_br {previously_required}, {cached}, {first}"
         ));
         self.start(&cached);
-        let message = self.binary("add", &prefix, &origin);
+        let message = self.binary(BinOp::Addition, &prefix, &origin);
         let suffix = self.string(b")");
-        let message = self.binary("add", &message, &suffix);
+        let message = self.binary(BinOp::Addition, &message, &suffix);
         self.checked_object_op(format!("dyn.cjs.cycle {message}"));
         self.jump(&evaluate);
 
         self.start(&first);
-        let message = self.binary("add", &prefix, importer);
+        let message = self.binary(BinOp::Addition, &prefix, importer);
         let extra = self.string(
             b") A cycle involving require(esm) is not allowed to maintain invariants \
               mandated by the ECMAScript specification. Try making at least part \
               of the dependency in the graph lazily loaded.",
         );
-        let message = self.binary("add", &message, &extra);
+        let message = self.binary(BinOp::Addition, &message, &extra);
         self.checked_object_op(format!("dyn.cjs.cycle {message}"));
         self.start(&evaluate);
     }

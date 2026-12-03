@@ -1,7 +1,7 @@
 use oxc_ast::ast::Expression;
 use oxc_span::{GetSpan, Span};
 
-use super::{FnGen, unwrap};
+use super::{BinOp, FnGen, unwrap};
 use crate::hints::Hint;
 
 impl FnGen<'_, '_, '_> {
@@ -27,7 +27,7 @@ impl FnGen<'_, '_, '_> {
 
     pub(super) fn should_specialize_sub(
         &self,
-        kind: &str,
+        kind: BinOp,
         lhs: &Expression,
         rhs: &Expression,
     ) -> bool {
@@ -56,7 +56,7 @@ impl FnGen<'_, '_, '_> {
                     .is_some_and(Hint::is_numeric)
             }
         };
-        kind == "sub" && is_numeric(lhs) && is_numeric(rhs)
+        kind == BinOp::Subtraction && is_numeric(lhs) && is_numeric(rhs)
     }
 
     pub(super) fn hinted_sub(&mut self, lhs: &str, rhs: &str) -> super::Result<String> {
@@ -68,7 +68,7 @@ impl FnGen<'_, '_, '_> {
                 g.flow.seed(g.value_flow(&value), super::Fact::Primitive);
                 Ok(value)
             },
-            |g| Ok(g.binary("sub", lhs, rhs)),
+            |g| Ok(g.binary(BinOp::Subtraction, lhs, rhs)),
         )
     }
 }

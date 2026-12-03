@@ -194,7 +194,7 @@ impl FnGen<'_, '_, '_> {
             Some(units) => self.string(&wtf8(units)),
             None => self.undefined(),
         };
-        let equal = self.binary("seq", arg, &expected);
+        let equal = self.binary(BinOp::StrictEquality, arg, &expected);
         self.truthy(&equal)
     }
 

@@ -250,21 +250,7 @@ impl FnGen<'_, '_, '_> {
                 Ok(g.set_reference(&reference, &value))
             });
         }
-        let kind = match op {
-            AssignmentOperator::Addition => "add",
-            AssignmentOperator::Subtraction => "sub",
-            AssignmentOperator::Multiplication => "mul",
-            AssignmentOperator::Division => "div",
-            AssignmentOperator::Remainder => "mod",
-            AssignmentOperator::Exponential => "exp",
-            AssignmentOperator::BitwiseAnd => "bitand",
-            AssignmentOperator::BitwiseOR => "bitor",
-            AssignmentOperator::BitwiseXOR => "bitxor",
-            AssignmentOperator::ShiftLeft => "shl",
-            AssignmentOperator::ShiftRight => "sar",
-            AssignmentOperator::ShiftRightZeroFill => "shr",
-            _ => unreachable!(),
-        };
+        let kind = BinOp::from(op.to_binary_operator().expect("compound assignment"));
         let rhs = self.expr(right)?;
         let value = self.binary(kind, &old, &rhs);
         Ok(self.set_reference(&reference, &value))
@@ -278,7 +264,7 @@ impl FnGen<'_, '_, '_> {
     ) -> Result<String> {
         let reference = self.member_reference(member)?;
         let current = self.get_reference(&reference, member.span());
-        let old = self.unary("tonumeric", &current);
+        let old = self.unary(UnOp::ToNumeric, &current);
         let new = self.numeric_update(op, &old);
         self.set_reference(&reference, &new);
         Ok(if prefix { new } else { old })

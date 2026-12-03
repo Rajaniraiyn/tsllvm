@@ -411,7 +411,7 @@ impl FnGen<'_, '_, '_> {
 
     pub(in crate::codegen) fn matches_eval(&mut self, value: &str) -> String {
         let original = self.native_intrinsic_call(internal_intrinsic("eval_original"), &[]);
-        self.binary("seq", value, &original)
+        self.binary(BinOp::StrictEquality, value, &original)
     }
 
     pub(in crate::codegen) fn compile_eval_script(

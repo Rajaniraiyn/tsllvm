@@ -59,35 +59,9 @@ impl FnGen<'_, '_, '_> {
             Expression::TaggedTemplateExpression(t) => self.tagged_template(t),
             Expression::ChainExpression(chain) => self.chain_value(chain),
             Expression::BinaryExpression(b) => {
-                let kind = match b.operator {
-                    BinaryOperator::Equality => "eq",
-                    BinaryOperator::Inequality => "ne",
-                    BinaryOperator::StrictEquality => "seq",
-                    BinaryOperator::StrictInequality => "sne",
-                    BinaryOperator::LessThan => "lt",
-                    BinaryOperator::LessEqualThan => "le",
-                    BinaryOperator::GreaterThan => "gt",
-                    BinaryOperator::GreaterEqualThan => "ge",
-                    BinaryOperator::Addition => "add",
-                    BinaryOperator::Subtraction => "sub",
-                    BinaryOperator::Multiplication => "mul",
-                    BinaryOperator::Division => "div",
-                    BinaryOperator::Remainder => "mod",
-                    BinaryOperator::Exponential => "exp",
-                    BinaryOperator::ShiftLeft => "shl",
-                    BinaryOperator::ShiftRight => "sar",
-                    BinaryOperator::ShiftRightZeroFill => "shr",
-                    BinaryOperator::BitwiseOR => "bitor",
-                    BinaryOperator::BitwiseXOR => "bitxor",
-                    BinaryOperator::BitwiseAnd => "bitand",
-                    BinaryOperator::In => "object.has",
-                    BinaryOperator::Instanceof => "instanceof",
-                };
+                let kind = BinOp::from(b.operator);
                 let l = self.expr(&b.left)?;
                 let r = self.expr(&b.right)?;
-                if matches!(b.operator, BinaryOperator::In | BinaryOperator::Instanceof) {
-                    return Ok(self.checked_object_op(format!("dyn.{kind} {l}, {r}")));
-                }
                 if self.should_specialize_sub(kind, &b.left, &b.right) {
                     self.hinted_sub(&l, &r)
                 } else {
@@ -142,7 +116,7 @@ impl FnGen<'_, '_, '_> {
                     return unsupported(u.span, "updating a property");
                 };
                 let old = self.read_ident(id)?;
-                let old = self.unary("tonumeric", &old);
+                let old = self.unary(UnOp::ToNumeric, &old);
                 let new = self.numeric_update(u.operator, &old);
                 self.write_ident(id, &new)?;
                 Ok(if u.prefix { new } else { old })
@@ -172,12 +146,12 @@ impl FnGen<'_, '_, '_> {
         let mut acc = self.string(&first);
         for (i, e) in t.expressions.iter().enumerate() {
             let v = self.expr(e)?;
-            let s = self.unary("tostring", &v);
-            acc = self.binary("add", &acc, &s);
+            let s = self.unary(UnOp::ToString, &v);
+            acc = self.binary(BinOp::Addition, &acc, &s);
             let q = cooked(&t.quasis[i + 1]).unwrap_or_default();
             if !q.is_empty() {
                 let qs = self.string(&q);
-                acc = self.binary("add", &acc, &qs);
+                acc = self.binary(BinOp::Addition, &acc, &qs);
             }
         }
         Ok(acc)
