@@ -333,7 +333,7 @@ impl FnGen<'_, '_, '_> {
         }
         if self.symbol(id).is_none()
             && self.m.is_commonjs()
-            && commonjs::PARAMS.contains(&id.name.as_str())
+            && graph::commonjs::PARAMS.contains(&id.name.as_str())
         {
             return Ok(self.bounded("dyn.bool false".into(), 5));
         }

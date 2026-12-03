@@ -3,7 +3,7 @@
 use super::*;
 
 impl Module<'_, '_> {
-    pub(super) fn emit_esm_require_record(
+    pub(in crate::codegen) fn emit_esm_require_record(
         &self,
         out: &mut String,
         flow: &mut ErrorFlow,
@@ -12,7 +12,7 @@ impl Module<'_, '_> {
         let graph = linked.graph;
         let id = linked.id;
         self.emit_commonjs_record(out, flow);
-        commonjs_cache::emit_load(out, linked, false);
+        cache::emit_load(out, linked, false);
         let mut loader = FnGen::new(self, 0, flow);
         loader.body_id = loader.flow.add_functions(std::iter::once(2));
         let tla = graph.reaches_top_level_await(id);
@@ -82,7 +82,7 @@ impl FnGen<'_, '_, '_> {
         self.object_get(parent, &key, Span::default())
     }
 
-    pub(super) fn check_mixed_require_cycle(&mut self, target: usize, origin: &str) {
+    pub(in crate::codegen) fn check_mixed_require_cycle(&mut self, target: usize, origin: &str) {
         let linked = self.m.linked.expect("linked require");
         let graph = linked.graph;
         if !graph.require_needs_cycle_check(target) {

@@ -7,6 +7,9 @@ use super::*;
 use crate::intrinsic_registry::{global_constructor, internal_intrinsic};
 use source_arguments::StaticArgument;
 
+pub(super) mod calls;
+pub(super) mod source_arguments;
+
 #[derive(Clone)]
 pub(super) struct ScriptGlobal {
     pub(super) slot: String,
@@ -38,7 +41,7 @@ impl Module<'_, '_> {
                     .module
                     .dynamic_constructor_kind(&call.callee, 0)
                     .is_some()
-                    || dynamic_calls::forwarder(&call.callee).is_some_and(|(target, _)| {
+                    || calls::forwarder(&call.callee).is_some_and(|(target, _)| {
                         self.module.dynamic_constructor_kind(target, 0).is_some()
                     })
                     || (member_key(&call.callee).is_some_and(|(owner, name)| {
@@ -122,16 +125,15 @@ impl Module<'_, '_> {
         symbol: SymbolId,
         depth: usize,
     ) -> Option<FunctionKind> {
-        if let Some(dynamic_calls::Candidate::Constructor(kind)) = self.dynamic_sources.get(&symbol)
-        {
+        if let Some(calls::Candidate::Constructor(kind)) = self.dynamic_sources.get(&symbol) {
             return Some(*kind);
         }
         match self.initializers.get(&symbol)? {
-            dynamic_calls::Initializer::Expression(expression)
-            | dynamic_calls::Initializer::IteratorElement(expression) => {
+            calls::Initializer::Expression(expression)
+            | calls::Initializer::IteratorElement(expression) => {
                 self.dynamic_constructor_kind(expression, depth + 1)
             }
-            dynamic_calls::Initializer::Property(base, property) => {
+            calls::Initializer::Property(base, property) => {
                 self.constructor_property(base, property, depth + 1)
             }
         }
@@ -183,7 +185,7 @@ impl Module<'_, '_> {
                 if let Some(initializer) = self
                     .initializers
                     .get(&symbol)
-                    .and_then(dynamic_calls::Initializer::candidate_expression)
+                    .and_then(calls::Initializer::candidate_expression)
                 {
                     return self.function_kind(initializer, depth + 1);
                 }
@@ -815,7 +817,7 @@ impl Module<'_, '_> {
     }
 
     pub(super) fn binding_source_candidate(&self, symbol: SymbolId) -> Option<Vec<u16>> {
-        if let Some(dynamic_calls::Candidate::String(units)) = self.dynamic_sources.get(&symbol) {
+        if let Some(calls::Candidate::String(units)) = self.dynamic_sources.get(&symbol) {
             return Some(units.clone());
         }
         self.string_candidate(self.initializers.get(&symbol)?.expression()?, 0)?
@@ -841,9 +843,7 @@ impl Module<'_, '_> {
             return (id.name == "undefined").then_some(SourceCandidate::Undefined);
         };
         let initializer = if allow_initializers {
-            if let Some(dynamic_calls::Candidate::String(source)) =
-                self.dynamic_sources.get(&binding)
-            {
+            if let Some(calls::Candidate::String(source)) = self.dynamic_sources.get(&binding) {
                 return Some(SourceCandidate::String(source.clone()));
             }
             self.initializers.get(&binding)?.expression()?

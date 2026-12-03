@@ -102,7 +102,7 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
     out.push_str("    cf.cond_br %seen, ^cached, ^start\n");
     out.push_str("  ^start:\n    %yes = dyn.bool true\n    dyn.store %yes, %started\n");
     if linked.graph.needs_commonjs_prelink(id) {
-        commonjs_prelink::emit_gate(out, id, "^error", "^linked");
+        commonjs::prelink::emit_gate(out, id, "^error", "^linked");
     }
     for (index, builtin) in linked.graph.static_builtins(id).into_iter().enumerate() {
         let link = linked.graph.builtin_descriptor(builtin).link();
@@ -166,7 +166,7 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
     );
 }
 
-pub(super) fn hoistable<'b, 'a>(stmt: &'b Statement<'a>) -> Option<&'b Function<'a>> {
+pub(in crate::codegen) fn hoistable<'b, 'a>(stmt: &'b Statement<'a>) -> Option<&'b Function<'a>> {
     match stmt {
         Statement::FunctionDeclaration(f) => Some(f),
         Statement::ExportDeclaration(d) => match &d.declaration {
@@ -182,22 +182,22 @@ pub(super) fn hoistable<'b, 'a>(stmt: &'b Statement<'a>) -> Option<&'b Function<
 }
 
 impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
-    pub(super) fn binding_flow(&self, sym: SymbolId) -> Flow {
+    pub(in crate::codegen) fn binding_flow(&self, sym: SymbolId) -> Flow {
         match &self.m.bindings[&sym] {
             Binding::Global { name, .. } => Flow::Global(name.clone()),
             _ => Flow::Binding(self.m.function_base, sym),
         }
     }
 
-    pub(super) fn module_id(&self) -> ModuleId {
+    pub(in crate::codegen) fn module_id(&self) -> ModuleId {
         self.flow.module
     }
 
-    pub(super) fn function_id(&self, idx: usize) -> usize {
+    pub(in crate::codegen) fn function_id(&self, idx: usize) -> usize {
         self.m.function_base + idx
     }
 
-    pub(super) fn linked_body(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
+    pub(in crate::codegen) fn linked_body(&mut self, stmts: &[Statement<'_>]) -> Result<()> {
         if self.m.is_commonjs() {
             self.function_body(stmts)
         } else {
@@ -205,7 +205,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
     }
 
-    pub(super) fn require_call(
+    pub(in crate::codegen) fn require_call(
         &mut self,
         c: &CallExpression<'_>,
         need_value: bool,
@@ -279,7 +279,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         Some(result)
     }
 
-    pub(super) fn module_statement(&mut self, stmt: &Statement<'_>) -> Result<()> {
+    pub(in crate::codegen) fn module_statement(&mut self, stmt: &Statement<'_>) -> Result<()> {
         if let Statement::ExportDeclaration(export) = stmt
             && let Declaration::TSEnumDeclaration(decl) = &export.declaration
             && decl.declare
@@ -321,14 +321,17 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
     }
 
-    pub(super) fn store_global(&mut self, name: &str, value: &str) {
+    pub(in crate::codegen) fn store_global(&mut self, name: &str, value: &str) {
         let slot = self.op(format!("dyn.global_ref @{name}"));
         self.line(format!("dyn.store {value}, {slot}"));
         self.flow
             .connect(self.value_flow(value), Flow::Global(name.into()));
     }
 
-    pub(super) fn import_binding(&self, id: &IdentifierReference<'_>) -> Option<&LinkedBinding> {
+    pub(in crate::codegen) fn import_binding(
+        &self,
+        id: &IdentifierReference<'_>,
+    ) -> Option<&LinkedBinding> {
         self.m.linked?.imports.get(&self.symbol(id)?)
     }
 
@@ -352,7 +355,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
     }
 
-    pub(super) fn read_module_binding(
+    pub(in crate::codegen) fn read_module_binding(
         &mut self,
         binding: &LinkedBinding,
         span: Span,
@@ -398,7 +401,10 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
     }
 
-    pub(super) fn linked_receiver(&mut self, member: &MemberExpression<'_>) -> Result<String> {
+    pub(in crate::codegen) fn linked_receiver(
+        &mut self,
+        member: &MemberExpression<'_>,
+    ) -> Result<String> {
         let object = unwrap(member.object());
         let binding = match object {
             Expression::Identifier(id) => self.import_binding(id).cloned(),
@@ -433,7 +439,7 @@ impl<'m, 'a, 's> FnGen<'m, 'a, 's> {
         }
     }
 
-    pub(super) fn linked_member(
+    pub(in crate::codegen) fn linked_member(
         &mut self,
         member: &MemberExpression<'_>,
     ) -> Result<Option<String>> {

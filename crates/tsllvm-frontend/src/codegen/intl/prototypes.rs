@@ -3,7 +3,7 @@
 use super::*;
 
 impl FnGen<'_, '_, '_> {
-    pub(super) fn intl_namespace_typeof(
+    pub(in crate::codegen) fn intl_namespace_typeof(
         &mut self,
         id: &IdentifierReference<'_>,
     ) -> Result<Option<String>> {
@@ -16,7 +16,7 @@ impl FnGen<'_, '_, '_> {
         Ok(Some(self.string(b"object")))
     }
 
-    pub(super) fn check_intl_namespace_reference(
+    pub(in crate::codegen) fn check_intl_namespace_reference(
         &self,
         member: &MemberExpression<'_>,
     ) -> Result<()> {
@@ -107,9 +107,9 @@ impl FnGen<'_, '_, '_> {
             && !has_spread(&call.arguments)
         {
             let defaults = match mode {
-                0 => intl_date::DateDefaults::All,
-                1 => intl_date::DateDefaults::Date,
-                2 => intl_date::DateDefaults::Time,
+                0 => date::DateDefaults::All,
+                1 => date::DateDefaults::Date,
+                2 => date::DateDefaults::Time,
                 _ => unreachable!("only Date locale methods assign a defaults mode"),
             };
             return self
@@ -139,10 +139,10 @@ impl FnGen<'_, '_, '_> {
         if operation == "dyn.intl.number_en_us"
             && let [locale, Argument::ObjectExpression(options)] = call.arguments.as_slice()
             && !has_spread(&call.arguments)
-            && let Some(skeleton) = intl_number::number_skeleton(options)
+            && let Some(skeleton) = number::number_skeleton(options)
         {
             let receiver = self.expr(&member.object)?;
-            let attributes = intl_number::skeleton_attribute(&skeleton);
+            let attributes = number::skeleton_attribute(&skeleton);
             let op = if super::intl::default_en_us(std::slice::from_ref(locale)) {
                 format!("{operation} {receiver}{attributes}")
             } else {
@@ -195,7 +195,7 @@ impl FnGen<'_, '_, '_> {
             && let [_, locale, Argument::ObjectExpression(options)] = call.arguments.as_slice()
             && super::intl::default_en_us(std::slice::from_ref(locale))
             && !has_spread(&call.arguments)
-            && let Some(attributes) = intl_collator::collator_attributes(options)
+            && let Some(attributes) = collator::collator_attributes(options)
         {
             let receiver = self.expr(&member.object)?;
             let arguments = self.call_arguments(&call.arguments[..1])?;

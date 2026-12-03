@@ -13,12 +13,12 @@ enum NumberPlan {
 }
 
 #[derive(Default)]
-pub(super) struct PrivateFormatters {
+pub(in crate::codegen) struct PrivateFormatters {
     bindings: HashMap<SymbolId, NumberPlan>,
     constructors: HashMap<u32, NumberPlan>,
 }
 
-pub(super) fn collect(program: &Program<'_>, scoping: &Scoping) -> PrivateFormatters {
+pub(in crate::codegen) fn collect(program: &Program<'_>, scoping: &Scoping) -> PrivateFormatters {
     if !scoping.root_unresolved_references().contains_key("Intl") {
         return PrivateFormatters::default();
     }
@@ -118,7 +118,7 @@ fn candidate(constructor: &NewExpression<'_>, scope: &Scoping) -> Option<NumberP
     let arguments = constructor.arguments.as_slice();
     match arguments {
         [locale, Argument::ObjectExpression(options)] => {
-            let skeleton = Some(intl_number::number_skeleton(options)?);
+            let skeleton = Some(number::number_skeleton(options)?);
             if super::intl::default_en_us(std::slice::from_ref(locale)) {
                 Some(NumberPlan::EnUs(skeleton))
             } else {
@@ -132,7 +132,7 @@ fn candidate(constructor: &NewExpression<'_>, scope: &Scoping) -> Option<NumberP
 }
 
 impl FnGen<'_, '_, '_> {
-    pub(super) fn private_number_constructor(
+    pub(in crate::codegen) fn private_number_constructor(
         &mut self,
         constructor: &NewExpression<'_>,
     ) -> Result<Option<String>> {
@@ -192,10 +192,10 @@ impl FnGen<'_, '_, '_> {
         let op = match mode {
             NumberPlan::EnUs(skeleton) => format!(
                 "dyn.intl.number_en_us {value}{}",
-                intl_number::number_attributes(skeleton.as_deref(), parts)
+                number::number_attributes(skeleton.as_deref(), parts)
             ),
             NumberPlan::Resolved(skeleton) => {
-                let attributes = intl_number::number_attributes(skeleton.as_deref(), parts);
+                let attributes = number::number_attributes(skeleton.as_deref(), parts);
                 format!("dyn.intl.number_at_locale {state}, {value}{attributes}")
             }
         };

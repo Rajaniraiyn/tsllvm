@@ -1,6 +1,20 @@
 //! Locale operations whose native provider is selected by the link view.
 use super::*;
 
+mod collator;
+mod date;
+mod digits;
+mod display;
+mod list;
+mod locale;
+mod locale_compare;
+mod number;
+mod plural;
+pub(super) mod private;
+mod prototypes;
+mod relative;
+mod segmenter;
+
 impl FnGen<'_, '_, '_> {
     pub(super) fn intl_call(&mut self, call: &CallExpression<'_>) -> Result<Option<String>> {
         if let Some(result) = self.private_number_call(call)? {
@@ -303,7 +317,7 @@ impl FnGen<'_, '_, '_> {
                     && !(matches!(arguments.as_slice(),
                 [locale, Argument::ObjectExpression(options)]
                     if default_en_us(std::slice::from_ref(locale))
-                        && intl_plural::plural_options(options).is_some())
+                        && plural::plural_options(options).is_some())
                         && !self.intl_prototype_observable())))
         {
             return self.intl_plural_at_locale(
@@ -334,7 +348,7 @@ impl FnGen<'_, '_, '_> {
             && !(matches!(arguments.as_slice(),
                 [locale, Argument::ObjectExpression(options)]
                     if default_en_us(std::slice::from_ref(locale))
-                        && intl_date::date_options(options, intl_date::DateDefaults::Formatter).is_some())
+                        && date::date_options(options, date::DateDefaults::Formatter).is_some())
                 && !self.intl_prototype_observable())
         {
             return self.intl_date_format_runtime(call, arguments, false);
@@ -347,7 +361,7 @@ impl FnGen<'_, '_, '_> {
             && !has_spread(arguments)
             && !(matches!(arguments.as_slice(), [locale, Argument::ObjectExpression(options)]
                 if default_en_us(std::slice::from_ref(locale))
-                    && intl_collator::collator_attributes(options).is_some())
+                    && collator::collator_attributes(options).is_some())
                 && !self.intl_prototype_observable())
         {
             let args = self.call_arguments(arguments)?;
@@ -390,7 +404,7 @@ impl FnGen<'_, '_, '_> {
                     && default_en_us(std::slice::from_ref(locale))
                     && !self.intl_prototype_observable() =>
             {
-                let Some(attributes) = intl_collator::collator_attributes(options) else {
+                let Some(attributes) = collator::collator_attributes(options) else {
                     return unsupported(factory.span, "Intl.Collator constructor options");
                 };
                 attributes
@@ -401,20 +415,20 @@ impl FnGen<'_, '_, '_> {
                     && !self.intl_prototype_observable() =>
             {
                 let Some((pattern, zone)) =
-                    intl_date::date_options(options, intl_date::DateDefaults::Formatter)
+                    date::date_options(options, date::DateDefaults::Formatter)
                 else {
                     return unsupported(factory.span, "Intl.DateTimeFormat constructor options");
                 };
-                prime_default_zone = matches!(zone, intl_date::DateZone::Host);
+                prime_default_zone = matches!(zone, date::DateZone::Host);
                 let attributes = match zone {
-                    intl_date::DateZone::Utc => ", utc",
-                    intl_date::DateZone::Named(text) => {
+                    date::DateZone::Utc => ", utc",
+                    date::DateZone::Named(text) => {
                         let zone = self.string(text);
                         let resolved = self.checked_object_op(format!("dyn.intl.date_zone {zone}"));
                         zone_operand = format!(" zone {resolved}");
                         ""
                     }
-                    intl_date::DateZone::Host => "",
+                    date::DateZone::Host => "",
                 };
                 pattern.attributes(attributes)
             }
@@ -423,7 +437,7 @@ impl FnGen<'_, '_, '_> {
                     && default_en_us(std::slice::from_ref(locale))
                     && !self.intl_prototype_observable() =>
             {
-                let Some((skeleton, ordinal)) = intl_plural::plural_options(options) else {
+                let Some((skeleton, ordinal)) = plural::plural_options(options) else {
                     return unsupported(factory.span, "Intl.PluralRules constructor options");
                 };
                 let rule = if ordinal { ", ordinal" } else { "" };

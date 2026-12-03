@@ -1,6 +1,6 @@
 //! NumberFormat skeletons for unobservable literal constructor options.
 use super::*;
-use intl_digits::{IntlDigits, option_text};
+use digits::{IntlDigits, option_text};
 
 pub(super) fn skeleton_attribute(skeleton: &str) -> String {
     number_attributes(Some(skeleton), false)
