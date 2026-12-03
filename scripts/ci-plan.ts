@@ -1,8 +1,9 @@
 // Select PR checks and publish the plan for GitHub Actions.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, globSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { e2eFixtures } from "./e2e-fixtures.ts";
+import { filecheckRuns } from "./filecheck-fixtures.ts";
 
 const fixturePrefix = e2eFixtures + "/";
 
@@ -12,14 +13,14 @@ const checks = [
 ] as const;
 type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl" | "runtime-rss";
 
-const heapRssPath = /^(?:runtime\/|tests\/e2e\/heap\/|scripts\/gc-check\.ts$|crates\/tsllvm-backend\/(?:cpp\/.*(?:Heap|Safepoint)|tests\/mlir\/Conversion\/.*heap))/;
+const heapRssPath = /^(?:runtime\/|tests\/e2e\/heap\/|tests\/filecheck\/Conversion\/.*heap|scripts\/gc-check\.ts$|crates\/tsllvm-backend\/(?:cpp\/.*(?:Heap|Safepoint)|tests\/mlir\/Conversion\/.*heap))/;
 
-const regexpPath = /^(?:runtime\/(?:regexp\/|abi\/tsllvm_regexp)|tests\/e2e\/regexp\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
-const atomicsPath = /^(?:runtime\/(?:binary|async)\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|crates\/tsllvm-backend\/tests\/mlir\/Conversion\/atomics-.*\.mlir)$/;
+const regexpPath = /^(?:runtime\/(?:regexp\/|abi\/tsllvm_regexp)|tests\/e2e\/regexp\/|tests\/filecheck\/.*regexp|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
+const atomicsPath = /^(?:runtime\/(?:binary|async)\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|(?:tests\/filecheck|crates\/tsllvm-backend\/tests\/mlir)\/Conversion\/atomics-.*\.mlir)$/;
 
 const intlProviderPath = /^(?:runtime\/(?:(?:icu|intl)\/|abi\/tsllvm_intl_)|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
 
-const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/intl(?:\/[a-z_]+)?\.rs|crates\/tsllvm-backend\/(?:cpp\/.*(?:Intl|Locale)\w*\.(?:td|inc|h)|tests\/mlir\/intl-)|scripts\/difftest\.ts)/;
+const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|tests\/filecheck\/intl-|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/intl(?:\/[a-z_]+)?\.rs|crates\/tsllvm-backend\/(?:cpp\/.*(?:Intl|Locale)\w*\.(?:td|inc|h)|tests\/mlir\/intl-)|scripts\/difftest\.ts)/;
 
 type Pull = { number: number; head: { ref: string }; base: { sha: string }; labels: { name: string }[] };
 
@@ -141,14 +142,6 @@ export function mainFailure(pull: Pick<Pull, "head" | "labels">, repository: str
   }
 }
 
-function filecheckCommands() {
-  const dir = "crates/tsllvm-backend/tests/mlir";
-  return globSync("**/*.mlir", { cwd: dir }).flatMap((file) =>
-    readFileSync(`${dir}/${file}`, "utf8").split("\n").flatMap((line) =>
-      /^\s*\/\/ RUN:(.*)$/.exec(line)?.[1] ?? []),
-  );
-}
-
 function main() {
   const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REF, GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_OUTPUT, FUZZ_SWEEP } =
     process.env;
@@ -157,7 +150,7 @@ function main() {
   const full = GITHUB_EVENT_NAME === "push" || (dispatch && GITHUB_REF === "refs/heads/main");
   let paths: string[] | undefined;
   let base = "";
-  let filecheckRuns: string[] = [];
+  let fixtureRuns: string[] = [];
   let pull: Pull | undefined;
   if (!full && !fuzzSweep) {
     pull = JSON.parse(readFileSync(GITHUB_EVENT_PATH!, "utf8")).pull_request;
@@ -180,7 +173,9 @@ function main() {
       if (pull) {
         base = pull.base.sha;
         paths = changedPaths(pull.number, GITHUB_REPOSITORY!);
-        if (paths.some((path) => path.startsWith(fixturePrefix))) filecheckRuns = filecheckCommands();
+        if (paths.some((path) => path.startsWith(fixturePrefix))) {
+          fixtureRuns = filecheckRuns().map(({ cmd }) => cmd);
+        }
       }
     } catch (error) {
       console.warn("Unable to determine changed paths; using full path selection", error);
@@ -189,7 +184,7 @@ function main() {
   }
 
   const { jobs, wide, reason } = planCI({
-    paths, labels: pull?.labels.map(({ name }) => name), dispatch, full, fuzzSweep, filecheckRuns,
+    paths, labels: pull?.labels.map(({ name }) => name), dispatch, full, fuzzSweep, filecheckRuns: fixtureRuns,
   });
   const weakCollections = jobs.includes("test262-exec") && paths?.some((path) =>
     /^runtime\/tsllvm_(?:heap_|weak_|finalization_|collections\.)/.test(path));
