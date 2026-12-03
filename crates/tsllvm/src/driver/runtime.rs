@@ -134,26 +134,6 @@ fn compile_bitcode(
         ValueEncoding::Nanbox => "-DTSV_USE_JSC=0",
         ValueEncoding::Jsc => "-DTSV_USE_JSC=1",
     };
-    let preprocessed = scratch.dir.join("runtime.i");
-    run_tool(
-        BuildStage::Runtime,
-        "preprocess runtime",
-        command().args([
-            encoding_flag,
-            if sanitize {
-                "-DTSLLVM_WITH_FAST_FLOAT"
-            } else {
-                "-DTSLLVM_SCALAR_TEXT"
-            },
-            "-I.",
-            "-E",
-            "tsllvm_rt.c",
-            "-o",
-            "runtime.i",
-        ]),
-        verbose,
-    )?;
-
     let mut key = Sha256::new();
     for field in [
         version.as_bytes(),
@@ -167,23 +147,52 @@ fn compile_bitcode(
         key.update(field.len().to_le_bytes());
         key.update(field);
     }
-    key.update(
-        fs::read(&preprocessed).map_err(|e| BuildStage::Runtime.path_error(&preprocessed, e))?,
-    );
+    let mut inputs = Vec::new();
+    for (index, source) in runtime_clang::SOURCES.iter().enumerate() {
+        let input = format!("runtime-{index}.i");
+        run_tool(
+            BuildStage::Runtime,
+            "preprocess runtime",
+            command().args([
+                encoding_flag,
+                if sanitize {
+                    "-DTSLLVM_WITH_FAST_FLOAT"
+                } else {
+                    "-DTSLLVM_SCALAR_TEXT"
+                },
+                "-I.",
+                "-E",
+                source,
+                "-o",
+                &input,
+            ]),
+            verbose,
+        )?;
+        let path = scratch.dir.join(&input);
+        let contents = fs::read(&path).map_err(|e| BuildStage::Runtime.path_error(&path, e))?;
+        key.update(contents.len().to_le_bytes());
+        key.update(contents);
+        inputs.push(input);
+    }
     let mut hex = String::with_capacity(64);
     for byte in key.finalize() {
         write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
     }
 
     let compile = |output: &Path| {
-        run_tool(
-            BuildStage::Runtime,
-            "compile runtime bitcode",
-            command()
-                .args(["-emit-llvm", "-c", "runtime.i", "-o"])
-                .arg(output),
-            verbose,
-        )
+        let mut units = Vec::new();
+        for input in &inputs {
+            let unit = scratch.dir.join(input).with_extension("bc");
+            run_tool(
+                BuildStage::Runtime,
+                "compile runtime bitcode",
+                command().args(["-emit-llvm", "-c", input, "-o"]).arg(&unit),
+                verbose,
+            )?;
+            units.push(unit);
+        }
+        tsllvm_backend::link_runtime(&units, output)
+            .map_err(|error| BuildStage::Runtime.error(error))
     };
 
     let Some(cache) = cache_dir() else {

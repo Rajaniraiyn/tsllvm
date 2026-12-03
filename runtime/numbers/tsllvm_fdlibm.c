@@ -16,6 +16,13 @@
 // Adapted to C from Node v26.13.1, deps/v8/src/base/ieee754.cc.
 // V8's BSD license is reproduced in LICENSE.v8.
 
+#include "tsllvm_fdlibm.h"
+
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
 static uint64_t fdlibm_bits(double value) {
   uint64_t bits;
   memcpy(&bits, &value, sizeof bits);
@@ -27,9 +34,6 @@ static double fdlibm_double(uint64_t bits) {
   memcpy(&value, &bits, sizeof value);
   return value;
 }
-
-static double fdlibm_log(double x);
-static double fdlibm_log1p(double x);
 
 /*
  * The original fdlibm code used statements like:
@@ -869,7 +873,7 @@ static double fdlibm_kernel_tan(double x, double y, int iy) {
  *
  * Function needed: sqrt
  */
-static double fdlibm_acos(double x) {
+double fdlibm_acos(double x) {
   static const double
       one = 1.00000000000000000000e+00,     /* 0x3FF00000, 0x00000000 */
       pi = 3.14159265358979311600e+00,      /* 0x400921FB, 0x54442D18 */
@@ -944,7 +948,7 @@ static double fdlibm_acos(double x) {
  *      fdlibm_acosh(x) is NaN with signal if x<1.
  *      fdlibm_acosh(NaN) is NaN without signal.
  */
-static double fdlibm_acosh(double x) {
+double fdlibm_acosh(double x) {
   static const double
       one = 1.0,
       ln2 = 6.93147180559945286227e-01; /* 0x3FE62E42, 0xFEFA39EF */
@@ -999,7 +1003,7 @@ static double fdlibm_acosh(double x) {
  *      if x is NaN, return x itself;
  *      if |x|>1, return NaN with invalid signal.
  */
-static double fdlibm_asin(double x) {
+double fdlibm_asin(double x) {
   static const double
       one = 1.00000000000000000000e+00, /* 0x3FF00000, 0x00000000 */
       huge = 1.000e+300,
@@ -1077,7 +1081,7 @@ static double fdlibm_asin(double x) {
  *               := sign(x)*fdlibm_log(2|x|+1/(|x|+sqrt(x*x+1))) if|x|>2, else
  *               := sign(x)*fdlibm_log1p(|x| + x^2/(1 + sqrt(1+x^2)))
  */
-static double fdlibm_asinh(double x) {
+double fdlibm_asinh(double x) {
   static const double
       one = 1.00000000000000000000e+00, /* 0x3FF00000, 0x00000000 */
       ln2 = 6.93147180559945286227e-01, /* 0x3FE62E42, 0xFEFA39EF */
@@ -1129,7 +1133,7 @@ static double fdlibm_asinh(double x) {
  * compiler will convert from decimal to binary accurately enough
  * to produce the hexadecimal values shown.
  */
-static double fdlibm_atan(double x) {
+double fdlibm_atan(double x) {
   static const double atanhi[] = {
       4.63647609000806093515e-01, /* fdlibm_atan(0.5)hi 0x3FDDAC67, 0x0561BB4F
                                    */
@@ -1250,7 +1254,7 @@ static double fdlibm_atan(double x) {
  * compiler will convert from decimal to binary accurately enough
  * to produce the hexadecimal values shown.
  */
-static double fdlibm_atan2(double y, double x) {
+double fdlibm_atan2(double y, double x) {
   static volatile double tiny = 1.0e-300;
   static const double
       zero = 0.0,
@@ -1374,7 +1378,7 @@ static double fdlibm_atan2(double y, double x) {
  * Accuracy:
  *      TRIG(x) returns trig(x) nearly rounded
  */
-static double fdlibm_cos(double x) {
+double fdlibm_cos(double x) {
   double y[2], z = 0.0;
   int32_t n, ix;
 
@@ -1463,7 +1467,7 @@ static double fdlibm_cos(double x) {
  * compiler will convert from decimal to binary accurately enough
  * to produce the hexadecimal values shown.
  */
-static double fdlibm_exp(double x) {
+double fdlibm_exp(double x) {
   static const double
       one = 1.0,
       halF[2] = {0.5, -0.5},
@@ -1575,7 +1579,7 @@ static double fdlibm_exp(double x) {
  *  fdlibm_atanh(+-1) is +-INF with signal.
  *
  */
-static double fdlibm_atanh(double x) {
+double fdlibm_atanh(double x) {
   static const double one = 1.0, huge = 1e300;
   static const double zero = 0.0;
 
@@ -1653,7 +1657,7 @@ static double fdlibm_atanh(double x) {
  * compiler will convert from decimal to binary accurately enough
  * to produce the hexadecimal values shown.
  */
-static double fdlibm_log(double x) {
+double fdlibm_log(double x) {
   static const double                      /* -- */
       ln2_hi = 6.93147180369123816490e-01, /* 3fe62e42 fee00000 */
       ln2_lo = 1.90821492927058770002e-10, /* 3dea39ef 35793c76 */
@@ -1796,7 +1800,7 @@ static double fdlibm_log(double x) {
  *
  *   See HP-15C Advanced Functions Handbook, p.193.
  */
-static double fdlibm_log1p(double x) {
+double fdlibm_log1p(double x) {
   static const double                      /* -- */
       ln2_hi = 6.93147180369123816490e-01, /* 3fe62e42 fee00000 */
       ln2_lo = 1.90821492927058770002e-10, /* 3dea39ef 35793c76 */
@@ -1984,7 +1988,7 @@ static inline double k_log1p(double f) {
  *    fdlibm_log2(x) = (f - 0.5*f*f + k_log1p(f)) / ln2 + k
  * in not-quite-routine extra precision.
  */
-static double fdlibm_log2(double x) {
+double fdlibm_log2(double x) {
   static const double
       two54 = 1.80143985094819840000e+16,   /* 0x43500000, 0x00000000 */
       ivln2hi = 1.44269504072144627571e+00, /* 0x3FF71547, 0x65200000 */
@@ -2093,7 +2097,7 @@ static double fdlibm_log2(double x) {
  *      fdlibm_log10(NaN) is that NaN;
  *      fdlibm_log10(10**N) = N  for N=0,1,...,22.
  */
-static double fdlibm_log10(double x) {
+double fdlibm_log10(double x) {
   static const double
       two54 = 1.80143985094819840000e+16, /* 0x43500000, 0x00000000 */
       ivln10 = 4.34294481903251816668e-01,
@@ -2229,7 +2233,7 @@ static double fdlibm_log10(double x) {
  * compiler will convert from decimal to binary accurately enough
  * to produce the hexadecimal values shown.
  */
-static double fdlibm_expm1(double x) {
+double fdlibm_expm1(double x) {
   static const double
       one = 1.0,
       tiny = 1.0e-300,
@@ -2349,7 +2353,7 @@ static double fdlibm_expm1(double x) {
   return y;
 }
 
-static double fdlibm_cbrt(double x) {
+double fdlibm_cbrt(double x) {
   static const uint32_t
       B1 = 715094163, /* B1 = (1023-1023/3-0.03306235651)*2**20 */
       B2 = 696219795; /* B2 = (1023-1023/3-54/3-0.03306235651)*2**20 */
@@ -2465,7 +2469,7 @@ static double fdlibm_cbrt(double x) {
  * Accuracy:
  *      TRIG(x) returns trig(x) nearly rounded
  */
-static double fdlibm_sin(double x) {
+double fdlibm_sin(double x) {
   double y[2], z = 0.0;
   int32_t n, ix;
 
@@ -2524,7 +2528,7 @@ static double fdlibm_sin(double x) {
  * Accuracy:
  *      TRIG(x) returns trig(x) nearly rounded
  */
-static double fdlibm_tan(double x) {
+double fdlibm_tan(double x) {
   double y[2], z = 0.0;
   int32_t n, ix;
 
@@ -2571,7 +2575,7 @@ static double fdlibm_tan(double x) {
  *      fdlibm_cosh(x) is |x| if x is +INF, -INF, or NaN.
  *      only fdlibm_cosh(0)=1 is exact for finite x.
  */
-static double fdlibm_cosh(double x) {
+double fdlibm_cosh(double x) {
   static const double KCOSH_OVERFLOW = 710.4758600739439;
   static const double one = 1.0, half = 0.5;
   static volatile double huge = 1.0e+300;
@@ -2639,7 +2643,7 @@ static double fdlibm_cosh(double x) {
  *      fdlibm_sinh(x) is |x| if x is +Infinity, -Infinity, or NaN.
  *      only fdlibm_sinh(0)=0 is exact for finite x.
  */
-static double fdlibm_sinh(double x) {
+double fdlibm_sinh(double x) {
   static const double KSINH_OVERFLOW = 710.4758600739439,
                       TWO_M28 = 3.725290298461914e-9, // 2^-28, empty lower half
       LOG_MAXD = 709.7822265625; // 0x40862E42 00000000, empty lower half
@@ -2695,7 +2699,7 @@ static double fdlibm_sinh(double x) {
  *      fdlibm_tanh(NaN) is NaN;
  *      only fdlibm_tanh(0)=0 is exact for finite argument.
  */
-static double fdlibm_tanh(double x) {
+double fdlibm_tanh(double x) {
   static const volatile double tiny = 1.0e-300;
   static const double one = 1.0, two = 2.0, huge = 1.0e300;
   double t, z;
