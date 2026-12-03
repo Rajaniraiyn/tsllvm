@@ -2,6 +2,9 @@
 #include "tsllvm_rt.c"
 #undef main
 #include "heap/tsllvm_heap_native_roots.c"
+#include "node/tsllvm_node_fs_stat_target.c"
+#include "node/tsllvm_node_os_memory.c"
+#include "node/tsllvm_node_os_network_target.c"
 #include "numbers/tsllvm_decimal.c"
 #include "numbers/tsllvm_fdlibm.c"
 #include "numbers/tsllvm_math.c"

@@ -1,9 +1,20 @@
 // Physical memory queries for the host OS.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "tsllvm_node_os_target.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
 #if defined(__APPLE__)
 #include <mach/mach.h>
 #include <sys/sysctl.h>
 
-static uint64_t node_os_memory(bool available) {
+uint64_t node_os_memory(bool available) {
   if (!available) {
     uint64_t bytes;
     size_t size = sizeof bytes;
@@ -27,7 +38,7 @@ static uint64_t node_os_memory(bool available) {
 #include <sys/sysinfo.h>
 #endif
 
-static uint64_t node_os_memory(bool available) {
+uint64_t node_os_memory(bool available) {
 #ifdef __linux__
   FILE *memory = fopen("/proc/meminfo", "r");
   if (memory) {

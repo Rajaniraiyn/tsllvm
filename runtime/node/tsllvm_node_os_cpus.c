@@ -1,3 +1,8 @@
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
+
 #if defined(__linux__) || defined(__APPLE__)
 static void node_os_append_cpu(tsv result, tsstr *model, uint64_t speed,
                                const uint64_t counts[5]) {

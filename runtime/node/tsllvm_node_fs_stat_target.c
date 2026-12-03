@@ -1,4 +1,14 @@
 // Native file metadata, normalized before constructing Node Stats objects.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "tsllvm_node_fs_stat_target.h"
+
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #ifdef __linux__
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
@@ -6,8 +16,8 @@
 #include "tsllvm_linux_statx.h"
 #endif
 
-static int node_stat_at(int dir, const char *path, int flags, bool descriptor,
-                        tsnode_stat *out) {
+int node_stat_at(int dir, const char *path, int flags, bool descriptor,
+                 tsnode_stat *out) {
 #ifdef SYS_statx
   tsstatx record;
   int statx_flags = descriptor ? TSLLVM_STATX_EMPTY_PATH : flags;
