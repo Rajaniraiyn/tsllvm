@@ -73,6 +73,10 @@ async function study(name: string) {
   builds.set("outlining", await compile("outlining", "-O2", "-C", "hot-cold-splitting=on"));
 
   const bitcode = await compile("linked.bc", "-O0", "--emit=llvm-bc");
+  const baseline = await opt("linked.bc", "linked-default.bc", "default<O2>");
+  const baselineObject = await object("linked-default.bc", "linked-default.o");
+  builds.set("linked-default", total(bitcode, baseline, baselineObject, await link("linked-default", "linked-default.o")));
+
   const prelink = await opt("linked.bc", "prelink.bc", "lto-pre-link<O2>");
   for (const [mode, input, prepare] of [
     ["full-post-link", "linked.bc", bitcode],
