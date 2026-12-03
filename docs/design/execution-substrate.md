@@ -180,6 +180,9 @@ captured object and an array of CallSite objects. The default formatter
 can consume PCs directly until a hook makes the realm's CallSite prototype
 observable. Subsequent formatting honors changes to CallSite coercion.
 A nested stack read during the callback uses the internal formatter.
+If the hook recaptures the holder, a successful return caches its result in
+the holder's current snapshot. `Error.captureStackTrace` is a replaceable
+native function that delegates to the same snapshot operation as Dyn IR.
 
 ## 4. Residual dispatcher and OS adapters
 

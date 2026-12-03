@@ -804,6 +804,9 @@ static const char *const error_names[ERROR_COUNT] = {
 #undef CONSTRUCTOR
 #undef CONSOLE
 static tsv make_error_prepare_stack_trace(void);
+#ifndef TSLLVM_CONSOLE_COMPILER
+static tsv make_error_capture_stack_trace(void);
+#endif
 
 static tsv error_is_error(tsv self __attribute__((unused)),
                           tsv receiver __attribute__((unused)), const tsv *args,
