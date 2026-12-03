@@ -256,8 +256,9 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
   The ring stays bounded by its request slots and delivers terminal results
   in the shared eventfd harvest. The blocking pool handles an unsupported
   ring or operation and submissions that could not enter the ring.
-  `TSLLVM_IO_URING=off` forces the pool for comparison. Ring cancellation
-  will use the same admission boundary.
+  `TSLLVM_IO_URING=off` forces the pool for comparison. The owner can request
+  ring cancellation by the original token. The cancel CQE releases its
+  submission slot, and the original CQE acknowledges terminal ownership.
 - **DNS.** `node:dns/promises.lookupService` submits `getnameinfo` to a
   lazy lane with up to two threads and its own waiting queue. Blocking name
   lookups cannot occupy the filesystem workers. Both lanes publish to the
@@ -275,6 +276,13 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
 - **Windows.** Use IOCP and overlapped I/O, with completion consumption on the isolate owner. Account for synchronous success and any handle mode that skips completion packets. Cancellation and close may still deliver a terminal completion, so keep the overlapped state and its buffer alive through retirement. Exercise the Windows oracle's batch and close eligibility separately. [Microsoft I/O completion ports](https://learn.microsoft.com/en-us/windows/win32/fileio/i-o-completion-ports), [Windows oracle:701–757](https://github.com/nodejs/node/blob/e9c277643b0249c50f6e6de5413be8a88ea11b6a/deps/uv/src/win/core.c#L701-L757)
 
 Give each registration a terminal transition and a generation stable across enqueue, consumption and cancellation. A cancelled or aliased generation cannot invoke stale JS, including when a descriptor number is reused. Release the adapter's references only once the kernel or pool cannot reach the buffers. Keep that storage accounting separate from JS-visible liveness and from API-specific abort effects. Do not infer default-compatible ordering from raw CQ ring order. Port each API together with a source-traced callback/close and liveness contract and differential tests against controlled Node stimuli. Linux is the first delivery target.
+
+Cancellation redirects a pending request's terminal delivery to the owner's
+cancellation callback. Removing a readiness watch or a waiting worker job
+publishes a terminal acknowledgement. A running worker finishes before it
+publishes, and a completion already harvested by the owner is delivered once
+with the selected callback. The pending roots and native request remain live
+through that admission.
 
 ### Fatal source locations
 
