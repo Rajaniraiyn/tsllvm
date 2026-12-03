@@ -1,3 +1,22 @@
+#include "tsllvm/Dialect/Dyn/DynOps.h"
+#include "tsllvm/Dialect/Dyn/DynTypes.h"
+#include "tsllvm/Dialect/Dyn/Transforms/Passes.h"
+
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/IR/Builders.h"
+#include "mlir/IR/SymbolTable.h"
+#include "llvm/ADT/MapVector.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SetVector.h"
+
+using namespace mlir;
+
+namespace tsllvm {
+#define GEN_PASS_DEF_LOCALIZEENTRYSLOTS
+#include "tsllvm/Dialect/Dyn/Transforms/Passes.h.inc"
+
+namespace {
+
 // The runtime invokes tsjs_main once as the process entry. Bindings used
 // solely through loads and stores in that activation can enter mem2reg.
 struct LocalizeEntrySlotsPass
@@ -65,3 +84,6 @@ struct LocalizeEntrySlotsPass
     }
   }
 };
+
+} // namespace
+} // namespace tsllvm

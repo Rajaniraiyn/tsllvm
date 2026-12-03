@@ -3,6 +3,7 @@
 
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
+#include "tsllvm/Dialect/Dyn/Transforms/Passes.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"
@@ -23,6 +24,7 @@ inline void registerAllDialects(mlir::DialectRegistry &registry) {
 // The passes a textual pipeline (--pipeline, tsllvm-opt) may name.
 inline void registerAllPasses() {
   mlir::registerTransformsPasses();
+  registerDynTransformsPasses();
   registerConversionPasses();
 }
 

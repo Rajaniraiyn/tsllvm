@@ -6,6 +6,7 @@
 #include "tsllvm/Conversion/Passes.h"
 #include "tsllvm/Dialect/Dyn/DynDialect.h"
 #include "tsllvm/Dialect/Dyn/DynOps.h"
+#include "tsllvm/Dialect/Dyn/Transforms/Passes.h"
 #include "tsllvm/InitAll.h"
 #include "tsllvm_builtin_module_ids.h"
 #include "tsllvm_intrinsic_ids.h"
