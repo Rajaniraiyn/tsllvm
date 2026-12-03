@@ -401,7 +401,7 @@ static tsv json_writer_finish(json_writer *writer, tsv result) {
   free(writer->buckets);
   free(writer->ancestors);
   free(writer->properties);
-  free(writer->out.units);
+  str_builder_drop(&writer->out);
   return result;
 }
 
