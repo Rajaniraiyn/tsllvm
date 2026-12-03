@@ -5,6 +5,10 @@ void tsjs_main(void) {}
 static tsv resume(tsresume_frame *frame, uint64_t state, uint64_t kind,
                   tsv input) {
   assert(state == 1 && kind == RESUME_NEXT && input == TSV_TRUE);
+  assert(active_await_frame && &active_await_frame->frame == frame);
+  tsheap_trace_stats stats;
+  assert(heap_collect_published(&stats));
+  assert(stats.external_bytes == active_await_frame->allocation_bytes);
   return tsllvm_rt_frame_load(frame, 0);
 }
 
@@ -38,7 +42,7 @@ int main(void) {
   drain_jobs(&microtasks);
   assert(result->state == PROMISE_FULFILLED);
   assert(str_eq(as_str(result->value), ascii("suspended spill")));
-  puts("parked and ready reactions retain the result and spills");
+  puts("parked, ready and active reactions retain the result and spills");
   assert(heap_collect_published(&stats));
   assert(stats.external_bytes == 0);
   puts("reaction bytes are counted once until delivery retires them");

@@ -238,6 +238,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     insertHeapPolls(module);
     module.walk([](func::FuncOp fn) {
       fn->removeAttr(ClosedFunctionAttr);
+      fn->removeAttr(AwaitResumeAttr);
       for (unsigned i = 0; i < fn.getNumArguments(); ++i)
         fn.removeArgAttr(i, OrdinaryArgumentAttr);
     });

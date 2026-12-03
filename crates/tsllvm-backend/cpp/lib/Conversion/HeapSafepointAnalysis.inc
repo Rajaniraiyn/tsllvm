@@ -1,3 +1,6 @@
+constexpr StringLiteral AwaitResumeAttr =
+    dyn::DynDialect::AwaitResumeAttrHelper::getNameStr();
+
 static bool isAllocatingHeapOp(Operation &op) {
   return isa<dyn::ObjectNewOp, dyn::ArrayNewOp, dyn::ClosureOp, dyn::CellOp>(
       op);
@@ -39,7 +42,8 @@ struct LiveHeapRoots {
 
 static std::optional<LiveHeapRoots>
 classifyHeapRoots(ArrayRef<Value> live,
-                  const llvm::DenseMap<Value, unsigned> &valueOrder) {
+                  const llvm::DenseMap<Value, unsigned> &valueOrder,
+                  Value activeFrame = {}) {
   SmallVector<Value> sorted(live);
   llvm::sort(sorted, [&](Value lhs, Value rhs) {
     return valueOrder.lookup(lhs) < valueOrder.lookup(rhs);
@@ -47,6 +51,9 @@ classifyHeapRoots(ArrayRef<Value> live,
 
   LiveHeapRoots roots;
   for (Value root : sorted) {
+    // The ready reaction publishes its external frame through the runtime.
+    if (root == activeFrame)
+      continue;
     Type type = root.getType();
     Operation *definition = root.getDefiningOp();
     if (isa<dyn::ValueType>(type)) {
@@ -59,7 +66,9 @@ classifyHeapRoots(ArrayRef<Value> live,
             }))
           return std::nullopt;
         roots.localSlots.push_back(root);
-      } else if (isa_and_nonnull<dyn::CellOp>(definition)) {
+      } else if (isa_and_nonnull<dyn::CellOp>(definition) ||
+                 (activeFrame &&
+                  isa_and_nonnull<dyn::FrameRestoreOp>(definition))) {
         roots.raw.push_back(root);
       } else if (!isa_and_nonnull<dyn::GlobalRefOp>(definition)) {
         return std::nullopt;
@@ -88,10 +97,17 @@ static void insertHeapPolls(ModuleOp module) {
     for (func::CallOp call : calls)
       targets.try_emplace(call, callee);
 
+  struct PollSite {
+    LiveHeapRoots roots;
+    Value activeFrame;
+  };
   llvm::MapVector<Operation *, LiveHeapRoots> callRoots;
-  llvm::MapVector<Block *, LiveHeapRoots> pollRoots;
+  llvm::MapVector<Block *, PollSite> pollRoots;
   for (auto fn : module.getOps<func::FuncOp>()) {
-    if (fn != entry && !callers.count(fn))
+    Value activeFrame;
+    if (fn->hasAttr(AwaitResumeAttr))
+      activeFrame = fn.getArgument(0);
+    else if (fn != entry && !callers.count(fn))
       continue;
 
     Liveness liveness(fn);
@@ -114,7 +130,7 @@ static void insertHeapPolls(ModuleOp module) {
       for (Operation &op : llvm::reverse(block)) {
         for (Value result : op.getResults())
           live.erase(result);
-        if (targets.count(&op)) {
+        if (!activeFrame && targets.count(&op)) {
           // Call results do not exist yet. Operands used only by the callee
           // become the callee's responsibility once it receives them.
           SmallVector<Value> across(live.begin(), live.end());
@@ -128,8 +144,9 @@ static void insertHeapPolls(ModuleOp module) {
                                        : loopMayAllocate(block, dominance);
       if (poll) {
         SmallVector<Value> atHeader(live.begin(), live.end());
-        if (auto roots = classifyHeapRoots(atHeader, valueOrder))
-          pollRoots.try_emplace(&block, std::move(*roots));
+        if (auto roots = classifyHeapRoots(atHeader, valueOrder, activeFrame))
+          pollRoots.try_emplace(&block,
+                                PollSite{std::move(*roots), activeFrame});
       }
     }
   }
@@ -159,16 +176,18 @@ static void insertHeapPolls(ModuleOp module) {
   // Only publish around calls that can transitively reach an actual poll.
   llvm::DenseSet<Operation *> polling;
   SmallVector<Operation *> pending;
-  for (auto &[block, roots] : pollRoots) {
+  for (auto &[block, site] : pollRoots) {
     Operation *fn = block->getParentOp();
-    if (fn != entry && !certified.contains(fn))
-      continue;
-    if (polling.insert(fn).second)
-      pending.push_back(fn);
+    if (!site.activeFrame) {
+      if (fn != entry && !certified.contains(fn))
+        continue;
+      if (polling.insert(fn).second)
+        pending.push_back(fn);
+    }
     Location loc = block->front().getLoc();
     OpBuilder builder = OpBuilder::atBlockBegin(block);
-    roots.materializeSlots(builder, loc);
-    dyn::HeapPollOp::create(builder, loc, roots.boxed);
+    site.roots.materializeSlots(builder, loc);
+    dyn::HeapPollOp::create(builder, loc, site.activeFrame, site.roots.boxed);
   }
   while (!pending.empty()) {
     Operation *callee = pending.pop_back_val();

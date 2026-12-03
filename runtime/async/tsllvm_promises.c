@@ -69,8 +69,12 @@ static tspromise *new_promise(tsv prototype) {
 
 static void run_reaction(tsjob *job) {
   tsreaction *reaction = (tsreaction *)job;
-  reaction->deliver(reaction->target, reaction->rejected, reaction->value);
+  tsdelivery deliver = reaction->deliver;
+  void *target = reaction->target;
+  bool rejected = reaction->rejected;
+  tsv value = reaction->value;
   free(reaction);
+  deliver(target, rejected, value);
 }
 
 static void enqueue_reaction(tsreaction *reaction, bool rejected, tsv value) {

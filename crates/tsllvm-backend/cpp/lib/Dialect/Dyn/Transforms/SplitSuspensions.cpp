@@ -1,3 +1,4 @@
+#include "tsllvm/Dialect/Dyn/DynDialect.h"
 #include "tsllvm/Dialect/Dyn/DynOps.h"
 #include "tsllvm/Dialect/Dyn/DynTypes.h"
 #include "tsllvm/Dialect/Dyn/Transforms/Passes.h"
@@ -39,6 +40,9 @@ static LogicalResult splitActivation(Operation *start, Block *body,
   std::string resumeName = (factory.getSymName() + ".resume").str();
   auto resume = func::FuncOp::create(builder, loc, resumeName, resumeType);
   resume.setPrivate();
+  if (!generatorFunction)
+    resume->setAttr(dyn::DynDialect::AwaitResumeAttrHelper::getNameStr(),
+                    builder.getUnitAttr());
 
   Block *entry = resume.addEntryBlock();
   Value frame = entry->getArgument(0);

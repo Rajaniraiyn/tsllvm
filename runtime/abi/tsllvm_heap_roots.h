@@ -32,6 +32,10 @@ void tsllvm_rt_heap_push_frame(tsheap_frame_roots *frame, const uint64_t *slots,
                                uint64_t boxed, uint64_t raw);
 void tsllvm_rt_heap_pop_frame(tsheap_frame_roots *frame);
 
+struct tsresume_frame;
+int32_t tsllvm_rt_heap_poll_due(void);
+int32_t tsllvm_rt_heap_resume_poll_due(const struct tsresume_frame *frame);
+
 typedef void (*tsheap_root_visitor)(void *owner, void *context);
 
 // The callback receives allocation bases. It may visit the same owner more
